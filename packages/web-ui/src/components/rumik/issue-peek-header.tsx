@@ -165,7 +165,7 @@ export function IssuePeekHeader({
   );
 }
 
-/** Full page (a toggle: pressed, it goes back to the side peek) and the side/modal pair. */
+/** Full page (from full, the same button says Exit full page and goes back to the side peek) and the side/modal pair. */
 function LayoutControls() {
   const [layout, setLayout] = usePeekLayout();
   const full = layout === "full";
@@ -173,7 +173,8 @@ function LayoutControls() {
     <>
       <button
         type="button"
-        aria-pressed={full}
+        // The label carries the state ("Exit full page" while full), so no aria-pressed: a
+        // pressed "Exit full page" would read as the opposite state.
         title={full ? "Exit full page" : "Full page"}
         onClick={() => setLayout(full ? "side" : "full")}
         {...stylex.props(styles.fullPage, full && styles.fullPageOn)}

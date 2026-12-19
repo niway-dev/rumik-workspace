@@ -179,6 +179,9 @@ describe("IssuePeekHeader", () => {
     await user.click(screen.getByRole("button", { name: "Full page" }));
     expect(getPeekLayout()).toBe("full");
     // Pressed again, Full page goes back to the side peek.
+    expect(screen.getByRole("button", { name: "Exit full page" })).not.toHaveAttribute(
+      "aria-pressed",
+    );
     await user.click(screen.getByRole("button", { name: "Exit full page" }));
     expect(getPeekLayout()).toBe("side");
     expect(globalThis.localStorage.getItem(PEEK_LAYOUT_STORAGE_KEY)).toBe("side");
