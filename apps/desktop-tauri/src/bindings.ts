@@ -164,6 +164,7 @@ export const commands = {
 	dictationCancel: () => __TAURI_INVOKE<null>("dictation_cancel"),
 	noteAudioList: (profileKey: string, noteId: string) => __TAURI_INVOKE<NoteAudioDto[]>("note_audio_list", { profileKey, noteId }),
 	noteAudioPeaks: (profileKey: string, audioId: string) => __TAURI_INVOKE<number[]>("note_audio_peaks", { profileKey, audioId }),
+	noteAudioPath: (profileKey: string, audioId: string) => __TAURI_INVOKE<string | null>("note_audio_path", { profileKey, audioId }),
 	noteAudioDelete: (profileKey: string, noteId: string) => __TAURI_INVOKE<number | null>("note_audio_delete", { profileKey, noteId }),
 	/**
 	 *  Hide the main window to the tray, which stays alive. This is what the close

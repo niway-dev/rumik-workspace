@@ -91,6 +91,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             dictation::dictation_cancel,
             note_audio::note_audio_list,
             note_audio::note_audio_peaks,
+            note_audio::note_audio_path,
             note_audio::note_audio_delete,
             window::hide_main_window,
             markdown_drop::markdown_drop_arm,
