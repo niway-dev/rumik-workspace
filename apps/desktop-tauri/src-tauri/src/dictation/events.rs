@@ -8,6 +8,8 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri_specta::Event;
 
+use super::meeting::{SessionMode, Speaker};
+
 /// Where a dictation session is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -28,6 +30,9 @@ pub enum DictationPhase {
 #[serde(rename_all = "camelCase")]
 pub struct DictationStateChanged {
     pub phase: DictationPhase,
+    /// What the session captures: the microphone alone, or a meeting (microphone and system
+    /// audio). `dictation` while idle.
+    pub mode: SessionMode,
     /// Empty while idle.
     pub session_id: String,
     pub note_id: Option<String>,
@@ -42,6 +47,7 @@ impl DictationStateChanged {
     pub fn idle() -> Self {
         Self {
             phase: DictationPhase::Idle,
+            mode: SessionMode::Dictation,
             session_id: String::new(),
             note_id: None,
             device: None,
@@ -60,6 +66,8 @@ pub struct SttTranscriptSegment {
     /// Increases by one per delivered phrase within a session.
     pub seq: f64,
     pub text: String,
+    /// Who said it: always set in a meeting, `None` in plain dictation.
+    pub speaker: Option<Speaker>,
 }
 
 /// Something the member should see that is not a failure of the whole session.

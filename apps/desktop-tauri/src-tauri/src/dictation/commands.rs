@@ -1,4 +1,4 @@
-//! The Tauri commands of native dictation: settings, status and four verbs.
+//! The Tauri commands of native dictation: settings, status, four verbs and meeting mode.
 //!
 //! What they refuse, and why:
 //!
@@ -18,6 +18,7 @@ use tauri_specta::Event;
 use super::events::{
     DictationEvents, DictationNotice, DictationStateChanged, SttTranscriptSegment,
 };
+use super::meeting::SystemAudioSupport;
 use super::service::DictationService;
 use super::settings::{DictationSettings, DictationSettingsPatch};
 
@@ -86,6 +87,35 @@ pub async fn dictation_start(
     tauri::async_runtime::spawn_blocking(move || service.start(&note_id, &profile_key))
         .await
         .map_err(|error| error.to_string())?
+}
+
+/// Opens the microphone and the system audio for a note (meeting mode) and returns once both
+/// capture (or why they do not). Refused until the member turned meeting mode on after accepting
+/// the participant consent; the system audio is read in Rust and never reaches the webview.
+#[tauri::command]
+#[specta::specta]
+pub async fn meeting_start(
+    service: State<'_, Arc<DictationService>>,
+    note_id: String,
+    profile_key: String,
+) -> Result<(), String> {
+    let service = Arc::clone(&service);
+    tauri::async_runtime::spawn_blocking(move || service.start_meeting(&note_id, &profile_key))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+/// Whether this machine can capture system audio, and why not when it cannot. Opens no device
+/// that stays open; on the blocking pool because it talks to the sound server.
+#[tauri::command]
+#[specta::specta]
+pub async fn meeting_support(
+    service: State<'_, Arc<DictationService>>,
+) -> Result<SystemAudioSupport, String> {
+    let service = Arc::clone(&service);
+    tauri::async_runtime::spawn_blocking(move || service.meeting_support())
+        .await
+        .map_err(|error| error.to_string())
 }
 
 /// Moves the running session to another note (a continuation note) without closing the

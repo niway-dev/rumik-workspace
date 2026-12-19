@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use super::*;
-use crate::dictation::audio::test_support::{decode, goertzel, tone};
+use crate::dictation::audio::test_support::{decode, decode_stereo, goertzel, interleave, tone};
 
 fn encode(samples: &[f32], serial: u32) -> (Vec<u8>, WriterStats) {
     let mut out = Vec::new();
@@ -180,4 +180,130 @@ fn finish_file_fsyncs_a_real_file_that_decodes() {
     assert_eq!(stats.bytes, bytes.len() as u64);
     assert_eq!(decode(&bytes).pcm.len(), 16_000);
     let _ = std::fs::remove_dir_all(dir);
+}
+
+fn encode_stereo(interleaved: &[f32], serial: u32) -> (Vec<u8>, WriterStats) {
+    let mut out = Vec::new();
+    let mut writer = OggOpusWriter::with_channels(&mut out, serial, AudioChannels::Stereo).unwrap();
+    writer.write(interleaved).unwrap();
+    let stats = writer.finish().unwrap();
+    (out, stats)
+}
+
+#[test]
+fn audio_channels_default_to_mono_and_count_their_channels() {
+    assert_eq!(AudioChannels::default(), AudioChannels::Mono);
+    assert_eq!(AudioChannels::Mono.count(), 1);
+    assert_eq!(AudioChannels::Stereo.count(), 2);
+}
+
+#[test]
+fn with_channels_mono_is_byte_for_byte_the_old_mono_stream() {
+    let input = tone(440.0, 1.0, 0.5);
+    let (old, _) = encode(&input, 11);
+    let mut out = Vec::new();
+    let mut writer = OggOpusWriter::with_channels(&mut out, 11, AudioChannels::Mono).unwrap();
+    writer.write(&input).unwrap();
+    writer.finish().unwrap();
+    assert_eq!(out, old);
+}
+
+#[test]
+fn a_stereo_round_trip_keeps_each_tone_in_its_own_channel_and_the_exact_length() {
+    let left = tone(440.0, 2.0, 0.5);
+    let right = tone(880.0, 2.0, 0.5);
+    let (bytes, stats) = encode_stereo(&interleave(&left, &right), 0x5757);
+    let decoded = decode_stereo(&bytes);
+
+    assert_eq!(decoded.head_channels, 2);
+    assert_eq!(decoded.pre_skip, 312);
+    assert_eq!(stats.samples, 32_000, "samples count frames per channel");
+    assert_eq!(stats.duration_ms, 2_000);
+    assert_eq!(stats.bytes, bytes.len() as u64);
+    // Every decoded frame minus the pre-skip is what was written, and nothing else.
+    assert_eq!(decoded.left.len(), 32_000);
+    assert_eq!(decoded.right.len(), 32_000);
+    assert_eq!(decoded.last_granule, 96_000 + u64::from(decoded.pre_skip));
+    assert_eq!(decoded.all_left.len(), decoded.all_right.len());
+    assert!(decoded.all_left.len() >= decoded.left.len() + usize::from(decoded.pre_skip) / 3);
+
+    for (name, channel, own, other) in [
+        ("left", &decoded.left, 440.0, 880.0),
+        ("right", &decoded.right, 880.0, 440.0),
+    ] {
+        let at_own = goertzel(channel, own);
+        let at_other = goertzel(channel, other);
+        assert!(
+            at_own > 1_000.0 * at_other,
+            "{name}: own tone {at_own} vs the other channel's tone {at_other}"
+        );
+    }
+}
+
+#[test]
+fn a_stereo_stream_is_larger_than_mono_and_pages_still_hold_a_second() {
+    let tone_l = tone(300.0, 3.0, 0.4);
+    let tone_r = tone(700.0, 3.0, 0.4);
+    let (bytes, _) = encode_stereo(&interleave(&tone_l, &tone_r), 12);
+    let (mono, _) = encode(&tone_l, 12);
+    assert!(
+        bytes.len() > mono.len(),
+        "{} vs {}",
+        bytes.len(),
+        mono.len()
+    );
+    let mut reader = ogg::PacketReader::new(std::io::Cursor::new(bytes));
+    reader.read_packet_expected().unwrap();
+    reader.read_packet_expected().unwrap();
+    let mut in_page = 0;
+    while let Some(packet) = reader.read_packet().unwrap() {
+        in_page += 1;
+        assert!(in_page <= 50);
+        if packet.last_in_page() {
+            in_page = 0;
+        }
+    }
+}
+
+#[test]
+fn an_odd_stereo_chunk_never_swaps_the_channels_of_the_next_one() {
+    let left = tone(440.0, 1.0, 0.5);
+    let right = tone(880.0, 1.0, 0.5);
+    let interleaved = interleave(&left, &right);
+    let (whole, _) = encode_stereo(&interleaved, 13);
+
+    // Every piece has an odd length, so each call ends in the middle of a frame.
+    let mut out = Vec::new();
+    let mut writer = OggOpusWriter::with_channels(&mut out, 13, AudioChannels::Stereo).unwrap();
+    for piece in interleaved.chunks(97) {
+        writer.write(piece).unwrap();
+    }
+    let stats = writer.finish().unwrap();
+    assert_eq!(out, whole, "the half frame waits for its other value");
+    assert_eq!(stats.samples, 16_000);
+
+    let decoded = decode_stereo(&out);
+    assert!(goertzel(&decoded.left, 440.0) > 1_000.0 * goertzel(&decoded.left, 880.0));
+    assert!(goertzel(&decoded.right, 880.0) > 1_000.0 * goertzel(&decoded.right, 440.0));
+}
+
+#[test]
+fn a_trailing_half_frame_is_dropped_on_finish() {
+    let interleaved = interleave(&tone(440.0, 0.5, 0.5), &tone(880.0, 0.5, 0.5));
+    let (whole, _) = encode_stereo(&interleaved, 14);
+    let mut with_half = interleaved.clone();
+    with_half.push(0.9);
+    let (bytes, stats) = encode_stereo(&with_half, 14);
+    assert_eq!(bytes, whole);
+    assert_eq!(stats.samples, 8_000);
+}
+
+#[test]
+fn an_empty_stereo_recording_is_a_valid_file() {
+    let (bytes, stats) = encode_stereo(&[], 15);
+    let decoded = decode_stereo(&bytes);
+    assert_eq!(stats.samples, 0);
+    assert_eq!(decoded.head_channels, 2);
+    assert!(decoded.left.is_empty() && decoded.right.is_empty());
+    assert_eq!(decoded.last_granule, u64::from(decoded.pre_skip));
 }

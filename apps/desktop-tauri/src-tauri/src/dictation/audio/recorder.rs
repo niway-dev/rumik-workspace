@@ -5,6 +5,12 @@
 //! falls more than that behind, the chunk is dropped instead and recorded as a gap; the encoder
 //! writes silence for the gap, so the file's timeline still matches the dictation's.
 //!
+//! A recorder is mono or stereo ([`AudioChannels`]); stereo chunks are interleaved (L, R, ...).
+//! Every size, position and gap below is in sample-frames (one sample per channel), so a stereo
+//! gap is as long in milliseconds as a mono one, and its silence fills both channels. A stereo
+//! chunk of odd length loses its last value (half a frame): keeping it would swap the channels
+//! for the rest of the file.
+//!
 //! A part is three files in one directory: `part-<n>.ogg` (created, never overwritten),
 //! `part-<n>.peaks.bin` and `part-<n>.gaps.json` (each written to a temporary name, fsynced and
 //! renamed, so a reader never sees half of one).
@@ -19,7 +25,7 @@ use std::time::Duration;
 use serde::Serialize;
 
 use super::fs::{AudioFileSystem, AudioSink};
-use super::ogg_opus::{OggOpusWriter, WriterStats, SAMPLE_RATE};
+use super::ogg_opus::{random_serial, AudioChannels, OggOpusWriter, WriterStats, SAMPLE_RATE};
 use super::peaks::PeakTracker;
 use crate::dictation::{DictationError, DictationResult};
 
@@ -27,9 +33,9 @@ use crate::dictation::{DictationError, DictationResult};
 const QUEUE_SECONDS: usize = 5;
 /// Upper bound on queued chunks, whatever their size.
 const QUEUE_CHUNKS: usize = 2_048;
-/// Samples per ms, for gap arithmetic.
+/// Sample-frames per ms, for gap arithmetic.
 const SAMPLES_PER_MS: u64 = SAMPLE_RATE as u64 / 1000;
-/// Silence is encoded in pieces of this size, so a long gap never allocates its whole length.
+/// Silence is encoded in pieces of this many frames, so a long gap never allocates its whole length.
 const SILENCE_PIECE: usize = SAMPLE_RATE as usize;
 /// How long dropping a recorder waits for the encoder: quitting must not hang on a stuck disk.
 const DROP_TIMEOUT: Duration = Duration::from_secs(2);
@@ -42,8 +48,10 @@ pub type GapCallback = Arc<dyn Fn(u64, u64) + Send + Sync>;
 pub type FailureCallback = Arc<dyn Fn(String) + Send + Sync>;
 
 pub struct RecorderConfig {
-    /// Most samples that may wait in the queue. Five seconds by default.
+    /// Most sample-frames that may wait in the queue. Five seconds by default.
     pub queue_samples: usize,
+    /// The channel layout of the pushed chunks. Mono by default.
+    pub channels: AudioChannels,
     /// How long `finish` waits for the encoder thread.
     pub finish_timeout: Duration,
     /// A fixed Ogg serial number, for tests; random when `None`.
@@ -58,6 +66,7 @@ impl Default for RecorderConfig {
     fn default() -> Self {
         Self {
             queue_samples: QUEUE_SECONDS * SAMPLE_RATE as usize,
+            channels: AudioChannels::Mono,
             finish_timeout: Duration::from_secs(10),
             serial: None,
             on_gap: None,
@@ -79,12 +88,13 @@ pub struct RecordedPart {
     pub duration_ms: u64,
     pub bytes: u64,
     pub gaps: Vec<Gap>,
+    pub channels: AudioChannels,
     pub file_name: String,
     pub peaks_file_name: String,
     pub gaps_file_name: String,
 }
 
-/// A gap in samples, before it is rounded to milliseconds.
+/// A gap in sample-frames, before it is rounded to milliseconds.
 #[derive(Debug, Clone, Copy)]
 struct SampleGap {
     start: u64,
@@ -103,27 +113,30 @@ impl SampleGap {
 }
 
 struct Message {
-    /// Samples dropped just before this chunk, written as silence first.
+    /// Frames dropped just before this chunk, written as silence first.
     silence_before: u64,
+    /// Interleaved when stereo, always a whole number of frames.
     samples: Vec<f32>,
+    frames: usize,
 }
 
 struct Producer {
     /// `None` once the recorder is closed: later pushes are ignored.
     tx: Option<SyncSender<Message>>,
-    /// Samples pushed so far, dropped ones included.
+    /// Frames pushed so far, dropped ones included.
     position: u64,
-    /// Dropped samples the encoder has not been told about yet.
+    /// Dropped frames the encoder has not been told about yet.
     pending_silence: u64,
     gaps: Vec<SampleGap>,
 }
 
 struct Shared {
     producer: Mutex<Producer>,
-    /// Samples sent to the encoder and not yet taken by it.
+    channels: AudioChannels,
+    /// Frames sent to the encoder and not yet taken by it.
     queued: AtomicUsize,
     queue_limit: usize,
-    /// Dropped samples at the very end, which no later chunk carries to the encoder.
+    /// Dropped frames at the very end, which no later chunk carries to the encoder.
     tail_silence: Mutex<u64>,
     on_gap: Option<GapCallback>,
     on_failure: Option<FailureCallback>,
@@ -135,10 +148,14 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 impl Shared {
     fn push(&self, samples: &[f32]) {
+        let per_frame = self.channels.count();
+        // Drop a half frame at the end rather than let it shift the channels of what follows.
+        let samples = &samples[..samples.len() / per_frame * per_frame];
         if samples.is_empty() {
             return;
         }
-        let len = samples.len() as u64;
+        let frames = samples.len() / per_frame;
+        let len = frames as u64;
         let mut opened = None;
         {
             let mut producer = lock(&self.producer);
@@ -147,16 +164,17 @@ impl Shared {
             };
             let start = producer.position;
             let mut accepted = false;
-            if self.queued.load(Ordering::SeqCst) + samples.len() <= self.queue_limit {
-                self.queued.fetch_add(samples.len(), Ordering::SeqCst);
+            if self.queued.load(Ordering::SeqCst) + frames <= self.queue_limit {
+                self.queued.fetch_add(frames, Ordering::SeqCst);
                 let message = Message {
                     silence_before: producer.pending_silence,
                     samples: samples.to_vec(),
+                    frames,
                 };
                 match tx.try_send(message) {
                     Ok(()) => accepted = true,
                     Err(_) => {
-                        self.queued.fetch_sub(samples.len(), Ordering::SeqCst);
+                        self.queued.fetch_sub(frames, Ordering::SeqCst);
                     }
                 }
             }
@@ -205,6 +223,7 @@ pub struct AudioRecorder {
     fs: Arc<dyn AudioFileSystem>,
     dir: PathBuf,
     names: PartNames,
+    channels: AudioChannels,
     finish_timeout: Duration,
     /// `None` once the recorder was closed (by `finish` or by dropping it).
     result: Option<Receiver<DictationResult<Encoded>>>,
@@ -241,10 +260,8 @@ impl AudioRecorder {
         let sink = fs.create_new(&ogg_path)?;
         // From here the file is ours: a failed start removes it rather than leave an empty part.
         let started = (|| {
-            let writer = match config.serial {
-                Some(serial) => OggOpusWriter::with_serial(sink, serial)?,
-                None => OggOpusWriter::new(sink)?,
-            };
+            let serial = config.serial.unwrap_or_else(random_serial);
+            let writer = OggOpusWriter::with_channels(sink, serial, config.channels)?;
             let (tx, rx) = mpsc::sync_channel(QUEUE_CHUNKS);
             let shared = Arc::new(Shared {
                 producer: Mutex::new(Producer {
@@ -253,6 +270,7 @@ impl AudioRecorder {
                     pending_silence: 0,
                     gaps: Vec::new(),
                 }),
+                channels: config.channels,
                 queued: AtomicUsize::new(0),
                 queue_limit: config.queue_samples,
                 tail_silence: Mutex::new(0),
@@ -276,6 +294,7 @@ impl AudioRecorder {
                 fs,
                 dir,
                 names,
+                channels: config.channels,
                 finish_timeout: config.finish_timeout,
                 result: Some(result_rx),
                 thread: Some(thread),
@@ -287,7 +306,7 @@ impl AudioRecorder {
         }
     }
 
-    /// Queues `samples` for the encoder. Never blocks: when the encoder is more than the queue
+    /// Queues `samples` (interleaved when stereo) for the encoder. Never blocks: when the encoder is more than the queue
     /// size behind, the chunk is dropped and counted as a gap. Ignored after `finish`.
     #[cfg(test)]
     pub fn push(&self, samples: &[f32]) {
@@ -351,6 +370,7 @@ impl AudioRecorder {
             duration_ms: encoded.stats.duration_ms,
             bytes: encoded.stats.bytes,
             gaps,
+            channels: self.channels,
             file_name: self.names.ogg.clone(),
             peaks_file_name: self.names.peaks.clone(),
             gaps_file_name: self.names.gaps.clone(),
@@ -398,14 +418,13 @@ fn encode_loop(
 ) -> DictationResult<Encoded> {
     let mut state = EncoderState {
         writer: Some(writer),
-        peaks: PeakTracker::new(),
+        peaks: PeakTracker::with_channels(shared.channels),
+        channels: shared.channels,
         error: None,
         on_failure: shared.on_failure.clone(),
     };
     while let Ok(message) = rx.recv() {
-        shared
-            .queued
-            .fetch_sub(message.samples.len(), Ordering::SeqCst);
+        shared.queued.fetch_sub(message.frames, Ordering::SeqCst);
         state.silence(message.silence_before);
         state.audio(&message.samples);
     }
@@ -417,6 +436,7 @@ fn encode_loop(
 struct EncoderState {
     writer: Option<OggOpusWriter<Box<dyn AudioSink>>>,
     peaks: PeakTracker,
+    channels: AudioChannels,
     error: Option<DictationError>,
     on_failure: Option<FailureCallback>,
 }
@@ -437,15 +457,18 @@ impl EncoderState {
         }
     }
 
-    fn silence(&mut self, mut samples: u64) {
-        if samples == 0 {
+    /// Writes `frames` frames of silence: zeros on every channel.
+    fn silence(&mut self, mut frames: u64) {
+        if frames == 0 {
             return;
         }
-        let zeros = vec![0.0f32; SILENCE_PIECE.min(usize::try_from(samples).unwrap_or(usize::MAX))];
-        while samples > 0 && self.writer.is_some() {
-            let piece = (zeros.len() as u64).min(samples);
-            self.audio(&zeros[..piece as usize]);
-            samples -= piece;
+        let per_frame = self.channels.count();
+        let piece_frames = SILENCE_PIECE.min(usize::try_from(frames).unwrap_or(usize::MAX));
+        let zeros = vec![0.0f32; piece_frames * per_frame];
+        while frames > 0 && self.writer.is_some() {
+            let piece = (piece_frames as u64).min(frames);
+            self.audio(&zeros[..piece as usize * per_frame]);
+            frames -= piece;
         }
     }
 

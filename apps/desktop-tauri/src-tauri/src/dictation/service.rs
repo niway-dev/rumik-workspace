@@ -17,6 +17,14 @@
 //!   delivers it so the last sentence is not lost, then goes `Idle`. After a 20 s deadline the
 //!   rest is discarded with a notice. `cancel` discards everything at once, also during a drain.
 //! - **Opt-in.** `start` refuses while `enabled` is false or the model is not installed.
+//!   `start_meeting` also refuses until the member turned meeting mode on after accepting the
+//!   participant consent, and while this machine cannot capture system audio.
+//! - **A meeting is one session with two captures.** The microphone starts first, then the system
+//!   audio; if the second fails the first is dropped and nothing runs. Either one dying ends the
+//!   whole session as an error, so a status never claims a side that is not captured.
+//!
+//! Lock order, everywhere: `retarget_serial`, then the audio slot, then `inner`. No lock is held
+//! across a capture start, a recorder start or an event callback that re-enters the service.
 //!
 //! Events are published with the state lock held, which keeps their order; an events
 //! implementation must not call back into the service.
@@ -30,10 +38,13 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use super::audio::catalog::{profile_stem, valid_note_id};
 use super::audio::recording::{self, AudioSaving, RecordingCell};
 use super::audio_hooks::Teardown;
-use super::capture::{CaptureBackend, CaptureHandle};
+use super::capture::{CaptureBackend, CaptureHandle, ErrorSink, FrameSink};
 use super::events::{DictationEvents, DictationPhase, DictationStateChanged, Transcriber};
+use super::meeting::{Chunk, MeetingBackends, SessionMode, Speaker, SystemAudioSupport};
 use super::segmenter::SegmenterConfig;
-use super::settings::{DictationSettings, DictationSettingsPatch, DictationSettingsStore};
+use super::settings::{
+    DictationSettings, DictationSettingsPatch, DictationSettingsStore, MSG_CONSENT_FIRST,
+};
 use super::worker::{lock_slot, AudioSlot, Worker, WorkerAudio, WorkerInput};
 use super::DictationError;
 
@@ -43,6 +54,10 @@ const MSG_OTHER_NOTE: &str = "Dictation is already running in another note.";
 const MSG_FINISHING: &str = "Dictation is finishing the last phrase. Try again in a moment.";
 const MSG_NOT_LISTENING: &str = "Dictation is not listening, so it cannot move to another note.";
 const MSG_BAD_IDS: &str = "Dictation could not start for this note.";
+const MSG_MEETING_OFF: &str = "Meeting mode is off. Turn it on in Settings.";
+const MSG_NO_MEETING: &str = "Meeting mode is not available in this build.";
+const MSG_OTHER_MODE: &str =
+    "Another capture mode is already running in this note. Stop it before starting this one.";
 
 /// Tuning of the pipeline; tests shrink it.
 #[derive(Debug, Clone)]
@@ -76,6 +91,8 @@ pub struct SessionInfo {
 
 pub(super) struct Session {
     pub generation: u64,
+    /// Fixed for the life of the session; a retarget keeps it.
+    pub mode: SessionMode,
     pub session_id: String,
     pub note_id: String,
     /// The profile the session records for, as the webview named it.
@@ -85,6 +102,8 @@ pub(super) struct Session {
     /// What the worker pushes audio into; a retarget swaps its content.
     audio: Arc<AudioSlot>,
     handle: Option<Box<dyn CaptureHandle>>,
+    /// The system-audio capture of a meeting.
+    system_handle: Option<Box<dyn CaptureHandle>>,
     worker: Option<JoinHandle<()>>,
     finish: Arc<AtomicBool>,
 }
@@ -104,6 +123,8 @@ pub(super) struct Shared {
     pub config: ServiceConfig,
     settings: Arc<DictationSettingsStore>,
     backend: Arc<dyn CaptureBackend>,
+    /// The system-audio capture, when the app wired meeting mode.
+    meeting: Option<MeetingBackends>,
     /// What saving audio needs; `None` when the app did not wire it.
     pub audio: Option<AudioSaving>,
     live_workers: Arc<AtomicUsize>,
@@ -123,12 +144,14 @@ impl Shared {
     }
 
     fn error_status(
+        mode: SessionMode,
         session_id: String,
         note_id: Option<String>,
         message: String,
     ) -> DictationStateChanged {
         DictationStateChanged {
             phase: DictationPhase::Error,
+            mode,
             session_id,
             note_id,
             device: None,
@@ -148,6 +171,7 @@ impl Shared {
         Some(Teardown {
             generation: session.generation,
             handle: session.handle.take(),
+            system_handle: session.system_handle.take(),
             recording: session.recording.take(),
         })
     }
@@ -162,10 +186,13 @@ impl Shared {
         let ids = inner
             .session
             .as_ref()
-            .map(|s| (s.session_id.clone(), s.note_id.clone()));
+            .map(|s| (s.session_id.clone(), s.note_id.clone(), s.mode));
         let teardown = Self::end_session_locked(&mut inner);
-        let (session_id, note_id) = ids.unzip();
-        let status = Self::error_status(session_id.unwrap_or_default(), note_id, message);
+        let (session_id, note_id, mode) = match ids {
+            Some((session_id, note_id, mode)) => (session_id, Some(note_id), mode),
+            None => (String::new(), None, SessionMode::Dictation),
+        };
+        let status = Self::error_status(mode, session_id, note_id, message);
         self.publish_locked(&mut inner, status);
         teardown
     }
@@ -243,11 +270,12 @@ impl DictationService {
         events: Arc<dyn DictationEvents>,
         config: ServiceConfig,
     ) -> Self {
-        Self::with_audio(settings, backend, transcriber, events, config, None)
+        Self::build(settings, backend, transcriber, events, config, None, None)
     }
 
     /// Like [`Self::with_config`], with what saving audio needs. Without it a session never
     /// records, whatever `saveAudio` says.
+    #[cfg(test)]
     pub fn with_audio(
         settings: Arc<DictationSettingsStore>,
         backend: Arc<dyn CaptureBackend>,
@@ -255,6 +283,40 @@ impl DictationService {
         events: Arc<dyn DictationEvents>,
         config: ServiceConfig,
         audio: Option<AudioSaving>,
+    ) -> Self {
+        Self::build(settings, backend, transcriber, events, config, audio, None)
+    }
+
+    /// The app's constructor: saved audio (when wired) and meeting mode wired: the system-audio capture and the check
+    /// of whether this machine can run it.
+    pub fn with_meeting(
+        settings: Arc<DictationSettingsStore>,
+        backend: Arc<dyn CaptureBackend>,
+        transcriber: Arc<dyn Transcriber>,
+        events: Arc<dyn DictationEvents>,
+        config: ServiceConfig,
+        audio: Option<AudioSaving>,
+        meeting: MeetingBackends,
+    ) -> Self {
+        Self::build(
+            settings,
+            backend,
+            transcriber,
+            events,
+            config,
+            audio,
+            Some(meeting),
+        )
+    }
+
+    fn build(
+        settings: Arc<DictationSettingsStore>,
+        backend: Arc<dyn CaptureBackend>,
+        transcriber: Arc<dyn Transcriber>,
+        events: Arc<dyn DictationEvents>,
+        config: ServiceConfig,
+        audio: Option<AudioSaving>,
+        meeting: Option<MeetingBackends>,
     ) -> Self {
         Self {
             shared: Arc::new(Shared {
@@ -269,6 +331,7 @@ impl DictationService {
                 config,
                 settings,
                 backend,
+                meeting,
                 audio,
                 live_workers: Arc::new(AtomicUsize::new(0)),
                 retarget_serial: Mutex::new(()),
@@ -305,7 +368,13 @@ impl DictationService {
     ) -> Result<DictationSettings, String> {
         let before = self.shared.settings.get();
         let after = self.shared.settings.set(patch)?;
+        let meeting_revoked = (before.meeting_enabled && !after.meeting_enabled)
+            || (before.meeting_consent_accepted && !after.meeting_consent_accepted);
         if (before.enabled && !after.enabled) || before.model_id != after.model_id {
+            self.cancel();
+        } else if meeting_revoked && self.session_mode() == Some(SessionMode::Meeting) {
+            // Withdrawing the consent (or the switch) must stop the system audio at once; a plain
+            // dictation session does not depend on either, so it is left running.
             self.cancel();
         } else if before.save_audio && !after.save_audio {
             self.stop_saving_audio();
@@ -335,6 +404,20 @@ impl DictationService {
         }
     }
 
+    /// What the live session captures, from the moment `start` accepted it until it ends.
+    fn session_mode(&self) -> Option<SessionMode> {
+        lock(&self.shared.inner).session.as_ref().map(|s| s.mode)
+    }
+
+    /// Whether this machine can capture system audio, for the settings card and the record
+    /// button. Opens no device that stays open.
+    pub fn meeting_support(&self) -> SystemAudioSupport {
+        match &self.shared.meeting {
+            Some(meeting) => (meeting.support)(),
+            None => SystemAudioSupport::no(MSG_NO_MEETING),
+        }
+    }
+
     #[cfg(test)]
     pub fn live_workers(&self) -> usize {
         self.shared.live_workers.load(Ordering::SeqCst)
@@ -343,10 +426,47 @@ impl DictationService {
     /// Opens the microphone for `note_id` and returns once it is capturing (or why it is not).
     /// Blocks while the device opens, so callers run it off the UI thread.
     pub fn start(&self, note_id: &str, profile_key: &str) -> Result<(), String> {
+        self.start_session(note_id, profile_key, SessionMode::Dictation)
+    }
+
+    /// Opens the microphone (`Me`) and the system audio (`Them`) for `note_id` and returns once
+    /// both capture. Refused until the member turned meeting mode on after the participant
+    /// consent. Blocks while the devices open, so callers run it off the UI thread.
+    pub fn start_meeting(&self, note_id: &str, profile_key: &str) -> Result<(), String> {
+        self.start_session(note_id, profile_key, SessionMode::Meeting)
+    }
+
+    /// The gates of a meeting, in the order the member can fix them.
+    fn meeting_gate(&self, settings: &DictationSettings) -> Result<(), String> {
+        if !settings.meeting_consent_accepted {
+            return Err(MSG_CONSENT_FIRST.to_string());
+        }
+        if !settings.meeting_enabled {
+            return Err(MSG_MEETING_OFF.to_string());
+        }
+        if self.shared.meeting.is_none() {
+            return Err(MSG_NO_MEETING.to_string());
+        }
+        let support = self.meeting_support();
+        if !support.supported {
+            return Err(support.reason.unwrap_or_else(|| MSG_NO_MEETING.to_string()));
+        }
+        Ok(())
+    }
+
+    fn start_session(
+        &self,
+        note_id: &str,
+        profile_key: &str,
+        mode: SessionMode,
+    ) -> Result<(), String> {
         let shared = &self.shared;
         let settings = shared.settings.get();
         if !settings.enabled {
             return Err(MSG_OFF.to_string());
+        }
+        if mode == SessionMode::Meeting {
+            self.meeting_gate(&settings)?;
         }
         if !plain_ids(note_id, profile_key) {
             return Err(MSG_BAD_IDS.to_string());
@@ -361,6 +481,11 @@ impl DictationService {
             if let Some(session) = &inner.session {
                 return match inner.status.phase {
                     DictationPhase::Starting | DictationPhase::Listening
+                        if session.note_id == note_id && session.mode != mode =>
+                    {
+                        Err(MSG_OTHER_MODE.to_string())
+                    }
+                    DictationPhase::Starting | DictationPhase::Listening
                         if session.note_id == note_id =>
                     {
                         Ok(())
@@ -372,8 +497,14 @@ impl DictationService {
             // Consent is checked again under the state lock. `update_settings` stores the new
             // settings before it cancels, and cancel takes this same lock, so a start that gets
             // past this line is registered before that cancel runs and is ended by it.
-            if !shared.settings.get().enabled {
+            let current = shared.settings.get();
+            if !current.enabled {
                 return Err(MSG_OFF.to_string());
+            }
+            if mode == SessionMode::Meeting
+                && !(current.meeting_enabled && current.meeting_consent_accepted)
+            {
+                return Err(MSG_CONSENT_FIRST.to_string());
             }
             inner.generation += 1;
             let generation = inner.generation;
@@ -384,17 +515,20 @@ impl DictationService {
             let finish = Arc::new(AtomicBool::new(false));
             inner.session = Some(Session {
                 generation,
+                mode,
                 session_id: session_id.clone(),
                 note_id: note_id.to_string(),
                 profile_key: profile_key.to_string(),
                 recording: None,
                 audio: Arc::new(Mutex::new(None)),
                 handle: None,
+                system_handle: None,
                 worker: None,
                 finish: Arc::clone(&finish),
             });
             let status = DictationStateChanged {
                 phase: DictationPhase::Starting,
+                mode,
                 session_id: session_id.clone(),
                 note_id: Some(note_id.to_string()),
                 device: None,
@@ -405,52 +539,91 @@ impl DictationService {
             (generation, session_id, finish)
         };
 
-        let (tx, rx) = sync_channel::<Vec<f32>>(shared.config.channel_chunks.max(1));
+        let (tx, rx) = sync_channel::<Chunk>(shared.config.channel_chunks.max(1));
         let overflowed = Arc::new(AtomicBool::new(false));
-        let sink_overflow = Arc::clone(&overflowed);
-        let sink = Box::new(move |frames: &[f32]| {
-            // Never block the audio thread: a full channel drops the chunk and says so.
-            if tx.try_send(frames.to_vec()).is_err() {
-                sink_overflow.store(true, Ordering::SeqCst);
-            }
-        });
-        let weak: Weak<Shared> = Arc::downgrade(shared);
-        let on_error = Box::new(move |message: String| {
-            let Some(shared) = weak.upgrade() else { return };
-            if let Some(teardown) = shared.fail_session(generation, message) {
-                // This runs on the capture's own thread: the handle joins that thread when
-                // dropped (and the recording waits for its encoder), so another thread must
-                // release them.
-                let _ = std::thread::Builder::new()
-                    .name("dictation-reaper".into())
-                    .spawn(move || teardown.run(&shared));
-            }
-        });
-
-        let started = shared.backend.start(sink, on_error);
-        let handle = match started {
-            Ok(handle) => handle,
-            Err(error) => {
-                let message = device_message(&error);
-                let mut inner = lock(&shared.inner);
-                if inner.generation == generation {
-                    let _ = Shared::end_session_locked(&mut inner);
-                    let status = Shared::error_status(
-                        session_id,
-                        Some(note_id.to_string()),
-                        message.clone(),
-                    );
-                    shared.publish_locked(&mut inner, status);
+        let sink_for = |speaker: Speaker| -> FrameSink {
+            let tx = tx.clone();
+            let overflow = Arc::clone(&overflowed);
+            Box::new(move |frames: &[f32]| {
+                // Never block the audio thread: a full channel drops the chunk and says so.
+                let chunk = Chunk {
+                    speaker,
+                    frames: frames.to_vec(),
+                    at: Instant::now(),
+                };
+                if tx.try_send(chunk).is_err() {
+                    overflow.store(true, Ordering::SeqCst);
                 }
-                return Err(message);
+            })
+        };
+        let error_sink = || -> ErrorSink {
+            let weak: Weak<Shared> = Arc::downgrade(shared);
+            Box::new(move |message: String| {
+                let Some(shared) = weak.upgrade() else { return };
+                if let Some(teardown) = shared.fail_session(generation, message) {
+                    // This runs on a capture's own thread: the handle joins that thread when
+                    // dropped (and the recording waits for its encoder), so another thread must
+                    // release them.
+                    let _ = std::thread::Builder::new()
+                        .name("dictation-reaper".into())
+                        .spawn(move || teardown.run(&shared));
+                }
+            })
+        };
+        let mic_sink = sink_for(Speaker::Me);
+        let system_sink = (mode == SessionMode::Meeting).then(|| sink_for(Speaker::Them));
+        // Only the capture sinks keep the sending side alive: when the handles are gone the
+        // worker sees the channel close.
+        drop(tx);
+
+        let fail_start = |message: String| {
+            let mut inner = lock(&shared.inner);
+            if inner.generation == generation {
+                let _ = Shared::end_session_locked(&mut inner);
+                let status = Shared::error_status(
+                    mode,
+                    session_id.clone(),
+                    Some(note_id.to_string()),
+                    message.clone(),
+                );
+                shared.publish_locked(&mut inner, status);
             }
+            message
+        };
+
+        let handle = match shared.backend.start(mic_sink, error_sink()) {
+            Ok(handle) => handle,
+            Err(error) => return Err(fail_start(device_message(&error))),
+        };
+        // The system audio opens second: when it cannot, the microphone is closed again and
+        // nothing is left running.
+        let system_handle = match (system_sink, shared.meeting.as_ref()) {
+            (Some(sink), Some(meeting)) => match meeting.system.start(sink, error_sink()) {
+                Ok(system_handle) => Some(system_handle),
+                Err(error) => {
+                    drop(handle);
+                    return Err(fail_start(device_message(&error)));
+                }
+            },
+            (Some(_), None) => {
+                drop(handle);
+                return Err(fail_start(MSG_NO_MEETING.to_string()));
+            }
+            (None, _) => None,
         };
 
         // The microphone is open and its audio waits in the channel, so the part's file and row
         // are created now: a device that cannot open leaves no file behind. A failure here is a
         // notice, never the end of dictation.
         let (started, audio_error) = if settings.save_audio {
-            match shared.begin_audio(generation, &session_id, &settings, note_id, profile_key) {
+            match shared.begin_audio(
+                generation,
+                &session_id,
+                &settings,
+                note_id,
+                profile_key,
+                mode,
+            ) {
                 Ok(started) => (Some(started), None),
                 Err(message) => (None, Some(message)),
             }
@@ -473,6 +646,7 @@ impl DictationService {
                 .unwrap_or_else(|| "Dictation was cancelled.".to_string());
             drop(inner);
             drop(handle);
+            drop(system_handle);
             finish_unused(started);
             return Err(message);
         }
@@ -485,7 +659,10 @@ impl DictationService {
         } else {
             None
         };
-        let device = handle.device_name();
+        let device = match &system_handle {
+            Some(system) => format!("{} + {}", handle.device_name(), system.device_name()),
+            None => handle.device_name(),
+        };
         let audio = Arc::new(Mutex::new(started.as_ref().map(|s| WorkerAudio {
             pusher: s.pusher.clone(),
             cell: Arc::clone(&s.cell),
@@ -495,6 +672,7 @@ impl DictationService {
             generation,
             session_id.clone(),
             settings.model_id,
+            mode,
             WorkerInput {
                 rx,
                 finish,
@@ -511,17 +689,23 @@ impl DictationService {
             Err(error) => {
                 let _ = Shared::end_session_locked(&mut inner);
                 let message = format!("Dictation could not start: {error}");
-                let status =
-                    Shared::error_status(session_id, Some(note_id.to_string()), message.clone());
+                let status = Shared::error_status(
+                    mode,
+                    session_id,
+                    Some(note_id.to_string()),
+                    message.clone(),
+                );
                 shared.publish_locked(&mut inner, status);
                 drop(inner);
                 drop(handle);
+                drop(system_handle);
                 finish_unused(started);
                 return Err(message);
             }
         };
         if let Some(session) = inner.session.as_mut() {
             session.handle = Some(handle);
+            session.system_handle = system_handle;
             session.worker = Some(join);
             session.recording = started.as_ref().map(|s| Arc::clone(&s.cell));
             session.audio = audio;
@@ -529,6 +713,7 @@ impl DictationService {
         // `saving_audio` is true only now that the recorder runs.
         let status = DictationStateChanged {
             phase: DictationPhase::Listening,
+            mode,
             session_id: session_id.clone(),
             note_id: Some(note_id.to_string()),
             device: Some(device),
@@ -556,7 +741,7 @@ impl DictationService {
             return Err(MSG_BAD_IDS.to_string());
         }
         let _serial = lock(&shared.retarget_serial);
-        let (generation, session_id, profile_key, saving, slot) = {
+        let (generation, session_id, profile_key, saving, slot, mode) = {
             let inner = lock(&shared.inner);
             let Some(session) = inner.session.as_ref() else {
                 return Err(MSG_NOT_LISTENING.to_string());
@@ -573,6 +758,7 @@ impl DictationService {
                 session.profile_key.clone(),
                 inner.status.saving_audio,
                 Arc::clone(&session.audio),
+                session.mode,
             )
         };
 
@@ -580,7 +766,14 @@ impl DictationService {
         // feeding the old part until the swap below, and the new one from then on.
         let next = saving.then(|| {
             let settings = shared.settings.get();
-            shared.begin_audio(generation, &session_id, &settings, note_id, &profile_key)
+            shared.begin_audio(
+                generation,
+                &session_id,
+                &settings,
+                note_id,
+                &profile_key,
+                mode,
+            )
         });
         let (started, audio_error) = match next {
             Some(Ok(started)) => (Some(started), None),
@@ -639,20 +832,20 @@ impl DictationService {
     /// flushed, the queue is transcribed and delivered, then the phase becomes `Idle`. Returns
     /// without waiting for that. A stop while the device is still opening cancels instead.
     pub fn stop(&self) -> Result<(), String> {
-        let (handle, finish) = {
+        let (handles, finish) = {
             let mut inner = lock(&self.shared.inner);
             match inner.status.phase {
                 DictationPhase::Listening => {
                     let Some(session) = inner.session.as_mut() else {
                         return Ok(());
                     };
-                    let handle = session.handle.take();
+                    let handles = (session.handle.take(), session.system_handle.take());
                     let finish = Arc::clone(&session.finish);
                     let mut status = inner.status.clone();
                     status.phase = DictationPhase::Draining;
                     status.device = None;
                     self.shared.publish_locked(&mut inner, status);
-                    (handle, finish)
+                    (handles, finish)
                 }
                 DictationPhase::Starting => {
                     drop(inner);
@@ -662,9 +855,9 @@ impl DictationService {
                 _ => return Ok(()),
             }
         };
-        // Dropping the handle stops the capture and delivers the resampler tail to the sink;
-        // only then is the worker told the input is complete.
-        drop(handle);
+        // Dropping the handles stops the captures and delivers their resampler tails to the
+        // sinks; only then is the worker told the input is complete.
+        drop(handles);
         finish.store(true, Ordering::SeqCst);
         Ok(())
     }

@@ -1,10 +1,11 @@
-//! The real microphone backend, on top of `cpal`.
+//! The real capture backend, on top of `cpal`: the microphone, or (meeting mode) the system audio.
 //!
 //! Why native capture: WebKitGTK has no reliable `getUserMedia`, and audio must never reach the
 //! webview anyway.
 //!
-//! - The default input device is opened with its default input config; any channel count and
-//!   rate is fine because every chunk goes through a [`Resampler`] before the [`FrameSink`].
+//! - A [`Source::Microphone`] opens the default input device with its default input config; a
+//!   [`Source::System`] opens the loopback device that `system_capture` picks. Any channel count
+//!   and rate is fine because every chunk goes through a [`Resampler`] before the [`FrameSink`].
 //! - Some platforms' `cpal::Stream` is not `Send`, so one thread named `dictation-capture`
 //!   builds, plays and owns it. `start` waits (up to 5 s) for that thread to report that the
 //!   stream plays or why it could not.
@@ -26,18 +27,55 @@ use cpal::{ErrorKind, SampleFormat, SizedSample, Stream, StreamConfig, Supported
 
 use super::capture::{CaptureBackend, CaptureHandle, ErrorSink, FrameSink};
 use super::resample::Resampler;
+use super::system_capture;
 use super::{DictationError, DictationResult};
 
 const START_TIMEOUT: Duration = Duration::from_secs(5);
 const STOP_TIMEOUT: Duration = Duration::from_secs(1);
 
-/// Captures the default input device with `cpal`.
+/// What a backend captures. It picks the device and the words of every error message.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    /// The default input device: what the member says.
+    #[default]
+    Microphone,
+    /// What the computer plays: what the other participants say.
+    System,
+}
+
+impl Source {
+    fn noun(self) -> &'static str {
+        match self {
+            Source::Microphone => "microphone",
+            Source::System => "system audio",
+        }
+    }
+
+    fn thread_name(self) -> &'static str {
+        match self {
+            Source::Microphone => "dictation-capture",
+            Source::System => "dictation-system-capture",
+        }
+    }
+}
+
+/// Captures one [`Source`] with `cpal`.
 #[derive(Debug, Default, Clone, Copy)]
-pub struct CpalBackend;
+pub struct CpalBackend {
+    source: Source,
+}
 
 impl CpalBackend {
+    /// The microphone.
     pub fn new() -> Self {
-        Self
+        Self::default()
+    }
+
+    /// The system audio (loopback).
+    pub fn system() -> Self {
+        Self {
+            source: Source::System,
+        }
     }
 }
 
@@ -50,13 +88,15 @@ impl CaptureBackend for CpalBackend {
         let (ready_tx, ready_rx) = mpsc::sync_channel::<DictationResult<String>>(1);
         let (stop_tx, stop_rx) = mpsc::channel::<()>();
         let (done_tx, done_rx) = mpsc::channel::<()>();
+        let source = self.source;
+        let noun = source.noun();
         let join = std::thread::Builder::new()
-            .name("dictation-capture".to_string())
+            .name(source.thread_name().to_string())
             .spawn(move || {
-                run_capture(sink, on_error, ready_tx, stop_rx);
+                run_capture(source, sink, on_error, ready_tx, stop_rx);
                 let _ = done_tx.send(());
             })
-            .map_err(|e| DictationError::Device(format!("The microphone failed: {e}")))?;
+            .map_err(|e| DictationError::Device(format!("The {noun} failed: {e}")))?;
         match ready_rx.recv_timeout(START_TIMEOUT) {
             Ok(Ok(device_name)) => Ok(Box::new(CpalHandle {
                 device_name,
@@ -72,13 +112,13 @@ impl CaptureBackend for CpalBackend {
             Err(RecvTimeoutError::Timeout) => {
                 // Dropping `stop_tx` makes a late thread tear its stream down as soon as it can.
                 drop(stop_tx);
-                Err(DictationError::Device(
-                    "The microphone did not start in time".to_string(),
-                ))
+                Err(DictationError::Device(format!(
+                    "The {noun} did not start in time"
+                )))
             }
-            Err(RecvTimeoutError::Disconnected) => Err(DictationError::Device(
-                "The microphone failed to start".to_string(),
-            )),
+            Err(RecvTimeoutError::Disconnected) => Err(DictationError::Device(format!(
+                "The {noun} failed to start"
+            ))),
         }
     }
 }
@@ -157,13 +197,14 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 /// Forwards a fatal stream error to the caller, once.
 struct ErrorGate {
+    source: Source,
     fired: AtomicBool,
     sink: Mutex<ErrorSink>,
 }
 
 impl ErrorGate {
     fn report(&self, error: &cpal::Error) {
-        if let Some(message) = fatal_stream_message(error) {
+        if let Some(message) = fatal_stream_message(self.source, error) {
             if !self.fired.swap(true, Ordering::SeqCst) {
                 (lock(&self.sink))(message);
             }
@@ -172,16 +213,18 @@ impl ErrorGate {
 }
 
 fn run_capture(
+    source: Source,
     sink: FrameSink,
     on_error: ErrorSink,
     ready: SyncSender<DictationResult<String>>,
     stop: Receiver<()>,
 ) {
     let gate = Arc::new(ErrorGate {
+        source,
         fired: AtomicBool::new(false),
         sink: Mutex::new(on_error),
     });
-    let (stream, pipeline, device_name) = match open(sink, &gate) {
+    let (stream, pipeline, device_name) = match open(source, sink, &gate) {
         Ok(opened) => opened,
         Err(e) => {
             let _ = ready.send(Err(e));
@@ -197,27 +240,36 @@ fn run_capture(
 }
 
 fn open(
+    source: Source,
     sink: FrameSink,
     gate: &Arc<ErrorGate>,
 ) -> DictationResult<(Stream, Arc<Mutex<Pipeline>>, String)> {
-    let host = cpal::default_host();
-    let device = host
-        .default_input_device()
-        .ok_or_else(|| DictationError::Device("No microphone was found".to_string()))?;
+    let device_error = |e: cpal::Error| DictationError::Device(device_error_message(source, &e));
+    let (device, supported) = match source {
+        Source::Microphone => {
+            let device = cpal::default_host()
+                .default_input_device()
+                .ok_or_else(|| DictationError::Device("No microphone was found".to_string()))?;
+            let supported = device.default_input_config().map_err(device_error)?;
+            (device, supported)
+        }
+        Source::System => {
+            let device = system_capture::pick_device()?;
+            let supported = system_capture::stream_config(&device).map_err(device_error)?;
+            (device, supported)
+        }
+    };
     let device_name = device
         .description()
         .map(|d| d.name().to_string())
-        .unwrap_or_else(|_| "Microphone".to_string());
-    let supported = device
-        .default_input_config()
-        .map_err(|e| DictationError::Device(device_error_message(&e)))?;
+        .unwrap_or_else(|_| match source {
+            Source::Microphone => "Microphone".to_string(),
+            Source::System => "System audio".to_string(),
+        });
     let resampler = Resampler::new(supported.sample_rate(), supported.channels())?;
     let pipeline = Arc::new(Mutex::new(Pipeline::new(resampler, sink)));
-    let stream = build_stream(&device, &supported, &pipeline, gate)
-        .map_err(|e| DictationError::Device(device_error_message(&e)))?;
-    stream
-        .play()
-        .map_err(|e| DictationError::Device(device_error_message(&e)))?;
+    let stream = build_stream(&device, &supported, &pipeline, gate).map_err(device_error)?;
+    stream.play().map_err(device_error)?;
     Ok((stream, pipeline, device_name))
 }
 
@@ -260,27 +312,32 @@ where
 }
 
 /// Member-readable message for an error while opening the device.
-fn device_error_message(error: &cpal::Error) -> String {
+fn device_error_message(source: Source, error: &cpal::Error) -> String {
+    let noun = source.noun();
     match error.kind() {
-        ErrorKind::DeviceNotAvailable | ErrorKind::HostUnavailable => {
-            "No microphone was found".to_string()
-        }
-        ErrorKind::PermissionDenied => "Microphone access was denied".to_string(),
-        ErrorKind::DeviceBusy => "The microphone is in use by another application".to_string(),
-        ErrorKind::UnsupportedConfig => "The microphone format is not supported".to_string(),
-        _ => format!("The microphone failed: {error}"),
+        ErrorKind::DeviceNotAvailable | ErrorKind::HostUnavailable => match source {
+            Source::Microphone => "No microphone was found".to_string(),
+            Source::System => "No system audio output was found".to_string(),
+        },
+        ErrorKind::PermissionDenied => match source {
+            Source::Microphone => "Microphone access was denied".to_string(),
+            Source::System => "System audio access was denied".to_string(),
+        },
+        ErrorKind::DeviceBusy => format!("The {noun} is in use by another application"),
+        ErrorKind::UnsupportedConfig => format!("The {noun} format is not supported"),
+        _ => format!("The {noun} failed: {error}"),
     }
 }
 
 /// The message for a stream error that ends the capture, or `None` for a transient glitch
 /// (a buffer over/underrun, a reroute to another device, a refused realtime priority).
-fn fatal_stream_message(error: &cpal::Error) -> Option<String> {
+fn fatal_stream_message(source: Source, error: &cpal::Error) -> Option<String> {
     match error.kind() {
         ErrorKind::Xrun | ErrorKind::DeviceChanged | ErrorKind::RealtimeDenied => None,
         ErrorKind::DeviceNotAvailable | ErrorKind::HostUnavailable => {
-            Some("The microphone was disconnected".to_string())
+            Some(format!("The {} was disconnected", source.noun()))
         }
-        _ => Some(device_error_message(error)),
+        _ => Some(device_error_message(source, error)),
     }
 }
 
@@ -428,13 +485,16 @@ mod tests {
             ErrorKind::DeviceChanged,
             ErrorKind::RealtimeDenied,
         ] {
-            assert_eq!(fatal_stream_message(&cpal::Error::new(kind)), None);
+            assert_eq!(
+                fatal_stream_message(Source::Microphone, &cpal::Error::new(kind)),
+                None
+            );
         }
     }
 
     #[test]
     fn fatal_stream_errors_get_member_readable_messages() {
-        let msg = |kind| fatal_stream_message(&cpal::Error::new(kind)).unwrap();
+        let msg = |kind| fatal_stream_message(Source::Microphone, &cpal::Error::new(kind)).unwrap();
         assert_eq!(
             msg(ErrorKind::DeviceNotAvailable),
             "The microphone was disconnected"
@@ -448,7 +508,7 @@ mod tests {
 
     #[test]
     fn open_errors_map_to_short_messages() {
-        let msg = |kind| device_error_message(&cpal::Error::new(kind));
+        let msg = |kind| device_error_message(Source::Microphone, &cpal::Error::new(kind));
         assert_eq!(msg(ErrorKind::HostUnavailable), "No microphone was found");
         assert_eq!(
             msg(ErrorKind::PermissionDenied),
@@ -466,6 +526,7 @@ mod tests {
         let seen: Arc<Mutex<Vec<String>>> = Arc::default();
         let s = Arc::clone(&seen);
         let gate = ErrorGate {
+            source: Source::Microphone,
             fired: AtomicBool::new(false),
             sink: Mutex::new(Box::new(move |m| lock(&s).push(m))),
         };
@@ -474,6 +535,63 @@ mod tests {
         gate.report(&cpal::Error::new(ErrorKind::DeviceNotAvailable));
         gate.report(&cpal::Error::new(ErrorKind::BackendError));
         assert_eq!(lock(&seen).len(), 1);
+    }
+
+    #[test]
+    fn system_audio_errors_name_the_system_audio_not_the_microphone() {
+        let fatal = |kind| fatal_stream_message(Source::System, &cpal::Error::new(kind)).unwrap();
+        assert_eq!(
+            fatal(ErrorKind::DeviceNotAvailable),
+            "The system audio was disconnected"
+        );
+        let open = |kind| device_error_message(Source::System, &cpal::Error::new(kind));
+        assert_eq!(
+            open(ErrorKind::HostUnavailable),
+            "No system audio output was found"
+        );
+        assert_eq!(
+            open(ErrorKind::PermissionDenied),
+            "System audio access was denied"
+        );
+        assert_eq!(
+            open(ErrorKind::UnsupportedConfig),
+            "The system audio format is not supported"
+        );
+        assert!(open(ErrorKind::Other).starts_with("The system audio failed: "));
+        assert_eq!(
+            fatal_stream_message(Source::System, &cpal::Error::new(ErrorKind::Xrun)),
+            None
+        );
+    }
+
+    #[test]
+    fn the_system_backend_is_a_different_source_from_the_default_one() {
+        assert_eq!(CpalBackend::new().source, Source::Microphone);
+        assert_eq!(CpalBackend::system().source, Source::System);
+        assert_ne!(
+            Source::Microphone.thread_name(),
+            Source::System.thread_name()
+        );
+    }
+
+    /// Needs a running sound server with something playing; run by hand:
+    /// `cargo test --lib real_system_audio -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "captures the real system audio of this machine"]
+    fn real_system_audio_capture_delivers_frames() {
+        let received: Arc<Mutex<usize>> = Arc::default();
+        let r = Arc::clone(&received);
+        let sink: FrameSink = Box::new(move |frames| *lock(&r) += frames.len());
+        let handle = CpalBackend::system()
+            .start(sink, Box::new(|message| panic!("capture died: {message}")))
+            .expect("system audio capture starts");
+        println!("capturing {}", handle.device_name());
+        std::thread::sleep(Duration::from_secs(2));
+        drop(handle);
+        assert!(
+            *lock(&received) > 16_000,
+            "about two seconds of 16 kHz audio"
+        );
     }
 
     #[test]

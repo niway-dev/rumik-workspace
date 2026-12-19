@@ -1,8 +1,13 @@
-//! A mono Ogg Opus writer (RFC 7845) fed with 16 kHz `f32` samples.
+//! A mono or stereo Ogg Opus writer (RFC 7845) fed with 16 kHz `f32` samples.
 //!
 //! Layout: the `OpusHead` page, the `OpusTags` page, then audio pages of at most
 //! [`PACKETS_PER_PAGE`] packets (1 s), so a crash loses at most about a second. The last page
 //! carries the end-of-stream flag.
+//!
+//! Stereo input is interleaved (L, R, L, R...). A "frame" below is one sample per channel, so a
+//! 20 ms packet is 320 frames: 320 values in mono, 640 in stereo. Every count the writer reports
+//! (granules, `pre_skip` padding, [`WriterStats::samples`]) is in frames. A trailing value that
+//! is only half a frame waits for the next call and is dropped by `finish_into`.
 //!
 //! Timing: every packet holds one 20 ms frame (320 samples at 16 kHz). Granule positions count
 //! 48 kHz samples, as the RFC requires whatever the input rate was. The encoder delays the audio
@@ -29,15 +34,49 @@ const GRANULE_PER_FRAME: u64 = 960;
 const GRANULE_PER_SAMPLE: u64 = 3;
 /// 50 packets of 20 ms: the longest an unflushed page can hold.
 const PACKETS_PER_PAGE: usize = 50;
-const BITRATE_BPS: i32 = 32_000;
-/// Far above what 32 kbps VBR ever emits for 20 ms.
+const MONO_BITRATE_BPS: i32 = 32_000;
+const STEREO_BITRATE_BPS: i32 = 48_000;
+/// Far above what 48 kbps VBR ever emits for 20 ms.
 const MAX_PACKET_BYTES: usize = 4_000;
 const VENDOR: &str = "rumik";
+
+/// How many channels a recording has. Stereo input is interleaved: L, R, L, R...
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum AudioChannels {
+    #[default]
+    Mono,
+    /// Meeting mode: the microphone on the left, the system audio on the right.
+    Stereo,
+}
+
+impl AudioChannels {
+    /// Values per sample-frame.
+    pub fn count(self) -> usize {
+        match self {
+            Self::Mono => 1,
+            Self::Stereo => 2,
+        }
+    }
+
+    fn opus(self) -> Channels {
+        match self {
+            Self::Mono => Channels::Mono,
+            Self::Stereo => Channels::Stereo,
+        }
+    }
+
+    fn bitrate_bps(self) -> i32 {
+        match self {
+            Self::Mono => MONO_BITRATE_BPS,
+            Self::Stereo => STEREO_BITRATE_BPS,
+        }
+    }
+}
 
 /// What a finished stream holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WriterStats {
-    /// Input samples written (padding excluded).
+    /// Input sample-frames written, per channel (padding excluded).
     pub samples: u64,
     pub duration_ms: u64,
     /// Bytes handed to the underlying writer, headers and end-of-stream page included.
@@ -66,15 +105,17 @@ pub struct OggOpusWriter<W: Write> {
     out: PacketWriter<'static, CountingWriter<W>>,
     encoder: Encoder,
     serial: u32,
+    channels: AudioChannels,
     /// The encoder lookahead scaled to 48 kHz, as announced in `OpusHead`.
     pre_skip: u16,
-    /// The partial frame waiting for its remaining samples.
+    /// The partial frame waiting for its remaining values (interleaved when stereo).
     frame: Vec<f32>,
     /// The newest encoded packet. It is written when the next one arrives (or as the final,
     /// end-of-stream packet), because the last packet of a stream must say so.
     pending: Option<Vec<u8>>,
     packets_in_page: usize,
     encoded_frames: u64,
+    /// Whole sample-frames accepted so far.
     samples: u64,
 }
 
@@ -83,22 +124,29 @@ fn opus_error(error: opus::Error) -> DictationError {
 }
 
 /// A random-per-file serial number, with no `rand` dependency.
-fn random_serial() -> u32 {
+pub fn random_serial() -> u32 {
     RandomState::new().build_hasher().finish() as u32
 }
 
 impl<W: Write> OggOpusWriter<W> {
-    /// Starts a stream with a random serial number and writes both header pages.
+    /// Starts a mono stream with a random serial number and writes both header pages.
+    #[cfg(test)]
     pub fn new(out: W) -> DictationResult<Self> {
         Self::with_serial(out, random_serial())
     }
 
     /// Like [`Self::new`] with a fixed serial number, for tests.
+    #[cfg(test)]
     pub fn with_serial(out: W, serial: u32) -> DictationResult<Self> {
+        Self::with_channels(out, serial, AudioChannels::Mono)
+    }
+
+    /// Starts a stream with the given serial number and channel layout.
+    pub fn with_channels(out: W, serial: u32, channels: AudioChannels) -> DictationResult<Self> {
         let mut encoder =
-            Encoder::new(SAMPLE_RATE, Channels::Mono, Application::Voip).map_err(opus_error)?;
+            Encoder::new(SAMPLE_RATE, channels.opus(), Application::Voip).map_err(opus_error)?;
         encoder
-            .set_bitrate(Bitrate::Bits(BITRATE_BPS))
+            .set_bitrate(Bitrate::Bits(channels.bitrate_bps()))
             .map_err(opus_error)?;
         encoder.set_vbr(true).map_err(opus_error)?;
         let lookahead = encoder.get_lookahead().map_err(opus_error)?;
@@ -112,8 +160,9 @@ impl<W: Write> OggOpusWriter<W> {
             }),
             encoder,
             serial,
+            channels,
             pre_skip,
-            frame: Vec::with_capacity(FRAME_SAMPLES),
+            frame: Vec::with_capacity(FRAME_SAMPLES * channels.count()),
             pending: None,
             packets_in_page: 0,
             encoded_frames: 0,
@@ -127,7 +176,7 @@ impl<W: Write> OggOpusWriter<W> {
         let mut head = Vec::with_capacity(19);
         head.extend_from_slice(b"OpusHead");
         head.push(1); // version
-        head.push(1); // channels
+        head.push(self.channels.count() as u8);
         head.extend_from_slice(&self.pre_skip.to_le_bytes());
         head.extend_from_slice(&SAMPLE_RATE.to_le_bytes());
         head.extend_from_slice(&0i16.to_le_bytes()); // output gain
@@ -147,17 +196,22 @@ impl<W: Write> OggOpusWriter<W> {
         Ok(())
     }
 
-    /// Adds samples; every full 20 ms frame is encoded and written as soon as it is complete.
-    /// Non-finite samples count as silence and the rest is clamped to the nominal range.
+    /// Adds samples (interleaved when stereo); every full 20 ms frame is encoded and written as
+    /// soon as it is complete. Non-finite samples count as silence and the rest is clamped to the
+    /// nominal range. A trailing half frame stays pending until the next call.
     pub fn write(&mut self, samples: &[f32]) -> DictationResult<()> {
-        self.samples += samples.len() as u64;
+        let channels = self.channels.count();
+        let packet_values = FRAME_SAMPLES * channels;
+        // The buffer holds `leftover` values of a frame the previous call left half done.
+        let leftover = self.frame.len() % channels;
+        self.samples += ((leftover + samples.len()) / channels) as u64;
         let mut rest = samples;
         while !rest.is_empty() {
-            let take = (FRAME_SAMPLES - self.frame.len()).min(rest.len());
+            let take = (packet_values - self.frame.len()).min(rest.len());
             self.frame
                 .extend(rest[..take].iter().copied().map(sanitize));
             rest = &rest[take..];
-            if self.frame.len() == FRAME_SAMPLES {
+            if self.frame.len() == packet_values {
                 self.encode_frame()?;
             }
         }
@@ -204,15 +258,19 @@ impl<W: Write> OggOpusWriter<W> {
         let lookahead = u64::from(self.pre_skip) / GRANULE_PER_SAMPLE;
         // Frames needed for every input sample plus the encoder delay to come out: at least one,
         // so an empty recording still ends in a packet that carries the end-of-stream flag.
+        // A trailing half frame (a lone left value) is not audio: drop it.
+        self.frame
+            .truncate(self.frame.len() / self.channels.count() * self.channels.count());
+        let packet_values = FRAME_SAMPLES * self.channels.count();
         let needed = (self.samples + lookahead)
             .div_ceil(FRAME_SAMPLES as u64)
             .max(1);
         if !self.frame.is_empty() {
-            self.frame.resize(FRAME_SAMPLES, 0.0);
+            self.frame.resize(packet_values, 0.0);
             self.encode_frame()?;
         }
         while self.encoded_frames < needed {
-            self.frame.resize(FRAME_SAMPLES, 0.0);
+            self.frame.resize(packet_values, 0.0);
             self.encode_frame()?;
         }
         let last = self.pending.take().ok_or_else(|| {

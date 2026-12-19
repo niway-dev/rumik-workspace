@@ -4,5 +4,7 @@
 <dict>
   <key>NSMicrophoneUsageDescription</key>
   <string>Rumik uses the microphone only when you start dictation in a note. Audio is transcribed on this device.</string>
+  <key>NSAudioCaptureUsageDescription</key>
+  <string>Rumik records the sound this computer plays only while a meeting is being transcribed, after you turned meeting mode on. Audio is transcribed on this device.</string>
 </dict>
 </plist>
