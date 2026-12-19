@@ -124,6 +124,8 @@ const UPDATE_FIELDS: Record<string, FieldSpec> = {
   startDate: { type: "string", nullable: true },
   dueDate: { type: "string", nullable: true },
   specDocId: { type: "string", nullable: true },
+  // A draft moves an issue into or out of a sprint; creating one inside a sprint is not offered.
+  sprintId: { type: "string", nullable: true },
 };
 
 // A doc op's `contentJson` is the whole ProseMirror document as JSON text (never a nested object:

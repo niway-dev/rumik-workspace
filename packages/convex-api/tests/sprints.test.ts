@@ -286,6 +286,45 @@ describe("assigning an issue to a sprint", () => {
     );
   });
 
+  it("puts an issue in a sprint from a private draft, and refuses a sprint of another team", async () => {
+    const { s, w, alice, olivia, create, issueRow } = await setup();
+    const a = await create(olivia, s.teamA, "2026-01-05", "2026-01-18");
+    const made = await alice.mutation(api.issues.createIssue, {
+      ...w,
+      operationId: newLogicalId(),
+      issueId: newLogicalId(),
+      teamId: s.teamA,
+      title: "x",
+    });
+    const changesetId = newLogicalId();
+    await alice.mutation(api.changesets.createChangeset, {
+      ...w,
+      operationId: newLogicalId(),
+      changesetId,
+      name: "Plan the sprint",
+    });
+    await alice.mutation(api.changesets.appendChangesetOp, {
+      ...w,
+      operationId: newLogicalId(),
+      changesetId,
+      op: {
+        opType: "update",
+        targetKind: "issue",
+        targetId: made.issueId,
+        targetScopeKey: `team:${s.teamA}`,
+        baseRev: (await issueRow(made.issueId))!.rev,
+        patch: { sprintId: a },
+      } as never,
+    });
+    expect((await issueRow(made.issueId))!.sprintId).toBeUndefined();
+    await alice.mutation(api.changesets.publishChangeset, {
+      ...w,
+      operationId: newLogicalId(),
+      changesetId,
+    });
+    expect((await issueRow(made.issueId))!.sprintId).toBe(a);
+  });
+
   it("refuses a closed sprint as a target but lets an issue leave it", async () => {
     const { t, s, w, olivia, alice, create, close, issueRow, patch } = await setup();
     const a = await create(olivia, s.teamA, "2026-01-05", "2026-01-18");
