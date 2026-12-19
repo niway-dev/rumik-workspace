@@ -84,6 +84,10 @@ Rules that hold on this branch today.
 Partially built or not built yet. Each names the layer of the design that completes it, and that
 layer rewrites the bullet in place into an invariant with a real _Enforced by:_.
 
+- **An agent handoff is copy-only:** Rumik prepares text (a key, a `rumik` command, an optional local file
+  path) for the member to paste into their own agent and never spawns a tool-enabled CLI. The only process
+  the app starts for AI is the sandboxed `ade_run_task` (no tools, no shell, no network of its own, time and
+  size limits). Reopen when a spawned agent can be confined without trusting its own flags.
 - **Open formats and bring-your-own AI:** context is not trapped behind a cloud API. Documents
   mirror to `.md` files with YAML frontmatter, changesets and playbooks are `.json`, and the CLI
   and MCP expose the same contract, so any AI or script works. _Built:_ `@rumik/markdown` round

@@ -182,6 +182,12 @@ export type NewIssueImageUploads = {
   offline: boolean;
 };
 
+export type NewIssueInitialValues = {
+  title?: string;
+  description?: unknown;
+  priority?: Priority;
+};
+
 export type NewIssueDialogProps = {
   open: boolean;
   onOpenChange(open: boolean): void;
@@ -214,6 +220,11 @@ export type NewIssueDialogProps = {
    * there are no uploads: the attach button is then hidden.
    */
   imageUploads?: NewIssueImageUploads;
+  /**
+   * What the first issue opens with, for a caller that already has one: a title, a description (a
+   * ProseMirror `doc`) and a priority. Only the first issue of an open: Create more starts blank.
+   */
+  initialValues?: NewIssueInitialValues;
   /** What went wrong with the last submit, shown in the dialog; the app that has no toast sets it. */
   error?: string | null;
   /** Resolves when the issue (or the draft op) was saved; the dialog closes or resets then. */
@@ -267,18 +278,22 @@ function NewIssueContent({
   error,
   newId,
   onSubmit,
+  initialValues,
 }: NewIssueDialogProps) {
   const [ids, setIds] = useState(() => ({ operationId: newId(), issueId: newId() }));
-  const [title, setTitle] = useState("");
+  const firstIssueId = useRef(ids.issueId);
+  const [title, setTitle] = useState(initialValues?.title ?? "");
   const [statusId, setStatusId] = useState(initialStatusId);
-  const [priority, setPriority] = useState<Priority>(0);
+  const [priority, setPriority] = useState<Priority>(initialValues?.priority ?? 0);
   const [assignee, setAssignee] = useState("");
   const [projectId, setProjectId] = useState("");
   const [labelIds, setLabelIds] = useState<string[]>([]);
   const [asDraft, setAsDraft] = useState(draftMode ?? false);
   const [createMore, setCreateMore] = useState(readCreateMore);
   const [expanded, setExpanded] = useState(false);
-  const [description, setDescription] = useState<string | null>(null);
+  const [description, setDescription] = useState<string | null>(() =>
+    initialValues?.description === undefined ? null : JSON.stringify(initialValues.description),
+  );
   // The description names an uploaded image, and an upload is still running.
   const [hasImage, setHasImage] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -358,6 +373,8 @@ function NewIssueContent({
     // A new issue needs new ids: reusing them would replay the create that just succeeded.
     setIds({ operationId: newId(), issueId: newId() });
     setTitle("");
+    // A priority that came from the caller's prefill must not carry into the blank issue.
+    if (initialValues?.priority !== undefined) setPriority(0);
     setDescription(null);
     setHasImage(false);
     setUploading(false);
@@ -480,6 +497,9 @@ function NewIssueContent({
             <ComposerDescriptionEditor
               key={ids.issueId}
               handleRef={descriptionRef}
+              {...(initialValues?.description !== undefined && ids.issueId === firstIssueId.current
+                ? { initialContent: initialValues.description }
+                : {})}
               {...(images === undefined ? {} : { images })}
               onUploadingChange={setUploading}
               onChange={(content, withImage) => {

@@ -55,6 +55,8 @@ export type ComposerDescriptionEditorProps = {
   /** The accessible name of the field. Default `Description`. */
   ariaLabel?: string;
   handleRef?: Ref<ComposerDescriptionHandle>;
+  /** A ProseMirror `doc` the editor opens with (read once, at mount); blank when left out. */
+  initialContent?: unknown;
 };
 
 /**
@@ -69,6 +71,7 @@ export function ComposerDescriptionEditor({
   onUploadingChange,
   ariaLabel = "Description",
   handleRef,
+  initialContent,
 }: ComposerDescriptionEditorProps) {
   const readingAttributes = useReadingAttributes();
   const onChangeRef = useRef(onChange);
@@ -100,7 +103,7 @@ export function ComposerDescriptionEditor({
     extensions,
     // The editor renders in the browser only; server rendering would mismatch on hydration.
     immediatelyRender: false,
-    content: EMPTY_DOC,
+    content: (initialContent ?? EMPTY_DOC) as typeof EMPTY_DOC,
     editorProps: {
       attributes: { "aria-label": ariaLabel, "aria-multiline": "true", class: "rumik-md" },
     },
