@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { isCapturingShortcut } from "@/lib/shortcut-capture";
 import { useDesktopTabs, type DesktopTabsApi } from "./desktop-tabs-provider";
 import { hideMainWindow, isMac, onCloseTabRequested } from "./native-window";
 import {
@@ -134,13 +135,15 @@ export function useDesktopShortcuts(actions: ShellShortcutActions | null = null)
   useEffect(() => {
     // True when a shell took the press: it has tab state to act on and no dialog is open.
     const closeFromMenu = () => {
+      // Taken and ignored while Settings records a shortcut (`docs/features/notes.md`).
+      if (isCapturingShortcut()) return true;
       if (latest.current.tabs.state === null || isModalOpen(document)) return false;
       closeActiveTab(latest.current);
       return true;
     };
     shellClose = closeFromMenu;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented) return;
+      if (event.defaultPrevented || isCapturingShortcut()) return;
       const shortcut = shortcutFor(event, isMac());
       if (shortcut === null || latest.current.tabs.state === null) return;
       // Claimed even while a dialog is open, and on a held key's repeats: the webview's own
@@ -184,7 +187,13 @@ export function useChromeShortcuts() {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const current = latest.current;
-      if (event.defaultPrevented || current === null || current.tabBarPresent) return;
+      if (
+        event.defaultPrevented ||
+        isCapturingShortcut() ||
+        current === null ||
+        current.tabBarPresent
+      )
+        return;
       if (shortcutFor(event, isMac())?.type !== "settings") return;
       event.preventDefault();
       if (!event.repeat && !isModalOpen(document)) current.toggleSettings();
@@ -193,7 +202,7 @@ export function useChromeShortcuts() {
     chromeListeners += 1;
     const stopListening = onCloseTabRequested(() => {
       const current = latest.current;
-      if (current === null || isModalOpen(document)) return;
+      if (current === null || isModalOpen(document) || isCapturingShortcut()) return;
       if (shellClose?.()) return;
       // A tab bar without a shell to act (not a state the app reaches) is left alone, as before.
       if (current.tabBarPresent) return;

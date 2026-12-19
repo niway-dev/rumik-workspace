@@ -15,6 +15,7 @@ import { ServerSessionProvider } from "../server-session-provider";
 import { ServerSwitcherButton } from "../server-switcher";
 import { useServers } from "../servers-context";
 import type { DeepLinkSource } from "../use-deep-links";
+import { noteActionBus } from "@/features/notes/note-action-bus";
 
 const personal = createServerProfile({
   id: "personal",
@@ -250,6 +251,22 @@ describe("Host-Trust gate for rumik://join", () => {
       expect(fetchImpl).not.toHaveBeenCalled();
     },
   );
+});
+
+describe("rumik://notes links", () => {
+  it("hands a Quick Notes action to the note action bus without contacting the server", async () => {
+    const seen: string[] = [];
+    const stop = noteActionBus.subscribe((action) => seen.push(action));
+    try {
+      const { links, fetchImpl } = setup();
+      await screen.findByTestId("active");
+      await links.emit("rumik://notes/new");
+      expect(seen).toEqual(["new"]);
+      expect(fetchImpl).not.toHaveBeenCalled();
+    } finally {
+      stop();
+    }
+  });
 });
 
 describe("browser sign-in callback", () => {

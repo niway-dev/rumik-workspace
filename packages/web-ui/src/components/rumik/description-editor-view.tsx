@@ -260,6 +260,9 @@ export type DescriptionEditorHandle = {
   isDirty(): boolean;
   /** The typed text as plain text, paragraphs on separate lines. For a host that cannot save it. */
   getText(): string;
+  /** Puts the caret at the end of the text, so a note opened to capture an idea takes typing at once. */
+  /** Puts the caret at the end; false while the editor does not exist yet (it mounts after first paint). */
+  focus(): boolean;
   flush(): Promise<DescriptionFlushResult>;
 };
 
@@ -826,6 +829,12 @@ export function DescriptionEditorView({
     () => ({
       isDirty: () => isDirtyRef.current(),
       getText: () => editorRef.current?.getText({ blockSeparator: "\n" }) ?? "",
+      focus: () => {
+        const editor = editorRef.current;
+        if (!editor) return false;
+        editor.commands.focus("end");
+        return true;
+      },
       flush: () => flushRef.current(),
       revealHeading: (index) => revealRef.current(index),
     }),

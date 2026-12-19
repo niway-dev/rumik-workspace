@@ -1,3 +1,4 @@
+import { setCapturingShortcut } from "@/lib/shortcut-capture";
 import { act, fireEvent, screen } from "@testing-library/react";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { installFakeApi } from "@/test/fake-api";
@@ -250,6 +251,19 @@ describe("macOS Cmd+W comes from the native menu, not the keydown", () => {
     expect(native.closeListeners.size).toBe(1);
     act(() => native.closeListeners.forEach((listener) => listener()));
     expect(tabIds(shell)).toEqual(["b"]);
+  });
+
+  it("does nothing on CloseTabRequested while Settings records a shortcut", async () => {
+    native.mac = true;
+    const shell = await ready([{ id: "b", at: place("t2") }]);
+    setCapturingShortcut(true);
+    try {
+      act(() => native.closeListeners.forEach((listener) => listener()));
+      expect(tabIds(shell)).toHaveLength(2);
+      expect(native.hide).not.toHaveBeenCalled();
+    } finally {
+      setCapturingShortcut(false);
+    }
   });
 
   it("hides the last tab to the tray on CloseTabRequested", async () => {

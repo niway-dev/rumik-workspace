@@ -13,6 +13,10 @@ import { assertValidServerProfileId, type ServerProfile } from "./server-profile
  *   ever produces a message, never a session.
  * - `rumik://join?server=<https origin>&token=<invite>`: an invite. Never connects by itself: the
  *   member must confirm the exact host first (Host-Trust gate).
+ * - `rumik://notes/new`, `/record`, `/open`: the Quick Notes actions. A global shortcut press and
+ *   the Wayland fallback (`xdg-open rumik://notes/new` bound in the desktop's keyboard settings)
+ *   both arrive as these links. They carry no data and only act on the member's own notes, so
+ *   the worst a stranger's link can do is open the window and start an empty private note.
  */
 
 export const DEEP_LINK_SCHEME = "rumik:";
@@ -20,10 +24,18 @@ export const DEEP_LINK_SCHEME = "rumik:";
 const TOKEN_PATTERN = /^[A-Za-z0-9._~-]{1,512}$/;
 const MAX_LINK_LENGTH = 4096;
 
+/** The Quick Notes actions a `rumik://notes/<action>` link names. */
+export const NOTE_ACTIONS = ["new", "record", "open"] as const;
+export type NoteAction = (typeof NOTE_ACTIONS)[number];
+
+export const isNoteAction = (value: string): value is NoteAction =>
+  (NOTE_ACTIONS as readonly string[]).includes(value);
+
 export type DeepLink =
   | { kind: "auth-callback"; profileId: string; ott: string; state: string }
   | { kind: "auth-error"; profileId: string; state: string; code: string }
-  | { kind: "join"; serverOrigin: string; inviteToken: string };
+  | { kind: "join"; serverOrigin: string; inviteToken: string }
+  | { kind: "notes"; action: NoteAction };
 
 export type DeepLinkParseResult = { ok: true; link: DeepLink } | { ok: false; reason: string };
 
@@ -125,6 +137,11 @@ export function parseDeepLink(raw: string): DeepLinkParseResult {
     const origin = parseServerOrigin(server);
     if (!origin.ok) return fail(origin.reason);
     return { ok: true, link: { kind: "join", serverOrigin: origin.origin, inviteToken: token } };
+  }
+
+  if (url.hostname === "notes" && url.search === "") {
+    const action = url.pathname.startsWith("/") ? url.pathname.slice(1) : url.pathname;
+    if (isNoteAction(action)) return { ok: true, link: { kind: "notes", action } };
   }
 
   return fail("Unsupported link.");
