@@ -69,6 +69,11 @@ export const FUNCTION_CLASSES: Record<string, FunctionClass> = {
   "views:archiveView": "governance",
   "views:moveView": "governance",
   "memberPrefs:updateMemberPrefs": "governance",
+  // A team's sprints are its lead's or an admin's to plan and close; an agent never governs them.
+  "sprints:createSprint": "governance",
+  "sprints:updateSprint": "governance",
+  "sprints:archiveSprint": "governance",
+  "sprints:closeSprint": "governance",
   // GitHub setup state: what the Settings screen shows, never a secret; an agent is refused first.
   "github:getSetupStatus": "governance",
   // Layer 9b.2: the App setup, the installation, repository links and a member's GitHub identity
@@ -187,6 +192,10 @@ export const FUNCTION_CLASSES: Record<string, FunctionClass> = {
   "model/views:archiveView": "governance",
   "model/views:moveView": "governance",
   "model/memberPrefs:updateMemberPrefs": "governance",
+  "model/sprints:createSprint": "governance",
+  "model/sprints:updateSprint": "governance",
+  "model/sprints:archiveSprint": "governance",
+  "model/sprints:authorizeCloseSprint": "governance",
   "model/github:getSetupStatus": "governance",
   "model/github:startManifestSetup": "governance",
   "model/github:startInstallation": "governance",
@@ -308,6 +317,8 @@ export const FUNCTION_CLASSES: Record<string, FunctionClass> = {
   "model/defaultStatuses:mintDefaultStatusIds": "content",
   "model/teams:createTeamRows": "content",
   "model/teams:loadTeam": "content",
+  "model/sprints:loadSprint": "content",
+  "model/sprintRollover:runRolloverStep": "content",
   "model/teams:findTeamMember": "content",
   "model/teams:bumpMember": "content",
   "model/teams:writeTeamMember": "content",

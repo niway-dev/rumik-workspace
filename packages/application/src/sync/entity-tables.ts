@@ -12,6 +12,7 @@ export const ENTITY_TABLES: Record<string, string> = {
   status: "statuses",
   label: "labels",
   project: "projects",
+  sprint: "sprints",
   issue: "issues",
   changeset: "changesets",
   issueLease: "issueLeases",

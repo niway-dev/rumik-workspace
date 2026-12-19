@@ -44,4 +44,13 @@ crons.daily(
   {},
 );
 
+// Sprint rollover (Layer 6): a sprint ends at midnight in its team's zone, which differs by team, so
+// the job runs every hour and checks each due sprint against its own zone.
+crons.hourly(
+  "sprints: close sprints whose last day has passed",
+  { minuteUTC: 5 },
+  internal.sprints.closeDueSprints,
+  {},
+);
+
 export default crons;

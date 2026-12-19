@@ -10,6 +10,7 @@ export const ROOT_KINDS = {
   status: { table: "statuses" },
   label: { table: "labels" },
   project: { table: "projects" },
+  sprint: { table: "sprints" }, // `team:` scope; the server numbers it and checks overlap
   issue: { table: "issues" },
   changeset: { table: "changesets" }, // changesetOps ride as entityKind "changesetOp"
   issueLease: { table: "issueLeases" }, // sibling of its issue, in the issue's team scope
@@ -41,6 +42,7 @@ export const BOOTSTRAP_TABLES = {
     "statuses",
     "labels",
     "projects",
+    "sprints",
     "issues",
     "issueLeases",
     "views",

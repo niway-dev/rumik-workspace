@@ -764,6 +764,7 @@ describe("agent wrappers", () => {
           "db",
           "docRoot",
           "issueScope",
+          "sprintHasIssues",
           "storageFile",
           "storageReferenced",
         ],

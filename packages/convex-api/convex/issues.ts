@@ -41,6 +41,7 @@ export const updateIssue = guardedMutation({
       labelIds: v.optional(v.array(v.string())),
       assigneeMemberId: nullableString,
       projectId: nullableString,
+      sprintId: nullableString,
       parentIssueId: nullableString,
       estimate: nullableNumber,
       startDate: nullableString,
