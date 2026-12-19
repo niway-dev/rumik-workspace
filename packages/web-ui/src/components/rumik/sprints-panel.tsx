@@ -360,7 +360,6 @@ function SprintForm(props: {
   const [startsOn, setStartsOn] = useState(initial.startsOn);
   const [endsOn, setEndsOn] = useState(initial.endsOn);
   const valid = startsOn !== "" && endsOn !== "" && startsOn <= endsOn;
-  // The create form and a row's edit form can be open together, so each form owns its ids.
   const idPrefix = useId();
   const ids = {
     name: `${idPrefix}-name`,
