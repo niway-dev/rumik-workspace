@@ -31,6 +31,8 @@ import type { IssueLeaseView } from "@rumik/sync-react";
 import {
   ActiveFilterChips,
   Button,
+  CoachCode,
+  CoachMark,
   DisplayMenu,
   DraftBar,
   DraftsToggle,
@@ -57,6 +59,7 @@ import { Board } from "@/components/issues/board";
 import { IssueList } from "@/components/issues/list";
 import { SearchResults, useIssueSearch, type SearchResult } from "@/components/issues/issue-search";
 import { PeekDrawer } from "@/components/issues/peek-drawer";
+import { useBoardTips } from "@/components/home/getting-started";
 import { useWebCreatableProjectAndLabel } from "@/components/issues/use-creatable-project-label";
 import { Notice } from "@/components/page";
 import { useOpenDraft } from "@/hooks/use-draft";
@@ -154,6 +157,9 @@ type Writes = {
 
 const styles = stylex.create({
   scroll: { flex: "1 1 0", minHeight: 0, minWidth: 0, overflow: "auto" },
+  tipAnchor: { display: "inline-flex", position: "relative" },
+  // Zero height, so the board does not move; sticky, so the tip stays put while the board scrolls.
+  tipLayer: { height: 0, left: 0, position: "sticky", top: 0, zIndex: 5 },
   // The `/` hint sits after the input on the same line, not under it.
   search: { alignItems: "center", display: "flex", flex: "0 1 180px", minWidth: 0, width: "180px" },
   searchInput: { minWidth: 0, width: "100%" },
@@ -357,8 +363,18 @@ function ReplicaTeam(props: TeamIssuesProps) {
     onSelect: (view) => props.onSearchChange({ view }),
   });
 
+  const tips = useBoardTips();
+
   return (
-    <TeamIssuesView {...props} data={data} writes={writes} readOnly={false} warm views={views} />
+    <TeamIssuesView
+      {...props}
+      data={data}
+      writes={writes}
+      readOnly={false}
+      warm
+      views={views}
+      tips={tips}
+    />
   );
 }
 
@@ -464,6 +480,7 @@ function TeamIssuesView({
   readOnly,
   warm,
   views,
+  tips,
 }: TeamIssuesProps & {
   data: TeamData;
   writes: Writes | null;
@@ -471,6 +488,8 @@ function TeamIssuesView({
   warm: boolean;
   /** `null` for the admin's read-only live view: no switcher, no filter bar. */
   views: TeamViewsState | null;
+  /** The first-run board tips; only the member's own replica view shows them. */
+  tips?: { active: boolean; dismiss: () => void };
 }) {
   const { teamId } = team;
   const draft = useOpenDraft(workspaceId);
@@ -484,6 +503,7 @@ function TeamIssuesView({
   const [query, setQuery] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
   const searching = query.trim() !== "";
+  const [tipStep, setTipStep] = useState<1 | 2>(1);
   const results = useIssueSearch(query);
 
   const ops = draft.changeset?.ops ?? [];
@@ -933,6 +953,18 @@ function TeamIssuesView({
   if (peekProps !== null && peekProps.issue != null) lastPeekRef.current = peekProps;
   const peekToShow = peekProps ?? lastPeekRef.current;
 
+  // Tip 1 points at New issue while the board is empty; tip 2 sits on the first column once there
+  // is an issue (or after Next). Either button that ends them writes `boardTipsDone`.
+  const tipsShown =
+    tips?.active === true &&
+    !readOnly &&
+    !data.loading &&
+    rows.status !== "syncing" &&
+    !searching &&
+    effectiveLayout === "board";
+  const tip = !tipsShown ? null : data.issues.length === 0 && tipStep === 1 ? 1 : 2;
+  const endTips = () => tips?.dismiss();
+
   return (
     <>
       <IssuesScreenLayout>
@@ -951,15 +983,34 @@ function TeamIssuesView({
           actions={
             <>
               {readOnly ? null : <DraftsToggle checked={draftMode} onChange={setDraftMode} />}
-              <Button
-                size="sm"
-                disabled={readOnly || data.loading}
-                title={readOnly ? "Join the team to create issues." : undefined}
-                onClick={() => openNewIssue()}
-              >
-                New issue
-                <span {...stylex.props(styles.hint)}>C</span>
-              </Button>
+              <span {...stylex.props(styles.tipAnchor)}>
+                <Button
+                  size="sm"
+                  disabled={readOnly || data.loading}
+                  title={readOnly ? "Join the team to create issues." : undefined}
+                  onClick={() => openNewIssue()}
+                >
+                  New issue
+                  <span {...stylex.props(styles.hint)}>C</span>
+                </Button>
+                {tip === 1 ? (
+                  <CoachMark
+                    step="Tip 1 of 2"
+                    title="Press C anywhere."
+                    body={
+                      <>
+                        Your first issue becomes <CoachCode>{team.key}-1</CoachCode>. It is created
+                        on this device first, so it works offline.
+                      </>
+                    }
+                    primary="Next"
+                    onPrimary={() => setTipStep(2)}
+                    secondary="Skip tips"
+                    onSecondary={endTips}
+                    placement="top-end"
+                  />
+                ) : null}
+              </span>
             </>
           }
         />
@@ -1024,6 +1075,23 @@ function TeamIssuesView({
           }
         >
           <div {...stylex.props(styles.scroll)}>
+            {tip === 2 ? (
+              <div {...stylex.props(styles.tipLayer)}>
+                <CoachMark
+                  step="Tip 2 of 2"
+                  title="Drag across to move it."
+                  body={
+                    <>
+                      Or open it and press <CoachCode>S</CoachCode> for status. A linked pull
+                      request moves it for you once GitHub is connected.
+                    </>
+                  }
+                  primary="Got it"
+                  onPrimary={endTips}
+                  placement="start"
+                />
+              </div>
+            ) : null}
             {searching ? (
               <SearchResults results={results} onOpen={openResult} />
             ) : data.loading ? (

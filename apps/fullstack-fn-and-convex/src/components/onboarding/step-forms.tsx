@@ -936,6 +936,17 @@ function GithubForm({ draft, created }: StepFormProps) {
 }
 
 function KeysForm({ draft, onShortcut }: StepFormProps) {
+  return <KeysPractice learned={draft.learned} onShortcut={onShortcut} />;
+}
+
+/** The four shortcuts and the practice pad: the Keys step, and the Practice dialog on Home. */
+export function KeysPractice({
+  learned: learnedIds,
+  onShortcut,
+}: {
+  learned: readonly ShortcutId[];
+  onShortcut: (id: ShortcutId) => void;
+}) {
   const previous = useRef<string | null>(null);
   const onPractice = (event: KeyboardEvent<HTMLButtonElement>) => {
     // Enter and Space still press the pad; Tab still leaves it.
@@ -951,7 +962,7 @@ function KeysForm({ draft, onShortcut }: StepFormProps) {
     <>
       <div {...stylex.props(ui.field)}>
         {SHORTCUTS.map((shortcut) => {
-          const learned = draft.learned.includes(shortcut.id);
+          const learned = learnedIds.includes(shortcut.id);
           return (
             <button
               key={shortcut.id}
@@ -976,7 +987,7 @@ function KeysForm({ draft, onShortcut }: StepFormProps) {
       <button type="button" onKeyDown={onPractice} {...stylex.props(styles.pad)}>
         <span {...stylex.props(styles.strong)}>Practice pad</span>
         <span aria-live="polite">
-          Click here, then press the keys. {draft.learned.length} of {SHORTCUTS.length} learned.
+          Click here, then press the keys. {learnedIds.length} of {SHORTCUTS.length} learned.
         </span>
       </button>
     </>

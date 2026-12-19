@@ -10,6 +10,7 @@ import {
   type HomeCopy,
   type HomeLinks,
 } from "@rumik/web-ui";
+import { GettingStartedSection } from "@/components/home/getting-started";
 import { formatAgo, useHome, useMinuteNow, type HomeDoc, type HomeIssue } from "@rumik/sync-react";
 
 import { useOpenNewIssue } from "@/components/command-menu/workspace-commands";
@@ -71,7 +72,16 @@ const COPY: HomeCopy = {
 };
 
 /** The workspace Home on the web: Convex data mapped into the shared `HomeView`. */
-export function HomeScreen({ slug, workspaceId }: { slug: string; workspaceId: string }) {
+export function HomeScreen({
+  slug,
+  workspaceId,
+  isAdmin = false,
+}: {
+  slug: string;
+  workspaceId: string;
+  /** An owner or admin (the Getting started card reads pending invitations only for them). */
+  isAdmin?: boolean;
+}) {
   const home = useHome();
   const navigate = useNavigate();
   const details = useQuery(convexQuery(api.workspaces.getWorkspace, { workspaceId }));
@@ -178,6 +188,15 @@ export function HomeScreen({ slug, workspaceId }: { slug: string; workspaceId: s
       onOpenIssue={openIssue}
       onOpenDoc={openDoc}
       onOpenTeam={openTeam}
+      banner={
+        <GettingStartedSection
+          slug={slug}
+          workspaceId={workspaceId}
+          isAdmin={isAdmin}
+          hasIssues={ready === null ? undefined : ready.recent.length > 0}
+          onNewIssue={openNewIssue}
+        />
+      }
     />
   );
 }

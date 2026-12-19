@@ -18,9 +18,11 @@ export const CAPABILITIES = {
  * The workspace's agents from the one guarded query, or `undefined` while it loads or the browser
  * is offline: the pages then say the agents need a connection and render the rest from the replica.
  */
-export function useWorkspaceAgents(workspaceId: string): AgentsSource {
+export function useWorkspaceAgents(workspaceId: string, enabled = true): AgentsSource {
   const online = useOnline();
-  const agents = useQuery(convexQuery(api.agents.listWorkspaceAgents, { workspaceId }));
+  const agents = useQuery(
+    convexQuery(api.agents.listWorkspaceAgents, enabled ? { workspaceId } : "skip"),
+  );
   return online ? agents.data : undefined;
 }
 
