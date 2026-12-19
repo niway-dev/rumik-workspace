@@ -90,7 +90,7 @@ pub trait DictationEvents: Send + Sync {
     fn notice(&self, event: &DictationNotice);
 }
 
-/// A decoded phrase. A `dropped` one was rejected by the confidence gate.
+/// A decoded phrase. A `dropped` one was rejected by the silence or filler gate.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TranscriptOut {
     pub text: String,

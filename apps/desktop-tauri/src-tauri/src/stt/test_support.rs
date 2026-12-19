@@ -288,8 +288,7 @@ impl ProcessInspector for FakeInspector {
 // The stdio link.
 // ---------------------------------------------------------------------------------------------
 
-pub const READY_REPLY: &str =
-    r#"{"lang":"","text":"","tokens":[],"timestamps":[],"ys_log_probs":[]}"#;
+pub const READY_REPLY: &str = r#"{"text":""}"#;
 
 /// One scripted answer of the fake link.
 pub enum Step {

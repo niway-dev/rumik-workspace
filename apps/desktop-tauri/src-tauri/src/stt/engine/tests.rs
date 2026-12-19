@@ -90,7 +90,11 @@ fn engine_delegates_to_the_wire_module() {
     assert!(engine.utterance_frame(&[]).is_err());
     let decoded = engine.parse_reply(r#"{"text":"hi"}"#).unwrap();
     assert_eq!(decoded.text, "hi");
-    assert_eq!(engine.confidence_gate(&decoded), GateOutcome::NoOpinion);
+    assert_eq!(engine.gate(&[0.25; 3_200], &decoded), GateOutcome::Keep);
+    assert!(matches!(
+        engine.silence_gate(&[0.0; 3_200]),
+        GateOutcome::Drop { .. }
+    ));
 }
 
 // ---- the stdio link ----
@@ -159,6 +163,10 @@ fn exchange_writes_the_whole_frame_and_returns_the_reply() {
     let frame = wire::silence_probe_frame();
     feed.send(reply_frame(r#"{"text":"hola"}"#)).unwrap();
     assert_eq!(link.exchange(&frame, LIMIT).unwrap(), r#"{"text":"hola"}"#);
+    // The reply was queued before the call, so the writer thread may still be copying the frame.
+    crate::stt::test_support::wait_for("the frame to be written", || {
+        sink.0.lock().unwrap().len() == frame.len()
+    });
     assert_eq!(*sink.0.lock().unwrap(), frame);
 }
 

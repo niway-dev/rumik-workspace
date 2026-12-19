@@ -49,7 +49,10 @@ pub trait SttEngine: Send + Sync {
     fn readiness_frame(&self) -> Vec<u8>;
     fn utterance_frame(&self, samples: &[f32]) -> SttResult<Vec<u8>>;
     fn parse_reply(&self, reply: &str) -> SttResult<Decoded>;
-    fn confidence_gate(&self, decoded: &Decoded) -> GateOutcome;
+    /// The check before a decode: a silent utterance is dropped without any exchange.
+    fn silence_gate(&self, samples: &[f32]) -> GateOutcome;
+    /// The check after a decode: drops a filler word the model made up over little voice.
+    fn gate(&self, samples: &[f32], decoded: &Decoded) -> GateOutcome;
 }
 
 /// NVIDIA Parakeet TDT models, run by `transcribe-rs` inside the app's own worker process.
@@ -105,8 +108,12 @@ impl SttEngine for ParakeetTdt {
         wire::parse_reply(reply)
     }
 
-    fn confidence_gate(&self, decoded: &Decoded) -> GateOutcome {
-        wire::gate(decoded)
+    fn silence_gate(&self, samples: &[f32]) -> GateOutcome {
+        wire::silence_gate(samples)
+    }
+
+    fn gate(&self, samples: &[f32], decoded: &Decoded) -> GateOutcome {
+        wire::gate(samples, decoded)
     }
 }
 

@@ -121,7 +121,7 @@ pub struct SttStatus {
     pub catalog_problems: Vec<String>,
 }
 
-/// One decoded utterance. A dropped one (low confidence) has empty text.
+/// One decoded utterance. A dropped one (silence or a filler word) has empty text.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Transcript {
     pub text: String,
@@ -885,7 +885,7 @@ impl SttService {
     // ----- decode ---------------------------------------------------------------------------
 
     /// Decodes one utterance of 16 kHz mono samples, starting the sidecar first when it is not
-    /// running (after an idle shutdown, a crash or a failure). A segment the confidence gate
+    /// running (after an idle shutdown, a crash or a failure). A segment the gate
     /// rejects returns empty text with `dropped` set, and is logged without its text.
     ///
     /// A failed exchange kills the sidecar, marks it `failed` and returns the error; the next
@@ -896,6 +896,15 @@ impl SttService {
         let frame = engine
             .utterance_frame(samples)
             .map_err(|error| error.to_string())?;
+        // Silence never reaches the model (it decodes zeros into "Yeah."): no start, no exchange.
+        let silent = engine.silence_gate(samples);
+        if matches!(silent, GateOutcome::Drop { .. }) {
+            (self.on_drop)(&silent);
+            return Ok(Transcript {
+                text: String::new(),
+                dropped: true,
+            });
+        }
         let _one_at_a_time = lock(&self.decode_gate);
         if !self.is_serving(model_id) {
             self.start(model_id)?;
@@ -949,7 +958,7 @@ impl SttService {
         let decoded = engine
             .parse_reply(&reply)
             .map_err(|error| error.to_string())?;
-        let outcome = engine.confidence_gate(&decoded);
+        let outcome = engine.gate(samples, &decoded);
         if matches!(outcome, GateOutcome::Drop { .. }) {
             (self.on_drop)(&outcome);
             return Ok(Transcript {

@@ -18,10 +18,12 @@
 //! - **A reply that is not a JSON object.** Missing fields fall back to defaults, but text that is
 //!   not an object is a protocol error, never an empty transcript. A reply holding `error` is an
 //!   error, never text.
-//! - **Logging a transcript.** [`log_drop`] writes the mean log probability and the text length only;
-//!   what the user said is private.
-//! - **A guess from broken numbers.** A confidence mean built over a non-finite value is meaningless,
-//!   so the gate gives no opinion (the segment is kept) instead of dropping speech on a NaN.
+//! - **Logging a transcript.** [`log_drop`] writes the reason and the text length only; what the
+//!   user said is private.
+//! - **Decoding silence.** `transcribe-rs` exposes no token scores, and the model turns 3 s of zeros
+//!   into "Yeah.". So [`is_silent`] refuses an utterance whose loudest 20 ms frame is quiet before
+//!   any decode, and [`gate`] drops a lone filler word said over less than 500 ms of voice.
+//!   A non-finite sample counts as silence, never as speech.
 
 use std::io::{Read, Write};
 
@@ -33,8 +35,28 @@ use super::{SttError, SttResult};
 /// The only sample rate the sidecar is fed: 16 kHz mono f32.
 pub const SAMPLE_RATE: u32 = 16_000;
 
-/// A segment whose mean token log probability is below this is dropped.
-pub const GATE_THRESHOLD: f64 = -0.3;
+/// The frame length the energy checks use: 20 ms at [`SAMPLE_RATE`], like the segmenter's frames.
+const FRAME_SAMPLES: usize = 320;
+
+/// A 20 ms frame with an RMS at or above this is voiced. Mirrors `start_threshold` in
+/// `dictation/segmenter.rs` (`SegmenterConfig::default`).
+pub const VOICED_RMS: f32 = 0.01;
+
+/// A lone filler word said over less than this much voice is a hallucination.
+const MIN_VOICED_MS: usize = 500;
+
+/// Whole replies that are fillers the model invents over noise (compared after [`normalize`]).
+const FILLERS: &[&str] = &[
+    "yeah",
+    "you",
+    "thank you",
+    "thanks",
+    "uh",
+    "um",
+    "mm",
+    "hmm",
+    "bye",
+];
 
 /// Samples in the readiness probe: 100 ms at [`SAMPLE_RATE`].
 const PROBE_SAMPLES: usize = 1_600;
@@ -167,21 +189,13 @@ pub fn error_reply(message: &str) -> Vec<u8> {
         .into_bytes()
 }
 
-/// What the sidecar answered for one utterance.
+/// What the worker answered for one utterance.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Decoded {
-    pub lang: String,
     pub text: String,
-    pub tokens: Vec<String>,
-    pub timestamps: Vec<f32>,
-    /// Per-token log probabilities; `None` when the server did not send them.
-    pub ys_log_probs: Option<Vec<f64>>,
 }
 
-/// Parse the server's JSON reply.
-///
-/// Missing fields take their defaults. A field of the wrong type is treated as missing, except
-/// that a non-number inside `ys_log_probs` becomes NaN, which voids the confidence mean in [`gate`].
+/// Parse the worker's JSON reply. A missing or non-string `text` is empty text.
 pub fn parse_reply(reply: &str) -> SttResult<Decoded> {
     let value: Value = serde_json::from_str(reply)
         .map_err(|e| SttError::Sidecar(format!("reply is not valid JSON: {e}")))?;
@@ -192,77 +206,88 @@ pub fn parse_reply(reply: &str) -> SttResult<Decoded> {
         let message = message.as_str().unwrap_or("unspecified worker error");
         return Err(SttError::Sidecar(format!("worker error: {message}")));
     }
-    let string = |key: &str| {
-        object
-            .get(key)
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_string()
-    };
-    let tokens = object
-        .get("tokens")
-        .and_then(Value::as_array)
-        .map(|items| {
-            items
-                .iter()
-                .filter_map(|v| v.as_str().map(str::to_string))
-                .collect()
-        })
-        .unwrap_or_default();
-    let timestamps = object
-        .get("timestamps")
-        .and_then(Value::as_array)
-        .map(|items| {
-            items
-                .iter()
-                .filter_map(|v| v.as_f64().map(|n| n as f32))
-                .collect()
-        })
-        .unwrap_or_default();
-    let ys_log_probs = object
-        .get("ys_log_probs")
-        .and_then(Value::as_array)
-        .map(|items| {
-            items
-                .iter()
-                .map(|v| v.as_f64().unwrap_or(f64::NAN))
-                .collect()
-        });
-    Ok(Decoded {
-        lang: string("lang"),
-        text: string("text"),
-        tokens,
-        timestamps,
-        ys_log_probs,
+    let text = object
+        .get("text")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    Ok(Decoded { text })
+}
+
+/// Why a segment was dropped.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DropReason {
+    /// The loudest 20 ms frame is below [`VOICED_RMS`]: nothing was said, no decode was made.
+    Silent,
+    /// The whole reply is a filler word over under 500 ms of voice.
+    Filler,
+}
+
+impl DropReason {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Silent => "silent",
+            Self::Filler => "filler",
+        }
+    }
+}
+
+/// The verdict of the gate for one segment.
+#[derive(Debug, Clone, PartialEq)]
+pub enum GateOutcome {
+    Keep,
+    Drop { reason: DropReason, text_len: usize },
+}
+
+/// RMS of every full or partial 20 ms frame. A frame holding a non-finite sample has a NaN RMS.
+fn frame_rms(samples: &[f32]) -> impl Iterator<Item = f32> + '_ {
+    samples.chunks(FRAME_SAMPLES).map(|frame| {
+        let sum: f32 = frame.iter().map(|s| s * s).sum();
+        (sum / frame.len() as f32).sqrt()
     })
 }
 
-/// The verdict of the confidence gate for one decoded segment.
-#[derive(Debug, Clone, PartialEq)]
-pub enum GateOutcome {
-    /// The mean log probability is at or above [`GATE_THRESHOLD`].
-    Keep,
-    /// There is nothing to judge by (no log probabilities, or a non-finite one): keep the segment.
-    NoOpinion,
-    /// The mean is below [`GATE_THRESHOLD`]: the segment is probably a hallucination.
-    Drop { mean_log_prob: f64, text_len: usize },
+/// Whether a frame counts as voiced; NaN and infinity never do.
+fn voiced(rms: f32) -> bool {
+    rms.is_finite() && rms >= VOICED_RMS
 }
 
-/// Judge a segment by the mean of `ys_log_probs` over all its tokens, punctuation included.
-pub fn gate(decoded: &Decoded) -> GateOutcome {
-    let Some(probs) = decoded.ys_log_probs.as_deref() else {
-        return GateOutcome::NoOpinion;
-    };
-    if probs.is_empty() || probs.iter().any(|p| !p.is_finite()) {
-        return GateOutcome::NoOpinion;
-    }
-    let mean = probs.iter().sum::<f64>() / probs.len() as f64;
-    if !mean.is_finite() {
-        return GateOutcome::NoOpinion;
-    }
-    if mean < GATE_THRESHOLD {
+/// Whether no 20 ms frame of `samples` is voiced (also true for empty input): such an utterance is
+/// never sent to the model.
+pub fn is_silent(samples: &[f32]) -> bool {
+    !frame_rms(samples).any(voiced)
+}
+
+/// Milliseconds of voice: 20 ms for every voiced frame.
+fn voiced_ms(samples: &[f32]) -> usize {
+    frame_rms(samples).filter(|rms| voiced(*rms)).count() * 20
+}
+
+/// Lowercase, with ASCII punctuation and whitespace trimmed from both ends.
+fn normalize(text: &str) -> String {
+    text.trim_matches(|c: char| c.is_ascii_punctuation() || c.is_whitespace())
+        .to_lowercase()
+}
+
+/// The pre-decode check: [`GateOutcome::Drop`] with [`DropReason::Silent`] for a silent utterance.
+pub fn silence_gate(samples: &[f32]) -> GateOutcome {
+    if is_silent(samples) {
         GateOutcome::Drop {
-            mean_log_prob: mean,
+            reason: DropReason::Silent,
+            text_len: 0,
+        }
+    } else {
+        GateOutcome::Keep
+    }
+}
+
+/// The post-decode check: drop a lone filler word said over under 500 ms of voice. Empty text is
+/// kept as empty text (nothing to log, nothing to type).
+pub fn gate(samples: &[f32], decoded: &Decoded) -> GateOutcome {
+    let normalized = normalize(&decoded.text);
+    if FILLERS.contains(&normalized.as_str()) && voiced_ms(samples) < MIN_VOICED_MS {
+        GateOutcome::Drop {
+            reason: DropReason::Filler,
             text_len: decoded.text.chars().count(),
         }
     } else {
@@ -274,30 +299,24 @@ pub fn gate(decoded: &Decoded) -> GateOutcome {
 #[serde(rename_all = "camelCase")]
 struct DropLog {
     reason: &'static str,
-    mean_log_prob: f64,
     text_len: usize,
 }
 
 /// The one log line for a dropped segment. Never contains the text itself.
-pub fn drop_log_line(mean_log_prob: f64, text_len: usize) -> String {
+pub fn drop_log_line(reason: DropReason, text_len: usize) -> String {
     let body = serde_json::to_string(&DropLog {
-        reason: "low_confidence",
-        mean_log_prob,
+        reason: reason.as_str(),
         text_len,
     })
-    // Two plain fields cannot fail to serialize; a non-finite mean becomes `null`.
+    // Two plain fields cannot fail to serialize.
     .unwrap_or_else(|_| String::from("{}"));
     format!("stt: {body}")
 }
 
-/// Write the drop line to stderr when `outcome` is a drop; any other outcome logs nothing.
+/// Write the drop line to stderr when `outcome` is a drop; a keep logs nothing.
 pub fn log_drop(outcome: &GateOutcome) {
-    if let GateOutcome::Drop {
-        mean_log_prob,
-        text_len,
-    } = outcome
-    {
-        eprintln!("{}", drop_log_line(*mean_log_prob, *text_len));
+    if let GateOutcome::Drop { reason, text_len } = outcome {
+        eprintln!("{}", drop_log_line(*reason, *text_len));
     }
 }
 
@@ -306,20 +325,21 @@ mod tests {
     use super::*;
     use sha2::{Digest, Sha256};
 
-    const FIXTURE: &str = r#"{"lang":"","text":" No preguntes qué.","tokens":[" No"," preg","unt","es"," qué","."],"timestamps":[0.32,0.64,0.8,0.96,1.28,1.52],"ys_log_probs":[-0.001044,-0.000284,-0.007458,-0.000125,-0.2,-0.05]}"#;
-
     fn hex(bytes: &[u8]) -> String {
         bytes.iter().map(|b| format!("{b:02x}")).collect()
     }
 
-    fn decoded(probs: Option<Vec<f64>>) -> Decoded {
-        Decoded {
-            lang: String::new(),
-            text: "hello".into(),
-            tokens: vec![],
-            timestamps: vec![],
-            ys_log_probs: probs,
-        }
+    fn decoded(text: &str) -> Decoded {
+        Decoded { text: text.into() }
+    }
+
+    /// `ms` of a loud 0.25 tone-like signal (constant is enough for RMS).
+    fn loud(ms: usize) -> Vec<f32> {
+        vec![0.25; ms * 16]
+    }
+
+    fn quiet(ms: usize) -> Vec<f32> {
+        vec![0.001; ms * 16]
     }
 
     fn golden_signal() -> Vec<f32> {
@@ -422,7 +442,6 @@ mod tests {
     fn replies_round_trip() {
         let d = parse_reply(std::str::from_utf8(&text_reply("hi \"there\"")).unwrap()).unwrap();
         assert_eq!(d.text, "hi \"there\"");
-        assert_eq!(gate(&d), GateOutcome::NoOpinion);
         let err = parse_reply(std::str::from_utf8(&error_reply("boom")).unwrap());
         assert!(matches!(err, Err(SttError::Sidecar(m)) if m.contains("boom")));
     }
@@ -447,33 +466,15 @@ mod tests {
     }
 
     #[test]
-    fn parses_the_full_fixture() {
-        let d = parse_reply(FIXTURE).unwrap();
-        assert_eq!(d.lang, "");
-        assert_eq!(d.text, " No preguntes qué.");
-        assert_eq!(d.tokens, [" No", " preg", "unt", "es", " qué", "."]);
-        assert_eq!(d.timestamps, [0.32, 0.64, 0.8, 0.96, 1.28, 1.52]);
-        assert_eq!(
-            d.ys_log_probs,
-            Some(vec![
-                -0.001044, -0.000284, -0.007458, -0.000125, -0.2, -0.05
-            ])
-        );
-    }
-
-    #[test]
-    fn parses_a_reply_without_log_probs() {
-        let json = r#"{"lang":"es","text":" hola","tokens":[" hola"],"timestamps":[0.1]}"#;
-        let d = parse_reply(json).unwrap();
-        assert_eq!(d.lang, "es");
-        assert_eq!(d.text, " hola");
-        assert_eq!(d.ys_log_probs, None);
+    fn parses_the_text_and_ignores_other_fields() {
+        let d = parse_reply(r#"{"text":" hola","tokens":[" hola"],"lang":"es"}"#).unwrap();
+        assert_eq!(d, decoded(" hola"));
     }
 
     #[test]
     fn missing_fields_take_defaults() {
         let d = parse_reply("{}").unwrap();
-        assert_eq!(d, decoded(None).with_text(""));
+        assert_eq!(d, decoded(""));
     }
 
     #[test]
@@ -487,79 +488,104 @@ mod tests {
     }
 
     #[test]
-    fn a_non_number_log_prob_voids_the_mean() {
-        let d = parse_reply(r#"{"text":"x","ys_log_probs":[-0.1,null,-0.2]}"#).unwrap();
-        assert_eq!(gate(&d), GateOutcome::NoOpinion);
-    }
-
-    #[test]
     fn wrong_typed_fields_are_treated_as_missing() {
-        let d = parse_reply(r#"{"text":1,"tokens":"x","ys_log_probs":"y"}"#).unwrap();
-        assert_eq!(d, decoded(None).with_text(""));
+        let d = parse_reply(r#"{"text":1,"tokens":"x"}"#).unwrap();
+        assert_eq!(d, decoded(""));
     }
 
     #[test]
-    fn gate_has_no_opinion_without_log_probs() {
-        assert_eq!(gate(&decoded(None)), GateOutcome::NoOpinion);
-        assert_eq!(gate(&decoded(Some(vec![]))), GateOutcome::NoOpinion);
+    fn digital_and_near_silence_is_silent() {
+        assert!(is_silent(&[]));
+        assert!(is_silent(&vec![0.0; 48_000]));
+        assert!(is_silent(&quiet(2_000)));
+        assert_eq!(
+            silence_gate(&vec![0.0; 48_000]),
+            GateOutcome::Drop {
+                reason: DropReason::Silent,
+                text_len: 0
+            }
+        );
     }
 
     #[test]
-    fn gate_has_no_opinion_when_a_value_is_not_finite() {
-        for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+    fn non_finite_samples_count_as_silence() {
+        assert!(is_silent(&vec![f32::NAN; 16_000]));
+        assert!(is_silent(&vec![f32::INFINITY; 16_000]));
+        // A NaN frame next to a loud one does not hide the loud one.
+        let mut mixed = vec![f32::NAN; 320];
+        mixed.extend(loud(20));
+        assert!(!is_silent(&mixed));
+        assert_eq!(voiced_ms(&vec![f32::NAN; 16_000]), 0);
+    }
+
+    #[test]
+    fn one_loud_frame_is_not_silent() {
+        let mut samples = vec![0.0; 16_000];
+        samples[8_000..8_320].fill(0.02);
+        assert!(!is_silent(&samples));
+        assert_eq!(silence_gate(&samples), GateOutcome::Keep);
+    }
+
+    #[test]
+    fn a_lone_filler_over_a_short_voice_is_dropped() {
+        for text in [
+            "Yeah.",
+            " you ",
+            "Thank you!",
+            "Thanks.",
+            "uh",
+            "Um,",
+            "mm",
+            "Hmm...",
+            "BYE",
+        ] {
             assert_eq!(
-                gate(&decoded(Some(vec![-1.0, bad, -1.0]))),
-                GateOutcome::NoOpinion
+                gate(&loud(200), &decoded(text)),
+                GateOutcome::Drop {
+                    reason: DropReason::Filler,
+                    text_len: text.chars().count()
+                },
+                "{text:?}"
             );
         }
     }
 
     #[test]
-    fn gate_has_no_opinion_when_the_mean_overflows() {
-        assert_eq!(
-            gate(&decoded(Some(vec![-1.0e308, -1.0e308]))),
-            GateOutcome::NoOpinion
-        );
-    }
-
-    #[test]
-    fn gate_keeps_the_boundary_and_above() {
-        assert_eq!(gate(&decoded(Some(vec![-0.3]))), GateOutcome::Keep);
-        assert_eq!(gate(&decoded(Some(vec![0.0, 0.0, 0.0]))), GateOutcome::Keep);
-        assert_eq!(gate(&decoded(Some(vec![-0.29, -0.31]))), GateOutcome::Keep);
-    }
-
-    #[test]
-    fn gate_drops_below_the_threshold_with_the_mean_and_text_length() {
-        let mut d = decoded(Some(vec![-0.5, -0.1, -0.9]));
-        d.text = "héllo".into();
-        match gate(&d) {
-            GateOutcome::Drop {
-                mean_log_prob,
-                text_len,
-            } => {
-                assert!((mean_log_prob - (-0.5)).abs() < 1e-12);
-                assert_eq!(text_len, 5, "length counts characters, not bytes");
-            }
-            other => panic!("expected a drop, got {other:?}"),
-        }
+    fn the_filler_is_kept_over_a_long_voice_and_the_boundary() {
+        assert_eq!(gate(&loud(1_500), &decoded("Yeah.")), GateOutcome::Keep);
+        assert_eq!(gate(&loud(500), &decoded("Yeah.")), GateOutcome::Keep);
         assert!(matches!(
-            gate(&decoded(Some(vec![-0.3000001]))),
+            gate(&loud(480), &decoded("Yeah.")),
             GateOutcome::Drop { .. }
         ));
     }
 
     #[test]
-    fn gate_averages_punctuation_in_and_keeps_the_fixture() {
-        // Mean of the six fixture values is about -0.0446: clearly kept.
-        assert_eq!(gate(&parse_reply(FIXTURE).unwrap()), GateOutcome::Keep);
+    fn only_voiced_frames_count_toward_the_duration() {
+        // 2 s long, but only 200 ms voiced.
+        let mut samples = quiet(1_800);
+        samples.extend(loud(200));
+        assert!(matches!(
+            gate(&samples, &decoded("Yeah.")),
+            GateOutcome::Drop { .. }
+        ));
+    }
+
+    #[test]
+    fn a_real_sentence_or_a_longer_phrase_is_kept() {
+        assert_eq!(
+            gate(&loud(200), &decoded("The quick brown fox")),
+            GateOutcome::Keep
+        );
+        assert_eq!(gate(&loud(200), &decoded("Yeah, sure")), GateOutcome::Keep);
+        assert_eq!(gate(&loud(200), &decoded("")), GateOutcome::Keep);
     }
 
     #[test]
     fn drop_log_line_is_exact_and_has_no_text() {
         assert_eq!(
-            drop_log_line(-0.5, 12),
-            r#"stt: {"reason":"low_confidence","meanLogProb":-0.5,"textLen":12}"#
+            drop_log_line(DropReason::Filler, 12),
+            r#"stt: {"reason":"filler","textLen":12}"#
         );
     }
 
@@ -567,13 +593,5 @@ mod tests {
     fn log_drop_is_silent_for_other_outcomes() {
         // Nothing to assert on stderr; this guards that the non-drop arms do not panic.
         log_drop(&GateOutcome::Keep);
-        log_drop(&GateOutcome::NoOpinion);
-    }
-
-    impl Decoded {
-        fn with_text(mut self, text: &str) -> Self {
-            self.text = text.into();
-            self
-        }
     }
 }

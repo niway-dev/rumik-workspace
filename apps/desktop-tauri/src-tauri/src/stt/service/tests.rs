@@ -8,18 +8,10 @@ use crate::stt::test_support::{
     wait_for, FakeProc, Fixture, Harness, Options, Step, FIRST_PID, MODEL_ID, READY_REPLY,
     START_TICKS, WHISPER_ID,
 };
+use crate::stt::wire::DropReason;
 
-fn speech(text: &str, log_probs: Option<&[f64]>) -> String {
-    let mut reply = json!({
-        "lang": "en",
-        "text": text,
-        "tokens": ["a", "b"],
-        "timestamps": [0.0, 0.5],
-    });
-    if let Some(probs) = log_probs {
-        reply["ys_log_probs"] = json!(probs);
-    }
-    reply.to_string()
+fn speech(text: &str) -> String {
+    json!({ "text": text }).to_string()
 }
 
 fn engine_of(harness: &Harness) -> EngineState {
@@ -635,9 +627,7 @@ fn ready_turns_into_failed_when_the_child_exits() {
 fn transcribe_starts_the_sidecar_and_returns_the_trimmed_text() {
     let harness = Harness::installed();
     harness.script.reply(READY_REPLY);
-    harness
-        .script
-        .reply(&speech("  hello world \n", Some(&[-0.05, -0.1])));
+    harness.script.reply(&speech("  hello world \n"));
 
     let transcript = harness
         .service
@@ -661,8 +651,8 @@ fn transcribe_starts_the_sidecar_and_returns_the_trimmed_text() {
 fn transcribe_uses_the_running_sidecar_without_starting_another() {
     let harness = Harness::installed();
     harness.start_ready();
-    harness.script.reply(&speech("one", None));
-    harness.script.reply(&speech("two", None));
+    harness.script.reply(&speech("one"));
+    harness.script.reply(&speech("two"));
     assert_eq!(
         harness
             .service
@@ -683,8 +673,7 @@ fn transcribe_uses_the_running_sidecar_without_starting_another() {
     assert_eq!(harness.script.connects(), 1, "the link is reused");
 }
 
-#[test]
-fn a_low_confidence_segment_is_dropped_and_logged() {
+fn recording_harness() -> (Harness, Arc<Mutex<Vec<GateOutcome>>>) {
     let logged = Arc::new(Mutex::new(Vec::new()));
     let sink = Arc::clone(&logged);
     let harness = Harness::with(Options {
@@ -694,28 +683,65 @@ fn a_low_confidence_segment_is_dropped_and_logged() {
         ..Options::default()
     });
     harness.put_model();
+    (harness, logged)
+}
+
+fn dropped() -> Transcript {
+    Transcript {
+        text: String::new(),
+        dropped: true,
+    }
+}
+
+#[test]
+fn digital_silence_is_dropped_without_any_exchange() {
+    let (harness, logged) = recording_harness();
     harness.script.reply(READY_REPLY);
-    harness
-        .script
-        .reply(&speech("thanks for watching", Some(&[-1.0, -2.0])));
+    harness.script.reply(&speech("Yeah."));
 
     let transcript = harness
         .service
-        .transcribe(MODEL_ID, &samples())
+        .transcribe(MODEL_ID, &vec![0.0; 48_000])
         .expect("a drop is not an error");
+    assert_eq!(transcript, dropped());
+    assert_eq!(harness.spawner.spawns(), 0, "no worker is even started");
+    assert_eq!(harness.script.connects(), 0, "no exchange");
     assert_eq!(
-        transcript,
-        Transcript {
-            text: String::new(),
-            dropped: true
-        }
-    );
-    let logged = logged.lock().unwrap();
-    assert_eq!(
-        *logged,
+        *logged.lock().unwrap(),
         vec![GateOutcome::Drop {
-            mean_log_prob: -1.5,
-            text_len: "thanks for watching".len()
+            reason: DropReason::Silent,
+            text_len: 0
+        }]
+    );
+}
+
+#[test]
+fn nan_samples_are_dropped_as_silence() {
+    let (harness, _) = recording_harness();
+    let transcript = harness
+        .service
+        .transcribe(MODEL_ID, &vec![f32::NAN; 16_000])
+        .unwrap();
+    assert_eq!(transcript, dropped());
+    assert_eq!(harness.script.connects(), 0);
+}
+
+#[test]
+fn a_filler_over_a_short_voice_is_dropped_and_logged_without_its_text() {
+    let (harness, logged) = recording_harness();
+    harness.script.reply(READY_REPLY);
+    harness.script.reply(&speech("Yeah."));
+
+    // 200 ms of voice inside a longer, quiet utterance.
+    let mut utterance = vec![0.001; 16_000];
+    utterance[4_000..7_200].fill(0.25);
+    let transcript = harness.service.transcribe(MODEL_ID, &utterance).unwrap();
+    assert_eq!(transcript, dropped());
+    assert_eq!(
+        *logged.lock().unwrap(),
+        vec![GateOutcome::Drop {
+            reason: DropReason::Filler,
+            text_len: "Yeah.".len()
         }]
     );
     assert_eq!(
@@ -726,21 +752,30 @@ fn a_low_confidence_segment_is_dropped_and_logged() {
 }
 
 #[test]
-fn a_reply_without_log_probs_is_kept() {
-    let logged = Arc::new(Mutex::new(Vec::new()));
-    let sink = Arc::clone(&logged);
-    let harness = Harness::with(Options {
-        drop_hook: Some(Box::new(move |outcome| {
-            sink.lock().unwrap().push(outcome.clone());
-        })),
-        ..Options::default()
-    });
-    harness.put_model();
+fn the_same_word_over_a_long_voice_is_kept() {
+    let (harness, logged) = recording_harness();
     harness.script.reply(READY_REPLY);
-    harness.script.reply(&speech("kept as is", None));
+    harness.script.reply(&speech("Yeah."));
+
+    let transcript = harness
+        .service
+        .transcribe(MODEL_ID, &vec![0.25; 24_000])
+        .unwrap();
+    assert_eq!(transcript.text, "Yeah.");
+    assert!(!transcript.dropped);
+    assert!(logged.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_real_sentence_is_kept() {
+    let (harness, logged) = recording_harness();
+    harness.script.reply(READY_REPLY);
+    harness
+        .script
+        .reply(&speech("Send the report to Ana tomorrow."));
 
     let transcript = harness.service.transcribe(MODEL_ID, &samples()).unwrap();
-    assert_eq!(transcript.text, "kept as is");
+    assert_eq!(transcript.text, "Send the report to Ana tomorrow.");
     assert!(!transcript.dropped);
     assert!(logged.lock().unwrap().is_empty());
 }
@@ -766,7 +801,7 @@ fn an_exchange_error_stops_the_sidecar_and_the_next_call_restarts_it() {
     assert!(failed_message(&harness).contains("did not answer in time"));
 
     harness.script.reply(READY_REPLY);
-    harness.script.reply(&speech("back again", None));
+    harness.script.reply(&speech("back again"));
     let transcript = harness.service.transcribe(MODEL_ID, &samples()).unwrap();
     assert_eq!(transcript.text, "back again");
     assert_eq!(harness.spawner.spawns(), 2);
@@ -814,7 +849,7 @@ fn an_idle_sidecar_is_stopped_after_ten_minutes_and_restarts_on_the_next_decode(
     assert!(!pid_record_exists(&harness));
 
     harness.script.reply(READY_REPLY);
-    harness.script.reply(&speech("after the idle stop", None));
+    harness.script.reply(&speech("after the idle stop"));
     let transcript = harness.service.transcribe(MODEL_ID, &samples()).unwrap();
     assert_eq!(transcript.text, "after the idle stop");
     assert_eq!(harness.spawner.spawns(), 2);
@@ -826,7 +861,7 @@ fn a_decode_resets_the_idle_clock() {
     let harness = Harness::installed();
     harness.start_ready();
     harness.clock.advance(Duration::from_secs(9 * 60));
-    harness.script.reply(&speech("still here", None));
+    harness.script.reply(&speech("still here"));
     harness.service.transcribe(MODEL_ID, &samples()).unwrap();
     harness.clock.advance(Duration::from_secs(9 * 60));
     harness.service.tick_idle();
@@ -842,7 +877,7 @@ fn the_idle_shutdown_never_fires_while_a_decode_is_in_flight() {
     harness.script.push(Step::Block {
         started: started_tx,
         proceed: proceed_rx,
-        reply: speech("slow words", None),
+        reply: speech("slow words"),
     });
 
     let service = Arc::clone(&harness.service);
@@ -881,7 +916,7 @@ fn a_decode_invalidated_by_stop_returns_a_stable_error_not_the_transcript() {
     harness.script.push(Step::Block {
         started: started_tx,
         proceed: proceed_rx,
-        reply: speech("words from a stopped recognizer", None),
+        reply: speech("words from a stopped recognizer"),
     });
 
     let service = Arc::clone(&harness.service);
