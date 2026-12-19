@@ -10,6 +10,7 @@ mod mirror;
 mod oauth_loopback;
 mod replica;
 mod settings;
+mod shortcuts;
 mod tray;
 #[cfg(not(debug_assertions))]
 mod updater;
@@ -83,6 +84,16 @@ pub fn run() {
             app.deep_link().on_open_url(move |event| {
                 deep_link::handle_urls(&link_handle, event.urls().into_iter().map(String::from));
             });
+
+            // Quick Notes shortcuts, after the deep-link relay they press through. Never fatal: a
+            // combination or a whole session the OS will not serve becomes a status in Settings.
+            let hotkeys = shortcuts::PluginBackend::start(app.handle());
+            app.manage(shortcuts::ShortcutService::new(
+                config_dir.join("shortcuts.json"),
+                shortcuts::Platform::current(),
+                shortcuts::is_wayland_session(std::env::var("XDG_SESSION_TYPE").ok().as_deref()),
+                Box::new(hotkeys),
+            ));
 
             settings::apply_theme(app.handle(), initial.theme);
             tray::create(app.handle(), initial.locale)?;
