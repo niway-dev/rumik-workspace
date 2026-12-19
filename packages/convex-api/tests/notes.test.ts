@@ -275,9 +275,23 @@ describe("notes: saveNoteBody and getNoteBody", () => {
     expect((await opsOf(aliceScope)).length).toBe(opsAfterFirst);
     expect((await bodyRows())[0]!.rev).toBe(1);
 
+    // Once another save moved the body on, the replay must not hand back that save's revision.
     await save(alice, noteId, doc("two"), 1);
-    expect(await save(alice, noteId, doc("one"), 0, operationId)).toEqual({ rev: 2 });
+    await expect(save(alice, noteId, doc("one"), 0, operationId)).rejects.toMatchObject({
+      data: { code: "CONFLICT", currentRev: 2 },
+    });
     expect((await bodyRows())[0]!.rev).toBe(2);
+  });
+
+  it("carries updatedAt on the metadata operations so replicas sort by the last edit", async () => {
+    const { alice, aliceScope, create, save, opsOf } = await setup();
+    const { noteId } = await create(alice);
+    await save(alice, noteId, doc("one"), 0);
+    const ops = await opsOf(aliceScope);
+    const meta = ops.filter((op) => op.entityKind === "note" && op.kind === "update");
+    expect(meta.length).toBeGreaterThan(0);
+    for (const op of meta)
+      expect(typeof (op.patch as { updatedAt?: unknown }).updatedAt).toBe("number");
   });
 
   it("rejects an operationId used by another operation", async () => {
@@ -524,7 +538,7 @@ describe("notes: the sync feed", () => {
     expect(pointer.patch.child).toBe("body");
     expect(pointer.rootKind).toBe("note");
     // Only the note row's own excerpt rides the feed, never the body past it.
-    expect(Object.keys(ops[2]!.patch)).toEqual(["excerpt"]);
+    expect(Object.keys(ops[2]!.patch)).toEqual(["excerpt", "updatedAt"]);
     expect(JSON.stringify(ops)).not.toContain(tail);
     expect(JSON.stringify(ops)).not.toContain("noteBodies");
 

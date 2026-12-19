@@ -156,7 +156,8 @@ export async function updateNote(
   if (Object.keys(set).length === 0) return { rev: note.rev };
 
   const rev = note.rev + 1;
-  await ctx.db.patch(note._id, { ...set, rev, updatedAt: Date.now() });
+  const updatedAt = Date.now();
+  await ctx.db.patch(note._id, { ...set, rev, updatedAt });
   await ctx.sys.appendOperation({
     operationId: input.operationId,
     kind: "update",
@@ -166,7 +167,7 @@ export async function updateNote(
     rootRev: rev,
     entityKind: "note",
     entityId: note.id,
-    patch: set,
+    patch: { ...set, updatedAt },
   });
   return { rev };
 }
@@ -199,7 +200,7 @@ export async function archiveNote(
     rootRev: rev,
     entityKind: "note",
     entityId: note.id,
-    patch: { archivedAt: now },
+    patch: { archivedAt: now, updatedAt: now },
   });
   return null;
 }
@@ -289,6 +290,12 @@ export async function saveNoteBody(
     }
     const stored = await bodyOf(ctx, access, note.id);
     if (stored === null) throw appError("NOT_FOUND", "Note not found");
+    // The first call's revision is not stored, so a replay answers only while that save is still the
+    // head. Once the body moved on, `stored.rev` would name another device's text: a stale client
+    // would take it as its own base and overwrite that text, so the replay is a conflict instead.
+    if (stored.headRev !== replay.seq) {
+      throw appError("CONFLICT", "The note changed", { currentRev: stored.rev });
+    }
     return { rev: stored.rev };
   }
   requireLogicalId(input.operationId, "operationId");
@@ -355,7 +362,7 @@ export async function saveNoteBody(
     rootRev: noteRev,
     entityKind: "note",
     entityId: note.id,
-    patch: { excerpt },
+    patch: { excerpt, updatedAt: now },
   });
   return { rev };
 }
