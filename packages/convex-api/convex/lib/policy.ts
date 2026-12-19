@@ -1,4 +1,10 @@
-import { parseScopeKey, ScopeKeyError, type Actor, type ParsedScope } from "@rumik/domain/scope";
+import {
+  parseScopeKey,
+  ScopeKeyError,
+  scopeKey,
+  type Actor,
+  type ParsedScope,
+} from "@rumik/domain/scope";
 import type { WithoutSystemFields } from "convex/server";
 import { ConvexError } from "convex/values";
 import type { Rules } from "convex-helpers/server/rowLevelSecurity";
@@ -138,6 +144,22 @@ function allowMemberWrite(a: Access, scope: string): true {
   }
   if (!canWrite(a, scope)) throw appError("FORBIDDEN", "No write access to this scope");
   return true;
+}
+
+/** A `notes` or `noteBodies` row of the calling member: their workspace and their own `user:` scope. */
+function isOwnNoteRow(a: Access, row: { workspaceId: string; scopeKey: string }): boolean {
+  return (
+    a.actor.kind === "member" &&
+    row.workspaceId === a.workspaceId &&
+    row.scopeKey === scopeKey.user(a.member.id)
+  );
+}
+
+function allowOwnNoteWrite(a: Access, row: { workspaceId: string; scopeKey: string }): true {
+  if (a.actor.kind !== "member") {
+    throw appError("FORBIDDEN", "A member must do this", { reason: "agent" });
+  }
+  return allow(isOwnNoteRow(a, row), "Notes live in your own scope");
 }
 
 /**
@@ -380,6 +402,20 @@ export const policy: Policy = {
     read: (a, row) => canRead(a, row.scopeKey) && a.actor.kind === "member",
     insert: (a, row) => allowMemberWrite(a, row.scopeKey),
     modify: (a, row) => allowMemberWrite(a, row.scopeKey),
+  },
+  // A note and its body are their owner's alone: a member in their own `user:` scope. Every agent
+  // is denied whatever its `personalScope`, and an admin never holds another member's `user:` scope.
+  notes: {
+    mode: "rule",
+    read: (a, row) => isOwnNoteRow(a, row),
+    insert: (a, row) => allowOwnNoteWrite(a, row),
+    modify: (a, row) => allowOwnNoteWrite(a, row),
+  },
+  noteBodies: {
+    mode: "rule",
+    read: (a, row) => isOwnNoteRow(a, row),
+    insert: (a, row) => allowOwnNoteWrite(a, row),
+    modify: (a, row) => allowOwnNoteWrite(a, row),
   },
   bodies: { mode: "child", rootTables: ["issues", "docs"] },
   comments: { mode: "child", rootTables: ["issues", "docs"] },

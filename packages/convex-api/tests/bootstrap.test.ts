@@ -131,7 +131,7 @@ describe("bootstrapScope", () => {
     }
     await bad(bootstrap(alice, "ws", { tableIndex: 9, cursor: null }), "VALIDATION");
     await bad(
-      bootstrap(alice, `user:${s.alice.memberId}`, { tableIndex: 6, cursor: null }),
+      bootstrap(alice, `user:${s.alice.memberId}`, { tableIndex: 7, cursor: null }),
       "VALIDATION",
     );
     await bad(bootstrap(alice, "ws", { tableIndex: 1, cursor: "not-a-cursor" }), "VALIDATION");

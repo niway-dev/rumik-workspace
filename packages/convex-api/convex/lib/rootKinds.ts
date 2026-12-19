@@ -18,6 +18,7 @@ export const ROOT_KINDS = {
   memberPrefs: { table: "memberPrefs" }, // one row per member, `user:` scope, id = member id
   docFolder: { table: "docFolders" }, // `ws`, `team:` or `user:` scope
   doc: { table: "docs" }, // a leaf of a folder; its body is a `bodies` child (`rootKind: "doc"`)
+  note: { table: "notes" }, // `user:` scope, member only; its body is a `noteBodies` row off the feed
   docGrant: { table: "docGrants" }, // scope `team:<grantee>`: the shell a granted doc paints; online-only body
   // invitations and teamJoinRequests are serverOnly: never synced, so no root kind. `agents` keep
   // their `user:` scope key but are not synced yet (layer 8a), so they are no root kind either.
@@ -50,7 +51,7 @@ export const BOOTSTRAP_TABLES = {
     "docs",
     "docGrants",
   ],
-  user: ["changesets", "changesetOps", "views", "memberPrefs", "docFolders", "docs"],
+  user: ["changesets", "changesetOps", "views", "memberPrefs", "docFolders", "docs", "notes"],
 } as const satisfies Record<string, readonly TableNames[]>;
 
 export function isRootKind(value: string): value is RootKind {

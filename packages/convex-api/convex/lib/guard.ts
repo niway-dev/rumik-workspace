@@ -277,6 +277,11 @@ export type RawLookups = {
   ): Promise<
     { kind: "absent" } | { kind: "foreign" } | { kind: "own"; writable: boolean; archived: boolean }
   >;
+  /**
+   * Is the logical id already taken by a note, whoever owns it (any workspace: `by_logical_id` is
+   * global)? Raw db: the policy db hides another member's note, so its id would look free.
+   */
+  noteIdUsed(noteId: string): Promise<boolean>;
   /** Convex's own record of an uploaded file (`_storage`), or `null` when there is none. */
   storageFile(
     storageId: Id<"_storage">,
@@ -457,6 +462,11 @@ function rawLookups(db: DatabaseReader, access: Access): RawLookups {
         archived: row.archivedAt !== undefined,
       };
     },
+    noteIdUsed: async (noteId) =>
+      (await db
+        .query("notes")
+        .withIndex("by_logical_id", (q) => q.eq("id", noteId))
+        .first()) !== null,
     storageFile: async (storageId) => {
       const file = await db.system.get(storageId);
       return file === null
