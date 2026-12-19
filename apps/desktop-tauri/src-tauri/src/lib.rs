@@ -264,3 +264,107 @@ pub fn run() {
         }
     });
 }
+
+/// The entry point of `desktop-tauri --stt-worker`: returns the process exit code.
+pub fn stt_worker_main() -> i32 {
+    stt::worker::worker_main(std::env::args_os())
+}
+
+/// Frame builders for the worker process test.
+#[doc(hidden)]
+pub mod stt_test_frames {
+    pub fn probe() -> Vec<u8> {
+        crate::stt::wire::silence_probe_frame()
+    }
+
+    pub fn decode(samples: usize) -> Vec<u8> {
+        crate::stt::wire::encode_decode_request(&vec![0.1_f32; samples]).unwrap()
+    }
+
+    /// The request frame for real samples (the real-audio check in `tests/stt_real.rs`).
+    pub fn utterance(samples: &[f32]) -> Vec<u8> {
+        crate::stt::wire::encode_decode_request(samples).unwrap()
+    }
+
+    /// The pre-decode gate: true when the service would drop `samples` (silent or too short) without any decode.
+    pub fn dropped_before_decode(samples: &[f32]) -> bool {
+        use crate::stt::wire::{silence_gate, GateOutcome};
+        matches!(silence_gate(samples), GateOutcome::Drop { .. })
+    }
+
+    /// The kept transcript of a worker reply (every reply to an utterance that passed the
+    /// pre-decode gate is kept).
+    pub fn kept_text(reply: &str) -> Option<String> {
+        let decoded = crate::stt::wire::parse_reply(reply).expect("a valid worker reply");
+        Some(decoded.text.trim().to_string())
+    }
+
+    /// Mono samples at `in_rate` resampled to 16 kHz with the app's own resampler.
+    pub fn to_16k(samples: &[f32], in_rate: u32) -> Vec<f32> {
+        let mut resampler = crate::dictation::resample::Resampler::new(in_rate, 1)
+            .expect("a supported sample rate");
+        let mut out = Vec::new();
+        resampler.process(samples, &mut out);
+        resampler.flush(&mut out);
+        out
+    }
+}
+
+/// The real process stack (spawner, pid record, stdio link) without the model, for the
+/// `--adapter debug_echo` end-to-end test. Debug builds only: `debug_echo` is not in release.
+#[cfg(debug_assertions)]
+#[doc(hidden)]
+pub mod stt_test_stack {
+    use std::path::Path;
+    use std::time::Duration;
+
+    use crate::stt::download::FsSyncer;
+    use crate::stt::engine::{LinkConnector, SidecarLink, StdioConnector};
+    use crate::stt::process::{
+        read_record, SidecarProcess, SpawnSpec, SystemInspector, SystemSpawner,
+    };
+
+    pub struct Stack {
+        process: SidecarProcess,
+        link: Box<dyn SidecarLink>,
+    }
+
+    impl Stack {
+        /// Starts `program --stt-worker --adapter debug_echo` the way the service does.
+        pub fn launch(program: &Path, model_dir: &Path, record: &Path) -> Result<Self, String> {
+            let args = ["--stt-worker", "--adapter", "debug_echo", "--model-dir"]
+                .iter()
+                .map(Into::into)
+                .chain([model_dir.as_os_str().to_owned()])
+                .collect();
+            let spec = SpawnSpec {
+                binary: program.to_path_buf(),
+                args,
+                env: Vec::new(),
+                cwd: model_dir.to_path_buf(),
+            };
+            let mut process =
+                SidecarProcess::launch(&SystemSpawner, &SystemInspector, &FsSyncer, &spec, record)
+                    .map_err(|e| e.to_string())?;
+            let pipes = process.take_pipes().ok_or("no pipes")?;
+            let link = StdioConnector.connect(pipes);
+            Ok(Self { process, link })
+        }
+
+        pub fn pid(&self) -> u32 {
+            self.process.pid_for_tests()
+        }
+
+        pub fn exchange(&mut self, frame: &[u8]) -> Result<String, String> {
+            self.link
+                .exchange(frame, Duration::from_secs(10))
+                .map_err(|e| e.to_string())
+        }
+
+        /// The graceful stop (close stdin, wait, kill) and whether the pid record is gone.
+        pub fn stop(&mut self, record: &Path) -> bool {
+            self.process.stop();
+            read_record(record).is_none()
+        }
+    }
+}

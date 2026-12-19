@@ -1,11 +1,17 @@
 //! The speech-to-text sidecar as an operating-system process: spawn it, track it, and make sure
 //! it never outlives Rumik.
 //!
-//! The sidecar is a ~1 GB resident model server. A copy that survives its parent keeps that memory
-//! (and its port) until the user reboots, so every way Rumik can end has an answer:
+//! The sidecar is the app's own executable running as `--stt-worker`, a ~1 GB resident model
+//! host. Its stdin and stdout carry the protocol (see `wire`); there is no socket. A copy that
+//! survives its parent keeps that memory until the user reboots, so every way Rumik can end has an
+//! answer:
 //!
-//! - **A clean quit, or a plain drop.** [`SidecarProcess`] kills the whole tree in `Drop` and
-//!   removes the pid record.
+//! - **A clean quit, or a plain drop.** [`SidecarProcess`] closes the worker's stdin (the worker
+//!   exits on that end of input), waits up to [`STOP_GRACE`] for it, then kills the whole tree in
+//!   `Drop` and removes the pid record.
+//! - **Any end of Rumik, on every OS.** The pipe closes with Rumik, the worker reads end of input
+//!   and exits. The mechanisms below are a second line of defence for a worker that is stuck and
+//!   cannot read it.
 //! - **A panic.** Unwinding runs the same `Drop`. (The release profile is `panic = "abort"`, which
 //!   skips destructors; the next two items cover that case.)
 //! - **A crash or a kill -9 of Rumik.**
@@ -15,7 +21,7 @@
 //!     *thread* that spawned the child, so the spawn runs on a dedicated parent thread that lives
 //!     as long as the child handle (a pool thread that retires would otherwise kill a healthy
 //!     sidecar).
-//!   - macOS has no equivalent, so the next start of Rumik reaps the orphan ([`reap_orphan`]).
+//!   - macOS has no equivalent, so the next start of Rumik reaps a stuck orphan ([`reap_orphan`]).
 //!     That makes the pid record the only cleanup there, so on macOS a sidecar whose record
 //!     cannot be written is killed and the start fails ([`RECORD_REQUIRED`]).
 //!
@@ -34,7 +40,8 @@
 //! - **A leaked child.** If the stderr thread cannot start after the child was spawned, the
 //!   whole tree is killed and reaped before the error returns.
 //! - **A blocked child.** stderr is drained by a thread into a bounded tail (8 KiB), so a chatty
-//!   sidecar never stalls on a full pipe; stdin and stdout are closed (the protocol is websocket).
+//!   sidecar never stalls on a full pipe; stdin and stdout are handed once to the link
+//!   ([`SidecarProcess::take_pipes`]) and nobody else reads or writes them.
 //!
 //! Process creation, process inspection and fsync sit behind traits ([`Spawner`], [`Child`],
 //! [`ProcessInspector`], [`Syncer`]) so tests inject fakes; the `#[cfg(unix)]` tests also spawn
@@ -47,6 +54,7 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
@@ -58,6 +66,9 @@ mod windows;
 
 /// How much of the sidecar's stderr is kept for error messages.
 pub const STDERR_TAIL_BYTES: usize = 8 * 1024;
+
+/// How long a stop waits for the worker to exit after its stdin closed, before the kill.
+pub const STOP_GRACE: Duration = Duration::from_secs(2);
 
 /// macOS has neither `PR_SET_PDEATHSIG` nor a Job Object, so the pid record is the only way the
 /// next run can find a sidecar that outlived Rumik: there a sidecar without a record must not run.
@@ -81,7 +92,46 @@ pub trait Child: Send {
     fn kill_tree(&mut self);
     /// The last bytes the sidecar wrote to stderr.
     fn stderr_tail(&self) -> String;
+    /// Hands out the worker's stdin and stdout, once. `None` after the first call.
+    fn take_pipes(&mut self) -> Option<Pipes>;
 }
+
+/// The worker's stdin, shared so [`SidecarProcess::stop`] can close it (end of input is the
+/// worker's cue to exit) while the link still owns the writing side.
+#[derive(Clone)]
+pub struct StdinHandle(Arc<Mutex<Option<Box<dyn Write + Send>>>>);
+
+impl StdinHandle {
+    pub fn new(stdin: Box<dyn Write + Send>) -> Self {
+        Self(Arc::new(Mutex::new(Some(stdin))))
+    }
+
+    /// Closes the pipe unless a write is in flight (a stuck worker; the kill frees that write).
+    pub fn close(&self) {
+        if let Ok(mut guard) = self.0.try_lock() {
+            guard.take();
+        }
+    }
+}
+
+impl Write for StdinHandle {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        match self.0.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+            Some(stdin) => stdin.write(buf),
+            None => Err(io::ErrorKind::BrokenPipe.into()),
+        }
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        match self.0.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+            Some(stdin) => stdin.flush(),
+            None => Err(io::ErrorKind::BrokenPipe.into()),
+        }
+    }
+}
+
+/// The two pipes a link speaks over: where requests go and where replies come from.
+pub type Pipes = (StdinHandle, Box<dyn Read + Send>);
 
 pub trait Spawner: Send + Sync {
     fn spawn(&self, spec: &SpawnSpec) -> SttResult<Box<dyn Child>>;
@@ -121,8 +171,8 @@ fn spawn_with_drain(spec: &SpawnSpec, start_drain: StartDrain<'_>) -> SttResult<
     command
         .args(&spec.args)
         .current_dir(&spec.cwd)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     for (key, value) in &spec.env {
         command.env(key, value);
@@ -133,8 +183,19 @@ fn spawn_with_drain(spec: &SpawnSpec, start_drain: StartDrain<'_>) -> SttResult<
 
     let tail = Arc::new(Mutex::new(Vec::new()));
     let stderr = child.stderr.take();
+    let pipes = child
+        .stdin
+        .take()
+        .zip(child.stdout.take())
+        .map(|(stdin, stdout)| {
+            (
+                StdinHandle::new(Box::new(stdin)),
+                Box::new(stdout) as Box<dyn Read + Send>,
+            )
+        });
     let mut child = SystemChild {
         child,
+        pipes,
         tail: Arc::clone(&tail),
         exit_code: None,
         guard,
@@ -176,6 +237,7 @@ type Guard = windows::Job;
 
 struct SystemChild {
     child: std::process::Child,
+    pipes: Option<Pipes>,
     tail: Arc<Mutex<Vec<u8>>>,
     /// Set once the child was reaped; the pid may be recycled after that.
     exit_code: Option<i32>,
@@ -223,6 +285,10 @@ impl Child for SystemChild {
     fn stderr_tail(&self) -> String {
         let tail = self.tail.lock().unwrap_or_else(|e| e.into_inner());
         String::from_utf8_lossy(&tail).into_owned()
+    }
+
+    fn take_pipes(&mut self) -> Option<Pipes> {
+        self.pipes.take()
     }
 }
 
@@ -612,11 +678,12 @@ fn same_file(recorded: &Path, actual: &Path) -> bool {
 // A started sidecar.
 // ---------------------------------------------------------------------------------------------
 
-/// A running sidecar: the child, the port it serves, and the pid record that lets the next run
+/// A running sidecar: the child, its pipes, and the pid record that lets the next run
 /// find it if this one dies. Dropping it kills the tree and removes the record.
 pub struct SidecarProcess {
     child: Box<dyn Child>,
-    port: u16,
+    stdin: Option<StdinHandle>,
+    grace: Duration,
     pid: u32,
     record_path: PathBuf,
     stopped: bool,
@@ -630,7 +697,6 @@ impl SidecarProcess {
         inspector: &dyn ProcessInspector,
         syncer: &dyn Syncer,
         spec: &SpawnSpec,
-        port: u16,
         record_path: &Path,
     ) -> SttResult<Self> {
         Self::launch_with(
@@ -638,7 +704,6 @@ impl SidecarProcess {
             inspector,
             syncer,
             spec,
-            port,
             record_path,
             RECORD_REQUIRED,
         )
@@ -653,7 +718,6 @@ impl SidecarProcess {
         inspector: &dyn ProcessInspector,
         syncer: &dyn Syncer,
         spec: &SpawnSpec,
-        port: u16,
         record_path: &Path,
         require_record: bool,
     ) -> SttResult<Self> {
@@ -661,7 +725,8 @@ impl SidecarProcess {
         let pid = child.id();
         let mut process = Self {
             child,
-            port,
+            stdin: None,
+            grace: STOP_GRACE,
             pid,
             record_path: record_path.to_path_buf(),
             stopped: false,
@@ -695,12 +760,27 @@ impl SidecarProcess {
         Ok(process)
     }
 
-    pub fn port(&self) -> u16 {
-        self.port
+    /// Hands the worker's pipes to the link, once. The process keeps a handle on stdin so
+    /// [`Self::stop`] can close it.
+    pub fn take_pipes(&mut self) -> Option<Pipes> {
+        let (stdin, stdout) = self.child.take_pipes()?;
+        self.stdin = Some(stdin.clone());
+        Some((stdin, stdout))
+    }
+
+    /// How long [`Self::stop`] waits for the worker to exit on its own before it kills the tree.
+    pub fn set_grace(&mut self, grace: Duration) {
+        self.grace = grace;
     }
 
     #[cfg(test)]
     pub fn pid(&self) -> u32 {
+        self.pid
+    }
+
+    /// The pid, for the end-to-end test in `tests/`.
+    #[cfg(debug_assertions)]
+    pub fn pid_for_tests(&self) -> u32 {
         self.pid
     }
 
@@ -722,16 +802,33 @@ impl SidecarProcess {
         self.child.try_wait().ok().flatten()
     }
 
-    /// Kills the tree and removes the record. Safe to call again.
+    /// Closes the worker's stdin, gives it [`STOP_GRACE`] to exit on that, then kills the tree
+    /// and removes the record. Safe to call again.
     pub fn stop(&mut self) {
         if self.stopped {
             return;
         }
         self.stopped = true;
+        if let Some(stdin) = self.stdin.take() {
+            stdin.close();
+            let deadline = Instant::now() + self.grace;
+            while !matches!(self.child.try_wait(), Ok(Some(_))) && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
         self.child.kill_tree();
         if let Err(error) = remove_record(&self.record_path, Some(self.pid)) {
             eprintln!("stt: could not remove the pid record: {error}");
         }
+    }
+}
+
+impl SidecarProcess {
+    /// Kills the tree at once, with no grace period, and removes the record. For a worker that
+    /// is already broken (a timeout, a dead child, a bad reply).
+    pub fn kill(&mut self) {
+        self.grace = Duration::ZERO;
+        self.stop();
     }
 }
 

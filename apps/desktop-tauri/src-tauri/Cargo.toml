@@ -33,17 +33,12 @@ url = "2"
 # The replica: a profile's file name is a hash of who it belongs to, and titles are folded for search.
 sha2 = "0.10.9"
 unicode-normalization = "0.1.24"
-# The speech-to-text runtime ships as a tar.bz2; both crates are pure Rust (bzip2 0.6 defaults to libbz2-rs-sys), so CI needs no C toolchain for them.
-tar = "0.4"
-bzip2 = "0.6"
-# Model and runtime downloads. Same reqwest 0.13 and the same rustls + ring stack that tauri-plugin-updater already enables (default features off, no second TLS library); only `blocking` is added.
+# Model downloads. Same reqwest 0.13 and the same rustls + ring stack that tauri-plugin-updater already enables (default features off, no second TLS library); only `blocking` is added.
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "rustls-no-provider", "system-proxy"] }
 # The BYOK stream drives async reqwest on a current-thread runtime so a cancel drops the connection; tauri already pulls this exact tokio, so only the `rt` and `time` features are named here.
 tokio = { version = "1", default-features = false, features = ["rt", "time"] }
 # `rustls-no-provider` needs a crypto provider installed before the first client; the updater installs ring the same way, with the same feature set.
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
-# The sidecar speaks websocket on 127.0.0.1 only: no TLS, no `url`/`http` client stack beyond the handshake, so default features (TLS, `use_native_tls`) stay off.
-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 # Native microphone capture for dictation: it avoids WebKitGTK `getUserMedia`, and audio never reaches the webview.
 cpal = "0.18"
 # Optional local audio: libopus bindings (system library through pkg-config, bundled cmake build as the fallback).
@@ -77,6 +72,12 @@ tauri-plugin-single-instance = { version = "2.5.5", features = ["deep-link"] }
 
 [target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
 tauri-plugin-global-shortcut = "2"
+
+# The local speech-to-text engine (ONNX Runtime linked statically by `ort`). There is no prebuilt ONNX Runtime for x86_64 macOS, so it is not compiled there (`stt::ENGINE_COMPILED`).
+[target.'cfg(not(all(target_os = "macos", target_arch = "x86_64")))'.dependencies]
+transcribe-rs = { version = "0.3.12", features = ["onnx"] }
+# transcribe-rs 0.3.12 needs this exact ort; a newer rc changes Session::builder and fails to compile.
+ort = "=2.0.0-rc.12"
 
 # Size guidance: https://v2.tauri.app/concept/size/#cargo-configuration
 [profile.release]

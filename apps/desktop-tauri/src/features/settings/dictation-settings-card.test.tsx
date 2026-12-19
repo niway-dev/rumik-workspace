@@ -27,7 +27,6 @@ const MODEL = {
 function status(over: Partial<SttStatus> = {}, model: Partial<typeof MODEL> = {}): SttStatus {
   return {
     supported: true,
-    runtimeInstalled: false,
     models: [{ ...MODEL, ...model }],
     engine: { state: "notInstalled" },
     install: null,
@@ -37,7 +36,6 @@ function status(over: Partial<SttStatus> = {}, model: Partial<typeof MODEL> = {}
 }
 
 const running: InstallStatus = {
-  phase: "model",
   file: "model.onnx",
   doneBytes: 335_000_000,
   totalBytes: 670_000_000,
@@ -144,7 +142,7 @@ describe("DictationSettingsCard", () => {
     ).toBeInTheDocument();
     expect(screen.getByRole("progressbar", { name: "Install progress" })).toHaveValue(335_000_000);
 
-    f.setStatus(status({ runtimeInstalled: true }, { installed: true }));
+    f.setStatus(status({}, { installed: true }));
     expect(await screen.findByText("Installed. It runs on this device.")).toBeInTheDocument();
     expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
     const calls = f.api.status.mock.calls.length;
@@ -231,19 +229,13 @@ describe("DictationSettingsCard", () => {
     expect(save).not.toBeChecked();
   });
 
-  it("states the network exposure in both languages, next to the switch", async () => {
+  it("shows no network exposure notice: the engine has no listener", async () => {
     installFakeApi();
     const f = fake();
-    const { unmount } = renderWithProviders(<DictationSettingsCard api={f.api} pollMs={POLL} />);
-    expect(await screen.findByText(en.dictationSettings.securityBody)).toBeInTheDocument();
-    expect(en.dictationSettings.securityBody).toMatch(/every network interface/);
-    unmount();
-    renderWithProviders(<DictationSettingsCard api={f.api} pollMs={POLL} />, {
-      locale: "es",
-      theme: "system",
-    });
-    expect(await screen.findByText(es.dictationSettings.securityBody)).toBeInTheDocument();
-    expect(es.dictationSettings.securityBody).toMatch(/todas las interfaces de red/);
+    renderWithProviders(<DictationSettingsCard api={f.api} pollMs={POLL} />);
+    await screen.findByRole("switch", { name: "Dictation" });
+    expect(screen.queryByText(/network interface/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Network exposure/i)).not.toBeInTheDocument();
   });
 
   describe("meeting mode", () => {

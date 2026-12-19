@@ -89,6 +89,10 @@ impl Child for FakeChild {
     fn stderr_tail(&self) -> String {
         "fake stderr".into()
     }
+
+    fn take_pipes(&mut self) -> Option<Pipes> {
+        None
+    }
 }
 
 #[derive(Default)]
@@ -154,8 +158,8 @@ impl ProcessInspector for FakeInspector {
 
 fn spec() -> SpawnSpec {
     SpawnSpec {
-        binary: PathBuf::from("/runtime/bin/sherpa-onnx-offline-websocket-server"),
-        args: vec![OsString::from("--port=1234")],
+        binary: PathBuf::from("/runtime/bin/desktop-tauri"),
+        args: vec![OsString::from("--stt-worker")],
         env: vec![],
         cwd: PathBuf::from("/runtime"),
     }
@@ -182,19 +186,14 @@ fn launch_writes_the_record_with_the_childs_start_ticks() {
     let syncer = FakeSyncer::default();
 
     let mut sidecar =
-        SidecarProcess::launch(&spawner, &inspector, &syncer, &spec(), 1234, &path).unwrap();
+        SidecarProcess::launch(&spawner, &inspector, &syncer, &spec(), &path).unwrap();
 
     assert_eq!(sidecar.pid(), FAKE_PID);
-    assert_eq!(sidecar.port(), 1234);
     assert!(sidecar.is_running());
     assert_eq!(sidecar.stderr_tail(), "fake stderr");
     assert_eq!(
         read_record(&path),
-        Some(record(
-            FAKE_PID,
-            777,
-            "/runtime/bin/sherpa-onnx-offline-websocket-server"
-        ))
+        Some(record(FAKE_PID, 777, "/runtime/bin/desktop-tauri"))
     );
     assert_eq!(syncer.calls(), ["file", "dir"]);
     assert_eq!(spawner.specs.lock().unwrap().len(), 1);
@@ -218,15 +217,9 @@ fn stop_kills_once_removes_the_record_and_is_idempotent() {
     let path = dir.join("stt-pid.json");
     let spawner = FakeSpawner::default();
     let inspector = FakeInspector::with(FAKE_PID, true, Some(1), None);
-    let mut sidecar = SidecarProcess::launch(
-        &spawner,
-        &inspector,
-        &FakeSyncer::default(),
-        &spec(),
-        1,
-        &path,
-    )
-    .unwrap();
+    let mut sidecar =
+        SidecarProcess::launch(&spawner, &inspector, &FakeSyncer::default(), &spec(), &path)
+            .unwrap();
 
     sidecar.stop();
     sidecar.stop();
@@ -244,15 +237,9 @@ fn drop_kills_the_tree_and_removes_the_record() {
     let path = dir.join("stt-pid.json");
     let spawner = FakeSpawner::default();
     let inspector = FakeInspector::with(FAKE_PID, true, Some(1), None);
-    let sidecar = SidecarProcess::launch(
-        &spawner,
-        &inspector,
-        &FakeSyncer::default(),
-        &spec(),
-        1,
-        &path,
-    )
-    .unwrap();
+    let sidecar =
+        SidecarProcess::launch(&spawner, &inspector, &FakeSyncer::default(), &spec(), &path)
+            .unwrap();
     assert!(path.exists());
 
     drop(sidecar);
@@ -268,15 +255,9 @@ fn a_panic_still_kills_the_tree() {
     let spawner = FakeSpawner::default();
     let inspector = FakeInspector::with(FAKE_PID, true, Some(1), None);
     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let _sidecar = SidecarProcess::launch(
-            &spawner,
-            &inspector,
-            &FakeSyncer::default(),
-            &spec(),
-            1,
-            &path,
-        )
-        .unwrap();
+        let _sidecar =
+            SidecarProcess::launch(&spawner, &inspector, &FakeSyncer::default(), &spec(), &path)
+                .unwrap();
         panic!("boom");
     }));
     assert!(outcome.is_err());
@@ -290,15 +271,9 @@ fn stop_leaves_the_record_of_a_newer_sidecar_alone() {
     let path = dir.join("stt-pid.json");
     let spawner = FakeSpawner::default();
     let inspector = FakeInspector::with(FAKE_PID, true, Some(1), None);
-    let mut sidecar = SidecarProcess::launch(
-        &spawner,
-        &inspector,
-        &FakeSyncer::default(),
-        &spec(),
-        1,
-        &path,
-    )
-    .unwrap();
+    let mut sidecar =
+        SidecarProcess::launch(&spawner, &inspector, &FakeSyncer::default(), &spec(), &path)
+            .unwrap();
     let newer = record(FAKE_PID + 1, 5, "/bin/newer");
     write_record(&path, &newer, &FakeSyncer::default()).unwrap();
 
@@ -319,8 +294,7 @@ fn a_failed_record_write_does_not_fail_the_launch() {
     };
 
     let mut sidecar =
-        SidecarProcess::launch_with(&spawner, &inspector, &syncer, &spec(), 1, &path, false)
-            .unwrap();
+        SidecarProcess::launch_with(&spawner, &inspector, &syncer, &spec(), &path, false).unwrap();
 
     assert!(sidecar.is_running());
     assert!(!path.exists());
@@ -339,7 +313,6 @@ fn an_unreadable_start_time_does_not_fail_the_launch_and_writes_no_record() {
         &inspector,
         &FakeSyncer::default(),
         &spec(),
-        1,
         &path,
         false,
     )
@@ -379,7 +352,6 @@ fn launch_failing(
         &inspector,
         &syncer,
         &spec(),
-        1,
         &path,
         require_record,
     );
@@ -422,7 +394,6 @@ fn a_required_record_removes_a_stale_record_of_the_same_pid_it_could_not_replace
         &FakeInspector::default(),
         &FakeSyncer::default(),
         &spec(),
-        1,
         &path,
         true,
     );
@@ -457,7 +428,6 @@ fn a_required_record_that_is_written_keeps_the_sidecar_running() {
         &FakeInspector::with(FAKE_PID, true, Some(9), None),
         &FakeSyncer::default(),
         &spec(),
-        1,
         &path,
         true,
     )
@@ -478,14 +448,8 @@ fn a_failed_spawn_leaves_no_record() {
     };
     let inspector = FakeInspector::with(FAKE_PID, true, Some(1), None);
 
-    let result = SidecarProcess::launch(
-        &spawner,
-        &inspector,
-        &FakeSyncer::default(),
-        &spec(),
-        1,
-        &path,
-    );
+    let result =
+        SidecarProcess::launch(&spawner, &inspector, &FakeSyncer::default(), &spec(), &path);
 
     assert!(matches!(result, Err(SttError::Sidecar(_))));
     assert!(!path.exists());
@@ -611,7 +575,7 @@ fn seed(dir: &TempDir, rec: &PidRecord) -> PathBuf {
     path
 }
 
-const BIN: &str = "/runtime/bin/sherpa-onnx-offline-websocket-server";
+const BIN: &str = "/runtime/bin/desktop-tauri";
 
 #[test]
 fn no_record_means_nothing_to_reap() {
@@ -962,15 +926,9 @@ mod real_processes {
         let dir = TempDir::new();
         let path = dir.join("stt-pid.json");
         let spawner = SystemSpawner;
-        let sidecar = SidecarProcess::launch(
-            &spawner,
-            &SystemInspector,
-            &FsSyncer,
-            &sleep_spec(),
-            1,
-            &path,
-        )
-        .unwrap();
+        let sidecar =
+            SidecarProcess::launch(&spawner, &SystemInspector, &FsSyncer, &sleep_spec(), &path)
+                .unwrap();
         let pid = sidecar.pid();
         // Simulate a crashed Rumik: the handle is gone but the process and the record remain.
         std::mem::forget(sidecar);
@@ -993,7 +951,6 @@ mod real_processes {
             &SystemInspector,
             &FsSyncer,
             &sleep_spec(),
-            1,
             &path,
         )
         .unwrap();
@@ -1020,7 +977,6 @@ mod real_processes {
             &SystemInspector,
             &FsSyncer,
             &sleep_spec(),
-            1,
             &path,
         )
         .unwrap();

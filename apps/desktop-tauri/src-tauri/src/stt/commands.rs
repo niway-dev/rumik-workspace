@@ -26,7 +26,7 @@ pub fn stt_status(service: State<'_, Arc<SttService>>) -> SttStatus {
     service.status()
 }
 
-/// Downloads the runtime (when missing) and the model on a worker thread. Opt-in: nothing else
+/// Downloads the model files on a worker thread. Opt-in: nothing else
 /// in the app downloads speech-to-text files.
 #[tauri::command]
 #[specta::specta]

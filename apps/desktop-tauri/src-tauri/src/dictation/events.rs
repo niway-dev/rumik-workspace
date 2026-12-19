@@ -90,7 +90,7 @@ pub trait DictationEvents: Send + Sync {
     fn notice(&self, event: &DictationNotice);
 }
 
-/// A decoded phrase. A `dropped` one was rejected by the confidence gate.
+/// A decoded phrase. A `dropped` one was rejected by the silence or minimum-voice gate.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TranscriptOut {
     pub text: String,
@@ -101,7 +101,7 @@ pub struct TranscriptOut {
 pub trait Transcriber: Send + Sync {
     /// Decodes 16 kHz mono samples. May block for seconds (and start the engine first).
     fn transcribe(&self, model_id: &str, samples: &[f32]) -> Result<TranscriptOut, String>;
-    /// The runtime and every file of the model are on disk.
+    /// Every file of the model is on disk.
     fn model_installed(&self, model_id: &str) -> bool;
 }
 

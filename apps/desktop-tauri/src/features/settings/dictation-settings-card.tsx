@@ -181,7 +181,7 @@ export function DictationSettingsCard({
   const progress =
     run !== null && isRunning(run)
       ? {
-          phase: run.phase === "runtime" ? t("phaseRuntime") : t("phaseModel"),
+          phase: t("phaseModel"),
           done: run.doneBytes,
           total: run.totalBytes,
         }
@@ -205,11 +205,6 @@ export function DictationSettingsCard({
           disabled={busy || (!runnable && !settings.enabled)}
           onChange={(event) => void write({ enabled: event.target.checked })}
         />
-      </div>
-
-      <div className={styles.notice} role="note">
-        <p className={styles.noticeTitle}>{t("securityTitle")}</p>
-        <p className={styles.hint}>{t("securityBody")}</p>
       </div>
 
       <div className={styles.row}>

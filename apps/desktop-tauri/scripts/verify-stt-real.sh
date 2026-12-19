@@ -1,17 +1,22 @@
 #!/usr/bin/env bash
-# The release check for the local speech-to-text sidecar. It runs the three ignored tests that
-# touch the real world, against the exact pinned files the app downloads:
+# The release check for the local speech-to-text engine. It runs the ignored tests in
+# src-tauri/tests/stt_real.rs: the real app executable as `--stt-worker`, the real Parakeet model
+# (the exact files pinned in stt-catalog.json) and the app's own gate, on:
 #
-#   stt_real_sidecar           real sherpa-onnx server + real Parakeet model + real speech; fails
-#                              when the reply has no `ys_log_probs` (the confidence gate would
-#                              then silently keep every hallucination).
-#   stt_real_runtime_download  the manifest URL and SHA-256 against GitHub, extraction, binary path.
-#   stt_real_model_file_resume the model host, its redirect and a Range resume.
+#   - 3 s of digital silence and 2 s of low white noise: no transcript;
+#   - four 2 ms clicks in 2 s: no transcript (too little voice to decode);
+#   - English and Spanish speech made with espeak-ng: the words come back;
+#   - the single spoken word "Thanks." (padded with 0.5 s of silence): kept, not dropped.
 #
-# It is NOT part of verify-rust.sh: it downloads about 670 MB (the runtime archive and the model).
-# Run it by hand before a release that touches src-tauri/src/stt/, on Linux x64.
+# It is NOT part of verify-rust.sh: it downloads about 670 MB once and loads a 1 GB model. Run it
+# by hand before a release that touches src-tauri/src/stt/, on Linux x64.
 #
-# Needs: curl, sha256sum, tar with bzip2, python3, ffmpeg, cargo.
+# Needs: curl, sha256sum, python3, cargo, espeak-ng. ffmpeg resamples the speech when present;
+# without it the test resamples with the app's own resampler.
+#
+# Environment:
+#   RUMIK_STT_MODEL_DIR  a directory that already holds the four verified files (skips the download)
+#   XDG_CACHE_HOME       where the download is cached (default ~/.cache): rumik-stt-real/<revision>
 set -euo pipefail
 
 if [ "$(uname -s)" != "Linux" ] || [ "$(uname -m)" != "x86_64" ]; then
@@ -19,95 +24,77 @@ if [ "$(uname -s)" != "Linux" ] || [ "$(uname -m)" != "x86_64" ]; then
   exit 1
 fi
 
-for tool in curl sha256sum tar python3 ffmpeg cargo; do
+for tool in curl sha256sum python3 cargo espeak-ng; do
   if ! command -v "$tool" >/dev/null 2>&1; then
     echo "verify-stt-real: '$tool' is required but was not found." >&2
-    if [ "$tool" = "ffmpeg" ]; then
-      echo "verify-stt-real: ffmpeg resamples the test speech to 16 kHz mono 16-bit." >&2
-    fi
     exit 1
   fi
 done
 
 APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-SRC_DIR="$APP_DIR/src-tauri/src/stt"
+CATALOG="$APP_DIR/src-tauri/src/stt/stt-catalog.json"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
-# The speech sample is pinned by the model repository revision (see stt-catalog.json). Its SHA-256
-# is the Git LFS object id Hugging Face reports for test_wavs/en.wav at that revision (checked
-# 2026-12-19); the catalog does not list it because the app never downloads it.
-WAV_SHA256="148b936b43ce7c546a866e64da059f0458aee2d65e617f16e9d94f06e8d99ed6"
-
-# fetch <url> <destination> <sha256>: download, then refuse anything whose hash differs.
-fetch() {
-  local url="$1" dest="$2" want="$3" got
-  echo "verify-stt-real: downloading $(basename "$dest")"
-  curl --fail --location --silent --show-error --retry 3 --output "$dest" "$url"
-  got="$(sha256sum "$dest" | cut -d' ' -f1)"
-  if [ "$got" != "$want" ]; then
-    echo "verify-stt-real: SHA-256 mismatch for $(basename "$dest")" >&2
-    echo "  expected $want" >&2
-    echo "  got      $got" >&2
-    exit 1
-  fi
-}
-
-# The Linux x64 runtime entry, read from src-tauri/src/stt/manifest.rs so nothing is copied by
-# hand. Prints "<url> <sha256> <archive_root>" on one line.
-RUNTIME_LINE="$(python3 -I - "$SRC_DIR/manifest.rs" <<'PY'
-import re, sys
-text = open(sys.argv[1], encoding="utf-8").read()
-start = text.index("target: RuntimeTarget::LinuxX64,")
-block = text[start:text.index("},", start)]
-def field(name):
-    m = re.search(name + r':\s*"([^"]+)"', block)
-    if not m:
-        sys.exit("manifest.rs: no " + name + " in the LinuxX64 entry")
-    return m.group(1)
-print(field("url"), field("sha256"), field("archive_root"))
-PY
-)"
-read -r RUNTIME_URL RUNTIME_SHA256 RUNTIME_ROOT <<<"$RUNTIME_LINE"
-
-# The pinned revision and the model files, read from stt-catalog.json. Prints the repository and
-# revision on the first line, then one "<file> <sha256>" line per file.
-CATALOG_LINES="$(python3 -I - "$SRC_DIR/stt-catalog.json" <<'PY'
+# Prints the repository and revision on the first line, then "<file> <bytes> <sha256>" per file.
+CATALOG_LINES="$(python3 -I - "$CATALOG" <<'PY'
 import json, sys
 catalog = json.load(open(sys.argv[1], encoding="utf-8"))
 entry = next(m for m in catalog["models"] if m["id"] == "parakeet-tdt-0.6b-v3-int8")
 print(entry["source"]["repository"], entry["source"]["revision"])
 for f in entry["files"]:
-    print(f["file"], f["sha256"])
+    print(f["file"], f["bytes"], f["sha256"])
 PY
 )"
-read -r REPOSITORY REVISION <<<"$(echo "$CATALOG_LINES" | head -n1)"
-HF_BASE="https://huggingface.co/$REPOSITORY/resolve/$REVISION"
+read -r REPOSITORY REVISION <<<"$(printf '%s\n' "$CATALOG_LINES" | head -n 1)"
+FILES="$(printf '%s\n' "$CATALOG_LINES" | tail -n +2)"
 
-# Runtime.
-mkdir -p "$WORK/archive" "$WORK/extract" "$WORK/model" "$WORK/audio"
-fetch "$RUNTIME_URL" "$WORK/archive/runtime.tar.bz2" "$RUNTIME_SHA256"
-tar -xjf "$WORK/archive/runtime.tar.bz2" -C "$WORK/extract"
-RUNTIME_DIR="$WORK/extract/$RUNTIME_ROOT"
-if [ ! -x "$RUNTIME_DIR/bin/sherpa-onnx-offline-websocket-server" ]; then
-  echo "verify-stt-real: the archive has no $RUNTIME_ROOT/bin/sherpa-onnx-offline-websocket-server" >&2
-  exit 1
-fi
+# check_file <path> <bytes> <sha256>: true when the file has exactly that size and hash.
+check_file() {
+  [ -f "$1" ] && [ "$(stat -c %s "$1")" = "$2" ] && [ "$(sha256sum "$1" | cut -d' ' -f1)" = "$3" ]
+}
 
-# Model files.
-while read -r file sha256; do
-  fetch "$HF_BASE/$file" "$WORK/model/$file" "$sha256"
-done < <(echo "$CATALOG_LINES" | tail -n +2)
+MODEL_DIR="${RUMIK_STT_MODEL_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/rumik-stt-real/$REVISION}"
+mkdir -p "$MODEL_DIR"
+while read -r file bytes sha256; do
+  if check_file "$MODEL_DIR/$file" "$bytes" "$sha256"; then
+    echo "verify-stt-real: $file verified"
+    continue
+  fi
+  if [ -n "${RUMIK_STT_MODEL_DIR:-}" ] && [ -f "$MODEL_DIR/$file" ]; then
+    echo "verify-stt-real: $file in RUMIK_STT_MODEL_DIR does not match the catalog" >&2
+    exit 1
+  fi
+  echo "verify-stt-real: downloading $file"
+  curl --fail --location --silent --show-error --retry 3 \
+    --output "$MODEL_DIR/$file.part" \
+    "https://huggingface.co/$REPOSITORY/resolve/$REVISION/$file"
+  if ! check_file "$MODEL_DIR/$file.part" "$bytes" "$sha256"; then
+    echo "verify-stt-real: size or SHA-256 mismatch for $file" >&2
+    rm -f "$MODEL_DIR/$file.part"
+    exit 1
+  fi
+  mv "$MODEL_DIR/$file.part" "$MODEL_DIR/$file"
+done <<<"$FILES"
 
-# Speech: the upstream sample, resampled to what the test accepts (16 kHz, mono, 16-bit PCM).
-fetch "$HF_BASE/test_wavs/en.wav" "$WORK/audio/en-original.wav" "$WAV_SHA256"
-ffmpeg -loglevel error -y -i "$WORK/audio/en-original.wav" -ar 16000 -ac 1 -c:a pcm_s16le \
-  "$WORK/audio/en.wav"
-
-export RUMIK_STT_RUNTIME_DIR="$RUNTIME_DIR"
-export RUMIK_STT_MODEL_DIR="$WORK/model"
-export RUMIK_STT_WAV="$WORK/audio/en.wav"
+# speak <voice> <text> <name>: espeak-ng writes 22.05 kHz; ffmpeg turns it into 16 kHz mono
+# 16-bit when present, else the test resamples.
+speak() {
+  espeak-ng -v "$1" -s 150 -w "$WORK/$3.raw.wav" "$2"
+  if command -v ffmpeg >/dev/null 2>&1; then
+    ffmpeg -loglevel error -y -i "$WORK/$3.raw.wav" -ar 16000 -ac 1 -sample_fmt s16 "$WORK/$3.wav"
+  else
+    mv "$WORK/$3.raw.wav" "$WORK/$3.wav"
+  fi
+}
+speak en "The quick brown fox jumps over the lazy dog" en
+speak es "Hola, esto es una prueba de dictado" es
+speak en "Thanks." short
 
 cd "$APP_DIR/src-tauri"
-cargo test -- --ignored stt_real_sidecar stt_real_runtime_download stt_real_model_file_resume
-echo "verify-stt-real: all three real-world STT checks passed."
+RUMIK_STT_MODEL_DIR="$MODEL_DIR" \
+RUMIK_STT_WAV_EN="$WORK/en.wav" \
+RUMIK_STT_WAV_ES="$WORK/es.wav" \
+RUMIK_STT_WAV_SHORT="$WORK/short.wav" \
+  cargo test --test stt_real -- --ignored --nocapture --test-threads=1
+echo "verify-stt-real: OK"

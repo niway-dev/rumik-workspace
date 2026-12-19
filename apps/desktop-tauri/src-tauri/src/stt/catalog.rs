@@ -20,9 +20,11 @@
 //! - **Shadowing a bundled model.** A user entry whose id equals a bundled id is rejected; the
 //!   bundled entry wins.
 //! - **Unbounded input.** At most 64 entries, 64 files per entry and a 1 MiB file.
-//! - **Entries that only name an engine the app has not implemented.** `sherpa_whisper`,
-//!   `sherpa_sense_voice` and `sherpa_moonshine` parse, but [`Adapter::is_implemented`] is false
-//!   and the service must refuse to start them. A `task` other than `asr` is a parse error.
+//! - **Entries that only name an engine the app has not implemented.** `transcribe_rs_sense_voice`
+//!   and `transcribe_rs_moonshine` parse, but [`Adapter::is_implemented`] is false and the service
+//!   must refuse to start them. An adapter name the app does not know (for example the retired
+//!   `sherpa_*` names) is a rejected entry reported as a [`CatalogProblem`], never a crash. A
+//!   `task` other than `asr` is a parse error.
 //!
 //! A bad entry never fails the catalog: [`Catalog::with_user_file`] drops it and reports a
 //! [`CatalogProblem`]. A corrupt or missing user file yields the bundled catalog.
@@ -45,22 +47,23 @@ const MAX_FILES_PER_ENTRY: usize = 64;
 const MAX_FILE_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 const MAX_LANGUAGES: usize = 200;
 
-/// The engine that runs a model. Only [`Adapter::SherpaNemoTransducer`] is implemented.
+/// The engine that runs a model. Only [`Adapter::TranscribeRsParakeet`] is implemented, and only
+/// in a build that compiled an engine ([`super::ENGINE_COMPILED`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-// The prefix is the wire name (`sherpa_whisper`), so it stays.
+// The prefix is the wire name (`transcribe_rs_parakeet`), so it stays.
 #[allow(clippy::enum_variant_names)]
 pub enum Adapter {
-    SherpaNemoTransducer,
-    SherpaWhisper,
-    SherpaSenseVoice,
-    SherpaMoonshine,
+    /// NVIDIA Parakeet TDT, run by the `transcribe-rs` crate.
+    TranscribeRsParakeet,
+    TranscribeRsSenseVoice,
+    TranscribeRsMoonshine,
 }
 
 impl Adapter {
-    /// Whether the app can start a sidecar for this adapter. The service must refuse the rest.
+    /// Whether this build can run this adapter. The service must refuse the rest.
     pub fn is_implemented(self) -> bool {
-        matches!(self, Adapter::SherpaNemoTransducer)
+        matches!(self, Adapter::TranscribeRsParakeet) && super::ENGINE_COMPILED
     }
 }
 
