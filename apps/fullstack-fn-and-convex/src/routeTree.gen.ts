@@ -36,6 +36,7 @@ import { Route as AuthenticatedWSlugSettingsIntegrationsRouteImport } from './ro
 import { Route as AuthenticatedWSlugSettingsGeneralRouteImport } from './routes/_authenticated/w/$slug/settings/general'
 import { Route as AuthenticatedWSlugSettingsAgentsRouteImport } from './routes/_authenticated/w/$slug/settings/agents'
 import { Route as AuthenticatedWSlugTeamTeamKeyIndexRouteImport } from './routes/_authenticated/w/$slug/team/$teamKey/index'
+import { Route as AuthenticatedWSlugTeamTeamKeySprintsRouteImport } from './routes/_authenticated/w/$slug/team/$teamKey/sprints'
 import { Route as AuthenticatedWSlugTeamTeamKeySettingsRouteImport } from './routes/_authenticated/w/$slug/team/$teamKey/settings'
 import { Route as AuthenticatedWSlugTeamTeamKeyIssuesRouteImport } from './routes/_authenticated/w/$slug/team/$teamKey/issues'
 import { Route as AuthenticatedWSlugTeamTeamKeyDocsRouteImport } from './routes/_authenticated/w/$slug/team/$teamKey/docs'
@@ -183,6 +184,12 @@ const AuthenticatedWSlugTeamTeamKeyIndexRoute =
     path: '/team/$teamKey/',
     getParentRoute: () => AuthenticatedWSlugRoute,
   } as any)
+const AuthenticatedWSlugTeamTeamKeySprintsRoute =
+  AuthenticatedWSlugTeamTeamKeySprintsRouteImport.update({
+    id: '/team/$teamKey/sprints',
+    path: '/team/$teamKey/sprints',
+    getParentRoute: () => AuthenticatedWSlugRoute,
+  } as any)
 const AuthenticatedWSlugTeamTeamKeySettingsRoute =
   AuthenticatedWSlugTeamTeamKeySettingsRouteImport.update({
     id: '/team/$teamKey/settings',
@@ -231,6 +238,7 @@ export interface FileRoutesByFullPath {
   '/w/$slug/team/$teamKey/docs': typeof AuthenticatedWSlugTeamTeamKeyDocsRoute
   '/w/$slug/team/$teamKey/issues': typeof AuthenticatedWSlugTeamTeamKeyIssuesRoute
   '/w/$slug/team/$teamKey/settings': typeof AuthenticatedWSlugTeamTeamKeySettingsRoute
+  '/w/$slug/team/$teamKey/sprints': typeof AuthenticatedWSlugTeamTeamKeySprintsRoute
   '/w/$slug/team/$teamKey/': typeof AuthenticatedWSlugTeamTeamKeyIndexRoute
 }
 export interface FileRoutesByTo {
@@ -261,6 +269,7 @@ export interface FileRoutesByTo {
   '/w/$slug/team/$teamKey/docs': typeof AuthenticatedWSlugTeamTeamKeyDocsRoute
   '/w/$slug/team/$teamKey/issues': typeof AuthenticatedWSlugTeamTeamKeyIssuesRoute
   '/w/$slug/team/$teamKey/settings': typeof AuthenticatedWSlugTeamTeamKeySettingsRoute
+  '/w/$slug/team/$teamKey/sprints': typeof AuthenticatedWSlugTeamTeamKeySprintsRoute
   '/w/$slug/team/$teamKey': typeof AuthenticatedWSlugTeamTeamKeyIndexRoute
 }
 export interface FileRoutesById {
@@ -294,6 +303,7 @@ export interface FileRoutesById {
   '/_authenticated/w/$slug/team/$teamKey/docs': typeof AuthenticatedWSlugTeamTeamKeyDocsRoute
   '/_authenticated/w/$slug/team/$teamKey/issues': typeof AuthenticatedWSlugTeamTeamKeyIssuesRoute
   '/_authenticated/w/$slug/team/$teamKey/settings': typeof AuthenticatedWSlugTeamTeamKeySettingsRoute
+  '/_authenticated/w/$slug/team/$teamKey/sprints': typeof AuthenticatedWSlugTeamTeamKeySprintsRoute
   '/_authenticated/w/$slug/team/$teamKey/': typeof AuthenticatedWSlugTeamTeamKeyIndexRoute
 }
 export interface FileRouteTypes {
@@ -327,6 +337,7 @@ export interface FileRouteTypes {
     | '/w/$slug/team/$teamKey/docs'
     | '/w/$slug/team/$teamKey/issues'
     | '/w/$slug/team/$teamKey/settings'
+    | '/w/$slug/team/$teamKey/sprints'
     | '/w/$slug/team/$teamKey/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -357,6 +368,7 @@ export interface FileRouteTypes {
     | '/w/$slug/team/$teamKey/docs'
     | '/w/$slug/team/$teamKey/issues'
     | '/w/$slug/team/$teamKey/settings'
+    | '/w/$slug/team/$teamKey/sprints'
     | '/w/$slug/team/$teamKey'
   id:
     | '__root__'
@@ -389,6 +401,7 @@ export interface FileRouteTypes {
     | '/_authenticated/w/$slug/team/$teamKey/docs'
     | '/_authenticated/w/$slug/team/$teamKey/issues'
     | '/_authenticated/w/$slug/team/$teamKey/settings'
+    | '/_authenticated/w/$slug/team/$teamKey/sprints'
     | '/_authenticated/w/$slug/team/$teamKey/'
   fileRoutesById: FileRoutesById
 }
@@ -598,6 +611,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedWSlugTeamTeamKeyIndexRouteImport
       parentRoute: typeof AuthenticatedWSlugRoute
     }
+    '/_authenticated/w/$slug/team/$teamKey/sprints': {
+      id: '/_authenticated/w/$slug/team/$teamKey/sprints'
+      path: '/team/$teamKey/sprints'
+      fullPath: '/w/$slug/team/$teamKey/sprints'
+      preLoaderRoute: typeof AuthenticatedWSlugTeamTeamKeySprintsRouteImport
+      parentRoute: typeof AuthenticatedWSlugRoute
+    }
     '/_authenticated/w/$slug/team/$teamKey/settings': {
       id: '/_authenticated/w/$slug/team/$teamKey/settings'
       path: '/team/$teamKey/settings'
@@ -638,6 +658,7 @@ interface AuthenticatedWSlugRouteChildren {
   AuthenticatedWSlugTeamTeamKeyDocsRoute: typeof AuthenticatedWSlugTeamTeamKeyDocsRoute
   AuthenticatedWSlugTeamTeamKeyIssuesRoute: typeof AuthenticatedWSlugTeamTeamKeyIssuesRoute
   AuthenticatedWSlugTeamTeamKeySettingsRoute: typeof AuthenticatedWSlugTeamTeamKeySettingsRoute
+  AuthenticatedWSlugTeamTeamKeySprintsRoute: typeof AuthenticatedWSlugTeamTeamKeySprintsRoute
   AuthenticatedWSlugTeamTeamKeyIndexRoute: typeof AuthenticatedWSlugTeamTeamKeyIndexRoute
 }
 
@@ -663,6 +684,8 @@ const AuthenticatedWSlugRouteChildren: AuthenticatedWSlugRouteChildren = {
     AuthenticatedWSlugTeamTeamKeyIssuesRoute,
   AuthenticatedWSlugTeamTeamKeySettingsRoute:
     AuthenticatedWSlugTeamTeamKeySettingsRoute,
+  AuthenticatedWSlugTeamTeamKeySprintsRoute:
+    AuthenticatedWSlugTeamTeamKeySprintsRoute,
   AuthenticatedWSlugTeamTeamKeyIndexRoute:
     AuthenticatedWSlugTeamTeamKeyIndexRoute,
 }

@@ -201,3 +201,17 @@ export function uploadErrorMessage(error: unknown): string {
     data.reason !== undefined && (data.code === "VALIDATION" || data.code === "QUOTA_EXCEEDED");
   return ownMessage ? data.message : errorCopy(data.code, data.message);
 }
+
+/**
+ * The copy for a refused sprint write. A sprint's `VALIDATION` and `CONFLICT` refusals (dates that
+ * overlap another sprint, an archived or closed sprint, a sprint that still holds issues) carry a
+ * message written for a person, which the generic copy of those codes would hide. Any other code
+ * reads its own copy.
+ */
+export function sprintErrorMessage(error: unknown): string {
+  const data = errorData(error);
+  if (data === null) return FALLBACK_COPY;
+  return data.code === "VALIDATION" || data.code === "CONFLICT"
+    ? data.message
+    : errorCopy(data.code, data.message, data.field);
+}

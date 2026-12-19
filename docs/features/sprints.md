@@ -10,11 +10,15 @@ paths:
   - packages/convex-api/convex/model/sprintRollover.ts
   - packages/convex-api/convex/model/issues.ts
   - packages/convex-api/convex/model/teams.ts
+  - packages/sync-react/src/sprints.ts
+  - packages/web-ui/src/components/rumik/sprints-panel.tsx
+  - apps/fullstack-fn-and-convex/src/components/sprints
+  - apps/desktop-tauri/src/features/sprints
 ---
 
 # Sprints
 
-> **Status:** built on its stack branches, not shipped (2026-12-18). Layer 6.1 (the data model, the rollover and the cron) and Layer 6.2 (the screens) are open pull requests. Sprint bands on the month calendar are a separate follow-up ([NIW2-1003](https://linear.app/niway/issue/NIW2-1003/rumik-sprint-bands-on-the-month-calendar)).
+> **Status:** built on its stack branches, not shipped (2026-12-18). Layer 6.1 (the data model, the rollover and the cron) and Layer 6.2 (the web and desktop screens and the Sprint property in the peek) are open pull requests. Sprint bands on the month calendar are a separate follow-up ([NIW2-1003](https://linear.app/niway/issue/NIW2-1003/rumik-sprint-bands-on-the-month-calendar)).
 
 ## What it does
 
@@ -32,6 +36,16 @@ A **sprint** is a time box of one team: an optional name, a start date and an en
 4. **Two entry points, one routine.** `closeSprint` (a guarded mutation) only authorizes the caller and schedules `rolloverBatch` as that member; the hourly `closeDueSprints` finds due sprints through `by_open_end` (`archivedAt`, `closedAt`, `endsOn`), checks each team's zone exactly, and schedules the same batch as `system`; it reads the range a page of 100 at a time and schedules the next page, because sprints not due yet (a zone behind UTC) share the range. A sprint left `closing` for more than ten minutes is resumed with the actor of its "closing started" operation (the member of a manual close, else the system), by the next run or, for an early manual close whose last day is still ahead, by `resumeStalledRollover`, a watchdog `closeSprint` schedules.
 5. **Attribution.** Every moved issue and each state change of the sprint is an operation in the team's feed, attributed to the closing member or to `system`, so the activity shows who rolled the issue over.
 6. **Sync.** `sprints` is a team-scope table (`ROOT_KINDS.sprint`, `ENTITY_TABLES`, `BOOTSTRAP_TABLES.team`). A scope that was warm before the build re-bootstraps once through the sync-schema upgrade guard, and a scope with no sprint is empty.
+
+## Screens
+
+- **Sprints screen, one per team, on the web (`/w/$slug/team/$teamKey/sprints`) and the desktop (a `sprints` tab).** Both render the shared `SprintsPanel` from `@rumik/web-ui` (plain props: the open sprints, then the closed ones, with create, edit, close and archive) and read the rows from the replica through `useTeamSprints(teamId)` in `@rumik/sync-react`. The sidebar shows a Sprints row under each team, between Issues and Docs, because both apps pass `options.sprints`.
+- **Writes are direct online mutations** (`useMutation` on the web, `client.mutation` on the desktop). A refusal such as an overlap shows above the list through `sprintErrorMessage`, which keeps the server's message for `VALIDATION` and `CONFLICT` where `errorCopy` would hide it behind generic copy. Offline, the desktop says a connection is needed.
+- **Closing asks first.** The confirmation says where the unfinished issues go (`move to Sprint 3`) or that they will have no sprint because no later sprint exists. After it, the sprint reads `Closing` until the rollover finishes.
+- **New sprint defaults** come from `defaultSprintDates`: the day after the last open sprint ends, or today, for 14 days.
+- **Sprint property in the issue peek**, on both apps, shown when the team has a sprint or the issue is in one. It offers `No sprint` and the open sprints; the sprint of an issue that is closed or archived stays visible and selected. It is a normal issue patch (`sprintId`), so it also works inside a private draft's `update` op (the draft field whitelist accepts it).
+- **Activity names the sprint**: the peek resolves `sprintId` in a patch to the sprint's label from the replica.
+- Only a lead of the team or an admin sees the controls; anyone else gets a read-only list and a notice. A member who has not joined the team sees `Join <team> to see its sprints` on the web. The web screen waits for the server's team answer rather than the replica's, because only the server's carries the member's role; and sprints sync to the team's members, so an admin outside the team has no replica of them (the issue peek hides its Sprint row for that admin).
 
 ## Contracts
 
@@ -61,9 +75,16 @@ A **sprint** is a time box of one team: an optional name, a start date and an en
 - **A sprint is archived, never deleted, and only when it holds no live issue; sprints never overlap (inclusive dates, closed ones count, archived ones do not); a sprint lasts at most 366 days.** `OPERATION_KINDS` has no delete. The empty-sprint rule and the cap keep a typo from stranding issues and a wrong year from blocking every later sprint. _Reopen when:_ teams ask to archive a sprint that holds issues.
 - **`sprints` is a team-scope synced table, read by an agent and written only by a lead or an admin.** `rule` mode with `canWriteSprint`; `issues` gains the `by_ws_sprint` index. _Reopen when:_ sprints need a workspace scope.
 - **A team's zone has a setter and no screen.** `teams.timezone` has existed since Layer 2 and nothing wrote it; the Sprints screen only shows the zone. _Reopen when:_ a team asks to change its zone in the UI.
+- **The Sprints screen is replica-driven and its writes are not.** The list, the counts and the next sprint come from the replica so the screen opens offline and updates live; every write is a direct mutation for the numbering and overlap reason above. _Reopen when:_ teams plan sprints offline.
+- **The sidebar Sprints row is opt-in (`options.sprints`).** A shared builder serves other screens that have no Sprints route, so each app turns the row on. _Reopen when:_ every app has the screen.
+- **A private draft may set `sprintId` on an existing issue, but cannot create a sprint.** A sprint is a governed, numbered row, not draft content. _Reopen when:_ a draft needs to plan a whole sprint.
+- **The Sprint row in the peek is hidden while the team has no sprint and the issue is in none.** A property with no choice is noise. _Reopen when:_ teams want a prompt to create their first sprint from the peek.
 - **Sprint bands on the month calendar are not built here.** The calendar is its own layer. _Reopen when:_ the calendar ships ([NIW2-1003](https://linear.app/niway/issue/NIW2-1003/rumik-sprint-bands-on-the-month-calendar)).
 
 ## Gotchas
+
+- **The web route tree is generated and committed.** Adding the Sprints route changes `routeTree.gen.ts`; regenerate it and keep the Start `Register` footer.
+- **`errorCopy` lets a code's copy win over the server message**, so a sprint overlap shows as generic text unless the screen uses `sprintErrorMessage`.
 
 - **A closed sprint's unfinished issues are not in it any more**, so the closed sprint's list shows only what finished there. Where an issue went is in its activity.
 - **`ctx.sys.db` cannot read sprints or issues**; it only reaches the server-only tables. The guard offers `ctx.sys.sprintHasIssues` for the one raw read the model needs.

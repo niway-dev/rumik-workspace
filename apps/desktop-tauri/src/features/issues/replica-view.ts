@@ -40,6 +40,8 @@ export type ItemView = {
   dueDate: string | null;
   /** The doc that specifies this issue, or `null`. */
   specDocId: string | null;
+  /** The sprint the issue is in, or `null` (backlog). */
+  sprintId: string | null;
   sortKey: string;
 };
 
@@ -156,6 +158,7 @@ export function toItemView(
     startDate: typeof data.startDate === "string" ? data.startDate : null,
     dueDate: typeof data.dueDate === "string" ? data.dueDate : null,
     specDocId: typeof data.specDocId === "string" ? data.specDocId : null,
+    sprintId: typeof data.sprintId === "string" ? data.sprintId : null,
     sortKey: str(data.sortKey),
   };
 }
@@ -232,6 +235,7 @@ export function toIssueLike(item: ItemView, rev: number): IssueLike {
     ...(item.startDate === null ? {} : { startDate: item.startDate }),
     ...(item.dueDate === null ? {} : { dueDate: item.dueDate }),
     ...(item.specDocId === null ? {} : { specDocId: item.specDocId }),
+    ...(item.sprintId === null ? {} : { sprintId: item.sprintId }),
     ...(item.createdAt === undefined ? {} : { createdAt: item.createdAt }),
     ...(item.updatedAt === undefined ? {} : { updatedAt: item.updatedAt }),
     rev,
@@ -306,6 +310,12 @@ export function withDraftedPatch(
           ? patch.specDocId
           : null
         : item.specDocId,
+    sprintId:
+      "sprintId" in patch
+        ? typeof patch.sprintId === "string"
+          ? patch.sprintId
+          : null
+        : item.sprintId,
   };
 }
 

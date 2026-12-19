@@ -1,0 +1,50 @@
+import { describe, expect, it } from "vitest";
+import type { LocalRow } from "@rumik/domain/repositories";
+import { toSprintItems } from "../sprints";
+
+const row = (id: string, data: Record<string, unknown>): LocalRow =>
+  ({ id, scopeKey: "team:t1", data }) as unknown as LocalRow;
+
+const sprint = (id: string, number: number, startsOn: string, endsOn: string, extra = {}) =>
+  row(id, { teamId: "t1", number, startsOn, endsOn, ...extra });
+
+describe("toSprintItems", () => {
+  const rows = [
+    sprint("s1", 1, "2026-11-23", "2026-12-06", { closedAt: 5 }),
+    sprint("s3", 3, "2026-12-21", "2026-12-27"),
+    sprint("s2", 2, "2026-12-07", "2026-12-20", { name: "Hardening" }),
+    sprint("gone", 4, "2027-01-01", "2027-01-07", { archivedAt: 9 }),
+  ];
+
+  it("orders open sprints by start, then closed ones, and drops archived ones", () => {
+    const items = toSprintItems(rows, [], "2026-12-10");
+    expect(items.map((item) => item.id)).toEqual(["s2", "s3", "s1"]);
+  });
+
+  it("derives label, state and open flag at the team's date", () => {
+    const [s2, s3, s1] = toSprintItems(rows, [], "2026-12-10");
+    expect(s2).toMatchObject({ label: "Sprint 2: Hardening", state: "active", open: true });
+    expect(s3).toMatchObject({ label: "Sprint 3", state: "upcoming", open: true });
+    expect(s1).toMatchObject({ state: "closed", open: false });
+    expect(toSprintItems(rows, [], "2026-12-22")[0]).toMatchObject({ id: "s2", state: "ended" });
+  });
+
+  it("names the open sprint a rollover would go to", () => {
+    const items = toSprintItems(rows, [], "2026-12-10");
+    expect(items.find((item) => item.id === "s2")?.nextLabel).toBe("Sprint 3");
+    expect(items.find((item) => item.id === "s3")?.nextLabel).toBeNull();
+  });
+
+  it("counts live issues per sprint", () => {
+    const issues = [
+      row("i1", { sprintId: "s2" }),
+      row("i2", { sprintId: "s2" }),
+      row("i3", { sprintId: "s2", archivedAt: 1 }),
+      row("i4", { sprintId: "s3" }),
+      row("i5", {}),
+    ];
+    const items = toSprintItems(rows, issues, "2026-12-10");
+    expect(items.find((item) => item.id === "s2")?.issueCount).toBe(2);
+    expect(items.find((item) => item.id === "s3")?.issueCount).toBe(1);
+  });
+});

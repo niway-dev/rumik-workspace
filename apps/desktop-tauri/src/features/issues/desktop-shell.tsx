@@ -53,6 +53,7 @@ import { createTabId } from "@/features/tabs/tabs-storage";
 import { ChromeTabBarSlot } from "@/features/tabs/window-chrome";
 import { DesktopDocsScreen } from "@/features/docs/docs-screen";
 import { DesktopHomeScreen } from "@/features/home/desktop-home-screen";
+import { DesktopSprintsScreen } from "@/features/sprints/desktop-sprints-screen";
 import { MyDayScreen } from "./my-day-screen";
 import { useDesktopMenuResults } from "./menu-results";
 import { TeamIssuesScreen, type DraftState } from "./team-issues-screen";
@@ -302,11 +303,13 @@ function DesktopShellBody() {
               : { kind: "team-docs", teamId: location.teamId }
             : location.kind === "team-issues"
               ? { kind: "team-issues", teamId: location.teamId }
-              : location.kind === "settings"
-                ? { kind: "settings" }
-                : location.kind === "workspace"
-                  ? { kind: "workspace" }
-                  : { kind: "team", teamId: location.teamId };
+              : location.kind === "sprints"
+                ? { kind: "team-sprints", teamId: location.teamId }
+                : location.kind === "settings"
+                  ? { kind: "settings" }
+                  : location.kind === "workspace"
+                    ? { kind: "workspace" }
+                    : { kind: "team", teamId: location.teamId };
   const tSidebar = useTranslations("sidebar");
   const nav = buildWorkspaceNav({
     copy: {
@@ -318,6 +321,7 @@ function DesktopShellBody() {
       agents: tSidebar("agents"),
       teams: tSidebar("teams"),
       issues: tSidebar("issues"),
+      sprints: tSidebar("sprints"),
       docs: tSidebar("docs"),
       privateDrafts: tSidebar("privateDrafts"),
       workspace: tSidebar("workspace"),
@@ -338,7 +342,14 @@ function DesktopShellBody() {
     current,
     // Home is shared with the web; Settings is this device's and the account's page; the web-only
     // screens (Integrations, Usage) are not here.
-    options: { home: true, settings: true, integrations: false, usage: false, directory: true },
+    options: {
+      home: true,
+      settings: true,
+      integrations: false,
+      usage: false,
+      directory: true,
+      sprints: true,
+    },
   });
 
   // Agents and Preferences are web screens: the desktop opens them in the browser.
@@ -363,6 +374,8 @@ function DesktopShellBody() {
         return at(docsPlace(target.teamId));
       case "team-issues":
         return at(teamLocation(target.teamId));
+      case "team-sprints":
+        return at({ kind: "sprints", teamId: target.teamId });
       case "settings":
         return at({ kind: "settings" });
       case "workspace":
@@ -533,6 +546,16 @@ function DesktopShellBody() {
                   })
                 }
                 onBack={() => openPlace(myDay("today"))}
+              />
+            )
+          ) : location?.kind === "sprints" ? (
+            workspace === null ? (
+              <p style={{ margin: 0, padding: 24 }}>The workspace is not available right now.</p>
+            ) : (
+              <DesktopSprintsScreen
+                key={`${active?.tab.id}|${location.teamId}`}
+                workspaceId={workspace.id}
+                teamId={location.teamId}
               />
             )
           ) : location?.kind === "workspace" ? (

@@ -13,6 +13,7 @@ import {
   Plug,
   Settings,
   Sun,
+  Timer,
   Users,
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
@@ -56,6 +57,7 @@ const ICONS: Record<NavIcon, ReactNode> = {
   docs: <BookText size={14} />,
   agents: <Bot size={14} />,
   issues: <CircleDot size={14} />,
+  sprints: <Timer size={14} />,
   draft: <Pencil size={14} />,
   settings: <Settings size={14} />,
   integrations: <Plug size={14} />,

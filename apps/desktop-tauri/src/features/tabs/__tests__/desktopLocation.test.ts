@@ -248,3 +248,22 @@ describe("calendar layout", () => {
     expect(parseLocation({ ...calendar, layout: "timeline" })).toBeNull();
   });
 });
+
+describe("sprints location", () => {
+  const sprints = (teamId: string): DesktopLocation => ({ kind: "sprints", teamId });
+
+  it("keys a team's sprints apart from its issues and overview", () => {
+    expect(dedupKey(sprints("t1"))).toBe("sprints:t1");
+    expect(rootKey(sprints("t1"))).toBe("sprints:t1");
+    expect(dedupKey(sprints("t1"))).not.toBe(dedupKey(team("t1")));
+    expect(sameLocation(sprints("t1"), sprints("t1"))).toBe(true);
+    expect(sameLocation(sprints("t1"), sprints("t2"))).toBe(false);
+    expect(sameLocation(sprints("t1"), team("t1"))).toBe(false);
+  });
+
+  it("survives JSON and drops a bad record", () => {
+    expect(parseLocation({ kind: "sprints", teamId: "t1", extra: 1 })).toEqual(sprints("t1"));
+    expect(parseLocation({ kind: "sprints", teamId: "" })).toBeNull();
+    expect(parseLocation({ kind: "sprints", teamId: 3 })).toBeNull();
+  });
+});

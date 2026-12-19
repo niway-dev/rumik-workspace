@@ -111,6 +111,26 @@ export function dayAfter(endsOn: string): string {
   return addDays(endsOn, 1);
 }
 
+/** The length a new sprint starts with, in days: two weeks. */
+export const DEFAULT_SPRINT_DAYS = 14;
+
+/**
+ * The dates the create form starts with: the day after the last live sprint ends (so it cannot
+ * overlap), or `today` when no sprint ends today or later, lasting two weeks.
+ */
+export function defaultSprintDates(
+  sprints: readonly Pick<SprintLike, "endsOn" | "closedAt" | "archivedAt">[],
+  today: string,
+): { startsOn: string; endsOn: string } {
+  let latestEnd: string | null = null;
+  for (const sprint of sprints) {
+    if (sprint.archivedAt != null) continue;
+    if (latestEnd === null || sprint.endsOn > latestEnd) latestEnd = sprint.endsOn;
+  }
+  const startsOn = latestEnd !== null && latestEnd >= today ? dayAfter(latestEnd) : today;
+  return { startsOn, endsOn: addDays(startsOn, DEFAULT_SPRINT_DAYS - 1) };
+}
+
 /** `Sprint 12`, or `Sprint 12: Hardening` when the sprint has a name. */
 export function sprintLabel(sprint: { number: number; name?: string | null }): string {
   const name = sprint.name?.trim();

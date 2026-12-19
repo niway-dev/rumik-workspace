@@ -26,6 +26,7 @@ import {
   useIssueCalendar,
   type TeamViewsState,
   type ViewRows,
+  useTeamSprints,
 } from "@rumik/sync-react";
 import { civilDateInZone, isTeamOnlyFilter, type ViewGroup } from "@rumik/domain/views";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
@@ -55,6 +56,7 @@ import {
   type IssueMoveTarget,
   type NewIssueValues,
   useCommandHandler,
+  type PeekSprintRow,
 } from "@rumik/web-ui";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 
@@ -137,6 +139,11 @@ type TeamData = {
   labels: LabelRow[];
   members: MemberRow[];
   projects: { id: string; name: string }[];
+  /**
+   * The team's sprints for the peek's Sprint property: open ones first, closed ones after. `null`
+   * when they are not readable (an admin outside the team has no replica), which hides the row.
+   */
+  sprints: PeekSprintRow[] | null;
   /** The workspace's `branchNameTemplate`; `null` or absent means the default. */
   branchTemplate: string | null;
   /** `undefined` while loading, `null` when `peek` names no readable issue. */
@@ -214,6 +221,7 @@ function ReplicaTeam(props: TeamIssuesProps) {
   const teamRows = useReplicaRows("teams");
   const scopes = useReplicaScopes();
   const leaseRows = useReplicaRows("issueLeases", { scopeKey: scope });
+  const teamSprints = useTeamSprints(team.teamId);
   const me = useQuery(convexQuery(api.workspaces.getWorkspace, { workspaceId }));
   const moveIssue = useMutation(api.issues.moveIssue);
 
@@ -256,6 +264,7 @@ function ReplicaTeam(props: TeamIssuesProps) {
         (wsProjects ?? []).filter(isLive).map(toProjectRow),
         (teamProjects ?? []).filter(isLive).map(toProjectRow),
       ),
+      sprints: teamSprints.sprints.map(({ id, label, open }) => ({ id, label, open })),
       branchTemplate:
         typeof workspace?.data.branchNameTemplate === "string"
           ? workspace.data.branchNameTemplate
@@ -280,6 +289,7 @@ function ReplicaTeam(props: TeamIssuesProps) {
     scopes,
     team.teamId,
     leaseRows,
+    teamSprints.sprints,
     me.data,
   ]);
 
@@ -413,6 +423,8 @@ function LiveTeam(props: TeamIssuesProps) {
       projects: (projectRows.data ?? []).filter(
         (row) => row.scopeKey === "ws" || row.scopeKey === scope,
       ),
+      // An admin outside the team reads no replica, so the Sprint property is not offered.
+      sprints: null,
       branchTemplate: workspaceInfo.data?.branchNameTemplate ?? null,
       peeked: peek === undefined ? undefined : (peeked.data as IssueLike | null | undefined),
       moveTargets: [],
@@ -961,6 +973,7 @@ function TeamIssuesView({
           labels: data.labels,
           members: data.members,
           projects: data.projects,
+          sprints: data.sprints,
           onSave: saveEdit,
           position: peekPosition,
           onPrevious: hasPrevious ? () => stepPeek(-1) : undefined,

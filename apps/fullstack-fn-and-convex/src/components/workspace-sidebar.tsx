@@ -83,12 +83,13 @@ function targetOfPath(
     [`${base}/settings/usage`]: { kind: "usage" },
   };
   if (pathname in fixed) return fixed[pathname] ?? null;
-  const team = /^(.*)\/team\/([^/]+)(?:\/(issues|docs)(\/.*)?)?\/?$/.exec(pathname);
+  const team = /^(.*)\/team\/([^/]+)(?:\/(issues|docs|sprints)(\/.*)?)?\/?$/.exec(pathname);
   if (team === null || team[1] !== base) return null;
   const teamId = teams.find((entry) => entry.key === team[2])?.id;
   if (teamId === undefined) return null;
   if (team[3] === undefined) return { kind: "team", teamId };
-  return team[3] === "issues" ? { kind: "team-issues", teamId } : { kind: "team-docs", teamId };
+  if (team[3] === "issues") return { kind: "team-issues", teamId };
+  return team[3] === "sprints" ? { kind: "team-sprints", teamId } : { kind: "team-docs", teamId };
 }
 
 type Props = {
@@ -172,6 +173,7 @@ export function WorkspaceSidebar({ slug, workspaceId, workspaceName, isAdmin }: 
       integrations: isAdmin,
       usage: isAdmin && usage?.configured === true,
       directory: true,
+      sprints: true,
     },
   });
 
@@ -208,6 +210,15 @@ export function WorkspaceSidebar({ slug, workspaceId, workspaceName, isAdmin }: 
               to="/w/$slug/team/$teamKey/issues"
               params={{ slug, teamKey: teamKeyOf(target.teamId) }}
               search={{ layout: "board", peek: undefined }}
+            />
+          ),
+        };
+      case "team-sprints":
+        return {
+          render: (
+            <Link
+              to="/w/$slug/team/$teamKey/sprints"
+              params={{ slug, teamKey: teamKeyOf(target.teamId) }}
             />
           ),
         };

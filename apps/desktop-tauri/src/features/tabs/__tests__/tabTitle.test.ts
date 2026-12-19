@@ -152,3 +152,13 @@ describe("tabTitle of the directory pages", () => {
     expect(tabTitle({ kind: "team", teamId: "gone" }, rows)).toBe("Unavailable");
   });
 });
+
+describe("sprints tab titles", () => {
+  it("names the team and the screen", () => {
+    expect(tabTitle({ kind: "sprints", teamId: "t1" }, rows)).toBe("Engineering · Sprints");
+  });
+
+  it("says Unavailable for a team that is not on this device", () => {
+    expect(tabTitle({ kind: "sprints", teamId: "gone" }, rows)).toBe("Unavailable");
+  });
+});

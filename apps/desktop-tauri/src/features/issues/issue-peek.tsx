@@ -21,6 +21,8 @@ import {
   peekLabelValue,
   peekPriorityOptions,
   peekProjectOptions,
+  peekSprintOptions,
+  type PeekSprintRow,
   peekStatusOptions,
   type IssuePeekCopy,
   type LeaseChipProps,
@@ -41,6 +43,7 @@ export type IssuePatch = {
   startDate?: string | null;
   dueDate?: string | null;
   specDocId?: string | null;
+  sprintId?: string | null;
   /** A board move rank; the peek itself never edits it. */
   sortKey?: string;
 };
@@ -67,6 +70,7 @@ export function IssuePeek({
   members,
   labels,
   projects,
+  sprints,
   onChange,
   onCopyBranch,
   moveTargets,
@@ -101,6 +105,8 @@ export function IssuePeek({
   labels: PeekLabel[];
   /** The live projects of the workspace and of the issue's team. */
   projects: PeekProject[];
+  /** The team's sprints, open first; the Sprint row shows only when the team has one. */
+  sprints: PeekSprintRow[];
   /** Resolves `false` when the change could not be saved (the screen shows the error). */
   onChange(patch: IssuePatch): void | Promise<boolean>;
   /** Copies the issue's branch name (and starts it when `autoStart` is on). */
@@ -167,6 +173,9 @@ export function IssuePeek({
     project: t("project"),
     unassigned: t("unassigned"),
     noProject: t("noProject"),
+    sprint: t("sprint"),
+    noSprint: t("noSprint"),
+    archivedSprint: t("archivedSprint"),
   };
   const leaseChip = lease ? <LeaseChip {...lease} runUrlMode="text" expanded /> : undefined;
   // A create is a live write: offline, its row stays visible and says why it is off.
@@ -245,6 +254,15 @@ export function IssuePeek({
             onCreate: onCreateProject,
             createDisabledReason: createReason,
           }}
+          sprint={
+            sprints.length === 0 && item.sprintId === null
+              ? undefined
+              : {
+                  value: item.sprintId ?? "",
+                  options: peekSprintOptions(sprints, item.sprintId, words),
+                  onChange: (next) => save({ sprintId: next === "" ? null : next }),
+                }
+          }
           dates={{
             startDate: item.startDate,
             dueDate: item.dueDate,

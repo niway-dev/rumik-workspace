@@ -104,6 +104,28 @@ describe("buildWorkspaceNav", () => {
     expect(design?.kind === "team" && design.children[0]?.count).toBeUndefined();
   });
 
+  it("lists a Sprints row between Issues and Docs only for an app that has the screen", () => {
+    const labelsOfTeam = (sprints: boolean) => {
+      const [, teams] = buildWorkspaceNav({
+        ...base,
+        current: { kind: "team-sprints", teamId: "t2" },
+        options: { ...base.options, sprints },
+      });
+      return teams?.entries.map((entry) =>
+        entry.kind === "team" ? entry.children.map((child) => [child.label, child.selected]) : [],
+      );
+    };
+    expect(labelsOfTeam(false)?.[1]?.map(([label]) => label)).toEqual(["Issues", "Docs"]);
+    expect(labelsOfTeam(true)?.[1]).toEqual([
+      ["Issues", false],
+      ["Sprints", true],
+      ["Docs", false],
+    ]);
+    expect(
+      sameTarget({ kind: "team-sprints", teamId: "a" }, { kind: "team-sprints", teamId: "b" }),
+    ).toBe(false);
+  });
+
   it("opens the team that holds the current place and selects that row", () => {
     const sections = buildWorkspaceNav({ ...base, current: { kind: "team-docs", teamId: "t2" } });
     const [, teamsSection] = sections;

@@ -27,6 +27,7 @@ import {
   useScopeReady,
   useSyncEngine,
   useSyncStatus,
+  useTeamSprints,
   useTeamViews,
   useWarmScope,
   viewRows,
@@ -511,6 +512,12 @@ export function TeamIssuesScreen({
       ),
   });
   const peekProjectsShown = withCreated(peekProjects, createdHere.projects, projectRows ?? []);
+  // The team's sprints for the peek's Sprint row: open ones are choosable, closed ones only read.
+  const teamSprints = useTeamSprints(teamId);
+  const peekSprints = useMemo(
+    () => teamSprints.sprints.map(({ id, label, open }) => ({ id, label, open })),
+    [teamSprints.sprints],
+  );
   const peekLabelsShown = withCreated(peekLabels, createdHere.labels, labels ?? []);
 
   const workspaceSlug = typeof workspace?.data.slug === "string" ? workspace.data.slug : null;
@@ -1175,6 +1182,7 @@ export function TeamIssuesScreen({
                     members={peekMembers}
                     labels={peekLabelsShown}
                     projects={peekProjectsShown}
+                    sprints={peekSprints}
                     onChange={(patch) => change(peekItem, patch)}
                     onCopyBranch={() => void copyBranch()}
                     moveTargets={moveTargets}

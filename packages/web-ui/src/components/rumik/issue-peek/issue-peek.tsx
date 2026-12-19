@@ -395,6 +395,8 @@ export type IssuePeekPropertiesProps = {
     createDisabledReason?: string;
   };
   project: IssuePeekField;
+  /** Omitted when the app has no sprints: the row is then not shown. */
+  sprint?: IssuePeekField;
   /** Omitted when the app has no estimates: the row is then not shown. */
   estimate?: IssuePeekField;
   dates: { startDate: string | null; dueDate: string | null; onChange(patch: DatePatch): void };
@@ -426,6 +428,7 @@ export function IssuePeekProperties({
   onReleaseLease,
   labels,
   project,
+  sprint,
   estimate,
   dates,
   spec,
@@ -468,6 +471,15 @@ export function IssuePeekProperties({
       <dd {...stylex.props(styles.value)}>
         {single(copy.project, "Change project…", project, "property")}
       </dd>
+
+      {sprint === undefined ? null : (
+        <>
+          <dt {...stylex.props(styles.label)}>{copy.sprint}</dt>
+          <dd {...stylex.props(styles.value)}>
+            {single(copy.sprint ?? "Sprint", "Change sprint…", sprint, "property")}
+          </dd>
+        </>
+      )}
 
       <dt {...stylex.props(styles.label)}>{copy.assignee}</dt>
       <dd {...stylex.props(styles.value)}>
