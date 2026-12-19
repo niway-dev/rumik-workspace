@@ -260,6 +260,8 @@ export type DescriptionEditorHandle = {
   isDirty(): boolean;
   /** The typed text as plain text, paragraphs on separate lines. For a host that cannot save it. */
   getText(): string;
+  /** Puts the caret at the end of the text, so a note opened to capture an idea takes typing at once. */
+  focus(): void;
   flush(): Promise<DescriptionFlushResult>;
 };
 
@@ -826,6 +828,9 @@ export function DescriptionEditorView({
     () => ({
       isDirty: () => isDirtyRef.current(),
       getText: () => editorRef.current?.getText({ blockSeparator: "\n" }) ?? "",
+      focus: () => {
+        editorRef.current?.commands.focus("end");
+      },
       flush: () => flushRef.current(),
       revealHeading: (index) => revealRef.current(index),
     }),

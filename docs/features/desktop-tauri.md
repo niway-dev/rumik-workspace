@@ -113,6 +113,22 @@ The sidebar's workspace name opens the Workspace page and each team's `Overview`
 
 ## Decisions
 
+- **Quick Notes shortcuts live in `shortcuts.json`, not in `AppSettings`:** `AppSettings` stays `Copy` and
+  is emitted whole on every change; a map of strings would drop `Copy` and re-emit shortcuts with the theme.
+  The file follows `ade.json` and `mirror.json` (write-then-rename, per-field fallback on a corrupt file).
+  _Rejected:_ extending `settings.json`. _Reopen when:_ `AppSettings` stops being `Copy` for another reason.
+- **A global shortcut press is a deep link:** `shortcuts.rs` calls `deep_link::handle_urls` with
+  `rumik://notes/<action>`, so one path serves the shortcut, the Wayland command (`xdg-open`) and a
+  pasted link, and the renderer keeps owning parsing and trust. _Rejected:_ a second `NoteShortcut` event.
+  _Reopen when:_ a shortcut needs a payload a URL cannot carry.
+- **The shortcut plugin is added at runtime and the webview holds no shortcut permission:** the plugin's
+  setup fails the whole app when no hotkey manager exists (Wayland, headless), so
+  `PluginBackend::start` adds it with `plugin()` and keeps the error as the `unavailable` state; only Rust
+  registers, so `capabilities/default.json` grants nothing and a test reads it. _Rejected:_ registering from
+  the webview with `plugin:global-shortcut|register`. _Reopen when:_ a screen must register shortcuts on its own.
+- **`record` opens a new note until the dictation layer, and the same action inside 750 ms is one press:**
+  the shortcut exists now so its binding does not change later; `NoteActionBus` debounces key auto-repeat
+  and a link opened twice. _Reopen when:_ dictation ships, or a user reports a lost second press.
 - **The window is at least 900×600, and the first launch shows skeletons:** at 640×480 the sidebar, the issues header and the peek did not fit on a MacBook Pro and were cut. While the replica has no access state or has not downloaded the workspace scope (`ws`, which holds the teams), the canvas shows a skeleton instead of nothing or "You are not in any team yet". Settings is checked before the skeleton, so a first download that never finishes still lets the member switch server or sign out, while the sidebar's sync footer shows its state. Home is checked before it too: it needs no team and draws its own block skeletons until its scopes have a cursor. _Rejected:_ a smaller minimum with a responsive layout (Linear goes to about 500×470 by collapsing its sidebar); there is no collapsing sidebar yet. _Reopen when:_ the sidebar can collapse and the issues header adapts to narrow widths.
 - **A stuck launch gets a bounded wait and a way out, never an endless or bare "Loading…":** the gate shows `BootSplash` or `AppShellSkeleton` (never text alone), names the server at 600 ms, and at 3 s (`ACCOUNT_LOAD_TIMEOUT_MS`, was 10 s) offers Try again, Work offline (only with a remembered profile), Change server and Sign out; `currentUser === null` once authenticated is a known failure and shows the card at once. A slow but healthy server may flash the card at 3 s; it is replaced by the account when `waiting` ends. Try again reloads the window because a stalled token exchange lives in the Better Auth and Convex clients, which have no retry hook. When `acquire` rejects there is no runtime and so no session store to clear, so that screen offers Switch server instead of Sign out. _Rejected:_ a silent auto-retry loop (hides the failure); a Sign out in the acquire failure screen (would need a store built outside the manager); keeping 10 s (the user stares at a splash for ten seconds before any explanation). _Reopen when:_ the clients expose a token-exchange retry, `acquire` can reject for a reason a sign-out would fix, or the 3 s card shows often on healthy servers.
 - **Sign-in shows from the local keychain fact, not from the network:** with a hydrated session slot that holds no valid session cookie and no remembered profile, `AccountGate` shows the sign-in form without waiting for the socket or the offline timer. A remembered profile keeps the wait, because an offline launch opens its replica. _Rejected:_ waiting for `useSession` (a sign-in is never going to come from the network when nothing is stored); showing the skeleton first (it promises an account that does not exist). _Reopen when:_ the session cookie format changes (`hasSession` reads the cached `_cookie` JSON) or sessions stop living in the keychain.

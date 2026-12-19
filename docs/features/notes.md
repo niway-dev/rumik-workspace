@@ -17,7 +17,9 @@ paths:
 A note is a private scratchpad: only its author reads it, it never takes a workspace `DOC-N`, and no
 teammate, admin or agent can see it. On Desktop a member lists, searches, creates, edits and archives
 notes, offline included; a note created or edited offline merges into the server copy on reconnect
-without losing text. The Quick/Meeting mode, audio, dictation, shortcuts and AI formalization are
+without losing text. Three global shortcuts (new Quick Note, toggle dictation, open Notes) work from
+any app and are customized in Settings; the Quick Note entry creates a note and puts the cursor in
+it. The Quick/Meeting mode, audio, dictation and AI formalization are
 later layers of the same stack (spec `docs/specs/2026-12-19-quick-notes-local-stt-formalization-design.md`).
 The web app has the data layer but no Notes screen.
 
@@ -44,6 +46,28 @@ The web app has the data layer but no Notes screen.
 - **UI.** `apps/desktop-tauri/src/features/notes`: list with search, New note (offline-capable), note
   view with the `Private · Only you` badge, the shared page editor, a near-limit warning and an
   over-limit error, and the orphaned-drafts notice with Export and Discard.
+
+## Shortcuts and the Quick Note entry
+
+- **Rust registers, the webview only asks.** `src-tauri/src/shortcuts.rs` reads `shortcuts.json` in
+  the app config folder (one accelerator or `null` per action: `newNote`, `toggleRecord`,
+  `openNotes`; defaults `Cmd+Ctrl+N` and `Cmd+Ctrl+D` on macOS, `Ctrl+Alt+N` and `Ctrl+Alt+D` elsewhere; Open Notes has none) and registers each with
+  `tauri-plugin-global-shortcut`. A missing or corrupt file falls back to the defaults per field;
+  a hand-edited combination that does not parse is reported `invalid` and never registered. The
+  Settings card (`features/settings/shortcuts-settings-card.tsx`) shows the state of each one
+  (`active`, `unassigned`, `invalid`, `duplicate`, `conflict`, `unavailable`) and captures the new
+  combination from a key press; the core canonicalizes it, refuses a duplicate or one without
+  Ctrl, Alt or Super, and saves only what it could parse.
+- **A shortcut press is a deep link.** The press calls the same relay as a browser redirect, so
+  `rumik://notes/new`, `/record` and `/open` do exactly what the shortcuts do. That is the
+  Wayland fallback: Wayland gives apps no global shortcuts, so the card lists
+  `xdg-open rumik://notes/new` (and the other two) to bind in the desktop's keyboard settings; for a
+  combination another app owns it shows the link itself. `NoteActionBus` carries the action to the
+  signed-in shell, parks the latest one for 30 s if no shell is mounted yet (a cold launch from a
+  link) and drops a repeat of the same action within 750 ms.
+- **Quick Note entry.** `new` creates a note through the normal create path and opens it with the
+  editor focused (`DescriptionEditorHandle.focus()`); `open` shows the Notes screen. `record` opens
+  a new note until the dictation layer lands.
 
 ## Contracts
 
