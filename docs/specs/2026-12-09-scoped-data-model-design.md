@@ -766,7 +766,7 @@ As of `9378d44` (2026-12-11), Layers 0 to 3b and the Layer 1 spikes are shipped 
   [github-integration](../features/github-integration.md)).
 - **Shipped since (continued):** the 8b base, `issues.activity` and `@rumik/agent-sdk` (see the [CLI feature doc](../features/cli.md)).
 - **Shipped since (continued):** the `rumik` CLI and the `@rumik/mcp` server of 8b, and publishing a changeset that holds a document edit.
-- **Not built yet:** Layers 5 and 6 (saved views and Today, sprints). The docs bank and the mirror (7a, 7b) are described in [docs-bank](../features/docs-bank.md).
+- **Not built on `main` yet:** Layer 6 (sprints), built on its stack branches. Layer 5 (saved views, Today, This week and the month calendar) is shipped, see [views](../features/views.md). The docs bank and the mirror (7a, 7b) are described in [docs-bank](../features/docs-bank.md).
 
 ## 12. Recorded decisions this design touches
 
