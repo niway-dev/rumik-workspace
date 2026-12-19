@@ -18,6 +18,7 @@ pub mod engine;
 pub mod process;
 pub mod service;
 pub mod wire;
+pub mod worker;
 
 pub mod commands;
 #[cfg(test)]

@@ -2,14 +2,13 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-    // The speech-to-text worker is this same executable. Until its stdio loop exists, answer the
-    // flag with an error exit so a start can never open a second app window.
+    // The speech-to-text worker is this same executable. It must never initialize Tauri, the
+    // webview or the single-instance plugin, so the flag is checked before `run()` touches anything.
     if std::env::args_os()
         .nth(1)
         .is_some_and(|arg| arg == "--stt-worker")
     {
-        eprintln!("the speech-to-text worker is not available yet");
-        std::process::exit(2);
+        std::process::exit(desktop_tauri_lib::stt_worker_main());
     }
     desktop_tauri_lib::run()
 }

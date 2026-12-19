@@ -75,6 +75,12 @@ tauri-plugin-single-instance = { version = "2.5.5", features = ["deep-link"] }
 [target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
 tauri-plugin-global-shortcut = "2"
 
+# The local speech-to-text engine (ONNX Runtime linked statically by `ort`). There is no prebuilt ONNX Runtime for x86_64 macOS, so it is not compiled there (`stt::ENGINE_COMPILED`).
+[target.'cfg(not(all(target_os = "macos", target_arch = "x86_64")))'.dependencies]
+transcribe-rs = { version = "0.3.12", features = ["onnx"] }
+# transcribe-rs 0.3.12 needs this exact ort; a newer rc changes Session::builder and fails to compile.
+ort = "=2.0.0-rc.12"
+
 # Size guidance: https://v2.tauri.app/concept/size/#cargo-configuration
 [profile.release]
 codegen-units = 1

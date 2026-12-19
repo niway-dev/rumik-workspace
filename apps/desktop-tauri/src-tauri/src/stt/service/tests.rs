@@ -416,7 +416,7 @@ fn start_launches_the_sidecar_and_is_ready_after_a_decode_answers() {
     let probe = &harness.script.frames()[0];
     assert_eq!(
         probe.len(),
-        8 + 6400,
+        4 + 1 + 4 + 6400,
         "the readiness probe is 100 ms of silence"
     );
 

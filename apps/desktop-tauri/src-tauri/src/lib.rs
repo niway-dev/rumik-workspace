@@ -264,3 +264,20 @@ pub fn run() {
         }
     });
 }
+
+/// The entry point of `desktop-tauri --stt-worker`: returns the process exit code.
+pub fn stt_worker_main() -> i32 {
+    stt::worker::worker_main(std::env::args_os())
+}
+
+/// Frame builders for the worker process test.
+#[doc(hidden)]
+pub mod stt_test_frames {
+    pub fn probe() -> Vec<u8> {
+        crate::stt::wire::silence_probe_frame()
+    }
+
+    pub fn decode(samples: usize) -> Vec<u8> {
+        crate::stt::wire::encode_decode_request(&vec![0.1_f32; samples]).unwrap()
+    }
+}
