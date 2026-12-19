@@ -327,7 +327,14 @@
     "orphanedIntro": "You lost access to the place where you wrote offline notes. The text is kept on this device until you export or discard it.",
     "orphanedRegion": "Offline notes you can no longer sync",
     "export": "Export",
-    "discard": "Discard"
+    "discard": "Discard",
+    "dictationListening": "Dictating into this note",
+    "dictationStarting": "Starting the microphone",
+    "dictationFinishing": "Finishing the last words",
+    "dictationFailed": "Dictation could not run: {reason}",
+    "dictationNearLimit": "This note is almost full; dictation will continue in a new part.",
+    "openPreviousPart": "Open previous part",
+    "openNextPart": "Open next part"
   },
   "shortcuts": {
     "title": "Quick Notes shortcuts",
@@ -339,7 +346,7 @@
       },
       "toggleRecord": {
         "label": "Toggle dictation",
-        "hint": "Opens a new note for dictation. Speech-to-text arrives in a later update, so for now it only opens the note."
+        "hint": "Starts or stops dictation in a new note. While dictation is off in Settings, it only opens the note."
       },
       "openNotes": {
         "label": "Open Notes",
@@ -364,5 +371,21 @@
     "fallbackWaylandBody": "Bind these commands to keys in your desktop's keyboard settings. Each one brings Rumik forward and runs the action.",
     "fallbackConflictTitle": "Some shortcuts could not be registered",
     "fallbackConflictBody": "Choose another combination, or bind these links to keys in your system's keyboard settings."
+  },
+  "dictation": {
+    "regionLabel": "Dictation",
+    "dictating": "Dictating",
+    "starting": "Starting the microphone",
+    "finishing": "Finishing the last words",
+    "failed": "Dictation stopped: {reason}",
+    "savingAudio": "Saving audio",
+    "stop": "Stop",
+    "stopLabel": "Stop dictation",
+    "openNote": "Open note: {title}",
+    "untitled": "Untitled note",
+    "dismiss": "Dismiss",
+    "dismissLabel": "Dismiss: {message}",
+    "offNotice": "Dictation is off. Turn it on in Settings.",
+    "nearLimit": "This note is almost full; dictation will continue in a new part."
   }
 }

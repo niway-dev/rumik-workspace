@@ -23,7 +23,11 @@ import { Button } from "@/ui/button";
 import { Card } from "@/ui/card";
 import styles from "../account/account.module.css";
 
-export type ReplicaStore = ILocalStore & { close(): Promise<void> };
+export type ReplicaStore = ILocalStore & {
+  close(): Promise<void>;
+  /** The Rust core's key of the open replica; a test store has none. */
+  readonly key?: string;
+};
 export type OpenStore = (profile: ReplicaProfile) => Promise<ReplicaStore>;
 
 const defaultOpenStore: OpenStore = (profile) => TauriLocalStore.open(profile);
@@ -77,6 +81,11 @@ export function useConvexClient(): ConvexSyncClient {
  * and wiped by it.
  */
 export const DesktopProfileContext = createContext<DesktopProfile | null>(null);
+
+/** The Rust core's key of the open replica (what dictation names its audio by), or null. */
+const ReplicaKeyContext = createContext<string | null>(null);
+
+export const useReplicaKey = (): string | null => useContext(ReplicaKeyContext);
 
 export const useDesktopProfileOrNull = () => useContext(DesktopProfileContext);
 
@@ -210,10 +219,12 @@ export function DesktopSyncProvider({
   return (
     <DesktopProfileContext.Provider value={profileValue}>
       <ConvexClientContext.Provider value={convexClient}>
-        <SyncContextProvider engine={live.engine} store={live.store}>
-          <SessionWatcher onSessionExpired={onSessionExpired} />
-          {children}
-        </SyncContextProvider>
+        <ReplicaKeyContext.Provider value={live.store.key ?? null}>
+          <SyncContextProvider engine={live.engine} store={live.store}>
+            <SessionWatcher onSessionExpired={onSessionExpired} />
+            {children}
+          </SyncContextProvider>
+        </ReplicaKeyContext.Provider>
       </ConvexClientContext.Provider>
     </DesktopProfileContext.Provider>
   );

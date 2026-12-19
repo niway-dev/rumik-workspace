@@ -339,6 +339,10 @@ describe("DictationController rollover", () => {
     ]);
     expect(first.texts).toEqual(["Continued in: Plan (part 2)"]);
     expect(t.sinks.get("cont-1")!.texts).toEqual(["one", "Continued in: Plan (part 3)"]);
+    expect(t.controller.getSnapshot().links).toEqual([
+      { from: "n1", to: "cont-1" },
+      { from: "cont-1", to: "cont-2" },
+    ]);
     expect(t.api.retarget.mock.calls.map((call) => call[0])).toEqual(["cont-1", "cont-2"]);
   });
 
@@ -521,5 +525,41 @@ describe("DictationController commands", () => {
     t.emitSegment("goes to the replacement");
     await t.controller.settled();
     expect(replacement.texts).toEqual(["goes to the replacement"]);
+  });
+});
+
+describe("DictationController host helpers", () => {
+  it("names the notes that still hold unflushed text", async () => {
+    const t = setup();
+    expect(t.controller.bufferedNoteIds()).toEqual([]);
+    t.emitState("listening");
+    t.emitSegment("waiting");
+    await t.controller.settled();
+    expect(t.controller.bufferedNoteIds()).toEqual(["n1"]);
+    t.sink("n1");
+    await t.controller.settled();
+    expect(t.controller.bufferedNoteIds()).toEqual([]);
+  });
+
+  it("notify adds a dismissable notice and dismissError clears a start error", async () => {
+    const t = setup();
+    t.controller.notify("off", "Dictation is off.");
+    const [entry] = t.controller.getSnapshot().notices;
+    expect(entry).toMatchObject({ kind: "off", message: "Dictation is off." });
+    t.controller.dismissNotice(entry!.id);
+    expect(t.controller.getSnapshot().notices).toEqual([]);
+
+    t.api.start.mockRejectedValueOnce(new Error("model missing"));
+    await t.controller.start("n1");
+    expect(t.controller.getSnapshot().error).toBe("model missing");
+    t.controller.dismissError();
+    expect(t.controller.getSnapshot().error).toBeNull();
+  });
+
+  it("an unreadable status leaves the snapshot idle with no error", async () => {
+    const t = setup();
+    t.api.status.mockRejectedValueOnce(new Error("no runtime"));
+    await t.controller.sync();
+    expect(t.controller.getSnapshot()).toMatchObject({ phase: "idle", error: null });
   });
 });

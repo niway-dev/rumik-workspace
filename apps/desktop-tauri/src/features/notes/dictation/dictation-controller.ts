@@ -75,6 +75,8 @@ export type DictationSnapshot = {
   notices: DictationNoticeEntry[];
   /** The note the text goes to now: it moves to a continuation note on rollover. */
   targetNoteId: string | null;
+  /** Each rollover so far: `from` is the full note, `to` the note the text continued in. */
+  links: ReadonlyArray<{ from: string; to: string }>;
 };
 
 type Continuation = { noteId: string; title: string };
@@ -104,6 +106,7 @@ export class DictationController {
     error: null,
     notices: [],
     targetNoteId: null,
+    links: [],
   };
   private readonly listeners = new Set<() => void>();
   private readonly sinks = new Map<string, DictationSink>();
@@ -158,6 +161,21 @@ export class DictationController {
     this.update({ notices: this.snapshot.notices.filter((entry) => entry.id !== id) });
   }
 
+  /** Shows a notice that did not come from the Rust core (for example "dictation is off"). */
+  notify(kind: string, message: string): void {
+    this.addNotice(kind, message);
+  }
+
+  /** Clears the last start or device error once the member has seen it. */
+  dismissError(): void {
+    if (this.snapshot.error !== null) this.update({ error: null });
+  }
+
+  /** The notes that still hold dictated text no screen has taken. */
+  bufferedNoteIds(): string[] {
+    return [...this.buffers].filter(([, queue]) => queue.length > 0).map(([noteId]) => noteId);
+  }
+
   private addNotice(kind: string, message: string): void {
     const last = this.snapshot.notices.at(-1);
     if (last !== undefined && last.kind === kind && last.message === message) return;
@@ -172,8 +190,9 @@ export class DictationController {
   async sync(): Promise<void> {
     try {
       this.onState(await this.ports.api.status());
-    } catch (error) {
-      this.update({ error: messageOf(error) });
+    } catch {
+      // An unreadable status is not a dictation failure: the snapshot stays idle and no state is
+      // claimed. The next state event corrects it.
     }
   }
 
@@ -376,6 +395,7 @@ export class DictationController {
       this.update({ targetNoteId: next.noteId });
     }
     this.continuations.delete(noteId);
+    this.update({ links: [...this.snapshot.links, { from: noteId, to: next.noteId }] });
     const moved = this.buffers.get(noteId) ?? [];
     this.buffers.delete(noteId);
     this.buffers.set(next.noteId, [...moved, ...(this.buffers.get(next.noteId) ?? [])]);

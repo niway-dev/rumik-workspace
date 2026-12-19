@@ -54,6 +54,9 @@ import { createTabId } from "@/features/tabs/tabs-storage";
 import { ChromeTabBarSlot } from "@/features/tabs/window-chrome";
 import { DesktopDocsScreen } from "@/features/docs/docs-screen";
 import { useNoteActionRequests } from "@/features/notes/note-action-bus";
+import { DesktopDictationProvider } from "@/features/notes/dictation/desktop-dictation-provider";
+import { DictationIndicator } from "@/features/notes/dictation/dictation-indicator";
+import { useRecordAction } from "@/features/notes/dictation/use-record-action";
 import { DesktopNotesScreen } from "@/features/notes/notes-screen";
 import { DesktopHomeScreen } from "@/features/home/desktop-home-screen";
 import { DesktopSprintsScreen } from "@/features/sprints/desktop-sprints-screen";
@@ -105,7 +108,9 @@ function desktopShortcuts(): MenuShortcut[] {
 export function DesktopShell() {
   return (
     <CommandRegistryProvider>
-      <DesktopShellBody />
+      <DesktopDictationProvider>
+        <DesktopShellBody />
+      </DesktopDictationProvider>
     </CommandRegistryProvider>
   );
 }
@@ -250,10 +255,18 @@ function DesktopShellBody() {
   const openNotes = useCallback(() => {
     dispatch({ type: "go", location: { kind: "notes", noteId: null }, id: createTabId() });
   }, [dispatch]);
-  // Quick Notes from a global shortcut or a `rumik://notes/*` link. `record` opens a new note too:
-  // dictation arrives with the speech-to-text layers, and until then the note is the capture.
+  // "Record" from anywhere: the Notes screen creates the note and starts dictating into it.
+  const recordNote = useCallback(() => {
+    if (registry?.request("record-note") === true) return;
+    dispatch({ type: "go", location: { kind: "notes", noteId: null }, id: createTabId() });
+  }, [registry, dispatch]);
+  // Dictation is opt-in: while it is off (the default) `record` opens a new note, as before, and
+  // says so; the microphone is never touched without the setting and a press.
+  const toggleRecord = useRecordAction({ openNewNote: createNote, recordNewNote: recordNote });
+  // Quick Notes from a global shortcut or a `rumik://notes/*` link.
   useNoteActionRequests((action) => {
     if (action === "open") openNotes();
+    else if (action === "record") toggleRecord();
     else createNote();
   });
   const toggleCommandMenu = useCallback(() => setMenuOpen((open) => !open), []);
@@ -471,6 +484,11 @@ function DesktopShellBody() {
           ]}
           shortcuts={desktopShortcuts()}
           useResults={useDesktopMenuResults}
+        />
+        <DictationIndicator
+          onOpenNote={(noteId) =>
+            dispatch({ type: "go", location: { kind: "notes", noteId }, id: createTabId() })
+          }
         />
         <LeaveBar />
         <div

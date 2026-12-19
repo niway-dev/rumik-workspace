@@ -327,7 +327,14 @@
     "orphanedIntro": "Perdiste acceso al lugar donde escribiste notas sin conexión. El texto se conserva en este dispositivo hasta que lo exportes o lo descartes.",
     "orphanedRegion": "Notas sin conexión que ya no puedes sincronizar",
     "export": "Exportar",
-    "discard": "Descartar"
+    "discard": "Descartar",
+    "dictationListening": "Dictando en esta nota",
+    "dictationStarting": "Iniciando el micrófono",
+    "dictationFinishing": "Terminando las últimas palabras",
+    "dictationFailed": "El dictado no pudo funcionar: {reason}",
+    "dictationNearLimit": "Esta nota está casi llena; el dictado continuará en una parte nueva.",
+    "openPreviousPart": "Abrir la parte anterior",
+    "openNextPart": "Abrir la parte siguiente"
   },
   "shortcuts": {
     "title": "Atajos de Quick Notes",
@@ -339,7 +346,7 @@
       },
       "toggleRecord": {
         "label": "Activar o pausar el dictado",
-        "hint": "Abre una nota nueva para dictar. La transcripción de voz llega en una actualización posterior, así que por ahora solo abre la nota."
+        "hint": "Inicia o detiene el dictado en una nota nueva. Mientras el dictado esté desactivado en Ajustes, solo abre la nota."
       },
       "openNotes": {
         "label": "Abrir Notas",
@@ -364,5 +371,21 @@
     "fallbackWaylandBody": "Asigna estos comandos a teclas en la configuración de teclado de tu escritorio. Cada uno trae Rumik al frente y ejecuta la acción.",
     "fallbackConflictTitle": "Algunos atajos no se pudieron registrar",
     "fallbackConflictBody": "Elige otra combinación, o asigna estos enlaces a teclas en la configuración de teclado de tu sistema."
+  },
+  "dictation": {
+    "regionLabel": "Dictado",
+    "dictating": "Dictando",
+    "starting": "Iniciando el micrófono",
+    "finishing": "Terminando las últimas palabras",
+    "failed": "El dictado se detuvo: {reason}",
+    "savingAudio": "Guardando audio",
+    "stop": "Detener",
+    "stopLabel": "Detener el dictado",
+    "openNote": "Abrir nota: {title}",
+    "untitled": "Nota sin título",
+    "dismiss": "Descartar",
+    "dismissLabel": "Descartar: {message}",
+    "offNotice": "El dictado está desactivado. Actívalo en Ajustes.",
+    "nearLimit": "Esta nota está casi llena; el dictado continuará en una parte nueva."
   }
 }
