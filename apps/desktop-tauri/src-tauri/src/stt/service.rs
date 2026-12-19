@@ -234,6 +234,36 @@ struct Running {
     model_id: String,
 }
 
+/// The processes a halt took out of [`Core`], to be stopped after the core lock is released.
+/// Dropping one stops it gracefully too, but never do that while holding the lock.
+#[derive(Default)]
+struct Retired {
+    starting: Option<Arc<Mutex<SidecarProcess>>>,
+    running: Option<Running>,
+}
+
+impl Retired {
+    /// Closes stdin, waits up to `stop_grace` for the worker to exit, then kills the tree.
+    fn stop(self) {
+        if let Some(starting) = self.starting {
+            lock(&starting).stop();
+        }
+        if let Some(mut running) = self.running {
+            running.process.stop();
+        }
+    }
+
+    /// Kills at once, with no grace.
+    fn kill(self) {
+        if let Some(starting) = self.starting {
+            lock(&starting).kill();
+        }
+        if let Some(mut running) = self.running {
+            running.process.kill();
+        }
+    }
+}
+
 struct Core {
     phase: Phase,
     running: Option<Running>,
@@ -496,27 +526,40 @@ impl SttService {
 
     // ----- stopping -------------------------------------------------------------------------
 
-    /// Kills the sidecar (if any) and leaves `phase` as given. Invalidates every start or decode
-    /// that is still in flight.
-    fn halt_locked(core: &mut Core, phase: Phase) {
+    /// Takes the sidecar (if any) out of `core` and leaves `phase` as given. Invalidates every
+    /// start or decode that is still in flight.
+    ///
+    /// With `graceful` the processes are returned, not stopped: stopping waits up to
+    /// `stop_grace` for the worker to exit, which must not happen while the core mutex is held
+    /// (it would block `status()` and app quit). The caller drops its guard, then calls
+    /// [`Retired::stop`]. Without `graceful` the processes are killed here, at once.
+    #[must_use = "a graceful halt only takes the processes out; call Retired::stop after the lock"]
+    fn halt_locked(core: &mut Core, phase: Phase, graceful: bool) -> Retired {
         core.generation += 1;
-        if let Some(starting) = core.starting.take() {
-            lock(&starting).stop();
-        }
-        if let Some(mut running) = core.running.take() {
-            running.process.stop();
-        }
+        let retired = Retired {
+            starting: core.starting.take(),
+            running: core.running.take(),
+        };
         core.phase = phase;
+        if graceful {
+            retired
+        } else {
+            retired.kill();
+            Retired::default()
+        }
     }
 
+    /// Marks the sidecar failed and kills it immediately: a broken worker gets no grace.
     fn fail_locked(core: &mut Core, message: String) {
-        Self::halt_locked(core, Phase::Failed(message));
+        let _ = Self::halt_locked(core, Phase::Failed(message), false);
     }
 
-    /// Stops the sidecar: kills its process tree and removes the pid record. Idempotent, and it
-    /// also clears a `failed` state. A start in flight is abandoned.
+    /// Stops the sidecar: closes its stdin, gives it `stop_grace` to exit, then kills its process
+    /// tree and removes the pid record. Idempotent, and it also clears a `failed` state. A start
+    /// in flight is abandoned. The wait happens outside the core lock.
     pub fn stop(&self) {
-        Self::halt_locked(&mut self.core(), Phase::Stopped);
+        let retired = Self::halt_locked(&mut self.core(), Phase::Stopped, true);
+        retired.stop();
     }
 
     /// On app exit: stop the sidecar and abandon any install.
@@ -528,19 +571,23 @@ impl SttService {
     /// Stops the sidecar when nothing decoded for [`ServiceConfig::idle_after`] and no decode is
     /// in flight.
     pub fn tick_idle(&self) {
-        let mut core = self.core();
-        if core.phase != Phase::Ready || core.decoding {
-            return;
-        }
-        let quiet = self
-            .services
-            .clock
-            .now()
-            .saturating_duration_since(core.last_used);
-        if quiet >= self.config.idle_after {
+        let retired = {
+            let mut core = self.core();
+            if core.phase != Phase::Ready || core.decoding {
+                return;
+            }
+            let quiet = self
+                .services
+                .clock
+                .now()
+                .saturating_duration_since(core.last_used);
+            if quiet < self.config.idle_after {
+                return;
+            }
             eprintln!("stt: stopping the idle sidecar");
-            Self::halt_locked(&mut core, Phase::Stopped);
-        }
+            Self::halt_locked(&mut core, Phase::Stopped, true)
+        };
+        retired.stop();
     }
 
     /// One thread that calls [`Self::tick_idle`] every 30 s and ends when the service is dropped.
@@ -750,12 +797,13 @@ impl SttService {
             return Err(format!("{} is not installed", entry.display_name));
         }
 
-        let generation = {
+        let (retired, generation) = {
             let mut core = self.core();
             // Whatever ran before (another model, a dead child, a failure) is gone first.
-            Self::halt_locked(&mut core, Phase::Starting);
-            core.generation
+            let retired = Self::halt_locked(&mut core, Phase::Starting, true);
+            (retired, core.generation)
         };
+        retired.stop();
         match self.launch(&*engine, &entry.id, &model_dir, generation) {
             Ok(running) => {
                 let mut core = self.core();

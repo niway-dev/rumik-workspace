@@ -823,6 +823,15 @@ impl SidecarProcess {
     }
 }
 
+impl SidecarProcess {
+    /// Kills the tree at once, with no grace period, and removes the record. For a worker that
+    /// is already broken (a timeout, a dead child, a bad reply).
+    pub fn kill(&mut self) {
+        self.grace = Duration::ZERO;
+        self.stop();
+    }
+}
+
 impl Drop for SidecarProcess {
     fn drop(&mut self) {
         self.stop();

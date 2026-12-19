@@ -141,6 +141,11 @@ impl ChildState {
     pub fn kills(&self) -> usize {
         self.kills.load(Ordering::SeqCst)
     }
+
+    /// How many times the service asked whether the child exited (a stop's grace wait polls).
+    pub fn polls(&self) -> usize {
+        self.polls.load(Ordering::SeqCst)
+    }
 }
 
 struct FakeChild {
@@ -569,6 +574,8 @@ pub struct Options {
     pub drop_hook: Option<DropHook>,
     /// Runs before the service is built, to leave a state on disk for its constructor to find.
     pub prepare: Option<PrepareHook>,
+    /// Replaces the zero stop grace of [`test_config`]: real time, since the grace wait is real.
+    pub stop_grace: Option<Duration>,
     /// Replaces the syncer that never fails.
     pub syncer: Option<Arc<dyn Syncer>>,
 }
@@ -646,7 +653,10 @@ impl Harness {
             fixture.catalog(),
             vec!["problem entry: bad".to_string()],
             services,
-            test_config(),
+            ServiceConfig {
+                stop_grace: options.stop_grace.unwrap_or(Duration::ZERO),
+                ..test_config()
+            },
         );
         if let Some(hook) = options.drop_hook {
             service.set_drop_hook(hook);

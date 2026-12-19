@@ -1044,3 +1044,76 @@ fn reaping_leaves_a_recycled_pid_alone() {
     assert!(harness.killed.lock().unwrap().is_empty());
     assert!(!pid_record_exists(&harness), "only the stale record goes");
 }
+
+// ---------------------------------------------------------------------------------------------
+// Stopping outside the lock
+// ---------------------------------------------------------------------------------------------
+
+#[test]
+fn status_is_not_blocked_while_a_graceful_stop_waits_for_the_worker() {
+    let grace = Duration::from_millis(800);
+    let harness = Harness::with(Options {
+        stop_grace: Some(grace),
+        ..Options::default()
+    });
+    harness.put_model();
+    harness.script.reply(READY_REPLY);
+    harness.service.start(MODEL_ID).expect("starts");
+    assert_eq!(engine_of(&harness), EngineState::Ready);
+
+    // The fake child ignores the closed stdin, so the stop waits out the whole grace.
+    let stopper = {
+        let service = Arc::clone(&harness.service);
+        std::thread::spawn(move || {
+            let began = Instant::now();
+            service.stop();
+            began.elapsed()
+        })
+    };
+    let child = harness.spawner.child(0);
+
+    // Ask for the status until the stop has taken effect, timing every call: with the worker
+    // stopped under the lock, one of these calls would wait out the grace.
+    let mut slowest = Duration::ZERO;
+    loop {
+        let asked = Instant::now();
+        let status = harness.service.status();
+        slowest = slowest.max(asked.elapsed());
+        if status.engine != EngineState::Ready {
+            assert_eq!(status.engine, EngineState::Stopped);
+            break;
+        }
+    }
+    assert!(
+        slowest < grace / 2,
+        "status() waited {slowest:?} behind the stop"
+    );
+
+    let stop_took = stopper.join().expect("stop thread");
+    assert!(
+        stop_took >= grace,
+        "the stop still waits its grace: {stop_took:?}"
+    );
+    assert_eq!(child.kills(), 1, "then kills the tree");
+}
+
+#[test]
+fn a_failure_kills_the_worker_at_once_without_a_grace_wait() {
+    let harness = Harness::with(Options {
+        stop_grace: Some(Duration::from_secs(30)),
+        ..Options::default()
+    });
+    harness.put_model();
+    harness.script.reply(READY_REPLY);
+    harness
+        .script
+        .push(Step::Fail("the sidecar did not answer in time".into()));
+    let began = Instant::now();
+    let error = harness
+        .service
+        .transcribe(MODEL_ID, &samples())
+        .unwrap_err();
+    assert!(error.contains("did not answer in time"), "{error}");
+    assert!(began.elapsed() < Duration::from_secs(5), "no 30 s grace");
+    assert_eq!(harness.spawner.child(0).kills(), 1);
+}
