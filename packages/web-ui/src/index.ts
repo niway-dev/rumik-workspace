@@ -29,6 +29,13 @@ export * from "./components/markdown-content";
 // Rumik v5 components. The shadcn `Sidebar` is already exported above, so ours is aliased.
 export { RumikMark } from "./components/rumik/rumik-mark";
 export type { RumikMarkProps } from "./components/rumik/rumik-mark";
+export { RUMIK_STONE_PATHS } from "./components/rumik/rumik-mark";
+export { StoneProgress } from "./components/rumik/stone-progress";
+export type {
+  StoneEntrance,
+  StoneProgressProps,
+  StoneState,
+} from "./components/rumik/stone-progress";
 export { AppShell } from "./components/rumik/app-shell";
 export {
   RumikSidebar,

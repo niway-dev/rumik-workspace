@@ -1,0 +1,259 @@
+import type { ChecklistItemId, MemberRole } from "@rumik/domain/onboarding";
+import type { StoneState } from "@rumik/web-ui";
+
+/*
+ * The first-run flow as data: its eleven steps, their copy, and the rules that turn a member's
+ * choices into rail states and Getting started writes. The components only render it.
+ */
+
+export const STEP_IDS = [
+  "welcome",
+  "workspace",
+  "teams",
+  "invite",
+  "work",
+  "drafts",
+  "agents",
+  "docs",
+  "github",
+  "keys",
+  "done",
+] as const;
+
+export type StepId = (typeof STEP_IDS)[number];
+
+/** What happened to a step the member has left: finished, or skipped for Getting started. */
+export type StepRecord = "done" | "skipped";
+
+export type StepRecords = Partial<Record<StepId, StepRecord>>;
+
+type StepCopy = { label: string; sub: string; title: string; lead: string; preview: string };
+
+export const STEP_COPY: Record<Exclude<StepId, "done">, StepCopy> = {
+  welcome: {
+    label: "Welcome",
+    sub: "Your name and role",
+    title: "Welcome to Rumik",
+    lead: "Rumik keeps issues, specs and docs together, on your device first, for people and the AI agents that work beside them. Setup takes about two minutes; everything after step 4 can wait.",
+    preview: "The mark assembles",
+  },
+  workspace: {
+    label: "Workspace",
+    sub: "Name, URL and time zone",
+    title: "Create your workspace",
+    lead: "A workspace holds your teams, people, agents and docs. You can rename it later; the URL and issue prefix are how links and keys will read.",
+    preview: "Workspace home",
+  },
+  teams: {
+    label: "Teams",
+    sub: "Who works where",
+    title: "Set up your teams",
+    lead: "Teams own issues, boards and docs. Start with the ones you have today; add more whenever.",
+    preview: "Board and sync feeds",
+  },
+  invite: {
+    label: "Invite people",
+    sub: "No seat fees",
+    title: "Invite your people",
+    lead: "Bring the team in now, or later from Members. Invited people join the teams you pick.",
+    preview: "Settings · Members",
+  },
+  work: {
+    label: "Bring your work",
+    sub: "Linear or empty",
+    title: "Bring your work",
+    lead: "Start with what you already have, or with a clean slate.",
+    preview: "Your first board",
+  },
+  drafts: {
+    label: "Private drafts",
+    sub: "Edit before it is live",
+    title: "Draft in private, publish on purpose",
+    lead: "Every edit you make, and every change an agent proposes, starts as a private draft. Try it on the card to the right.",
+    preview: "Board with a private draft",
+  },
+  agents: {
+    label: "Agents",
+    sub: "Keys, leases, CLI and MCP",
+    title: "Give your agents a key",
+    lead: "An agent works for you, with your access cut down to the scopes and teams you choose. It claims an issue with a time-limited lease and proposes drafts.",
+    preview: "Agent lease and activity",
+  },
+  docs: {
+    label: "Docs & local files",
+    sub: "Specs as Markdown",
+    title: "Docs that live next to the work",
+    lead: "Specs, decisions and playbooks are Markdown documents with properties.",
+    preview: "Spec doc with properties",
+  },
+  github: {
+    label: "GitHub",
+    sub: "Branches and PR status",
+    title: "Connect GitHub",
+    lead: "Branch names come from issues, and pull requests that name an issue link and move it by your rules.",
+    preview: "Issue with pull requests",
+  },
+  keys: {
+    label: "Keyboard",
+    sub: "Four shortcuts",
+    title: "Learn four keys",
+    lead: "Rumik is built for the keyboard. Learn these four; the rest are one ⌘K away.",
+    preview: "Try a shortcut",
+  },
+};
+
+export const DONE_COPY = {
+  label: "Done",
+  sub: "Open your workspace",
+  preview: "Pieces settle into place",
+};
+
+export function stepLabel(id: StepId): string {
+  return id === "done" ? DONE_COPY.label : STEP_COPY[id].label;
+}
+
+export function stepIndex(id: StepId): number {
+  return STEP_IDS.indexOf(id);
+}
+
+/** Steps that ask for nothing: "Skip for now" leaves them for later. */
+export function canSkip(id: StepId): boolean {
+  const index = stepIndex(id);
+  return index >= stepIndex("work") && index <= stepIndex("keys");
+}
+
+/** The last step before the server has a workspace: its button creates it. */
+export const CREATE_STEP: StepId = "teams";
+
+/** Steps that need the workspace to exist. */
+export function needsWorkspace(id: StepId): boolean {
+  return stepIndex(id) > stepIndex(CREATE_STEP);
+}
+
+/** The Getting started item a skip of this step leaves open, when it has one. */
+export const SKIP_ITEM: Partial<Record<StepId, ChecklistItemId>> = {
+  invite: "invite",
+  agents: "agent",
+  github: "github",
+  keys: "keys",
+};
+
+export function primaryLabel(id: StepId, context: { hasInvites: boolean; workspaceName: string }) {
+  switch (id) {
+    case "welcome":
+      return "Get started";
+    case "teams":
+      return "Create workspace";
+    case "invite":
+      return context.hasInvites ? "Continue" : "Invite later";
+    case "keys":
+      return "Finish setup";
+    case "done":
+      return `Open ${context.workspaceName}`;
+    default:
+      return "Continue";
+  }
+}
+
+/** The nine stones are steps 2 to 10: the welcome is the quarry and done is the wall. */
+export function stoneStates(current: StepId, records: StepRecords): StoneState[] {
+  return STEP_IDS.slice(1, 10).map((id) => statusOf(id, current, records));
+}
+
+export function statusOf(id: StepId, current: StepId, records: StepRecords): StoneState {
+  if (id === current) return "current";
+  return records[id] ?? "todo";
+}
+
+/** "4/11 · 30%": where the member is, and how much of steps 2 to 10 is behind them. */
+export function progressText(current: StepId, records: StepRecords): string {
+  const settled = STEP_IDS.slice(1, 10).filter((id) => records[id] !== undefined).length;
+  return `${stepIndex(current) + 1}/11 · ${Math.round((settled / 9) * 100)}%`;
+}
+
+export function placedLabel(records: StepRecords): string {
+  const placed = STEP_IDS.slice(1, 10).filter((id) => records[id] === "done").length;
+  return `${placed} of 9 stone pieces placed`;
+}
+
+/**
+ * The records a resumed flow starts from: the URL names the step, and every step before it was
+ * left one way or the other. Skips already reached the server, so Getting started is exact even
+ * when the rail here shows a skipped step as done.
+ */
+export function resumedRecords(current: StepId, skipped: ReadonlyArray<ChecklistItemId>) {
+  const records: StepRecords = {};
+  for (const id of STEP_IDS.slice(0, stepIndex(current))) {
+    const item = SKIP_ITEM[id];
+    records[id] = item !== undefined && skipped.includes(item) ? "skipped" : "done";
+  }
+  return records;
+}
+
+export const ROLE_OPTIONS: ReadonlyArray<{ id: MemberRole; label: string }> = [
+  { id: "engineering", label: "Engineering" },
+  { id: "design", label: "Design" },
+  { id: "product", label: "Product" },
+  { id: "leadership", label: "Leadership" },
+  { id: "other", label: "Something else" },
+];
+
+export function roleLabel(role: MemberRole | null): string {
+  return ROLE_OPTIONS.find((option) => option.id === role)?.label ?? "Member";
+}
+
+/** The four shortcuts the Keyboard step teaches, with the keys that count as pressing them. */
+export const SHORTCUTS = [
+  { id: "create", keys: ["C"], label: "Create an issue" },
+  { id: "command", keys: ["⌘", "K"], label: "Open the command menu" },
+  { id: "search", keys: ["/"], label: "Search everything, locally" },
+  { id: "inbox", keys: ["G", "I"], label: "Go to Inbox" },
+] as const;
+
+export type ShortcutId = (typeof SHORTCUTS)[number]["id"];
+
+/**
+ * Which shortcut a key press completes. `G I` is a sequence, so the previous key is passed in.
+ * ⌘K is Ctrl+K off macOS, as everywhere else in the app.
+ */
+export function shortcutOf(
+  event: { key: string; metaKey: boolean; ctrlKey: boolean },
+  previousKey: string | null,
+): ShortcutId | null {
+  const key = event.key.toLowerCase();
+  if ((event.metaKey || event.ctrlKey) && key === "k") return "command";
+  if (event.metaKey || event.ctrlKey) return null;
+  if (key === "c") return "create";
+  if (key === "/") return "search";
+  if (key === "i" && previousKey === "g") return "inbox";
+  return null;
+}
+
+/** Ideas for more teams; a suggestion hides once a row uses its key. */
+export const TEAM_SUGGESTIONS = [
+  { name: "Design", key: "DSN" },
+  { name: "Platform", key: "PLAT" },
+  { name: "Growth", key: "GRW" },
+] as const;
+
+export const AGENT_SCOPES = [
+  { id: "read", note: "Read issues and docs", risky: false },
+  { id: "drafts:write", note: "Propose changes as drafts", risky: false },
+  { id: "lease", note: "Claim and renew issue leases", risky: false },
+  { id: "publish", note: "Writes live without review", risky: true },
+] as const;
+
+export function linearImportCommand(teamKey: string): string {
+  return `rumik import linear --from-team ENG --team ${teamKey}`;
+}
+
+/** The checklist line each pre-creation choice ends up as, for the Done summary. */
+export function summaryNote(record: StepRecord | undefined): string {
+  if (record === "done") return "Done";
+  if (record === "skipped") return "In Getting started";
+  return "Not visited";
+}
+
+export function countSkipped(records: StepRecords): number {
+  return STEP_IDS.filter((id) => records[id] === "skipped").length;
+}

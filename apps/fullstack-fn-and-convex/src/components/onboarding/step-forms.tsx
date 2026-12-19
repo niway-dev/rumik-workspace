@@ -1,0 +1,1024 @@
+import * as stylex from "@stylexjs/stylex";
+import { useRef, useState, type KeyboardEvent } from "react";
+import { Button } from "@rumik/web-ui";
+import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
+
+import { CommandBox, connectCliCommands } from "@/components/agents/connect-cli";
+import { connectMcpCommand } from "@/components/agents/connect-mcp";
+
+import { sanitizeKey } from "./derive";
+import {
+  AGENT_SCOPES,
+  ROLE_OPTIONS,
+  SHORTCUTS,
+  STEP_COPY,
+  STEP_IDS,
+  TEAM_SUGGESTIONS,
+  linearImportCommand,
+  shortcutOf,
+  summaryNote,
+  type ShortcutId,
+  type StepId,
+  type StepRecords,
+} from "./flow-model";
+import {
+  hasEmail,
+  markOf,
+  type CreatedWorkspace,
+  type FieldIssue,
+  type FlowDraft,
+  type InviteRow,
+  type TeamRow,
+} from "./flow-state";
+import { ICONS, Icon, Keys, Pick, SelectField, TextField, ui } from "./flow-ui";
+import { TimeZoneField } from "./time-zone-field";
+
+const styles = stylex.create({
+  split: { display: "flex", flexWrap: "wrap", gap: "14px" },
+  narrow: { flexBasis: "120px", flexGrow: 1, flexShrink: 1 },
+  wide: { flexBasis: "200px", flexGrow: 2, flexShrink: 1, minWidth: 0 },
+  fieldset: {
+    borderWidth: 0,
+    display: "flex",
+    flexDirection: "column",
+    gap: "8px",
+    margin: 0,
+    padding: 0,
+  },
+  legend: { marginBottom: "8px", padding: 0 },
+  teamGrid: {
+    alignItems: "center",
+    display: "grid",
+    gap: "8px",
+    gridTemplateColumns: "30px minmax(0, 1fr) 84px 32px",
+  },
+  inviteGrid: {
+    alignItems: "center",
+    display: "grid",
+    gap: "8px",
+    gridTemplateColumns: "minmax(0, 1fr) 116px auto",
+  },
+  bigMark: { borderRadius: "8px", fontSize: "11px", height: "30px", width: "30px" },
+  grow: { flexGrow: 1 },
+  price: {
+    color: v5.ink,
+    flexShrink: 0,
+    fontSize: "18px",
+    fontWeight: 500,
+    letterSpacing: "-0.02em",
+  },
+  noteText: { display: "flex", flexDirection: "column", gap: "2px" },
+  strong: { color: v5.ink, fontWeight: 500 },
+  card: {
+    alignItems: "flex-start",
+    backgroundColor: v5.surf,
+    borderColor: { default: v5.line, ":hover": v5.line2 },
+    borderRadius: "10px",
+    borderStyle: "solid",
+    borderWidth: "1px",
+    boxShadow: v5.sheen,
+    color: v5.ink,
+    cursor: "pointer",
+    display: "flex",
+    font: "inherit",
+    gap: "12px",
+    paddingBlock: "12px",
+    paddingInline: "14px",
+    textAlign: "left",
+    width: "100%",
+  },
+  cardOn: { borderColor: v5Accent.acc, boxShadow: `0 0 0 3px ${v5Accent.accSoft}` },
+  cardIcon: {
+    alignItems: "center",
+    backgroundColor: v5.col,
+    borderColor: v5.line,
+    borderRadius: "8px",
+    borderStyle: "solid",
+    borderWidth: "1px",
+    color: v5.ink2,
+    display: "inline-flex",
+    flexShrink: 0,
+    height: "32px",
+    justifyContent: "center",
+    width: "32px",
+  },
+  cardText: { display: "flex", flexDirection: "column", flexGrow: 1, gap: "3px", minWidth: 0 },
+  cardNote: { color: v5.ink2, fontSize: "12.5px", lineHeight: 1.5 },
+  radio: {
+    borderColor: v5.line2,
+    borderRadius: "50%",
+    borderStyle: "solid",
+    borderWidth: "1px",
+    boxShadow: `inset 0 0 0 4px ${v5.surf}`,
+    flexShrink: 0,
+    height: "16px",
+    marginTop: "8px",
+    width: "16px",
+  },
+  radioOn: { backgroundColor: v5Accent.acc, borderColor: v5Accent.acc },
+  beats: {
+    display: "flex",
+    flexDirection: "column",
+    gap: "6px",
+    listStyle: "none",
+    margin: 0,
+    padding: 0,
+  },
+  beat: {
+    borderColor: "transparent",
+    borderRadius: "10px",
+    borderStyle: "solid",
+    borderWidth: "1px",
+    display: "flex",
+    gap: "12px",
+    paddingBlock: "10px",
+    paddingInline: "12px",
+  },
+  beatOn: { backgroundColor: v5.surf, borderColor: v5.line2 },
+  ind: {
+    alignItems: "center",
+    borderColor: v5.line2,
+    borderRadius: "50%",
+    borderStyle: "solid",
+    borderWidth: "1px",
+    boxSizing: "border-box",
+    color: v5.ink,
+    display: "inline-flex",
+    flexShrink: 0,
+    fontFamily: v5.fontMono,
+    fontSize: "10px",
+    height: "22px",
+    justifyContent: "center",
+    width: "22px",
+  },
+  indOn: { backgroundColor: v5Accent.accSoft, borderColor: v5Accent.acc },
+  indPast: { backgroundColor: v5.ink, borderColor: v5.ink, color: v5.bg },
+  beatText: { display: "flex", flexDirection: "column", gap: "2px", paddingTop: "2px" },
+  dim: { color: v5.ink2 },
+  scopeRow: { alignItems: "center", display: "flex", gap: "10px", minHeight: "30px" },
+  scopeId: { color: v5.ink, fontFamily: v5.fontMono, fontSize: "12px", width: "96px" },
+  scopeOn: { color: v5.live },
+  scopeOff: { color: v5.ink3 },
+  seg: {
+    alignSelf: "flex-start",
+    borderColor: v5.line,
+    borderRadius: "8px",
+    borderStyle: "solid",
+    borderWidth: "1px",
+    display: "inline-flex",
+    gap: "2px",
+    padding: "2px",
+  },
+  segButton: {
+    backgroundColor: "transparent",
+    borderRadius: "6px",
+    borderWidth: 0,
+    color: v5.ink2,
+    cursor: "pointer",
+    font: "inherit",
+    fontSize: "12px",
+    height: "24px",
+    paddingInline: "9px",
+  },
+  segOn: { backgroundColor: v5.hov, color: v5.ink },
+  facts: {
+    borderTopColor: v5.line,
+    borderTopStyle: "solid",
+    borderTopWidth: "1px",
+    display: "flex",
+    flexDirection: "column",
+    listStyle: "none",
+    margin: 0,
+    padding: 0,
+  },
+  fact: {
+    borderBottomColor: v5.line,
+    borderBottomStyle: "solid",
+    borderBottomWidth: "1px",
+    display: "flex",
+    gap: "14px",
+    paddingBlock: "11px",
+  },
+  factKey: {
+    color: v5.ink,
+    flexShrink: 0,
+    fontFamily: v5.fontMono,
+    fontSize: "12px",
+    width: "112px",
+  },
+  factValue: { color: v5.ink2, fontSize: "12.5px" },
+  shortcut: {
+    alignItems: "center",
+    backgroundColor: { default: "transparent", ":hover": v5.hov },
+    borderColor: v5.line,
+    borderRadius: "10px",
+    borderStyle: "solid",
+    borderWidth: "1px",
+    color: v5.ink,
+    cursor: "pointer",
+    display: "flex",
+    font: "inherit",
+    gap: "12px",
+    minHeight: "44px",
+    paddingInline: "12px",
+    textAlign: "left",
+    width: "100%",
+  },
+  shortcutOn: { backgroundColor: v5Accent.accSoft, borderColor: v5Accent.acc },
+  shortcutKeys: { width: "74px" },
+  learned: { color: v5.live },
+  pad: {
+    alignItems: "center",
+    backgroundColor: v5.col,
+    borderColor: { default: v5.line2, ":focus-visible": v5Accent.acc },
+    borderRadius: "10px",
+    borderStyle: "dashed",
+    borderWidth: "1px",
+    color: v5.ink2,
+    cursor: "pointer",
+    display: "flex",
+    flexDirection: "column",
+    font: "inherit",
+    fontSize: "12.5px",
+    gap: "6px",
+    paddingBlock: "18px",
+    paddingInline: "14px",
+    width: "100%",
+  },
+  summary: {
+    borderTopColor: v5.line,
+    borderTopStyle: "solid",
+    borderTopWidth: "1px",
+    display: "flex",
+    flexDirection: "column",
+    listStyle: "none",
+    margin: 0,
+    padding: 0,
+  },
+  summaryRow: {
+    alignItems: "center",
+    borderBottomColor: v5.line,
+    borderBottomStyle: "solid",
+    borderBottomWidth: "1px",
+    display: "flex",
+    gap: "10px",
+    minHeight: "34px",
+  },
+  dot: {
+    alignItems: "center",
+    borderColor: v5.line2,
+    borderRadius: "50%",
+    borderStyle: "solid",
+    borderWidth: "1px",
+    boxSizing: "border-box",
+    color: v5.bg,
+    display: "inline-flex",
+    flexShrink: 0,
+    height: "18px",
+    justifyContent: "center",
+    width: "18px",
+  },
+  dotDone: { backgroundColor: v5.ink, borderColor: v5.ink },
+  dotSkipped: { backgroundColor: v5.dbadge, borderColor: v5.dline, borderStyle: "dashed" },
+  summaryLabel: { color: v5.ink2, flexGrow: 1 },
+  summaryLabelDone: { color: v5.ink },
+  summaryNote: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "11px" },
+  summaryNoteSkipped: { color: v5.dink },
+  linkButton: { alignSelf: "flex-start", textDecorationLine: "none" },
+});
+
+export type StepFormProps = {
+  step: StepId;
+  draft: FlowDraft;
+  set: (patch: Partial<FlowDraft>) => void;
+  created: CreatedWorkspace | null;
+  issue: FieldIssue | null;
+  deviceZone: string;
+  /** The host the workspace URL starts with, like `app.rumik.dev`. */
+  host: string;
+  /** The Convex site URL the CLI and MCP snippets point at. */
+  siteUrl: string;
+  records: StepRecords;
+  onName: (value: string) => void;
+  onSlug: (value: string) => void;
+  onPrefix: (value: string) => void;
+  onTeam: (id: string, patch: Partial<TeamRow>) => void;
+  onAddTeam: (name: string, key: string) => void;
+  onRemoveTeam: (id: string) => void;
+  onInvite: (id: string, patch: Partial<InviteRow>) => void;
+  onAddInvite: () => void;
+  onRemoveInvite: (id: string) => void;
+  onCreateLinks: () => void;
+  linksBusy: boolean;
+  onShortcut: (id: ShortcutId) => void;
+  onDraftAction: () => void;
+};
+
+/** The form column of one step. Pre-creation steps turn read-only once the workspace exists. */
+export function StepForm(props: StepFormProps) {
+  const { step } = props;
+  return (
+    <div key={step} {...stylex.props(ui.stack, ui.enter)}>
+      {step === "welcome" && <WelcomeForm {...props} />}
+      {step === "workspace" && <WorkspaceForm {...props} />}
+      {step === "teams" && <TeamsForm {...props} />}
+      {step === "invite" && <InviteForm {...props} />}
+      {step === "work" && <WorkForm {...props} />}
+      {step === "drafts" && <DraftsForm {...props} />}
+      {step === "agents" && <AgentsForm {...props} />}
+      {step === "docs" && <DocsForm />}
+      {step === "github" && <GithubForm {...props} />}
+      {step === "keys" && <KeysForm {...props} />}
+      {step === "done" && <DoneSummary records={props.records} />}
+    </div>
+  );
+}
+
+function CreatedNote({ created }: { created: CreatedWorkspace | null }) {
+  if (created === null) return null;
+  return (
+    <div {...stylex.props(ui.note)}>
+      <Icon d={ICONS.check} size={15} />
+      <span>
+        Created. Rename the workspace, teams or URL later in its settings; old links keep working.
+      </span>
+    </div>
+  );
+}
+
+function WelcomeForm({ draft, set, created }: StepFormProps) {
+  return (
+    <>
+      <TextField
+        id="ob-name"
+        label="Your name"
+        autoComplete="name"
+        placeholder="Ada Lovelace"
+        value={draft.displayName}
+        disabled={created !== null}
+        autoFocus={created === null}
+        onChange={(displayName) => set({ displayName })}
+        help="How teammates and agents see you."
+      />
+      <fieldset {...stylex.props(styles.fieldset)} disabled={created !== null}>
+        <legend {...stylex.props(ui.label, styles.legend)}>What do you do?</legend>
+        <div {...stylex.props(ui.row)}>
+          {ROLE_OPTIONS.map((option) => (
+            <Pick
+              key={option.id}
+              pressed={draft.role === option.id}
+              onClick={() => set({ role: draft.role === option.id ? null : option.id })}
+            >
+              {option.label}
+            </Pick>
+          ))}
+        </div>
+        <span {...stylex.props(ui.help)}>Only used to order the tips on Home. Optional.</span>
+      </fieldset>
+    </>
+  );
+}
+
+function WorkspaceForm({
+  draft,
+  set,
+  created,
+  issue,
+  deviceZone,
+  host,
+  onName,
+  onSlug,
+  onPrefix,
+}: StepFormProps) {
+  const locked = created !== null;
+  const prefix = draft.issuePrefix || "CS";
+  return (
+    <>
+      <TextField
+        id="workspace-name"
+        label="Workspace name"
+        placeholder="Rumik Core"
+        value={draft.name}
+        disabled={locked}
+        autoFocus={!locked}
+        onChange={onName}
+      />
+      <TextField
+        id="workspace-slug"
+        label="URL"
+        prefix={`${host}/w/`}
+        mono
+        placeholder="rumik-core"
+        value={draft.slug}
+        disabled={locked}
+        onChange={onSlug}
+        error={issue?.field === "slug" ? issue.message : undefined}
+        help="Lowercase letters, numbers and hyphens."
+      />
+      <div {...stylex.props(styles.split)}>
+        <div {...stylex.props(styles.narrow)}>
+          <TextField
+            id="issue-prefix"
+            label="Issue prefix"
+            mono
+            upper
+            maxLength={5}
+            placeholder="RMK"
+            value={draft.issuePrefix}
+            disabled={locked}
+            onChange={(value) => onPrefix(sanitizeKey(value))}
+          />
+        </div>
+        <div {...stylex.props(styles.wide, ui.field)}>
+          <label htmlFor="timezone" {...stylex.props(ui.label)}>
+            Time zone
+          </label>
+          {locked ? (
+            <TextField id="timezone" value={draft.timezone} disabled onChange={() => undefined} />
+          ) : (
+            <TimeZoneField
+              id="timezone"
+              value={draft.timezone}
+              deviceZone={deviceZone}
+              onValueChange={(timezone) => set({ timezone })}
+            />
+          )}
+        </div>
+      </div>
+      <span {...stylex.props(ui.help)}>
+        Every issue starts with it: <code {...stylex.props(ui.code)}>{prefix}-1</code>,{" "}
+        <code {...stylex.props(ui.code)}>{prefix}-2</code>. Two to five capital letters. The time
+        zone decides which day is Today for members who haven't set their own, and when sprints
+        close.
+      </span>
+      <CreatedNote created={created} />
+    </>
+  );
+}
+
+function TeamsForm({ draft, created, issue, onTeam, onAddTeam, onRemoveTeam }: StepFormProps) {
+  const locked = created !== null;
+  const used = new Set(draft.teams.map((team) => team.key));
+  const suggestions = TEAM_SUGGESTIONS.filter((team) => !used.has(team.key));
+  return (
+    <>
+      <div {...stylex.props(ui.field)}>
+        <span {...stylex.props(styles.teamGrid)} aria-hidden="true">
+          <span />
+          <span {...stylex.props(ui.label)}>Team</span>
+          <span {...stylex.props(ui.label)}>Key</span>
+          <span />
+        </span>
+        {draft.teams.map((team, index) => (
+          <div key={team.id} {...stylex.props(styles.teamGrid)}>
+            <span aria-hidden="true" {...stylex.props(ui.teamMark, styles.bigMark)}>
+              {markOf(team.name)}
+            </span>
+            <TextField
+              id={`team-name-${team.id}`}
+              ariaLabel={index === 0 ? "First team name" : `Team ${index + 1} name`}
+              placeholder="Core"
+              value={team.name}
+              disabled={locked}
+              autoFocus={!locked && index === 0}
+              onChange={(name) => onTeam(team.id, { name })}
+            />
+            <TextField
+              id={`team-key-${team.id}`}
+              ariaLabel={index === 0 ? "Team key" : `Team ${index + 1} key`}
+              mono
+              upper
+              maxLength={5}
+              placeholder="CORE"
+              value={team.key}
+              disabled={locked}
+              error={index === 0 && issue?.field === "key" ? issue.message : undefined}
+              onChange={(key) => onTeam(team.id, { key: sanitizeKey(key), keyEdited: true })}
+            />
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label={`Remove ${team.name || "this team"}`}
+              disabled={locked || draft.teams.length === 1}
+              onClick={() => onRemoveTeam(team.id)}
+            >
+              <Icon d={ICONS.close} />
+            </Button>
+          </div>
+        ))}
+      </div>
+      {!locked && suggestions.length > 0 && (
+        <div {...stylex.props(ui.field)}>
+          <span {...stylex.props(ui.cap)}>Add a team</span>
+          <div {...stylex.props(ui.row)}>
+            {suggestions.map((team) => (
+              <Pick key={team.key} onClick={() => onAddTeam(team.name, team.key)}>
+                <Icon d={ICONS.plus} size={11} />
+                {team.name}
+                <span {...stylex.props(ui.mono, ui.help)}>{team.key}</span>
+              </Pick>
+            ))}
+            <Pick onClick={() => onAddTeam("", "")} ariaLabel="Add an empty team row">
+              <Icon d={ICONS.plus} size={11} />
+              Other
+            </Pick>
+          </div>
+        </div>
+      )}
+      <span {...stylex.props(ui.help)}>
+        A key is a short code used in links and menus, like{" "}
+        <code {...stylex.props(ui.code)}>/team/{draft.teams[0]?.key || "CORE"}</code>. Issues keep
+        the workspace prefix.
+      </span>
+      <div {...stylex.props(ui.note)}>
+        <Icon d={ICONS.info} size={15} />
+        <span>
+          Admins read every team. Everyone else reads only the teams they join, and each device
+          syncs only those.
+        </span>
+      </div>
+      <CreatedNote created={created} />
+    </>
+  );
+}
+
+function firstTeamName(draft: FlowDraft, created: CreatedWorkspace | null): string {
+  return draft.teams[0]?.name || created?.teams[0]?.name || "your first team";
+}
+
+function InviteForm({
+  draft,
+  created,
+  onInvite,
+  onAddInvite,
+  onRemoveInvite,
+  onCreateLinks,
+  linksBusy,
+}: StepFormProps) {
+  const pending = draft.invites.filter((row) => hasEmail(row) && row.link === undefined).length;
+  return (
+    <>
+      <div {...stylex.props(ui.field)}>
+        <span {...stylex.props(styles.inviteGrid)} aria-hidden="true">
+          <span {...stylex.props(ui.label)}>Email</span>
+          <span {...stylex.props(ui.label)}>Role</span>
+          <span />
+        </span>
+        {draft.invites.map((row, index) => (
+          <div key={row.id} {...stylex.props(styles.inviteGrid)}>
+            <TextField
+              id={`invite-${row.id}`}
+              type="email"
+              ariaLabel={`Email ${index + 1}`}
+              placeholder="name@company.com"
+              value={row.email}
+              disabled={row.link !== undefined}
+              autoFocus={index === 0}
+              onChange={(email) => onInvite(row.id, { email })}
+            />
+            <SelectField
+              ariaLabel={`Role ${index + 1}`}
+              value={row.role}
+              disabled={row.link !== undefined}
+              onChange={(role) => onInvite(row.id, { role: role === "admin" ? "admin" : "member" })}
+              options={[
+                { value: "member", label: "Member" },
+                { value: "admin", label: "Admin" },
+              ]}
+            />
+            {row.link !== undefined ? (
+              <CopyButton
+                text={row.link}
+                label="Copy link"
+                ariaLabel={`Copy the link for ${row.email}`}
+              />
+            ) : (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label={`Remove invitation ${index + 1}`}
+                onClick={() => onRemoveInvite(row.id)}
+              >
+                <Icon d={ICONS.close} />
+              </Button>
+            )}
+          </div>
+        ))}
+        <span {...stylex.props(ui.row)}>
+          <Button type="button" variant="ghost" size="sm" onClick={onAddInvite}>
+            <Icon d={ICONS.plus} size={12} />
+            Add another
+          </Button>
+          <span {...stylex.props(styles.grow)} />
+          <span {...stylex.props(ui.help)}>Joins team</span>
+          <span {...stylex.props(ui.chip)}>
+            <span aria-hidden="true" {...stylex.props(ui.teamMark)}>
+              {markOf(firstTeamName(draft, created))}
+            </span>
+            {firstTeamName(draft, created)}
+          </span>
+        </span>
+      </div>
+      <Button
+        type="button"
+        variant="outline"
+        disabled={pending === 0 || linksBusy || created === null || created.teams.length === 0}
+        onClick={onCreateLinks}
+        style={styles.linkButton}
+      >
+        <Icon d={ICONS.link} />
+        {linksBusy
+          ? "Creating links..."
+          : pending > 1
+            ? `Create ${pending} invitation links`
+            : "Create invitation link"}
+      </Button>
+      <div {...stylex.props(ui.note)}>
+        <span {...stylex.props(ui.mono, styles.price)}>$0</span>
+        <span {...stylex.props(styles.noteText)}>
+          <span {...stylex.props(styles.strong)}>No seat fees</span>
+          <span>Invite your whole team and every agent. The core is MIT open source.</span>
+        </span>
+      </div>
+      <span {...stylex.props(ui.help)}>
+        Each link is bound to one email, works once, and expires in 7 days. Rumik also emails it
+        when this server has email set up.
+      </span>
+    </>
+  );
+}
+
+/** A small outline button that copies text and says so for a moment. */
+export function CopyButton({
+  text,
+  label = "Copy",
+  ariaLabel,
+}: {
+  text: string;
+  label?: string;
+  ariaLabel?: string;
+}) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      aria-label={ariaLabel}
+      onClick={() => {
+        void navigator.clipboard?.writeText(text).then(
+          () => {
+            setCopied(true);
+            window.setTimeout(() => setCopied(false), 1600);
+          },
+          () => undefined,
+        );
+      }}
+    >
+      {copied ? "Copied" : label}
+    </Button>
+  );
+}
+
+const SOURCES = [
+  {
+    id: "linear",
+    label: "Import from Linear",
+    note: "Issues, comments, labels, statuses and estimates, into one of your teams.",
+    icon: ICONS.upload,
+  },
+  {
+    id: "empty",
+    label: "Start empty",
+    note: "A clean board. Press C to create the first issue.",
+    icon: ICONS.plus,
+  },
+] as const;
+
+function WorkForm({ draft, set, created }: StepFormProps) {
+  const teamKey = draft.teams[0]?.key || created?.teams[0]?.key || "CORE";
+  return (
+    <>
+      <div role="radiogroup" aria-label="Where to start" {...stylex.props(ui.field)}>
+        {SOURCES.map((source) => {
+          const on = draft.source === source.id;
+          return (
+            <button
+              key={source.id}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              onClick={() => set({ source: source.id })}
+              {...stylex.props(styles.card, on && styles.cardOn)}
+            >
+              <span {...stylex.props(styles.cardIcon)}>
+                <Icon d={source.icon} size={15} />
+              </span>
+              <span {...stylex.props(styles.cardText)}>
+                <span {...stylex.props(styles.strong)}>{source.label}</span>
+                <span {...stylex.props(styles.cardNote)}>{source.note}</span>
+              </span>
+              <span aria-hidden="true" {...stylex.props(styles.radio, on && styles.radioOn)} />
+            </button>
+          );
+        })}
+      </div>
+      {draft.source === "linear" ? (
+        <div {...stylex.props(ui.field)}>
+          <span {...stylex.props(ui.help)}>
+            The import runs from the Rumik CLI today. Replace{" "}
+            <code {...stylex.props(ui.code)}>ENG</code> with your Linear team key:
+          </span>
+          <CommandBox
+            text={linearImportCommand(teamKey)}
+            ariaLabel="Linear import command"
+            label="Copy command"
+          />
+        </div>
+      ) : (
+        <span {...stylex.props(ui.help)}>
+          Your board starts empty. Getting started on Home walks you to the first issue.
+        </span>
+      )}
+    </>
+  );
+}
+
+const BEATS = [
+  ["Edit anything", "Your change lands in a private draft. The card turns dashed amber."],
+  ["Review the diff", "See exactly what changes, and whether live moved meanwhile."],
+  ["Publish when ready", "One click and the team sees it. Until then, nobody does."],
+] as const;
+
+const BEAT_OF = { live: 0, draft: 1, review: 2, published: 3 } as const;
+const DRAFT_ACTION = {
+  live: "Edit the card",
+  draft: "Review the change",
+  review: "Publish 1 change",
+  published: "Try it again",
+} as const;
+
+function DraftsForm({ draft, onDraftAction }: StepFormProps) {
+  const active = BEAT_OF[draft.draftStage];
+  return (
+    <>
+      <ol {...stylex.props(styles.beats)}>
+        {BEATS.map(([label, note], index) => {
+          const past = index < active;
+          const on = index === active;
+          return (
+            <li key={label} {...stylex.props(styles.beat, on && styles.beatOn)}>
+              <span {...stylex.props(styles.ind, on && styles.indOn, past && styles.indPast)}>
+                {past ? <Icon d={ICONS.check} size={11} strokeWidth={2} /> : index + 1}
+              </span>
+              <span {...stylex.props(styles.beatText)}>
+                <span {...stylex.props(on || past ? styles.strong : styles.dim)}>{label}</span>
+                <span {...stylex.props(styles.cardNote)}>{note}</span>
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+      <span {...stylex.props(ui.row)}>
+        <Button type="button" variant="outline" onClick={onDraftAction}>
+          {DRAFT_ACTION[draft.draftStage]}
+        </Button>
+        <span {...stylex.props(ui.help)}>or use the buttons in the preview</span>
+      </span>
+    </>
+  );
+}
+
+function AgentsForm({ draft, set, created, siteUrl }: StepFormProps) {
+  const slug = created?.slug ?? draft.slug;
+  const snippet =
+    draft.snippet === "mcp" ? connectMcpCommand({ siteUrl }) : connectCliCommands({ siteUrl });
+  return (
+    <>
+      <fieldset {...stylex.props(styles.fieldset)}>
+        <legend {...stylex.props(ui.label, styles.legend)}>What a key can do</legend>
+        {AGENT_SCOPES.map((scope) => (
+          <span key={scope.id} {...stylex.props(styles.scopeRow)}>
+            <span {...stylex.props(scope.risky ? styles.scopeOff : styles.scopeOn)}>
+              <Icon d={scope.risky ? ICONS.circle : ICONS.check} size={13} strokeWidth={2} />
+            </span>
+            <span {...stylex.props(styles.scopeId)}>{scope.id}</span>
+            <span {...stylex.props(scope.risky ? styles.scopeOff : styles.dim)}>
+              {scope.note}
+              {scope.risky ? " · off unless you grant it" : ""}
+            </span>
+          </span>
+        ))}
+      </fieldset>
+      <Button
+        variant="outline"
+        style={styles.linkButton}
+        render={<a href={`/w/${slug}/settings/agents`} target="_blank" rel="noreferrer" />}
+      >
+        <Icon d={ICONS.agent} />
+        Create an agent key
+        <Icon d={ICONS.external} size={12} />
+      </Button>
+      <span {...stylex.props(ui.help)}>
+        Opens Settings → Agents in a new tab. The key is shown once; Rumik stores only its hash.
+        Then paste it into one tool:
+      </span>
+      <div role="group" aria-label="Setup snippet" {...stylex.props(styles.seg)}>
+        {(
+          [
+            ["mcp", "Claude Code · MCP"],
+            ["cli", "CLI"],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            aria-pressed={draft.snippet === id}
+            onClick={() => set({ snippet: id })}
+            {...stylex.props(styles.segButton, draft.snippet === id && styles.segOn)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <CommandBox text={snippet} ariaLabel="Agent setup commands" />
+    </>
+  );
+}
+
+function DocsForm() {
+  return (
+    <>
+      <ul {...stylex.props(styles.facts)}>
+        {(
+          [
+            ["Properties", "Status, owner, tags and the issue it specifies."],
+            ["Live editing", "Edit together, or offline in a private draft."],
+            ["Same context", "Agents read specs as Markdown through the same key."],
+          ] as const
+        ).map(([key, value]) => (
+          <li key={key} {...stylex.props(styles.fact)}>
+            <span {...stylex.props(styles.factKey)}>{key}</span>
+            <span {...stylex.props(styles.factValue)}>{value}</span>
+          </li>
+        ))}
+      </ul>
+      <div {...stylex.props(ui.note)}>
+        <Icon d={ICONS.folder} size={15} />
+        <span>
+          On the desktop app, every doc is also a <code {...stylex.props(ui.code)}>.md</code> file
+          in a folder you choose, kept in step both ways. Pick the folder in the desktop app's
+          settings.
+        </span>
+      </div>
+    </>
+  );
+}
+
+function GithubForm({ draft, created }: StepFormProps) {
+  const slug = created?.slug ?? draft.slug;
+  const prefix = draft.issuePrefix || "RMK";
+  const team = firstTeamName(draft, created);
+  return (
+    <>
+      <Button
+        style={styles.linkButton}
+        render={<a href={`/w/${slug}/settings/integrations`} target="_blank" rel="noreferrer" />}
+      >
+        <Icon d={ICONS.pr} size={14} />
+        Connect the GitHub App
+        <Icon d={ICONS.external} size={12} />
+      </Button>
+      <span {...stylex.props(ui.help)}>
+        Opens Settings → Integrations in a new tab. The App only reads: Rumik never writes to your
+        repositories.
+      </span>
+      <TextField
+        id="ob-branch"
+        label="Branch name template"
+        mono
+        value="{type}/{key}-{slug}"
+        disabled
+        onChange={() => undefined}
+        help={
+          <>
+            {prefix}-11 becomes{" "}
+            <code {...stylex.props(ui.code)}>feat/{prefix.toLowerCase()}-11-tiered-sync</code>. A
+            pull request that names the key links itself.
+          </>
+        }
+      />
+      <fieldset {...stylex.props(styles.fieldset)}>
+        <legend {...stylex.props(ui.label, styles.legend)}>Status rules · team {team}</legend>
+        {(
+          [
+            ["PR opened", "In Review"],
+            ["PR merged", "Done"],
+          ] as const
+        ).map(([when, to]) => (
+          <span key={when} {...stylex.props(styles.scopeRow)}>
+            <span {...stylex.props(styles.dim)}>{when}</span>
+            <Icon d={ICONS.arrowRight} size={12} />
+            <span {...stylex.props(ui.chip)}>{to}</span>
+          </span>
+        ))}
+        <span {...stylex.props(ui.help)}>Set them per team once the App is connected.</span>
+      </fieldset>
+    </>
+  );
+}
+
+function KeysForm({ draft, onShortcut }: StepFormProps) {
+  const previous = useRef<string | null>(null);
+  const onPractice = (event: KeyboardEvent<HTMLButtonElement>) => {
+    // Enter and Space still press the pad; Tab still leaves it.
+    if (event.key === "Enter" || event.key === " " || event.key === "Tab") return;
+    const id = shortcutOf(event, previous.current);
+    previous.current = event.key.toLowerCase();
+    if (id === null) return;
+    event.preventDefault();
+    event.stopPropagation();
+    onShortcut(id);
+  };
+  return (
+    <>
+      <div {...stylex.props(ui.field)}>
+        {SHORTCUTS.map((shortcut) => {
+          const learned = draft.learned.includes(shortcut.id);
+          return (
+            <button
+              key={shortcut.id}
+              type="button"
+              aria-pressed={learned}
+              onClick={() => onShortcut(shortcut.id)}
+              {...stylex.props(styles.shortcut, learned && styles.shortcutOn)}
+            >
+              <span {...stylex.props(styles.shortcutKeys)}>
+                <Keys keys={shortcut.keys} />
+              </span>
+              <span {...stylex.props(styles.grow)}>{shortcut.label}</span>
+              {learned && (
+                <span {...stylex.props(styles.learned)}>
+                  <Icon d={ICONS.check} size={14} strokeWidth={2} />
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+      <button type="button" onKeyDown={onPractice} {...stylex.props(styles.pad)}>
+        <span {...stylex.props(styles.strong)}>Practice pad</span>
+        <span aria-live="polite">
+          Click here, then press the keys. {draft.learned.length} of 4 learned.
+        </span>
+      </button>
+    </>
+  );
+}
+
+function DoneSummary({ records }: { records: StepRecords }) {
+  const skipped = STEP_IDS.slice(1, 10).filter((id) => records[id] === "skipped").length;
+  return (
+    <>
+      <ul {...stylex.props(styles.summary)}>
+        {STEP_IDS.slice(1, 10).map((id) => {
+          const record = records[id];
+          if (id === "done" || id === "welcome") return null;
+          return (
+            <li key={id} {...stylex.props(styles.summaryRow)}>
+              <span
+                {...stylex.props(
+                  styles.dot,
+                  record === "done" && styles.dotDone,
+                  record === "skipped" && styles.dotSkipped,
+                )}
+              >
+                {record === "done" && <Icon d={ICONS.check} size={10} strokeWidth={2.2} />}
+              </span>
+              <span
+                {...stylex.props(styles.summaryLabel, record === "done" && styles.summaryLabelDone)}
+              >
+                {STEP_COPY[id].label}
+              </span>
+              <span
+                {...stylex.props(
+                  styles.summaryNote,
+                  record === "skipped" && styles.summaryNoteSkipped,
+                )}
+              >
+                {summaryNote(record)}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      <span {...stylex.props(ui.help)}>
+        {skipped > 0
+          ? `${skipped} skipped. Each one is a line in Getting started on Home, and you can hide that list once you are done.`
+          : "Nothing skipped. The Getting started list will still be on Home until you hide it."}
+      </span>
+    </>
+  );
+}
