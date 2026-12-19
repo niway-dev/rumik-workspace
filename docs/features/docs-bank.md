@@ -313,6 +313,7 @@ The desktop app writes every doc of the warm scopes to a `.md` file under a fold
 
 ## Gotchas
 
+- **The docs editor is verified by automated suites only:** the live two-user session and the native desktop walkthrough have not run, and the inspector's backlinks list, the latency and Convex-cost measurements and an `Image URL` entry in `/` are not built. Tracked in [NIW2-1001](https://linear.app/niway/issue/NIW2-1001).
 - **The `code` mark excludes every other mark:** the editor cannot make bold code, and an import of inline code inside bold, italic, strike or a link raises `codeWithMarks`.
 - **An empty paragraph is written but not read back:** an empty paragraph next to other blocks writes as blank lines, and the importer reads blank lines as nothing, so `[paragraph("a"), paragraph(), paragraph("b")]` comes back as two paragraphs, and a trailing one leaves the file ending in `\n\n`. A document that is only one empty paragraph is fine (`""`). The property test generates no empty paragraph, heading or code block (except the first paragraph of a task item), so this is a known limit, not fixed.
 - **A wiki link label cannot contain `]`:** the label pattern is `[^\]]+` and runs on text after the parser removed backslash escapes, so `[[RMK-1|a]b]]` (escaped or not) comes back as plain text. Importing never produces such a label; only one set from code or the editor attributes does. Known limit; not fixed.

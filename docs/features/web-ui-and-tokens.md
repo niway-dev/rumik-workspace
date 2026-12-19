@@ -51,6 +51,7 @@ Gives the web app one styling system (StyleX, no Tailwind), a library of ready c
 
 ## Gotchas
 
+- **`native-select.tsx` is not retired yet:** the product-screen rule is no native form control, but settings screens (agents, team GitHub, statuses, page chrome) still use `NativeSelect`. Move them to `DropdownMenu` or `Combobox` as each screen is touched.
 - **Every app's PostCSS `include` must cover web-ui:** the globs for `web-ui/src/components/**/*.tsx`, `web-ui/src/lib/**/*.stylex.ts` and `tokens/stylex/*.stylex.ts`. Drop the `lib` glob and the `defineConsts` the components read are never compiled; buttons and inputs render unstyled while build, types and tests stay green. A new web app copies these globs.
 - **Global CSS goes inside `@layer`:** StyleX writes into layers and unlayered CSS beats every layer. Put base rules in the `reset` layer of `packages/web-ui/src/styles.css`. The app's own `src/index.css:7-18` still has unlayered `*` and `body` rules.
 - **Do not re-run `shadcn add` over an existing component:** it overwrites the local fixes. Add new ones with `bunx shadcn@latest add https://shadcn-cssinjs.com/r/<name>.json` and diff first.
