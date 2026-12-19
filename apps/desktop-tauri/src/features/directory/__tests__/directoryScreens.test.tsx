@@ -273,7 +273,7 @@ describe("Members in Settings", () => {
     await openSettings();
     await userEvent.click(screen.getByRole("button", { name: "Invite" }));
     await userEvent.type(await screen.findByLabelText("Email"), "new@acme.test");
-    await userEvent.click(screen.getByRole("button", { name: "Create invite" }));
+    await userEvent.click(screen.getByRole("button", { name: "Send invite" }));
     expect(await within(screen.getByRole("dialog")).findByRole("alert")).toHaveTextContent(
       "This needs a connection.",
     );
@@ -331,7 +331,7 @@ describe("Members in Settings", () => {
     await openSettings();
     await userEvent.click(screen.getByRole("button", { name: "Invite" }));
     await userEvent.type(await screen.findByLabelText("Email"), "new@acme.test");
-    await userEvent.click(screen.getByRole("button", { name: "Create invite" }));
+    await userEvent.click(screen.getByRole("button", { name: "Send invite" }));
     await waitFor(() =>
       expect(mutation).toHaveBeenCalledWith(api.invitations.createInvitation, {
         workspaceId: WORKSPACE_ID,
@@ -351,7 +351,7 @@ describe("Members in Settings", () => {
     await openSettings();
     await userEvent.click(screen.getByRole("button", { name: "Invite" }));
     await userEvent.type(await screen.findByLabelText("Email"), "new@acme.test");
-    await userEvent.click(screen.getByRole("button", { name: "Create invite" }));
+    await userEvent.click(screen.getByRole("button", { name: "Send invite" }));
     // The refusal shows inside the dialog, where the person is looking, not on the page behind it.
     expect(await within(screen.getByRole("dialog")).findByRole("alert")).toHaveTextContent(
       "Something went wrong. Try again.",

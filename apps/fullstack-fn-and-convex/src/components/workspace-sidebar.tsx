@@ -76,6 +76,7 @@ function targetOfPath(
     [`${base}/docs`]: { kind: "workspace-docs" },
     [`${base}/workspace`]: { kind: "workspace" },
     [`${base}/settings/agents`]: { kind: "agents" },
+    [`${base}/settings/general`]: { kind: "general" },
     [`${base}/settings/members`]: { kind: "settings" },
     [`${base}/settings/integrations`]: { kind: "integrations" },
     [`${base}/settings/usage`]: { kind: "usage" },
@@ -160,8 +161,12 @@ export function WorkspaceSidebar({ slug, workspaceId, workspaceName, isAdmin }: 
         ? null
         : { id: "open", name: changeset.name, count: changeset.ops.length, teamId: draftTeamId },
     current: targetOfPath(pathname, base, memberTeams),
+    copy: {
+      settings: "Members",
+    },
     options: {
       home: true,
+      general: isAdmin,
       settings: isAdmin,
       integrations: isAdmin,
       usage: isAdmin && usage?.configured === true,
@@ -217,6 +222,8 @@ export function WorkspaceSidebar({ slug, workspaceId, workspaceName, isAdmin }: 
         };
       case "agents":
         return { render: <Link to="/w/$slug/settings/agents" params={{ slug }} /> };
+      case "general":
+        return { render: <Link to="/w/$slug/settings/general" params={{ slug }} /> };
       case "settings":
         return { render: <Link to="/w/$slug/settings/members" params={{ slug }} /> };
       case "integrations":

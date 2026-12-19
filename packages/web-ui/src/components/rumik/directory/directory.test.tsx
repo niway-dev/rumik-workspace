@@ -410,7 +410,7 @@ describe("MembersSettings", () => {
     await userEvent.type(await screen.findByLabelText("Email"), "z@x.dev");
     await userEvent.selectOptions(screen.getByLabelText("Role"), "admin");
     await userEvent.click(screen.getByRole("checkbox", { name: /Core/ }));
-    await userEvent.click(screen.getByRole("button", { name: "Create invite" }));
+    await userEvent.click(screen.getByRole("button", { name: "Send invite" }));
     expect(props.onInvite).toHaveBeenCalledWith({
       email: "z@x.dev",
       role: "admin",
@@ -423,7 +423,7 @@ describe("MembersSettings", () => {
     render(<MembersSettings {...props} />);
     await userEvent.click(screen.getByRole("button", { name: "Invite" }));
     await userEvent.type(await screen.findByLabelText("Email"), "z@x.dev");
-    await userEvent.click(screen.getByRole("button", { name: "Create invite" }));
+    await userEvent.click(screen.getByRole("button", { name: "Send invite" }));
     expect(props.onInvite).toHaveBeenCalled();
     expect((screen.getByLabelText("Email") as HTMLInputElement).value).toBe("z@x.dev");
   });
@@ -436,14 +436,14 @@ describe("MembersSettings", () => {
     render(<MembersSettings {...membersProps({ onInvite })} />);
     await userEvent.click(screen.getByRole("button", { name: "Invite" }));
     await userEvent.type(await screen.findByLabelText("Email"), "z@x.dev");
-    await userEvent.click(screen.getByRole("button", { name: "Create invite" }));
+    await userEvent.click(screen.getByRole("button", { name: "Send invite" }));
     expect((screen.getByLabelText("Email") as HTMLInputElement).value).toBe("z@x.dev");
     expect(screen.getByRole("alert").textContent).toBe("Seats are full");
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await userEvent.click(screen.getByRole("button", { name: "Invite" }));
     await screen.findByLabelText("Email");
     expect(screen.queryByRole("alert")).toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: "Create invite" }));
+    await userEvent.click(screen.getByRole("button", { name: "Send invite" }));
     await vi.waitFor(() => expect(screen.queryByLabelText("Email")).toBeNull());
     expect(onInvite).toHaveBeenCalledTimes(2);
   });

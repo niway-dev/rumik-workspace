@@ -144,11 +144,35 @@ describe("buildWorkspaceNav", () => {
   it("compares the new place targets", () => {
     expect(sameTarget({ kind: "workspace" }, { kind: "workspace" })).toBe(true);
     expect(sameTarget({ kind: "workspace" }, { kind: "home" })).toBe(false);
+    expect(sameTarget({ kind: "general" }, { kind: "general" })).toBe(true);
+    expect(sameTarget({ kind: "general" }, { kind: "settings" })).toBe(false);
     expect(sameTarget({ kind: "team", teamId: "a" }, { kind: "team", teamId: "a" })).toBe(true);
     expect(sameTarget({ kind: "team", teamId: "a" }, { kind: "team", teamId: "b" })).toBe(false);
     expect(sameTarget({ kind: "team", teamId: "a" }, { kind: "team-issues", teamId: "a" })).toBe(
       false,
     );
+  });
+
+  it("adds General before Settings in the Workspace section when enabled", () => {
+    const sections = buildWorkspaceNav({
+      ...base,
+      current: { kind: "general" },
+      options: { ...webOptions, general: true },
+      copy: { settings: "Members" },
+    });
+    const workspace = sections.find((section) => section.id === "workspace");
+    expect(
+      workspace?.entries.map((entry) =>
+        entry.kind === "link"
+          ? { id: entry.id, label: entry.label, icon: entry.icon, selected: entry.selected }
+          : null,
+      ),
+    ).toEqual([
+      { id: "general", label: "General", icon: "settings", selected: true },
+      { id: "settings", label: "Members", icon: "team", selected: false },
+      { id: "integrations", label: "Integrations", icon: "integrations", selected: false },
+      { id: "usage", label: "Usage & Quotas", icon: "usage", selected: false },
+    ]);
   });
 
   it("hides the draft when it has no ops or its team is not listed", () => {

@@ -31,6 +31,7 @@ export type NavTarget =
   /** A team's overview page: its lead, members, agents and, for a member, its work. */
   | { kind: "team"; teamId: string }
   | { kind: "agents" }
+  | { kind: "general" }
   | { kind: "settings" }
   | { kind: "integrations" }
   | { kind: "usage" };
@@ -76,6 +77,7 @@ export type NavCopy = {
   docs: string;
   privateDrafts: string;
   workspace: string;
+  general: string;
   settings: string;
   integrations: string;
   usageAndQuotas: string;
@@ -93,6 +95,7 @@ export const DEFAULT_NAV_COPY: NavCopy = {
   docs: "Docs",
   privateDrafts: "Private drafts",
   workspace: "Workspace",
+  general: "General",
   settings: "Settings",
   integrations: "Integrations",
   usageAndQuotas: "Usage & Quotas",
@@ -113,6 +116,7 @@ export type WorkspaceNavInput = {
    */
   options: {
     home: boolean;
+    general?: boolean;
     settings: boolean;
     integrations: boolean;
     usage: boolean;
@@ -238,8 +242,19 @@ export function buildWorkspaceNav(input: WorkspaceNavInput): NavSection[] {
   }
 
   const workspace: NavLink[] = [];
-  if (options.settings)
-    workspace.push(link("settings", copy.settings, "settings", { kind: "settings" }, current));
+  if (options.general)
+    workspace.push(link("general", copy.general, "settings", { kind: "general" }, current));
+  if (options.settings) {
+    workspace.push(
+      link(
+        "settings",
+        copy.settings,
+        options.general ? "team" : "settings",
+        { kind: "settings" },
+        current,
+      ),
+    );
+  }
   if (options.integrations) {
     workspace.push(
       link("integrations", copy.integrations, "integrations", { kind: "integrations" }, current),

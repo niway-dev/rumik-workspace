@@ -659,7 +659,7 @@ const styles = stylex.create({
     display: "grid",
     gap: "32px",
     gridTemplateColumns: {
-      default: "1.4fr repeat(3, minmax(0, 1fr))",
+      default: "1.4fr repeat(4, minmax(0, 1fr))",
       "@media (max-width: 780px)": "1fr",
     },
     marginInline: "auto",
@@ -709,6 +709,8 @@ type LandingSectionsProps = {
 export function LandingSections({ appUrl, onJumpToPreview }: LandingSectionsProps) {
   const signInHref = appHref("/auth/login", appUrl);
   const signUpHref = appHref("/auth/signup", appUrl);
+  const privacyHref = appHref("/privacy", appUrl);
+  const termsHref = appHref("/terms", appUrl);
 
   return (
     <>
@@ -1045,11 +1047,16 @@ owner: cris
               </div>
               <h3 {...stylex.props(styles.deployTitle)}>Your cloud, your bill</h3>
               <p {...stylex.props(styles.bodyCopy)}>
-                Deploy directly into your own Convex account for full data residency and zero vendor
-                lock-in, with optional managed onboarding and support.
+                Fork and deploy the MIT repository directly into your own Convex account for full
+                data residency and zero vendor lock-in.
               </p>
-              <a href={signUpHref} {...stylex.props(styles.deployCta)}>
-                Start with BYOC
+              <a
+                href={GITHUB_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                {...stylex.props(styles.deployCta)}
+              >
+                Fork &amp; self-host on GitHub <ArrowUpRight size={14} aria-hidden />
               </a>
             </div>
 
@@ -1208,6 +1215,17 @@ owner: cris
                 {...stylex.props(styles.footerLink)}
               >
                 MIT License
+              </a>
+            </div>
+          </div>
+          <div>
+            <span {...stylex.props(styles.footerColTitle)}>Legal</span>
+            <div {...stylex.props(styles.footerLinks)}>
+              <a href={privacyHref} {...stylex.props(styles.footerLink)}>
+                Privacy Policy
+              </a>
+              <a href={termsHref} {...stylex.props(styles.footerLink)}>
+                Terms of Service
               </a>
             </div>
           </div>

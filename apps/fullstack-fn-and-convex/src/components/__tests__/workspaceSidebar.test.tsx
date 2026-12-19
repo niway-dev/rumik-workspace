@@ -34,7 +34,7 @@ vi.mock("@tanstack/react-query", () => ({
 }));
 vi.mock("@tanstack/react-router", () => ({
   Link: ({ children, to }: { children?: ReactNode; to?: string }) => (
-    <a href="/x" data-to={to}>
+    <a href={to ?? "/x"} data-to={to}>
       {children}
     </a>
   ),
@@ -143,7 +143,7 @@ describe("workspace sidebar Usage & Quotas entry (AC25)", () => {
 
   it("hides the entry when the metering API is not configured (BYOC, self-hosted)", async () => {
     renderInSync(<WorkspaceSidebar {...admin} />, await seed([]));
-    await screen.findByText("Settings");
+    await screen.findByText("General");
     expect(screen.queryByText("Usage & Quotas")).not.toBeInTheDocument();
   });
 
@@ -166,5 +166,24 @@ describe("workspace sidebar directory entries (AC12)", () => {
     const name = await screen.findByRole("link", { name: /Acme/ });
     expect(name).toHaveAttribute("data-to", "/w/$slug/workspace");
     expect(screen.getByRole("button", { name: "Workspace menu" })).toBeInTheDocument();
+  });
+});
+
+describe("workspace sidebar settings entries", () => {
+  it("shows General and Members settings links for admins", async () => {
+    renderInSync(<WorkspaceSidebar {...props} isAdmin />, await seed([]));
+
+    const general = await screen.findByRole("link", { name: "General" });
+    expect(general).toHaveAttribute("href", "/w/$slug/settings/general");
+    const members = screen.getByRole("link", { name: "Members" });
+    expect(members).toHaveAttribute("href", "/w/$slug/settings/members");
+  });
+
+  it("hides General and Members settings links for non-admin members", async () => {
+    renderInSync(<WorkspaceSidebar {...props} isAdmin={false} />, await seed([]));
+
+    await screen.findByText("Core");
+    expect(screen.queryByRole("link", { name: "General" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Members" })).not.toBeInTheDocument();
   });
 });

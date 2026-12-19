@@ -13,11 +13,11 @@ vi.mock("@tanstack/react-router", () => ({
 
 import { useSignOut } from "../use-session";
 
-function setup(beforeLeaving: () => Promise<void>) {
+function setup(beforeLeaving?: () => Promise<void>, options?: { stay?: boolean }) {
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={new QueryClient()}>{children}</QueryClientProvider>
   );
-  return renderHook(() => useSignOut(beforeLeaving), { wrapper });
+  return renderHook(() => useSignOut(beforeLeaving, options), { wrapper });
 }
 
 beforeEach(() => {
@@ -41,6 +41,23 @@ describe("useSignOut", () => {
     const { result } = setup(beforeLeaving);
     await expect(result.current.mutateAsync()).rejects.toThrow("Failed to fetch");
     await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(beforeLeaving).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it("stays on the current route when stay is true", async () => {
+    signOut.mockResolvedValue({ data: { success: true }, error: null });
+    const { result } = setup(undefined, { stay: true });
+    await result.current.mutateAsync();
+    expect(signOut).toHaveBeenCalledTimes(1);
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it("treats a Better Auth error result as a sign-out failure", async () => {
+    signOut.mockResolvedValue({ data: null, error: { message: "Session error" } });
+    const beforeLeaving = vi.fn(async () => {});
+    const { result } = setup(beforeLeaving);
+    await expect(result.current.mutateAsync()).rejects.toThrow("Session error");
     expect(beforeLeaving).not.toHaveBeenCalled();
     expect(navigate).not.toHaveBeenCalled();
   });

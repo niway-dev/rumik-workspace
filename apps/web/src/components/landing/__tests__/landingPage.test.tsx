@@ -22,6 +22,17 @@ describe("LandingPage", () => {
       screen.getByText(/Your projects\. Your data\. Your infrastructure\./i),
     ).toBeInTheDocument();
     expect(screen.getByText(/10 humans \+ 40 AI agents = 0 seat fees/i)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Privacy Policy" })).toHaveAttribute(
+      "href",
+      "https://app.rumik.dev/privacy",
+    );
+    expect(screen.getByRole("link", { name: "Terms of Service" })).toHaveAttribute(
+      "href",
+      "https://app.rumik.dev/terms",
+    );
+    const selfHostCta = screen.getByRole("link", { name: /Fork & self-host on GitHub/i });
+    expect(selfHostCta).toHaveAttribute("href", "https://github.com/niway-dev/rumik-workspace");
+    expect(screen.queryByRole("link", { name: /Start with BYOC/i })).not.toBeInTheDocument();
 
     const signInLinks = screen.getAllByRole("link", { name: /sign in/i });
     expect(signInLinks.length).toBeGreaterThanOrEqual(2);

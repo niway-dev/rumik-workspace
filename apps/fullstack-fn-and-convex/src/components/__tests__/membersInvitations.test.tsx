@@ -1,0 +1,86 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { getFunctionName } from "convex/server";
+
+const { createInvitation, revokeInvitation, toastSuccess, toastError } = vi.hoisted(() => ({
+  createInvitation: vi.fn(),
+  revokeInvitation: vi.fn(),
+  toastSuccess: vi.fn(),
+  toastError: vi.fn(),
+}));
+
+vi.mock("convex/react", () => ({
+  useMutation: (fn: unknown) => {
+    const name = getFunctionName(fn as never);
+    if (name === "invitations:createInvitation") return createInvitation;
+    if (name === "invitations:revokeInvitation") return revokeInvitation;
+    return vi.fn();
+  },
+}));
+vi.mock("@tanstack/react-query", () => ({
+  useQuery: (options: { queryKey: unknown[]; enabled?: boolean }) => {
+    if (options.enabled === false) return { data: undefined };
+    const name = getFunctionName(options.queryKey[1] as never);
+    if (name === "teams:listTeams") {
+      return { data: [{ teamId: "t1", key: "CORE", name: "Core", isMember: true }] };
+    }
+    if (name === "workspaces:getWorkspace") {
+      return { data: { me: { memberId: "m1" } } };
+    }
+    return { data: [] };
+  },
+}));
+vi.mock("@convex-dev/react-query", () => ({
+  convexQuery: (fn: unknown, args: unknown) => ({ queryKey: ["convexQuery", fn, args] }),
+}));
+vi.mock("@rumik/sync-react", () => ({
+  useWorkspaceDirectory: () => ({ state: "syncing" }),
+}));
+vi.mock("../directory/directory-support", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../directory/directory-support")>()),
+  useWorkspaceAgents: () => [],
+}));
+vi.mock("sonner", () => ({
+  toast: { success: toastSuccess, error: toastError },
+}));
+
+import { MembersSettingsPage } from "../directory/members-settings-page";
+
+beforeEach(() => {
+  createInvitation.mockReset();
+  revokeInvitation.mockReset();
+  toastSuccess.mockReset();
+  toastError.mockReset();
+});
+
+describe("Members Invitations section", () => {
+  it("submits with 'Send invite', shows email dispatch feedback, and keeps the copyable invite link", async () => {
+    const user = userEvent.setup();
+    createInvitation.mockResolvedValue({ invitationId: "inv1", token: "tok-xyz" });
+
+    render(<MembersSettingsPage workspaceId="w1" role="owner" />);
+
+    await user.click(screen.getByRole("button", { name: "Invite" }));
+    await user.type(await screen.findByLabelText("Email"), "teammate@acme.dev");
+    await user.click(screen.getByRole("button", { name: "Send invite" }));
+
+    await waitFor(() =>
+      expect(createInvitation).toHaveBeenCalledWith({
+        workspaceId: "w1",
+        email: "teammate@acme.dev",
+        role: "member",
+        teamIds: [],
+      }),
+    );
+
+    expect(toastSuccess).toHaveBeenCalledWith(
+      expect.stringMatching(/Invitation created for teammate@acme\.dev/i),
+    );
+    expect(
+      screen.getByText(/Invitation created for teammate@acme\.dev\. An email is sent/i),
+    ).toBeInTheDocument();
+    expect(screen.getByText(`${window.location.origin}/invite/tok-xyz`)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Copy link" })).toBeInTheDocument();
+  });
+});

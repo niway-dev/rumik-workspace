@@ -37,7 +37,7 @@ export function MembersSettingsPage({
   const remove = useMutation(api.members.removeMember);
   const create = useMutation(api.invitations.createInvitation);
   const revoke = useMutation(api.invitations.revokeInvitation);
-  const [createdLink, setCreatedLink] = useState<string | null>(null);
+  const [createdInvite, setCreatedInvite] = useState<{ email: string; link: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const run = async (action: () => Promise<unknown>): Promise<boolean> => {
@@ -89,13 +89,22 @@ export function MembersSettingsPage({
         expired: invitation.expired,
       }))}
       teamOptions={teamOptions}
-      createdLink={createdLink}
+      createdLink={createdInvite?.link ?? null}
+      createdNotice={
+        createdInvite === null
+          ? null
+          : `Invitation created for ${createdInvite.email}. An email is sent when email delivery is enabled on this deployment, or you can copy and share the link directly:`
+      }
       error={error}
       capabilities={CAPABILITIES}
       onInvite={(input: InviteInput) =>
         run(async () => {
           const { token } = await create({ workspaceId, ...input });
-          setCreatedLink(`${window.location.origin}/invite/${token}`);
+          const link = `${window.location.origin}/invite/${token}`;
+          setCreatedInvite({ email: input.email, link });
+          toast.success(
+            `Invitation created for ${input.email}. An email is sent if email delivery is enabled; you can also copy the invite link on this page.`,
+          );
         })
       }
       onChangeRole={(memberId, next) =>

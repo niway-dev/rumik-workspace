@@ -9,6 +9,8 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
+import { Route as TermsRouteImport } from './routes/terms'
+import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as AuthenticatedRouteImport } from './routes/_authenticated'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as InviteTokenRouteImport } from './routes/invite/$token'
@@ -31,12 +33,23 @@ import { Route as AuthenticatedWSlugDocsRouteImport } from './routes/_authentica
 import { Route as AuthenticatedWSlugSettingsUsageRouteImport } from './routes/_authenticated/w/$slug/settings/usage'
 import { Route as AuthenticatedWSlugSettingsMembersRouteImport } from './routes/_authenticated/w/$slug/settings/members'
 import { Route as AuthenticatedWSlugSettingsIntegrationsRouteImport } from './routes/_authenticated/w/$slug/settings/integrations'
+import { Route as AuthenticatedWSlugSettingsGeneralRouteImport } from './routes/_authenticated/w/$slug/settings/general'
 import { Route as AuthenticatedWSlugSettingsAgentsRouteImport } from './routes/_authenticated/w/$slug/settings/agents'
 import { Route as AuthenticatedWSlugTeamTeamKeyIndexRouteImport } from './routes/_authenticated/w/$slug/team/$teamKey/index'
 import { Route as AuthenticatedWSlugTeamTeamKeySettingsRouteImport } from './routes/_authenticated/w/$slug/team/$teamKey/settings'
 import { Route as AuthenticatedWSlugTeamTeamKeyIssuesRouteImport } from './routes/_authenticated/w/$slug/team/$teamKey/issues'
 import { Route as AuthenticatedWSlugTeamTeamKeyDocsRouteImport } from './routes/_authenticated/w/$slug/team/$teamKey/docs'
 
+const TermsRoute = TermsRouteImport.update({
+  id: '/terms',
+  path: '/terms',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PrivacyRoute = PrivacyRouteImport.update({
+  id: '/privacy',
+  path: '/privacy',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AuthenticatedRoute = AuthenticatedRouteImport.update({
   id: '/_authenticated',
   getParentRoute: () => rootRouteImport,
@@ -152,6 +165,12 @@ const AuthenticatedWSlugSettingsIntegrationsRoute =
     path: '/settings/integrations',
     getParentRoute: () => AuthenticatedWSlugRoute,
   } as any)
+const AuthenticatedWSlugSettingsGeneralRoute =
+  AuthenticatedWSlugSettingsGeneralRouteImport.update({
+    id: '/settings/general',
+    path: '/settings/general',
+    getParentRoute: () => AuthenticatedWSlugRoute,
+  } as any)
 const AuthenticatedWSlugSettingsAgentsRoute =
   AuthenticatedWSlugSettingsAgentsRouteImport.update({
     id: '/settings/agents',
@@ -185,6 +204,8 @@ const AuthenticatedWSlugTeamTeamKeyDocsRoute =
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/privacy': typeof PrivacyRoute
+  '/terms': typeof TermsRoute
   '/onboarding': typeof AuthenticatedOnboardingRoute
   '/auth/callback': typeof AuthCallbackRoute
   '/auth/forgot-password': typeof AuthForgotPasswordRoute
@@ -203,6 +224,7 @@ export interface FileRoutesByFullPath {
   '/w/$slug/workspace': typeof AuthenticatedWSlugWorkspaceRoute
   '/w/$slug/': typeof AuthenticatedWSlugIndexRoute
   '/w/$slug/settings/agents': typeof AuthenticatedWSlugSettingsAgentsRoute
+  '/w/$slug/settings/general': typeof AuthenticatedWSlugSettingsGeneralRoute
   '/w/$slug/settings/integrations': typeof AuthenticatedWSlugSettingsIntegrationsRoute
   '/w/$slug/settings/members': typeof AuthenticatedWSlugSettingsMembersRoute
   '/w/$slug/settings/usage': typeof AuthenticatedWSlugSettingsUsageRoute
@@ -213,6 +235,8 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/privacy': typeof PrivacyRoute
+  '/terms': typeof TermsRoute
   '/onboarding': typeof AuthenticatedOnboardingRoute
   '/auth/callback': typeof AuthCallbackRoute
   '/auth/forgot-password': typeof AuthForgotPasswordRoute
@@ -230,6 +254,7 @@ export interface FileRoutesByTo {
   '/w/$slug/workspace': typeof AuthenticatedWSlugWorkspaceRoute
   '/w/$slug': typeof AuthenticatedWSlugIndexRoute
   '/w/$slug/settings/agents': typeof AuthenticatedWSlugSettingsAgentsRoute
+  '/w/$slug/settings/general': typeof AuthenticatedWSlugSettingsGeneralRoute
   '/w/$slug/settings/integrations': typeof AuthenticatedWSlugSettingsIntegrationsRoute
   '/w/$slug/settings/members': typeof AuthenticatedWSlugSettingsMembersRoute
   '/w/$slug/settings/usage': typeof AuthenticatedWSlugSettingsUsageRoute
@@ -242,6 +267,8 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/_authenticated': typeof AuthenticatedRouteWithChildren
+  '/privacy': typeof PrivacyRoute
+  '/terms': typeof TermsRoute
   '/_authenticated/onboarding': typeof AuthenticatedOnboardingRoute
   '/auth/callback': typeof AuthCallbackRoute
   '/auth/forgot-password': typeof AuthForgotPasswordRoute
@@ -260,6 +287,7 @@ export interface FileRoutesById {
   '/_authenticated/w/$slug/workspace': typeof AuthenticatedWSlugWorkspaceRoute
   '/_authenticated/w/$slug/': typeof AuthenticatedWSlugIndexRoute
   '/_authenticated/w/$slug/settings/agents': typeof AuthenticatedWSlugSettingsAgentsRoute
+  '/_authenticated/w/$slug/settings/general': typeof AuthenticatedWSlugSettingsGeneralRoute
   '/_authenticated/w/$slug/settings/integrations': typeof AuthenticatedWSlugSettingsIntegrationsRoute
   '/_authenticated/w/$slug/settings/members': typeof AuthenticatedWSlugSettingsMembersRoute
   '/_authenticated/w/$slug/settings/usage': typeof AuthenticatedWSlugSettingsUsageRoute
@@ -272,6 +300,8 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/privacy'
+    | '/terms'
     | '/onboarding'
     | '/auth/callback'
     | '/auth/forgot-password'
@@ -290,6 +320,7 @@ export interface FileRouteTypes {
     | '/w/$slug/workspace'
     | '/w/$slug/'
     | '/w/$slug/settings/agents'
+    | '/w/$slug/settings/general'
     | '/w/$slug/settings/integrations'
     | '/w/$slug/settings/members'
     | '/w/$slug/settings/usage'
@@ -300,6 +331,8 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/privacy'
+    | '/terms'
     | '/onboarding'
     | '/auth/callback'
     | '/auth/forgot-password'
@@ -317,6 +350,7 @@ export interface FileRouteTypes {
     | '/w/$slug/workspace'
     | '/w/$slug'
     | '/w/$slug/settings/agents'
+    | '/w/$slug/settings/general'
     | '/w/$slug/settings/integrations'
     | '/w/$slug/settings/members'
     | '/w/$slug/settings/usage'
@@ -328,6 +362,8 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/_authenticated'
+    | '/privacy'
+    | '/terms'
     | '/_authenticated/onboarding'
     | '/auth/callback'
     | '/auth/forgot-password'
@@ -346,6 +382,7 @@ export interface FileRouteTypes {
     | '/_authenticated/w/$slug/workspace'
     | '/_authenticated/w/$slug/'
     | '/_authenticated/w/$slug/settings/agents'
+    | '/_authenticated/w/$slug/settings/general'
     | '/_authenticated/w/$slug/settings/integrations'
     | '/_authenticated/w/$slug/settings/members'
     | '/_authenticated/w/$slug/settings/usage'
@@ -358,6 +395,8 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AuthenticatedRoute: typeof AuthenticatedRouteWithChildren
+  PrivacyRoute: typeof PrivacyRoute
+  TermsRoute: typeof TermsRoute
   AuthCallbackRoute: typeof AuthCallbackRoute
   AuthForgotPasswordRoute: typeof AuthForgotPasswordRoute
   AuthLoginRoute: typeof AuthLoginRoute
@@ -370,6 +409,20 @@ export interface RootRouteChildren {
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
+    '/terms': {
+      id: '/terms'
+      path: '/terms'
+      fullPath: '/terms'
+      preLoaderRoute: typeof TermsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/privacy': {
+      id: '/privacy'
+      path: '/privacy'
+      fullPath: '/privacy'
+      preLoaderRoute: typeof PrivacyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_authenticated': {
       id: '/_authenticated'
       path: ''
@@ -524,6 +577,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedWSlugSettingsIntegrationsRouteImport
       parentRoute: typeof AuthenticatedWSlugRoute
     }
+    '/_authenticated/w/$slug/settings/general': {
+      id: '/_authenticated/w/$slug/settings/general'
+      path: '/settings/general'
+      fullPath: '/w/$slug/settings/general'
+      preLoaderRoute: typeof AuthenticatedWSlugSettingsGeneralRouteImport
+      parentRoute: typeof AuthenticatedWSlugRoute
+    }
     '/_authenticated/w/$slug/settings/agents': {
       id: '/_authenticated/w/$slug/settings/agents'
       path: '/settings/agents'
@@ -571,6 +631,7 @@ interface AuthenticatedWSlugRouteChildren {
   AuthenticatedWSlugWorkspaceRoute: typeof AuthenticatedWSlugWorkspaceRoute
   AuthenticatedWSlugIndexRoute: typeof AuthenticatedWSlugIndexRoute
   AuthenticatedWSlugSettingsAgentsRoute: typeof AuthenticatedWSlugSettingsAgentsRoute
+  AuthenticatedWSlugSettingsGeneralRoute: typeof AuthenticatedWSlugSettingsGeneralRoute
   AuthenticatedWSlugSettingsIntegrationsRoute: typeof AuthenticatedWSlugSettingsIntegrationsRoute
   AuthenticatedWSlugSettingsMembersRoute: typeof AuthenticatedWSlugSettingsMembersRoute
   AuthenticatedWSlugSettingsUsageRoute: typeof AuthenticatedWSlugSettingsUsageRoute
@@ -589,6 +650,8 @@ const AuthenticatedWSlugRouteChildren: AuthenticatedWSlugRouteChildren = {
   AuthenticatedWSlugWorkspaceRoute: AuthenticatedWSlugWorkspaceRoute,
   AuthenticatedWSlugIndexRoute: AuthenticatedWSlugIndexRoute,
   AuthenticatedWSlugSettingsAgentsRoute: AuthenticatedWSlugSettingsAgentsRoute,
+  AuthenticatedWSlugSettingsGeneralRoute:
+    AuthenticatedWSlugSettingsGeneralRoute,
   AuthenticatedWSlugSettingsIntegrationsRoute:
     AuthenticatedWSlugSettingsIntegrationsRoute,
   AuthenticatedWSlugSettingsMembersRoute:
@@ -624,6 +687,8 @@ const AuthenticatedRouteWithChildren = AuthenticatedRoute._addFileChildren(
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AuthenticatedRoute: AuthenticatedRouteWithChildren,
+  PrivacyRoute: PrivacyRoute,
+  TermsRoute: TermsRoute,
   AuthCallbackRoute: AuthCallbackRoute,
   AuthForgotPasswordRoute: AuthForgotPasswordRoute,
   AuthLoginRoute: AuthLoginRoute,

@@ -31,18 +31,33 @@ export const useSession = () => {
   return { session, isPending, error, refetch };
 };
 
+export type SignOutOptions = {
+  /** Keep the user on the current route instead of redirecting to `/auth/login`. */
+  stay?: boolean;
+};
+
 /**
  * `beforeLeaving` empties the local replica once the server has ended the session, so a sign-out
  * that fails (offline, say) leaves the member signed in with the queue and the replica untouched.
  */
-export const useSignOut = (beforeLeaving?: () => Promise<void>) => {
+export const useSignOut = (beforeLeaving?: () => Promise<void>, options?: SignOutOptions) => {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const router = useRouter();
 
   return useMutation({
     mutationFn: async () => {
-      await authClient.signOut();
+      const result = await authClient.signOut();
+      if (result && typeof result === "object" && "error" in result && result.error) {
+        const message =
+          typeof result.error === "object" &&
+          result.error !== null &&
+          "message" in result.error &&
+          typeof result.error.message === "string"
+            ? result.error.message
+            : "Sign out failed";
+        throw new Error(message);
+      }
       await beforeLeaving?.();
     },
     onSuccess: async () => {
@@ -51,7 +66,9 @@ export const useSignOut = (beforeLeaving?: () => Promise<void>) => {
       queryClient.setQueryData(sessionKeys.session(), null);
       queryClient.invalidateQueries({ queryKey: sessionKeys.all });
       await router.invalidate();
-      navigate({ to: "/auth/login" });
+      if (!options?.stay) {
+        navigate({ to: "/auth/login" });
+      }
     },
   });
 };

@@ -60,6 +60,12 @@ const styles = stylex.create({
   },
   checks: { display: "flex", flexWrap: "wrap", gap: "12px" },
   check: { alignItems: "center", display: "flex", fontSize: "13px", gap: "6px" },
+  linkBanner: {
+    display: "flex",
+    flexDirection: "column",
+    gap: "6px",
+    marginBottom: "16px",
+  },
   linkBox: {
     alignItems: "center",
     backgroundColor: v5.hov,
@@ -68,7 +74,6 @@ const styles = stylex.create({
     fontFamily: v5.fontMono,
     fontSize: "12px",
     gap: "8px",
-    marginBottom: "16px",
     padding: "8px",
     wordBreak: "break-all",
   },
@@ -111,6 +116,8 @@ export type MembersSettingsProps = {
   teamOptions: { id: string; key: string; name: string }[];
   /** The link of the invitation just created, shown once with a Copy button. */
   createdLink?: string | null;
+  /** Optional guidance shown above `createdLink` (for example email-delivery status). */
+  createdNotice?: string | null;
   /** The server's refusal of the last action, shown as text. */
   error?: string | null;
   capabilities: Pick<RoleCapabilityTableProps, "rows" | "roles">;
@@ -165,15 +172,22 @@ export function MembersSettings(props: MembersSettingsProps) {
           </p>
         ) : null}
         {props.createdLink ? (
-          <div {...stylex.props(styles.linkBox)}>
-            <span>{props.createdLink}</span>
-            <Button
-              size="xs"
-              variant="outline"
-              onClick={() => props.onCopyLink(props.createdLink!)}
-            >
-              Copy link
-            </Button>
+          <div {...stylex.props(styles.linkBanner)}>
+            {props.createdNotice ? (
+              <p {...stylex.props(styles.muted)} style={{ margin: 0 }}>
+                {props.createdNotice}
+              </p>
+            ) : null}
+            <div {...stylex.props(styles.linkBox)}>
+              <span>{props.createdLink}</span>
+              <Button
+                size="xs"
+                variant="outline"
+                onClick={() => props.onCopyLink(props.createdLink!)}
+              >
+                Copy link
+              </Button>
+            </div>
           </div>
         ) : null}
 
@@ -445,7 +459,7 @@ function InviteDialog(props: InviteDialogProps) {
               Cancel
             </Button>
             <Button type="submit" disabled={pending}>
-              Create invite
+              {pending ? "Sending..." : "Send invite"}
             </Button>
           </DialogFooter>
         </form>
