@@ -201,7 +201,7 @@ type Props = {
   onOpenTeam(teamId: string): void;
 };
 
-/** What the list shows for a note: its title, else `Note · <date time>`, else its first line. */
+/** What the list shows for a note: its title, else `Note · <date time>`. */
 function titleOf(note: NoteRow, fallback: (date: string) => string): string {
   if (note.title !== "") return note.title;
   return fallback(formatNoteDate(note.createdAt));
@@ -486,6 +486,20 @@ function NoteView({
     setLastTitle(note.title);
     setTitle(note.title);
   }
+  // A keyboard tab shortcut unmounts the view without blurring the focused title input, and the tab
+  // dirty registry only knows the body. Save an unsaved title when the view goes away.
+  const titleDraft = useRef({ noteId, title, saved: note?.title });
+  titleDraft.current = { noteId, title, saved: note?.title };
+  const saveTitle = useRef(actions.updateNote);
+  saveTitle.current = actions.updateNote;
+  useEffect(
+    () => () => {
+      const { noteId: id, title: typedTitle, saved } = titleDraft.current;
+      if (saved === undefined || typedTitle === saved) return;
+      void saveTitle.current(id, { title: typedTitle }).catch(() => undefined);
+    },
+    [],
+  );
   const placeholder = t("titlePlaceholder", {
     date: formatNoteDate(note?.createdAt ?? Date.now()),
   });
