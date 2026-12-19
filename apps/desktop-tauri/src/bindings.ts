@@ -175,6 +175,17 @@ export const commands = {
 	 *  blocking pool.
 	 */
 	dictationRetarget: (noteId: string) => __TAURI_INVOKE<null>("dictation_retarget", { noteId }),
+	/**
+	 *  Opens the microphone and the system audio for a note (meeting mode) and returns once both
+	 *  capture (or why they do not). Refused until the member turned meeting mode on after accepting
+	 *  the participant consent; the system audio is read in Rust and never reaches the webview.
+	 */
+	meetingStart: (noteId: string, profileKey: string) => __TAURI_INVOKE<null>("meeting_start", { noteId, profileKey }),
+	/**
+	 *  Whether this machine can capture system audio, and why not when it cannot. Opens no device
+	 *  that stays open; on the blocking pool because it talks to the sound server.
+	 */
+	meetingSupport: () => __TAURI_INVOKE<SystemAudioSupport>("meeting_support"),
 	/**  Ends the capture and still delivers the last phrases; the phase goes `draining`, then `idle`. */
 	dictationStop: () => __TAURI_INVOKE<null>("dictation_stop"),
 	/**  Discards the session and anything not yet delivered. */
@@ -333,6 +344,13 @@ export type DictationSettings = {
 	/**  Keep a local Opus copy of the audio next to the note. Off by default. */
 	saveAudio: boolean,
 	retention: Retention,
+	/**
+	 *  Meeting mode (the microphone plus the system audio) is off until the member turns it on,
+	 *  and it can only be on after the participant consent was accepted.
+	 */
+	meetingEnabled: boolean,
+	/**  The member accepted the participant-consent notice for capturing other people's voices. */
+	meetingConsentAccepted: boolean,
 };
 
 /**  A partial update: a field left out keeps its value. */
@@ -341,6 +359,8 @@ export type DictationSettingsPatch = {
 	modelId: string | null,
 	saveAudio: boolean | null,
 	retention: Retention | null,
+	meetingEnabled: boolean | null,
+	meetingConsentAccepted: boolean | null,
 };
 
 /**
@@ -349,6 +369,11 @@ export type DictationSettingsPatch = {
  */
 export type DictationStateChanged = {
 	phase: DictationPhase,
+	/**
+	 *  What the session captures: the microphone alone, or a meeting (microphone and system
+	 *  audio). `dictation` while idle.
+	 */
+	mode: SessionMode,
 	/**  Empty while idle. */
 	sessionId: string,
 	noteId: string | null,
@@ -619,6 +644,13 @@ export type ScannedFile = {
 	contentHash: string,
 };
 
+/**  What a running session captures. */
+export type SessionMode = 
+/**  The microphone only: plain dictation. */
+"dictation" | 
+/**  The microphone and the system audio, labelled `Me` and `Them`. */
+"meeting";
+
 /**  Emitted to every window whenever settings change, wherever the change came from. */
 export type SettingsChanged = AppSettings;
 
@@ -667,6 +699,9 @@ export type SkippedFile = {
 	reason: string,
 };
 
+/**  Who is speaking. `Me` is the microphone, `Them` is whatever the system plays. */
+export type Speaker = "me" | "them";
+
 export type SttStatus = {
 	supported: boolean,
 	runtimeInstalled: boolean,
@@ -683,6 +718,17 @@ export type SttTranscriptSegment = {
 	/**  Increases by one per delivered phrase within a session. */
 	seq: number | null,
 	text: string,
+	/**  Who said it: always set in a meeting, `None` in plain dictation. */
+	speaker: Speaker | null,
+};
+
+/**
+ *  Whether this machine can capture system audio, and why not when it cannot. The reason is a
+ *  sentence for the member.
+ */
+export type SystemAudioSupport = {
+	supported: boolean,
+	reason: string | null,
 };
 
 /**  "system" follows the OS; the renderer resolves it through `prefers-color-scheme`. */

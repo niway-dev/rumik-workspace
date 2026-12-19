@@ -8,12 +8,18 @@ import type {
 import type { DictationHostApi } from "./dictation-api";
 
 /** A dictation API with no microphone: every call is a spy and the events are fired by the test. */
-export function fakeDictationApi(options: { enabled?: boolean } = {}) {
+export function fakeDictationApi(
+  options: {
+    enabled?: boolean;
+    meeting?: { enabled: boolean; supported: boolean; reason: string | null };
+  } = {},
+) {
   const states = new Set<(state: DictationStateChanged) => void>();
   const segments = new Set<(segment: SttTranscriptSegment) => void>();
   const notices = new Set<(notice: DictationNotice) => void>();
   const idle = (): DictationStateChanged => ({
     phase: "idle",
+    mode: "dictation",
     sessionId: "",
     noteId: null,
     device: null,
@@ -22,6 +28,10 @@ export function fakeDictationApi(options: { enabled?: boolean } = {}) {
   });
   const api = {
     start: vi.fn(async (_noteId: string, _profileKey: string): Promise<unknown> => null),
+    startMeeting: vi.fn(async (_noteId: string, _profileKey: string): Promise<unknown> => null),
+    meetingAvailability: vi.fn(
+      async () => options.meeting ?? { enabled: false, supported: true, reason: null },
+    ),
     stop: vi.fn(async (): Promise<unknown> => null),
     retarget: vi.fn(async (_noteId: string): Promise<unknown> => null),
     status: vi.fn(async () => idle()),
@@ -51,8 +61,8 @@ export function fakeDictationApi(options: { enabled?: boolean } = {}) {
       };
       for (const listener of states) listener(state);
     },
-    emitSegment(text: string, noteId = "n1") {
-      for (const listener of segments) listener({ sessionId: "s1", noteId, seq: 0, text });
+    emitSegment(text: string, noteId = "n1", speaker: SttTranscriptSegment["speaker"] = null) {
+      for (const listener of segments) listener({ sessionId: "s1", noteId, seq: 0, text, speaker });
     },
     emitNotice(kind: string, message: string) {
       for (const listener of notices) listener({ sessionId: "s1", kind, message });

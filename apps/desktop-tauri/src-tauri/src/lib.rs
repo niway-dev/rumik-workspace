@@ -165,7 +165,14 @@ pub fn run() {
                 )),
                 audio_paths.clone(),
             );
-            let dictation_service = Arc::new(dictation::service::DictationService::with_audio(
+            // Meeting mode reads the system audio through a second backend; it is opt-in twice
+            // (dictation on, then meeting mode after the participant consent) and opens nothing
+            // until a meeting starts.
+            let meeting_backends = dictation::meeting::MeetingBackends {
+                system: Arc::new(dictation::cpal_backend::CpalBackend::system()),
+                support: Arc::new(dictation::system_capture::support),
+            };
+            let dictation_service = Arc::new(dictation::service::DictationService::with_meeting(
                 Arc::new(dictation::settings::DictationSettingsStore::load(
                     config_dir.join("dictation.json"),
                 )),
@@ -174,6 +181,7 @@ pub fn run() {
                 Arc::new(dictation::commands::TauriEvents::new(app.handle().clone())),
                 dictation::service::ServiceConfig::default(),
                 Some(audio_saving),
+                meeting_backends,
             ));
             app.manage(Arc::clone(&dictation_service));
 

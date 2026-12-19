@@ -138,6 +138,8 @@ impl Transcriber for FakeTranscriber {
 struct Rig {
     service: Arc<DictationService>,
     capture: FakeCapture,
+    /// The system-audio capture; wired only when the rig was built with a meeting.
+    system: FakeCapture,
     events: RecordingEvents,
     stt: Arc<FakeTranscriber>,
     dir: std::path::PathBuf,
@@ -154,6 +156,17 @@ fn rig_build(
     config: ServiceConfig,
     audio: impl FnOnce(&std::path::Path) -> Option<AudioSaving>,
 ) -> Rig {
+    rig_build_meeting(stt, enabled, config, audio, None)
+}
+
+/// `meeting`: what `system_support` answers; `None` leaves meeting mode unwired.
+fn rig_build_meeting(
+    stt: FakeTranscriber,
+    enabled: bool,
+    config: ServiceConfig,
+    audio: impl FnOnce(&std::path::Path) -> Option<AudioSaving>,
+    meeting: Option<SystemAudioSupport>,
+) -> Rig {
     let dir = std::env::temp_dir().join(format!("dictation-svc-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
     let settings = Arc::new(DictationSettingsStore::load(dir.join("dictation.json")));
@@ -169,17 +182,33 @@ fn rig_build(
     let events = RecordingEvents::default();
     let stt = Arc::new(stt);
     let audio = audio(&dir);
-    let service = Arc::new(DictationService::with_audio(
-        settings,
-        Arc::new(capture.clone()),
-        stt.clone(),
-        Arc::new(events.clone()),
-        config,
-        audio,
-    ));
+    let system = FakeCapture::new();
+    let service = Arc::new(match meeting {
+        None => DictationService::with_audio(
+            settings,
+            Arc::new(capture.clone()),
+            stt.clone(),
+            Arc::new(events.clone()),
+            config,
+            audio,
+        ),
+        Some(support) => DictationService::with_meeting(
+            settings,
+            Arc::new(capture.clone()),
+            stt.clone(),
+            Arc::new(events.clone()),
+            config,
+            audio,
+            MeetingBackends {
+                system: Arc::new(system.clone()),
+                support: Arc::new(move || support.clone()),
+            },
+        ),
+    });
     Rig {
         service,
         capture,
+        system,
         events,
         stt,
         dir,
@@ -225,6 +254,7 @@ impl Drop for Rig {
 mod audio;
 mod audio_rig;
 mod consent;
+mod meeting;
 mod retarget;
 
 #[test]

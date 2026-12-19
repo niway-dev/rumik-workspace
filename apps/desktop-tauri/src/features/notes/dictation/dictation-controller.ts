@@ -2,6 +2,7 @@ import type {
   DictationNotice,
   DictationPhase,
   DictationStateChanged,
+  SessionMode,
   SttTranscriptSegment,
 } from "@/bindings";
 import {
@@ -11,6 +12,7 @@ import {
   partOf,
 } from "./continuation";
 import { fitsHardLimit, planDictationAppend, splitDictationText } from "./rollover";
+import { labelPhrase } from "./speaker-label";
 
 /** How long text may sit unflushed after dictation ended before its note is opened to take it. */
 export const DEFAULT_STOP_GRACE_MS = 3000;
@@ -32,6 +34,8 @@ export type DictationSink = {
 /** The generated commands and events, as the controller uses them. */
 export type DictationApi = {
   start(noteId: string, profileKey: string): Promise<unknown>;
+  /** Meeting mode: the microphone as `Me` and the system audio as `Them`. */
+  startMeeting(noteId: string, profileKey: string): Promise<unknown>;
   stop(): Promise<unknown>;
   retarget(noteId: string): Promise<unknown>;
   status(): Promise<DictationStateChanged>;
@@ -72,6 +76,8 @@ export type DictationNoticeEntry = {
 
 export type DictationSnapshot = {
   phase: DictationPhase;
+  /** What the running session captures; `dictation` while none runs. */
+  mode: SessionMode;
   /** The note the Rust core is dictating into. */
   noteId: string | null;
   savingAudio: boolean;
@@ -105,6 +111,7 @@ const messageOf = (error: unknown): string =>
 export class DictationController {
   private snapshot: DictationSnapshot = {
     phase: "idle",
+    mode: "dictation",
     noteId: null,
     savingAudio: false,
     error: null,
@@ -203,16 +210,19 @@ export class DictationController {
     }
   }
 
-  async start(noteId: string): Promise<void> {
+  async start(noteId: string, mode: SessionMode = "dictation"): Promise<void> {
     if (this.disposed || !this.isStartable()) return;
     this.target = noteId;
     // The next state event names the new session; until then no old id may reject its segments.
     this.session = null;
-    this.update({ error: null, noteId, targetNoteId: noteId });
+    this.update({ error: null, noteId, targetNoteId: noteId, mode });
     try {
-      await this.ports.api.start(noteId, this.ports.profileKey());
+      const profileKey = this.ports.profileKey();
+      await (mode === "meeting"
+        ? this.ports.api.startMeeting(noteId, profileKey)
+        : this.ports.api.start(noteId, profileKey));
     } catch (error) {
-      this.update({ error: messageOf(error), phase: "idle", noteId: null });
+      this.update({ error: messageOf(error), phase: "idle", noteId: null, mode: "dictation" });
     }
   }
 
@@ -276,6 +286,7 @@ export class DictationController {
     }
     this.update({
       phase: state.phase,
+      mode: state.mode,
       noteId: state.noteId,
       savingAudio: state.savingAudio,
       error: state.error ?? (state.phase === "starting" ? null : this.snapshot.error),
@@ -297,7 +308,7 @@ export class DictationController {
     if (this.session === null) this.session = segment.sessionId;
     const noteId = this.target ?? segment.noteId;
     this.target = noteId;
-    const pieces = splitDictationText(segment.text);
+    const pieces = splitDictationText(labelPhrase(segment.text, segment.speaker));
     if (pieces.length === 0) return;
     const queue = this.buffers.get(noteId) ?? [];
     queue.push(...pieces);

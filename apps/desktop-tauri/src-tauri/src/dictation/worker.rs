@@ -1,7 +1,9 @@
 //! The `dictation-worker` thread of one session.
 //!
-//! It owns the [`Segmenter`] and does three things in a loop: take whatever audio the capture
-//! thread queued, cut it into phrases, and transcribe the oldest phrase. Transcription happens
+//! It owns one [`Segmenter`] per speaker and does three things in a loop: take whatever audio the
+//! capture threads queued, cut it into phrases, and transcribe the oldest phrase. In a meeting the
+//! microphone (`Me`) and the system audio (`Them`) are segmented apart, each phrase keeps its
+//! speaker, and the two sides are also paired into one stereo stream for the saved recording. Transcription happens
 //! here, outside every lock of the service, so a slow engine delays text and never the audio
 //! thread. While a decode runs the audio waits in the bounded channel; phrases that wait for the
 //! decoder are capped (the oldest is dropped with a `backlog` notice).
@@ -19,6 +21,7 @@ use std::time::{Duration, Instant};
 use super::audio::recorder::RecorderPusher;
 use super::audio::recording::RecordingCell;
 use super::events::{DictationNotice, SttTranscriptSegment};
+use super::meeting::{Chunk, SessionMode, Speaker, StereoAligner};
 use super::segmenter::{Segment, Segmenter};
 use super::service::{lock, Shared, WorkerGuard};
 
@@ -37,7 +40,7 @@ pub(super) type AudioSlot = Mutex<Option<WorkerAudio>>;
 
 /// The channel and flags the capture side shares with the worker.
 pub(super) struct WorkerInput {
-    pub rx: Receiver<Vec<f32>>,
+    pub rx: Receiver<Chunk>,
     /// Set by `stop` after the capture ended: no more audio will arrive.
     pub finish: Arc<AtomicBool>,
     /// Set by the capture sink when the channel was full and a chunk was dropped.
@@ -56,8 +59,14 @@ pub(super) struct Worker {
     session_id: String,
     model_id: String,
     input: WorkerInput,
-    segmenter: Segmenter,
-    queue: VecDeque<Segment>,
+    mode: SessionMode,
+    /// Indexed by [`Speaker::index`]; the `Them` one stays unused in plain dictation.
+    segmenters: [Segmenter; 2],
+    /// Pairs the two sides into stereo for the recording; present in a meeting only.
+    aligner: Option<StereoAligner>,
+    /// Scratch for the aligner's output.
+    stereo: Vec<f32>,
+    queue: VecDeque<(Speaker, Segment)>,
     /// The input is complete (stop, or the capture side went away).
     closed: bool,
     /// When a drain started, the time after which the rest is discarded.
@@ -72,16 +81,24 @@ impl Worker {
         generation: u64,
         session_id: String,
         model_id: String,
+        mode: SessionMode,
         input: WorkerInput,
     ) -> Self {
-        let segmenter = Segmenter::new(shared.config.segmenter.clone());
+        let segmenters = [
+            Segmenter::new(shared.config.segmenter.clone()),
+            Segmenter::new(shared.config.segmenter.clone()),
+        ];
+        let aligner = (mode == SessionMode::Meeting).then(StereoAligner::new);
         Self {
             shared,
             generation,
             session_id,
             model_id,
             input,
-            segmenter,
+            mode,
+            segmenters,
+            aligner,
+            stereo: Vec::new(),
             queue: VecDeque::new(),
             closed: false,
             drain_until: None,
@@ -118,9 +135,12 @@ impl Worker {
             self.intake();
             if self.closed && self.drain_until.is_none() {
                 self.drain_until = Some(Instant::now() + self.shared.config.drain_deadline);
-                if let Some(segment) = self.segmenter.flush() {
-                    self.enqueue(segment);
+                for speaker in [Speaker::Me, Speaker::Them] {
+                    if let Some(segment) = self.segmenters[speaker.index()].flush() {
+                        self.enqueue(speaker, segment);
+                    }
                 }
+                self.finish_stereo();
                 // Every frame of the session was pushed by now: the part ends here, and the
                 // status stops saying audio is saved while the last phrases are still decoded.
                 let cell = lock_slot(&self.input.audio)
@@ -131,7 +151,7 @@ impl Worker {
                 }
             }
             match self.queue.pop_front() {
-                Some(segment) => {
+                Some((speaker, segment)) => {
                     if self
                         .drain_until
                         .is_some_and(|until| Instant::now() >= until)
@@ -147,14 +167,14 @@ impl Worker {
                         );
                         continue;
                     }
-                    self.decode(segment);
+                    self.decode(speaker, segment);
                 }
                 None if self.closed => {
                     self.shared.finish_session(self.generation);
                     return;
                 }
                 None => match self.input.rx.recv_timeout(POLL) {
-                    Ok(chunk) => self.feed(&chunk),
+                    Ok(chunk) => self.feed(chunk),
                     Err(RecvTimeoutError::Timeout) => {}
                     Err(RecvTimeoutError::Disconnected) => self.closed = true,
                 },
@@ -168,7 +188,7 @@ impl Worker {
         let finished = self.input.finish.load(Ordering::SeqCst);
         loop {
             match self.input.rx.try_recv() {
-                Ok(chunk) => self.feed(&chunk),
+                Ok(chunk) => self.feed(chunk),
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => {
                     self.closed = true;
@@ -187,18 +207,81 @@ impl Worker {
         }
     }
 
-    fn feed(&mut self, chunk: &[f32]) {
-        if let Some(audio) = lock_slot(&self.input.audio).as_ref() {
-            // Never blocks: a slow disk becomes a gap in the file, not a wait here.
-            audio.pusher.push(chunk);
+    fn feed(&mut self, chunk: Chunk) {
+        let speaker = chunk.speaker;
+        // The silence each side owes the shared clock: the aligner pads it into the recording and
+        // it must reach the speech segmenters too, or a source that goes quiet (a loopback that
+        // omits packets while nothing plays) would never end the phrase it was in.
+        let (before, after) = match self.aligner.as_mut() {
+            Some(aligner) => {
+                aligner.push(speaker, &chunk.frames, chunk.at);
+                aligner.drain(&mut self.stereo);
+                let owed = (
+                    aligner.take_silence(speaker),
+                    aligner.take_silence(speaker.other()),
+                );
+                self.push_stereo();
+                owed
+            }
+            None => {
+                self.push_audio(&chunk.frames);
+                (0, 0)
+            }
+        };
+        self.segment_silence(speaker, before);
+        for segment in self.segmenters[speaker.index()].push(&chunk.frames) {
+            self.enqueue(speaker, segment);
         }
-        for segment in self.segmenter.push(chunk) {
-            self.enqueue(segment);
+        self.segment_silence(speaker.other(), after);
+    }
+
+    /// Lets `frames` of silence pass in the speech segmenter of `speaker`.
+    fn segment_silence(&mut self, speaker: Speaker, frames: usize) {
+        if frames == 0 {
+            return;
+        }
+        // In slices of at most a second, so a long gap never allocates the whole of it.
+        const SLICE: usize = 16_000;
+        let silence = [0.0_f32; SLICE];
+        let mut left = frames;
+        while left > 0 {
+            let take = left.min(SLICE);
+            for segment in self.segmenters[speaker.index()].push(&silence[..take]) {
+                self.enqueue(speaker, segment);
+            }
+            left -= take;
         }
     }
 
-    fn enqueue(&mut self, segment: Segment) {
-        self.queue.push_back(segment);
+    /// Pushes interleaved frames to the saved recording, when there is one. Never blocks: a slow
+    /// disk becomes a gap in the file, not a wait here.
+    fn push_audio(&self, frames: &[f32]) {
+        if frames.is_empty() {
+            return;
+        }
+        if let Some(audio) = lock_slot(&self.input.audio).as_ref() {
+            audio.pusher.push(frames);
+        }
+    }
+
+    fn push_stereo(&mut self) {
+        let stereo = std::mem::take(&mut self.stereo);
+        self.push_audio(&stereo);
+        self.stereo = stereo;
+        self.stereo.clear();
+    }
+
+    /// The input is complete: the shorter side is padded and the last pairs reach the recording
+    /// before it is closed.
+    fn finish_stereo(&mut self) {
+        if let Some(aligner) = self.aligner.as_mut() {
+            aligner.finish(&mut self.stereo);
+            self.push_stereo();
+        }
+    }
+
+    fn enqueue(&mut self, speaker: Speaker, segment: Segment) {
+        self.queue.push_back((speaker, segment));
         while self.queue.len() > self.shared.config.max_queued_segments {
             self.queue.pop_front();
             self.notice(
@@ -208,7 +291,7 @@ impl Worker {
         }
     }
 
-    fn decode(&mut self, segment: Segment) {
+    fn decode(&mut self, speaker: Speaker, segment: Segment) {
         let result = self
             .shared
             .transcriber
@@ -218,7 +301,7 @@ impl Worker {
                 self.decode_failing = false;
                 let text = out.text.trim();
                 if !out.dropped && !text.is_empty() {
-                    self.deliver(text.to_string());
+                    self.deliver(speaker, text.to_string());
                 }
             }
             Err(message) => {
@@ -237,7 +320,7 @@ impl Worker {
     /// Publishes a phrase unless the session was cancelled meanwhile. The note is read here, under
     /// the state lock, so a phrase delivered after a retarget goes to the new note, whenever it
     /// was spoken or queued.
-    fn deliver(&mut self, text: String) {
+    fn deliver(&mut self, speaker: Speaker, text: String) {
         let inner = lock(&self.shared.inner);
         if inner.generation != self.generation {
             return;
@@ -250,6 +333,7 @@ impl Worker {
             note_id: session.note_id.clone(),
             seq: self.seq as f64,
             text,
+            speaker: (self.mode == SessionMode::Meeting).then_some(speaker),
         });
         self.seq += 1;
     }

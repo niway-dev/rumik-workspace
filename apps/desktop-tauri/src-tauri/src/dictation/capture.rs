@@ -50,6 +50,8 @@ pub mod fake {
         starts: usize,
         stops: usize,
         fail_next: Option<String>,
+        /// Runs once, right after the next `start` opened, while no lock is held.
+        after_start: Option<Arc<dyn Fn() + Send + Sync>>,
         live: Live,
     }
 
@@ -95,6 +97,12 @@ pub mod fake {
                 }
                 None => false,
             }
+        }
+
+        /// Runs `hook` once, inside the next successful `start`, after the device opened: a
+        /// test uses it to act while a capture is still being opened.
+        pub fn after_next_start(&self, hook: impl Fn() + Send + Sync + 'static) {
+            lock(&self.state).after_start = Some(Arc::new(hook));
         }
 
         pub fn starts(&self) -> usize {
@@ -143,9 +151,15 @@ pub mod fake {
                 sink: Some(sink),
                 on_error: Some(on_error),
             };
-            Ok(Box::new(FakeHandle {
+            let hook = state.after_start.take();
+            drop(state);
+            let handle = FakeHandle {
                 state: Arc::clone(&self.state),
-            }))
+            };
+            if let Some(hook) = hook {
+                hook();
+            }
+            Ok(Box::new(handle))
         }
     }
 

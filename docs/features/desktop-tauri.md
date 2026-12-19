@@ -143,6 +143,14 @@ The sidebar's workspace name opens the Workspace page and each team's `Overview`
 - **Cancel closes the connection:** the request runs on the service's worker thread and polls the cancel flag and its time limits every 100 ms; cancel, a timeout and an early stop drop the response and the runtime, which closes the socket before the worker releases its slot. The 4-request cap therefore counts live connections. The adapter repeats a cancel once a slow `ai_stream_start` (a keychain read) returns, so a request that registered after an abort is stopped too.
 - **Webview surface:** the main window gets these commands and the event, and still no http, shell, fs or process permission.
 
+## Meeting mode (Layer 7)
+
+`src-tauri/src/dictation/meeting.rs` and `system_capture.rs` add a second capture to the Layer 4 session (feature: [notes](notes.md#meeting-mode-layer-7)). Commands: `meeting_start(noteId, profileKey)` and `meeting_support()`; `dictation_state_changed` gained `mode` (`dictation` | `meeting`) and `stt_transcript_segment` an optional `speaker` (`me` | `them`). Settings gained `meetingEnabled` and `meetingConsentAccepted` (stored as `enabled && consent`, so a missing consent can never persist an enabled mode). The webview still has no audio, microphone, dictation or stt permission; capture stays in the Rust core and only text crosses IPC.
+
+- **Chunks carry their speaker.** The audio hook feeds one channel of `Chunk { speaker, frames, at }`; the worker keeps one segmenter per speaker, a shared decode queue and one `seq`, so phrases arrive in order whichever side spoke. A `StereoAligner` pairs the two sides for the recorder on one clock: a side more than 200 ms behind it is padded with silence at the gap, and that silence (`take_silence`) is fed to the side's segmenter too. Each capture handle is registered in the session as soon as it opens, so a cancel closes it while the other capture is still opening.
+- **Lock order unchanged.** `retarget_serial`, then the audio slot, then `inner`; no lock is held across a capture start, a recorder start or an events callback (the order is written in the `service.rs` header).
+- **macOS:** `Info.plist` also carries `NSAudioCaptureUsageDescription`; `Entitlements.plist` is unchanged (`audio-input` only). Whether macOS needs more for loopback was not verified (no Mac here).
+
 ## Contracts
 
 - **No SQL over IPC:** every storage operation is a named command with fixed SQL. `capabilities/default.json` grants only `core:default`; the updater runs from Rust, so the webview has no updater permission. The CSP allows `'self'` plus the IPC endpoints.
@@ -238,6 +246,10 @@ The sidebar's workspace name opens the Workspace page and each team's `Overview`
 - **BYOK keys live in the OS keychain behind a write-only command:** `ai_key_set` and `ai_key_clear` exist, a read does not. Debug builds use `ai-keys.dev.json` (the same reason as the session key: an unsigned rebuild cannot read its own keychain item on macOS). _Rejected:_ a key in the webview, or a stronghold file. _Reopen when:_ a provider offers short-lived tokens the webview may hold.
 - **A key is bound to the address it was typed for:** changing a provider's kind or origin deletes the key. _Rejected:_ keeping it and trusting the renderer to re-enter it. _Reopen when:_ a provider has several first-party hosts.
 - **The model is one id the core resolves, and `https` is required:** only Ollama on loopback may use `http`, and no redirect is followed. _Reopen when:_ a self-hosted provider needs a private-CA `http` address (it would need an explicit, per-provider opt-in).
+- **System audio on Linux comes from cpal's PulseAudio host, not ALSA or the `pipewire` feature:** ALSA lists no monitor sources on PipeWire; the PulseAudio host does (over pipewire-pulse) and is pure Rust, while the `pipewire` feature needs libpipewire development files to build, which CI and a fresh clone do not have. It is a Linux-only dependency feature. _Rejected:_ the `pipewire` feature, `libpulse-binding` (a C dependency). _Reopen when:_ a supported distribution has no PulseAudio server or a PipeWire-only capture is needed.
+- **The system capture never falls back to another monitor:** `pick_monitor` takes the default sink's monitor or reports unsupported; capturing "some other monitor" could record a device the member is not listening to. _Rejected:_ the first monitor found. _Reopen when:_ a device picker exists.
+- **Meeting capture starts the microphone first, then the system audio, and rolls back on failure:** the member sees the cheaper, more familiar permission first, and a failed second capture closes the first so nothing keeps listening. _Rejected:_ starting both at once (a half-started pair is harder to unwind). _Reopen when:_ start latency matters more than the rollback.
+- **Stereo is left `Me`, right `Them`, one file:** a single part keeps the 30 days / 90 days / manual retention and `rumik-audio:` playback unchanged, and the channels stay separable later. _Rejected:_ two mono files (two ids per part, two deletions). _Reopen when:_ per-channel export or playback needs separate files.
 
 ## Gotchas
 

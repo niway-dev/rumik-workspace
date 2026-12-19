@@ -43,14 +43,19 @@ export function DictationNoteStatus({
 }) {
   const t = useTranslations("notes");
   const { snapshot } = useDictation();
+  const meeting = snapshot.mode === "meeting";
   const target = snapshot.targetNoteId === noteId;
   const next = snapshot.links.find((link) => link.from === noteId)?.to ?? null;
   const previous = snapshot.links.find((link) => link.to === noteId)?.from ?? null;
   const status =
     snapshot.phase === "listening"
-      ? t("dictationListening")
+      ? meeting
+        ? t("meetingListening")
+        : t("dictationListening")
       : snapshot.phase === "starting"
-        ? t("dictationStarting")
+        ? meeting
+          ? t("meetingStarting")
+          : t("dictationStarting")
         : snapshot.phase === "draining"
           ? t("dictationFinishing")
           : null;
