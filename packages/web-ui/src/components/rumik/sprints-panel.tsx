@@ -20,6 +20,8 @@ import { Chip } from "./chip";
 import { DatePicker } from "./date-picker";
 
 const styles = stylex.create({
+  // Archive stays focusable while blocked so keyboard and touch users can reach its reason.
+  blockedButton: { opacity: 0.5, cursor: "not-allowed" },
   root: { display: "flex", flexDirection: "column", gap: "20px" },
   bar: {
     alignItems: "center",
@@ -104,8 +106,6 @@ export type SprintsPanelItem = {
   startsOn: string;
   endsOn: string;
   state: "upcoming" | "active" | "ended" | "closing" | "closed";
-  /** Takes issues: not closed, closing or archived. */
-  open: boolean;
   issueCount: number;
   /** The open sprint that follows this one, where its unfinished issues would go. */
   nextLabel: string | null;
@@ -263,9 +263,13 @@ export function SprintsPanel({
               type="button"
               size="sm"
               variant="ghost"
-              disabled={busy || sprint.issueCount > 0}
+              disabled={busy}
+              aria-disabled={sprint.issueCount > 0 || undefined}
+              style={sprint.issueCount > 0 ? styles.blockedButton : undefined}
               title={sprint.issueCount > 0 ? copy.archiveBlocked : undefined}
-              onClick={() => onArchive(sprint.id)}
+              onClick={() => {
+                if (sprint.issueCount === 0) onArchive(sprint.id);
+              }}
             >
               {copy.archive}
             </Button>

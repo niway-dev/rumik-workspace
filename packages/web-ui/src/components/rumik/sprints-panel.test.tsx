@@ -9,7 +9,6 @@ const sprint = (over: Partial<SprintsPanelItem> & { id: string }): SprintsPanelI
   startsOn: "2026-12-07",
   endsOn: "2026-12-20",
   state: "active",
-  open: true,
   issueCount: 0,
   nextLabel: null,
   ...over,
@@ -27,7 +26,7 @@ const setup = (over: Partial<SprintsPanelProps> = {}) => {
       sprints={[
         sprint({ id: "s2", label: "Sprint 2", issueCount: 3, nextLabel: "Sprint 3" }),
         sprint({ id: "s3", label: "Sprint 3", state: "upcoming" }),
-        sprint({ id: "s1", label: "Sprint 1", state: "closed", open: false }),
+        sprint({ id: "s1", label: "Sprint 1", state: "closed" }),
       ]}
       zone="America/Lima"
       defaultDraft={{ name: null, startsOn: "2026-12-28", endsOn: "2027-01-10" }}
@@ -72,9 +71,13 @@ describe("SprintsPanel", () => {
   });
 
   it("blocks archiving a sprint that still has issues", () => {
-    setup();
+    const { onArchive } = setup();
     const [full, empty] = screen.getAllByRole("listitem") as HTMLElement[];
-    expect(within(full as HTMLElement).getByRole("button", { name: "Archive" })).toBeDisabled();
+    const blocked = within(full as HTMLElement).getByRole("button", { name: "Archive" });
+    expect(blocked).toHaveAttribute("aria-disabled", "true");
+    expect(blocked).toHaveAttribute("title");
+    blocked.click();
+    expect(onArchive).not.toHaveBeenCalled();
     expect(within(empty as HTMLElement).getByRole("button", { name: "Archive" })).toBeEnabled();
   });
 
