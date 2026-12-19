@@ -273,9 +273,10 @@
   animation: rise 160ms cubic-bezier(0, 0, 0.2, 1) both;
 }
 
+/* `:nth-child(n)` matches the specificity of the per-stone rules above, so this wins over them. */
 @media (prefers-reduced-motion: reduce) {
   .mark rect,
-  .mark path,
+  .mark path:nth-child(n),
   .status,
   .shellStatus {
     animation: none;

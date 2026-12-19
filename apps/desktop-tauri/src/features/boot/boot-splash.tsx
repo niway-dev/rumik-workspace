@@ -49,7 +49,8 @@ export function AppShellSkeleton({ status }: { status?: ReactNode }) {
   const width = useSidebarWidth("workspace");
   return (
     <>
-      <ChromeTabBarSlot>
+      {/* `present={false}`: a placeholder, not a real tab bar, so the strip keeps Settings. */}
+      <ChromeTabBarSlot present={false}>
         <div className={styles.tabs} aria-hidden="true">
           <div className={styles.tab}>
             <Block w={14} h={14} r="4px" />
