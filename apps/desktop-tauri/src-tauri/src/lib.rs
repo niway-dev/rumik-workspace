@@ -2,6 +2,7 @@ mod ade;
 mod auth_session;
 mod bindings;
 mod deep_link;
+mod dictation;
 mod error;
 mod markdown_drop;
 #[cfg(target_os = "macos")]
