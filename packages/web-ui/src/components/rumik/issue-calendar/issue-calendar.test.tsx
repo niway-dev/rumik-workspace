@@ -152,6 +152,32 @@ describe("IssueCalendar", () => {
     expect(props.onMove).not.toHaveBeenCalled();
   });
 
+  it("does not open the issue when the button is released after Escape", () => {
+    vi.useFakeTimers();
+    try {
+      const { props } = setup();
+      drag("a", "2026-12-22", false);
+      fireEvent.keyDown(window, { key: "Escape" });
+      vi.runAllTimers();
+      fireEvent.pointerUp(window, { pointerId: 1, clientX: 10, clientY: 10 });
+      fireEvent.click(card("a"));
+      vi.runAllTimers();
+      expect(props.onOpen).not.toHaveBeenCalled();
+      fireEvent.click(card("a"));
+      expect(props.onOpen).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("opens the day a card was dropped on", () => {
+    const five = ["a", "b", "c", "d", "e"].map((id) => item(id));
+    setup({ byDay: new Map([["2026-12-10", five]]), unscheduled: [item("t")] });
+    expect(within(cell("2026-12-10")).queryByText("Title e")).toBeNull();
+    drag("t", "2026-12-10");
+    expect(within(cell("2026-12-10")).getByText("Title e")).toBeInTheDocument();
+  });
+
   it("highlights the day under a held card", () => {
     setup();
     drag("a", "2026-12-22", false);

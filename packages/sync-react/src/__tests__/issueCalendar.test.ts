@@ -109,6 +109,32 @@ describe("useIssueCalendar", () => {
     expect(result.current.byDay.get("2026-12-22")?.map((i) => i.id)).toEqual(["a"]);
   });
 
+  it("gives a second drop of the same card its own hold", async () => {
+    vi.useFakeTimers();
+    try {
+      const write = vi.fn().mockResolvedValue(undefined);
+      const item = row("a", { dueDate: "2026-12-20" });
+      const { result, rerender } = renderHook(
+        ({ items }: { items: Row[] }) => useIssueCalendar(base(items, write)),
+        { initialProps: { items: [item] } },
+      );
+      await act(() => result.current.onMove(item, "2026-12-22"));
+      rerender({ items: [{ ...item, dueDate: "2026-12-22" }] });
+      await act(async () => {
+        vi.advanceTimersByTime(1500);
+      });
+      const moved = { ...item, dueDate: "2026-12-22" };
+      await act(() => result.current.onMove(moved, "2026-12-24"));
+      // The first drop's timer would fire here and put the card back on the 22nd.
+      await act(async () => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(result.current.byDay.get("2026-12-24")?.map((i) => i.id)).toEqual(["a"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("puts a tray card on the day and moves nothing for the same day", async () => {
     const write = vi.fn().mockResolvedValue(undefined);
     const tray = row("t");

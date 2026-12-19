@@ -57,8 +57,8 @@ const byPriorityThenSortKey = (a: CalendarIssue, b: CalendarIssue) =>
 
 /**
  * The issues of each day, by priority and then `sortKey`, and the ones without a due date (the
- * tray) in the same order. A day that is not in `days` still gets its issues: the caller picks
- * what to draw.
+ * tray) in the same order. A day outside the month on screen still gets its issues: the caller
+ * picks which days to draw.
  */
 export function placeOnCalendar<T extends CalendarIssue>(
   issues: readonly T[],

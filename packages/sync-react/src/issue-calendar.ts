@@ -62,15 +62,27 @@ export function useIssueCalendar<T extends CalendarSource>(input: IssueCalendarI
   const { items, today, weekStartsOn, write } = input;
   const [monthStart, setMonthStart] = useState(() => monthStartOf(today));
   const [held, setHeld] = useState<ReadonlyMap<string, CalendarDatePatch>>(new Map());
-  const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
+  // One release timer per held card, so a new hold never inherits the previous one's timer.
+  const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const mounted = useRef(true);
   const writeRef = useRef(write);
   writeRef.current = write;
 
   useEffect(() => {
+    mounted.current = true;
     const live = timers.current;
     return () => {
-      for (const timer of live) clearTimeout(timer);
+      mounted.current = false;
+      for (const timer of live.values()) clearTimeout(timer);
+      live.clear();
     };
+  }, []);
+
+  const clearTimer = useCallback((id: string) => {
+    const timer = timers.current.get(id);
+    if (timer === undefined) return;
+    clearTimeout(timer);
+    timers.current.delete(id);
   }, []);
 
   // A hold ends once the rows carry its date, or when the issue left the rows.
@@ -82,12 +94,13 @@ export function useIssueCalendar<T extends CalendarSource>(input: IssueCalendarI
       return item === undefined || item.dueDate === patch.dueDate;
     });
     if (settled.length === 0) return;
+    for (const [id] of settled) clearTimer(id);
     setHeld((current) => {
       const next = new Map(current);
       for (const [id] of settled) next.delete(id);
       return next;
     });
-  }, [items, held]);
+  }, [items, held, clearTimer]);
 
   const placed = useMemo(
     () =>
@@ -128,20 +141,26 @@ export function useIssueCalendar<T extends CalendarSource>(input: IssueCalendarI
     async (item: T, day: string) => {
       if (item.dueDate === day) return;
       const patch = calendarDropPatch(item, day);
+      clearTimer(item.id);
       setHeld((current) => new Map(current).set(item.id, patch));
       try {
         await writeRef.current(item, patch);
       } catch (error) {
+        clearTimer(item.id);
         release(item.id);
         throw error;
       }
-      const timer = setTimeout(() => {
-        timers.current.delete(timer);
-        release(item.id);
-      }, HOLD_MS);
-      timers.current.add(timer);
+      if (!mounted.current) return;
+      clearTimer(item.id);
+      timers.current.set(
+        item.id,
+        setTimeout(() => {
+          timers.current.delete(item.id);
+          release(item.id);
+        }, HOLD_MS),
+      );
     },
-    [release],
+    [release, clearTimer],
   );
 
   return {

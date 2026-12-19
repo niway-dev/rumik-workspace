@@ -294,13 +294,18 @@ export function IssueCalendar<T extends CalendarCardItem>({
       const current = press.current;
       press.current = null;
       if (current === null || !current.started) return;
-      // The click that follows a drag must not open the issue.
+      // The click that follows a drag must not open the issue. After Escape the button is usually
+      // still down, so the click comes when it is released: keep the flag until that release.
       suppressClick.current = true;
-      setTimeout(() => (suppressClick.current = false), 0);
+      const clear = () => setTimeout(() => (suppressClick.current = false), 0);
+      if (event === undefined) window.addEventListener("pointerup", clear, { once: true });
+      else clear();
       setHeld(null);
       if (!drop || event === undefined) return;
       const day = dayAt(event.clientX, event.clientY);
       if (day === null) return;
+      // A day shows three cards; open the target one so the dropped card is not hidden.
+      setExpanded((current) => new Set(current).add(day));
       const result = latest.current.onMove(current.item, day);
       void Promise.resolve(result).catch(() => {});
     };
