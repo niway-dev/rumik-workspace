@@ -1,5 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type MouseEvent } from "react";
 import { errorCopy } from "@rumik/convex-api/convex/lib/errors";
 import { useTranslations } from "@rumik/i18n";
 import {
@@ -19,11 +19,11 @@ import {
   Skeleton,
   SyncFooter,
   buildAreaPanel,
-  isNewIssueKey,
   menuShortcuts,
   useCommandRegistry,
   type AreaResolver,
   type MenuShortcut,
+  type NewMenuCopy,
   type PanelResolver,
   type PanelTarget,
 } from "@rumik/web-ui";
@@ -205,20 +205,36 @@ function DesktopShellBody() {
     dispatch({ type: "new-tab", location: place, id: createTabId() });
   };
 
-  // The team the new issue goes to when no issues screen is mounted: the one on screen, else the
-  // first warm team. The screen registers its handler on mount and runs the pending request.
+  // The team the new issue goes to when none is chosen: the one on screen, else the first warm
+  // team. The issues screen registers its handler on mount and runs the pending request.
   const newIssueTeamId = currentId ?? warmTeams[0]?.id ?? null;
-  const openNewIssue = useCallback(() => {
-    if (registry?.request("new-issue", { wait: newIssueTeamId !== null }) === true) return;
-    if (newIssueTeamId === null) return;
-    // Already on that team's issues (still loading): the request runs when its handler mounts.
-    if (currentId !== null) return;
-    dispatch({
-      type: "go",
-      location: { kind: "team-issues", teamId: newIssueTeamId, layout: "list", peekIssueId: null },
-      id: createTabId(),
-    });
-  }, [registry, newIssueTeamId, currentId, dispatch]);
+  // A team chosen in the New menu that is not on screen: the tab moves there first, and the
+  // request waits until that team's screen is the one mounted, so the old team's handler never
+  // answers for it.
+  const [issueTeamWanted, setIssueTeamWanted] = useState<string | null>(null);
+  const openNewIssue = useCallback(
+    (teamId?: string) => {
+      const target = teamId ?? newIssueTeamId;
+      if (target === null) return;
+      if (target === currentId) {
+        // On that team's issues (maybe still loading): the request runs when its handler mounts.
+        registry?.request("new-issue", { wait: true });
+        return;
+      }
+      setIssueTeamWanted(target);
+      dispatch({
+        type: "go",
+        location: { kind: "team-issues", teamId: target, layout: "list", peekIssueId: null },
+        id: createTabId(),
+      });
+    },
+    [registry, newIssueTeamId, currentId, dispatch],
+  );
+  useEffect(() => {
+    if (issueTeamWanted === null || currentId !== issueTeamWanted) return;
+    setIssueTeamWanted(null);
+    registry?.request("new-issue", { wait: true });
+  }, [issueTeamWanted, currentId, registry]);
   const searchDocs = useCallback(() => {
     if (registry?.request("search-docs") === true) return;
     dispatch({
@@ -259,25 +275,9 @@ function DesktopShellBody() {
     else createNote();
   });
   const toggleCommandMenu = useCallback(() => setMenuOpen((open) => !open), []);
-  useDesktopShortcuts({ openNewIssue, toggleCommandMenu });
-  // `C` from any screen; the team issues screen claims it first with its own handler.
-  const openNewIssueRef = useRef(openNewIssue);
-  openNewIssueRef.current = openNewIssue;
-  const registryRef = useRef(registry);
-  registryRef.current = registry;
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (!isNewIssueKey(event)) return;
-      event.preventDefault();
-      // On a docs screen `C` means New doc: the explorer registered a handler for it.
-      if (registryRef.current?.request("new-doc", { wait: false }) === true) return;
-      // On the Notes screen `C` means New note.
-      if (registryRef.current?.request("new-note", { wait: false }) === true) return;
-      openNewIssueRef.current();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  const [newMenuOpen, setNewMenuOpen] = useState(false);
+  const openNewMenu = useCallback(() => setNewMenuOpen(true), []);
+  useDesktopShortcuts({ openNewMenu, toggleCommandMenu });
 
   const docsPlace = (teamId?: string): DesktopLocation => ({
     kind: "docs",
@@ -315,6 +315,17 @@ function DesktopShellBody() {
   const navContext = { location, teamIds: warmTeams.map((team) => team.id) };
   const current: PanelTarget | null = panelTargetOfLocation(location);
   const tSidebar = useTranslations("sidebar");
+  const tNew = useTranslations("newMenu");
+  const newMenuCopy: NewMenuCopy = {
+    items: {
+      issue: { label: tNew("issue"), note: tNew("issueNote") },
+      doc: { label: tNew("doc"), note: tNew("docNote") },
+      note: { label: tNew("note"), note: tNew("noteNote") },
+      record: { label: tNew("record"), note: tNew("recordNote") },
+    },
+    chooseTeam: tNew("chooseTeam"),
+    noTeam: tNew("noTeam"),
+  };
   const model = buildAreaPanel({
     area,
     app: "desktop",
@@ -411,8 +422,20 @@ function DesktopShellBody() {
             notes: tSidebar("notes"),
             settings: tSidebar("settings"),
           },
-          // The New menu arrives with its own layer; until then the button is the old compose.
-          onNew: openNewIssue,
+          newMenu: {
+            open: newMenuOpen,
+            onOpenChange: setNewMenuOpen,
+            copy: newMenuCopy,
+            teams: warmTeams.map((team) => ({
+              id: team.id,
+              label: String(team.data.name ?? team.data.key ?? team.id),
+            })),
+            contextTeamId: currentId,
+            onIssue: (teamId) => openNewIssue(teamId),
+            onDoc: createDoc,
+            onNote: createNote,
+            onRecord: toggleRecord,
+          },
           onSearch: toggleCommandMenu,
         }}
         panel={{
@@ -465,7 +488,7 @@ function DesktopShellBody() {
           open={menuOpen}
           onOpenChange={setMenuOpen}
           commands={[
-            { id: "new-issue", label: "Create new issue", keys: ["C"], run: openNewIssue },
+            { id: "new-issue", label: "Create new issue", run: () => openNewIssue() },
             { id: "new-doc", label: "Create new doc", run: createDoc },
             { id: "new-note", label: "Create new note", run: createNote },
             { id: "search-docs", label: "Search documents", run: searchDocs },
@@ -520,8 +543,6 @@ function DesktopShellBody() {
                 typeof workspace?.data.name === "string" ? workspace.data.name : "Workspace"
               }
               actions={{
-                newIssue: openNewIssue,
-                newDoc: createDoc,
                 search: toggleCommandMenu,
                 openTeam: (teamId, issueId) =>
                   dispatch({

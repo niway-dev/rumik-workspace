@@ -414,6 +414,15 @@ export async function railButton(
   return await screen.findByTestId(`rail-${area}`);
 }
 
+/** Opens the rail's New menu from its button and picks `item` (a menu entry that has no sub-menu). */
+export async function chooseNew(
+  user: { click(element: Element): Promise<void> },
+  item: "issue" | "doc" | "note" | "record",
+): Promise<void> {
+  await user.click(screen.getByTestId("rail-new"));
+  await user.click(await screen.findByTestId(`new-${item}`));
+}
+
 /** The panel next to the rail, once it shows `area`. */
 export async function panelOf(
   area: "home" | "issues" | "docs" | "notes" | "settings",

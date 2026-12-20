@@ -24,7 +24,7 @@ const TAB_SHORTCUTS: Record<string, (key: string) => Shortcut> = {
   "history-back": () => ({ type: "history", by: -1 }),
   "history-forward": () => ({ type: "history", by: 1 }),
   settings: () => ({ type: "settings" }),
-  "new-issue-chord": () => ({ type: "new-issue" }),
+  "new-menu": () => ({ type: "new-menu" }),
   "command-menu": () => ({ type: "command-menu" }),
 };
 

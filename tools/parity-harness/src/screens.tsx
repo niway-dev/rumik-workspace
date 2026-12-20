@@ -547,7 +547,6 @@ export function DocsScreen({ mirror = false }: { mirror?: boolean }) {
           revision: 12,
           sync: { label: "HOT · Convex OT · 2 editing", live: true },
           onShare: noop,
-          onNewDoc: noop,
           inspectorOpen: true,
           onToggleInspector: noop,
         }}

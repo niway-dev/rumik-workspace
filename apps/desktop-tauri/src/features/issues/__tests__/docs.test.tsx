@@ -3,7 +3,16 @@ import userEvent from "@testing-library/user-event";
 import { getFunctionName } from "convex/server";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@rumik/convex-api/convex/_generated/api";
-import { ROWS, panelOf, railButton, renderShell, row, seedStore, WORKSPACE_ID } from "./harness";
+import {
+  ROWS,
+  chooseNew,
+  panelOf,
+  railButton,
+  renderShell,
+  row,
+  seedStore,
+  WORKSPACE_ID,
+} from "./harness";
 
 // The native drop of the Rust core: the test holds the handler and plays the OS drop itself.
 const nativeDrop = vi.hoisted(() => ({
@@ -249,17 +258,20 @@ describe("Docs on the desktop (AC9, AC10)", () => {
     prompt.mockRestore();
   });
 
-  it("creates a doc with the New doc button and with C on the docs screen", async () => {
+  it("creates a doc from the New menu, which the docs screen answers, and C creates none", async () => {
     const user = userEvent.setup();
     const mutation = vi.fn(async () => ({}));
     await renderShell({ store: await seedDocs(), live, mutation });
     await user.click(await railButton("docs"));
 
-    await user.click(await screen.findByRole("button", { name: /^New doc( C)?$/ }));
+    // Creating is the rail's New menu; the docs header has no New doc button of its own.
+    await panelOf("docs");
+    await chooseNew(user, "doc");
     await waitFor(() => expect(mutation).toHaveBeenCalledTimes(1));
-
-    await user.keyboard("c");
+    await chooseNew(user, "doc");
     await waitFor(() => expect(mutation).toHaveBeenCalledTimes(2));
+    await user.keyboard("c");
+    expect(mutation).toHaveBeenCalledTimes(2);
     for (const [ref, args] of mutation.mock.calls as unknown as [
       unknown,
       Record<string, unknown>,

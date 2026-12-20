@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { getFunctionName } from "convex/server";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@rumik/convex-api/convex/_generated/api";
-import { ROWS, renderShell, row, seedStore } from "./harness";
+import { ROWS, chooseNew, renderShell, row, seedStore } from "./harness";
 
 vi.mock("@/features/settings/settings-page", () => ({
   SettingsPage: () => <p>device settings</p>,
@@ -92,7 +92,9 @@ describe("Notes on the desktop (Layer 1)", () => {
     });
     const list = await openNotes(user);
 
-    await user.click(within(list).getByRole("button", { name: "New note" }));
+    // The list header's New note button is gone: creating is the rail's New menu.
+    expect(within(list).queryByRole("button", { name: "New note" })).not.toBeInTheDocument();
+    await chooseNew(user, "note");
 
     await waitFor(() =>
       expect(view.engine.write).toHaveBeenCalledWith(

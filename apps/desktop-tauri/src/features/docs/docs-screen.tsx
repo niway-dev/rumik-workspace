@@ -68,7 +68,6 @@ import {
   consumeNewDocFocus,
   markNewDocFocus,
   useCommandHandler,
-  useCommandRegistry,
   OrphanedDraftsNotice,
   type DescriptionEditorHandle,
   type DescriptionEditorPort,
@@ -171,7 +170,6 @@ export function DesktopDocsScreen({
   panelHost,
 }: Props) {
   const explorer = useDocsExplorer(teamId === undefined ? {} : { teamId });
-  const commands = useCommandRegistry();
   const actions = useDocsActions(workspaceId);
   const leases = useReplicaRows("issueLeases");
   const [filter, setFilter] = useState("");
@@ -434,7 +432,6 @@ export function DesktopDocsScreen({
     <DocsScreenLayout
       explorer={panelHost === undefined ? explorerList : undefined}
       header={{
-        onNewDoc: () => void commands?.request("new-doc", { wait: false }),
         breadcrumb: crumb,
         tab: showConflicts ? "conflicts" : location.tab,
         conflictCount: merge.conflictCount,
@@ -584,7 +581,7 @@ export function DesktopDocsScreen({
         />
       ) : docId === null ? (
         <p {...stylex.props(styles.note)} style={{ padding: "20px 32px" }}>
-          Select a doc in the explorer, or create one with New doc (C).
+          Select a doc in the explorer, or create one from New (Ctrl/⌘ N) → Doc.
         </p>
       ) : doc === undefined ? (
         <p {...stylex.props(styles.note)} style={{ padding: "20px 32px" }}>
