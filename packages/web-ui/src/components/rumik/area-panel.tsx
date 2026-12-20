@@ -3,6 +3,7 @@ import { v5 } from "@rumik/tokens/v5.stylex";
 import {
   Bot,
   Building2,
+  CalendarRange,
   ChevronDown,
   ChevronRight,
   CircleDot,
@@ -104,6 +105,7 @@ const styles = stylex.create({
 
 const ICONS: Record<PanelIcon, ReactNode> = {
   today: <Sun size={14} />,
+  week: <CalendarRange size={14} />,
   assigned: <UserCheck size={14} />,
   created: <UserPen size={14} />,
   pin: <Pin size={14} />,
@@ -180,6 +182,8 @@ export type AreaPanelProps = {
   slots?: Partial<Record<NonNullable<PanelModel["slot"]>, ReactNode>>;
   /** Above the body: the workspace switcher, when the app has one. */
   header?: ReactNode;
+  /** Below the body: the sync state, the getting-started chip. */
+  footer?: ReactNode;
   resizeLabel?: string;
 };
 
@@ -193,6 +197,7 @@ export function AreaPanel({
   resolve,
   slots,
   header,
+  footer,
   resizeLabel = "Resize the panel",
 }: AreaPanelProps) {
   const width = usePanelWidth();
@@ -225,6 +230,7 @@ export function AreaPanel({
       ) : (
         <div {...stylex.props(styles.slot)}>{slots?.[model.slot] ?? null}</div>
       )}
+      {footer}
       <PanelResizeHandle label={resizeLabel} />
     </aside>
   );

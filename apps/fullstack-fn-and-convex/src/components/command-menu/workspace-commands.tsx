@@ -64,8 +64,28 @@ function otherDialogOpen(): boolean {
  * The workspace's Cmd/Ctrl+K menu and the `C` key, one listener for the whole app (the docs
  * screens have none). The team issues screen claims `C` first with its own handler.
  */
-export function WorkspaceCommandMenu({ slug, workspaceId }: { slug: string; workspaceId: string }) {
-  const [open, setOpen] = useState(false);
+export function WorkspaceCommandMenu({
+  slug,
+  workspaceId,
+  open: controlledOpen,
+  onOpenChange,
+}: {
+  slug: string;
+  workspaceId: string;
+  /** Controlled by the shell, so the rail's Search button opens the same menu. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+}) {
+  const [ownOpen, setOwnOpen] = useState(false);
+  const open = controlledOpen ?? ownOpen;
+  const openRef = useRef(open);
+  openRef.current = open;
+  const onOpenChangeRef = useRef(onOpenChange);
+  onOpenChangeRef.current = onOpenChange;
+  const setOpen = useCallback((next: boolean) => {
+    if (onOpenChangeRef.current === undefined) setOwnOpen(next);
+    else onOpenChangeRef.current(next);
+  }, []);
   const registry = useCommandRegistry();
   const navigate = useNavigate();
   const openNewIssue = useOpenNewIssue(slug, workspaceId);
@@ -87,11 +107,11 @@ export function WorkspaceCommandMenu({ slug, workspaceId }: { slug: string; work
       if (event.key.toLowerCase() !== "k") return;
       event.preventDefault();
       if (event.repeat) return;
-      setOpen((current) => (current ? false : !otherDialogOpen()));
+      setOpen(openRef.current ? false : !otherDialogOpen());
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [setOpen]);
 
   const searchDocs = () => {
     if (registry?.request("search-docs") === true) return;

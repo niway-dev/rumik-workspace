@@ -33,6 +33,8 @@ const styles = stylex.create({
     paddingInline: "8px",
     position: "relative",
   },
+  // Inside the shared panel: the panel owns the width and the resize edge, the explorer fills it.
+  inPanel: { flex: "1 1 auto", minHeight: 0, width: "100%" },
   top: { alignItems: "center", display: "flex", gap: "6px", justifyContent: "space-between" },
   back: {
     backgroundColor: { ":hover": v5.hov, default: "transparent" },
@@ -248,8 +250,13 @@ export type DocsExplorerSidebarProps = {
   /** `a/b`: folders with one folder child shown as one row. */
   compact: boolean;
   onCompactChange(value: boolean): void;
-  /** Where `← Workspace` goes. */
-  backHref: string;
+  /**
+   * The explorer is the content of the shared navigation panel: it fills the panel instead of
+   * owning a width and a resize edge, and drops `← Workspace` (the rail is the way out).
+   */
+  inPanel?: boolean;
+  /** Where `← Workspace` goes (not drawn in the panel). */
+  backHref?: string;
   onBack?(): void;
   /** Discrete activity counts; hidden at zero. */
   inboxCount?: number;
@@ -480,6 +487,7 @@ export function DocsExplorerSidebar({
   onFilterChange,
   compact,
   onCompactChange,
+  inPanel = false,
   backHref,
   onBack,
   inboxCount = 0,
@@ -495,7 +503,7 @@ export function DocsExplorerSidebar({
   onExplainScopes,
   children,
 }: DocsExplorerSidebarProps) {
-  const width = useSidebarWidth("docs");
+  const ownWidth = useSidebarWidth("docs");
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const [scope, setScope] = useState("all");
   const [folderTarget, setFolderTarget] = useState<FolderTarget | null>(null);
@@ -542,20 +550,28 @@ export function DocsExplorerSidebar({
   }, [openedPath]);
 
   return (
-    <nav aria-label="Docs explorer" {...stylex.props(styles.nav)} style={{ width }}>
+    <nav
+      aria-label="Docs explorer"
+      {...stylex.props(styles.nav, inPanel && styles.inPanel)}
+      style={inPanel ? undefined : { width: ownWidth }}
+    >
       <div {...stylex.props(styles.top)}>
-        <a
-          href={backHref}
-          {...stylex.props(styles.back)}
-          onClick={(event) => {
-            if (onBack === undefined) return;
-            event.preventDefault();
-            onBack();
-          }}
-        >
-          <ArrowLeft size={12} aria-hidden style={{ marginRight: 4, verticalAlign: "-1px" }} />
-          Workspace
-        </a>
+        {inPanel ? (
+          <span />
+        ) : (
+          <a
+            href={backHref ?? "/"}
+            {...stylex.props(styles.back)}
+            onClick={(event) => {
+              if (onBack === undefined) return;
+              event.preventDefault();
+              onBack();
+            }}
+          >
+            <ArrowLeft size={12} aria-hidden style={{ marginRight: 4, verticalAlign: "-1px" }} />
+            Workspace
+          </a>
+        )}
         <div {...stylex.props(styles.badges)}>
           {inboxCount > 0 ? (
             <button
@@ -579,12 +595,17 @@ export function DocsExplorerSidebar({
           ) : null}
         </div>
       </div>
-      <div {...stylex.props(styles.headline)}>
-        <span {...stylex.props(styles.headlineTitle)}>{headline?.title ?? "Docs"}</span>
-        {headline?.detail === undefined ? null : (
-          <span {...stylex.props(styles.meta)}>{headline.detail}</span>
-        )}
-      </div>
+      {/* In the panel the area title already says "Docs": only the scope and count remain. */}
+      {inPanel && headline?.detail === undefined ? null : (
+        <div {...stylex.props(styles.headline)}>
+          {inPanel ? null : (
+            <span {...stylex.props(styles.headlineTitle)}>{headline?.title ?? "Docs"}</span>
+          )}
+          {headline?.detail === undefined ? null : (
+            <span {...stylex.props(styles.meta)}>{headline.detail}</span>
+          )}
+        </div>
+      )}
       <div {...stylex.props(styles.searchRow)}>
         <label {...stylex.props(styles.searchField)}>
           <Search size={13} aria-hidden />
@@ -751,7 +772,7 @@ export function DocsExplorerSidebar({
           if (folderTarget !== null) onCreateFolder(folderTarget, name);
         }}
       />
-      <SidebarResizeHandle id="docs" label="Resize docs explorer" />
+      {inPanel ? null : <SidebarResizeHandle id="docs" label="Resize docs explorer" />}
     </nav>
   );
 }

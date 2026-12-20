@@ -1,0 +1,432 @@
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { getFunctionName } from "convex/server";
+import {
+  Outlet,
+  RouterProvider,
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+} from "@tanstack/react-router";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { MemoryLocalStore } from "@rumik/infra-sync";
+import { TEAM_ID, renderInSync, row, seedWarmTeam } from "../../issues/__tests__/replicaFixtures";
+
+/** The queries the shell subscribed to, by name. */
+let usageConfigured = false;
+vi.mock("@tanstack/react-query", () => ({
+  useQuery: (options: { queryKey: unknown[]; enabled?: boolean }) => {
+    if (options.queryKey[0] === "usage-availability") {
+      return { data: options.enabled === false ? undefined : { configured: usageConfigured } };
+    }
+    const name = getFunctionName(options.queryKey[1] as never);
+    const data: Record<string, unknown> = {
+      "teams:listTeams": [{ teamId: TEAM_ID, key: "CORE", name: "Core", isMember: true }],
+      "auth:getCurrentUser": { email: "ada@example.com", name: "Ada Lovelace" },
+      "workspaces:listMyWorkspaces": [{ workspaceId: "w1", slug: "acme", name: "Acme" }],
+    };
+    return { data: data[name], error: null };
+  },
+}));
+vi.mock("@/lib/usage/usage-fns", () => ({ getUsageAvailability: vi.fn() }));
+vi.mock("@/hooks/use-session", () => ({ useSignOut: () => ({ mutateAsync: vi.fn() }) }));
+vi.mock("@/components/sync/sync-footer", () => ({ SyncFooter: () => <div>Sync footer</div> }));
+vi.mock("@/components/home/getting-started", () => ({
+  GettingStartedSidebarChip: () => null,
+}));
+vi.mock("@/components/docs/docs-panel", () => ({
+  DocsPanel: ({ teamKey }: { teamKey?: string }) => (
+    <div>Docs explorer {teamKey ?? "workspace"}</div>
+  ),
+}));
+vi.mock("@/components/command-menu/workspace-commands", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/components/command-menu/workspace-commands")>()),
+  WorkspaceCommandMenu: ({ open }: { open: boolean }) =>
+    open ? <div>Command menu open</div> : null,
+}));
+
+import { useCommandHandler } from "@rumik/web-ui";
+import { WorkspaceShell } from "../workspace-shell";
+
+const newIssueHandler = vi.fn();
+function IssuesScreen() {
+  useCommandHandler("new-issue", newIssueHandler);
+  return <p>Issues screen</p>;
+}
+
+const issuesSearch = (search: Record<string, unknown>) => ({
+  layout: search.layout === "list" || search.layout === "calendar" ? search.layout : "board",
+  peek: typeof search.peek === "string" ? search.peek : undefined,
+  view: typeof search.view === "string" && search.view !== "" ? search.view : undefined,
+});
+const docsSearch = (search: Record<string, unknown>) => ({
+  doc: typeof search.doc === "string" ? search.doc : undefined,
+  tab: search.tab === "table" ? "table" : "editor",
+});
+
+async function mount(initial: string, { isAdmin = false } = {}) {
+  const root = createRootRoute({
+    component: () => (
+      <WorkspaceShell slug="acme" workspaceId="w1" workspaceName="Acme" isAdmin={isAdmin}>
+        <Outlet />
+      </WorkspaceShell>
+    ),
+  });
+  const page = (label: string) => () => <p>{label}</p>;
+  const routes = [
+    createRoute({ getParentRoute: () => root, path: "/w/$slug", component: page("Home screen") }),
+    createRoute({
+      getParentRoute: () => root,
+      path: "/w/$slug/today",
+      component: page("Today screen"),
+    }),
+    createRoute({
+      getParentRoute: () => root,
+      path: "/w/$slug/this-week",
+      component: page("Week screen"),
+    }),
+    createRoute({
+      getParentRoute: () => root,
+      path: "/w/$slug/docs",
+      validateSearch: docsSearch,
+      component: page("Docs screen"),
+    }),
+    createRoute({
+      getParentRoute: () => root,
+      path: "/w/$slug/team/$teamKey/docs",
+      validateSearch: docsSearch,
+      component: page("Team docs screen"),
+    }),
+    createRoute({
+      getParentRoute: () => root,
+      path: "/w/$slug/team/$teamKey/issues",
+      validateSearch: issuesSearch,
+      component: IssuesScreen,
+    }),
+    createRoute({
+      getParentRoute: () => root,
+      path: "/w/$slug/team/$teamKey/sprints",
+      component: page("Sprints screen"),
+    }),
+    createRoute({
+      getParentRoute: () => root,
+      path: "/w/$slug/team/$teamKey/settings",
+      component: page("Team settings screen"),
+    }),
+    createRoute({
+      getParentRoute: () => root,
+      path: "/w/$slug/team/$teamKey",
+      component: page("Team overview"),
+    }),
+    createRoute({
+      getParentRoute: () => root,
+      path: "/w/$slug/workspace",
+      component: page("Workspace screen"),
+    }),
+    createRoute({
+      getParentRoute: () => root,
+      path: "/w/$slug/preferences",
+      component: page("Preferences screen"),
+    }),
+    createRoute({
+      getParentRoute: () => root,
+      path: "/w/$slug/settings/agents",
+      component: page("Agents screen"),
+    }),
+    createRoute({
+      getParentRoute: () => root,
+      path: "/w/$slug/settings/members",
+      component: page("Members screen"),
+    }),
+  ];
+  const history = createMemoryHistory({ initialEntries: [initial] });
+  const router = createRouter({ routeTree: root.addChildren(routes), history });
+  const store = new MemoryLocalStore();
+  await seedWarmTeam(store, [], "user:m1");
+  await store.applyBatch({
+    upserts: [row("teams", TEAM_ID, "ws", { key: "CORE", name: "Core" })],
+    deletes: [],
+  });
+  renderInSync(<RouterProvider router={router} />, store);
+  await screen.findByRole("navigation", { name: "Areas" });
+  return { router, history };
+}
+
+const rail = () => screen.getByRole("navigation", { name: "Areas" });
+const selectedArea = () =>
+  within(rail())
+    .getAllByRole("link")
+    .filter((link) => link.getAttribute("aria-current") === "page")
+    .map((link) => link.getAttribute("aria-label"));
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  usageConfigured = false;
+  window.localStorage.clear();
+});
+
+describe("the web rail shell (AC2)", () => {
+  it("shows Home, Issues and Docs, then New, Search, Settings and the account (no Calendar, no Notes)", async () => {
+    await mount("/w/acme");
+    const names = Array.from(rail().querySelectorAll("a, button")).map((el) =>
+      el.getAttribute("aria-label"),
+    );
+    expect(names).toEqual(["Home", "Issues", "Docs", "New", "Search", "Settings", "Account"]);
+  });
+
+  it("puts every route in its area: the rail marks it and the panel is that area's", async () => {
+    const { router } = await mount("/w/acme");
+    expect(selectedArea()).toEqual(["Home"]);
+    expect(await screen.findByRole("complementary", { name: "Home" })).toBeInTheDocument();
+
+    const visit = async (to: string, area: string, screen_: string) => {
+      await act(() => router.navigate({ to: to as never }));
+      await screen.findByText(screen_);
+      expect(selectedArea()).toEqual([area]);
+    };
+    await visit("/w/acme/today", "Home", "Today screen");
+    await visit("/w/acme/team/CORE/issues", "Issues", "Issues screen");
+    await visit("/w/acme/team/CORE/sprints", "Issues", "Sprints screen");
+    await visit("/w/acme/settings/agents", "Issues", "Agents screen");
+    await visit("/w/acme/docs", "Docs", "Docs screen");
+    await visit("/w/acme/team/CORE/docs", "Docs", "Team docs screen");
+    await visit("/w/acme/workspace", "Settings", "Workspace screen");
+    await visit("/w/acme/preferences", "Settings", "Preferences screen");
+  });
+
+  it("keeps view, peek and layout on a direct load, and through Back and Forward", async () => {
+    const { router, history } = await mount(
+      "/w/acme/team/CORE/issues?layout=list&peek=i9&view=my-active-work",
+    );
+    await screen.findByText("Issues screen");
+    const search = () => router.state.location.search as Record<string, unknown>;
+    expect(search()).toMatchObject({ layout: "list", peek: "i9", view: "my-active-work" });
+    expect(selectedArea()).toEqual(["Issues"]);
+
+    await act(() => router.navigate({ to: "/w/acme/docs" as never }));
+    await screen.findByText("Docs screen");
+    expect(selectedArea()).toEqual(["Docs"]);
+
+    act(() => history.back());
+    await screen.findByText("Issues screen");
+    expect(selectedArea()).toEqual(["Issues"]);
+    expect(search()).toMatchObject({ layout: "list", peek: "i9", view: "my-active-work" });
+
+    act(() => history.forward());
+    await screen.findByText("Docs screen");
+    expect(selectedArea()).toEqual(["Docs"]);
+  });
+
+  it("navigates on a plain click and leaves a modified click to the browser", async () => {
+    const user = userEvent.setup();
+    const { router } = await mount("/w/acme");
+    const docs = within(rail()).getByRole("link", { name: "Docs" });
+    expect(docs).toHaveAttribute("href", "/w/acme/docs?doc=&tab=editor".replace("doc=&", ""));
+    fireEvent.click(docs, { metaKey: true });
+    expect(router.state.location.pathname).toBe("/w/acme");
+    await user.click(docs);
+    await screen.findByText("Docs screen");
+  });
+});
+
+describe("the Issues panel (AC3)", () => {
+  it("lists Agents and the member's teams, each opening to Issues, Sprints and Views", async () => {
+    const user = userEvent.setup();
+    await mount("/w/acme/team/CORE/issues");
+    const panel = await screen.findByRole("complementary", { name: "Issues" });
+    expect(within(panel).getByRole("link", { name: "Agents" })).toBeInTheDocument();
+    // The team the member is in is already open.
+    expect(within(panel).getByRole("link", { name: /Issues/ })).toBeInTheDocument();
+    expect(within(panel).getByRole("link", { name: "Sprints" })).toBeInTheDocument();
+    expect(within(panel).getByRole("link", { name: "Views" })).toBeInTheDocument();
+    // Teams are not rows of the rail anywhere.
+    expect(within(rail()).queryByText("Core")).not.toBeInTheDocument();
+    await user.click(within(panel).getByRole("button", { name: /Core/ }));
+    expect(within(panel).queryByRole("link", { name: "Sprints" })).not.toBeInTheDocument();
+  });
+
+  it("selects the Views row when the issues screen shows a view, else the Issues row", async () => {
+    const { router } = await mount("/w/acme/team/CORE/issues");
+    const panel = await screen.findByRole("complementary", { name: "Issues" });
+    const selected = () =>
+      within(panel)
+        .getAllByRole("link")
+        .filter((link) => link.getAttribute("aria-current") === "page")
+        .map((link) => link.textContent?.replace(/\d+$/, ""));
+    expect(selected()).toEqual(["Issues"]);
+    await act(() =>
+      router.navigate({
+        to: "/w/acme/team/CORE/issues" as never,
+        search: { view: "my-active-work" } as never,
+      }),
+    );
+    await waitFor(() => expect(selected()).toEqual(["Views"]));
+  });
+});
+
+describe("the Docs panel (AC4)", () => {
+  it("is the docs explorer, scoped to the team on a team's docs, with no second sidebar", async () => {
+    await mount("/w/acme/team/CORE/docs");
+    const panel = await screen.findByRole("complementary", { name: "Docs" });
+    expect(within(panel).getByText("Docs explorer CORE")).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Workspace" })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("complementary")).toHaveLength(1);
+  });
+
+  it("hides the whole panel with Ctrl+\\ on Docs only, and shows it again", async () => {
+    const user = userEvent.setup();
+    const { router } = await mount("/w/acme/docs");
+    const explorer = await screen.findByText("Docs explorer workspace");
+    await user.keyboard("{Control>}\\{/Control}");
+    expect(explorer).not.toBeVisible();
+    await user.keyboard("{Control>}\\{/Control}");
+    expect(explorer).toBeVisible();
+
+    await user.keyboard("{Control>}\\{/Control}");
+    await act(() => router.navigate({ to: "/w/acme/workspace" as never }));
+    await screen.findByText("Workspace screen");
+    expect(await screen.findByRole("complementary", { name: "Settings" })).toBeVisible();
+  });
+});
+
+describe("the Settings panel", () => {
+  it("shows the admin pages to an admin, and Usage only with a metering API", async () => {
+    usageConfigured = false;
+    await mount("/w/acme/workspace", { isAdmin: true });
+    const panel = await screen.findByRole("complementary", { name: "Settings" });
+    for (const name of ["Preferences", "Workspace", "General", "Members", "Integrations"]) {
+      expect(within(panel).getByRole("link", { name })).toBeInTheDocument();
+    }
+    expect(within(panel).queryByRole("link", { name: "Usage & Quotas" })).not.toBeInTheDocument();
+  });
+
+  it("opens a team's settings from its row, staying in Settings, and marks Teams apart from Workspace", async () => {
+    const user = userEvent.setup();
+    const { router } = await mount("/w/acme/workspace", { isAdmin: true });
+    const panel = await screen.findByRole("complementary", { name: "Settings" });
+    await user.click(within(panel).getByRole("link", { name: "Core" }));
+    await screen.findByText("Team settings screen");
+    expect(selectedArea()).toEqual(["Settings"]);
+    expect(
+      within(await screen.findByRole("complementary", { name: "Settings" }))
+        .getAllByRole("link")
+        .filter((link) => link.getAttribute("aria-current") === "page")
+        .map((link) => link.textContent),
+    ).toEqual(["Core"]);
+
+    await act(() => router.navigate({ to: "/w/acme/workspace" as never, hash: "teams" }));
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole("complementary", { name: "Settings" }))
+          .getAllByRole("link")
+          .filter((link) => link.getAttribute("aria-current") === "page")
+          // The workspace name above the rows also points at this page.
+          .map((link) => link.textContent)
+          .filter((label) => label !== "Acme"),
+      ).toEqual(["Teams"]),
+    );
+  });
+
+  it("shows a member no admin page", async () => {
+    await mount("/w/acme/workspace");
+    const panel = await screen.findByRole("complementary", { name: "Settings" });
+    expect(within(panel).queryByRole("link", { name: "Members" })).not.toBeInTheDocument();
+    expect(within(panel).queryByRole("link", { name: "General" })).not.toBeInTheDocument();
+  });
+});
+
+describe("the area chords (AC10, AC11)", () => {
+  it("goes to Issues on G then I, Docs on G D, Settings on G S and Home on G H", async () => {
+    const user = userEvent.setup();
+    await mount("/w/acme/today");
+    await user.keyboard("gi");
+    await screen.findByText("Issues screen");
+    await user.keyboard("gd");
+    await screen.findByText("Docs screen");
+    await user.keyboard("gs");
+    await screen.findByText("Preferences screen");
+    await user.keyboard("gh");
+    await screen.findByText("Home screen");
+  });
+
+  it("stands down while typing in a field and while a dialog is open", async () => {
+    const user = userEvent.setup();
+    const { router } = await mount("/w/acme/today");
+    const input = document.createElement("input");
+    document.body.append(input);
+    input.focus();
+    await user.keyboard("gi");
+    expect(router.state.location.pathname).toBe("/w/acme/today");
+    input.remove();
+
+    const dialog = document.createElement("div");
+    dialog.setAttribute("role", "dialog");
+    document.body.append(dialog);
+    await user.keyboard("gi");
+    expect(router.state.location.pathname).toBe("/w/acme/today");
+    dialog.remove();
+  });
+
+  it("stands down while a shortcut is being recorded or a dirty-editor bar is up", async () => {
+    const user = userEvent.setup();
+    const { router } = await mount("/w/acme/today");
+    for (const attribute of ["data-shortcut-capture", "data-shortcut-block"]) {
+      const bar = document.createElement("div");
+      bar.setAttribute(attribute, "");
+      document.body.append(bar);
+      await user.keyboard("gi");
+      expect(router.state.location.pathname).toBe("/w/acme/today");
+      bar.remove();
+    }
+  });
+
+  it("does not treat a lone G or a G with a modifier as a chord", async () => {
+    const user = userEvent.setup();
+    const { router } = await mount("/w/acme/today");
+    await user.keyboard("g");
+    await user.keyboard("{Control>}i{/Control}");
+    expect(router.state.location.pathname).toBe("/w/acme/today");
+  });
+});
+
+describe("the rail's New, Search and account", () => {
+  it("opens the command menu from Search", async () => {
+    const user = userEvent.setup();
+    await mount("/w/acme");
+    await user.click(within(rail()).getByRole("button", { name: "Search" }));
+    expect(await screen.findByText("Command menu open")).toBeInTheDocument();
+  });
+
+  it("starts an issue from New: on Issues the screen's composer opens, elsewhere it goes there first", async () => {
+    const user = userEvent.setup();
+    const { router } = await mount("/w/acme/team/CORE/issues");
+    await screen.findByText("Issues screen");
+    await user.click(within(rail()).getByRole("button", { name: "New" }));
+    expect(newIssueHandler).toHaveBeenCalledTimes(1);
+
+    await act(() => router.navigate({ to: "/w/acme/today" as never }));
+    await screen.findByText("Today screen");
+    await user.click(within(rail()).getByRole("button", { name: "New" }));
+    await screen.findByText("Issues screen");
+    // The request waits for the composer's screen to mount, then fires.
+    await waitFor(() => expect(newIssueHandler).toHaveBeenCalledTimes(2));
+  });
+
+  it("keeps the workspace switcher in the panel and the sync state in its foot", async () => {
+    await mount("/w/acme");
+    const panel = await screen.findByRole("complementary", { name: "Home" });
+    expect(within(panel).getByRole("button", { name: "Workspace menu" })).toBeInTheDocument();
+    expect(within(panel).getByText("Sync footer")).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Workspace" })).not.toBeInTheDocument();
+  });
+
+  it("opens the account menu with the email, Preferences and Sign out", async () => {
+    const user = userEvent.setup();
+    await mount("/w/acme");
+    await user.click(within(rail()).getByRole("button", { name: "Account" }));
+    expect(await screen.findByText("ada@example.com")).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Preferences" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Sign out" })).toBeInTheDocument();
+  });
+});

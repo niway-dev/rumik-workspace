@@ -30,11 +30,12 @@ const COMPACT_KEY = "rumik.docs.compact";
 type Props = { slug: string; workspaceId: string; teamKey?: string };
 
 /**
- * The Docs Explorer: the one contextual sidebar Docs swaps in for the workspace sidebar. Inbox is
- * the number of docs waiting in review; Agents is the number of live issue leases. "Search documents"
- * in the command menu searches titles, `⌘\` hides the sidebar.
+ * The Docs Explorer, rendered in the shared navigation panel when the rail is on Docs. Inbox is
+ * the number of docs waiting in review; Agents is the number of live issue leases. "Search
+ * documents" in the command menu searches titles. `⌘\` hides the whole panel (the shell owns that
+ * key), and the explorer stays mounted so `C` still creates a doc.
  */
-export function DocsSidebar({ slug, workspaceId, teamKey }: Props) {
+export function DocsPanel({ slug, workspaceId, teamKey }: Props) {
   const navigate = useNavigate();
   const goDocs = useDocsNavigate(slug, teamKey);
   const actions = useDocsActions(workspaceId);
@@ -49,7 +50,6 @@ export function DocsSidebar({ slug, workspaceId, teamKey }: Props) {
     () => typeof localStorage !== "undefined" && localStorage.getItem(COMPACT_KEY) === "1",
   );
   const [searching, setSearching] = useState(false);
-  const [hidden, setHidden] = useState(false);
   const [importing, setImporting] = useState(false);
   const online = useOnline();
   // The ids of an import row live as long as the sidebar, so retrying a failed file replays it.
@@ -57,18 +57,6 @@ export function DocsSidebar({ slug, workspaceId, teamKey }: Props) {
     new Map<string, { docId: string; operationId: string; bodyOperationId: string }>(),
   );
 
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented) return;
-      if (!(event.metaKey || event.ctrlKey)) return;
-      if (event.key === "\\") {
-        event.preventDefault();
-        setHidden((current) => !current);
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
   // ⌘K belongs to the global command menu; its "Search documents" lands here.
   useCommandHandler("search-docs", () => setSearching(true));
 
@@ -143,7 +131,6 @@ export function DocsSidebar({ slug, workspaceId, teamKey }: Props) {
     return typeof holder?.expiresAt === "number" && holder.expiresAt > now;
   }).length;
 
-  if (hidden) return null;
   return (
     <>
       <DocsExplorerSidebar
@@ -159,8 +146,7 @@ export function DocsSidebar({ slug, workspaceId, teamKey }: Props) {
           setCompact(value);
           localStorage.setItem(COMPACT_KEY, value ? "1" : "0");
         }}
-        backHref={`/w/${slug}`}
-        onBack={() => void navigate({ to: "/w/$slug", params: { slug } })}
+        inPanel
         inboxCount={inboxCount}
         agentsCount={agentsCount}
         onOpenInbox={() => void goDocs({ tab: "table" })}

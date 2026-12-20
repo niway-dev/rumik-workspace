@@ -1450,9 +1450,7 @@ function KeysPane({ draft, created }: StepPreviewProps) {
     <>
       <div {...stylex.props(s.whead)}>
         <span {...stylex.props(ui.teamMark)}>{markOf(team.name)}</span>
-        <span {...stylex.props(s.strong)}>
-          {last === "inbox" ? "Inbox" : `${team.name} / Issues`}
-        </span>
+        <span {...stylex.props(s.strong)}>{`${team.name} / Issues`}</span>
         <span {...stylex.props(s.grow)} />
         <span {...stylex.props(ui.mono, s.sub)}>
           {draft.learned.length} of {SHORTCUTS.length} learned
@@ -1483,13 +1481,11 @@ function KeysPane({ draft, created }: StepPreviewProps) {
         {last === "command" && (
           <div {...stylex.props(s.pop, ui.enter)}>
             <span {...stylex.props(s.muted)}>Type a command or search…</span>
-            {["Create issue", "Go to Inbox", "Go to My issues", "Switch theme"].map(
-              (label, index) => (
-                <span key={label} {...stylex.props(s.cmd, index === 0 && s.cmdOn)}>
-                  {label}
-                </span>
-              ),
-            )}
+            {["Create issue", "Go to Issues", "Go to Docs", "Switch theme"].map((label, index) => (
+              <span key={label} {...stylex.props(s.cmd, index === 0 && s.cmdOn)}>
+                {label}
+              </span>
+            ))}
           </div>
         )}
         {last === "search" && (

@@ -32,6 +32,35 @@ export function signaturesOf(binding: Binding, os: ShortcutOs): string[] {
   return expandKey(binding.key).map((key) => [...parts, key.toLowerCase()].join("+"));
 }
 
+/**
+ * A chord's first key is typed on its own and waits for the second, so a bare binding on that same
+ * key would never fire (or would swallow the chord). `G` with `G I` is that clash.
+ */
+function chordStartConflicts(
+  table: readonly ShortcutDefinition[],
+  app: ShortcutApp,
+  os: ShortcutOs,
+  owners: ReadonlyMap<string, ReadonlySet<string>>,
+): ShortcutConflict[] {
+  const found: ShortcutConflict[] = [];
+  const seen = new Set<string>();
+  for (const definition of table) {
+    for (const row of definition.rows) {
+      if (row.apps !== undefined && !row.apps.includes(app)) continue;
+      if (row.os !== undefined && row.os !== os) continue;
+      if (row.binding.type !== "sequence") continue;
+      const first = row.binding.keys[0]?.toLowerCase();
+      if (first === undefined || seen.has(first)) continue;
+      seen.add(first);
+      const bare = owners.get(first);
+      if (bare === undefined) continue;
+      const ids = [...new Set([...bare, definition.id])];
+      if (ids.length > 1) found.push({ app, os, signature: first, ids });
+    }
+  }
+  return found;
+}
+
 /** Every pair of different entries bound to the same key on one app and operating system. */
 export function findShortcutConflicts(table: readonly ShortcutDefinition[]): ShortcutConflict[] {
   const conflicts: ShortcutConflict[] = [];
@@ -52,6 +81,7 @@ export function findShortcutConflicts(table: readonly ShortcutDefinition[]): Sho
       for (const [signature, ids] of owners) {
         if (ids.size > 1) conflicts.push({ app, os, signature, ids: [...ids] });
       }
+      conflicts.push(...chordStartConflicts(table, app, os, owners));
     }
   }
   return conflicts;

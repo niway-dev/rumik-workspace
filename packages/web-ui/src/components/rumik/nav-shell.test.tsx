@@ -240,4 +240,46 @@ describe("NavShell", () => {
     shell("web", "home");
     expect(screen.getByRole("main")).toHaveTextContent("Content");
   });
+
+  it("hides the panel, keeps it mounted and keeps the rail, when the app hides it", () => {
+    render(
+      <NavShell
+        panelHidden
+        rail={{ app: "web", area: "docs", resolve: () => ({}) }}
+        panel={{
+          model: buildAreaPanel({ area: "docs", app: "web", teams, current: null }),
+          resolve: () => ({}),
+          slots: { "docs-explorer": <div>Explorer</div> },
+        }}
+      >
+        <p>Content</p>
+      </NavShell>,
+    );
+    expect(screen.getByText("Explorer")).not.toBeVisible();
+    expect(screen.getByRole("navigation", { name: "Areas" })).toBeVisible();
+  });
+
+  it("shows the app's footer inside the panel", () => {
+    render(
+      <NavShell
+        rail={{ app: "web", area: "home", resolve: () => ({}) }}
+        panel={{
+          model: buildAreaPanel({ area: "home", app: "web", teams, current: null }),
+          resolve: () => ({}),
+          footer: <div>Synced</div>,
+        }}
+      >
+        <p>Content</p>
+      </NavShell>,
+    );
+    expect(within(screen.getByRole("complementary")).getByText("Synced")).toBeInTheDocument();
+  });
+
+  it("lets an app leave an area out of the rail until it has a screen", () => {
+    render(<Rail app="web" area="home" areas={["home", "issues", "docs"]} resolve={() => ({})} />);
+    const names = within(screen.getByRole("navigation", { name: "Areas" }))
+      .getAllByRole("button")
+      .map((b) => b.getAttribute("aria-label"));
+    expect(names).toEqual(["Home", "Issues", "Docs", "Settings"]);
+  });
 });

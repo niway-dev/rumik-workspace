@@ -20,6 +20,10 @@ describe("the shortcut table", () => {
       "new-issue-chord",
       "create",
       "search-issues",
+      "go-home",
+      "go-issues",
+      "go-docs",
+      "go-settings",
       "tab-new",
       "tab-reopen",
       "tab-close",
@@ -123,6 +127,37 @@ describe("conflicts", () => {
     expect(() => assertNoConflicts([chord("a"), chord("a")])).toThrow(/twice/);
   });
 
+  it("finds a bare key that is also the first key of a chord", () => {
+    const table: ShortcutDefinition[] = [
+      entry("bare-g", "g"),
+      { id: "go", label: "go", rows: [{ binding: { type: "sequence", keys: ["g", "i"] } }] },
+    ];
+    expect(findShortcutConflicts(table)).toContainEqual({
+      app: "web",
+      os: "mac",
+      signature: "g",
+      ids: ["bare-g", "go"],
+    });
+    expect(() => assertNoConflicts(table)).toThrow(/bare-g and go/);
+  });
+
+  it("lets a chord start on a key another app or a modifier chord uses", () => {
+    const table: ShortcutDefinition[] = [
+      { id: "mod-g", label: "g", rows: [{ binding: { type: "key", key: "g", mod: true } }] },
+      {
+        id: "desk-g",
+        label: "g",
+        rows: [{ apps: ["desktop"], binding: { type: "key", key: "g" } }],
+      },
+      {
+        id: "go",
+        label: "go",
+        rows: [{ apps: ["web"], binding: { type: "sequence", keys: ["g", "i"] } }],
+      },
+    ];
+    expect(findShortcutConflicts(table)).toEqual([]);
+  });
+
   it("ignores shift on a bare key, since it only types the capital", () => {
     const table = [entry("a", "c"), entry("b", "c", { shift: true })];
     expect(findShortcutConflicts(table).length).toBeGreaterThan(0);
@@ -157,11 +192,15 @@ describe("keys shown in a list", () => {
 });
 
 describe("the command menu's list", () => {
-  it("is the list the web app showed before the registry, for each operating system", () => {
+  it("is the web list: what it showed before the registry, plus the area chords", () => {
     expect(menuShortcuts("web", "mac")).toEqual([
       { label: "Command menu", keys: ["⌘", "K"] },
       { label: "New issue (on docs: New doc)", keys: ["C"] },
       { label: "Search issues (on a team's issues)", keys: ["/"] },
+      { label: "Go to Home", keys: ["G", "H"] },
+      { label: "Go to Issues", keys: ["G", "I"] },
+      { label: "Go to Docs", keys: ["G", "D"] },
+      { label: "Go to Settings", keys: ["G", "S"] },
       { label: "Submit the new issue", keys: ["⌘", "↵"] },
       { label: "Copy the branch name (in an issue peek)", keys: ["⌘", "⇧", "."] },
       { label: "Hide the docs sidebar (on docs)", keys: ["⌘", "\\"] },
