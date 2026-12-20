@@ -250,6 +250,8 @@ export type IssueCreateInput = {
   labelIds?: string[];
   assigneeMemberId?: string;
   projectId?: string;
+  /** An open sprint of the team: the issue is born in it (the New menu prefills the current one). */
+  sprintId?: string;
   parentIssueId?: string;
   estimate?: number;
   startDate?: string;
@@ -302,6 +304,7 @@ export async function applyIssueCreate(
     await validateAssignee(ctx, access, team.id, input.assigneeMemberId);
   }
   if (input.projectId !== undefined) await validateProjectId(ctx, access, team.id, input.projectId);
+  if (input.sprintId !== undefined) await validateSprintId(ctx, access, team.id, input.sprintId);
   if (input.startDate !== undefined) validateDate(input.startDate, "startDate");
   if (input.dueDate !== undefined) validateDate(input.dueDate, "dueDate");
   validateDateOrder(input.startDate, input.dueDate, "startDate", "dueDate");
@@ -347,6 +350,7 @@ export async function applyIssueCreate(
     sortKey,
     ...(input.assigneeMemberId === undefined ? {} : { assigneeMemberId: input.assigneeMemberId }),
     ...(input.projectId === undefined ? {} : { projectId: input.projectId }),
+    ...(input.sprintId === undefined ? {} : { sprintId: input.sprintId }),
     ...(input.parentIssueId === undefined ? {} : { parentIssueId: input.parentIssueId }),
     ...(input.estimate === undefined ? {} : { estimate: input.estimate }),
     ...(input.startDate === undefined ? {} : { startDate: input.startDate }),

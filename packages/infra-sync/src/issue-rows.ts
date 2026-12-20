@@ -11,6 +11,7 @@ export type CreateIssueInput = {
   labelIds?: string[];
   assigneeMemberId?: string;
   projectId?: string;
+  sprintId?: string;
   parentIssueId?: string;
   estimate?: number;
   startDate?: string;
@@ -88,6 +89,7 @@ export function buildCreateIssueRow(input: CreateIssueInput, ctx: CreateIssueCon
   const optional = {
     assigneeMemberId: input.assigneeMemberId,
     projectId: input.projectId,
+    sprintId: input.sprintId,
     parentIssueId: input.parentIssueId,
     estimate: input.estimate,
     startDate: input.startDate,

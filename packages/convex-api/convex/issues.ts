@@ -18,6 +18,8 @@ export const createIssue = guardedMutation({
     labelIds: v.optional(v.array(v.string())),
     assigneeMemberId: v.optional(v.string()),
     projectId: v.optional(v.string()),
+    /** An open sprint of the team; the New menu prefills the team's current one. */
+    sprintId: v.optional(v.string()),
     parentIssueId: v.optional(v.string()),
     estimate: v.optional(v.number()),
     startDate: v.optional(v.string()),

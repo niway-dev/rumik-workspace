@@ -101,6 +101,7 @@ const CREATE_FIELDS: Record<string, FieldSpec> = {
   labelIds: { type: "strings", nullable: false },
   assigneeMemberId: { type: "string", nullable: false },
   projectId: { type: "string", nullable: false },
+  sprintId: { type: "string", nullable: false },
   parentIssueId: { type: "string", nullable: false },
   estimate: { type: "number", nullable: false },
   startDate: { type: "string", nullable: false },
@@ -124,7 +125,7 @@ const UPDATE_FIELDS: Record<string, FieldSpec> = {
   startDate: { type: "string", nullable: true },
   dueDate: { type: "string", nullable: true },
   specDocId: { type: "string", nullable: true },
-  // A draft moves an issue into or out of a sprint; creating one inside a sprint is not offered.
+  // A draft moves an issue into or out of a sprint (a create patch carries it non-null: the New menu prefills the current sprint).
   sprintId: { type: "string", nullable: true },
 };
 

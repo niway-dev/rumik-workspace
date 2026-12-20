@@ -59,7 +59,16 @@ describe("buildCreateIssueRow", () => {
       canceledAt: 1_000,
     });
     expect(Object.keys(row.data)).not.toContain("projectId");
+    expect(Object.keys(row.data)).not.toContain("sprintId");
     expect(Object.keys(row.data)).not.toContain("completedAt");
+  });
+
+  it("puts the new issue in the given sprint", () => {
+    const row = buildCreateIssueRow(
+      { issueId: "i1", teamId: "t1", title: "A", sprintId: "s1" },
+      ctx,
+    );
+    expect(row.data).toMatchObject({ sprintId: "s1" });
   });
 
   it("puts a new issue after the last sort key of the team", () => {
