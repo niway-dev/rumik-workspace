@@ -36,7 +36,6 @@ import {
   mergeDocTags,
   tagFilterDocIds,
   tagFilterLabel,
-  useCommandRegistry,
   useDocsEditorMenus,
   useDocumentLinks,
 } from "@rumik/web-ui";
@@ -122,7 +121,6 @@ type Props = {
 /** The Docs workspace page: header, then the Editor or the Knowledge bank table. */
 export function DocsScreen({ slug, workspaceId, teamKey, teamId, search }: Props) {
   const goDocs = useDocsNavigate(slug, teamKey);
-  const commands = useCommandRegistry();
   const explorer = useDocsExplorer(teamId === undefined ? {} : { teamId });
   const [inspectorOpen, setInspectorOpen] = useState(() =>
     typeof window === "undefined" ? true : window.innerWidth >= 960,
@@ -271,7 +269,6 @@ export function DocsScreen({ slug, workspaceId, teamKey, teamId, search }: Props
     <DocsScreenLayout
       header={{
         breadcrumb: crumb,
-        onNewDoc: () => void commands?.request("new-doc", { wait: false }),
         tab: showConflicts ? "conflicts" : search.tab,
         conflictCount: merge.conflictCount,
         ...(merge.source === "proposal" && review !== null
@@ -344,7 +341,7 @@ export function DocsScreen({ slug, workspaceId, teamKey, teamId, search }: Props
         />
       ) : search.doc === undefined ? (
         <p {...stylex.props(styles.note)} style={{ padding: "20px 32px" }}>
-          Select a doc in the explorer, or create one with New doc (C).
+          Select a doc in the explorer, or create one from New (C) → Doc.
         </p>
       ) : doc === undefined ? (
         <p {...stylex.props(styles.note)} style={{ padding: "20px 32px" }}>

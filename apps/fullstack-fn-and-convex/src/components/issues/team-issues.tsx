@@ -27,6 +27,7 @@ import {
   type TeamViewsState,
   type ViewRows,
   useTeamSprints,
+  currentSprint,
 } from "@rumik/sync-react";
 import { civilDateInZone, isTeamOnlyFilter, type ViewGroup } from "@rumik/domain/views";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
@@ -144,6 +145,8 @@ type TeamData = {
    * when they are not readable (an admin outside the team has no replica), which hides the row.
    */
   sprints: PeekSprintRow[] | null;
+  /** The sprint running today, which a new issue starts in; `null` when there is none or it is unreadable. */
+  currentSprint: { id: string; label: string } | null;
   /** The workspace's `branchNameTemplate`; `null` or absent means the default. */
   branchTemplate: string | null;
   /** `undefined` while loading, `null` when `peek` names no readable issue. */
@@ -164,6 +167,14 @@ type Writes = {
   /** A live mutation: the server moves the issue and the feed removes it from this team. */
   move(issue: IssueLike, toTeamId: string): Promise<void>;
 };
+
+/** The sprint a new issue starts in, as the dialog's Sprint chip takes it. */
+function currentSprintChip(
+  sprints: Parameters<typeof currentSprint>[0],
+): { id: string; label: string } | null {
+  const current = currentSprint(sprints);
+  return current === undefined ? null : { id: current.id, label: current.label };
+}
 
 const styles = stylex.create({
   scroll: { flex: "1 1 0", minHeight: 0, minWidth: 0, overflow: "auto" },
@@ -265,6 +276,7 @@ function ReplicaTeam(props: TeamIssuesProps) {
         (teamProjects ?? []).filter(isLive).map(toProjectRow),
       ),
       sprints: teamSprints.sprints.map(({ id, label, open }) => ({ id, label, open })),
+      currentSprint: currentSprintChip(teamSprints.sprints),
       branchTemplate:
         typeof workspace?.data.branchNameTemplate === "string"
           ? workspace.data.branchNameTemplate
@@ -318,6 +330,7 @@ function ReplicaTeam(props: TeamIssuesProps) {
         labelIds: values.labelIds,
         ...(values.assigneeMemberId === null ? {} : { assigneeMemberId: values.assigneeMemberId }),
         ...(values.projectId === null ? {} : { projectId: values.projectId }),
+        ...(values.sprintId === null ? {} : { sprintId: values.sprintId }),
         ...(values.descriptionJson === null ? {} : { descriptionJson: values.descriptionJson }),
       };
       const optimistic = buildCreateIssueRow(input, {
@@ -425,6 +438,7 @@ function LiveTeam(props: TeamIssuesProps) {
       ),
       // An admin outside the team reads no replica, so the Sprint property is not offered.
       sprints: null,
+      currentSprint: null,
       branchTemplate: workspaceInfo.data?.branchNameTemplate ?? null,
       peeked: peek === undefined ? undefined : (peeked.data as IssueLike | null | undefined),
       moveTargets: [],
@@ -763,10 +777,8 @@ function TeamIssuesView({
     }
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     const blocked = dialog.open || isOverlayOpen();
-    if (event.key.toLowerCase() === "c" && !isTyping(event.target) && !blocked) {
-      event.preventDefault();
-      openNewIssue();
-    } else if (event.key === "/" && !isTyping(event.target) && !blocked) {
+    // `C` is the rail's New menu (the shell listens for it), not a screen shortcut.
+    if (event.key === "/" && !isTyping(event.target) && !blocked) {
       event.preventDefault();
       searchRef.current?.focus();
     } else if (
@@ -828,6 +840,7 @@ function TeamIssuesView({
               ? {}
               : { assigneeMemberId: values.assigneeMemberId }),
             ...(values.projectId === null ? {} : { projectId: values.projectId }),
+            ...(values.sprintId === null ? {} : { sprintId: values.sprintId }),
             ...(values.descriptionJson === null ? {} : { descriptionJson: values.descriptionJson }),
           },
         });
@@ -1217,6 +1230,7 @@ function TeamIssuesView({
         labels={data.labels}
         members={data.members}
         projects={data.projects}
+        {...(data.currentSprint === null ? {} : { sprint: data.currentSprint })}
         onCreateProject={online ? creatable.onCreateProject : undefined}
         onCreateLabel={online ? creatable.onCreateLabel : undefined}
         draftMode={draftMode}

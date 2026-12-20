@@ -1,4 +1,4 @@
-import { act, fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryLocalStore } from "@rumik/infra-sync";
@@ -150,8 +150,13 @@ describe("Home", () => {
       search: { doc: "d1", tab: "editor" },
     });
 
-    fireEvent.click(screen.getByRole("button", { name: /^New issue/ }));
-    expect(openNewIssue).toHaveBeenCalledTimes(1);
+    // Creating is the rail's New menu: the quick actions hold Search only.
+    const actions = screen.getByRole("group", { name: "Quick actions" });
+    expect(
+      within(actions)
+        .getAllByRole("button")
+        .map((b) => b.textContent),
+    ).toEqual([expect.stringMatching(/^Search/)]);
 
     const pressed: KeyboardEvent[] = [];
     window.addEventListener("keydown", (event) => pressed.push(event), { once: true });

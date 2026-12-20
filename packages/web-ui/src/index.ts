@@ -165,7 +165,7 @@ export type {
 export {
   CommandRegistryProvider,
   createCommandRegistry,
-  isNewIssueKey,
+  isNewMenuKey,
   useCommandHandler,
   useCommandRegistry,
 } from "./components/rumik/command-registry";

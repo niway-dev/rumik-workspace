@@ -22,6 +22,7 @@ import { useReplicaRows, useSyncEngine, useSyncStatus } from "@rumik/sync-react"
 
 import {
   WorkspaceCommandMenu,
+  useCreateDoc,
   useOpenNewIssue,
 } from "@/components/command-menu/workspace-commands";
 import { DocsPanel } from "@/components/docs/docs-panel";
@@ -78,6 +79,7 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
   const { pathname, hash } = useLocation();
   const search = useSearch({ strict: false }) as { view?: string };
   const openNewIssue = useOpenNewIssue(slug, workspaceId);
+  const createDoc = useCreateDoc(slug);
   const { signOutLocal } = useSyncEngine();
   const { pending } = useSyncStatus();
   const signOut = useSignOut(signOutLocal);
@@ -124,6 +126,7 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
   const teamKeyOnScreen = memberTeams.find(
     (team) => current !== null && "teamId" in current && current.teamId === team.id,
   )?.key;
+  const teamIdOnScreen = memberTeams.find((team) => team.key === teamKeyOnScreen)?.id;
   const destinationContext = {
     slug,
     teamKey: teamKeyOnScreen,
@@ -131,6 +134,7 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
   };
 
   const [menuOpen, setMenuOpen] = useState(false);
+  const [newMenuOpen, setNewMenuOpen] = useState(false);
   // `⌘\` hides the panel while Docs is on screen; leaving Docs shows it again.
   const [docsPanelHidden, setDocsPanelHidden] = useState(false);
   useEffect(() => {
@@ -368,8 +372,14 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
           area,
           areas: WEB_RAIL_AREAS,
           resolve: resolveArea,
-          // The New menu arrives with its own layer; until then the button is the old compose.
-          onNew: openNewIssue,
+          newMenu: {
+            open: newMenuOpen,
+            onOpenChange: setNewMenuOpen,
+            teams: memberTeams.map((team) => ({ id: team.id, label: team.name })),
+            contextTeamId: teamIdOnScreen ?? null,
+            onIssue: (teamId) => openNewIssue(teamKeyOf(teamId)),
+            onDoc: createDoc,
+          },
           onSearch: () => setMenuOpen(true),
           account: (
             <AccountMenu
@@ -409,6 +419,7 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
         workspaceId={workspaceId}
         open={menuOpen}
         onOpenChange={setMenuOpen}
+        onNewMenu={() => setNewMenuOpen(true)}
       />
     </>
   );

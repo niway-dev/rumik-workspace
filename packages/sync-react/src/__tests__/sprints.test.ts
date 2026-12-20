@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LocalRow } from "@rumik/domain/repositories";
-import { toSprintItems } from "../sprints";
+import { currentSprint, toSprintItems } from "../sprints";
 
 const row = (id: string, data: Record<string, unknown>): LocalRow =>
   ({ id, scopeKey: "team:t1", data }) as unknown as LocalRow;
@@ -46,5 +46,24 @@ describe("toSprintItems", () => {
     const items = toSprintItems(rows, issues, "2026-12-10");
     expect(items.find((item) => item.id === "s2")?.issueCount).toBe(2);
     expect(items.find((item) => item.id === "s3")?.issueCount).toBe(1);
+  });
+});
+
+describe("currentSprint", () => {
+  const rows = [
+    sprint("s1", 1, "2026-11-23", "2026-12-06", { closedAt: 5 }),
+    sprint("s2", 2, "2026-12-07", "2026-12-20"),
+    sprint("s3", 3, "2026-12-21", "2026-12-27"),
+  ];
+
+  it("is the open sprint whose dates include today", () => {
+    expect(currentSprint(toSprintItems(rows, [], "2026-12-10"))?.id).toBe("s2");
+    expect(currentSprint(toSprintItems(rows, [], "2026-12-21"))?.id).toBe("s3");
+  });
+
+  it("is none when no sprint is running: ended, upcoming and closed ones are not current", () => {
+    expect(currentSprint(toSprintItems(rows, [], "2026-12-30"))).toBeUndefined();
+    expect(currentSprint(toSprintItems(rows, [], "2026-11-01"))).toBeUndefined();
+    expect(currentSprint([])).toBeUndefined();
   });
 });

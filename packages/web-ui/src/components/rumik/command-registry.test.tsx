@@ -4,7 +4,7 @@ import {
   CommandRegistryProvider,
   PENDING_MS,
   createCommandRegistry,
-  isNewIssueKey,
+  isNewMenuKey,
   useCommandHandler,
   useCommandRegistry,
   type CommandRegistry,
@@ -115,11 +115,11 @@ describe("useCommandHandler", () => {
   });
 });
 
-describe("isNewIssueKey", () => {
+describe("isNewMenuKey", () => {
   const press = (init: KeyboardEventInit, target: Element = document.body) => {
     const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
     let result = false;
-    target.addEventListener("keydown", (e) => (result = isNewIssueKey(e as KeyboardEvent)), {
+    target.addEventListener("keydown", (e) => (result = isNewMenuKey(e as KeyboardEvent)), {
       once: true,
     });
     target.dispatchEvent(event);
