@@ -18,7 +18,7 @@ const daysBetween = (from: string, to: string): number => {
   const a = parseIsoDay(from);
   const b = parseIsoDay(to);
   if (a === null || b === null) return 0;
-  // Local midnights across a DST change differ by 23 or 25 hours: round, never truncate.
+  // Local midnights across a DST change differ by 23 or 25 hours: round to the nearest whole day.
   return Math.round((b.getTime() - a.getTime()) / 86_400_000);
 };
 
