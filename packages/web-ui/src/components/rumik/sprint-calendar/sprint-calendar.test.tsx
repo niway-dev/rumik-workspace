@@ -154,6 +154,40 @@ describe("SprintCalendar", () => {
     expect(onClose).toHaveBeenCalledWith("s2", "none");
   });
 
+  it.each([
+    [
+      "the member stops leading the team",
+      (l: CalendarLaneView[]) => l.map((x) => (x.teamId === "t1" ? { ...x, canManage: false } : x)),
+    ],
+    ["the team's scope is revoked", (l: CalendarLaneView[]) => l.filter((x) => x.teamId !== "t1")],
+    [
+      "the sprint is already closing",
+      (l: CalendarLaneView[]) =>
+        l.map((x) =>
+          x.teamId === "t1"
+            ? {
+                ...x,
+                sprints: x.sprints.map((p) =>
+                  p.id === "s2" ? { ...p, state: "closing" as const } : p,
+                ),
+              }
+            : x,
+        ),
+    ],
+  ])("withdraws an open close dialog when %s", async (_why, change) => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    const props = { selectedSprintId: "s2", onSelect: vi.fn(), onClose, onStart: vi.fn() };
+    const { rerender } = render(<SprintCalendar lanes={LANES} {...props} />);
+    await user.click(screen.getByRole("button", { name: "Close sprint" }));
+    await screen.findByRole("alertdialog");
+
+    rerender(<SprintCalendar lanes={change(LANES)} {...props} />);
+
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it("cannot close a sprint that has not started", async () => {
     const user = userEvent.setup();
     const onClose = vi.fn();

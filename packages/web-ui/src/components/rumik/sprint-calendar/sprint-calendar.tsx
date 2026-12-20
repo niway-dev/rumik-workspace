@@ -262,12 +262,25 @@ export function SprintCalendar({
   onStart,
   copy = DEFAULT_CALENDAR_COPY,
 }: SprintCalendarProps) {
-  const [closing, setClosing] = useState<CalendarSprint | null>(null);
+  const [closingId, setClosingId] = useState<string | null>(null);
   const window = calendarWindow(lanes);
   const width = window === null ? 0 : window.days * DAY_PX;
   const selected = lanes
     .flatMap((lane) => lane.sprints.map((sprint) => ({ lane, sprint })))
     .find((entry) => entry.sprint.id === selectedSprintId);
+  // The dialog follows the live lanes: it goes away when the sprint, the member's right to manage
+  // its team, or the team itself is gone, or when the sprint is no longer one that can be closed.
+  const closing =
+    lanes
+      .filter((lane) => lane.canManage)
+      .flatMap((lane) => lane.sprints)
+      .find(
+        (sprint) =>
+          sprint.id === closingId &&
+          sprint.state !== "upcoming" &&
+          sprint.state !== "closing" &&
+          sprint.state !== "closed",
+      ) ?? null;
 
   return (
     <div {...stylex.props(styles.root)}>
@@ -403,7 +416,7 @@ export function SprintCalendar({
                     style={selected.sprint.state === "upcoming" ? styles.blockedButton : undefined}
                     title={selected.sprint.state === "upcoming" ? copy.closeUpcoming : undefined}
                     onClick={() => {
-                      if (selected.sprint.state !== "upcoming") setClosing(selected.sprint);
+                      if (selected.sprint.state !== "upcoming") setClosingId(selected.sprint.id);
                     }}
                   >
                     {copy.close}
@@ -433,10 +446,10 @@ export function SprintCalendar({
         sprint={closing}
         busy={busy}
         copy={copy}
-        onCancel={() => setClosing(null)}
+        onCancel={() => setClosingId(null)}
         onConfirm={(id, carryTo) => {
           onClose(id, carryTo);
-          setClosing(null);
+          setClosingId(null);
         }}
       />
     </div>
