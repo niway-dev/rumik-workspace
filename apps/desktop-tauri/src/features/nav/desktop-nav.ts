@@ -111,14 +111,15 @@ export const VIEWS_ROW_PRESET = "my-active-work";
 /**
  * Where a pin leads. A team, a team preset and a team's saved view open that team's issues (a
  * preset or view as the screen's `view`); a private view opens in the first team its filters name
- * that the member has, else in the first team, since with no team filter it applies to every team. The personal presets open their own screens: Today, This week, and "My active
+ * that the member has, else in the first team when the filters name none, since then it applies to
+ * every team. The personal presets open their own screens: Today, This week, and "My active
  * work" as Home's Assigned to me. `null` when the pin needs a team the member has none of.
  */
 export function placeOfPin(pin: HomePin, context: AreaContext): DesktopLocation | null {
   const { location } = context;
   const pinned = pin.teamIds.length > 0;
   const teamId = pinned
-    ? (pin.teamIds.find((id) => context.teamIds.includes(id)) ?? pin.teamIds[0])
+    ? pin.teamIds.find((id) => context.teamIds.includes(id))
     : context.teamIds[0];
   const issues = (view?: string): DesktopLocation | null =>
     teamId === undefined

@@ -245,6 +245,11 @@ describe("placeOfPanelTarget (a panel row click)", () => {
       });
     });
 
+    it("opens nothing for a pin whose teams the member has none of", () => {
+      expect(at(pin({ kind: "view", id: "v9" }, "t9"))).toBeNull();
+      expect(at(pin({ kind: "team", teamId: "t9" }, "t9"))).toBeNull();
+    });
+
     it("maps the personal presets to their screens", () => {
       expect(at(pin({ kind: "preset", id: "today" }))).toEqual({ kind: "my-day", view: "today" });
       expect(at(pin({ kind: "preset", id: "this-week" }))).toEqual({
