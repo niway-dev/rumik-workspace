@@ -234,6 +234,19 @@
     "window": "Ventana",
     "closeTab": "Cerrar pestaña"
   },
+  "newMenu": {
+    "label": "Nuevo",
+    "issue": "Incidencia",
+    "issueNote": "Da seguimiento al trabajo de un equipo",
+    "doc": "Doc",
+    "docNote": "Escribe una especificación o una página",
+    "note": "Nota",
+    "noteNote": "Una nota privada, solo para ti",
+    "record": "Grabar una reunión",
+    "recordNote": "Guárdala como nota privada",
+    "chooseTeam": "¿Qué equipo?",
+    "noTeam": "Únete a un equipo para crear incidencias"
+  },
   "sidebar": {
     "home": "Inicio",
     "today": "Hoy",
@@ -255,8 +268,6 @@
   "home": {
     "welcomeBack": "Te damos la bienvenida",
     "quickActions": "Acciones rápidas",
-    "newIssue": "Nueva incidencia",
-    "newDoc": "Nuevo doc",
     "search": "Buscar",
     "assignedTitle": "Asignadas a mí",
     "recentTitle": "Actualizadas recientemente en mis equipos",
@@ -267,8 +278,8 @@
     "agents": "Agentes",
     "docs": "Docs",
     "browseTeams": "Ver todos los equipos",
-    "assignedEmpty": "No tienes nada asignado. Pulsa {key} para crear una incidencia.",
-    "recentEmpty": "Aún no ha cambiado nada en tus equipos. Pulsa {key} para crear la primera incidencia.",
+    "assignedEmpty": "No tienes nada asignado. Pulsa {key} para abrir Nuevo y crear una incidencia.",
+    "recentEmpty": "Aún no ha cambiado nada en tus equipos. Pulsa {key} para abrir Nuevo y crear la primera incidencia.",
     "teamsEmpty": "Todavía no estás en ningún equipo.",
     "draftKey": "BORRADOR",
     "untitledDoc": "Sin título",

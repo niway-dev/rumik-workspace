@@ -555,3 +555,32 @@ describe("NewIssueDialog initial values", () => {
     expect(onSubmit.mock.calls[1]![0].priority).toBe(0);
   });
 });
+
+describe("NewIssueDialog sprint chip", () => {
+  const sprint = { id: "sp1", label: "Sprint 4" };
+
+  it("is hidden without a current sprint, and submits sprintId null", async () => {
+    const { user, onSubmit } = setup();
+    expect(screen.queryByRole("combobox", { name: /^Sprint:/ })).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText("Title"), "A title");
+    await user.click(screen.getByRole("button", { name: "Create issue" }));
+    expect(onSubmit.mock.calls[0]![0]).toMatchObject({ sprintId: null });
+  });
+
+  it("opens with the current sprint chosen and submits it", async () => {
+    const { user, onSubmit } = setup({ sprint });
+    expect(chip("Sprint")).toHaveAccessibleName("Sprint: Sprint 4");
+    await user.type(screen.getByLabelText("Title"), "A title");
+    await user.click(screen.getByRole("button", { name: "Create issue" }));
+    expect(onSubmit.mock.calls[0]![0]).toMatchObject({ sprintId: "sp1" });
+  });
+
+  it("lets the person take the issue out of the sprint", async () => {
+    const { user, onSubmit } = setup({ sprint });
+    await user.type(screen.getByLabelText("Title"), "A title");
+    await user.click(chip("Sprint"));
+    await user.click(await screen.findByRole("option", { name: "No sprint" }));
+    await user.click(screen.getByRole("button", { name: "Create issue" }));
+    expect(onSubmit.mock.calls[0]![0]).toMatchObject({ sprintId: null });
+  });
+});

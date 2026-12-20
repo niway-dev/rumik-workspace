@@ -399,22 +399,17 @@ describe("DocsHeaderBar", () => {
     expect(screen.getByRole("tab", { name: "Agent proposal" })).toBeInTheDocument();
   });
 
-  it("shows a New doc button with its C hint, only when the screen can create docs", () => {
-    const onNewDoc = vi.fn();
-    const base = {
-      breadcrumb: ["Workspace"],
-      tab: "editor" as const,
-      onTabChange: vi.fn(),
-      inspectorOpen: false,
-      onToggleInspector: vi.fn(),
-    };
-    const view = render(<DocsHeaderBar {...base} />);
+  it("has no New doc button: creating a doc is the rail's New menu", () => {
+    render(
+      <DocsHeaderBar
+        breadcrumb={["Workspace"]}
+        tab="editor"
+        onTabChange={vi.fn()}
+        inspectorOpen={false}
+        onToggleInspector={vi.fn()}
+      />,
+    );
     expect(screen.queryByRole("button", { name: /^New doc/ })).not.toBeInTheDocument();
-    view.rerender(<DocsHeaderBar {...base} onNewDoc={onNewDoc} />);
-    const button = screen.getByRole("button", { name: /^New doc/ });
-    expect(button).toHaveTextContent("C");
-    fireEvent.click(button);
-    expect(onNewDoc).toHaveBeenCalledTimes(1);
   });
 
   it("shows the edit count and Publish only when the host has them", () => {

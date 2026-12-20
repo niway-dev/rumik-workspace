@@ -1,0 +1,137 @@
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+import type { AppId } from "../../lib/navigation/areas";
+import { Rail } from "./rail";
+import type { NewMenuProps } from "./new-menu";
+
+const teams = [
+  { id: "t1", label: "Engineering" },
+  { id: "t2", label: "Design" },
+];
+
+function mount(
+  app: AppId,
+  extra: Partial<Omit<NewMenuProps, "app" | "trigger">> = {},
+  handlers: { desktopOnly?: boolean } = {},
+) {
+  const onIssue = vi.fn();
+  const onDoc = vi.fn();
+  const onNote = vi.fn();
+  const onRecord = vi.fn();
+  render(
+    <Rail
+      app={app}
+      area="home"
+      resolve={() => ({})}
+      newMenu={{
+        teams,
+        onIssue,
+        onDoc,
+        ...(handlers.desktopOnly === true ? { onNote, onRecord } : {}),
+        ...extra,
+      }}
+    />,
+  );
+  return { onIssue, onDoc, onNote, onRecord, user: userEvent.setup() };
+}
+
+const openMenu = async (user: ReturnType<typeof userEvent.setup>) => {
+  await user.click(screen.getByTestId("rail-new"));
+  return await screen.findByRole("menu");
+};
+
+const itemNames = () => screen.getAllByRole("menuitem").map((item) => item.textContent ?? "");
+
+describe("the rail's New menu", () => {
+  it("opens from the New button and lists Issue and Doc on the web", async () => {
+    const { user } = mount("web", { contextTeamId: "t1" });
+    expect(screen.queryByRole("menu")).toBeNull();
+    await openMenu(user);
+    expect(itemNames()).toEqual(["IssueTrack work for a team", "DocWrite a spec or a page"]);
+  });
+
+  it("lists Issue, Doc, Note and Record a meeting on the desktop", async () => {
+    const { user } = mount("desktop", { contextTeamId: "t1" }, { desktopOnly: true });
+    await openMenu(user);
+    expect(screen.getAllByRole("menuitem").map((item) => item.getAttribute("data-testid"))).toEqual(
+      ["new-issue", "new-doc", "new-note", "new-record"],
+    );
+  });
+
+  it("never offers Note or Record on the web, even when handed their handlers", async () => {
+    const { user } = mount("web", { contextTeamId: "t1", onNote: vi.fn(), onRecord: vi.fn() });
+    await openMenu(user);
+    expect(screen.queryByTestId("new-note")).toBeNull();
+    expect(screen.queryByTestId("new-record")).toBeNull();
+  });
+
+  it("creates the issue in the team on screen", async () => {
+    const { user, onIssue } = mount("web", { contextTeamId: "t2" });
+    await openMenu(user);
+    await user.click(screen.getByTestId("new-issue"));
+    expect(onIssue).toHaveBeenCalledWith("t2");
+  });
+
+  it("asks for a team when the member has several and none is on screen", async () => {
+    const { user, onIssue } = mount("web", { contextTeamId: null });
+    await openMenu(user);
+    await user.click(screen.getByTestId("new-issue"));
+    expect(onIssue).not.toHaveBeenCalled();
+    await user.keyboard("{ArrowRight}");
+    const choice = await screen.findByText("Which team?");
+    expect(
+      within(choice.closest("[role=menu]") as HTMLElement).getAllByRole("menuitem"),
+    ).toHaveLength(2);
+    // The keyboard path: a pointer leaving the Issue row closes the submenu in jsdom, which has
+    // no layout for the safe triangle a real pointer travels through.
+    await user.keyboard("{ArrowDown}{ArrowDown}{Enter}");
+    expect(onIssue).toHaveBeenCalledWith("t2");
+  });
+
+  it("uses the only team without asking", async () => {
+    const { user, onIssue } = mount("web", { teams: [teams[0]!], contextTeamId: null });
+    await openMenu(user);
+    await user.click(screen.getByTestId("new-issue"));
+    expect(onIssue).toHaveBeenCalledWith("t1");
+  });
+
+  it("disables Issue for a member with no team", async () => {
+    const { user, onIssue } = mount("web", { teams: [] });
+    await openMenu(user);
+    const issue = screen.getByTestId("new-issue");
+    expect(issue).toHaveAttribute("aria-disabled", "true");
+    expect(issue).toHaveTextContent("Join a team to create issues");
+    await user.click(issue);
+    expect(onIssue).not.toHaveBeenCalled();
+  });
+
+  it("runs Doc, Note and Record", async () => {
+    const { user, onDoc, onNote, onRecord } = mount(
+      "desktop",
+      { contextTeamId: "t1" },
+      { desktopOnly: true },
+    );
+    for (const [id, spy] of [
+      ["new-doc", onDoc],
+      ["new-note", onNote],
+      ["new-record", onRecord],
+    ] as const) {
+      await openMenu(user);
+      await user.click(screen.getByTestId(id));
+      expect(spy).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("can be opened from outside, by its shortcut", () => {
+    render(
+      <Rail
+        app="web"
+        area="home"
+        resolve={() => ({})}
+        newMenu={{ teams, onIssue: vi.fn(), onDoc: vi.fn(), open: true, onOpenChange: vi.fn() }}
+      />,
+    );
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+  });
+});

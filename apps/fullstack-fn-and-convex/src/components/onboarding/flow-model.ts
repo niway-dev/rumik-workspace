@@ -228,7 +228,7 @@ export function roleLabel(role: MemberRole | null): string {
  * keys, since either Cmd or Ctrl counts). `G I` is the Issues area chord.
  */
 export const SHORTCUTS = [
-  { id: "create", keys: lessonKeys("create"), label: lessonLabel("create") },
+  { id: "create", keys: lessonKeys("new-menu"), label: lessonLabel("new-menu") },
   { id: "command", keys: lessonKeys("command-menu"), label: lessonLabel("command-menu") },
   { id: "search", keys: lessonKeys("search-issues"), label: lessonLabel("search-issues") },
   { id: "issues", keys: lessonKeys("go-issues"), label: lessonLabel("go-issues") },

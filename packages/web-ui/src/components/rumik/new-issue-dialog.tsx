@@ -150,6 +150,8 @@ export type NewIssueStatus = { id: string; name: string; category?: StatusCatego
 export type NewIssueLabel = { id: string; name: string; color?: string };
 export type NewIssueMember = { memberId: string; displayName: string; status: string };
 export type NewIssueProject = { id: string; name: string };
+/** The team's current sprint, offered as a chip the issue starts in. */
+export type NewIssueSprint = { id: string; label: string };
 
 export type NewIssueValues = {
   operationId: string;
@@ -161,6 +163,8 @@ export type NewIssueValues = {
   labelIds: string[];
   /** The chosen project; null when none (always present, also when no project chip is shown). */
   projectId: string | null;
+  /** The chosen sprint; null when none (always present, also when no sprint chip is shown). */
+  sprintId: string | null;
   /**
    * The description as ProseMirror JSON text, the form `createIssue` and a draft op take; null
    * while it is blank (always present).
@@ -201,6 +205,11 @@ export type NewIssueDialogProps = {
   members: NewIssueMember[];
   /** The team's projects; the dialog shows a Project chip only when this is non-empty. */
   projects?: NewIssueProject[];
+  /**
+   * The team's current sprint: the dialog opens with the issue in it, as a Sprint chip the person
+   * can switch to No sprint. Leave it out where the team has no current sprint.
+   */
+  sprint?: NewIssueSprint;
   /** Creates a project in the team and resolves to its id; the Project chip then offers it. */
   onCreateProject?: (name: string) => Promise<string>;
   /** Creates a label in the team and resolves to its id; the Labels chip then offers it. */
@@ -271,6 +280,7 @@ function NewIssueContent({
   labels,
   members,
   projects,
+  sprint,
   onCreateProject,
   onCreateLabel,
   draftMode,
@@ -287,6 +297,7 @@ function NewIssueContent({
   const [priority, setPriority] = useState<Priority>(initialValues?.priority ?? 0);
   const [assignee, setAssignee] = useState("");
   const [projectId, setProjectId] = useState("");
+  const [sprintId, setSprintId] = useState(sprint?.id ?? "");
   const [labelIds, setLabelIds] = useState<string[]>([]);
   const [asDraft, setAsDraft] = useState(draftMode ?? false);
   const [createMore, setCreateMore] = useState(readCreateMore);
@@ -354,6 +365,7 @@ function NewIssueContent({
           assigneeMemberId: assignee === "" ? null : assignee,
           labelIds,
           projectId: projectId === "" ? null : projectId,
+          sprintId: sprintId === "" ? null : sprintId,
           descriptionJson: description,
         },
         asDraft,
@@ -431,6 +443,13 @@ function NewIssueContent({
     { value: "", label: "No project" },
     ...(projects ?? []).map((project) => ({ value: project.id, label: project.name })),
   ];
+  const sprintOptions: ChipOption[] =
+    sprint === undefined
+      ? []
+      : [
+          { value: "", label: "No sprint" },
+          { value: sprint.id, label: sprint.label },
+        ];
   const labelOptions: ChipOption[] = labels.map((label) => ({
     value: label.id,
     label: label.name,
@@ -542,6 +561,15 @@ function NewIssueContent({
               createLabel={(name) => `+ Create project "${name}"`}
             />
           ) : null}
+          {sprint === undefined ? null : (
+            <ChipPicker
+              label="Sprint"
+              options={sprintOptions}
+              value={sprintId}
+              onChange={setSprintId}
+              searchPlaceholder="Set sprint…"
+            />
+          )}
           {labels.length > 0 || onCreateLabel !== undefined ? (
             <ChipPicker
               multiple
