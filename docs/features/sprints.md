@@ -11,14 +11,19 @@ paths:
   - packages/convex-api/convex/model/issues.ts
   - packages/convex-api/convex/model/teams.ts
   - packages/sync-react/src/sprints.ts
+  - packages/sync-react/src/calendar.ts
   - packages/web-ui/src/components/rumik/sprints-panel.tsx
+  - packages/web-ui/src/components/rumik/sprint-close-dialog.tsx
+  - packages/web-ui/src/components/rumik/sprint-calendar
   - apps/fullstack-fn-and-convex/src/components/sprints
+  - apps/fullstack-fn-and-convex/src/components/calendar
   - apps/desktop-tauri/src/features/sprints
+  - apps/desktop-tauri/src/features/calendar
 ---
 
 # Sprints
 
-> **Status:** built on its stack branches, not shipped (2026-12-18). Layer 6.1 (the data model, the rollover and the cron) and Layer 6.2 (the web and desktop screens and the Sprint property in the peek) are open pull requests. Sprint bands on the month calendar are a separate follow-up ([NIW2-1003](https://linear.app/niway/issue/NIW2-1003/rumik-sprint-bands-on-the-month-calendar)).
+> **Status:** built on its stack branches, not shipped (2026-12-19). Layer 6.1 (the data model, the rollover and the cron), Layer 6.2 (the web and desktop screens and the Sprint property in the peek), the close policy (`carryTo`) and the Calendar area are open pull requests.
 
 ## What it does
 
@@ -40,7 +45,9 @@ A **sprint** is a time box of one team: an optional name, a start date and an en
 
 ## Screens
 
-- **Sprints screen, one per team, on the web (`/w/$slug/team/$teamKey/sprints`) and the desktop (a `sprints` tab).** Both render the shared `SprintsPanel` from `@rumik/web-ui` (plain props: the open sprints, then the closed ones, with create, edit, close and archive) and read the rows from the replica through `useTeamSprints(teamId)` in `@rumik/sync-react`. The sidebar shows a Sprints row under each team, between Issues and Docs, because both apps pass `options.sprints`.
+- **Sprints screen, one per team, on the web (`/w/$slug/team/$teamKey/sprints`) and the desktop (a `sprints` tab).** Both render the shared `SprintsPanel` from `@rumik/web-ui` (plain props: the open sprints, then the closed ones, with create, edit, close and archive) and read the rows from the replica through `useTeamSprints(teamId)` in `@rumik/sync-react`. The Issues panel shows a Sprints row under each team, between Issues and Docs.
+- **Calendar area (`/w/$slug/calendar` on the web, a `calendar` tab on the desktop; `G C` on both).** One lane per team the member belongs to, all on one shared date axis, with a marker on today and each sprint as a bar (state colour: upcoming, running, closing, closed). A team with no sprint shows "No sprints planned"; a lane whose team is not hydrated yet shows a loading line. Everything reads from the replica through `useCalendar` in `@rumik/sync-react`, so the screen opens offline and a team whose scope is revoked drops its lane. Each lane judges its own team's today in the team's zone, fed by a minute tick. The panel lists each team as a group with its sprints as rows; a row (or a bar) opens the sprint's detail beside the lanes: dates, state, issue counts, the unfinished count, and **Close sprint** (the same `SprintCloseDialog` as the Sprints screen) and **Start <next> now**, offered only to a lead of that team or an admin; anyone else sees the lanes read-only. On the web the selected sprint is the `?sprint=<id>` search param, on the desktop shell state (the `calendar` location has no fields). Writes are the same direct online mutations as above; offline the desktop says a connection is needed.
+- **Start next now** appears only after the close finished (`closedAt` set) and moves the next sprint's `startsOn` to `startNextSprintOn(closed, next, today)`: the first free day after the closed sprint, today at the earliest.
 - **Writes are direct online mutations** (`useMutation` on the web, `client.mutation` on the desktop). A refusal such as an overlap shows above the list through `sprintErrorMessage`, which keeps the server's message for `VALIDATION` and `CONFLICT` where `errorCopy` would hide it behind generic copy. Offline, the desktop says a connection is needed.
 - **Closing asks first.** The confirmation counts the sprint's unfinished issues and, when a later open sprint exists, offers two choices (move them to `Sprint 3`, the default, or `No sprint`); with no later sprint it says they will have no sprint and offers no choice. Close is disabled, with a title, on a sprint that has not started. After the confirmation, the sprint reads `Closing` until the rollover finishes.
 - **New sprint defaults** come from `defaultSprintDates`: the day after the last open sprint ends, or today, for 14 days.
@@ -79,10 +86,12 @@ A **sprint** is a time box of one team: an optional name, a start date and an en
 - **`sprints` is a team-scope synced table, read by an agent and written only by a lead or an admin.** `rule` mode with `canWriteSprint`; `issues` gains the `by_ws_sprint` index. _Reopen when:_ sprints need a workspace scope.
 - **A team's zone has a setter and no screen.** `teams.timezone` has existed since Layer 2 and nothing wrote it; the Sprints screen only shows the zone. _Reopen when:_ a team asks to change its zone in the UI.
 - **The Sprints screen is replica-driven and its writes are not.** The list, the counts and the next sprint come from the replica so the screen opens offline and updates live; every write is a direct mutation for the numbering and overlap reason above. _Reopen when:_ teams plan sprints offline.
-- **The sidebar Sprints row is opt-in (`options.sprints`).** A shared builder serves other screens that have no Sprints route, so each app turns the row on. _Reopen when:_ every app has the screen.
+- **The Sprints row of the Issues panel is on by default (`buildAreaPanel` `sprints`).** Both apps have the screen, so the opt-in that guarded a shared builder is gone. _Reopen when:_ a screen builds the panel without a Sprints route.
 - **A private draft may set `sprintId` on an existing issue, but cannot create a sprint.** A sprint is a governed, numbered row, not draft content. _Reopen when:_ a draft needs to plan a whole sprint.
 - **The Sprint row in the peek is hidden while the team has no sprint and the issue is in none.** A property with no choice is noise. _Reopen when:_ teams want a prompt to create their first sprint from the peek.
-- **Sprint bands on the month calendar are not built here.** The calendar is its own layer. _Reopen when:_ the calendar ships ([NIW2-1003](https://linear.app/niway/issue/NIW2-1003/rumik-sprint-bands-on-the-month-calendar)).
+- **The Calendar is its own rail area and it is replica-driven: one lane per team the member belongs to, sprints as bars on shared dates, "No sprints planned" for a team with none (teams have no sprints-off flag).** Sprints are a team-scope synced table, so the replica already holds every lane and the screen works offline. _Rejected:_ a server query across teams; merging it with the due-date month calendar, which stays a layout of issue lists. _Reopen when:_ the Calendar needs events that are not sprints ([sprint bands on the month calendar](https://linear.app/niway/issue/NIW2-1003/rumik-sprint-bands-on-the-month-calendar) stay a separate follow-up).
+- **The user-facing word is Issue and Sprint; there is no "Cycle".** Code, docs and shipped screens say `issue` and `sprint`. _Rejected:_ renaming to Cycle. _Reopen when:_ the owner prefers Cycle.
+- **Start next now appears only after the close finished (`closedAt` set), and a manual close ends the sprint today.** Dates are inclusive and closed sprints count for overlap, so a same-day handoff needs the closed sprint to end the day before and the next sprint to start on the first free day (`startNextSprintOn`). _Rejected:_ exclusive end dates; excluding closed sprints from the overlap check. _Reopen when:_ teams want back-to-back sprints that share a day.
 
 ## Gotchas
 

@@ -26,7 +26,7 @@ beforeEach(() => {
 });
 
 type Shell = Awaited<ReturnType<typeof renderShell>>;
-type Area = "home" | "issues" | "docs" | "notes" | "settings";
+type Area = "home" | "issues" | "docs" | "notes" | "calendar" | "settings";
 
 const issues = (teamId = "t1", peekIssueId: string | null = null): DesktopLocation => ({
   kind: "team-issues",
@@ -45,7 +45,7 @@ const activeLocation = (shell: Shell) => shell.tabs().active!.location;
 const tabCount = (shell: Shell) => shell.tabs().state!.tabs.length;
 /** The area the rail marks, read from the DOM, as a member sees it. */
 const markedArea = () =>
-  (["home", "issues", "docs", "notes", "settings"] as const).filter(
+  (["home", "issues", "docs", "notes", "calendar", "settings"] as const).filter(
     (area) => screen.getByTestId(`rail-${area}`).getAttribute("aria-current") === "page",
   );
 const open = async (options: Parameters<typeof renderShell>[0] = {}) => {
@@ -75,6 +75,7 @@ describe("the rail and panel sit inside the window chrome (AC6)", () => {
     ["a team's sprints", { kind: "sprints", teamId: "t1" }, "issues"],
     ["Docs", DOCS, "docs"],
     ["Notes", NOTES, "notes"],
+    ["the Calendar", { kind: "calendar" }, "calendar"],
     ["Settings", { kind: "settings" }, "settings"],
     ["the Workspace page", { kind: "workspace" }, "settings"],
   ])("marks the area of a tab showing %s", async (_name, location, area) => {
@@ -97,12 +98,12 @@ describe("the rail and panel sit inside the window chrome (AC6)", () => {
     await waitFor(() => expect(markedArea()).toEqual(["issues"]));
   });
 
-  it("marks no rail area for a Calendar tab, and keeps the shell on screen", async () => {
+  it("shows the Calendar screen in a Calendar tab, under the Calendar rail button", async () => {
     const shell = await open();
     await send(shell, { type: "new-tab", location: { kind: "calendar" }, id: "cal" });
 
-    expect(await screen.findByText("The Calendar is not available yet.")).toBeInTheDocument();
-    expect(markedArea()).toEqual([]);
+    expect(await screen.findByRole("heading", { level: 1, name: "Calendar" })).toBeInTheDocument();
+    await waitFor(() => expect(markedArea()).toEqual(["calendar"]));
     expect(screen.getByRole("navigation", { name: "Areas" })).toBeInTheDocument();
   });
 });
@@ -269,6 +270,7 @@ describe("the G area chords", () => {
     ["gh", "home"],
     ["gd", "docs"],
     ["gn", "notes"],
+    ["gc", "calendar"],
     ["gs", "settings"],
   ])("%s goes to %s", async (keys, area) => {
     const user = userEvent.setup();

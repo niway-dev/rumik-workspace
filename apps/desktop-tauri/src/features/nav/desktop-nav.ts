@@ -9,11 +9,14 @@ import type { DesktopLocation } from "@/features/tabs/desktop-location";
  * a tab switch, Back and Forward and a restored session cannot disagree with the rail.
  */
 
-/**
- * The areas the desktop rail lists. Calendar joins with its screen (the `calendar` location kind
- * already persists and restores, so a tab saved with it never breaks).
- */
-export const DESKTOP_RAIL_AREAS: readonly AreaId[] = ["home", "issues", "docs", "notes"];
+/** The areas the desktop rail lists. */
+export const DESKTOP_RAIL_AREAS: readonly AreaId[] = [
+  "home",
+  "issues",
+  "docs",
+  "notes",
+  "calendar",
+];
 
 /** The area a location is in. A kind the matrix has no row for reads as Home, never blank. */
 export function areaOfLocation(location: DesktopLocation | null): AreaId {
@@ -40,7 +43,7 @@ export function teamIdOf(location: DesktopLocation | null): string | null {
 /**
  * Where a rail area (or its `G` chord) goes: the place the old sidebar's row went. Issues keeps the
  * team on screen, else the first team (the layout carries over from a team screen); `null` for an
- * area with no destination yet (Issues with no team, Calendar).
+ * area with no destination yet (Issues with no team).
  */
 export function areaPlace(area: AreaId, context: AreaContext): DesktopLocation | null {
   const { location } = context;
@@ -64,15 +67,19 @@ export function areaPlace(area: AreaId, context: AreaContext): DesktopLocation |
     case "settings":
       return { kind: "settings" };
     case "calendar":
-      return null;
+      return { kind: "calendar" };
   }
 }
 
 /**
  * The place on screen in the panel's app-neutral terms, so the matching row is selected. `null`
- * where no row stands for it (Calendar has no panel rows yet).
+ * where no row stands for it. The Calendar has one place, so its sprint row is the shell's own
+ * selection (`calendarSprintId`): without one, no row is selected.
  */
-export function panelTargetOfLocation(location: DesktopLocation | null): PanelTarget | null {
+export function panelTargetOfLocation(
+  location: DesktopLocation | null,
+  calendarSprintId: string | null = null,
+): PanelTarget | null {
   if (location === null) return null;
   switch (location.kind) {
     case "home":
@@ -101,7 +108,9 @@ export function panelTargetOfLocation(location: DesktopLocation | null): PanelTa
     case "team":
       return { kind: "team", teamId: location.teamId };
     case "calendar":
-      return null;
+      return calendarSprintId === null
+        ? null
+        : { kind: "calendar-sprint", sprintId: calendarSprintId };
   }
 }
 
@@ -199,6 +208,9 @@ export function placeOfPanelTarget(
       const pin = context.pins?.find((entry) => entry.id === target.pinId);
       return pin === undefined ? null : placeOfPin(pin, context);
     }
+    // The Calendar has no location per sprint: the shell selects the sprint after going there.
+    case "calendar-sprint":
+      return { kind: "calendar" };
     case "agents":
     case "general":
     case "members":

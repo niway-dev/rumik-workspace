@@ -99,9 +99,10 @@ describe("areaPlace (a rail click and its G chord)", () => {
     ).toMatchObject({ layout: "board", peekIssueId: null });
   });
 
-  it("has no Issues place for a member with no team, and none for Calendar yet", () => {
+  it("has no Issues place for a member with no team, and opens Calendar with or without one", () => {
     expect(areaPlace("issues", { location: null, teamIds: [] })).toBeNull();
-    expect(areaPlace("calendar", { location: null, teamIds })).toBeNull();
+    expect(areaPlace("calendar", { location: null, teamIds })).toEqual({ kind: "calendar" });
+    expect(areaPlace("calendar", { location: null, teamIds: [] })).toEqual({ kind: "calendar" });
   });
 });
 
@@ -139,9 +140,15 @@ describe("panelTargetOfLocation (the row a tab lights up)", () => {
     });
   });
 
-  it("lights nothing for no tab or for Calendar, which has no rows yet", () => {
+  it("lights nothing for no tab, and for the Calendar only the sprint the shell selected", () => {
     expect(panelTargetOfLocation(null)).toBeNull();
     expect(panelTargetOfLocation({ kind: "calendar" })).toBeNull();
+    expect(panelTargetOfLocation({ kind: "calendar" }, "s1")).toEqual({
+      kind: "calendar-sprint",
+      sprintId: "s1",
+    });
+    // A selection left over from the Calendar lights no row on another screen.
+    expect(panelTargetOfLocation({ kind: "home" }, "s1")).toEqual({ kind: "home" });
   });
 
   it("answers for every kind a tab can hold", () => {
@@ -160,6 +167,12 @@ describe("placeOfPanelTarget (a panel row click)", () => {
       teamId: "t2",
       layout: "board",
       peekIssueId: null,
+    });
+  });
+
+  it("opens the Calendar for a sprint row; the shell selects the sprint", () => {
+    expect(placeOfPanelTarget({ kind: "calendar-sprint", sprintId: "s1" }, context)).toEqual({
+      kind: "calendar",
     });
   });
 

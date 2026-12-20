@@ -28,7 +28,7 @@ const onDesktop = (binding: Binding, extra: Partial<BindingRow> = {}): BindingRo
  *
  * The order is the order of the command menu's list. Changing a key is a change here, never in a
  * screen. The navigation work added the `G` area chords and the New menu key (see
- * `docs/specs/2026-12-19-navigation-rail-panel-design.md`).
+ * `docs/features/web-ui-and-tokens.md`).
  *
  * Out of the table on purpose: the OS-global quick-note shortcuts (`src-tauri/src/shortcuts.rs`)
  * are owned by notes and registered with the operating system, not with a page.
