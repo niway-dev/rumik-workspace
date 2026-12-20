@@ -37,6 +37,13 @@ describe("sign-in form after a failed Google sign-in", () => {
     expect(alert).toHaveTextContent(/forgot password/i);
   });
 
+  it("explains an invite-only refusal after a Google sign-up without an invitation", () => {
+    render(<SignInForm oauthError="signup_waitlist_only" />);
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent(/invite-only/i);
+    expect(alert).toHaveTextContent(/invitation/i);
+  });
+
   it("shows nothing when the page was not reached through a failed Google sign-in", () => {
     render(<SignInForm />);
     expect(screen.queryByRole("alert")).toBeNull();

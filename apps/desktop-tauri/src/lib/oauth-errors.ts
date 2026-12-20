@@ -18,6 +18,11 @@ export function oauthErrorNotice(code: string): OAuthNotice {
         title: "This email already has an account",
         body: "It was created with a password and isn't linked to Google. Sign in with that password, or use “Forgot password?” on the web to set a new one.",
       };
+    case "signup_waitlist_only":
+      return {
+        title: "Sign-up is invite-only right now",
+        body: "This Google account has no invitation yet. Use the email your invitation was sent to, or ask for access.",
+      };
     case "access_denied":
       return {
         title: "Google sign-in was cancelled",
@@ -56,6 +61,9 @@ export function signInErrorMessage(error: {
   const code = typeof error.code === "string" ? error.code.toUpperCase() : "";
   if (code === "INVALID_EMAIL_OR_PASSWORD") return "Wrong email or password.";
   if (code === "EMAIL_NOT_VERIFIED") return "Verify your email first. We sent you a link.";
+  if (code === "SIGNUP_WAITLIST_ONLY") {
+    return "Sign-up is invite-only right now. Use the email your invitation was sent to, or ask for access.";
+  }
   if (error.status === 429) return "Too many attempts. Wait a minute and try again.";
   if (typeof error.status === "number" && error.status >= 500) {
     return "The server had a problem. Try again in a moment.";

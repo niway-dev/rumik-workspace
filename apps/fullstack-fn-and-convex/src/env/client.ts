@@ -5,4 +5,5 @@ import { ENV } from "../env.generated";
 export const env = {
   VITE_CONVEX_URL: ENV.VITE_CONVEX_URL,
   VITE_CONVEX_SITE_URL: ENV.VITE_CONVEX_SITE_URL,
+  VITE_WAITLIST_URL: ENV.VITE_WAITLIST_URL,
 };

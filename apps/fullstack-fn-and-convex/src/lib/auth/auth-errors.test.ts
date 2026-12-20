@@ -10,6 +10,17 @@ describe("authErrorMessage", () => {
     expect(authErrorMessage({ code: "INVALID_TOKEN" })).toMatch(/invalid or has expired/i);
   });
 
+  it("explains an invite-only refusal without naming any account", () => {
+    const message = authErrorMessage({
+      status: 422,
+      code: "SIGNUP_WAITLIST_ONLY",
+      message: "Sign-up on this instance is currently invite-only.",
+    });
+    expect(message).toMatch(/invite-only/i);
+    expect(message).toMatch(/invitation/i);
+    expect(authErrorMessage({ code: "signup_waitlist_only" })).toBe(message);
+  });
+
   it("explains a rate limit, a server fault and a lost connection", () => {
     expect(authErrorMessage({ status: 429, message: "Too many requests" })).toMatch(
       /too many attempts/i,
@@ -41,6 +52,14 @@ describe("parseOAuthErrorCode", () => {
 });
 
 describe("oauthErrorNotice", () => {
+  it("tells a Google sign-up without an invitation that sign-up is invite-only", () => {
+    const code = parseOAuthErrorCode("SIGNUP_WAITLIST_ONLY");
+    expect(code).toBe("signup_waitlist_only");
+    const notice = oauthErrorNotice(code!);
+    expect(notice.title).toMatch(/invite-only/i);
+    expect(notice.body).toMatch(/invitation/i);
+  });
+
   it("tells an unlinked account how to recover without naming the password owner", () => {
     const notice = oauthErrorNotice("account_not_linked");
     expect(notice.title).toMatch(/already has an account/i);

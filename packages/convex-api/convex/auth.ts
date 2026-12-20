@@ -179,9 +179,13 @@ export const getCurrentUser = query({
 
 /**
  * Public and unguarded: the login and signup screens read it while signed out, to show "Continue
- * with Google" only on a deployment that can complete it. Booleans only, never a credential.
+ * with Google" only on a deployment that can complete it, and the invite-only notice only where
+ * `SIGNUP_INVITE_ONLY` is on. Booleans only, never a credential or an allowlist entry.
  */
 export const getAuthProviders = query({
   args: {},
-  handler: () => ({ google: isGoogleOAuthEnabled(process.env) }),
+  handler: () => ({
+    google: isGoogleOAuthEnabled(process.env),
+    inviteOnly: isSignupInviteOnly(process.env),
+  }),
 });
