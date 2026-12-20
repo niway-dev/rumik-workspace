@@ -15,7 +15,7 @@ import { useWindowChrome } from "./window-chrome";
 
 /** What the shell does for the shortcuts that are not about tabs. */
 export type ShellShortcutActions = {
-  openNewIssue: () => void;
+  openNewMenu: () => void;
   toggleCommandMenu: () => void;
 };
 
@@ -98,8 +98,8 @@ function perform(shortcut: Shortcut, context: Context) {
     case "settings":
       dispatch({ type: "go", location: { kind: "settings" }, id: createTabId() });
       return;
-    case "new-issue":
-      actions?.openNewIssue();
+    case "new-menu":
+      actions?.openNewMenu();
       return;
     case "command-menu":
       actions?.toggleCommandMenu();

@@ -27,8 +27,8 @@ const onDesktop = (binding: Binding, extra: Partial<BindingRow> = {}): BindingRo
  * the tests read this one table; the screens still own what a key does.
  *
  * The order is the order of the command menu's list. Changing a key is a change here, never in a
- * screen. The navigation work added the `G` area chords (web in layer 2, desktop in layer 3) and
- * replaces the New issue keys in layer 4 (see `docs/specs/2026-12-19-navigation-rail-panel-design.md`).
+ * screen. The navigation work added the `G` area chords and the New menu key (see
+ * `docs/specs/2026-12-19-navigation-rail-panel-design.md`).
  *
  * Out of the table on purpose: the OS-global quick-note shortcuts (`src-tauri/src/shortcuts.rs`)
  * are owned by notes and registered with the operating system, not with a page.
@@ -42,21 +42,17 @@ export const SHORTCUTS = defineShortcuts([
     rows: [everywhere(key("k", MOD))],
   },
   {
-    id: "new-issue-chord",
-    label: "New issue",
-    menu: DESKTOP,
-    rows: [onDesktop(key("n", MOD))],
-  },
-  {
-    id: "create",
-    label: "New issue",
+    // The rail's New button. A deliberate replacement: the web `C` and the desktop `⌘N` used to
+    // create an issue (the web `C` a doc or a note on those screens); the desktop `C` is gone.
+    id: "new-menu",
+    label: "New menu",
     labels: {
-      web: "New issue (on docs: New doc)",
-      desktop: "New issue (outside fields; on docs: New doc)",
+      web: "New (Issue, Doc)",
+      desktop: "New (Issue, Doc, Note, Record a meeting)",
     },
     menu: ["web", "desktop"],
-    lesson: "Create an issue",
-    rows: [everywhere(key("c"))],
+    lesson: "Open the New menu",
+    rows: [{ apps: WEB, binding: key("c") }, onDesktop(key("n", MOD))],
   },
   {
     id: "search-issues",

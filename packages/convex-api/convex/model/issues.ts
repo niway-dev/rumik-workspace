@@ -177,6 +177,24 @@ async function validateSprintId(ctx: ReadCtx, access: Access, teamId: string, id
   }
 }
 
+/** The sprint a new issue starts in; a no-longer-open sprint of the team is dropped (docs/features/sprints.md). */
+async function sprintForCreate(
+  ctx: ReadCtx,
+  access: Access,
+  teamId: string,
+  id: string,
+): Promise<string | undefined> {
+  let sprint: Doc<"sprints">;
+  try {
+    sprint = await loadSprint(ctx, access, id);
+  } catch {
+    throw appError("VALIDATION", "The sprint does not exist", { field: "sprintId" });
+  }
+  if (sprint.teamId === teamId && !isOpenSprint(sprint)) return undefined;
+  await validateSprintId(ctx, access, teamId, id);
+  return id;
+}
+
 async function validateStatusId(ctx: ReadCtx, access: Access, teamId: string, id: string) {
   let status: Doc<"statuses">;
   try {
@@ -250,6 +268,8 @@ export type IssueCreateInput = {
   labelIds?: string[];
   assigneeMemberId?: string;
   projectId?: string;
+  /** An open sprint of the team: the issue is born in it (the New menu prefills the current one). */
+  sprintId?: string;
   parentIssueId?: string;
   estimate?: number;
   startDate?: string;
@@ -302,6 +322,10 @@ export async function applyIssueCreate(
     await validateAssignee(ctx, access, team.id, input.assigneeMemberId);
   }
   if (input.projectId !== undefined) await validateProjectId(ctx, access, team.id, input.projectId);
+  const sprintId =
+    input.sprintId === undefined
+      ? undefined
+      : await sprintForCreate(ctx, access, team.id, input.sprintId);
   if (input.startDate !== undefined) validateDate(input.startDate, "startDate");
   if (input.dueDate !== undefined) validateDate(input.dueDate, "dueDate");
   validateDateOrder(input.startDate, input.dueDate, "startDate", "dueDate");
@@ -347,6 +371,7 @@ export async function applyIssueCreate(
     sortKey,
     ...(input.assigneeMemberId === undefined ? {} : { assigneeMemberId: input.assigneeMemberId }),
     ...(input.projectId === undefined ? {} : { projectId: input.projectId }),
+    ...(sprintId === undefined ? {} : { sprintId }),
     ...(input.parentIssueId === undefined ? {} : { parentIssueId: input.parentIssueId }),
     ...(input.estimate === undefined ? {} : { estimate: input.estimate }),
     ...(input.startDate === undefined ? {} : { startDate: input.startDate }),

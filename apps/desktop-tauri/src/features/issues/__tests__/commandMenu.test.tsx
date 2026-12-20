@@ -1,9 +1,12 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
-import { headerNewIssueButton, panelOf, railButton, renderShell } from "./harness";
+import { beforeEach, describe, expect, it } from "vitest";
+import { chooseNew, headerNewIssueButton, panelOf, railButton, renderShell } from "./harness";
 
 // jsdom reports no platform, so the shortcuts read as the non-macOS (Ctrl) ones.
+// The tab state persists: a test that moves the tab must not leak it into the next.
+beforeEach(() => localStorage.clear());
+
 describe("the command menu and the new issue shortcuts (desktop)", () => {
   it("opens the command menu with Ctrl+K and closes it with the same chord", async () => {
     const user = userEvent.setup();
@@ -21,22 +24,28 @@ describe("the command menu and the new issue shortcuts (desktop)", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
-  it("opens the New issue dialog with Ctrl+N, and the compose button does the same", async () => {
+  it("opens the New menu with Ctrl+N and its Issue entry opens the composer", async () => {
     const user = userEvent.setup();
     await renderShell();
     await screen.findByRole("button", { name: "Fix login redirect" });
 
+    // Ctrl+N opens the menu, with Issue, Doc, Note and Record a meeting on the desktop.
     await user.keyboard("{Control>}n{/Control}");
+    for (const item of ["issue", "doc", "note", "record"]) {
+      expect(await screen.findByTestId(`new-${item}`)).toBeVisible();
+    }
+    expect(screen.queryByRole("dialog", { name: /New issue/ })).not.toBeInTheDocument();
+    await user.click(screen.getByTestId("new-issue"));
     expect(await screen.findByRole("dialog", { name: /New issue/ })).toBeVisible();
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 
-    // The rail's New button opens the same compose flow until the New menu arrives.
-    await user.click(screen.getByTestId("rail-new"));
+    // The rail's New button opens the same menu.
+    await chooseNew(user, "issue");
     expect(await screen.findByRole("dialog", { name: /New issue/ })).toBeVisible();
   });
 
-  it("opens the New issue dialog with C from a screen that is not a team's issues", async () => {
+  it("creates the issue from New on a screen that is not a team's issues, and C creates nothing", async () => {
     const user = userEvent.setup();
     await renderShell();
     await screen.findByRole("button", { name: "Fix login redirect" });
@@ -46,8 +55,43 @@ describe("the command menu and the new issue shortcuts (desktop)", () => {
       expect(screen.queryByRole("button", { name: "Fix login redirect" })).not.toBeInTheDocument(),
     );
 
+    // `C` no longer creates anywhere on the desktop: it is not a shortcut at all.
     await user.keyboard("c");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("new-issue")).not.toBeInTheDocument();
+
+    // Two teams and none on screen: the Issue entry asks which team, then opens that team's composer.
+    await user.click(screen.getByTestId("rail-new"));
+    const issue = await screen.findByTestId("new-issue");
+    issue.focus();
+    await user.keyboard("{ArrowRight}");
+    expect(await screen.findByTestId("new-issue-team-t1")).toBeVisible();
+    expect(screen.getByTestId("new-issue-team-t2")).toBeVisible();
+    await user.keyboard("{Enter}");
     expect(await screen.findByRole("dialog", { name: /New issue/ })).toBeVisible();
+  });
+
+  it("creates in the team of a team screen that is not its issues, without asking which team", async () => {
+    const user = userEvent.setup();
+    const shell = await renderShell();
+    await screen.findByRole("button", { name: "Fix login redirect" });
+    act(() =>
+      shell.tabs().dispatch({
+        type: "go",
+        id: "docs-ops",
+        location: { kind: "docs", docId: null, tab: "editor", teamId: "t2" },
+      }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Fix login redirect" })).not.toBeInTheDocument(),
+    );
+
+    // Two teams, but the screen names one: the Issue entry is a plain item, not a team choice.
+    await user.click(screen.getByTestId("rail-new"));
+    await user.click(await screen.findByTestId("new-issue"));
+    const dialog = await screen.findByRole("dialog", { name: /New issue/ });
+    expect(within(dialog).getByText("OPS")).toBeVisible();
+    expect(screen.queryByTestId("new-issue-team-t1")).not.toBeInTheDocument();
   });
 
   it("does not open the command menu over another dialog", async () => {

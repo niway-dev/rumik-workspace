@@ -68,6 +68,12 @@ export type {
 } from "./components/rumik/workspace-nav";
 export { SidebarResizeHandle } from "./components/rumik/sidebar-resize-handle";
 export { PanelResizeHandle } from "./components/rumik/panel-resize-handle";
+export {
+  NewMenu,
+  NEW_MENU_COPY,
+  type NewMenuCopy,
+  type NewMenuProps,
+} from "./components/rumik/new-menu";
 export { Rail, RAIL_WIDTH, type AreaResolver, type RailProps } from "./components/rumik/rail";
 export { AreaPanel, type AreaPanelProps, type PanelResolver } from "./components/rumik/area-panel";
 export { NavShell, type NavShellProps } from "./components/rumik/nav-shell";
@@ -159,7 +165,8 @@ export type {
 export {
   CommandRegistryProvider,
   createCommandRegistry,
-  isNewIssueKey,
+  isNewMenuKey,
+  PENDING_MS,
   useCommandHandler,
   useCommandRegistry,
 } from "./components/rumik/command-registry";
@@ -196,6 +203,7 @@ export type {
   NewIssueLabel,
   NewIssueMember,
   NewIssueProject,
+  NewIssueSprint,
   NewIssueStatus,
   NewIssueValues,
 } from "./components/rumik/new-issue-dialog";

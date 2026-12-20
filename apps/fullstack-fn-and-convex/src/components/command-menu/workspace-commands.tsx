@@ -6,8 +6,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   CommandMenu,
   currentOs,
-  isNewIssueKey,
+  isNewMenuKey,
   menuShortcuts,
+  PENDING_MS,
   useCommandRegistry,
   type MenuShortcut,
 } from "@rumik/web-ui";
@@ -30,25 +31,69 @@ export function teamKeyOfPath(pathname: string, slug: string): string | undefine
  * Opens the New issue modal: the team issues screen handles the request when it is mounted;
  * otherwise this goes to the issues of the team in the URL, or the first team the member is in,
  * and the request runs once that screen mounts (or enables its handler, when it is already on
- * screen but still loading). With no team to go to, nothing is queued.
+ * screen but still loading). With no team to go to, nothing is queued. The New menu passes the
+ * key of the team it resolved (the one on screen, the member's only team, or the one picked).
  */
-export function useOpenNewIssue(slug: string, workspaceId: string): () => void {
+export function useOpenNewIssue(slug: string, workspaceId: string): (teamKey?: string) => void {
   const registry = useCommandRegistry();
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const { data: teams } = useQuery(convexQuery(api.teams.listTeams, { workspaceId }));
+  // A team other than the one on screen: the request waits until the URL is on that team, so the
+  // issues screen of the team being left never answers it.
+  const [waitingFor, setWaitingFor] = useState<string | null>(null);
+  useEffect(() => {
+    if (waitingFor === null || teamKeyOfPath(pathname, slug) !== waitingFor) return;
+    setWaitingFor(null);
+    registry?.request("new-issue", { wait: true });
+  }, [waitingFor, pathname, slug, registry]);
+  useEffect(() => {
+    if (waitingFor === null) return;
+    const timer = setTimeout(() => setWaitingFor(null), PENDING_MS);
+    return () => clearTimeout(timer);
+  }, [waitingFor]);
+  return useCallback(
+    (chosenTeamKey?: string) => {
+      const onScreen = teamKeyOfPath(pathname, slug);
+      const teamKey = chosenTeamKey ?? onScreen ?? teams?.find((team) => team.isMember)?.key;
+      const elsewhere = chosenTeamKey !== undefined && chosenTeamKey !== onScreen;
+      if (!elsewhere && registry?.request("new-issue", { wait: teamKey !== undefined }) === true) {
+        return;
+      }
+      if (teamKey === undefined || teamKey === "") return;
+      // Already there: navigating again would only reset the layout to the board.
+      if (
+        !elsewhere &&
+        pathname.startsWith(`/w/${slug}/team/${encodeURIComponent(teamKey)}/issues`)
+      ) {
+        return;
+      }
+      if (elsewhere) setWaitingFor(chosenTeamKey);
+      void navigate({
+        to: "/w/$slug/team/$teamKey/issues",
+        params: { slug, teamKey },
+        search: { layout: "board", peek: undefined },
+      });
+    },
+    [registry, pathname, slug, teams, navigate],
+  );
+}
+
+/**
+ * Opens the New doc flow: the docs explorer handles the request when it is mounted; elsewhere
+ * this goes to the docs, where the explorer takes the request as soon as it mounts.
+ */
+export function useCreateDoc(slug: string): () => void {
+  const registry = useCommandRegistry();
+  const navigate = useNavigate();
   return useCallback(() => {
-    const teamKey = teamKeyOfPath(pathname, slug) ?? teams?.find((team) => team.isMember)?.key;
-    if (registry?.request("new-issue", { wait: teamKey !== undefined }) === true) return;
-    if (teamKey === undefined) return;
-    // Already there: navigating again would only reset the layout to the board.
-    if (pathname.startsWith(`/w/${slug}/team/${encodeURIComponent(teamKey)}/issues`)) return;
+    if (registry?.request("new-doc") === true) return;
     void navigate({
-      to: "/w/$slug/team/$teamKey/issues",
-      params: { slug, teamKey },
-      search: { layout: "board", peek: undefined },
+      to: "/w/$slug/docs",
+      params: { slug },
+      search: { doc: undefined, tab: "editor" },
     });
-  }, [registry, pathname, slug, teams, navigate]);
+  }, [registry, navigate, slug]);
 }
 
 /** True while a dialog other than the command menu is open: Cmd/Ctrl+K then does nothing. */
@@ -61,17 +106,20 @@ function otherDialogOpen(): boolean {
 }
 
 /**
- * The workspace's Cmd/Ctrl+K menu and the `C` key, one listener for the whole app (the docs
- * screens have none). The team issues screen claims `C` first with its own handler.
+ * The workspace's Cmd/Ctrl+K menu and the `C` key (the New menu), one listener for the whole app.
+ * No screen claims `C`: the rail's New menu is the one place that creates.
  */
 export function WorkspaceCommandMenu({
   slug,
   workspaceId,
   open: controlledOpen,
   onOpenChange,
+  onNewMenu,
 }: {
   slug: string;
   workspaceId: string;
+  /** `C` opens the rail's New menu. */
+  onNewMenu: () => void;
   /** Controlled by the shell, so the rail's Search button opens the same menu. */
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
@@ -89,18 +137,15 @@ export function WorkspaceCommandMenu({
   const registry = useCommandRegistry();
   const navigate = useNavigate();
   const openNewIssue = useOpenNewIssue(slug, workspaceId);
+  const createDoc = useCreateDoc(slug);
 
-  const openNewIssueRef = useRef(openNewIssue);
-  openNewIssueRef.current = openNewIssue;
-  const registryRef = useRef(registry);
-  registryRef.current = registry;
+  const onNewMenuRef = useRef(onNewMenu);
+  onNewMenuRef.current = onNewMenu;
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (isNewIssueKey(event)) {
+      if (isNewMenuKey(event)) {
         event.preventDefault();
-        // On a docs screen `C` means New doc: the explorer registered a handler for it.
-        if (registryRef.current?.request("new-doc", { wait: false }) === true) return;
-        openNewIssueRef.current();
+        onNewMenuRef.current();
         return;
       }
       if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
@@ -122,17 +167,6 @@ export function WorkspaceCommandMenu({
     });
   };
 
-  // Off the docs screens nothing handles `new-doc`: go to the docs, where the explorer takes the
-  // request as soon as it mounts.
-  const createDoc = () => {
-    if (registry?.request("new-doc") === true) return;
-    void navigate({
-      to: "/w/$slug/docs",
-      params: { slug },
-      search: { doc: undefined, tab: "editor" },
-    });
-  };
-
   return (
     <CommandMenu
       open={open}
@@ -143,8 +177,7 @@ export function WorkspaceCommandMenu({
           id: "new-issue",
           label: "Create new issue",
           icon: <SquarePen size={14} />,
-          keys: ["C"],
-          run: openNewIssue,
+          run: () => openNewIssue(),
         },
         {
           id: "new-doc",

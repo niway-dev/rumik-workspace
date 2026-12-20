@@ -5,8 +5,6 @@ import { HomeView, type HomeCopy, type HomeViewIssue, type HomeViewProps } from 
 const COPY: HomeCopy = {
   welcomeBack: "Welcome back",
   quickActions: "Quick actions",
-  newIssue: "New issue",
-  newDoc: "New doc",
   search: "Search",
   assignedTitle: "Assigned to me",
   recentTitle: "Recently updated in my teams",
@@ -17,8 +15,8 @@ const COPY: HomeCopy = {
   agents: "Agents",
   docs: "Docs",
   browseTeams: "Browse all teams",
-  assignedEmpty: "Nothing assigned to you. Press {key} to file an issue.",
-  recentEmpty: "Nothing has changed yet. Press {key} to file the first issue.",
+  assignedEmpty: "Nothing assigned to you. Press {key} to open New and file an issue.",
+  recentEmpty: "Nothing has changed yet. Press {key} to open New and file the first issue.",
   teamsEmpty: "You are not in a team yet.",
   draftKey: "DRAFT",
   untitledDoc: "Untitled",
@@ -57,10 +55,8 @@ const base = (extra: Partial<HomeViewProps> = {}): HomeViewProps => ({
   docs: [],
   teams: [],
   copy: COPY,
-  keys: { newIssue: ["C"], search: ["Ctrl", "K"] },
+  keys: { newMenu: ["C"], search: ["Ctrl", "K"] },
   runUrlMode: "text",
-  onNewIssue: vi.fn(),
-  onNewDoc: vi.fn(),
   onSearch: vi.fn(),
   onOpenIssue: vi.fn(),
   onOpenDoc: vi.fn(),
@@ -111,11 +107,8 @@ describe("HomeView", () => {
     expect(props.onOpenTeam).toHaveBeenCalledWith("WEB");
     expect(screen.getByText("3 open")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /^New issue/ }));
-    fireEvent.click(screen.getByRole("button", { name: /^New doc/ }));
+    expect(screen.queryByRole("button", { name: /^New (issue|doc)/ })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /^Search/ }));
-    expect(props.onNewIssue).toHaveBeenCalledTimes(1);
-    expect(props.onNewDoc).toHaveBeenCalledTimes(1);
     expect(props.onSearch).toHaveBeenCalledTimes(1);
   });
 

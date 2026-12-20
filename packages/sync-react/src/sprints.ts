@@ -123,6 +123,14 @@ export function toSprintItems(
   );
 }
 
+/**
+ * The team's current sprint: the open one whose dates include today (`active`). The New menu starts
+ * an issue in it. None when the team has no sprint running; an upcoming or ended one is not current.
+ */
+export function currentSprint(sprints: readonly SprintItem[]): SprintItem | undefined {
+  return sprints.find((sprint) => sprint.open && sprint.state === "active");
+}
+
 /** The zone sprints end in: the team's, else the workspace's, else `UTC`. */
 function useSprintZone(teamId: string): string {
   const teams = useReplicaRows("teams");

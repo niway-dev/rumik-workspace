@@ -21,8 +21,6 @@ const MOD_KEY = () => (isMac() ? "⌘" : "Ctrl");
 
 /** What the desktop does when Home asks to open something; the shell maps each to a tab. */
 export type DesktopHomeActions = {
-  newIssue(): void;
-  newDoc(): void;
   search(): void;
   /** Opens a team's issues, with the issue's peek open when `issueId` is given. */
   openTeam(teamId: string, issueId?: string): void;
@@ -55,8 +53,6 @@ export function DesktopHomeScreen({
     () => ({
       welcomeBack: t("welcomeBack"),
       quickActions: t("quickActions"),
-      newIssue: t("newIssue"),
-      newDoc: t("newDoc"),
       search: t("search"),
       assignedTitle: t("assignedTitle"),
       recentTitle: t("recentTitle"),
@@ -144,12 +140,10 @@ export function DesktopHomeScreen({
       docs={ready?.docs ?? []}
       teams={ready?.teams ?? []}
       copy={copy}
-      keys={{ newIssue: ["C"], search: [MOD_KEY(), "K"] }}
+      keys={{ newMenu: [MOD_KEY(), "N"], search: [MOD_KEY(), "K"] }}
       // The desktop never follows an agent-supplied URL in the webview: it shows the text.
       runUrlMode="text"
       links={links}
-      onNewIssue={actions.newIssue}
-      onNewDoc={actions.newDoc}
       onSearch={actions.search}
       onOpenIssue={openIssue}
       onOpenDoc={openDoc}

@@ -83,7 +83,7 @@ The progress is `memberPrefs.gettingStarted` (`@rumik/domain/onboarding` holds t
 
 ## Home (`/w/$slug`)
 
-The workspace Home is a "My work" dashboard, read entirely from the local replica (`useHome` in `packages/sync-react/src/home.ts`); it adds no Convex query and no server index. Top to bottom: a greeting with a one-line summary, the quick actions (New issue `C`, New doc, Search `⌘K`), then two columns.
+The workspace Home is a "My work" dashboard, read entirely from the local replica (`useHome` in `packages/sync-react/src/home.ts`); it adds no Convex query and no server index. Top to bottom: a greeting with a one-line summary, the quick actions (Search `⌘K` only: creating is the rail's New menu, shown in the empty state's hint), then two columns.
 
 - **Assigned to me:** the viewer's open issues across every warm team, grouped by status (started, review, unstarted, backlog), as `IssueRow`s; a row opens the peek. A link goes to My day.
 - **Recently updated in my teams:** the 10 newest issues by `updatedAt`, with the assignee avatar and a relative time.

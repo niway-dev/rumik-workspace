@@ -3,7 +3,6 @@ import { PanelRight, Pencil, Share2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { Button } from "../../ui/button";
-import { Keys } from "../command-menu";
 
 const styles = stylex.create({
   bar: {
@@ -106,8 +105,6 @@ export type DocsHeaderBarProps = {
   publishLabel?: string;
   onPublish?(): void;
   publishDisabled?: boolean;
-  /** `New doc` with its key hint; the docs screens always pass it (the command does the rest). */
-  onNewDoc?(): void;
   inspectorOpen: boolean;
   onToggleInspector(): void;
   /** Rendered next to the Share button: the share popover's panel anchors here. */
@@ -132,7 +129,6 @@ export function DocsHeaderBar({
   publishLabel = "Publish",
   onPublish,
   publishDisabled = false,
-  onNewDoc,
   inspectorOpen,
   onToggleInspector,
   sharePanel,
@@ -180,12 +176,6 @@ export function DocsHeaderBar({
               />
               {sync.label}
             </span>
-          )}
-          {onNewDoc === undefined ? null : (
-            <Button size="sm" onClick={onNewDoc} aria-keyshortcuts="C">
-              New doc
-              <Keys keys={["C"]} />
-            </Button>
           )}
           {onShare === undefined ? null : (
             <Button size="sm" variant="outline" disabled={shareDisabled} onClick={onShare}>

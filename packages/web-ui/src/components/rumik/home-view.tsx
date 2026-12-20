@@ -1,5 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
-import { CircleDot, FileText, Plus, Search } from "lucide-react";
+import { CircleDot, Search } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { Button } from "../ui/button";
@@ -76,8 +76,8 @@ const styles = stylex.create({
   },
 });
 
-/** The quick actions' shortcut caps, such as `["C"]` or `["⌘", "K"]`. */
-export type HomeActionKeys = { newIssue: string[]; search: string[] };
+/** The shortcut caps the screen shows, such as `["C"]` (the New menu) or `["⌘", "K"]`. */
+export type HomeActionKeys = { newMenu: string[]; search: string[] };
 
 /**
  * A link beside a block title or inside an empty state. The app draws it, because only the app
@@ -102,8 +102,6 @@ export type HomeLinks = {
 export type HomeCopy = HomeBlockCopy & {
   welcomeBack: string;
   quickActions: string;
-  newIssue: string;
-  newDoc: string;
   search: string;
   assignedTitle: string;
   recentTitle: string;
@@ -115,7 +113,7 @@ export type HomeCopy = HomeBlockCopy & {
   agents: string;
   docs: string;
   browseTeams: string;
-  /** Empty states. `{key}` marks where the New issue key cap goes. */
+  /** Empty states. `{key}` marks where the New menu key cap goes. */
   assignedEmpty: string;
   recentEmpty: string;
   teamsEmpty: string;
@@ -150,8 +148,6 @@ export type HomeViewProps<
   /** How an agent run's URL shows in a lease chip. */
   runUrlMode: "link" | "text";
   links?: HomeLinks;
-  onNewIssue: () => void;
-  onNewDoc: () => void;
   onSearch: () => void;
   onOpenIssue: (issue: I) => void;
   onOpenDoc: (doc: D) => void;
@@ -205,15 +201,6 @@ export function HomeView<I extends HomeViewIssue, D extends HomeViewDoc>(
         </div>
 
         <div role="group" aria-label={copy.quickActions} {...stylex.props(styles.actions)}>
-          <Button variant="outline" size="sm" onClick={props.onNewIssue}>
-            <Plus size={13} aria-hidden />
-            {copy.newIssue}
-            <ActionKeys keys={props.keys.newIssue} />
-          </Button>
-          <Button variant="outline" size="sm" onClick={props.onNewDoc}>
-            <FileText size={13} aria-hidden />
-            {copy.newDoc}
-          </Button>
           <Button variant="outline" size="sm" onClick={props.onSearch}>
             <Search size={13} aria-hidden />
             {copy.search}
@@ -239,7 +226,7 @@ export function HomeView<I extends HomeViewIssue, D extends HomeViewDoc>(
               >
                 {props.assigned.length === 0 ? (
                   <EmptyBlock icon={<CircleDot size={14} />}>
-                    {withKey(copy.assignedEmpty, props.keys.newIssue)}
+                    {withKey(copy.assignedEmpty, props.keys.newMenu)}
                   </EmptyBlock>
                 ) : (
                   <Panel>
@@ -276,7 +263,7 @@ export function HomeView<I extends HomeViewIssue, D extends HomeViewDoc>(
               <HomeBlock title={copy.recentTitle}>
                 {props.recent.length === 0 ? (
                   <EmptyBlock icon={<CircleDot size={14} />}>
-                    {withKey(copy.recentEmpty, props.keys.newIssue)}
+                    {withKey(copy.recentEmpty, props.keys.newMenu)}
                   </EmptyBlock>
                 ) : (
                   <Panel>

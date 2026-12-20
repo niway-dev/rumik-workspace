@@ -101,8 +101,8 @@ describe("isModalOpen", () => {
   });
 
   it("maps the mod key plus N to a new issue and plus K to the command menu", () => {
-    expect(mac({ key: "n", metaKey: true })).toEqual<Shortcut>({ type: "new-issue" });
-    expect(other({ key: "N", ctrlKey: true })).toEqual<Shortcut>({ type: "new-issue" });
+    expect(mac({ key: "n", metaKey: true })).toEqual<Shortcut>({ type: "new-menu" });
+    expect(other({ key: "N", ctrlKey: true })).toEqual<Shortcut>({ type: "new-menu" });
     expect(mac({ key: "k", metaKey: true })).toEqual<Shortcut>({ type: "command-menu" });
     expect(other({ key: "k", ctrlKey: true })).toEqual<Shortcut>({ type: "command-menu" });
   });

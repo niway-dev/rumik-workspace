@@ -23,7 +23,6 @@ import {
 } from "@rumik/sync-react";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import {
-  Button,
   DescriptionEditorView,
   DropdownMenu,
   DropdownMenuContent,
@@ -282,12 +281,11 @@ export function DesktopNotesScreen({
 
   const list = (
     <nav aria-label={t("listLabel")} {...stylex.props(styles.list, inPanel && styles.listInPanel)}>
-      <div {...stylex.props(styles.listHead)}>
-        {inPanel ? <span /> : <h2 {...stylex.props(styles.heading)}>{t("title")}</h2>}
-        <Button size="sm" onClick={() => void create()} aria-keyshortcuts="C">
-          {t("newNote")}
-        </Button>
-      </div>
+      {inPanel ? null : (
+        <div {...stylex.props(styles.listHead)}>
+          <h2 {...stylex.props(styles.heading)}>{t("title")}</h2>
+        </div>
+      )}
       <input
         type="search"
         aria-label={t("searchLabel")}

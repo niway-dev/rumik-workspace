@@ -8,7 +8,7 @@ export type Shortcut =
   | { type: "step"; by: 1 | -1 }
   | { type: "history"; by: 1 | -1 }
   | { type: "settings" }
-  | { type: "new-issue" }
+  | { type: "new-menu" }
   | { type: "command-menu" };
 
 /**
@@ -43,7 +43,7 @@ export function shortcutFor(event: KeyboardEvent, mac: boolean): Shortcut | null
   if (shiftKey) return null;
   if (letter === "w") return mac ? null : { type: "close" };
   if (key === ",") return { type: "settings" };
-  if (letter === "n") return { type: "new-issue" };
+  if (letter === "n") return { type: "new-menu" };
   if (letter === "k") return { type: "command-menu" };
   if (key === "[") return { type: "history", by: -1 };
   if (key === "]") return { type: "history", by: 1 };

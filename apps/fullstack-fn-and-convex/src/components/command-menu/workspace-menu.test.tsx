@@ -54,7 +54,10 @@ async function warmStore() {
 }
 
 async function openMenu() {
-  renderInSync(<WorkspaceCommandMenu slug="niway" workspaceId="w1" />, await warmStore());
+  renderInSync(
+    <WorkspaceCommandMenu slug="niway" workspaceId="w1" onNewMenu={vi.fn()} />,
+    await warmStore(),
+  );
   const user = userEvent.setup();
   await user.keyboard("{Control>}k{/Control}");
   await screen.findByRole("combobox", { name: "Command" });
@@ -62,6 +65,24 @@ async function openMenu() {
 }
 
 describe("the workspace command menu", () => {
+  it("opens the New menu on C, and not from a field", async () => {
+    const onNewMenu = vi.fn();
+    renderInSync(
+      <>
+        <input aria-label="Field" />
+        <WorkspaceCommandMenu slug="niway" workspaceId="w1" onNewMenu={onNewMenu} />
+      </>,
+      await warmStore(),
+    );
+    const user = userEvent.setup();
+    await user.click(screen.getByLabelText("Field"));
+    await user.keyboard("c");
+    expect(onNewMenu).not.toHaveBeenCalled();
+    await user.click(document.body);
+    await user.keyboard("c");
+    expect(onNewMenu).toHaveBeenCalledTimes(1);
+  });
+
   it("opens an issue result's peek on Enter", async () => {
     const user = await openMenu();
     await user.keyboard("sync");

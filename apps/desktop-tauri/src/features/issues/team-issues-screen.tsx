@@ -27,6 +27,7 @@ import {
   useScopeReady,
   useSyncEngine,
   useSyncStatus,
+  currentSprint,
   useTeamSprints,
   useTeamViews,
   useWarmScope,
@@ -132,7 +133,6 @@ export type DraftState = {
 
 const styles = stylex.create({
   frame: { display: "flex", flex: "1 1 0", minHeight: 0, minWidth: 0 },
-  hint: { fontFamily: v5.fontMono, fontSize: "11px", marginLeft: "6px", opacity: 0.7 },
   search: { flex: "0 1 180px", minWidth: 0, width: "180px" },
   scroll: { flex: "1 1 0", minHeight: 0, overflowY: "auto" },
   calendarHost: {
@@ -299,7 +299,6 @@ export function TeamIssuesScreen({
   // The listeners live for the screen's life; they read the latest callbacks through these refs.
   const onLayoutChangeRef = useRef(onLayoutChange);
   onLayoutChangeRef.current = onLayoutChange;
-  const openNewIssueRef = useRef<() => void>(() => {});
   // Steps the peek through the listed issues; false when there is no issue to step to.
   const stepPeekRef = useRef<(offset: -1 | 1) => boolean>(() => false);
   useEffect(() => {
@@ -308,10 +307,7 @@ export function TeamIssuesScreen({
       if (isTyping(event.target) || inOverlay(event.target)) return;
       if (event.key === "b" || event.key === "B") onLayoutChangeRef.current("board");
       else if (event.key === "l" || event.key === "L") onLayoutChangeRef.current("list");
-      else if (event.key === "c" || event.key === "C") {
-        event.preventDefault();
-        openNewIssueRef.current();
-      } else if (
+      else if (
         (event.key === "j" || event.key === "J" || event.key === "k" || event.key === "K") &&
         stepPeekRef.current(event.key.toLowerCase() === "j" ? 1 : -1)
       ) {
@@ -524,6 +520,11 @@ export function TeamIssuesScreen({
     () => teamSprints.sprints.map(({ id, label, open }) => ({ id, label, open })),
     [teamSprints.sprints],
   );
+  // The sprint the New issue dialog starts in: the team's active one, when there is one.
+  const newIssueSprint = useMemo(() => {
+    const current = currentSprint(teamSprints.sprints);
+    return current === undefined ? null : { id: current.id, label: current.label };
+  }, [teamSprints.sprints]);
   const peekLabelsShown = withCreated(peekLabels, createdHere.labels, labels ?? []);
 
   const workspaceSlug = typeof workspace?.data.slug === "string" ? workspace.data.slug : null;
@@ -725,7 +726,6 @@ export function TeamIssuesScreen({
     setNewIssueStatusId(statusId ?? null);
     setNewIssue({ open: true, error: null });
   };
-  openNewIssueRef.current = openNewIssue;
   // A ticket a note proposed waits in memory for this team's screen; taking it opens the dialog
   // with the text filled in. Nothing is created until the member presses Create.
   const [notePrefill, setNotePrefill] = useState<TicketPrefill | null>(null);
@@ -794,6 +794,7 @@ export function TeamIssuesScreen({
               ? {}
               : { assigneeMemberId: values.assigneeMemberId }),
             ...(values.projectId === null ? {} : { projectId: values.projectId }),
+            ...(values.sprintId === null ? {} : { sprintId: values.sprintId }),
             ...(values.descriptionJson === null ? {} : { descriptionJson: values.descriptionJson }),
           },
         });
@@ -816,6 +817,7 @@ export function TeamIssuesScreen({
       labelIds: values.labelIds,
       ...(values.assigneeMemberId === null ? {} : { assigneeMemberId: values.assigneeMemberId }),
       ...(values.projectId === null ? {} : { projectId: values.projectId }),
+      ...(values.sprintId === null ? {} : { sprintId: values.sprintId }),
       ...(values.descriptionJson === null ? {} : { descriptionJson: values.descriptionJson }),
     };
     const categories = new Map(teamStatuses.map((status) => [status.id, status.category]));
@@ -1142,7 +1144,6 @@ export function TeamIssuesScreen({
               ) : null}
               <Button size="sm" disabled={!canCreate} onClick={() => openNewIssue()}>
                 New issue
-                <span {...stylex.props(styles.hint)}>C</span>
               </Button>
             </>
           }
@@ -1267,6 +1268,7 @@ export function TeamIssuesScreen({
               },
             })}
         teamName={teamName}
+        {...(newIssueSprint === null ? {} : { sprint: newIssueSprint })}
         {...(typeof team?.data.key === "string" ? { teamKey: team.data.key } : {})}
         statuses={newIssueStatuses}
         initialStatusId={newIssueStatusId ?? initialStatusId}

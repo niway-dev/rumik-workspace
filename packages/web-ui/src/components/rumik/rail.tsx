@@ -12,6 +12,8 @@ import {
 } from "lucide-react";
 import type { MouseEvent, ReactNode } from "react";
 import { areasForApp, AREAS, type AppId, type AreaId } from "../../lib/navigation/areas";
+import { DropdownMenuTrigger } from "../ui/dropdown-menu";
+import { NewMenu, type NewMenuProps } from "./new-menu";
 
 /** The rail's width. It never changes: the panel is what resizes. */
 export const RAIL_WIDTH = 48;
@@ -95,7 +97,11 @@ export type RailProps = {
   areaLabels?: Partial<Record<AreaId, string>>;
   newLabel?: string;
   searchLabel?: string;
-  onNew?: () => void;
+  /**
+   * The New button opens this menu (Issue, Doc, and on the desktop Note and Record a meeting).
+   * The rail supplies the button and the app's `app`; the rest is the app's.
+   */
+  newMenu?: Omit<NewMenuProps, "app" | "trigger">;
   onSearch?: () => void;
   /** The account control, last in the foot (an avatar menu). */
   account?: ReactNode;
@@ -160,7 +166,7 @@ export function Rail({
   areaLabels,
   newLabel = "New",
   searchLabel = "Search",
-  onNew,
+  newMenu,
   onSearch,
   account,
 }: RailProps) {
@@ -186,8 +192,21 @@ export function Rail({
       </div>
       <div {...stylex.props(styles.spacer)} />
       <div {...stylex.props(styles.group)}>
-        {onNew === undefined ? null : (
-          <RailItem label={newLabel} icon={<Plus size={18} />} onClick={onNew} testId="rail-new" />
+        {newMenu === undefined ? null : (
+          <NewMenu
+            app={app}
+            {...newMenu}
+            trigger={
+              <DropdownMenuTrigger
+                aria-label={newLabel}
+                data-testid="rail-new"
+                title={newLabel}
+                {...stylex.props(styles.item)}
+              >
+                <Plus size={18} />
+              </DropdownMenuTrigger>
+            }
+          />
         )}
         {onSearch === undefined ? null : (
           <RailItem

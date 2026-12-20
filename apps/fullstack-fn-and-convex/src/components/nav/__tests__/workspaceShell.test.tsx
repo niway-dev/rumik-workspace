@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { getFunctionName } from "convex/server";
+import { useEffect } from "react";
 import {
   Outlet,
   RouterProvider,
@@ -15,6 +16,8 @@ import { TEAM_ID, renderInSync, row, seedWarmTeam } from "../../issues/__tests__
 
 /** The queries the shell subscribed to, by name. */
 let usageConfigured = false;
+/** The member's teams `listTeams` answers; a test with several sets more. */
+let liveTeams: { teamId: string; key: string; name: string; isMember: boolean }[] = [];
 vi.mock("@tanstack/react-query", () => ({
   useQuery: (options: { queryKey: unknown[]; enabled?: boolean }) => {
     if (options.queryKey[0] === "usage-availability") {
@@ -22,7 +25,7 @@ vi.mock("@tanstack/react-query", () => ({
     }
     const name = getFunctionName(options.queryKey[1] as never);
     const data: Record<string, unknown> = {
-      "teams:listTeams": [{ teamId: TEAM_ID, key: "CORE", name: "Core", isMember: true }],
+      "teams:listTeams": liveTeams,
       "auth:getCurrentUser": { email: "ada@example.com", name: "Ada Lovelace" },
       "workspaces:listMyWorkspaces": [{ workspaceId: "w1", slug: "acme", name: "Acme" }],
     };
@@ -42,8 +45,17 @@ vi.mock("@/components/docs/docs-panel", () => ({
 }));
 vi.mock("@/components/command-menu/workspace-commands", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/components/command-menu/workspace-commands")>()),
-  WorkspaceCommandMenu: ({ open }: { open: boolean }) =>
-    open ? <div>Command menu open</div> : null,
+  // The real menu owns the `C` listener (covered in its own test); the shell only hands it `onNewMenu`.
+  WorkspaceCommandMenu: ({ open, onNewMenu }: { open: boolean; onNewMenu: () => void }) => {
+    useEffect(() => {
+      const onKey = (event: KeyboardEvent) => {
+        if (event.key === "c") onNewMenu();
+      };
+      window.addEventListener("keydown", onKey);
+      return () => window.removeEventListener("keydown", onKey);
+    }, [onNewMenu]);
+    return open ? <div>Command menu open</div> : null;
+  },
 }));
 
 import { useCommandHandler } from "@rumik/web-ui";
@@ -65,7 +77,19 @@ const docsSearch = (search: Record<string, unknown>) => ({
   tab: search.tab === "table" ? "table" : "editor",
 });
 
-async function mount(initial: string, { isAdmin = false } = {}) {
+async function mount(
+  initial: string,
+  { isAdmin = false, extraTeams = [] as { id: string; key: string; name: string }[] } = {},
+) {
+  liveTeams = [
+    ...liveTeams,
+    ...extraTeams.map((team) => ({
+      teamId: team.id,
+      key: team.key,
+      name: team.name,
+      isMember: true,
+    })),
+  ];
   const root = createRootRoute({
     component: () => (
       <WorkspaceShell slug="acme" workspaceId="w1" workspaceName="Acme" isAdmin={isAdmin}>
@@ -145,7 +169,10 @@ async function mount(initial: string, { isAdmin = false } = {}) {
   const store = new MemoryLocalStore();
   await seedWarmTeam(store, [], "user:m1");
   await store.applyBatch({
-    upserts: [row("teams", TEAM_ID, "ws", { key: "CORE", name: "Core" })],
+    upserts: [
+      row("teams", TEAM_ID, "ws", { key: "CORE", name: "Core" }),
+      ...extraTeams.map((team) => row("teams", team.id, "ws", { key: team.key, name: team.name })),
+    ],
     deletes: [],
   });
   renderInSync(<RouterProvider router={router} />, store);
@@ -163,6 +190,7 @@ const selectedArea = () =>
 beforeEach(() => {
   vi.clearAllMocks();
   usageConfigured = false;
+  liveTeams = [{ teamId: TEAM_ID, key: "CORE", name: "Core", isMember: true }];
   window.localStorage.clear();
 });
 
@@ -398,19 +426,79 @@ describe("the rail's New, Search and account", () => {
     expect(await screen.findByText("Command menu open")).toBeInTheDocument();
   });
 
-  it("starts an issue from New: on Issues the screen's composer opens, elsewhere it goes there first", async () => {
+  it("opens the New menu with Issue and Doc only: no Note, no Record a meeting", async () => {
+    const user = userEvent.setup();
+    await mount("/w/acme");
+    await user.click(within(rail()).getByRole("button", { name: "New" }));
+    const menu = await screen.findByRole("menu");
+    expect(
+      within(menu)
+        .getAllByRole("menuitem")
+        .map((item) => item.getAttribute("data-testid")),
+    ).toEqual(["new-issue", "new-doc"]);
+  });
+
+  it("starts an issue from New → Issue: on Issues the screen's composer opens, elsewhere it goes there first", async () => {
     const user = userEvent.setup();
     const { router } = await mount("/w/acme/team/CORE/issues");
     await screen.findByText("Issues screen");
     await user.click(within(rail()).getByRole("button", { name: "New" }));
+    await user.click(await screen.findByTestId("new-issue"));
     expect(newIssueHandler).toHaveBeenCalledTimes(1);
 
     await act(() => router.navigate({ to: "/w/acme/today" as never }));
     await screen.findByText("Today screen");
     await user.click(within(rail()).getByRole("button", { name: "New" }));
+    await user.click(await screen.findByTestId("new-issue"));
     await screen.findByText("Issues screen");
     // The request waits for the composer's screen to mount, then fires.
     await waitFor(() => expect(newIssueHandler).toHaveBeenCalledTimes(2));
+  });
+
+  it("opens the New menu with C, and C no longer creates an issue by itself", async () => {
+    const user = userEvent.setup();
+    await mount("/w/acme/team/CORE/issues");
+    await screen.findByText("Issues screen");
+    await user.keyboard("c");
+    expect(await screen.findByRole("menu")).toBeInTheDocument();
+    expect(newIssueHandler).not.toHaveBeenCalled();
+  });
+
+  it("asks which team when the member has several and none is on screen", async () => {
+    const user = userEvent.setup();
+    const { router } = await mount("/w/acme", {
+      extraTeams: [{ id: "t2", key: "DES", name: "Design" }],
+    });
+    await user.click(within(rail()).getByRole("button", { name: "New" }));
+    await user.click(await screen.findByTestId("new-issue"));
+    await user.keyboard("{ArrowRight}");
+    expect(await screen.findByText("Which team?")).toBeInTheDocument();
+    expect(newIssueHandler).not.toHaveBeenCalled();
+    // Focus the row itself: arrow presses sent before the submenu has taken focus are lost under load.
+    (await screen.findByTestId("new-issue-team-t2")).focus();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(router.state.location.pathname).toBe("/w/acme/team/DES/issues"));
+    await waitFor(() => expect(newIssueHandler).toHaveBeenCalledTimes(1));
+  });
+
+  it("starts the issue in the team on screen when the member has several", async () => {
+    const user = userEvent.setup();
+    const { router } = await mount("/w/acme/team/CORE/issues", {
+      extraTeams: [{ id: "t2", key: "DES", name: "Design" }],
+    });
+    await screen.findByText("Issues screen");
+    await user.click(within(rail()).getByRole("button", { name: "New" }));
+    await user.click(await screen.findByTestId("new-issue"));
+    expect(newIssueHandler).toHaveBeenCalledTimes(1);
+    expect(router.state.location.pathname).toBe("/w/acme/team/CORE/issues");
+  });
+
+  it("goes to the docs for New → Doc when no docs screen is mounted", async () => {
+    const user = userEvent.setup();
+    const { router } = await mount("/w/acme/today");
+    await user.click(within(rail()).getByRole("button", { name: "New" }));
+    await user.click(await screen.findByTestId("new-doc"));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/w/acme/docs"));
   });
 
   it("keeps the workspace switcher in the panel and the sync state in its foot", async () => {

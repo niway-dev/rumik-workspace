@@ -80,12 +80,12 @@ export function useCommandHandler(id: CommandId, handler: () => void, enabled = 
 }
 
 /**
- * The `C` key: a plain `C` (no Cmd, Ctrl or Alt, not a held key's repeat) that no one has
- * handled, pressed outside a field, an editor and a menu, while no dialog is open. Both apps'
- * shells listen for it. It means New issue, except on a docs screen, which registers `new-doc` and
- * so claims it; a screen with its own `C` handler claims the event first.
+ * The web's New menu key: a plain `C` (no Cmd, Ctrl or Alt, not a held key's repeat) that no one
+ * has handled, pressed outside a field, an editor and a menu, while no dialog is open. The web
+ * shell listens for it and opens the rail's New menu; no screen claims it any more (the desktop
+ * has no `C`: its New menu is `⌘N`).
  */
-export function isNewIssueKey(event: KeyboardEvent): boolean {
+export function isNewMenuKey(event: KeyboardEvent): boolean {
   if (event.defaultPrevented || event.repeat) return false;
   if (event.metaKey || event.ctrlKey || event.altKey) return false;
   if (event.key.toLowerCase() !== "c") return false;

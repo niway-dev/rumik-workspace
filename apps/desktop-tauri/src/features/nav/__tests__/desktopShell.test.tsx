@@ -321,6 +321,7 @@ describe("the G area chords", () => {
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     await user.keyboard("{Control>}n{/Control}");
+    await user.click(await screen.findByTestId("new-issue"));
     await screen.findByRole("dialog", { name: /New issue/ });
     fireEvent.keyDown(document.body, { key: "g" });
     fireEvent.keyDown(document.body, { key: "d" });

@@ -20,7 +20,7 @@ const teams = [
 
 function shell(app: AppId, area: AreaId, extra: { current?: PanelTarget | null } = {}) {
   const onSelect = vi.fn();
-  const onNew = vi.fn();
+  const onIssue = vi.fn();
   const onSearch = vi.fn();
   const view = render(
     <NavShell
@@ -28,7 +28,12 @@ function shell(app: AppId, area: AreaId, extra: { current?: PanelTarget | null }
         app,
         area,
         resolve: (id) => ({ onClick: () => onSelect(id) }),
-        onNew,
+        newMenu: {
+          teams: [{ id: "t1", label: "Engineering" }],
+          onIssue,
+          onDoc: vi.fn(),
+          ...(app === "desktop" ? { onNote: vi.fn(), onRecord: vi.fn() } : {}),
+        },
         onSearch,
         account: <button type="button">Account</button>,
       }}
@@ -41,7 +46,7 @@ function shell(app: AppId, area: AreaId, extra: { current?: PanelTarget | null }
       <p>Content</p>
     </NavShell>,
   );
-  return { ...view, onSelect, onNew, onSearch };
+  return { ...view, onSelect, onIssue, onSearch };
 }
 
 beforeEach(() => {
@@ -94,14 +99,16 @@ describe("Rail", () => {
     }
   });
 
-  it("selects an area, and runs New and Search", async () => {
+  it("selects an area, opens the New menu and runs Search", async () => {
     const user = userEvent.setup();
-    const { onSelect, onNew, onSearch } = shell("web", "home");
+    const { onSelect, onIssue, onSearch } = shell("web", "home");
     await user.click(screen.getByRole("button", { name: "Issues" }));
     expect(onSelect).toHaveBeenCalledWith("issues");
     await user.click(screen.getByRole("button", { name: "New" }));
+    expect(await screen.findByRole("menu")).toBeInTheDocument();
+    await user.click(screen.getByRole("menuitem", { name: /Issue/ }));
+    expect(onIssue).toHaveBeenCalledWith("t1");
     await user.click(screen.getByRole("button", { name: "Search" }));
-    expect(onNew).toHaveBeenCalledTimes(1);
     expect(onSearch).toHaveBeenCalledTimes(1);
   });
 

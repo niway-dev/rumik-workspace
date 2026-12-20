@@ -47,8 +47,6 @@ export function summaryOf(assigned: number, leases: number): string {
 const COPY: HomeCopy = {
   welcomeBack: "Welcome back",
   quickActions: "Quick actions",
-  newIssue: "New issue",
-  newDoc: "New doc",
   search: "Search",
   assignedTitle: "Assigned to me",
   recentTitle: "Recently updated in my teams",
@@ -59,8 +57,9 @@ const COPY: HomeCopy = {
   agents: "Agents",
   docs: "Docs",
   browseTeams: "Browse all teams",
-  assignedEmpty: "Nothing assigned to you. Press {key} to file an issue.",
-  recentEmpty: "Nothing has changed in your teams yet. Press {key} to file the first issue.",
+  assignedEmpty: "Nothing assigned to you. Press {key} to open New and file an issue.",
+  recentEmpty:
+    "Nothing has changed in your teams yet. Press {key} to open New and file the first issue.",
   teamsEmpty: "You are not in a team yet.",
   draftKey: "DRAFT",
   untitledDoc: "Untitled",
@@ -173,17 +172,9 @@ export function HomeScreen({
       docs={ready?.docs ?? []}
       teams={ready?.teams ?? []}
       copy={COPY}
-      keys={{ newIssue: ["C"], search: [MOD_KEY, "K"] }}
+      keys={{ newMenu: ["C"], search: [MOD_KEY, "K"] }}
       runUrlMode="link"
       links={links}
-      onNewIssue={openNewIssue}
-      onNewDoc={() =>
-        void navigate({
-          to: "/w/$slug/docs",
-          params: { slug },
-          search: { doc: undefined, tab: "editor" },
-        })
-      }
       onSearch={openSearch}
       onOpenIssue={openIssue}
       onOpenDoc={openDoc}

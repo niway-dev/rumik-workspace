@@ -25,6 +25,7 @@ paths:
 A **sprint** is a time box of one team: an optional name, a start date and an end date. A team lead or an admin plans them; a member puts an issue in one from the issue peek; when a sprint ends, every issue that is not completed or canceled moves to the team's next sprint, or out of any sprint when there is none.
 
 - **Create, rename, reschedule, archive.** A lead of the team or an admin; never an agent. The server numbers each sprint within its team (`Sprint 1`, `Sprint 2`) and refuses dates that overlap another sprint.
+- **Create into a sprint.** `issues:createIssue` accepts an optional `sprintId`, checked like the patch below (a sprint of the issue's team, otherwise `VALIDATION`), except that a sprint of the team that is no longer open, closed or archived between the prefill and a possibly offline sync, is dropped and the issue is created outside any sprint instead of being rejected whole; the New issue dialog sends the team's current sprint. A `create` patch in a private draft carries it too.
 - **Assign.** `issues:updateIssue` with `sprintId` (a sprint id, or `null` to leave). It is an ordinary issue patch, so it uses the outbox and an agent may do it too.
 - **Close.** A lead or admin closes a sprint by hand with `sprints:closeSprint`, and an hourly job closes every sprint whose last day has passed in its team's time zone. Both run the same idempotent rollover; closing twice changes nothing.
 
@@ -55,6 +56,7 @@ A **sprint** is a time box of one team: an optional name, a start date and an en
 | `sprints:updateSprint`                     | team lead, admin         | name, dates; an open sprint only; a no-op writes nothing                                |
 | `sprints:archiveSprint`                    | team lead, admin         | only an open sprint that holds no live issue (`CONFLICT`, `reason: "notEmpty"`)         |
 | `sprints:closeSprint`                      | team lead, admin         | returns `{ scheduled }`; a closed sprint or a replay returns `scheduled: false`         |
+| `issues:createIssue` `sprintId`            | anyone who can create    | an open sprint of the issue's team; omitted means no sprint                             |
 | `issues:updateIssue` `sprintId`            | anyone who can edit      | an open sprint of the issue's team; `null` always allowed                               |
 | `teams:updateTeam` `timezone`              | team lead, admin         | an IANA name or `null`; an unknown name is `VALIDATION`                                 |
 | `sprints:rolloverBatch` (internal)         | the scheduler            | `{ sprintId, actorMemberId?, operationId?, cursor?, verifying? }`                       |

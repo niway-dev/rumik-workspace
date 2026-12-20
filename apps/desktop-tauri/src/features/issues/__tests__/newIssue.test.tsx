@@ -1,7 +1,7 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { headerNewIssueButton, renderShell, row } from "./harness";
+import { ROWS, chooseNew, headerNewIssueButton, renderShell, row, seedStore } from "./harness";
 
 beforeAll(() => {
   Element.prototype.hasPointerCapture = () => false;
@@ -30,7 +30,7 @@ const openDialog = async (user: ReturnType<typeof userEvent.setup>) => {
 };
 
 describe("new issue (desktop)", () => {
-  it("opens with C, but not while focus is in a field", async () => {
+  it("does not open with C, and C is still plain typing in a field", async () => {
     const user = userEvent.setup();
     await renderShell();
     await screen.findByRole("button", { name: "Fix login redirect" });
@@ -43,7 +43,8 @@ describe("new issue (desktop)", () => {
 
     await user.click(document.body);
     await user.keyboard("c");
-    expect(await screen.findByRole("dialog", { name: /New issue/ })).toBeVisible();
+    // The desktop `C` was replaced by the rail's New menu (Ctrl+N).
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("opens from the New issue button and creates through the engine with an optimistic row", async () => {
@@ -93,6 +94,35 @@ describe("new issue (desktop)", () => {
         title: "Ship the importer",
         statusId: "s-todo",
       },
+    });
+  });
+
+  it("starts the New menu's issue in the team's current sprint and creates it there", async () => {
+    const user = userEvent.setup();
+    // Active today: it began long ago and ends far ahead.
+    const store = await seedStore({
+      rows: [
+        ...ROWS,
+        row("sprints", "sp1", "team:t1", {
+          teamId: "t1",
+          number: 7,
+          startsOn: "2000-01-01",
+          endsOn: "2099-12-31",
+        }),
+      ],
+    });
+    const { engine } = await renderShell({ store });
+    await screen.findByRole("button", { name: "Fix login redirect" });
+    await chooseNew(user, "issue");
+    const dialog = await screen.findByRole("dialog", { name: /New issue/ });
+    expect(within(dialog).getByRole("combobox", { name: "Sprint: Sprint 7" })).toBeVisible();
+
+    await user.type(within(dialog).getByLabelText("Title"), "Plan the sprint");
+    await user.click(within(dialog).getByRole("button", { name: "Create issue" }));
+    await waitFor(() => expect(writes(engine)).toHaveLength(1));
+    expect(writes(engine)[0]).toMatchObject({
+      fn: "issues:createIssue",
+      args: { teamId: "t1", title: "Plan the sprint", sprintId: "sp1" },
     });
   });
 
