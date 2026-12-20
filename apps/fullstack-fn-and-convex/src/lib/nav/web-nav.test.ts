@@ -161,7 +161,7 @@ describe("Home filters and pins", () => {
   });
 
   it("opens a team pin on its issues", () => {
-    expect(pinDestination(pin({ kind: "team", id: "t2" }, "t2"), context)).toEqual({
+    expect(pinDestination(pin({ kind: "team", teamId: "t2" }, "t2"), context)).toEqual({
       to: "/w/$slug/team/$teamKey/issues",
       params: { slug: "acme", teamKey: "DES" },
       search: { layout: "board", peek: undefined },
@@ -196,9 +196,9 @@ describe("Home filters and pins", () => {
       params: { slug: "acme" },
       search: { filter: "assigned" },
     });
-    expect(pinDestination(pin({ kind: "preset", id: "triage" }, "t1"), context)).toMatchObject({
+    expect(pinDestination(pin({ kind: "preset", id: "active" }, "t1"), context)).toMatchObject({
       params: { teamKey: "ENG" },
-      search: { view: "triage" },
+      search: { view: "active" },
     });
   });
 });

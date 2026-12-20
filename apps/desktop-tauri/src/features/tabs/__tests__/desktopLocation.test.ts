@@ -306,3 +306,28 @@ describe("the calendar location", () => {
     expect(parseLocation({ kind: "calendar", teamId: "t1", extra: 1 })).toEqual(calendar);
   });
 });
+
+describe("Home's filter", () => {
+  const home = (filter?: "assigned" | "created"): DesktopLocation =>
+    filter === undefined ? { kind: "home" } : { kind: "home", filter };
+
+  it("makes each filter its own place, under one pinned root", () => {
+    expect(dedupKey(home())).toBe("home");
+    expect(dedupKey(home("assigned"))).toBe("home:assigned");
+    expect(dedupKey(home("created"))).toBe("home:created");
+    expect(rootKey(home("created"))).toBe("home");
+    expect(sameLocation(home("assigned"), home("assigned"))).toBe(true);
+    expect(sameLocation(home("assigned"), home("created"))).toBe(false);
+    expect(sameLocation(home(), home("assigned"))).toBe(false);
+  });
+
+  it("loads a saved Home with no filter unchanged, and drops an unknown filter", () => {
+    // An envelope saved before the filter existed: `{ kind: "home" }` only.
+    expect(parseLocation({ kind: "home" })).toEqual({ kind: "home" });
+    expect(parseLocation({ kind: "home", filter: "created" })).toEqual({
+      kind: "home",
+      filter: "created",
+    });
+    expect(parseLocation({ kind: "home", filter: "bogus" })).toEqual({ kind: "home" });
+  });
+});

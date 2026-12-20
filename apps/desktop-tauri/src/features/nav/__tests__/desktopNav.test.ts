@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { HomePin } from "@rumik/sync-react";
 import type { DesktopLocation } from "@/features/tabs/desktop-location";
 import {
   areaOfLocation,
@@ -179,7 +180,74 @@ describe("placeOfPanelTarget (a panel row click)", () => {
     for (const kind of ["agents", "general", "members", "integrations", "usage"] as const) {
       expect(placeOfPanelTarget({ kind }, context)).toBeNull();
     }
-    expect(placeOfPanelTarget({ kind: "pin", pinId: "p" }, context)).toBeNull();
-    expect(placeOfPanelTarget({ kind: "filter", filter: "assigned" }, context)).toBeNull();
+    // A pin the panel no longer lists leads nowhere.
+    expect(placeOfPanelTarget({ kind: "pin", pinId: "gone" }, context)).toBeNull();
+  });
+
+  it("opens Home on the panel's filter", () => {
+    expect(placeOfPanelTarget({ kind: "filter", filter: "assigned" }, context)).toEqual({
+      kind: "home",
+      filter: "assigned",
+    });
+    expect(placeOfPanelTarget({ kind: "filter", filter: "created" }, context)).toEqual({
+      kind: "home",
+      filter: "created",
+    });
+    expect(panelTargetOfLocation({ kind: "home", filter: "created" })).toEqual({
+      kind: "filter",
+      filter: "created",
+    });
+    expect(panelTargetOfLocation({ kind: "home" })).toEqual({ kind: "home" });
+  });
+
+  describe("pins", () => {
+    const pin = (ref: HomePin["ref"], teamId: string | null = null): HomePin => ({
+      id: "p",
+      label: "Pin",
+      ref,
+      teamId,
+    });
+    const at = (found: HomePin) =>
+      placeOfPanelTarget({ kind: "pin", pinId: "p" }, { ...context, pins: [found] });
+
+    it("opens a team, and a team's view or preset, on that team's issues", () => {
+      expect(at(pin({ kind: "team", teamId: "t2" }, "t2"))).toMatchObject({
+        kind: "team-issues",
+        teamId: "t2",
+      });
+      expect(at(pin({ kind: "view", id: "v1" }, "t2"))).toMatchObject({
+        teamId: "t2",
+        view: "v1",
+      });
+      expect(at(pin({ kind: "preset", id: "active" }, "t2"))).toMatchObject({
+        teamId: "t2",
+        view: "active",
+      });
+    });
+
+    it("opens a private view in the first team", () => {
+      expect(at(pin({ kind: "view", id: "v9" }))).toMatchObject({
+        teamId: context.teamIds[0],
+        view: "v9",
+      });
+      expect(
+        placeOfPanelTarget(
+          { kind: "pin", pinId: "p" },
+          { ...context, teamIds: [], pins: [pin({ kind: "view", id: "v9" })] },
+        ),
+      ).toBeNull();
+    });
+
+    it("maps the personal presets to their screens", () => {
+      expect(at(pin({ kind: "preset", id: "today" }))).toEqual({ kind: "my-day", view: "today" });
+      expect(at(pin({ kind: "preset", id: "this-week" }))).toEqual({
+        kind: "my-day",
+        view: "this-week",
+      });
+      expect(at(pin({ kind: "preset", id: "my-active-work" }))).toEqual({
+        kind: "home",
+        filter: "assigned",
+      });
+    });
   });
 });

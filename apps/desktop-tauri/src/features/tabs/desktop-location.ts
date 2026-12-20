@@ -18,8 +18,11 @@ export type DesktopLocation =
       view?: string;
     }
   | { kind: "settings" }
-  /** Home: the member's plate across teams, and where a new tab and a first launch open. */
-  | { kind: "home" }
+  /**
+   * Home: the member's plate across teams, and where a new tab and a first launch open. `filter`
+   * is the panel's Assigned to me / Created by me list; absent is the running sprints list.
+   */
+  | { kind: "home"; filter?: "assigned" | "created" }
   /** Today (with tomorrow) or This week: the viewer's own issues across teams. */
   | { kind: "my-day"; view: "today" | "this-week" }
   /**
@@ -45,7 +48,8 @@ export type DesktopLocation =
  */
 export function dedupKey(location: DesktopLocation): string {
   if (location.kind === "settings") return "settings";
-  if (location.kind === "home") return "home";
+  if (location.kind === "home")
+    return location.filter === undefined ? "home" : `home:${location.filter}`;
   if (location.kind === "calendar") return "calendar";
   if (location.kind === "workspace") return "workspace";
   if (location.kind === "team") return `overview:${location.teamId}`;
@@ -85,7 +89,9 @@ export function rootKey(location: DesktopLocation): string {
 
 export function sameLocation(a: DesktopLocation, b: DesktopLocation): boolean {
   if (a.kind === "settings" || b.kind === "settings") return a.kind === b.kind;
-  if (a.kind === "home" || b.kind === "home") return a.kind === b.kind;
+  if (a.kind === "home" || b.kind === "home") {
+    return a.kind === "home" && b.kind === "home" && a.filter === b.filter;
+  }
   if (a.kind === "calendar" || b.kind === "calendar") return a.kind === b.kind;
   if (a.kind === "workspace" || b.kind === "workspace") return a.kind === b.kind;
   if (a.kind === "sprints" || b.kind === "sprints") {
@@ -120,7 +126,12 @@ export function parseLocation(value: unknown): DesktopLocation | null {
   if (typeof value !== "object" || value === null) return null;
   const record = value as Record<string, unknown>;
   if (record.kind === "settings") return { kind: "settings" };
-  if (record.kind === "home") return { kind: "home" };
+  if (record.kind === "home") {
+    // An older envelope has no `filter`: it loads as the plain Home.
+    return record.filter === "assigned" || record.filter === "created"
+      ? { kind: "home", filter: record.filter }
+      : { kind: "home" };
+  }
   if (record.kind === "calendar") return { kind: "calendar" };
   if (record.kind === "workspace") return { kind: "workspace" };
   if (record.kind === "team") {
