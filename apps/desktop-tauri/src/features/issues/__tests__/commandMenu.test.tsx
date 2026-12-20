@@ -1,9 +1,12 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { chooseNew, headerNewIssueButton, panelOf, railButton, renderShell } from "./harness";
 
 // jsdom reports no platform, so the shortcuts read as the non-macOS (Ctrl) ones.
+// The tab state persists: a test that moves the tab must not leak it into the next.
+beforeEach(() => localStorage.clear());
+
 describe("the command menu and the new issue shortcuts (desktop)", () => {
   it("opens the command menu with Ctrl+K and closes it with the same chord", async () => {
     const user = userEvent.setup();
@@ -66,6 +69,29 @@ describe("the command menu and the new issue shortcuts (desktop)", () => {
     expect(screen.getByTestId("new-issue-team-t2")).toBeVisible();
     await user.keyboard("{Enter}");
     expect(await screen.findByRole("dialog", { name: /New issue/ })).toBeVisible();
+  });
+
+  it("creates in the team of a team screen that is not its issues, without asking which team", async () => {
+    const user = userEvent.setup();
+    const shell = await renderShell();
+    await screen.findByRole("button", { name: "Fix login redirect" });
+    act(() =>
+      shell.tabs().dispatch({
+        type: "go",
+        id: "docs-ops",
+        location: { kind: "docs", docId: null, tab: "editor", teamId: "t2" },
+      }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Fix login redirect" })).not.toBeInTheDocument(),
+    );
+
+    // Two teams, but the screen names one: the Issue entry is a plain item, not a team choice.
+    await user.click(screen.getByTestId("rail-new"));
+    await user.click(await screen.findByTestId("new-issue"));
+    const dialog = await screen.findByRole("dialog", { name: /New issue/ });
+    expect(within(dialog).getByText("OPS")).toBeVisible();
+    expect(screen.queryByTestId("new-issue-team-t1")).not.toBeInTheDocument();
   });
 
   it("does not open the command menu over another dialog", async () => {

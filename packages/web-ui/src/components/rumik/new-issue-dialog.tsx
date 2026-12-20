@@ -298,6 +298,13 @@ function NewIssueContent({
   const [assignee, setAssignee] = useState("");
   const [projectId, setProjectId] = useState("");
   const [sprintId, setSprintId] = useState(sprint?.id ?? "");
+  // The sprint rows can arrive after the composer opens: the chip then starts on the current
+  // sprint, unless the person already picked something.
+  const sprintTouched = useRef(false);
+  const currentSprintId = sprint?.id ?? "";
+  useEffect(() => {
+    if (!sprintTouched.current) setSprintId(currentSprintId);
+  }, [currentSprintId]);
   const [labelIds, setLabelIds] = useState<string[]>([]);
   const [asDraft, setAsDraft] = useState(draftMode ?? false);
   const [createMore, setCreateMore] = useState(readCreateMore);
@@ -365,7 +372,7 @@ function NewIssueContent({
           assigneeMemberId: assignee === "" ? null : assignee,
           labelIds,
           projectId: projectId === "" ? null : projectId,
-          sprintId: sprintId === "" ? null : sprintId,
+          sprintId: sprint === undefined || sprintId === "" ? null : sprintId,
           descriptionJson: description,
         },
         asDraft,
@@ -566,7 +573,10 @@ function NewIssueContent({
               label="Sprint"
               options={sprintOptions}
               value={sprintId}
-              onChange={setSprintId}
+              onChange={(next) => {
+                sprintTouched.current = true;
+                setSprintId(next);
+              }}
               searchPlaceholder="Set sprint…"
             />
           )}

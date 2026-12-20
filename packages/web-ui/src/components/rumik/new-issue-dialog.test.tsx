@@ -575,6 +575,15 @@ describe("NewIssueDialog sprint chip", () => {
     expect(onSubmit.mock.calls[0]![0]).toMatchObject({ sprintId: "sp1" });
   });
 
+  it("starts in the sprint when the sprint rows arrive after the dialog opened", async () => {
+    const { user, onSubmit, update } = setup();
+    update({ sprint });
+    expect(chip("Sprint")).toHaveAccessibleName("Sprint: Sprint 4");
+    await user.type(screen.getByLabelText("Title"), "A title");
+    await user.click(screen.getByRole("button", { name: "Create issue" }));
+    expect(onSubmit.mock.calls[0]![0]).toMatchObject({ sprintId: "sp1" });
+  });
+
   it("lets the person take the issue out of the sprint", async () => {
     const { user, onSubmit } = setup({ sprint });
     await user.type(screen.getByLabelText("Title"), "A title");

@@ -93,6 +93,9 @@ function desktopShortcuts(): MenuShortcut[] {
   return menuShortcuts("desktop", isMac() ? "mac" : "other");
 }
 
+/** How long a New -> Issue request for another team waits for its screen (the registry's own window). */
+const NEW_ISSUE_WISH_MS = 5_000;
+
 /** The signed-in desktop screen, inside the command registry its screens register handlers in. */
 export function DesktopShell() {
   return (
@@ -180,6 +183,14 @@ function DesktopShellBody() {
   // A team the server takes away keeps its tab, which says so, instead of the app jumping to
   // another team under the member's hands.
   const currentId = location?.kind === "team-issues" ? location.teamId : null;
+  // The team the member is working in, on any team screen (issues, overview, sprints, team docs):
+  // New -> Issue starts from it, so the menu never asks for a team the screen already names.
+  const contextTeamId =
+    location?.kind === "team-issues" || location?.kind === "team" || location?.kind === "sprints"
+      ? location.teamId
+      : location?.kind === "docs"
+        ? (location.teamId ?? null)
+        : null;
 
   const ctx = useMemo(
     () => lookups({ statuses: statuses ?? [], labels: [], members: [] }),
@@ -207,7 +218,7 @@ function DesktopShellBody() {
 
   // The team the new issue goes to when none is chosen: the one on screen, else the first warm
   // team. The issues screen registers its handler on mount and runs the pending request.
-  const newIssueTeamId = currentId ?? warmTeams[0]?.id ?? null;
+  const newIssueTeamId = contextTeamId ?? warmTeams[0]?.id ?? null;
   // A team chosen in the New menu that is not on screen: the tab moves there first, and the
   // request waits until that team's screen is the one mounted, so the old team's handler never
   // answers for it.
@@ -235,6 +246,13 @@ function DesktopShellBody() {
     setIssueTeamWanted(null);
     registry?.request("new-issue", { wait: true });
   }, [issueTeamWanted, currentId, registry]);
+  // A guarded move the member declines (Stay on an unsaved editor) never reaches the team, so the
+  // wish expires with the registry's own pending window instead of opening a composer much later.
+  useEffect(() => {
+    if (issueTeamWanted === null) return;
+    const timer = setTimeout(() => setIssueTeamWanted(null), NEW_ISSUE_WISH_MS);
+    return () => clearTimeout(timer);
+  }, [issueTeamWanted]);
   const searchDocs = useCallback(() => {
     if (registry?.request("search-docs") === true) return;
     dispatch({
@@ -422,6 +440,7 @@ function DesktopShellBody() {
             notes: tSidebar("notes"),
             settings: tSidebar("settings"),
           },
+          newLabel: tNew("label"),
           newMenu: {
             open: newMenuOpen,
             onOpenChange: setNewMenuOpen,
@@ -430,7 +449,7 @@ function DesktopShellBody() {
               id: team.id,
               label: String(team.data.name ?? team.data.key ?? team.id),
             })),
-            contextTeamId: currentId,
+            contextTeamId,
             onIssue: (teamId) => openNewIssue(teamId),
             onDoc: createDoc,
             onNote: createNote,
