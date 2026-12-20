@@ -13,7 +13,7 @@ flowchart LR
   Gate -->|"false / unset (default)"| Allow["Create User"]
   Gate -->|"true"| Check{"In signupAllowlist OR active invitations?"}
   Check -->|"yes"| Allow
-  Check -->|"no"| Reject["403 SIGNUP_WAITLIST_ONLY"]
+  Check -->|"no"| Reject["422 SIGNUP_WAITLIST_ONLY (assumption A1)"]
   Ops["External Operator Tool"] -->|"Bearer OPS_API_SECRET"| OpsAPI["Convex /ops/v1/* (404 if unset)"]
   OpsAPI -->|"approve / revoke / status"| AllowDB[("signupAllowlist (serverOnly)")]
   OpsAPI -->|"quotas.override"| QuotaDB[("workspaceQuotas (serverOnly)")]
@@ -51,9 +51,26 @@ flowchart LR
 | 4   | Trial quota usage query (`workspaces:getTrialQuotaUsage`), `Settings -> Usage & Quotas` meter UI, and cap-proof full-export verification (R1)                                              | AC10, AC11         | 🟢 Low    | —          |
 | 5   | Backend Convex-persisted rate limiting on direct `*.convex.site/api/auth/*` endpoints + tests                                                                                              | AC12               | 🟡 Medium | —          |
 
-## Open questions
+## Implementation assumptions (GSD)
 
-- **Better Auth DB rate-limit adapter compatibility:** Verify during Layer 5 whether `@convex-dev/better-auth` in this repo supports Better Auth's built-in `rateLimit: { storage: "database" }` out of the box (requiring the component's `rateLimit` table), or whether wrapping `http.ts`'s Better Auth handler with `convex-helpers/server/rateLimit` (`packages/convex-api/convex/lib/rateLimits.ts`) on `/api/auth/sign-up/*`, `/api/auth/sign-in/email`, `/api/auth/request-password-reset`, and `/api/auth/send-verification-email` is cleaner and more reliable. Default if built-in DB storage is unsupported: wrap the registered auth HTTP routes with `convex-helpers` token-bucket rate limits keyed by normalized client IP + path bucket.
+The owner answered no question while this was built, so each choice that a question would have settled is a row here. Veto any of them on the PR.
+
+| #   | Decision                                                                                           | Options considered                                  | Chosen, and why                                                                                                                                                                                                  | Assumed? | Reopen when                                                                         |
+| --- | -------------------------------------------------------------------------------------------------- | --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ----------------------------------------------------------------------------------- |
+| A1  | A refused sign-up answers `422` with `code: "SIGNUP_WAITLIST_ONLY"`                                | `403`, `422`                                        | `422`: Better Auth turns a `403` from the email route into a fake `200` duplicate-account response, so the screen would show success                                                                             | No       | Better Auth stops rewriting `403`                                                   |
+| A2  | A live invitation lets its email sign up even after its allowlist entry was revoked                | Revocation wins, invitation wins                    | The invitation path is independent: the founder who invited someone chose them; revocation only closes the waitlist door                                                                                         | Yes      | An operator needs to block one person completely                                    |
+| A3  | New indexes `members.by_email` and `invitations.by_email`                                          | Scan, new index                                     | Index: the hook runs on every sign-up while the gate is on, and a scan grows with the deployment                                                                                                                 | Yes      | The tables stay small enough that the index cost is not worth it                    |
+| A4  | `SIGNUP_INVITE_ONLY` and `OPS_API_SECRET` unset in the env sync keep the deployment's value        | Unset means off, unset means keep                   | Keep: an unset local variable must not silently reopen a closed production sign-up                                                                                                                               | Yes      | The sync becomes the only writer of these two values                                |
+| A5  | The ops API reuses the CLI's quota functions and never touches the tier or the plan's storage cap  | New code path, shared helpers                       | Shared helpers (`lib/quotaOverrides.ts`, `applyWorkspacePlan`): one rule for what an override means                                                                                                              | Yes      | The operator console needs a field the CLI does not have                            |
+| A6  | Auth rate limits are keyed per client address only, not per email                                  | Per address, per email, both                        | Per address: it needs no body parsing; a per-email limit is a follow-up                                                                                                                                          | Yes      | A botnet spreads sign-ups across addresses                                          |
+| A7  | The address is the last `x-forwarded-for` hop, else a shared bucket; `cf-connecting-ip` is ignored | First hop, last hop, `cf-connecting-ip`             | Last hop is the one the platform proxy appended; the first hop and `cf-connecting-ip` are client-written on a direct call. A missing header shares one bucket and fails closed                                   | Yes      | Production shows every bucket as `unknown`, or the platform forwards another header |
+| A8  | The trial meter counts members as active members plus live pending invitations                     | Active only                                         | Same counting as the create path, so the meter reaches 100% exactly when creating one more is refused                                                                                                            | No       | The create path changes its counting                                                |
+| A9  | The Trial quotas card shows on any trial deployment, with or without a metering API                | Only where metering is configured                   | The trial is the case that needs it, and it reads Convex only                                                                                                                                                    | Yes      | A trial is run without the Usage screen on purpose                                  |
+| A10 | Validation ran on the M5 with `TMPDIR=/private/tmp`, not on the Mac mini                           | Mac mini, M5                                        | The mini script is not part of this repository; the one macOS-only failure (a symlink test under `$TMPDIR`) passes with the override                                                                             | Yes      | A mini run is available                                                             |
+| A11 | Wachiman reviews the whole range at once after the five layers, not each layer                     | Per layer, whole range                              | One pass over the range sees cross-layer interactions (the gate, the ops API and the meter share helpers) and costs one run                                                                                      | Yes      | A layer ships on its own                                                            |
+| A12 | The auth limit has an off switch, `AUTH_RATE_LIMIT_DISABLED=true`                                  | None, a trusted-proxy header, a signed proxy header | A switch: the web Worker may hide the browser address from Convex, which would put many users in one bucket; the switch needs no deploy. A signed header needs a secret shared with the web Worker, out of scope | Yes      | Production shows buckets collapsing, then add the signed header and drop the switch |
+
+- **Better Auth DB rate-limit adapter compatibility (answered in Layer 5):** not tried. `@convex-dev/better-auth` ships a `rateLimit` table, but Layer 5 wraps the four abusable routes with the repo's own `convex-helpers` limiter instead (exact `POST` routes beat the `/api/auth/` prefix route). See the `auth.md` decision "Direct `*.convex.site/api/auth/*` calls are rate limited in Convex".
 
 ## Out of scope
 
@@ -83,7 +100,7 @@ flowchart LR
 - [ ] **AC6** `/ops/v1/*` routes execute idempotently: `allowlist.approve` normalizes and upserts emails (returning per-email status), `allowlist.revoke` marks pending entries revoked, `allowlist.status` returns aggregate operational state without any issue/doc/comment content, and `quotas.override` delegates to the existing `workspaceQuotas` override logic.
 - [ ] **AC7** `packages/convex-api/tests/agentRoutes.test.ts`, `tests/guardCoverage.test.ts`, and `tests/functionClasses.test.ts` explicitly account for `OPS_ROUTES` (verifying no `ctx.auth` in transport) and all new public/internal functions.
 - [ ] **AC8** `scripts/env-sync-convex-prod.ts` validates and syncs `SIGNUP_INVITE_ONLY` (fail-closed strict bool; omitted preserves deployment value) and `OPS_API_SECRET` (min 32 chars when set, piped via stdin without logging values), with unit tests and updated `docs/features/env-config.md`.
-- [ ] **AC9** `auth:getAuthProviders` returns `{ google: boolean, inviteOnly: boolean }`; `apps/fullstack-fn-and-convex/src/routes/auth/signup.tsx` and `authErrorMessage` show a clear invite-only notice, optional `ENV.VITE_WAITLIST_URL` link (declared `@optional @public` in `.env.schema` with regenerated `src/env.generated.ts`), and friendly error copy for `SIGNUP_WAITLIST_ONLY`.
+- [ ] **AC9** `auth:getAuthProviders` returns `{ google: boolean, inviteOnly: boolean }`; `sign-up-form.tsx` (with `components/auth/invite-only-notice.tsx`) and `authErrorMessage` show a clear invite-only notice, optional `ENV.VITE_WAITLIST_URL` link (declared `@optional @public` in `.env.schema` with regenerated `src/env.generated.ts`), and friendly error copy for `SIGNUP_WAITLIST_ONLY`.
 - [ ] **AC10** A workspace-guarded query `workspaces:getTrialQuotaUsage` returns `{ enforced: false }` when `TRIAL_SANDBOX_MODE !== "true"`, and `{ enforced: true, limits, usage }` (owned workspaces, active+pending members, total allocated issues, total allocated docs, `allowAgentKeys`) when enforced; `Settings -> Usage & Quotas` displays the trial meter when `enforced: true`.
 - [ ] **AC11** An automated test proves that when a workspace reaches 100% of trial caps (`issues`, `docs`, `members`, `workspaces`), read queries and full workspace export paths (`issues`, `docs`, `bodies`, `sync`) still succeed without throwing `TRIAL_LIMIT_REACHED`.
 - [ ] **AC12** Unauthenticated auth endpoints on `*.convex.site/api/auth/*` (`sign-up/*`, `sign-in/email`, `request-password-reset`, `send-verification-email`) enforce Convex-persisted rate limiting (returning HTTP `429` with `Retry-After` on abuse) and are verified by automated tests.
@@ -136,7 +153,7 @@ Keep all Convex module filenames strictly camelCase (`signupAllowlist.ts`, `lib/
        - Look up `signupAllowlist` by `by_email`. If `row?.status === "approved"`, patch `redeemedAt: row.redeemedAt ?? now`, `updatedAt: now` and return `{ allowed: true, reason: "allowlist" }`.
        - Otherwise, scan `invitations` for an active invitation matching `emailNormalized` (add index `by_email` on `invitations` if not already present — verify `schema.ts` first!) where `acceptedAt === undefined && revokedAt === undefined && expiresAt >= now`. If found, return `{ allowed: true, reason: "invitation" }`.
        - Otherwise return `{ allowed: false }`.
-    5. When `!allowed`, throw `new APIError("FORBIDDEN", { code: "SIGNUP_WAITLIST_ONLY", message: "Sign-up on this instance is currently invite-only." })` from `better-auth/api`.
+    5. When `!allowed`, throw `new APIError("UNPROCESSABLE_ENTITY", { code: "SIGNUP_WAITLIST_ONLY", message: "Sign-up on this instance is currently invite-only." })` from `better-auth/api`.
 - Verify that `auth:getAuthProviders` returns `{ google: isGoogleOAuthEnabled(process.env), inviteOnly: isSignupInviteOnly(process.env) }`. Update `tests/guardCoverage.test.ts` / `lib/publicAllowlist.ts` comment if needed (still booleans only, zero secrets/PII).
 
 ### 3. Scoped Operator HTTP API (`convex/lib/opsRoutes.ts` & `convex/http.ts`)
@@ -165,7 +182,7 @@ Follow the exact conventions of `lib/agentRoutes.ts`, `lib/githubRoutes.ts`, and
      - Behavior: calls `internal.signupAllowlist.getAllowlistStatus`. Returns allowlist entries plus **aggregate-only** operational metrics for redeemed emails (e.g., workspace IDs/slugs owned, member count, issue counter, doc counter, effective trial limits) — **strictly zero content** (never issue titles, descriptions, doc titles, doc bodies, comments, or attachment names).
   4. `POST /ops/v1/quotas.override`
      - Input: `{ workspaceId?: string, workspaceSlug?: string, maxMembers?: number | null, maxIssues?: number | null, maxDocs?: number | null, allowAgentKeys?: boolean | null, plan?: "free" | "pro" | "enterprise", note?: string | null }`.
-     - Behavior: delegates to existing `internal.workspaces.setWorkspaceQuota` (and `internal.workspaceQuotas.setWorkspacePlan` when `plan` is provided). Returns the updated quota configuration row.
+     - Behavior: calls `internal.opsApi.overrideQuota`, which reuses `lib/quotaOverrides.ts` and `applyWorkspacePlan` (assumption A5). Returns the updated quota configuration row.
 
 ### 4. Sign-Up UI & Env Contract (`apps/fullstack-fn-and-convex` & `scripts/env-sync-convex-prod.ts`)
 
@@ -173,10 +190,10 @@ Follow the exact conventions of `lib/agentRoutes.ts`, `lib/githubRoutes.ts`, and
   - Add optional `@optional @public @type=url` variable `VITE_WAITLIST_URL=` (blank/unset by default).
   - Run `bun run env:generate` in `apps/fullstack-fn-and-convex` and commit `src/env.generated.ts`.
 - **Web sign-up UX:**
-  - `apps/fullstack-fn-and-convex/src/routes/auth/signup.tsx` and `src/components/sign-up-form.tsx`:
+  - `apps/fullstack-fn-and-convex/src/components/sign-up-form.tsx` and the new `src/components/auth/invite-only-notice.tsx`:
     - Query `api.auth.getAuthProviders`.
     - When `inviteOnly === true`, show a subtle, calm banner above the form explaining that account creation is invite-only (approved email or workspace invitation required) and, if `ENV.VITE_WAITLIST_URL` is set, link to it (`Request access`).
-    - Map `SIGNUP_WAITLIST_ONLY` in `src/lib/auth/auth-errors.ts` (and Google OAuth callback error handling in `src/routes/auth/callback.tsx` / login error banner) to clear, actionable copy without leaking whether another account exists.
+    - Map `SIGNUP_WAITLIST_ONLY` in `src/lib/auth/auth-errors.ts` (and Google OAuth callback error handling in `oauthErrorNotice` in `src/lib/auth/auth-errors.ts`) to clear, actionable copy. The refusal itself reveals that an unapproved email has no account (a 422 versus the generic answer for an existing one); see the sign-up gate decision in `docs/features/auth.md`.
 - **`scripts/env-sync-convex-prod.ts` & `docs/features/env-config.md`:**
   - Add `SIGNUP_INVITE_ONLY`: parsed with `parseStrictBool`. Like `TRIAL_SANDBOX_MODE`, omitting it in CI prints a notice and keeps the existing deployment value (fail-closed: never silently disables invite-only mode on prod). Explicit `"true"` or `"false"` writes it.
   - Add `OPS_API_SECRET`: optional; if set, validate length ≥ 32 chars (fail-closed on weak secret) and sync via stdin without logging value. If omitted, leave deployment unchanged (or explicit `"__CLEAR__"` not needed—document manual removal if retiring).
@@ -207,7 +224,7 @@ Follow the exact conventions of `lib/agentRoutes.ts`, `lib/githubRoutes.ts`, and
      - `authPasswordReset`: 3 per 10 min, capacity 3 (keyed by client IP hash)
      - `authSignInEmail`: 10 per 5 min, capacity 10 (keyed by client IP hash)
        and enforce them in a thin HTTP wrapper around the Better Auth routes in `convex/http.ts` (before delegating to Better Auth, returning HTTP `429` with `Retry-After` header and neutral JSON error body). Never rate-limit `/api/auth/get-session` or `/api/auth/sign-in/social` aggressively so office NATs and active sessions stay smooth.
-  3. Extract client IP safely from `cf-connecting-ip` / `x-forwarded-for` (first hop), hashed with SHA-256 so raw IPs are never stored in the `rateLimits` table.
+  3. Extract the client address from the last `x-forwarded-for` hop (assumption A7), hashed with SHA-256 so raw IPs are never stored in the `rateLimits` table.
 
 ### 7. Verification Plan (`bun run verify`)
 

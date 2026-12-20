@@ -21,6 +21,10 @@ const HOUR = 60 * MINUTE;
  * `attachmentUploads`: one token bucket per member (pass the member id as `key`), a burst of 30
  * upload URLs that refills 120 an hour, so a member pasting a batch of screenshots is not stopped
  * and a script cannot fill file storage.
+ * `authSignUp`, `authVerificationEmail`, `authPasswordReset` and `authSignInEmail`: one bucket per
+ * client address (pass the SHA-256 of the address as `key`) for the unauthenticated Better Auth
+ * routes on `*.convex.site/api/auth/*` (`lib/authRateLimit.ts`). Sign-up 5 per 10 minutes, the two
+ * email-sending routes 3 per 10 minutes, email sign-in 10 per 5 minutes.
  */
 export const { checkRateLimit, rateLimit, resetRateLimit } = defineRateLimits({
   agentKeyWrites: { kind: "token bucket", rate: 60, period: MINUTE, capacity: 60 },
@@ -32,4 +36,8 @@ export const { checkRateLimit, rateLimit, resetRateLimit } = defineRateLimits({
   testEmailSends: { kind: "token bucket", rate: 5, period: HOUR, capacity: 3 },
   githubRepoRefresh: { kind: "token bucket", rate: 10, period: HOUR, capacity: 5 },
   attachmentUploads: { kind: "token bucket", rate: 120, period: HOUR, capacity: 30 },
+  authSignUp: { kind: "token bucket", rate: 5, period: 10 * MINUTE, capacity: 5 },
+  authVerificationEmail: { kind: "token bucket", rate: 3, period: 10 * MINUTE, capacity: 3 },
+  authPasswordReset: { kind: "token bucket", rate: 3, period: 10 * MINUTE, capacity: 3 },
+  authSignInEmail: { kind: "token bucket", rate: 10, period: 5 * MINUTE, capacity: 10 },
 });

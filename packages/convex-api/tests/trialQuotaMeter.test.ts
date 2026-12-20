@@ -142,7 +142,7 @@ describe("workspaces:getTrialQuotaUsage", () => {
     });
   });
 
-  it("writes nothing and refuses a caller who is not a member", async () => {
+  it("refuses a caller who is not a member, and a read leaves the counted tables as they were", async () => {
     const x = await setup();
     vi.stubEnv("TRIAL_SANDBOX_MODE", "true");
     const tables = [
@@ -222,7 +222,7 @@ describe("cap-proof reads and export (R1): a workspace at 100% of every trial ca
     });
     expect(docs).toHaveLength(2);
     for (const docId of [docA, docB]) {
-      expect(await x.olivia.query(api.docs.getDoc, { ...x.w, docId })).toBeTruthy();
+      expect(await x.olivia.query(api.docs.getDoc, { ...x.w, docId })).toMatchObject({ id: docId });
       expect(
         await x.olivia.query(api.bodies.getBody, { ...x.w, rootKind: "doc", rootId: docId }),
       ).toBeDefined();

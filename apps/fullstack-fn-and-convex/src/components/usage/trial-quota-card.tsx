@@ -80,12 +80,10 @@ export function TrialQuotaCard({ usage }: TrialQuotaCardProps) {
         </div>
       </div>
       <Muted>
-        {anyFull
-          ? "A cap is reached: creating more of that kind is refused. "
-          : "Archiving does not free quota. "}
-        Reading, syncing and exporting never stop at a cap, so you can take every doc and issue with
-        you at any time. To go past a cap, ask the operator for a higher limit or move to your own
-        deployment.
+        {anyFull ? "A cap is reached: creating more of that kind is refused. " : ""}
+        Archiving does not free quota. Reading, syncing and exporting never stop at a cap, so you
+        can take every doc and issue with you at any time. To go past a cap, ask the operator for a
+        higher limit or move to your own deployment.
       </Muted>
     </Section>
   );

@@ -57,6 +57,7 @@ describe("TrialQuotaCard", () => {
   it("says a cap is reached, and that reading and exporting still work", () => {
     render(<TrialQuotaCard usage={usage} />);
     expect(screen.getByText(/A cap is reached/)).toBeInTheDocument();
+    expect(screen.getByText(/Archiving does not free quota/)).toBeInTheDocument();
     expect(screen.getByText(/Reading, syncing and exporting never stop/)).toBeInTheDocument();
   });
 

@@ -1,0 +1,228 @@
+import { register } from "@convex-dev/better-auth/test";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  addressKey,
+  AUTH_RATE_LIMITED_ROUTES,
+  clientAddress,
+  retryAfterSeconds,
+} from "../convex/lib/authRateLimit";
+import { newTest } from "./helpers";
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
+
+const ORIGIN = "http://localhost:3004";
+
+function setup() {
+  vi.stubEnv("BETTER_AUTH_SECRET", "s".repeat(32));
+  vi.spyOn(console, "log").mockImplementation(() => undefined);
+  const t = newTest();
+  register(t);
+  return t;
+}
+
+type Fetcher = ReturnType<typeof setup>;
+
+const post = (t: Fetcher, path: string, ip: string, body: unknown = {}) =>
+  t.fetch(path, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      origin: ORIGIN,
+      "x-forwarded-for": `203.0.113.99, ${ip}`,
+    },
+    body: JSON.stringify(body),
+  });
+
+const signUp = (t: Fetcher, ip: string, n: number) =>
+  post(t, "/api/auth/sign-up/email", ip, {
+    email: `user${n}@example.com`,
+    password: "correct horse battery",
+    name: "Test",
+  });
+
+describe("the client address", () => {
+  it("takes the last x-forwarded-for hop, never a client-writable header, else one shared bucket", () => {
+    expect(
+      clientAddress(
+        new Headers({ "cf-connecting-ip": "198.51.100.7", "x-forwarded-for": "1.1.1.1, 2.2.2.2" }),
+      ),
+    ).toBe("2.2.2.2");
+    expect(clientAddress(new Headers({ "cf-connecting-ip": "198.51.100.7" }))).toBe("unknown");
+    expect(clientAddress(new Headers({ "x-forwarded-for": "1.1.1.1, 2.2.2.2 " }))).toBe("2.2.2.2");
+    expect(clientAddress(new Headers())).toBe("unknown");
+  });
+
+  it("keys a bucket by a SHA-256 hex, never the address", async () => {
+    const key = await addressKey("198.51.100.7");
+    expect(key).toMatch(/^[0-9a-f]{64}$/);
+    expect(key).not.toContain("198");
+    expect(await addressKey("198.51.100.7")).toBe(key);
+    expect(await addressKey("198.51.100.8")).not.toBe(key);
+  });
+
+  it("rounds Retry-After up to whole seconds, at least one", () => {
+    expect(retryAfterSeconds(0)).toBe(1);
+    expect(retryAfterSeconds(1)).toBe(1);
+    expect(retryAfterSeconds(1001)).toBe(2);
+  });
+});
+
+describe("direct auth routes are rate limited per address (AC11, AC12)", () => {
+  it("answers the sixth sign-up from one address with 429, Retry-After and a neutral body", async () => {
+    const t = setup();
+    for (let n = 0; n < 5; n += 1) {
+      expect((await signUp(t, "198.51.100.1", n)).status).toBe(200);
+    }
+    const blocked = await signUp(t, "198.51.100.1", 5);
+    expect(blocked.status).toBe(429);
+    expect(Number(blocked.headers.get("retry-after"))).toBeGreaterThanOrEqual(1);
+    expect(blocked.headers.get("access-control-allow-origin")).toBe(ORIGIN);
+    expect(blocked.headers.get("access-control-allow-credentials")).toBe("true");
+    expect(await blocked.json()).toEqual({
+      code: "RATE_LIMITED",
+      message: "Too many requests. Try again later.",
+    });
+  });
+
+  it("keeps the count in the database, so another address is unaffected and the blocked one stays blocked", async () => {
+    const t = setup();
+    for (let n = 0; n < 5; n += 1) await signUp(t, "198.51.100.1", n);
+    expect((await signUp(t, "198.51.100.1", 6)).status).toBe(429);
+    expect((await signUp(t, "198.51.100.2", 7)).status).toBe(200);
+    const buckets = await t.run((ctx) => ctx.db.query("rateLimits").collect());
+    const serialized = JSON.stringify(buckets);
+    expect(serialized).not.toContain("198.51.100");
+    expect(buckets.filter((row) => row.name === "authSignUp")).toHaveLength(2);
+  });
+
+  it("passes every call through while AUTH_RATE_LIMIT_DISABLED is true, and only then", async () => {
+    const t = setup();
+    vi.stubEnv("AUTH_RATE_LIMIT_DISABLED", "true");
+    for (let n = 0; n < 7; n += 1) expect((await signUp(t, "198.51.100.9", n)).status).toBe(200);
+    vi.stubEnv("AUTH_RATE_LIMIT_DISABLED", "yes");
+    for (let n = 7; n < 12; n += 1) await signUp(t, "198.51.100.9", n);
+    expect((await signUp(t, "198.51.100.9", 12)).status).toBe(429);
+  });
+
+  it("is not escaped by sending a different cf-connecting-ip on each request", async () => {
+    const t = setup();
+    const spoofed = (n: number) =>
+      t.fetch("/api/auth/sign-up/email", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: ORIGIN,
+          "x-forwarded-for": "198.51.100.8",
+          "cf-connecting-ip": `192.0.2.${n}`,
+        },
+        body: JSON.stringify({
+          email: `spoof${n}@example.com`,
+          password: "correct horse battery",
+          name: "Test",
+        }),
+      });
+    for (let n = 0; n < 5; n += 1) expect((await spoofed(n)).status).toBe(200);
+    expect((await spoofed(5)).status).toBe(429);
+  });
+
+  it("refills with time", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const t = setup();
+    for (let n = 0; n < 5; n += 1) await signUp(t, "198.51.100.1", n);
+    expect((await signUp(t, "198.51.100.1", 5)).status).toBe(429);
+    vi.advanceTimersByTime(3 * 60_000);
+    expect((await signUp(t, "198.51.100.1", 6)).status).toBe(200);
+  });
+
+  it("lets a CORS preflight to a limited path reach the prefix route without spending a token", async () => {
+    const t = setup();
+    for (let n = 0; n < 8; n += 1) {
+      const preflight = await t.fetch("/api/auth/sign-up/email", {
+        method: "OPTIONS",
+        headers: {
+          origin: ORIGIN,
+          "access-control-request-method": "POST",
+          "x-forwarded-for": "198.51.100.77",
+        },
+      });
+      expect(preflight.status).toBeLessThan(300);
+      expect(preflight.headers.get("access-control-allow-origin")).toBe(ORIGIN);
+    }
+    // Eight preflights spent nothing: the address still has all five sign-ups.
+    expect((await signUp(t, "198.51.100.77", 1)).status).toBe(200);
+  });
+
+  it("limits the two email senders to three and email sign-in to ten", async () => {
+    const t = setup();
+    const allowedByRoute: Record<string, number> = {
+      "/api/auth/send-verification-email": 3,
+      "/api/auth/request-password-reset": 3,
+      "/api/auth/sign-in/email": 10,
+    };
+    let address = 0;
+    for (const route of AUTH_RATE_LIMITED_ROUTES.filter((r) => r.limit !== "authSignUp")) {
+      const allowed = allowedByRoute[route.path]!;
+      // A fresh address per route, so one route's tokens never spend another's.
+      const ip = `198.51.100.${100 + address++}`;
+      for (let n = 0; n < allowed; n += 1) {
+        // Better Auth answers (any status but 429): the request reached its handler.
+        expect((await post(t, route.path, ip, { email: "nobody@example.com" })).status).not.toBe(
+          429,
+        );
+      }
+      expect((await post(t, route.path, ip, { email: "nobody@example.com" })).status).toBe(429);
+    }
+  });
+
+  it("gives each limited route its own bucket", async () => {
+    const t = setup();
+    for (let n = 0; n < 5; n += 1) await signUp(t, "198.51.100.4", n);
+    expect((await signUp(t, "198.51.100.4", 9)).status).toBe(429);
+    const other = await post(t, "/api/auth/sign-in/email", "198.51.100.4", {
+      email: "nobody@example.com",
+      password: "x",
+    });
+    expect(other.status).not.toBe(429);
+  });
+
+  it("never limits reading a session or the social redirect", async () => {
+    const t = setup();
+    for (let n = 0; n < 15; n += 1) {
+      const res = await t.fetch("/api/auth/get-session", {
+        method: "GET",
+        headers: { origin: ORIGIN, "x-forwarded-for": "198.51.100.5" },
+      });
+      expect(res.status).not.toBe(429);
+    }
+    expect(AUTH_RATE_LIMITED_ROUTES.map((route) => route.path)).not.toContain(
+      "/api/auth/get-session",
+    );
+    expect(AUTH_RATE_LIMITED_ROUTES.map((route) => route.path)).not.toContain(
+      "/api/auth/sign-in/social",
+    );
+  });
+
+  it("does not echo CORS headers for an origin that is not trusted", async () => {
+    const t = setup();
+    for (let n = 0; n < 5; n += 1) await signUp(t, "198.51.100.6", n);
+    const res = await t.fetch("/api/auth/sign-up/email", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: "https://evil.example",
+        "x-forwarded-for": "198.51.100.6",
+      },
+      body: JSON.stringify({
+        email: "x@example.com",
+        password: "correct horse battery",
+        name: "x",
+      }),
+    });
+    expect(res.status).toBe(429);
+    expect(res.headers.get("access-control-allow-origin")).toBeNull();
+  });
+});

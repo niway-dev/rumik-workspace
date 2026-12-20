@@ -166,6 +166,12 @@ describe("ops API: allowlist routes", () => {
       emails: ["ana@example.com", "zed@example.com"],
     });
     expect(status.status).toBe(200);
+    const asked = (await status.json()) as {
+      data: { entries: { emailNormalized: string; status: string }[] };
+    };
+    expect(asked.data.entries.map((e) => [e.emailNormalized, e.status])).toEqual([
+      ["ana@example.com", "approved"],
+    ]);
 
     const revoked = await call(t, "allowlist.revoke", { email: "ana@example.com" });
     expect(await revoked.json()).toMatchObject({
@@ -226,7 +232,7 @@ describe("ops API: quotas.override", () => {
 
     const body = {
       workspaceSlug: slug,
-      maxIssues: 500,
+      maxIssues: 700,
       maxDocs: 80,
       allowAgentKeys: true,
       note: "design partner",
@@ -239,14 +245,14 @@ describe("ops API: quotas.override", () => {
     expect(view.data.slug).toBe(slug);
     expect(view.data.overrides).toEqual({
       maxMembers: null,
-      maxIssues: 500,
+      maxIssues: 700,
       maxDocs: 80,
       allowAgentKeys: true,
       note: "design partner",
       plan: "pro",
     });
     expect(view.data.effectiveLimits).toMatchObject({
-      maxIssuesPerWorkspace: 500,
+      maxIssuesPerWorkspace: 700,
       maxDocsPerWorkspace: 80,
       allowAgentKeys: true,
     });
