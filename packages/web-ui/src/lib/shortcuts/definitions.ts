@@ -61,8 +61,7 @@ export const SHORTCUTS = defineShortcuts([
     lesson: "Search everything, locally",
     rows: [{ apps: WEB, binding: key("/") }],
   },
-  // The area chords: `G` then the area's letter, on both apps. Notes is a desktop area; Calendar's
-  // chord (`G C`) joins when the Calendar screen does, so no list shows a chord that does nothing.
+  // The area chords: `G` then the area's letter, on both apps. Notes is a desktop area.
   {
     id: "go-home",
     label: "Go to Home",
@@ -87,6 +86,12 @@ export const SHORTCUTS = defineShortcuts([
     label: "Go to Notes",
     menu: DESKTOP,
     rows: [onDesktop(chord("g", "n"))],
+  },
+  {
+    id: "go-calendar",
+    label: "Go to Calendar",
+    menu: ["web", "desktop"],
+    rows: [everywhere(chord("g", "c"))],
   },
   {
     id: "go-settings",

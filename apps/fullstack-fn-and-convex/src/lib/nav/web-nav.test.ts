@@ -39,6 +39,15 @@ describe("panelTargetOfPath", () => {
     expect(target("/w/acme/team/ENG/settings")).toEqual({ kind: "team", teamId: "t1" });
   });
 
+  it("selects the Calendar's sprint row from `?sprint=`, and none without it", () => {
+    expect(panelTargetOfPath("/w/acme/calendar", "/w/acme", teams, { sprint: "s1" })).toEqual({
+      kind: "calendar-sprint",
+      sprintId: "s1",
+    });
+    expect(target("/w/acme/calendar")).toBeNull();
+    expect(panelTargetOfPath("/w/acme/calendar", "/w/acme", teams, { sprint: "" })).toBeNull();
+  });
+
   it("treats a team's issues under a saved or preset view as the Views row", () => {
     expect(target("/w/acme/team/ENG/issues", "my-active-work")).toEqual({
       kind: "team-views",
@@ -133,9 +142,13 @@ describe("areaDestination", () => {
     });
   });
 
-  it("has no web screen for Notes or Calendar yet", () => {
+  it("opens the Calendar with no sprint selected, and has no web screen for Notes", () => {
+    expect(areaDestination("calendar", { slug, teamKey: "ENG" })).toEqual({
+      to: "/w/$slug/calendar",
+      params: { slug },
+      search: { sprint: undefined },
+    });
     expect(areaDestination("notes", { slug, teamKey: undefined })).toBeNull();
-    expect(areaDestination("calendar", { slug, teamKey: undefined })).toBeNull();
   });
 });
 

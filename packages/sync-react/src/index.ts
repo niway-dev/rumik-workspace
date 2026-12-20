@@ -216,6 +216,8 @@ export { buildDocAudience, useDocAudience } from "./doc-audience";
 export type { DocAudience, DocAudienceKind, DocGrantInput } from "./doc-audience";
 export type { MemberRole, TeamRole } from "./roster";
 export { currentSprint, toSprintItems, useTeamSprints } from "./sprints";
+export { buildCalendar, readCalendarSnapshot, useCalendar } from "./calendar";
+export type { Calendar, CalendarLane, CalendarSnapshot, CalendarSnapshotTeam } from "./calendar";
 export type { SprintItem, TeamSprints } from "./sprints";
 
 export {

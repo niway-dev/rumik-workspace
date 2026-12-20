@@ -97,6 +97,22 @@ export type { SidebarItemProps } from "./components/rumik/sidebar-item";
 export { TeamMark } from "./components/rumik/team-mark";
 export { PageHeader } from "./components/rumik/page-header";
 export { DEFAULT_SPRINTS_COPY, SprintsPanel } from "./components/rumik/sprints-panel";
+export { SprintCloseDialog } from "./components/rumik/sprint-close-dialog";
+export type {
+  SprintCloseCopy,
+  SprintCloseDialogProps,
+  SprintCloseTarget,
+} from "./components/rumik/sprint-close-dialog";
+export {
+  DEFAULT_CALENDAR_COPY,
+  SprintCalendar,
+} from "./components/rumik/sprint-calendar/sprint-calendar";
+export type {
+  CalendarLaneView,
+  CalendarSprint,
+  SprintCalendarCopy,
+  SprintCalendarProps,
+} from "./components/rumik/sprint-calendar/sprint-calendar";
 export type {
   SprintCarryTo,
   SprintDraft,

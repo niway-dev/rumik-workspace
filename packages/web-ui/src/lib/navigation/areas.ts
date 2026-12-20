@@ -61,6 +61,7 @@ export const WEB_AREA_ROUTES: readonly WebAreaRoute[] = [
   { pattern: "/team/$teamKey/sprints/*", area: "issues" },
   { pattern: "/docs", area: "docs" },
   { pattern: "/docs/*", area: "docs" },
+  { pattern: "/calendar", area: "calendar" },
   { pattern: "/settings/agents", area: "issues" },
   { pattern: "/settings/agents/*", area: "issues" },
   { pattern: "/settings", area: "settings" },
@@ -97,7 +98,7 @@ export function areaOfWebPath(pathname: string): AreaId | null {
 /**
  * The area of every desktop location kind (`DesktopLocation["kind"]`). Typed as `string` here
  * because `@rumik/web-ui` does not know the desktop's union; the desktop app tests that its union
- * and this table list the same kinds. `calendar` is the kind Layer 3 adds.
+ * and this table list the same kinds. `calendar` is the Calendar screen.
  */
 export const DESKTOP_AREA_BY_KIND: Readonly<Record<string, AreaId>> = {
   home: "home",

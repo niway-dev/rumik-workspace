@@ -126,6 +126,23 @@ export function endsOnWhenClosedEarly(
   return yesterday > sprint.startsOn ? yesterday : sprint.startsOn;
 }
 
+/**
+ * The day the sprint after a closed one can start now: the first day the closed sprint does not
+ * hold, never before `today` (the team's civil date). A sprint closed by hand ends the day before
+ * today, so that is today; one that started and was closed today ends today, so that is tomorrow.
+ * `null` when starting now would not move the next sprint earlier or would put its first day past
+ * its last day, so the action is not offered.
+ */
+export function startNextSprintOn(
+  closed: Pick<SprintLike, "endsOn">,
+  next: Pick<SprintLike, "startsOn" | "endsOn">,
+  today: string,
+): string | null {
+  const free = dayAfter(closed.endsOn);
+  const day = free > today ? free : today;
+  return day < next.startsOn && day <= next.endsOn ? day : null;
+}
+
 /** The length a new sprint starts with, in days: two weeks. */
 export const DEFAULT_SPRINT_DAYS = 14;
 

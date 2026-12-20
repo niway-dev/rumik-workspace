@@ -45,6 +45,7 @@ describe("web route to area matrix", () => {
     ["/w/acme/docs", "docs"],
     ["/w/acme/docs/some-doc", "docs"],
     ["/w/acme/team/ENG/docs", "docs"],
+    ["/w/acme/calendar", "calendar"],
     ["/w/acme/team/ENG/settings", "settings"],
     ["/w/acme/settings/general", "settings"],
     ["/w/acme/settings/members", "settings"],

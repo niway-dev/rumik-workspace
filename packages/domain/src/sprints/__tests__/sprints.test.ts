@@ -10,6 +10,7 @@ import {
   sprintLabel,
   sprintState,
   sprintsOverlap,
+  startNextSprintOn,
   teamToday,
   validateSprintDates,
   type SprintLike,
@@ -208,5 +209,36 @@ describe("endsOnWhenClosedEarly", () => {
     expect(
       endsOnWhenClosedEarly({ startsOn: "2026-02-20", endsOn: "2026-03-10" }, "2026-03-01"),
     ).toBe("2026-02-28");
+  });
+});
+
+describe("startNextSprintOn", () => {
+  const next = { startsOn: "2026-03-23", endsOn: "2026-04-05" };
+
+  it("is today when the closed sprint ended yesterday", () => {
+    expect(startNextSprintOn({ endsOn: "2026-03-08" }, next, "2026-03-09")).toBe("2026-03-09");
+  });
+
+  it("is tomorrow when the closed sprint started and ended today", () => {
+    expect(startNextSprintOn({ endsOn: "2026-03-09" }, next, "2026-03-09")).toBe("2026-03-10");
+  });
+
+  it("is today, not a past day, when the closed sprint ended long ago", () => {
+    expect(startNextSprintOn({ endsOn: "2026-02-01" }, next, "2026-03-09")).toBe("2026-03-09");
+  });
+
+  it("is null when the next sprint already starts that day or earlier", () => {
+    expect(startNextSprintOn({ endsOn: "2026-03-08" }, next, "2026-03-23")).toBeNull();
+    expect(startNextSprintOn({ endsOn: "2026-03-22" }, next, "2026-03-23")).toBeNull();
+  });
+
+  it("is null when the first free day is past the next sprint's last day", () => {
+    expect(
+      startNextSprintOn(
+        { endsOn: "2026-03-09" },
+        { startsOn: "2026-03-10", endsOn: "2026-03-09" },
+        "2026-03-09",
+      ),
+    ).toBeNull();
   });
 });
