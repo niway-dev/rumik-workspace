@@ -139,8 +139,7 @@ const readNothing = async (): Promise<undefined> => undefined;
 
 /**
  * The member's teams as lanes of sprints, read from the replica and moved on every minute.
- * `enabled: false` reads nothing and stays `syncing`: an always-mounted shell passes it outside the
- * Calendar, so a write to any team's issues does not re-read every team's issues on every screen.
+ * `enabled: false` reads nothing and stays `syncing` (see docs/features/sprints.md, Decisions).
  */
 export function useCalendar({ enabled = true }: { enabled?: boolean } = {}): Calendar {
   const snapshot = useReplicaSnapshot(

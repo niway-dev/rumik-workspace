@@ -3,7 +3,7 @@
 // Nothing here asks the server: the replica already holds every scope the viewer can read, and the
 // snapshot keeps only what Home draws (the viewer's issues, the ten newest, the leased ones, the
 // five newest docs), so a large team does not grow it.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ILocalStore } from "@rumik/domain/repositories";
 import { docKey } from "@rumik/domain/docs";
 import {
@@ -424,9 +424,17 @@ export function formatAgo(updatedAt: number, nowMs: number): string {
  */
 export function useMinuteNow({ enabled = true }: { enabled?: boolean } = {}): number {
   const [nowMs, setNowMs] = useState(() => Date.now());
+  // Re-enabled after a pause, the stored time is stale; on the first mount it is not.
+  const paused = useRef(!enabled);
   useEffect(() => {
-    if (!enabled) return;
-    setNowMs(Date.now());
+    if (!enabled) {
+      paused.current = true;
+      return;
+    }
+    if (paused.current) {
+      paused.current = false;
+      setNowMs(Date.now());
+    }
     const timer = setInterval(() => setNowMs(Date.now()), 60_000);
     return () => clearInterval(timer);
   }, [enabled]);

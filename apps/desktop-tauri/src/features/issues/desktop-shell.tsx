@@ -333,7 +333,6 @@ function DesktopShellBody() {
   const area = areaOfLocation(location);
   // The panel's Home filters (with their counts) and the member's pins.
   const homePanel = useHomePanel();
-  // Only the Calendar area lists sprints in the panel; elsewhere the shell reads no lanes.
   const calendar = useCalendar({ enabled: area === "calendar" });
   // The Calendar is one place per window, so its selected sprint is the shell's own state: the
   // panel's sprint rows and the lanes both set it.
