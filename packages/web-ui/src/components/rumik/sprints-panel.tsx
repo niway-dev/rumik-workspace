@@ -2,6 +2,7 @@
 
 import * as stylex from "@stylexjs/stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { colors } from "@/lib/tokens.stylex";
 import { useId, useState } from "react";
 import {
   AlertDialog,
@@ -75,23 +76,33 @@ const styles = stylex.create({
   nameField: { flex: "1 1 200px", minWidth: "160px" },
   muted: { color: v5.ink2, fontSize: "12.5px", margin: 0 },
   error: { color: v5.danger, fontSize: "12.5px", margin: 0 },
+  // The close dialog renders in a portal outside the v5 theme scope, so its content takes the
+  // shared `colors` tokens, like the alert dialog's own text, not `v5`.
   choice: {
-    border: "none",
+    borderStyle: "none",
+    borderWidth: 0,
     display: "flex",
     flexDirection: "column",
     gap: "8px",
     margin: 0,
+    minInlineSize: 0,
     padding: 0,
   },
-  choiceLegend: { color: v5.ink2, fontSize: "12.5px", padding: 0, marginBottom: "4px" },
+  choiceLegend: {
+    color: colors.mutedForeground,
+    fontSize: "12.5px",
+    marginBottom: "8px",
+    padding: 0,
+  },
   choiceOption: {
     alignItems: "center",
-    color: v5.ink,
+    color: colors.foreground,
     cursor: "pointer",
     display: "flex",
     fontSize: "13px",
     gap: "8px",
   },
+  dialogNote: { color: colors.mutedForeground, fontSize: "12.5px", margin: 0 },
   notice: {
     backgroundColor: v5.surf,
     borderColor: v5.line,
@@ -378,7 +389,7 @@ export function SprintsPanel({
             </AlertDialogDescription>
           </AlertDialogHeader>
           {closing === null ? null : closing.nextLabel === null ? (
-            <p {...stylex.props(styles.muted)}>{copy.carryNoNext}</p>
+            <p {...stylex.props(styles.dialogNote)}>{copy.carryNoNext}</p>
           ) : (
             <fieldset {...stylex.props(styles.choice)}>
               <legend {...stylex.props(styles.choiceLegend)}>{copy.closeChoice}</legend>
