@@ -106,6 +106,7 @@ workspace with `workspaceId`), `workspaceStorage:recount` (rebuilds a counter fr
   bytes are already stored when the refusal comes); reusing `USAGE_DEGRADATION_ENFORCED` (agent write
   throttling and file storage are separate products and one should switch on without the other).
   _Reopen when:_ the counter drifts in production often enough that `recount` is a routine job.
+- **The trial meter reads the same counters the create paths enforce, and a cap never blocks a read or an export:** `workspaces:getTrialQuotaUsage` (class `governance`) returns `{ enforced: false }` unless the deployment is a trial (`TRIAL_SANDBOX_MODE`), else the workspace's effective limits and how much of each is used: the caller's active owner memberships, active members plus live pending invitations, and the issue and doc counters (`next - 1`, so archiving frees nothing). It writes nothing and returns no title, name or body, and the Trial quotas card in Settings → Usage & Quotas renders from it with no metering API needed (the sidebar entry shows when either source applies). Only create paths import the cap checks; `tests/trialQuotaMeter.test.ts` fills every cap and proves that list, sync, `docs.get` and the full export still succeed while one more create is refused. _Rejected:_ reusing `getWorkspaceUsage` (it needs the metering token, absent on a trial without metering). _Reopen when:_ a cap needs a per-team figure.
 
 ## Gotchas
 

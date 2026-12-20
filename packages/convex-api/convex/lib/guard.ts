@@ -295,6 +295,12 @@ export type RawLookups = {
    */
   sprintHasIssues(sprintId: string): Promise<boolean>;
   /**
+   * How many workspaces the caller owns (active owner memberships, in every workspace). Raw db:
+   * the policy db shows only the current workspace's `members`, which would make the trial meter
+   * count 0 or 1 where `createWorkspace` counts them all. A number only: no other row leaves here.
+   */
+  ownedWorkspaceCount(): Promise<number>;
+  /**
    * The live agents of the caller's workspace with the teams they can act in, as the only thing
    * that leaves `agents` and `agentKeys` for a reader who is not their delegator (the policy of
    * both tables stays as it is). See `readAgentDirectory`.
@@ -478,6 +484,13 @@ function rawLookups(db: DatabaseReader, access: Access): RawLookups {
           };
     },
     agentDirectory: () => readAgentDirectory(db, access.workspaceId, Date.now()),
+    ownedWorkspaceCount: async () => {
+      const rows = await db
+        .query("members")
+        .withIndex("by_user", (q) => q.eq("userId", access.member.userId))
+        .collect();
+      return rows.filter((row) => row.role === "owner" && row.status === "active").length;
+    },
     sprintHasIssues: async (sprintId) => {
       const rows = db
         .query("issues")

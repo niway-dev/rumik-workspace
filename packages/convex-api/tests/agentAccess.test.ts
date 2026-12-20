@@ -765,6 +765,7 @@ describe("agent wrappers", () => {
           "docRoot",
           "issueScope",
           "noteIdUsed",
+          "ownedWorkspaceCount",
           "sprintHasIssues",
           "storageFile",
           "storageReferenced",

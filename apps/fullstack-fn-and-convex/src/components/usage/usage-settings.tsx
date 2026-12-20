@@ -1,8 +1,10 @@
 import { convexQuery } from "@convex-dev/react-query";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 
 import { getWorkspaceUsage } from "@/lib/usage/usage-fns";
+import type { QuotaSummary } from "@/lib/usage/usage-model";
+import { TrialQuotaMeter } from "./trial-quota-card";
 import { UsageNotice, UsageScreen } from "./usage-view";
 
 /** The data side of Settings → Usage & Quotas: the live quota tier plus the server-read usage. */
@@ -27,11 +29,29 @@ export function UsageSettings({
     enabled: isAdmin,
   });
   if (!isAdmin) return <UsageNotice kind="forbidden" />;
+  return (
+    <>
+      {/* The trial meter reads Convex only, so it shows even where no metering API is set up. */}
+      <TrialQuotaMeter workspaceId={workspaceId} />
+      <UsageBody slug={slug} usage={usage} quota={quota.data} />
+    </>
+  );
+}
+
+function UsageBody({
+  slug,
+  usage,
+  quota,
+}: {
+  slug: string;
+  usage: UseQueryResult<Awaited<ReturnType<typeof getWorkspaceUsage>>>;
+  quota: QuotaSummary | undefined;
+}) {
   if (usage.isPending) return <UsageNotice kind="loading" />;
   if (usage.isError || usage.data === undefined || usage.data.status === "error") {
     return <UsageNotice kind="error" />;
   }
   if (usage.data.status === "unconfigured") return <UsageNotice kind="unavailable" />;
   if (usage.data.status === "forbidden") return <UsageNotice kind="forbidden" />;
-  return <UsageScreen slug={slug} quota={quota.data} usage={usage.data.view} />;
+  return <UsageScreen slug={slug} quota={quota} usage={usage.data.view} />;
 }

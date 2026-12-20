@@ -16,6 +16,8 @@ import { TEAM_ID, renderInSync, row, seedWarmTeam } from "../../issues/__tests__
 
 /** The queries the shell subscribed to, by name. */
 let usageConfigured = false;
+/** Whether the deployment enforces trial caps (the trial meter lives on the same screen). */
+let trialEnforced = false;
 /** The member's teams `listTeams` answers; a test with several sets more. */
 let liveTeams: { teamId: string; key: string; name: string; isMember: boolean }[] = [];
 vi.mock("@tanstack/react-query", () => ({
@@ -28,6 +30,8 @@ vi.mock("@tanstack/react-query", () => ({
       "teams:listTeams": liveTeams,
       "auth:getCurrentUser": { email: "ada@example.com", name: "Ada Lovelace" },
       "workspaces:listMyWorkspaces": [{ workspaceId: "w1", slug: "acme", name: "Acme" }],
+      "workspaces:getTrialQuotaUsage":
+        options.enabled === false || !trialEnforced ? undefined : { enforced: true },
     };
     return { data: data[name], error: null };
   },
@@ -432,6 +436,20 @@ describe("the Settings panel", () => {
       expect(within(panel).getByRole("link", { name })).toBeInTheDocument();
     }
     expect(within(panel).queryByRole("link", { name: "Usage & Quotas" })).not.toBeInTheDocument();
+  });
+
+  it("shows Usage on a trial deployment even without a metering API", async () => {
+    usageConfigured = false;
+    trialEnforced = true;
+    try {
+      await mount("/w/acme/workspace", { isAdmin: true });
+      const panel = await screen.findByRole("complementary", { name: "Settings" });
+      expect(
+        await within(panel).findByRole("link", { name: "Usage & Quotas" }),
+      ).toBeInTheDocument();
+    } finally {
+      trialEnforced = false;
+    }
   });
 
   it("opens a team's settings from its row, staying in Settings, and marks Teams apart from Workspace", async () => {
