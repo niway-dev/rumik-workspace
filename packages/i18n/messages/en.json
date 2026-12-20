@@ -291,7 +291,7 @@
     "untitledDoc": "Untitled",
     "untitledNote": "Untitled note",
     "docWorkspace": "workspace",
-    "docDraft": "my drafts",
+    "docDraft": "private",
     "sprintProgress": "{done} of {total} done",
     "sprintDaysLeft": "{days, plural, one {Last day} other {# days left}}",
     "loading": "{title} (loading)",

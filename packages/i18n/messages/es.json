@@ -291,7 +291,7 @@
     "untitledDoc": "Sin título",
     "untitledNote": "Nota sin título",
     "docWorkspace": "espacio de trabajo",
-    "docDraft": "mis borradores",
+    "docDraft": "privado",
     "sprintProgress": "{done} de {total} hechas",
     "sprintDaysLeft": "{days, plural, one {Último día} other {quedan # días}}",
     "loading": "{title} (cargando)",
