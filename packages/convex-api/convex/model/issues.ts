@@ -177,12 +177,7 @@ async function validateSprintId(ctx: ReadCtx, access: Access, teamId: string, id
   }
 }
 
-/**
- * The sprint a new issue starts in. A sprint of the team that is no longer open (it closed or was
- * archived between the New menu's prefill and a possibly offline sync) is dropped: the issue is
- * created outside any sprint instead of being rejected whole. A missing sprint or another team's
- * stays a validation error.
- */
+/** The sprint a new issue starts in; a no-longer-open sprint of the team is dropped (docs/features/sprints.md). */
 async function sprintForCreate(
   ctx: ReadCtx,
   access: Access,

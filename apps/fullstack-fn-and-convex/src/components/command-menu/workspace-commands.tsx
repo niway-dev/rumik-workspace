@@ -47,8 +47,6 @@ export function useOpenNewIssue(slug: string, workspaceId: string): (teamKey?: s
     setWaitingFor(null);
     registry?.request("new-issue", { wait: true });
   }, [waitingFor, pathname, slug, registry]);
-  // A navigation that never lands (the member clicked elsewhere first) must not open a composer
-  // on a later visit: the wish lives as long as the registry keeps a pending request.
   useEffect(() => {
     if (waitingFor === null) return;
     const timer = setTimeout(() => setWaitingFor(null), PENDING_MS);
