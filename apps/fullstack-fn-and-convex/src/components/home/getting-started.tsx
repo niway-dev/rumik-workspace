@@ -41,7 +41,7 @@ export const CHECKLIST_COPY: Record<
   keys: { label: "Learn four keys", note: "C, ⌘K, / and G then I", cta: "Practice" },
   issue: {
     label: "Create your first issue",
-    note: "Press C anywhere. It becomes your team's first issue.",
+    note: "Press C, then pick Issue. It becomes your team's first issue.",
     cta: "Create",
   },
   agent: {

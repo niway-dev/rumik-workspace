@@ -1057,12 +1057,11 @@ function TeamIssuesView({
                   onClick={() => openNewIssue()}
                 >
                   New issue
-                  <span {...stylex.props(styles.hint)}>C</span>
                 </Button>
                 {tip === 1 ? (
                   <CoachMark
                     step="Tip 1 of 2"
-                    title="Press C anywhere."
+                    title="Press C, then pick Issue."
                     body={
                       <>
                         Your first issue becomes <CoachCode>{team.key}-1</CoachCode>. It is created
