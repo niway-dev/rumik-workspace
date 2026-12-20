@@ -78,6 +78,22 @@ describe("useCalendar", () => {
   });
 });
 
+describe("useCalendar disabled", () => {
+  it("reads nothing while disabled and reads the lanes once enabled", async () => {
+    const h = harness({ viewer: "LM", teams: ["T1", "T2"], extra: SPRINTS });
+    const view = renderHook(({ enabled }) => useCalendar({ enabled }), {
+      wrapper: h.wrapper,
+      initialProps: { enabled: false },
+    });
+    await h.seedStore();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(view.result.current.state).toBe("syncing");
+    view.rerender({ enabled: true });
+    await until(() => expect(view.result.current.state).toBe("ready"));
+    expect((view.result.current as Ready).lanes).toHaveLength(2);
+  });
+});
+
 describe("readCalendarSnapshot", () => {
   async function seeded(scopes: string[]) {
     const store = new MemoryLocalStore();

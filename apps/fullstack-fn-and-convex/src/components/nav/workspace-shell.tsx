@@ -195,7 +195,8 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
   };
 
   const homePanel = useHomePanel({ isAdminOnWeb: isAdmin });
-  const calendar = useCalendar();
+  // Only the Calendar area lists sprints in the panel; elsewhere the shell reads no lanes.
+  const calendar = useCalendar({ enabled: area === "calendar" });
   const model = buildAreaPanel({
     area,
     app: "web",

@@ -134,11 +134,22 @@ export function buildCalendar(snapshot: CalendarSnapshot, nowMs: number): Calend
   };
 }
 
-/** The member's teams as lanes of sprints, read from the replica and moved on every minute. */
-export function useCalendar(): Calendar {
-  const snapshot = useReplicaSnapshot("calendar", readCalendarSnapshot, CALENDAR_TABLES);
+const NO_TABLES: readonly string[] = [];
+const readNothing = async (): Promise<undefined> => undefined;
+
+/**
+ * The member's teams as lanes of sprints, read from the replica and moved on every minute.
+ * `enabled: false` reads nothing and stays `syncing`: an always-mounted shell passes it outside the
+ * Calendar, so a write to any team's issues does not re-read every team's issues on every screen.
+ */
+export function useCalendar({ enabled = true }: { enabled?: boolean } = {}): Calendar {
+  const snapshot = useReplicaSnapshot(
+    enabled ? "calendar" : "calendar-off",
+    enabled ? readCalendarSnapshot : readNothing,
+    enabled ? CALENDAR_TABLES : NO_TABLES,
+  );
   // A sprint turns over at midnight in its own team's zone, which the viewer's clock does not mark.
-  const nowMs = useMinuteNow();
+  const nowMs = useMinuteNow({ enabled });
   return useMemo(
     () => (snapshot === undefined ? { state: "syncing" } : buildCalendar(snapshot, nowMs)),
     [snapshot, nowMs],

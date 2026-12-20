@@ -422,12 +422,14 @@ export function formatAgo(updatedAt: number, nowMs: number): string {
  * The current time, moved every minute. Home's relative times ("6m") and its greeting follow it:
  * the replica does not re-read when only time passes, so `Home.nowMs` alone would stay frozen.
  */
-export function useMinuteNow(): number {
+export function useMinuteNow({ enabled = true }: { enabled?: boolean } = {}): number {
   const [nowMs, setNowMs] = useState(() => Date.now());
   useEffect(() => {
+    if (!enabled) return;
+    setNowMs(Date.now());
     const timer = setInterval(() => setNowMs(Date.now()), 60_000);
     return () => clearInterval(timer);
-  }, []);
+  }, [enabled]);
   return nowMs;
 }
 
