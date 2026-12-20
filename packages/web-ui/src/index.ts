@@ -322,6 +322,7 @@ export type {
   HomeIntro,
   HomeLinks,
   HomeLinkSlot,
+  HomeListFilter,
   HomeViewProps,
 } from "./components/rumik/home-view";
 export type {
@@ -329,7 +330,8 @@ export type {
   HomeViewDoc,
   HomeViewGroup,
   HomeViewIssue,
-  HomeViewTeam,
+  HomeViewNote,
+  HomeViewSprint,
 } from "./components/rumik/home-blocks";
 export { firstNameSuffix, greetingPeriod, longDateLabel } from "./components/rumik/home-intro";
 export type { GreetingPeriod } from "./components/rumik/home-intro";

@@ -10,17 +10,18 @@ import {
   DocRow,
   EmptyBlock,
   HomeBlock,
-  LeaseRow,
+  NoteRow,
   Panel,
-  RecentRow,
+  QuickNoteCard,
   SkeletonBlock,
-  TeamRow,
+  SprintCard,
   type FormatAgo,
   type HomeBlockCopy,
   type HomeViewDoc,
   type HomeViewGroup,
   type HomeViewIssue,
-  type HomeViewTeam,
+  type HomeViewNote,
+  type HomeViewSprint,
 } from "./home-blocks";
 import { PageHeader } from "./page-header";
 
@@ -64,6 +65,7 @@ const styles = stylex.create({
     },
   },
   column: { display: "flex", flexDirection: "column", gap: "22px", minWidth: 0 },
+  cards: { display: "flex", flexDirection: "column", gap: "8px" },
   // Resets what a `<button>` adds, so the same style reads as a link on an `<a>` or a `<button>`.
   link: {
     backgroundColor: "transparent",
@@ -93,30 +95,30 @@ export type HomeLinkSlot = (look: {
 /** The links the Home page offers. A missing one is left out, so each app lists only what it has. */
 export type HomeLinks = {
   myDay?: HomeLinkSlot;
-  agents?: HomeLinkSlot;
   docs?: HomeLinkSlot;
-  browseTeams?: HomeLinkSlot;
 };
+
+/** What Home's list shows: the panel's filters, plus the default list of running sprints. */
+export type HomeListFilter = "sprints" | "assigned" | "created";
 
 /** Every word the page draws; the app passes its translation of each. */
 export type HomeCopy = HomeBlockCopy & {
   welcomeBack: string;
   quickActions: string;
   search: string;
-  assignedTitle: string;
-  recentTitle: string;
-  leasesTitle: string;
-  docsTitle: string;
-  teamsTitle: string;
-  /** The link labels. */
+  /** The title of the list for each filter. */
+  listTitle: Record<HomeListFilter, string>;
+  /** The empty state of the list for each filter. `{key}` marks where the New menu key cap goes. */
+  listEmpty: Record<HomeListFilter, string>;
+  privateTitle: string;
+  /** Empty private block. */
+  privateEmpty: string;
+  sprintTitle: string;
   myDay: string;
-  agents: string;
   docs: string;
-  browseTeams: string;
-  /** Empty states. `{key}` marks where the New menu key cap goes. */
-  assignedEmpty: string;
-  recentEmpty: string;
-  teamsEmpty: string;
+  quickNoteTitle: string;
+  quickNoteBody: string;
+  quickNoteAction: string;
 };
 
 /** The greeting block, once there is data to say it with. */
@@ -137,12 +139,17 @@ export type HomeViewProps<
   intro: HomeIntro | null;
   nowMs: number;
   formatAgo: FormatAgo;
-  assigned: HomeViewGroup<I>[];
-  assignedCount: number;
-  recent: I[];
-  leases: I[];
-  docs: D[];
-  teams: HomeViewTeam[];
+  /** Which list the panel selected. */
+  filter: HomeListFilter;
+  /** The issues of that list, grouped by status. */
+  issues: HomeViewGroup<I>[];
+  issueCount: number;
+  /** The viewer's private drafts. */
+  drafts: D[];
+  /** The viewer's private notes; absent where there is no Notes screen (the web). */
+  notes?: HomeViewNote[];
+  /** One card per team with a running sprint. */
+  sprints: HomeViewSprint[];
   copy: HomeCopy;
   keys: HomeActionKeys;
   /** How an agent run's URL shows in a lease chip. */
@@ -151,7 +158,11 @@ export type HomeViewProps<
   onSearch: () => void;
   onOpenIssue: (issue: I) => void;
   onOpenDoc: (doc: D) => void;
-  onOpenTeam: (teamKey: string) => void;
+  onOpenSprint: (teamKey: string) => void;
+  /** Opens a note; with `notes` it makes the private block list them. */
+  onOpenNote?: (note: HomeViewNote) => void;
+  /** The quick-note card; absent where there is no Notes screen (the web). */
+  onNewNote?: () => void;
   /** Shown between the quick actions and the blocks: the Getting started card, when there is one. */
   banner?: ReactNode;
 };
@@ -169,19 +180,21 @@ function withKey(text: string, keys: string[]): ReactNode {
 }
 
 /**
- * The workspace Home: what is on my plate, what moved, who is working, then my teams. Pure
- * presentation: the web maps Convex data into it and the desktop maps its replica, so the page
- * cannot drift between the two.
+ * The workspace Home: what is mine right now. My open issues (in the running sprints, or the list
+ * the panel's filter picked), then my private drafts and notes, the sprint cards and, on the
+ * desktop, a quick note. Pure presentation: the web maps Convex data into it and the desktop maps
+ * its replica, so the page cannot drift between the two.
  */
 export function HomeView<I extends HomeViewIssue, D extends HomeViewDoc>(
   props: HomeViewProps<I, D>,
 ) {
-  const { copy, links, loading } = props;
+  const { copy, links, loading, notes } = props;
   const link = (slot: HomeLinkSlot | undefined, label: string): ReactNode => {
     if (slot === undefined) return null;
     const look = stylex.props(styles.link);
     return slot({ className: look.className, style: look.style, children: label });
   };
+  const privateCount = props.drafts.length + (notes?.length ?? 0);
 
   return (
     <>
@@ -214,23 +227,23 @@ export function HomeView<I extends HomeViewIssue, D extends HomeViewDoc>(
           <div {...stylex.props(styles.column)}>
             {loading ? (
               <SkeletonBlock
-                title={copy.assignedTitle}
+                title={copy.listTitle[props.filter]}
                 rows={4}
-                label={copy.loading(copy.assignedTitle)}
+                label={copy.loading(copy.listTitle[props.filter])}
               />
             ) : (
               <HomeBlock
-                title={copy.assignedTitle}
-                count={props.assignedCount}
+                title={copy.listTitle[props.filter]}
+                count={props.issueCount}
                 aside={link(links?.myDay, copy.myDay)}
               >
-                {props.assigned.length === 0 ? (
+                {props.issues.length === 0 ? (
                   <EmptyBlock icon={<CircleDot size={14} />}>
-                    {withKey(copy.assignedEmpty, props.keys.newMenu)}
+                    {withKey(copy.listEmpty[props.filter], props.keys.newMenu)}
                   </EmptyBlock>
                 ) : (
                   <Panel>
-                    {props.assigned.map((group) => (
+                    {props.issues.map((group) => (
                       <section key={group.id} aria-label={group.name}>
                         <AssignedGroupHead
                           name={group.name}
@@ -255,26 +268,36 @@ export function HomeView<I extends HomeViewIssue, D extends HomeViewDoc>(
           <div {...stylex.props(styles.column)}>
             {loading ? (
               <SkeletonBlock
-                title={copy.recentTitle}
-                rows={5}
-                label={copy.loading(copy.recentTitle)}
+                title={copy.privateTitle}
+                rows={3}
+                label={copy.loading(copy.privateTitle)}
               />
             ) : (
-              <HomeBlock title={copy.recentTitle}>
-                {props.recent.length === 0 ? (
-                  <EmptyBlock icon={<CircleDot size={14} />}>
-                    {withKey(copy.recentEmpty, props.keys.newMenu)}
-                  </EmptyBlock>
+              <HomeBlock
+                title={copy.privateTitle}
+                count={privateCount}
+                aside={link(links?.docs, copy.docs)}
+              >
+                {privateCount === 0 ? (
+                  <EmptyBlock icon={<CircleDot size={14} />}>{copy.privateEmpty}</EmptyBlock>
                 ) : (
                   <Panel>
-                    {props.recent.map((issue) => (
-                      <RecentRow
-                        key={issue.id}
-                        issue={issue}
+                    {props.drafts.map((doc) => (
+                      <DocRow
+                        key={doc.id}
+                        doc={doc}
+                        copy={copy}
+                        onOpen={() => props.onOpenDoc(doc)}
+                      />
+                    ))}
+                    {(notes ?? []).map((note) => (
+                      <NoteRow
+                        key={note.id}
+                        note={note}
                         nowMs={props.nowMs}
                         formatAgo={props.formatAgo}
-                        draftKey={copy.draftKey}
-                        onOpen={() => props.onOpenIssue(issue)}
+                        untitled={copy.untitledNote}
+                        onOpen={() => props.onOpenNote?.(note)}
                       />
                     ))}
                   </Panel>
@@ -282,68 +305,29 @@ export function HomeView<I extends HomeViewIssue, D extends HomeViewDoc>(
               </HomeBlock>
             )}
 
-            {/* Hidden while loading and when empty: an empty "Agent leases" box is noise. */}
-            {loading || props.leases.length === 0 ? null : (
-              <HomeBlock
-                title={copy.leasesTitle}
-                count={props.leases.length}
-                aside={link(links?.agents, copy.agents)}
-              >
-                <Panel>
-                  {props.leases.map((issue) => (
-                    <LeaseRow
-                      key={issue.id}
-                      issue={issue}
-                      nowMs={props.nowMs}
+            {/* Hidden while loading and when no team has a running sprint: an empty card is noise. */}
+            {loading || props.sprints.length === 0 ? null : (
+              <HomeBlock title={copy.sprintTitle}>
+                <div {...stylex.props(styles.cards)}>
+                  {props.sprints.map((sprint) => (
+                    <SprintCard
+                      key={sprint.id}
+                      sprint={sprint}
                       copy={copy}
-                      onOpen={() => props.onOpenIssue(issue)}
+                      onOpen={() => props.onOpenSprint(sprint.teamKey)}
                     />
                   ))}
-                </Panel>
+                </div>
               </HomeBlock>
             )}
 
-            {loading || props.docs.length === 0 ? null : (
-              <HomeBlock title={copy.docsTitle} aside={link(links?.docs, copy.docs)}>
-                <Panel>
-                  {props.docs.map((doc) => (
-                    <DocRow
-                      key={doc.id}
-                      doc={doc}
-                      copy={copy}
-                      onOpen={() => props.onOpenDoc(doc)}
-                    />
-                  ))}
-                </Panel>
-              </HomeBlock>
-            )}
-
-            {loading ? (
-              <SkeletonBlock
-                title={copy.teamsTitle}
-                rows={2}
-                label={copy.loading(copy.teamsTitle)}
+            {props.onNewNote === undefined ? null : (
+              <QuickNoteCard
+                title={copy.quickNoteTitle}
+                body={copy.quickNoteBody}
+                action={copy.quickNoteAction}
+                onCreate={props.onNewNote}
               />
-            ) : (
-              <HomeBlock title={copy.teamsTitle} count={props.teams.length}>
-                {props.teams.length === 0 ? (
-                  <EmptyBlock icon={<CircleDot size={14} />}>
-                    {copy.teamsEmpty} {link(links?.browseTeams, copy.browseTeams)}
-                  </EmptyBlock>
-                ) : (
-                  <Panel>
-                    {props.teams.map((team) => (
-                      <TeamRow
-                        key={team.id}
-                        teamKey={team.key}
-                        name={team.name}
-                        openLabel={copy.openCount(team.open)}
-                        onOpen={() => props.onOpenTeam(team.key)}
-                      />
-                    ))}
-                  </Panel>
-                )}
-              </HomeBlock>
             )}
           </div>
         </div>

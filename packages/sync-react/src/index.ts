@@ -77,7 +77,11 @@ export {
   useHome,
   useMinuteNow,
 } from "./home";
-export type { Home, HomeDoc, HomeIssue, HomeStatusGroup } from "./home";
+export type { Home, HomeDoc, HomeIssue, HomeSprintCard, HomeStatusGroup } from "./home";
+export { pinIdOf, readPinsSnapshot, resolvePins, useHomePins } from "./home-pins";
+export type { HomePin } from "./home-pins";
+export { readHomeCountsSnapshot, useHomePanel } from "./home-panel";
+export type { HomePanelCounts } from "./home-panel";
 export { dayGroupHeading, readMyDaySnapshot, useMyDay } from "./my-day";
 export type { MyDay, MyDayItem, MyDayView } from "./my-day";
 export { readGitHubAccountSnapshot, useGitHubAccount } from "./github-account";
