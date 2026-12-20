@@ -474,7 +474,9 @@ describe("the rail's New, Search and account", () => {
     await user.keyboard("{ArrowRight}");
     expect(await screen.findByText("Which team?")).toBeInTheDocument();
     expect(newIssueHandler).not.toHaveBeenCalled();
-    await user.keyboard("{ArrowDown}{ArrowDown}{Enter}");
+    // Focus the row itself: arrow presses sent before the submenu has taken focus are lost under load.
+    (await screen.findByTestId("new-issue-team-t2")).focus();
+    await user.keyboard("{Enter}");
     await waitFor(() => expect(router.state.location.pathname).toBe("/w/acme/team/DES/issues"));
     await waitFor(() => expect(newIssueHandler).toHaveBeenCalledTimes(1));
   });

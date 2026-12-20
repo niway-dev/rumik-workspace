@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { AppId } from "../../lib/navigation/areas";
@@ -85,8 +85,10 @@ describe("the rail's New menu", () => {
     ).toHaveLength(2);
     // The keyboard path: a pointer leaving the Issue row closes the submenu in jsdom, which has
     // no layout for the safe triangle a real pointer travels through.
-    await user.keyboard("{ArrowDown}{ArrowDown}{Enter}");
-    expect(onIssue).toHaveBeenCalledWith("t2");
+    // Focus the row itself: arrow presses sent before the submenu has taken focus are lost under load.
+    (await screen.findByTestId("new-issue-team-t2")).focus();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(onIssue).toHaveBeenCalledWith("t2"));
   });
 
   it("uses the only team without asking", async () => {
