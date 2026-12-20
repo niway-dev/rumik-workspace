@@ -58,17 +58,25 @@ describe("createIssue: sprintId", () => {
     expect(await sprintOf(issueId)).toBeNull();
   });
 
-  it("refuses a missing sprint, a sprint of another team and an archived one", async () => {
-    const { s, w, olivia, sprint, create } = await setup();
+  it("refuses a missing sprint and a sprint of another team", async () => {
+    const { s, sprint, create } = await setup();
     const other = await sprint(s.teamB);
+    for (const sprintId of [newLogicalId(), other]) {
+      await expect(create(s.teamA, { sprintId })).rejects.toMatchObject(code("VALIDATION"));
+    }
+  });
+
+  it("creates the issue outside any sprint when its sprint is no longer open", async () => {
+    // The prefill was the current sprint; it was archived before the (maybe offline) create synced.
+    const { s, w, olivia, sprint, create, sprintOf } = await setup();
     const archived = await sprint(s.teamA);
     await olivia.mutation(api.sprints.archiveSprint, {
       ...w,
       operationId: newLogicalId(),
       sprintId: archived,
     });
-    for (const sprintId of [newLogicalId(), other, archived]) {
-      await expect(create(s.teamA, { sprintId })).rejects.toMatchObject(code("VALIDATION"));
-    }
+    const issueId = newLogicalId();
+    await create(s.teamA, { issueId, sprintId: archived });
+    expect(await sprintOf(issueId)).toBeNull();
   });
 });

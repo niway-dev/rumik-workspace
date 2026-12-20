@@ -177,6 +177,29 @@ async function validateSprintId(ctx: ReadCtx, access: Access, teamId: string, id
   }
 }
 
+/**
+ * The sprint a new issue starts in. A sprint of the team that is no longer open (it closed or was
+ * archived between the New menu's prefill and a possibly offline sync) is dropped: the issue is
+ * created outside any sprint instead of being rejected whole. A missing sprint or another team's
+ * stays a validation error.
+ */
+async function sprintForCreate(
+  ctx: ReadCtx,
+  access: Access,
+  teamId: string,
+  id: string,
+): Promise<string | undefined> {
+  let sprint: Doc<"sprints">;
+  try {
+    sprint = await loadSprint(ctx, access, id);
+  } catch {
+    throw appError("VALIDATION", "The sprint does not exist", { field: "sprintId" });
+  }
+  if (sprint.teamId === teamId && !isOpenSprint(sprint)) return undefined;
+  await validateSprintId(ctx, access, teamId, id);
+  return id;
+}
+
 async function validateStatusId(ctx: ReadCtx, access: Access, teamId: string, id: string) {
   let status: Doc<"statuses">;
   try {
@@ -304,7 +327,10 @@ export async function applyIssueCreate(
     await validateAssignee(ctx, access, team.id, input.assigneeMemberId);
   }
   if (input.projectId !== undefined) await validateProjectId(ctx, access, team.id, input.projectId);
-  if (input.sprintId !== undefined) await validateSprintId(ctx, access, team.id, input.sprintId);
+  const sprintId =
+    input.sprintId === undefined
+      ? undefined
+      : await sprintForCreate(ctx, access, team.id, input.sprintId);
   if (input.startDate !== undefined) validateDate(input.startDate, "startDate");
   if (input.dueDate !== undefined) validateDate(input.dueDate, "dueDate");
   validateDateOrder(input.startDate, input.dueDate, "startDate", "dueDate");
@@ -350,7 +376,7 @@ export async function applyIssueCreate(
     sortKey,
     ...(input.assigneeMemberId === undefined ? {} : { assigneeMemberId: input.assigneeMemberId }),
     ...(input.projectId === undefined ? {} : { projectId: input.projectId }),
-    ...(input.sprintId === undefined ? {} : { sprintId: input.sprintId }),
+    ...(sprintId === undefined ? {} : { sprintId }),
     ...(input.parentIssueId === undefined ? {} : { parentIssueId: input.parentIssueId }),
     ...(input.estimate === undefined ? {} : { estimate: input.estimate }),
     ...(input.startDate === undefined ? {} : { startDate: input.startDate }),

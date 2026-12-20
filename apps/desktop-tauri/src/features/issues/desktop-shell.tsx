@@ -20,6 +20,7 @@ import {
   SyncFooter,
   buildAreaPanel,
   menuShortcuts,
+  PENDING_MS,
   useCommandRegistry,
   type AreaResolver,
   type MenuShortcut,
@@ -92,9 +93,6 @@ function DesktopSyncFooter() {
 function desktopShortcuts(): MenuShortcut[] {
   return menuShortcuts("desktop", isMac() ? "mac" : "other");
 }
-
-/** How long a New -> Issue request for another team waits for its screen (the registry's own window). */
-const NEW_ISSUE_WISH_MS = 5_000;
 
 /** The signed-in desktop screen, inside the command registry its screens register handlers in. */
 export function DesktopShell() {
@@ -250,7 +248,7 @@ function DesktopShellBody() {
   // wish expires with the registry's own pending window instead of opening a composer much later.
   useEffect(() => {
     if (issueTeamWanted === null) return;
-    const timer = setTimeout(() => setIssueTeamWanted(null), NEW_ISSUE_WISH_MS);
+    const timer = setTimeout(() => setIssueTeamWanted(null), PENDING_MS);
     return () => clearTimeout(timer);
   }, [issueTeamWanted]);
   const searchDocs = useCallback(() => {

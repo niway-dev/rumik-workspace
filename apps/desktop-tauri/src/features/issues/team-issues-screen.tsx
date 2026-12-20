@@ -307,7 +307,6 @@ export function TeamIssuesScreen({
       if (isTyping(event.target) || inOverlay(event.target)) return;
       if (event.key === "b" || event.key === "B") onLayoutChangeRef.current("board");
       else if (event.key === "l" || event.key === "L") onLayoutChangeRef.current("list");
-      // `C` is the rail's New menu now: it opens from any screen, not only this one.
       else if (
         (event.key === "j" || event.key === "J" || event.key === "k" || event.key === "K") &&
         stepPeekRef.current(event.key.toLowerCase() === "j" ? 1 : -1)

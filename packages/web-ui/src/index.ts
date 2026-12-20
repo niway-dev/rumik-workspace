@@ -166,6 +166,7 @@ export {
   CommandRegistryProvider,
   createCommandRegistry,
   isNewMenuKey,
+  PENDING_MS,
   useCommandHandler,
   useCommandRegistry,
 } from "./components/rumik/command-registry";
