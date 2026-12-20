@@ -91,9 +91,10 @@ export function SprintsScreen({ workspaceId, teamId, teamName, canManage }: Prop
                 `${labelOf(id)} archived`,
               )
             }
-            onClose={(id) =>
+            onClose={(id, carryTo) =>
               void run(
-                () => closeSprint({ workspaceId, operationId: newLogicalId(), sprintId: id }),
+                () =>
+                  closeSprint({ workspaceId, operationId: newLogicalId(), sprintId: id, carryTo }),
                 `Closing ${labelOf(id)}`,
               )
             }

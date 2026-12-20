@@ -20,6 +20,8 @@ export const memberStatusValidator = v.union(
   v.literal("removed"),
 );
 export const teamRoleValidator = v.union(v.literal("lead"), v.literal("member"));
+/** Where a closed sprint's unfinished issues go: the next open sprint, or no sprint. */
+export const carryToValidator = v.union(v.literal("next"), v.literal("none"));
 export const joinStatusValidator = v.union(
   v.literal("pending"),
   v.literal("approved"),

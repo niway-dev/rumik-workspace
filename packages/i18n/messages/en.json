@@ -329,9 +329,13 @@
       "closed": "Closed"
     },
     "issues": "{count, plural, one {# issue} other {# issues}}",
+    "closeUpcoming": "A sprint can be closed once it has started",
     "closeTitle": "Close {label}?",
-    "closeBodyNext": "Issues that are not done or canceled move to {next}. Done and canceled issues stay in {label}.",
-    "closeBodyNone": "Issues that are not done or canceled leave {label} and have no sprint, because no later sprint exists. Done and canceled issues stay in {label}.",
+    "closeBody": "{count, plural, one {# unfinished issue leaves} other {# unfinished issues leave}} {label}. Done and canceled issues stay in {label}.",
+    "closeChoice": "Where should the unfinished issues go?",
+    "carryNext": "Move them to {next}",
+    "carryNone": "No sprint",
+    "carryNoNext": "No later sprint exists, so they will have no sprint.",
     "closeConfirm": "Close sprint",
     "offline": "Sprints are written online. Reconnect to change them."
   },

@@ -53,11 +53,12 @@ async function setup() {
   const patch = (who: ReturnType<typeof as>, issueId: string, p: Record<string, unknown>) =>
     who.mutation(api.issues.updateIssue, { ...w, operationId: newLogicalId(), issueId, patch: p });
   /** Closes a sprint and lets the scheduled rollover run (fake timers on, as convex-test needs). */
-  const close = async (who: ReturnType<typeof as>, sprintId: string) => {
+  const close = async (who: ReturnType<typeof as>, sprintId: string, carryTo?: "next" | "none") => {
     const result = await who.mutation(api.sprints.closeSprint, {
       ...w,
       operationId: newLogicalId(),
       sprintId,
+      ...(carryTo === undefined ? {} : { carryTo }),
     });
     await t.finishAllScheduledFunctions(() => vi.runAllTimers());
     return result;
@@ -246,7 +247,7 @@ describe("createSprint, updateSprint, archiveSprint", () => {
         }),
       ).rejects.toMatchObject(code("FORBIDDEN"));
       await expect(
-        model.authorizeCloseSprint(ctx as never, access, {
+        model.startClosingSprint(ctx as never, access, {
           operationId: newLogicalId(),
           sprintId: id,
         }),
@@ -582,6 +583,8 @@ describe("closeDueSprints (the hourly cron)", () => {
     await t.finishAllScheduledFunctions(() => vi.advanceTimersByTime(1));
     expect((await sprintRow(sprint))!.closedAt).toBeTypeOf("number");
     expect((await issueRow(made.issueId))!.sprintId).toBe(next);
+    // The cron never sets a carry policy: absent means "next", as before.
+    expect(await sprintRow(sprint)).not.toHaveProperty("carryTo");
     const moved = (await ops("issue")).filter(
       (op) => op.entityId === made.issueId && "sprintId" in (op.patch as object),
     );
@@ -715,5 +718,456 @@ describe("sprints in the sync feed", () => {
     await expect(bootstrapAll(as(s.carol), `team:${s.teamA}`)).rejects.toMatchObject(
       code("ACCESS_LOST"),
     );
+  });
+});
+
+/** Cancels every pending scheduled function: the way a test makes a scheduled batch "fail". */
+async function cancelScheduled(t: Awaited<ReturnType<typeof setup>>["t"]) {
+  await t.run(async (ctx) => {
+    const rows = await ctx.db.system.query("_scheduled_functions").collect();
+    for (const row of rows) {
+      if (row.state.kind === "pending") await ctx.scheduler.cancel(row._id);
+    }
+  });
+}
+
+describe("closeSprint carryTo", () => {
+  async function withIssues() {
+    const f = await setup();
+    const { s, w, olivia, create, statusId } = f;
+    const current = await create(olivia, s.teamA, "2026-01-05", "2026-01-18");
+    const next = await create(olivia, s.teamA, "2026-01-19", "2026-02-01");
+    const make = async (title: string, status?: string) => {
+      const made = await olivia.mutation(api.issues.createIssue, {
+        ...w,
+        operationId: newLogicalId(),
+        issueId: newLogicalId(),
+        teamId: s.teamA,
+        title,
+        ...(status === undefined ? {} : { statusId: await statusId(s.teamA, status) }),
+      });
+      await f.patch(olivia, made.issueId, { sprintId: current });
+      return made.issueId;
+    };
+    /** Copies one issue `count` times into the same sprint, so it spans several batches. */
+    const seedCopies = (seed: string, count: number) =>
+      f.t.run(async (ctx) => {
+        const row = (await ctx.db
+          .query("issues")
+          .withIndex("by_logical_id", (q) => q.eq("id", seed))
+          .first())!;
+        const { _id, _creationTime, ...rest } = row;
+        void _id;
+        void _creationTime;
+        for (let i = 0; i < count; i += 1) {
+          await ctx.db.insert("issues", { ...rest, id: newLogicalId(), number: 3000 + i });
+        }
+      });
+    const inSprint = (sprintId: string | undefined) =>
+      f.t.run(async (ctx) =>
+        sprintId === undefined
+          ? (await ctx.db.query("issues").collect()).filter((row) => row.sprintId === undefined)
+          : ctx.db
+              .query("issues")
+              .withIndex("by_ws_sprint", (q) =>
+                q.eq("workspaceId", s.workspaceId).eq("sprintId", sprintId),
+              )
+              .collect(),
+      );
+    return { ...f, current, next, make, seedCopies, inSprint };
+  }
+
+  it('"none" sends unfinished issues to no sprint even when a next sprint exists, and stores the policy', async () => {
+    const { olivia, current, next, make, close, sprintRow, issueRow, ops } = await withIssues();
+    const open = await make("open");
+    const started = await make("started", "In Progress");
+    const done = await make("done", "Done");
+    const canceled = await make("canceled", "Canceled");
+    expect(await close(olivia, current, "none")).toEqual({ scheduled: true });
+    expect(await issueRow(open)).not.toHaveProperty("sprintId");
+    expect(await issueRow(started)).not.toHaveProperty("sprintId");
+    // Completed and canceled issues never move.
+    expect((await issueRow(done))!.sprintId).toBe(current);
+    expect((await issueRow(canceled))!.sprintId).toBe(current);
+    const row = await sprintRow(current);
+    expect(row).toMatchObject({ carryTo: "none" });
+    expect(row).not.toHaveProperty("rolloverToSprintId");
+    expect(row!.closedAt).toBeTypeOf("number");
+    // The next sprint stays empty, and the policy reaches the feed with the closing op.
+    expect((await issueRow(open))!.sprintId).toBeUndefined();
+    const closing = (await ops("sprint")).find(
+      (op) => op.entityId === current && "closingAt" in (op.patch as object),
+    )!;
+    expect(closing.patch).toMatchObject({ carryTo: "none", rolloverToSprintId: null });
+    void next;
+  });
+
+  it('"next" and an omitted choice move to the next sprint as before; "next" is stored, omitted too', async () => {
+    const { olivia, current, next, make, close, sprintRow, issueRow, s, create, ...rest } =
+      await withIssues();
+    const a = await make("a");
+    await close(olivia, current, "next");
+    expect((await issueRow(a))!.sprintId).toBe(next);
+    expect(await sprintRow(current)).toMatchObject({ carryTo: "next", rolloverToSprintId: next });
+    // An omitted choice is "next".
+    const later = await create(olivia, s.teamA, "2026-03-01", "2026-03-14");
+    const b = await rest.issue(olivia, s.teamA);
+    await rest.patch(olivia, b, { sprintId: next });
+    await close(olivia, next);
+    expect((await issueRow(b))!.sprintId).toBe(later);
+    expect(await sprintRow(next)).toMatchObject({ carryTo: "next" });
+  });
+
+  it('with "none", more than 50 unfinished issues leave across batches, and finished ones stay', async () => {
+    const { s, olivia, current, make, seedCopies, close, inSprint, sprintRow } = await withIssues();
+    const seed = await make("seed");
+    const done = await make("done", "Done");
+    await seedCopies(seed, ROLLOVER_BATCH_SIZE * 2 + 7);
+    expect(await close(olivia, current, "none")).toEqual({ scheduled: true });
+    const left = await inSprint(current);
+    expect(left.map((row) => row.id)).toEqual([done]);
+    expect((await sprintRow(current))!.closedAt).toBeTypeOf("number");
+    const unassigned = await inSprint(undefined);
+    expect(unassigned.length).toBeGreaterThan(ROLLOVER_BATCH_SIZE * 2);
+    void s;
+  });
+
+  it('a batch that failed is resumed by the watchdog and keeps "none"', async () => {
+    const { t, s, w, olivia, current, next, make, seedCopies, inSprint, sprintRow } =
+      await withIssues();
+    const seed = await make("seed");
+    await seedCopies(seed, ROLLOVER_BATCH_SIZE + 20);
+    await olivia.mutation(api.sprints.closeSprint, {
+      ...w,
+      operationId: newLogicalId(),
+      sprintId: current,
+      carryTo: "none",
+    });
+    // The scheduled batch never ran; one batch ran by hand and its continuation was lost.
+    await cancelScheduled(t);
+    const actor = { kind: "member" as const, id: s.olivia.memberId };
+    const first = await t.run((ctx) =>
+      runRolloverStep(ctx.db, { sprintId: current, actor, cursor: null }),
+    );
+    expect(first.done).toBe(false);
+    expect((await sprintRow(current))!.closedAt).toBeUndefined();
+
+    vi.setSystemTime(Date.now() + 11 * 60_000);
+    await t.mutation(internal.sprints.resumeStalledRollover, { sprintId: current, attempt: 1 });
+    await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+    expect((await sprintRow(current))!.closedAt).toBeTypeOf("number");
+    expect((await inSprint(next)).length).toBe(0);
+    expect((await inSprint(current)).length).toBe(0);
+  });
+
+  it('a batch that failed is resumed by the hourly cron and keeps "none"', async () => {
+    const { t, s, w, olivia, current, next, make, seedCopies, inSprint, sprintRow } =
+      await withIssues();
+    const seed = await make("seed");
+    await seedCopies(seed, ROLLOVER_BATCH_SIZE + 20);
+    await olivia.mutation(api.sprints.closeSprint, {
+      ...w,
+      operationId: newLogicalId(),
+      sprintId: current,
+      carryTo: "none",
+    });
+    await cancelScheduled(t);
+    const actor = { kind: "member" as const, id: s.olivia.memberId };
+    await t.run((ctx) => runRolloverStep(ctx.db, { sprintId: current, actor, cursor: null }));
+
+    vi.setSystemTime(Date.now() + 11 * 60_000);
+    // The next sprint (also over by now) is picked up too; only the first one has a policy.
+    expect((await t.mutation(internal.sprints.closeDueSprints, {})).started).toBeGreaterThanOrEqual(
+      1,
+    );
+    await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+    expect((await sprintRow(current))!.closedAt).toBeTypeOf("number");
+    expect((await sprintRow(current))!.carryTo).toBe("none");
+    expect((await inSprint(next)).length).toBe(0);
+    expect((await inSprint(current)).length).toBe(0);
+  });
+
+  it("a second close with a different choice is refused and changes nothing; the same choice is a no-op", async () => {
+    const { t, w, olivia, current, next, make, sprintRow, issueRow, ops } = await withIssues();
+    const open = await make("open");
+    const closeNow = (carryTo?: "next" | "none", operationId = newLogicalId()) =>
+      olivia.mutation(api.sprints.closeSprint, {
+        ...w,
+        operationId,
+        sprintId: current,
+        ...(carryTo === undefined ? {} : { carryTo }),
+      });
+    const first = newLogicalId();
+    expect(await closeNow("none", first)).toEqual({ scheduled: true });
+    // The first close marked the sprint `closing` and stored the policy before any batch ran.
+    expect(await sprintRow(current)).toMatchObject({ carryTo: "none" });
+    expect((await sprintRow(current))!.closingAt).toBeTypeOf("number");
+    const before = await sprintRow(current);
+    const opsBefore = (await ops("sprint")).length;
+
+    await expect(closeNow("next")).rejects.toMatchObject(code("CONFLICT"));
+    expect(await closeNow("none")).toEqual({ scheduled: false });
+    expect(await closeNow("none", first)).toEqual({ scheduled: false });
+    expect(await closeNow()).toEqual({ scheduled: false });
+    expect(await sprintRow(current)).toEqual(before);
+    expect((await ops("sprint")).length).toBe(opsBefore);
+
+    await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+    // Still refused once closed, and the issue went where the first choice said.
+    await expect(closeNow("next")).rejects.toMatchObject(code("CONFLICT"));
+    expect(await closeNow("none")).toEqual({ scheduled: false });
+    expect(await issueRow(open)).not.toHaveProperty("sprintId");
+    expect((await sprintRow(current))!.carryTo).toBe("none");
+    expect(await sprintRow(current)).not.toHaveProperty("rolloverToSprintId");
+    void next;
+  });
+
+  it('a close that started as "next" refuses "none" and keeps its target', async () => {
+    const { w, olivia, current, next, sprintRow } = await withIssues();
+    const closeNow = (carryTo: "next" | "none") =>
+      olivia.mutation(api.sprints.closeSprint, {
+        ...w,
+        operationId: newLogicalId(),
+        sprintId: current,
+        carryTo,
+      });
+    await closeNow("next");
+    await expect(closeNow("none")).rejects.toMatchObject(code("CONFLICT"));
+    expect(await sprintRow(current)).toMatchObject({ carryTo: "next", rolloverToSprintId: next });
+  });
+
+  it("still ignores issue leases", async () => {
+    const { t, s, olivia, current, make, close, issueRow } = await withIssues();
+    const leased = await make("leased");
+    await t.run((ctx) =>
+      ctx.db.insert("issueLeases", {
+        id: newLogicalId(),
+        workspaceId: s.workspaceId,
+        scopeKey: `team:${s.teamA}`,
+        rev: 1,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        createdBy: { kind: "member", id: s.olivia.memberId },
+        issueId: leased,
+        holder: {
+          agentId: newLogicalId(),
+          agentName: "agent",
+          onBehalfOfMemberId: s.olivia.memberId,
+          claimedAt: Date.now(),
+          expiresAt: Date.now() + 60 * 60_000,
+        },
+      }),
+    );
+    await close(olivia, current, "none");
+    expect(await issueRow(leased)).not.toHaveProperty("sprintId");
+  });
+
+  it("is refused for an agent and for a plain member, with or without a choice", async () => {
+    const { s, as, alice, current, close } = await withIssues();
+    await expect(close(alice, current, "none")).rejects.toMatchObject(code("FORBIDDEN"));
+    expect(await close(as(s.carol), current, "none")).toEqual({ scheduled: true });
+  });
+
+  it("rejects a value that is neither next nor none", async () => {
+    const { w, olivia, current } = await withIssues();
+    await expect(
+      olivia.mutation(api.sprints.closeSprint, {
+        ...w,
+        operationId: newLogicalId(),
+        sprintId: current,
+        carryTo: "backlog" as never,
+      }),
+    ).rejects.toThrow();
+  });
+});
+
+describe("closing a sprint by hand, in the team's zone", () => {
+  /**
+   * The team lives in Auckland (NZDT, UTC+13 in March) and `day` is 07:00 there: the UTC date is the
+   * day before, so a clock read in UTC would pick the wrong day. The clock is set before the
+   * deployment is created, as the other clock tests do: a member call does not see a later change.
+   * Only `Date` is faked, so the rollover is run by hand below (a ten-minute watchdog would never
+   * fire on real timers).
+   */
+  async function inAuckland(day: string | number) {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(typeof day === "number" ? day : Date.parse(`${day}T07:00:00+13:00`));
+    const f = await setup();
+    const { s, w, olivia, create } = f;
+    await olivia.mutation(api.teams.updateTeam, {
+      ...w,
+      teamId: s.teamA,
+      timezone: "Pacific/Auckland",
+    });
+    const current = await create(olivia, s.teamA, "2026-03-02", "2026-03-15");
+    const next = await create(olivia, s.teamA, "2026-03-16", "2026-03-29");
+    const sprintOps = async (id: string) =>
+      (await f.ops("sprint")).filter((op) => op.entityId === id);
+    const moveStart = (sprintId: string, startsOn: string) =>
+      olivia.mutation(api.sprints.updateSprint, {
+        ...w,
+        operationId: newLogicalId(),
+        sprintId,
+        startsOn,
+      });
+    /** Closes as Olivia, then runs the scheduled rollover once by hand (these sprints are small). */
+    const close = async (_who: unknown, sprintId: string, carryTo?: "next" | "none") => {
+      const result = await olivia.mutation(api.sprints.closeSprint, {
+        ...w,
+        operationId: newLogicalId(),
+        sprintId,
+        ...(carryTo === undefined ? {} : { carryTo }),
+      });
+      await cancelScheduled(f.t);
+      if (result.scheduled) {
+        await f.t.mutation(internal.sprints.rolloverBatch, {
+          sprintId,
+          actorMemberId: s.olivia.memberId,
+        });
+      }
+      return result;
+    };
+    return { ...f, current, next, sprintOps, moveStart, close };
+  }
+
+  it("closing mid-way ends the sprint the day before, and the next one can start today", async () => {
+    const { olivia, current, next, close, sprintRow, moveStart } = await inAuckland("2026-03-09");
+    await close(olivia, current);
+    expect(await sprintRow(current)).toMatchObject({
+      startsOn: "2026-03-02",
+      endsOn: "2026-03-08",
+    });
+    expect((await sprintRow(current))!.closedAt).toBeTypeOf("number");
+    // The first free day is today: the closed sprint ended yesterday.
+    await moveStart(next, "2026-03-09");
+    expect(await sprintRow(next)).toMatchObject({ startsOn: "2026-03-09" });
+  });
+
+  it("closing on the last day also ends it the day before", async () => {
+    const { olivia, current, next, close, sprintRow, moveStart } = await inAuckland("2026-03-15");
+    await close(olivia, current);
+    expect(await sprintRow(current)).toMatchObject({ endsOn: "2026-03-14" });
+    await moveStart(next, "2026-03-15");
+    expect((await sprintRow(next))!.startsOn).toBe("2026-03-15");
+  });
+
+  it("closing on the first day keeps that one day, so the next sprint starts tomorrow", async () => {
+    const { olivia, current, next, close, sprintRow, moveStart } = await inAuckland("2026-03-02");
+    await close(olivia, current);
+    expect(await sprintRow(current)).toMatchObject({
+      startsOn: "2026-03-02",
+      endsOn: "2026-03-02",
+    });
+    await expect(moveStart(next, "2026-03-02")).rejects.toMatchObject(code("VALIDATION"));
+    await moveStart(next, "2026-03-03");
+    expect((await sprintRow(next))!.startsOn).toBe("2026-03-03");
+  });
+
+  it("a sprint whose last day has passed keeps its dates", async () => {
+    const { olivia, current, close, sprintRow, sprintOps } = await inAuckland("2026-03-20");
+    await close(olivia, current);
+    expect(await sprintRow(current)).toMatchObject({ endsOn: "2026-03-15" });
+    const closing = (await sprintOps(current)).find((op) => "closingAt" in (op.patch as object))!;
+    expect(closing.patch).not.toHaveProperty("endsOn");
+  });
+
+  it("a one-day sprint closed on its day changes nothing in its dates", async () => {
+    const { s, olivia, create, close, sprintRow, sprintOps } = await inAuckland("2026-04-01");
+    const single = await create(olivia, s.teamA, "2026-04-01", "2026-04-01");
+    await close(olivia, single);
+    expect(await sprintRow(single)).toMatchObject({ startsOn: "2026-04-01", endsOn: "2026-04-01" });
+    const closing = (await sprintOps(single)).find((op) => "closingAt" in (op.patch as object))!;
+    expect(closing.patch).not.toHaveProperty("endsOn");
+  });
+
+  it("refuses to close a sprint that has not started, and writes nothing", async () => {
+    const { w, olivia, current, sprintRow, sprintOps } = await inAuckland("2026-03-01");
+    const before = (await sprintOps(current)).length;
+    await expect(
+      olivia.mutation(api.sprints.closeSprint, {
+        ...w,
+        operationId: newLogicalId(),
+        sprintId: current,
+        carryTo: "none",
+      }),
+    ).rejects.toMatchObject(code("CONFLICT"));
+    expect((await sprintRow(current))!.closingAt).toBeUndefined();
+    expect(await sprintRow(current)).not.toHaveProperty("carryTo");
+    expect((await sprintOps(current)).length).toBe(before);
+  });
+
+  it("judges started in the team's zone, not the viewer's UTC date", async () => {
+    // 2026-03-01 18:00 UTC is already 2026-03-02 07:00 in Auckland: the sprint started there.
+    const { olivia, current, close, sprintRow } = await inAuckland(Date.UTC(2026, 2, 1, 18, 0));
+    await close(olivia, current);
+    expect(await sprintRow(current)).toMatchObject({ endsOn: "2026-03-02" });
+    expect((await sprintRow(current))!.closedAt).toBeTypeOf("number");
+  });
+
+  it("writes one revisioned sprint patch with the trim, the policy and the target, and a duplicate adds none", async () => {
+    const { s, w, as, olivia, current, next, sprintRow, sprintOps, pull, heads } =
+      await inAuckland("2026-03-09");
+    const operationId = newLogicalId();
+    const args = { ...w, operationId, sprintId: current, carryTo: "next" as const };
+    expect(await olivia.mutation(api.sprints.closeSprint, args)).toEqual({ scheduled: true });
+    const row = await sprintRow(current);
+    expect(row).toMatchObject({
+      rev: 2,
+      endsOn: "2026-03-08",
+      carryTo: "next",
+      rolloverToSprintId: next,
+    });
+    const [closing] = (await sprintOps(current)).filter(
+      (op) => "closingAt" in (op.patch as object),
+    );
+    expect(closing).toMatchObject({ rootRev: 2, operationId });
+    expect(closing!.patch).toMatchObject({
+      endsOn: "2026-03-08",
+      carryTo: "next",
+      rolloverToSprintId: next,
+    });
+
+    // The same operation id, and a fresh one, add no operation and no revision.
+    const count = (await sprintOps(current)).length;
+    expect(await olivia.mutation(api.sprints.closeSprint, args)).toEqual({ scheduled: false });
+    expect(
+      await olivia.mutation(api.sprints.closeSprint, { ...args, operationId: newLogicalId() }),
+    ).toEqual({ scheduled: false });
+    expect((await sprintOps(current)).length).toBe(count);
+    expect((await sprintRow(current))!.rev).toBe(2);
+
+    // A teammate's replica receives the trimmed date as part of the sprint's revisioned patch.
+    const who = as(s.alice);
+    const h = await heads(who);
+    const cursors = Object.fromEntries(Object.keys(h.heads).map((key) => [key, 0]));
+    const result = await pull(who, h.accessVersion, cursors);
+    if (result.kind !== "ok") throw new Error("expected ok");
+    const received = result.scopes
+      .flatMap((scope) => scope.ops)
+      .filter((op) => op.entityId === current && "closingAt" in (op.patch as object));
+    expect(received).toHaveLength(1);
+    expect(received[0]).toMatchObject({ rootRev: 2, kind: "update" });
+    expect(received[0]!.patch).toMatchObject({ endsOn: "2026-03-08", carryTo: "next" });
+  });
+
+  it('an active sprint closed with the carry choice "none" still trims its dates', async () => {
+    const { olivia, current, next, close, sprintRow } = await inAuckland("2026-03-09");
+    await close(olivia, current, "none");
+    expect(await sprintRow(current)).toMatchObject({ endsOn: "2026-03-08", carryTo: "none" });
+    expect((await sprintRow(next))!.startsOn).toBe("2026-03-16");
+  });
+
+  it("while a sprint is still closing, the next one can already move its start to the first free day", async () => {
+    const { w, olivia, current, next, sprintRow, moveStart } = await inAuckland("2026-03-09");
+    await olivia.mutation(api.sprints.closeSprint, {
+      ...w,
+      operationId: newLogicalId(),
+      sprintId: current,
+    });
+    // The trim was written with the `closing` mark, so there is no window where the move is refused
+    // after issues already went to the next sprint.
+    expect((await sprintRow(current))!.closedAt).toBeUndefined();
+    await moveStart(next, "2026-03-09");
+    expect((await sprintRow(next))!.startsOn).toBe("2026-03-09");
   });
 });

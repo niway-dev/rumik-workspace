@@ -61,7 +61,9 @@ export async function closingActorMemberId(
  * It runs on the raw database: the caller (a lead, an admin or the system) has been authorized
  * already, and an admin who is not in the team could not write its issues through the guard.
  *
- * - The first call marks the sprint `closing` and fixes where unfinished issues go.
+ * - The first call marks the sprint `closing` and fixes where unfinished issues go, unless a manual
+ *   close already did (`startClosingSprint` stores the policy and target with the mark). The hourly
+ *   job never sets a carry policy: a sprint without one rolls over to the next sprint.
  * - Every call moves up to `ROLLOVER_BATCH_SIZE` unfinished issues of the sprint from `cursor` on.
  * - The call that reads the last issue sets `closedAt`. The cursor skips finished and archived
  *   issues, and a member may reopen one between batches, so a run of several batches ends with a
@@ -94,6 +96,9 @@ export async function runRolloverStep(
   // Start, or keep the target honest: a target that closed or was archived since is replaced.
   let rev = sprint.rev;
   let targetId = sprint.rolloverToSprintId;
+  // A manual close fixed its policy and target when it marked the sprint `closing`; "none" has no
+  // target to keep honest. Only a sprint the hourly job starts (no mark yet) is marked here.
+  const carryTo = sprint.carryTo ?? "next";
   const current =
     targetId === undefined
       ? null
@@ -103,7 +108,7 @@ export async function runRolloverStep(
           .first();
   const targetStillOpen = current !== null && isOpenSprint(current);
   if (sprint.closingAt === undefined || (targetId !== undefined && !targetStillOpen)) {
-    targetId = (await resolveTarget(db, sprint))?.id;
+    targetId = carryTo === "none" ? undefined : (await resolveTarget(db, sprint))?.id;
     rev += 1;
     const set = {
       closingAt: sprint.closingAt ?? now,

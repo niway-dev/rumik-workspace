@@ -47,10 +47,11 @@ vi.mock("@rumik/sync-react", () => ({
         endsOn: "2026-12-20",
         state: "active",
         open: true,
-        issueCount: 0,
+        issueCount: 3,
+        unfinishedCount: 2,
         rolloverToSprintId: null,
         closedAt: null,
-        nextLabel: null,
+        nextLabel: "Sprint 3",
       },
     ],
   }),
@@ -98,7 +99,23 @@ describe("SprintsScreen", () => {
     const dialog = await screen.findByRole("alertdialog");
     await user.click(within(dialog).getByRole("button", { name: "Close sprint" }));
     await waitFor(() => expect(mutations.close).toHaveBeenCalledTimes(1));
-    expect(mutations.close.mock.calls[0]?.[0]).toMatchObject({ workspaceId: "w1", sprintId: "s2" });
+    expect(mutations.close.mock.calls[0]?.[0]).toMatchObject({
+      workspaceId: "w1",
+      sprintId: "s2",
+      carryTo: "next",
+    });
+  });
+
+  it("closes with no sprint for the unfinished issues when the member picks it", async () => {
+    const user = userEvent.setup();
+    renderScreen();
+    await user.click(screen.getByRole("button", { name: "Close sprint" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent("2 unfinished issues leave Sprint 2");
+    await user.click(within(dialog).getByRole("radio", { name: "No sprint" }));
+    await user.click(within(dialog).getByRole("button", { name: "Close sprint" }));
+    await waitFor(() => expect(mutations.close).toHaveBeenCalledTimes(1));
+    expect(mutations.close.mock.calls[0]?.[0]).toMatchObject({ sprintId: "s2", carryTo: "none" });
   });
 
   it("shows the server's refusal above the list", async () => {

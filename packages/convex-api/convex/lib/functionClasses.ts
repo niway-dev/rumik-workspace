@@ -211,7 +211,7 @@ export const FUNCTION_CLASSES: Record<string, FunctionClass> = {
   "model/sprints:createSprint": "governance",
   "model/sprints:updateSprint": "governance",
   "model/sprints:archiveSprint": "governance",
-  "model/sprints:authorizeCloseSprint": "governance",
+  "model/sprints:startClosingSprint": "governance",
   "model/github:getSetupStatus": "governance",
   "model/github:startManifestSetup": "governance",
   "model/github:startInstallation": "governance",

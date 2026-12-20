@@ -98,6 +98,7 @@ export { TeamMark } from "./components/rumik/team-mark";
 export { PageHeader } from "./components/rumik/page-header";
 export { DEFAULT_SPRINTS_COPY, SprintsPanel } from "./components/rumik/sprints-panel";
 export type {
+  SprintCarryTo,
   SprintDraft,
   SprintsPanelCopy,
   SprintsPanelItem,

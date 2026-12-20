@@ -17,8 +17,11 @@ beforeEach(() => localStorage.clear());
 
 const SCOPES = ["ws", "team:t1", "team:t2", "user:m1"];
 
-/** A lead of Engineering with one open sprint far in the future and one issue in it. */
-const seed = (role: "lead" | "member") =>
+/**
+ * A lead of Engineering with one open sprint and one issue in it. The sprint starts in 2099
+ * (upcoming) unless `started` is set, which dates it from 2000 so it is running.
+ */
+const seed = (role: "lead" | "member", started = false) =>
   seedStore({
     scopes: SCOPES,
     rows: [
@@ -31,7 +34,7 @@ const seed = (role: "lead" | "member") =>
       row("sprints", "sp1", "team:t1", {
         teamId: "t1",
         number: 1,
-        startsOn: "2099-01-01",
+        startsOn: started ? "2000-01-01" : "2099-01-01",
         endsOn: "2099-01-14",
       }),
     ],
@@ -62,19 +65,33 @@ describe("Sprints on the desktop", () => {
   it("asks before closing, then closes online through the mutation", async () => {
     const user = userEvent.setup();
     const mutation = vi.fn(async () => ({}));
-    await renderShell({ store: await seed("lead"), mutation });
+    await renderShell({ store: await seed("lead", true), mutation });
     await openSprints(user);
 
     await user.click(await screen.findByRole("button", { name: "Close sprint" }));
     const dialog = await screen.findByRole("alertdialog");
     expect(within(dialog).getByText("Close Sprint 1?")).toBeInTheDocument();
+    expect(dialog).toHaveTextContent("1 unfinished issue leaves Sprint 1");
     expect(mutation).not.toHaveBeenCalled();
     await user.click(within(dialog).getByRole("button", { name: "Close sprint" }));
 
     await waitFor(() => expect(mutation).toHaveBeenCalledTimes(1));
     const call = mutation.mock.calls[0] as unknown as [unknown, Record<string, unknown>];
     expect(getFunctionName(call[0] as never)).toBe(getFunctionName(api.sprints.closeSprint));
-    expect(call[1]).toMatchObject({ workspaceId: "w1", sprintId: "sp1" });
+    expect(call[1]).toMatchObject({ workspaceId: "w1", sprintId: "sp1", carryTo: "none" });
+  });
+
+  it("refuses to close a sprint that has not started", async () => {
+    const user = userEvent.setup();
+    const mutation = vi.fn(async () => ({}));
+    await renderShell({ store: await seed("lead"), mutation });
+    await openSprints(user);
+
+    const close = await screen.findByRole("button", { name: "Close sprint" });
+    expect(close).toHaveAttribute("aria-disabled", "true");
+    await user.click(close);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(mutation).not.toHaveBeenCalled();
   });
 
   it("is read-only for a member who is not a lead", async () => {

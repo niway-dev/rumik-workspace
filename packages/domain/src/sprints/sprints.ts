@@ -111,6 +111,21 @@ export function dayAfter(endsOn: string): string {
   return addDays(endsOn, 1);
 }
 
+/**
+ * The last day a sprint keeps when it is closed by hand on `today` (the team's civil date): the
+ * day before, but never before its first day. Dates are inclusive and closed sprints still count
+ * for overlap, so a sprint that ended today would block the next one from starting today. A sprint
+ * whose last day has already passed keeps its dates.
+ */
+export function endsOnWhenClosedEarly(
+  sprint: Pick<SprintLike, "startsOn" | "endsOn">,
+  today: string,
+): string {
+  if (today > sprint.endsOn) return sprint.endsOn;
+  const yesterday = addDays(today, -1);
+  return yesterday > sprint.startsOn ? yesterday : sprint.startsOn;
+}
+
 /** The length a new sprint starts with, in days: two weeks. */
 export const DEFAULT_SPRINT_DAYS = 14;
 

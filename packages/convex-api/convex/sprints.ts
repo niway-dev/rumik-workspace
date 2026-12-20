@@ -4,6 +4,7 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { internalMutation } from "./_generated/server";
 import { guardedMutation } from "./lib/guard";
+import { carryToValidator } from "./lib/validators";
 import { emitMeterTag } from "./lib/metering";
 import * as model from "./model/sprints";
 import { closingActorMemberId, runRolloverStep } from "./model/sprintRollover";
@@ -45,19 +46,23 @@ export const archiveSprint = guardedMutation({
 });
 
 /**
- * Closes a sprint now: authorizes the caller (a team lead or an admin) and schedules the rollover,
- * which runs in `rolloverBatch` as the caller. Closing a closed sprint, or repeating the same
- * operation, is a no-op. The sprint shows `closing` in the replica until the last batch ran.
+ * Closes a sprint now: authorizes the caller (a team lead or an admin), marks the sprint `closing`
+ * and schedules the rollover, which runs in `rolloverBatch` as the caller. The same mutation stores
+ * the carry policy and the target, and trims `endsOn` when the sprint closes on or before its last
+ * day, so a second close can neither change them nor see a half-written sprint. `carryTo` says where
+ * unfinished issues go: `"next"` (the default) or `"none"`. A sprint that has not started is refused.
+ * Closing a sprint that is closing or closed, or repeating the same operation, is a no-op, and a
+ * different explicit `carryTo` is a `CONFLICT`. The sprint shows `closing` in the replica until the
+ * last batch ran.
  */
 export const closeSprint = guardedMutation({
-  args: { operationId: v.string(), sprintId: v.string() },
+  args: { operationId: v.string(), sprintId: v.string(), carryTo: v.optional(carryToValidator) },
   handler: async (ctx, args): Promise<{ scheduled: boolean }> => {
-    const { run } = await model.authorizeCloseSprint(ctx, ctx.access, args);
+    const { run } = await model.startClosingSprint(ctx, ctx.access, args);
     if (run) {
       await ctx.scheduler.runAfter(0, internal.sprints.rolloverBatch, {
         sprintId: args.sprintId,
         actorMemberId: ctx.access.member.id,
-        operationId: args.operationId,
       });
       // The cron only looks at sprints whose last day has passed, so a sprint closed early would
       // stay half rolled over until then if a batch failed: this watchdog resumes it sooner.
@@ -78,7 +83,10 @@ export const rolloverBatch = internalMutation({
   args: {
     sprintId: v.string(),
     actorMemberId: v.optional(v.string()),
-    /** The caller's operation id: the sprint's "closing started" op carries it, so a retry replays. */
+    /**
+     * Only for a job scheduled before `closeSprint` marked the sprint itself: it carries the id of
+     * the "closing started" operation the batch then writes. A current close never sets it.
+     */
     operationId: v.optional(v.string()),
     cursor: v.optional(v.number()),
     verifying: v.optional(v.boolean()),

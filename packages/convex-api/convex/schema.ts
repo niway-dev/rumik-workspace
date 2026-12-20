@@ -12,6 +12,7 @@ import {
   changesetSourceValidator,
   changesetStatusValidator,
   joinStatusValidator,
+  carryToValidator,
   leaseHolderValidator,
   memberStatusValidator,
   projectStateValidator,
@@ -176,6 +177,8 @@ export default defineSchema({
    * A time box of one team (scope `team:<id>`). `startsOn` and `endsOn` are civil dates in the
    * team's zone, inclusive; sprints of one team never overlap. `closingAt` marks a rollover under
    * way (its target is `rolloverToSprintId`, fixed when it starts) and `closedAt` that it finished.
+   * `carryTo` is the policy of a manual close, stored with the `closing` mark and never changed
+   * after it: absent (a close by the hourly job, or a row from before) means `"next"`.
    */
   sprints: defineTable({
     ...rootFields,
@@ -188,6 +191,7 @@ export default defineSchema({
     closingAt: v.optional(v.number()),
     closedAt: v.optional(v.number()),
     rolloverToSprintId: v.optional(v.string()),
+    carryTo: v.optional(carryToValidator),
   })
     .index("by_logical_id", ["id"])
     .index("by_ws_scope", ["workspaceId", "scopeKey"])

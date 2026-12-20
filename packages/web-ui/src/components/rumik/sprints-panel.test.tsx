@@ -10,6 +10,7 @@ const sprint = (over: Partial<SprintsPanelItem> & { id: string }): SprintsPanelI
   endsOn: "2026-12-20",
   state: "active",
   issueCount: 0,
+  unfinishedCount: 0,
   nextLabel: null,
   ...over,
 });
@@ -24,7 +25,13 @@ const setup = (over: Partial<SprintsPanelProps> = {}) => {
   render(
     <SprintsPanel
       sprints={[
-        sprint({ id: "s2", label: "Sprint 2", issueCount: 3, nextLabel: "Sprint 3" }),
+        sprint({
+          id: "s2",
+          label: "Sprint 2",
+          issueCount: 3,
+          unfinishedCount: 2,
+          nextLabel: "Sprint 3",
+        }),
         sprint({ id: "s3", label: "Sprint 3", state: "upcoming" }),
         sprint({ id: "s1", label: "Sprint 1", state: "closed" }),
       ]}
@@ -49,25 +56,69 @@ describe("SprintsPanel", () => {
     expect(rows[2]).toContain("Closed");
   });
 
-  it("asks before closing and says where the unfinished issues go", async () => {
+  it("asks before closing, counts the unfinished issues and offers the next sprint first", async () => {
     const user = userEvent.setup();
     const { onClose } = setup();
     const row = screen.getAllByRole("listitem")[0] as HTMLElement;
     await user.click(within(row).getByRole("button", { name: "Close sprint" }));
     const dialog = await screen.findByRole("alertdialog");
     expect(within(dialog).getByText("Close Sprint 2?")).toBeInTheDocument();
-    expect(dialog).toHaveTextContent("move to Sprint 3");
+    expect(dialog).toHaveTextContent("2 unfinished issues leave Sprint 2");
+    expect(within(dialog).getByRole("radio", { name: "Move them to Sprint 3" })).toBeChecked();
+    expect(within(dialog).getByRole("radio", { name: "No sprint" })).not.toBeChecked();
     expect(onClose).not.toHaveBeenCalled();
     await user.click(within(dialog).getByRole("button", { name: "Close sprint" }));
-    expect(onClose).toHaveBeenCalledWith("s2");
+    expect(onClose).toHaveBeenCalledWith("s2", "next");
   });
 
-  it("says unfinished issues lose their sprint when none follows", async () => {
+  it("closes with no sprint for the unfinished issues when the member picks it", async () => {
+    const user = userEvent.setup();
+    const { onClose } = setup();
+    const row = screen.getAllByRole("listitem")[0] as HTMLElement;
+    await user.click(within(row).getByRole("button", { name: "Close sprint" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("radio", { name: "No sprint" }));
+    await user.click(within(dialog).getByRole("button", { name: "Close sprint" }));
+    expect(onClose).toHaveBeenCalledWith("s2", "none");
+  });
+
+  it("starts each dialog on the next sprint, even after a previous one chose none", async () => {
     const user = userEvent.setup();
     setup();
-    const row = screen.getAllByRole("listitem")[1] as HTMLElement;
+    const row = screen.getAllByRole("listitem")[0] as HTMLElement;
     await user.click(within(row).getByRole("button", { name: "Close sprint" }));
-    expect(await screen.findByRole("alertdialog")).toHaveTextContent("no later sprint exists");
+    let dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("radio", { name: "No sprint" }));
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await user.click(within(row).getByRole("button", { name: "Close sprint" }));
+    dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByRole("radio", { name: "Move them to Sprint 3" })).toBeChecked();
+  });
+
+  it("says the issues have no sprint, and offers no choice, when no later sprint exists", async () => {
+    const user = userEvent.setup();
+    const { onClose } = setup({
+      sprints: [sprint({ id: "s9", label: "Sprint 9", unfinishedCount: 1 })],
+    });
+    await user.click(screen.getByRole("button", { name: "Close sprint" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent("1 unfinished issue leaves Sprint 9");
+    expect(dialog).toHaveTextContent("No later sprint exists");
+    expect(within(dialog).queryByRole("radio")).toBeNull();
+    await user.click(within(dialog).getByRole("button", { name: "Close sprint" }));
+    expect(onClose).toHaveBeenCalledWith("s9", "none");
+  });
+
+  it("refuses to close a sprint that has not started", async () => {
+    const user = userEvent.setup();
+    const { onClose } = setup();
+    const row = screen.getAllByRole("listitem")[1] as HTMLElement;
+    const blocked = within(row).getByRole("button", { name: "Close sprint" });
+    expect(blocked).toHaveAttribute("aria-disabled", "true");
+    expect(blocked).toHaveAttribute("title", "A sprint can be closed once it has started");
+    await user.click(blocked);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it("blocks archiving a sprint that still has issues", () => {
