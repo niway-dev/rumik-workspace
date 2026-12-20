@@ -3,6 +3,7 @@ import { AGENT_ROUTES, agentRoute } from "./lib/agentRoutes";
 import { GITHUB_ROUTES, githubRoute } from "./lib/githubRoutes";
 import { DESKTOP_AUTH_ROUTES, desktopAuthRoute } from "./lib/desktopRoutes";
 import { FILE_ROUTES, fileRoute } from "./lib/fileRoutes";
+import { OPS_ROUTES, opsRoute } from "./lib/opsRoutes";
 import { authComponent, createAuth } from "./auth";
 
 const http = httpRouter();
@@ -27,5 +28,9 @@ for (const route of FILE_ROUTES) fileRoute(http, route);
 // only to an https origin it trusts, so the browser returns here and the page hands off to the
 // app. No CORS, no platform auth, no database read: it only relays the token to `rumik://`.
 for (const route of DESKTOP_AUTH_ROUTES) desktopAuthRoute(http, route);
+
+// The operator API: `POST /ops/v1/<name>`, one entry per route in `OPS_ROUTES`. Authenticated by one
+// shared secret (`OPS_API_SECRET`, compared in constant time; 404 while it is unset). No CORS.
+for (const route of OPS_ROUTES) opsRoute(http, route);
 
 export default http;
