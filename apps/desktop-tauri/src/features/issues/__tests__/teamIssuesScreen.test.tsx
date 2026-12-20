@@ -8,6 +8,7 @@ import {
   renderShell,
   row,
   seedStore,
+  panelOf,
   teamIssuesEntry,
 } from "./harness";
 import type { DesktopTabsApi } from "@/features/tabs/desktop-tabs-provider";
@@ -136,7 +137,7 @@ describe("the sidebar and the team", () => {
   it("lists the warm teams with their open count and opens the first by key", async () => {
     await renderShell();
 
-    const nav = await screen.findByRole("navigation", { name: "Workspace" });
+    const nav = await panelOf("issues");
     expect(await within(nav).findByText("Acme")).toBeInTheDocument();
     const eng = teamIssuesEntry(nav, /Engineering/);
     const ops = teamIssuesEntry(nav, /Operations/);
@@ -170,7 +171,7 @@ describe("the sidebar and the team", () => {
     });
     await renderShell({ store });
     expect(await screen.findByRole("heading", { name: "Zed" })).toBeInTheDocument();
-    const nav = screen.getByRole("navigation", { name: "Workspace" });
+    const nav = await panelOf("issues");
     const names = within(nav)
       .getAllByRole("button", { name: /Abc|Zed/ })
       .map((button) => button.textContent);
@@ -187,7 +188,7 @@ describe("the sidebar and the team", () => {
     await view.refresh();
 
     expect(await screen.findByText("You no longer have access to this team.")).toBeInTheDocument();
-    const nav = screen.getByRole("navigation", { name: "Workspace" });
+    const nav = await panelOf("issues");
     expect(within(nav).queryByRole("button", { name: /Engineering/ })).not.toBeInTheDocument();
     expect(within(nav).getByRole("button", { name: /Operations/ })).toBeInTheDocument();
   });
@@ -470,9 +471,7 @@ describe("the peek and access", () => {
     const user = userEvent.setup();
     const store = await seedStore();
     const view = await renderShell({ store });
-    await user.click(
-      teamIssuesEntry(await screen.findByRole("navigation", { name: "Workspace" }), /Operations/),
-    );
+    await user.click(teamIssuesEntry(await panelOf("issues"), /Operations/));
     await user.click(await issueButton("Rotate login keys"));
     await screen.findByRole("complementary", { name: "Issue peek" });
 

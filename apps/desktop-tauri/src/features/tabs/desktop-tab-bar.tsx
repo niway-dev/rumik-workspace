@@ -226,6 +226,13 @@ const Timer = () => (
   </Icon>
 );
 
+const CalendarGlyph = () => (
+  <Icon>
+    <rect x="2.5" y="3.5" width="9" height="8.5" rx="1.5" />
+    <path d="M2.5 6.5h9M5 2v2.5M9 2v2.5" />
+  </Icon>
+);
+
 const Building = () => (
   <Icon>
     <path d="M3.5 13.5v-10a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v10" />
@@ -248,6 +255,7 @@ function TabMark({
   if (location.kind === "notes") return <Note />;
   if (location.kind === "workspace") return <Building />;
   if (location.kind === "sprints") return <Timer />;
+  if (location.kind === "calendar") return <CalendarGlyph />;
   return <TeamMark teamKey={teamKeys.get(location.teamId) ?? ""} open={false} />;
 }
 

@@ -3,7 +3,15 @@ import userEvent from "@testing-library/user-event";
 import { getFunctionName } from "convex/server";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@rumik/convex-api/convex/_generated/api";
-import { renderShell, row, seedStore, WORKSPACE_ID } from "../../issues/__tests__/harness";
+import {
+  panelOf,
+  railButton,
+  renderShell,
+  row,
+  seedStore,
+  teamIssuesEntry,
+  WORKSPACE_ID,
+} from "../../issues/__tests__/harness";
 
 vi.mock("@/features/settings/settings-page", () => ({
   SettingsPage: () => <p>device settings</p>,
@@ -81,23 +89,22 @@ async function open(options: {
   return renderShell({ store, landing: "home", live: answer, ...options });
 }
 
-const nav = async () => within(await screen.findByRole("navigation", { name: "Workspace" }));
-
-/** Opens a team's disclosure in the sidebar and returns the entry named `entry`. */
+/**
+ * A team's entry: its Overview row is in the Settings panel, its Issues row in the Issues panel
+ * (where the team's disclosure opens, as the old sidebar's did).
+ */
 async function teamEntry(team: RegExp, entry: RegExp): Promise<HTMLElement> {
-  const teamRow = (await nav()).getByRole("button", { name: team });
-  if (teamRow.getAttribute("aria-expanded") === "false") fireEvent.click(teamRow);
-  return within(teamRow.parentElement as HTMLElement).getByRole("button", { name: entry });
+  if (entry.test("Overview")) {
+    await userEvent.click(await railButton("settings"));
+    return within(await panelOf("settings")).getByRole("button", { name: team });
+  }
+  await userEvent.click(await railButton("issues"));
+  return teamIssuesEntry(await panelOf("issues"), team);
 }
 
 async function openWorkspacePage() {
   // The sidebar reads "Workspace" until the replica has the workspace row.
-  await userEvent.click(
-    await within(await screen.findByRole("navigation", { name: "Workspace" })).findByRole(
-      "button",
-      { name: /Acme/ },
-    ),
-  );
+  await userEvent.click(await within(await panelOf("home")).findByRole("button", { name: /Acme/ }));
   await screen.findByText("Where Acme builds.");
 }
 
@@ -255,7 +262,7 @@ describe("a team's overview tab", () => {
 
 describe("Members in Settings", () => {
   const openSettings = async () => {
-    await userEvent.click((await nav()).getByRole("button", { name: /^Settings/ }));
+    await userEvent.click(await railButton("settings"));
     await screen.findByRole("table", { name: "Members" });
   };
 

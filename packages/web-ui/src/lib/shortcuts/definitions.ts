@@ -27,8 +27,8 @@ const onDesktop = (binding: Binding, extra: Partial<BindingRow> = {}): BindingRo
  * the tests read this one table; the screens still own what a key does.
  *
  * The order is the order of the command menu's list. Changing a key is a change here, never in a
- * screen. Layers 2 to 4 of the navigation work add the `G` area chords and replace the New issue
- * keys (see `docs/specs/2026-12-19-navigation-rail-panel-design.md`).
+ * screen. The navigation work added the `G` area chords (web in layer 2, desktop in layer 3) and
+ * replaces the New issue keys in layer 4 (see `docs/specs/2026-12-19-navigation-rail-panel-design.md`).
  *
  * Out of the table on purpose: the OS-global quick-note shortcuts (`src-tauri/src/shortcuts.rs`)
  * are owned by notes and registered with the operating system, not with a page.
@@ -65,33 +65,38 @@ export const SHORTCUTS = defineShortcuts([
     lesson: "Search everything, locally",
     rows: [{ apps: WEB, binding: key("/") }],
   },
-  // The area chords. The web app handles them from layer 2 of the navigation work; the desktop
-  // adds its rows (and `G N`, `G C`) when its shell mounts the rail, so its list never shows a
-  // chord that does nothing.
+  // The area chords: `G` then the area's letter, on both apps. Notes is a desktop area; Calendar's
+  // chord (`G C`) joins when the Calendar screen does, so no list shows a chord that does nothing.
   {
     id: "go-home",
     label: "Go to Home",
-    menu: WEB,
-    rows: [{ apps: WEB, binding: chord("g", "h") }],
+    menu: ["web", "desktop"],
+    rows: [everywhere(chord("g", "h"))],
   },
   {
     id: "go-issues",
     label: "Go to Issues",
-    menu: WEB,
+    menu: ["web", "desktop"],
     lesson: "Go to Issues",
-    rows: [{ apps: WEB, binding: chord("g", "i") }],
+    rows: [everywhere(chord("g", "i"))],
   },
   {
     id: "go-docs",
     label: "Go to Docs",
-    menu: WEB,
-    rows: [{ apps: WEB, binding: chord("g", "d") }],
+    menu: ["web", "desktop"],
+    rows: [everywhere(chord("g", "d"))],
+  },
+  {
+    id: "go-notes",
+    label: "Go to Notes",
+    menu: DESKTOP,
+    rows: [onDesktop(chord("g", "n"))],
   },
   {
     id: "go-settings",
     label: "Go to Settings",
-    menu: WEB,
-    rows: [{ apps: WEB, binding: chord("g", "s") }],
+    menu: ["web", "desktop"],
+    rows: [everywhere(chord("g", "s"))],
   },
   {
     id: "tab-new",

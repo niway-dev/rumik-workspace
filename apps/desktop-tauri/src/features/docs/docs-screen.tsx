@@ -47,6 +47,7 @@ import {
   useSyncStatus,
 } from "@rumik/sync-react";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { PanelPortal, type PanelHost } from "@/features/nav/panel-portal";
 import {
   DocsPageEditor,
   DocInspectorDrawer,
@@ -148,6 +149,8 @@ type Props = {
   onBack(): void;
   /** The `Agents` badge opens the place where the member's agents are managed. */
   onOpenAgents(): void;
+  /** The shared panel's slot: the explorer is drawn there, not beside the header. */
+  panelHost?: PanelHost;
 };
 
 /**
@@ -165,6 +168,7 @@ export function DesktopDocsScreen({
   onOpenIssue,
   onBack,
   onOpenAgents,
+  panelHost,
 }: Props) {
   const explorer = useDocsExplorer(teamId === undefined ? {} : { teamId });
   const commands = useCommandRegistry();
@@ -395,38 +399,40 @@ export function DesktopDocsScreen({
     ...(doc ? { openDocLabel: doc.title || "Untitled" } : {}),
   });
 
+  const explorerList = (
+    <DocsExplorerSidebar
+      sections={sections}
+      {...(explorer.state === "ready"
+        ? { headline: { detail: `${teamKey ?? "Workspace"} · ${explorer.docs.length}` } }
+        : {})}
+      selectedDocId={docId}
+      filter={filter}
+      onFilterChange={setFilter}
+      compact={compact}
+      onCompactChange={(value) => {
+        setCompact(value);
+        localStorage.setItem(COMPACT_KEY, value ? "1" : "0");
+      }}
+      // In the shell's panel the rail is the way out and the panel owns width and resize.
+      inPanel={panelHost !== undefined}
+      backHref="#"
+      onBack={onBack}
+      inboxCount={inboxCount}
+      agentsCount={agentsCount}
+      onOpenAgents={onOpenAgents}
+      onOpenInbox={() => onNavigate({ docId, tab: "table" })}
+      onOpenSearch={() => setSearching(true)}
+      onSelectDoc={(id) => onNavigate({ docId: id, tab: "editor" })}
+      {...(newDocSection === undefined ? {} : { newDocScopeKey: newDocSection.scopeKey })}
+      onNewDoc={createDocAt}
+      onCreateFolder={(target, name) => void run(() => actions.createFolder({ ...target, name }))}
+      onImport={() => setImporting(true)}
+    />
+  );
+
   return (
     <DocsScreenLayout
-      explorer={
-        <DocsExplorerSidebar
-          sections={sections}
-          {...(explorer.state === "ready"
-            ? { headline: { detail: `${teamKey ?? "Workspace"} · ${explorer.docs.length}` } }
-            : {})}
-          selectedDocId={docId}
-          filter={filter}
-          onFilterChange={setFilter}
-          compact={compact}
-          onCompactChange={(value) => {
-            setCompact(value);
-            localStorage.setItem(COMPACT_KEY, value ? "1" : "0");
-          }}
-          backHref="#"
-          onBack={onBack}
-          inboxCount={inboxCount}
-          agentsCount={agentsCount}
-          onOpenAgents={onOpenAgents}
-          onOpenInbox={() => onNavigate({ docId, tab: "table" })}
-          onOpenSearch={() => setSearching(true)}
-          onSelectDoc={(id) => onNavigate({ docId: id, tab: "editor" })}
-          {...(newDocSection === undefined ? {} : { newDocScopeKey: newDocSection.scopeKey })}
-          onNewDoc={createDocAt}
-          onCreateFolder={(target, name) =>
-            void run(() => actions.createFolder({ ...target, name }))
-          }
-          onImport={() => setImporting(true)}
-        />
-      }
+      explorer={panelHost === undefined ? explorerList : undefined}
       header={{
         onNewDoc: () => void commands?.request("new-doc", { wait: false }),
         breadcrumb: crumb,
@@ -485,6 +491,9 @@ export function DesktopDocsScreen({
       }
       overlays={
         <>
+          {panelHost === undefined ? null : (
+            <PanelPortal host={panelHost}>{explorerList}</PanelPortal>
+          )}
           <MarkdownImportDialog
             open={importing}
             onOpenChange={setImporting}

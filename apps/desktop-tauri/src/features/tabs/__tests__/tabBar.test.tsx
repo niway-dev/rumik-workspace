@@ -4,6 +4,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   PROFILE,
   ROWS,
+  panelOf,
   renderShell,
   seedStore,
   teamIssuesEntry,
@@ -51,7 +52,8 @@ const names = () =>
   within(tablist())
     .getAllByRole("tab")
     .map((el) => el.getAttribute("title"));
-const nav = () => screen.getByRole("navigation", { name: "Workspace" });
+// The rail is the navigation landmark; a team's rows are in the Issues panel beside it.
+const nav = () => screen.getByRole("navigation", { name: "Areas" });
 const locationOf = (shell: Shell) => shell.tabs().active!.location;
 const activeTitle = () => within(tablist()).getByRole("tab", { selected: true });
 /** The tab that is open, plus a second one on team t2 (active when asked). */
@@ -393,7 +395,7 @@ describe("pinned tabs", () => {
     const shell = await open();
     fireEvent.contextMenu(tab("Engineering"));
     await user.click(await screen.findByRole("menuitem", { name: "Pin tab" }));
-    await user.click(teamIssuesEntry(nav(), /Operations/));
+    await user.click(teamIssuesEntry(await panelOf("issues"), /Operations/));
     await waitFor(() => expect(names()).toEqual(["Engineering", "Operations"]));
     expect(shell.tabs().state!.tabs[0]!.history).toEqual([place("t1")]);
     expect(locationOf(shell)).toEqual(place("t2"));
@@ -414,11 +416,11 @@ describe("sidebar, search and issue clicks", () => {
     const user = userEvent.setup();
     const shell = await open();
     await withSecond(shell);
-    await user.click(teamIssuesEntry(nav(), /Operations/));
+    await user.click(teamIssuesEntry(await panelOf("issues"), /Operations/));
     expect(shell.tabs().state!.activeTabId).toBe("b");
     expect(shell.tabs().state!.tabs).toHaveLength(2);
 
-    await user.click(teamIssuesEntry(nav(), /Engineering/));
+    await user.click(teamIssuesEntry(await panelOf("issues"), /Engineering/));
     expect(shell.tabs().state!.tabs).toHaveLength(2);
     expect(tab("Engineering")).toHaveAttribute("aria-selected", "true");
   });
@@ -427,12 +429,12 @@ describe("sidebar, search and issue clicks", () => {
     const user = userEvent.setup();
     const shell = await open();
     await user.keyboard("{Control>}");
-    await user.click(teamIssuesEntry(nav(), /Engineering/));
+    await user.click(teamIssuesEntry(await panelOf("issues"), /Engineering/));
     await user.keyboard("{/Control}");
     await waitFor(() => expect(names()).toEqual(["Engineering", "Engineering"]));
 
     fireEvent(
-      teamIssuesEntry(nav(), /Operations/),
+      teamIssuesEntry(await panelOf("issues"), /Operations/),
       new MouseEvent("auxclick", { bubbles: true, button: 1 }),
     );
     await waitFor(() => expect(names()).toHaveLength(3));
@@ -479,7 +481,7 @@ describe("sidebar, search and issue clicks", () => {
 });
 
 describe("Settings as a tab", () => {
-  it("opens Settings from the sidebar as a tab, and focuses it instead of opening a second one", async () => {
+  it("opens Settings from the rail as a tab, and focuses it instead of opening a second one", async () => {
     const user = userEvent.setup();
     const shell = await open();
     await user.click(within(nav()).getByRole("button", { name: "Settings" }));
@@ -502,7 +504,7 @@ describe("Settings as a tab", () => {
   it("keeps the strip's own Settings button while there is no tab state yet", async () => {
     // No warm team and nothing saved: the tab provider has no state, so the bar draws nothing.
     await renderShell({ chrome: true, store: await seedStore({ scopes: ["ws"] }) });
-    await screen.findByRole("navigation", { name: "Workspace" });
+    await screen.findByRole("navigation", { name: "Areas" });
     expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
     const strip = screen.getByRole("banner");
     expect(within(strip).getByRole("button", { name: "Settings" })).toBeInTheDocument();

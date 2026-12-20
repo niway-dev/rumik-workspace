@@ -407,6 +407,28 @@ function ChromeShortcuts() {
   return null;
 }
 
+/** The rail button of an area (Home, Issues, Docs, Notes, Settings). */
+export async function railButton(
+  area: "home" | "issues" | "docs" | "notes" | "settings",
+): Promise<HTMLElement> {
+  return await screen.findByTestId(`rail-${area}`);
+}
+
+/** The panel next to the rail, once it shows `area`. */
+export async function panelOf(
+  area: "home" | "issues" | "docs" | "notes" | "settings",
+): Promise<HTMLElement> {
+  return await waitForPanel(area);
+}
+
+async function waitForPanel(area: string): Promise<HTMLElement> {
+  return await vi.waitFor(() => {
+    const panel = document.querySelector<HTMLElement>(`aside[data-area="${area}"]`);
+    if (panel === null) throw new Error(`The ${area} panel is not on screen`);
+    return panel;
+  });
+}
+
 /**
  * The sidebar team row is a disclosure, so a team's Issues entry is reached by opening the row
  * first. Returns that team's Issues entry, opening the row when it is closed.

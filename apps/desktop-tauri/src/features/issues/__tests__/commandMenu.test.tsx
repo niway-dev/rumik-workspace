@@ -1,7 +1,7 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import { headerNewIssueButton, renderShell } from "./harness";
+import { headerNewIssueButton, panelOf, railButton, renderShell } from "./harness";
 
 // jsdom reports no platform, so the shortcuts read as the non-macOS (Ctrl) ones.
 describe("the command menu and the new issue shortcuts (desktop)", () => {
@@ -31,10 +31,8 @@ describe("the command menu and the new issue shortcuts (desktop)", () => {
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 
-    const compose = screen
-      .getAllByRole("button", { name: "New issue" })
-      .find((button) => button !== headerNewIssueButton());
-    await user.click(compose!);
+    // The rail's New button opens the same compose flow until the New menu arrives.
+    await user.click(screen.getByTestId("rail-new"));
     expect(await screen.findByRole("dialog", { name: /New issue/ })).toBeVisible();
   });
 
@@ -42,7 +40,8 @@ describe("the command menu and the new issue shortcuts (desktop)", () => {
     const user = userEvent.setup();
     await renderShell();
     await screen.findByRole("button", { name: "Fix login redirect" });
-    await user.click(screen.getByRole("button", { name: "Today" }));
+    await user.click(await railButton("home"));
+    await user.click(within(await panelOf("home")).getByRole("button", { name: "Today" }));
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "Fix login redirect" })).not.toBeInTheDocument(),
     );

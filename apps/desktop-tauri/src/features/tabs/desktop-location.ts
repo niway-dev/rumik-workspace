@@ -34,7 +34,9 @@ export type DesktopLocation =
   /** A team's overview page. A different place from the team's issues, which is `team-issues`. */
   | { kind: "team"; teamId: string }
   /** A team's sprints: create, edit, close and archive them. */
-  | { kind: "sprints"; teamId: string };
+  | { kind: "sprints"; teamId: string }
+  /** Calendar: every team's sprints on shared dates. One place per window, so it holds no fields. */
+  | { kind: "calendar" };
 
 /**
  * What identifies a place for the entry points that deduplicate (sidebar, search, Settings): an
@@ -44,6 +46,7 @@ export type DesktopLocation =
 export function dedupKey(location: DesktopLocation): string {
   if (location.kind === "settings") return "settings";
   if (location.kind === "home") return "home";
+  if (location.kind === "calendar") return "calendar";
   if (location.kind === "workspace") return "workspace";
   if (location.kind === "team") return `overview:${location.teamId}`;
   if (location.kind === "sprints") return `sprints:${location.teamId}`;
@@ -70,6 +73,7 @@ export function dedupKey(location: DesktopLocation): string {
 export function rootKey(location: DesktopLocation): string {
   if (location.kind === "settings") return "settings";
   if (location.kind === "home") return "home";
+  if (location.kind === "calendar") return "calendar";
   if (location.kind === "workspace") return "workspace";
   if (location.kind === "team") return `overview:${location.teamId}`;
   if (location.kind === "sprints") return `sprints:${location.teamId}`;
@@ -82,6 +86,7 @@ export function rootKey(location: DesktopLocation): string {
 export function sameLocation(a: DesktopLocation, b: DesktopLocation): boolean {
   if (a.kind === "settings" || b.kind === "settings") return a.kind === b.kind;
   if (a.kind === "home" || b.kind === "home") return a.kind === b.kind;
+  if (a.kind === "calendar" || b.kind === "calendar") return a.kind === b.kind;
   if (a.kind === "workspace" || b.kind === "workspace") return a.kind === b.kind;
   if (a.kind === "sprints" || b.kind === "sprints") {
     return a.kind === "sprints" && b.kind === "sprints" && a.teamId === b.teamId;
@@ -116,6 +121,7 @@ export function parseLocation(value: unknown): DesktopLocation | null {
   const record = value as Record<string, unknown>;
   if (record.kind === "settings") return { kind: "settings" };
   if (record.kind === "home") return { kind: "home" };
+  if (record.kind === "calendar") return { kind: "calendar" };
   if (record.kind === "workspace") return { kind: "workspace" };
   if (record.kind === "team") {
     return typeof record.teamId === "string" && record.teamId !== ""

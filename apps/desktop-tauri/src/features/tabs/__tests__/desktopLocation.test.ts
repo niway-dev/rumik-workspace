@@ -288,3 +288,21 @@ describe("the notes location", () => {
     );
   });
 });
+
+describe("the calendar location", () => {
+  const calendar: DesktopLocation = { kind: "calendar" };
+
+  it("is one place per window, apart from every other kind", () => {
+    expect(dedupKey(calendar)).toBe("calendar");
+    expect(rootKey(calendar)).toBe("calendar");
+    expect(sameLocation(calendar, { kind: "calendar" })).toBe(true);
+    expect(sameLocation(calendar, { kind: "home" })).toBe(false);
+    expect(sameLocation({ kind: "home" }, calendar)).toBe(false);
+    expect(sameLocation(calendar, team("t1"))).toBe(false);
+  });
+
+  it("round-trips through parseLocation and drops unknown fields", () => {
+    expect(parseLocation({ kind: "calendar" })).toEqual(calendar);
+    expect(parseLocation({ kind: "calendar", teamId: "t1", extra: 1 })).toEqual(calendar);
+  });
+});

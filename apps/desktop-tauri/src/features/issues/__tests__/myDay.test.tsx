@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { ROWS, renderShell, row, seedStore } from "./harness";
+import { ROWS, panelOf, railButton, renderShell, row, seedStore } from "./harness";
 
 // The device settings read the Rust core; the member preferences card is what this file checks.
 vi.mock("@/features/settings/settings-page", () => ({
@@ -25,12 +25,18 @@ const seedMember = (cursors?: string[]) =>
     rows: [...ROWS, row("memberPrefs", "m1", USER_SCOPE, { memberId: "m1" })],
   });
 
+/** Today and This week live in the Home panel: the rail's Home first, then the row. */
+const openHomeRow = async (user: ReturnType<typeof userEvent.setup>, name: string) => {
+  await user.click(await railButton("home"));
+  await user.click(await within(await panelOf("home")).findByRole("button", { name }));
+};
+
 describe("Today and This week on the desktop", () => {
   it("opens from the sidebar and lists the viewer's issues (AC17)", async () => {
     const user = userEvent.setup();
     await renderShell({ store: await seedMember() });
 
-    await user.click(await screen.findByRole("button", { name: "Today" }));
+    await openHomeRow(user, "Today");
 
     expect(await screen.findByRole("heading", { level: 1, name: "Today" })).toBeInTheDocument();
     // `Fix login redirect` is the viewer's, started, with no date: it is in progress, so Today.
@@ -41,7 +47,7 @@ describe("Today and This week on the desktop", () => {
   it("opens the issue in its team's peek", async () => {
     const user = userEvent.setup();
     await renderShell({ store: await seedMember() });
-    await user.click(await screen.findByRole("button", { name: "Today" }));
+    await openHomeRow(user, "Today");
 
     await user.click(await screen.findByRole("button", { name: "Fix login redirect" }));
 
@@ -52,7 +58,7 @@ describe("Today and This week on the desktop", () => {
   it("says it is syncing, never an empty list, until the user scope has a cursor (AC16)", async () => {
     const user = userEvent.setup();
     await renderShell({ store: await seedMember(["ws", "team:t1", "team:t2"]) });
-    await user.click(await screen.findByRole("button", { name: "This week" }));
+    await openHomeRow(user, "This week");
     expect(await screen.findByText("Syncing your workspace")).toBeInTheDocument();
     expect(screen.queryByText(/Nothing is planned/)).toBeNull();
   });
@@ -62,7 +68,7 @@ describe("the preferences card in Settings (AC26)", () => {
   it("writes the week start to memberPrefs", async () => {
     const user = userEvent.setup();
     const { engine } = await renderShell({ store: await seedMember() });
-    await user.click(await screen.findByRole("button", { name: "Settings" }));
+    await user.click(await railButton("settings"));
 
     expect(await screen.findByText("Your preferences")).toBeInTheDocument();
     fireEvent.change(await screen.findByLabelText("Week starts on"), { target: { value: "7" } });
