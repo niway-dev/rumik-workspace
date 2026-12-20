@@ -13,6 +13,7 @@ type Seed = {
   leases?: Record<string, unknown>[];
   docs?: { scope: string; data: Record<string, unknown> }[];
   sprints?: Record<string, unknown>[];
+  teamTimezone?: string;
 };
 
 function harness(seed: Seed = {}) {
@@ -49,7 +50,11 @@ function harness(seed: Seed = {}) {
 
   const upserts: LocalRow[] = [
     row("workspaces", "W", "ws", { issuePrefix: "RMK", timezone: "UTC" }),
-    row("teams", "T", "ws", { key: "WEB", name: "Web" }),
+    row("teams", "T", "ws", {
+      key: "WEB",
+      name: "Web",
+      ...(seed.teamTimezone === undefined ? {} : { timezone: seed.teamTimezone }),
+    }),
     row("members", "M", "ws", { displayName: "Cris Sot", status: "active" }),
     row("members", "N", "ws", { displayName: "Nora Lee", status: "active" }),
     row("statuses", "s-todo", "team:T", { name: "Todo", category: "unstarted", position: 1 }),
@@ -333,6 +338,27 @@ describe("useHome sprints, created and drafts", () => {
     const { result } = renderHook(() => useHome(), { wrapper });
     await until(() => expect(result.current.state).toBe("ready"));
     expect(ready(result).sprintCards).toEqual([]);
+  });
+
+  it("starts a sprint at midnight in the team's zone, while the viewer's date has not moved", async () => {
+    // The viewer reads UTC; the team reads New York, where 2026-12-16 begins at 05:00 UTC.
+    vi.setSystemTime(Date.UTC(2026, 11, 16, 4, 59, 0));
+    const { wrapper, seedStore } = harness({
+      teamTimezone: "America/New_York",
+      sprints: [{ id: "sp1", number: 1, startsOn: "2026-12-16", endsOn: "2026-12-29" }],
+      issues: [{ id: "i1", number: 1, assigneeMemberId: "M", sprintId: "sp1" }],
+    });
+    await seedStore();
+    const { result } = renderHook(() => useHome(), { wrapper });
+    await until(() => expect(result.current.state).toBe("ready"));
+    expect(ready(result).sprintCards).toEqual([]);
+    expect(ready(result).inSprintsCount).toBe(0);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2 * 60_000);
+    });
+    expect(ready(result).sprintCards).toHaveLength(1);
+    expect(ready(result).inSprintsCount).toBe(1);
   });
 
   it("lists the open issues I created, whoever they are assigned to", async () => {

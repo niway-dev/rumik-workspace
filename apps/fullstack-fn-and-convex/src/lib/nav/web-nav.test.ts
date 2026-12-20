@@ -150,14 +150,15 @@ describe("Home filters and pins", () => {
 
   const context = {
     slug: "acme",
-    teamKeyOf: (id: string) => (id === "t2" ? "DES" : "ENG"),
+    teamKeyOf: (id: string): string | undefined =>
+      id === "t2" ? "DES" : id === "t1" ? "ENG" : undefined,
     firstTeamKey: "ENG",
   };
-  const pin = (ref: Parameters<typeof pinDestination>[0]["ref"], teamId: string | null = null) => ({
+  const pin = (ref: Parameters<typeof pinDestination>[0]["ref"], ...teamIds: string[]) => ({
     id: "p",
     label: "Pin",
     ref,
-    teamId,
+    teamIds,
   });
 
   it("opens a team pin on its issues", () => {
@@ -180,6 +181,15 @@ describe("Home filters and pins", () => {
     expect(
       pinDestination(pin({ kind: "view", id: "v2" }), { ...context, firstTeamKey: undefined }),
     ).toBeNull();
+  });
+
+  it("opens a private view in the first team its filters name that the member can open", () => {
+    expect(pinDestination(pin({ kind: "view", id: "v3" }, "t9", "t2"), context)).toMatchObject({
+      params: { teamKey: "DES" },
+      search: { view: "v3" },
+    });
+    // Only teams the member cannot open: nothing to open, rather than a team the view hides in.
+    expect(pinDestination(pin({ kind: "view", id: "v3" }, "t9"), context)).toBeNull();
   });
 
   it("maps the personal presets to their screens", () => {

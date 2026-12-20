@@ -133,17 +133,22 @@ export function openIssuesByTeam(
 }
 
 /** A pin as the shell keeps it: the ref the member pinned and the team it opens in, if any. */
-export type PinDestinationInput = { ref: PinRef; teamId: string | null };
+export type PinDestinationInput = { ref: PinRef; teamIds: readonly string[] };
 
 /**
  * Where a pin leads. A team, a team preset and a team's shared view open that team's issues (a
- * preset or view as `?view=`); a private view opens in the first team, since it applies to every
- * team. The personal presets open their own screens: Today, This week, and "My active work" as
+ * preset or view as `?view=`); a private view opens in the first team its filters name that the
+ * member can open, else in the first team, since with no team filter it applies to every team. The personal presets open their own screens: Today, This week, and "My active work" as
  * Home's "Assigned to me". `null` when the pin needs a team the member has none of.
  */
 export function pinDestination(
   pin: PinDestinationInput,
-  context: { slug: string; teamKeyOf(teamId: string): string; firstTeamKey?: string | undefined },
+  context: {
+    slug: string;
+    /** The key of a team the member can open, or `undefined`/empty when there is none. */
+    teamKeyOf(teamId: string): string | undefined;
+    firstTeamKey?: string | undefined;
+  },
 ): RouteDescriptor | null {
   const { slug } = context;
   const issuesOf = (teamKey: string, view?: string): RouteDescriptor => ({
@@ -151,11 +156,14 @@ export function pinDestination(
     params: { slug, teamKey },
     search: { layout: "board", peek: undefined, ...(view === undefined ? {} : { view }) },
   });
-  const teamKey = pin.teamId === null ? context.firstTeamKey : context.teamKeyOf(pin.teamId);
+  const pinned = pin.teamIds.length > 0;
+  const teamKey = pinned
+    ? pin.teamIds.map((id) => context.teamKeyOf(id)).find((key) => key !== undefined && key !== "")
+    : context.firstTeamKey;
   const { ref } = pin;
   if (ref.kind === "team") return teamKey === undefined ? null : issuesOf(teamKey);
   if (ref.kind === "view") return teamKey === undefined ? null : issuesOf(teamKey, ref.id);
-  if (pin.teamId !== null) return teamKey === undefined ? null : issuesOf(teamKey, ref.id);
+  if (pinned) return teamKey === undefined ? null : issuesOf(teamKey, ref.id);
   switch (ref.id) {
     case "today":
       return { to: "/w/$slug/today", params: { slug } };

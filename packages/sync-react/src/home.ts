@@ -445,6 +445,8 @@ export function useHome(): Home {
     [ready],
   );
   const clock = useClock(zone, expiries);
+  // A sprint turns over at midnight in its own team's zone, which the viewer's clock does not mark.
+  const minuteNow = useMinuteNow();
 
   return useMemo<Home>(() => {
     if (ready === null) return SYNCING;
@@ -520,8 +522,7 @@ export function useHome(): Home {
     // A running sprint: open and inside its dates in its own team's zone. A team has at most one.
     const running = ready.sprints.filter(
       (sprint) =>
-        isOpenSprint(sprint) &&
-        sprintState(sprint, teamToday(clock.nowMs, sprint.zone)) === "active",
+        isOpenSprint(sprint) && sprintState(sprint, teamToday(minuteNow, sprint.zone)) === "active",
     );
     const runningIds = new Set(running.map((sprint) => sprint.id));
     const inSprint = ready.mine.filter(
@@ -539,7 +540,7 @@ export function useHome(): Home {
           label: sprintLabel(sprint),
           startsOn: sprint.startsOn,
           endsOn: sprint.endsOn,
-          daysLeft: daysBetween(teamToday(clock.nowMs, sprint.zone), sprint.endsOn) + 1,
+          daysLeft: daysBetween(teamToday(minuteNow, sprint.zone), sprint.endsOn) + 1,
           total: sprint.total,
           done: sprint.done,
         },
@@ -579,5 +580,5 @@ export function useHome(): Home {
       docs,
       teams: ready.teams,
     };
-  }, [ready, clock, zone]);
+  }, [ready, clock, zone, minuteNow]);
 }

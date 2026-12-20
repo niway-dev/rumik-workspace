@@ -201,11 +201,11 @@ describe("placeOfPanelTarget (a panel row click)", () => {
   });
 
   describe("pins", () => {
-    const pin = (ref: HomePin["ref"], teamId: string | null = null): HomePin => ({
+    const pin = (ref: HomePin["ref"], ...teamIds: string[]): HomePin => ({
       id: "p",
       label: "Pin",
       ref,
-      teamId,
+      teamIds,
     });
     const at = (found: HomePin) =>
       placeOfPanelTarget({ kind: "pin", pinId: "p" }, { ...context, pins: [found] });
@@ -236,6 +236,13 @@ describe("placeOfPanelTarget (a panel row click)", () => {
           { ...context, teamIds: [], pins: [pin({ kind: "view", id: "v9" })] },
         ),
       ).toBeNull();
+    });
+
+    it("opens a private view in the first team its filters name that the member has", () => {
+      expect(at(pin({ kind: "view", id: "v9" }, "t9", "t2"))).toMatchObject({
+        teamId: "t2",
+        view: "v9",
+      });
     });
 
     it("maps the personal presets to their screens", () => {

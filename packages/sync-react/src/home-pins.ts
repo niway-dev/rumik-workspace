@@ -11,15 +11,19 @@ export type HomePin = {
   id: string;
   label: string;
   ref: PinRef;
-  /** The team the pin opens in: a team pin, a team preset or a team's shared view; else `null`. */
-  teamId: string | null;
+  /**
+   * The teams the pin can open in, in order: its team, a shared view's team, or the teams a private
+   * view's filters name. Empty when the pin fits any team (a private view with no team filter, a
+   * personal preset).
+   */
+  teamIds: string[];
 };
 
 type PinsSnapshot = {
   pins: PinRef[];
   viewNames: Record<string, string>;
-  /** The team a shared view belongs to; a private view has none. */
-  viewTeams: Record<string, string | null>;
+  /** The teams a view opens in: its own team when shared, else the teams its filters name. */
+  viewTeams: Record<string, string[]>;
   teamNames: Record<string, string>;
   warmTeamIds: string[];
 };
@@ -49,6 +53,13 @@ export function pinIdOf(ref: PinRef): string {
   }
 }
 
+function viewTeamIdsOf(data: Record<string, unknown>): string[] {
+  if (typeof data.teamId === "string") return [data.teamId];
+  const filters = data.filters as { teams?: unknown } | null | undefined;
+  const teams = filters?.teams;
+  return Array.isArray(teams) ? teams.filter((id): id is string => typeof id === "string") : [];
+}
+
 export async function readPinsSnapshot(store: ILocalStore): Promise<PinsSnapshot | undefined> {
   const [access, cursors] = await Promise.all([store.getAccessState(), store.getCursors()]);
   if (access === null) return undefined;
@@ -67,11 +78,11 @@ export async function readPinsSnapshot(store: ILocalStore): Promise<PinsSnapshot
     if (parsed.success) pins.push(parsed.data);
   }
   const viewNames: Record<string, string> = {};
-  const viewTeams: Record<string, string | null> = {};
+  const viewTeams: Record<string, string[]> = {};
   for (const row of views) {
     if (row.data.archivedAt !== undefined) continue;
     viewNames[row.id] = typeof row.data.name === "string" ? row.data.name : "";
-    viewTeams[row.id] = typeof row.data.teamId === "string" ? row.data.teamId : null;
+    viewTeams[row.id] = viewTeamIdsOf(row.data);
   }
   const teamNames: Record<string, string> = {};
   for (const row of teams) {
@@ -108,13 +119,15 @@ export function resolvePins(snapshot: PinsSnapshot, isAdminOnWeb: boolean): Home
       label = ref.teamId === undefined ? preset : `${teamName(ref.teamId)} · ${preset}`;
     }
     if (label === "") continue;
-    const teamId =
+    const teamIds =
       ref.kind === "view"
-        ? (snapshot.viewTeams[ref.id] ?? null)
+        ? (snapshot.viewTeams[ref.id] ?? [])
         : ref.kind === "team"
-          ? ref.teamId
-          : (ref.teamId ?? null);
-    resolved.push({ id: pinIdOf(ref), label, ref, teamId });
+          ? [ref.teamId]
+          : ref.teamId === undefined
+            ? []
+            : [ref.teamId];
+    resolved.push({ id: pinIdOf(ref), label, ref, teamIds });
   }
   return resolved;
 }

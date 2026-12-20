@@ -198,6 +198,16 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
   });
 
   const teamKeyOf = (teamId: string) => memberTeams.find((team) => team.id === teamId)?.key ?? "";
+  // A pin may name a team the member only reads (an owner or admin who is not a member), so it
+  // resolves against every team row the replica holds, not only the member's teams.
+  const pinTeamKeyOf = (teamId: string): string | undefined => {
+    const key = memberTeams.find((team) => team.id === teamId)?.key;
+    if (key !== undefined) return key;
+    const row = (replicaTeams ?? []).find(
+      (entry) => entry.id === teamId && entry.data.archivedAt === undefined,
+    );
+    return typeof row?.data.key === "string" ? row.data.key : undefined;
+  };
   const resolvePanel: PanelResolver = (target: PanelTarget) => {
     switch (target.kind) {
       case "home":
@@ -346,7 +356,7 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
             ? null
             : pinDestination(pin, {
                 slug,
-                teamKeyOf,
+                teamKeyOf: pinTeamKeyOf,
                 firstTeamKey: memberTeams[0]?.key,
               });
         return destination === null

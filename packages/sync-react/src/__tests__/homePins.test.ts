@@ -2,7 +2,14 @@ import { describe, expect, it } from "vitest";
 import { MemoryLocalStore } from "@rumik/infra-sync";
 import { pinIdOf, readPinsSnapshot, resolvePins } from "../index";
 
-async function snapshotOf(pins: unknown, options: { views?: string[]; scopes?: string[] } = {}) {
+async function snapshotOf(
+  pins: unknown,
+  options: {
+    views?: string[];
+    scopes?: string[];
+    viewData?: Record<string, Record<string, unknown>>;
+  } = {},
+) {
   const store = new MemoryLocalStore();
   const scopes = options.scopes ?? ["ws", "user:M", "team:T"];
   await store.setAccessState({ accessVersion: 1, scopes });
@@ -28,7 +35,7 @@ async function snapshotOf(pins: unknown, options: { views?: string[]; scopes?: s
         id,
         scopeKey: "user:M",
         rev: 1,
-        data: { id, name: `View ${id}` },
+        data: { id, name: `View ${id}`, ...options.viewData?.[id] },
       })),
     ],
     deletes: [],
@@ -76,6 +83,32 @@ describe("home pins", () => {
     expect(resolvePins(snapshot!, false).map((pin) => pin.id)).toEqual(["team:T"]);
     // An admin on the web reads any team without a warm scope.
     expect(resolvePins(snapshot!, true).map((pin) => pin.id)).toEqual(["team:U", "team:T"]);
+  });
+
+  it("says which teams a pin opens in: a shared view's team or the teams a private view names", async () => {
+    const snapshot = await snapshotOf(
+      [
+        { kind: "view", id: "shared" },
+        { kind: "view", id: "private" },
+        { kind: "view", id: "everywhere" },
+        { kind: "team", teamId: "T" },
+        { kind: "preset", id: "my-active-work" },
+      ],
+      {
+        views: ["shared", "private", "everywhere"],
+        viewData: {
+          shared: { teamId: "T" },
+          private: { filters: { v: 1, teams: ["U", "T"] } },
+        },
+      },
+    );
+    expect(resolvePins(snapshot!, true).map((pin) => [pin.id, pin.teamIds])).toEqual([
+      ["view:shared", ["T"]],
+      ["view:private", ["U", "T"]],
+      ["view:everywhere", []],
+      ["team:T", ["T"]],
+      ["preset:my-active-work", []],
+    ]);
   });
 
   it("skips entries a newer build wrote that this build cannot parse", async () => {
