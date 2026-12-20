@@ -5,6 +5,7 @@
 import { useMemo } from "react";
 import {
   defaultSprintDates,
+  isFinishedCategory,
   isOpenSprint,
   nextSprint,
   resolveTeamZone,
@@ -31,6 +32,8 @@ export type SprintItem = {
   open: boolean;
   /** Live issues in the sprint: not archived. A closed sprint keeps only the ones that finished. */
   issueCount: number;
+  /** Live issues that are not completed or canceled: what a close would move out of the sprint. */
+  unfinishedCount: number;
   rolloverToSprintId: string | null;
   closedAt: number | null;
   /** The label of the open sprint that follows this one: where its unfinished issues would go. */
@@ -58,12 +61,23 @@ export function toSprintItems(
   rows: readonly LocalRow[],
   issueRows: readonly LocalRow[],
   today: string,
+  statusRows: readonly LocalRow[] = [],
 ): SprintItem[] {
   const counts = new Map<string, number>();
+  const unfinished = new Map<string, number>();
+  const categoryOf = new Map<string, string>();
+  for (const status of statusRows) {
+    if (typeof status.data.category === "string") categoryOf.set(status.id, status.data.category);
+  }
   for (const issue of issueRows) {
     const sprintId = issue.data.sprintId;
     if (typeof sprintId !== "string" || issue.data.archivedAt != null) continue;
     counts.set(sprintId, (counts.get(sprintId) ?? 0) + 1);
+    // The rollover's rule: a status that is not known yet counts as unfinished.
+    const statusId = issue.data.statusId;
+    const category = typeof statusId === "string" ? categoryOf.get(statusId) : undefined;
+    if (!isFinishedCategory(category))
+      unfinished.set(sprintId, (unfinished.get(sprintId) ?? 0) + 1);
   }
   const items: SprintItem[] = [];
   for (const row of rows) {
@@ -92,6 +106,7 @@ export function toSprintItems(
       state: sprintState(sprint, today),
       open: isOpenSprint(sprint),
       issueCount: counts.get(row.id) ?? 0,
+      unfinishedCount: unfinished.get(row.id) ?? 0,
       rolloverToSprintId:
         typeof data.rolloverToSprintId === "string" ? data.rolloverToSprintId : null,
       closedAt: sprint.closedAt,
@@ -155,9 +170,10 @@ export function useTeamSprints(teamId: string): TeamSprints {
   const { today } = useClock(zone, []);
   const rows = useReplicaRows("sprints", { scopeKey });
   const issues = useReplicaRows("issues", { scopeKey });
+  const statuses = useReplicaRows("statuses", { scopeKey });
   const sprints = useMemo(
-    () => (rows === undefined ? [] : toSprintItems(rows, issues ?? [], today)),
-    [rows, issues, today],
+    () => (rows === undefined ? [] : toSprintItems(rows, issues ?? [], today, statuses ?? [])),
+    [rows, issues, today, statuses],
   );
   const defaultDates = useMemo(() => defaultSprintDates(sprints, today), [sprints, today]);
   return { ready: ready && rows !== undefined, zone, today, defaultDates, sprints };

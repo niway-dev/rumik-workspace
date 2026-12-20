@@ -329,9 +329,13 @@
       "closed": "Cerrado"
     },
     "issues": "{count, plural, one {# incidencia} other {# incidencias}}",
+    "closeUpcoming": "Un sprint se puede cerrar una vez que ha empezado",
     "closeTitle": "¿Cerrar {label}?",
-    "closeBodyNext": "Las incidencias que no estén hechas ni canceladas pasan a {next}. Las hechas y canceladas se quedan en {label}.",
-    "closeBodyNone": "Las incidencias que no estén hechas ni canceladas salen de {label} y quedan sin sprint, porque no hay un sprint posterior. Las hechas y canceladas se quedan en {label}.",
+    "closeBody": "{count, plural, one {# incidencia sin terminar sale} other {# incidencias sin terminar salen}} de {label}. Las hechas y canceladas se quedan en {label}.",
+    "closeChoice": "¿Adónde deben ir las incidencias sin terminar?",
+    "carryNext": "Pasarlas a {next}",
+    "carryNone": "Sin sprint",
+    "carryNoNext": "No hay un sprint posterior, así que quedarán sin sprint.",
     "closeConfirm": "Cerrar sprint",
     "offline": "Los sprints se escriben en línea. Vuelve a conectarte para cambiarlos."
   },

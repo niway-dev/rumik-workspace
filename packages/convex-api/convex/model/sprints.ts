@@ -1,5 +1,9 @@
 import { newLogicalId, scopeKey, type ScopeKey } from "@rumik/domain/scope";
 import {
+  endsOnWhenClosedEarly,
+  nextSprint,
+  resolveTeamZone,
+  teamToday,
   validateSprintDates,
   MAX_SPRINT_NAME_LENGTH,
   type SprintDateProblem,
@@ -233,28 +237,99 @@ export async function archiveSprint(
   return null;
 }
 
+export type CarryTo = "next" | "none";
+
 /**
- * Authorizes closing a sprint now and says whether a rollover must still run. The rollover itself
- * (`runRolloverStep`) runs in the internal `rolloverBatch` job on the raw database, because an
- * admin who is not in the team could not write its issues through the guard. A sprint that is
- * already closed, or a replayed operation, changes nothing.
+ * Closes a sprint now, up to the point the rest can run unattended: authorizes the caller, refuses
+ * a sprint that has not started, and writes the `closing` mark in one revisioned sprint patch with
+ * everything the rollover must not lose on a retry: the carry policy, the fixed target and, when the
+ * sprint closes on or before its last day, its trimmed `endsOn`. Because the mark is written here
+ * and not by the first batch, a second close (double click, two members, a retry) sees it at once
+ * and cannot change the policy or the target.
+ *
+ * Says whether a rollover must still be scheduled. A sprint that is closing or closed, or a replayed
+ * operation, changes nothing; a different explicit `carryTo` than the stored one is a `CONFLICT`
+ * (an omitted choice never conflicts). The rollover itself (`runRolloverStep`) runs in the internal
+ * `rolloverBatch` job on the raw database, because an admin who is not in the team could not write
+ * its issues through the guard.
  */
-export async function authorizeCloseSprint(
+export async function startClosingSprint(
   ctx: WriteCtx,
   access: Access,
-  input: { operationId: string; sprintId: string },
+  input: { operationId: string; sprintId: string; carryTo?: CarryTo },
 ): Promise<{ run: boolean }> {
   requireMemberActor(access);
   const sprint = await loadSprint(ctx, access, input.sprintId);
   requireTeamManager(access, sprint.teamId);
   if (sprint.archivedAt !== undefined) throw appError("CONFLICT", "The sprint is archived");
-  if (sprint.closedAt !== undefined) return { run: false };
   const replay = await findReplay(ctx, access, input.operationId, {
     kind: "update",
     rootKind: "sprint",
     rootId: sprint.id,
   });
   if (replay !== null) return { run: false };
+  if (sprint.closingAt !== undefined || sprint.closedAt !== undefined) {
+    const stored: CarryTo = sprint.carryTo ?? "next";
+    if (input.carryTo !== undefined && input.carryTo !== stored) {
+      throw appError(
+        "CONFLICT",
+        stored === "none"
+          ? "The sprint is already closing, and its unfinished issues go to no sprint"
+          : "The sprint is already closing, and its unfinished issues go to the next sprint",
+        { reason: "carryTo", carryTo: stored },
+      );
+    }
+    return { run: false };
+  }
   requireLogicalId(input.operationId, "operationId");
+
+  const team = await loadTeam(ctx, access, sprint.teamId);
+  const workspace = await ctx.db
+    .query("workspaces")
+    .withIndex("by_logical_id", (q) => q.eq("id", access.workspaceId))
+    .first();
+  const today = teamToday(Date.now(), resolveTeamZone(team.timezone, workspace?.timezone));
+  if (today < sprint.startsOn) {
+    throw appError("CONFLICT", "A sprint that has not started cannot be closed", {
+      reason: "upcoming",
+    });
+  }
+  const endsOn = endsOnWhenClosedEarly(sprint, today);
+  const carryTo: CarryTo = input.carryTo ?? "next";
+  const target =
+    carryTo === "none"
+      ? null
+      : nextSprint(
+          (await teamSprints(ctx, access, sprint.teamId)).filter((row) => row.id !== sprint.id),
+          { id: sprint.id, endsOn },
+        );
+
+  const now = Date.now();
+  const rev = sprint.rev + 1;
+  await ctx.db.patch(sprint._id, {
+    closingAt: now,
+    carryTo,
+    rolloverToSprintId: target?.id,
+    ...(endsOn === sprint.endsOn ? {} : { endsOn }),
+    rev,
+    updatedAt: now,
+  });
+  await ctx.sys.appendOperation({
+    operationId: input.operationId,
+    kind: "update",
+    scopeKey: sprint.scopeKey as ScopeKey,
+    rootKind: "sprint",
+    rootId: sprint.id,
+    rootRev: rev,
+    entityKind: "sprint",
+    entityId: sprint.id,
+    patch: {
+      closingAt: now,
+      carryTo,
+      rolloverToSprintId: target?.id ?? null,
+      ...(endsOn === sprint.endsOn ? {} : { endsOn }),
+      updatedAt: now,
+    },
+  });
   return { run: true };
 }

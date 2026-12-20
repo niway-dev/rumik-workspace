@@ -49,6 +49,42 @@ describe("toSprintItems", () => {
   });
 });
 
+describe("unfinished issues", () => {
+  const rows = [sprint("s2", 2, "2026-12-07", "2026-12-20")];
+  const statuses = [
+    row("todo", { category: "unstarted" }),
+    row("doing", { category: "started" }),
+    row("done", { category: "completed" }),
+    row("nope", { category: "canceled" }),
+  ];
+  const issue = (id: string, statusId: string, extra = {}) =>
+    row(id, { sprintId: "s2", statusId, ...extra });
+
+  it("counts the live issues that are not completed or canceled", () => {
+    const issues = [
+      issue("i1", "todo"),
+      issue("i2", "doing"),
+      issue("i3", "done"),
+      issue("i4", "nope"),
+      issue("i5", "todo", { archivedAt: 1 }),
+      issue("i6", "todo", { sprintId: "other" }),
+    ];
+    const [item] = toSprintItems(rows, issues, "2026-12-10", statuses);
+    expect(item).toMatchObject({ issueCount: 4, unfinishedCount: 2 });
+  });
+
+  it("counts an issue whose status is not on the device yet as unfinished, as the server does", () => {
+    const [item] = toSprintItems(
+      rows,
+      [issue("i1", "ghost"), issue("i2", "done")],
+      "2026-12-10",
+      statuses,
+    );
+    expect(item).toMatchObject({ issueCount: 2, unfinishedCount: 1 });
+    expect(toSprintItems(rows, [issue("i1", "done")], "2026-12-10")[0]?.unfinishedCount).toBe(1);
+  });
+});
+
 describe("currentSprint", () => {
   const rows = [
     sprint("s1", 1, "2026-11-23", "2026-12-06", { closedAt: 5 }),

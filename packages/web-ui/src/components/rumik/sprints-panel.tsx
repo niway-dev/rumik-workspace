@@ -75,6 +75,23 @@ const styles = stylex.create({
   nameField: { flex: "1 1 200px", minWidth: "160px" },
   muted: { color: v5.ink2, fontSize: "12.5px", margin: 0 },
   error: { color: v5.danger, fontSize: "12.5px", margin: 0 },
+  choice: {
+    border: "none",
+    display: "flex",
+    flexDirection: "column",
+    gap: "8px",
+    margin: 0,
+    padding: 0,
+  },
+  choiceLegend: { color: v5.ink2, fontSize: "12.5px", padding: 0, marginBottom: "4px" },
+  choiceOption: {
+    alignItems: "center",
+    color: v5.ink,
+    cursor: "pointer",
+    display: "flex",
+    fontSize: "13px",
+    gap: "8px",
+  },
   notice: {
     backgroundColor: v5.surf,
     borderColor: v5.line,
@@ -107,9 +124,14 @@ export type SprintsPanelItem = {
   endsOn: string;
   state: "upcoming" | "active" | "ended" | "closing" | "closed";
   issueCount: number;
+  /** Issues that are not done or canceled: the ones a close moves out of the sprint. */
+  unfinishedCount: number;
   /** The open sprint that follows this one, where its unfinished issues would go. */
   nextLabel: string | null;
 };
+
+/** Where a closed sprint's unfinished issues go: the next open sprint, or no sprint. */
+export type SprintCarryTo = "next" | "none";
 
 export type SprintDraft = { name: string | null; startsOn: string; endsOn: string };
 
@@ -133,8 +155,17 @@ export type SprintsPanelCopy = {
   readOnly: string;
   states: Record<SprintsPanelItem["state"], string>;
   issues: (count: number) => string;
+  /** Why Close is unavailable on a sprint that has not started. */
+  closeUpcoming: string;
   closeTitle: (label: string) => string;
-  closeBody: (label: string, nextLabel: string | null) => string;
+  /** What closing does: how many issues leave the sprint, and that finished ones stay. */
+  closeBody: (label: string, unfinishedCount: number) => string;
+  /** The legend of the choice between the next sprint and no sprint. */
+  closeChoice: string;
+  carryNext: (nextLabel: string) => string;
+  carryNone: string;
+  /** Shown instead of the choice when no later open sprint exists. */
+  carryNoNext: string;
   closeConfirm: string;
 };
 
@@ -164,11 +195,14 @@ export const DEFAULT_SPRINTS_COPY: SprintsPanelCopy = {
     closed: "Closed",
   },
   issues: (count) => `${count} ${count === 1 ? "issue" : "issues"}`,
+  closeUpcoming: "A sprint can be closed once it has started",
   closeTitle: (label) => `Close ${label}?`,
-  closeBody: (label, nextLabel) =>
-    nextLabel === null
-      ? `Issues that are not done or canceled leave ${label} and have no sprint, because no later sprint exists. Done and canceled issues stay in ${label}.`
-      : `Issues that are not done or canceled move to ${nextLabel}. Done and canceled issues stay in ${label}.`,
+  closeBody: (label, unfinishedCount) =>
+    `${unfinishedCount} unfinished ${unfinishedCount === 1 ? "issue leaves" : "issues leave"} ${label}. Done and canceled issues stay in ${label}.`,
+  closeChoice: "Where should the unfinished issues go?",
+  carryNext: (nextLabel) => `Move them to ${nextLabel}`,
+  carryNone: "No sprint",
+  carryNoNext: "No later sprint exists, so they will have no sprint.",
   closeConfirm: "Close sprint",
 };
 
@@ -189,7 +223,8 @@ export type SprintsPanelProps = {
   onCreate(draft: SprintDraft): Promise<boolean> | void;
   onUpdate(id: string, draft: SprintDraft): Promise<boolean> | void;
   onArchive(id: string): void;
-  onClose(id: string): void;
+  /** `carryTo` is what the member chose: `"next"` only when a later open sprint exists. */
+  onClose(id: string, carryTo: SprintCarryTo): void;
   copy?: SprintsPanelCopy;
 };
 
@@ -214,6 +249,8 @@ export function SprintsPanel({
   const [creating, setCreating] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [closing, setClosing] = useState<SprintsPanelItem | null>(null);
+  const [carryTo, setCarryTo] = useState<SprintCarryTo>("next");
+  const choiceName = useId();
   const openSprints = sprints.filter((sprint) => sprint.state !== "closed");
   const closedSprints = sprints.filter((sprint) => sprint.state === "closed");
 
@@ -255,7 +292,14 @@ export function SprintsPanel({
               size="sm"
               variant="outline"
               disabled={busy}
-              onClick={() => setClosing(sprint)}
+              aria-disabled={sprint.state === "upcoming" || undefined}
+              style={sprint.state === "upcoming" ? styles.blockedButton : undefined}
+              title={sprint.state === "upcoming" ? copy.closeUpcoming : undefined}
+              onClick={() => {
+                if (sprint.state === "upcoming") return;
+                setCarryTo(sprint.nextLabel === null ? "none" : "next");
+                setClosing(sprint);
+              }}
             >
               {copy.close}
             </Button>
@@ -330,15 +374,42 @@ export function SprintsPanel({
               {closing === null ? "" : copy.closeTitle(closing.label)}
             </AlertDialogTitle>
             <AlertDialogDescription>
-              {closing === null ? "" : copy.closeBody(closing.label, closing.nextLabel)}
+              {closing === null ? "" : copy.closeBody(closing.label, closing.unfinishedCount)}
             </AlertDialogDescription>
           </AlertDialogHeader>
+          {closing === null ? null : closing.nextLabel === null ? (
+            <p {...stylex.props(styles.muted)}>{copy.carryNoNext}</p>
+          ) : (
+            <fieldset {...stylex.props(styles.choice)}>
+              <legend {...stylex.props(styles.choiceLegend)}>{copy.closeChoice}</legend>
+              <label {...stylex.props(styles.choiceOption)}>
+                <input
+                  type="radio"
+                  name={choiceName}
+                  checked={carryTo === "next"}
+                  onChange={() => setCarryTo("next")}
+                />
+                {copy.carryNext(closing.nextLabel)}
+              </label>
+              <label {...stylex.props(styles.choiceOption)}>
+                <input
+                  type="radio"
+                  name={choiceName}
+                  checked={carryTo === "none"}
+                  onChange={() => setCarryTo("none")}
+                />
+                {copy.carryNone}
+              </label>
+            </fieldset>
+          )}
           <AlertDialogFooter>
             <AlertDialogCancel autoFocus>{copy.cancel}</AlertDialogCancel>
             <AlertDialogAction
               disabled={busy}
               onClick={() => {
-                if (closing !== null) onClose(closing.id);
+                if (closing !== null) {
+                  onClose(closing.id, closing.nextLabel === null ? "none" : carryTo);
+                }
                 setClosing(null);
               }}
             >

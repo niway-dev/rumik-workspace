@@ -51,9 +51,13 @@ export function DesktopSprintsScreen({ workspaceId, teamId }: Props) {
         closed: t("states.closed"),
       },
       issues: (count) => t("issues", { count }),
+      closeUpcoming: t("closeUpcoming"),
       closeTitle: (label) => t("closeTitle", { label }),
-      closeBody: (label, next) =>
-        next === null ? t("closeBodyNone", { label }) : t("closeBodyNext", { label, next }),
+      closeBody: (label, count) => t("closeBody", { label, count }),
+      closeChoice: t("closeChoice"),
+      carryNext: (next) => t("carryNext", { next }),
+      carryNone: t("carryNone"),
+      carryNoNext: t("carryNoNext"),
       closeConfirm: t("closeConfirm"),
     }),
     [t],
@@ -132,12 +136,13 @@ export function DesktopSprintsScreen({ workspaceId, teamId }: Props) {
               }),
             )
           }
-          onClose={(id) =>
+          onClose={(id, carryTo) =>
             void run(() =>
               client.mutation(api.sprints.closeSprint, {
                 workspaceId,
                 operationId: newLogicalId(),
                 sprintId: id,
+                carryTo,
               }),
             )
           }

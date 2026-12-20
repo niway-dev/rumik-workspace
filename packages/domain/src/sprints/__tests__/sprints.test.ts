@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   defaultSprintDates,
+  endsOnWhenClosedEarly,
   isFinishedCategory,
   isOpenSprint,
   isSprintDue,
@@ -174,5 +175,38 @@ describe("defaultSprintDates", () => {
     expect(
       defaultSprintDates([sprint("a", "2026-11-01", "2026-11-14")], "2026-12-18").startsOn,
     ).toBe("2026-12-18");
+  });
+});
+
+describe("endsOnWhenClosedEarly", () => {
+  const planned = { startsOn: "2026-03-02", endsOn: "2026-03-15" };
+
+  it("ends the sprint the day before the day it is closed", () => {
+    expect(endsOnWhenClosedEarly(planned, "2026-03-09")).toBe("2026-03-08");
+  });
+
+  it("trims a close on the last day too, so the next sprint can start that day", () => {
+    expect(endsOnWhenClosedEarly(planned, "2026-03-15")).toBe("2026-03-14");
+  });
+
+  it("never ends before the first day: a close on the first day keeps one day", () => {
+    expect(endsOnWhenClosedEarly(planned, "2026-03-02")).toBe("2026-03-02");
+    expect(
+      endsOnWhenClosedEarly({ startsOn: "2026-03-02", endsOn: "2026-03-02" }, "2026-03-02"),
+    ).toBe("2026-03-02");
+  });
+
+  it("leaves a sprint that already ended alone", () => {
+    expect(endsOnWhenClosedEarly(planned, "2026-03-16")).toBe("2026-03-15");
+    expect(endsOnWhenClosedEarly(planned, "2026-06-01")).toBe("2026-03-15");
+  });
+
+  it("crosses a month and a year boundary", () => {
+    expect(
+      endsOnWhenClosedEarly({ startsOn: "2026-12-20", endsOn: "2027-01-02" }, "2027-01-01"),
+    ).toBe("2026-12-31");
+    expect(
+      endsOnWhenClosedEarly({ startsOn: "2026-02-20", endsOn: "2026-03-10" }, "2026-03-01"),
+    ).toBe("2026-02-28");
   });
 });
