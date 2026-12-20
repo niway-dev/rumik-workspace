@@ -25,6 +25,7 @@ import {
   SyncFooter,
   buildWorkspaceNav,
   isNewIssueKey,
+  menuShortcuts,
   useCommandRegistry,
   type MenuShortcut,
   type NavResolver,
@@ -82,28 +83,9 @@ function DesktopSyncFooter() {
   );
 }
 
-/** Every shortcut the desktop handles, for the command menu's list. */
+/** Every shortcut the desktop handles, for the command menu's list (the registry's table). */
 function desktopShortcuts(): MenuShortcut[] {
-  const mod = isMac() ? "⌘" : "Ctrl";
-  return [
-    { label: "Command menu", keys: [mod, "K"] },
-    { label: "New issue", keys: [mod, "N"] },
-    { label: "New issue (outside fields; on docs: New doc)", keys: ["C"] },
-    { label: "New tab", keys: [mod, "T"] },
-    { label: "Reopen the closed tab", keys: [mod, "⇧", "T"] },
-    { label: "Close the tab", keys: [mod, "W"] },
-    { label: "Switch to tab 1 to 8", keys: [mod, "1-8"] },
-    { label: "Switch to the last tab", keys: [mod, "9"] },
-    { label: "Next tab", keys: ["Ctrl", "Tab"] },
-    { label: "Previous tab", keys: ["Ctrl", "⇧", "Tab"] },
-    { label: "Back", keys: [mod, "["] },
-    { label: "Forward", keys: [mod, "]"] },
-    { label: "Settings", keys: [mod, ","] },
-    { label: "Board layout (on a team's issues)", keys: ["B"] },
-    { label: "List layout (on a team's issues)", keys: ["L"] },
-    { label: "Submit the new issue", keys: [mod, "↵"] },
-    { label: "Close", keys: ["Esc"] },
-  ];
+  return menuShortcuts("desktop", isMac() ? "mac" : "other");
 }
 
 /** The signed-in desktop screen, inside the command registry its screens register handlers in. */

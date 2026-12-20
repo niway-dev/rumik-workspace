@@ -1,0 +1,214 @@
+import { describe, expect, it } from "vitest";
+import { findShortcutConflicts, assertNoConflicts } from "./conflicts";
+import {
+  SHORTCUTS,
+  bindingKeys,
+  lessonLabel,
+  menuShortcuts,
+  osOfPlatform,
+  rowsFor,
+  shortcutKeys,
+} from "./registry";
+import type { ShortcutDefinition } from "./types";
+
+const ids = SHORTCUTS.map((definition) => definition.id);
+
+describe("the shortcut table", () => {
+  it("holds every shortcut the apps handle today", () => {
+    expect(ids).toEqual([
+      "command-menu",
+      "new-issue-chord",
+      "create",
+      "search-issues",
+      "tab-new",
+      "tab-reopen",
+      "tab-close",
+      "tab-switch",
+      "tab-last",
+      "tab-next",
+      "tab-previous",
+      "history-back",
+      "history-forward",
+      "settings",
+      "layout-board",
+      "layout-list",
+      "peek-next",
+      "peek-previous",
+      "submit",
+      "copy-branch",
+      "docs-sidebar-toggle",
+      "close",
+    ]);
+  });
+
+  it("binds no key twice on one app and operating system", () => {
+    expect(findShortcutConflicts(SHORTCUTS)).toEqual([]);
+  });
+
+  it("gives every entry at least one binding somewhere", () => {
+    for (const definition of SHORTCUTS) expect(definition.rows.length).toBeGreaterThan(0);
+  });
+
+  it("keeps the web build clear of the browser's own keys: no Cmd+N, no Cmd/Alt digit chord", () => {
+    for (const os of ["mac", "other"] as const) {
+      for (const definition of SHORTCUTS) {
+        for (const row of rowsFor(definition, "web", os)) {
+          const { binding } = row;
+          if (binding.type !== "key") continue;
+          const modified = binding.mod === true || binding.alt === true || binding.ctrl === true;
+          if (modified && /\d/.test(binding.key)) {
+            throw new Error(`web ${os}: ${definition.id} binds a digit with a modifier`);
+          }
+          if (binding.mod === true && binding.key === "n") {
+            throw new Error(`web ${os}: ${definition.id} binds Cmd/Ctrl+N`);
+          }
+        }
+      }
+    }
+  });
+
+  it("keeps the tab chords on the desktop only", () => {
+    for (const id of ["tab-new", "tab-switch", "tab-last", "tab-next", "settings"] as const) {
+      expect(shortcutKeys(id, "web", "mac")).toBeNull();
+      expect(shortcutKeys(id, "desktop", "mac")).not.toBeNull();
+    }
+  });
+});
+
+describe("conflicts", () => {
+  const entry = (id: string, key: string, extra: object = {}): ShortcutDefinition => ({
+    id,
+    label: id,
+    rows: [{ binding: { type: "key", key, ...extra } }],
+  });
+
+  it("rejects two entries bound to the same key on one app and operating system", () => {
+    const table = [entry("a", "x"), entry("b", "x")];
+    expect(findShortcutConflicts(table)).toContainEqual({
+      app: "web",
+      os: "mac",
+      signature: "x",
+      ids: ["a", "b"],
+    });
+    expect(() => assertNoConflicts(table)).toThrow(/a and b/);
+  });
+
+  it("treats Cmd on macOS and Ctrl elsewhere as the same mod key", () => {
+    const table = [entry("a", "t", { mod: true }), entry("b", "t", { ctrl: true })];
+    expect(findShortcutConflicts(table).map(({ os }) => os)).toEqual(["other", "other"]);
+  });
+
+  it("allows the same key on different apps or operating systems", () => {
+    const table: ShortcutDefinition[] = [
+      { id: "a", label: "a", rows: [{ apps: ["web"], binding: { type: "key", key: "x" } }] },
+      { id: "b", label: "b", rows: [{ apps: ["desktop"], binding: { type: "key", key: "x" } }] },
+      { id: "c", label: "c", rows: [{ os: "mac", binding: { type: "key", key: "y" } }] },
+      { id: "d", label: "d", rows: [{ os: "other", binding: { type: "key", key: "y" } }] },
+    ];
+    expect(findShortcutConflicts(table)).toEqual([]);
+  });
+
+  it("finds a digit range that overlaps a single digit", () => {
+    const table = [entry("range", "1-8", { mod: true }), entry("one", "3", { mod: true })];
+    expect(findShortcutConflicts(table).length).toBeGreaterThan(0);
+  });
+
+  it("finds two chords with the same keys, and a repeated id", () => {
+    const chord = (id: string): ShortcutDefinition => ({
+      id,
+      label: id,
+      rows: [{ binding: { type: "sequence", keys: ["g", "i"] } }],
+    });
+    expect(() => assertNoConflicts([chord("a"), chord("b")])).toThrow();
+    expect(() => assertNoConflicts([chord("a"), chord("a")])).toThrow(/twice/);
+  });
+
+  it("ignores shift on a bare key, since it only types the capital", () => {
+    const table = [entry("a", "c"), entry("b", "c", { shift: true })];
+    expect(findShortcutConflicts(table).length).toBeGreaterThan(0);
+  });
+});
+
+describe("keys shown in a list", () => {
+  it("spells the modifiers for each operating system", () => {
+    expect(bindingKeys({ type: "key", key: "t", mod: true, shift: true }, "mac")).toEqual([
+      "⌘",
+      "⇧",
+      "T",
+    ]);
+    expect(bindingKeys({ type: "key", key: "t", mod: true, shift: true }, "other")).toEqual([
+      "Ctrl",
+      "⇧",
+      "T",
+    ]);
+    expect(bindingKeys({ type: "key", key: "ArrowRight", mod: true, alt: true }, "mac")).toEqual([
+      "⌘",
+      "⌥",
+      "→",
+    ]);
+    expect(bindingKeys({ type: "sequence", keys: ["g", "i"] }, "mac")).toEqual(["G", "I"]);
+  });
+
+  it("recognises the platform", () => {
+    expect(osOfPlatform("MacIntel")).toBe("mac");
+    expect(osOfPlatform("Linux x86_64")).toBe("other");
+    expect(osOfPlatform("Win32")).toBe("other");
+  });
+});
+
+describe("the command menu's list", () => {
+  it("is the list the web app showed before the registry, for each operating system", () => {
+    expect(menuShortcuts("web", "mac")).toEqual([
+      { label: "Command menu", keys: ["⌘", "K"] },
+      { label: "New issue (on docs: New doc)", keys: ["C"] },
+      { label: "Search issues (on a team's issues)", keys: ["/"] },
+      { label: "Submit the new issue", keys: ["⌘", "↵"] },
+      { label: "Copy the branch name (in an issue peek)", keys: ["⌘", "⇧", "."] },
+      { label: "Hide the docs sidebar (on docs)", keys: ["⌘", "\\"] },
+      { label: "Close", keys: ["Esc"] },
+    ]);
+    expect(menuShortcuts("web", "other")[0]).toEqual({
+      label: "Command menu",
+      keys: ["Ctrl", "K"],
+    });
+  });
+
+  it("is the list the desktop showed before the registry", () => {
+    for (const [os, mod] of [
+      ["mac", "⌘"],
+      ["other", "Ctrl"],
+    ] as const) {
+      expect(menuShortcuts("desktop", os)).toEqual([
+        { label: "Command menu", keys: [mod, "K"] },
+        { label: "New issue", keys: [mod, "N"] },
+        { label: "New issue (outside fields; on docs: New doc)", keys: ["C"] },
+        { label: "New tab", keys: [mod, "T"] },
+        { label: "Reopen the closed tab", keys: [mod, "⇧", "T"] },
+        { label: "Close the tab", keys: [mod, "W"] },
+        { label: "Switch to tab 1 to 8", keys: [mod, "1-8"] },
+        { label: "Switch to the last tab", keys: [mod, "9"] },
+        { label: "Next tab", keys: ["Ctrl", "Tab"] },
+        { label: "Previous tab", keys: ["Ctrl", "⇧", "Tab"] },
+        { label: "Back", keys: [mod, "["] },
+        { label: "Forward", keys: [mod, "]"] },
+        { label: "Settings", keys: [mod, ","] },
+        { label: "Board layout (on a team's issues)", keys: ["B"] },
+        { label: "List layout (on a team's issues)", keys: ["L"] },
+        { label: "Submit the new issue", keys: [mod, "↵"] },
+        { label: "Close", keys: ["Esc"] },
+      ]);
+    }
+  });
+});
+
+describe("the onboarding keyboard lesson", () => {
+  it("words the three real shortcuts from the table", () => {
+    expect(lessonLabel("create")).toBe("Create an issue");
+    expect(lessonLabel("command-menu")).toBe("Open the command menu");
+    expect(lessonLabel("search-issues")).toBe("Search everything, locally");
+  });
+
+  it("refuses an entry that has no lesson wording", () => {
+    expect(() => lessonLabel("tab-new")).toThrow(/no lesson/);
+  });
+});

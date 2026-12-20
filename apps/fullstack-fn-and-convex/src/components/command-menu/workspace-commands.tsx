@@ -3,24 +3,20 @@ import { useQuery } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { FilePlus, FileSearch, SquarePen } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CommandMenu, isNewIssueKey, useCommandRegistry, type MenuShortcut } from "@rumik/web-ui";
+import {
+  CommandMenu,
+  currentOs,
+  isNewIssueKey,
+  menuShortcuts,
+  useCommandRegistry,
+  type MenuShortcut,
+} from "@rumik/web-ui";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 
 import { useMenuResults } from "./use-menu-results";
 
-const mod =
-  typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl";
-
-/** Every shortcut the web app handles, for the command menu's list. */
-export const WEB_SHORTCUTS: MenuShortcut[] = [
-  { label: "Command menu", keys: [mod, "K"] },
-  { label: "New issue (on docs: New doc)", keys: ["C"] },
-  { label: "Search issues (on a team's issues)", keys: ["/"] },
-  { label: "Submit the new issue", keys: [mod, "↵"] },
-  { label: "Copy the branch name (in an issue peek)", keys: [mod, "⇧", "."] },
-  { label: "Hide the docs sidebar (on docs)", keys: [mod, "\\"] },
-  { label: "Close", keys: ["Esc"] },
-];
+/** Every shortcut the web app handles, for the command menu's list (the registry's table). */
+export const WEB_SHORTCUTS: MenuShortcut[] = menuShortcuts("web", currentOs());
 
 /** The team the URL is on (`/w/<slug>/team/<KEY>/…`), if any. */
 export function teamKeyOfPath(pathname: string, slug: string): string | undefined {

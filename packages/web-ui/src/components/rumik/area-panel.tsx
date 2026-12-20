@@ -1,0 +1,231 @@
+import * as stylex from "@stylexjs/stylex";
+import { v5 } from "@rumik/tokens/v5.stylex";
+import {
+  Bot,
+  Building2,
+  ChevronDown,
+  ChevronRight,
+  CircleDot,
+  Gauge,
+  Layers,
+  Pin,
+  Plug,
+  Settings,
+  Sun,
+  Timer,
+  UserCheck,
+  UserPen,
+  UserRound,
+  Users,
+} from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import type {
+  PanelGroup,
+  PanelIcon,
+  PanelLink,
+  PanelModel,
+  PanelTarget,
+} from "../../lib/navigation/area-panel";
+import { usePanelWidth } from "../../lib/navigation/panel-width";
+import { PanelResizeHandle } from "./panel-resize-handle";
+import { SidebarItem, type SidebarItemProps } from "./sidebar-item";
+import { TeamMark } from "./team-mark";
+
+const styles = stylex.create({
+  panel: {
+    backgroundColor: v5.side,
+    borderInlineEndColor: v5.line,
+    borderInlineEndStyle: "solid",
+    borderInlineEndWidth: "1px",
+    boxSizing: "border-box",
+    color: v5.ink,
+    display: "flex",
+    flex: "0 0 auto",
+    flexDirection: "column",
+    fontFamily: v5.fontUi,
+    minHeight: 0,
+    position: "relative",
+  },
+  title: {
+    color: v5.ink,
+    fontSize: "13px",
+    fontWeight: 600,
+    margin: 0,
+    paddingBlock: "12px 8px",
+    paddingInline: "16px",
+  },
+  body: {
+    display: "flex",
+    flex: "1 1 auto",
+    flexDirection: "column",
+    gap: "12px",
+    minHeight: 0,
+    overflowY: "auto",
+    paddingBlock: "0 12px",
+    paddingInline: "8px",
+  },
+  section: { display: "flex", flexDirection: "column", gap: "1px" },
+  sectionLabel: {
+    color: v5.ink3,
+    fontSize: "11px",
+    fontWeight: 500,
+    letterSpacing: "0.04em",
+    paddingBlock: "4px",
+    paddingInline: "8px",
+    textTransform: "uppercase",
+  },
+  groupRow: {
+    alignItems: "center",
+    backgroundColor: { ":hover": v5.hov, default: "transparent" },
+    borderRadius: "6px",
+    borderStyle: "none",
+    color: v5.ink2,
+    cursor: "pointer",
+    display: "flex",
+    fontFamily: "inherit",
+    fontSize: "13px",
+    gap: "8px",
+    minHeight: "28px",
+    paddingInline: "8px",
+    textAlign: "left",
+    width: "100%",
+  },
+  groupOpen: { color: v5.ink, fontWeight: 500 },
+  groupLabel: {
+    flex: "1 1 auto",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+  chevron: { color: v5.ink3, flexShrink: 0 },
+  children: { display: "flex", flexDirection: "column", gap: "1px" },
+  slot: { display: "flex", flex: "1 1 auto", flexDirection: "column", minHeight: 0 },
+});
+
+const ICONS: Record<PanelIcon, ReactNode> = {
+  today: <Sun size={14} />,
+  assigned: <UserCheck size={14} />,
+  created: <UserPen size={14} />,
+  pin: <Pin size={14} />,
+  agents: <Bot size={14} />,
+  issues: <CircleDot size={14} />,
+  sprints: <Timer size={14} />,
+  views: <Layers size={14} />,
+  team: <Users size={14} />,
+  preferences: <UserRound size={14} />,
+  workspace: <Building2 size={14} />,
+  teams: <Users size={14} />,
+  general: <Settings size={14} />,
+  members: <Users size={14} />,
+  integrations: <Plug size={14} />,
+  usage: <Gauge size={14} />,
+};
+
+/** How a row reaches its place in one app: a route link, a tab, or a plain click. */
+export type PanelResolver = (
+  target: PanelTarget,
+) => Pick<SidebarItemProps, "href" | "onClick" | "onAuxClick" | "render">;
+
+function PanelLinkRow({ entry, resolve }: { entry: PanelLink; resolve: PanelResolver }) {
+  return (
+    <SidebarItem
+      label={entry.label}
+      icon={ICONS[entry.icon]}
+      count={entry.count}
+      level={entry.level}
+      selected={entry.selected}
+      {...resolve(entry.target)}
+    />
+  );
+}
+
+/** A team that opens and closes its rows. It is a disclosure, not a link: the rows are the places. */
+function PanelGroupRow({ group, resolve }: { group: PanelGroup; resolve: PanelResolver }) {
+  const [open, setOpen] = useState(group.open);
+  // The member can navigate to another team while the panel stays mounted: that team opens.
+  useEffect(() => {
+    if (group.open) setOpen(true);
+  }, [group.open]);
+  return (
+    <div>
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+        {...stylex.props(styles.groupRow, open && styles.groupOpen)}
+      >
+        <TeamMark teamKey={group.teamKey} open={open} />
+        <span {...stylex.props(styles.groupLabel)}>{group.label}</span>
+        {open ? (
+          <ChevronDown size={12} aria-hidden {...stylex.props(styles.chevron)} />
+        ) : (
+          <ChevronRight size={12} aria-hidden {...stylex.props(styles.chevron)} />
+        )}
+      </button>
+      {open ? (
+        <div {...stylex.props(styles.children)}>
+          {group.children.map((child) => (
+            <PanelLinkRow key={child.id} entry={child} resolve={resolve} />
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+export type AreaPanelProps = {
+  model: PanelModel;
+  resolve: PanelResolver;
+  /** What an area with a `slot` shows (the docs explorer, the notes list). */
+  slots?: Partial<Record<NonNullable<PanelModel["slot"]>, ReactNode>>;
+  /** Above the body: the workspace switcher, when the app has one. */
+  header?: ReactNode;
+  resizeLabel?: string;
+};
+
+/**
+ * The panel next to the rail: the rows of `buildAreaPanel` or, for Docs and Notes, the screen the
+ * app puts in the slot. Its width is the one preference every area shares; the handle on its
+ * trailing edge changes it.
+ */
+export function AreaPanel({
+  model,
+  resolve,
+  slots,
+  header,
+  resizeLabel = "Resize the panel",
+}: AreaPanelProps) {
+  const width = usePanelWidth();
+  return (
+    <aside
+      aria-label={model.title}
+      data-area={model.area}
+      style={{ width }}
+      {...stylex.props(styles.panel)}
+    >
+      {header}
+      <h2 {...stylex.props(styles.title)}>{model.title}</h2>
+      {model.slot === null ? (
+        <div {...stylex.props(styles.body)}>
+          {model.sections.map((section) => (
+            <div key={section.id} {...stylex.props(styles.section)}>
+              {section.label === undefined ? null : (
+                <div {...stylex.props(styles.sectionLabel)}>{section.label}</div>
+              )}
+              {section.items.map((item) =>
+                item.kind === "group" ? (
+                  <PanelGroupRow key={item.id} group={item} resolve={resolve} />
+                ) : (
+                  <PanelLinkRow key={item.id} entry={item} resolve={resolve} />
+                ),
+              )}
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div {...stylex.props(styles.slot)}>{slots?.[model.slot] ?? null}</div>
+      )}
+      <PanelResizeHandle label={resizeLabel} />
+    </aside>
+  );
+}
