@@ -11,6 +11,7 @@ import {
   resolveTeamZone,
   sprintLabel,
   sprintState,
+  startNextSprintOn,
   type SprintState,
 } from "@rumik/domain/sprints";
 import type { LocalRow } from "@rumik/domain/repositories";
@@ -38,6 +39,14 @@ export type SprintItem = {
   closedAt: number | null;
   /** The label of the open sprint that follows this one: where its unfinished issues would go. */
   nextLabel: string | null;
+  /** The id of that sprint. */
+  nextId: string | null;
+  /**
+   * Set on a closed sprint whose next open sprint has not started: starting that sprint now moves
+   * its first day to `startsOn`, the first free day. Never set while the close is still running
+   * (`closedAt` is what ends it), so the next sprint cannot start under issues still moving.
+   */
+  startNext: { id: string; label: string; startsOn: string } | null;
 };
 
 export type TeamSprints = {
@@ -111,6 +120,8 @@ export function toSprintItems(
         typeof data.rolloverToSprintId === "string" ? data.rolloverToSprintId : null,
       closedAt: sprint.closedAt,
       nextLabel: null,
+      nextId: null,
+      startNext: null,
     });
   }
   const bare = items.map((item) => ({
@@ -125,6 +136,24 @@ export function toSprintItems(
     const next = nextSprint(bare, item);
     if (next === null) continue;
     item.nextLabel = items.find((candidate) => candidate.id === next.id)?.label ?? null;
+    item.nextId = next.id;
+    const target = items.find((candidate) => candidate.id === next.id);
+    // Only the sprint right before the next one offers it: an older closed sprint has the same
+    // next open sprint, and "start it now" there would read as if it were that sprint's handoff.
+    const between = (other: SprintItem) =>
+      other.id !== item.id &&
+      other.id !== next.id &&
+      other.startsOn > item.endsOn &&
+      other.startsOn < next.startsOn;
+    if (
+      item.state === "closed" &&
+      target !== undefined &&
+      target.state === "upcoming" &&
+      !items.some(between)
+    ) {
+      const startsOn = startNextSprintOn(item, target, today);
+      if (startsOn !== null) item.startNext = { id: target.id, label: target.label, startsOn };
+    }
   }
   const closed = (item: SprintItem) => item.state === "closed";
   return items.sort((a, b) =>

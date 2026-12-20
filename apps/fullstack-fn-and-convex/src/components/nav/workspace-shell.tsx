@@ -18,7 +18,13 @@ import {
   type PanelTarget,
 } from "@rumik/web-ui";
 import { api } from "@rumik/convex-api/convex/_generated/api";
-import { useHomePanel, useReplicaRows, useSyncEngine, useSyncStatus } from "@rumik/sync-react";
+import {
+  useCalendar,
+  useHomePanel,
+  useReplicaRows,
+  useSyncEngine,
+  useSyncStatus,
+} from "@rumik/sync-react";
 
 import {
   WorkspaceCommandMenu,
@@ -42,8 +48,8 @@ import {
 } from "@/lib/nav/web-nav";
 import { getUsageAvailability } from "@/lib/usage/usage-fns";
 
-/** The areas the web rail shows. Calendar and Notes join when their screens exist. */
-const WEB_RAIL_AREAS: readonly AreaId[] = ["home", "issues", "docs"];
+/** The areas the web rail shows. Notes is a desktop area. */
+const WEB_RAIL_AREAS: readonly AreaId[] = ["home", "issues", "docs", "calendar"];
 
 type Props = {
   slug: string;
@@ -82,7 +88,11 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
   const router = useRouter();
   const navigate = useNavigate();
   const { pathname, hash } = useLocation();
-  const search = useSearch({ strict: false }) as { view?: string; filter?: string };
+  const search = useSearch({ strict: false }) as {
+    view?: string;
+    filter?: string;
+    sprint?: string;
+  };
   const openNewIssue = useOpenNewIssue(slug, workspaceId);
   const createDoc = useCreateDoc(slug);
   const { signOutLocal } = useSyncEngine();
@@ -165,6 +175,7 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
     "go-home": () => goToArea("home"),
     "go-issues": () => goToArea("issues"),
     "go-docs": () => goToArea("docs"),
+    "go-calendar": () => goToArea("calendar"),
     "go-settings": () => goToArea("settings"),
   });
 
@@ -184,6 +195,7 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
   };
 
   const homePanel = useHomePanel({ isAdminOnWeb: isAdmin });
+  const calendar = useCalendar({ enabled: area === "calendar" });
   const model = buildAreaPanel({
     area,
     app: "web",
@@ -195,6 +207,15 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
     homeFilters: true,
     homeCounts: homePanel.counts,
     pins: homePanel.pins.map((pin) => ({ id: pin.id, label: pin.label })),
+    // Until the replica answers, the Calendar's panel lists the teams alone.
+    ...(calendar.state === "ready"
+      ? {
+          calendar: calendar.lanes.map((lane) => ({
+            teamId: lane.teamId,
+            sprints: lane.sprints.map((sprint) => ({ id: sprint.id, label: sprint.label })),
+          })),
+        }
+      : {}),
   });
 
   const teamKeyOf = (teamId: string) => memberTeams.find((team) => team.id === teamId)?.key ?? "";
@@ -346,6 +367,17 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
               to="/w/$slug"
               params={{ slug }}
               search={{ filter: target.filter }}
+            />
+          ),
+        };
+      case "calendar-sprint":
+        return {
+          render: (
+            <Link
+              activeOptions={PANEL_ACTIVE}
+              to="/w/$slug/calendar"
+              params={{ slug }}
+              search={{ sprint: target.sprintId }}
             />
           ),
         };

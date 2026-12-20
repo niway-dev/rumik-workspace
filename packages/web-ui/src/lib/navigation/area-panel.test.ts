@@ -111,6 +111,36 @@ describe("buildAreaPanel", () => {
     expect(labels(build({ area: "calendar" }))).toEqual(["Teams", "Engineering", "Design"]);
   });
 
+  it("Calendar lists each team open with its sprints, and selects the one on screen", () => {
+    const model = build({
+      area: "calendar",
+      calendar: [
+        {
+          teamId: "t1",
+          sprints: [
+            { id: "s1", label: "Sprint 1" },
+            { id: "s2", label: "Sprint 2" },
+          ],
+        },
+        { teamId: "t2", sprints: [] },
+      ],
+      current: { kind: "calendar-sprint", sprintId: "s2" },
+    });
+    expect(labels(model)).toEqual(["Teams", "Engineering", "Sprint 1", "Sprint 2", "Design"]);
+    const [engineering, design] = model.sections[0]!.items;
+    if (engineering?.kind !== "group" || design?.kind !== "group") throw new Error("groups");
+    expect(engineering.open).toBe(true);
+    expect(design.children).toEqual([]);
+    expect(engineering.children.map((child) => child.kind === "link" && child.selected)).toEqual([
+      false,
+      true,
+    ]);
+    expect(engineering.children[0]).toMatchObject({
+      target: { kind: "calendar-sprint", sprintId: "s1" },
+      level: 1,
+    });
+  });
+
   it("Settings on the web shows the admin pages to admins only", () => {
     const rows = (isAdmin: boolean) =>
       build({ area: "settings", isAdmin }).sections[1]!.items.map((i) => i.label);

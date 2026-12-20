@@ -2,23 +2,15 @@
 
 import * as stylex from "@stylexjs/stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
-import { colors } from "@/lib/tokens.stylex";
 import { useId, useState } from "react";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "../ui/alert-dialog";
 import { Button } from "../ui/button";
 import { Field, FieldLabel } from "../ui/field";
 import { Input } from "../ui/input";
 import { Chip } from "./chip";
 import { DatePicker } from "./date-picker";
+import { SprintCloseDialog, type SprintCarryTo } from "./sprint-close-dialog";
+
+export type { SprintCarryTo } from "./sprint-close-dialog";
 
 const styles = stylex.create({
   // Archive stays focusable while blocked so keyboard and touch users can reach its reason.
@@ -76,33 +68,6 @@ const styles = stylex.create({
   nameField: { flex: "1 1 200px", minWidth: "160px" },
   muted: { color: v5.ink2, fontSize: "12.5px", margin: 0 },
   error: { color: v5.danger, fontSize: "12.5px", margin: 0 },
-  // The close dialog renders in a portal outside the v5 theme scope, so its content takes the
-  // shared `colors` tokens, like the alert dialog's own text, not `v5`.
-  choice: {
-    borderStyle: "none",
-    borderWidth: 0,
-    display: "flex",
-    flexDirection: "column",
-    gap: "8px",
-    margin: 0,
-    minInlineSize: 0,
-    padding: 0,
-  },
-  choiceLegend: {
-    color: colors.mutedForeground,
-    fontSize: "12.5px",
-    marginBottom: "8px",
-    padding: 0,
-  },
-  choiceOption: {
-    alignItems: "center",
-    color: colors.foreground,
-    cursor: "pointer",
-    display: "flex",
-    fontSize: "13px",
-    gap: "8px",
-  },
-  dialogNote: { color: colors.mutedForeground, fontSize: "12.5px", margin: 0 },
   notice: {
     backgroundColor: v5.surf,
     borderColor: v5.line,
@@ -140,9 +105,6 @@ export type SprintsPanelItem = {
   /** The open sprint that follows this one, where its unfinished issues would go. */
   nextLabel: string | null;
 };
-
-/** Where a closed sprint's unfinished issues go: the next open sprint, or no sprint. */
-export type SprintCarryTo = "next" | "none";
 
 export type SprintDraft = { name: string | null; startsOn: string; endsOn: string };
 
@@ -260,8 +222,6 @@ export function SprintsPanel({
   const [creating, setCreating] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [closing, setClosing] = useState<SprintsPanelItem | null>(null);
-  const [carryTo, setCarryTo] = useState<SprintCarryTo>("next");
-  const choiceName = useId();
   const openSprints = sprints.filter((sprint) => sprint.state !== "closed");
   const closedSprints = sprints.filter((sprint) => sprint.state === "closed");
 
@@ -308,7 +268,6 @@ export function SprintsPanel({
               title={sprint.state === "upcoming" ? copy.closeUpcoming : undefined}
               onClick={() => {
                 if (sprint.state === "upcoming") return;
-                setCarryTo(sprint.nextLabel === null ? "none" : "next");
                 setClosing(sprint);
               }}
             >
@@ -375,60 +334,16 @@ export function SprintsPanel({
           <ul {...stylex.props(styles.list)}>{closedSprints.map(renderRow)}</ul>
         </section>
       ) : null}
-      <AlertDialog
-        open={closing !== null}
-        onOpenChange={(open) => (open ? undefined : setClosing(null))}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {closing === null ? "" : copy.closeTitle(closing.label)}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {closing === null ? "" : copy.closeBody(closing.label, closing.unfinishedCount)}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          {closing === null ? null : closing.nextLabel === null ? (
-            <p {...stylex.props(styles.dialogNote)}>{copy.carryNoNext}</p>
-          ) : (
-            <fieldset {...stylex.props(styles.choice)}>
-              <legend {...stylex.props(styles.choiceLegend)}>{copy.closeChoice}</legend>
-              <label {...stylex.props(styles.choiceOption)}>
-                <input
-                  type="radio"
-                  name={choiceName}
-                  checked={carryTo === "next"}
-                  onChange={() => setCarryTo("next")}
-                />
-                {copy.carryNext(closing.nextLabel)}
-              </label>
-              <label {...stylex.props(styles.choiceOption)}>
-                <input
-                  type="radio"
-                  name={choiceName}
-                  checked={carryTo === "none"}
-                  onChange={() => setCarryTo("none")}
-                />
-                {copy.carryNone}
-              </label>
-            </fieldset>
-          )}
-          <AlertDialogFooter>
-            <AlertDialogCancel autoFocus>{copy.cancel}</AlertDialogCancel>
-            <AlertDialogAction
-              disabled={busy}
-              onClick={() => {
-                if (closing !== null) {
-                  onClose(closing.id, closing.nextLabel === null ? "none" : carryTo);
-                }
-                setClosing(null);
-              }}
-            >
-              {copy.closeConfirm}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <SprintCloseDialog
+        sprint={closing}
+        busy={busy}
+        copy={copy}
+        onCancel={() => setClosing(null)}
+        onConfirm={(id, carryTo) => {
+          onClose(id, carryTo);
+          setClosing(null);
+        }}
+      />
     </div>
   );
 }

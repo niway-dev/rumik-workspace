@@ -502,8 +502,11 @@ describe("Settings as a tab", () => {
   });
 
   it("keeps the strip's own Settings button while there is no tab state yet", async () => {
-    // No warm team and nothing saved: the tab provider has no state, so the bar draws nothing.
-    await renderShell({ chrome: true, store: await seedStore({ scopes: ["ws"] }) });
+    // The replica has not answered, so the tab provider has no state and the bar draws nothing.
+    // The access state never resolves here: left to the replica's own timing the test raced it.
+    const store = await seedStore({ scopes: ["ws"] });
+    store.getAccessState = () => new Promise(() => {});
+    await renderShell({ chrome: true, store });
     await screen.findByRole("navigation", { name: "Areas" });
     expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
     const strip = screen.getByRole("banner");

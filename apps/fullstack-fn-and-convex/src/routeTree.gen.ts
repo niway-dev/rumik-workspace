@@ -30,6 +30,7 @@ import { Route as AuthenticatedWSlugThisWeekRouteImport } from './routes/_authen
 import { Route as AuthenticatedWSlugTeamsRouteImport } from './routes/_authenticated/w/$slug/teams'
 import { Route as AuthenticatedWSlugPreferencesRouteImport } from './routes/_authenticated/w/$slug/preferences'
 import { Route as AuthenticatedWSlugDocsRouteImport } from './routes/_authenticated/w/$slug/docs'
+import { Route as AuthenticatedWSlugCalendarRouteImport } from './routes/_authenticated/w/$slug/calendar'
 import { Route as AuthenticatedWSlugSettingsUsageRouteImport } from './routes/_authenticated/w/$slug/settings/usage'
 import { Route as AuthenticatedWSlugSettingsMembersRouteImport } from './routes/_authenticated/w/$slug/settings/members'
 import { Route as AuthenticatedWSlugSettingsIntegrationsRouteImport } from './routes/_authenticated/w/$slug/settings/integrations'
@@ -148,6 +149,12 @@ const AuthenticatedWSlugDocsRoute = AuthenticatedWSlugDocsRouteImport.update({
   path: '/docs',
   getParentRoute: () => AuthenticatedWSlugRoute,
 } as any)
+const AuthenticatedWSlugCalendarRoute =
+  AuthenticatedWSlugCalendarRouteImport.update({
+    id: '/calendar',
+    path: '/calendar',
+    getParentRoute: () => AuthenticatedWSlugRoute,
+  } as any)
 const AuthenticatedWSlugSettingsUsageRoute =
   AuthenticatedWSlugSettingsUsageRouteImport.update({
     id: '/settings/usage',
@@ -223,6 +230,7 @@ export interface FileRoutesByFullPath {
   '/invite/$token': typeof InviteTokenRoute
   '/w/$slug': typeof AuthenticatedWSlugRouteWithChildren
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/w/$slug/calendar': typeof AuthenticatedWSlugCalendarRoute
   '/w/$slug/docs': typeof AuthenticatedWSlugDocsRoute
   '/w/$slug/preferences': typeof AuthenticatedWSlugPreferencesRoute
   '/w/$slug/teams': typeof AuthenticatedWSlugTeamsRoute
@@ -254,6 +262,7 @@ export interface FileRoutesByTo {
   '/dev/markdown': typeof DevMarkdownRoute
   '/invite/$token': typeof InviteTokenRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/w/$slug/calendar': typeof AuthenticatedWSlugCalendarRoute
   '/w/$slug/docs': typeof AuthenticatedWSlugDocsRoute
   '/w/$slug/preferences': typeof AuthenticatedWSlugPreferencesRoute
   '/w/$slug/teams': typeof AuthenticatedWSlugTeamsRoute
@@ -288,6 +297,7 @@ export interface FileRoutesById {
   '/invite/$token': typeof InviteTokenRoute
   '/_authenticated/w/$slug': typeof AuthenticatedWSlugRouteWithChildren
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/_authenticated/w/$slug/calendar': typeof AuthenticatedWSlugCalendarRoute
   '/_authenticated/w/$slug/docs': typeof AuthenticatedWSlugDocsRoute
   '/_authenticated/w/$slug/preferences': typeof AuthenticatedWSlugPreferencesRoute
   '/_authenticated/w/$slug/teams': typeof AuthenticatedWSlugTeamsRoute
@@ -322,6 +332,7 @@ export interface FileRouteTypes {
     | '/invite/$token'
     | '/w/$slug'
     | '/api/auth/$'
+    | '/w/$slug/calendar'
     | '/w/$slug/docs'
     | '/w/$slug/preferences'
     | '/w/$slug/teams'
@@ -353,6 +364,7 @@ export interface FileRouteTypes {
     | '/dev/markdown'
     | '/invite/$token'
     | '/api/auth/$'
+    | '/w/$slug/calendar'
     | '/w/$slug/docs'
     | '/w/$slug/preferences'
     | '/w/$slug/teams'
@@ -386,6 +398,7 @@ export interface FileRouteTypes {
     | '/invite/$token'
     | '/_authenticated/w/$slug'
     | '/api/auth/$'
+    | '/_authenticated/w/$slug/calendar'
     | '/_authenticated/w/$slug/docs'
     | '/_authenticated/w/$slug/preferences'
     | '/_authenticated/w/$slug/teams'
@@ -569,6 +582,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedWSlugDocsRouteImport
       parentRoute: typeof AuthenticatedWSlugRoute
     }
+    '/_authenticated/w/$slug/calendar': {
+      id: '/_authenticated/w/$slug/calendar'
+      path: '/calendar'
+      fullPath: '/w/$slug/calendar'
+      preLoaderRoute: typeof AuthenticatedWSlugCalendarRouteImport
+      parentRoute: typeof AuthenticatedWSlugRoute
+    }
     '/_authenticated/w/$slug/settings/usage': {
       id: '/_authenticated/w/$slug/settings/usage'
       path: '/settings/usage'
@@ -643,6 +663,7 @@ declare module '@tanstack/react-router' {
 }
 
 interface AuthenticatedWSlugRouteChildren {
+  AuthenticatedWSlugCalendarRoute: typeof AuthenticatedWSlugCalendarRoute
   AuthenticatedWSlugDocsRoute: typeof AuthenticatedWSlugDocsRoute
   AuthenticatedWSlugPreferencesRoute: typeof AuthenticatedWSlugPreferencesRoute
   AuthenticatedWSlugTeamsRoute: typeof AuthenticatedWSlugTeamsRoute
@@ -663,6 +684,7 @@ interface AuthenticatedWSlugRouteChildren {
 }
 
 const AuthenticatedWSlugRouteChildren: AuthenticatedWSlugRouteChildren = {
+  AuthenticatedWSlugCalendarRoute: AuthenticatedWSlugCalendarRoute,
   AuthenticatedWSlugDocsRoute: AuthenticatedWSlugDocsRoute,
   AuthenticatedWSlugPreferencesRoute: AuthenticatedWSlugPreferencesRoute,
   AuthenticatedWSlugTeamsRoute: AuthenticatedWSlugTeamsRoute,

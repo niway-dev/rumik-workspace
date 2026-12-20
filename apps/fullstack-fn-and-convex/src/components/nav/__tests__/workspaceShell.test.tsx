@@ -32,6 +32,18 @@ vi.mock("@tanstack/react-query", () => ({
     return { data: data[name], error: null };
   },
 }));
+/** What `useCalendar` answers instead of the replica's roster, which this fixture does not seed. */
+let calendarLanes: unknown = null;
+vi.mock("@rumik/sync-react", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@rumik/sync-react")>();
+  return {
+    ...actual,
+    useCalendar: () => {
+      const real = actual.useCalendar();
+      return calendarLanes === null ? real : { state: "ready", lanes: calendarLanes };
+    },
+  };
+});
 vi.mock("@/lib/usage/usage-fns", () => ({ getUsageAvailability: vi.fn() }));
 vi.mock("@/hooks/use-session", () => ({ useSignOut: () => ({ mutateAsync: vi.fn() }) }));
 vi.mock("@/components/sync/sync-footer", () => ({ SyncFooter: () => <div>Sync footer</div> }));
@@ -49,7 +61,8 @@ vi.mock("@/components/command-menu/workspace-commands", async (importOriginal) =
   WorkspaceCommandMenu: ({ open, onNewMenu }: { open: boolean; onNewMenu: () => void }) => {
     useEffect(() => {
       const onKey = (event: KeyboardEvent) => {
-        if (event.key === "c") onNewMenu();
+        // Like the real `isNewMenuKey`: a key something already handled (a chord's) is not `C`.
+        if (event.key === "c" && !event.defaultPrevented) onNewMenu();
       };
       window.addEventListener("keydown", onKey);
       return () => window.removeEventListener("keydown", onKey);
@@ -115,6 +128,13 @@ async function mount(
       path: "/w/$slug/docs",
       validateSearch: docsSearch,
       component: page("Docs screen"),
+    }),
+    createRoute({
+      getParentRoute: () => root,
+      path: "/w/$slug/calendar",
+      validateSearch: (search: Record<string, unknown>) =>
+        typeof search.sprint === "string" ? { sprint: search.sprint } : {},
+      component: page("Calendar screen"),
     }),
     createRoute({
       getParentRoute: () => root,
@@ -191,16 +211,26 @@ beforeEach(() => {
   vi.clearAllMocks();
   usageConfigured = false;
   liveTeams = [{ teamId: TEAM_ID, key: "CORE", name: "Core", isMember: true }];
+  calendarLanes = null;
   window.localStorage.clear();
 });
 
 describe("the web rail shell (AC2)", () => {
-  it("shows Home, Issues and Docs, then New, Search, Settings and the account (no Calendar, no Notes)", async () => {
+  it("shows Home, Issues, Docs and Calendar, then New, Search, Settings and the account (no Notes)", async () => {
     await mount("/w/acme");
     const names = Array.from(rail().querySelectorAll("a, button")).map((el) =>
       el.getAttribute("aria-label"),
     );
-    expect(names).toEqual(["Home", "Issues", "Docs", "New", "Search", "Settings", "Account"]);
+    expect(names).toEqual([
+      "Home",
+      "Issues",
+      "Docs",
+      "Calendar",
+      "New",
+      "Search",
+      "Settings",
+      "Account",
+    ]);
   });
 
   it("puts every route in its area: the rail marks it and the panel is that area's", async () => {
@@ -219,6 +249,7 @@ describe("the web rail shell (AC2)", () => {
     await visit("/w/acme/settings/agents", "Issues", "Agents screen");
     await visit("/w/acme/docs", "Docs", "Docs screen");
     await visit("/w/acme/team/CORE/docs", "Docs", "Team docs screen");
+    await visit("/w/acme/calendar", "Calendar", "Calendar screen");
     await visit("/w/acme/workspace", "Settings", "Workspace screen");
     await visit("/w/acme/preferences", "Settings", "Preferences screen");
   });
@@ -319,6 +350,54 @@ describe("the Issues panel (AC3)", () => {
   });
 });
 
+describe("the Calendar panel (AC16)", () => {
+  const lane = (teamId: string, sprints: { id: string; label: string }[]) => ({
+    teamId,
+    teamKey: "CORE",
+    teamName: "Core",
+    ready: true,
+    zone: "UTC",
+    today: "2026-12-19",
+    canManage: false,
+    sprints,
+  });
+
+  it("lists each team open with its sprints, and the sprint on screen is selected", async () => {
+    calendarLanes = [
+      lane(TEAM_ID, [
+        { id: "s1", label: "Sprint 1" },
+        { id: "s2", label: "Sprint 2" },
+      ]),
+    ];
+    const { router } = await mount("/w/acme/calendar");
+    const panel = await screen.findByRole("complementary", { name: "Calendar" });
+    expect(within(panel).getByRole("link", { name: "Sprint 1" })).not.toHaveAttribute(
+      "aria-current",
+    );
+    await act(() =>
+      router.navigate({ to: "/w/acme/calendar" as never, search: { sprint: "s2" } as never }),
+    );
+    await waitFor(() =>
+      expect(within(panel).getByRole("link", { name: "Sprint 2" })).toHaveAttribute(
+        "aria-current",
+        "page",
+      ),
+    );
+    expect(within(panel).getByRole("link", { name: "Sprint 1" })).not.toHaveAttribute(
+      "aria-current",
+    );
+  });
+
+  it("opens the sprint's detail through ?sprint= from its row", async () => {
+    const user = userEvent.setup();
+    calendarLanes = [lane(TEAM_ID, [{ id: "s1", label: "Sprint 1" }])];
+    const { history } = await mount("/w/acme/calendar");
+    const panel = await screen.findByRole("complementary", { name: "Calendar" });
+    await user.click(within(panel).getByRole("link", { name: "Sprint 1" }));
+    await waitFor(() => expect(history.location.search).toContain("sprint=s1"));
+  });
+});
+
 describe("the Docs panel (AC4)", () => {
   it("is the docs explorer, scoped to the team on a team's docs, with no second sidebar", async () => {
     await mount("/w/acme/team/CORE/docs");
@@ -398,6 +477,8 @@ describe("the area chords (AC10, AC11)", () => {
     await screen.findByText("Issues screen");
     await user.keyboard("gd");
     await screen.findByText("Docs screen");
+    await user.keyboard("gc");
+    await screen.findByText("Calendar screen");
     await user.keyboard("gs");
     await screen.findByText("Preferences screen");
     await user.keyboard("gh");

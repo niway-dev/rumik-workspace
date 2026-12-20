@@ -1,6 +1,6 @@
 # Architecture invariants: Rumik (`rumik-workspace`)
 
-> Last verified: 2026-12-14. Repo-wide rules that span 3 or more features. Edited in place; Git holds
+> Last verified: 2026-12-19. Repo-wide rules that span 3 or more features. Edited in place; Git holds
 > the history. Layers 0 to 3b of the [scoped data model design](specs/2026-12-09-scoped-data-model-design.md)
 > (with the desktop SQLite replica), Layer 8a (the agents server, see
 > [agents](features/agents.md)) and Layer 9a (branch names and the issue-reference parser) are shipped;
@@ -78,6 +78,14 @@ Rules that hold on this branch today.
   _Not built yet:_ the playbook and skill approval gates the
   first sentence names. _Rejected:_ implicit full access for agents. _Reopen when:_ automation must
   outlive any one person.
+- **The rail lists areas, not teams; teams live in an area's panel.** Home, Issues, Docs, Notes
+  (desktop) and Calendar are the rail's items on web and desktop (`AREAS` in `@rumik/web-ui`), and
+  the area is derived from the route or the active tab, never stored. A team is a filter on work,
+  not a place, so team rows, a team's sprints and the Docs explorer are panel content. The
+  workspace, docs, sprints, calendar and desktop features each lean on it. _Rejected:_ teams as
+  top-level rows. _Reopen when:_ a team needs a home page beyond its issues. See
+  [web-ui-and-tokens](features/web-ui-and-tokens.md) and
+  [workspace-and-teams](features/workspace-and-teams.md).
 
 ## Planned invariants
 

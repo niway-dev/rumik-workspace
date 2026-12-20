@@ -410,9 +410,9 @@ function ChromeShortcuts() {
   return null;
 }
 
-/** The rail button of an area (Home, Issues, Docs, Notes, Settings). */
+/** The rail button of an area (Home, Issues, Docs, Notes, Calendar, Settings). */
 export async function railButton(
-  area: "home" | "issues" | "docs" | "notes" | "settings",
+  area: "home" | "issues" | "docs" | "notes" | "calendar" | "settings",
 ): Promise<HTMLElement> {
   return await screen.findByTestId(`rail-${area}`);
 }
@@ -428,7 +428,7 @@ export async function chooseNew(
 
 /** The panel next to the rail, once it shows `area`. */
 export async function panelOf(
-  area: "home" | "issues" | "docs" | "notes" | "settings",
+  area: "home" | "issues" | "docs" | "notes" | "calendar" | "settings",
 ): Promise<HTMLElement> {
   return await waitForPanel(area);
 }

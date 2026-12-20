@@ -21,7 +21,9 @@ export function useAreaChords(handlers: Partial<Record<ShortcutId, () => void>>)
       event.preventDefault();
       handler();
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    // Captured, so a chord's second key is claimed before a bare-key listener sees it: `G C` goes
+    // to the Calendar and does not also open the New menu, which a plain `C` opens.
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, []);
 }

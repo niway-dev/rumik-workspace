@@ -76,16 +76,25 @@ describe("planDictationAppend", () => {
   it("agrees with the real body size for any sequence of appends: never passes the cap", () => {
     // Property-style: grow a note with mixed text until the planner says rollover.
     const samples = ["plain words here.", "日本語の文章です。", "emoji 😀 fun", "x".repeat(900)];
-    let content = doc();
+    // The body only grows, so its size is tracked with `appendedBytes` (checked against the real
+    // size above) and measured for real once at the end: re-serializing the whole note on every
+    // step made this loop quadratic, and it timed out on a loaded CI runner.
+    const content = doc();
+    let bodyBytes = noteBodySize(content).bodyBytes;
     let step = 0;
     for (;;) {
       const text = `${samples[step % samples.length]} ${step}`;
-      const bodyBytes = noteBodySize(content).bodyBytes;
       if (planDictationAppend({ bodyBytes, text }).action === "rollover") break;
-      content = { ...content, content: [...content.content, paragraph(text)] };
-      expect(noteBodySize(content).bodyBytes).toBeLessThanOrEqual(limit);
+      content.content.push(paragraph(text));
+      // The first node adds no comma, so its size is measured.
+      bodyBytes =
+        content.content.length === 1
+          ? noteBodySize(content).bodyBytes
+          : bodyBytes + appendedBytes(text);
+      expect(bodyBytes).toBeLessThanOrEqual(limit);
       step += 1;
     }
+    expect(noteBodySize(content).bodyBytes).toBe(bodyBytes);
     expect(step).toBeGreaterThan(100);
     expect(noteBodySize(content).overLimit).toBe(false);
   });

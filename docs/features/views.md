@@ -1,7 +1,7 @@
 ---
 title: Views
 description: Saved views, the built-in presets, the filter bar, the month calendar, member preferences and the shared evaluator behind Today and This week
-lastVerified: 2026-12-18
+lastVerified: 2026-12-19
 paths:
   - packages/domain/src/views
   - packages/domain/src/views/calendar.ts
@@ -57,6 +57,7 @@ Shared-team views, pins, a team default view and a view settings editor are desi
 
 ## Decisions
 
+- **Home's panel holds the "my work" filters (Today, Assigned to me, Created by me) and the member's pins; Home's body shows my open issues in the current sprints, the private block, the current sprint card and, on the desktop, a quick-note card.** Home answers "what is mine right now"; Subscribed and Waiting on you wait for Inbox. The screen is described in [workspace-and-teams](workspace-and-teams.md#home-wslug). _Rejected:_ Home without a panel. _Reopen when:_ Inbox ships.
 - **Layer 5 shipped in four PRs and defers the rest until after the Linear cutover**: 5a.1 the whole data model and evaluator, 5b.1 Today, This week and the date fields, 5a.2 the filter bar, presets and personal views, 5b.2 the month calendar. Shared-view UI, pins and team defaults wait. 5a.1 keeps every field and rule, so the deferred UI needs no migration. _Rejected:_ four PRs before the cutover. _Reopen when:_ the Linear cutover ships, or a teammate needs shared views.
 - **Today and This week are presets in code over the shared evaluator, personal and cross-team**: "assigned to me" resolves per viewer and the data is in the replica. _Rejected:_ a server query `issues:myDay` (it fails offline on the desktop). _Reopen when:_ members want to save or share a variant of Today.
 - **Today's groups, in precedence, are Overdue, Today and Tomorrow**: due before today; due today, or status category `started` or `review`; due tomorrow. Completed, canceled and archived issues are hidden. The precedence puts each issue in exactly one group. _Rejected:_ showing started work under its due day. _Reopen when:_ members ask to see what they finished today.

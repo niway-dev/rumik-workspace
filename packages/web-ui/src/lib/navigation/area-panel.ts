@@ -19,7 +19,9 @@ export type PanelTarget =
   | { kind: "members" }
   | { kind: "teams" }
   | { kind: "filter"; filter: HomeFilter }
-  | { kind: "pin"; pinId: string };
+  | { kind: "pin"; pinId: string }
+  /** A sprint of the Calendar: the Calendar opens with its detail showing. */
+  | { kind: "calendar-sprint"; sprintId: string };
 
 export type PanelIcon =
   | "today"
@@ -149,6 +151,14 @@ export type AreaPanelInput = {
   usage?: boolean;
   /** The app has the Sprints screen: each team lists a `Sprints` row. Default true. */
   sprints?: boolean;
+  /**
+   * The Calendar's lanes: each team's sprints, in lane order. With it the Calendar's panel lists
+   * every team (open) with its sprints under it; without it, only the team rows.
+   */
+  calendar?: readonly {
+    teamId: string;
+    sprints: readonly { id: string; label: string }[];
+  }[];
   copy?: Partial<Omit<PanelCopy, "areas">> & { areas?: Partial<Record<AreaId, string>> };
 };
 
@@ -158,6 +168,9 @@ export function samePanelTarget(a: PanelTarget | null, b: PanelTarget): boolean 
   if ("teamId" in a && "teamId" in b) return a.teamId === b.teamId;
   if (a.kind === "filter" && b.kind === "filter") return a.filter === b.filter;
   if (a.kind === "pin" && b.kind === "pin") return a.pinId === b.pinId;
+  if (a.kind === "calendar-sprint" && b.kind === "calendar-sprint") {
+    return a.sprintId === b.sprintId;
+  }
   return true;
 }
 
@@ -305,21 +318,47 @@ export function buildAreaPanel(input: AreaPanelInput): PanelModel {
     case "notes":
       slot = "notes-list";
       break;
-    case "calendar":
+    case "calendar": {
+      const lanes = input.calendar;
       sections.push({
         id: "teams",
         label: copy.teams,
-        items: teams.map((team) =>
-          link(
-            `team:${team.id}`,
-            team.name,
-            "team",
-            { kind: "team-sprints", teamId: team.id },
-            current,
-          ),
-        ),
+        items:
+          lanes === undefined
+            ? teams.map((team) =>
+                link(
+                  `team:${team.id}`,
+                  team.name,
+                  "team",
+                  { kind: "team-sprints", teamId: team.id },
+                  current,
+                ),
+              )
+            : teams.map(
+                (team): PanelGroup => ({
+                  kind: "group",
+                  id: `team:${team.id}`,
+                  teamId: team.id,
+                  teamKey: team.key,
+                  label: team.name,
+                  // The Calendar is the overview of every team: all of them start open.
+                  open: true,
+                  children: (lanes.find((lane) => lane.teamId === team.id)?.sprints ?? []).map(
+                    (sprint) =>
+                      link(
+                        `team:${team.id}:sprint:${sprint.id}`,
+                        sprint.label,
+                        "sprints",
+                        { kind: "calendar-sprint", sprintId: sprint.id },
+                        current,
+                        { level: 1 },
+                      ),
+                  ),
+                }),
+              ),
       });
       break;
+    }
     case "settings": {
       sections.push({
         id: "account",

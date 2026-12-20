@@ -6,6 +6,7 @@ import {
   useOpenChangeset,
   useRejected,
   useReplicaRows,
+  useCalendar,
   useHomePanel,
   useReplicaScopes,
   useSyncStatus,
@@ -60,6 +61,7 @@ import { DictationIndicator } from "@/features/notes/dictation/dictation-indicat
 import { useRecordAction } from "@/features/notes/dictation/use-record-action";
 import { DesktopNotesScreen } from "@/features/notes/notes-screen";
 import { DesktopHomeScreen } from "@/features/home/desktop-home-screen";
+import { DesktopCalendarScreen } from "@/features/calendar/desktop-calendar-screen";
 import { DesktopSprintsScreen } from "@/features/sprints/desktop-sprints-screen";
 import {
   DESKTOP_RAIL_AREAS,
@@ -331,12 +333,16 @@ function DesktopShellBody() {
   const area = areaOfLocation(location);
   // The panel's Home filters (with their counts) and the member's pins.
   const homePanel = useHomePanel();
+  const calendar = useCalendar({ enabled: area === "calendar" });
+  // The Calendar is one place per window, so its selected sprint is the shell's own state: the
+  // panel's sprint rows and the lanes both set it.
+  const [calendarSprintId, setCalendarSprintId] = useState<string | null>(null);
   const navContext = {
     location,
     teamIds: warmTeams.map((team) => team.id),
     pins: homePanel.pins,
   };
-  const current: PanelTarget | null = panelTargetOfLocation(location);
+  const current: PanelTarget | null = panelTargetOfLocation(location, calendarSprintId);
   const tSidebar = useTranslations("sidebar");
   const tNew = useTranslations("newMenu");
   const newMenuCopy: NewMenuCopy = {
@@ -361,6 +367,15 @@ function DesktopShellBody() {
     openIssues,
     homeCounts: homePanel.counts,
     pins: homePanel.pins.map((pin) => ({ id: pin.id, label: pin.label })),
+    // Until the replica answers, the Calendar's panel lists the teams alone.
+    ...(calendar.state === "ready"
+      ? {
+          calendar: calendar.lanes.map((lane) => ({
+            teamId: lane.teamId,
+            sprints: lane.sprints.map((sprint) => ({ id: sprint.id, label: sprint.label })),
+          })),
+        }
+      : {}),
     copy: {
       myWork: tSidebar("myWork"),
       assignedToMe: tSidebar("assignedToMe"),
@@ -371,6 +386,7 @@ function DesktopShellBody() {
         issues: tSidebar("issues"),
         docs: tSidebar("docs"),
         notes: tSidebar("notes"),
+        calendar: tSidebar("calendar"),
         settings: tSidebar("settings"),
       },
       today: tSidebar("today"),
@@ -400,6 +416,19 @@ function DesktopShellBody() {
   };
   const resolvePanel: PanelResolver = (target) => {
     if (target.kind === "agents") return { onClick: () => openExternalUrl(agentsHref) };
+    if (target.kind === "calendar-sprint") {
+      const toCalendar = at({ kind: "calendar" });
+      return {
+        onClick: (event) => {
+          setCalendarSprintId(target.sprintId);
+          toCalendar.onClick(event);
+        },
+        onAuxClick: (event) => {
+          setCalendarSprintId(target.sprintId);
+          toCalendar.onAuxClick(event);
+        },
+      };
+    }
     const place = placeOfPanelTarget(target, navContext);
     return place === null ? {} : at(place);
   };
@@ -411,6 +440,7 @@ function DesktopShellBody() {
     "go-home": () => goToArea("home"),
     "go-issues": () => goToArea("issues"),
     "go-docs": () => goToArea("docs"),
+    "go-calendar": () => goToArea("calendar"),
     "go-notes": () => goToArea("notes"),
     "go-settings": () => goToArea("settings"),
   });
@@ -447,6 +477,7 @@ function DesktopShellBody() {
             issues: tSidebar("issues"),
             docs: tSidebar("docs"),
             notes: tSidebar("notes"),
+            calendar: tSidebar("calendar"),
             settings: tSidebar("settings"),
           },
           newLabel: tNew("label"),
@@ -608,7 +639,16 @@ function DesktopShellBody() {
               }}
             />
           ) : location?.kind === "calendar" ? (
-            <p style={{ margin: 0, padding: 24 }}>The Calendar is not available yet.</p>
+            workspace === null ? (
+              <p style={{ margin: 0, padding: 24 }}>The workspace is not available right now.</p>
+            ) : (
+              <DesktopCalendarScreen
+                key={active?.tab.id}
+                workspaceId={workspace.id}
+                selectedSprintId={calendarSprintId}
+                onSelect={setCalendarSprintId}
+              />
+            )
           ) : shellLoading ? (
             // Settings and Home are checked first on purpose: see "first launch shows skeletons"
             // in docs/features/desktop-tauri.md.

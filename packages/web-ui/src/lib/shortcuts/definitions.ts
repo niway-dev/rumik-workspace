@@ -28,7 +28,7 @@ const onDesktop = (binding: Binding, extra: Partial<BindingRow> = {}): BindingRo
  *
  * The order is the order of the command menu's list. Changing a key is a change here, never in a
  * screen. The navigation work added the `G` area chords and the New menu key (see
- * `docs/specs/2026-12-19-navigation-rail-panel-design.md`).
+ * `docs/features/web-ui-and-tokens.md`).
  *
  * Out of the table on purpose: the OS-global quick-note shortcuts (`src-tauri/src/shortcuts.rs`)
  * are owned by notes and registered with the operating system, not with a page.
@@ -61,8 +61,7 @@ export const SHORTCUTS = defineShortcuts([
     lesson: "Search everything, locally",
     rows: [{ apps: WEB, binding: key("/") }],
   },
-  // The area chords: `G` then the area's letter, on both apps. Notes is a desktop area; Calendar's
-  // chord (`G C`) joins when the Calendar screen does, so no list shows a chord that does nothing.
+  // The area chords: `G` then the area's letter, on both apps. Notes is a desktop area.
   {
     id: "go-home",
     label: "Go to Home",
@@ -87,6 +86,12 @@ export const SHORTCUTS = defineShortcuts([
     label: "Go to Notes",
     menu: DESKTOP,
     rows: [onDesktop(chord("g", "n"))],
+  },
+  {
+    id: "go-calendar",
+    label: "Go to Calendar",
+    menu: ["web", "desktop"],
+    rows: [everywhere(chord("g", "c"))],
   },
   {
     id: "go-settings",

@@ -103,3 +103,44 @@ describe("currentSprint", () => {
     expect(currentSprint([])).toBeUndefined();
   });
 });
+
+describe("startNext", () => {
+  const closedEarly = sprint("s1", 1, "2026-12-07", "2026-12-16", { closedAt: 5 });
+  const upcoming = sprint("s2", 2, "2026-12-21", "2027-01-03");
+
+  it("offers the next sprint once the close finished, from today", () => {
+    const items = toSprintItems([closedEarly, upcoming], [], "2026-12-17");
+    expect(items.find((item) => item.id === "s1")?.startNext).toEqual({
+      id: "s2",
+      label: "Sprint 2",
+      startsOn: "2026-12-17",
+    });
+  });
+
+  it("starts tomorrow when the closed sprint started and ended today", () => {
+    const sameDay = sprint("s1", 1, "2026-12-17", "2026-12-17", { closedAt: 5 });
+    const items = toSprintItems([sameDay, upcoming], [], "2026-12-17");
+    expect(items.find((item) => item.id === "s1")?.startNext?.startsOn).toBe("2026-12-18");
+  });
+
+  it("offers nothing while the close is still running", () => {
+    const closing = sprint("s1", 1, "2026-12-07", "2026-12-16", { closingAt: 5 });
+    const items = toSprintItems([closing, upcoming], [], "2026-12-17");
+    expect(items.find((item) => item.id === "s1")?.startNext).toBeNull();
+  });
+
+  it("offers nothing once the next sprint has started or has no room", () => {
+    const started = sprint("s2", 2, "2026-12-17", "2027-01-03");
+    expect(
+      toSprintItems([closedEarly, started], [], "2026-12-17").find((item) => item.id === "s1")
+        ?.startNext,
+    ).toBeNull();
+  });
+
+  it("is offered by the sprint right before the next one, not by an older closed one", () => {
+    const older = sprint("s0", 0, "2026-11-23", "2026-12-06", { closedAt: 3 });
+    const items = toSprintItems([older, closedEarly, upcoming], [], "2026-12-17");
+    expect(items.find((item) => item.id === "s0")?.startNext).toBeNull();
+    expect(items.find((item) => item.id === "s1")?.startNext).not.toBeNull();
+  });
+});

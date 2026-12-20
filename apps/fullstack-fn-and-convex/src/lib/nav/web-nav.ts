@@ -18,7 +18,12 @@ export function panelTargetOfPath(
   pathname: string,
   base: string,
   teams: readonly TeamRef[],
-  search: { view?: string | undefined; hash?: string | undefined; filter?: string | undefined },
+  search: {
+    view?: string | undefined;
+    hash?: string | undefined;
+    filter?: string | undefined;
+    sprint?: string | undefined;
+  },
 ): PanelTarget | null {
   if (pathname === base || pathname === `${base}/`) {
     // `?filter=` picks one of Home's lists; the plain Home has no row of its own in the panel.
@@ -39,6 +44,12 @@ export function panelTargetOfPath(
     [`${base}/settings/integrations`]: { kind: "integrations" },
     [`${base}/settings/usage`]: { kind: "usage" },
   };
+  // The Calendar has one row per sprint: `?sprint=` is the one whose detail is open.
+  if (pathname === `${base}/calendar`) {
+    return search.sprint === undefined || search.sprint === ""
+      ? null
+      : { kind: "calendar-sprint", sprintId: search.sprint };
+  }
   // Workspace and Teams are one page; the Teams row is its `#teams` anchor.
   if (pathname === `${base}/workspace` && search.hash === "teams") return { kind: "teams" };
   const exact = fixed[pathname];
@@ -105,8 +116,9 @@ export function areaDestination(area: AreaId, context: AreaContext): RouteDescri
       return { to: "/w/$slug/docs", params: { slug }, search: { doc: undefined, tab: "editor" } };
     case "settings":
       return { to: "/w/$slug/preferences", params: { slug } };
-    case "notes":
     case "calendar":
+      return { to: "/w/$slug/calendar", params: { slug }, search: { sprint: undefined } };
+    case "notes":
       return null;
   }
 }
