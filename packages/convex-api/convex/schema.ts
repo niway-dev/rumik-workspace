@@ -83,6 +83,8 @@ export default defineSchema({
     .index("by_logical_id", ["id"])
     .index("by_ws_user", ["workspaceId", "userId"])
     .index("by_user", ["userId"])
+    // Operator lookups of a redeemed allowlist email (`signupAllowlist:getAllowlistStatus`); `email` is stored lowercase.
+    .index("by_email", ["email"])
     .index("by_ws_status", ["workspaceId", "status"])
     .index("by_ws_scope", ["workspaceId", "scopeKey"]),
 
@@ -141,7 +143,9 @@ export default defineSchema({
   })
     .index("by_logical_id", ["id"])
     .index("by_token_hash", ["tokenHash"])
-    .index("by_ws_email", ["workspaceId", "email"]),
+    .index("by_ws_email", ["workspaceId", "email"])
+    // The sign-up gate asks "does this email hold a live invitation anywhere?" (`email` is stored lowercase).
+    .index("by_email", ["email"]),
 
   statuses: defineTable({
     ...rootFields,
@@ -885,6 +889,27 @@ export default defineSchema({
     note: v.optional(v.string()),
     updatedAt: v.number(),
   }).index("by_ws", ["workspaceId"]),
+
+  // serverOnly and never synced: deployment-level sign-up allowlist, enforced only when
+  // `SIGNUP_INVITE_ONLY === "true"` (`lib/signupGate.ts`). Managed by the internal functions in
+  // `signupAllowlist.ts` and the optional `/ops/v1/allowlist.*` operator routes. Holds a normalized
+  // email and operational timestamps only: no waitlist, marketing or lead data.
+  signupAllowlist: defineTable({
+    /** Lowercase trimmed email address (the unique logical key). */
+    emailNormalized: v.string(),
+    status: v.union(v.literal("approved"), v.literal("revoked")),
+    /** Optional operator tag, e.g. "batch-01". */
+    batchLabel: v.optional(v.string()),
+    /** Optional short operational note (at most 240 characters). */
+    note: v.optional(v.string()),
+    approvedAt: v.number(),
+    revokedAt: v.optional(v.number()),
+    /** First time an account was created under this entry. */
+    redeemedAt: v.optional(v.number()),
+    updatedAt: v.number(),
+  })
+    .index("by_email", ["emailNormalized"])
+    .index("by_status_updated", ["status", "updatedAt"]),
 
   // serverOnly and never synced: the bytes and files a workspace's `attachments` rows hold, reserved
   // before an upload and released when a row goes (`lib/storagePlans.ts`). One row per workspace;
