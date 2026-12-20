@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, within } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryLocalStore } from "@rumik/infra-sync";
@@ -35,7 +35,7 @@ async function seed(
     row("statuses", "s-doing", "team:T", { name: "In Progress", category: "started", position: 1 }),
     ...(options.extra ?? []),
     ...SCOPES.map((scope) =>
-      row("syncSchema", scope, scope, { tables: ["issues", "issueLeases", "docs"] }),
+      row("syncSchema", scope, scope, { tables: ["issues", "issueLeases", "docs", "sprints"] }),
     ),
   ];
   await store.setAccessState({ accessVersion: 1, scopes: SCOPES });
@@ -69,53 +69,39 @@ describe("Home", () => {
     const store = new MemoryLocalStore();
     await seed(store, { ready: ["ws"] });
     renderInSync(<HomeScreen slug="acme" workspaceId="w1" />, store);
-    expect(await screen.findByLabelText("Assigned to me (loading)")).toBeInTheDocument();
-    expect(screen.queryByText(/Nothing assigned/)).toBeNull();
+    expect(
+      await screen.findByLabelText("My issues in current sprints (loading)"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/None of your issues/)).toBeNull();
   });
 
-  it("moves the relative times every minute, with no replica change", async () => {
-    // Timers are faked too, so the minute tick can be advanced without waiting a real minute.
-    vi.useRealTimers();
-    vi.useFakeTimers({ now: NOW, toFake: ["Date", "setInterval", "clearInterval"] });
-    const store = new MemoryLocalStore();
-    await seed(store, { extra: [issue("a", 1)] });
-    renderInSync(<HomeScreen slug="acme" workspaceId="w1" />, store);
-    for (let round = 0; round < 5; round += 1) {
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(0);
-      });
-    }
-    expect(screen.getAllByText("6m").length).toBeGreaterThan(0);
-    for (let minute = 0; minute < 3; minute += 1) {
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(60_000);
-      });
-    }
-    expect(screen.getAllByText("9m").length).toBeGreaterThan(0);
-  });
-
-  it("explains every empty block and hides the leases and docs blocks", async () => {
+  it("explains the empty list and Private, and hides the sprint card", async () => {
     const store = new MemoryLocalStore();
     await seed(store);
     renderInSync(<HomeScreen slug="acme" workspaceId="w1" />, store);
-    expect(await screen.findByText(/Nothing assigned to you/)).toBeInTheDocument();
-    expect(screen.getByText(/Nothing has changed in your teams yet/)).toBeInTheDocument();
+    expect(await screen.findByText(/None of your issues is in a running sprint/)).toBeVisible();
+    expect(screen.getByText(/No private drafts yet/)).toBeInTheDocument();
+    expect(screen.queryByText("Current sprint")).toBeNull();
+    // The removed blocks never come back: no recent feed, leases block or teams grid.
     expect(screen.queryByRole("region", { name: "Agent leases" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Your teams" })).toBeNull();
     expect(screen.queryByRole("region", { name: "Recent docs" })).toBeNull();
-    expect(screen.getByRole("region", { name: "Your teams" })).toBeInTheDocument();
   });
 
-  it("greets the member, opens an assigned issue in the peek and runs the quick actions", async () => {
+  it("lists my issues in running sprints by default and opens one in the peek", async () => {
     const store = new MemoryLocalStore();
     await seed(store, {
       extra: [
-        issue("a", 1),
-        issue("b", 2, { assigneeMemberId: "someone-else", title: "Not mine" }),
-        row("issueLeases", "lease-a", "team:T", {
-          issueId: "a",
-          holder: { agentName: "Claude", expiresAt: NOW + 14 * 60_000, onBehalfOfMemberId: "M" },
+        row("sprints", "sp1", "team:T", {
+          teamId: "T",
+          number: 4,
+          startsOn: "2026-12-14",
+          endsOn: "2026-12-27",
         }),
-        row("docs", "d1", "ws", {
+        issue("a", 1, { sprintId: "sp1" }),
+        issue("b", 2, { title: "Not in a sprint" }),
+        issue("c", 3, { assigneeMemberId: "someone-else", sprintId: "sp1", title: "Not mine" }),
+        row("docs", "d1", "user:M", {
           number: 11,
           title: "Tiered local-first sync",
           status: "draft",
@@ -130,28 +116,51 @@ describe("Home", () => {
     expect(
       await screen.findByRole("heading", { level: 1, name: "Good morning, Cris" }),
     ).toBeVisible();
-    expect(screen.getByText("1 issue assigned to you, 1 agent lease running.")).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Agent leases" })).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Recent docs" })).toBeInTheDocument();
-    // Both blocks that list issue "a" (assigned, recent) and the lease row open its peek.
-    expect(screen.getAllByText("Not mine")).toHaveLength(1);
+    expect(await screen.findByRole("button", { name: "Issue a" })).toBeVisible();
+    expect(screen.queryByText("Not in a sprint")).toBeNull();
+    expect(screen.queryByText("Not mine")).toBeNull();
+    // The running sprint of the team shows as a card.
+    expect(screen.getByText("Current sprint")).toBeInTheDocument();
 
-    fireEvent.click(screen.getAllByRole("button", { name: "Issue a" })[0]!);
+    fireEvent.click(screen.getByRole("button", { name: "Issue a" }));
     expect(navigate).toHaveBeenCalledWith({
       to: "/w/$slug/team/$teamKey/issues",
       params: { slug: "acme", teamKey: "WEB" },
       search: { layout: "board", peek: "RMK-1" },
     });
+  });
 
-    fireEvent.click(screen.getByRole("button", { name: /Tiered local-first sync/ }));
-    expect(navigate).toHaveBeenCalledWith({
-      to: "/w/$slug/docs",
-      params: { slug: "acme" },
-      search: { doc: "d1", tab: "editor" },
+  it("switches the list with the panel's filter", async () => {
+    const store = new MemoryLocalStore();
+    await seed(store, {
+      extra: [
+        issue("a", 1, { title: "Mine, assigned" }),
+        issue("b", 2, {
+          title: "Made by me",
+          assigneeMemberId: "other",
+          createdBy: { kind: "member", id: "M" },
+        }),
+      ],
     });
+    const first = renderInSync(
+      <HomeScreen slug="acme" workspaceId="w1" filter="assigned" />,
+      store,
+    );
+    expect(await screen.findByText("Mine, assigned")).toBeVisible();
+    expect(screen.getByText("Assigned to me")).toBeVisible();
+    expect(screen.queryByText("Made by me")).toBeNull();
+    first.unmount();
+    renderInSync(<HomeScreen slug="acme" workspaceId="w1" filter="created" />, store);
+    expect(await screen.findByText("Made by me")).toBeVisible();
+    expect(screen.getByText("Created by me")).toBeVisible();
+    expect(screen.queryByText("Mine, assigned")).toBeNull();
+  });
 
-    // Creating is the rail's New menu: the quick actions hold Search only.
-    const actions = screen.getByRole("group", { name: "Quick actions" });
+  it("offers Search only: creating is the rail's New menu", async () => {
+    const store = new MemoryLocalStore();
+    await seed(store, { extra: [issue("a", 1)] });
+    renderInSync(<HomeScreen slug="acme" workspaceId="w1" />, store);
+    const actions = await screen.findByRole("group", { name: "Quick actions" });
     expect(
       within(actions)
         .getAllByRole("button")
@@ -162,6 +171,14 @@ describe("Home", () => {
     window.addEventListener("keydown", (event) => pressed.push(event), { once: true });
     fireEvent.click(screen.getByRole("button", { name: /^Search/ }));
     expect(pressed[0]).toMatchObject({ key: "k", ctrlKey: true });
+  });
+
+  it("has no quick-note card on the web (there is no Notes screen)", async () => {
+    const store = new MemoryLocalStore();
+    await seed(store);
+    renderInSync(<HomeScreen slug="acme" workspaceId="w1" />, store);
+    await screen.findByText(/No private drafts yet/);
+    expect(screen.queryByText("Quick note")).toBeNull();
   });
 });
 

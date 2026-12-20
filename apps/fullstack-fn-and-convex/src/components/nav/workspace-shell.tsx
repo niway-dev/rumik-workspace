@@ -18,7 +18,7 @@ import {
   type PanelTarget,
 } from "@rumik/web-ui";
 import { api } from "@rumik/convex-api/convex/_generated/api";
-import { useReplicaRows, useSyncEngine, useSyncStatus } from "@rumik/sync-react";
+import { useHomePanel, useReplicaRows, useSyncEngine, useSyncStatus } from "@rumik/sync-react";
 
 import {
   WorkspaceCommandMenu,
@@ -34,7 +34,12 @@ import { SIGN_OUT_FAILED, unsyncedWarning } from "@/components/sync/account-foot
 import { SyncFooter } from "@/components/sync/sync-footer";
 import { useSignOut } from "@/hooks/use-session";
 import { docsLocationOf } from "@/lib/docs/docs-nav";
-import { areaDestination, openIssuesByTeam, panelTargetOfPath } from "@/lib/nav/web-nav";
+import {
+  areaDestination,
+  openIssuesByTeam,
+  panelTargetOfPath,
+  pinDestination,
+} from "@/lib/nav/web-nav";
 import { getUsageAvailability } from "@/lib/usage/usage-fns";
 
 /** The areas the web rail shows. Calendar and Notes join when their screens exist. */
@@ -77,7 +82,7 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
   const router = useRouter();
   const navigate = useNavigate();
   const { pathname, hash } = useLocation();
-  const search = useSearch({ strict: false }) as { view?: string };
+  const search = useSearch({ strict: false }) as { view?: string; filter?: string };
   const openNewIssue = useOpenNewIssue(slug, workspaceId);
   const createDoc = useCreateDoc(slug);
   const { signOutLocal } = useSyncEngine();
@@ -178,6 +183,7 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
     };
   };
 
+  const homePanel = useHomePanel({ isAdminOnWeb: isAdmin });
   const model = buildAreaPanel({
     area,
     app: "web",
@@ -186,10 +192,22 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
     openIssues,
     isAdmin,
     usage: usage?.configured === true,
-    homeFilters: false,
+    homeFilters: true,
+    homeCounts: homePanel.counts,
+    pins: homePanel.pins.map((pin) => ({ id: pin.id, label: pin.label })),
   });
 
   const teamKeyOf = (teamId: string) => memberTeams.find((team) => team.id === teamId)?.key ?? "";
+  // A pin may name a team the member only reads (an owner or admin who is not a member), so it
+  // resolves against every team row the replica holds, not only the member's teams.
+  const pinTeamKeyOf = (teamId: string): string | undefined => {
+    const key = memberTeams.find((team) => team.id === teamId)?.key;
+    if (key !== undefined) return key;
+    const row = (replicaTeams ?? []).find(
+      (entry) => entry.id === teamId && entry.data.archivedAt === undefined,
+    );
+    return typeof row?.data.key === "string" ? row.data.key : undefined;
+  };
   const resolvePanel: PanelResolver = (target: PanelTarget) => {
     switch (target.kind) {
       case "home":
@@ -320,9 +338,39 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
             <Link activeOptions={PANEL_ACTIVE} to="/w/$slug/settings/usage" params={{ slug }} />
           ),
         };
-      // Home's filters and pins arrive with the Home rebuild; Notes has no web row.
       case "filter":
-      case "pin":
+        return {
+          render: (
+            <Link
+              activeOptions={PANEL_ACTIVE}
+              to="/w/$slug"
+              params={{ slug }}
+              search={{ filter: target.filter }}
+            />
+          ),
+        };
+      case "pin": {
+        const pin = homePanel.pins.find((entry) => entry.id === target.pinId);
+        const destination =
+          pin === undefined
+            ? null
+            : pinDestination(pin, {
+                slug,
+                teamKeyOf: pinTeamKeyOf,
+                firstTeamKey: memberTeams[0]?.key,
+              });
+        return destination === null
+          ? {}
+          : {
+              render: (
+                <Link
+                  activeOptions={PANEL_ACTIVE}
+                  {...({ ...destination } as { to: "/w/$slug"; params: { slug: string } })}
+                />
+              ),
+            };
+      }
+      // Notes has no web row.
       case "notes":
         return {};
     }

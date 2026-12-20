@@ -1,14 +1,13 @@
 import * as stylex from "@stylexjs/stylex";
-import { Bot, FileText } from "lucide-react";
+import { FileText, StickyNote } from "lucide-react";
 import type { ReactNode } from "react";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { Button } from "../ui/button";
 import { Skeleton } from "../ui/skeleton";
-import { Avatar } from "./avatar";
 import { Keys } from "./command-menu";
 import { IssueRow } from "./issue-row";
 import type { Priority } from "./priority-icon";
 import { StatusGlyph, type StatusCategory } from "./status-glyph";
-import { TeamMark } from "./team-mark";
 
 /**
  * What Home draws, as plain data. The shapes match `HomeIssue`, `HomeDoc` and the other types the
@@ -45,19 +44,34 @@ export type HomeViewDoc = {
   origin: "team" | "workspace" | "draft";
 };
 
-export type HomeViewTeam = { id: string; key: string; name: string; open: number };
+/** A private note (desktop only), as the private block lists it. */
+export type HomeViewNote = { id: string; title: string; updatedAt: number };
+
+/** A team's running sprint with its progress. */
+export type HomeViewSprint = {
+  id: string;
+  teamKey: string;
+  teamName: string;
+  label: string;
+  startsOn: string;
+  endsOn: string;
+  daysLeft: number;
+  total: number;
+  done: number;
+};
 
 /** The words the blocks and rows draw. Each app passes its own translation of every one. */
 export type HomeBlockCopy = {
   /** The key of an issue or doc that has no number yet. */
   draftKey: string;
   untitledDoc: string;
+  untitledNote: string;
   /** Where a doc lives, besides its team key. */
   docOrigin: { workspace: string; draft: string };
-  openCount: (count: number) => string;
-  leasedBy: (agentName: string) => string;
-  /** "14m left" / "2h left". */
-  leaseLeft: (minutes: number) => string;
+  /** "3 of 8 done". */
+  sprintProgress: (done: number, total: number) => string;
+  /** "12 days left" / "Last day". */
+  sprintDaysLeft: (days: number) => string;
   /** The title of a block while it loads. */
   loading: (title: string) => string;
 };
@@ -149,29 +163,66 @@ const styles = stylex.create({
     width: "32px",
   },
   emptyText: { color: v5.ink2, fontSize: "13px", margin: 0 },
-  agentChip: {
-    alignItems: "center",
-    backgroundColor: v5.agentBg,
-    borderColor: v5.agent,
-    borderRadius: "5px",
+  teamKey: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "11px" },
+  // Private things (drafts, notes) read amber, as the private draft badge does.
+  privateIcon: { color: v5.dink, flexShrink: 0 },
+  sprintCard: {
+    backgroundColor: v5.col,
+    borderColor: v5.line,
+    borderRadius: "10px",
     borderStyle: "solid",
     borderWidth: "1px",
-    color: v5.agent,
-    display: "inline-flex",
-    flexShrink: 0,
-    fontSize: "11.5px",
-    gap: "5px",
-    height: "22px",
-    maxWidth: "180px",
-    paddingInline: "7px",
-    whiteSpace: "nowrap",
+    boxSizing: "border-box",
+    display: "flex",
+    flexDirection: "column",
+    gap: "8px",
+    padding: "12px",
   },
-  agentName: { overflow: "hidden", textOverflow: "ellipsis" },
-  teamKey: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "11px" },
-  open: { color: v5.ink3, fontSize: "12px", marginInlineStart: "auto" },
+  sprintHead: { alignItems: "baseline", display: "flex", gap: "8px" },
+  sprintLabel: { color: v5.ink, fontSize: "13px", fontWeight: 600 },
+  sprintMeta: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "11px", flexShrink: 0 },
+  sprintTeam: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "11px" },
+  track: {
+    backgroundColor: v5.line,
+    borderRadius: "999px",
+    height: "6px",
+    overflow: "hidden",
+    width: "100%",
+  },
+  fill: { backgroundColor: v5.ink2, borderRadius: "999px", height: "100%" },
+  sprintFoot: {
+    color: v5.ink2,
+    display: "flex",
+    fontSize: "12px",
+    justifyContent: "space-between",
+  },
+  quickNote: {
+    alignItems: "flex-start",
+    backgroundColor: v5.dbadge,
+    borderColor: v5.dline,
+    borderRadius: "10px",
+    borderStyle: "solid",
+    borderWidth: "1px",
+    boxSizing: "border-box",
+    display: "flex",
+    flexDirection: "column",
+    gap: "8px",
+    padding: "12px",
+  },
+  quickNoteTitle: { color: v5.dink, fontSize: "13px", fontWeight: 600, margin: 0 },
+  quickNoteBody: { color: v5.ink2, fontSize: "12.5px", margin: 0 },
   skeletonRow: { height: "38px", marginBlock: "0" },
   skeletonLine: { height: "14px", width: "60%" },
   actionKey: { marginInlineStart: "2px" },
+  // Resets what a `<button>` adds, so a label reads as text.
+  reset: {
+    backgroundColor: "transparent",
+    borderStyle: "none",
+    cursor: "pointer",
+    fontFamily: "inherit",
+    padding: 0,
+    textAlign: "left",
+  },
 });
 
 const PRIORITIES = [0, 1, 2, 3, 4];
@@ -301,63 +352,7 @@ export function AssignedGroupHead({
   );
 }
 
-/** A compact row: glyph, key, title, assignee initials and the age of the last change. */
-export function RecentRow({
-  issue,
-  nowMs,
-  formatAgo,
-  draftKey,
-  onOpen,
-}: {
-  issue: HomeViewIssue;
-  nowMs: number;
-  formatAgo: FormatAgo;
-  draftKey: string;
-  onOpen: () => void;
-}) {
-  return (
-    <button type="button" onClick={onOpen} {...stylex.props(styles.row)}>
-      <StatusGlyph
-        category={issue.statusCategory}
-        label={issue.statusName}
-        specReview={issue.statusName === "Spec Review"}
-      />
-      <span {...stylex.props(styles.key)}>{issue.key ?? draftKey}</span>
-      <span {...stylex.props(styles.title)}>{issue.title}</span>
-      <Avatar name={issue.assigneeName} />
-      <span {...stylex.props(styles.ago)}>{formatAgo(issue.updatedAt, nowMs)}</span>
-    </button>
-  );
-}
-
-/** A leased issue with the agent holding it, in the agent (cyan) colour. */
-export function LeaseRow({
-  issue,
-  nowMs,
-  copy,
-  onOpen,
-}: {
-  issue: HomeViewIssue;
-  nowMs: number;
-  copy: Pick<HomeBlockCopy, "draftKey" | "leasedBy" | "leaseLeft">;
-  onOpen: () => void;
-}) {
-  const lease = issue.lease;
-  if (lease === null) return null;
-  const minutes = Math.max(1, Math.ceil((lease.expiresAt - nowMs) / 60_000));
-  return (
-    <button type="button" onClick={onOpen} {...stylex.props(styles.row)}>
-      <span {...stylex.props(styles.key)}>{issue.key ?? copy.draftKey}</span>
-      <span {...stylex.props(styles.title)}>{issue.title}</span>
-      <span {...stylex.props(styles.agentChip)} title={copy.leasedBy(lease.agentName)}>
-        <Bot size={12} aria-hidden />
-        <span {...stylex.props(styles.agentName)}>{lease.agentName}</span>
-        <span>{copy.leaseLeft(minutes)}</span>
-      </span>
-    </button>
-  );
-}
-
+/** A private draft: an amber file icon, its key, title and where it lives. */
 export function DocRow({
   doc,
   copy,
@@ -370,7 +365,12 @@ export function DocRow({
   const origin = doc.origin === "team" ? (doc.teamKey ?? "team") : copy.docOrigin[doc.origin];
   return (
     <button type="button" onClick={onOpen} {...stylex.props(styles.row)}>
-      <FileText size={14} aria-hidden color="currentColor" />
+      <FileText
+        size={14}
+        aria-hidden
+        color="currentColor"
+        {...(doc.origin === "draft" ? stylex.props(styles.privateIcon) : {})}
+      />
       <span {...stylex.props(styles.key)}>{doc.key}</span>
       <span {...stylex.props(styles.title)}>{doc.title === "" ? copy.untitledDoc : doc.title}</span>
       <span {...stylex.props(styles.teamKey)}>{origin}</span>
@@ -378,23 +378,93 @@ export function DocRow({
   );
 }
 
-export function TeamRow({
-  teamKey,
-  name,
-  openLabel,
+/** A private note of the desktop, amber like a private draft. */
+export function NoteRow({
+  note,
+  nowMs,
+  formatAgo,
+  untitled,
   onOpen,
 }: {
-  teamKey: string;
-  name: string;
-  /** "3 open", already worded by the app. */
-  openLabel: string;
+  note: HomeViewNote;
+  nowMs: number;
+  formatAgo: FormatAgo;
+  untitled: string;
   onOpen: () => void;
 }) {
   return (
     <button type="button" onClick={onOpen} {...stylex.props(styles.row)}>
-      <TeamMark teamKey={teamKey} open />
-      <span {...stylex.props(styles.title)}>{name}</span>
-      <span {...stylex.props(styles.open)}>{openLabel}</span>
+      <StickyNote
+        size={14}
+        aria-hidden
+        color="currentColor"
+        {...stylex.props(styles.privateIcon)}
+      />
+      <span {...stylex.props(styles.title)}>{note.title === "" ? untitled : note.title}</span>
+      <span {...stylex.props(styles.ago)}>{formatAgo(note.updatedAt, nowMs)}</span>
     </button>
+  );
+}
+
+/** A team's running sprint: its name, the dates, a progress bar and the days left. */
+export function SprintCard({
+  sprint,
+  copy,
+  onOpen,
+}: {
+  sprint: HomeViewSprint;
+  copy: Pick<HomeBlockCopy, "sprintProgress" | "sprintDaysLeft">;
+  onOpen: () => void;
+}) {
+  const ratio = sprint.total === 0 ? 0 : Math.min(1, sprint.done / sprint.total);
+  return (
+    <div {...stylex.props(styles.sprintCard)}>
+      <div {...stylex.props(styles.sprintHead)}>
+        <button type="button" onClick={onOpen} {...stylex.props(styles.reset, styles.sprintLabel)}>
+          {sprint.label}
+        </button>
+        <span {...stylex.props(styles.sprintTeam)}>{sprint.teamKey}</span>
+        <span {...stylex.props(styles.sprintMeta)}>
+          {sprint.startsOn} – {sprint.endsOn}
+        </span>
+      </div>
+      <div
+        role="progressbar"
+        aria-label={sprint.label}
+        aria-valuemin={0}
+        aria-valuemax={sprint.total}
+        aria-valuenow={sprint.done}
+        {...stylex.props(styles.track)}
+      >
+        <div {...stylex.props(styles.fill)} style={{ width: `${Math.round(ratio * 100)}%` }} />
+      </div>
+      <div {...stylex.props(styles.sprintFoot)}>
+        <span>{copy.sprintProgress(sprint.done, sprint.total)}</span>
+        <span>{copy.sprintDaysLeft(sprint.daysLeft)}</span>
+      </div>
+    </div>
+  );
+}
+
+/** The desktop's quick-note card: a way to jot something down without leaving Home. */
+export function QuickNoteCard({
+  title,
+  body,
+  action,
+  onCreate,
+}: {
+  title: string;
+  body: string;
+  action: string;
+  onCreate: () => void;
+}) {
+  return (
+    <section aria-label={title} {...stylex.props(styles.quickNote)}>
+      <h2 {...stylex.props(styles.quickNoteTitle)}>{title}</h2>
+      <p {...stylex.props(styles.quickNoteBody)}>{body}</p>
+      <Button variant="outline" size="sm" onClick={onCreate}>
+        {action}
+      </Button>
+    </section>
   );
 }

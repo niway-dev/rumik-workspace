@@ -1,6 +1,13 @@
 import { useMemo } from "react";
 import { useLocale, useTranslations } from "@rumik/i18n";
-import { formatAgo, useHome, useMinuteNow, type HomeDoc, type HomeIssue } from "@rumik/sync-react";
+import {
+  formatAgo,
+  useHome,
+  useMinuteNow,
+  useNotes,
+  type HomeDoc,
+  type HomeIssue,
+} from "@rumik/sync-react";
 import {
   HomeView,
   firstNameSuffix,
@@ -8,6 +15,8 @@ import {
   longDateLabel,
   type HomeCopy,
   type HomeLinks,
+  type HomeListFilter,
+  type HomeViewNote,
 } from "@rumik/web-ui";
 import { isMac } from "@/features/tabs/native-window";
 
@@ -19,6 +28,9 @@ const GREETING_KEY = {
 
 const MOD_KEY = () => (isMac() ? "⌘" : "Ctrl");
 
+/** The private block lists this many notes after the drafts. */
+const HOME_NOTES = 5;
+
 /** What the desktop does when Home asks to open something; the shell maps each to a tab. */
 export type DesktopHomeActions = {
   search(): void;
@@ -28,8 +40,11 @@ export type DesktopHomeActions = {
   openDoc(docId: string, teamId: string | null): void;
   openMyDay(): void;
   openDocs(): void;
-  /** Agents is a web screen; the desktop opens it in the browser. */
-  openAgents(): void;
+  /** Opens a team's sprints screen. */
+  openSprints(teamId: string): void;
+  openNote(noteId: string): void;
+  /** Creates a note and opens it (the quick-note card). */
+  newNote(): void;
 };
 
 /**
@@ -40,42 +55,50 @@ export type DesktopHomeActions = {
 export function DesktopHomeScreen({
   workspaceName,
   actions,
+  filter,
 }: {
   workspaceName: string;
   actions: DesktopHomeActions;
+  /** The panel's filter; absent is the list of running sprints. */
+  filter?: "assigned" | "created" | undefined;
 }) {
   const t = useTranslations("home");
   const locale = useLocale();
   const home = useHome();
   const nowMs = useMinuteNow();
 
+  const notes = useNotes();
+
   const copy = useMemo<HomeCopy>(
     () => ({
       welcomeBack: t("welcomeBack"),
       quickActions: t("quickActions"),
       search: t("search"),
-      assignedTitle: t("assignedTitle"),
-      recentTitle: t("recentTitle"),
-      leasesTitle: t("leasesTitle"),
-      docsTitle: t("docsTitle"),
-      teamsTitle: t("teamsTitle"),
-      myDay: t("myDay"),
-      agents: t("agents"),
-      docs: t("docs"),
-      browseTeams: t("browseTeams"),
+      listTitle: {
+        sprints: t("listSprints"),
+        assigned: t("listAssigned"),
+        created: t("listCreated"),
+      },
       // The key cap goes where `{key}` is: it is passed through untouched for the view to split on.
-      assignedEmpty: t("assignedEmpty", { key: "{key}" }),
-      recentEmpty: t("recentEmpty", { key: "{key}" }),
-      teamsEmpty: t("teamsEmpty"),
+      listEmpty: {
+        sprints: t("emptySprints", { key: "{key}" }),
+        assigned: t("emptyAssigned", { key: "{key}" }),
+        created: t("emptyCreated", { key: "{key}" }),
+      },
+      privateTitle: t("privateTitle"),
+      privateEmpty: t("privateEmpty"),
+      sprintTitle: t("sprintTitle"),
+      myDay: t("myDay"),
+      docs: t("docs"),
+      quickNoteTitle: t("quickNoteTitle"),
+      quickNoteBody: t("quickNoteBody"),
+      quickNoteAction: t("quickNoteAction"),
       draftKey: t("draftKey"),
       untitledDoc: t("untitledDoc"),
+      untitledNote: t("untitledNote"),
       docOrigin: { workspace: t("docWorkspace"), draft: t("docDraft") },
-      openCount: (count) => t("openCount", { count }),
-      leasedBy: (agent) => t("leasedBy", { agent }),
-      leaseLeft: (minutes) =>
-        minutes < 60
-          ? t("leaseMinutes", { count: minutes })
-          : t("leaseHours", { count: Math.floor(minutes / 60) }),
+      sprintProgress: (done, total) => t("sprintProgress", { done, total }),
+      sprintDaysLeft: (days) => t("sprintDaysLeft", { days }),
       loading: (title) => t("loading", { title }),
     }),
     [t],
@@ -114,17 +137,28 @@ export function DesktopHomeScreen({
         {children}
       </button>
     ),
-    agents: ({ children, ...look }) => (
-      <button type="button" onClick={actions.openAgents} {...look}>
-        {children}
-      </button>
-    ),
     docs: ({ children, ...look }) => (
       <button type="button" onClick={actions.openDocs} {...look}>
         {children}
       </button>
     ),
   };
+
+  const list: HomeListFilter = filter ?? "sprints";
+  const issues = {
+    sprints: [ready?.inSprints ?? [], ready?.inSprintsCount ?? 0],
+    assigned: [ready?.assigned ?? [], ready?.assignedCount ?? 0],
+    created: [ready?.created ?? [], ready?.createdCount ?? 0],
+  } as const;
+  const homeNotes = useMemo<HomeViewNote[]>(
+    () =>
+      (notes ?? []).slice(0, HOME_NOTES).map((note) => ({
+        id: note.id,
+        title: note.title,
+        updatedAt: note.updatedAt,
+      })),
+    [notes],
+  );
 
   return (
     <HomeView
@@ -133,12 +167,12 @@ export function DesktopHomeScreen({
       intro={intro}
       nowMs={nowMs}
       formatAgo={formatAgo}
-      assigned={ready?.assigned ?? []}
-      assignedCount={ready?.assignedCount ?? 0}
-      recent={ready?.recent ?? []}
-      leases={ready?.leases ?? []}
-      docs={ready?.docs ?? []}
-      teams={ready?.teams ?? []}
+      filter={list}
+      issues={[...issues[list][0]]}
+      issueCount={issues[list][1]}
+      drafts={ready?.drafts ?? []}
+      notes={homeNotes}
+      sprints={ready?.sprintCards ?? []}
       copy={copy}
       keys={{ newMenu: [MOD_KEY(), "N"], search: [MOD_KEY(), "K"] }}
       // The desktop never follows an agent-supplied URL in the webview: it shows the text.
@@ -147,9 +181,11 @@ export function DesktopHomeScreen({
       onSearch={actions.search}
       onOpenIssue={openIssue}
       onOpenDoc={openDoc}
-      onOpenTeam={(teamKey) => {
+      onOpenNote={(note) => actions.openNote(note.id)}
+      onNewNote={actions.newNote}
+      onOpenSprint={(teamKey) => {
         const teamId = teamIdOf(teamKey);
-        if (teamId !== null) actions.openTeam(teamId);
+        if (teamId !== null) actions.openSprints(teamId);
       }}
     />
   );

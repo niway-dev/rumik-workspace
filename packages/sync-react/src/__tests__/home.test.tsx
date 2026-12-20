@@ -12,6 +12,8 @@ type Seed = {
   issues?: Record<string, unknown>[];
   leases?: Record<string, unknown>[];
   docs?: { scope: string; data: Record<string, unknown> }[];
+  sprints?: Record<string, unknown>[];
+  teamTimezone?: string;
 };
 
 function harness(seed: Seed = {}) {
@@ -48,7 +50,11 @@ function harness(seed: Seed = {}) {
 
   const upserts: LocalRow[] = [
     row("workspaces", "W", "ws", { issuePrefix: "RMK", timezone: "UTC" }),
-    row("teams", "T", "ws", { key: "WEB", name: "Web" }),
+    row("teams", "T", "ws", {
+      key: "WEB",
+      name: "Web",
+      ...(seed.teamTimezone === undefined ? {} : { timezone: seed.teamTimezone }),
+    }),
     row("members", "M", "ws", { displayName: "Cris Sot", status: "active" }),
     row("members", "N", "ws", { displayName: "Nora Lee", status: "active" }),
     row("statuses", "s-todo", "team:T", { name: "Todo", category: "unstarted", position: 1 }),
@@ -68,6 +74,9 @@ function harness(seed: Seed = {}) {
     ),
     ...(seed.leases ?? []).map((data) =>
       row("issueLeases", `lease-${String(data.issueId)}`, "team:T", data),
+    ),
+    ...(seed.sprints ?? []).map((data) =>
+      row("sprints", String(data.id), "team:T", { teamId: "T", ...data }),
     ),
     ...(seed.docs ?? []).map(({ scope, data }) => row("docs", String(data.id), scope, data)),
   ];
@@ -250,6 +259,141 @@ describe("useHome blocks", () => {
     expect(home.leases).toEqual([]);
     expect(home.docs).toEqual([]);
     expect(home.teams).toMatchObject([{ key: "WEB", open: 0 }]);
+  });
+});
+
+describe("useHome sprints, created and drafts", () => {
+  // NOW is 2026-12-16 in UTC, the workspace zone of the harness.
+  const SPRINT = {
+    id: "sp1",
+    number: 4,
+    name: "Hardening",
+    startsOn: "2026-12-14",
+    endsOn: "2026-12-27",
+  };
+
+  it("keeps only my open issues of a running sprint in `inSprints`, grouped by status", async () => {
+    const { wrapper, seedStore } = harness({
+      sprints: [SPRINT, { id: "sp2", number: 5, startsOn: "2026-12-28", endsOn: "2027-01-10" }],
+      issues: [
+        { id: "i1", number: 1, assigneeMemberId: "M", sprintId: "sp1", statusId: "s-doing" },
+        { id: "i2", number: 2, assigneeMemberId: "M", sprintId: "sp1", statusId: "s-done" },
+        { id: "i3", number: 3, assigneeMemberId: "M", sprintId: "sp2" },
+        { id: "i4", number: 4, assigneeMemberId: "M" },
+        { id: "i5", number: 5, assigneeMemberId: "N", sprintId: "sp1" },
+      ],
+    });
+    await seedStore();
+    const { result } = renderHook(() => useHome(), { wrapper });
+    await until(() => expect(result.current.state).toBe("ready"));
+    const home = ready(result);
+    expect(home.inSprintsCount).toBe(1);
+    expect(home.inSprints.map((group) => group.items.map((item) => item.key))).toEqual([["RMK-1"]]);
+    // The other filters still see the issue that has no sprint.
+    expect(home.assignedCount).toBe(3);
+  });
+
+  it("builds a sprint card with progress, counting neither canceled nor archived issues", async () => {
+    const { wrapper, seedStore } = harness({
+      sprints: [
+        SPRINT,
+        { id: "sp0", number: 3, startsOn: "2026-11-30", endsOn: "2026-12-13", closedAt: 5 },
+      ],
+      issues: [
+        { id: "i1", number: 1, sprintId: "sp1", statusId: "s-done" },
+        { id: "i2", number: 2, sprintId: "sp1", statusId: "s-doing" },
+        { id: "i3", number: 3, sprintId: "sp1", statusId: "s-todo" },
+        { id: "i4", number: 4, sprintId: "sp1", statusId: "s-done", archivedAt: 1 },
+      ],
+    });
+    await seedStore();
+    const { result } = renderHook(() => useHome(), { wrapper });
+    await until(() => expect(result.current.state).toBe("ready"));
+    expect(ready(result).sprintCards).toEqual([
+      {
+        id: "sp1",
+        teamId: "T",
+        teamKey: "WEB",
+        teamName: "Web",
+        label: "Sprint 4: Hardening",
+        startsOn: "2026-12-14",
+        endsOn: "2026-12-27",
+        // 16 Dec to 27 Dec counting today.
+        daysLeft: 12,
+        total: 3,
+        done: 1,
+      },
+    ]);
+  });
+
+  it("has no sprint card when the team's sprint is upcoming, ended or closing", async () => {
+    const { wrapper, seedStore } = harness({
+      sprints: [
+        { id: "a", number: 1, startsOn: "2026-12-20", endsOn: "2026-12-30" },
+        { id: "b", number: 2, startsOn: "2026-12-01", endsOn: "2026-12-10" },
+        { id: "c", number: 3, startsOn: "2026-12-14", endsOn: "2026-12-27", closingAt: 9 },
+      ],
+    });
+    await seedStore();
+    const { result } = renderHook(() => useHome(), { wrapper });
+    await until(() => expect(result.current.state).toBe("ready"));
+    expect(ready(result).sprintCards).toEqual([]);
+  });
+
+  it("starts a sprint at midnight in the team's zone, while the viewer's date has not moved", async () => {
+    // The viewer reads UTC; the team reads New York, where 2026-12-16 begins at 05:00 UTC.
+    vi.setSystemTime(Date.UTC(2026, 11, 16, 4, 59, 0));
+    const { wrapper, seedStore } = harness({
+      teamTimezone: "America/New_York",
+      sprints: [{ id: "sp1", number: 1, startsOn: "2026-12-16", endsOn: "2026-12-29" }],
+      issues: [{ id: "i1", number: 1, assigneeMemberId: "M", sprintId: "sp1" }],
+    });
+    await seedStore();
+    const { result } = renderHook(() => useHome(), { wrapper });
+    await until(() => expect(result.current.state).toBe("ready"));
+    expect(ready(result).sprintCards).toEqual([]);
+    expect(ready(result).inSprintsCount).toBe(0);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2 * 60_000);
+    });
+    expect(ready(result).sprintCards).toHaveLength(1);
+    expect(ready(result).inSprintsCount).toBe(1);
+  });
+
+  it("lists the open issues I created, whoever they are assigned to", async () => {
+    const { wrapper, seedStore } = harness({
+      issues: [
+        { id: "i1", number: 1, createdBy: { kind: "member", id: "M" }, assigneeMemberId: "N" },
+        { id: "i2", number: 2, createdBy: { kind: "member", id: "M" }, statusId: "s-done" },
+        { id: "i3", number: 3, createdBy: { kind: "agent", id: "M" } },
+        { id: "i4", number: 4, createdBy: { kind: "member", id: "N" } },
+      ],
+    });
+    await seedStore();
+    const { result } = renderHook(() => useHome(), { wrapper });
+    await until(() => expect(result.current.state).toBe("ready"));
+    const home = ready(result);
+    expect(home.createdCount).toBe(1);
+    expect(home.created[0]?.items[0]?.key).toBe("RMK-1");
+  });
+
+  it("lists only my private drafts, newest first, never workspace or team docs", async () => {
+    const { wrapper, seedStore } = harness({
+      docs: [
+        { scope: "user:M", data: { id: "d1", number: 0, title: "Old draft", updatedAt: NOW - 2 } },
+        { scope: "user:M", data: { id: "d2", number: 0, title: "New draft", updatedAt: NOW - 1 } },
+        { scope: "ws", data: { id: "d3", number: 3, title: "Shared", updatedAt: NOW } },
+        { scope: "team:T", data: { id: "d4", number: 4, title: "Team doc", updatedAt: NOW } },
+      ],
+    });
+    await seedStore();
+    const { result } = renderHook(() => useHome(), { wrapper });
+    await until(() => expect(result.current.state).toBe("ready"));
+    expect(ready(result).drafts.map((doc) => [doc.id, doc.origin])).toEqual([
+      ["d2", "draft"],
+      ["d1", "draft"],
+    ]);
   });
 });
 

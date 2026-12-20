@@ -258,6 +258,32 @@ describe("the web rail shell (AC2)", () => {
   });
 });
 
+describe("the Home panel (AC14)", () => {
+  it("lists Today, Assigned to me and Created by me, and marks the filter Home shows", async () => {
+    const { router } = await mount("/w/acme");
+    const panel = await screen.findByRole("complementary", { name: "Home" });
+    for (const name of ["Today", "Assigned to me", "Created by me"]) {
+      expect(within(panel).getByRole("link", { name: new RegExp(name) })).toBeInTheDocument();
+    }
+    // The filters replace the old "This week" row; plain Home selects no row.
+    expect(within(panel).queryByRole("link", { name: /This week/ })).toBeNull();
+    expect(
+      within(panel)
+        .getAllByRole("link")
+        .filter((link) => link.getAttribute("aria-current") === "page"),
+    ).toHaveLength(0);
+
+    await userEvent.click(within(panel).getByRole("link", { name: /Created by me/ }));
+    await waitFor(() => expect(router.state.location.search).toMatchObject({ filter: "created" }));
+    expect(
+      within(panel)
+        .getAllByRole("link")
+        .filter((link) => link.getAttribute("aria-current") === "page")
+        .map((link) => link.textContent),
+    ).toEqual([expect.stringMatching(/^Created by me/)]);
+  });
+});
+
 describe("the Issues panel (AC3)", () => {
   it("lists Agents and the member's teams, each opening to Issues, Sprints and Views", async () => {
     const user = userEvent.setup();

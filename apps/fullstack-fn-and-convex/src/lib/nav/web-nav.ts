@@ -1,5 +1,6 @@
 import type { AreaId, PanelTarget } from "@rumik/web-ui";
 import type { LocalRow } from "@rumik/domain/repositories";
+import type { PinRef } from "@rumik/domain/views";
 
 /**
  * The web app's side of the rail + panel navigation, as pure functions: which panel row a URL
@@ -17,9 +18,14 @@ export function panelTargetOfPath(
   pathname: string,
   base: string,
   teams: readonly TeamRef[],
-  search: { view?: string | undefined; hash?: string | undefined },
+  search: { view?: string | undefined; hash?: string | undefined; filter?: string | undefined },
 ): PanelTarget | null {
-  if (pathname === base || pathname === `${base}/`) return { kind: "home" };
+  if (pathname === base || pathname === `${base}/`) {
+    // `?filter=` picks one of Home's lists; the plain Home has no row of its own in the panel.
+    return search.filter === "assigned" || search.filter === "created"
+      ? { kind: "filter", filter: search.filter }
+      : { kind: "home" };
+  }
   const fixed: Record<string, PanelTarget> = {
     [`${base}/today`]: { kind: "today" },
     [`${base}/this-week`]: { kind: "this-week" },
@@ -124,4 +130,46 @@ export function openIssuesByTeam(
     counts.set(teamId, (counts.get(teamId) ?? 0) + 1);
   }
   return counts;
+}
+
+/** A pin as the shell keeps it: the ref the member pinned and the team it opens in, if any. */
+export type PinDestinationInput = { ref: PinRef; teamIds: readonly string[] };
+
+/**
+ * Where a pin leads. A team, a team preset and a team's shared view open that team's issues (a
+ * preset or view as `?view=`); a private view opens in the first team its filters name that the
+ * member can open, else in the first team, since with no team filter it applies to every team. The personal presets open their own screens: Today, This week, and "My active work" as
+ * Home's "Assigned to me". `null` when the pin needs a team the member has none of.
+ */
+export function pinDestination(
+  pin: PinDestinationInput,
+  context: {
+    slug: string;
+    /** The key of a team the member can open, or `undefined`/empty when there is none. */
+    teamKeyOf(teamId: string): string | undefined;
+    firstTeamKey?: string | undefined;
+  },
+): RouteDescriptor | null {
+  const { slug } = context;
+  const issuesOf = (teamKey: string, view?: string): RouteDescriptor => ({
+    to: "/w/$slug/team/$teamKey/issues",
+    params: { slug, teamKey },
+    search: { layout: "board", peek: undefined, ...(view === undefined ? {} : { view }) },
+  });
+  const pinned = pin.teamIds.length > 0;
+  const teamKey = pinned
+    ? pin.teamIds.map((id) => context.teamKeyOf(id)).find((key) => key !== undefined && key !== "")
+    : context.firstTeamKey;
+  const { ref } = pin;
+  if (ref.kind === "team") return teamKey === undefined ? null : issuesOf(teamKey);
+  if (ref.kind === "view") return teamKey === undefined ? null : issuesOf(teamKey, ref.id);
+  if (pinned) return teamKey === undefined ? null : issuesOf(teamKey, ref.id);
+  switch (ref.id) {
+    case "today":
+      return { to: "/w/$slug/today", params: { slug } };
+    case "this-week":
+      return { to: "/w/$slug/this-week", params: { slug } };
+    default:
+      return { to: "/w/$slug", params: { slug }, search: { filter: "assigned" } };
+  }
 }

@@ -18,17 +18,19 @@ const USER_SCOPE = "user:m1";
 const SCOPES = ["ws", "team:t1", "team:t2", USER_SCOPE];
 
 /** The replica of a member whose `user:` scope is downloaded, with a `memberPrefs` row. */
-const seedMember = (cursors?: string[]) =>
+const seedMember = (cursors?: string[], prefs: Record<string, unknown> = {}) =>
   seedStore({
     scopes: SCOPES,
     ...(cursors === undefined ? {} : { cursors }),
-    rows: [...ROWS, row("memberPrefs", "m1", USER_SCOPE, { memberId: "m1" })],
+    rows: [...ROWS, row("memberPrefs", "m1", USER_SCOPE, { memberId: "m1", ...prefs })],
   });
 
-/** Today and This week live in the Home panel: the rail's Home first, then the row. */
+/** Today is a Home panel row (with its count): the rail's Home first, then the row. */
 const openHomeRow = async (user: ReturnType<typeof userEvent.setup>, name: string) => {
   await user.click(await railButton("home"));
-  await user.click(await within(await panelOf("home")).findByRole("button", { name }));
+  await user.click(
+    await within(await panelOf("home")).findByRole("button", { name: new RegExp(`^${name}`) }),
+  );
 };
 
 describe("Today and This week on the desktop", () => {
@@ -56,9 +58,10 @@ describe("Today and This week on the desktop", () => {
   });
 
   it("says it is syncing, never an empty list, until the user scope has a cursor (AC16)", async () => {
-    const user = userEvent.setup();
-    await renderShell({ store: await seedMember(["ws", "team:t1", "team:t2"]) });
-    await openHomeRow(user, "This week");
+    await renderShell({
+      landing: { location: { kind: "my-day", view: "this-week" } },
+      store: await seedMember(["ws", "team:t1", "team:t2"]),
+    });
     expect(await screen.findByText("Syncing your workspace")).toBeInTheDocument();
     expect(screen.queryByText(/Nothing is planned/)).toBeNull();
   });

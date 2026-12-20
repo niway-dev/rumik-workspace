@@ -9,6 +9,7 @@ import {
   longDateLabel,
   type HomeCopy,
   type HomeLinks,
+  type HomeListFilter,
 } from "@rumik/web-ui";
 import { GettingStartedSection } from "@/components/home/getting-started";
 import { formatAgo, useHome, useMinuteNow, type HomeDoc, type HomeIssue } from "@rumik/sync-react";
@@ -48,25 +49,32 @@ const COPY: HomeCopy = {
   welcomeBack: "Welcome back",
   quickActions: "Quick actions",
   search: "Search",
-  assignedTitle: "Assigned to me",
-  recentTitle: "Recently updated in my teams",
-  leasesTitle: "Agent leases",
-  docsTitle: "Recent docs",
-  teamsTitle: "Your teams",
+  listTitle: {
+    sprints: "My issues in current sprints",
+    assigned: "Assigned to me",
+    created: "Created by me",
+  },
+  listEmpty: {
+    sprints:
+      "None of your issues is in a running sprint. Press {key} to open New and file an issue.",
+    assigned: "Nothing assigned to you. Press {key} to open New and file an issue.",
+    created: "You have not created an open issue. Press {key} to open New and file one.",
+  },
+  privateTitle: "Private",
+  privateEmpty: "No private drafts yet. They show here and stay yours until you publish them.",
+  sprintTitle: "Current sprint",
   myDay: "My day",
-  agents: "Agents",
   docs: "Docs",
-  browseTeams: "Browse all teams",
-  assignedEmpty: "Nothing assigned to you. Press {key} to open New and file an issue.",
-  recentEmpty:
-    "Nothing has changed in your teams yet. Press {key} to open New and file the first issue.",
-  teamsEmpty: "You are not in a team yet.",
+  // The web has no Notes screen yet, so the quick-note card is never drawn here.
+  quickNoteTitle: "Quick note",
+  quickNoteBody: "",
+  quickNoteAction: "",
   draftKey: "DRAFT",
   untitledDoc: "Untitled",
+  untitledNote: "Untitled note",
   docOrigin: { workspace: "workspace", draft: "private" },
-  openCount: (count) => `${count} open`,
-  leasedBy: (agentName) => `Leased by ${agentName}`,
-  leaseLeft: (minutes) => (minutes < 60 ? `${minutes}m left` : `${Math.floor(minutes / 60)}h left`),
+  sprintProgress: (done, total) => `${done} of ${total} done`,
+  sprintDaysLeft: (days) => (days <= 1 ? "Last day" : `${days} days left`),
   loading: (title) => `${title} (loading)`,
 };
 
@@ -75,11 +83,14 @@ export function HomeScreen({
   slug,
   workspaceId,
   isAdmin = false,
+  filter,
 }: {
   slug: string;
   workspaceId: string;
   /** An owner or admin (the Getting started card reads pending invitations only for them). */
   isAdmin?: boolean;
+  /** The panel's filter in the URL; absent is the default list of running sprints. */
+  filter?: "assigned" | "created" | undefined;
 }) {
   const home = useHome();
   const navigate = useNavigate();
@@ -108,12 +119,8 @@ export function HomeScreen({
           params: { slug },
           search: { doc: doc.id, tab: "editor" },
         }));
-  const openTeam = (teamKey: string) =>
-    void navigate({
-      to: "/w/$slug/team/$teamKey/issues",
-      params: { slug, teamKey },
-      search: { layout: "board", peek: undefined },
-    });
+  const openSprint = (teamKey: string) =>
+    void navigate({ to: "/w/$slug/team/$teamKey/sprints", params: { slug, teamKey } });
 
   // The command menu owns Cmd/Ctrl+K on `window`; this presses the same key rather than reaching
   // into its state, so the button and the shortcut can never disagree.
@@ -123,11 +130,6 @@ export function HomeScreen({
   const links: HomeLinks = {
     myDay: ({ children, ...look }) => (
       <Link to="/w/$slug/today" params={{ slug }} {...look}>
-        {children}
-      </Link>
-    ),
-    agents: ({ children, ...look }) => (
-      <Link to="/w/$slug/settings/agents" params={{ slug }} {...look}>
         {children}
       </Link>
     ),
@@ -141,15 +143,15 @@ export function HomeScreen({
         {children}
       </Link>
     ),
-    // The empty-teams link carries no styling of its own, as before the page was shared.
-    browseTeams: ({ children }) => (
-      <Link to="/w/$slug/workspace" params={{ slug }} hash="teams">
-        {children}
-      </Link>
-    ),
   };
 
   const ready = home.state === "ready" ? home : null;
+  const list: HomeListFilter = filter ?? "sprints";
+  const issues = {
+    sprints: [ready?.inSprints ?? [], ready?.inSprintsCount ?? 0],
+    assigned: [ready?.assigned ?? [], ready?.assignedCount ?? 0],
+    created: [ready?.created ?? [], ready?.createdCount ?? 0],
+  } as const;
   return (
     <HomeView
       title={title}
@@ -165,12 +167,11 @@ export function HomeScreen({
       }
       nowMs={nowMs}
       formatAgo={formatAgo}
-      assigned={ready?.assigned ?? []}
-      assignedCount={ready?.assignedCount ?? 0}
-      recent={ready?.recent ?? []}
-      leases={ready?.leases ?? []}
-      docs={ready?.docs ?? []}
-      teams={ready?.teams ?? []}
+      filter={list}
+      issues={[...issues[list][0]]}
+      issueCount={issues[list][1]}
+      drafts={ready?.drafts ?? []}
+      sprints={ready?.sprintCards ?? []}
       copy={COPY}
       keys={{ newMenu: ["C"], search: [MOD_KEY, "K"] }}
       runUrlMode="link"
@@ -178,7 +179,7 @@ export function HomeScreen({
       onSearch={openSearch}
       onOpenIssue={openIssue}
       onOpenDoc={openDoc}
-      onOpenTeam={openTeam}
+      onOpenSprint={openSprint}
       banner={
         <GettingStartedSection
           slug={slug}

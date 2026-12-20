@@ -1,3 +1,4 @@
+import type { HomePin } from "@rumik/sync-react";
 import { areaOfDesktopKind, type AreaId, type PanelTarget } from "@rumik/web-ui";
 import type { DesktopLocation } from "@/features/tabs/desktop-location";
 
@@ -24,6 +25,8 @@ export type AreaContext = {
   location: DesktopLocation | null;
   /** The member's teams in panel order (the replica's warm teams). */
   teamIds: readonly string[];
+  /** The member's pins as the panel lists them; a `pin` row looks its destination up here. */
+  pins?: readonly HomePin[];
 };
 
 /** The team a location belongs to, if any. */
@@ -73,7 +76,9 @@ export function panelTargetOfLocation(location: DesktopLocation | null): PanelTa
   if (location === null) return null;
   switch (location.kind) {
     case "home":
-      return { kind: "home" };
+      return location.filter === undefined
+        ? { kind: "home" }
+        : { kind: "filter", filter: location.filter };
     case "my-day":
       return { kind: location.view === "today" ? "today" : "this-week" };
     case "notes":
@@ -104,9 +109,45 @@ export function panelTargetOfLocation(location: DesktopLocation | null): PanelTa
 export const VIEWS_ROW_PRESET = "my-active-work";
 
 /**
+ * Where a pin leads. A team, a team preset and a team's saved view open that team's issues (a
+ * preset or view as the screen's `view`); a private view opens in the first team its filters name
+ * that the member has, else in the first team when the filters name none, since then it applies to
+ * every team. The personal presets open their own screens: Today, This week, and "My active
+ * work" as Home's Assigned to me. `null` when the pin needs a team the member has none of.
+ */
+export function placeOfPin(pin: HomePin, context: AreaContext): DesktopLocation | null {
+  const { location } = context;
+  const pinned = pin.teamIds.length > 0;
+  const teamId = pinned
+    ? pin.teamIds.find((id) => context.teamIds.includes(id))
+    : context.teamIds[0];
+  const issues = (view?: string): DesktopLocation | null =>
+    teamId === undefined
+      ? null
+      : {
+          kind: "team-issues",
+          teamId,
+          layout: location?.kind === "team-issues" ? location.layout : "list",
+          peekIssueId: null,
+          ...(view === undefined ? {} : { view }),
+        };
+  const { ref } = pin;
+  if (ref.kind === "team") return issues();
+  if (ref.kind === "view") return issues(ref.id);
+  if (pinned) return issues(ref.id);
+  switch (ref.id) {
+    case "today":
+      return { kind: "my-day", view: "today" };
+    case "this-week":
+      return { kind: "my-day", view: "this-week" };
+    default:
+      return { kind: "home", filter: "assigned" };
+  }
+}
+
+/**
  * Where a panel row leads on the desktop, or `null` for a row that is not a place here (Agents is a
- * web screen the shell opens in the browser; the admin pages are web only; Home's filters and pins
- * arrive with the Home rebuild).
+ * web screen the shell opens in the browser; the admin pages are web only).
  */
 export function placeOfPanelTarget(
   target: PanelTarget,
@@ -152,13 +193,17 @@ export function placeOfPanelTarget(
       return { kind: "workspace" };
     case "team":
       return { kind: "team", teamId: target.teamId };
+    case "filter":
+      return { kind: "home", filter: target.filter };
+    case "pin": {
+      const pin = context.pins?.find((entry) => entry.id === target.pinId);
+      return pin === undefined ? null : placeOfPin(pin, context);
+    }
     case "agents":
     case "general":
     case "members":
     case "integrations":
     case "usage":
-    case "filter":
-    case "pin":
       return null;
   }
 }

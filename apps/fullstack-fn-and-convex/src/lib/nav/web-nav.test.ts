@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { areaOfWebPath } from "@rumik/web-ui";
-import { areaDestination, openIssuesByTeam, panelTargetOfPath } from "./web-nav";
+import { areaDestination, openIssuesByTeam, panelTargetOfPath, pinDestination } from "./web-nav";
 
 const teams = [
   { id: "t1", key: "ENG" },
@@ -136,5 +136,79 @@ describe("areaDestination", () => {
   it("has no web screen for Notes or Calendar yet", () => {
     expect(areaDestination("notes", { slug, teamKey: undefined })).toBeNull();
     expect(areaDestination("calendar", { slug, teamKey: undefined })).toBeNull();
+  });
+});
+
+describe("Home filters and pins", () => {
+  it("selects a filter row only when Home carries a known ?filter=", () => {
+    const home = (filter?: string) => panelTargetOfPath("/w/acme", "/w/acme", teams, { filter });
+    expect(home("assigned")).toEqual({ kind: "filter", filter: "assigned" });
+    expect(home("created")).toEqual({ kind: "filter", filter: "created" });
+    expect(home("bogus")).toEqual({ kind: "home" });
+    expect(home()).toEqual({ kind: "home" });
+  });
+
+  const context = {
+    slug: "acme",
+    teamKeyOf: (id: string): string | undefined =>
+      id === "t2" ? "DES" : id === "t1" ? "ENG" : undefined,
+    firstTeamKey: "ENG",
+  };
+  const pin = (ref: Parameters<typeof pinDestination>[0]["ref"], ...teamIds: string[]) => ({
+    id: "p",
+    label: "Pin",
+    ref,
+    teamIds,
+  });
+
+  it("opens a team pin on its issues", () => {
+    expect(pinDestination(pin({ kind: "team", teamId: "t2" }, "t2"), context)).toEqual({
+      to: "/w/$slug/team/$teamKey/issues",
+      params: { slug: "acme", teamKey: "DES" },
+      search: { layout: "board", peek: undefined },
+    });
+  });
+
+  it("opens a view pin on its team with the view selected, else on the first team", () => {
+    expect(pinDestination(pin({ kind: "view", id: "v1" }, "t2"), context)).toMatchObject({
+      params: { teamKey: "DES" },
+      search: { view: "v1" },
+    });
+    expect(pinDestination(pin({ kind: "view", id: "v2" }), context)).toMatchObject({
+      params: { teamKey: "ENG" },
+      search: { view: "v2" },
+    });
+    expect(
+      pinDestination(pin({ kind: "view", id: "v2" }), { ...context, firstTeamKey: undefined }),
+    ).toBeNull();
+  });
+
+  it("opens a private view in the first team its filters name that the member can open", () => {
+    expect(pinDestination(pin({ kind: "view", id: "v3" }, "t9", "t2"), context)).toMatchObject({
+      params: { teamKey: "DES" },
+      search: { view: "v3" },
+    });
+    // Only teams the member cannot open: nothing to open, rather than a team the view hides in.
+    expect(pinDestination(pin({ kind: "view", id: "v3" }, "t9"), context)).toBeNull();
+  });
+
+  it("maps the personal presets to their screens", () => {
+    expect(pinDestination(pin({ kind: "preset", id: "today" }), context)).toEqual({
+      to: "/w/$slug/today",
+      params: { slug: "acme" },
+    });
+    expect(pinDestination(pin({ kind: "preset", id: "this-week" }), context)).toEqual({
+      to: "/w/$slug/this-week",
+      params: { slug: "acme" },
+    });
+    expect(pinDestination(pin({ kind: "preset", id: "my-active-work" }), context)).toEqual({
+      to: "/w/$slug",
+      params: { slug: "acme" },
+      search: { filter: "assigned" },
+    });
+    expect(pinDestination(pin({ kind: "preset", id: "active" }, "t1"), context)).toMatchObject({
+      params: { teamKey: "ENG" },
+      search: { view: "active" },
+    });
   });
 });

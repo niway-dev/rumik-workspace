@@ -576,6 +576,9 @@ describe("the sidebar drives the active tab", () => {
       store: await seedStore({ scopes: ["ws", "user:m1"], rows: ROWS }),
     });
     expect(await screen.findByRole("heading", { level: 1, name: "Acme" })).toBeInTheDocument();
-    expect(await screen.findByText(/You are not in a team yet/)).toBeInTheDocument();
+    // No team means no sprint and no issue: both blocks explain themselves instead of staying blank.
+    expect(
+      await screen.findByText(/None of your issues is in a running sprint/),
+    ).toBeInTheDocument();
   });
 });

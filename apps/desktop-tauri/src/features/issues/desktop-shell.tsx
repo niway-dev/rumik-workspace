@@ -6,6 +6,7 @@ import {
   useOpenChangeset,
   useRejected,
   useReplicaRows,
+  useHomePanel,
   useReplicaScopes,
   useSyncStatus,
 } from "@rumik/sync-react";
@@ -328,7 +329,13 @@ function DesktopShellBody() {
     ? changeset.ops[0].targetScopeKey.slice("team:".length)
     : null;
   const area = areaOfLocation(location);
-  const navContext = { location, teamIds: warmTeams.map((team) => team.id) };
+  // The panel's Home filters (with their counts) and the member's pins.
+  const homePanel = useHomePanel();
+  const navContext = {
+    location,
+    teamIds: warmTeams.map((team) => team.id),
+    pins: homePanel.pins,
+  };
   const current: PanelTarget | null = panelTargetOfLocation(location);
   const tSidebar = useTranslations("sidebar");
   const tNew = useTranslations("newMenu");
@@ -352,9 +359,13 @@ function DesktopShellBody() {
     })),
     current,
     openIssues,
-    // Home's filters, pins and the Calendar rows arrive with their own layers.
-    homeFilters: false,
+    homeCounts: homePanel.counts,
+    pins: homePanel.pins.map((pin) => ({ id: pin.id, label: pin.label })),
     copy: {
+      myWork: tSidebar("myWork"),
+      assignedToMe: tSidebar("assignedToMe"),
+      createdByMe: tSidebar("createdByMe"),
+      pins: tSidebar("pins"),
       areas: {
         home: tSidebar("home"),
         issues: tSidebar("issues"),
@@ -556,6 +567,7 @@ function DesktopShellBody() {
             </div>
           ) : location?.kind === "home" ? (
             <DesktopHomeScreen
+              {...(location.filter === undefined ? {} : { filter: location.filter })}
               workspaceName={
                 typeof workspace?.data.name === "string" ? workspace.data.name : "Workspace"
               }
@@ -580,7 +592,19 @@ function DesktopShellBody() {
                   }),
                 openMyDay: () => openPlace(myDay("today")),
                 openDocs: () => openPlace(docsPlace()),
-                openAgents: () => openExternalUrl(agentsHref),
+                openSprints: (teamId) =>
+                  dispatch({
+                    type: "go",
+                    location: { kind: "sprints", teamId },
+                    id: createTabId(),
+                  }),
+                openNote: (noteId) =>
+                  dispatch({
+                    type: "go",
+                    location: { kind: "notes", noteId },
+                    id: createTabId(),
+                  }),
+                newNote: createNote,
               }}
             />
           ) : location?.kind === "calendar" ? (
