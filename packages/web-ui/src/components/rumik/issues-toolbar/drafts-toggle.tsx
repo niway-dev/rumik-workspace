@@ -43,10 +43,12 @@ const styles = stylex.create({
 export type DraftsToggleProps = {
   checked: boolean;
   onChange(checked: boolean): void;
+  /** Demo previews pass `-1` so the switch never joins the tab order inside `aria-hidden`. */
+  tabIndex?: number;
 };
 
 /** The amber `My drafts` switch: role switch, drafts are dashed amber like the draft cards. */
-export function DraftsToggle({ checked, onChange }: DraftsToggleProps) {
+export function DraftsToggle({ checked, onChange, tabIndex }: DraftsToggleProps) {
   return (
     <label {...stylex.props(styles.label)}>
       <button
@@ -54,6 +56,7 @@ export function DraftsToggle({ checked, onChange }: DraftsToggleProps) {
         role="switch"
         aria-checked={checked}
         aria-label="My drafts"
+        tabIndex={tabIndex}
         onClick={() => onChange(!checked)}
         {...stylex.props(styles.track, checked && styles.trackOn)}
       >
