@@ -840,10 +840,11 @@ function AgentsForm({ draft, set, created, siteUrl, app, webUrl }: StepFormProps
       {app === "desktop" ? (
         <>
           <span {...stylex.props(ui.help)}>
-            Agent keys are managed on the web. Open this link in a browser to create one, then paste
-            it into one tool:
+            {webUrl === ""
+              ? "Agent keys are managed on the server's web app, which has no address configured on this server profile."
+              : "Agent keys are managed on the web. Open this link in a browser to create one, then paste it into one tool:"}
           </span>
-          <CopyField url={agentsUrl} label="Copy Agents link" />
+          {webUrl === "" ? null : <CopyField url={agentsUrl} label="Copy Agents link" />}
         </>
       ) : (
         <>
@@ -932,7 +933,9 @@ function GithubForm({ draft, created, app, webUrl }: StepFormProps) {
   return (
     <>
       {app === "desktop" ? (
-        <CopyField url={integrationsUrl} label="Copy Integrations link" />
+        webUrl === "" ? null : (
+          <CopyField url={integrationsUrl} label="Copy Integrations link" />
+        )
       ) : (
         <Button
           style={styles.linkButton}
@@ -945,7 +948,9 @@ function GithubForm({ draft, created, app, webUrl }: StepFormProps) {
       )}
       <span {...stylex.props(ui.help)}>
         {app === "desktop"
-          ? "Open this link in a browser to connect the GitHub App. The App only reads: Rumik never writes to your repositories."
+          ? webUrl === ""
+            ? "The server's web app address is not configured on this server profile, so the GitHub App settings cannot be opened from here."
+            : "Open this link in a browser to connect the GitHub App. The App only reads: Rumik never writes to your repositories."
           : "Opens Settings → Integrations in a new tab. The App only reads: Rumik never writes to your repositories."}
       </span>
       <TextField

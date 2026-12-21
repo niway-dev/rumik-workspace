@@ -89,6 +89,7 @@ function setup(options: {
   externalSignInSignal?: number;
   onRetry?: () => void;
   serverName?: string;
+  webUrl?: string;
 }) {
   const auth = createFakeAuth(options.session ?? SIGNED_IN, {
     signOutClearsSession: options.signOutClearsSession,
@@ -104,7 +105,7 @@ function setup(options: {
         sessionStore={options.sessionStore}
         onClearSession={options.onClearSession}
         openStore={openStore}
-        webUrl="https://web.example"
+        webUrl={options.webUrl ?? "https://web.example"}
         onGoogleSignIn={options.onGoogleSignIn}
         externalSignInSignal={options.externalSignInSignal}
         onRetry={options.onRetry}
@@ -962,6 +963,112 @@ describe("desktop onboarding for a signed-in account", () => {
       workspaceId: "ws-new",
     });
     expect(localStorage.getItem("rumik.lastWorkspace")).toBe("ws-new");
+  });
+
+  it("keeps the first team after an extra team fails, so invitations still work", async () => {
+    const user = userEvent.setup();
+    const convex = createFakeConvex({
+      workspaces: [],
+      currentUser: { _id: USER_DOC_ID, name: "Cristian" },
+    });
+    convex.state.results.set("workspaces:getWorkspace", {
+      workspaceId: "ws-new",
+      name: "Cristian Tech",
+      slug: "cristian-tech",
+      issuePrefix: "CT",
+      timezone: "America/Lima",
+      branchNameTemplate: "",
+      me: { memberId: "m1", role: "owner", accessVersion: 1, displayName: "Cristian" },
+    });
+    convex.state.results.set("teams:listTeams", [
+      {
+        teamId: "t1",
+        name: "Core",
+        key: "CORE",
+        defaultStatusId: "s",
+        isMember: true,
+        myRole: "lead",
+      },
+    ]);
+    const createInvitation = vi.fn(async () => ({ invitationId: "i1", token: "tok" }));
+    convex.state.mutations.set("workspaces:createWorkspace", async (args: { slug: string }) => ({
+      workspaceId: "ws-new",
+      slug: args.slug,
+    }));
+    convex.state.mutations.set("teams:createTeam", async () => {
+      throw new Error("team failed");
+    });
+    convex.state.mutations.set("invitations:createInvitation", createInvitation);
+    convex.state.mutations.set("memberPrefs:updateMemberPrefs", async () => null);
+    setup({ convex });
+
+    await user.click(await screen.findByRole("button", { name: /^Get started/ }));
+    await user.type(screen.getByLabelText("Workspace name"), "Cristian Tech");
+    await user.click(screen.getByRole("button", { name: /^Continue/ }));
+    await user.click(screen.getByRole("button", { name: /^Design/ }));
+    await user.click(screen.getByRole("button", { name: /^Create workspace/ }));
+    expect(await screen.findByRole("heading", { name: "Invite your people" })).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Team DSN/i);
+
+    await user.type(screen.getByLabelText("Email 1"), "ana@example.com");
+    await user.click(await screen.findByRole("button", { name: /^Create link/ }));
+    await waitFor(() =>
+      expect(createInvitation).toHaveBeenCalledWith({
+        workspaceId: "ws-new",
+        email: "ana@example.com",
+        role: "member",
+        teamIds: ["t1"],
+      }),
+    );
+  });
+
+  it("does not create invites or links when the server profile has no web URL", async () => {
+    const user = userEvent.setup();
+    const convex = createFakeConvex({
+      workspaces: [],
+      currentUser: { _id: USER_DOC_ID, name: "Cristian" },
+    });
+    convex.state.results.set("workspaces:getWorkspace", {
+      workspaceId: "ws-new",
+      name: "Cristian Tech",
+      slug: "cristian-tech",
+      issuePrefix: "CT",
+      timezone: "America/Lima",
+      branchNameTemplate: "",
+      me: { memberId: "m1", role: "owner", accessVersion: 1, displayName: "Cristian" },
+    });
+    convex.state.results.set("teams:listTeams", [
+      {
+        teamId: "t1",
+        name: "Core",
+        key: "CORE",
+        defaultStatusId: "s",
+        isMember: true,
+        myRole: "lead",
+      },
+    ]);
+    const createInvitation = vi.fn(async () => ({ invitationId: "i1", token: "tok" }));
+    convex.state.mutations.set("workspaces:createWorkspace", async (args: { slug: string }) => ({
+      workspaceId: "ws-new",
+      slug: args.slug,
+    }));
+    convex.state.mutations.set("invitations:createInvitation", createInvitation);
+    convex.state.mutations.set("memberPrefs:updateMemberPrefs", async () => null);
+    setup({ convex, webUrl: "" });
+
+    await user.click(await screen.findByRole("button", { name: /^Get started/ }));
+    await user.type(screen.getByLabelText("Workspace name"), "Cristian Tech");
+    await user.click(screen.getByRole("button", { name: /^Continue/ }));
+    await user.click(screen.getByRole("button", { name: /^Create workspace/ }));
+    expect(await screen.findByRole("heading", { name: "Invite your people" })).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Email 1"), "ana@example.com");
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /Create invitation link/i })).toBeEnabled(),
+    );
+    await user.click(await screen.findByRole("button", { name: /^Create link/ }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/no web app address configured/i);
+    expect(createInvitation).not.toHaveBeenCalled();
   });
 
   it("offers Create workspace from the picker and returns to the existing workspaces", async () => {

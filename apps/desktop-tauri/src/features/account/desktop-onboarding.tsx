@@ -26,10 +26,11 @@ export type DesktopOnboardingProps = {
 };
 
 function hostOf(webUrl: string): string {
+  if (webUrl === "") return "";
   try {
     return new URL(webUrl).host;
   } catch {
-    return webUrl !== "" ? webUrl : "app.rumik.dev";
+    return webUrl;
   }
 }
 
@@ -95,11 +96,7 @@ export function DesktopOnboarding({
         resumeWorkspace={resumed as OnboardingWorkspace | undefined}
         teams={teams}
         actions={{
-          createWorkspace: async (input) => {
-            const result = await createWorkspaceMutation(input);
-            setCreatedWorkspaceId(result.workspaceId);
-            return result;
-          },
+          createWorkspace: (input) => createWorkspaceMutation(input),
           createTeam: (input) => createTeamMutation(input),
           createInvitation: (input) => createInvitationMutation(input),
           updateGettingStarted: (input) => updatePrefsMutation(input),
@@ -111,9 +108,10 @@ export function DesktopOnboarding({
             ? { message: errorMessage(error) }
             : { message: errorMessage(error), field: data.field };
         }}
-        onNavigateStep={(nextSlug, nextStep) => {
+        onNavigateStep={(nextSlug, nextStep, nextWorkspaceId) => {
           setSlug(nextSlug);
           setStep(nextStep);
+          if (nextWorkspaceId !== undefined) setCreatedWorkspaceId(nextWorkspaceId);
         }}
         onComplete={onComplete}
         onBackToWorkspaces={hasWorkspaces ? onBack : undefined}

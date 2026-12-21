@@ -249,7 +249,7 @@ export type OnboardingFlowViewProps = {
   /** Maps a thrown error to its message and optional field the server named. */
   describeError?: (error: unknown) => OnboardingErrorInfo;
   /** Moves the flow to a step after the workspace exists; the app owns the URL or state. */
-  onNavigateStep: (workspaceSlug: string, step: StepId) => void;
+  onNavigateStep: (workspaceSlug: string, step: StepId, workspaceId?: string) => void;
   /** Done → Open your workspace. */
   onComplete: (workspace: { workspaceId: string; slug: string }) => void;
   /** Back to the existing workspaces, when `hasWorkspaces`. */
@@ -466,6 +466,12 @@ export function OnboardingFlowView({
       onNotify("Your teams are still loading. Try again in a moment.");
       return false;
     }
+    if (inviteOrigin === "") {
+      onNotify(
+        "This server has no web app address configured, so invitation links cannot be created. Invite people later from the server's web app.",
+      );
+      return false;
+    }
     const repeated = duplicateInviteIds(draft.invites);
     if (repeated.size > 0) {
       onNotify("An email is listed twice. Remove one row: a second link replaces the first.");
@@ -498,7 +504,7 @@ export function OnboardingFlowView({
     setCurrent(step);
     setIssue((prev) => (prev !== null && FIELD_STEP[prev.field] === step ? prev : null));
     if (created !== null && needsWorkspace(step)) {
-      onNavigateStep(created.slug, step);
+      onNavigateStep(created.slug, step, created.workspaceId);
     }
   };
 
@@ -557,15 +563,22 @@ export function OnboardingFlowView({
         ...(draft.role ? { role: draft.role } : {}),
         done,
       });
+      // Keep teams a live query may already have delivered while extra teams were still being
+      // created; its key may not change afterwards, so an empty list here would never heal.
+      const knownTeams = (teams ?? []).map((t) => ({
+        teamId: t.teamId,
+        name: t.name,
+        key: t.key,
+      }));
       setCreated({
         workspaceId: result.workspaceId,
         slug: result.slug,
         name: draft.name.trim(),
-        teams: [],
+        teams: knownTeams,
       });
       setRecords((prev) => ({ ...prev, teams: "done" }));
       setCurrent("invite");
-      onNavigateStep(result.slug, "invite");
+      onNavigateStep(result.slug, "invite", result.workspaceId);
     } catch (error) {
       const info = describeError(error);
       const field = info.field;

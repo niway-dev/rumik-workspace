@@ -117,8 +117,9 @@ export function AccountGate({
   children: ReactNode;
 }) {
   const web = webUrl.replace(/\/+$/, "");
-  // Onboarding needs a web base for invitation and settings links even when a server has none.
-  const onboardingWeb = web !== "" ? web : (import.meta.env.VITE_WEB_URL ?? "").replace(/\/+$/, "");
+  // Links must stay on the active server: never borrow another server's web URL when the
+  // profile has none (BYOC/self-hosted), or invitation tokens would point at the wrong app.
+  const onboardingWeb = web;
   const servers = useServers();
   const session = authClient.useSession();
   const signedIn = session.data !== null && session.data !== undefined;
