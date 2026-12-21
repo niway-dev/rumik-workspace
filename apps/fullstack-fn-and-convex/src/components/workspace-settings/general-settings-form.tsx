@@ -9,11 +9,10 @@ import {
   validateBranchTemplate,
 } from "@rumik/domain/git";
 import { v5 } from "@rumik/tokens/v5.stylex";
-import { Button, Field, FieldError, FieldLabel, Input } from "@rumik/web-ui";
+import { Button, Field, FieldError, FieldLabel, Input, TimeZoneField } from "@rumik/web-ui";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 
 import { controlStyles } from "@/components/auth-shell";
-import { TimeZoneField } from "@rumik/web-ui";
 import { Actions, List, Mono, Muted, Row, Section } from "@/components/page";
 import { errorData, errorMessage } from "@/lib/convex-errors";
 

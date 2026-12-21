@@ -30,7 +30,11 @@ import {
 } from "./account-storage";
 import { AccountActionsContext, signOutServerSession } from "./account-actions";
 import { sessionEmail } from "./account-identity";
-import { DesktopOnboarding } from "./desktop-onboarding";
+import {
+  DesktopOnboarding,
+  initialOnboardingProgress,
+  type OnboardingProgress,
+} from "./desktop-onboarding";
 import { GateProblem } from "./gate-problem";
 import { SignInScreen, type SignInClient } from "./sign-in-screen";
 import { WorkspacePicker } from "./workspace-picker";
@@ -117,9 +121,6 @@ export function AccountGate({
   children: ReactNode;
 }) {
   const web = webUrl.replace(/\/+$/, "");
-  // Links must stay on the active server: never borrow another server's web URL when the
-  // profile has none (BYOC/self-hosted), or invitation tokens would point at the wrong app.
-  const onboardingWeb = web;
   const servers = useServers();
   const session = authClient.useSession();
   const signedIn = session.data !== null && session.data !== undefined;
@@ -138,8 +139,12 @@ export function AccountGate({
   const [retryingKeychain, setRetryingKeychain] = useState(false);
   const [stalled, setStalled] = useState(false);
   const [slow, setSlow] = useState(false);
-  // Onboarding stays mounted once started, even after the live workspace list gains the new one.
-  const [flowMode, setFlowMode] = useState<"auto" | "onboarding" | "picker">("auto");
+  // Sticky onboarding mode and progress; see docs/features/desktop-tauri.md (Onboarding runs natively on Desktop).
+  const [flow, setFlow] = useState<
+    { kind: "auto" } | { kind: "onboarding"; hadWorkspaces: boolean } | { kind: "picker" }
+  >({ kind: "auto" });
+  const [onboardingProgress, setOnboardingProgress] =
+    useState<OnboardingProgress>(initialOnboardingProgress);
 
   // A browser sign-in stored a session: leave the sign-in screen the same way the form does.
   const lastSignal = useRef(externalSignInSignal);
@@ -183,9 +188,15 @@ export function AccountGate({
   const currentUser = useQuery(api.auth.getCurrentUser, query);
 
   const zeroWorkspaces = workspaces !== undefined && workspaces !== null && workspaces.length === 0;
+  const startOnboarding = (hadWorkspaces: boolean) => {
+    setOnboardingProgress(initialOnboardingProgress());
+    setFlow({ kind: "onboarding", hadWorkspaces });
+  };
   useEffect(() => {
-    if (flowMode === "auto" && zeroWorkspaces) setFlowMode("onboarding");
-  }, [flowMode, zeroWorkspaces]);
+    if (flow.kind !== "auto" || !zeroWorkspaces) return;
+    setOnboardingProgress(initialOnboardingProgress());
+    setFlow({ kind: "onboarding", hadWorkspaces: false });
+  }, [flow.kind, zeroWorkspaces]);
 
   // A stored session that never turns into an open account (a revoked session, a failed token
   // exchange) must not leave "Loading…" up for good: after a bounded wait the gate shows the way out.
@@ -244,7 +255,8 @@ export function AccountGate({
   const endSession = useCallback(async (): Promise<void> => {
     setExpired(true);
     setProfile(null);
-    setFlowMode("auto");
+    setFlow({ kind: "auto" });
+    setOnboardingProgress(initialOnboardingProgress());
     const result = await signOutServerSession({
       signOut: () => authClient.signOut(),
       clearSession: hasClearSession ? effectiveClearSession : undefined,
@@ -395,14 +407,14 @@ export function AccountGate({
     const next = { userId: currentUser._id, workspaceId };
     writeLastWorkspace(workspaceId, serverProfileId);
     writeLastProfile(next, serverProfileId);
-    setFlowMode("auto");
+    setFlow({ kind: "auto" });
+    setOnboardingProgress(initialOnboardingProgress());
     setProfile(next);
   };
-  // A new account starts onboarding and stays there while it creates its first workspace
-  // (listMyWorkspaces updates to one row mid-flow); the picker opens a workspace on Done.
   const showsOnboarding =
-    flowMode === "onboarding" || (flowMode === "auto" && workspaces.length === 0);
+    flow.kind === "onboarding" || (flow.kind === "auto" && workspaces.length === 0);
   if (showsOnboarding) {
+    const hadWorkspaces = flow.kind === "onboarding" ? flow.hadWorkspaces : false;
     return withKeychainBanner(
       <DesktopOnboarding
         sessionName={
@@ -411,11 +423,13 @@ export function AccountGate({
             : ""
         }
         email={sessionEmail(session.data)}
-        webUrl={onboardingWeb}
+        webUrl={web}
         siteUrl={siteUrl}
-        hasWorkspaces={workspaces.length > 0}
+        hasWorkspaces={hadWorkspaces}
+        progress={onboardingProgress}
+        onProgressChange={setOnboardingProgress}
         onSignOut={endSession}
-        onBack={workspaces.length > 0 ? () => setFlowMode("picker") : undefined}
+        onBack={hadWorkspaces ? () => setFlow({ kind: "picker" }) : undefined}
         onComplete={({ workspaceId }) => openWorkspace(workspaceId)}
       />,
     );
@@ -427,7 +441,7 @@ export function AccountGate({
       serverProfileId={serverProfileId}
       email={sessionEmail(session.data)}
       onSignOut={() => void endSession()}
-      onCreate={() => setFlowMode("onboarding")}
+      onCreate={() => startOnboarding(true)}
       onSelect={openWorkspace}
     />
   );

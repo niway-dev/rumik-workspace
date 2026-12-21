@@ -875,10 +875,13 @@ describe("desktop onboarding for a signed-in account", () => {
         myRole: "lead",
       },
     ]);
-    const createWorkspace = vi.fn(async (args: { slug: string }) => ({
-      workspaceId: "ws-new",
-      slug: args.slug,
-    }));
+    const createWorkspace = vi.fn(async (args: { slug: string }) => {
+      // The live query gains the workspace while the invite step is still open.
+      convex.state.results.set("workspaces:listMyWorkspaces", [
+        { workspaceId: "ws-new", name: "Cristian Tech", slug: args.slug, role: "owner" },
+      ]);
+      return { workspaceId: "ws-new", slug: args.slug };
+    });
     const createTeam = vi.fn(async () => ({ teamId: "t2" }));
     const createInvitation = vi.fn(async () => ({ invitationId: "i1", token: "tok" }));
     const updatePrefs = vi.fn(async () => null);
@@ -902,6 +905,10 @@ describe("desktop onboarding for a signed-in account", () => {
     await user.click(screen.getByRole("button", { name: /^Create workspace/ }));
 
     expect(await screen.findByRole("heading", { name: "Invite your people" })).toBeInTheDocument();
+    // The header and Back affordance keep the state onboarding started with even though the
+    // live workspace list now has a row.
+    expect(screen.getByText(/Set up your workspace/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Back to your workspaces" })).toBeNull();
     await waitFor(() => expect(createWorkspace).toHaveBeenCalledTimes(1));
     expect(createWorkspace).toHaveBeenCalledWith({
       name: "Cristian Tech",
@@ -946,7 +953,7 @@ describe("desktop onboarding for a signed-in account", () => {
       }),
     );
 
-    await user.click(screen.getByRole("button", { name: /Done.*Open your workspace|Done/ }));
+    await user.click(screen.getByRole("button", { name: /^11\s*Done\s*Open your workspace$/ }));
     expect(
       await screen.findByRole("heading", { name: "Cristian Tech is ready" }),
     ).toBeInTheDocument();
@@ -1069,6 +1076,69 @@ describe("desktop onboarding for a signed-in account", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent(/no web app address configured/i);
     expect(createInvitation).not.toHaveBeenCalled();
+  });
+
+  it("resumes the created workspace on the same step after a transient auth drop", async () => {
+    const user = userEvent.setup();
+    const convex = createFakeConvex({
+      workspaces: [],
+      currentUser: { _id: USER_DOC_ID, name: "Cristian" },
+    });
+    convex.state.results.set("workspaces:getWorkspace", {
+      workspaceId: "ws-new",
+      name: "Cristian Tech",
+      slug: "cristian-tech",
+      issuePrefix: "CT",
+      timezone: "America/Lima",
+      branchNameTemplate: "",
+      me: { memberId: "m1", role: "owner", accessVersion: 1, displayName: "Cristian" },
+    });
+    convex.state.results.set("teams:listTeams", [
+      {
+        teamId: "t1",
+        name: "Core",
+        key: "CORE",
+        defaultStatusId: "s",
+        isMember: true,
+        myRole: "lead",
+      },
+    ]);
+    const createWorkspace = vi.fn(async (args: { slug: string }) => ({
+      workspaceId: "ws-new",
+      slug: args.slug,
+    }));
+    convex.state.mutations.set("workspaces:createWorkspace", createWorkspace);
+    convex.state.mutations.set("memberPrefs:updateMemberPrefs", async () => null);
+    const auth = createFakeAuth(SIGNED_IN);
+    const store = fakeOpenStore();
+    const gate = (authenticated: boolean) => (
+      <Providers convex={convex} authenticated={authenticated}>
+        <AccountGate
+          authClient={auth.client}
+          convexClient={convex.client}
+          openStore={store.openStore}
+          webUrl="https://web.example"
+        >
+          <WorkspaceArea />
+        </AccountGate>
+      </Providers>
+    );
+    const view = render(gate(true));
+
+    await user.click(await screen.findByRole("button", { name: /^Get started/ }));
+    await user.type(screen.getByLabelText("Workspace name"), "Cristian Tech");
+    await user.click(screen.getByRole("button", { name: /^Continue/ }));
+    await user.click(screen.getByRole("button", { name: /^Create workspace/ }));
+    expect(await screen.findByRole("heading", { name: "Invite your people" })).toBeInTheDocument();
+    expect(createWorkspace).toHaveBeenCalledTimes(1);
+
+    // A transient auth drop replaces the onboarding subtree, then auth recovers.
+    view.rerender(gate(false));
+    expect(splash()).not.toBeNull();
+    view.rerender(gate(true));
+
+    expect(await screen.findByRole("heading", { name: "Invite your people" })).toBeInTheDocument();
+    expect(createWorkspace).toHaveBeenCalledTimes(1);
   });
 
   it("offers Create workspace from the picker and returns to the existing workspaces", async () => {

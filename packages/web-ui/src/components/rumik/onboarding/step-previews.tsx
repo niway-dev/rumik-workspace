@@ -855,13 +855,18 @@ function HeroStage({ draft, replayKey, onReplay }: StepPreviewProps) {
 }
 
 /** The screen the preview shows and the area its rail highlights, matching the real shell. */
-function previewPlace(step: StepId, teamId: string): { area: AreaId; current: PanelTarget | null } {
+function previewPlace(
+  step: StepId,
+  teamId: string,
+  app: AppId,
+): { area: AreaId; current: PanelTarget | null } {
   switch (step) {
     case "workspace":
     case "done":
       return { area: "home", current: null };
     case "invite":
-      return { area: "settings", current: { kind: "members" } };
+      // Desktop's Settings panel has no Members row (members live in the Settings tab there).
+      return { area: "settings", current: app === "web" ? { kind: "members" } : null };
     case "agents":
       return { area: "issues", current: { kind: "agents" } };
     case "docs":
@@ -1094,7 +1099,7 @@ function AppWindow(props: StepPreviewProps) {
   const slug = created?.slug ?? (draft.slug || "your-workspace");
   const teams = draft.teams.length > 0 ? draft.teams : (created?.teams ?? []);
   const firstId = teams[0] === undefined ? "team-1" : teamRowKey(teams[0]);
-  const { area, current } = previewPlace(step, firstId);
+  const { area, current } = previewPlace(step, firstId, app);
   const panelTeams = teams.map((row, index) => ({
     id: teamRowKey(row),
     key: row.key || `T${index + 1}`,

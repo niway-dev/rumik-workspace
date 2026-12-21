@@ -1,4 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { OnboardingFlowView } from "./onboarding-flow-view";
@@ -104,6 +106,14 @@ describe("onboarding live previews", () => {
     expect(invite.container.querySelector('[data-active-area="settings"]')).not.toBeNull();
     invite.unmount();
 
+    const desktopInvite = preview("invite", "desktop");
+    const desktopSettings = desktopInvite.container.querySelector(
+      '[data-preview-panel="settings"]',
+    )!;
+    expect(desktopSettings).toHaveTextContent("Workspace");
+    expect(within(desktopSettings as HTMLElement).queryByText("Members")).toBeNull();
+    desktopInvite.unmount();
+
     const done = preview("done");
     const home = done.container.querySelector('[data-preview-panel="home"]')!;
     expect(within(home as HTMLElement).getByText("Today")).toBeInTheDocument();
@@ -157,7 +167,7 @@ describe("onboarding shortcuts per app", () => {
     expect(shortcutOf({ key: "/", metaKey: false, ctrlKey: false }, null, "web")).toBe("search");
   });
 
-  it("keeps the shared flow free of Convex and router adapters", () => {
+  it("renders the shared flow from props alone", () => {
     // The shared view renders on its own with only props; no provider is needed.
     const { container } = render(
       <OnboardingFlowView
@@ -178,5 +188,25 @@ describe("onboarding shortcuts per app", () => {
       />,
     );
     expect(container).toHaveTextContent("Welcome to Rumik");
+  });
+
+  it("keeps the shared onboarding modules free of Convex and TanStack Router imports", () => {
+    const candidates = [
+      join(process.cwd(), "src/components/rumik/onboarding"),
+      join(process.cwd(), "packages/web-ui/src/components/rumik/onboarding"),
+    ];
+    const dir = candidates.find((candidate) => existsSync(candidate));
+    expect(dir).toBeTruthy();
+    const sources = readdirSync(dir!).filter(
+      (name) => /\.(ts|tsx)$/.test(name) && !/\.test\./.test(name),
+    );
+    expect(sources).toContain("onboarding-flow-view.tsx");
+    for (const name of sources) {
+      const text = readFileSync(join(dir!, name), "utf8");
+      expect(text, name).not.toMatch(
+        /from\s+["'](?:convex(?:\/[^"']*)?|@tanstack\/react-router(?:\/[^"']*)?)["']/,
+      );
+      expect(text, name).not.toMatch(/import\(\s*["'](?:convex|@tanstack\/react-router)/);
+    }
   });
 });

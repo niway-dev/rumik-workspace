@@ -2,11 +2,7 @@ import { useMutation, useQuery } from "convex/react";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { toast } from "sonner";
-import {
-  OnboardingFlowView,
-  type OnboardingFlowViewProps,
-  type OnboardingWorkspace,
-} from "@rumik/web-ui";
+import { OnboardingFlowView, type OnboardingFlowViewProps } from "@rumik/web-ui";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 
 import { env } from "@/env/client";
@@ -70,7 +66,7 @@ export function OnboardingFlow({
       webUrl={origin}
       siteUrl={env.VITE_CONVEX_SITE_URL}
       inviteOrigin={origin}
-      resumeWorkspace={resumed as OnboardingWorkspace | undefined}
+      resumeWorkspace={resumed}
       teams={teams}
       actions={{ createWorkspace, createTeam, createInvitation, updateGettingStarted: updatePrefs }}
       onNotify={(message) => toast.error(message)}

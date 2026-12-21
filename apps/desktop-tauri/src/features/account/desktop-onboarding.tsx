@@ -1,10 +1,21 @@
 import { useMutation, useQuery } from "convex/react";
-import { useState } from "react";
-import { OnboardingFlowView, type OnboardingWorkspace, type StepId } from "@rumik/web-ui";
+import { useState, type Dispatch, type SetStateAction } from "react";
+import { OnboardingFlowView, type StepId } from "@rumik/web-ui";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { errorData, errorMessage } from "@rumik/convex-api/convex/lib/errors";
 
 import styles from "./account.module.css";
+
+/** The gate keeps the flow's position across a transient auth/offline unmount. */
+export type OnboardingProgress = {
+  step: StepId;
+  slug?: string;
+  createdWorkspaceId?: string;
+};
+
+export function initialOnboardingProgress(): OnboardingProgress {
+  return { step: "welcome" };
+}
 
 export type DesktopOnboardingProps = {
   /** The signed-in person's name, the default for "Your name". */
@@ -17,6 +28,9 @@ export type DesktopOnboardingProps = {
   siteUrl: string;
   /** The account already has a workspace: this creates an extra one, with a way back. */
   hasWorkspaces: boolean;
+  /** Position in the flow, owned by the gate so a remount resumes the workspace. */
+  progress: OnboardingProgress;
+  onProgressChange: Dispatch<SetStateAction<OnboardingProgress>>;
   /** Ends the session; the flow's Sign out calls it. */
   onSignOut: () => Promise<void>;
   /** Back to the picker, offered when the account already has workspaces. */
@@ -45,6 +59,8 @@ export function DesktopOnboarding({
   webUrl,
   siteUrl,
   hasWorkspaces,
+  progress,
+  onProgressChange,
   onSignOut,
   onBack,
   onComplete,
@@ -53,10 +69,7 @@ export function DesktopOnboarding({
   const createTeamMutation = useMutation(api.teams.createTeam);
   const createInvitationMutation = useMutation(api.invitations.createInvitation);
   const updatePrefsMutation = useMutation(api.memberPrefs.updateMemberPrefs);
-
-  const [step, setStep] = useState<StepId>("welcome");
-  const [slug, setSlug] = useState<string | undefined>(undefined);
-  const [createdWorkspaceId, setCreatedWorkspaceId] = useState<string | undefined>(undefined);
+  const { step, slug, createdWorkspaceId } = progress;
   const [notice, setNotice] = useState<string | null>(null);
 
   const web = webUrl.replace(/\/+$/, "");
@@ -93,7 +106,7 @@ export function DesktopOnboarding({
         webUrl={web}
         siteUrl={siteUrl}
         inviteOrigin={web}
-        resumeWorkspace={resumed as OnboardingWorkspace | undefined}
+        resumeWorkspace={resumed}
         teams={teams}
         actions={{
           createWorkspace: (input) => createWorkspaceMutation(input),
@@ -109,9 +122,12 @@ export function DesktopOnboarding({
             : { message: errorMessage(error), field: data.field };
         }}
         onNavigateStep={(nextSlug, nextStep, nextWorkspaceId) => {
-          setSlug(nextSlug);
-          setStep(nextStep);
-          if (nextWorkspaceId !== undefined) setCreatedWorkspaceId(nextWorkspaceId);
+          onProgressChange((prev) => ({
+            ...prev,
+            slug: nextSlug,
+            step: nextStep,
+            ...(nextWorkspaceId === undefined ? {} : { createdWorkspaceId: nextWorkspaceId }),
+          }));
         }}
         onComplete={onComplete}
         onBackToWorkspaces={hasWorkspaces ? onBack : undefined}
