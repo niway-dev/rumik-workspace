@@ -877,7 +877,7 @@ describe("desktop onboarding for a signed-in account", () => {
     ]);
     const createWorkspace = vi.fn(async (args: { slug: string }) => {
       // The live query gains the workspace while the invite step is still open.
-      convex.state.results.set("workspaces:listMyWorkspaces", [
+      convex.state.publishResult("workspaces:listMyWorkspaces", [
         { workspaceId: "ws-new", name: "Cristian Tech", slug: args.slug, role: "owner" },
       ]);
       return { workspaceId: "ws-new", slug: args.slug };
@@ -1139,6 +1139,92 @@ describe("desktop onboarding for a signed-in account", () => {
 
     expect(await screen.findByRole("heading", { name: "Invite your people" })).toBeInTheDocument();
     expect(createWorkspace).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves welcome onboarding when a workspace appears before anything is created", async () => {
+    const convex = createFakeConvex({
+      workspaces: [],
+      currentUser: { _id: USER_DOC_ID, name: "Cristian" },
+    });
+    const { openStore } = setup({ convex });
+    expect(await screen.findByRole("heading", { name: "Welcome to Rumik" })).toBeInTheDocument();
+
+    // An accepted invite (or another device) adds the row while the gate sits on Welcome.
+    act(() => {
+      convex.state.publishResult("workspaces:listMyWorkspaces", [WORKSPACE_A]);
+    });
+
+    expect(await screen.findByText("workspace area")).toBeInTheDocument();
+    expect(openStore).toHaveBeenCalledWith(
+      expect.objectContaining({ workspaceId: WORKSPACE_A.workspaceId }),
+    );
+  });
+
+  it("drops onboarding progress when another account signs in on the same gate", async () => {
+    const user = userEvent.setup();
+    const convex = createFakeConvex({
+      workspaces: [],
+      currentUser: { _id: USER_DOC_ID, name: "Cristian" },
+    });
+    convex.state.results.set("workspaces:getWorkspace", {
+      workspaceId: "ws-new",
+      name: "Cristian Tech",
+      slug: "cristian-tech",
+      issuePrefix: "CT",
+      timezone: "America/Lima",
+      branchNameTemplate: "",
+      me: { memberId: "m1", role: "owner", accessVersion: 1, displayName: "Cristian" },
+    });
+    convex.state.results.set("teams:listTeams", [
+      {
+        teamId: "t1",
+        name: "Core",
+        key: "CORE",
+        defaultStatusId: "s",
+        isMember: true,
+        myRole: "lead",
+      },
+    ]);
+    convex.state.mutations.set("workspaces:createWorkspace", async (args: { slug: string }) => ({
+      workspaceId: "ws-new",
+      slug: args.slug,
+    }));
+    convex.state.mutations.set("memberPrefs:updateMemberPrefs", async () => null);
+    const auth = createFakeAuth(SIGNED_IN);
+    const store = fakeOpenStore();
+    render(
+      <Providers convex={convex}>
+        <AccountGate
+          authClient={auth.client}
+          convexClient={convex.client}
+          openStore={store.openStore}
+          webUrl="https://web.example"
+        >
+          <WorkspaceArea />
+        </AccountGate>
+      </Providers>,
+    );
+
+    await user.click(await screen.findByRole("button", { name: /^Get started/ }));
+    await user.type(screen.getByLabelText("Workspace name"), "Cristian Tech");
+    await user.click(screen.getByRole("button", { name: /^Continue/ }));
+    await user.click(screen.getByRole("button", { name: /^Create workspace/ }));
+    expect(await screen.findByRole("heading", { name: "Invite your people" })).toBeInTheDocument();
+
+    // A's session drops without endSession; B then signs in on the same server profile.
+    act(() => auth.setSession(SIGNED_OUT));
+    expect(await screen.findByRole("button", { name: "Sign in" })).toBeInTheDocument();
+    act(() => {
+      convex.state.publishResult("auth:getCurrentUser", { _id: "user-doc-2", name: "Brisa" });
+      convex.state.publishResult("workspaces:listMyWorkspaces", [WORKSPACE_B]);
+      auth.setSession(SIGNED_IN);
+    });
+
+    expect(await screen.findByText("workspace area")).toBeInTheDocument();
+    expect(store.openStore).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: "user-doc-2", workspaceId: WORKSPACE_B.workspaceId }),
+    );
+    expect(screen.queryByRole("heading", { name: "Invite your people" })).not.toBeInTheDocument();
   });
 
   it("offers Create workspace from the picker and returns to the existing workspaces", async () => {

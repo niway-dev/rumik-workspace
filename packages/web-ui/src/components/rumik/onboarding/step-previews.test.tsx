@@ -120,6 +120,7 @@ describe("onboarding live previews", () => {
     expect(within(home as HTMLElement).getByText("Assigned to me")).toBeInTheDocument();
     expect(done.container.querySelector("[data-preview-rail]")).not.toBeNull();
     expect(done.container.querySelector('[data-active-area="home"]')).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Settle again" })).toBeInTheDocument();
   });
 
   it("shows the workspace switcher name in the panel header", () => {

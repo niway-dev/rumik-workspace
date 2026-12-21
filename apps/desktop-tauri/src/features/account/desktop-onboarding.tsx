@@ -8,13 +8,16 @@ import styles from "./account.module.css";
 
 /** The gate keeps the flow's position across a transient auth/offline unmount. */
 export type OnboardingProgress = {
+  userId?: string;
   step: StepId;
   slug?: string;
   createdWorkspaceId?: string;
+  /** True while this flow's own createWorkspace call is in flight or its teams are being made. */
+  creating?: boolean;
 };
 
-export function initialOnboardingProgress(): OnboardingProgress {
-  return { step: "welcome" };
+export function initialOnboardingProgress(userId?: string): OnboardingProgress {
+  return { step: "welcome", ...(userId === undefined ? {} : { userId }) };
 }
 
 export type DesktopOnboardingProps = {
@@ -109,7 +112,15 @@ export function DesktopOnboarding({
         resumeWorkspace={resumed}
         teams={teams}
         actions={{
-          createWorkspace: (input) => createWorkspaceMutation(input),
+          createWorkspace: async (input) => {
+            onProgressChange((prev) => ({ ...prev, creating: true }));
+            try {
+              return await createWorkspaceMutation(input);
+            } catch (error) {
+              onProgressChange((prev) => ({ ...prev, creating: undefined }));
+              throw error;
+            }
+          },
           createTeam: (input) => createTeamMutation(input),
           createInvitation: (input) => createInvitationMutation(input),
           updateGettingStarted: (input) => updatePrefsMutation(input),

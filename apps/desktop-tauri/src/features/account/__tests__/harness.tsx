@@ -60,6 +60,7 @@ export function createFakeConvex(
     currentUser: { _id: USER_DOC_ID },
   },
 ) {
+  const updateListeners = new Map<string, Set<() => void>>();
   const state = {
     online: true,
     results: new Map<string, unknown>([
@@ -76,6 +77,11 @@ export function createFakeConvex(
     query: vi.fn(async (_name: string, _args: unknown): Promise<unknown> => {
       throw new ConvexError({ code: "INTERNAL", message: "no server in this test" });
     }),
+    /** Updates a live query result and notifies its watchers, like the real client pushing a row. */
+    publishResult: (name: string, value: unknown) => {
+      state.results.set(name, value);
+      for (const listener of updateListeners.get(name) ?? []) listener();
+    },
   };
   const client = {
     connectionState: () => ({ isWebSocketConnected: state.online }) as never,
@@ -85,10 +91,18 @@ export function createFakeConvex(
       return handler ? handler(args) : {};
     }) as never,
     watchQuery: ((ref: never) => ({
-      onUpdate: () => {
+      onUpdate: (callback?: () => void) => {
         const name = getFunctionName(ref);
         state.active.set(name, (state.active.get(name) ?? 0) + 1);
-        return () => state.active.set(name, (state.active.get(name) ?? 1) - 1);
+        if (callback) {
+          const set = updateListeners.get(name) ?? new Set<() => void>();
+          updateListeners.set(name, set);
+          set.add(callback);
+        }
+        return () => {
+          state.active.set(name, (state.active.get(name) ?? 1) - 1);
+          if (callback) updateListeners.get(name)?.delete(callback);
+        };
       },
       localQueryResult: () => state.results.get(getFunctionName(ref)),
       localQueryLogs: () => undefined,

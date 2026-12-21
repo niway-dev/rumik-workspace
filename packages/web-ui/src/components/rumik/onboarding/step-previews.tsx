@@ -954,7 +954,7 @@ function PreviewRail({ area, app }: { area: AreaId; app: AppId }) {
     </span>
   );
   return (
-    <div data-preview-rail="" {...stylex.props(s.rail)}>
+    <div data-preview-rail="" aria-hidden="true" {...stylex.props(s.rail)}>
       <div {...stylex.props(s.railGroup)}>{mainAreas.map((entry) => item(entry.id))}</div>
       <span {...stylex.props(s.railSpacer)} />
       <div {...stylex.props(s.railGroup)}>
@@ -985,7 +985,12 @@ function PreviewPanel({
   team: { name: string; key: string };
 }) {
   return (
-    <aside data-preview-panel={model.area} aria-label={model.title} {...stylex.props(s.panel)}>
+    <aside
+      data-preview-panel={model.area}
+      aria-hidden="true"
+      aria-label={model.title}
+      {...stylex.props(s.panel)}
+    >
       <div {...stylex.props(s.panelHeader)}>
         <span {...stylex.props(ui.teamMark)}>{markOf(ws)}</span>
         <span {...stylex.props(s.ellipsis, s.panelWs)}>{ws}</span>
@@ -1121,9 +1126,9 @@ function AppWindow(props: StepPreviewProps) {
       data-preview-window=""
       data-active-area={area}
       {...stylex.props(s.win, ui.enter)}
-      aria-hidden="true"
+      aria-hidden={step === "done" ? undefined : "true"}
     >
-      <div {...stylex.props(s.chrome)}>
+      <div aria-hidden="true" {...stylex.props(s.chrome)}>
         <span {...stylex.props(s.lights)}>
           <i {...stylex.props(s.light)} />
           <i {...stylex.props(s.light)} />

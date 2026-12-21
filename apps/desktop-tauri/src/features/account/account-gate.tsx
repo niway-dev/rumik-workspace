@@ -187,16 +187,54 @@ export function AccountGate({
   const workspaces = useQuery(api.workspaces.listMyWorkspaces, query);
   const currentUser = useQuery(api.auth.getCurrentUser, query);
 
+  const activeUserId = currentUser?._id;
   const zeroWorkspaces = workspaces !== undefined && workspaces !== null && workspaces.length === 0;
   const startOnboarding = (hadWorkspaces: boolean) => {
-    setOnboardingProgress(initialOnboardingProgress());
+    setOnboardingProgress(initialOnboardingProgress(activeUserId));
     setFlow({ kind: "onboarding", hadWorkspaces });
   };
   useEffect(() => {
-    if (flow.kind !== "auto" || !zeroWorkspaces) return;
-    setOnboardingProgress(initialOnboardingProgress());
+    if (flow.kind !== "auto" || !zeroWorkspaces || activeUserId === undefined) return;
+    setOnboardingProgress(initialOnboardingProgress(activeUserId));
     setFlow({ kind: "onboarding", hadWorkspaces: false });
-  }, [flow.kind, zeroWorkspaces]);
+  }, [flow.kind, zeroWorkspaces, activeUserId]);
+
+  const progressOwner = onboardingProgress.userId;
+  const ownerChanged = progressOwner !== undefined && progressOwner !== activeUserId;
+  // Onboarding started by a 0-workspace account must yield if a workspace appears (for example
+  // an accepted invite) before the flow has created or resumed anything.
+  const onboardingUntouched =
+    onboardingProgress.step === "welcome" &&
+    onboardingProgress.slug === undefined &&
+    onboardingProgress.createdWorkspaceId === undefined &&
+    onboardingProgress.creating !== true;
+  useEffect(() => {
+    if (
+      flow.kind === "onboarding" &&
+      !flow.hadWorkspaces &&
+      onboardingUntouched &&
+      workspaces !== undefined &&
+      workspaces !== null &&
+      workspaces.length > 0
+    ) {
+      setFlow({ kind: "auto" });
+      setOnboardingProgress(initialOnboardingProgress());
+    }
+  }, [flow, onboardingUntouched, workspaces]);
+  useEffect(() => {
+    if (ownerChanged && activeUserId !== undefined) {
+      setFlow({ kind: "auto" });
+      setOnboardingProgress(initialOnboardingProgress(activeUserId));
+      return;
+    }
+    if (
+      flow.kind === "onboarding" &&
+      activeUserId !== undefined &&
+      onboardingProgress.userId === undefined
+    ) {
+      setOnboardingProgress((prev) => ({ ...prev, userId: activeUserId }));
+    }
+  }, [ownerChanged, activeUserId, flow.kind, onboardingProgress.userId]);
 
   // A stored session that never turns into an open account (a revoked session, a failed token
   // exchange) must not leave "Loading…" up for good: after a bounded wait the gate shows the way out.
@@ -411,10 +449,15 @@ export function AccountGate({
     setOnboardingProgress(initialOnboardingProgress());
     setProfile(next);
   };
+  // A different account on the same gate never renders or queries the previous account's flow.
+  const renderFlow = ownerChanged ? ({ kind: "auto" } as const) : flow;
+  const renderProgress = ownerChanged
+    ? initialOnboardingProgress(activeUserId)
+    : onboardingProgress;
   const showsOnboarding =
-    flow.kind === "onboarding" || (flow.kind === "auto" && workspaces.length === 0);
+    renderFlow.kind === "onboarding" || (renderFlow.kind === "auto" && workspaces.length === 0);
   if (showsOnboarding) {
-    const hadWorkspaces = flow.kind === "onboarding" ? flow.hadWorkspaces : false;
+    const hadWorkspaces = renderFlow.kind === "onboarding" ? renderFlow.hadWorkspaces : false;
     return withKeychainBanner(
       <DesktopOnboarding
         sessionName={
@@ -426,7 +469,7 @@ export function AccountGate({
         webUrl={web}
         siteUrl={siteUrl}
         hasWorkspaces={hadWorkspaces}
-        progress={onboardingProgress}
+        progress={renderProgress}
         onProgressChange={setOnboardingProgress}
         onSignOut={endSession}
         onBack={hadWorkspaces ? () => setFlow({ kind: "picker" }) : undefined}
