@@ -128,7 +128,6 @@ export function ViewTabs({
         if (!(child instanceof HTMLElement)) continue;
         const rect = child.getBoundingClientRect();
         if (rect.width === 0) continue;
-        // Fade only an edge that actually cuts a tab's content, not its own padding.
         if (rect.left < frame.left - EDGE_SLOP && rect.right > frame.left + 1) left = true;
         if (rect.right > frame.right + EDGE_SLOP && rect.left < frame.right - 1) right = true;
       }
@@ -147,7 +146,6 @@ export function ViewTabs({
       if (observer === undefined) window.removeEventListener("resize", update);
       else observer.disconnect();
     };
-    // The key covers the tab labels, saved views and counts that change the track's content width.
   }, [contentKey, hasAdd, selectedId]);
 
   const tab = (id: string, label: string, scope: "personal" | "team", kind: "preset" | "saved") => {
