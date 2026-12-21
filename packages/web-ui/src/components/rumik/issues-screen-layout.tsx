@@ -38,7 +38,7 @@ const styles = stylex.create({
   crumbTeam: { color: v5.ink2, fontSize: "12.5px", fontWeight: 400, margin: 0 },
   crumbName: { color: v5.ink, fontWeight: 500 },
   divider: { backgroundColor: v5.line, flexShrink: 0, height: "16px", width: "1px" },
-  tabs: { display: "flex", flex: "1 1 auto", minWidth: 0, overflow: "hidden" },
+  tabs: { display: "flex", flex: "1 1 auto", minWidth: 0 },
   actions: { alignItems: "center", display: "flex", flexShrink: 0, gap: "8px" },
   toolbar: {
     alignItems: "center",
@@ -57,21 +57,24 @@ const styles = stylex.create({
     paddingBlock: "5px",
     paddingInline: "12px",
   },
+  // Grows from its content so Filter and the right-hand controls share one row when no chips are
+  // active; active chips still wrap, and a narrow window wraps the end instead of clipping it.
   toolbarStart: {
     alignItems: "center",
     display: "flex",
-    flex: "1 1 320px",
+    flex: "1 1 auto",
     flexWrap: "wrap",
     gap: "6px 8px",
-    minWidth: 0,
   },
   toolbarEnd: {
     alignItems: "center",
     display: "flex",
-    flex: "0 0 auto",
+    flex: "0 1 auto",
+    flexWrap: "wrap",
     gap: "8px",
     justifyContent: "flex-end",
     marginInlineStart: "auto",
+    minWidth: 0,
   },
   // The peek floats over this row, so the row is its positioning box and clips the peek's slide.
   content: {

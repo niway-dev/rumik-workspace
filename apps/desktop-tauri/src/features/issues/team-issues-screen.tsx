@@ -1074,8 +1074,6 @@ export function TeamIssuesScreen({
         />
       </div>
     );
-  } else if (shownGroups.length === 0) {
-    body = <p {...stylex.props(styles.message)}>{emptyText}</p>;
   } else if (effectiveLayout === "board") {
     body = (
       <div {...stylex.props(styles.boardHost)}>
@@ -1091,6 +1089,7 @@ export function TeamIssuesScreen({
           moveBlock={(item) => boardMoveBlock({ canWrite: boardCanWrite, draftMode }, item)}
           onMove={moveCard}
           onRefuse={setMoveError}
+          onAdd={canCreate ? (statusId) => openNewIssue(statusId) : undefined}
           initialScrollLeft={scroll.get(tabId, teamId).left}
           onScrollLeft={(left) => scroll.set(tabId, teamId, { left })}
           onOpen={(item, event) => {
@@ -1107,6 +1106,8 @@ export function TeamIssuesScreen({
         />
       </div>
     );
+  } else if (shownGroups.length === 0) {
+    body = <p {...stylex.props(styles.message)}>{emptyText}</p>;
   } else {
     body = (
       <div

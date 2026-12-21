@@ -57,16 +57,24 @@ describe("the list", () => {
   });
 
   it("says a ready team with no issues is empty in list layout", async () => {
-    localStorage.setItem("rumik.desktop.view", "list");
     const store = await seedStore({ rows: ROWS.filter((r) => r.table !== "issues") });
-    await renderShell({ store });
+    await renderShell({
+      store,
+      landing: {
+        location: { kind: "team-issues", teamId: "t1", layout: "list", peekIssueId: null },
+      },
+    });
     expect(await screen.findByText("No issues in this team yet.")).toBeInTheDocument();
   });
 
   it("keeps the empty team's board columns and + buttons instead of the empty message", async () => {
-    localStorage.setItem("rumik.desktop.view", "board");
     const store = await seedStore({ rows: ROWS.filter((r) => r.table !== "issues") });
-    await renderShell({ store });
+    await renderShell({
+      store,
+      landing: {
+        location: { kind: "team-issues", teamId: "t1", layout: "board", peekIssueId: null },
+      },
+    });
 
     const board = await screen.findByRole("region", { name: "Issue board" });
     expect(within(board).getByRole("region", { name: "Todo" })).toBeInTheDocument();

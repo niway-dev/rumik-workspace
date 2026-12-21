@@ -1,9 +1,32 @@
 import * as stylex from "@stylexjs/stylex";
 import { Lock, Plus, Users } from "lucide-react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 
+const FADE = "24px";
+
 const styles = stylex.create({
-  row: { alignItems: "center", display: "flex", gap: "2px", minWidth: 0 },
+  row: {
+    alignItems: "center",
+    display: "flex",
+    flex: "1 1 auto",
+    gap: "2px",
+    minWidth: 0,
+  },
+  // The tabs scroll inside their own track while `+` stays pinned beside it; the fade mask is
+  // applied inline only while the track overflows in that direction.
+  track: {
+    alignItems: "center",
+    display: "flex",
+    flex: "1 1 auto",
+    gap: "2px",
+    minWidth: 0,
+    overflowX: "auto",
+    overflowY: "hidden",
+    overscrollBehaviorX: "contain",
+    scrollbarWidth: "none",
+    "::-webkit-scrollbar": { display: "none" },
+  },
   tab: {
     alignItems: "center",
     backgroundColor: { default: "transparent", ":hover": v5.hov },
@@ -31,12 +54,21 @@ const styles = stylex.create({
     color: v5.ink3,
     cursor: { ":disabled": "default", default: "pointer" },
     display: "inline-flex",
+    flexShrink: 0,
     height: "24px",
     justifyContent: "center",
     opacity: { ":disabled": 0.5, default: 1 },
     width: "24px",
   },
 });
+
+function edgeMask(left: boolean, right: boolean): string | undefined {
+  if (left && right)
+    return `linear-gradient(90deg, transparent 0, #000 ${FADE}, #000 calc(100% - ${FADE}), transparent 100%)`;
+  if (right) return `linear-gradient(90deg, #000 calc(100% - ${FADE}), transparent 100%)`;
+  if (left) return `linear-gradient(90deg, transparent 0, #000 ${FADE})`;
+  return undefined;
+}
 
 export type ViewTabPreset = { id: string; label: string };
 export type ViewTabSaved = {
@@ -70,6 +102,46 @@ export function ViewTabs({
   onAdd,
   addDisabled = false,
 }: ViewTabsProps) {
+  const trackRef = useRef<HTMLDivElement>(null);
+  const [edges, setEdges] = useState({ left: false, right: false });
+  const contentKey = JSON.stringify([presets, views, counts]);
+  const hasAdd = onAdd !== undefined;
+
+  useLayoutEffect(() => {
+    const track = trackRef.current;
+    if (track === null) return;
+    const update = () => {
+      const max = track.scrollWidth - track.clientWidth;
+      const left = track.scrollLeft > 1;
+      const right = max > 1 && track.scrollLeft < max - 1;
+      setEdges((now) => (now.left === left && now.right === right ? now : { left, right }));
+    };
+    update();
+    track.addEventListener("scroll", update, { passive: true });
+    let observer: ResizeObserver | undefined;
+    if (typeof ResizeObserver === "undefined") window.addEventListener("resize", update);
+    else {
+      observer = new ResizeObserver(update);
+      observer.observe(track);
+    }
+    return () => {
+      track.removeEventListener("scroll", update);
+      if (observer === undefined) window.removeEventListener("resize", update);
+      else observer.disconnect();
+    };
+    // The key covers the tab labels, saved views and counts that change the track's content width.
+  }, [contentKey, hasAdd, selectedId]);
+
+  useLayoutEffect(() => {
+    const selected = trackRef.current?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (
+      selected !== null &&
+      selected !== undefined &&
+      typeof selected.scrollIntoView === "function"
+    )
+      selected.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [selectedId]);
+
   const tab = (id: string, label: string, scope: "personal" | "team", kind: "preset" | "saved") => {
     const selected = id === selectedId;
     const count = counts[id];
@@ -99,24 +171,32 @@ export function ViewTabs({
       </button>
     );
   };
+  const mask = edgeMask(edges.left, edges.right);
   return (
     <div role="group" aria-label="Views" {...stylex.props(styles.row)}>
-      {presets.map((preset) =>
-        tab(
-          preset.id,
-          preset.label,
-          preset.id === "my-active-work" ? "personal" : "team",
-          "preset",
-        ),
-      )}
-      {views.map((view) =>
-        tab(
-          view.id,
-          view.label,
-          view.scope ?? (view.readOnly === true ? "team" : "personal"),
-          "saved",
-        ),
-      )}
+      <div
+        ref={trackRef}
+        data-view-tabs-track=""
+        {...stylex.props(styles.track)}
+        style={mask === undefined ? undefined : { maskImage: mask, WebkitMaskImage: mask }}
+      >
+        {presets.map((preset) =>
+          tab(
+            preset.id,
+            preset.label,
+            preset.id === "my-active-work" ? "personal" : "team",
+            "preset",
+          ),
+        )}
+        {views.map((view) =>
+          tab(
+            view.id,
+            view.label,
+            view.scope ?? (view.readOnly === true ? "team" : "personal"),
+            "saved",
+          ),
+        )}
+      </div>
       {onAdd ? (
         <button
           type="button"
