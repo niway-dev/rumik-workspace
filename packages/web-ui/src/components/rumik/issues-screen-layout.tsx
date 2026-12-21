@@ -57,8 +57,7 @@ const styles = stylex.create({
     paddingBlock: "5px",
     paddingInline: "12px",
   },
-  // Grows from its content so Filter and the right-hand controls share one row when no chips are
-  // active; active chips still wrap, and a narrow window wraps the end instead of clipping it.
+  // See the toolbar decision in docs/features/web-ui-and-tokens.md.
   toolbarStart: {
     alignItems: "center",
     display: "flex",

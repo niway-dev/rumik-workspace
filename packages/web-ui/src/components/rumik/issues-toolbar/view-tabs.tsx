@@ -4,7 +4,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 
 const FADE = "24px";
-/** The tab's own horizontal padding: a box crossing the edge by less than this shows no clipped text. */
+// Tab padding plus 1px; see the view-tabs decision in docs/features/web-ui-and-tokens.md.
 const EDGE_SLOP = 10;
 
 const styles = stylex.create({
@@ -15,8 +15,6 @@ const styles = stylex.create({
     gap: "2px",
     minWidth: 0,
   },
-  // The tabs scroll inside their own track while `+` stays pinned beside it; the fade mask is
-  // applied inline only while a tab is clipped at that edge.
   track: {
     alignItems: "center",
     display: "flex",
