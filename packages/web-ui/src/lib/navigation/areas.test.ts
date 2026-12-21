@@ -96,6 +96,7 @@ describe("desktop location kind to area matrix", () => {
     ["home", "home"],
     ["my-day", "home"],
     ["team-issues", "issues"],
+    ["issues-empty", "issues"],
     ["team", "issues"],
     ["sprints", "issues"],
     ["docs", "docs"],

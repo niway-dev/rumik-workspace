@@ -37,6 +37,10 @@ describe("tabTitle", () => {
     expect(tabTitle({ kind: "settings" }, rows)).toBe("Settings");
   });
 
+  it("names the no-team Issues place", () => {
+    expect(tabTitle({ kind: "issues-empty" }, rows)).toBe("Issues");
+  });
+
   it("is the team name, plus the issue key while a peek is open", () => {
     expect(tabTitle(team(null), rows)).toBe("Engineering");
     expect(tabTitle(team("i1"), rows)).toBe("Engineering · RUM-7");

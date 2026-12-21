@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { HomeView, type HomeCopy, type HomeViewIssue, type HomeViewProps } from "../../index";
+import { formatSprintDates } from "./home-blocks";
 
 const COPY: HomeCopy = {
   welcomeBack: "Welcome back",
@@ -126,6 +127,8 @@ describe("HomeView", () => {
     const card = screen.getByRole("region", { name: "Current sprint" });
     expect(within(card).getByText("3 of 8 done")).toBeInTheDocument();
     expect(within(card).getByText("12 days left")).toBeInTheDocument();
+    expect(within(card).getByText("Dec 14 – Dec 27")).toBeInTheDocument();
+    expect(within(card).queryByText(/2026-12-14/)).toBeNull();
     expect(within(card).getByRole("progressbar")).toHaveAttribute("aria-valuenow", "3");
     fireEvent.click(within(card).getByRole("button", { name: "Sprint 4: Hardening" }));
     expect(props.onOpenSprint).toHaveBeenCalledWith("WEB");
@@ -133,6 +136,19 @@ describe("HomeView", () => {
     expect(screen.queryByRole("button", { name: /^New (issue|doc)/ })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /^Search/ }));
     expect(props.onSearch).toHaveBeenCalledTimes(1);
+  });
+
+  it("formats sprint dates across years with both years, strictly in UTC", () => {
+    render(
+      <HomeView
+        {...base({
+          sprints: [{ ...SPRINT, startsOn: "2026-12-28", endsOn: "2027-01-10" }],
+        })}
+      />,
+    );
+    expect(screen.getByText("Dec 28, 2026 – Jan 10, 2027")).toBeInTheDocument();
+    expect(formatSprintDates("2026-12-28", "2027-01-10")).toBe("Dec 28, 2026 – Jan 10, 2027");
+    expect(formatSprintDates("2026-02-30", "2026-03-01")).toBe("2026-02-30 – 2026-03-01");
   });
 
   it("lists notes and the quick-note card only when the app passes them (the desktop)", () => {

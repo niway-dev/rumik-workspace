@@ -51,6 +51,7 @@ export function areaPlace(area: AreaId, context: AreaContext): DesktopLocation |
     case "home":
       return { kind: "home" };
     case "issues": {
+      if (context.teamIds.length === 0) return { kind: "issues-empty" };
       const teamId = teamIdOf(location) ?? context.teamIds[0];
       if (teamId === undefined) return null;
       return {
@@ -82,6 +83,8 @@ export function panelTargetOfLocation(
 ): PanelTarget | null {
   if (location === null) return null;
   switch (location.kind) {
+    case "issues-empty":
+      return null;
     case "home":
       return location.filter === undefined
         ? { kind: "home" }

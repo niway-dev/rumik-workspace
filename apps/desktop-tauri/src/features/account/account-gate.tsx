@@ -27,8 +27,12 @@ import {
   writeLastProfile,
   type CachedProfile,
 } from "./account-storage";
-import { AccountActionsContext, signOutServerSession } from "./account-actions";
-import { sessionEmail } from "./account-identity";
+import {
+  AccountActionsContext,
+  AccountIdentityContext,
+  signOutServerSession,
+} from "./account-actions";
+import { sessionEmail, sessionName } from "./account-identity";
 import { GateProblem } from "./gate-problem";
 import { SignInScreen, type SignInClient } from "./sign-in-screen";
 import { WorkspacePicker } from "./workspace-picker";
@@ -304,6 +308,10 @@ export function AccountGate({
   );
 
   if (profile !== null) {
+    const identity = {
+      email: sessionEmail(session.data) ?? "",
+      name: sessionName(session.data),
+    };
     const syncContent = (
       <DesktopSyncProvider
         key={`${serverProfileId}|${profile.userId}|${profile.workspaceId}`}
@@ -315,7 +323,9 @@ export function AccountGate({
         onSignOut={() => void closeProfile()}
       >
         <AccountActionsContext.Provider value={closeProfile}>
-          {children}
+          <AccountIdentityContext.Provider value={identity}>
+            {children}
+          </AccountIdentityContext.Provider>
         </AccountActionsContext.Provider>
       </DesktopSyncProvider>
     );

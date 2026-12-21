@@ -256,6 +256,7 @@ function TabMark({
   if (location.kind === "workspace") return <Building />;
   if (location.kind === "sprints") return <Timer />;
   if (location.kind === "calendar") return <CalendarGlyph />;
+  if (location.kind === "issues-empty") return <TeamMark teamKey="" open={false} />;
   return <TeamMark teamKey={teamKeys.get(location.teamId) ?? ""} open={false} />;
 }
 

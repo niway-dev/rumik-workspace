@@ -104,6 +104,7 @@ export const DESKTOP_AREA_BY_KIND: Readonly<Record<string, AreaId>> = {
   home: "home",
   "my-day": "home",
   "team-issues": "issues",
+  "issues-empty": "issues",
   team: "issues",
   sprints: "issues",
   docs: "docs",

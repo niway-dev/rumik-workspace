@@ -450,6 +450,21 @@ describe("an envelope the previous build saved (version 2) loads unchanged", () 
     expect(loadTabs(PROFILE, () => "seed")).toEqual(expected);
   });
 
+  it("saves and restores a no-team Issues tab beside the older kinds", () => {
+    localStorage.setItem(KEY, JSON.stringify(FIXTURE));
+    const loaded = loadTabs(PROFILE, () => "seed");
+    const next = tabsReducer(loaded, {
+      type: "go",
+      location: { kind: "issues-empty" },
+      id: "empty",
+    } as never);
+    expect(saveTabs(PROFILE, next)).toBe(true);
+    const restored = loadTabs(PROFILE, () => "seed");
+    expect(restored).toEqual(next);
+    const active = restored.tabs.find((tab) => tab.id === restored.activeTabId)!;
+    expect(active.history[active.historyIndex]).toEqual({ kind: "issues-empty" });
+  });
+
   it("saves and restores a calendar tab beside them", () => {
     localStorage.setItem(KEY, JSON.stringify(FIXTURE));
     const loaded = loadTabs(PROFILE, () => "seed");

@@ -24,6 +24,7 @@ const EVERY_KIND: Record<DesktopLocation["kind"], DesktopLocation> = {
   home: { kind: "home" },
   "my-day": { kind: "my-day", view: "today" },
   "team-issues": issues("t1"),
+  "issues-empty": { kind: "issues-empty" },
   sprints: { kind: "sprints", teamId: "t1" },
   team: { kind: "team", teamId: "t1" },
   docs: { kind: "docs", docId: null, tab: "editor" },
@@ -38,6 +39,7 @@ describe("areaOfLocation", () => {
     ["home", "home"],
     ["my-day", "home"],
     ["team-issues", "issues"],
+    ["issues-empty", "issues"],
     ["sprints", "issues"],
     ["team", "issues"],
     ["docs", "docs"],
@@ -99,8 +101,11 @@ describe("areaPlace (a rail click and its G chord)", () => {
     ).toMatchObject({ layout: "board", peekIssueId: null });
   });
 
-  it("has no Issues place for a member with no team, and opens Calendar with or without one", () => {
-    expect(areaPlace("issues", { location: null, teamIds: [] })).toBeNull();
+  it("sends Issues to the dedicated empty place for a member with no team, and opens Calendar with or without one", () => {
+    expect(areaPlace("issues", { location: null, teamIds: [] })).toEqual({ kind: "issues-empty" });
+    expect(areaPlace("issues", { location: { kind: "home" }, teamIds: [] })).toEqual({
+      kind: "issues-empty",
+    });
     expect(areaPlace("calendar", { location: null, teamIds })).toEqual({ kind: "calendar" });
     expect(areaPlace("calendar", { location: null, teamIds: [] })).toEqual({ kind: "calendar" });
   });
@@ -149,6 +154,10 @@ describe("panelTargetOfLocation (the row a tab lights up)", () => {
     });
     // A selection left over from the Calendar lights no row on another screen.
     expect(panelTargetOfLocation({ kind: "home" }, "s1")).toEqual({ kind: "home" });
+  });
+
+  it("lights no row for the no-team Issues place", () => {
+    expect(panelTargetOfLocation({ kind: "issues-empty" })).toBeNull();
   });
 
   it("answers for every kind a tab can hold", () => {
