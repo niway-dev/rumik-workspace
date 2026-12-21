@@ -109,6 +109,16 @@ describe("areaPlace (a rail click and its G chord)", () => {
     expect(areaPlace("calendar", { location: null, teamIds })).toEqual({ kind: "calendar" });
     expect(areaPlace("calendar", { location: null, teamIds: [] })).toEqual({ kind: "calendar" });
   });
+
+  it("keeps the team on screen when its scope left the access state, even with no teams left in the panel", () => {
+    expect(areaPlace("issues", { location: issues("t9"), teamIds: [] })).toMatchObject({
+      kind: "team-issues",
+      teamId: "t9",
+    });
+    expect(
+      areaPlace("issues", { location: { kind: "sprints", teamId: "t9" }, teamIds: [] }),
+    ).toMatchObject({ kind: "team-issues", teamId: "t9" });
+  });
 });
 
 describe("panelTargetOfLocation (the row a tab lights up)", () => {

@@ -174,10 +174,12 @@ The panel header's workspace name opens the Workspace page and each team's row i
   to the `issues` area.** The Issues rail button and `G I` land there instead of a `null` place,
   the tab is titled `Issues`, and the canvas shows the shared `Empty` next step with Open
   Workspace & Teams, Open Agents and Copy Agents link while the Issues panel still renders its
-  Agents row. A restored `issues-empty` tab moves to the first team's Issues once the member has a
-  team instead of showing the stale empty state. The persisted tab storage keeps version 2 and
-  reads older envelopes unchanged. The location is its own dedup and root key, distinct from
-  `home` and team issues. _Rejected:_ falling
+  Agents row. The Issues rail button and `G I` keep a team screen on screen when that team has left
+  the access state, even with no teams left in the panel; only a location with no team on screen
+  lands on `issues-empty`. A restored `issues-empty` tab moves to the first team's Issues once the
+  member has a team instead of showing the stale empty state. The persisted tab storage keeps
+  version 2 and reads older envelopes unchanged. The location is its own dedup and root key,
+  distinct from `home` and team issues. _Rejected:_ falling
   back to Home from Issues (hides the area), keeping the unresponsive rail button (`null`), or
   hiding the Agents row. _Reopen when:_ the desktop gains a team-less Issues screen with its own
   data rather than an empty state.

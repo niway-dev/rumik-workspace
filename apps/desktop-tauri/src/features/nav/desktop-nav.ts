@@ -42,8 +42,8 @@ export function teamIdOf(location: DesktopLocation | null): string | null {
 
 /**
  * Where a rail area (or its `G` chord) goes: the place the old sidebar's row went. Issues keeps the
- * team on screen, else the first team (the layout carries over from a team screen); `null` for an
- * area with no destination yet (Issues with no team).
+ * team on screen, else the first team (the layout carries over from a team screen); with no team on
+ * screen and no teams in the panel it lands on the dedicated `issues-empty` place.
  */
 export function areaPlace(area: AreaId, context: AreaContext): DesktopLocation | null {
   const { location } = context;
@@ -51,9 +51,8 @@ export function areaPlace(area: AreaId, context: AreaContext): DesktopLocation |
     case "home":
       return { kind: "home" };
     case "issues": {
-      if (context.teamIds.length === 0) return { kind: "issues-empty" };
       const teamId = teamIdOf(location) ?? context.teamIds[0];
-      if (teamId === undefined) return null;
+      if (teamId === undefined) return { kind: "issues-empty" };
       return {
         kind: "team-issues",
         teamId,
