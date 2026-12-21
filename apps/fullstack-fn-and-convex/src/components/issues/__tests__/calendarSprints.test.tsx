@@ -74,7 +74,7 @@ describe("sprint bands on the team month calendar", () => {
       store,
     );
     expect(await screen.findByText("Plan the sprint")).toBeInTheDocument();
-    const labels = await screen.findAllByRole("button", { name: "Sprint 1: Hardening" });
+    const labels = await screen.findAllByRole("button", { name: /^Sprint 1: Hardening,/ });
     expect(labels.length).toBeGreaterThan(0);
     await user.click(labels[0]!);
     expect(onOpenSprint).toHaveBeenCalledWith("sp1");

@@ -40,7 +40,7 @@ describe("sprint bands on the desktop month calendar", () => {
     });
 
     expect(await screen.findByText("Fix login redirect")).toBeInTheDocument();
-    const labels = await screen.findAllByRole("button", { name: "Sprint 1: Hardening" });
+    const labels = await screen.findAllByRole("button", { name: /^Sprint 1: Hardening,/ });
     expect(labels.length).toBeGreaterThan(0);
     await user.click(labels[0]!);
     expect(shell.tabs().active?.location).toEqual({ kind: "sprints", teamId: "t1" });

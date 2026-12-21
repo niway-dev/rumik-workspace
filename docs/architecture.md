@@ -6,7 +6,7 @@
 > [agents](features/agents.md)) and Layer 9a (branch names and the issue-reference parser) are shipped;
 > Layer 7 (the docs bank, with the desktop `.md` mirror, see [docs-bank](features/docs-bank.md)) is
 > shipped too; Layer 9b (the GitHub App, see [github-integration](features/github-integration.md)) is
-> shipped; Layer 8b (the typed `@rumik/agent-sdk` client, the `rumik` CLI and the `@rumik/mcp` server, see [cli](features/cli.md) and [mcp](features/mcp.md)) is built, and publishing a changeset that holds a document edit is too; Layer 5 (views, Today, This week and the month calendar, including sprint bands on the month calendar, see [views](features/views.md)) is shipped; Layer 6 (sprints with manual and scheduled rollover, see [sprints](features/sprints.md)) is built on its stack branches, not shipped, while sprint bands on the month calendar shipped separately.
+> shipped; Layer 8b (the typed `@rumik/agent-sdk` client, the `rumik` CLI and the `@rumik/mcp` server, see [cli](features/cli.md) and [mcp](features/mcp.md)) is built, and publishing a changeset that holds a document edit is too; Layer 5 (views, Today, This week and the month calendar, including sprint bands on the month calendar, see [views](features/views.md)) is shipped; Layer 6 (sprints with manual and scheduled rollover, the Calendar area and sprint bands on the month calendar, see [sprints](features/sprints.md)) is shipped.
 
 ## Invariants
 
@@ -108,7 +108,7 @@ layer rewrites the bullet in place into an invariant with a real _Enforced by:_.
   carries an `operationId`, so offline creation, idempotent retries and tenant migration work.
   _Built:_ `@rumik/domain/scope`, `rootFields` in `convex/lib/validators.ts`, and layers 2–3b
   (workspaces, members, teams, projects, issues, private drafts, scoped feed) and 8a (agents, keys,
-  issue leases) and docs (layer 7, with the desktop `.md` mirror). Sprints (layer 6) are built on their stack branches; sprint bands on the month calendar shipped (2026-12-20) as a pure placement over the team's replica sprints, with the background layer ignoring pointer events so drag-and-drop is unchanged. _Rejected:_ exposing Convex `_id` as a foreign
+  issue leases) and docs (layer 7, with the desktop `.md` mirror). Sprint bands on the month calendar shipped (2026-12-20) as a pure placement over the team's replica sprints, with the background layer ignoring pointer events so drag-and-drop is unchanged. _Rejected:_ exposing Convex `_id` as a foreign
   key. _Reopen when:_ never.
 - **Private drafts:** a draft or an agent changeset lives in the author's `user:<memberId>` scope,
   syncs across their devices and agents, and is visible to nobody else until an explicit publish

@@ -70,9 +70,8 @@ const styles = stylex.create({
   },
   week: {
     display: "grid",
-    flex: "1 1 0",
+    flex: "1 0 96px",
     gridTemplateColumns: "repeat(7, minmax(0, 1fr))",
-    minHeight: "96px",
     position: "relative",
   },
   bandLayer: {
@@ -80,7 +79,7 @@ const styles = stylex.create({
     display: "grid",
     gridTemplateColumns: "repeat(7, minmax(0, 1fr))",
     left: 0,
-    paddingTop: "2px",
+    paddingTop: "4px",
     pointerEvents: "none",
     position: "absolute",
     right: 0,
@@ -145,7 +144,14 @@ const styles = stylex.create({
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
   },
-  bandLabelStatic: { cursor: "default" },
+  bandLabelStatic: { cursor: "default", pointerEvents: "none" },
+  sprintPill: {
+    left: "28px",
+    maxWidth: "calc(100% - 32px)",
+    position: "absolute",
+    top: "6px",
+    zIndex: 2,
+  },
   day: {
     borderColor: v5.line,
     borderStyle: "solid",
@@ -157,10 +163,14 @@ const styles = stylex.create({
     minHeight: 0,
     minWidth: 0,
     padding: "4px",
+    position: "relative",
   },
-  dayWithBands: { paddingTop: "26px" },
   dayOutside: { backgroundColor: v5.col },
-  dayOver: { backgroundColor: v5Accent.accSoft, boxShadow: `inset 0 0 0 1px ${v5Accent.acc}` },
+  dayOver: {
+    backgroundColor: v5Accent.accSoft,
+    boxShadow: `inset 0 0 0 1px ${v5Accent.acc}`,
+    zIndex: 2,
+  },
   dayNumber: {
     alignItems: "center",
     alignSelf: "flex-start",
@@ -174,6 +184,8 @@ const styles = stylex.create({
     marginBottom: "2px",
     minWidth: "20px",
     paddingInline: "2px",
+    position: "relative",
+    zIndex: 2,
   },
   dayNumberOutside: { color: v5.ink3 },
   dayNumberToday: { backgroundColor: v5Accent.acc, color: v5.ctaInk, fontWeight: 600 },
@@ -198,10 +210,12 @@ const styles = stylex.create({
     outlineStyle: { ":focus-visible": "solid", default: "none" },
     outlineWidth: "2px",
     paddingInline: "5px",
+    position: "relative",
     textAlign: "start",
     touchAction: "none",
     userSelect: "none",
     width: "100%",
+    zIndex: 2,
   },
   chipSelected: { borderColor: v5Accent.acc },
   chipLocked: { cursor: "default" },
@@ -226,7 +240,9 @@ const styles = stylex.create({
     fontSize: "11.5px",
     paddingBlock: "1px",
     paddingInline: "5px",
+    position: "relative",
     textAlign: "start",
+    zIndex: 2,
   },
   ghost: {
     boxShadow: v5.shadow,
@@ -544,12 +560,12 @@ export function IssueCalendar<T extends CalendarCardItem>({
                   {hasBands ? (
                     <div
                       data-calendar-sprint-layer=""
+                      aria-hidden
                       style={{ pointerEvents: "none" }}
                       {...stylex.props(styles.bandLayer)}
                     >
                       {bands.map((band) => {
                         const sprint = band.sprint;
-                        const title = `${sprint.label} · ${BAND_STATE_LABELS[sprint.state]} · ${sprint.startsOn} to ${sprint.endsOn}`;
                         return (
                           <div
                             key={sprint.id}
@@ -561,37 +577,22 @@ export function IssueCalendar<T extends CalendarCardItem>({
                             data-ends-in-week={String(band.endsInWeek)}
                             style={{ gridColumn: `${band.startCol + 1} / span ${band.spanCols}` }}
                             {...stylex.props(styles.band, BAND_STATE_STYLES[sprint.state])}
-                          >
-                            {onOpenSprint === undefined ? (
-                              <span
-                                data-calendar-sprint-label={sprint.id}
-                                title={title}
-                                {...stylex.props(styles.bandLabel, styles.bandLabelStatic)}
-                              >
-                                {sprint.label}
-                              </span>
-                            ) : (
-                              <button
-                                type="button"
-                                data-calendar-sprint-label={sprint.id}
-                                title={title}
-                                onClick={() => onOpenSprint(sprint.id)}
-                                style={{ pointerEvents: "auto" }}
-                                {...stylex.props(styles.bandLabel)}
-                              >
-                                {sprint.label}
-                              </button>
-                            )}
-                          </div>
+                          />
                         );
                       })}
                     </div>
                   ) : null}
-                  {week.map((day) => {
+                  {week.map((day, dayIndex) => {
                     const issues = byDay.get(day.date) ?? [];
                     const open = expanded.has(day.date);
                     const shown = open ? issues : issues.slice(0, CALENDAR_DAY_LIMIT);
                     const isToday = day.date === today;
+                    const band = bands.find((segment) => segment.startCol === dayIndex);
+                    const sprint = band?.sprint;
+                    const sprintAccessibleName =
+                      sprint === undefined
+                        ? ""
+                        : `${sprint.label}, ${sprint.startsOn} to ${sprint.endsOn}, ${BAND_STATE_LABELS[sprint.state]}`;
                     return (
                       <div
                         key={day.date}
@@ -600,11 +601,35 @@ export function IssueCalendar<T extends CalendarCardItem>({
                         aria-label={day.date}
                         {...stylex.props(
                           styles.day,
-                          hasBands && styles.dayWithBands,
                           !day.inMonth && styles.dayOutside,
                           held?.over === day.date && styles.dayOver,
                         )}
                       >
+                        {sprint === undefined ? null : onOpenSprint === undefined ? (
+                          <span
+                            data-calendar-sprint-label={sprint.id}
+                            title={sprintAccessibleName}
+                            {...stylex.props(
+                              styles.bandLabel,
+                              styles.bandLabelStatic,
+                              styles.sprintPill,
+                            )}
+                          >
+                            {sprint.label}
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            data-calendar-sprint-label={sprint.id}
+                            title={sprintAccessibleName}
+                            aria-label={sprintAccessibleName}
+                            onClick={() => onOpenSprint(sprint.id)}
+                            style={{ pointerEvents: "auto" }}
+                            {...stylex.props(styles.bandLabel, styles.sprintPill)}
+                          >
+                            {sprint.label}
+                          </button>
+                        )}
                         <span
                           aria-current={isToday ? "date" : undefined}
                           {...stylex.props(

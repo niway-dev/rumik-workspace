@@ -215,7 +215,7 @@ describe("IssueCalendar", () => {
     expect(onMove).toHaveBeenCalledOnce();
   });
 
-  it("draws sprint bands with state, label and placement", () => {
+  it("draws sprint bands with state, label and placement inside the first day cell", () => {
     setup({
       sprints: [sprint({ id: "s1", label: "Sprint 1", state: "closing" })],
     });
@@ -226,9 +226,12 @@ describe("IssueCalendar", () => {
     expect(band).toHaveAttribute("data-span-cols", "3");
     expect(band).toHaveAttribute("data-starts-in-week", "true");
     expect(band).toHaveAttribute("data-ends-in-week", "true");
-    expect(band).toHaveTextContent("Sprint 1");
     expect(band).toHaveStyle({ gridColumn: "2 / span 3" });
     expect(document.querySelectorAll("[data-calendar-sprint-band]")).toHaveLength(1);
+    const layer = document.querySelector<HTMLElement>("[data-calendar-sprint-layer]");
+    expect(layer).toHaveAttribute("aria-hidden", "true");
+    expect(within(layer!).queryByRole("button")).toBeNull();
+    expect(within(cell("2026-12-08")).getByText("Sprint 1")).toBeInTheDocument();
   });
 
   it("clips a multi-week sprint to each week and labels its first visible column", () => {
@@ -256,18 +259,24 @@ describe("IssueCalendar", () => {
       { startCol: "0", spanCols: "7", startsInWeek: "false", endsInWeek: "false" },
       { startCol: "0", spanCols: "2", startsInWeek: "false", endsInWeek: "true" },
     ]);
-    expect(screen.getAllByRole("button", { name: "Sprint 2" })).toHaveLength(3);
+    expect(screen.getAllByRole("button", { name: /^Sprint 2,/ })).toHaveLength(3);
+    for (const date of ["2026-12-09", "2026-12-14", "2026-12-21"]) {
+      expect(within(cell(date)).getByRole("button", { name: /^Sprint 2,/ })).toBeInTheDocument();
+    }
   });
 
-  it("calls onOpenSprint with the clicked sprint", async () => {
+  it("calls onOpenSprint with the clicked sprint and includes its state in the name", async () => {
     const user = userEvent.setup();
     const onOpenSprint = vi.fn();
     setup({ sprints: [sprint({ id: "s1", label: "Sprint 1" })], onOpenSprint });
-    await user.click(screen.getByRole("button", { name: "Sprint 1" }));
+    const label = screen.getByRole("button", {
+      name: "Sprint 1, 2026-12-08 to 2026-12-10, Active",
+    });
+    await user.click(label);
     expect(onOpenSprint).toHaveBeenCalledWith("s1");
   });
 
-  it("keeps the background band layer out of pointer events so drag and drop still reaches days", () => {
+  it("keeps the band layer out of pointer events while a banded day still receives a drop", () => {
     const { props } = setup({
       sprints: [sprint({ id: "s1", label: "Sprint 1" })],
       onOpenSprint: vi.fn(),
@@ -275,7 +284,7 @@ describe("IssueCalendar", () => {
     const layer = document.querySelector<HTMLElement>("[data-calendar-sprint-layer]");
     expect(layer).not.toBeNull();
     expect(layer).toHaveStyle({ pointerEvents: "none" });
-    expect(screen.getByRole("button", { name: "Sprint 1" })).toHaveStyle({
+    expect(screen.getByRole("button", { name: /^Sprint 1,/ })).toHaveStyle({
       pointerEvents: "auto",
     });
     drag("a", "2026-12-22");
