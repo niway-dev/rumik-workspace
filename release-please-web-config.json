@@ -4,7 +4,7 @@
   "include-component-in-tag": true,
   "include-v-in-tag": true,
   "draft-pull-request": true,
-  "pull-request-title-pattern": "release(legacy-web): deploy apps/web v${version} (deprecated)",
+  "pull-request-title-pattern": "release(legacy-web): deploy deprecated web app v${version}",
   "pull-request-header": "Legacy apps/web release (deprecated during site migration). Verify before merging.",
   "changelog-sections": [
     { "type": "feat", "section": "Features" },
