@@ -79,6 +79,7 @@ vi.mock("@tanstack/react-query", () => ({
 // collab layer and the planner as the real socket.
 const convexClient = vi.hoisted(() => ({
   query: async (_ref: never, _args: unknown): Promise<unknown> => undefined,
+  mutation: async (_ref: never, _args: unknown): Promise<unknown> => undefined,
   connectionState: () => ({ isWebSocketConnected: true, connectionCount: 1 }),
 }));
 vi.mock("convex/react", () => ({
@@ -122,6 +123,12 @@ import { DocsScreen } from "../docs-screen";
 // The client's own methods read the hoisted test state.
 convexClient.query = async (ref: never, args: unknown) =>
   h.convexQueries[getFunctionName(ref)]?.(args);
+convexClient.mutation = async (ref: never, args: unknown) => {
+  const name = getFunctionName(ref);
+  const handler = h.mutations[name];
+  if (handler === undefined) throw new Error(`unexpected mutation ${name}`);
+  return handler(args as Record<string, unknown>);
+};
 import { toast } from "sonner";
 
 beforeAll(() => {
@@ -304,6 +311,136 @@ describe("DocsScreen: offline edits and reconnect", () => {
 
     expect(await screen.findByRole("textbox", { name: "Doc title" })).toHaveValue("Runbook");
     expect(await body()).toHaveTextContent("Saved offline");
+  });
+});
+
+describe("DocsScreen: doc draft and agent proposal review", () => {
+  it("shows the offline-conflict banner and tab, resolves the merge and publishes", async () => {
+    const store = await seeded();
+    await store.putOfflineDraft({
+      docId: "d1",
+      scopeKey: TEAM_SCOPE,
+      baseBodyRev: 3,
+      baseContent: doc("Loaded"),
+      draftContent: doc("Offline text"),
+      updatedAt: 1,
+    });
+    h.convexQueries["bodies:getBody"] = () => ({
+      rev: 4,
+      content: doc("Team text", "Their line"),
+    });
+    const user = userEvent.setup();
+    renderScreen(store);
+
+    expect(
+      await screen.findByText("Your offline edits conflict with changes from your team."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Offline conflict 1" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Review conflicts" }));
+
+    expect(await screen.findByText(/You edited this doc offline/)).toBeInTheDocument();
+    for (const keep of screen.queryAllByRole("button", { name: "Keep Theirs" })) {
+      await user.click(keep);
+    }
+    await user.click(screen.getByRole("button", { name: "Accept Merge & Publish" }));
+    await waitFor(() => expect(saveBody).toHaveBeenCalledTimes(1));
+    const saved = saveBody.mock.calls[0]![0] as { baseRev: number; content: unknown };
+    expect(saved.baseRev).toBe(4);
+    expect(JSON.stringify(saved.content)).toContain("Team text");
+    expect(JSON.stringify(saved.content)).toContain("Their line");
+    await waitFor(async () => expect(await store.getOfflineDraft("d1")).toBeNull());
+  });
+
+  const seedProposal = async (store: MemoryLocalStore) => {
+    await store.applyBatch({
+      upserts: [
+        row("changesets", "cs1", "user:m1", {
+          status: "open",
+          source: "cli",
+          name: "docs push: DOC-1",
+          updatedAt: 10,
+        }),
+        row("changesetOps", "op1", "user:m1", {
+          changesetId: "cs1",
+          seq: 1,
+          opType: "update",
+          targetKind: "doc",
+          targetId: "d1",
+          targetScopeKey: TEAM_SCOPE,
+          baseRev: 3,
+          patch: {
+            contentJson: JSON.stringify(doc("Proposed")),
+            baseContentJson: JSON.stringify(doc("Loaded")),
+          },
+        }),
+      ],
+      deletes: [],
+    });
+  };
+
+  it("reviews a pending agent proposal, publishes it and discards the changeset", async () => {
+    const store = await seeded();
+    await seedProposal(store);
+    const discard = vi.fn(async () => null);
+    h.mutations["changesets:discardChangeset"] = (args) => discard(args);
+    const user = userEvent.setup();
+    renderScreen(store);
+
+    expect(await screen.findByRole("tab", { name: "Agent proposal" })).toBeInTheDocument();
+    expect(
+      await screen.findByText("An agent proposed changes to this doc (docs push: DOC-1)."),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Review proposal" }));
+    expect(
+      await screen.findByText("No conflicts: publishing applies the merged doc"),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Accept Merge & Publish" }));
+
+    await waitFor(() => expect(saveBody).toHaveBeenCalledTimes(1));
+    expect(JSON.stringify(saveBody.mock.calls[0]![0].content)).toContain("Proposed");
+    await waitFor(() => expect(discard).toHaveBeenCalledTimes(1));
+    expect(discard).toHaveBeenCalledWith(
+      expect.objectContaining({
+        workspaceId: "w1",
+        changesetId: "cs1",
+        operationId: expect.any(String),
+      }),
+    );
+  });
+
+  it("rejects an agent proposal without saving the body", async () => {
+    const store = await seeded();
+    await seedProposal(store);
+    const discard = vi.fn(async () => null);
+    h.mutations["changesets:discardChangeset"] = (args) => discard(args);
+    const user = userEvent.setup();
+    renderScreen(store);
+
+    await user.click(await screen.findByRole("button", { name: "Review proposal" }));
+    await user.click(await screen.findByRole("button", { name: "Reject proposal" }));
+    await waitFor(() => expect(discard).toHaveBeenCalledTimes(1));
+    expect(discard).toHaveBeenCalledWith(
+      expect.objectContaining({ workspaceId: "w1", changesetId: "cs1" }),
+    );
+    expect(saveBody).not.toHaveBeenCalled();
+  });
+
+  it("shows a failed proposal open and reopens it with Try again", async () => {
+    const store = await seeded();
+    await seedProposal(store);
+    let attempts = 0;
+    h.convexQueries["bodies:getBody"] = () => {
+      attempts += 1;
+      if (attempts === 1) throw new Error("network");
+      return { rev: 3, content: doc("Loaded") };
+    };
+    const user = userEvent.setup();
+    renderScreen(store);
+
+    expect(await screen.findByText("network")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("button", { name: "Review proposal" })).toBeInTheDocument();
+    expect(attempts).toBe(2);
   });
 });
 
@@ -490,6 +627,8 @@ describe("DocsScreen: the Scope chip", () => {
     h.convexQueries["docs:getDoc"] = () => ({ ...docView("write"), scopeKey: "user:m1" });
     const user = userEvent.setup();
     renderScreen(store);
+    expect(await screen.findByText("Private draft")).toBeInTheDocument();
+    expect(screen.getByText(/Publish it from the Scope menu when ready/)).toBeInTheDocument();
     await user.click(await scopeButton("Private"));
     await user.click(await screen.findByRole("menuitemradio", { name: new RegExp(team.name) }));
     const dialog = await screen.findByRole("alertdialog");

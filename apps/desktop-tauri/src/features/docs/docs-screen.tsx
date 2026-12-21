@@ -448,6 +448,7 @@ export function DesktopDocsScreen({
           setConflictsOpen(false);
           onNavigate({ docId, tab });
         },
+        ...(doc && doc.scopeKey.startsWith("user:") ? { privateDraft: true } : {}),
         ...(location.tab === "editor" && doc
           ? {
               revision: rev ?? 0,
@@ -1226,6 +1227,14 @@ function DocEditor({
             onInlineTagClick={(tag) => onTagFilter({ tag, docId: doc.id })}
             readOnly={!canWrite}
           />
+          {isDraft ? (
+            <p {...stylex.props(styles.note)}>
+              Private draft — only you can see this doc.{" "}
+              {online
+                ? "Publish it from the Scope menu when ready."
+                : "Publishing needs a connection."}
+            </p>
+          ) : null}
           {online ? null : offlineEditable ? (
             <p {...stylex.props(styles.note)}>
               You are offline: your edits stay on this device and merge when you reconnect.
@@ -1254,6 +1263,13 @@ function DocEditor({
                   </button>
                 </>
               )}
+            </p>
+          ) : online && mergeError !== undefined ? (
+            <p role="alert" {...stylex.props(styles.note)}>
+              {mergeError}{" "}
+              <button type="button" onClick={onRetryMerge}>
+                Try again
+              </button>
             </p>
           ) : null}
           {message === null ? null : (

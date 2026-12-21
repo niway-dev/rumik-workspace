@@ -200,6 +200,13 @@ export function useOfflineMergeSession(
 
   const reconcile = useCallback(async () => {
     if (running.current) return;
+    // A failed agent proposal open retries its own load, without a draft reconcile.
+    if (!backendRef.current.hasDraft && optionsRef.current.proposal != null) {
+      setReconcileError(undefined);
+      setProposalError(undefined);
+      setPublishError(undefined);
+      return;
+    }
     running.current = true;
     const started = generation.current;
     setReconcileError(undefined);
