@@ -1,0 +1,65 @@
+import * as stylex from "@stylexjs/stylex";
+import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
+
+const styles = stylex.create({
+  group: {
+    alignItems: "center",
+    display: "inline-flex",
+    gap: "4px",
+    padding: "2px",
+    borderColor: v5.line,
+    borderRadius: "7px",
+    borderStyle: "solid",
+    borderWidth: "1px",
+  },
+  option: {
+    alignItems: "center",
+    backgroundColor: { default: "transparent", ":hover": v5.hov },
+    borderRadius: "5px",
+    borderStyle: "none",
+    color: v5.ink2,
+    cursor: "pointer",
+    display: "inline-flex",
+    fontFamily: "inherit",
+    fontSize: "12px",
+    gap: "5px",
+    height: "24px",
+    paddingInline: "8px",
+  },
+  on: { backgroundColor: v5Accent.accSoft, color: v5Accent.acc, fontWeight: 500 },
+});
+
+export type ViewVisibility = "personal" | "team";
+
+export type ViewVisibilityChoiceProps = {
+  value: ViewVisibility;
+  onChange(value: ViewVisibility): void;
+};
+
+/** Save-as-view visibility: Personal (`user:<me>`) or Shared with team (`team:<teamId>`). */
+export function ViewVisibilityChoice({ value, onChange }: ViewVisibilityChoiceProps) {
+  return (
+    <div role="radiogroup" aria-label="Visibility" {...stylex.props(styles.group)}>
+      <button
+        type="button"
+        role="radio"
+        aria-checked={value === "personal"}
+        title="Only you"
+        onClick={() => onChange("personal")}
+        {...stylex.props(styles.option, value === "personal" && styles.on)}
+      >
+        Personal
+      </button>
+      <button
+        type="button"
+        role="radio"
+        aria-checked={value === "team"}
+        title="Everyone in this team"
+        onClick={() => onChange("team")}
+        {...stylex.props(styles.option, value === "team" && styles.on)}
+      >
+        Shared with team
+      </button>
+    </div>
+  );
+}

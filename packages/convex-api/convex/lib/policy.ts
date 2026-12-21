@@ -163,6 +163,37 @@ function allowOwnNoteWrite(a: Access, row: { workspaceId: string; scopeKey: stri
 }
 
 /**
+ * A `notifications` row of the calling member: their workspace, their own `user:` scope, themselves
+ * as recipient and an issue team they can currently read. Removing a member from a team thus hides
+ * the team's old notifications from guarded `ctx.db` reads and `bootstrapScope`. The `syncPull`
+ * operation feed still delivers previously written operations of the recipient's `user:` scope;
+ * `useInbox` filters those rows out of the replica so they never show in the Inbox. An agent is
+ * always denied, whatever its `personalScope`.
+ */
+function isOwnNotificationRow(
+  a: Access,
+  row: { workspaceId: string; scopeKey: string; recipientMemberId: string; teamId: string },
+): boolean {
+  return (
+    a.actor.kind === "member" &&
+    row.workspaceId === a.workspaceId &&
+    row.scopeKey === scopeKey.user(a.member.id) &&
+    row.recipientMemberId === a.member.id &&
+    (a.isAdmin || canRead(a, scopeKey.team(row.teamId)))
+  );
+}
+
+function allowOwnNotificationWrite(
+  a: Access,
+  row: { workspaceId: string; scopeKey: string; recipientMemberId: string; teamId: string },
+): true {
+  if (a.actor.kind !== "member") {
+    throw appError("FORBIDDEN", "A member must do this", { reason: "agent" });
+  }
+  return allow(isOwnNotificationRow(a, row), "Notifications live in a team the member can read");
+}
+
+/**
  * Does the caller hold `requiredRole` on a doc? The fast path is the doc's own scope (zero reads).
  * Only a `team:` doc can be reached another way: through an active `docGrants` row for one of the
  * caller's teams (`a.teamIds` already holds an agent key's intersection).
@@ -416,6 +447,14 @@ export const policy: Policy = {
     read: (a, row) => isOwnNoteRow(a, row),
     insert: (a, row) => allowOwnNoteWrite(a, row),
     modify: (a, row) => allowOwnNoteWrite(a, row),
+  },
+  // Server-emitted notifications live in the recipient's own `user:` scope and stay readable only
+  // while that member can read the issue's team; every agent is denied.
+  notifications: {
+    mode: "rule",
+    read: (a, row) => isOwnNotificationRow(a, row),
+    insert: (a, row) => allowOwnNotificationWrite(a, row),
+    modify: (a, row) => allowOwnNotificationWrite(a, row),
   },
   bodies: { mode: "child", rootTables: ["issues", "docs"] },
   comments: { mode: "child", rootTables: ["issues", "docs"] },

@@ -83,6 +83,15 @@ export {
   useMinuteNow,
 } from "./home";
 export type { Home, HomeDoc, HomeIssue, HomeSprintCard, HomeStatusGroup } from "./home";
+export {
+  useInbox,
+  useNotificationActions,
+  type Inbox,
+  type InboxItem,
+  type NotificationActions,
+  type NotificationBucket,
+  type NotificationKind,
+} from "./inbox";
 export { pinIdOf, readPinsSnapshot, resolvePins, useHomePins } from "./home-pins";
 export type { HomePin } from "./home-pins";
 export { readHomeCountsSnapshot, useHomePanel } from "./home-panel";
@@ -102,10 +111,19 @@ export {
   useViewEvalContext,
   useViews,
 } from "./views";
-export type { CreateViewInput, SavedView, TeamViews, ViewActions, ViewEvalState } from "./views";
+export type {
+  CreateViewInput,
+  SavedView,
+  TeamViews,
+  UpdateViewInput,
+  ViewActions,
+  ViewEvalState,
+} from "./views";
 export {
   AGENT_LEASES_EMPTY,
   listGroupsOf,
+  selectionDefaultRef,
+  selectionPinRef,
   useTeamViews,
   viewCountsOf,
   viewRows,
@@ -117,6 +135,7 @@ export type {
   TeamViewsInput,
   TeamViewsState,
   ViewRows,
+  ViewVisibility,
 } from "./team-views";
 export { docRowOf, readDocsSnapshot, useDocSearch, useDocsExplorer } from "./docs";
 export type { DocHit, DocsExplorer, DocsSnapshot } from "./docs";

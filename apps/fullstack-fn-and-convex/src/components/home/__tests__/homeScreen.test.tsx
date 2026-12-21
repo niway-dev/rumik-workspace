@@ -162,7 +162,7 @@ describe("Home", () => {
     expect(screen.queryByText("Mine, assigned")).toBeNull();
   });
 
-  it("offers Search only: creating is the rail's New menu", async () => {
+  it("offers Search only: C creates an issue directly", async () => {
     const store = new MemoryLocalStore();
     await seed(store, { extra: [issue("a", 1)] });
     renderInSync(<HomeScreen slug="acme" workspaceId="w1" />, store);
@@ -222,6 +222,49 @@ describe("Home", () => {
         search: { note: expect.any(String) },
       }),
     );
+  });
+
+  it("shows unread Waiting on you and Subscribed blocks and opens the issue or Inbox", async () => {
+    const store = new MemoryLocalStore();
+    await seed(store, {
+      extra: [
+        row("notifications", "n1", "user:M", {
+          recipientMemberId: "M",
+          actorMemberId: "B",
+          kind: "assigned",
+          bucket: "waiting",
+          issueId: "issue-1",
+          teamId: "T",
+          issueKey: "RMK-7",
+          issueTitle: "Fix login",
+          createdAt: NOW - 60_000,
+          updatedAt: NOW - 60_000,
+        }),
+        row("notifications", "n2", "user:M", {
+          recipientMemberId: "M",
+          actorMemberId: "B",
+          kind: "commented",
+          bucket: "subscribed",
+          issueId: "issue-2",
+          teamId: "T",
+          issueKey: "RMK-8",
+          issueTitle: "Write docs",
+          preview: "Looks good",
+          createdAt: NOW - 120_000,
+          updatedAt: NOW - 120_000,
+        }),
+      ],
+    });
+    renderInSync(<HomeScreen slug="acme" workspaceId="w1" />, store);
+    expect(await screen.findByText("Fix login")).toBeVisible();
+    expect(screen.getByRole("region", { name: "Waiting on you" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Subscribed" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Fix login/ }));
+    expect(navigate).toHaveBeenCalledWith({
+      to: "/w/$slug/team/$teamKey/issues",
+      params: { slug: "acme", teamKey: "WEB" },
+      search: { layout: "board", peek: "RMK-7" },
+    });
   });
 });
 

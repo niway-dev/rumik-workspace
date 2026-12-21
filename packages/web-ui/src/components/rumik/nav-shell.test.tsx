@@ -64,6 +64,7 @@ describe("Rail", () => {
       .map((b) => b.getAttribute("aria-label") ?? b.textContent);
     expect(names).toEqual([
       "Home",
+      "Inbox",
       "Issues",
       "Docs",
       "Notes",
@@ -89,6 +90,7 @@ describe("Rail", () => {
       expect(current.map((b) => b.getAttribute("aria-label"))).toEqual([
         {
           home: "Home",
+          inbox: "Inbox",
           issues: "Issues",
           docs: "Docs",
           notes: "Notes",
@@ -116,6 +118,21 @@ describe("Rail", () => {
   it("renders a link when the resolver gives an href", () => {
     render(<Rail app="web" area="home" resolve={(id) => ({ href: `/w/x/${id}` })} />);
     expect(screen.getByRole("link", { name: "Issues" })).toHaveAttribute("href", "/w/x/issues");
+  });
+
+  it("puts a badge count in the tooltip and accessible name with a localized label", () => {
+    render(
+      <Rail
+        app="desktop"
+        area="home"
+        resolve={() => ({})}
+        badges={{ inbox: 3 }}
+        badgeLabel={(_, count) => `${count} sin leer`}
+      />,
+    );
+    const inbox = screen.getByRole("button", { name: "Inbox (3 sin leer)" });
+    expect(inbox).toHaveAttribute("title", "Inbox (3 sin leer)");
+    expect(screen.getByTestId("rail-inbox-badge")).toHaveTextContent("3");
   });
 
   it("takes translated labels", () => {
@@ -196,6 +213,60 @@ describe("AreaPanel", () => {
     );
     await user.click(screen.getByText("Assigned to me"));
     expect(onClick).toHaveBeenCalledWith({ kind: "filter", filter: "assigned" });
+  });
+
+  it("unpins a Home pin from its row", async () => {
+    const user = userEvent.setup();
+    const onClick = vi.fn();
+    const onUnpinPin = vi.fn();
+    render(
+      <NavShell
+        rail={{ app: "web", area: "home", resolve: () => ({}) }}
+        panel={{
+          model: buildAreaPanel({
+            area: "home",
+            app: "web",
+            teams,
+            current: null,
+            pins: [{ id: "team:t1", label: "Engineering" }],
+          }),
+          resolve: (target) => ({ onClick: () => onClick(target) }),
+          onUnpinPin,
+        }}
+      >
+        <p>Content</p>
+      </NavShell>,
+    );
+    const row = screen.getByText("Engineering").closest("[class]") as HTMLElement;
+    fireEvent.focus(row);
+    const unpin = screen.getByRole("button", { name: "Unpin Engineering" });
+    await user.click(unpin);
+    expect(onUnpinPin).toHaveBeenCalledWith("team:t1");
+    expect(onClick).not.toHaveBeenCalled();
+  });
+
+  it("shows an unpin failure next to the pin", async () => {
+    const user = userEvent.setup();
+    render(
+      <NavShell
+        rail={{ app: "web", area: "home", resolve: () => ({}) }}
+        panel={{
+          model: buildAreaPanel({
+            area: "home",
+            app: "web",
+            teams,
+            current: null,
+            pins: [{ id: "team:t1", label: "Engineering" }],
+          }),
+          resolve: () => ({}),
+          onUnpinPin: () => Promise.reject(new Error("Could not save the pin.")),
+        }}
+      >
+        <p>Content</p>
+      </NavShell>,
+    );
+    await user.click(screen.getByRole("button", { name: "Unpin Engineering" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not save the pin.");
   });
 
   it("is as wide as the one stored preference", () => {

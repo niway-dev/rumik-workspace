@@ -11,6 +11,7 @@ import {
   EmptyBlock,
   HomeBlock,
   NoteRow,
+  NotificationRow,
   Panel,
   QuickNoteCard,
   SkeletonBlock,
@@ -21,6 +22,7 @@ import {
   type HomeViewGroup,
   type HomeViewIssue,
   type HomeViewNote,
+  type HomeViewNotification,
   type HomeViewSprint,
 } from "./home-blocks";
 import { PageHeader } from "./page-header";
@@ -78,8 +80,8 @@ const styles = stylex.create({
   },
 });
 
-/** The shortcut caps the screen shows, such as `["C"]` (the New menu) or `["⌘", "K"]`. */
-export type HomeActionKeys = { newMenu: string[]; search: string[] };
+/** The shortcut caps the screen shows, such as `["C"]` (create issue) or `["⌘", "K"]`. */
+export type HomeActionKeys = { createIssue: string[]; search: string[] };
 
 /**
  * A link beside a block title or inside an empty state. The app draws it, because only the app
@@ -96,6 +98,7 @@ export type HomeLinkSlot = (look: {
 export type HomeLinks = {
   myDay?: HomeLinkSlot;
   docs?: HomeLinkSlot;
+  inbox?: HomeLinkSlot;
 };
 
 /** What Home's list shows: the panel's filters, plus the default list of running sprints. */
@@ -108,11 +111,16 @@ export type HomeCopy = HomeBlockCopy & {
   search: string;
   /** The title of the list for each filter. */
   listTitle: Record<HomeListFilter, string>;
-  /** The empty state of the list for each filter. `{key}` marks where the New menu key cap goes. */
+  /** The empty state of the list for each filter. `{key}` marks where the create-issue key cap goes. */
   listEmpty: Record<HomeListFilter, string>;
   privateTitle: string;
   /** Empty private block. */
   privateEmpty: string;
+  waitingTitle: string;
+  waitingEmpty: string;
+  subscribedTitle: string;
+  subscribedEmpty: string;
+  inbox: string;
   sprintTitle: string;
   myDay: string;
   docs: string;
@@ -148,6 +156,10 @@ export type HomeViewProps<
   drafts: D[];
   /** The viewer's private notes; absent when the app has no notes surface. */
   notes?: HomeViewNote[];
+  /** Unread Inbox notifications waiting on the viewer. */
+  waitingOnYou?: readonly HomeViewNotification[];
+  /** Unread Inbox notifications of issues the viewer follows. */
+  subscribed?: readonly HomeViewNotification[];
   /** One card per team with a running sprint. */
   sprints: HomeViewSprint[];
   copy: HomeCopy;
@@ -161,6 +173,8 @@ export type HomeViewProps<
   onOpenSprint: (teamKey: string) => void;
   /** Opens a note; with `notes` it makes the private block list them. */
   onOpenNote?: (note: HomeViewNote) => void;
+  /** Opens the issue named by an Inbox notification on Home. */
+  onOpenNotification?: (item: HomeViewNotification) => void;
   /** The quick-note card; absent when the app has no notes surface. */
   onNewNote?: () => void;
   /** Shown between the quick actions and the blocks: the Getting started card, when there is one. */
@@ -195,6 +209,9 @@ export function HomeView<I extends HomeViewIssue, D extends HomeViewDoc>(
     return slot({ className: look.className, style: look.style, children: label });
   };
   const privateCount = props.drafts.length + (notes?.length ?? 0);
+  const waitingOnYou = props.waitingOnYou ?? [];
+  const subscribed = props.subscribed ?? [];
+  const openNotification = props.onOpenNotification ?? (() => undefined);
 
   return (
     <>
@@ -239,7 +256,7 @@ export function HomeView<I extends HomeViewIssue, D extends HomeViewDoc>(
               >
                 {props.issues.length === 0 ? (
                   <EmptyBlock icon={<CircleDot size={14} />}>
-                    {withKey(copy.listEmpty[props.filter], props.keys.newMenu)}
+                    {withKey(copy.listEmpty[props.filter], props.keys.createIssue)}
                   </EmptyBlock>
                 ) : (
                   <Panel>
@@ -298,6 +315,68 @@ export function HomeView<I extends HomeViewIssue, D extends HomeViewDoc>(
                         formatAgo={props.formatAgo}
                         untitled={copy.untitledNote}
                         onOpen={() => props.onOpenNote?.(note)}
+                      />
+                    ))}
+                  </Panel>
+                )}
+              </HomeBlock>
+            )}
+
+            {loading ? (
+              <SkeletonBlock
+                title={copy.waitingTitle}
+                rows={2}
+                label={copy.loading(copy.waitingTitle)}
+              />
+            ) : (
+              <HomeBlock
+                title={copy.waitingTitle}
+                count={waitingOnYou.length}
+                aside={link(links?.inbox, copy.inbox)}
+              >
+                {waitingOnYou.length === 0 ? (
+                  <EmptyBlock icon={<CircleDot size={14} />}>{copy.waitingEmpty}</EmptyBlock>
+                ) : (
+                  <Panel>
+                    {waitingOnYou.map((item) => (
+                      <NotificationRow
+                        key={item.id}
+                        item={item}
+                        nowMs={props.nowMs}
+                        formatAgo={props.formatAgo}
+                        copy={copy}
+                        onOpen={() => openNotification(item)}
+                      />
+                    ))}
+                  </Panel>
+                )}
+              </HomeBlock>
+            )}
+
+            {loading ? (
+              <SkeletonBlock
+                title={copy.subscribedTitle}
+                rows={2}
+                label={copy.loading(copy.subscribedTitle)}
+              />
+            ) : (
+              <HomeBlock
+                title={copy.subscribedTitle}
+                count={subscribed.length}
+                aside={link(links?.inbox, copy.inbox)}
+              >
+                {subscribed.length === 0 ? (
+                  <EmptyBlock icon={<CircleDot size={14} />}>{copy.subscribedEmpty}</EmptyBlock>
+                ) : (
+                  <Panel>
+                    {subscribed.map((item) => (
+                      <NotificationRow
+                        key={item.id}
+                        item={item}
+                        nowMs={props.nowMs}
+                        formatAgo={props.formatAgo}
+                        copy={copy}
+                        onOpen={() => openNotification(item)}
                       />
                     ))}
                   </Panel>

@@ -27,8 +27,8 @@ const onDesktop = (binding: Binding, extra: Partial<BindingRow> = {}): BindingRo
  * the tests read this one table; the screens still own what a key does.
  *
  * The order is the order of the command menu's list. Changing a key is a change here, never in a
- * screen. The navigation work added the `G` area chords and the New menu key (see
- * `docs/features/web-ui-and-tokens.md`).
+ * screen. The navigation work added the `G` area chords, the direct create-issue key and the New
+ * menu key (see `docs/features/web-ui-and-tokens.md`).
  *
  * Out of the table on purpose: the OS-global quick-note shortcuts (`src-tauri/src/shortcuts.rs`)
  * are owned by notes and registered with the operating system, not with a page.
@@ -42,8 +42,18 @@ export const SHORTCUTS = defineShortcuts([
     rows: [everywhere(key("k", MOD))],
   },
   {
-    // The rail's New button. A deliberate replacement: the web `C` and the desktop `⌘N` used to
-    // create an issue (the web `C` a doc or a note on those screens); the desktop `C` is gone.
+    // Linear-style direct capture. `G C` is a sequence starting on `G`, so this bare `C` does not
+    // clash with it; the area-chord matcher claims the second key first on both apps.
+    id: "create-issue",
+    label: "Create issue",
+    menu: ["web", "desktop"],
+    lesson: "Create a new issue",
+    rows: [everywhere(key("c"))],
+  },
+  {
+    // The rail's New button. The desktop keeps `⌘N`; the web uses bare `N` because browsers take
+    // `⌘/Ctrl+N` for a new window, and the registry treats Shift on a bare key as the same capital
+    // letter (so `Shift+C` cannot coexist with create-issue's `C`).
     id: "new-menu",
     label: "New menu",
     labels: {
@@ -52,7 +62,7 @@ export const SHORTCUTS = defineShortcuts([
     },
     menu: ["web", "desktop"],
     lesson: "Open the New menu",
-    rows: [{ apps: WEB, binding: key("c") }, onDesktop(key("n", MOD))],
+    rows: [{ apps: WEB, binding: key("n") }, onDesktop(key("n", MOD))],
   },
   {
     id: "search-issues",
@@ -67,6 +77,12 @@ export const SHORTCUTS = defineShortcuts([
     label: "Go to Home",
     menu: ["web", "desktop"],
     rows: [everywhere(chord("g", "h"))],
+  },
+  {
+    id: "go-inbox",
+    label: "Go to Inbox",
+    menu: ["web", "desktop"],
+    rows: [everywhere(chord("g", "b"))],
   },
   {
     id: "go-issues",

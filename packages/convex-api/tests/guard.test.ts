@@ -1101,6 +1101,7 @@ describe("wrappers at runtime", () => {
         "docIdUsed",
         "docRoot",
         "githubInstallationBindings",
+        "insertNotification",
         "issueScope",
         "noteIdUsed",
         "ownedWorkspaceCount",

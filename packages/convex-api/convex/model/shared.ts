@@ -36,8 +36,33 @@ export type WriteCtx = {
     clearUnreadableSpecDocLinks: (docId: string) => Promise<number>;
     revokeAgentKeysOfMember: (memberId: string) => Promise<number>;
     sprintHasIssues: (sprintId: string) => Promise<boolean>;
+    insertNotification: (row: Omit<Doc<"notifications">, "_id" | "_creationTime">) => Promise<void>;
   };
 };
+
+/**
+ * The same access seen as its member (the delegating member for an agent). Internal server
+ * helpers that refuse a raw agent (the notification emitter) receive this view, while `ctx.sys`
+ * still stamps the real actor on the operation it writes.
+ */
+export function asMemberAccess(access: Access): Access {
+  return access.actor.kind === "member"
+    ? access
+    : { ...access, actor: { kind: "member", id: access.member.id } };
+}
+
+/** The actor fields of a notification: the acting member, plus the agent's name for an agent call. */
+export function notificationActor(access: Access): {
+  actorMemberId: string;
+  actorAgentName?: string;
+} {
+  return {
+    actorMemberId: access.member.id,
+    ...(access.actor.kind === "agent"
+      ? { actorAgentName: access.agentKey?.agentName ?? access.actor.id }
+      : {}),
+  };
+}
 
 /** `operationId` and every client-minted id must be a UUIDv7. */
 export function requireLogicalId(value: string, field: string): void {

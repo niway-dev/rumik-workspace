@@ -805,14 +805,17 @@ function WorkForm({ draft, set, created, siteUrl }: StepFormProps) {
 }
 
 const BEATS = [
-  ["Edit anything", "Your change lands in a private draft. The card turns dashed amber."],
+  [
+    "Turn on My drafts — or let an agent propose",
+    "Normal edits are live. Flip on My drafts to stage privately; agent proposals always wait here.",
+  ],
   ["Review the diff", "See exactly what changes, and whether live moved meanwhile."],
   ["Publish when ready", "One click and the team sees it. Until then, nobody does."],
 ] as const;
 
 const BEAT_OF = { live: 0, draft: 1, review: 2, published: 3 } as const;
 const DRAFT_ACTION = {
-  live: "Edit the card",
+  live: "Turn on My drafts",
   draft: "Review the change",
   review: "Publish 1 change",
   published: "Try it again",

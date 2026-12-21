@@ -284,6 +284,7 @@ export function DocsScreen({ slug, workspaceId, teamKey, teamId, search }: Props
           setConflictsOpen(false);
           void goDocs({ doc: search.doc, tab });
         },
+        ...(doc && doc.scopeKey.startsWith("user:") ? { privateDraft: true } : {}),
         ...(search.tab === "editor" && doc
           ? {
               revision: rev ?? 0,
@@ -372,6 +373,7 @@ export function DocsScreen({ slug, workspaceId, teamKey, teamId, search }: Props
           handleRef={editorHandle}
           mergePending={merge.hasDraft && online}
           mergeError={merge.publishError ?? merge.reconcileError}
+          mergeErrorRetryable={merge.canRetry}
           onRetryMerge={() => void merge.reconcile()}
           review={review}
           onOpenConflicts={() => setConflictsOpen(true)}
@@ -617,6 +619,7 @@ function DocEditor({
   handleRef,
   mergePending,
   mergeError,
+  mergeErrorRetryable,
   onRetryMerge,
   review,
   onOpenConflicts,
@@ -647,6 +650,8 @@ function DocEditor({
   mergePending: boolean;
   /** Why the merge is not moving, when it is not. */
   mergeError: string | undefined;
+  /** Whether `mergeError` has a retry path (proposal open/merge yes, failed discard no). */
+  mergeErrorRetryable: boolean;
   onRetryMerge(): void;
   review: MergeReviewCopy | null;
   onOpenConflicts(): void;
@@ -981,6 +986,14 @@ function DocEditor({
             onInlineTagClick={(tag) => onTagFilter({ tag, docId: doc.id })}
             readOnly={!canWrite}
           />
+          {isDraft ? (
+            <p {...stylex.props(styles.note)}>
+              Private draft — only you can see this doc.{" "}
+              {online
+                ? "Publish it from the Scope menu when ready."
+                : "Publishing needs a connection."}
+            </p>
+          ) : null}
           {online ? null : offlineEditable ? (
             <p {...stylex.props(styles.note)}>
               You are offline: your edits stay on this device and merge when you reconnect.
@@ -1009,6 +1022,18 @@ function DocEditor({
                   </button>
                 </>
               )}
+            </p>
+          ) : online && mergeError !== undefined ? (
+            <p role="alert" {...stylex.props(styles.note)}>
+              {mergeError}
+              {mergeErrorRetryable ? (
+                <>
+                  {" "}
+                  <button type="button" onClick={onRetryMerge}>
+                    Try again
+                  </button>
+                </>
+              ) : null}
             </p>
           ) : null}
           {peers.length > 1 || (collab.presence?.sessions ?? 0) > 1 ? (

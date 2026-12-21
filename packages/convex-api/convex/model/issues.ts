@@ -21,7 +21,16 @@ import { validateDate, validateDateOrder } from "./validation";
 import { requireTrialIssueQuota } from "../lib/trialQuotas";
 import { claimAttachments } from "./attachments";
 import { commitBody, parseDescriptionJson } from "./children";
-import { findReplay, requireLogicalId, stripSystem, type ReadCtx, type WriteCtx } from "./shared";
+import { emitNotification } from "./notifications";
+import {
+  asMemberAccess,
+  findReplay,
+  notificationActor,
+  requireLogicalId,
+  stripSystem,
+  type ReadCtx,
+  type WriteCtx,
+} from "./shared";
 
 type Issue = Doc<"issues">;
 export type OperationMeta = {
@@ -426,10 +435,23 @@ export async function applyIssueCreate(
       envelope: { source: meta.source, onBehalfOf: meta.onBehalfOf },
     });
   }
+  const key = formatIssueKey(workspace.issuePrefix, number);
+  if (input.assigneeMemberId !== undefined) {
+    await emitNotification(ctx, asMemberAccess(access), {
+      recipientMemberId: input.assigneeMemberId,
+      ...notificationActor(access),
+      kind: "assigned",
+      bucket: "waiting",
+      issueId: input.issueId,
+      teamId: team.id,
+      issueKey: key,
+      issueTitle: title,
+    });
+  }
   return {
     issueId: input.issueId,
     number,
-    key: formatIssueKey(workspace.issuePrefix, number),
+    key,
     rev: 1,
   };
 }
@@ -606,6 +628,49 @@ export async function applyIssueUpdate(
     entityId: issue.id,
     patch: opPatch,
   });
+
+  const newAssignee =
+    "assigneeMemberId" in set && typeof set.assigneeMemberId === "string"
+      ? set.assigneeMemberId
+      : null;
+  const statusChanged = "statusId" in set;
+  const statusRecipients = new Set<string>();
+  if (statusChanged) {
+    const assignee = "assigneeMemberId" in set ? newAssignee : (issue.assigneeMemberId ?? null);
+    if (assignee !== null) statusRecipients.add(assignee);
+    const creator = issue.createdBy.kind === "member" ? issue.createdBy.id : null;
+    if (creator !== null) statusRecipients.add(creator);
+    statusRecipients.delete(access.member.id);
+  }
+  if (newAssignee !== null || statusRecipients.size > 0) {
+    const workspace = await workspaceOf(ctx, access);
+    const key = formatIssueKey(workspace.issuePrefix, issue.number);
+    const title = typeof set.title === "string" ? set.title : issue.title;
+    if (newAssignee !== null) {
+      await emitNotification(ctx, asMemberAccess(access), {
+        recipientMemberId: newAssignee,
+        ...notificationActor(access),
+        kind: "assigned",
+        bucket: "waiting",
+        issueId: issue.id,
+        teamId: issue.teamId,
+        issueKey: key,
+        issueTitle: title,
+      });
+    }
+    for (const recipient of statusRecipients) {
+      await emitNotification(ctx, asMemberAccess(access), {
+        recipientMemberId: recipient,
+        ...notificationActor(access),
+        kind: "status_changed",
+        bucket: "subscribed",
+        issueId: issue.id,
+        teamId: issue.teamId,
+        issueKey: key,
+        issueTitle: title,
+      });
+    }
+  }
   return { rev };
 }
 

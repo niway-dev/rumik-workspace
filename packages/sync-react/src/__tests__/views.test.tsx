@@ -252,6 +252,133 @@ describe("useViewActions", () => {
     });
     expect(writes).toHaveLength(1);
   });
+
+  it("creates a shared team view in the team scope with the team in its filters", async () => {
+    const { wrapper, seedStore, writes, store } = harness();
+    await seedStore();
+    const { result } = renderHook(() => useViewActions(), { wrapper });
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    let id = "";
+    await act(async () => {
+      id = await result.current.createView({
+        name: "Team urgent",
+        teamId: "T",
+        filters: { v: 1, priority: [1] },
+        display: { layout: "list", groupBy: "priority", orderBy: "manual" },
+      });
+    });
+    expect(writes[0]).toMatchObject({ fn: "views:createView", scopeKey: "team:T" });
+    expect(writes[0]?.args).toMatchObject({
+      scopeKey: "team:T",
+      filters: { v: 1, teams: ["T"], priority: [1] },
+    });
+    expect(await store.getRow("views", id)).toMatchObject({
+      scopeKey: "team:T",
+      data: { teamId: "T", filters: { v: 1, teams: ["T"], priority: [1] } },
+    });
+  });
+
+  it("refuses to share a view with a team the member cannot write", async () => {
+    const { wrapper, seedStore, writes } = harness({ scopes: ["ws", "user:M"] });
+    await seedStore();
+    const { result } = renderHook(() => useViewActions(), { wrapper });
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    await expect(
+      result.current.createView({
+        name: "Team urgent",
+        teamId: "T",
+        filters: { v: 1, teams: ["T"] },
+        display: DISPLAY as never,
+      }),
+    ).rejects.toThrow(/team you can edit/);
+    expect(writes).toHaveLength(0);
+  });
+
+  it("updates display settings and filters through views:updateView with an optimistic row", async () => {
+    const { wrapper, seedStore, writes, store } = harness({
+      views: [{ id: "mine", scopeKey: "user:M" }],
+    });
+    await seedStore();
+    const { result } = renderHook(() => useViewActions(), { wrapper });
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    const display = { layout: "board", groupBy: "status", orderBy: "priority" } as const;
+    await act(async () => {
+      await result.current.updateView("mine", {
+        display,
+        filters: { v: 1, teams: ["T"], priority: [2] },
+      });
+    });
+    expect(writes[0]).toMatchObject({ fn: "views:updateView", scopeKey: "user:M" });
+    expect(writes[0]?.args).toMatchObject({ viewId: "mine", display });
+    expect((await store.getRow("views", "mine"))?.data).toMatchObject({
+      display,
+      filters: { v: 1, teams: ["T"], priority: [2] },
+    });
+  });
+
+  it("moves a view to a team scope with an optimistic scope update and back to personal", async () => {
+    const { wrapper, seedStore, writes, store } = harness({
+      views: [
+        {
+          id: "mine",
+          scopeKey: "user:M",
+          data: {
+            createdBy: { kind: "member", id: "M" },
+            filters: { v: 1, priority: [1] },
+          },
+        },
+        {
+          id: "shared",
+          scopeKey: "team:T",
+          data: {
+            teamId: "T",
+            createdBy: { kind: "member", id: "M" },
+            filters: { v: 1, teams: ["T"] },
+          },
+        },
+      ],
+    });
+    await seedStore();
+    const { result } = renderHook(() => useViewActions(), { wrapper });
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    await act(async () => {
+      await result.current.moveView("mine", "team:T");
+    });
+    // The seed view had no `teams` filter: it is normalized before the move so the server accepts it.
+    expect(writes.map((write) => write.fn)).toEqual(["views:updateView", "views:moveView"]);
+    expect(writes[1]).toMatchObject({ fn: "views:moveView", scopeKey: "team:T" });
+    expect(writes[1]?.args).toMatchObject({ viewId: "mine", toScopeKey: "team:T" });
+    expect(await store.getRow("views", "mine")).toMatchObject({
+      scopeKey: "team:T",
+      data: { teamId: "T", filters: { v: 1, teams: ["T"] } },
+    });
+
+    const before = writes.length;
+    await act(async () => {
+      await result.current.moveView("shared", "user:M");
+    });
+    expect(writes.slice(before).map((write) => write.fn)).toEqual(["views:moveView"]);
+    const moved = await store.getRow("views", "shared");
+    expect(moved?.scopeKey).toBe("user:M");
+    expect(moved?.data).not.toHaveProperty("teamId");
+  });
+
+  it("refuses to move a view the member did not create", async () => {
+    const { wrapper, seedStore, writes } = harness({
+      views: [
+        {
+          id: "other",
+          scopeKey: "team:T",
+          data: { teamId: "T", createdBy: { kind: "member", id: "O" } },
+        },
+      ],
+    });
+    await seedStore();
+    const { result } = renderHook(() => useViewActions(), { wrapper });
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    await expect(result.current.moveView("other", "user:M")).rejects.toThrow(/creator/);
+    expect(writes).toHaveLength(0);
+  });
 });
 
 describe("useViewEvalContext", () => {

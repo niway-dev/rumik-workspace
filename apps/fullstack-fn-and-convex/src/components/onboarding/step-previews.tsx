@@ -1,6 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
 import { useState, type ReactNode } from "react";
-import { Button, StoneProgress } from "@rumik/web-ui";
+import { Button, DraftsToggle, StoneProgress } from "@rumik/web-ui";
 import { motion } from "@rumik/tokens/motion.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 
@@ -16,7 +16,13 @@ import {
   type StepId,
   type StepRecords,
 } from "./flow-model";
-import { hasEmail, markOf, type CreatedWorkspace, type FlowDraft } from "./flow-state";
+import {
+  hasEmail,
+  markOf,
+  type CreatedWorkspace,
+  type DraftStage,
+  type FlowDraft,
+} from "./flow-state";
 import { ICONS, Icon, Keys, ui } from "./flow-ui";
 
 const reduced = motion.reducedMotion;
@@ -247,6 +253,17 @@ const s = stylex.create({
     padding: "14px",
   },
   board2: { gap: "12px", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", padding: "16px" },
+  draftBar: {
+    alignItems: "center",
+    borderBottomColor: v5.line,
+    borderBottomStyle: "solid",
+    borderBottomWidth: "1px",
+    display: "flex",
+    flexWrap: "wrap",
+    gap: "8px 12px",
+    paddingBlock: "8px",
+    paddingInline: "16px",
+  },
   col: { display: "flex", flexDirection: "column", gap: "8px", minWidth: 0 },
   colHead: {
     alignItems: "center",
@@ -652,7 +669,7 @@ export type StepPreviewProps = {
   created: CreatedWorkspace | null;
   records: StepRecords;
   host: string;
-  onDraftAction: (to?: "live") => void;
+  onDraftAction: (to?: DraftStage) => void;
   replayKey: number;
   onReplay: () => void;
 };
@@ -663,7 +680,7 @@ const NOTES: Partial<Record<StepId, string>> = {
   invite: "Invitations are hashed at rest. A link works once, for the email it names.",
   work: "Imported issues keep their history, comments and estimates.",
   drafts:
-    "Teammates see the change only after you publish. Conflicts open in a 3-way merge, offline too.",
+    "Normal edits are live. Drafts stay private until you publish; offline doc edits merge three ways on reconnect.",
   agents: "Keys are hashed at rest, rate limited, and revocable from Settings → Agents.",
   docs: "Docs are stored as structured content and read as Markdown by people and agents.",
   github: "The App is read-only: Rumik never writes to your repositories.",
@@ -1211,6 +1228,7 @@ function WorkPane({ draft, created }: StepPreviewProps) {
 function DraftPane({ draft, created, onDraftAction }: StepPreviewProps) {
   const prefix = prefixOf(draft);
   const stage = draft.draftStage;
+  const drafting = stage === "draft" || stage === "review";
   const value = stage === "live" ? "15 s" : "30 s";
   const team = firstTeam(draft, created);
   const [focused, setFocused] = useState(false);
@@ -1228,6 +1246,18 @@ function DraftPane({ draft, created, onDraftAction }: StepPreviewProps) {
         }
       />
       <div {...stylex.props(s.body)} style={{ height: "auto", flexGrow: 1 }}>
+        <div {...stylex.props(s.draftBar)}>
+          <DraftsToggle
+            checked={drafting}
+            tabIndex={-1}
+            onChange={(on) => onDraftAction(on ? "draft" : "live")}
+          />
+          <span {...stylex.props(ui.cap)}>
+            {drafting ? "On · changes stay private until you publish" : "Off · edits go live"}
+          </span>
+          <span aria-hidden="true" {...stylex.props(s.grow)} />
+          <span {...stylex.props(ui.chip, s.smallChip)}>Agent proposals always draft</span>
+        </div>
         <div {...stylex.props(s.board, s.board2)}>
           <div {...stylex.props(s.col)}>
             <span {...stylex.props(s.colHead)}>
@@ -1246,13 +1276,11 @@ function DraftPane({ draft, created, onDraftAction }: StepPreviewProps) {
               onMouseLeave={() => setFocused(false)}
               {...stylex.props(
                 s.card,
-                (stage === "draft" || stage === "review") && s.cardDraft,
+                drafting && s.cardDraft,
                 focused && stage === "live" && s.cardFocus,
               )}
             >
-              {(stage === "draft" || stage === "review") && (
-                <span {...stylex.props(s.badge, s.badgeFloat)}>Draft</span>
-              )}
+              {drafting && <span {...stylex.props(s.badge, s.badgeFloat)}>Draft</span>}
               <span {...stylex.props(s.cardTop)}>
                 <span {...stylex.props(s.id)}>{prefix}-19</span>
                 <span {...stylex.props(s.grow)} />
