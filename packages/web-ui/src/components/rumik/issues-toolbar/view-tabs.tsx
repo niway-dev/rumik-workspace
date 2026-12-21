@@ -4,6 +4,8 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 
 const FADE = "24px";
+/** The tab's own horizontal padding: a box crossing the edge by less than this shows no clipped text. */
+const EDGE_SLOP = 10;
 
 const styles = stylex.create({
   row: {
@@ -14,7 +16,7 @@ const styles = stylex.create({
     minWidth: 0,
   },
   // The tabs scroll inside their own track while `+` stays pinned beside it; the fade mask is
-  // applied inline only while the track overflows in that direction.
+  // applied inline only while a tab is clipped at that edge.
   track: {
     alignItems: "center",
     display: "flex",
@@ -108,12 +110,30 @@ export function ViewTabs({
   const hasAdd = onAdd !== undefined;
 
   useLayoutEffect(() => {
+    const selected = trackRef.current?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (
+      selected !== null &&
+      selected !== undefined &&
+      typeof selected.scrollIntoView === "function"
+    )
+      selected.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [selectedId]);
+
+  useLayoutEffect(() => {
     const track = trackRef.current;
     if (track === null) return;
     const update = () => {
-      const max = track.scrollWidth - track.clientWidth;
-      const left = track.scrollLeft > 1;
-      const right = max > 1 && track.scrollLeft < max - 1;
+      const frame = track.getBoundingClientRect();
+      let left = false;
+      let right = false;
+      for (const child of track.children) {
+        if (!(child instanceof HTMLElement)) continue;
+        const rect = child.getBoundingClientRect();
+        if (rect.width === 0) continue;
+        // Fade only an edge that actually cuts a tab's content, not its own padding.
+        if (rect.left < frame.left - EDGE_SLOP && rect.right > frame.left + 1) left = true;
+        if (rect.right > frame.right + EDGE_SLOP && rect.left < frame.right - 1) right = true;
+      }
       setEdges((now) => (now.left === left && now.right === right ? now : { left, right }));
     };
     update();
@@ -131,16 +151,6 @@ export function ViewTabs({
     };
     // The key covers the tab labels, saved views and counts that change the track's content width.
   }, [contentKey, hasAdd, selectedId]);
-
-  useLayoutEffect(() => {
-    const selected = trackRef.current?.querySelector<HTMLElement>('[aria-pressed="true"]');
-    if (
-      selected !== null &&
-      selected !== undefined &&
-      typeof selected.scrollIntoView === "function"
-    )
-      selected.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [selectedId]);
 
   const tab = (id: string, label: string, scope: "personal" | "team", kind: "preset" | "saved") => {
     const selected = id === selectedId;
