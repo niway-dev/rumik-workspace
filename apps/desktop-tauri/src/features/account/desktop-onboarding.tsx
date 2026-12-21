@@ -1,5 +1,6 @@
-import { useMutation, useQuery } from "convex/react";
-import { useState, type Dispatch, type SetStateAction } from "react";
+import { useMutation, useQueries, useQuery, type RequestForQueries } from "convex/react";
+import { useMemo, useState, type Dispatch, type SetStateAction } from "react";
+import type { FunctionReturnType } from "convex/server";
 import { OnboardingFlowView, type StepId } from "@rumik/web-ui";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { errorData, errorMessage } from "@rumik/convex-api/convex/lib/errors";
@@ -89,6 +90,18 @@ export function DesktopOnboarding({
     api.teams.listTeams,
     resumeId === undefined ? "skip" : { workspaceId: resumeId },
   );
+  // Best effort: a server older than this app may lack the query. `useQueries` returns the error
+  // instead of throwing it, and the GitHub step then keeps its plain Integrations link.
+  const githubQueries = useMemo(() => {
+    const queries: RequestForQueries = {};
+    if (step === "github" && resumeId !== undefined) {
+      queries.setup = { query: api.github.getSetupStatus, args: { workspaceId: resumeId } };
+    }
+    return queries;
+  }, [step, resumeId]);
+  const githubAnswer: FunctionReturnType<typeof api.github.getSetupStatus> | Error | undefined =
+    useQueries(githubQueries).setup;
+  const githubSetup = githubAnswer instanceof Error ? undefined : githubAnswer;
 
   return (
     <>
@@ -113,6 +126,7 @@ export function DesktopOnboarding({
         inviteOrigin={web}
         resumeWorkspace={resumed}
         teams={teams}
+        githubSetup={githubSetup}
         actions={{
           createWorkspace: (input) => createWorkspaceMutation(input),
           createTeam: (input) => createTeamMutation(input),

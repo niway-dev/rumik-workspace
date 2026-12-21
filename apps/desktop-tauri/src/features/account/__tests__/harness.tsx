@@ -104,7 +104,12 @@ export function createFakeConvex(
           if (callback) updateListeners.get(name)?.delete(callback);
         };
       },
-      localQueryResult: () => state.results.get(getFunctionName(ref)),
+      localQueryResult: () => {
+        const result = state.results.get(getFunctionName(ref));
+        // The real client throws a failed query's error here.
+        if (result instanceof Error) throw result;
+        return result;
+      },
       localQueryLogs: () => undefined,
       journal: () => undefined,
     })) as never,
