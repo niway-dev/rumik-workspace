@@ -13,6 +13,7 @@ paths:
   - packages/web-ui/src/components/rumik/comment-markdown.tsx
   - packages/web-ui/src/components/rumik/comment-suggest.ts
   - apps/desktop-tauri/src/features/issues/comments-section.tsx
+  - apps/desktop-tauri/src/features/issues/team-issues-screen.tsx
   - packages/infra-sync/src/changeset-rows.ts
   - apps/fullstack-fn-and-convex/src/hooks/use-draft.ts
   - packages/convex-api/convex/model/issues.ts
