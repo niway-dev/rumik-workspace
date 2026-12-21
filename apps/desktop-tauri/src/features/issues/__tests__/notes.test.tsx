@@ -202,7 +202,7 @@ describe("Notes on the desktop (Layer 1)", () => {
     expect(start).not.toHaveBeenCalled();
   });
 
-  it("with dictation on, the empty canvas Record a meeting creates a note and asks dictation to start in it", async () => {
+  it("with dictation on, the empty canvas Record a meeting creates a note and runs the record path (the replica has no profile key, so it ends in the workspace-not-open error)", async () => {
     const user = userEvent.setup();
     const start = vi.spyOn(commands, "dictationStart").mockResolvedValue(null);
     vi.spyOn(commands, "dictationGetSettings").mockResolvedValue(
@@ -218,8 +218,6 @@ describe("Notes on the desktop (Layer 1)", () => {
         expect.objectContaining({ fn: "notes:createNote" }),
       ),
     );
-    // The test replica has no profile key, so the controller refuses before the Rust call: that
-    // error shows the record path ran (dictation was asked to start into the new note).
     expect(
       await screen.findByText(/Dictation could not run: The workspace is not open yet/),
     ).toBeVisible();

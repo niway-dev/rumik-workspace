@@ -291,9 +291,7 @@ export function DesktopNotesScreen({
   );
   useCommandHandler("new-note", () => void create());
   useCommandHandler("record-note", () => void create(true));
-  // The empty canvas's Record a meeting goes through the same guarded path as the New menu: it
-  // stops a running session, ignores a press while one opens or finishes, and with dictation off
-  // opens a plain note and says so instead of asking the Rust side to start.
+  // Why the canvas shares the New menu's record path: docs/features/notes.md.
   const recordFromCanvas = useRecordAction({
     openNewNote: () => void create(),
     recordNewNote: () => void create(true),
