@@ -19,6 +19,7 @@
  */
 import { join } from "node:path";
 
+import { sanitizeLogoUrl } from "../packages/domain/src/deployment";
 import { spawnRunner, type Runner } from "./infisical";
 
 export const CONVEX_PACKAGE = "packages/convex-api";
@@ -51,6 +52,10 @@ export const R2_VARIABLES = [
 const SUPPORTED_ATTACHMENT_STORES = ["convex", "r2"] as const;
 /** Must match `MIN_OPS_SECRET_LENGTH` in `packages/convex-api/convex/lib/opsRoutes.ts`. */
 export const MIN_OPS_API_SECRET_LENGTH = 32;
+/** Must match `MAX_NAME_LENGTH` in `packages/convex-api/convex/lib/wellKnownRoutes.ts`. */
+const MAX_INSTANCE_NAME_LENGTH = 80;
+// oxlint-disable-next-line no-control-regex
+const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/;
 
 export type ProdSyncOptions = {
   convex: Runner;
@@ -213,6 +218,9 @@ export function buildProdEnvPlan(env: Record<string, string | undefined>): PlanR
   const signup = planSignupGate(env, desired, notices);
   if (signup !== null) return { error: signup };
 
+  const identity = planInstanceIdentity(env, desired, notices);
+  if (identity !== null) return { error: identity };
+
   const github = planGitHubVariables(env, desired, notices);
   if (github !== null) return { error: github };
 
@@ -303,6 +311,74 @@ function planSignupGate(
       );
     }
   }
+  return null;
+}
+
+/**
+ * Adds the optional deployment identity variables to `desired`; returns an error message, or
+ * `null`. Each value is validated fail-closed before anything is written, and an unset variable is
+ * never written so removing it from GitHub keeps the deployment's existing value (the
+ * `SIGNUP_INVITE_ONLY` pattern). A logo URL is a relative path or an absolute URL on the
+ * deployment's own origin (`CONVEX_SITE_URL` or `VITE_CONVEX_SITE_URL` in CI); an absolute URL
+ * without a known origin is refused rather than trusted unchecked.
+ */
+function planInstanceIdentity(
+  env: Record<string, string | undefined>,
+  desired: Map<string, string>,
+  notices: string[],
+): string | null {
+  const rawName = env.RUMIK_INSTANCE_NAME;
+  if (rawName === undefined) {
+    notices.push(
+      "RUMIK_INSTANCE_NAME is not set in GitHub Environment production: keeping the existing Convex deployment setting. Set the deployment display name (1-80 characters) explicitly.",
+    );
+  } else {
+    if (CONTROL_CHARACTERS.test(rawName)) {
+      return "RUMIK_INSTANCE_NAME must not contain control characters.";
+    }
+    const name = rawName.trim();
+    if (name.length < 1 || name.length > MAX_INSTANCE_NAME_LENGTH) {
+      return `RUMIK_INSTANCE_NAME must be 1..${MAX_INSTANCE_NAME_LENGTH} characters after trimming when set.`;
+    }
+    desired.set("RUMIK_INSTANCE_NAME", name);
+  }
+
+  const rawMode = env.RUMIK_INSTANCE_MODE;
+  if (rawMode === undefined) {
+    notices.push(
+      "RUMIK_INSTANCE_MODE is not set in GitHub Environment production: keeping the existing Convex deployment setting. Set it to cloud or self-hosted explicitly.",
+    );
+  } else {
+    const mode = rawMode.trim();
+    if (mode !== "cloud" && mode !== "self-hosted") {
+      return 'RUMIK_INSTANCE_MODE must be "cloud" or "self-hosted" when set.';
+    }
+    desired.set("RUMIK_INSTANCE_MODE", mode);
+  }
+
+  const rawLogo = env.RUMIK_INSTANCE_LOGO_URL;
+  if (rawLogo === undefined) {
+    notices.push(
+      "RUMIK_INSTANCE_LOGO_URL is not set in GitHub Environment production: keeping the existing Convex deployment setting. Set a relative path or same-origin URL to publish a logo.",
+    );
+  } else {
+    const logo = rawLogo.trim();
+    if (logo === "") {
+      return "RUMIK_INSTANCE_LOGO_URL must not be blank when set; unset it to keep the deployment value.";
+    }
+    const siteOrigin = trimmed(env, "CONVEX_SITE_URL", "VITE_CONVEX_SITE_URL");
+    const valid =
+      siteOrigin !== undefined
+        ? sanitizeLogoUrl(logo, siteOrigin) !== null
+        : logo.startsWith("/") &&
+          !logo.startsWith("//") &&
+          sanitizeLogoUrl(logo, "https://deployment.invalid") !== null;
+    if (!valid) {
+      return "RUMIK_INSTANCE_LOGO_URL must be a relative path (starting with /) or a same-origin https URL with no credentials; when absolute, CONVEX_SITE_URL or VITE_CONVEX_SITE_URL must be set to check its origin.";
+    }
+    desired.set("RUMIK_INSTANCE_LOGO_URL", logo);
+  }
+
   return null;
 }
 
