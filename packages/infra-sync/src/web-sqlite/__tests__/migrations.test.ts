@@ -4,6 +4,7 @@ import {
   REPLICA_V3_SQL,
   REPLICA_V4_SQL,
   REPLICA_V5_SQL,
+  REPLICA_V6_SQL,
 } from "@rumik/domain/sync";
 import { describe, expect, it } from "vitest";
 import { CorruptReplicaError, NewerSchemaError } from "../errors";
@@ -18,13 +19,14 @@ async function exportBytes(db: { pointer?: unknown }) {
 }
 
 describe("replica schema", () => {
-  it("runs the shared v1 to v5 files, in that order, as steps 1 to 5", () => {
+  it("runs the shared v1 to v6 files, in that order, as steps 1 to 6", () => {
     expect(REPLICA_MIGRATIONS).toEqual([
       REPLICA_V1_SQL,
       REPLICA_V2_SQL,
       REPLICA_V3_SQL,
       REPLICA_V4_SQL,
       REPLICA_V5_SQL,
+      REPLICA_V6_SQL,
     ]);
   });
 
@@ -37,7 +39,7 @@ describe("replica schema", () => {
       `INSERT INTO rows (tbl, id, scope_key, rev, data) VALUES ('docs', 'd1', 'ws', 1, '{"id":"d1","title":"Kept"}')`,
     );
     const store = SqliteReplicaCore.open(db);
-    expect(store.pragmas().userVersion).toBe(5);
+    expect(store.pragmas().userVersion).toBe(6);
     expect((await store.getRow("docs", "d1"))?.data.title).toBe("Kept");
     expect(await store.listOfflineDrafts()).toEqual([]);
     await store.putOfflineDraft({
@@ -60,7 +62,7 @@ describe("replica schema", () => {
       `INSERT INTO rows (tbl, id, scope_key, rev, data) VALUES ('docs', 'd1', 'ws', 1, '{"id":"d1","title":"Kept"}')`,
     );
     const store = SqliteReplicaCore.open(db);
-    expect(store.pragmas().userVersion).toBe(5);
+    expect(store.pragmas().userVersion).toBe(6);
     expect((await store.getRow("docs", "d1"))?.data.title).toBe("Kept");
     db.exec(
       `INSERT INTO mirror_manifest VALUES ('d1', 'ws', 'workspace/DOC-1-a.md', 1, 'h', 'f', 1)`,
@@ -86,7 +88,7 @@ describe("replica schema", () => {
       `INSERT INTO mirror_manifest VALUES ('d1', 'ws', 'workspace/DOC-1-a.md', 1, 'h', 'f', 1)`,
     );
     const store = SqliteReplicaCore.open(db);
-    expect(store.pragmas().userVersion).toBe(5);
+    expect(store.pragmas().userVersion).toBe(6);
     expect((await store.getRow("docs", "d1"))?.data.title).toBe("Kept");
     expect((await store.listOfflineDrafts()).map((d) => d.docId)).toEqual(["d1"]);
     expect(
@@ -106,6 +108,42 @@ describe("replica schema", () => {
       deletes: [],
     });
     expect((await store.searchNotes("cafe")).map((row) => row.id)).toEqual(["n1"]);
+    store.close();
+  });
+
+  it("upgrades a v5 file in place: rebuilds note_search with body and backfills cached bodies", async () => {
+    const db = await openMemoryDb();
+    for (const sql of [
+      REPLICA_V1_SQL,
+      REPLICA_V2_SQL,
+      REPLICA_V3_SQL,
+      REPLICA_V4_SQL,
+      REPLICA_V5_SQL,
+    ]) {
+      db.exec(sql);
+    }
+    db.exec("PRAGMA user_version = 5");
+    db.exec(
+      `INSERT INTO rows (tbl, id, scope_key, rev, data) VALUES ('notes', 'n1', 'user:m1', 1, '{"id":"n1","title":"Upgrade note","excerpt":"short","updatedAt":1}')`,
+    );
+    const long = `${"filler ".repeat(40)}needlebody`;
+    const content = JSON.stringify({
+      rootId: "n1",
+      rev: 1,
+      headRev: 1,
+      schemaVersion: 1,
+      content: {
+        type: "doc",
+        content: [{ type: "paragraph", content: [{ type: "text", text: long }] }],
+      },
+    }).replaceAll("'", "''");
+    db.exec(
+      `INSERT INTO rows (tbl, id, scope_key, rev, data) VALUES ('bodies', 'n1', 'user:m1', 1, '${content}')`,
+    );
+    const store = SqliteReplicaCore.open(db);
+    expect(store.pragmas().userVersion).toBe(6);
+    expect((await store.searchNotes("upgrade")).map((row) => row.id)).toEqual(["n1"]);
+    expect((await store.searchNotes("needlebody")).map((row) => row.id)).toEqual(["n1"]);
     store.close();
   });
 
@@ -137,7 +175,7 @@ describe("replica schema", () => {
       `INSERT INTO rows (tbl, id, scope_key, rev, data) VALUES ('docs', 'd0', 'ws', 1, '{"id":"d0","title":"Café Handbook"}')`,
     );
     const store = SqliteReplicaCore.open(db);
-    expect(store.pragmas().userVersion).toBe(5);
+    expect(store.pragmas().userVersion).toBe(6);
     expect((await store.getRow("issues", "i1"))?.data.title).toBe("Kept");
     expect((await store.searchDocs("cafe hand")).map((row) => row.id)).toEqual(["d0"]);
     await store.applyBatch({

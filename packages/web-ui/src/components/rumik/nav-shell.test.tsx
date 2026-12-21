@@ -56,7 +56,7 @@ beforeEach(() => {
 afterEach(() => resetPanelWidthCache());
 
 describe("Rail", () => {
-  it("lists the web areas without Notes, and Settings in the foot", () => {
+  it("lists the web areas including Notes, and Settings in the foot", () => {
     shell("web", "home");
     const rail = screen.getByRole("navigation", { name: "Areas" });
     const names = within(rail)
@@ -66,6 +66,7 @@ describe("Rail", () => {
       "Home",
       "Issues",
       "Docs",
+      "Notes",
       "Calendar",
       "New",
       "Search",
@@ -74,7 +75,7 @@ describe("Rail", () => {
     ]);
   });
 
-  it("adds Notes on the desktop", () => {
+  it("shows Notes on the desktop too", () => {
     shell("desktop", "home");
     expect(screen.getByRole("button", { name: "Notes" })).toBeInTheDocument();
   });

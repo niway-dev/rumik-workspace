@@ -1,6 +1,7 @@
 import { convexQuery } from "@convex-dev/react-query";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
+import { useMemo } from "react";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import {
   HomeView,
@@ -10,11 +11,21 @@ import {
   type HomeCopy,
   type HomeLinks,
   type HomeListFilter,
+  type HomeViewNote,
 } from "@rumik/web-ui";
 import { GettingStartedSection } from "@/components/home/getting-started";
-import { formatAgo, useHome, useMinuteNow, type HomeDoc, type HomeIssue } from "@rumik/sync-react";
+import {
+  formatAgo,
+  useHome,
+  useMinuteNow,
+  useNoteActions,
+  useNotes,
+  type HomeDoc,
+  type HomeIssue,
+} from "@rumik/sync-react";
 
 import { useOpenNewIssue } from "@/components/command-menu/workspace-commands";
+import { useWebNoteServer } from "@/components/notes/use-web-note-server";
 
 const MOD_KEY =
   typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl";
@@ -61,14 +72,13 @@ const COPY: HomeCopy = {
     created: "You have not created an open issue. Press {key} to open New and file one.",
   },
   privateTitle: "Private",
-  privateEmpty: "No private drafts yet. They show here and stay yours until you publish them.",
+  privateEmpty: "No private drafts or notes yet. They show here and stay yours.",
   sprintTitle: "Current sprint",
   myDay: "My day",
   docs: "Docs",
-  // The web has no Notes screen yet, so the quick-note card is never drawn here.
   quickNoteTitle: "Quick note",
-  quickNoteBody: "",
-  quickNoteAction: "",
+  quickNoteBody: "Capture a thought before it gets away. It stays private.",
+  quickNoteAction: "New note",
   draftKey: "DRAFT",
   untitledDoc: "Untitled",
   untitledNote: "Untitled note",
@@ -97,6 +107,18 @@ export function HomeScreen({
   const details = useQuery(convexQuery(api.workspaces.getWorkspace, { workspaceId }));
   const openNewIssue = useOpenNewIssue(slug, workspaceId);
   const title = details.data?.name ?? slug;
+  const notes = useNotes();
+  const noteServer = useWebNoteServer(workspaceId);
+  const noteActions = useNoteActions(workspaceId, noteServer);
+  const homeNotes = useMemo<HomeViewNote[]>(
+    () =>
+      (notes ?? []).slice(0, 5).map((note) => ({
+        id: note.id,
+        title: note.title,
+        updatedAt: note.updatedAt,
+      })),
+    [notes],
+  );
 
   const nowMs = useMinuteNow();
 
@@ -121,6 +143,16 @@ export function HomeScreen({
         }));
   const openSprint = (teamKey: string) =>
     void navigate({ to: "/w/$slug/team/$teamKey/sprints", params: { slug, teamKey } });
+  const openNote = (note: HomeViewNote) =>
+    void navigate({ to: "/w/$slug/notes", params: { slug }, search: { note: note.id } });
+  const newNote = () => {
+    void noteActions
+      .createNote()
+      .then(({ noteId }) =>
+        navigate({ to: "/w/$slug/notes", params: { slug }, search: { note: noteId } }),
+      )
+      .catch(() => undefined);
+  };
 
   // The command menu owns Cmd/Ctrl+K on `window`; this presses the same key rather than reaching
   // into its state, so the button and the shortcut can never disagree.
@@ -171,6 +203,7 @@ export function HomeScreen({
       issues={[...issues[list][0]]}
       issueCount={issues[list][1]}
       drafts={ready?.drafts ?? []}
+      notes={homeNotes}
       sprints={ready?.sprintCards ?? []}
       copy={COPY}
       keys={{ newMenu: ["C"], search: [MOD_KEY, "K"] }}
@@ -179,6 +212,8 @@ export function HomeScreen({
       onSearch={openSearch}
       onOpenIssue={openIssue}
       onOpenDoc={openDoc}
+      onOpenNote={openNote}
+      onNewNote={newNote}
       onOpenSprint={openSprint}
       banner={
         <GettingStartedSection

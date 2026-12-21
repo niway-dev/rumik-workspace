@@ -41,6 +41,8 @@ pub struct NoteAudioDto {
     /// `None` for the `manual` retention.
     pub expires_at: Option<f64>,
     pub has_peaks: bool,
+    /// `stereo` for a meeting part (`Me` left, `Them` right), `mono` otherwise.
+    pub channel_mode: String,
 }
 
 fn store_key(profile_key: &str) -> Result<String, String> {
@@ -72,6 +74,7 @@ pub fn list_parts(
                 created_at: row.created_at as f64,
                 expires_at: row.expires_at.map(|t| t as f64),
                 has_peaks,
+                channel_mode: row.channel_mode,
             }
         })
         .collect())

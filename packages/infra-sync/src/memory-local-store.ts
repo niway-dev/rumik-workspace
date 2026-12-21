@@ -9,7 +9,7 @@ import {
   type OutboxItem,
   type RejectedItem,
 } from "@rumik/domain/repositories";
-import { titleWords } from "@rumik/domain/sync";
+import { plainTextOf, titleWords } from "@rumik/domain/sync";
 
 const SEARCH_LIMIT = 50;
 
@@ -132,7 +132,24 @@ export class MemoryLocalStore implements ILocalStore {
   }
 
   async searchNotes(text: string): Promise<LocalRow[]> {
-    return this.searchTitles("notes", text, ["title", "excerpt"]);
+    const query = titleWords(text);
+    if (query.length === 0) return [];
+    const bodies = this.tables.get("bodies");
+    const matches = [...(this.tables.get("notes")?.values() ?? [])].filter((row) => {
+      const { archivedAt } = row.data;
+      if (archivedAt !== undefined && archivedAt !== null) return false;
+      const body = bodies?.get(row.id)?.data.content;
+      const words = [
+        titleWords(typeof row.data.title === "string" ? row.data.title : ""),
+        titleWords(typeof row.data.excerpt === "string" ? row.data.excerpt : ""),
+        titleWords(plainTextOf(body)),
+      ].flat();
+      return query.every((q) => words.some((word) => word.startsWith(q)));
+    });
+    const updatedAt = (row: LocalRow) =>
+      typeof row.data.updatedAt === "number" ? row.data.updatedAt : 0;
+    matches.sort((a, b) => updatedAt(b) - updatedAt(a) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    return matches.slice(0, SEARCH_LIMIT).map(copy);
   }
 
   private searchTitles(

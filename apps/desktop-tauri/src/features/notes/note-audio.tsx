@@ -1,10 +1,19 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import * as stylex from "@stylexjs/stylex";
 import { useLocale, useTranslations } from "@rumik/i18n";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { commands, type NoteAudioDto } from "@/bindings";
 import { useDictation } from "./dictation/dictation-provider";
-import { bucketPeaks, formatBytes, formatDuration, noteAudioUrl } from "./note-audio-model";
+import {
+  CHANNEL_MIXES,
+  bucketPeaks,
+  channelRouting,
+  formatBytes,
+  formatDuration,
+  hasAudioContext,
+  noteAudioUrl,
+  type ChannelMix,
+} from "./note-audio-model";
 
 export type NoteAudioApi = {
   list(profileKey: string, noteId: string): Promise<NoteAudioDto[]>;
@@ -34,9 +43,32 @@ const styles = stylex.create({
   caption: { color: v5.ink2, fontSize: "13px" },
   wave: { color: v5.ink2, height: "28px", width: "100%" },
   audio: { width: "100%" },
+  channels: { alignItems: "center", display: "flex", gap: "4px" },
+  channelButton: {
+    backgroundColor: v5.chip,
+    borderColor: v5.line2,
+    borderRadius: "6px",
+    borderStyle: "solid",
+    borderWidth: "1px",
+    color: v5.ink2,
+    cursor: "pointer",
+    fontFamily: "inherit",
+    fontSize: "12px",
+    padding: "2px 8px",
+  },
+  channelSelected: { backgroundColor: v5.dbadge, color: v5.dink },
   error: { color: v5.danger, fontSize: "13px", margin: 0 },
   actions: { alignItems: "center", display: "flex", flexWrap: "wrap", gap: "8px" },
 });
+
+type ChannelGraph = {
+  context: AudioContext;
+  source: MediaElementAudioSourceNode;
+  splitter: ChannelSplitterNode;
+  left: GainNode;
+  right: GainNode;
+  merger: ChannelMergerNode;
+};
 
 const reasonOf = (error: unknown): string =>
   typeof error === "string" ? error : error instanceof Error ? error.message : String(error);
@@ -83,6 +115,12 @@ function AudioPart({
   const locale = useLocale();
   const [peaks, setPeaks] = useState<number[]>([]);
   const [broken, setBroken] = useState(false);
+  const [channel, setChannel] = useState<ChannelMix>("both");
+  const audioRef = useRef<HTMLAudioElement>(null);
+  const graphRef = useRef<ChannelGraph | null>(null);
+  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const stereo = part.channelMode === "stereo";
+  const canChannel = stereo && hasAudioContext();
 
   useEffect(() => {
     if (!part.hasPeaks) return;
@@ -99,6 +137,87 @@ function AudioPart({
     };
   }, [api, profileKey, part.audioId, part.hasPeaks]);
 
+  useEffect(() => {
+    if (!canChannel) return;
+    if (closeTimerRef.current !== null) {
+      clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+    const audio = audioRef.current;
+    if (audio === null) return;
+    let graph = graphRef.current;
+    if (graph === null) {
+      const Ctor = globalThis.AudioContext;
+      if (typeof Ctor !== "function") return;
+      try {
+        const context = new Ctor();
+        const source = context.createMediaElementSource(audio);
+        const splitter = context.createChannelSplitter(2);
+        const left = context.createGain();
+        const right = context.createGain();
+        const merger = context.createChannelMerger(2);
+        graph = { context, source, splitter, left, right, merger };
+        graphRef.current = graph;
+      } catch {
+        // Web Audio refused the graph: keep the plain player, never break playback.
+        return;
+      }
+    }
+    const { source, splitter, left, right, merger } = graph;
+    try {
+      source.disconnect();
+      splitter.disconnect();
+      left.disconnect();
+      right.disconnect();
+      merger.disconnect();
+    } catch {
+      // A partially built graph can still be re-wired below.
+    }
+    source.connect(splitter);
+    splitter.connect(left, 0);
+    splitter.connect(right, 1);
+    const routing = channelRouting(channel);
+    left.gain.value = routing.leftGain;
+    right.gain.value = routing.rightGain;
+    for (const output of routing.leftTo) left.connect(merger, 0, output);
+    for (const output of routing.rightTo) right.connect(merger, 0, output);
+    merger.connect(graph.context.destination);
+    if (graph.context.state === "suspended") {
+      void graph.context.resume?.().catch?.(() => {});
+    }
+  }, [canChannel, channel, part.audioId]);
+
+  useEffect(
+    () => () => {
+      const graph = graphRef.current;
+      if (graph === null) return;
+      try {
+        graph.source.disconnect();
+        graph.splitter.disconnect();
+        graph.left.disconnect();
+        graph.right.disconnect();
+        graph.merger.disconnect();
+      } catch {
+        // Already disconnected.
+      }
+      // React StrictMode remounts effects: close only if this graph is still the active one.
+      closeTimerRef.current = setTimeout(() => {
+        closeTimerRef.current = null;
+        if (graphRef.current !== graph) return;
+        graphRef.current = null;
+        void graph.context.close?.().catch?.(() => {});
+      }, 0);
+    },
+    [],
+  );
+
+  const resume = () => {
+    const graph = graphRef.current;
+    if (graph?.context.state === "suspended") {
+      void graph.context.resume?.().catch?.(() => {});
+    }
+  };
+
   const number = part.partIndex + 1;
   const details = [
     t("part", { number }),
@@ -113,12 +232,33 @@ function AudioPart({
     <li {...stylex.props(styles.part)}>
       <span {...stylex.props(styles.caption)}>{details.join(" · ")}</span>
       <Waveform peaks={peaks} />
+      {canChannel ? (
+        <div role="group" aria-label={t("channelLabel")} {...stylex.props(styles.channels)}>
+          {CHANNEL_MIXES.map((mix) => (
+            <button
+              key={mix}
+              type="button"
+              aria-pressed={channel === mix}
+              onClick={() => {
+                setChannel(mix);
+                resume();
+              }}
+              {...stylex.props(styles.channelButton, channel === mix && styles.channelSelected)}
+            >
+              {t(mix === "both" ? "channelBoth" : mix === "me" ? "channelMe" : "channelThem")}
+            </button>
+          ))}
+        </div>
+      ) : null}
       <audio
+        ref={audioRef}
         controls
         preload="none"
         aria-label={t("audioLabel", { number })}
         src={noteAudioUrl(part.audioId)}
         onError={() => setBroken(true)}
+        onClick={resume}
+        onPlay={resume}
         {...stylex.props(styles.audio)}
       />
       {broken ? (

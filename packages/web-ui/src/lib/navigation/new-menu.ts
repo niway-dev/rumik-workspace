@@ -12,7 +12,7 @@ export type NewMenuItemId = (typeof NEW_MENU_ITEM_IDS)[number];
 
 export type NewMenuItemDef = {
   id: NewMenuItemId;
-  /** The apps whose menu holds the item. Notes and meetings live in the desktop app only. */
+  /** The apps whose menu holds the item. Recording a meeting lives in the desktop app only. */
   apps: readonly AppId[];
   /** Private to the person (Notes and meetings); the menu draws it dashed, like the Notes area. */
   private: boolean;
@@ -21,7 +21,7 @@ export type NewMenuItemDef = {
 export const NEW_MENU_ITEMS: readonly NewMenuItemDef[] = [
   { id: "issue", apps: ["web", "desktop"], private: false },
   { id: "doc", apps: ["web", "desktop"], private: false },
-  { id: "note", apps: ["desktop"], private: true },
+  { id: "note", apps: ["web", "desktop"], private: true },
   { id: "record", apps: ["desktop"], private: true },
 ];
 

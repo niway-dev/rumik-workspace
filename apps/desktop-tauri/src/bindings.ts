@@ -511,6 +511,8 @@ export type NoteAudioDto = {
 	/**  `None` for the `manual` retention. */
 	expiresAt: number | null,
 	hasPeaks: boolean,
+	/**  `stereo` for a meeting part (`Me` left, `Them` right), `mono` otherwise. */
+	channelMode: string,
 };
 
 /**

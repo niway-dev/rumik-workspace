@@ -10,6 +10,7 @@ import { REPLICA_V2_SQL } from "../replica-v2.generated";
 import { REPLICA_V3_SQL } from "../replica-v3.generated";
 import { REPLICA_V4_SQL } from "../replica-v4.generated";
 import { REPLICA_V5_SQL } from "../replica-v5.generated";
+import { REPLICA_V6_SQL } from "../replica-v6.generated";
 
 const sqlPath = new URL("../replica-v1.sql", import.meta.url);
 const generatedPath = new URL("../replica-v1.generated.ts", import.meta.url);
@@ -57,7 +58,7 @@ describe("replica-v2.sql", () => {
   });
 
   it("has a generated module for every step the generator knows", () => {
-    expect(REPLICA_VERSIONS).toEqual([1, 2, 3, 4, 5]);
+    expect(REPLICA_VERSIONS).toEqual([1, 2, 3, 4, 5, 6]);
   });
 });
 
@@ -143,5 +144,23 @@ describe("replica-v5.sql", () => {
     expect(REPLICA_V5_SQL).toMatch(/rel_path TEXT NOT NULL UNIQUE/);
     expect(REPLICA_V5_SQL).toMatch(/peaks_rel_path TEXT,/);
     expect(REPLICA_V5_SQL).toMatch(/deleted_at INTEGER\n/);
+  });
+});
+
+describe("replica-v6.sql", () => {
+  it("is what the generated module exports, so desktop and web run the same DDL", () => {
+    const sql = readFileSync(new URL("../replica-v6.sql", import.meta.url), "utf8");
+    expect(REPLICA_V6_SQL).toBe(sql);
+    expect(readFileSync(new URL("../replica-v6.generated.ts", import.meta.url), "utf8")).toBe(
+      renderReplicaModule(6, sql),
+    );
+  });
+
+  it("rebuilds note_search with an indexed body column and backfills from rows", () => {
+    expect(REPLICA_V6_SQL).toMatch(/DROP TABLE IF EXISTS note_search/);
+    expect(REPLICA_V6_SQL).toMatch(/id UNINDEXED, scope_key UNINDEXED, title, excerpt, body/);
+    expect(REPLICA_V6_SQL).toMatch(/unicode61 remove_diacritics 2/);
+    expect(REPLICA_V6_SQL).toMatch(/json_tree\(b\.data, '\$\.content'\)/);
+    expect(REPLICA_V6_SQL).toMatch(/FROM note_search_ids m/);
   });
 });

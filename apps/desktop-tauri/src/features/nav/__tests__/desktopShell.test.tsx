@@ -343,9 +343,9 @@ describe("the Notes area (AC9)", () => {
     expect(screen.getByTestId("rail-notes")).toHaveAttribute("aria-current", "page");
   });
 
-  it("is a desktop area: the desktop rail lists it and the web rail does not", () => {
+  it("is an area on both apps", () => {
     expect(areasForApp("desktop").map((area) => area.id)).toContain("notes");
-    expect(areasForApp("web").map((area) => area.id)).not.toContain("notes");
+    expect(areasForApp("web").map((area) => area.id)).toContain("notes");
   });
 
   it("puts the docs explorer in the panel too, with the doc beside it", async () => {

@@ -12,7 +12,7 @@ import {
   partOf,
 } from "./continuation";
 import { fitsHardLimit, planDictationAppend, splitDictationText } from "./rollover";
-import { labelPhrase } from "./speaker-label";
+import { meetingPhrase } from "./speaker-label";
 
 /** How long text may sit unflushed after dictation ended before its note is opened to take it. */
 export const DEFAULT_STOP_GRACE_MS = 3000;
@@ -65,6 +65,8 @@ export type DictationControllerPorts = {
   timers?: DictationTimers;
   stopGraceMs?: number;
   stopTimeoutMs?: number;
+  /** Clock for meeting phrase timestamps (elapsed since `start`). Default `Date.now`. */
+  now?: () => number;
 };
 
 export type DictationNoticeEntry = {
@@ -137,7 +139,9 @@ export class DictationController {
   private readonly timers: DictationTimers;
   private readonly stopGraceMs: number;
   private readonly stopTimeoutMs: number;
+  private readonly now: () => number;
   private session: string | null = null;
+  private sessionStartedAt: number | null = null;
   private target: string | null = null;
   private chain: Promise<void> = Promise.resolve();
   private graceTimer: unknown = null;
@@ -148,6 +152,7 @@ export class DictationController {
     this.timers = ports.timers ?? defaultTimers;
     this.stopGraceMs = ports.stopGraceMs ?? DEFAULT_STOP_GRACE_MS;
     this.stopTimeoutMs = ports.stopTimeoutMs ?? STOP_IDLE_TIMEOUT_MS;
+    this.now = ports.now ?? Date.now;
     this.unsubscribes = [
       ports.api.onStateChanged((state) => this.onState(state)),
       ports.api.onSegment((segment) => this.onSegment(segment)),
@@ -215,6 +220,7 @@ export class DictationController {
     this.target = noteId;
     // The next state event names the new session; until then no old id may reject its segments.
     this.session = null;
+    this.sessionStartedAt = this.now();
     this.update({ error: null, noteId, targetNoteId: noteId, mode });
     try {
       const profileKey = this.ports.profileKey();
@@ -222,6 +228,7 @@ export class DictationController {
         ? this.ports.api.startMeeting(noteId, profileKey)
         : this.ports.api.start(noteId, profileKey));
     } catch (error) {
+      this.sessionStartedAt = null;
       this.update({ error: messageOf(error), phase: "idle", noteId: null, mode: "dictation" });
     }
   }
@@ -308,7 +315,9 @@ export class DictationController {
     if (this.session === null) this.session = segment.sessionId;
     const noteId = this.target ?? segment.noteId;
     this.target = noteId;
-    const pieces = splitDictationText(labelPhrase(segment.text, segment.speaker));
+    const elapsedMs =
+      this.sessionStartedAt === null ? 0 : Math.max(0, this.now() - this.sessionStartedAt);
+    const pieces = splitDictationText(meetingPhrase(segment.text, segment.speaker, elapsedMs));
     if (pieces.length === 0) return;
     const queue = this.buffers.get(noteId) ?? [];
     queue.push(...pieces);

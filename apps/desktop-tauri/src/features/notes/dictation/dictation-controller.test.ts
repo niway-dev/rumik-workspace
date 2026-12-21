@@ -91,6 +91,7 @@ function setup(
   const sinks = new Map<string, FakeSink>();
   const titles = options.titles ?? {};
   let created = 0;
+  let clockMs = 0;
   let controller!: DictationController;
   const createContinuationNote = vi.fn(async (_title: string, _paragraphs: string[]) => {
     if ((options.createFails ?? 0) > 0) {
@@ -114,6 +115,7 @@ function setup(
     noteTitle: (noteId) => titles[noteId] ?? "",
     isViewing: () => options.viewing ?? true,
     timers: fakeTimers,
+    now: () => clockMs,
   });
 
   const stateOf = (
@@ -163,6 +165,9 @@ function setup(
     emitSegment,
     emitNotice,
     sink,
+    setClock: (ms: number) => {
+      clockMs = ms;
+    },
     stateListeners,
     segmentListeners,
     noticeListeners,
@@ -352,15 +357,18 @@ describe("DictationController meeting mode", () => {
     expect(snapshot.phase).toBe("idle");
   });
 
-  it("writes each meeting phrase with its speaker label, in arrival order", async () => {
+  it("writes each meeting phrase with its elapsed timestamp and speaker label, in arrival order", async () => {
     const t = setup();
     const { sink } = t.sink("n1");
+    t.setClock(1_000);
+    await t.controller.start("n1", "meeting");
     t.emitState("listening", { mode: "meeting" });
     t.emitSegment("hello there", "s1", "n1", "me");
+    t.setClock(66_000);
     t.emitSegment("  hi, thanks  ", "s1", "n1", "them");
     t.emitSegment("   ", "s1", "n1", "them");
     await t.controller.settled();
-    expect(sink.texts).toEqual(["Me: hello there", "Them: hi, thanks"]);
+    expect(sink.texts).toEqual(["[00:00] Me: hello there", "[01:05] Them: hi, thanks"]);
   });
 
   it("leaves a plain dictation phrase without a label", async () => {
