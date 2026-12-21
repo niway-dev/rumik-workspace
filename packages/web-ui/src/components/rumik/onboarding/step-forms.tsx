@@ -13,7 +13,8 @@ import {
   STEP_COPY,
   STONE_STEP_IDS,
   TEAM_SUGGESTIONS,
-  linearImportCommand,
+  importAgentPrompt,
+  importLinearCommands,
   onboardingShortcuts,
   shortcutOf,
   summaryNote,
@@ -30,8 +31,10 @@ import {
   type FlowDraft,
   type InviteRow,
   type TeamRow,
+  type WorkSource,
 } from "./flow-state";
 import { ICONS, Icon, Keys, Pick, SelectField, TextField, ui } from "./flow-ui";
+import { PromptViewer } from "./prompt-viewer";
 import { TimeZoneField } from "./time-zone-field";
 
 const styles = stylex.create({
@@ -703,11 +706,24 @@ function CopyField({ url, label }: { url: string; label: string }) {
   );
 }
 
-const SOURCES = [
+const SOURCES: ReadonlyArray<{
+  id: WorkSource;
+  label: string;
+  note: string;
+  icon: string;
+  recommended?: boolean;
+}> = [
+  {
+    id: "agent",
+    label: "Import with your AI agent",
+    note: "Paste one prompt into Claude Code, Codex, Gemini or any coding agent to learn Rumik and migrate from Linear or any other tracker.",
+    icon: ICONS.agent,
+    recommended: true,
+  },
   {
     id: "linear",
-    label: "Import from Linear",
-    note: "Issues, comments, labels, statuses and estimates, into one of your teams.",
+    label: "Import from Linear in the terminal",
+    note: "Run the complete CLI setup yourself, dry-run the Linear import, then run it for real.",
     icon: ICONS.upload,
   },
   {
@@ -716,10 +732,11 @@ const SOURCES = [
     note: "A clean board. Press C to create the first issue.",
     icon: ICONS.plus,
   },
-] as const;
+];
 
-function WorkForm({ draft, set, created }: StepFormProps) {
+function WorkForm({ draft, set, created, siteUrl, app, webUrl }: StepFormProps) {
   const teamKey = draft.teams[0]?.key || created?.teams[0]?.key || "CORE";
+  const slug = created?.slug ?? draft.slug;
   return (
     <>
       <div role="radiogroup" aria-label="Where to start" {...stylex.props(ui.field)}>
@@ -738,7 +755,12 @@ function WorkForm({ draft, set, created }: StepFormProps) {
                 <Icon d={source.icon} size={15} />
               </span>
               <span {...stylex.props(styles.cardText)}>
-                <span {...stylex.props(styles.strong)}>{source.label}</span>
+                <span {...stylex.props(ui.row)}>
+                  <span {...stylex.props(styles.strong)}>{source.label}</span>
+                  {source.recommended === true && (
+                    <span {...stylex.props(ui.chip)}>Recommended</span>
+                  )}
+                </span>
                 <span {...stylex.props(styles.cardNote)}>{source.note}</span>
               </span>
               <span aria-hidden="true" {...stylex.props(styles.radio, on && styles.radioOn)} />
@@ -746,19 +768,62 @@ function WorkForm({ draft, set, created }: StepFormProps) {
           );
         })}
       </div>
-      {draft.source === "linear" ? (
+      {draft.source === "agent" && (
         <div {...stylex.props(ui.field)}>
           <span {...stylex.props(ui.help)}>
-            The import runs from the Rumik CLI today. Replace{" "}
-            <code {...stylex.props(ui.code)}>ENG</code> with your Linear team key:
+            Copy this into Claude Code, Codex, Gemini or any coding agent. The prompt contains no
+            key: the agent asks you for one with <code {...stylex.props(ui.code)}>publish</code>{" "}
+            scope and dry-runs the migration first. Use View prompt to read all of it.
           </span>
-          <CommandBox
-            text={linearImportCommand(teamKey)}
-            ariaLabel="Linear import command"
-            label="Copy command"
+          <PromptViewer
+            text={importAgentPrompt({ siteUrl, teamKey, workspaceSlug: slug })}
+            title="AI import prompt"
+            description="Read it first, then paste it into your coding agent. It contains no key."
           />
         </div>
-      ) : (
+      )}
+      {draft.source === "linear" && (
+        <div {...stylex.props(ui.field)}>
+          {app === "desktop" ? (
+            <>
+              <span {...stylex.props(ui.help)}>
+                {webUrl === ""
+                  ? "Agent keys are managed on the server's web app, which has no address configured on this server profile."
+                  : "Agent keys are managed on the web. Open this link in a browser and create one."}
+              </span>
+              {webUrl === "" ? null : (
+                <CopyField url={`${webUrl}/w/${slug}/settings/agents`} label="Copy Agents link" />
+              )}
+            </>
+          ) : (
+            <Button
+              variant="outline"
+              style={styles.linkButton}
+              render={<a href={`/w/${slug}/settings/agents`} target="_blank" rel="noreferrer" />}
+            >
+              <Icon d={ICONS.agent} size={14} />
+              Get a key in Settings → Agents
+              <Icon d={ICONS.external} size={12} />
+            </Button>
+          )}
+          <span {...stylex.props(ui.help)}>
+            Mint a key with the <code {...stylex.props(ui.code)}>publish</code> scope: it is
+            required for the live import and comments. Without it, issues stage as private drafts
+            and comments are skipped.
+          </span>
+          <span {...stylex.props(ui.help)}>
+            The import runs from the Rumik CLI in order. Replace{" "}
+            <code {...stylex.props(ui.code)}>ENG</code> with your Linear team key; the first import
+            command is a dry run.
+          </span>
+          <CommandBox
+            text={`${connectCliCommands({ siteUrl })}\n\n${importLinearCommands(teamKey)}`}
+            ariaLabel="Linear import commands"
+            label="Copy commands"
+          />
+        </div>
+      )}
+      {draft.source === "empty" && (
         <span {...stylex.props(ui.help)}>
           Your board starts empty. Getting started on Home walks you to the first issue.
         </span>

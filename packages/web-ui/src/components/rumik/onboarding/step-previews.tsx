@@ -1425,6 +1425,45 @@ function MembersPane({ draft, created }: StepPreviewProps) {
 
 function WorkPane({ draft, created, app = "web" }: StepPreviewProps) {
   const team = firstTeam(draft, created);
+  if (draft.source === "agent") {
+    return (
+      <>
+        <div {...stylex.props(s.whead)}>
+          <Icon d={ICONS.agent} />
+          <span {...stylex.props(s.strong)}>Import with your AI agent</span>
+          <span {...stylex.props(s.grow)} />
+          <span {...stylex.props(ui.mono, s.sub)}>copy-ready prompt</span>
+        </div>
+        <div {...stylex.props(s.pane)}>
+          <span {...stylex.props(ui.row)}>
+            <span {...stylex.props(ui.chip, ui.mono)}>Claude Code · Codex · Gemini</span>
+            <Icon d={ICONS.arrowRight} size={14} />
+            <span {...stylex.props(ui.chip)}>
+              <span {...stylex.props(ui.teamMark)}>{markOf(team.name)}</span>
+              {team.name} · {team.key}
+            </span>
+          </span>
+          <div {...stylex.props(s.box)}>
+            {[
+              "Installs rumik-cli and the Rumik skill",
+              "Reads context --json before writing",
+              "Dry-runs, then imports Linear or any export",
+            ].map((part) => (
+              <span key={part} {...stylex.props(s.boxRow)}>
+                <span {...stylex.props(s.live)}>
+                  <Icon d={ICONS.check} strokeWidth={2} />
+                </span>
+                {part}
+              </span>
+            ))}
+          </div>
+          <span {...stylex.props(ui.mono, s.note)}>
+            No secrets in the prompt: your agent asks for a publish-scoped key.
+          </span>
+        </div>
+      </>
+    );
+  }
   if (draft.source === "linear") {
     return (
       <>

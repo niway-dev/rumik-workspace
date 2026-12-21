@@ -68,9 +68,9 @@ export const STEP_COPY: Record<Exclude<StepId, "done">, StepCopy> = {
   },
   work: {
     label: "Bring your work",
-    sub: "Linear or empty",
+    sub: "AI agent, Linear or empty",
     title: "Bring your work",
-    lead: "Start with what you already have, or with a clean slate.",
+    lead: "Bring your tickets with an AI coding agent, import from Linear in the terminal, or start with a clean slate.",
     preview: "Your first board",
   },
   drafts: {
@@ -305,8 +305,83 @@ export const AGENT_SCOPES = [
   { id: "publish", note: "Writes live without review", risky: true },
 ] as const;
 
-export function linearImportCommand(teamKey: string): string {
-  return `rumik import linear --from-team ENG --team ${teamKey}`;
+export function importLinearCommands(teamKey: string): string {
+  return [
+    "# 4. Preview the Linear import (replace ENG with your Linear team key)",
+    `LINEAR_API_KEY=lin_api_... rumik import linear --from-team ENG --team ${teamKey} --dry-run`,
+    "",
+    "# 5. Run the import (safe to re-run; a second run adds nothing)",
+    `LINEAR_API_KEY=lin_api_... rumik import linear --from-team ENG --team ${teamKey}`,
+  ].join("\n");
+}
+
+/**
+ * The copy-ready prompt for any coding agent (Claude Code, Codex, Gemini, ...). It holds only the
+ * public URL, workspace slug and target team key; every secret is a placeholder the agent asks
+ * the member for, and the prompt forbids printing, logging or committing it.
+ */
+export function importAgentPrompt({
+  siteUrl,
+  teamKey,
+  workspaceSlug,
+}: {
+  siteUrl: string;
+  teamKey: string;
+  workspaceSlug: string;
+}): string {
+  return [
+    "Help me migrate my team's work into Rumik.",
+    "",
+    `Rumik workspace: ${workspaceSlug}`,
+    `Target team: ${teamKey}`,
+    `Rumik site URL: ${siteUrl}`,
+    "",
+    "Security: never print, echo, log, or commit any API key. Keep secrets",
+    "in environment variables or the CLI config only, never in repository files.",
+    "",
+    "1. Install the Rumik CLI and learn its commands.",
+    "   - Install with `bun add -g rumik-cli`, or prefix commands with `npx rumik-cli`.",
+    "   - Run `rumik skill install` to install the Rumik skill.",
+    "   - Run `rumik guide` and follow its command reference and five Markdown",
+    "     dialect rules.",
+    "2. Check the connection and target.",
+    "   - Run `rumik doctor` and `rumik whoami --json`.",
+    `   - Verify the active workspace slug is \`${workspaceSlug}\` and the key includes`,
+    "     the `publish` scope. If the CLI is not configured, points at another",
+    "     workspace, or lacks `publish`, ask me for a Rumik agent key (rmk_...)",
+    `     with the publish scope from Settings → Agents (/w/${workspaceSlug}/settings/agents).`,
+    "   - Authenticate with:",
+    `     rumik auth login --url ${siteUrl} --key <key>`,
+    "     or, for this shell only, set:",
+    `     RUMIK_URL=${siteUrl} RUMIK_API_KEY=<key>`,
+    "   - The publish scope is required for live issues and comments: without it,",
+    "     writes become private drafts and comments are skipped.",
+    "3. Discover the workspace before writing.",
+    "   - Run `rumik context --json` to list valid teams, statuses, labels and projects.",
+    `   - Confirm the target team ${teamKey} exists and use only names that command returns.`,
+    "4. Ask me where my tickets live, then migrate them:",
+    "   - Linear: ask for my LINEAR_API_KEY (environment variable only) and my",
+    "     Linear source team key. Run a dry run first:",
+    `     LINEAR_API_KEY=lin_api_... rumik import linear --from-team <SOURCE_TEAM> --team ${teamKey} --dry-run`,
+    "     Review warnings and mapping gaps with me, then run the same command",
+    "     without --dry-run. Add --include-closed for completed and canceled issues.",
+    "     Re-running is safe and adds nothing.",
+    "   - Any other tracker or local files (GitHub, Jira, CSV, Markdown): inspect",
+    "     the export or API, map statuses, labels and projects to the names from",
+    "     `rumik context --json`, follow Rumik's five Markdown rules from",
+    "     `rumik guide`, and preview a small batch with me before importing the rest.",
+    "     Create issues with:",
+    `     rumik issues create --team ${teamKey} --title "<title>" --body-file <file.md> --comments-file <comments.json>`,
+    "     Create docs with:",
+    `     rumik docs create --team ${teamKey} --title "<title>" --file <file.md>`,
+    "     For a folder of Markdown docs, initialize a checkout first:",
+    `     rumik docs checkout <dir> --team ${teamKey}`,
+    "     Then preview and push:",
+    `     rumik docs push <dir> --team ${teamKey} --dry-run`,
+    `     rumik docs push <dir> --team ${teamKey}`,
+    "5. Report what was imported, what was skipped, and any status, label or",
+    "   project gaps I should fix.",
+  ].join("\n");
 }
 
 export function summaryNote(record: StepRecord | undefined): string {

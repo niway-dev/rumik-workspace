@@ -20,6 +20,9 @@ export type InviteRow = {
 /** The try-it card of the Private drafts step: live, edited in a draft, in review, published. */
 export type DraftStage = "live" | "draft" | "review" | "published";
 
+/** How Step 5 brings existing work in: an AI agent prompt, terminal Linear CLI, or a clean board. */
+export type WorkSource = "agent" | "linear" | "empty";
+
 export type FlowDraft = {
   displayName: string;
   role: MemberRole | null;
@@ -31,7 +34,7 @@ export type FlowDraft = {
   timezone: string;
   teams: TeamRow[];
   invites: InviteRow[];
-  source: "linear" | "empty";
+  source: WorkSource;
   draftStage: DraftStage;
   scopes: ReadonlyArray<string>;
   snippet: "mcp" | "cli";
