@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LocalRow } from "@rumik/domain/repositories";
-import { currentSprint, toSprintItems } from "../sprints";
+import { currentSprint, toCalendarSprints, toSprintItems } from "../sprints";
 
 const row = (id: string, data: Record<string, unknown>): LocalRow =>
   ({ id, scopeKey: "team:t1", data }) as unknown as LocalRow;
@@ -46,6 +46,36 @@ describe("toSprintItems", () => {
     const items = toSprintItems(rows, issues, "2026-12-10");
     expect(items.find((item) => item.id === "s2")?.issueCount).toBe(2);
     expect(items.find((item) => item.id === "s3")?.issueCount).toBe(1);
+  });
+});
+
+describe("toCalendarSprints", () => {
+  it("projects non-archived items to the calendar band shape", () => {
+    const items = toSprintItems(
+      [
+        sprint("s1", 1, "2026-11-23", "2026-12-06", { closedAt: 5 }),
+        sprint("s2", 2, "2026-12-07", "2026-12-20", { name: "Hardening" }),
+        sprint("gone", 3, "2026-12-21", "2026-12-27", { archivedAt: 9 }),
+      ],
+      [],
+      "2026-12-10",
+    );
+    expect(toCalendarSprints(items)).toEqual([
+      {
+        id: "s2",
+        label: "Sprint 2: Hardening",
+        startsOn: "2026-12-07",
+        endsOn: "2026-12-20",
+        state: "active",
+      },
+      {
+        id: "s1",
+        label: "Sprint 1",
+        startsOn: "2026-11-23",
+        endsOn: "2026-12-06",
+        state: "closed",
+      },
+    ]);
   });
 });
 

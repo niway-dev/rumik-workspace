@@ -26,6 +26,9 @@ export default defineConfig({
     // Saved views (filter schema, day math, evaluator, refs, presets), consumed as
     // `@rumik/domain/views`.
     views: "src/views/index.ts",
+    // The calendar's date math and sprint-band placement, a zod-free subpath consumed by the
+    // presentational web-ui build as `@rumik/domain/views/calendar`.
+    "views/calendar": "src/views/calendar.ts",
     // Sprint dates, state, overlap and rollover target, consumed as `@rumik/domain/sprints`.
     sprints: "src/sprints/index.ts",
   },
