@@ -162,7 +162,7 @@ describe("Home", () => {
     expect(screen.queryByText("Mine, assigned")).toBeNull();
   });
 
-  it("offers Search only: creating is the rail's New menu", async () => {
+  it("offers Search only: C creates an issue directly", async () => {
     const store = new MemoryLocalStore();
     await seed(store, { extra: [issue("a", 1)] });
     renderInSync(<HomeScreen slug="acme" workspaceId="w1" />, store);

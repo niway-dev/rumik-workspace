@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { getFunctionName } from "convex/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -275,9 +275,66 @@ describe("OnboardingFlow", () => {
     render(<OnboardingFlow sessionName="Cristian" workspaceSlug="cristian-tech" step="keys" />);
 
     expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent("Learn four keys");
+    expect((await screen.findAllByText("Create a new issue")).length).toBeGreaterThan(0);
+    expect(screen.queryByText("Open the New menu")).toBeNull();
     await user.click(cta(/^Finish setup/));
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Your workspace is ready");
     expect(screen.queryByText(/Every step is done/)).toBeNull();
+  });
+
+  it("explains Step 6 truthfully and walks the My drafts preview", async () => {
+    queries["workspaces:listMyWorkspaces"] = [
+      { workspaceId: "ws1", name: "Cristian Tech", slug: "cristian-tech", role: "owner" },
+    ];
+    queries["workspaces:getWorkspace"] = {
+      workspaceId: "ws1",
+      name: "Cristian Tech",
+      slug: "cristian-tech",
+      issuePrefix: "CT",
+      timezone: "America/Lima",
+      branchNameTemplate: "",
+      me: { memberId: "m1", role: "owner", accessVersion: 1, displayName: "Cristian" },
+    };
+    queries["teams:listTeams"] = TEAMS;
+    const user = userEvent.setup();
+    render(<OnboardingFlow sessionName="Cristian" workspaceSlug="cristian-tech" step="drafts" />);
+
+    expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent(
+      "Draft privately when you want to",
+    );
+    const lead = screen.getByText(/Normal issue edits save live/);
+    expect(lead).toHaveTextContent(/My drafts/);
+    expect(lead).toHaveTextContent(/agent changes without publish/i);
+    expect(lead).toHaveTextContent(/Docs can start private/);
+    expect(lead).not.toHaveTextContent(/Every edit you make/);
+    expect(screen.getByText("Turn on My drafts — or let an agent propose")).toBeInTheDocument();
+
+    const preview = screen.getByRole("region", { name: /Live preview: Board with My drafts on/ });
+    const toggle = within(preview).getByLabelText("My drafts");
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+    expect(within(preview).getByText(/Off · edits go live/)).toBeInTheDocument();
+
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+    expect(within(preview).getByText("Private draft · 1 change")).toBeInTheDocument();
+    expect(within(preview).getByText("Draft")).toBeInTheDocument();
+    expect(within(preview).getByText(/On · changes stay private/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Review the change" }));
+    expect(within(preview).getByText("Review changes")).toBeInTheDocument();
+    expect(within(preview).getByText(/Nothing is live until you publish/)).toBeInTheDocument();
+
+    const publish = within(preview)
+      .getByText("Publish 1 change")
+      .closest("button") as HTMLButtonElement;
+    await user.click(publish);
+    expect(await within(preview).findByText(/Published to Core/)).toBeInTheDocument();
+    expect(within(preview).getByText("updated")).toBeInTheDocument();
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+
+    await user.click(screen.getByRole("button", { name: "Try it again" }));
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+    expect(within(preview).getByText("unchanged")).toBeInTheDocument();
   });
 
   it("says so when signing out fails", async () => {

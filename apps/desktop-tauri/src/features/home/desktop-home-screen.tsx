@@ -206,7 +206,7 @@ export function DesktopHomeScreen({
       onOpenNotification={openNotification}
       sprints={ready?.sprintCards ?? []}
       copy={copy}
-      keys={{ newMenu: [MOD_KEY(), "N"], search: [MOD_KEY(), "K"] }}
+      keys={{ createIssue: ["C"], search: [MOD_KEY(), "K"] }}
       // The desktop never follows an agent-supplied URL in the webview: it shows the text.
       runUrlMode="text"
       links={links}

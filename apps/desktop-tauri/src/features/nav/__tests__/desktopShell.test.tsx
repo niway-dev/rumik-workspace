@@ -290,6 +290,8 @@ describe("the G area chords", () => {
 
     await waitFor(() => expect(markedArea()).toEqual([area]));
     expect(tabCount(shell)).toBe(1);
+    // A chord such as `G C` must not also fire the bare `C` create-issue key.
+    expect(screen.queryByRole("dialog", { name: /New issue/ })).not.toBeInTheDocument();
   });
 
   it("goes to Issues with G I: the team on screen, else the first team", async () => {

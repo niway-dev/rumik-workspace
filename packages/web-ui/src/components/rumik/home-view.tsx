@@ -80,8 +80,8 @@ const styles = stylex.create({
   },
 });
 
-/** The shortcut caps the screen shows, such as `["C"]` (the New menu) or `["⌘", "K"]`. */
-export type HomeActionKeys = { newMenu: string[]; search: string[] };
+/** The shortcut caps the screen shows, such as `["C"]` (create issue) or `["⌘", "K"]`. */
+export type HomeActionKeys = { createIssue: string[]; search: string[] };
 
 /**
  * A link beside a block title or inside an empty state. The app draws it, because only the app
@@ -111,7 +111,7 @@ export type HomeCopy = HomeBlockCopy & {
   search: string;
   /** The title of the list for each filter. */
   listTitle: Record<HomeListFilter, string>;
-  /** The empty state of the list for each filter. `{key}` marks where the New menu key cap goes. */
+  /** The empty state of the list for each filter. `{key}` marks where the create-issue key cap goes. */
   listEmpty: Record<HomeListFilter, string>;
   privateTitle: string;
   /** Empty private block. */
@@ -256,7 +256,7 @@ export function HomeView<I extends HomeViewIssue, D extends HomeViewDoc>(
               >
                 {props.issues.length === 0 ? (
                   <EmptyBlock icon={<CircleDot size={14} />}>
-                    {withKey(copy.listEmpty[props.filter], props.keys.newMenu)}
+                    {withKey(copy.listEmpty[props.filter], props.keys.createIssue)}
                   </EmptyBlock>
                 ) : (
                   <Panel>

@@ -4,10 +4,11 @@ import { isCapturingShortcut } from "@/lib/shortcut-capture";
 import { isMac } from "@/features/tabs/native-window";
 
 /**
- * Runs a handler when the member types one of the registry's area chords (`G` then `I`, ...). The
- * registry decides what counts as a chord and stands it down while the member types, a dialog is
- * open, Settings records a shortcut or the dirty-editor bar is up; this hook only listens and hands
- * the entry's id to the matching handler. Entries without a handler are ignored.
+ * Runs a handler when the member types one of the registry's area chords (`G` then `I`, ...) or a
+ * bare registry key such as `C` (create issue). The matcher resolves a pending chord before a bare
+ * key and stands down while the member types, a dialog or menu is open, Settings records a shortcut
+ * or the dirty-editor bar is up; this hook only listens and hands the entry's id to the matching
+ * handler. Entries without a handler are ignored.
  */
 export function useDesktopAreaChords(handlers: Partial<Record<ShortcutId, () => void>>): void {
   const latest = useRef(handlers);

@@ -9,8 +9,8 @@ const base = (over: Partial<ViewTabsProps> = {}): ViewTabsProps => ({
     { id: "my-active-work", label: "My active work" },
   ],
   views: [
-    { id: "v1", label: "Urgent bugs", newer: false },
-    { id: "v2", label: "Shared", newer: false, readOnly: true },
+    { id: "v1", label: "Urgent bugs", newer: false, scope: "personal" },
+    { id: "v2", label: "Shared", newer: false, scope: "team", readOnly: true },
   ],
   counts: { "needs-attention": 9, "my-active-work": null },
   selectedId: "all-issues",
@@ -34,12 +34,20 @@ describe("ViewTabs", () => {
     );
   });
 
-  it("shows counts only where given, and the lock on private tabs", () => {
+  it("shows counts only where given, and distinguishes private from shared tabs", () => {
     render(<ViewTabs {...base()} />);
     expect(screen.getByRole("button", { name: /Needs attention/ })).toHaveTextContent("9");
     expect(screen.getByRole("button", { name: "All issues" })).not.toHaveTextContent(/\d/);
     expect(screen.getByRole("button", { name: /My active work/ })).toBeInTheDocument();
     expect(document.querySelectorAll("[data-private]")).toHaveLength(2);
+    const shared = screen.getByRole("button", { name: "Shared" });
+    expect(shared).toHaveAttribute("data-shared", "");
+    expect(shared).toHaveAttribute("data-scope", "team");
+    expect(shared).toHaveAttribute("title", "Shared (shared with team)");
+    expect(screen.getByRole("button", { name: "Urgent bugs" })).toHaveAttribute(
+      "data-scope",
+      "personal",
+    );
   });
 
   it("selects a tab by its id", () => {

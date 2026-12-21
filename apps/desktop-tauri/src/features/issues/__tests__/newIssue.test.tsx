@@ -30,7 +30,7 @@ const openDialog = async (user: ReturnType<typeof userEvent.setup>) => {
 };
 
 describe("new issue (desktop)", () => {
-  it("does not open with C, and C is still plain typing in a field", async () => {
+  it("opens with C outside a field, and C is still plain typing in a field", async () => {
     const user = userEvent.setup();
     await renderShell();
     await screen.findByRole("button", { name: "Fix login redirect" });
@@ -43,8 +43,7 @@ describe("new issue (desktop)", () => {
 
     await user.click(document.body);
     await user.keyboard("c");
-    // The desktop `C` was replaced by the rail's New menu (Ctrl+N).
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: /New issue/ })).toBeVisible();
   });
 
   it("opens from the New issue button and creates through the engine with an optimistic row", async () => {

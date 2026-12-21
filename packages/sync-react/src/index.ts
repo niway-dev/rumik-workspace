@@ -111,10 +111,19 @@ export {
   useViewEvalContext,
   useViews,
 } from "./views";
-export type { CreateViewInput, SavedView, TeamViews, ViewActions, ViewEvalState } from "./views";
+export type {
+  CreateViewInput,
+  SavedView,
+  TeamViews,
+  UpdateViewInput,
+  ViewActions,
+  ViewEvalState,
+} from "./views";
 export {
   AGENT_LEASES_EMPTY,
   listGroupsOf,
+  selectionDefaultRef,
+  selectionPinRef,
   useTeamViews,
   viewCountsOf,
   viewRows,
@@ -126,6 +135,7 @@ export type {
   TeamViewsInput,
   TeamViewsState,
   ViewRows,
+  ViewVisibility,
 } from "./team-views";
 export { docRowOf, readDocsSnapshot, useDocSearch, useDocsExplorer } from "./docs";
 export type { DocHit, DocsExplorer, DocsSnapshot } from "./docs";
