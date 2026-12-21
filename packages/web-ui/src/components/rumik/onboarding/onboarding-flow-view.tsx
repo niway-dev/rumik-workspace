@@ -254,6 +254,12 @@ export type OnboardingFlowViewProps = {
   onComplete: (workspace: { workspaceId: string; slug: string }) => void;
   /** Back to the existing workspaces, when `hasWorkspaces`. */
   onBackToWorkspaces?: () => void;
+  /**
+   * Reports whether the flow holds anything worth keeping: the person left the welcome step,
+   * created a workspace or has a request in flight. The draft lives in this view, so an app that
+   * may discard the flow (desktop yields to an invited workspace) needs this signal.
+   */
+  onTouchedChange?: (touched: boolean) => void;
 };
 
 const defaultDescribeError = (error: unknown): OnboardingErrorInfo => ({
@@ -305,6 +311,7 @@ export function OnboardingFlowView({
   onNavigateStep,
   onComplete,
   onBackToWorkspaces,
+  onTouchedChange,
 }: OnboardingFlowViewProps) {
   const {
     createWorkspace,
@@ -328,6 +335,11 @@ export function OnboardingFlowView({
   const inFlight = useRef(false);
   // A reload loses the skips made before it: the done step then stops claiming every step is done.
   const [wasResumed, setWasResumed] = useState(false);
+
+  const touched = current !== "welcome" || created !== null || busy;
+  useEffect(() => {
+    onTouchedChange?.(touched);
+  }, [touched, onTouchedChange]);
 
   const set = (patch: Partial<FlowDraft>) => setDraft((prev) => ({ ...prev, ...patch }));
 

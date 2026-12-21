@@ -202,12 +202,12 @@ export function AccountGate({
   const progressOwner = onboardingProgress.userId;
   const ownerChanged = progressOwner !== undefined && progressOwner !== activeUserId;
   // Onboarding started by a 0-workspace account must yield if a workspace appears (for example
-  // an accepted invite) before the flow has created or resumed anything.
+  // an accepted invite) before the person has left the welcome step or created anything.
   const onboardingUntouched =
     onboardingProgress.step === "welcome" &&
     onboardingProgress.slug === undefined &&
     onboardingProgress.createdWorkspaceId === undefined &&
-    onboardingProgress.creating !== true;
+    onboardingProgress.touched !== true;
   useEffect(() => {
     if (
       flow.kind === "onboarding" &&

@@ -1160,6 +1160,27 @@ describe("desktop onboarding for a signed-in account", () => {
     );
   });
 
+  it("keeps the typed draft when a workspace appears after the person left Welcome", async () => {
+    const user = userEvent.setup();
+    const convex = createFakeConvex({
+      workspaces: [],
+      currentUser: { _id: USER_DOC_ID, name: "Cristian" },
+    });
+    const { openStore } = setup({ convex });
+    expect(await screen.findByRole("heading", { name: "Welcome to Rumik" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^Get started/ }));
+    await user.type(screen.getByLabelText("Workspace name"), "Cristian Tech");
+
+    // The gate cannot see this draft: nothing was created, so no progress reached it.
+    act(() => {
+      convex.state.publishResult("workspaces:listMyWorkspaces", [WORKSPACE_A]);
+    });
+
+    expect(screen.getByLabelText("Workspace name")).toHaveValue("Cristian Tech");
+    expect(screen.queryByText("workspace area")).not.toBeInTheDocument();
+    expect(openStore).not.toHaveBeenCalled();
+  });
+
   it("drops onboarding progress when another account signs in on the same gate", async () => {
     const user = userEvent.setup();
     const convex = createFakeConvex({

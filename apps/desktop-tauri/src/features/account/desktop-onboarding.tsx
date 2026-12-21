@@ -12,8 +12,8 @@ export type OnboardingProgress = {
   step: StepId;
   slug?: string;
   createdWorkspaceId?: string;
-  /** True while this flow's own createWorkspace call is in flight or its teams are being made. */
-  creating?: boolean;
+  /** The flow left its welcome step, created a workspace or has a request in flight. */
+  touched?: boolean;
 };
 
 export function initialOnboardingProgress(userId?: string): OnboardingProgress {
@@ -112,15 +112,7 @@ export function DesktopOnboarding({
         resumeWorkspace={resumed}
         teams={teams}
         actions={{
-          createWorkspace: async (input) => {
-            onProgressChange((prev) => ({ ...prev, creating: true }));
-            try {
-              return await createWorkspaceMutation(input);
-            } catch (error) {
-              onProgressChange((prev) => ({ ...prev, creating: undefined }));
-              throw error;
-            }
-          },
+          createWorkspace: (input) => createWorkspaceMutation(input),
           createTeam: (input) => createTeamMutation(input),
           createInvitation: (input) => createInvitationMutation(input),
           updateGettingStarted: (input) => updatePrefsMutation(input),
@@ -140,6 +132,9 @@ export function DesktopOnboarding({
             ...(nextWorkspaceId === undefined ? {} : { createdWorkspaceId: nextWorkspaceId }),
           }));
         }}
+        onTouchedChange={(touched) =>
+          onProgressChange((prev) => (prev.touched === touched ? prev : { ...prev, touched }))
+        }
         onComplete={onComplete}
         onBackToWorkspaces={hasWorkspaces ? onBack : undefined}
       />
