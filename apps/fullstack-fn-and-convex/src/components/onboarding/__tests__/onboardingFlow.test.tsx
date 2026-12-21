@@ -271,8 +271,11 @@ describe("OnboardingFlow", () => {
     expect(prompt).toContain("rumik skill install");
     expect(prompt).toContain("rumik guide");
     expect(prompt).toContain("rumik doctor");
+    expect(prompt).toContain("rumik whoami --json");
+    expect(prompt).toContain("workspace slug is `cristian-tech`");
+    expect(prompt).toContain("`publish` scope");
     expect(prompt).toContain("rumik auth login --url https://x.convex.site --key <key>");
-    expect(prompt).toContain("RUMIK_URL=https://x.convex.site");
+    expect(prompt).toContain("RUMIK_URL=https://x.convex.site RUMIK_API_KEY=<key>");
     expect(prompt).toContain("RUMIK_API_KEY");
     expect(prompt).toContain("rumik context --json");
     expect(prompt).toContain("--from-team <SOURCE_TEAM> --team CORE --dry-run");
@@ -282,7 +285,9 @@ describe("OnboardingFlow", () => {
     expect(prompt).toContain("--body-file");
     expect(prompt).toContain("--comments-file");
     expect(prompt).toContain("rumik docs create --team CORE");
-    expect(prompt).toContain("rumik docs push");
+    expect(prompt).toContain("rumik docs checkout <dir> --team CORE");
+    expect(prompt).toContain("rumik docs push <dir> --team CORE --dry-run");
+    expect(prompt).toContain("rumik docs push <dir> --team CORE");
     expect(prompt).toMatch(/never print, echo, log, or commit any API key/i);
     expect(prompt).toContain("publish scope");
     expect(prompt).not.toMatch(/rmk_[A-Za-z0-9]{8,}/);
