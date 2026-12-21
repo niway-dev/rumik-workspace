@@ -35,7 +35,7 @@ export function bindingKeys(binding: Binding, os: ShortcutOs): string[] {
   if (binding.type === "sequence") return binding.keys.map((k) => k.toUpperCase());
   const keys: string[] = [];
   if (binding.mod === true) keys.push(os === "mac" ? "⌘" : "Ctrl");
-  if (binding.ctrl === true) keys.push("Ctrl");
+  if (binding.ctrl === true && !(os === "other" && binding.mod === true)) keys.push("Ctrl");
   if (binding.alt === true) keys.push(os === "mac" ? "⌥" : "Alt");
   if (binding.shift === true) keys.push("⇧");
   keys.push(
@@ -56,8 +56,12 @@ export function formatShortcutKeys(
   options: { type?: Binding["type"]; os?: ShortcutOs; sequenceSeparator?: string } = {},
 ): string {
   if (options.type === "sequence") return keys.join(options.sequenceSeparator ?? " ");
-  const glyph = options.os === "mac" && ["⌘", "⌥", "⇧"].includes(keys[0] ?? "");
-  return keys.join(glyph ? "" : "+");
+  const modifiers = keys.slice(0, -1);
+  const glyphsOnly =
+    options.os === "mac" &&
+    modifiers.length > 0 &&
+    modifiers.every((key) => ["⌘", "⌥", "⇧"].includes(key));
+  return keys.join(glyphsOnly ? "" : "+");
 }
 
 /** The formatted keys an entry shows on this app and operating system, or `null` when absent. */
@@ -124,14 +128,12 @@ export function lessonLabel(ref: ShortcutRef): string {
   return lesson;
 }
 
-const LESSON_ORDER: readonly ShortcutRef[] = [
-  "createIssue",
-  "commandMenu",
-  "searchIssues",
-  "goIssues",
-];
+const LESSON_ORDER: Readonly<Record<ShortcutApp, readonly ShortcutRef[]>> = {
+  web: ["createIssue", "commandMenu", "searchIssues", "goIssues"],
+  desktop: ["createIssue", "commandMenu", "goHome", "goIssues"],
+};
 
-/** The four onboarding keyboard lessons, in canonical order. */
+/** The four onboarding keyboard lessons for one app, in canonical order. */
 export function lessonShortcuts(
   app: ShortcutApp,
   os: ShortcutOs,
@@ -141,14 +143,16 @@ export function lessonShortcuts(
   keys: string[];
   label: string;
 }[] {
-  return LESSON_ORDER.flatMap((ref) => {
+  return LESSON_ORDER[app].flatMap((ref) => {
     const spec = resolveShortcut(ref);
     if (spec.lessonId === undefined || spec.lesson === undefined) return [];
+    const keys = shortcutKeys(ref, app, os);
+    if (keys === null) return [];
     return [
       {
         id: spec.lessonId,
         shortcutId: spec.id as ShortcutId,
-        keys: shortcutKeys(ref, app, os) ?? [],
+        keys,
         label: lessonLabel(ref),
       },
     ];

@@ -73,7 +73,7 @@ export type ShortcutSpec = {
   /** Onboarding keyboard lesson wording (when included in onboarding). */
   readonly lesson?: string;
   /** Onboarding lesson short id (for persisted onboarding progress compatibility). */
-  readonly lessonId?: "create" | "command" | "search" | "issues";
+  readonly lessonId?: "create" | "command" | "search" | "issues" | "home";
   /** Dotted key inside `@rumik/i18n` `messages/*.json` (`shortcuts.inApp.<key>`). */
   readonly i18nKey: string;
   /** Apps whose Command Menu lists this shortcut. */

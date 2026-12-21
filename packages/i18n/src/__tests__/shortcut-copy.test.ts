@@ -71,16 +71,18 @@ describe("shortcuts.actions global parity", () => {
       const spec = GLOBAL_SHORTCUT_CATALOG[action];
       expect(spec.action).toBe(action);
       expect(spec.i18nKey).toBe(`shortcuts.actions.${action}`);
-      for (const catalog of [enMessages, esMessages]) {
-        const raw = at(catalog, spec.i18nKey);
-        expect(raw, spec.i18nKey).toBeTypeOf("object");
-        const entry = raw as Messages;
-        const label = entry.label as string;
-        const hint = entry.hint as string;
-        expect(typeof label).toBe("string");
-        expect(label.length).toBeGreaterThan(0);
-        expect(typeof hint).toBe("string");
-        expect(hint.length).toBeGreaterThan(0);
+      const enRaw = at(enMessages, spec.i18nKey);
+      expect(enRaw, `en ${spec.i18nKey}`).toBeTypeOf("object");
+      const enEntry = enRaw as Messages;
+      expect(enEntry.label, `en ${action}.label`).toBe(spec.label);
+      expect(enEntry.hint, `en ${action}.hint`).toBe(spec.description);
+      const esRaw = at(esMessages, spec.i18nKey);
+      expect(esRaw, `es ${spec.i18nKey}`).toBeTypeOf("object");
+      const esEntry = esRaw as Messages;
+      for (const field of ["label", "hint"] as const) {
+        const value = esEntry[field];
+        expect(value, `es ${action}.${field}`).toBeTypeOf("string");
+        expect((value as string).length, `es ${action}.${field}`).toBeGreaterThan(0);
       }
     }
   });

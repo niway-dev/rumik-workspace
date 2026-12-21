@@ -2,10 +2,10 @@ import type { ChecklistItemId, MemberRole } from "@rumik/domain/onboarding";
 
 import type { AppId } from "../../../lib/navigation/areas";
 import {
-  lessonLabel,
-  shortcutById,
-  shortcutKeys,
-  type ShortcutId as RegistryShortcutId,
+  lessonShortcuts,
+  matchesShortcut,
+  SHORTCUT_CATALOG,
+  type ShortcutSpec,
 } from "../../../lib/shortcuts";
 import type { StoneState } from "../stone-progress";
 
@@ -240,38 +240,28 @@ export type OnboardingShortcut = {
   keys: string[];
 };
 
-type ShortcutDef = { registryId: RegistryShortcutId; label: string };
-
-const SHORTCUT_DEFS: Record<OnboardingShortcutId, ShortcutDef> = {
-  create: { registryId: "create-issue", label: lessonLabel("create-issue") },
-  command: { registryId: "command-menu", label: lessonLabel("command-menu") },
-  search: { registryId: "search-issues", label: lessonLabel("search-issues") },
-  issues: { registryId: "go-issues", label: lessonLabel("go-issues") },
-  home: { registryId: "go-home", label: shortcutById("go-home").label },
-};
-
-const LESSON_ORDER: Record<AppId, readonly OnboardingShortcutId[]> = {
-  web: ["create", "command", "search", "issues"],
-  desktop: ["create", "command", "home", "issues"],
-};
-
 /** The four shortcuts the Keyboard step teaches on one app, read from the shortcut registry. */
 export function onboardingShortcuts(
   app: AppId = "web",
   os: "mac" | "other" = "mac",
 ): readonly OnboardingShortcut[] {
-  return LESSON_ORDER[app].map((id) => {
-    const def = SHORTCUT_DEFS[id];
-    return {
-      id,
-      label: def.label,
-      keys: shortcutKeys(def.registryId, app, os) ?? [],
-    };
-  });
+  return lessonShortcuts(app, os).map(({ id, label, keys }) => ({ id, label, keys }));
 }
 
 /** The web lesson, for callers that are web-only, such as Home's Getting started practice dialog. */
 export const ONBOARDING_SHORTCUTS: readonly OnboardingShortcut[] = onboardingShortcuts("web");
+
+function matchesChord(spec: ShortcutSpec, previousKey: string | null, key: string): boolean {
+  if (previousKey === null) return false;
+  const first = previousKey.toLowerCase();
+  const second = key.toLowerCase();
+  return spec.rows.some(
+    (row) =>
+      row.binding.type === "sequence" &&
+      row.binding.keys[0]?.toLowerCase() === first &&
+      row.binding.keys[1]?.toLowerCase() === second,
+  );
+}
 
 /**
  * Which shortcut a key press completes. `G I` and `G H` are sequences, so the previous key is
@@ -282,14 +272,22 @@ export function shortcutOf(
   previousKey: string | null,
   app: AppId = "web",
 ): OnboardingShortcutId | null {
-  const key = event.key.toLowerCase();
-  const mod = event.metaKey || event.ctrlKey;
-  if (mod && key === "k") return "command";
-  if (mod) return null;
-  if (key === "c") return "create";
-  if (app === "web" && key === "/") return "search";
-  if (key === "i" && previousKey === "g") return "issues";
-  if (app === "desktop" && key === "h" && previousKey === "g") return "home";
+  const eventLike = {
+    key: event.key,
+    shiftKey: false,
+    altKey: false,
+    metaKey: event.metaKey,
+    ctrlKey: event.ctrlKey,
+  };
+  const os = "mac";
+  if (matchesShortcut("commandMenu", eventLike, { app, os, anyMod: true })) return "command";
+  if (event.metaKey || event.ctrlKey) return null;
+  if (matchesShortcut("createIssue", eventLike, { app, os })) return "create";
+  if (app === "web" && matchesShortcut("searchIssues", eventLike, { app, os })) return "search";
+  if (matchesChord(SHORTCUT_CATALOG.goIssues, previousKey, event.key)) return "issues";
+  if (app === "desktop" && matchesChord(SHORTCUT_CATALOG.goHome, previousKey, event.key)) {
+    return "home";
+  }
   return null;
 }
 

@@ -17,6 +17,19 @@ describe("GLOBAL_SHORTCUT_CATALOG", () => {
     }
   });
 
+  it("matches the i18n English copy verbatim", () => {
+    expect(GLOBAL_SHORTCUT_CATALOG.newNote.label).toBe("New Quick Note");
+    expect(GLOBAL_SHORTCUT_CATALOG.newNote.description).toBe(
+      "Opens a new private note, ready to type.",
+    );
+    expect(GLOBAL_SHORTCUT_CATALOG.toggleRecord.label).toBe("Toggle dictation");
+    expect(GLOBAL_SHORTCUT_CATALOG.toggleRecord.description).toBe(
+      "Starts or stops dictation in a new note. While dictation is off in Settings, it only opens the note.",
+    );
+    expect(GLOBAL_SHORTCUT_CATALOG.openNotes.label).toBe("Open Notes");
+    expect(GLOBAL_SHORTCUT_CATALOG.openNotes.description).toBe("Shows your notes.");
+  });
+
   it("defines per-OS defaults for newNote and toggleRecord, and none for openNotes", () => {
     for (const key of ["newNote", "toggleRecord"] as const) {
       expect(GLOBAL_SHORTCUT_CATALOG[key].defaultAccelerator.mac).toBeTruthy();

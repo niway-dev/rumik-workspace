@@ -1,4 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
+import { matchesShortcut } from "@rumik/domain/shortcuts";
 import { useTranslations } from "@rumik/i18n";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { Button } from "@rumik/web-ui";
@@ -57,7 +58,24 @@ export function UnavailablePeek({ text, onClose }: { text: string; onClose(): vo
     <aside
       aria-label="Issue peek"
       onKeyDown={(event) => {
-        if (event.key === "Escape" && !event.defaultPrevented) onClose();
+        if (
+          matchesShortcut(
+            "close",
+            {
+              key: event.nativeEvent.key,
+              code: event.nativeEvent.code,
+              shiftKey: false,
+              metaKey: false,
+              ctrlKey: false,
+              altKey: false,
+              isComposing: event.nativeEvent.isComposing,
+            },
+            { app: "desktop", os: "other" },
+          ) &&
+          !event.defaultPrevented
+        ) {
+          onClose();
+        }
       }}
       {...stylex.props(styles.drawer)}
     >

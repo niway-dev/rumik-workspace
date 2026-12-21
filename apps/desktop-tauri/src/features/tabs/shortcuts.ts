@@ -26,6 +26,7 @@ const TAB_SHORTCUT_IDS: readonly ShortcutId[] = [
   "history-forward",
   "settings",
   "new-menu",
+  "new-note",
   "command-menu",
 ];
 
@@ -67,6 +68,8 @@ export function shortcutFor(event: KeyboardEvent, mac: boolean): Shortcut | null
       return { type: "settings" };
     case "new-menu":
       return { type: "new-menu" };
+    case "new-note":
+      return { type: "new-note" };
     case "command-menu":
       return { type: "command-menu" };
     default:

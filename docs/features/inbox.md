@@ -24,7 +24,7 @@ paths:
   - packages/web-ui/src/components/rumik/rail.tsx
   - packages/web-ui/src/lib/navigation/areas.ts
   - packages/web-ui/src/lib/navigation/area-panel.ts
-  - packages/web-ui/src/lib/shortcuts/definitions.ts
+  - packages/domain/src/shortcuts/catalog.ts
   - apps/fullstack-fn-and-convex/src/components/inbox/inbox-screen.tsx
   - apps/fullstack-fn-and-convex/src/routes/_authenticated/w/$slug/inbox.tsx
   - apps/fullstack-fn-and-convex/src/components/nav/workspace-shell.tsx

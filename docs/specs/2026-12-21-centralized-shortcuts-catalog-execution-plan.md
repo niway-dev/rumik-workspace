@@ -1,9 +1,9 @@
 # DeepSeek-Ready Execution Plan: Centralized Shortcuts Catalog (`@rumik/domain/shortcuts`)
 
 - **Date:** 2026-12-21
-- **Status:** executed (2026-12-21) — implemented in [PR #265](https://github.com/niway-dev/rumik-workspace/pull/265) on top of `origin/main` (`9c924c84`).
+- **Status:** executed (2026-12-21) — implemented in [PR #265](https://github.com/niway-dev/rumik-workspace/pull/265) on top of `origin/main` (`19d7b01e`).
 - **Design spec:** [2026-12-21-centralized-shortcuts-catalog-design.md](2026-12-21-centralized-shortcuts-catalog-design.md)
-- **Target baseline:** started from `origin/main` (`c24272fe`, post-PR #258) and shipped rebased on `9c924c84`, which added `goInbox` (`G B`, Go to Inbox).
+- **Target baseline:** started from `origin/main` (`c24272fe`, post-PR #258) and shipped rebased on `19d7b01e`, which includes `goInbox` (`G B`, Go to Inbox), desktop `newNote` (`Cmd/Ctrl+Shift+N`) and the desktop onboarding `goHome` lesson.
 - **Target audience:** Autonomous coding agent (**DeepSeek**) executing one atomic Unit at a time without architectural guesswork.
 
 ---
@@ -153,13 +153,14 @@ const onDesktop = (
 });
 ```
 
-Define `SHORTCUT_CATALOG` as a keyed `const` object containing all **29** entries (including `goInbox`, added by Inbox on `9c924c84`) from [Section 4.3 of the Design Spec](2026-12-21-centralized-shortcuts-catalog-design.md#43-canonical-shortcut_catalog-packagesdomainsrcshortcutscatalogts) in exact Command Menu order. Double-check every single entry's exact strings against `packages/web-ui/src/lib/shortcuts/definitions.ts` on `origin/main` (`c24272fe`) plus `goInbox` from `9c924c84`:
+Define `SHORTCUT_CATALOG` as a keyed `const` object containing all **30** entries (including `goInbox`, added by Inbox on `9c924c84`, and `newNote`, added on `19d7b01e`) from [Section 4.3 of the Design Spec](2026-12-21-centralized-shortcuts-catalog-design.md#43-canonical-shortcut_catalog-packagesdomainsrcshortcutscatalogts) in exact Command Menu order. Double-check every single entry's exact strings against `packages/web-ui/src/lib/shortcuts/definitions.ts` on `origin/main` (`c24272fe`) plus `goInbox` from `9c924c84` and `newNote` from `19d7b01e`:
 
 - `commandMenu`: `id: "command-menu"`, `scope: "global"`, `label: "Command menu"`, `description: "Open or close the command menu"`, `lesson: "Open the command menu"`, `lessonId: "command"`, `i18nKey: "shortcuts.inApp.commandMenu"`, `menu: BOTH`, `rows: [everywhere(key("k", MOD))]`
 - `createIssue`: `id: "create-issue"`, `scope: "issues"`, `commandId: "new-issue"`, `label: "Create issue"`, `description: "Open the New issue composer directly"`, `lesson: "Create a new issue"`, `lessonId: "create"`, `i18nKey: "shortcuts.inApp.createIssue"`, `menu: BOTH`, `rows: [everywhere(key("c"))]`
 - `newMenu`: `id: "new-menu"`, `scope: "global"`, `label: "New menu"`, `labels: { web: "New (Issue, Doc, Note)", desktop: "New (Issue, Doc, Note, Record a meeting)" }`, `description: "Open the rail New menu"`, `lesson: "Open the New menu"`, `i18nKey: "shortcuts.inApp.newMenu"`, `menu: BOTH`, `rows: [onWeb(key("n")), onDesktop(key("n", MOD))]`
+- `newNote`: `id: "new-note"`, `scope: "global"`, `label: "New note"`, `description: "Create a private note from any desktop screen"`, `i18nKey: "shortcuts.inApp.newNote"`, `menu: DESKTOP`, `rows: [onDesktop(key("n", MOD_SHIFT))]`
 - `searchIssues`: `id: "search-issues"`, `scope: "issues"`, `label: "Search issues (on a team's issues)"`, `description: "Focus the local issue search input"`, `lesson: "Search everything, locally"`, `lessonId: "search"`, `i18nKey: "shortcuts.inApp.searchIssues"`, `menu: WEB`, `rows: [onWeb(key("/"))]`
-- `goHome` (`"go-home"`, `chord("g", "h")`), `goIssues` (`"go-issues"`, `chord("g", "i")`, `lesson: "Go to Issues"`, `lessonId: "issues"`), `goDocs` (`"go-docs"`, `chord("g", "d")`), `goNotes` (`"go-notes"`, `chord("g", "n")`, `menu: BOTH`, `rows: [everywhere(chord("g", "n"))]`), `goCalendar` (`"go-calendar"`, `chord("g", "c")`), `goSettings` (`"go-settings"`, `chord("g", "s")`)
+- `goHome` (`"go-home"`, `lesson: "Go to Home"`, `lessonId: "home"`, `chord("g", "h")`), `goInbox` (`"go-inbox"`, `chord("g", "b")`), `goIssues` (`"go-issues"`, `chord("g", "i")`, `lesson: "Go to Issues"`, `lessonId: "issues"`), `goDocs` (`"go-docs"`, `chord("g", "d")`), `goNotes` (`"go-notes"`, `chord("g", "n")`, `menu: BOTH`, `rows: [everywhere(chord("g", "n"))]`), `goCalendar` (`"go-calendar"`, `chord("g", "c")`), `goSettings` (`"go-settings"`, `chord("g", "s")`)
 - `tabNew`, `tabReopen`, `tabClose` (macOS `native: true` + other), `tabSwitch` (`1-8`), `tabLast` (`9`), `tabNext`, `tabPrevious`, `historyBack`, `historyForward`, `settings`
 - `layoutBoard` (`b`), `layoutList` (`l`), `peekNext` (`j`), `peekPrevious` (`k`), `submit` (`Mod+Enter`), `copyBranch` (`Mod+Shift+.` with `codes: ["Period"]`, `aliases: [">"]`), `docsSidebarToggle` (`Mod+\`), `close` (`Escape`).
 
@@ -239,7 +240,7 @@ Implement:
 ### Tests to write (Unit 1)
 
 - `packages/domain/src/shortcuts/__tests__/catalog.test.ts`:
-  - All 29 entries exist in `SHORTCUT_CATALOG`, exact `SHORTCUT_LIST` order matches the pre-refactor table plus `goInbox`.
+  - All 30 entries exist in `SHORTCUT_CATALOG`, exact `SHORTCUT_LIST` order matches the pre-refactor table plus `goInbox` and `newNote`.
   - `resolveShortcut` works for both camelCase key (`"createIssue"`) and kebab-case id (`"create-issue"`), throws on unknown id.
   - `menuShortcuts("web", "mac")`, `menuShortcuts("desktop", "mac")`, `menuShortcuts("desktop", "other")` match exact lists.
   - `lessonShortcuts("web", "mac")` returns `create` (`C`), `command` (`⌘ K`), `search` (`/`), `issues` (`G I`).
@@ -351,9 +352,14 @@ Remove the hardcoded `"Ctrl/⌘ Shift ."` string and duplicate `Period`/`.`/`>` 
    - Replace lines 8–19 with:
 
      ```ts
+     function copyBranchShortcutLabel(): string {
+       const label = shortcutCrossOsLabel("copyBranch", "web");
+       if (label === null) throw new Error('Shortcut "copyBranch" has no web binding');
+       return label;
+     }
+
      /** What the "Copy branch name" action is bound to, shown in its tooltip. */
-     export const COPY_BRANCH_SHORTCUT_LABEL =
-       shortcutCrossOsLabel("copyBranch", "web") ?? "Ctrl/⌘ Shift .";
+     export const COPY_BRANCH_SHORTCUT_LABEL = copyBranchShortcutLabel();
 
      type ShortcutEvent = Pick<
        KeyboardEvent,
@@ -594,7 +600,7 @@ Connect `SHORTCUT_CATALOG` to `@rumik/i18n` (`en.json` and `es.json`) with a Kai
    - Under `"shortcuts"`, add `"inApp": { ... }` containing an entry for **every** key in `SHORTCUT_CATALOG`:
      - Always include `label` (matching `spec.label` in `en.json`, natural Spanish translation in `es.json`) and `description`.
      - Include `webLabel` / `desktopLabel` whenever `spec.labels?.web` / `spec.labels?.desktop` exists (`newMenu`).
-     - Include `lesson` whenever `spec.lesson` exists (`commandMenu`, `createIssue`, `newMenu`, `searchIssues`, `goIssues`).
+     - Include `lesson` whenever `spec.lesson` exists (`commandMenu`, `createIssue`, `newMenu`, `searchIssues`, `goHome`, `goIssues`).
    - Keep `en.json` and `es.json` keys 100% identical (required by existing `packages/i18n/src/__tests__/parity.test.ts`).
 3. **Create** `packages/i18n/src/__tests__/shortcut-copy.test.ts`:
    - Imports `SHORTCUT_CATALOG`, `SHORTCUT_KEYS`, `GLOBAL_SHORTCUT_CATALOG`, `GLOBAL_SHORTCUT_ACTIONS` from `@rumik/domain/shortcuts` and `en`/`es` JSON catalogs.

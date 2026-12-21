@@ -483,7 +483,7 @@
       },
       "createIssue": {
         "label": "Crear incidencia",
-        "description": "Abre directamente el compositor de nueva incidencia",
+        "description": "Abre directamente el diálogo de nueva incidencia",
         "lesson": "Crea una incidencia nueva"
       },
       "newMenu": {
@@ -493,6 +493,10 @@
         "description": "Abre el menú Nuevo de la barra lateral",
         "lesson": "Abre el menú Nuevo"
       },
+      "newNote": {
+        "label": "Nueva nota",
+        "description": "Crea una nota privada desde cualquier pantalla de escritorio"
+      },
       "searchIssues": {
         "label": "Buscar incidencias (en las incidencias de un equipo)",
         "description": "Enfoca el campo de búsqueda local de incidencias",
@@ -500,7 +504,8 @@
       },
       "goHome": {
         "label": "Ir a Inicio",
-        "description": "Abre el área de Inicio"
+        "description": "Abre el área de Inicio",
+        "lesson": "Ir a Inicio"
       },
       "goInbox": {
         "label": "Ir a la bandeja de entrada",
@@ -585,7 +590,7 @@
       },
       "submit": {
         "label": "Enviar la nueva incidencia",
-        "description": "Envía el compositor de nueva incidencia"
+        "description": "Envía el diálogo de nueva incidencia"
       },
       "copyBranch": {
         "label": "Copiar el nombre de la rama (en la vista rápida de una incidencia)",

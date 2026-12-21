@@ -32,6 +32,7 @@ import { motion } from "@rumik/tokens/motion.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 
 import { AREAS, areasForApp, type AppId, type AreaId } from "../../../lib/navigation/areas";
+import { shortcutKeys } from "../../../lib/shortcuts";
 import {
   buildAreaPanel,
   type PanelIcon,
@@ -1422,7 +1423,7 @@ function MembersPane({ draft, created }: StepPreviewProps) {
   );
 }
 
-function WorkPane({ draft, created }: StepPreviewProps) {
+function WorkPane({ draft, created, app = "web" }: StepPreviewProps) {
   const team = firstTeam(draft, created);
   if (draft.source === "linear") {
     return (
@@ -1479,7 +1480,7 @@ function WorkPane({ draft, created }: StepPreviewProps) {
               <div {...stylex.props(s.empty)}>
                 <span>No issues yet</span>
                 <span {...stylex.props(ui.row)}>
-                  Press <Keys keys={["C"]} />
+                  Press <Keys keys={shortcutKeys("createIssue", app, "mac") ?? []} />
                 </span>
               </div>
             )}

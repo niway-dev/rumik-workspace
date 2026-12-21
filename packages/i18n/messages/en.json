@@ -493,6 +493,10 @@
         "description": "Open the rail New menu",
         "lesson": "Open the New menu"
       },
+      "newNote": {
+        "label": "New note",
+        "description": "Create a private note from any desktop screen"
+      },
       "searchIssues": {
         "label": "Search issues (on a team's issues)",
         "description": "Focus the local issue search input",
@@ -500,7 +504,8 @@
       },
       "goHome": {
         "label": "Go to Home",
-        "description": "Open the Home area"
+        "description": "Open the Home area",
+        "lesson": "Go to Home"
       },
       "goInbox": {
         "label": "Go to Inbox",

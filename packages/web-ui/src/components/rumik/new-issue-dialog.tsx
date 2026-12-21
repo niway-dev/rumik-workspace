@@ -3,8 +3,7 @@ import { radii } from "@rumik/tokens/radii.stylex";
 import { ChevronRight, Ellipsis, Maximize2, Minimize2, X } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
-import { matchesShortcut } from "../../lib/shortcuts/matcher";
-import { currentOs } from "../../lib/shortcuts/registry";
+import { currentOs, matchesShortcut, shortcutKeys } from "../../lib/shortcuts";
 import { Button } from "../ui/button";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "../ui/dialog";
 import {
@@ -697,15 +696,11 @@ function NewIssueContent({
           <Button type="submit" disabled={busy || uploading || title.trim() === "" || draftTooLong}>
             {asDraft ? "Add to draft" : "Create issue"}
             <span aria-hidden {...stylex.props(styles.submitKeys)}>
-              <Keys keys={[isMac() ? "⌘" : "Ctrl", "↵"]} />
+              <Keys keys={shortcutKeys("submit", "web", currentOs()) ?? []} />
             </span>
           </Button>
         </div>
       </form>
     </DialogContent>
   );
-}
-
-function isMac(): boolean {
-  return typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 }

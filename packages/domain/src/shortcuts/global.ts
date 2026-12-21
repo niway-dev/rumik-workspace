@@ -10,16 +10,17 @@ export const GLOBAL_SHORTCUT_CATALOG = {
     action: "newNote",
     deepLink: "rumik://notes/new",
     defaultAccelerator: { mac: "Cmd+Ctrl+N", other: "Ctrl+Alt+N" },
-    label: "New quick note",
-    description: "Opens a blank private note from any app.",
+    label: "New Quick Note",
+    description: "Opens a new private note, ready to type.",
     i18nKey: "shortcuts.actions.newNote",
   },
   toggleRecord: {
     action: "toggleRecord",
     deepLink: "rumik://notes/record",
     defaultAccelerator: { mac: "Ctrl+Alt+D", other: "Alt+Shift+D" },
-    label: "Start or stop dictation",
-    description: "Starts recording into a note, or stops the active recording.",
+    label: "Toggle dictation",
+    description:
+      "Starts or stops dictation in a new note. While dictation is off in Settings, it only opens the note.",
     i18nKey: "shortcuts.actions.toggleRecord",
   },
   openNotes: {
@@ -27,7 +28,7 @@ export const GLOBAL_SHORTCUT_CATALOG = {
     deepLink: "rumik://notes/open",
     defaultAccelerator: { mac: null, other: null },
     label: "Open Notes",
-    description: "Brings Rumik to your private notes list.",
+    description: "Shows your notes.",
     i18nKey: "shortcuts.actions.openNotes",
   },
 } as const satisfies Record<string, GlobalShortcutSpec>;

@@ -38,6 +38,7 @@ export function matchesKeyBinding(
   os: ShortcutOs,
   options: { anyMod?: boolean } = {},
 ): boolean {
+  if (event.isComposing === true) return false;
   if (options.anyMod === true && binding.mod === true) {
     if (!event.metaKey && !event.ctrlKey) return false;
     if (binding.ctrl === true && !event.ctrlKey) return false;
@@ -88,6 +89,7 @@ export function matchSingleKeyShortcut(
     anyMod?: boolean;
   },
 ): ShortcutId | null {
+  if (event.isComposing === true) return null;
   const { app, os, anyMod } = options;
   const candidates: readonly ShortcutSpec[] =
     options.only !== undefined ? options.only.map(resolveShortcut) : SHORTCUT_LIST;
@@ -151,8 +153,9 @@ export function createPureShortcutMatcher(
       pending = null;
     },
     match(event) {
+      if (event.isComposing === true) return null;
       if (MODIFIER_KEYS.has(event.key)) return null;
-      const typed = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+      const typed = event.key.toLowerCase();
 
       // The second key of a chord.
       const first = pending;

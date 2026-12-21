@@ -128,6 +128,17 @@ describe("conflict detection", () => {
     expect(findShortcutConflicts(table)).toEqual([]);
   });
 
+  it("deduplicates mod+ctrl on other systems so it conflicts with ctrl alone", () => {
+    const table = [spec("a", "x", { mod: true, ctrl: true }), spec("b", "x", { ctrl: true })];
+    expect(findShortcutConflicts(table)).toContainEqual({
+      app: "web",
+      os: "other",
+      signature: "ctrl+x",
+      ids: ["a", "b"],
+    });
+    expect(findShortcutConflicts(table).every(({ os }) => os === "other")).toBe(true);
+  });
+
   it("ignores shift on a bare key, since it only types the capital", () => {
     const table = [spec("a", "c"), spec("b", "c", { shift: true })];
     expect(findShortcutConflicts(table).length).toBeGreaterThan(0);

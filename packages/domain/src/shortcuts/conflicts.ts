@@ -25,7 +25,7 @@ export function signaturesOf(binding: Binding, os: ShortcutOs): string[] {
   const withModifier = binding.mod === true || binding.ctrl === true || binding.alt === true;
   const parts: string[] = [];
   if (binding.mod === true) parts.push(os === "mac" ? "meta" : "ctrl");
-  if (binding.ctrl === true) parts.push("ctrl");
+  if (binding.ctrl === true && !(os === "other" && binding.mod === true)) parts.push("ctrl");
   if (binding.alt === true) parts.push("alt");
   // Shift tells keys apart only next to another modifier; a bare key ignores it.
   if (withModifier && binding.shift === true) parts.push("shift");

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  bindingKeys,
   createPureShortcutMatcher,
+  formatShortcutKeys,
   matchesKeyBinding,
   matchesShortcut,
   matchSingleKeyShortcut,
@@ -186,6 +188,24 @@ describe("matchesKeyBinding", () => {
     );
     expect(matchesKeyBinding(cmdT, press("t"), "mac", { anyMod: true })).toBe(false);
   });
+
+  it("never matches while an IME composition is active", () => {
+    expect(matchesKeyBinding(cmdT, press("t", { metaKey: true, isComposing: true }), "mac")).toBe(
+      false,
+    );
+    expect(
+      matchesKeyBinding({ type: "key", key: "c" }, press("c", { isComposing: true }), "mac"),
+    ).toBe(false);
+    expect(
+      matchesShortcut("createIssue", press("c", { isComposing: true }), {
+        app: "web",
+        os: "mac",
+      }),
+    ).toBe(false);
+    expect(
+      matchSingleKeyShortcut(press("c", { isComposing: true }), { app: "web", os: "mac" }),
+    ).toBeNull();
+  });
 });
 
 describe("createPureShortcutMatcher", () => {
@@ -262,5 +282,48 @@ describe("createPureShortcutMatcher", () => {
     expect(instance.match(press("g"))).toBeNull();
     expect(instance.match(press("i"))).toBeNull();
     expect(seen).toContain(true);
+  });
+
+  it("ignores key presses while composing", () => {
+    const instance = matcher();
+    expect(instance.match(press("c", { isComposing: true }))).toBeNull();
+    expect(instance.match(press("g", { isComposing: true }))).toBeNull();
+    expect(instance.match(press("i"))).toBeNull();
+  });
+
+  it("matches named keys in sequences case-insensitively", () => {
+    const instance = createPureShortcutMatcher({
+      app: "web",
+      os: "mac",
+      table: [
+        {
+          id: "go-enter",
+          scope: "navigation",
+          label: "Go Enter",
+          description: "Go Enter",
+          i18nKey: "shortcuts.inApp.goEnter",
+          rows: [{ binding: { type: "sequence", keys: ["g", "Enter"] } }],
+        },
+      ],
+    });
+    expect(instance.match(press("G"))).toBeNull();
+    expect(instance.match(press("Enter"))).toBe("go-enter");
+    expect(instance.match(press("g"))).toBeNull();
+    expect(instance.match(press("ENTER"))).toBe("go-enter");
+  });
+});
+
+describe("formatting bindings", () => {
+  it("keeps the + separator unless every modifier is a macOS glyph", () => {
+    expect(formatShortcutKeys(["⌘", "K"], { os: "mac" })).toBe("⌘K");
+    expect(formatShortcutKeys(["⌘", "⇧", "N"], { os: "mac" })).toBe("⌘⇧N");
+    expect(formatShortcutKeys(["⌘", "Ctrl", "N"], { os: "mac" })).toBe("⌘+Ctrl+N");
+    expect(formatShortcutKeys(["Ctrl", "K"], { os: "other" })).toBe("Ctrl+K");
+  });
+
+  it("deduplicates mod + ctrl on non-macOS systems", () => {
+    const binding: KeyBinding = { type: "key", key: "x", mod: true, ctrl: true };
+    expect(bindingKeys(binding, "other")).toEqual(["Ctrl", "X"]);
+    expect(bindingKeys(binding, "mac")).toEqual(["⌘", "Ctrl", "X"]);
   });
 });

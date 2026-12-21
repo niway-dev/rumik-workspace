@@ -16,11 +16,12 @@ const ids = SHORTCUTS.map((definition) => definition.id);
 
 describe("SHORTCUT_CATALOG", () => {
   it("holds every shortcut the apps handle today, in command menu order", () => {
-    expect(SHORTCUT_KEYS).toHaveLength(29);
+    expect(SHORTCUT_KEYS).toHaveLength(30);
     expect(ids).toEqual([
       "command-menu",
       "create-issue",
       "new-menu",
+      "new-note",
       "search-issues",
       "go-home",
       "go-inbox",
@@ -110,6 +111,13 @@ describe("formatting helpers", () => {
   it("keeps the copy-branch tooltip OS-neutral", () => {
     expect(shortcutCrossOsLabel("copyBranch", "web")).toBe("Ctrl/⌘ Shift .");
   });
+
+  it("binds New note to Cmd/Ctrl+Shift+N on the desktop only", () => {
+    expect(shortcutKeys("new-note", "desktop", "mac")).toEqual(["⌘", "⇧", "N"]);
+    expect(shortcutKeys("new-note", "desktop", "other")).toEqual(["Ctrl", "⇧", "N"]);
+    expect(shortcutKeys("new-note", "web", "mac")).toBeNull();
+    expect(shortcutKeys("new-note", "web", "other")).toBeNull();
+  });
 });
 
 describe("the command menu's list", () => {
@@ -146,6 +154,7 @@ describe("the command menu's list", () => {
         { label: "Command menu", keys: [mod, "K"] },
         { label: "Create issue", keys: ["C"] },
         { label: "New (Issue, Doc, Note, Record a meeting)", keys: [mod, "N"] },
+        { label: "New note", keys: [mod, "⇧", "N"] },
         { label: "Go to Home", keys: ["G", "H"] },
         { label: "Go to Inbox", keys: ["G", "B"] },
         { label: "Go to Issues", keys: ["G", "I"] },
@@ -197,5 +206,23 @@ describe("the onboarding keyboard lesson", () => {
       },
       { id: "issues", shortcutId: "go-issues", keys: ["G", "I"], label: "Go to Issues" },
     ]);
+  });
+
+  it("uses the desktop lesson order with Go to Home and never emits empty keys", () => {
+    const lessons = lessonShortcuts("desktop", "mac");
+    expect(lessons).toEqual([
+      { id: "create", shortcutId: "create-issue", keys: ["C"], label: "Create a new issue" },
+      {
+        id: "command",
+        shortcutId: "command-menu",
+        keys: ["⌘", "K"],
+        label: "Open the command menu",
+      },
+      { id: "home", shortcutId: "go-home", keys: ["G", "H"], label: "Go to Home" },
+      { id: "issues", shortcutId: "go-issues", keys: ["G", "I"], label: "Go to Issues" },
+    ]);
+    for (const lesson of lessons) {
+      expect(lesson.keys.length).toBeGreaterThan(0);
+    }
   });
 });

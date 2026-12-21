@@ -1,6 +1,5 @@
 export * from "./registry";
 export {
-  SEQUENCE_TIMEOUT_MS,
   createShortcutMatcher,
   type ShortcutEvent,
   type ShortcutMatcher,
