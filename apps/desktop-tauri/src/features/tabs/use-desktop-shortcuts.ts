@@ -16,6 +16,7 @@ import { useWindowChrome } from "./window-chrome";
 /** What the shell does for the shortcuts that are not about tabs. */
 export type ShellShortcutActions = {
   openNewMenu: () => void;
+  newNote: () => void;
   toggleCommandMenu: () => void;
 };
 
@@ -100,6 +101,9 @@ function perform(shortcut: Shortcut, context: Context) {
       return;
     case "new-menu":
       actions?.openNewMenu();
+      return;
+    case "new-note":
+      actions?.newNote();
       return;
     case "command-menu":
       actions?.toggleCommandMenu();

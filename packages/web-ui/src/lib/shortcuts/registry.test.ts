@@ -19,6 +19,7 @@ describe("the shortcut table", () => {
       "command-menu",
       "create-issue",
       "new-menu",
+      "new-note",
       "search-issues",
       "go-home",
       "go-inbox",
@@ -81,6 +82,13 @@ describe("the shortcut table", () => {
     expect(shortcutKeys("new-menu", "web", "mac")).toEqual(["N"]);
     expect(shortcutKeys("new-menu", "desktop", "mac")).toEqual(["⌘", "N"]);
     expect(shortcutKeys("new-menu", "desktop", "other")).toEqual(["Ctrl", "N"]);
+  });
+
+  it("binds new-note to Cmd/Ctrl+Shift+N on the desktop only", () => {
+    expect(shortcutKeys("new-note", "desktop", "mac")).toEqual(["⌘", "⇧", "N"]);
+    expect(shortcutKeys("new-note", "desktop", "other")).toEqual(["Ctrl", "⇧", "N"]);
+    expect(shortcutKeys("new-note", "web", "mac")).toBeNull();
+    expect(shortcutKeys("new-note", "web", "other")).toBeNull();
   });
 
   it("keeps the tab chords on the desktop only", () => {
@@ -257,6 +265,7 @@ describe("the command menu's list", () => {
         { label: "Command menu", keys: [mod, "K"] },
         { label: "Create issue", keys: ["C"] },
         { label: "New (Issue, Doc, Note, Record a meeting)", keys: [mod, "N"] },
+        { label: "New note", keys: [mod, "⇧", "N"] },
         { label: "Go to Home", keys: ["G", "H"] },
         { label: "Go to Inbox", keys: ["G", "B"] },
         { label: "Go to Issues", keys: ["G", "I"] },
