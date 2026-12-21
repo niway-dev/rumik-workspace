@@ -1,0 +1,50 @@
+# Onboarding live previews on the Rail + Area Panel and native Desktop onboarding
+
+- **Status:** GSD, one PR (2026-12-21). Tracker: unavailable in this session (Linear MCP not connected); tracked on the PR.
+- **Parents:** [workspace-and-teams](../features/workspace-and-teams.md), [web-ui-and-tokens](../features/web-ui-and-tokens.md), [desktop-tauri](../features/desktop-tauri.md). Where this spec and a shipped feature doc differ, the feature doc is right.
+
+## Summary (one minute)
+
+The onboarding flow's live previews still mock the old single-column sidebar (`Search ⌘K`, `Home`,
+`Inbox`, `My issues`, `Agents`, `Docs`, `TEAMS`), while the real shell is the v5 Rail + Area Panel.
+The previews now draw that real layout: a 48 px icon rail (Home, Issues, Docs, Notes, Calendar, New,
+Search, Settings) with the active area matching the step, next to the area panel with the workspace
+switcher, area title, panel rows or docs explorer tree. The onboarding flow and its pure helpers move
+into `@rumik/web-ui` as presentational components taking data and callbacks only, so the desktop app
+can mount the same flow natively when a signed-in account has zero workspaces, create the workspace,
+teams and invitation links, seed Getting started and open the new workspace in the desktop replica.
+
+| #   | Decision                                                                                                                                                                                                                                                                                        | Why                                                                                                                                                                                                                                                                   | Reopen when                                                                                                                           | Lands in                                                                                                         |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| 1   | Onboarding previews draw the v5 Rail + Area Panel chrome (`areasForApp` + `buildAreaPanel` data) and mark the active area per step: Home for Workspace and Done, Issues for Teams/Work/Drafts/Agents/GitHub/Keyboard, Settings for Invite, Docs for Docs                                        | Source: owner brief (AC1). The previews should match the shell members actually see; reusing the real navigation model keeps labels and structure from drifting. Rejected: hand-maintaining a second list of sidebar rows                                             | The onboarding previews stop showing the app shell, or a step's destination area changes                                              | [web-ui-and-tokens](../features/web-ui-and-tokens.md) (previews in shared onboarding)                            |
+| 2   | Onboarding state, pure helpers (`derive`, `flow-model`, `flow-state`, `zone-countries`) and presentational UI live in `@rumik/web-ui`, with actions, queries, navigation and error copy injected through props; no Convex or TanStack Router imports in the shared package                      | Source: AC2. Web and Desktop already share `@rumik/web-ui`, and the desktop has no router. Pure ports keep the server as the authority and the package testable. Rejected: a new onboarding package or duplicating the flow in desktop                                | The shared onboarding flow needs a platform capability that cannot be expressed as a prop/port, or it moves to its own domain package | [workspace-and-teams](../features/workspace-and-teams.md), [web-ui-and-tokens](../features/web-ui-and-tokens.md) |
+| 3   | Desktop mounts the shared onboarding flow when a signed-in account has no workspaces, and offers "Create workspace" from the workspace picker; the gate keeps onboarding mounted once started even after the live workspace list gains the new workspace, and selects the new workspace on Done | Source: AC3. Creating a workspace updates `listMyWorkspaces`; without locking the mode the picker would auto-open a workspace mid-flow. Selecting the created id on finish boots the replica directly into it. Rejected: a web-only dead-end card with a copyable URL | The desktop home/account gate gains a dedicated route layer or the picker stops auto-selecting a single workspace                     | [workspace-and-teams](../features/workspace-and-teams.md), [desktop-tauri](../features/desktop-tauri.md)         |
+| 4   | Desktop settings links in onboarding are copyable web URLs instead of new-tab links, and the Docs step names Settings → Markdown mirror; the Keyboard step passes `app="desktop"` to the shortcut registry (New ⌘N, Command ⌘K, Go to Issues G I, Go to Home G H)                               | Your call. Desktop has no browser opener and no web settings route; copyable URLs keep the guidance honest. Desktop shortcuts come from the one shortcut table rather than web's C, / keys. Rejected: opening a browser from desktop onboarding                       | Desktop gains an external browser opener and in-app settings routes for Agents/GitHub, or the shortcut table changes                  | [desktop-tauri](../features/desktop-tauri.md), [web-ui-and-tokens](../features/web-ui-and-tokens.md)             |
+| 5   | Web `/onboarding` stays a thin adapter over the shared view: it keeps `?workspace=<slug>&step=<id>` resume and `CONFLICT` field jump-back, and its existing behaviour and tests stay intact                                                                                                     | Source: AC4. The web flow already works and owns bookmarkable resume; the adapter only wires Convex mutations/queries, router navigation and toast errors. Rejected: rewriting web navigation into local state                                                        | The web flow stops using the URL for resume, or TanStack Router is replaced                                                           | [workspace-and-teams](../features/workspace-and-teams.md)                                                        |
+
+## Open questions
+
+None blocking. Decision 4's desktop copy/link choice and four desktop lesson shortcuts are `Your call.` assumptions the owner can veto on the PR.
+
+## Out of scope
+
+- The desktop Home Getting started card and board tips (still web-only).
+- Creating a workspace from a sidebar switcher inside an open desktop workspace (the picker offers Create workspace).
+- Browser opener integration, in-app desktop Agents/GitHub settings, or a new onboarding route.
+- Server, schema or permission changes: the flow calls the existing `createWorkspace`, `teams:createTeam`, `invitations:createInvitation` and `memberPrefs:updateMemberPrefs` mutations.
+
+## Acceptance criteria
+
+- [ ] **AC1 — Previews on Rail + Area Panel:** All onboarding live previews render the current v5 Rail + Area Panel layout (48 px area rail with active area per step, workspace header + area title + area-appropriate panel rows/docs explorer tree) with no old `Inbox` / `My issues` sidebar rows. Covered by `@rumik/web-ui` tests.
+- [ ] **AC2 — Shared onboarding in `@rumik/web-ui`:** Pure onboarding helpers (`derive`, `flow-model`, `flow-state`, `zone-countries`) and presentational UI (`OnboardingFlowView`, `FlowRail`, `StepForm`, `StepPreview`, `TimeZoneField`, `KeysPractice`, command snippets) live in `@rumik/web-ui` with zero Convex or TanStack Router imports.
+- [ ] **AC3 — Native Desktop onboarding:** On Desktop, signing in with 0 workspaces launches onboarding directly; creating a workspace creates extra teams, seeds `gettingStarted`, creates invitation links, and Done opens the newly created workspace in the replica. The workspace picker also offers Create workspace for accounts that already have workspaces.
+- [ ] **AC4 — Web unchanged:** Web `/onboarding` remains a thin adapter and keeps `?workspace=<slug>&step=<id>` resume and `CONFLICT` field jump-back; existing web onboarding tests pass.
+- [ ] **AC5 — Desktop tests:** Desktop tests cover the 0-workspace → create workspace → invite → open workspace path (including workspace id, teams, invitations and Getting started seeding).
+- [ ] **AC6 — Docs and validation:** `docs/features/workspace-and-teams.md` rewrites the "web-only" onboarding decision in place; `docs/features/desktop-tauri.md` records native desktop onboarding; `bun run verify` passes.
+
+## Validation plan
+
+1. `@rumik/web-ui` tests: onboarding previews render rail + panel for every step with active area mapping and no old sidebar labels; shared helpers still pass their tests.
+2. Web tests: existing `OnboardingFlow` suite passes through the thin adapter (create workspace + teams + seed, field jump-back, invitation links, skips, resume, sign-out error).
+3. Desktop tests: `AccountGate` with zero workspaces shows onboarding; full create → invite → open workspace path calls the four Convex mutations and opens the new workspace id; existing picker/account gate tests updated for the new zero-workspace behaviour.
+4. Run `bun run build --filter='./packages/*'` and `bun run verify`; one independent review pass on the diff before opening the PR.
