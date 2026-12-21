@@ -43,7 +43,6 @@ export type ViewTabSaved = {
   id: string;
   label: string;
   newer: boolean;
-  /** Personal (private) or shared with the team; defaults to personal when omitted. */
   scope?: "personal" | "team";
   readOnly?: boolean;
 };

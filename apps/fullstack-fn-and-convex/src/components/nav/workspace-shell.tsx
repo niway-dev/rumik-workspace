@@ -502,9 +502,7 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
           model,
           resolve: resolvePanel,
           header: switcher,
-          onUnpinPin: (pinId) => {
-            void prefs.removePin(pinId).catch(() => undefined);
-          },
+          onUnpinPin: (pinId) => prefs.removePin(pinId),
           footer: (
             <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: 8 }}>
               <PrivateDraftEntry slug={slug} liveTeams={teams} />

@@ -118,7 +118,7 @@ export function ViewActions({
     }
     setError(null);
     if (mode.kind === "save") {
-      void run(() => (canShare ? onSave(cleaned, visibility) : (onSave(cleaned) as Promise<void>)));
+      void run(() => (canShare ? onSave(cleaned, visibility) : onSave(cleaned)));
     } else if (mode.kind === "rename") {
       void run(() => onRename(mode.id, cleaned));
     }

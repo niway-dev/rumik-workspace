@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { DisplayMenu, type DisplayMenuProps } from "./display-menu";
 
@@ -78,5 +78,25 @@ describe("DisplayMenu", () => {
     fireEvent.click(screen.getByRole("radio", { name: "Shared with team" }));
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(onSaveAsNew).toHaveBeenCalledWith("Team urgent", "team"));
+  });
+
+  it("does not submit a second time when Enter is pressed while saving", async () => {
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const onSaveAsNew = vi.fn().mockReturnValue(pending);
+    render(<DisplayMenu {...base({ canSaveAsNew: true, onSaveAsNew })} />);
+    open();
+    fireEvent.click(screen.getByRole("button", { name: "Save as new view" }));
+    const input = screen.getByLabelText("New view name");
+    fireEvent.change(input, { target: { value: "Team urgent" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onSaveAsNew).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      finish();
+      await pending;
+    });
   });
 });

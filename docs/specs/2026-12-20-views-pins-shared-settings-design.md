@@ -1,6 +1,6 @@
 # Views: pins, shared team views and a view settings editor
 
-- **Status:** proposed (2026-12-20). Tracker: none (this session has no tracker tool).
+- **Status:** implemented (2026-12-21); verified on this branch. Tracker: none (this session has no tracker tool).
 - **Release strategy:** `safe` — no schema, server, sync-protocol or migration change; the
   existing `views` and `memberPrefs` rows and mutations already carry every field.
 
@@ -75,23 +75,23 @@ None blocking; every choice above is a `Your call.` assumption the owner can vet
 
 ## Acceptance criteria
 
-- [ ] **AC1** `@rumik/sync-react` reads `pins` and `defaultViewsByTeam` from `useMemberPrefs()`
+- [x] **AC1** `@rumik/sync-react` reads `pins` and `defaultViewsByTeam` from `useMemberPrefs()`
       and exposes optimistic `togglePin`, `removePin` and `setTeamDefaultView` writers; `useViewActions`
       creates views in `user:` or `team:`, updates `display` (and filters/name), and moves views between
       scopes with an optimistic scope update; unit tests cover the server contracts and caps.
-- [ ] **AC2** The team issues toolbar offers Pin/Unpin for the active view/preset; Home's Pins rows
+- [x] **AC2** The team issues toolbar offers Pin/Unpin for the active view/preset; Home's Pins rows
       offer Unpin on hover/focus on web and desktop; the view settings menu offers Set as default view /
       Clear default view; `memberPrefs.defaultViewsByTeam[teamId]` is the fallback after explicit
       view and before All issues on both apps.
-- [ ] **AC3** Save-as-view offers Personal or Shared with team (when writable); tabs visually
+- [x] **AC3** Save-as-view offers Personal or Shared with team (when writable); tabs visually
       distinguish private vs shared team views; the creator can Share with team / Make personal; the
       creator, team lead or admin with write access can rename, edit and archive team views; controls
       hide when the server would refuse them.
-- [ ] **AC4** `display-menu.tsx` edits `groupBy` and `orderBy` live with StyleX + Base UI controls
+- [x] **AC4** `display-menu.tsx` edits `groupBy` and `orderBy` live with StyleX + Base UI controls
       (no `<select>`/`NativeSelect`), keeps Board only with `groupBy === "status"` (falling back to
       List), and offers Save changes and Save as new view when filters or display differ from a saved
       selection; both web and desktop wire it with tests.
-- [ ] **AC5** `docs/features/views.md` promotes the completed deferred items and records the new
+- [x] **AC5** `docs/features/views.md` promotes the completed deferred items and records the new
       decisions; package builds and `bun run verify` pass on the final head; one independent final
       review runs and its valid findings are applied; a ready PR is open with the `### Review` comment.
 

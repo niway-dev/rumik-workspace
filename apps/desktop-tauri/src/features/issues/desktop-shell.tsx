@@ -502,9 +502,7 @@ function DesktopShellBody() {
         panel={{
           model,
           resolve: resolvePanel,
-          onUnpinPin: (pinId) => {
-            void prefs.removePin(pinId).catch(() => undefined);
-          },
+          onUnpinPin: (pinId) => prefs.removePin(pinId),
           header: (
             <div style={{ padding: "8px 8px 0" }}>
               <WorkspaceAccountSwitcher

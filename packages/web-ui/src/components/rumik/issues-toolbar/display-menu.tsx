@@ -155,6 +155,7 @@ export function DisplayMenu({
     }
   };
   const submitName = () => {
+    if (busy) return;
     const cleaned = name.trim();
     if (cleaned === "") {
       setError("Give the view a name.");

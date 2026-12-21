@@ -102,7 +102,15 @@ const styles = stylex.create({
   chevron: { color: v5.ink3, flexShrink: 0 },
   children: { display: "flex", flexDirection: "column", gap: "1px" },
   slot: { display: "flex", flex: "1 1 auto", flexDirection: "column", minHeight: 0 },
+  pinWrap: { display: "flex", flexDirection: "column", width: "100%" },
   pinRow: { alignItems: "center", display: "flex", position: "relative", width: "100%" },
+  pinError: {
+    color: v5.danger,
+    fontSize: "11.5px",
+    margin: 0,
+    paddingBlock: "2px",
+    paddingInline: "8px",
+  },
   unpin: {
     alignItems: "center",
     backgroundColor: { ":hover": v5.hov, default: "transparent" },
@@ -166,29 +174,46 @@ function PanelPinRow({
 }: {
   entry: PanelLink;
   resolve: PanelResolver;
-  onUnpinPin?: (pinId: string) => void;
+  onUnpinPin?: (pinId: string) => void | Promise<void>;
 }) {
   const [revealed, setRevealed] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const pinId = entry.target.kind === "pin" ? entry.target.pinId : null;
+  const unpin = async () => {
+    if (pinId === null || onUnpinPin === undefined) return;
+    try {
+      setError(null);
+      await onUnpinPin(pinId);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Could not unpin this item.");
+    }
+  };
   return (
     <div
-      {...stylex.props(styles.pinRow)}
+      {...stylex.props(styles.pinWrap)}
       onMouseEnter={() => setRevealed(true)}
       onMouseLeave={() => setRevealed(false)}
       onFocus={() => setRevealed(true)}
       onBlur={() => setRevealed(false)}
     >
-      <PanelLinkRow entry={entry} resolve={resolve} />
-      {pinId !== null && onUnpinPin !== undefined ? (
-        <button
-          type="button"
-          aria-label={`Unpin ${entry.label}`}
-          title={`Unpin ${entry.label}`}
-          onClick={() => onUnpinPin(pinId)}
-          {...stylex.props(styles.unpin, revealed && styles.unpinOn)}
-        >
-          <X size={12} aria-hidden />
-        </button>
+      <div {...stylex.props(styles.pinRow)}>
+        <PanelLinkRow entry={entry} resolve={resolve} />
+        {pinId !== null && onUnpinPin !== undefined ? (
+          <button
+            type="button"
+            aria-label={`Unpin ${entry.label}`}
+            title={`Unpin ${entry.label}`}
+            onClick={() => void unpin()}
+            {...stylex.props(styles.unpin, revealed && styles.unpinOn)}
+          >
+            <X size={12} aria-hidden />
+          </button>
+        ) : null}
+      </div>
+      {error !== null ? (
+        <p role="alert" {...stylex.props(styles.pinError)}>
+          {error}
+        </p>
       ) : null}
     </div>
   );
@@ -239,7 +264,7 @@ export type AreaPanelProps = {
   footer?: ReactNode;
   resizeLabel?: string;
   /** Remove a pin from Home's Pins list; each pin row gets an Unpin button on hover/focus. */
-  onUnpinPin?: (pinId: string) => void;
+  onUnpinPin?: (pinId: string) => void | Promise<void>;
 };
 
 /**
