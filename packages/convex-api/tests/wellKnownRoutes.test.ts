@@ -140,6 +140,13 @@ describe("buildDeploymentIdentity", () => {
     expect(
       buildDeploymentIdentity({
         CONVEX_SITE_URL: "https://rumik.acme.com",
+        CONVEX_CLOUD_URL: "https://convex.acme.com",
+        RUMIK_CONVEX_URL: "https://api.acme.com",
+      }).convexUrl,
+    ).toBe("https://api.acme.com");
+    expect(
+      buildDeploymentIdentity({
+        CONVEX_SITE_URL: "https://rumik.acme.com",
         CONVEX_CLOUD_URL: "http://convex.acme.com",
       }).convexUrl,
     ).toBeUndefined();

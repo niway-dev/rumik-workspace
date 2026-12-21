@@ -83,7 +83,7 @@ export function buildDeploymentIdentity(
   const webUrl = candidateWebUrl === siteOrigin ? undefined : candidateWebUrl;
 
   const candidateConvexUrl = publicOrigin(
-    env.CONVEX_CLOUD_URL?.trim() || env.RUMIK_CONVEX_URL?.trim(),
+    env.RUMIK_CONVEX_URL?.trim() || env.CONVEX_CLOUD_URL?.trim(),
   );
   const siteHost = siteOrigin === undefined ? undefined : new URL(siteOrigin).hostname;
   const convexUrl = isStandardConvexSiteHost(siteHost) ? undefined : candidateConvexUrl;
