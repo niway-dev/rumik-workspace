@@ -225,8 +225,6 @@ export type OnboardingFlowViewProps = {
   onSignOut?: () => Promise<void>;
   /** The person already has a workspace: this is an extra one, and a way back is offered. */
   hasWorkspaces?: boolean;
-  /** `?workspace=`: the slug of the workspace this flow already created, when it resumes. */
-  workspaceSlug?: string;
   /** `?step=`: the step to resume on. Only steps after the workspace exists are honored. */
   step?: StepId;
   /** The app the flow runs in: desktop adapts links, shortcuts and the keyboard lesson. */
@@ -707,6 +705,7 @@ export function OnboardingFlowView({
       : primaryLabel(current, {
           hasInvites,
           pendingInvites,
+          workspaceCreated: created !== null,
           workspaceName: wsName || "workspace",
         });
   const skipped = countSkipped(records);

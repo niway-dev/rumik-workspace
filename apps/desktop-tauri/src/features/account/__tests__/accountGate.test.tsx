@@ -1248,6 +1248,121 @@ describe("desktop onboarding for a signed-in account", () => {
     expect(screen.queryByRole("heading", { name: "Invite your people" })).not.toBeInTheDocument();
   });
 
+  describe("a createWorkspace still in flight when the view is replaced", () => {
+    const stubWorkspace = (convex: ReturnType<typeof createFakeConvex>) => {
+      convex.state.results.set("workspaces:getWorkspace", {
+        workspaceId: "ws-new",
+        name: "Cristian Tech",
+        slug: "cristian-tech",
+        issuePrefix: "CT",
+        timezone: "America/Lima",
+        branchNameTemplate: "",
+        me: { memberId: "m1", role: "owner", accessVersion: 1, displayName: "Cristian" },
+      });
+      convex.state.results.set("teams:listTeams", [
+        {
+          teamId: "t1",
+          name: "Core",
+          key: "CORE",
+          defaultStatusId: "s",
+          isMember: true,
+          myRole: "lead",
+        },
+      ]);
+      convex.state.mutations.set("memberPrefs:updateMemberPrefs", async () => null);
+      let finish: (value: { workspaceId: string; slug: string }) => void = () => {};
+      const pending = new Promise<{ workspaceId: string; slug: string }>((resolve) => {
+        finish = resolve;
+      });
+      convex.state.mutations.set("workspaces:createWorkspace", () => pending);
+      return finish;
+    };
+
+    const startCreating = async (user: ReturnType<typeof userEvent.setup>) => {
+      await user.click(await screen.findByRole("button", { name: /^Get started/ }));
+      await user.type(screen.getByLabelText("Workspace name"), "Cristian Tech");
+      await user.click(screen.getByRole("button", { name: /^Continue/ }));
+      await user.click(screen.getByRole("button", { name: /^Create workspace/ }));
+    };
+
+    it("keeps onboarding after a remount even though the new view reports untouched", async () => {
+      const user = userEvent.setup();
+      const convex = createFakeConvex({
+        workspaces: [],
+        currentUser: { _id: USER_DOC_ID, name: "Cristian" },
+      });
+      stubWorkspace(convex);
+      const auth = createFakeAuth(SIGNED_IN);
+      const store = fakeOpenStore();
+      render(
+        <Providers convex={convex}>
+          <AccountGate
+            authClient={auth.client}
+            convexClient={convex.client}
+            openStore={store.openStore}
+            webUrl="https://web.example"
+          >
+            <WorkspaceArea />
+          </AccountGate>
+        </Providers>,
+      );
+      await startCreating(user);
+
+      // The session drops while the request is open and the same account signs back in; the
+      // server committed the workspace meanwhile.
+      act(() => auth.setSession(SIGNED_OUT));
+      expect(await screen.findByRole("button", { name: "Sign in" })).toBeInTheDocument();
+      act(() => {
+        convex.state.publishResult("workspaces:listMyWorkspaces", [WORKSPACE_A]);
+        auth.setSession(SIGNED_IN);
+      });
+
+      expect(await screen.findByRole("heading", { name: "Welcome to Rumik" })).toBeInTheDocument();
+      expect(screen.queryByText("workspace area")).not.toBeInTheDocument();
+      expect(store.openStore).not.toHaveBeenCalled();
+    });
+
+    it("drops the late result of an account that signed out before it resolved", async () => {
+      const user = userEvent.setup();
+      const convex = createFakeConvex({
+        workspaces: [],
+        currentUser: { _id: USER_DOC_ID, name: "Cristian" },
+      });
+      const finish = stubWorkspace(convex);
+      const auth = createFakeAuth(SIGNED_IN);
+      render(
+        <Providers convex={convex}>
+          <AccountGate
+            authClient={auth.client}
+            convexClient={convex.client}
+            openStore={fakeOpenStore().openStore}
+            webUrl="https://web.example"
+          >
+            <WorkspaceArea />
+          </AccountGate>
+        </Providers>,
+      );
+      await startCreating(user);
+
+      act(() => auth.setSession(SIGNED_OUT));
+      expect(await screen.findByRole("button", { name: "Sign in" })).toBeInTheDocument();
+      // Another account with no workspace signs in on the same gate.
+      act(() => {
+        convex.state.publishResult("auth:getCurrentUser", { _id: "user-doc-2", name: "Brisa" });
+        convex.state.publishResult("workspaces:listMyWorkspaces", []);
+        auth.setSession(SIGNED_IN);
+      });
+      expect(await screen.findByRole("heading", { name: "Welcome to Rumik" })).toBeInTheDocument();
+
+      await act(async () => {
+        finish({ workspaceId: "ws-new", slug: "cristian-tech" });
+      });
+
+      expect(screen.getByRole("heading", { name: "Welcome to Rumik" })).toBeInTheDocument();
+      expect(screen.queryByRole("heading", { name: "Invite your people" })).not.toBeInTheDocument();
+    });
+  });
+
   it("offers Create workspace from the picker and returns to the existing workspaces", async () => {
     const user = userEvent.setup();
     setup({

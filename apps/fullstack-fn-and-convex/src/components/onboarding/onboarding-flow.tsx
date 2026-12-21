@@ -10,8 +10,11 @@ import { errorData, errorMessage } from "@/lib/convex-errors";
 
 export type OnboardingFlowProps = Pick<
   OnboardingFlowViewProps,
-  "sessionName" | "email" | "onSignOut" | "hasWorkspaces" | "workspaceSlug" | "step"
->;
+  "sessionName" | "email" | "onSignOut" | "hasWorkspaces" | "step"
+> & {
+  /** `?workspace=`: the slug of the workspace this flow already created, when it resumes. */
+  workspaceSlug?: string;
+};
 
 function browserHost() {
   return typeof window === "undefined" ? "rumik.app" : window.location.host;
@@ -60,7 +63,6 @@ export function OnboardingFlow({
       email={email}
       onSignOut={onSignOut}
       hasWorkspaces={hasWorkspaces}
-      workspaceSlug={workspaceSlug}
       step={resumeStep}
       host={host}
       webUrl={origin}

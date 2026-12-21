@@ -12,7 +12,7 @@ export type OnboardingProgress = {
   step: StepId;
   slug?: string;
   createdWorkspaceId?: string;
-  /** The flow left its welcome step, created a workspace or has a request in flight. */
+  /** The flow left its welcome step, created a workspace or had a request in flight; sticky. */
   touched?: boolean;
 };
 
@@ -73,6 +73,9 @@ export function DesktopOnboarding({
   const createInvitationMutation = useMutation(api.invitations.createInvitation);
   const updatePrefsMutation = useMutation(api.memberPrefs.updateMemberPrefs);
   const { step, slug, createdWorkspaceId } = progress;
+  // The account this render belongs to. A mutation that outlives a sign-out resolves into a
+  // closure that still holds it, so its late progress update can be told apart and dropped.
+  const owner = progress.userId;
   const [notice, setNotice] = useState<string | null>(null);
 
   const web = webUrl.replace(/\/+$/, "");
@@ -103,7 +106,6 @@ export function DesktopOnboarding({
         email={email ?? undefined}
         onSignOut={onSignOut}
         hasWorkspaces={hasWorkspaces}
-        workspaceSlug={slug}
         step={step}
         host={hostOf(web)}
         webUrl={web}
@@ -125,16 +127,27 @@ export function DesktopOnboarding({
             : { message: errorMessage(error), field: data.field };
         }}
         onNavigateStep={(nextSlug, nextStep, nextWorkspaceId) => {
-          onProgressChange((prev) => ({
-            ...prev,
-            slug: nextSlug,
-            step: nextStep,
-            ...(nextWorkspaceId === undefined ? {} : { createdWorkspaceId: nextWorkspaceId }),
-          }));
+          onProgressChange((prev) =>
+            owner !== undefined && prev.userId !== owner
+              ? prev
+              : {
+                  ...prev,
+                  slug: nextSlug,
+                  step: nextStep,
+                  ...(nextWorkspaceId === undefined ? {} : { createdWorkspaceId: nextWorkspaceId }),
+                },
+          );
         }}
-        onTouchedChange={(touched) =>
-          onProgressChange((prev) => (prev.touched === touched ? prev : { ...prev, touched }))
-        }
+        onTouchedChange={(touched) => {
+          // Sticky: a remounted view starts at Welcome and reports false, which must not clear
+          // the gate's record that a workspace was in flight. Sign-out and the yield reset it.
+          if (!touched) return;
+          onProgressChange((prev) =>
+            prev.touched === true || (owner !== undefined && prev.userId !== owner)
+              ? prev
+              : { ...prev, touched: true },
+          );
+        }}
         onComplete={onComplete}
         onBackToWorkspaces={hasWorkspaces ? onBack : undefined}
       />

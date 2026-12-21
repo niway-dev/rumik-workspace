@@ -153,13 +153,19 @@ export const SKIP_ITEM: Partial<Record<StepId, ChecklistItemId>> = {
 
 export function primaryLabel(
   id: StepId,
-  context: { hasInvites: boolean; pendingInvites?: number; workspaceName: string },
+  context: {
+    hasInvites: boolean;
+    pendingInvites?: number;
+    /** Back on the teams step after creating: the button only moves on. */
+    workspaceCreated?: boolean;
+    workspaceName: string;
+  },
 ) {
   switch (id) {
     case "welcome":
       return "Get started";
     case "teams":
-      return "Create workspace";
+      return context.workspaceCreated === true ? "Continue" : "Create workspace";
     case "invite":
       if (context.pendingInvites !== undefined && context.pendingInvites > 0) {
         return context.pendingInvites > 1
