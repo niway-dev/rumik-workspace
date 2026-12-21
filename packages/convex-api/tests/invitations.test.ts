@@ -339,6 +339,7 @@ describe("invitations", () => {
       invitedByName: "Olivia",
       emailHint: "a***@example.com",
       expired: false,
+      teamNames: [],
     });
     const short = await olivia.mutation(api.invitations.createInvitation, {
       ...w,
@@ -362,6 +363,52 @@ describe("invitations", () => {
         .withIdentity(identityFor("ana@example.com"))
         .mutation(api.invitations.acceptInvitation, { token }),
     ).rejects.toMatchObject(code("FORBIDDEN"));
+  });
+
+  it("previews live team names and excludes archived and foreign teams", async () => {
+    const { t, s, olivia, w } = await setup();
+    const { token } = await olivia.mutation(api.invitations.createInvitation, {
+      ...w,
+      email: "teams@example.com",
+      role: "member",
+      teamIds: [s.teamA, s.teamB],
+    });
+    await t.run(async (ctx) => {
+      const teamB = await ctx.db
+        .query("teams")
+        .withIndex("by_logical_id", (q) => q.eq("id", s.teamB))
+        .first();
+      await ctx.db.patch(teamB!._id, { archivedAt: Date.now() });
+    });
+    expect((await t.query(api.invitations.previewInvitation, { token }))!.teamNames).toEqual([
+      "Team A",
+    ]);
+
+    const other = t.withIdentity(identityFor("zed@example.com"));
+    const { workspaceId: otherWs } = await other.mutation(api.workspaces.createWorkspace, {
+      name: "Other",
+      slug: "other",
+      issuePrefix: "OTH",
+      timezone: "UTC",
+      displayName: "Zed",
+      firstTeam: { name: "Foreign", key: "FRN" },
+    });
+    const foreignTeamId = await t.run(async (ctx) => {
+      const team = await ctx.db
+        .query("teams")
+        .withIndex("by_ws_key", (q) => q.eq("workspaceId", otherWs).eq("key", "FRN"))
+        .first();
+      return team!.id;
+    });
+    await t.run(async (ctx) => {
+      const row = (await ctx.db.query("invitations").collect()).find(
+        (candidate) => candidate.email === "teams@example.com",
+      )!;
+      await ctx.db.patch(row._id, { teamIds: [s.teamA, foreignTeamId] });
+    });
+    expect((await t.query(api.invitations.previewInvitation, { token }))!.teamNames).toEqual([
+      "Team A",
+    ]);
   });
 
   it("revokes pending invitations and refuses the rest", async () => {
