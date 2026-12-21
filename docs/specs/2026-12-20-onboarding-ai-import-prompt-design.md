@@ -6,7 +6,7 @@
 
 ## Summary (one minute)
 
-Step 5 (_Bring your work_) offers three explicit choices: **import with an AI agent** (recommended default), **import from Linear in the terminal**, or **start empty**. The AI choice shows a copyable, self-contained prompt interpolated with the workspace's `siteUrl`, workspace slug and target team key and never containing a real secret. It tells Claude Code, Codex, Gemini or any coding agent to install `rumik-cli`, run `rumik skill install` and `rumik guide`, authenticate with a `publish`-scoped key, inspect `rumik context --json`, dry-run, and migrate from Linear or any other tracker/export. The CLI choice shows the complete ordered setup and Linear import commands, a new-tab link to Settings → Agents, and the `publish` scope note for live imports and comments. The live preview follows the selected choice.
+Step 5 (_Bring your work_) offers three explicit choices: **import with an AI agent** (recommended default), **import from Linear in the terminal**, or **start empty**. The AI choice shows a compact viewer (a four-line peek, Copy prompt, and View prompt that opens the full text in a dialog) for a self-contained prompt interpolated with the workspace's `siteUrl`, workspace slug and target team key and never containing a real secret. It tells Claude Code, Codex, Gemini or any coding agent to install `rumik-cli`, run `rumik skill install` and `rumik guide`, authenticate with a `publish`-scoped key, inspect `rumik context --json`, dry-run, and migrate from Linear or any other tracker/export. The CLI choice shows the complete ordered setup and Linear import commands, a new-tab link to Settings → Agents, and the `publish` scope note for live imports and comments. The live preview follows the selected choice.
 
 ## Decisions
 

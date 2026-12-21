@@ -334,10 +334,15 @@ describe("OnboardingFlow", () => {
       "aria-checked",
       "true",
     );
-    const prompt = screen.getByLabelText("AI import prompt");
+    // The long prompt stays out of the form: only a peek shows until the dialog is opened.
+    expect(screen.queryByLabelText("Full prompt text")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "View prompt" }));
+    const prompt = await screen.findByLabelText("Full prompt text");
     expect(prompt).toHaveTextContent("https://x.convex.site");
     expect(prompt).toHaveTextContent("Target team: CORE");
     expect(prompt).toHaveTextContent("/w/cristian-tech/settings/agents");
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByLabelText("Full prompt text")).toBeNull());
     const preview = screen.getByRole("region", { name: /Live preview/ });
     expect(
       within(preview).getByText(
@@ -358,7 +363,7 @@ describe("OnboardingFlow", () => {
     expect(await screen.findByRole("button", { name: "Copied" })).toBeInTheDocument();
 
     await user.click(screen.getByRole("radio", { name: /Import from Linear in the terminal/ }));
-    expect(screen.queryByLabelText("AI import prompt")).toBeNull();
+    expect(screen.queryByLabelText("Full prompt text")).toBeNull();
     const commands = screen.getByLabelText("Linear import commands");
     const text = commands.textContent ?? "";
     const lines = text.split("\n");
@@ -400,7 +405,7 @@ describe("OnboardingFlow", () => {
 
     await user.click(screen.getByRole("radio", { name: /Start empty/ }));
     expect(screen.queryByLabelText("Linear import commands")).toBeNull();
-    expect(screen.queryByLabelText("AI import prompt")).toBeNull();
+    expect(screen.queryByLabelText("Full prompt text")).toBeNull();
     expect(within(preview).getByText("Empty")).toBeInTheDocument();
   });
 

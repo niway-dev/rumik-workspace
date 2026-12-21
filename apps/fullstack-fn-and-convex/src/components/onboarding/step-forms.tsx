@@ -34,6 +34,7 @@ import {
   type WorkSource,
 } from "./flow-state";
 import { ICONS, Icon, Keys, Pick, SelectField, TextField, ui } from "./flow-ui";
+import { PromptViewer } from "./prompt-viewer";
 import { TimeZoneField } from "./time-zone-field";
 
 const styles = stylex.create({
@@ -754,14 +755,14 @@ function WorkForm({ draft, set, created, siteUrl }: StepFormProps) {
       {draft.source === "agent" && (
         <div {...stylex.props(ui.field)}>
           <span {...stylex.props(ui.help)}>
-            Paste this into Claude Code, Codex, Gemini or any coding agent. The prompt contains no
+            Copy this into Claude Code, Codex, Gemini or any coding agent. The prompt contains no
             key: the agent asks you for one with <code {...stylex.props(ui.code)}>publish</code>{" "}
-            scope and dry-runs the migration first.
+            scope and dry-runs the migration first. Use View prompt to read all of it.
           </span>
-          <CommandBox
+          <PromptViewer
             text={importAgentPrompt({ siteUrl, teamKey, workspaceSlug: slug })}
-            ariaLabel="AI import prompt"
-            label="Copy prompt"
+            title="AI import prompt"
+            description="Read it first, then paste it into your coding agent. It contains no key."
           />
         </div>
       )}
