@@ -42,7 +42,7 @@ const COPY: HomeCopy = {
     mentioned: "mentioned you",
     commented: "commented",
     status_changed: "changed the status",
-    agent_lease: "started work",
+    agent_lease: "updated an agent lease",
   },
 };
 

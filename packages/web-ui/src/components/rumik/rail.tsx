@@ -118,6 +118,8 @@ export type RailProps = {
   areaLabels?: Partial<Record<AreaId, string>>;
   /** Per-area unread count; an area with a positive count shows a badge. */
   badges?: Partial<Record<AreaId, number>>;
+  /** Localized unread count wording used in the tooltip and accessible name. Default: "N unread". */
+  badgeLabel?: (area: AreaId, count: number) => string;
   newLabel?: string;
   searchLabel?: string;
   /**
@@ -136,6 +138,7 @@ function RailItem({
   private: isPrivate = false,
   icon,
   badgeCount,
+  badgeText,
   href,
   onClick,
   onAuxClick,
@@ -146,6 +149,7 @@ function RailItem({
   private?: boolean;
   icon: ReactNode;
   badgeCount?: number;
+  badgeText?: string;
   href?: string;
   onClick?: (event: MouseEvent<HTMLElement>) => void;
   onAuxClick?: (event: MouseEvent<HTMLElement>) => void;
@@ -170,11 +174,12 @@ function RailItem({
       ) : null}
     </>
   );
+  const accessibleLabel = showBadge ? `${label} (${badgeText ?? `${badgeCount} unread`})` : label;
   const common = {
-    "aria-label": label,
+    "aria-label": accessibleLabel,
     "aria-current": selected === true ? ("page" as const) : undefined,
     "data-testid": testId,
-    title: showBadge ? `${label} (${badgeCount} unread)` : label,
+    title: accessibleLabel,
     ...stylex.props(styles.item, selected === true && styles.selected),
   };
   return href === undefined ? (
@@ -201,6 +206,7 @@ export function Rail({
   label = "Areas",
   areaLabels,
   badges,
+  badgeLabel,
   newLabel = "New",
   searchLabel = "Search",
   newMenu,
@@ -215,6 +221,9 @@ export function Rail({
       label={labelOf(id)}
       icon={AREA_ICONS[id]}
       badgeCount={badges?.[id]}
+      badgeText={
+        (badges?.[id] ?? 0) > 0 ? (badgeLabel?.(id, badges?.[id] ?? 0) ?? undefined) : undefined
+      }
       selected={area === id}
       private={id === "notes"}
       testId={`rail-${id}`}

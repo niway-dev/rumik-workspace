@@ -163,29 +163,32 @@ function allowOwnNoteWrite(a: Access, row: { workspaceId: string; scopeKey: stri
 }
 
 /**
- * A `notifications` row of the calling member: their workspace, their own `user:` scope and
- * themselves as recipient. An agent is always denied, whatever its `personalScope`.
+ * A `notifications` row of the calling member: their workspace, their own `user:` scope, themselves
+ * as recipient and an issue team they can currently read. Removing a member from a team thus hides
+ * the team's old notifications from every read (bootstrap and the member's devices). An agent is
+ * always denied, whatever its `personalScope`.
  */
 function isOwnNotificationRow(
   a: Access,
-  row: { workspaceId: string; scopeKey: string; recipientMemberId: string },
+  row: { workspaceId: string; scopeKey: string; recipientMemberId: string; teamId: string },
 ): boolean {
   return (
     a.actor.kind === "member" &&
     row.workspaceId === a.workspaceId &&
     row.scopeKey === scopeKey.user(a.member.id) &&
-    row.recipientMemberId === a.member.id
+    row.recipientMemberId === a.member.id &&
+    (a.isAdmin || canRead(a, scopeKey.team(row.teamId)))
   );
 }
 
 function allowOwnNotificationWrite(
   a: Access,
-  row: { workspaceId: string; scopeKey: string; recipientMemberId: string },
+  row: { workspaceId: string; scopeKey: string; recipientMemberId: string; teamId: string },
 ): true {
   if (a.actor.kind !== "member") {
     throw appError("FORBIDDEN", "A member must do this", { reason: "agent" });
   }
-  return allow(isOwnNotificationRow(a, row), "Notifications live in the recipient's own scope");
+  return allow(isOwnNotificationRow(a, row), "Notifications live in a team the member can read");
 }
 
 /**
@@ -443,8 +446,8 @@ export const policy: Policy = {
     insert: (a, row) => allowOwnNoteWrite(a, row),
     modify: (a, row) => allowOwnNoteWrite(a, row),
   },
-  // Server-emitted notifications live in the recipient's own `user:` scope; only that member reads
-  // or changes them (mark read/unread, archive), and every agent is denied.
+  // Server-emitted notifications live in the recipient's own `user:` scope and stay readable only
+  // while that member can read the issue's team; every agent is denied.
   notifications: {
     mode: "rule",
     read: (a, row) => isOwnNotificationRow(a, row),

@@ -544,8 +544,7 @@ export default defineSchema({
     readAt: v.optional(v.number()),
   })
     .index("by_logical_id", ["id"])
-    .index("by_ws_scope", ["workspaceId", "scopeKey"])
-    .index("by_ws_recipient_created", ["workspaceId", "recipientMemberId", "createdAt"]),
+    .index("by_ws_scope", ["workspaceId", "scopeKey"]),
 
   // The body of a note, database text like `bodies` (no `workspaceStorage` bytes). Not a root: it
   // never rides the operations feed or a bootstrap, only a `pointer` operation names its head.

@@ -219,16 +219,68 @@ export async function markUnread(
   return { rev };
 }
 
+export const MAX_MARK_ALL_READ_IDS = 100;
+const MARK_ALL_SCAN_LIMIT = 100;
+
+function isMarkAllReadOperation(op: { rootKind: string; entityKind: string; rootRev?: number }) {
+  if (op.rootKind === "notification" && op.entityKind === "notification") return true;
+  return op.rootKind === "workspace" && op.entityKind === "workspace" && op.rootRev === 0;
+}
+
 /**
- * Marks every live unread notification of the caller read in one mutation. Each changed row gets
- * its own `update` operation: the caller's `operationId` on the first and `<operationId>:<id>` on
- * the rest, so the feed records valid roots and a retry finds the first operation and stops.
+ * Consumes `operationId` on a root clients already hold, so a retry replays as a no-op without a
+ * hydration fetch for a row that does not exist: the first notification of the scope (at its
+ * current rev, which clients skip) or, on a scope with none, the workspace row at rev 0.
+ */
+async function appendMarkAllReadMarker(
+  ctx: WriteCtx,
+  access: Access,
+  scope: `user:${string}`,
+  operationId: string,
+): Promise<void> {
+  const existing = await ctx.db
+    .query("notifications")
+    .withIndex("by_ws_scope", (q) => q.eq("workspaceId", access.workspaceId).eq("scopeKey", scope))
+    .first();
+  if (existing !== null) {
+    await ctx.sys.appendOperation({
+      operationId,
+      kind: "update",
+      scopeKey: scope,
+      rootKind: "notification",
+      rootId: existing.id,
+      rootRev: existing.rev,
+      entityKind: "notification",
+      entityId: existing.id,
+      patch: {},
+    });
+    return;
+  }
+  await ctx.sys.appendOperation({
+    operationId,
+    kind: "update",
+    scopeKey: scope,
+    rootKind: "workspace",
+    rootId: access.workspaceId,
+    rootRev: 0,
+    entityKind: "workspace",
+    entityId: access.workspaceId,
+    patch: {},
+  });
+}
+
+/**
+ * Marks live unread notifications of the caller read. With `notificationIds`, the list is capped
+ * at `MAX_MARK_ALL_READ_IDS` and loaded by id (the client sends chunks); without it, the scan is
+ * capped at `MARK_ALL_SCAN_LIMIT` unread rows and `hasMore` says whether the caller should call
+ * again. Each changed row gets its own `update` operation: the caller's `operationId` on the first
+ * and `<operationId>:<id>` on the rest, so the feed records valid roots and a retry stops.
  */
 export async function markAllRead(
   ctx: WriteCtx,
   access: Access,
-  input: { operationId: string },
-): Promise<{ updated: number }> {
+  input: { operationId: string; notificationIds?: string[] },
+): Promise<{ updated: number; hasMore: boolean }> {
   requireMemberActor(access);
   const earlier = await ctx.sys.db
     .query("operations")
@@ -238,39 +290,65 @@ export async function markAllRead(
     if (
       earlier.workspaceId !== access.workspaceId ||
       earlier.kind !== "update" ||
-      earlier.rootKind !== "notification" ||
-      earlier.entityKind !== "notification"
+      earlier.scopeKey !== scopeKey.user(access.member.id) ||
+      !isMarkAllReadOperation(earlier)
     ) {
       throw appError("CONFLICT", "operationId was used by another operation", {
         operationId: input.operationId,
       });
     }
-    return { updated: 0 };
+    return { updated: 0, hasMore: false };
   }
   requireLogicalId(input.operationId, "operationId");
   const scope = scopeKey.user(access.member.id);
-  const rows = await ctx.db
-    .query("notifications")
-    .withIndex("by_ws_scope", (q) => q.eq("workspaceId", access.workspaceId).eq("scopeKey", scope))
-    .collect();
-  const unread = rows
-    .filter((row) => row.archivedAt === undefined && row.readAt === undefined)
-    .sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+
+  let unread: Notification[];
+  let hasMore = false;
+  if (input.notificationIds !== undefined) {
+    if (input.notificationIds.length > MAX_MARK_ALL_READ_IDS) {
+      throw appError(
+        "VALIDATION",
+        `notificationIds can hold at most ${MAX_MARK_ALL_READ_IDS} ids`,
+        { field: "notificationIds" },
+      );
+    }
+    const seen = new Set<string>();
+    unread = [];
+    for (const id of input.notificationIds) {
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const row = await ctx.db
+        .query("notifications")
+        .withIndex("by_logical_id", (q) => q.eq("id", id))
+        .first();
+      if (
+        row !== null &&
+        row.workspaceId === access.workspaceId &&
+        row.scopeKey === scope &&
+        row.archivedAt === undefined &&
+        row.readAt === undefined
+      ) {
+        unread.push(row);
+      }
+    }
+  } else {
+    const candidates = await ctx.db
+      .query("notifications")
+      .withIndex("by_ws_scope", (q) =>
+        q.eq("workspaceId", access.workspaceId).eq("scopeKey", scope),
+      )
+      .filter((q) => q.eq(q.field("readAt"), undefined))
+      .filter((q) => q.eq(q.field("archivedAt"), undefined))
+      .take(MARK_ALL_SCAN_LIMIT + 1);
+    hasMore = candidates.length > MARK_ALL_SCAN_LIMIT;
+    unread = candidates
+      .slice(0, MARK_ALL_SCAN_LIMIT)
+      .sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  }
+
   if (unread.length === 0) {
-    // Consume the operationId even when nothing was unread, so a retry after a new notification
-    // arrives does not mark that later notification read.
-    await ctx.sys.appendOperation({
-      operationId: input.operationId,
-      kind: "update",
-      scopeKey: scope,
-      rootKind: "notification",
-      rootId: access.member.id,
-      rootRev: 0,
-      entityKind: "notification",
-      entityId: access.member.id,
-      patch: {},
-    });
-    return { updated: 0 };
+    await appendMarkAllReadMarker(ctx, access, scope, input.operationId);
+    return { updated: 0, hasMore: false };
   }
   const now = Date.now();
   for (const [index, row] of unread.entries()) {
@@ -288,7 +366,7 @@ export async function markAllRead(
       patch: { readAt: now, updatedAt: now },
     });
   }
-  return { updated: unread.length };
+  return { updated: unread.length, hasMore };
 }
 
 export async function archiveNotification(

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { applyOp } from "../apply";
 import { SqliteReplicaCore } from "@rumik/infra-sync/web-sqlite";
 import sqlite3InitModule from "@sqlite.org/sqlite-wasm";
 import {
@@ -96,5 +97,32 @@ describe("notifications on the sync feed", () => {
       rev: 1,
       data: { issueTitle: "Fix login" },
     });
+  });
+
+  it("a markAllRead marker op is skipped by clients already holding the workspace row", () => {
+    const marker = op({
+      seq: 9,
+      kind: "update",
+      scopeKey: "user:M",
+      rootKind: "workspace",
+      rootId: "W",
+      entityKind: "workspace",
+      entityId: "W",
+      rootRev: 0,
+      patch: {},
+    });
+    const workspace = {
+      table: "workspaces",
+      id: "W",
+      scopeKey: "ws",
+      rev: 3,
+      data: { id: "W", scopeKey: "ws", rev: 3 },
+    };
+    const result = applyOp(marker, workspace);
+    expect(result.unknown).toBe(false);
+    expect(result.batch.upserts).toEqual([]);
+    expect(result.batch.deletes).toEqual([]);
+    expect(result.batch.hydrate).toBeUndefined();
+    expect(result.batch.cursor).toEqual({ scopeKey: "user:M", seq: 9 });
   });
 });

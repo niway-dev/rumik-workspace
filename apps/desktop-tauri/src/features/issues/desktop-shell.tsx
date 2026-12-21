@@ -478,6 +478,7 @@ function DesktopShellBody() {
           area,
           areas: DESKTOP_RAIL_AREAS,
           badges: { inbox: inbox.unreadCount },
+          badgeLabel: (_area, count) => tSidebar("unreadCount", { count }),
           resolve: resolveArea,
           areaLabels: {
             home: tSidebar("home"),

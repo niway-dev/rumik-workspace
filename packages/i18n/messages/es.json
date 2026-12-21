@@ -269,7 +269,8 @@
     "myWork": "Mi trabajo",
     "assignedToMe": "Asignadas a mí",
     "createdByMe": "Creadas por mí",
-    "pins": "Fijados"
+    "pins": "Fijados",
+    "unreadCount": "{count} sin leer"
   },
   "home": {
     "welcomeBack": "Te damos la bienvenida",
@@ -296,7 +297,7 @@
       "mentioned": "te mencionó",
       "commented": "comentó",
       "status_changed": "cambió el estado",
-      "agent_lease": "empezó a trabajar"
+      "agent_lease": "actualizó un lease de agente"
     },
     "unknownActor": "Alguien",
     "quickNoteTitle": "Nota rápida",
@@ -343,7 +344,7 @@
       "mentioned": "te mencionó",
       "commented": "comentó",
       "status_changed": "cambió el estado",
-      "agent_lease": "empezó a trabajar"
+      "agent_lease": "actualizó un lease de agente"
     }
   },
   "sprints": {

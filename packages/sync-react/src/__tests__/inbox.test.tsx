@@ -42,7 +42,14 @@ const BASE_ROWS: LocalRow[] = [
   row("teams", "T", "ws", { key: "WEB", name: "Web" }),
 ];
 
-function harness(seed: { rows?: LocalRow[]; ready?: string[] } = {}) {
+function harness(
+  seed: {
+    rows?: LocalRow[];
+    ready?: string[];
+    scopes?: string[];
+    selfRole?: "owner" | "admin" | "member";
+  } = {},
+) {
   const store = new MemoryLocalStore();
   const writes: {
     fn: string;
@@ -102,9 +109,15 @@ function harness(seed: { rows?: LocalRow[]; ready?: string[] } = {}) {
     </SyncContextProvider>
   );
   const seedStore = async (rows = seed.rows ?? []) => {
-    await store.setAccessState({ accessVersion: 1, scopes: SCOPES });
-    await store.applyBatch({ upserts: [...BASE_ROWS, ...rows], deletes: [] });
-    for (const scope of seed.ready ?? SCOPES) {
+    const scopes = seed.scopes ?? SCOPES;
+    const baseRows = BASE_ROWS.map((entry) =>
+      entry.id === "M" && seed.selfRole !== undefined
+        ? { ...entry, data: { ...entry.data, role: seed.selfRole } }
+        : entry,
+    );
+    await store.setAccessState({ accessVersion: 1, scopes });
+    await store.applyBatch({ upserts: [...baseRows, ...rows], deletes: [] });
+    for (const scope of seed.ready ?? scopes) {
       await store.applyBatch({ upserts: [], deletes: [], cursor: { scopeKey: scope, seq: 1 } });
     }
     listeners.forEach((listener) => listener());
@@ -173,6 +186,25 @@ describe("useInbox", () => {
       actorName: "Builder",
       actorAgentName: "Builder",
     });
+  });
+
+  it("hides notifications for a team the member can no longer read, while an admin still sees them", async () => {
+    const owner = harness({ scopes: ["ws", "user:M"], rows: [notification("lost")] });
+    const memberInbox = renderHook(() => useInbox(), { wrapper: owner.wrapper });
+    await owner.seedStore();
+    await waitFor(() => expect(memberInbox.result.current.ready).toBe(true));
+    expect(memberInbox.result.current.items).toEqual([]);
+    expect(memberInbox.result.current.unreadCount).toBe(0);
+
+    const admin = harness({
+      scopes: ["ws", "user:M"],
+      selfRole: "admin",
+      rows: [notification("kept")],
+    });
+    const adminInbox = renderHook(() => useInbox(), { wrapper: admin.wrapper });
+    await admin.seedStore();
+    await waitFor(() => expect(adminInbox.result.current.ready).toBe(true));
+    expect(adminInbox.result.current.items.map((item) => item.id)).toEqual(["kept"]);
   });
 
   it("counts unread and splits the Home slices by bucket", async () => {
@@ -264,7 +296,10 @@ describe("useNotificationActions", () => {
     expect(writes).toHaveLength(1);
     expect(writes[0]).toMatchObject({
       fn: "notifications:markAllRead",
-      args: { workspaceId: "w1" },
+      args: {
+        workspaceId: "w1",
+        notificationIds: expect.arrayContaining(["a", "b"]),
+      },
       scopeKey: "user:M",
     });
     expect((await store.getRow("notifications", "a"))?.data.readAt).toEqual(expect.any(Number));
@@ -276,6 +311,28 @@ describe("useNotificationActions", () => {
       await result.current.markAllRead();
     });
     expect(writes).toHaveLength(1);
+  });
+
+  it("splits a large markAllRead into bounded chunks of 100 ids", async () => {
+    const { wrapper, seedStore, writes, store } = harness();
+    const rows = Array.from({ length: 150 }, (_, index) =>
+      notification(`n${index}`, { createdAt: index, issueId: `issue-${index}` }),
+    );
+    await seedStore(rows);
+    const inbox = renderHook(() => useInbox(), { wrapper });
+    const { result } = renderHook(() => useNotificationActions(), { wrapper });
+    await waitFor(() => expect(inbox.result.current.ready).toBe(true));
+    await act(async () => {
+      await result.current.markAllRead();
+    });
+    expect(writes).toHaveLength(2);
+    expect(writes.map((write) => (write.args.notificationIds as string[]).length)).toEqual([
+      100, 50,
+    ]);
+    expect(
+      (await store.listRows("notifications")).every((row) => typeof row.data.readAt === "number"),
+    ).toBe(true);
+    await waitFor(() => expect(inbox.result.current.unreadCount).toBe(0));
   });
 
   it("does not show mark all read optimistically when the outbox write fails", async () => {

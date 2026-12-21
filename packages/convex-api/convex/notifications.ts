@@ -16,7 +16,7 @@ export const markUnread = guardedMutation({
 });
 
 export const markAllRead = guardedMutation({
-  args: { operationId: v.string() },
+  args: { operationId: v.string(), notificationIds: v.optional(v.array(v.string())) },
   handler: (ctx, args) => model.markAllRead(ctx, ctx.access, args),
 });
 

@@ -367,6 +367,7 @@ describe("the Inbox area", () => {
     const shell = await open({ store });
     expect(await screen.findByTestId("rail-inbox-badge")).toHaveTextContent("1");
     expect(screen.getByTestId("rail-inbox")).toHaveAttribute("title", "Inbox (1 unread)");
+    expect(screen.getByTestId("rail-inbox")).toHaveAttribute("aria-label", "Inbox (1 unread)");
 
     await user.keyboard("gb");
     await waitFor(() => expect(activeLocation(shell)).toEqual({ kind: "inbox" }));

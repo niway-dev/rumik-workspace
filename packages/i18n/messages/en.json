@@ -269,7 +269,8 @@
     "myWork": "My work",
     "assignedToMe": "Assigned to me",
     "createdByMe": "Created by me",
-    "pins": "Pins"
+    "pins": "Pins",
+    "unreadCount": "{count} unread"
   },
   "home": {
     "welcomeBack": "Welcome back",
@@ -296,7 +297,7 @@
       "mentioned": "mentioned you",
       "commented": "commented",
       "status_changed": "changed the status",
-      "agent_lease": "started work"
+      "agent_lease": "updated an agent lease"
     },
     "unknownActor": "Someone",
     "quickNoteTitle": "Quick note",
@@ -343,7 +344,7 @@
       "mentioned": "mentioned you",
       "commented": "commented",
       "status_changed": "changed the status",
-      "agent_lease": "started work"
+      "agent_lease": "updated an agent lease"
     }
   },
   "sprints": {

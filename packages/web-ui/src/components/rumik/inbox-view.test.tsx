@@ -152,7 +152,7 @@ describe("InboxView", () => {
               mentioned: "te mencionó",
               commented: "comentó",
               status_changed: "cambió el estado",
-              agent_lease: "empezó a trabajar",
+              agent_lease: "actualizó un lease de agente",
             },
           },
         })}

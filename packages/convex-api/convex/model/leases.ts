@@ -136,25 +136,31 @@ async function findLeaseReplay(
 
 type Terms = { holder: LeaseHolder; tokenHash: string };
 
-/** Tells the issue's assignee that an agent claimed or released a lease on it. */
+/**
+ * Tells the issue's assignee that an agent claimed or released a lease on it. A member force
+ * release is attributed to that member, never to the agent they stopped, and every event carries
+ * its own preview so claim and release cannot read alike.
+ */
 async function emitLeaseNotification(
   ctx: WriteCtx,
   access: Access,
   issue: Doc<"issues">,
-  agentName: string,
+  event: { agentName: string; preview: string; forceRelease?: boolean },
 ): Promise<void> {
   if (issue.assigneeMemberId === undefined) return;
   const workspace = await workspaceOf(ctx, access);
+  const forceRelease = event.forceRelease === true;
   await emitNotification(ctx, asMemberAccess(access), {
     recipientMemberId: issue.assigneeMemberId,
     ...notificationActor(access),
-    actorAgentName: agentName,
+    ...(forceRelease ? {} : { actorAgentName: event.agentName }),
     kind: "agent_lease",
     bucket: "waiting",
     issueId: issue.id,
     teamId: issue.teamId,
     issueKey: formatIssueKey(workspace.issuePrefix, issue.number),
     issueTitle: issue.title,
+    preview: event.preview,
   });
 }
 
@@ -282,7 +288,12 @@ export async function claimLease(
       holder,
       tokenHash: input.tokenHash,
     });
-    if (!mine) await emitLeaseNotification(ctx, access, issue, holder.agentName);
+    if (!mine) {
+      await emitLeaseNotification(ctx, access, issue, {
+        agentName: holder.agentName,
+        preview: "Claimed the lease",
+      });
+    }
     return { lease: toLeaseView(updated), replayed: false };
   }
 
@@ -316,7 +327,10 @@ export async function claimLease(
     entityId: created.id,
     patch: toLogicalRow("issueLeases", created),
   });
-  await emitLeaseNotification(ctx, access, issue, holder.agentName);
+  await emitLeaseNotification(ctx, access, issue, {
+    agentName: holder.agentName,
+    preview: "Claimed the lease",
+  });
   return { lease: toLeaseView(created), replayed: false };
 }
 
@@ -410,7 +424,10 @@ export async function releaseAgentLease(
   }
   const agentName = row.holder.agentName;
   const updated = await changeHolder(ctx, row, input.operationId, null);
-  await emitLeaseNotification(ctx, access, loaded.issue, agentName);
+  await emitLeaseNotification(ctx, access, loaded.issue, {
+    agentName,
+    preview: "Released the lease",
+  });
   return { lease: toLeaseView(updated), replayed: false };
 }
 
@@ -454,7 +471,11 @@ export async function releaseLease(
   requireLogicalId(input.operationId, "operationId");
   const agentName = row.holder.agentName;
   await changeHolder(ctx, row, input.operationId, null);
-  await emitLeaseNotification(ctx, access, issue, agentName);
+  await emitLeaseNotification(ctx, access, issue, {
+    agentName,
+    preview: `Stopped ${agentName}'s lease`,
+    forceRelease: true,
+  });
   return { released: true };
 }
 

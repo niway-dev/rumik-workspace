@@ -113,7 +113,9 @@ async function readInboxSnapshot(store: ILocalStore): Promise<InboxSnapshot> {
   const [access, cursors] = await Promise.all([store.getAccessState(), store.getCursors()]);
   if (access === null) return { state: "syncing" };
   const userScope = access.scopes.find((scope) => scope.startsWith("user:"));
-  if (userScope === undefined || cursors[userScope] === undefined) return { state: "syncing" };
+  if (userScope === undefined || cursors[userScope] === undefined || cursors["ws"] === undefined) {
+    return { state: "syncing" };
+  }
   const memberId = userScope.slice("user:".length);
   const [rows, members, teams, workspaces] = await Promise.all([
     store.listRows("notifications", { scopeKey: userScope }),
@@ -128,6 +130,13 @@ async function readInboxSnapshot(store: ILocalStore): Promise<InboxSnapshot> {
     if (typeof row.data.archivedAt === "number") continue;
     names.set(row.id, str(row.data.displayName));
   }
+  const self = members.find((row) => row.id === memberId);
+  const isAdmin = self?.data.role === "owner" || self?.data.role === "admin";
+  const readableTeamIds = new Set(
+    access.scopes
+      .filter((scope) => scope.startsWith("team:"))
+      .map((scope) => scope.slice("team:".length)),
+  );
   const teamKeys = new Map<string, string>();
   for (const row of teams) {
     if (typeof row.data.archivedAt === "number") continue;
@@ -139,7 +148,13 @@ async function readInboxSnapshot(store: ILocalStore): Promise<InboxSnapshot> {
   );
   const items = mine
     .map((row) => itemOf(row, names, teamKeys))
-    .filter((item): item is InboxItem => item !== null && item.archivedAt === null)
+    .filter(
+      (item): item is InboxItem =>
+        item !== null &&
+        item.archivedAt === null &&
+        teamKeys.has(item.teamId) &&
+        (isAdmin || readableTeamIds.has(item.teamId)),
+    )
     .sort(byNewest);
   return { state: "ready", workspaceId, userScope, memberId, items, rows: mine };
 }
@@ -187,6 +202,9 @@ export type NotificationActions = {
   markAllRead(): Promise<void>;
   archiveNotification(notificationId: string): Promise<void>;
 };
+
+/** The server caps one `notifications:markAllRead` mutation at this many ids. */
+export const MARK_ALL_READ_CHUNK = 100;
 
 /** The four Inbox writes, each one queued mutation with its optimistic row shown at once. */
 export function useNotificationActions(): NotificationActions {
@@ -267,22 +285,26 @@ export function useNotificationActions(): NotificationActions {
         row.data.recipientMemberId !== undefined,
     );
     if (unread.length === 0) return;
-    // Enqueue first: the optimistic rows only follow once the outbox holds the mutation, so a
-    // crash between them cannot leave locally read rows with nothing to push.
-    await engine.write({
-      fn: "notifications:markAllRead",
-      args: { workspaceId },
-      scopeKey: userScope,
-    });
-    const now = Date.now();
-    await store.applyBatch({
-      upserts: unread.map((row) => ({
-        ...row,
-        data: { ...row.data, readAt: now, updatedAt: now },
-      })),
-      deletes: [],
-    });
-    reader.touch(["notifications"]);
+    for (let start = 0; start < unread.length; start += MARK_ALL_READ_CHUNK) {
+      const chunk = unread.slice(start, start + MARK_ALL_READ_CHUNK);
+      // Enqueue first: the optimistic rows only follow once the outbox holds the mutation, so a
+      // crash between them cannot leave locally read rows with nothing to push. Chunks keep each
+      // mutation bounded on the server and let a huge backlog be marked in several safe writes.
+      await engine.write({
+        fn: "notifications:markAllRead",
+        args: { workspaceId, notificationIds: chunk.map((row) => row.id) },
+        scopeKey: userScope,
+      });
+      const now = Date.now();
+      await store.applyBatch({
+        upserts: chunk.map((row) => ({
+          ...row,
+          data: { ...row.data, readAt: now, updatedAt: now },
+        })),
+        deletes: [],
+      });
+      reader.touch(["notifications"]);
+    }
   }, [engine, reader, requireReady, store]);
 
   return { markRead, markUnread, markAllRead, archiveNotification };

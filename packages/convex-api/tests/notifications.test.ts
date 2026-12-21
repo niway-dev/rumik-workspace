@@ -130,7 +130,7 @@ describe("notifications: emission", () => {
   });
 
   it("notifies a changed assignee and notifies the assignee and creator on a status change", async () => {
-    const { s, alice, bob, carol, notificationsFor, create, update, doing, todo } = await setup();
+    const { s, alice, bob, notificationsFor, create, update, doing, todo } = await setup();
     const made = await create(alice, { assigneeMemberId: s.bob.memberId });
     expect(await notificationsFor(s.bob.memberId)).toHaveLength(1);
 
@@ -172,7 +172,7 @@ describe("notifications: emission", () => {
   });
 
   it("notifies issue assignee and creator on a comment, with mentions going to Waiting on you", async () => {
-    const { s, alice, bob, carol, comment, notificationsFor, create } = await setup();
+    const { s, alice, bob, comment, notificationsFor, create } = await setup();
     const made = await create(alice, { assigneeMemberId: s.bob.memberId });
     // Bob is the assignee and the actor; Alice created it, so she hears.
     await comment(bob, made.issueId, "Looks good to me");
@@ -228,7 +228,7 @@ describe("notifications: emission", () => {
   });
 
   it("notifies the assignee when an agent claims and releases a lease, never the delegating member", async () => {
-    const { t, s, alice, bob, notificationsFor, create } = await setup();
+    const { t, s, alice, notificationsFor, create } = await setup();
     const made = await create(alice, { assigneeMemberId: s.bob.memberId });
     const agent = await seedAgent(t, {
       workspaceId: s.workspaceId,
@@ -250,6 +250,7 @@ describe("notifications: emission", () => {
       actorMemberId: s.alice.memberId,
       actorAgentName: "Builder",
       issueId: made.issueId,
+      preview: "Claimed the lease",
     });
     // Alice delegated the agent: she is not notified about her own agent's action.
     expect(await notificationsFor(s.alice.memberId)).toEqual([]);
@@ -261,16 +262,59 @@ describe("notifications: emission", () => {
         tokenHash: "hash-a",
       }),
     );
-    expect((await notificationsFor(s.bob.memberId)).map((row) => row.kind)).toEqual([
-      "assigned",
-      "agent_lease",
-      "agent_lease",
-    ]);
+    const bobRowsAfter = await notificationsFor(s.bob.memberId);
+    expect(bobRowsAfter.map((row) => row.kind)).toEqual(["assigned", "agent_lease", "agent_lease"]);
+    expect(bobRowsAfter.at(-1)).toMatchObject({
+      actorAgentName: "Builder",
+      preview: "Released the lease",
+    });
+  });
+
+  it("attributes a member force release to the member and says the lease was stopped", async () => {
+    const { t, s, w, alice, olivia, notificationsFor, create } = await setup();
+    const made = await create(alice, { assigneeMemberId: s.bob.memberId });
+    const agent = await seedAgent(t, {
+      workspaceId: s.workspaceId,
+      memberId: s.alice.memberId,
+      name: "Builder",
+    });
+    await runAsAgent(t, agent.keyHash, async (ctx) =>
+      claimLease(ctx, ctx.access, {
+        issue: await loadIssue(ctx, ctx.access, made.issueId),
+        operationId: newLogicalId(),
+        tokenHash: "hash-a",
+      }),
+    );
+    await olivia.mutation(api.issues.releaseLease, {
+      ...w,
+      operationId: newLogicalId(),
+      issueId: made.issueId,
+    });
+    const last = (await notificationsFor(s.bob.memberId)).at(-1)!;
+    expect(last).toMatchObject({
+      kind: "agent_lease",
+      actorMemberId: s.olivia.memberId,
+      preview: "Stopped Builder's lease",
+    });
+    expect(last).not.toHaveProperty("actorAgentName");
   });
 
   it("stops notifying a recipient who lost access to the issue's team", async () => {
-    const { t, s, w, alice, bob, olivia, notificationsFor, create, comment, update, doing } =
-      await setup();
+    const {
+      t,
+      s,
+      w,
+      alice,
+      bob,
+      olivia,
+      notificationsFor,
+      create,
+      comment,
+      update,
+      doing,
+      bootstrapAll,
+      mark,
+    } = await setup();
     const made = await create(alice, { assigneeMemberId: s.bob.memberId });
     expect(await notificationsFor(s.bob.memberId)).toHaveLength(1);
     await olivia.mutation(api.teams.removeTeamMember, {
@@ -294,6 +338,22 @@ describe("notifications: emission", () => {
       }),
     );
     expect(await notificationsFor(s.bob.memberId)).toHaveLength(1);
+    // The old row stays in the database but is hidden from Bob's guarded reads and bootstrap.
+    const bobIdentity = {
+      tokenIdentifier: s.bob.identity.tokenIdentifier,
+      email: s.bob.identity.email,
+      name: null,
+    };
+    await t.run(async (ctx) => {
+      const guarded = await buildGuardedCtx(ctx, bobIdentity, s.workspaceId);
+      expect(await guarded.db.query("notifications").collect()).toEqual([]);
+    });
+    const boot = await bootstrapAll(bob, `user:${s.bob.memberId}`);
+    expect(boot.rows.filter((row) => row.table === "notifications")).toEqual([]);
+    const oldNotification = (await notificationsFor(s.bob.memberId))[0]!;
+    await expect(mark(bob, "markRead", oldNotification.id)).rejects.toMatchObject(
+      code("NOT_FOUND"),
+    );
   });
 
   it("does not notify leases on an unassigned issue", async () => {
@@ -524,7 +584,7 @@ describe("notifications: read/archive transitions", () => {
         workspaceId: s.workspaceId,
         operationId,
       }),
-    ).toEqual({ updated: 1 });
+    ).toEqual({ updated: 1, hasMore: false });
     const after = await notificationsFor(s.bob.memberId);
     expect(after.filter((row) => row.archivedAt === undefined && row.readAt === undefined)).toEqual(
       [],
@@ -539,7 +599,7 @@ describe("notifications: read/archive transitions", () => {
         workspaceId: s.workspaceId,
         operationId,
       }),
-    ).toEqual({ updated: 0 });
+    ).toEqual({ updated: 0, hasMore: false });
     expect((await operationsFor(`user:${s.bob.memberId}`)).length).toBe(beforeOps.length + 1);
     // Alice's notifications are untouched.
     expect((await notificationsFor(s.alice.memberId)).length).toBe(aliceBefore);
@@ -556,7 +616,7 @@ describe("notifications: read/archive transitions", () => {
         workspaceId: s.workspaceId,
         operationId,
       }),
-    ).toEqual({ updated: 2 });
+    ).toEqual({ updated: 2, hasMore: false });
     const rows = (await operationsFor(`user:${s.bob.memberId}`)).filter(
       (op) => op.kind === "update",
     );
@@ -583,8 +643,18 @@ describe("notifications: read/archive transitions", () => {
         workspaceId: s.workspaceId,
         operationId,
       }),
-    ).toEqual({ updated: 0 });
-    expect((await operationsFor(`user:${s.bob.memberId}`)).length).toBe(beforeOps.length + 1);
+    ).toEqual({ updated: 0, hasMore: false });
+    const markerOps = await operationsFor(`user:${s.bob.memberId}`);
+    expect(markerOps.length).toBe(beforeOps.length + 1);
+    const marker = markerOps.at(-1)!;
+    const existingRow = (await notificationsFor(s.bob.memberId))[0]!;
+    expect(marker).toMatchObject({
+      operationId,
+      kind: "update",
+      rootKind: "notification",
+      rootId: existingRow.id,
+      rootRev: existingRow.rev,
+    });
     // A new notification arrives, then the same call is retried: it must not mark it read.
     const fresh = await create(alice, { assigneeMemberId: s.bob.memberId });
     expect(
@@ -592,11 +662,108 @@ describe("notifications: read/archive transitions", () => {
         workspaceId: s.workspaceId,
         operationId,
       }),
-    ).toEqual({ updated: 0 });
+    ).toEqual({ updated: 0, hasMore: false });
     const row = (await notificationsFor(s.bob.memberId)).find(
       (entry) => entry.issueId === fresh.issueId,
     )!;
     expect(row.readAt).toBeUndefined();
+  });
+
+  it("markAllRead accepts bounded notificationIds chunks and caps the unbounded scan", async () => {
+    const { t, s, alice, bob, carol, create, notificationsFor } = await setup();
+    await create(alice, { assigneeMemberId: s.bob.memberId });
+    await create(alice, { assigneeMemberId: s.bob.memberId });
+    const bobRows = await notificationsFor(s.bob.memberId);
+    // A chunk marks only the ids it names.
+    expect(
+      await bob.mutation(api.notifications.markAllRead, {
+        workspaceId: s.workspaceId,
+        operationId: newLogicalId(),
+        notificationIds: [bobRows[0]!.id],
+      }),
+    ).toEqual({ updated: 1, hasMore: false });
+    const afterChunk = await notificationsFor(s.bob.memberId);
+    expect(afterChunk.filter((row) => row.readAt === undefined)).toHaveLength(1);
+    // Another member's id is ignored, and more than the cap is refused.
+    const carolIssue = await create(alice, { assigneeMemberId: s.carol.memberId });
+    const carolRow = (await notificationsFor(s.carol.memberId)).find(
+      (row) => row.issueId === carolIssue.issueId,
+    )!;
+    expect(
+      await bob.mutation(api.notifications.markAllRead, {
+        workspaceId: s.workspaceId,
+        operationId: newLogicalId(),
+        notificationIds: [carolRow.id],
+      }),
+    ).toEqual({ updated: 0, hasMore: false });
+    await expect(
+      bob.mutation(api.notifications.markAllRead, {
+        workspaceId: s.workspaceId,
+        operationId: newLogicalId(),
+        notificationIds: Array.from({ length: 101 }, () => newLogicalId()),
+      }),
+    ).rejects.toMatchObject(code("VALIDATION"));
+    // The default scan is bounded at 100 and tells the caller there is more.
+    await t.run(async (ctx) => {
+      const now = Date.now();
+      for (let index = 0; index < 101; index += 1) {
+        await ctx.db.insert("notifications", {
+          id: newLogicalId(),
+          workspaceId: s.workspaceId,
+          scopeKey: `user:${s.bob.memberId}`,
+          rev: 1,
+          createdAt: now + index,
+          updatedAt: now + index,
+          createdBy: { kind: "member", id: s.alice.memberId },
+          recipientMemberId: s.bob.memberId,
+          actorMemberId: s.alice.memberId,
+          kind: "assigned",
+          bucket: "waiting",
+          issueId: newLogicalId(),
+          teamId: s.teamA,
+          issueTitle: `Backlog ${index}`,
+        });
+      }
+    });
+    const first = await bob.mutation(api.notifications.markAllRead, {
+      workspaceId: s.workspaceId,
+      operationId: newLogicalId(),
+    });
+    expect(first.updated).toBeGreaterThanOrEqual(100);
+    expect(first.hasMore).toBe(true);
+    let remaining = 0;
+    while (remaining === 0) {
+      const next = await bob.mutation(api.notifications.markAllRead, {
+        workspaceId: s.workspaceId,
+        operationId: newLogicalId(),
+      });
+      remaining = next.updated;
+      if (!next.hasMore) break;
+    }
+    expect(remaining).toBeLessThanOrEqual(100);
+    void carol;
+  });
+
+  it("markAllRead on a scope with no notifications records a marker the workspace root can skip", async () => {
+    const { s, bob, create, operationsFor } = await setup();
+    void create;
+    const operationId = newLogicalId();
+    expect(
+      await bob.mutation(api.notifications.markAllRead, {
+        workspaceId: s.workspaceId,
+        operationId,
+      }),
+    ).toEqual({ updated: 0, hasMore: false });
+    const ops = await operationsFor(`user:${s.bob.memberId}`);
+    const marker = ops.find((op) => op.operationId === operationId)!;
+    expect(marker).toMatchObject({
+      kind: "update",
+      rootKind: "workspace",
+      rootId: s.workspaceId,
+      rootRev: 0,
+      entityKind: "workspace",
+      patch: {},
+    });
   });
 
   it("refuses a reused operationId for another notification or kind", async () => {
