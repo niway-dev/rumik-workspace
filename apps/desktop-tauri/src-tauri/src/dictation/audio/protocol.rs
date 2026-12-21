@@ -11,7 +11,9 @@
 //!
 //! [`respond`] is the pure part: method, `Range` header and a seekable file in, a [`Reply`] out.
 //! It reads only the requested slice, never more than [`MAX_RESPONSE_BYTES`] (the browser asks for
-//! the next one), so a long recording never sits whole in memory.
+//! the next one), so a long recording never sits whole in memory. Every reply approves anonymous
+//! CORS reads and `OPTIONS` answers a preflight, since the app origin differs from the audio URL
+//! and Web Audio silences a cross-origin media element without CORS.
 
 use std::io::{Read, Seek, SeekFrom};
 use std::sync::Arc;
@@ -64,6 +66,10 @@ fn base_headers(content_length: u64) -> Vec<(&'static str, String)> {
         ("Content-Length", content_length.to_string()),
         ("X-Content-Type-Options", "nosniff".to_string()),
         ("Cache-Control", "no-store".to_string()),
+        // The audio URL is cross-origin from the app webview. Web Audio's
+        // `MediaElementAudioSourceNode` outputs silence for a cross-origin element without CORS
+        // approval, so every reply approves anonymous reads. The URL carries only an id.
+        ("Access-Control-Allow-Origin", "*".to_string()),
     ]
 }
 
@@ -82,6 +88,24 @@ fn method_not_allowed() -> Reply {
     Reply {
         status: 405,
         headers,
+        body: Vec::new(),
+    }
+}
+
+/// A CORS preflight for the `<audio crossOrigin="anonymous">` request. It looks up no part and
+/// carries no body.
+fn preflight() -> Reply {
+    Reply {
+        status: 204,
+        headers: vec![
+            ("Content-Length", "0".to_string()),
+            ("Access-Control-Allow-Origin", "*".to_string()),
+            ("Access-Control-Allow-Methods", "GET, HEAD".to_string()),
+            ("Access-Control-Allow-Headers", "Range".to_string()),
+            ("Access-Control-Max-Age", "600".to_string()),
+            ("Cache-Control", "no-store".to_string()),
+            ("Allow", "GET, HEAD, OPTIONS".to_string()),
+        ],
         body: Vec::new(),
     }
 }
@@ -155,6 +179,9 @@ pub fn respond<R: Read + Seek>(
     file: &mut R,
     total: u64,
 ) -> Reply {
+    if method == "OPTIONS" {
+        return preflight();
+    }
     if method != "GET" && method != "HEAD" {
         return method_not_allowed();
     }
@@ -267,6 +294,9 @@ impl AudioProtocol {
 
     /// Serves `path` (the request URL's path) for the open profile.
     pub fn handle(&self, method: &str, path: &str, range: Option<&str>) -> Reply {
+        if method == "OPTIONS" {
+            return preflight();
+        }
         if method != "GET" && method != "HEAD" {
             return method_not_allowed();
         }

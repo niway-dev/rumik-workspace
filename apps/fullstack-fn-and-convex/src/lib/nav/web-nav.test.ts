@@ -142,13 +142,16 @@ describe("areaDestination", () => {
     });
   });
 
-  it("opens the Calendar with no sprint selected, and has no web screen for Notes", () => {
+  it("opens the Calendar with no sprint selected and Notes at its route", () => {
     expect(areaDestination("calendar", { slug, teamKey: "ENG" })).toEqual({
       to: "/w/$slug/calendar",
       params: { slug },
       search: { sprint: undefined },
     });
-    expect(areaDestination("notes", { slug, teamKey: undefined })).toBeNull();
+    expect(areaDestination("notes", { slug, teamKey: undefined })).toEqual({
+      to: "/w/$slug/notes",
+      params: { slug },
+    });
   });
 });
 

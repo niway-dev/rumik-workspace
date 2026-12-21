@@ -1,30 +1,34 @@
 ---
 title: Notes
-description: Private quick notes in the member's own `user:` scope, with no `DOC-N`, offline drafts that merge on reconnect, the Desktop Notes screen, dictation and the AI tools on a note
-lastVerified: 2026-12-19
+description: Private quick notes in the member's own `user:` scope, with no `DOC-N`, offline drafts that merge on reconnect, Notes on web and desktop, dictation, cached-body search and the AI tools on a note
+lastVerified: 2026-12-20
 paths:
   - packages/convex-api/convex/notes.ts
   - packages/convex-api/convex/model/notes.ts
   - packages/domain/src/sync/replica-v5.sql
+  - packages/domain/src/sync/replica-v6.sql
   - packages/application/src/docs/offline-note-merge.ts
   - packages/sync-react/src/notes.ts
   - packages/sync-react/src/offline-note-merge.ts
   - apps/desktop-tauri/src/features/notes
   - apps/desktop-tauri/src-tauri/src/dictation
   - apps/desktop-tauri/src-tauri/src/ade.rs
+  - apps/fullstack-fn-and-convex/src/components/notes
   - packages/domain/src/docs/note-ai.ts
 ---
 
 ## What it does
 
 A note is a private scratchpad: only its author reads it, it never takes a workspace `DOC-N`, and no
-teammate, admin or agent can see it. On Desktop a member lists, searches, creates, edits and archives
-notes, offline included; a note created or edited offline merges into the server copy on reconnect
-without losing text. Three global shortcuts (new Quick Note, toggle dictation, open Notes) work from
-any app and are customized in Settings; the Quick Note entry creates a note and puts the cursor in
-it. Dictation, local audio, meeting mode (microphone plus system audio, labelled `Me` and `Them`) and
-AI tools on a note (with a CLI or a bring-your-own-key provider) are described below.
-The web app has the data layer but no Notes screen.
+teammate, admin or agent can see it. On Web and Desktop a member lists, searches, creates, edits and
+archives notes, offline included; a note created or edited offline merges into the server copy on
+reconnect without losing text. The web rail has Notes (`G N`, New → Note, `/w/$slug/notes`), and Web
+Home lists the member's 5 newest notes and offers the Quick Note card. Three desktop-global shortcuts
+(new Quick Note, toggle dictation, open Notes) work from any app and are customized in Settings; the
+Quick Note entry creates a note and puts the cursor in it. Dictation, local audio, meeting mode
+(microphone plus system audio, labelled `Me` and `Them`), per-channel stereo playback and phrase
+timestamps, cached-body search, and AI tools on a note (with a CLI or a bring-your-own-key provider)
+are described below.
 
 ## How it works
 
@@ -36,19 +40,29 @@ The web app has the data layer but no Notes screen.
   `archiveNote`, `listNotes`, `getNote` and `getNoteBody` complete the set.
 - **Sync.** `note` is a root kind and `notes` is in `BOOTSTRAP_TABLES.user`, so the rows ride the
   `user:` feed like `memberPrefs`; `noteBodies` is not, so no body text ever crosses the feed.
-- **Replica (step 5, `replica-v5.sql`, shared by desktop and web).** `note_search` (FTS5 over title and
-  excerpt) with `note_search_ids`, `offline_note_drafts` (a twin of `offline_doc_drafts`) and
-  `local_note_audio` (Desktop-only, never synced; Layer 4 fills it, see below). `apply_batch` keeps `note_search` in
-  step with `notes` rows.
+- **Replica (step 5 `replica-v5.sql` and step 6 `replica-v6.sql`, shared by desktop and web).** Step 5
+  adds `note_search`, `note_search_ids`, `offline_note_drafts` (a twin of `offline_doc_drafts`) and
+  `local_note_audio` (Desktop-only, never synced; Layer 4 fills it, see below). Step 6 rebuilds
+  `note_search` with an indexed `body` column (replacing the unused v5 `body_text` placeholder) and
+  backfills it from existing `notes` and cached `bodies` rows. `apply_batch` keeps `note_search` in
+  step with `notes` rows and indexes the plain text of a cached note body when `bodies` is written;
+  deleting or evicting the body clears only the body column, and a note's metadata edit keeps it.
+  Search matches title, excerpt and cached body text as word prefixes.
 - **Offline.** `useNoteActions().createNote` mints a UUIDv7 note id and operation id, writes the
   optimistic row, queues `notes:createNote` and starts a draft at `base_body_rev 0`. `saveNoteBody`
   saves straight to the server only when online, with no draft and no queued create, within the cap;
   otherwise the whole text goes to the draft. `reconcileOfflineNoteDraft` waits for a queued create,
   then fast-forwards when the server head equals the base, or runs the doc 3-way block merge when the
   server is ahead; overlapping edits open the same conflict view docs use.
-- **UI.** `apps/desktop-tauri/src/features/notes`: list with search, New note (offline-capable), note
-  view with the `Private · Only you` badge, the shared page editor, a near-limit warning and an
-  over-limit error, and the orphaned-drafts notice with Export and Discard.
+- **UI.** The web screen (`apps/fullstack-fn-and-convex/src/components/notes/notes-screen.tsx`, route
+  `/w/$slug/notes`) and the desktop screen (`apps/desktop-tauri/src/features/notes`) share the
+  `@rumik/sync-react` hooks and the `@rumik/web-ui` page editor: list with search (the list draws in
+  the rail's `notes-list` panel slot), New note (offline-capable), note view with the
+  `Private · Only you` badge, the shared page editor, title edit, archive, a near-limit warning and
+  an over-limit error, offline draft reconciliation notices, and the orphaned-drafts notice with
+  Export and Discard. The desktop screen adds dictation, meeting controls, saved audio and AI tools.
+  Web Home lists the 5 newest notes in Private and mounts the Quick Note card, which creates a note
+  and opens it.
 
 ## Shortcuts and the Quick Note entry
 
@@ -123,11 +137,12 @@ The AI tools panel has a **Run with** selector: the AI CLI of Layer 5 (default) 
 Opt-in twice and off by default: Settings > Dictation holds a **Meeting mode** switch that needs dictation on and shows a participant consent notice first (_Tell everyone in the meeting that you are transcribing it_). Accepting writes the consent and turns the mode on; **Withdraw consent** turns it off and ends a running meeting. With the mode on, a note shows **Start meeting**: the microphone is `Me`, the sound this computer plays is `Them`, and each phrase lands in the note as `Me: ...` or `Them: ...` (the labels are note text, not translated). **Stop meeting** drains the last phrases like dictation does.
 
 - **Consent is checked in Rust, not only in the UI.** `meeting_start` refuses while consent or the mode is missing, and checks again under the state lock, so a revoke that races a start cannot slip through. Revoking either ends a running meeting but never a plain dictation.
-- **Stereo audio.** With "Save audio on this device" on, a meeting writes one stereo Ogg Opus part per session: `Me` on the left, `Them` on the right (catalog `channel_mode` `stereo`, 48 kbps), the two sides paired on one clock (a side that holds more than 200 ms less audio than the clock says gets silence where the gap is, at the start or in the middle, so a loopback that omits packets while nothing plays never shifts the later audio, shortens the file or stalls the other side). The same silence is fed to that side's speech segmenter, so a phrase that ends in a source that then goes quiet still ends. The recording indicator and the player work as for dictation.
+- **Stereo audio.** With "Save audio on this device" on, a meeting writes one stereo Ogg Opus part per session: `Me` on the left, `Them` on the right (catalog `channel_mode` `stereo`, 48 kbps), the two sides paired on one clock (a side that holds more than 200 ms less audio than the clock says gets silence where the gap is, at the start or in the middle, so a loopback that omits packets while nothing plays never shifts the later audio, shortens the file or stalls the other side). The same silence is fed to that side's speech segmenter, so a phrase that ends in a source that then goes quiet still ends. The recording indicator and the player work as for dictation. A stereo part's player shows a compact `Both` / `Me` / `Them` control (`NoteAudioDto.channelMode === "stereo"`): it routes the `<audio>` element through Web Audio (`MediaElementAudioSourceNode`, `ChannelSplitterNode(2)`, left/right `GainNode`s, `ChannelMergerNode(2)`) so `Me` sends the left channel to both ears and mutes right while `Them` does the reverse; `Both` keeps each side on its own ear. The element uses `crossOrigin="anonymous"` and the `rumik-audio:` protocol answers CORS (`Access-Control-Allow-Origin: *`, plus an `OPTIONS` preflight), because a cross-origin media element without CORS approval outputs silence through Web Audio. Without `AudioContext` the control is hidden and the plain player plays both channels.
+- **Phrase timestamps.** Meeting phrases carry the elapsed session time as `[MM:SS] Me: ...` / `[MM:SS] Them: ...` (total minutes, e.g. `[75:03]`, using `meetingPhrase` and the controller's injectable clock); plain dictation keeps its old unlabelled, untimestamped text.
 - **One session, two captures.** The microphone starts first, then the system audio; if the second fails the first is closed and the error is shown. If the system capture dies mid-meeting the whole meeting ends as an error rather than silently becoming a one-sided note. A note never mixes a dictation and a meeting (`start` on the other mode is refused).
 - **Where system audio comes from.** Linux: the default sink's monitor through cpal's PulseAudio host (works over PipeWire's pulse server). macOS 14.6 or later: Core Audio loopback of the default output; older macOS shows why the button is missing. Windows: WASAPI loopback of the default output. `meeting_support` reports which, and the UI shows the reason instead of a button that would fail.
 - **Spike report (Linux, run here).** cpal's ALSA host lists no monitor sources on PipeWire, so it cannot capture system audio; the PulseAudio host lists `<default sink>.monitor` as an input device and delivered frames in a real capture on this machine (the `#[ignore]`d test `real_system_audio_capture_delivers_frames`, run with `cargo test --lib real_system_audio -- --ignored`). The `pipewire` feature was not used because it needs libpipewire development files at build time. The macOS and Windows paths come from reading cpal's backends and were **not run**.
-- **Limits.** Without headphones the microphone also hears the speakers, so `Them` is repeated as `Me` (Settings says to use headphones). Not run on macOS or Windows (permission prompt, `NSAudioCaptureUsageDescription`, entitlements) or on a PipeWire distribution other than this one. The player has no per-channel solo or mute, and phrases carry no timestamps. Meeting audio stays opt-in and consent-gated.
+- **Limits.** Without headphones the microphone also hears the speakers, so `Them` is repeated as `Me` (Settings says to use headphones). Not run on macOS or Windows (permission prompt, `NSAudioCaptureUsageDescription`, entitlements) or on a PipeWire distribution other than this one. Meeting audio stays opt-in and consent-gated. The channel control relies on Web Audio in the webview and was verified with a fake `AudioContext` in tests, not on real output devices.
 
 ## Local speech recognition (engine only)
 
@@ -170,6 +185,29 @@ continuation note and `rumik-audio:` are Layer 4 (above).
   selection.** Only the scratchpad exists in Layer 1. _Rejected:_ one note per click. _Reopen when:_
   notes routinely pass 512 KiB before rollover.
 
+- **Notes on web use the shared data layer and a thin web screen, not the desktop screen.** The web
+  `/w/$slug/notes` route and `WebNotesScreen` wire `useNotes`, `useNoteSearch`, `useNoteBody`,
+  `useNoteActions`, `useOfflineNoteDrafts` and the Convex note functions to the shared page editor;
+  desktop-only dictation, audio and AI panels stay out. The note list draws in the rail's `notes-list`
+  slot through a portal, with the rail showing Notes between Docs and Calendar and New → Note on both
+  apps. _Rejected:_ a single screen shared with desktop (its dictation/audio/AI wiring is platform
+  specific). _Reopen when:_ web needs dictation, audio or AI tools on a note.
+- **Replica step 6 rebuilds `note_search` with an indexed `body` column and backfills cached bodies.**
+  The v5 `body_text` column was never written; FTS5 cannot alter columns, so v6 drops and recreates
+  `note_search`/`note_search_ids` and re-inserts each note with the plain text of its cached `bodies`
+  row. Rust and JS `apply_batch` index body writes and clear only the body on delete/eviction.
+  _Rejected:_ keeping an unindexed placeholder or indexing only on new writes (cached bodies would
+  stay unsearchable after upgrade). _Reopen when:_ a future FTS schema can evolve without a rebuild.
+- **Stereo meeting playback offers `Both` / `Me` / `Them` through Web Audio.** Left is `Me`, right is
+  `Them`; a solo sends that channel to both ears and mutes the other. Without `AudioContext` the
+  control is hidden and the plain player plays both channels. _Rejected:_ separate files per side (the
+  recorder writes one stereo part) or a native player control (the webview `<audio>` element owns it).
+  _Reopen when:_ a webview lacks Web Audio or the recorder writes mono per-speaker parts.
+- **Meeting phrases carry elapsed `[MM:SS]` timestamps; plain dictation does not.** The controller
+  starts the clock at `start` and formats `[MM:SS] Me|Them: ...` in a pure helper with total minutes,
+  so long meetings stay unambiguous and tests are deterministic with an injectable clock. _Rejected:_
+  wall-clock time (meetings cross time zones and the note should read like a transcript offset).
+  _Reopen when:_ transcripts need a different clock source or hours formatting.
 - **Meeting mode is its own opt-in with its own consent, and the Rust core enforces it.** A UI-only gate
   could be skipped by any caller of the command, and capturing other people's voices needs the member to
   have said they will tell them. _Rejected:_ reusing the dictation switch as consent. _Reopen when:_ a
@@ -192,7 +230,9 @@ continuation note and `rumik-audio:` are Layer 4 (above).
 
 - A note created on device A and never opened online on device B shows title and excerpt in search, but
   its body is neither searchable nor editable offline there until fetched once online (`unavailable`).
-- `note_search` indexes title and excerpt only: cached bodies are not indexed yet.
+- `note_search` indexes title, excerpt and the cached body text only; an unsaved offline draft is not
+  indexed until its body is cached, and a body evicted by the web LRU cap stops matching until fetched
+  again.
 - The desktop sync provider passes no `exportNoteDraft` to the engine, so drafts surface in the
   orphaned-drafts notice instead of exporting during a purge; nothing is deleted without an export.
 - Adding `notes` to `BOOTSTRAP_TABLES.user` triggers the one-time sync-schema backfill described in

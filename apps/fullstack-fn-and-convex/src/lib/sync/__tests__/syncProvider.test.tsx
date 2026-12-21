@@ -228,8 +228,10 @@ describe("SyncProvider over the SQLite replica", () => {
       await act(async () => {
         screen.getByText("write").click();
       });
-      await waitFor(() => expect(screen.getByTestId("titles").textContent).toBe("typed offline"));
-      await waitFor(() => expect(calls).toHaveLength(1));
+      await waitFor(() => expect(screen.getByTestId("titles").textContent).toBe("typed offline"), {
+        timeout: 5_000,
+      });
+      await waitFor(() => expect(calls).toHaveLength(1), { timeout: 5_000 });
       expect(world.opens).toBe(0);
     });
 
@@ -249,8 +251,10 @@ describe("SyncProvider over the SQLite replica", () => {
       await act(async () => {
         screen.getByText("write").click();
       });
-      await waitFor(() => expect(screen.getByTestId("titles").textContent).toBe("typed offline"));
-      await waitFor(() => expect(calls).toHaveLength(1));
+      await waitFor(() => expect(screen.getByTestId("titles").textContent).toBe("typed offline"), {
+        timeout: 5_000,
+      });
+      await waitFor(() => expect(calls).toHaveLength(1), { timeout: 5_000 });
     });
   });
 

@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  CHANNEL_MIXES,
   MAX_BARS,
   bucketPeaks,
+  channelRouting,
   formatBytes,
   formatDuration,
   noteAudioUrl,
@@ -50,6 +52,36 @@ describe("bucketPeaks", () => {
     const peaks = Array.from({ length: 1001 }, () => 0);
     peaks[1000] = 127;
     expect(bucketPeaks(peaks, 600).at(-1)).toBe(1);
+  });
+});
+
+describe("stereo channel routing", () => {
+  it("lists Both, Me and Them in that order", () => {
+    expect(CHANNEL_MIXES).toEqual(["both", "me", "them"]);
+  });
+
+  it("plays each ear on its own channel for Both", () => {
+    expect(channelRouting("both")).toEqual({
+      leftGain: 1,
+      rightGain: 1,
+      leftTo: [0],
+      rightTo: [1],
+    });
+  });
+
+  it("sends Me (left) to both ears and mutes Them, and the reverse for Them", () => {
+    expect(channelRouting("me")).toEqual({
+      leftGain: 1,
+      rightGain: 0,
+      leftTo: [0, 1],
+      rightTo: [],
+    });
+    expect(channelRouting("them")).toEqual({
+      leftGain: 0,
+      rightGain: 1,
+      leftTo: [],
+      rightTo: [0, 1],
+    });
   });
 });
 

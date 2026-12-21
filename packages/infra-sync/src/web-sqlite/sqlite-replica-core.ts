@@ -9,7 +9,7 @@ import {
   type OutboxItem,
   type RejectedItem,
 } from "@rumik/domain/repositories";
-import { titleWords } from "@rumik/domain/sync";
+import { plainTextOf, titleWords } from "@rumik/domain/sync";
 import { BODY_LRU_SQL, migrate, readUserVersion, refuseNewer } from "./migrations";
 import { isSqliteFull, SqlDb, type Oo1DatabaseLike, type SqlValue } from "./sql-db";
 
@@ -257,9 +257,15 @@ export class SqliteReplicaCore implements ILocalStore {
 
     this.writeWithBodyRelief(() => {
       const protectedBodies = new Set<string>();
+      const bodyRows = [];
+      // Notes are written before bodies so a body cached in the same batch finds its note row.
       for (const row of batch.upserts) {
+        if (row.table === "bodies") bodyRows.push(row);
+        else this.upsertRow(row);
+      }
+      for (const row of bodyRows) {
         this.upsertRow(row);
-        if (row.table === "bodies") protectedBodies.add(row.id);
+        protectedBodies.add(row.id);
       }
       for (const { table, id } of batch.deletes) this.deleteRow(table, id);
       if (batch.cursor !== undefined && cursor !== undefined) {
@@ -414,9 +420,9 @@ export class SqliteReplicaCore implements ILocalStore {
   }
 
   /**
-   * Notes whose title or excerpt (or cached body, once one is indexed) has every query word as a
-   * prefix of one of its words, not archived, newest first, at most 50. The `notes` twin of
-   * {@link searchDocs}; the column filter is dropped because `id` and `scope_key` are UNINDEXED.
+   * Notes whose title, excerpt or cached body has every query word as a prefix of one of its
+   * words, not archived, newest first, at most 50. The `notes` twin of {@link searchDocs}; the
+   * column filter is dropped because `id` and `scope_key` are UNINDEXED.
    */
   async searchNotes(text: string): Promise<LocalRow[]> {
     const words = titleWords(text);
@@ -714,6 +720,10 @@ export class SqliteReplicaCore implements ILocalStore {
     this.db.transaction(() => {
       this.db.exec("DELETE FROM rows WHERE tbl = 'bodies'");
       this.db.exec("DELETE FROM body_lru");
+      const noteIds = this.db.all<{ id: string }>(
+        "SELECT id FROM rows WHERE tbl = 'notes' ORDER BY id",
+      );
+      for (const note of noteIds) this.clearNoteSearchBody(note.id);
     });
     this.touched.clear();
     // Gives the freed pages back to the file (`auto_vacuum = INCREMENTAL`). Not in a transaction.
@@ -740,6 +750,16 @@ export class SqliteReplicaCore implements ILocalStore {
          WHERE tbl = 'bodies' AND id = ?`,
         [this.now(), row.id],
       );
+      // A cached note body feeds `note_search` through its plain text; other bodies only
+      // populate the LRU (issues index their body in the same `bodies` table via `issue_search`,
+      // which the web has never indexed).
+      const note = this.db.one<{ scope_key: string }>(
+        "SELECT scope_key FROM rows WHERE tbl = 'notes' AND id = ?",
+        [row.id],
+      );
+      if (note !== undefined) {
+        this.putNoteSearchBody(row.id, note.scope_key, plainTextOf(row.data.content));
+      }
     }
   }
 
@@ -759,14 +779,15 @@ export class SqliteReplicaCore implements ILocalStore {
       if (ids !== undefined) this.db.run("DELETE FROM note_search WHERE rowid = ?", [ids.rowid]);
       this.db.run("DELETE FROM note_search_ids WHERE id = ?", [id]);
     } else if (table === "bodies") {
+      this.clearNoteSearchBody(id);
       this.db.run("DELETE FROM body_lru WHERE id = ?", [id]);
     }
   }
 
   /**
    * The search row of a note: its folded title and excerpt under the rowid `note_search_ids`
-   * gives it. `body_text` is kept as it is (empty until a body is cached and indexed), so a
-   * metadata update never wipes it.
+   * gives it. `body` is kept as it is (empty until a body is cached and indexed), so a metadata
+   * update never wipes it.
    */
   private putNoteSearchRow(row: LocalRow): void {
     const fold = (value: unknown): string =>
@@ -776,13 +797,13 @@ export class SqliteReplicaCore implements ILocalStore {
       row.id,
     ]);
     if (ids === undefined) throw new Error(`No search row id for ${row.id}`);
-    const previous = this.db.one<{ body_text: string }>(
-      "SELECT body_text FROM note_search WHERE rowid = ?",
+    const previous = this.db.one<{ body: string; scope_key: string }>(
+      "SELECT body, scope_key FROM note_search WHERE rowid = ?",
       [ids.rowid],
     );
     this.db.run("DELETE FROM note_search WHERE rowid = ?", [ids.rowid]);
     this.db.run(
-      `INSERT INTO note_search (rowid, id, scope_key, title, excerpt, body_text)
+      `INSERT INTO note_search (rowid, id, scope_key, title, excerpt, body)
        VALUES (?, ?, ?, ?, ?, ?)`,
       [
         ids.rowid,
@@ -790,8 +811,69 @@ export class SqliteReplicaCore implements ILocalStore {
         row.scopeKey,
         fold(row.data.title),
         fold(row.data.excerpt),
-        previous?.body_text ?? "",
+        previous?.body ?? "",
       ],
+    );
+  }
+
+  /** Replaces only the cached body text of a note's search row, keeping title and excerpt. */
+  private putNoteSearchBody(id: string, scopeKey: string, text: string): void {
+    const existing = this.db.one<{
+      rowid: number;
+      title: string;
+      excerpt: string;
+      scope_key: string;
+    }>(
+      `SELECT s.rowid AS rowid, s.title AS title, s.excerpt AS excerpt, s.scope_key AS scope_key
+       FROM note_search_ids m JOIN note_search s ON s.rowid = m.rowid WHERE m.id = ?`,
+      [id],
+    );
+    if (existing === undefined) {
+      this.db.run("INSERT OR IGNORE INTO note_search_ids (id) VALUES (?)", [id]);
+      const ids = this.db.one<{ rowid: number }>("SELECT rowid FROM note_search_ids WHERE id = ?", [
+        id,
+      ]);
+      if (ids === undefined) throw new Error(`No search row id for ${id}`);
+      this.db.run(
+        `INSERT INTO note_search (rowid, id, scope_key, title, excerpt, body)
+         VALUES (?, ?, ?, '', '', ?)`,
+        [ids.rowid, id, scopeKey, titleWords(text).join(" ")],
+      );
+      return;
+    }
+    this.db.run("DELETE FROM note_search WHERE rowid = ?", [existing.rowid]);
+    this.db.run(
+      `INSERT INTO note_search (rowid, id, scope_key, title, excerpt, body)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [
+        existing.rowid,
+        id,
+        existing.scope_key,
+        existing.title,
+        existing.excerpt,
+        titleWords(text).join(" "),
+      ],
+    );
+  }
+
+  /** Removes the cached body text from a note's search row (body deleted or evicted). */
+  private clearNoteSearchBody(id: string): void {
+    const existing = this.db.one<{
+      rowid: number;
+      title: string;
+      excerpt: string;
+      scope_key: string;
+    }>(
+      `SELECT s.rowid AS rowid, s.title AS title, s.excerpt AS excerpt, s.scope_key AS scope_key
+       FROM note_search_ids m JOIN note_search s ON s.rowid = m.rowid WHERE m.id = ?`,
+      [id],
+    );
+    if (existing === undefined) return;
+    this.db.run("DELETE FROM note_search WHERE rowid = ?", [existing.rowid]);
+    this.db.run(
+      `INSERT INTO note_search (rowid, id, scope_key, title, excerpt, body)
+       VALUES (?, ?, ?, ?, ?, '')`,
+      [existing.rowid, id, existing.scope_key, existing.title, existing.excerpt],
     );
   }
 
@@ -841,6 +923,7 @@ export class SqliteReplicaCore implements ILocalStore {
     ];
     for (const entry of order) {
       if (count <= this.maxBodies && bytes <= this.maxBodyBytes) break;
+      this.clearNoteSearchBody(entry.id);
       this.db.run("DELETE FROM rows WHERE tbl = 'bodies' AND id = ?", [entry.id]);
       this.db.run("DELETE FROM body_lru WHERE id = ?", [entry.id]);
       count -= 1;

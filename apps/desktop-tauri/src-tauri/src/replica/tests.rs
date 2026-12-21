@@ -1088,7 +1088,7 @@ fn a_v1_file_upgrades_to_v2_in_place_and_keeps_its_rows() {
         .conn
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 5);
+    assert_eq!(version, 6);
     assert!(store.get_row("issues", "i1").unwrap().is_some());
     assert_eq!(doc_ids(&store, "cafe hand"), ["d0"]);
     store
@@ -1200,7 +1200,7 @@ fn a_v2_file_upgrades_to_v3_and_keeps_its_rows() {
         .conn
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 5);
+    assert_eq!(version, 6);
     assert!(store.get_row("issues", "i1").unwrap().is_some());
     store
         .put_offline_draft(&draft("d1", "ws", 1.0, 5.0))
@@ -1221,13 +1221,13 @@ fn entry(doc_id: &str, scope: &str, rel_path: &str) -> super::manifest::MirrorEn
 }
 
 #[test]
-fn a_fresh_file_has_the_mirror_manifest_and_the_note_tables_at_version_5() {
+fn a_fresh_file_has_the_mirror_manifest_and_the_note_tables_at_version_6() {
     let store = open();
     let version: i64 = store
         .conn
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 5);
+    assert_eq!(version, 6);
     assert!(store.list_mirror_entries(None).unwrap().is_empty());
 }
 
@@ -1394,7 +1394,7 @@ fn a_v4_file_upgrades_to_v5_in_place_and_keeps_its_data() {
         .conn
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 5);
+    assert_eq!(version, 6);
     assert!(store.get_row("docs", "d1").unwrap().is_some());
     assert!(store.get_offline_draft("d1").unwrap().is_some());
     assert_eq!(store.list_mirror_entries(None).unwrap().len(), 1);
@@ -1418,9 +1418,9 @@ fn a_v4_file_upgrades_to_v5_in_place_and_keeps_its_data() {
 
 #[test]
 fn a_file_from_a_newer_build_than_this_one_is_still_refused() {
-    let path = temp_dir().join("v6.db");
+    let path = temp_dir().join("v7.db");
     let store = ReplicaStore::open(&path).unwrap();
-    store.conn.execute_batch("PRAGMA user_version = 6").unwrap();
+    store.conn.execute_batch("PRAGMA user_version = 7").unwrap();
     drop(store);
     let err = ReplicaStore::open(&path).err().expect("must refuse");
     assert!(matches!(err, ReplicaError::NewerSchema));
@@ -1481,6 +1481,110 @@ fn note_search_skips_archived_notes_and_follows_edit_and_delete() {
         .unwrap();
     assert!(note_ids(&store, "beta").is_empty());
     assert_eq!(count(&store, "note_search_ids"), 1);
+}
+
+#[test]
+fn a_v5_file_upgrades_to_v6_and_backfills_note_bodies() {
+    let path = temp_dir().join("v5.db");
+    {
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        for sql in [
+            include_str!("../../../../../packages/domain/src/sync/replica-v1.sql"),
+            include_str!("../../../../../packages/domain/src/sync/replica-v2.sql"),
+            include_str!("../../../../../packages/domain/src/sync/replica-v3.sql"),
+            include_str!("../../../../../packages/domain/src/sync/replica-v4.sql"),
+            include_str!("../../../../../packages/domain/src/sync/replica-v5.sql"),
+        ] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 5).unwrap();
+        let note = note_row("n1", "user:m1", "Upgrade note", "short", 1.0);
+        let long = format!("{}needle", "filler ".repeat(40));
+        let cached = body(
+            "n1",
+            "user:m1",
+            json!({
+                "type": "doc",
+                "content": [
+                    {
+                        "type": "paragraph",
+                        "content": [
+                            { "type": "text", "text": long },
+                            { "type": "text", "text": "body", "marks": [{ "type": "bold" }] }
+                        ]
+                    },
+                    {
+                        "type": "paragraph",
+                        "content": [
+                            { "type": "text", "text": "line" },
+                            { "type": "hardBreak" },
+                            { "type": "text", "text": "two" }
+                        ]
+                    }
+                ]
+            }),
+        );
+        conn.execute(
+            "INSERT INTO rows (tbl, id, scope_key, rev, data) VALUES ('notes', ?1, ?2, 1, ?3)",
+            rusqlite::params![note.id, note.scope_key, note.data_json],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO rows (tbl, id, scope_key, rev, data) VALUES ('bodies', ?1, ?2, 1, ?3)",
+            rusqlite::params![cached.id, cached.scope_key, cached.data_json],
+        )
+        .unwrap();
+    }
+    let store = ReplicaStore::open(&path).unwrap();
+    let version: i64 = store
+        .conn
+        .pragma_query_value(None, "user_version", |r| r.get(0))
+        .unwrap();
+    assert_eq!(version, 6);
+    assert_eq!(note_ids(&store, "upgrade"), ["n1"]);
+    // Adjacent formatted inline text joins like the runtime extractor; blocks and hard breaks separate.
+    assert_eq!(note_ids(&store, "needlebody"), ["n1"]);
+    assert_eq!(note_ids(&store, "line two"), ["n1"]);
+}
+
+#[test]
+fn note_search_matches_cached_body_text_past_the_excerpt_limit() {
+    let mut store = open();
+    let long = format!("{}needleword", "filler ".repeat(40));
+    store
+        .apply_batch(&upserts(vec![
+            note_row("n1", "user:m1", "Short title", "short excerpt", 1.0),
+            body("n1", "user:m1", doc(&long)),
+        ]))
+        .unwrap();
+    assert!(long.len() > 240);
+    assert_eq!(note_ids(&store, "needleword"), ["n1"]);
+    // A metadata edit keeps the cached body searchable.
+    store
+        .apply_batch(&upserts(vec![note_row(
+            "n1", "user:m1", "Renamed", "other", 2.0,
+        )]))
+        .unwrap();
+    assert_eq!(note_ids(&store, "needleword"), ["n1"]);
+    assert_eq!(note_ids(&store, "renamed"), ["n1"]);
+    // Replacing the cached body reindexes it; deleting the body clears only the body text.
+    let replacement = format!("{}replacementword", "x ".repeat(260));
+    store
+        .apply_batch(&upserts(vec![body("n1", "user:m1", doc(&replacement))]))
+        .unwrap();
+    assert!(note_ids(&store, "needleword").is_empty());
+    assert_eq!(note_ids(&store, "replacementword"), ["n1"]);
+    store
+        .apply_batch(&LocalBatchDto {
+            deletes: vec![RowKeyDto {
+                table: "bodies".into(),
+                id: "n1".into(),
+            }],
+            ..Default::default()
+        })
+        .unwrap();
+    assert!(note_ids(&store, "replacementword").is_empty());
+    assert_eq!(note_ids(&store, "renamed"), ["n1"]);
 }
 
 #[test]
