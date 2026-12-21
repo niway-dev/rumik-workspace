@@ -72,10 +72,10 @@ export const STEP_COPY: Record<Exclude<StepId, "done">, StepCopy> = {
   },
   drafts: {
     label: "Private drafts",
-    sub: "Edit before it is live",
-    title: "Draft in private, publish on purpose",
-    lead: "Every edit you make, and every change an agent proposes, starts as a private draft. Try it on the card to the right.",
-    preview: "Board with a private draft",
+    sub: "Live by default, draft on request",
+    title: "Draft privately when you want to",
+    lead: "Normal issue edits save live, immediately. Turn on My drafts to stage changes privately first; agent changes without publish wait as drafts for review. Docs can start private too, or merge offline edits when you reconnect.",
+    preview: "Board with My drafts on",
   },
   agents: {
     label: "Agents",
