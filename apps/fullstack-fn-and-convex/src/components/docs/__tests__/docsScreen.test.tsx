@@ -381,7 +381,7 @@ describe("DocsScreen: doc draft and agent proposal review", () => {
   it("reviews a pending agent proposal, publishes it and discards the changeset", async () => {
     const store = await seeded();
     await seedProposal(store);
-    const discard = vi.fn(async () => null);
+    const discard = vi.fn(async (_args: Record<string, unknown>) => null);
     h.mutations["changesets:discardChangeset"] = (args) => discard(args);
     const user = userEvent.setup();
     renderScreen(store);
@@ -411,7 +411,7 @@ describe("DocsScreen: doc draft and agent proposal review", () => {
   it("rejects an agent proposal without saving the body", async () => {
     const store = await seeded();
     await seedProposal(store);
-    const discard = vi.fn(async () => null);
+    const discard = vi.fn(async (_args: Record<string, unknown>) => null);
     h.mutations["changesets:discardChangeset"] = (args) => discard(args);
     const user = userEvent.setup();
     renderScreen(store);
@@ -423,6 +423,62 @@ describe("DocsScreen: doc draft and agent proposal review", () => {
       expect.objectContaining({ workspaceId: "w1", changesetId: "cs1" }),
     );
     expect(saveBody).not.toHaveBeenCalled();
+  });
+
+  it("shows a failed proposal discard after publish and retries it with Try again", async () => {
+    const store = await seeded();
+    await seedProposal(store);
+    const discard = vi
+      .fn(async (_args: Record<string, unknown>) => null)
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValue(null);
+    h.mutations["changesets:discardChangeset"] = (args) => discard(args);
+    const user = userEvent.setup();
+    renderScreen(store);
+
+    await user.click(await screen.findByRole("button", { name: "Review proposal" }));
+    await user.click(screen.getByRole("button", { name: "Accept Merge & Publish" }));
+    await waitFor(() => expect(saveBody).toHaveBeenCalledTimes(1));
+    expect(
+      await screen.findByText(
+        "The merge was published, but the proposal could not be discarded: offline",
+      ),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(discard).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(
+        screen.queryByText(
+          "The merge was published, but the proposal could not be discarded: offline",
+        ),
+      ).not.toBeInTheDocument(),
+    );
+  });
+
+  it("shows a failed proposal discard and retries the discard with Try again", async () => {
+    const store = await seeded();
+    await seedProposal(store);
+    let attempts = 0;
+    const discard = vi.fn(async (_args: Record<string, unknown>) => {
+      attempts += 1;
+      if (attempts === 1) throw new Error("offline");
+      return null;
+    });
+    h.mutations["changesets:discardChangeset"] = (args) => discard(args);
+    const user = userEvent.setup();
+    renderScreen(store);
+
+    await user.click(await screen.findByRole("button", { name: "Review proposal" }));
+    await user.click(await screen.findByRole("button", { name: "Accept Merge & Publish" }));
+    await waitFor(() => expect(saveBody).toHaveBeenCalledTimes(1));
+    expect(
+      await screen.findByText(
+        "The merge was published, but the proposal could not be discarded: offline",
+      ),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(discard).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText(/the proposal could not be discarded/)).not.toBeInTheDocument();
   });
 
   it("shows a failed proposal open and reopens it with Try again", async () => {

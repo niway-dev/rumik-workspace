@@ -373,6 +373,7 @@ export function DocsScreen({ slug, workspaceId, teamKey, teamId, search }: Props
           handleRef={editorHandle}
           mergePending={merge.hasDraft && online}
           mergeError={merge.publishError ?? merge.reconcileError}
+          mergeErrorRetryable={merge.canRetry}
           onRetryMerge={() => void merge.reconcile()}
           review={review}
           onOpenConflicts={() => setConflictsOpen(true)}
@@ -618,6 +619,7 @@ function DocEditor({
   handleRef,
   mergePending,
   mergeError,
+  mergeErrorRetryable,
   onRetryMerge,
   review,
   onOpenConflicts,
@@ -648,6 +650,8 @@ function DocEditor({
   mergePending: boolean;
   /** Why the merge is not moving, when it is not. */
   mergeError: string | undefined;
+  /** Whether `mergeError` has a retry path (proposal open/merge yes, failed discard no). */
+  mergeErrorRetryable: boolean;
   onRetryMerge(): void;
   review: MergeReviewCopy | null;
   onOpenConflicts(): void;
@@ -1021,10 +1025,15 @@ function DocEditor({
             </p>
           ) : online && mergeError !== undefined ? (
             <p role="alert" {...stylex.props(styles.note)}>
-              {mergeError}{" "}
-              <button type="button" onClick={onRetryMerge}>
-                Try again
-              </button>
+              {mergeError}
+              {mergeErrorRetryable ? (
+                <>
+                  {" "}
+                  <button type="button" onClick={onRetryMerge}>
+                    Try again
+                  </button>
+                </>
+              ) : null}
             </p>
           ) : null}
           {peers.length > 1 || (collab.presence?.sessions ?? 0) > 1 ? (

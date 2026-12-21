@@ -86,6 +86,8 @@ export type OfflineDocMerge = {
   publishError: string | undefined;
   /** The last reconcile could not finish (offline again, or a failing server); `reconcile()` retries. */
   reconcileError: string | undefined;
+  /** Whether the shown error has a retry path (`reconcile()` clears it and retries the call). */
+  canRetry: boolean;
   resolve(id: number, resolution: ConflictResolutionView): void;
   clearResolution(id: number): void;
   runResolver(id: number): void;
@@ -198,14 +200,41 @@ export function useOfflineMergeSession(
     setPublishError(undefined);
   }, [abortProposals]);
 
+  // A proposal whose review closed but whose changeset discard failed: Try again retries it.
+  const failedDiscard = useRef<{ changesetId: string; published: boolean } | null>(null);
+
   const reconcile = useCallback(async () => {
     if (running.current) return;
-    // A failed agent proposal open retries its own load, without a draft reconcile.
-    if (!backendRef.current.hasDraft && optionsRef.current.proposal != null) {
-      setReconcileError(undefined);
-      setProposalError(undefined);
-      setPublishError(undefined);
-      return;
+    // A failed agent proposal open or discard retries its own call, without a draft reconcile.
+    if (!backendRef.current.hasDraft) {
+      const active = optionsRef.current.proposal ?? null;
+      const pending = failedDiscard.current;
+      if (pending !== null || (proposalError !== undefined && active !== null)) {
+        setReconcileError(undefined);
+        setProposalError(undefined);
+        if (pending === null) return;
+        if (active === null || active.changesetId !== pending.changesetId) {
+          failedDiscard.current = null;
+          setPublishError(undefined);
+          return;
+        }
+        try {
+          await optionsRef.current.onDiscardProposal?.(pending.changesetId);
+          failedDiscard.current = null;
+          setPublishError(undefined);
+        } catch (error) {
+          setPublishError(
+            pending.published
+              ? `The merge was published, but the proposal could not be discarded: ${
+                  error instanceof Error ? error.message : "unknown error"
+                }`
+              : error instanceof Error
+                ? error.message
+                : "Could not discard the proposal.",
+          );
+        }
+        return;
+      }
     }
     running.current = true;
     const started = generation.current;
@@ -240,11 +269,12 @@ export function useOfflineMergeSession(
     } finally {
       if (generation.current === started) running.current = false;
     }
-  }, [docId, clearSession, abortProposals]);
+  }, [docId, clearSession, abortProposals, proposalError]);
 
   // Another doc (or none): drop the session of the previous one and let the new one reconcile.
   useEffect(() => {
     running.current = false;
+    failedDiscard.current = null;
     clearSession();
     setReconcileError(undefined);
     setProposalError(undefined);
@@ -424,7 +454,9 @@ export function useOfflineMergeSession(
         if (published !== null) {
           try {
             await optionsRef.current.onDiscardProposal?.(published);
+            failedDiscard.current = null;
           } catch (error) {
+            failedDiscard.current = { changesetId: published, published: true };
             setPublishError(
               `The merge was published, but the proposal could not be discarded: ${
                 error instanceof Error ? error.message : "unknown error"
@@ -450,7 +482,9 @@ export function useOfflineMergeSession(
       // Rejecting a proposal never touches the member's own offline draft.
       try {
         await optionsRef.current.onDiscardProposal?.(rejected);
+        failedDiscard.current = null;
       } catch (error) {
+        failedDiscard.current = { changesetId: rejected, published: false };
         setPublishError(error instanceof Error ? error.message : "Could not discard the proposal.");
       }
       return;
@@ -472,6 +506,8 @@ export function useOfflineMergeSession(
     publishing,
     publishError,
     reconcileError: reconcileError ?? proposalError,
+    canRetry:
+      reconcileError !== undefined || proposalError !== undefined || failedDiscard.current !== null,
     resolve,
     clearResolution,
     runResolver,
