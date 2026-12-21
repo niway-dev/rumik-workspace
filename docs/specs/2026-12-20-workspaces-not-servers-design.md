@@ -489,6 +489,8 @@ Existing decision (`docs/features/desktop-tauri.md:240`) has _Reopen when:_ "ser
 
 Each row of `## Layers` is built in its own PR and fresh thread. Every layer runs `bun run verify` (and `bun run build --filter='@rumik/*'` before type-checking after any `@rumik/web-ui` or `@rumik/application` edit).
 
+Section 7 holds the structural contract of each layer. Where it names a different home for a function than this section does, section 7 wins.
+
 ### Layer 1 — Server: `/.well-known/rumik.json`, `previewInvitation` `teamNames`, and Prod Env Sync
 
 - **Criteria:** `AC1`, `AC2`, `AC15`.
@@ -629,3 +631,69 @@ Each row of `## Layers` is built in its own PR and fresh thread. Every layer run
     - Absorb all surviving decisions from this spec's `## Decisions` table into `docs/features/auth.md`, `docs/features/desktop-tauri.md`, `docs/features/workspace-and-teams.md`, `docs/features/web-ui-and-tokens.md`, and `docs/features/production-deploy.md`.
     - Delete `docs/specs/2026-12-20-workspaces-not-servers-design.md`.
   - **Tests:** `packages/web-ui` switcher unit tests (grouping, current checkmark, `"Sign in"` state, cross-origin logo blocked), desktop shell & web `WorkspaceShell` rail switcher tests, `bun run verify`.
+
+---
+
+## 7. Structural contract (per layer)
+
+**Shared rule for every layer: the pure identity rules live in `@rumik/domain/deployment`.** `@rumik/web-ui` and the runtime code of `@rumik/convex-api` depend on `@rumik/domain`, not on `@rumik/application` (a dev dependency of the Convex package, and absent from `web-ui`). A rule used by more than one of them therefore has one copy in the domain package. `@rumik/application/byoc` re-exports it, so app imports read as section 5 describes.
+
+### Layer 1
+
+- **Exemplars:** `packages/convex-api/convex/lib/desktopRoutes.ts:15` and `:151` (route table plus registrar), `packages/convex-api/convex/lib/authEnv.ts:56` (pure env reader), `packages/convex-api/convex/model/invitations.ts:150` (loading invited teams), `scripts/env-sync-convex-prod.ts:290` (optional variable that keeps the deployed value).
+- **Module map:**
+  - `packages/domain/src/deployment/index.ts` (new; add the `./deployment` subpath to both export maps in `packages/domain/package.json` and to `tsdown.config.ts`, as `./shortcuts` does): `DeploymentIdentity` and its member types, `sanitizeLogoUrl`, `isSameOriginLogoUrl`.
+  - `packages/convex-api/convex/lib/wellKnownRoutes.ts` (new): `PUBLIC_META_ROUTES`, `buildDeploymentIdentity(env)`, `publicMetaRoute(http, def)`.
+  - `http.ts`, `model/invitations.ts`, `lib/publicAllowlist.ts`, `scripts/env-sync-convex-prod.ts`: edits only.
+- **Seams:** `buildDeploymentIdentity(env: Record<string, string | undefined>): DeploymentIdentity`; `sanitizeLogoUrl(raw: string, deploymentOrigin: string): string | null`; `isSameOriginLogoUrl(url: string | null, deploymentOrigin: string): boolean`.
+- **Helpers to reuse:** `isGoogleOAuthEnabled`, `isSignupInviteOnly`, `loadTeamById`.
+- **Structural criteria:** **SC1** `buildDeploymentIdentity` does no I/O; only the `httpAction` reads `process.env`. **SC2** the types and the logo rule are defined once, in the domain package, and Convex does not mirror them. **SC3** the route reads neither the database nor `ctx.auth`.
+- **Tests:** domain unit tests for the logo rule; `wellKnownRoutes.test.ts` through `t.fetch` for headers and body; `invitations.test.ts` for live and archived teams. Do not mock the env readers.
+
+### Layer 2
+
+- **Exemplars:** `packages/application/src/byoc/joinLink.ts:39` and `origin.ts:28` (parsing that rejects with a reason), `packages/application/src/byoc/convexManagement.ts:23` (injected `FetchPort`), `packages/web-ui/src/components/rumik/onboarding/onboarding-flow-view.tsx:52` (StyleX screen in a nested folder with `v5` tokens).
+- **Module map:**
+  - `packages/domain/src/deployment/`: add `resolveDisplayMode` and `formatJoinLink(serverOrigin, token)`, which owns the v2 link text.
+  - `packages/application/src/byoc/joinLink.ts`: parsing, plus `buildJoinLink`, which validates and then calls `formatJoinLink` for the `https` scheme.
+  - `packages/application/src/byoc/deploymentIdentity.ts` (new): validator, fetcher, cache.
+  - `packages/web-ui/src/components/rumik/workspace-auth/*.tsx` (new): the seven components in section 6.
+- **Seams:** cards are presentational. They receive the resolved display mode, the identity, the host text and callbacks as props, and return typed values through callbacks. `buildJoinLink` with scheme `rumik` keeps emitting the query form, because older desktop builds parse only that (section 6, Layer 4).
+- **Helpers to reuse:** `checkServerOrigin`, `INVITE_TOKEN_PATTERN`, `FetchPort`. Move `deriveConvexCloudUrl` out of `apps/desktop-tauri/src/lib/deep-link.ts:154` into `@rumik/application/byoc`, and point its importers at the new home.
+- **Structural criteria:** **SC4** no component in `workspace-auth/` fetches, reads storage or decides the display mode. **SC5** `@rumik/web-ui` gains no dependency on `@rumik/application`. **SC6** the fetcher returns a typed result for every failure and never throws to its caller.
+- **Tests:** table tests for the parser and validator; the fetcher with an injected `fetchImpl` (timeout, redirect, oversized body, HTML); cards rendered with Testing Library, asserting copy, roles and the absence of `<img>`.
+
+### Layer 3
+
+- **Exemplars:** `apps/desktop-tauri/src/lib/server-registry.ts:104` (registry over injected storage), `apps/desktop-tauri/src/features/servers/server-session-provider.tsx:90` (runtime per profile), `apps/desktop-tauri/src/features/servers/__tests__/serverSessionProvider.test.tsx` (provider harness).
+- **Module map:**
+  - `apps/desktop-tauri/src/features/servers/pre-session-state.ts` (new): pure reducer for `signin | choose | join | invite` and the function that picks the launch screen from the profiles and their session status.
+  - `apps/desktop-tauri/src/features/servers/pre-session-screens.tsx` (new): maps that state to the shared cards.
+  - `server-session-provider.tsx`: owns effects only (identity fetch, keychain reads, activation).
+  - `server-profile.ts` and `server-registry.ts`: the stored shape and its backward-compatible read.
+- **Seams:** `initialScreen(profiles, hasSession): PreSessionScreen`; saving and activating a profile happens in one function, called only from a sign-in, sign-up or accept action.
+- **Helpers to reuse:** `parseJoinLink`, `fetchDeploymentIdentity`, `createIdentityCache`, `resolveDisplayMode`, the existing `createServerRegistry`, `startGoogleSignIn` and `InviteAcceptor`.
+- **Structural criteria:** **SC7** nothing is written to the registry or the keychain before the person presses a sign-in, sign-up or accept button. **SC8** the launch-screen choice is a pure function with its own tests. **SC9** the retired files are deleted, with no unused export left behind.
+- **Tests:** reducer and launch-screen unit tests; provider tests that assert no credentialed request and no registry write before the button; reading a stored `rumik.servers.v1` value from before this change. Mock the network and the Tauri command boundary, not the registry.
+
+### Layer 4
+
+- **Exemplars:** `packages/convex-api/convex/lib/desktopRoutes.ts:111` (page that hands off to the app and clears the URL), `apps/fullstack-fn-and-convex/src/components/__tests__/invitePage.test.tsx:128` (invite page tests), `packages/convex-api/convex/lib/email.ts:546` (invite URL builder).
+- **Module map:**
+  - `apps/web/src/lib/join-handler.ts` (new): pure `decideJoin(link, identityResult, cloudOrigin)` that returns which state to show.
+  - `apps/web/src/pages/join.astro` (new): reads the URL, clears it, fetches and renders the decision.
+  - `apps/fullstack-fn-and-convex/src/routes/auth/join.tsx` (new): the same decision rendered with `WorkspaceJoinCard`.
+  - Auth routes, the invite route and the link emitters: edits only.
+- **Seams:** the decision is a discriminated union: `cloud | self-hosted-web | desktop-only | not-found`.
+- **Helpers to reuse:** `formatJoinLink` from `@rumik/domain/deployment` in `packages/convex-api/convex/lib/email.ts` (runtime Convex code does not import `@rumik/application`); `buildJoinLink` in the apps. The invitation screens build `<webUrl>/invite/<token>` by hand today (`apps/desktop-tauri/src/features/directory/desktop-members-settings.tsx:91`).
+- **Structural criteria:** **SC10** only the `cloud` decision navigates without a click. **SC11** the token never appears in a request to `rumik.dev`, in a log or in an analytics event. **SC12** the v2 link text is built in one function.
+- **Tests:** `decideJoin` for all four outcomes; the page script with a fake `location` and `fetch`; route tests for `/auth/login`, `/auth/join` and `/invite/$token`.
+
+### Layer 5
+
+- **Exemplars:** `packages/web-ui/src/components/rumik/docs/doc-share-popover.tsx:86` (popover), `packages/web-ui/src/components/rumik/rail.tsx:201` (rail), `apps/desktop-tauri/src/features/issues/desktop-shell.tsx:505` and `apps/fullstack-fn-and-convex/src/components/nav/workspace-shell.tsx:514` (where each app mounts `NavShell`).
+- **Module map:** `workspace-switcher.tsx` (new, presentational); one adapter per app that builds `SwitcherDeploymentGroup[]`, beside that app's shell; `rail.tsx` gains one slot.
+- **Seams:** `SwitcherDeploymentGroup` (section 6) and the callbacks `onSelect`, `onAdd`, `onSettings`, `onSignOut`.
+- **Helpers to reuse:** `WorkspaceMark`, `writeLastWorkspace`, `registry.setActive`.
+- **Structural criteria:** **SC13** the switcher knows nothing about Convex, the registry or routing. **SC14** each app has one place to switch workspace: the old dropdown and `ServerSwitcherMenuItem` are gone.
+- **Tests:** switcher rendering and callbacks; one test per adapter; a shell test per app that opens the switcher from the rail.
