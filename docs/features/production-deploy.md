@@ -33,6 +33,8 @@ Scope of `release.yml` is the root product (web app and Convex). The desktop app
 - `deploy-production.yml` (`workflow_call` and `workflow_dispatch`, environment `production`, one concurrency group `deploy-production` that queues instead of cancelling) does: checkout the ref, install, `bun run verify`, package builds, `bun run env:sync-convex:prod` (syncs auth, Google OAuth, email provider, `SIGNUP_INVITE_ONLY`, `OPS_API_SECRET` and `TRIAL_*` quota variables from GitHub Environment `production` to the Convex production deployment via `CONVEX_DEPLOY_KEY`, idempotent and fail-closed), `bunx convex deploy --yes` from `packages/convex-api`, web build, then `bun run deploy` in the app (Varlock wraps Wrangler).
 - Manual redeploy: Actions, Deploy to Production, Run workflow, optionally a tag or SHA in `ref`.
 
+The `/ops/v1/*` operator HTTP routes are served directly from the Convex deployment's `.convex.site` HTTP actions host (`https://<deployment>.convex.site/ops/v1/<route>`), not proxied through the web app Worker (`app.rumik.dev`), and return the `{ "data": ... }` JSON envelope (matching `/agent/v1/*`).
+
 ## Decisions
 
 - **release-please in manifest mode for the root only:** the web app and Convex ship together as one product, so one version and one changelog fit. The desktop app has its own tag flow and signing pipeline. _Rejected:_ per-package releases of every workspace (private packages nobody consumes by version); folding the desktop app in (a tag created by the default token does not start its workflow, and it needs a human-triggered, signed release). _Reopen when:_ a workspace package is published or consumed by version, or the desktop app should follow the product version.

@@ -1,6 +1,6 @@
 # Invite-Only Sign-Up Gate, Scoped Ops API, and Trial Readiness
 
-- **Status:** building (2026-12-19). Tracker: [NIW2-1006](https://linear.app/niway/issue/NIW2-1006/rumik-invite-only-sign-up-gate-scoped-ops-api-trial-quota-meter-and).
+- **Status:** shipped (2026-12-20; all five layers merged in PRs #230–#234). Tracker: [NIW2-1006](https://linear.app/niway/issue/NIW2-1006/rumik-invite-only-sign-up-gate-scoped-ops-api-trial-quota-meter-and).
 
 ## Summary (one minute)
 
@@ -92,18 +92,18 @@ The owner answered no question while this was built, so each choice that a quest
 
 ## Acceptance criteria
 
-- [ ] **AC1** When `SIGNUP_INVITE_ONLY` is unset or anything other than `"true"`, email/password and Google OAuth sign-ups succeed with no allowlist lookup, even if `signupAllowlist` rows exist.
-- [ ] **AC2** When `SIGNUP_INVITE_ONLY="true"`, Better Auth rejects creating a new user (email/password and Google OAuth) for an unapproved email with error code `SIGNUP_WAITLIST_ONLY`, without inserting a user row or triggering a verification email.
-- [ ] **AC3** When `SIGNUP_INVITE_ONLY="true"`, an email present in `signupAllowlist` with `status: "approved"` (case-insensitive, trimmed) succeeds in creating an account and records `redeemedAt`; a row with `status: "revoked"` is rejected.
-- [ ] **AC4** When `SIGNUP_INVITE_ONLY="true"`, an email not in `signupAllowlist` but holding at least one active, non-revoked, unexpired row in `invitations` succeeds in creating an account; expired or revoked invitations are rejected.
-- [ ] **AC5** All `/ops/v1/*` routes (`allowlist.approve`, `allowlist.revoke`, `allowlist.status`, `quotas.override`) return `404` when `OPS_API_SECRET` is unset or shorter than 32 characters, and `401` on missing/invalid bearer token (constant-time comparison).
-- [ ] **AC6** `/ops/v1/*` routes execute idempotently: `allowlist.approve` normalizes and upserts emails (returning per-email status), `allowlist.revoke` marks pending entries revoked, `allowlist.status` returns aggregate operational state without any issue/doc/comment content, and `quotas.override` delegates to the existing `workspaceQuotas` override logic.
-- [ ] **AC7** `packages/convex-api/tests/agentRoutes.test.ts`, `tests/guardCoverage.test.ts`, and `tests/functionClasses.test.ts` explicitly account for `OPS_ROUTES` (verifying no `ctx.auth` in transport) and all new public/internal functions.
-- [ ] **AC8** `scripts/env-sync-convex-prod.ts` validates and syncs `SIGNUP_INVITE_ONLY` (fail-closed strict bool; omitted preserves deployment value) and `OPS_API_SECRET` (min 32 chars when set, piped via stdin without logging values), with unit tests and updated `docs/features/env-config.md`.
-- [ ] **AC9** `auth:getAuthProviders` returns `{ google: boolean, inviteOnly: boolean }`; `sign-up-form.tsx` (with `components/auth/invite-only-notice.tsx`) and `authErrorMessage` show a clear invite-only notice, optional `ENV.VITE_WAITLIST_URL` link (declared `@optional @public` in `.env.schema` with regenerated `src/env.generated.ts`), and friendly error copy for `SIGNUP_WAITLIST_ONLY`.
-- [ ] **AC10** A workspace-guarded query `workspaces:getTrialQuotaUsage` returns `{ enforced: false }` when `TRIAL_SANDBOX_MODE !== "true"`, and `{ enforced: true, limits, usage }` (owned workspaces, active+pending members, total allocated issues, total allocated docs, `allowAgentKeys`) when enforced; `Settings -> Usage & Quotas` displays the trial meter when `enforced: true`.
-- [ ] **AC11** An automated test proves that when a workspace reaches 100% of trial caps (`issues`, `docs`, `members`, `workspaces`), read queries and full workspace export paths (`issues`, `docs`, `bodies`, `sync`) still succeed without throwing `TRIAL_LIMIT_REACHED`.
-- [ ] **AC12** Unauthenticated auth endpoints on `*.convex.site/api/auth/*` (`sign-up/*`, `sign-in/email`, `request-password-reset`, `send-verification-email`) enforce Convex-persisted rate limiting (returning HTTP `429` with `Retry-After` on abuse) and are verified by automated tests.
+- [x] **AC1** When `SIGNUP_INVITE_ONLY` is unset or anything other than `"true"`, email/password and Google OAuth sign-ups succeed with no allowlist lookup, even if `signupAllowlist` rows exist.
+- [x] **AC2** When `SIGNUP_INVITE_ONLY="true"`, Better Auth rejects creating a new user (email/password and Google OAuth) for an unapproved email with error code `SIGNUP_WAITLIST_ONLY`, without inserting a user row or triggering a verification email.
+- [x] **AC3** When `SIGNUP_INVITE_ONLY="true"`, an email present in `signupAllowlist` with `status: "approved"` (case-insensitive, trimmed) succeeds in creating an account and records `redeemedAt`; a row with `status: "revoked"` is rejected.
+- [x] **AC4** When `SIGNUP_INVITE_ONLY="true"`, an email not in `signupAllowlist` but holding at least one active, non-revoked, unexpired row in `invitations` succeeds in creating an account; expired or revoked invitations are rejected.
+- [x] **AC5** All `/ops/v1/*` routes (`allowlist.approve`, `allowlist.revoke`, `allowlist.status`, `quotas.override`) return `404` when `OPS_API_SECRET` is unset or shorter than 32 characters, and `401` on missing/invalid bearer token (constant-time comparison).
+- [x] **AC6** `/ops/v1/*` routes execute idempotently: `allowlist.approve` normalizes and upserts emails (returning per-email status), `allowlist.revoke` marks pending entries revoked, `allowlist.status` returns aggregate operational state without any issue/doc/comment content, and `quotas.override` delegates to the existing `workspaceQuotas` override logic.
+- [x] **AC7** `packages/convex-api/tests/agentRoutes.test.ts`, `tests/guardCoverage.test.ts`, and `tests/functionClasses.test.ts` explicitly account for `OPS_ROUTES` (verifying no `ctx.auth` in transport) and all new public/internal functions.
+- [x] **AC8** `scripts/env-sync-convex-prod.ts` validates and syncs `SIGNUP_INVITE_ONLY` (fail-closed strict bool; omitted preserves deployment value) and `OPS_API_SECRET` (min 32 chars when set, piped via stdin without logging values), with unit tests and updated `docs/features/env-config.md`.
+- [x] **AC9** `auth:getAuthProviders` returns `{ google: boolean, inviteOnly: boolean }`; `sign-up-form.tsx` (with `components/auth/invite-only-notice.tsx`) and `authErrorMessage` show a clear invite-only notice, optional `ENV.VITE_WAITLIST_URL` link (declared `@optional @public` in `.env.schema` with regenerated `src/env.generated.ts`), and friendly error copy for `SIGNUP_WAITLIST_ONLY`.
+- [x] **AC10** A workspace-guarded query `workspaces:getTrialQuotaUsage` returns `{ enforced: false }` when `TRIAL_SANDBOX_MODE !== "true"`, and `{ enforced: true, limits, usage }` (owned workspaces, active+pending members, total allocated issues, total allocated docs, `allowAgentKeys`) when enforced; `Settings -> Usage & Quotas` displays the trial meter when `enforced: true`.
+- [x] **AC11** An automated test proves that when a workspace reaches 100% of trial caps (`issues`, `docs`, `members`, `workspaces`), read queries and full workspace export paths (`issues`, `docs`, `bodies`, `sync`) still succeed without throwing `TRIAL_LIMIT_REACHED`.
+- [x] **AC12** Unauthenticated auth endpoints on `*.convex.site/api/auth/*` (`sign-up/*`, `sign-in/email`, `request-password-reset`, `send-verification-email`) enforce Convex-persisted rate limiting (returning HTTP `429` with `Retry-After` on abuse) and are verified by automated tests.
 
 ---
 
