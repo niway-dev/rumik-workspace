@@ -5,6 +5,8 @@
   "include-component-in-tag": true,
   "include-v-in-tag": true,
   "draft-pull-request": true,
+  "pull-request-title-pattern": "release(npm): publish ${component} v${version} to npm",
+  "pull-request-header": "npm package release. Merging this PR tags and publishes the package to npm.",
   "changelog-sections": [
     { "type": "feat", "section": "Features" },
     { "type": "fix", "section": "Bug Fixes" },
