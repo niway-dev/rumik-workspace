@@ -7,9 +7,11 @@ import {
   shiftMonth,
   type CalendarDatePatch,
   type CalendarIssue,
+  type CalendarSprint,
   type IsoWeekday,
 } from "@rumik/domain/views";
 import { MOVE_REFUSALS, type MoveGuardItem } from "./board-moves";
+import { useTeamSprints } from "./sprints";
 
 /** The copy of a calendar card that cannot be dragged: its tooltip, the same on web and desktop. */
 export const CALENDAR_REFUSALS = {
@@ -32,6 +34,14 @@ export function calendarMoveBlock(
 }
 
 export type CalendarSource = CalendarIssue & { startDate: string | null };
+
+/**
+ * The team's non-archived sprints as the month calendar draws them, with each state judged in the
+ * team's effective timezone. Reads the synced replica only, so it works offline and adds no query.
+ */
+export function useCalendarSprints(teamId: string): CalendarSprint[] {
+  return useTeamSprints(teamId).calendarSprints;
+}
 
 export type IssueCalendarInput<T extends CalendarSource> = {
   items: readonly T[];

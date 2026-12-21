@@ -834,6 +834,13 @@ function DesktopShellBody() {
                   id: createTabId(),
                 })
               }
+              onOpenSprint={() =>
+                dispatch({
+                  type: "go",
+                  location: { kind: "sprints", teamId: location.teamId },
+                  id: createTabId(),
+                })
+              }
               scroll={scroll}
               webUrl={webUrl}
               workspace={workspace}

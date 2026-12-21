@@ -35,7 +35,7 @@ function TeamLoader(props: {
   workspaceId: string;
   isAdmin: boolean;
 }) {
-  const { slug, workspaceId, isAdmin } = props;
+  const { slug, teamKey, workspaceId, isAdmin } = props;
   const team = useTeamByKey(workspaceId, props.teamKey, { fromReplica: true });
   const { layout, peek, view } = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
@@ -68,6 +68,9 @@ function TeamLoader(props: {
           params: { slug, teamKey: otherTeamKey },
           search: (prev) => ({ layout: prev.layout, peek: token }),
         })
+      }
+      onOpenSprint={() =>
+        void navigate({ to: "/w/$slug/team/$teamKey/sprints", params: { slug, teamKey } })
       }
       onLeave={() => void navigate({ to: "/w/$slug", params: { slug } })}
     />
