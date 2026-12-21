@@ -1,6 +1,7 @@
 import { convexQuery } from "@convex-dev/react-query";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
+import { useMemo } from "react";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import {
   HomeView,
@@ -11,6 +12,7 @@ import {
   type HomeCopy,
   type HomeLinks,
   type HomeListFilter,
+  type HomeViewNote,
   type HomeViewNotification,
 } from "@rumik/web-ui";
 import { GettingStartedSection } from "@/components/home/getting-started";
@@ -19,11 +21,14 @@ import {
   useHome,
   useInbox,
   useMinuteNow,
+  useNoteActions,
+  useNotes,
   type HomeDoc,
   type HomeIssue,
 } from "@rumik/sync-react";
 
 import { useOpenNewIssue } from "@/components/command-menu/workspace-commands";
+import { useWebNoteServer } from "@/components/notes/use-web-note-server";
 
 const MOD_KEY =
   typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl";
@@ -70,7 +75,7 @@ const COPY: HomeCopy = {
     created: "You have not created an open issue. Press {key} to open New and file one.",
   },
   privateTitle: "Private",
-  privateEmpty: "No private drafts yet. They show here and stay yours until you publish them.",
+  privateEmpty: "No private drafts or notes yet. They show here and stay yours.",
   waitingTitle: "Waiting on you",
   waitingEmpty: "Nothing is waiting on you. Assignments, mentions and agent leases land here.",
   subscribedTitle: "Subscribed",
@@ -82,10 +87,9 @@ const COPY: HomeCopy = {
   docs: "Docs",
   notificationKinds: DEFAULT_INBOX_COPY.kinds,
   unknownActor: DEFAULT_INBOX_COPY.unknownActor,
-  // The web has no Notes screen yet, so the quick-note card is never drawn here.
   quickNoteTitle: "Quick note",
-  quickNoteBody: "",
-  quickNoteAction: "",
+  quickNoteBody: "Capture a thought before it gets away. It stays private.",
+  quickNoteAction: "New note",
   draftKey: "DRAFT",
   untitledDoc: "Untitled",
   untitledNote: "Untitled note",
@@ -115,6 +119,18 @@ export function HomeScreen({
   const details = useQuery(convexQuery(api.workspaces.getWorkspace, { workspaceId }));
   const openNewIssue = useOpenNewIssue(slug, workspaceId);
   const title = details.data?.name ?? slug;
+  const notes = useNotes();
+  const noteServer = useWebNoteServer(workspaceId);
+  const noteActions = useNoteActions(workspaceId, noteServer);
+  const homeNotes = useMemo<HomeViewNote[]>(
+    () =>
+      (notes ?? []).slice(0, 5).map((note) => ({
+        id: note.id,
+        title: note.title,
+        updatedAt: note.updatedAt,
+      })),
+    [notes],
+  );
 
   const nowMs = useMinuteNow();
 
@@ -150,6 +166,16 @@ export function HomeScreen({
       params: { slug, teamKey },
       search: { layout: "board", peek: item.issueKey ?? item.issueId },
     });
+  };
+  const openNote = (note: HomeViewNote) =>
+    void navigate({ to: "/w/$slug/notes", params: { slug }, search: { note: note.id } });
+  const newNote = () => {
+    void noteActions
+      .createNote()
+      .then(({ noteId }) =>
+        navigate({ to: "/w/$slug/notes", params: { slug }, search: { note: noteId } }),
+      )
+      .catch(() => undefined);
   };
 
   // The command menu owns Cmd/Ctrl+K on `window`; this presses the same key rather than reaching
@@ -209,6 +235,7 @@ export function HomeScreen({
       waitingOnYou={inbox.waitingOnYou}
       subscribed={inbox.subscribed}
       onOpenNotification={openNotification}
+      notes={homeNotes}
       sprints={ready?.sprintCards ?? []}
       copy={COPY}
       keys={{ newMenu: ["C"], search: [MOD_KEY, "K"] }}
@@ -217,6 +244,8 @@ export function HomeScreen({
       onSearch={openSearch}
       onOpenIssue={openIssue}
       onOpenDoc={openDoc}
+      onOpenNote={openNote}
+      onNewNote={newNote}
       onOpenSprint={openSprint}
       banner={
         <GettingStartedSection

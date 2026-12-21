@@ -23,7 +23,12 @@ export {
 export type { DraftServer, DraftTarget, OpenChangesetView, ReplicaDraft } from "./replica-draft";
 export { MOVE_REFUSALS, boardMoveBlock, useQueuedMoves } from "./board-moves";
 export type { MoveGuardItem } from "./board-moves";
-export { CALENDAR_REFUSALS, calendarMoveBlock, useIssueCalendar } from "./issue-calendar";
+export {
+  CALENDAR_REFUSALS,
+  calendarMoveBlock,
+  useCalendarSprints,
+  useIssueCalendar,
+} from "./issue-calendar";
 export type { CalendarSource, IssueCalendarInput } from "./issue-calendar";
 export { issueKeyOf } from "./issue-key";
 export { leasesByIssue } from "./issue-lease";
@@ -224,7 +229,7 @@ export type {
 export { buildDocAudience, useDocAudience } from "./doc-audience";
 export type { DocAudience, DocAudienceKind, DocGrantInput } from "./doc-audience";
 export type { MemberRole, TeamRole } from "./roster";
-export { currentSprint, toSprintItems, useTeamSprints } from "./sprints";
+export { currentSprint, toCalendarSprints, toSprintItems, useTeamSprints } from "./sprints";
 export { buildCalendar, readCalendarSnapshot, useCalendar } from "./calendar";
 export type { Calendar, CalendarLane, CalendarSnapshot, CalendarSnapshotTeam } from "./calendar";
 export type { SprintItem, TeamSprints } from "./sprints";

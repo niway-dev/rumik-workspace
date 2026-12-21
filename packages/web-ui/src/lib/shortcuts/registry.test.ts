@@ -223,12 +223,13 @@ describe("the command menu's list", () => {
   it("is the web list: what it showed before the registry, plus the area chords", () => {
     expect(menuShortcuts("web", "mac")).toEqual([
       { label: "Command menu", keys: ["⌘", "K"] },
-      { label: "New (Issue, Doc)", keys: ["C"] },
+      { label: "New (Issue, Doc, Note)", keys: ["C"] },
       { label: "Search issues (on a team's issues)", keys: ["/"] },
       { label: "Go to Home", keys: ["G", "H"] },
       { label: "Go to Inbox", keys: ["G", "B"] },
       { label: "Go to Issues", keys: ["G", "I"] },
       { label: "Go to Docs", keys: ["G", "D"] },
+      { label: "Go to Notes", keys: ["G", "N"] },
       { label: "Go to Calendar", keys: ["G", "C"] },
       { label: "Go to Settings", keys: ["G", "S"] },
       { label: "Submit the new issue", keys: ["⌘", "↵"] },

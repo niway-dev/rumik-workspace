@@ -154,7 +154,7 @@ export type HomeViewProps<
   issueCount: number;
   /** The viewer's private drafts. */
   drafts: D[];
-  /** The viewer's private notes; absent where there is no Notes screen (the web). */
+  /** The viewer's private notes; absent when the app has no notes surface. */
   notes?: HomeViewNote[];
   /** Unread Inbox notifications waiting on the viewer. */
   waitingOnYou?: readonly HomeViewNotification[];
@@ -175,8 +175,7 @@ export type HomeViewProps<
   onOpenNote?: (note: HomeViewNote) => void;
   /** Opens the issue named by an Inbox notification on Home. */
   onOpenNotification?: (item: HomeViewNotification) => void;
-  /** The quick-note card; absent where there is no Notes screen (the web). */
-  onNewNote?: () => void;
+  /** The quick-note card; absent when the app has no notes surface. */ onNewNote?: () => void;
   /** Shown between the quick actions and the blocks: the Getting started card, when there is one. */
   banner?: ReactNode;
 };

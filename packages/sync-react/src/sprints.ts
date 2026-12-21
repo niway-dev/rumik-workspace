@@ -15,6 +15,7 @@ import {
   type SprintState,
 } from "@rumik/domain/sprints";
 import type { LocalRow } from "@rumik/domain/repositories";
+import type { CalendarSprint } from "@rumik/domain/views";
 import { useReplicaRows, useScopeReady } from "./hooks";
 import { useClock } from "./use-clock";
 
@@ -49,6 +50,17 @@ export type SprintItem = {
   startNext: { id: string; label: string; startsOn: string } | null;
 };
 
+/** The fields the month calendar's bands read; archived rows are already dropped by `toSprintItems`. */
+export function toCalendarSprints(sprints: readonly SprintItem[]): CalendarSprint[] {
+  return sprints.map(({ id, label, startsOn, endsOn, state }) => ({
+    id,
+    label,
+    startsOn,
+    endsOn,
+    state,
+  }));
+}
+
 export type TeamSprints = {
   /** The team's scope is warm and bootstrapped, so an empty list means no sprint exists. */
   ready: boolean;
@@ -60,6 +72,8 @@ export type TeamSprints = {
   defaultDates: { startsOn: string; endsOn: string };
   /** Newest first: the open sprints by start date, then the closed ones, most recent first. */
   sprints: SprintItem[];
+  /** The same non-archived sprints in the month calendar's band shape. */
+  calendarSprints: CalendarSprint[];
 };
 
 const num = (value: unknown, fallback: number): number =>
@@ -205,5 +219,13 @@ export function useTeamSprints(teamId: string): TeamSprints {
     [rows, issues, today, statuses],
   );
   const defaultDates = useMemo(() => defaultSprintDates(sprints, today), [sprints, today]);
-  return { ready: ready && rows !== undefined, zone, today, defaultDates, sprints };
+  const calendarSprints = useMemo(() => toCalendarSprints(sprints), [sprints]);
+  return {
+    ready: ready && rows !== undefined,
+    zone,
+    today,
+    defaultDates,
+    sprints,
+    calendarSprints,
+  };
 }

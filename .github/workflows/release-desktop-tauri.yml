@@ -1,13 +1,32 @@
 name: Release Desktop (Tauri)
 
-# Builds the Tauri app for macOS (Apple Silicon + Intel), signs it with a
-# Developer ID, notarizes it, and attaches the DMGs plus the updater artifacts
-# (signed .app.tar.gz and latest.json) to a draft GitHub Release; publishing that
-# draft moves the update feed (publish-desktop-update-feed.yml).
+# Maintains an independent release-please draft PR for `apps/desktop-tauri`
+# (tag `desktop-tauri-v<version>`, keeping package.json, tauri.conf.json and
+# Cargo.toml in sync). Merging that PR cuts the tag and a draft prerelease
+# GitHub Release, then gates on Linux (`bun run verify` + `verify:rust`) before
+# building, signing (Apple Developer ID), notarizing and attaching the macOS
+# DMGs and updater artifacts (signed .app.tar.gz and latest.json) to that draft.
+# Publishing the draft release triggers `publish-desktop-update-feed.yml`, which
+# moves the auto-updater feed (`desktop-tauri-latest/latest.json`).
 #
-# Trigger: push a `desktop-tauri-v*` tag (e.g. `desktop-tauri-v0.1.0`), or run it
-# manually from the Actions tab while tuning the pipeline. The tag is
-# component-prefixed so the app versions independently of everything else.
+# Why release-please and the build live in the same workflow (no `push: tags:`):
+# - Uses `separate-pull-requests: true` with `.github/release-please/desktop-config.json`
+#   so its branch (`release-please--branches--main--components--desktop-tauri`)
+#   never collides with the root web/Convex PR (`release.yml`), npm PRs
+#   (`publish-npm.yml`) or the public-site PR (`release-web.yml`).
+# - `draft: true` + `force-tag-creation: true` creates the Git tag immediately
+#   while keeping the release a draft so `publish-desktop-update-feed.yml` never
+#   fires before macOS finishes uploading `latest.json`.
+# - Chaining the build directly after `release-please` works identically with
+#   either `GITHUB_TOKEN` or `RELEASE_PLEASE_TOKEN` (PAT), and omitting
+#   `push: tags:` prevents a PAT-created tag from triggering a duplicate macOS run.
+#
+# Trigger:
+# - `push` to `main` (paths scoped to `apps/desktop-tauri/**` and release config):
+#   updates the draft Release PR; builds only when that PR is merged.
+# - `workflow_dispatch`: empty `ref` rehearses a signed/notarized build on the
+#   selected branch and uploads workflow artifacts only; passing a
+#   `desktop-tauri-v*` tag rebuilds and attaches assets to that tag's draft release.
 #
 # ---------------------------------------------------------------------------
 # Secrets — store these in a GitHub Environment named `production`. The first five
@@ -19,6 +38,9 @@ name: Release Desktop (Tauri)
 #   APPLE_API_ISSUER                     the Issuer ID (a UUID)
 #   TAURI_SIGNING_PRIVATE_KEY            updater signing key, from `bun run tauri signer generate`
 #   TAURI_SIGNING_PRIVATE_KEY_PASSWORD   its password
+#
+# Repository secrets:
+#   RELEASE_PLEASE_TOKEN   optional PAT (contents & pull requests write)
 #
 # Repository variables (not secrets) the build bakes into the app:
 #   VITE_CONVEX_URL, VITE_CONVEX_SITE_URL   the production Convex deployment
@@ -37,23 +59,53 @@ name: Release Desktop (Tauri)
 #
 # Tier: release (docs/features/ci-and-release.md). A Linux `verify` job — `bun run
 # verify` plus `verify:rust` — gates both macOS jobs with `needs:`, and checks the tag
-# against the version in tauri.conf.json once, before any macOS minute is spent.
+# against package.json, tauri.conf.json and Cargo.toml once, before any macOS minute is spent.
 # ---------------------------------------------------------------------------
 
 on:
   push:
-    tags:
-      - "desktop-tauri-v*.*.*"
+    branches:
+      - main
+    paths:
+      - "apps/desktop-tauri/**"
+      - ".github/release-please/desktop-config.json"
+      - ".github/release-please/desktop-manifest.json"
+      - ".github/workflows/release-desktop-tauri.yml"
   workflow_dispatch:
+    inputs:
+      ref:
+        description: Tag, branch or SHA to build (empty = current ref; desktop-tauri-v* attaches to that draft release)
+        required: false
+        type: string
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: release-desktop-tauri-${{ github.event_name == 'workflow_dispatch' && (inputs.ref || github.ref) || github.ref }}
+  cancel-in-progress: false
 
 permissions:
-  contents: write # create the GitHub Release and upload assets
+  contents: read
 
 jobs:
+  release-please:
+    name: Release PR and tag (Desktop Tauri)
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      release_created: ${{ steps.release.outputs['apps/desktop-tauri--release_created'] }}
+      tag_name: ${{ steps.release.outputs['apps/desktop-tauri--tag_name'] }}
+      release_id: ${{ steps.release.outputs['apps/desktop-tauri--id'] }}
+    steps:
+      - name: Run release-please for apps/desktop-tauri
+        id: release
+        uses: googleapis/release-please-action@v4.4.1
+        with:
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          config-file: .github/release-please/desktop-config.json
+          manifest-file: .github/release-please/desktop-manifest.json
+
   # Release gate (R1 of the hub's release-gated-verification; docs/features/ci-and-release.md):
   # the same `bun run verify` the Lefthook pre-push runs, on the exact SHA being released,
   # in a clean Linux environment. Nothing on the macOS runner (~10x the price of Linux)
@@ -61,21 +113,76 @@ jobs:
   # the tag exists, fix forward and cut a patch release; do not move tags.
   verify:
     name: Verify (lint, types, tests)
+    needs: release-please
+    if: >-
+      always() && (
+        github.event_name == 'workflow_dispatch' ||
+        (
+          needs.release-please.result == 'success' &&
+          needs.release-please.outputs.release_created == 'true'
+        )
+      )
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      checkout_ref: ${{ steps.resolve.outputs.checkout_ref }}
+      release_tag: ${{ steps.resolve.outputs.release_tag }}
+      release_id: ${{ steps.resolve.outputs.release_id }}
     steps:
+      - name: Resolve build ref and release target
+        id: resolve
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_REF: ${{ inputs.ref }}
+          DEFAULT_REF: ${{ github.ref }}
+          RP_TAG: ${{ needs.release-please.outputs.tag_name }}
+          RP_RELEASE_ID: ${{ needs.release-please.outputs.release_id }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            CHECKOUT_REF="${INPUT_REF:-$DEFAULT_REF}"
+            RELEASE_ID=""
+            if [[ "$CHECKOUT_REF" == desktop-tauri-v* ]]; then
+              RELEASE_TAG="$CHECKOUT_REF"
+            elif [[ "$CHECKOUT_REF" == refs/tags/desktop-tauri-v* ]]; then
+              RELEASE_TAG="${CHECKOUT_REF#refs/tags/}"
+            else
+              RELEASE_TAG=""
+            fi
+          else
+            CHECKOUT_REF="$RP_TAG"
+            RELEASE_TAG="$RP_TAG"
+            RELEASE_ID="$RP_RELEASE_ID"
+          fi
+          echo "checkout_ref=$CHECKOUT_REF" >> "$GITHUB_OUTPUT"
+          echo "release_tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+          echo "release_id=$RELEASE_ID" >> "$GITHUB_OUTPUT"
+
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.resolve.outputs.checkout_ref }}
 
-      - name: Check the tag matches the app version
+      - name: Check the tag matches the app versions
         # A `desktop-tauri-v0.2.0` tag must not ship 0.1.0 artifacts and update metadata.
-        if: startsWith(github.ref, 'refs/tags/')
+        if: steps.resolve.outputs.release_tag != ''
+        env:
+          RELEASE_TAG: ${{ steps.resolve.outputs.release_tag }}
         run: |
-          APP_VERSION="$(node -p "require('./apps/desktop-tauri/src-tauri/tauri.conf.json').version")"
-          TAG_VERSION="${GITHUB_REF_NAME#desktop-tauri-v}"
-          if [ "$APP_VERSION" != "$TAG_VERSION" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match apps/desktop-tauri/src-tauri/tauri.conf.json version $APP_VERSION"
-            exit 1
-          fi
+          set -euo pipefail
+          TAG_VERSION="${RELEASE_TAG#desktop-tauri-v}"
+          TAURI_VERSION="$(node -p "require('./apps/desktop-tauri/src-tauri/tauri.conf.json').version")"
+          PKG_VERSION="$(node -p "require('./apps/desktop-tauri/package.json').version")"
+          CARGO_VERSION="$(awk -F'"' '/^version = "/ { print $2; exit }' apps/desktop-tauri/src-tauri/Cargo.toml)"
+          for pair in "tauri.conf.json:$TAURI_VERSION" "package.json:$PKG_VERSION" "Cargo.toml:$CARGO_VERSION"; do
+            file="${pair%%:*}"
+            ver="${pair#*:}"
+            if [ "$ver" != "$TAG_VERSION" ]; then
+              echo "::error::Tag $RELEASE_TAG does not match apps/desktop-tauri $file version $ver"
+              exit 1
+            fi
+          done
 
       - name: Check the release variables
         # Vite inlines VITE_* at build time, so an empty variable ships an app that cannot
@@ -93,6 +200,7 @@ jobs:
             echo "::error::Repository variables not set:$missing (docs/features/env-config.md)"
             exit 1
           fi
+
       # WebKitGTK and friends: Tauri links against the system webview even to compile tests.
       # cmake builds the bundled libopus the `opus` crate links statically (no libopus-dev).
       - name: Install Linux webview dependencies
@@ -154,6 +262,8 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 60
     environment: production # the signing secrets live in this Environment
+    permissions:
+      contents: write # attach assets and latest.json to the draft GitHub Release
     strategy:
       fail-fast: false
       matrix:
@@ -161,6 +271,8 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.verify.outputs.checkout_ref }}
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
@@ -215,15 +327,17 @@ jobs:
           # Updater artifacts are off in tauri.conf.json so a local `bundle` works
           # without the signing key; releases always produce them.
           args: --target ${{ matrix.target }} --config '{"bundle":{"createUpdaterArtifacts":true}}'
-          # Tag pushes create (or reuse) the release; a manual dispatch has no tag
-          # and only uploads the build as a workflow artifact.
-          tagName: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
-          releaseName: "Desktop (Tauri) ${{ github.ref_name }}"
-          # Draft, so a human writes the notes before it reaches testers.
+          # release-please creates the draft release up front (providing releaseId + tagName) so
+          # both macOS matrix jobs attach to the same release; a manual dispatch on a branch leaves
+          # both empty and uploads workflow artifacts only.
+          releaseId: ${{ needs.verify.outputs.release_id }}
+          tagName: ${{ needs.verify.outputs.release_tag }}
+          releaseName: ${{ needs.verify.outputs.release_tag != '' && format('Desktop (Tauri) {0}', needs.verify.outputs.release_tag) || '' }}
+          # Draft, so a human checks the notes and assets before publishing moves the update feed.
           releaseDraft: true
           prerelease: true
           uploadUpdaterJson: true
-          uploadWorkflowArtifacts: ${{ !startsWith(github.ref, 'refs/tags/') }}
+          uploadWorkflowArtifacts: ${{ needs.verify.outputs.release_tag == '' }}
 
 # ---------------------------------------------------------------------------
 # Windows and Linux are NOT built here, because their signing story is not validated.

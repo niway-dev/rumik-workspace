@@ -24,6 +24,9 @@ pub(crate) const REPLICA_MIGRATIONS: &[&str] = &[
     // Notes Layer 1). The web runs it too, so both keep one `user_version`; only the desktop ever
     // writes a `local_note_audio` row.
     include_str!("../../../../../packages/domain/src/sync/replica-v5.sql"),
+    // 6 — note search over cached bodies (`note_search.body`, rebuilt and backfilled). Shared
+    // with the web the same way.
+    include_str!("../../../../../packages/domain/src/sync/replica-v6.sql"),
 ];
 
 /// Refuses a file written by a newer build. It runs before any pragma changes the file

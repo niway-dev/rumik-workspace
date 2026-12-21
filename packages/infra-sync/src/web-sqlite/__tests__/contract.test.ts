@@ -14,7 +14,7 @@ describe("SqliteReplicaCore pragmas", () => {
     // TRUNCATE mode only reads back on OPFS (measured in Layer 1).
     expect(pragmas.synchronous).toBe(2);
     expect(pragmas.autoVacuum).toBe(2);
-    expect(pragmas.userVersion).toBe(5);
+    expect(pragmas.userVersion).toBe(6);
     store.close();
   });
 });

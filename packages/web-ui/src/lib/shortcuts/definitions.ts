@@ -47,7 +47,7 @@ export const SHORTCUTS = defineShortcuts([
     id: "new-menu",
     label: "New menu",
     labels: {
-      web: "New (Issue, Doc)",
+      web: "New (Issue, Doc, Note)",
       desktop: "New (Issue, Doc, Note, Record a meeting)",
     },
     menu: ["web", "desktop"],
@@ -61,7 +61,7 @@ export const SHORTCUTS = defineShortcuts([
     lesson: "Search everything, locally",
     rows: [{ apps: WEB, binding: key("/") }],
   },
-  // The area chords: `G` then the area's letter, on both apps. Notes is a desktop area.
+  // The area chords: `G` then the area's letter, on both apps.
   {
     id: "go-home",
     label: "Go to Home",
@@ -90,8 +90,8 @@ export const SHORTCUTS = defineShortcuts([
   {
     id: "go-notes",
     label: "Go to Notes",
-    menu: DESKTOP,
-    rows: [onDesktop(chord("g", "n"))],
+    menu: ["web", "desktop"],
+    rows: [everywhere(chord("g", "n"))],
   },
   {
     id: "go-calendar",

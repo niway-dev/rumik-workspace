@@ -48,6 +48,12 @@ vi.mock("@rumik/sync-react", async (importOriginal) => {
     },
   };
 });
+const convexClient = vi.hoisted(() => ({
+  connectionState: () => ({ isWebSocketConnected: true, connectionCount: 1 }),
+  query: vi.fn(async (): Promise<unknown> => null),
+  mutation: vi.fn(async (): Promise<unknown> => ({ rev: 1 })),
+}));
+vi.mock("convex/react", () => ({ useConvex: () => convexClient }));
 vi.mock("@/lib/usage/usage-fns", () => ({ getUsageAvailability: vi.fn() }));
 vi.mock("@/hooks/use-session", () => ({ useSignOut: () => ({ mutateAsync: vi.fn() }) }));
 vi.mock("@/components/sync/sync-footer", () => ({ SyncFooter: () => <div>Sync footer</div> }));
@@ -144,6 +150,11 @@ async function mount(
     }),
     createRoute({
       getParentRoute: () => root,
+      path: "/w/$slug/notes",
+      component: page("Notes screen"),
+    }),
+    createRoute({
+      getParentRoute: () => root,
       path: "/w/$slug/calendar",
       validateSearch: (search: Record<string, unknown>) =>
         typeof search.sprint === "string" ? { sprint: search.sprint } : {},
@@ -230,7 +241,7 @@ beforeEach(() => {
 });
 
 describe("the web rail shell (AC2)", () => {
-  it("shows Home, Inbox, Issues, Docs and Calendar, then New, Search, Settings and the account (no Notes)", async () => {
+  it("shows Home, Inbox, Issues, Docs, Notes and Calendar, then New, Search, Settings and the account", async () => {
     await mount("/w/acme");
     const names = Array.from(rail().querySelectorAll("a, button")).map((el) =>
       el.getAttribute("aria-label"),
@@ -240,6 +251,7 @@ describe("the web rail shell (AC2)", () => {
       "Inbox",
       "Issues",
       "Docs",
+      "Notes",
       "Calendar",
       "New",
       "Search",
@@ -264,6 +276,7 @@ describe("the web rail shell (AC2)", () => {
     await visit("/w/acme/team/CORE/sprints", "Issues", "Sprints screen");
     await visit("/w/acme/settings/agents", "Issues", "Agents screen");
     await visit("/w/acme/docs", "Docs", "Docs screen");
+    await visit("/w/acme/notes", "Notes", "Notes screen");
     await visit("/w/acme/team/CORE/docs", "Docs", "Team docs screen");
     await visit("/w/acme/calendar", "Calendar", "Calendar screen");
     await visit("/w/acme/workspace", "Settings", "Workspace screen");
@@ -523,7 +536,7 @@ describe("the Settings panel", () => {
 });
 
 describe("the area chords (AC10, AC11)", () => {
-  it("goes to Issues on G then I, Inbox on G B, Docs on G D, Settings on G S and Home on G H", async () => {
+  it("goes to Issues on G I, Inbox on G B, Docs on G D, Notes on G N, Settings on G S and Home on G H", async () => {
     const user = userEvent.setup();
     await mount("/w/acme/today");
     await user.keyboard("gb");
@@ -532,6 +545,8 @@ describe("the area chords (AC10, AC11)", () => {
     await screen.findByText("Issues screen");
     await user.keyboard("gd");
     await screen.findByText("Docs screen");
+    await user.keyboard("gn");
+    await screen.findByText("Notes screen");
     await user.keyboard("gc");
     await screen.findByText("Calendar screen");
     await user.keyboard("gs");
@@ -588,7 +603,7 @@ describe("the rail's New, Search and account", () => {
     expect(await screen.findByText("Command menu open")).toBeInTheDocument();
   });
 
-  it("opens the New menu with Issue and Doc only: no Note, no Record a meeting", async () => {
+  it("opens the New menu with Issue, Doc and Note: no Record a meeting", async () => {
     const user = userEvent.setup();
     await mount("/w/acme");
     await user.click(within(rail()).getByRole("button", { name: "New" }));
@@ -597,7 +612,16 @@ describe("the rail's New, Search and account", () => {
       within(menu)
         .getAllByRole("menuitem")
         .map((item) => item.getAttribute("data-testid")),
-    ).toEqual(["new-issue", "new-doc"]);
+    ).toEqual(["new-issue", "new-doc", "new-note"]);
+  });
+
+  it("creates a private note from New → Note and opens it on the Notes screen", async () => {
+    const user = userEvent.setup();
+    const { router } = await mount("/w/acme");
+    await user.click(within(rail()).getByRole("button", { name: "New" }));
+    await user.click(await screen.findByTestId("new-note"));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/w/acme/notes"));
+    expect((router.state.location.search as { note?: string }).note).toEqual(expect.any(String));
   });
 
   it("starts an issue from New → Issue: on Issues the screen's composer opens, elsewhere it goes there first", async () => {

@@ -122,7 +122,7 @@ export function areaDestination(area: AreaId, context: AreaContext): RouteDescri
     case "calendar":
       return { to: "/w/$slug/calendar", params: { slug }, search: { sprint: undefined } };
     case "notes":
-      return null;
+      return { to: "/w/$slug/notes", params: { slug } };
   }
 }
 

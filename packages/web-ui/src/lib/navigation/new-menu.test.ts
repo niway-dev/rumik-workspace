@@ -16,8 +16,8 @@ describe("newMenuItemsForApp", () => {
     ]);
   });
 
-  it("holds only Issue and Doc on the web: notes and meetings live in the desktop app", () => {
-    expect(newMenuItemsForApp("web").map((item) => item.id)).toEqual(["issue", "doc"]);
+  it("holds Issue, Doc and Note on the web; recording a meeting lives in the desktop app", () => {
+    expect(newMenuItemsForApp("web").map((item) => item.id)).toEqual(["issue", "doc", "note"]);
   });
 
   it("marks Note and Record private, and Issue and Doc shared", () => {

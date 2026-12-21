@@ -45,7 +45,7 @@ export type HomeViewDoc = {
   origin: "team" | "workspace" | "draft";
 };
 
-/** A private note (desktop only), as the private block lists it. */
+/** A private note, as the private block lists it. */
 export type HomeViewNote = { id: string; title: string; updatedAt: number };
 
 /** An Inbox notification as the Home blocks list it. */
@@ -403,7 +403,7 @@ export function DocRow({
   );
 }
 
-/** A private note of the desktop, amber like a private draft. */
+/** A private note, amber like a private draft. */
 export function NoteRow({
   note,
   nowMs,
@@ -510,7 +510,7 @@ export function SprintCard({
   );
 }
 
-/** The desktop's quick-note card: a way to jot something down without leaving Home. */
+/** The quick-note card: a way to jot something down without leaving Home. */
 export function QuickNoteCard({
   title,
   body,

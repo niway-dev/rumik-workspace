@@ -579,7 +579,11 @@
     "confirm": "Delete audio",
     "keep": "Keep audio",
     "deleteFailed": "Could not delete the audio: {reason}",
-    "audioLabel": "Audio of part {number}"
+    "audioLabel": "Audio of part {number}",
+    "channelLabel": "Playback channels",
+    "channelBoth": "Both",
+    "channelMe": "Me",
+    "channelThem": "Them"
   },
   "noteAi": {
     "toggleOpen": "AI tools",

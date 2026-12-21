@@ -462,6 +462,43 @@ export function runLocalStoreContract(make: () => Promise<ILocalStore>): void {
         expect(await store.searchNotes("beta")).toEqual([]);
       });
 
+      it("matches a cached note body word past character 240 and follows body updates and deletes", async () => {
+        const store = await make();
+        const long = `${"prefix ".repeat(40)}needletoken`;
+        const body = (id: string, text: string) =>
+          row("bodies", id, "user:m1", {
+            rootId: id,
+            rev: 1,
+            headRev: 1,
+            schemaVersion: 1,
+            content: {
+              type: "doc",
+              content: [{ type: "paragraph", content: [{ type: "text", text }] }],
+            },
+          });
+        await store.applyBatch({
+          upserts: [note("n1", "Short title", "short excerpt"), body("n1", long)],
+          deletes: [],
+        });
+        expect(long.length).toBeGreaterThan(240);
+        expect((await store.searchNotes("needletoken")).map((r) => r.id)).toEqual(["n1"]);
+        // A metadata edit keeps the cached body searchable.
+        await store.applyBatch({ upserts: [note("n1", "Renamed", "other")], deletes: [] });
+        expect((await store.searchNotes("needletoken")).map((r) => r.id)).toEqual(["n1"]);
+        await store.applyBatch({
+          upserts: [body("n1", `${"x ".repeat(260)}replacementword`)],
+          deletes: [],
+        });
+        expect(await store.searchNotes("needletoken")).toEqual([]);
+        expect((await store.searchNotes("replacementword")).map((r) => r.id)).toEqual(["n1"]);
+        await store.applyBatch({
+          upserts: [],
+          deletes: [{ table: "bodies", id: "n1" }],
+        });
+        expect(await store.searchNotes("replacementword")).toEqual([]);
+        expect((await store.searchNotes("renamed")).map((r) => r.id)).toEqual(["n1"]);
+      });
+
       it("purgeScope drops the departed scope's notes and hits and keeps the others", async () => {
         const store = await make();
         await store.applyBatch({

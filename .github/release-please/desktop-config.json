@@ -1,0 +1,40 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "separate-pull-requests": true,
+  "include-component-in-tag": true,
+  "include-v-in-tag": true,
+  "draft-pull-request": true,
+  "pull-request-title-pattern": "release(desktop): build and release Desktop Tauri v${version}",
+  "pull-request-header": "Desktop app release for macOS (Apple Silicon and Intel). Merging this PR cuts tag desktop-tauri-v<version>, creates a draft GitHub Release, and runs verify -> verify:rust -> signed and notarized macOS builds with updater artifacts. Mark Ready for Review first so pr-validation.yml runs; publish the resulting draft release to update the auto-updater feed.",
+  "changelog-sections": [
+    { "type": "feat", "section": "Features" },
+    { "type": "fix", "section": "Bug Fixes" },
+    { "type": "perf", "section": "Performance Improvements" },
+    { "type": "revert", "section": "Reverts" },
+    { "type": "docs", "section": "Documentation" }
+  ],
+  "packages": {
+    "apps/desktop-tauri": {
+      "component": "desktop-tauri",
+      "release-type": "node",
+      "initial-version": "0.1.0",
+      "bump-minor-pre-major": true,
+      "draft": true,
+      "force-tag-creation": true,
+      "prerelease": true,
+      "make-latest": false,
+      "changelog-path": "CHANGELOG.md",
+      "extra-files": [
+        {
+          "type": "json",
+          "path": "src-tauri/tauri.conf.json",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "generic",
+          "path": "src-tauri/Cargo.toml"
+        }
+      ]
+    }
+  }
+}
