@@ -45,7 +45,7 @@
       "./sync": "./dist/sync.mjs",
       "./types": "./dist/types.mjs",
       "./views": "./dist/views.mjs",
-      "./views/calendar": "./dist/views-calendar.mjs",
+      "./views/calendar": "./dist/views/calendar.mjs",
       "./package.json": "./package.json"
     }
   },
