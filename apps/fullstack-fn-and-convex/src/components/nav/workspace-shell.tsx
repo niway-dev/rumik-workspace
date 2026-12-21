@@ -12,6 +12,8 @@ import {
   RumikSidebarSwitcher,
   areaOfWebPath,
   buildAreaPanel,
+  currentOs,
+  matchesShortcut,
   resolveNewIssueTarget,
   type AreaId,
   type AreaResolver,
@@ -181,7 +183,23 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
   useEffect(() => {
     if (area !== "docs") return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || !(event.metaKey || event.ctrlKey) || event.key !== "\\") return;
+      if (
+        event.defaultPrevented ||
+        !matchesShortcut(
+          "docsSidebarToggle",
+          {
+            key: event.key,
+            code: event.code,
+            shiftKey: false,
+            metaKey: event.metaKey,
+            ctrlKey: event.ctrlKey,
+            altKey: false,
+          },
+          { app: "web", os: currentOs(), anyMod: true },
+        )
+      ) {
+        return;
+      }
       event.preventDefault();
       setDocsPanelHidden((hidden) => !hidden);
     };

@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { findShortcutConflicts, assertNoConflicts } from "./conflicts";
 import {
   SHORTCUTS,
+  assertNoConflicts,
   bindingKeys,
+  findShortcutConflicts,
   lessonLabel,
   menuShortcuts,
   osOfPlatform,
@@ -102,7 +103,10 @@ describe("the shortcut table", () => {
 describe("conflicts", () => {
   const entry = (id: string, key: string, extra: object = {}): ShortcutDefinition => ({
     id,
+    scope: "global",
     label: id,
+    description: id,
+    i18nKey: `shortcuts.inApp.${id}`,
     rows: [{ binding: { type: "key", key, ...extra } }],
   });
 
@@ -124,10 +128,10 @@ describe("conflicts", () => {
 
   it("allows the same key on different apps or operating systems", () => {
     const table: ShortcutDefinition[] = [
-      { id: "a", label: "a", rows: [{ apps: ["web"], binding: { type: "key", key: "x" } }] },
-      { id: "b", label: "b", rows: [{ apps: ["desktop"], binding: { type: "key", key: "x" } }] },
-      { id: "c", label: "c", rows: [{ os: "mac", binding: { type: "key", key: "y" } }] },
-      { id: "d", label: "d", rows: [{ os: "other", binding: { type: "key", key: "y" } }] },
+      { ...entry("a", "x"), rows: [{ apps: ["web"], binding: { type: "key", key: "x" } }] },
+      { ...entry("b", "x"), rows: [{ apps: ["desktop"], binding: { type: "key", key: "x" } }] },
+      { ...entry("c", "y"), rows: [{ os: "mac", binding: { type: "key", key: "y" } }] },
+      { ...entry("d", "y"), rows: [{ os: "other", binding: { type: "key", key: "y" } }] },
     ];
     expect(findShortcutConflicts(table)).toEqual([]);
   });
@@ -140,7 +144,10 @@ describe("conflicts", () => {
   it("finds two chords with the same keys, and a repeated id", () => {
     const chord = (id: string): ShortcutDefinition => ({
       id,
+      scope: "navigation",
       label: id,
+      description: id,
+      i18nKey: `shortcuts.inApp.${id}`,
       rows: [{ binding: { type: "sequence", keys: ["g", "i"] } }],
     });
     expect(() => assertNoConflicts([chord("a"), chord("b")])).toThrow();
@@ -170,7 +177,10 @@ describe("conflicts", () => {
   it("finds a bare key that is also the first key of a chord", () => {
     const table: ShortcutDefinition[] = [
       entry("bare-g", "g"),
-      { id: "go", label: "go", rows: [{ binding: { type: "sequence", keys: ["g", "i"] } }] },
+      {
+        ...entry("go", "g"),
+        rows: [{ binding: { type: "sequence", keys: ["g", "i"] } }],
+      },
     ];
     expect(findShortcutConflicts(table)).toContainEqual({
       app: "web",
@@ -183,15 +193,13 @@ describe("conflicts", () => {
 
   it("lets a chord start on a key another app or a modifier chord uses", () => {
     const table: ShortcutDefinition[] = [
-      { id: "mod-g", label: "g", rows: [{ binding: { type: "key", key: "g", mod: true } }] },
+      entry("mod-g", "g", { mod: true }),
       {
-        id: "desk-g",
-        label: "g",
+        ...entry("desk-g", "g"),
         rows: [{ apps: ["desktop"], binding: { type: "key", key: "g" } }],
       },
       {
-        id: "go",
-        label: "go",
+        ...entry("go", "g"),
         rows: [{ apps: ["web"], binding: { type: "sequence", keys: ["g", "i"] } }],
       },
     ];

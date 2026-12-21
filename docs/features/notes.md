@@ -82,7 +82,10 @@ are described below.
   Settings card (`features/settings/shortcuts-settings-card.tsx`) shows the state of each one
   (`active`, `unassigned`, `invalid`, `duplicate`, `conflict`, `unavailable`) and captures the new
   combination from a key press; the core canonicalizes it, refuses a duplicate or one without
-  Ctrl, Alt or Super, and saves only what it could parse.
+  Ctrl, Alt or Super, and saves only what it could parse. TypeScript mirrors the actions, `rumik://notes/*`
+  deep links and defaults in `GLOBAL_SHORTCUT_CATALOG` (`@rumik/domain/shortcuts`);
+  `apps/desktop-tauri/src/features/settings/__tests__/globalShortcutParity.test.ts` pins it against
+  `src-tauri/src/shortcuts.rs`.
 - **A shortcut press is a deep link.** The press calls the same relay as a browser redirect, so
   `rumik://notes/new`, `/record` and `/open` do exactly what the shortcuts do. That is the
   Wayland fallback: Wayland gives apps no global shortcuts (an XWayland grab fires only while an X11 window has focus), so

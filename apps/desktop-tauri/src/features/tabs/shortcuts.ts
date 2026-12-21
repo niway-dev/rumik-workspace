@@ -1,3 +1,5 @@
+import { matchSingleKeyShortcut, type ShortcutId } from "@rumik/domain/shortcuts";
+
 /** What a keyboard shortcut asks the tabs to do. Pure data: `useDesktopShortcuts` performs it. */
 export type Shortcut =
   | { type: "new-tab" }
@@ -12,6 +14,22 @@ export type Shortcut =
   | { type: "new-note" }
   | { type: "command-menu" };
 
+const TAB_SHORTCUT_IDS: readonly ShortcutId[] = [
+  "tab-new",
+  "tab-reopen",
+  "tab-close",
+  "tab-switch",
+  "tab-last",
+  "tab-next",
+  "tab-previous",
+  "history-back",
+  "history-forward",
+  "settings",
+  "new-menu",
+  "new-note",
+  "command-menu",
+];
+
 /**
  * Reads a `keydown` against the keyboard model in the Decisions of `docs/features/desktop-tauri.md`.
  * `null` means the key is not a tab shortcut and must be left alone. A held key's repeats still
@@ -22,36 +40,41 @@ export type Shortcut =
  */
 export function shortcutFor(event: KeyboardEvent, mac: boolean): Shortcut | null {
   if (event.isComposing) return null;
-  const { key, shiftKey, altKey } = event;
-  const mod = mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
-  const letter = key.toLowerCase();
-
-  // Ctrl+Tab cycles tabs on every platform, with the Command key not involved.
-  if (key === "Tab" && event.ctrlKey && !event.metaKey && !altKey) {
-    return { type: "step", by: shiftKey ? -1 : 1 };
+  const id = matchSingleKeyShortcut(event, {
+    app: "desktop",
+    os: mac ? "mac" : "other",
+    only: TAB_SHORTCUT_IDS,
+  });
+  switch (id) {
+    case "tab-new":
+      return { type: "new-tab" };
+    case "tab-reopen":
+      return { type: "reopen" };
+    case "tab-close":
+      return { type: "close" };
+    case "tab-switch":
+      return { type: "switch", index: Number(event.key) - 1 };
+    case "tab-last":
+      return { type: "switch-last" };
+    case "tab-next":
+      return { type: "step", by: 1 };
+    case "tab-previous":
+      return { type: "step", by: -1 };
+    case "history-back":
+      return { type: "history", by: -1 };
+    case "history-forward":
+      return { type: "history", by: 1 };
+    case "settings":
+      return { type: "settings" };
+    case "new-menu":
+      return { type: "new-menu" };
+    case "new-note":
+      return { type: "new-note" };
+    case "command-menu":
+      return { type: "command-menu" };
+    default:
+      return null;
   }
-  if (mac && event.metaKey && !event.ctrlKey && altKey && !shiftKey) {
-    if (key === "ArrowRight") return { type: "step", by: 1 };
-    if (key === "ArrowLeft") return { type: "step", by: -1 };
-  }
-  if (!mac && altKey && !event.ctrlKey && !event.metaKey && !shiftKey) {
-    if (key === "ArrowLeft") return { type: "history", by: -1 };
-    if (key === "ArrowRight") return { type: "history", by: 1 };
-  }
-
-  if (!mod || altKey) return null;
-  if (letter === "t") return shiftKey ? { type: "reopen" } : { type: "new-tab" };
-  if (letter === "n" && shiftKey) return { type: "new-note" };
-  if (shiftKey) return null;
-  if (letter === "w") return mac ? null : { type: "close" };
-  if (key === ",") return { type: "settings" };
-  if (letter === "n") return { type: "new-menu" };
-  if (letter === "k") return { type: "command-menu" };
-  if (key === "[") return { type: "history", by: -1 };
-  if (key === "]") return { type: "history", by: 1 };
-  if (key >= "1" && key <= "8") return { type: "switch", index: Number(key) - 1 };
-  if (key === "9") return { type: "switch-last" };
-  return null;
 }
 
 /**

@@ -7,6 +7,8 @@ import type { SpecDocOption } from "../docs/issue-spec-doc-picker";
 import { IssueSpecDocPicker } from "../docs/issue-spec-doc-picker";
 import { ChipPicker, type ChipOption } from "../chip-picker";
 import { IssueDateFields, type DatePatch } from "../issue-date-fields";
+import { matchesShortcut } from "../../../lib/shortcuts/matcher";
+import { currentOs } from "../../../lib/shortcuts/registry";
 import { usePeekLayout } from "../../../lib/peek-layout-preference";
 import { DEFAULT_PEEK_COPY, type IssuePeekCopy } from "./peek-options";
 
@@ -206,7 +208,21 @@ export function IssuePeek({
           : (event) => {
               const target = event.target as HTMLElement;
               if (
-                event.key === "Escape" &&
+                matchesShortcut(
+                  "close",
+                  {
+                    key: event.nativeEvent.key,
+                    code: event.nativeEvent.code,
+                    shiftKey: false,
+                    metaKey: false,
+                    ctrlKey: false,
+                    altKey: false,
+                  },
+                  {
+                    app: "web",
+                    os: currentOs(),
+                  },
+                ) &&
                 !event.defaultPrevented &&
                 !target.closest('[role="menu"]')
               ) {

@@ -475,6 +475,136 @@
   "shortcuts": {
     "title": "Quick Notes shortcuts",
     "description": "Key combinations that work from any app and open a private note. Rumik can stay in the tray.",
+    "inApp": {
+      "commandMenu": {
+        "label": "Command menu",
+        "description": "Open or close the command menu",
+        "lesson": "Open the command menu"
+      },
+      "createIssue": {
+        "label": "Create issue",
+        "description": "Open the New issue composer directly",
+        "lesson": "Create a new issue"
+      },
+      "newMenu": {
+        "label": "New menu",
+        "webLabel": "New (Issue, Doc, Note)",
+        "desktopLabel": "New (Issue, Doc, Note, Record a meeting)",
+        "description": "Open the rail New menu",
+        "lesson": "Open the New menu"
+      },
+      "newNote": {
+        "label": "New note",
+        "description": "Create a private note from any desktop screen"
+      },
+      "searchIssues": {
+        "label": "Search issues (on a team's issues)",
+        "description": "Focus the local issue search input",
+        "lesson": "Search everything, locally"
+      },
+      "goHome": {
+        "label": "Go to Home",
+        "description": "Open the Home area",
+        "lesson": "Go to Home"
+      },
+      "goInbox": {
+        "label": "Go to Inbox",
+        "description": "Open the Inbox area"
+      },
+      "goIssues": {
+        "label": "Go to Issues",
+        "description": "Open the Issues area",
+        "lesson": "Go to Issues"
+      },
+      "goDocs": {
+        "label": "Go to Docs",
+        "description": "Open the Docs area"
+      },
+      "goNotes": {
+        "label": "Go to Notes",
+        "description": "Open the Notes area"
+      },
+      "goCalendar": {
+        "label": "Go to Calendar",
+        "description": "Open the Calendar area"
+      },
+      "goSettings": {
+        "label": "Go to Settings",
+        "description": "Open the Settings area"
+      },
+      "tabNew": {
+        "label": "New tab",
+        "description": "Open a new tab on Home"
+      },
+      "tabReopen": {
+        "label": "Reopen the closed tab",
+        "description": "Reopen the last closed tab"
+      },
+      "tabClose": {
+        "label": "Close the tab",
+        "description": "Close the active tab, or hide the window to the tray"
+      },
+      "tabSwitch": {
+        "label": "Switch to tab 1 to 8",
+        "description": "Switch to a tab by its position"
+      },
+      "tabLast": {
+        "label": "Switch to the last tab",
+        "description": "Switch to the last open tab"
+      },
+      "tabNext": {
+        "label": "Next tab",
+        "description": "Cycle to the next tab"
+      },
+      "tabPrevious": {
+        "label": "Previous tab",
+        "description": "Cycle to the previous tab"
+      },
+      "historyBack": {
+        "label": "Back",
+        "description": "Go back in the active tab's history"
+      },
+      "historyForward": {
+        "label": "Forward",
+        "description": "Go forward in the active tab's history"
+      },
+      "settings": {
+        "label": "Settings",
+        "description": "Open Settings"
+      },
+      "layoutBoard": {
+        "label": "Board layout (on a team's issues)",
+        "description": "Show a team's issues as a board"
+      },
+      "layoutList": {
+        "label": "List layout (on a team's issues)",
+        "description": "Show a team's issues as a list"
+      },
+      "peekNext": {
+        "label": "Next issue in the peek",
+        "description": "Open the next issue in the peek"
+      },
+      "peekPrevious": {
+        "label": "Previous issue in the peek",
+        "description": "Open the previous issue in the peek"
+      },
+      "submit": {
+        "label": "Submit the new issue",
+        "description": "Submit the New issue composer"
+      },
+      "copyBranch": {
+        "label": "Copy the branch name (in an issue peek)",
+        "description": "Copy the issue's branch name to the clipboard"
+      },
+      "docsSidebarToggle": {
+        "label": "Hide the docs sidebar (on docs)",
+        "description": "Show or hide the docs sidebar"
+      },
+      "close": {
+        "label": "Close",
+        "description": "Close the active dialog, menu or peek"
+      }
+    },
     "actions": {
       "newNote": {
         "label": "New Quick Note",

@@ -8,6 +8,7 @@ import {
   currentOs,
   isCreateIssueKey,
   isNewMenuKey,
+  matchesShortcut,
   menuShortcuts,
   PENDING_MS,
   useCommandRegistry,
@@ -160,8 +161,9 @@ export function WorkspaceCommandMenu({
         onNewMenuRef.current();
         return;
       }
-      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
-      if (event.key.toLowerCase() !== "k") return;
+      if (!matchesShortcut("commandMenu", event, { app: "web", os: currentOs(), anyMod: true })) {
+        return;
+      }
       event.preventDefault();
       if (event.repeat) return;
       setOpen(openRef.current ? false : !otherDialogOpen());

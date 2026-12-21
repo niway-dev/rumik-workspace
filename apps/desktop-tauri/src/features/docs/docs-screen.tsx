@@ -67,6 +67,7 @@ import {
   OfflineConflictView,
   consumeNewDocFocus,
   markNewDocFocus,
+  shortcutCrossOsLabel,
   useCommandHandler,
   OrphanedDraftsNotice,
   type DescriptionEditorHandle,
@@ -582,7 +583,7 @@ export function DesktopDocsScreen({
         />
       ) : docId === null ? (
         <p {...stylex.props(styles.note)} style={{ padding: "20px 32px" }}>
-          Select a doc in the explorer, or create one from New (Ctrl/⌘ N) → Doc.
+          {`Select a doc in the explorer, or create one from New (${shortcutCrossOsLabel("newMenu", "desktop") ?? ""}) → Doc.`}
         </p>
       ) : doc === undefined ? (
         <p {...stylex.props(styles.note)} style={{ padding: "20px 32px" }}>
