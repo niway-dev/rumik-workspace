@@ -131,6 +131,9 @@ describe("Settings → Integrations (AC15)", () => {
     for (const name of GITHUB_APP_ENV_KEYS) {
       expect(screen.getAllByText(new RegExp(name)).length).toBeGreaterThan(0);
     }
+    expect(
+      screen.getByText(/cat <app-private-key\.pem> \| bunx convex env set GITHUB_APP_PRIVATE_KEY/),
+    ).toBeInTheDocument();
   });
 
   it("explains a half-set environment instead of offering a setup", () => {

@@ -81,7 +81,8 @@ const CREDENTIAL_COMMANDS = [
   "cd packages/convex-api",
   ...GITHUB_APP_ENV_NAMES.map((name) => {
     if (name === "GITHUB_APP_PRIVATE_KEY") {
-      return 'bunx convex env set GITHUB_APP_PRIVATE_KEY "$(cat <app-private-key.pem>)"';
+      // The PEM starts with "-----BEGIN", which the CLI reads as an option if passed as an argument.
+      return "cat <app-private-key.pem> | bunx convex env set GITHUB_APP_PRIVATE_KEY";
     }
     const placeholder = name.slice("GITHUB_APP_".length).toLowerCase().replaceAll("_", "-");
     return `bunx convex env set ${name} "<${placeholder}>"`;
