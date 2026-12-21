@@ -15,9 +15,7 @@ type ReleasePleaseConfig = {
   packages: Record<string, { component?: string }>;
 };
 
-// Exact algorithm bundled in googleapis/release-please-action@v4.4.1
-// (release-please 17.x): the non-global String.replace calls escape only the
-// first bracket and the first pair of parentheses.
+// Mirrors release-please-action@v4.4.1; see docs/features/ci-and-release.md.
 function generateMatchPattern(pullRequestTitlePattern: string, componentNoSpace = false): RegExp {
   return new RegExp(
     `^${pullRequestTitlePattern
@@ -66,9 +64,8 @@ function renderTitle(
 }
 
 function unescapedRegexMetacharacters(pattern: string): string[] {
-  // Placeholders are replaced after release-please escapes brackets and parens.
   let text = pattern.replace(/\$\{(?:scope|component|version|branch)\}/g, "");
-  // v4.4.1 escapes only the first "(" and the first ")".
+  // Escapes only the first "(" and ")"; see docs/features/ci-and-release.md.
   text = text.replace("(", "").replace(")", "");
   return [...text].filter((char) => /[\\^$.*+?()[\]{}|]/.test(char));
 }
