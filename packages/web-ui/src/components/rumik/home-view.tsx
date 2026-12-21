@@ -175,7 +175,8 @@ export type HomeViewProps<
   onOpenNote?: (note: HomeViewNote) => void;
   /** Opens the issue named by an Inbox notification on Home. */
   onOpenNotification?: (item: HomeViewNotification) => void;
-  /** The quick-note card; absent when the app has no notes surface. */ onNewNote?: () => void;
+  /** The quick-note card; absent when the app has no notes surface. */
+  onNewNote?: () => void;
   /** Shown between the quick actions and the blocks: the Getting started card, when there is one. */
   banner?: ReactNode;
 };

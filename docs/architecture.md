@@ -79,10 +79,11 @@ Rules that hold on this branch today.
   first sentence names. _Rejected:_ implicit full access for agents. _Reopen when:_ automation must
   outlive any one person.
 - **The rail lists areas, not teams; teams live in an area's panel.** Home, Inbox, Issues, Docs, Notes
-  and Calendar are the rail's items on web and desktop (`AREAS` in `@rumik/web-ui`), and the area is derived from the route or the active tab, never stored. A team is a filter on work,
-  not a place, so team rows, a team's sprints and the Docs explorer are panel content. The
-  workspace, docs, sprints, calendar and desktop features each lean on it. _Rejected:_ teams as
-  top-level rows. _Reopen when:_ a team needs a home page beyond its issues. See
+  and Calendar are the rail's items on web and desktop (`AREAS` in `@rumik/web-ui`), and the area is
+  derived from the route or the active tab, never stored. A team is a filter on work, not a place,
+  so team rows, a team's sprints and the Docs explorer are panel content. The workspace, docs,
+  sprints, calendar and desktop features each lean on it. _Rejected:_ teams as top-level rows.
+  _Reopen when:_ a team needs a home page beyond its issues. See
   [web-ui-and-tokens](features/web-ui-and-tokens.md) and
   [workspace-and-teams](features/workspace-and-teams.md).
 
