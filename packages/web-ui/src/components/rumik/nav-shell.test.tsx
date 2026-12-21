@@ -198,6 +198,60 @@ describe("AreaPanel", () => {
     expect(onClick).toHaveBeenCalledWith({ kind: "filter", filter: "assigned" });
   });
 
+  it("unpins a Home pin from its row", async () => {
+    const user = userEvent.setup();
+    const onClick = vi.fn();
+    const onUnpinPin = vi.fn();
+    render(
+      <NavShell
+        rail={{ app: "web", area: "home", resolve: () => ({}) }}
+        panel={{
+          model: buildAreaPanel({
+            area: "home",
+            app: "web",
+            teams,
+            current: null,
+            pins: [{ id: "team:t1", label: "Engineering" }],
+          }),
+          resolve: (target) => ({ onClick: () => onClick(target) }),
+          onUnpinPin,
+        }}
+      >
+        <p>Content</p>
+      </NavShell>,
+    );
+    const row = screen.getByText("Engineering").closest("[class]") as HTMLElement;
+    fireEvent.focus(row);
+    const unpin = screen.getByRole("button", { name: "Unpin Engineering" });
+    await user.click(unpin);
+    expect(onUnpinPin).toHaveBeenCalledWith("team:t1");
+    expect(onClick).not.toHaveBeenCalled();
+  });
+
+  it("shows an unpin failure next to the pin", async () => {
+    const user = userEvent.setup();
+    render(
+      <NavShell
+        rail={{ app: "web", area: "home", resolve: () => ({}) }}
+        panel={{
+          model: buildAreaPanel({
+            area: "home",
+            app: "web",
+            teams,
+            current: null,
+            pins: [{ id: "team:t1", label: "Engineering" }],
+          }),
+          resolve: () => ({}),
+          onUnpinPin: () => Promise.reject(new Error("Could not save the pin.")),
+        }}
+      >
+        <p>Content</p>
+      </NavShell>,
+    );
+    await user.click(screen.getByRole("button", { name: "Unpin Engineering" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not save the pin.");
+  });
+
   it("is as wide as the one stored preference", () => {
     window.localStorage.setItem(PANEL_WIDTH_STORAGE_KEY, "300");
     resetPanelWidthCache();

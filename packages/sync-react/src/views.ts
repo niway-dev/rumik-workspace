@@ -24,6 +24,7 @@ import { useClock } from "./use-clock";
 const CREATE_FN = "views:createView";
 const UPDATE_FN = "views:updateView";
 const ARCHIVE_FN = "views:archiveView";
+const MOVE_FN = "views:moveView";
 
 export const NEWER_VERSION_MESSAGE = "This view was made by a newer version and cannot be edited.";
 
@@ -42,6 +43,8 @@ export type SavedView = {
   state: "ok" | "newer";
   filters: ViewFiltersV1 | null;
   display: ViewDisplay | null;
+  /** The member who created the view (`createdBy.kind === "member"`), when known. */
+  createdByMemberId: string | null;
 };
 
 type ViewsSnapshot =
@@ -51,18 +54,24 @@ type ViewsSnapshot =
       workspaceId: string;
       userScope: string;
       memberId: string;
+      /** Team scopes this member can read and write (their own warm teams). */
+      writableTeamIds: string[];
       rows: LocalRow[];
     };
 
 async function readViewsSnapshot(store: ILocalStore): Promise<ViewsSnapshot> {
-  const prefs = await readPrefsSnapshot(store);
+  const [prefs, access] = await Promise.all([readPrefsSnapshot(store), store.getAccessState()]);
   if (!prefs.ready) return { ready: false };
   const rows = (await store.listRows("views")).filter((row) => row.data.archivedAt === undefined);
+  const writableTeamIds = (access?.scopes ?? [])
+    .filter((scope) => scope.startsWith("team:"))
+    .map((scope) => scope.slice("team:".length));
   return {
     ready: true,
     workspaceId: prefs.workspaceId,
     userScope: prefs.userScope,
     memberId: prefs.memberId,
+    writableTeamIds,
     rows,
   };
 }
@@ -71,12 +80,16 @@ async function readViewsSnapshot(store: ILocalStore): Promise<ViewsSnapshot> {
 export function toSavedView(row: LocalRow): SavedView | null {
   const { data } = row;
   const name = typeof data.name === "string" ? data.name : "";
+  const createdBy = data.createdBy as { kind?: unknown; id?: unknown } | null | undefined;
+  const createdByMemberId =
+    createdBy?.kind === "member" && typeof createdBy.id === "string" ? createdBy.id : null;
   const base = {
     id: row.id,
     name,
     scopeKey: row.scopeKey,
     teamId: typeof data.teamId === "string" ? data.teamId : null,
     rev: row.rev,
+    createdByMemberId,
   };
   const filters = parseViewFilters(data.filters);
   if (!filters.ok) {
@@ -94,6 +107,10 @@ export type TeamViews = {
   ready: boolean;
   /** Private views and the team's shared ones that apply to this team, by name. */
   views: SavedView[];
+  /** The team scope is warm: this member can write views shared with the team. */
+  canWriteTeam: boolean;
+  /** The signed-in member's id, from the `user:` scope. */
+  memberId: string | null;
 };
 
 const NO_VIEWS: SavedView[] = [];
@@ -117,20 +134,37 @@ export function useViews(teamId: string): TeamViews {
       })
       .sort((a, b) => a.name.localeCompare(b.name));
   }, [rows, teamId]);
-  return { ready: rows !== undefined, views };
+  return {
+    ready: rows !== undefined,
+    views,
+    canWriteTeam: snapshot?.ready === true && snapshot.writableTeamIds.includes(teamId),
+    memberId: snapshot?.ready === true ? snapshot.memberId : null,
+  };
 }
 
 export type CreateViewInput = {
   name: string;
   filters: ViewFiltersV1;
   display: ViewDisplay;
+  /** When set, the view is shared with this team instead of kept in the member's own scope. */
+  teamId?: string;
+};
+
+export type UpdateViewInput = {
+  name?: string;
+  filters?: ViewFiltersV1;
+  display?: ViewDisplay;
 };
 
 export type ViewActions = {
   ready: boolean;
-  /** Saves a private view in the member's own scope and returns its id. */
+  /** Saves a view in the member's own scope, or in a team they can write, and returns its id. */
   createView(input: CreateViewInput): Promise<string>;
   renameView(viewId: string, name: string): Promise<void>;
+  /** Updates the name, filters or display of a view the server lets this member edit. */
+  updateView(viewId: string, patch: UpdateViewInput): Promise<void>;
+  /** Moves a view between the member's own scope and a team they can write. */
+  moveView(viewId: string, toScopeKey: string): Promise<void>;
   /** Deleting a view archives it; nothing is hard-deleted. */
   archiveView(viewId: string): Promise<void>;
 };
@@ -147,7 +181,11 @@ const cleanName = (name: string): string => {
   return trimmed;
 };
 
-/** Writers for a member's private views: each is one queued mutation with its row shown at once. */
+/**
+ * Writers for saved views: each is one queued mutation with its row shown at once. A view lives in
+ * the member's own scope or in a team they can write; team views always store exactly their team
+ * in `filters.teams`, matching the server's `validateTeamFilters`.
+ */
 export function useViewActions(): ViewActions {
   const { engine, store } = useSyncEngine();
   const snapshot = useReplicaSnapshot("views", readViewsSnapshot, VIEWS_TABLES);
@@ -161,30 +199,50 @@ export function useViewActions(): ViewActions {
   }, [snapshot]);
 
   const createView = useCallback(
-    async ({ name, filters, display }: CreateViewInput) => {
-      const { workspaceId, userScope, memberId } = requireReady();
+    async ({ name, filters, display, teamId }: CreateViewInput) => {
+      const { workspaceId, userScope, memberId, writableTeamIds } = requireReady();
       const cleaned = cleanName(name);
+      const parsedFilters = parseViewFilters(filters);
+      if (!parsedFilters.ok) throw new Error("The filters are not valid.");
+      const parsedDisplay = viewDisplaySchema.safeParse(display);
+      if (!parsedDisplay.success) throw new Error("The display settings are not valid.");
+      if (teamId !== undefined && !writableTeamIds.includes(teamId)) {
+        throw new Error("You can only share a view with a team you can edit.");
+      }
+      const scopeKey = teamId === undefined ? userScope : `team:${teamId}`;
+      const finalFilters =
+        teamId === undefined
+          ? parsedFilters.filters
+          : { ...parsedFilters.filters, teams: [teamId] };
       const viewId = newLogicalId();
       const now = Date.now();
       await engine.write({
         fn: CREATE_FN,
-        args: { workspaceId, viewId, scopeKey: userScope, name: cleaned, filters, display },
-        scopeKey: userScope,
+        args: {
+          workspaceId,
+          viewId,
+          scopeKey,
+          name: cleaned,
+          filters: finalFilters,
+          display: parsedDisplay.data,
+        },
+        scopeKey,
         optimistic: {
           table: "views",
           id: viewId,
-          scopeKey: userScope,
+          scopeKey,
           rev: 0,
           data: {
             id: viewId,
-            scopeKey: userScope,
+            scopeKey,
             rev: 0,
             createdAt: now,
             updatedAt: now,
             createdBy: { kind: "member", id: memberId },
+            ...(teamId === undefined ? {} : { teamId }),
             name: cleaned,
-            filters,
-            display,
+            filters: finalFilters,
+            display: parsedDisplay.data,
           },
         },
       });
@@ -204,18 +262,113 @@ export function useViewActions(): ViewActions {
     [store],
   );
 
-  const renameView = useCallback(
-    async (viewId: string, name: string) => {
+  const writeUpdate = useCallback(
+    async (row: LocalRow, patch: UpdateViewInput) => {
       const { workspaceId } = requireReady();
-      const cleaned = cleanName(name);
+      const args: Record<string, unknown> = { workspaceId, viewId: row.id };
+      const data: Record<string, unknown> = { ...row.data, updatedAt: Date.now() };
+      if (patch.name !== undefined) {
+        const cleaned = cleanName(patch.name);
+        args.name = cleaned;
+        data.name = cleaned;
+      }
+      if (patch.filters !== undefined) {
+        const parsed = parseViewFilters(patch.filters);
+        if (!parsed.ok) throw new Error("The filters are not valid.");
+        const rowTeamId = typeof row.data.teamId === "string" ? row.data.teamId : null;
+        const filters =
+          rowTeamId === null ? parsed.filters : { ...parsed.filters, teams: [rowTeamId] };
+        args.filters = filters;
+        data.filters = filters;
+      }
+      if (patch.display !== undefined) {
+        const parsed = viewDisplaySchema.safeParse(patch.display);
+        if (!parsed.success) throw new Error("The display settings are not valid.");
+        args.display = parsed.data;
+        data.display = parsed.data;
+      }
+      if (Object.keys(args).length === 2) return;
+      await engine.write({
+        fn: UPDATE_FN,
+        args,
+        scopeKey: row.scopeKey,
+        optimistic: { ...row, data },
+      });
+    },
+    [engine, requireReady],
+  );
+
+  const updateView = useCallback(
+    async (viewId: string, patch: UpdateViewInput) => {
       const row = await existing(viewId);
       // The server refuses an edit of a newer-version view too; refusing here sends nothing.
       if (toSavedView(row)?.state === "newer") throw new Error(NEWER_VERSION_MESSAGE);
+      await writeUpdate(row, patch);
+    },
+    [existing, writeUpdate],
+  );
+
+  const renameView = useCallback(
+    (viewId: string, name: string) => updateView(viewId, { name }),
+    [updateView],
+  );
+
+  const moveView = useCallback(
+    async (viewId: string, toScopeKey: string) => {
+      const { workspaceId, userScope, memberId, writableTeamIds } = requireReady();
+      const row = await existing(viewId);
+      if (toSavedView(row)?.state === "newer") throw new Error(NEWER_VERSION_MESSAGE);
+      const creator = row.data.createdBy as { kind?: unknown; id?: unknown } | null | undefined;
+      if (creator?.kind !== "member" || creator.id !== memberId) {
+        throw new Error("Only the creator can move a view.");
+      }
+      if (row.scopeKey === toScopeKey) throw new Error("The view is already in this scope.");
+      let destTeamId: string | null = null;
+      if (toScopeKey === userScope) {
+        destTeamId = null;
+      } else if (toScopeKey.startsWith("team:")) {
+        destTeamId = toScopeKey.slice("team:".length);
+        if (destTeamId === "" || !writableTeamIds.includes(destTeamId)) {
+          throw new Error("No write access to this team.");
+        }
+      } else {
+        throw new Error("A view lives in your own scope or in a team you can write.");
+      }
+      const parsedFilters = parseViewFilters(row.data.filters);
+      if (!parsedFilters.ok) {
+        throw new Error(
+          parsedFilters.reason === "unsupported-version"
+            ? NEWER_VERSION_MESSAGE
+            : "The view filters are not valid.",
+        );
+      }
+      const now = Date.now();
+      let filters = parsedFilters.filters;
+      let data: Record<string, unknown> = { ...row.data };
+      const needsTeamFilter =
+        destTeamId !== null && !(filters.teams?.length === 1 && filters.teams[0] === destTeamId);
+      if (needsTeamFilter && destTeamId !== null) {
+        filters = { ...filters, teams: [destTeamId] };
+        data = { ...data, filters, updatedAt: now };
+        await engine.write({
+          fn: UPDATE_FN,
+          args: { workspaceId, viewId, filters },
+          scopeKey: row.scopeKey,
+          optimistic: { ...row, data },
+        });
+      }
+      const nextData: Record<string, unknown> = {
+        ...data,
+        scopeKey: toScopeKey,
+        updatedAt: now,
+      };
+      if (destTeamId !== null) nextData.teamId = destTeamId;
+      else delete nextData.teamId;
       await engine.write({
-        fn: UPDATE_FN,
-        args: { workspaceId, viewId, name: cleaned },
-        scopeKey: row.scopeKey,
-        optimistic: { ...row, data: { ...row.data, name: cleaned, updatedAt: Date.now() } },
+        fn: MOVE_FN,
+        args: { workspaceId, viewId, toScopeKey },
+        scopeKey: toScopeKey,
+        optimistic: { ...row, scopeKey: toScopeKey, data: nextData },
       });
     },
     [engine, existing, requireReady],
@@ -236,7 +389,7 @@ export function useViewActions(): ViewActions {
     [engine, existing, requireReady],
   );
 
-  return { ready, createView, renameView, archiveView };
+  return { ready, createView, renameView, updateView, moveView, archiveView };
 }
 
 export type ViewEvalState = {

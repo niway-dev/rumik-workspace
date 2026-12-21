@@ -21,6 +21,7 @@ import { api } from "@rumik/convex-api/convex/_generated/api";
 import {
   useCalendar,
   useHomePanel,
+  useMemberPrefs,
   useNoteActions,
   useReplicaRows,
   useSyncEngine,
@@ -220,6 +221,7 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
   };
 
   const homePanel = useHomePanel({ isAdminOnWeb: isAdmin });
+  const prefs = useMemberPrefs();
   const calendar = useCalendar({ enabled: area === "calendar" });
   const model = buildAreaPanel({
     area,
@@ -500,6 +502,7 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
           model,
           resolve: resolvePanel,
           header: switcher,
+          onUnpinPin: (pinId) => prefs.removePin(pinId),
           footer: (
             <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: 8 }}>
               <PrivateDraftEntry slug={slug} liveTeams={teams} />
