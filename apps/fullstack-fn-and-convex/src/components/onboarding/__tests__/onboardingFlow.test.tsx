@@ -275,6 +275,8 @@ describe("OnboardingFlow", () => {
     render(<OnboardingFlow sessionName="Cristian" workspaceSlug="cristian-tech" step="keys" />);
 
     expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent("Learn four keys");
+    expect((await screen.findAllByText("Create a new issue")).length).toBeGreaterThan(0);
+    expect(screen.queryByText("Open the New menu")).toBeNull();
     await user.click(cta(/^Finish setup/));
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Your workspace is ready");
     expect(screen.queryByText(/Every step is done/)).toBeNull();

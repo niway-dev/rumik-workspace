@@ -777,7 +777,8 @@ function TeamIssuesView({
     else onOpenIssue?.(result.teamKey, result.token);
   };
 
-  // `C` opens the dialog; `/` focuses the search box; `Esc` closes the peek unless the title field, a menu or the dialog took it.
+  // `/` focuses the search box; `Esc` closes the peek unless the title field, a menu or the dialog took it.
+  // `C` creates an issue through the shell's registry shortcut, not in this screen listener.
   const onKeyDownRef = useRef<(event: KeyboardEvent) => void>(() => {});
   onKeyDownRef.current = (event: KeyboardEvent) => {
     if (event.defaultPrevented) return;
@@ -790,7 +791,7 @@ function TeamIssuesView({
     }
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     const blocked = dialog.open || isOverlayOpen();
-    // `C` is the rail's New menu (the shell listens for it), not a screen shortcut.
+    // `C` is the shell's create-issue shortcut (via the command registry), not a screen key here.
     if (event.key === "/" && !isTyping(event.target) && !blocked) {
       event.preventDefault();
       searchRef.current?.focus();
@@ -1074,7 +1075,7 @@ function TeamIssuesView({
                 {tip === 1 ? (
                   <CoachMark
                     step="Tip 1 of 2"
-                    title="Press C, then pick Issue."
+                    title="Press C to create an issue."
                     body={
                       <>
                         Your first issue becomes <CoachCode>{team.key}-1</CoachCode>. It is created

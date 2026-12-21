@@ -66,10 +66,9 @@ const COPY: HomeCopy = {
     created: "Created by me",
   },
   listEmpty: {
-    sprints:
-      "None of your issues is in a running sprint. Press {key} to open New and file an issue.",
-    assigned: "Nothing assigned to you. Press {key} to open New and file an issue.",
-    created: "You have not created an open issue. Press {key} to open New and file one.",
+    sprints: "None of your issues is in a running sprint. Press {key} to create an issue.",
+    assigned: "Nothing assigned to you. Press {key} to create an issue.",
+    created: "You have not created an open issue. Press {key} to create one.",
   },
   privateTitle: "Private",
   privateEmpty: "No private drafts or notes yet. They show here and stay yours.",
@@ -206,7 +205,7 @@ export function HomeScreen({
       notes={homeNotes}
       sprints={ready?.sprintCards ?? []}
       copy={COPY}
-      keys={{ newMenu: ["C"], search: [MOD_KEY, "K"] }}
+      keys={{ createIssue: ["C"], search: [MOD_KEY, "K"] }}
       runUrlMode="link"
       links={links}
       onSearch={openSearch}

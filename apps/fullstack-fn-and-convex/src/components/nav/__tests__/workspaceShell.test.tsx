@@ -67,16 +67,27 @@ vi.mock("@/components/docs/docs-panel", () => ({
 }));
 vi.mock("@/components/command-menu/workspace-commands", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/components/command-menu/workspace-commands")>()),
-  // The real menu owns the `C` listener (covered in its own test); the shell only hands it `onNewMenu`.
-  WorkspaceCommandMenu: ({ open, onNewMenu }: { open: boolean; onNewMenu: () => void }) => {
+  // The real menu owns the `C`/`N` listeners (covered in its own test); the shell only hands it
+  // the create-issue and onNewMenu callbacks.
+  WorkspaceCommandMenu: ({
+    open,
+    onCreateIssue,
+    onNewMenu,
+  }: {
+    open?: boolean;
+    onCreateIssue: () => void;
+    onNewMenu: () => void;
+  }) => {
     useEffect(() => {
       const onKey = (event: KeyboardEvent) => {
-        // Like the real `isNewMenuKey`: a key something already handled (a chord's) is not `C`.
-        if (event.key === "c" && !event.defaultPrevented) onNewMenu();
+        // Like the real key helpers: a key something already handled (a chord's) is not ours.
+        if (event.defaultPrevented) return;
+        if (event.key === "c") onCreateIssue();
+        else if (event.key === "n") onNewMenu();
       };
       window.addEventListener("keydown", onKey);
       return () => window.removeEventListener("keydown", onKey);
-    }, [onNewMenu]);
+    }, [onCreateIssue, onNewMenu]);
     return open ? <div>Command menu open</div> : null;
   },
 }));
@@ -604,12 +615,46 @@ describe("the rail's New, Search and account", () => {
     await waitFor(() => expect(newIssueHandler).toHaveBeenCalledTimes(2));
   });
 
-  it("opens the New menu with C, and C no longer creates an issue by itself", async () => {
+  it("creates an issue directly with C on a team screen, and G C still goes to Calendar", async () => {
+    const user = userEvent.setup();
+    const { router } = await mount("/w/acme/team/CORE/issues");
+    await screen.findByText("Issues screen");
+    await user.keyboard("c");
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(newIssueHandler).toHaveBeenCalledTimes(1);
+
+    await user.keyboard("gc");
+    await screen.findByText("Calendar screen");
+    expect(router.state.location.pathname).toBe("/w/acme/calendar");
+    expect(newIssueHandler).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens the New menu with N", async () => {
     const user = userEvent.setup();
     await mount("/w/acme/team/CORE/issues");
     await screen.findByText("Issues screen");
-    await user.keyboard("c");
+    await user.keyboard("n");
     expect(await screen.findByRole("menu")).toBeInTheDocument();
+    expect(newIssueHandler).not.toHaveBeenCalled();
+  });
+
+  it("creates an issue on C off a team screen when the member has one team", async () => {
+    const user = userEvent.setup();
+    const { router } = await mount("/w/acme");
+    await user.keyboard("c");
+    await screen.findByText("Issues screen");
+    expect(router.state.location.pathname).toBe("/w/acme/team/CORE/issues");
+    await waitFor(() => expect(newIssueHandler).toHaveBeenCalledTimes(1));
+  });
+
+  it("opens the team picker on C with several teams and none on screen", async () => {
+    const user = userEvent.setup();
+    await mount("/w/acme", {
+      extraTeams: [{ id: "t2", key: "DES", name: "Design" }],
+    });
+    await user.keyboard("c");
+    const menu = await screen.findByRole("menu");
+    expect(within(menu).getByTestId("new-issue")).toBeInTheDocument();
     expect(newIssueHandler).not.toHaveBeenCalled();
   });
 

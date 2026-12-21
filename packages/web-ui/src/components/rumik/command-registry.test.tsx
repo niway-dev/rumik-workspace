@@ -4,6 +4,7 @@ import {
   CommandRegistryProvider,
   PENDING_MS,
   createCommandRegistry,
+  isCreateIssueKey,
   isNewMenuKey,
   useCommandHandler,
   useCommandRegistry,
@@ -115,52 +116,72 @@ describe("useCommandHandler", () => {
   });
 });
 
-describe("isNewMenuKey", () => {
-  const press = (init: KeyboardEventInit, target: Element = document.body) => {
+describe("isCreateIssueKey and isNewMenuKey", () => {
+  const press = (
+    matcher: (event: KeyboardEvent) => boolean,
+    init: KeyboardEventInit,
+    target: Element = document.body,
+  ) => {
     const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
     let result = false;
-    target.addEventListener("keydown", (e) => (result = isNewMenuKey(e as KeyboardEvent)), {
+    target.addEventListener("keydown", (e) => (result = matcher(e as KeyboardEvent)), {
       once: true,
     });
     target.dispatchEvent(event);
     return result;
   };
+  const pressC = (init: KeyboardEventInit, target?: Element) =>
+    press(isCreateIssueKey, init, target);
+  const pressN = (init: KeyboardEventInit, target?: Element) => press(isNewMenuKey, init, target);
   const mount = (html: string) => {
     document.body.innerHTML = html;
     return document.body.firstElementChild!;
   };
 
-  it("is a plain C outside fields, menus and dialogs", () => {
+  it("are plain C and N outside fields, menus and dialogs", () => {
     document.body.innerHTML = "";
-    expect(press({ key: "c" })).toBe(true);
-    expect(press({ key: "C", shiftKey: true })).toBe(true);
+    expect(pressC({ key: "c" })).toBe(true);
+    expect(pressC({ key: "C", shiftKey: true })).toBe(true);
+    expect(pressN({ key: "n" })).toBe(true);
+    expect(pressN({ key: "N", shiftKey: true })).toBe(true);
   });
 
-  it("is not a chord, a held key's repeat or another key", () => {
+  it("are not a chord, a held key's repeat or another key", () => {
     document.body.innerHTML = "";
-    expect(press({ key: "c", metaKey: true })).toBe(false);
-    expect(press({ key: "c", ctrlKey: true })).toBe(false);
-    expect(press({ key: "c", altKey: true })).toBe(false);
-    expect(press({ key: "c", repeat: true })).toBe(false);
-    expect(press({ key: "x" })).toBe(false);
+    for (const key of ["c", "n"]) {
+      const check = key === "c" ? pressC : pressN;
+      expect(check({ key, metaKey: true })).toBe(false);
+      expect(check({ key, ctrlKey: true })).toBe(false);
+      expect(check({ key, altKey: true })).toBe(false);
+      expect(check({ key, repeat: true })).toBe(false);
+      expect(check({ key: "x" })).toBe(false);
+    }
+    expect(pressC({ key: "n" })).toBe(false);
+    expect(pressN({ key: "c" })).toBe(false);
   });
 
-  it("is not a letter typed in a field or an editor", () => {
-    expect(press({ key: "c" }, mount("<input />"))).toBe(false);
-    expect(press({ key: "c" }, mount("<textarea></textarea>"))).toBe(false);
-    expect(
-      press({ key: "c" }, mount('<div contenteditable="true"><p>x</p></div>').firstElementChild!),
-    ).toBe(false);
+  it("are not a letter typed in a field or an editor", () => {
+    for (const key of ["c", "n"]) {
+      const check = key === "c" ? pressC : pressN;
+      expect(check({ key }, mount("<input />"))).toBe(false);
+      expect(check({ key }, mount("<textarea></textarea>"))).toBe(false);
+      expect(
+        check({ key }, mount('<div contenteditable="true"><p>x</p></div>').firstElementChild!),
+      ).toBe(false);
+    }
   });
 
-  it("is not a key pressed in a menu or while a dialog is open", () => {
-    expect(
-      press({ key: "c" }, mount('<div role="menu"><button>x</button></div>').firstElementChild!),
-    ).toBe(false);
-    mount('<div role="dialog"></div>');
-    expect(press({ key: "c" })).toBe(false);
-    mount('<div role="alertdialog"></div>');
-    expect(press({ key: "c" })).toBe(false);
+  it("are not a key pressed in a menu or while a dialog is open", () => {
+    for (const key of ["c", "n"]) {
+      const check = key === "c" ? pressC : pressN;
+      expect(
+        check({ key }, mount('<div role="menu"><button>x</button></div>').firstElementChild!),
+      ).toBe(false);
+      mount('<div role="dialog"></div>');
+      expect(check({ key })).toBe(false);
+      mount('<div role="alertdialog"></div>');
+      expect(check({ key })).toBe(false);
+    }
     document.body.innerHTML = "";
   });
 });

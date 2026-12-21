@@ -12,6 +12,7 @@ import {
   RumikSidebarSwitcher,
   areaOfWebPath,
   buildAreaPanel,
+  resolveNewIssueTarget,
   type AreaId,
   type AreaResolver,
   type PanelResolver,
@@ -244,6 +245,20 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
   });
 
   const teamKeyOf = (teamId: string) => memberTeams.find((team) => team.id === teamId)?.key ?? "";
+  // `C` creates an issue in the team on screen or the member's only team; with several teams and
+  // none on screen (or no team at all) the rail's New menu is the team picker.
+  const createIssue = useCallback(() => {
+    const target = resolveNewIssueTarget(
+      memberTeams.map((team) => ({ id: team.id, label: team.name })),
+      teamIdOnScreen ?? null,
+    );
+    if (target.kind === "team") {
+      const team = memberTeams.find((entry) => entry.id === target.teamId);
+      if (team !== undefined) openNewIssue(team.key);
+      return;
+    }
+    setNewMenuOpen(true);
+  }, [memberTeams, teamIdOnScreen, openNewIssue]);
   // A pin may name a team the member only reads (an owner or admin who is not a member), so it
   // resolves against every team row the replica holds, not only the member's teams.
   const pinTeamKeyOf = (teamId: string): string | undefined => {
@@ -537,6 +552,7 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
         workspaceId={workspaceId}
         open={menuOpen}
         onOpenChange={setMenuOpen}
+        onCreateIssue={createIssue}
         onNewMenu={() => setNewMenuOpen(true)}
       />
     </NotesPanelHostContext.Provider>

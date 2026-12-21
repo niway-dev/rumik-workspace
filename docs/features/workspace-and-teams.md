@@ -1,7 +1,7 @@
 ---
 title: Workspaces, members and teams
 description: Workspace roles, member status and team membership, and who sees what
-lastVerified: 2026-12-20
+lastVerified: 2026-12-21
 paths:
   - packages/convex-api/convex/model
   - packages/convex-api/convex/workspaces.ts
@@ -83,7 +83,7 @@ The progress is `memberPrefs.gettingStarted` (`@rumik/domain/onboarding` holds t
 
 ## Home (`/w/$slug`)
 
-The workspace Home is a "my work" screen, read entirely from the local replica (`useHome` in `packages/sync-react/src/home.ts`); it adds no Convex query and no server index. The rail's Home panel holds Today, Assigned to me and Created by me with counts (`useHomePanel`), then the member's pins; the body follows the panel. Top to bottom: a greeting with a one-line summary, the quick actions (Search `⌘K` only: creating is the rail's New menu, shown in the empty state's hint), then two columns.
+The workspace Home is a "my work" screen, read entirely from the local replica (`useHome` in `packages/sync-react/src/home.ts`); it adds no Convex query and no server index. The rail's Home panel holds Today, Assigned to me and Created by me with counts (`useHomePanel`), then the member's pins; the body follows the panel. Top to bottom: a greeting with a one-line summary, the quick actions (Search `⌘K` only; the empty state's hint shows `C` creating an issue directly), then two columns.
 
 - **The issue list:** by default "My issues in current sprints" (the viewer's open issues in a running sprint of their team's time zone). `?filter=assigned` (web) or the `filter` field of the desktop `home` location lists "Assigned to me", and `created` lists "Created by me"; an unknown value is the default list. Issues are grouped by status and a row opens the peek (on the web the team's issues screen with the peek open; on the desktop the team's tab). A link goes to My day.
 - **Private:** the viewer's 5 newest private drafts (docs in the `user:` scope), plus the 5 newest notes on web and desktop. A link goes to Docs.
