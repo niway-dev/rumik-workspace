@@ -14,6 +14,7 @@ import {
   firstNameSuffix,
   greetingPeriod,
   longDateLabel,
+  shortcutKeys,
   type HomeCopy,
   type HomeLinks,
   type HomeListFilter,
@@ -27,8 +28,6 @@ const GREETING_KEY = {
   afternoon: "greetingAfternoon",
   evening: "greetingEvening",
 } as const;
-
-const MOD_KEY = () => (isMac() ? "⌘" : "Ctrl");
 
 /** The private block lists this many notes after the drafts. */
 const HOME_NOTES = 5;
@@ -173,6 +172,7 @@ export function DesktopHomeScreen({
     actions.openTeam(item.teamId, item.issueId);
   };
 
+  const os = isMac() ? "mac" : "other";
   const list: HomeListFilter = filter ?? "sprints";
   const issues = {
     sprints: [ready?.inSprints ?? [], ready?.inSprintsCount ?? 0],
@@ -206,7 +206,10 @@ export function DesktopHomeScreen({
       onOpenNotification={openNotification}
       sprints={ready?.sprintCards ?? []}
       copy={copy}
-      keys={{ createIssue: ["C"], search: [MOD_KEY(), "K"] }}
+      keys={{
+        createIssue: shortcutKeys("createIssue", "desktop", os) ?? [],
+        search: shortcutKeys("commandMenu", "desktop", os) ?? [],
+      }}
       // The desktop never follows an agent-supplied URL in the webview: it shows the text.
       runUrlMode="text"
       links={links}

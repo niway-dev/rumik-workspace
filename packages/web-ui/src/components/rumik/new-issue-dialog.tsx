@@ -3,6 +3,8 @@ import { radii } from "@rumik/tokens/radii.stylex";
 import { ChevronRight, Ellipsis, Maximize2, Minimize2, X } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
+import { matchesShortcut } from "../../lib/shortcuts/matcher";
+import { currentOs } from "../../lib/shortcuts/registry";
 import { Button } from "../ui/button";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "../ui/dialog";
 import {
@@ -406,9 +408,12 @@ function NewIssueContent({
   // view can take the event, and ends there so the editor never adds a line break for it.
   const onKeyDownCapture = (event: KeyboardEvent<HTMLElement>) => {
     if (
-      event.key === "Enter" &&
-      (event.metaKey || event.ctrlKey) &&
-      !event.nativeEvent.isComposing
+      !event.nativeEvent.isComposing &&
+      matchesShortcut("submit", event.nativeEvent, {
+        app: "web",
+        os: currentOs(),
+        anyMod: true,
+      })
     ) {
       event.preventDefault();
       event.stopPropagation();

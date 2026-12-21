@@ -2,7 +2,7 @@ export * from "./registry";
 export {
   SEQUENCE_TIMEOUT_MS,
   createShortcutMatcher,
-  matchesKeyBinding,
+  type ShortcutEvent,
   type ShortcutMatcher,
   type ShortcutMatcherOptions,
 } from "./matcher";
@@ -14,13 +14,3 @@ export {
   isTypingTarget,
   type GuardOptions,
 } from "./guard";
-export type { ShortcutConflict } from "./conflicts";
-export type {
-  Binding,
-  BindingRow,
-  KeyBinding,
-  SequenceBinding,
-  ShortcutApp,
-  ShortcutDefinition,
-  ShortcutOs,
-} from "./types";

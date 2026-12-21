@@ -6,6 +6,9 @@ export default defineConfig({
     // What each role can do (the capability table), consumed as `@rumik/domain/access`.
     access: "src/access/index.ts",
     constants: "src/constants/index.ts",
+    // Every keyboard shortcut (catalog, conflict checker, formatter, pure matcher), consumed as
+    // `@rumik/domain/shortcuts`.
+    shortcuts: "src/shortcuts/index.ts",
     types: "src/types/index.ts",
     schemas: "src/schemas/index.ts",
     repositories: "src/repositories/index.ts",
