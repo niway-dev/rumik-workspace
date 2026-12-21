@@ -494,6 +494,66 @@ describe("OnboardingFlow", () => {
     expect(within(preview).getByText("unchanged")).toBeInTheDocument();
   });
 
+  describe("GitHub Step 9", () => {
+    const workspace = {
+      workspaceId: "ws1",
+      name: "Cristian Tech",
+      slug: "cristian-tech",
+      issuePrefix: "CT",
+      timezone: "America/Lima",
+      branchNameTemplate: "",
+      me: { memberId: "m1", role: "owner", accessVersion: 1, displayName: "Cristian" },
+    };
+
+    async function renderGithubStep(setup: Record<string, unknown>) {
+      queries["workspaces:listMyWorkspaces"] = [
+        { workspaceId: "ws1", name: "Cristian Tech", slug: "cristian-tech", role: "owner" },
+      ];
+      queries["workspaces:getWorkspace"] = workspace;
+      queries["teams:listTeams"] = TEAMS;
+      queries["github:getSetupStatus"] = setup;
+      render(<OnboardingFlow sessionName="Cristian" workspaceSlug="cristian-tech" step="github" />);
+      expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent(
+        STEP_COPY.github.title,
+      );
+    }
+
+    it("keeps the primary Connect CTA when the App is configured", async () => {
+      await renderGithubStep({ configured: true, manifestSetupAllowed: false });
+
+      const connect = screen.getByRole("link", { name: /Connect the GitHub App/ });
+      expect(connect).toHaveAttribute(
+        "href",
+        `${window.location.origin}/w/cristian-tech/settings/integrations`,
+      );
+      expect(screen.queryByText(/not set up on this deployment/)).toBeNull();
+      expect(screen.getByLabelText("Branch name template")).toBeInTheDocument();
+    });
+
+    it("keeps the primary Connect CTA when this member may run the Manifest Flow", async () => {
+      await renderGithubStep({ configured: false, manifestSetupAllowed: true });
+
+      expect(screen.getByRole("link", { name: /Connect the GitHub App/ })).toHaveAttribute(
+        "href",
+        `${window.location.origin}/w/cristian-tech/settings/integrations`,
+      );
+      expect(screen.queryByText(/not set up on this deployment/)).toBeNull();
+    });
+
+    it("demotes the link and says so when the deployment has no GitHub App", async () => {
+      await renderGithubStep({ configured: false, manifestSetupAllowed: false });
+
+      expect(screen.queryByRole("link", { name: /Connect the GitHub App/ })).toBeNull();
+      expect(
+        screen.getByText(/GitHub App is not set up on this deployment yet/),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("link", { name: /View setup instructions in Settings → Integrations/ }),
+      ).toHaveAttribute("href", `${window.location.origin}/w/cristian-tech/settings/integrations`);
+      expect(screen.getByLabelText("Branch name template")).toBeInTheDocument();
+    });
+  });
+
   it("says so when signing out fails", async () => {
     const user = userEvent.setup();
     const onSignOut = vi.fn().mockRejectedValue(new Error("offline"));

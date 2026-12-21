@@ -55,6 +55,10 @@ export function OnboardingFlow({
     api.teams.listTeams,
     resumeId !== undefined ? { workspaceId: resumeId } : "skip",
   );
+  const githubSetup = useQuery(
+    api.github.getSetupStatus,
+    resumeStep === "github" && resumeId !== undefined ? { workspaceId: resumeId } : "skip",
+  );
 
   return (
     <OnboardingFlowView
@@ -70,6 +74,7 @@ export function OnboardingFlow({
       inviteOrigin={origin}
       resumeWorkspace={resumed}
       teams={teams}
+      githubSetup={githubSetup}
       actions={{ createWorkspace, createTeam, createInvitation, updateGettingStarted: updatePrefs }}
       onNotify={(message) => toast.error(message)}
       describeError={(error) => {

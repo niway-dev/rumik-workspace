@@ -291,13 +291,27 @@ const styles = stylex.create({
   linkButton: { alignSelf: "flex-start", textDecorationLine: "none" },
   copyField: { alignItems: "center", display: "flex", flexWrap: "wrap", gap: "8px" },
   copyUrl: { flexGrow: 1, minWidth: "min(220px, 100%)", overflowWrap: "anywhere" },
+  wrapButton: {
+    height: "auto",
+    lineHeight: 1.4,
+    maxWidth: "100%",
+    minHeight: "32px",
+    paddingBlock: "6px",
+    textAlign: "left",
+    whiteSpace: "normal",
+  },
 });
+
+/** What the GitHub step needs from `github:getSetupStatus`. */
+export type OnboardingGithubSetup = { configured: boolean; manifestSetupAllowed: boolean };
 
 export type StepFormProps = {
   step: StepId;
   draft: FlowDraft;
   set: (patch: Partial<FlowDraft>) => void;
   created: CreatedWorkspace | null;
+  /** `undefined` while loading, skipped or failed. */
+  githubSetup?: OnboardingGithubSetup;
   issue: FieldIssue | null;
   deviceZone: string;
   /** The host the workspace URL starts with, like `app.rumik.dev`. */
@@ -990,34 +1004,63 @@ function DocsForm({ app }: StepFormProps) {
   );
 }
 
-function GithubForm({ draft, created, app, webUrl }: StepFormProps) {
+function GithubForm({ draft, created, githubSetup, app, webUrl }: StepFormProps) {
   const slug = created?.slug ?? draft.slug;
   const prefix = draft.issuePrefix || "RMK";
   const team = firstTeamName(draft, created);
   const integrationsUrl = `${webUrl}/w/${slug}/settings/integrations`;
+  const unavailable =
+    githubSetup !== undefined && !githubSetup.configured && !githubSetup.manifestSetupAllowed;
   return (
     <>
+      {unavailable && (
+        <div {...stylex.props(ui.note)}>
+          <Icon d={ICONS.pr} size={15} />
+          <span>
+            The GitHub App is not set up on this deployment yet — you can skip for now and still
+            copy branch names from every issue.
+          </span>
+        </div>
+      )}
       {app === "desktop" ? (
-        webUrl === "" ? null : (
-          <CopyField url={integrationsUrl} label="Copy Integrations link" />
-        )
-      ) : (
+        <>
+          {webUrl !== "" && <CopyField url={integrationsUrl} label="Copy Integrations link" />}
+          <span {...stylex.props(ui.help)}>
+            {webUrl === ""
+              ? "The server's web app address is not configured on this server profile, so the GitHub App settings cannot be opened from here."
+              : unavailable
+                ? "Open this link in a browser to see the setup instructions."
+                : "Open this link in a browser to connect the GitHub App. The App only reads: Rumik never writes to your repositories."}
+          </span>
+        </>
+      ) : unavailable ? (
         <Button
-          style={styles.linkButton}
+          variant="outline"
+          style={[styles.linkButton, styles.wrapButton]}
           render={<a href={integrationsUrl} target="_blank" rel="noreferrer" />}
         >
           <Icon d={ICONS.pr} size={14} />
-          Connect the GitHub App
+          View setup instructions in Settings → Integrations
           <Icon d={ICONS.external} size={12} />
         </Button>
+      ) : githubSetup === undefined ? (
+        <span {...stylex.props(ui.help)}>Checking GitHub App availability…</span>
+      ) : (
+        <>
+          <Button
+            style={styles.linkButton}
+            render={<a href={integrationsUrl} target="_blank" rel="noreferrer" />}
+          >
+            <Icon d={ICONS.pr} size={14} />
+            Connect the GitHub App
+            <Icon d={ICONS.external} size={12} />
+          </Button>
+          <span {...stylex.props(ui.help)}>
+            Opens Settings → Integrations in a new tab. The App only reads: Rumik never writes to
+            your repositories.
+          </span>
+        </>
       )}
-      <span {...stylex.props(ui.help)}>
-        {app === "desktop"
-          ? webUrl === ""
-            ? "The server's web app address is not configured on this server profile, so the GitHub App settings cannot be opened from here."
-            : "Open this link in a browser to connect the GitHub App. The App only reads: Rumik never writes to your repositories."
-          : "Opens Settings → Integrations in a new tab. The App only reads: Rumik never writes to your repositories."}
-      </span>
       <TextField
         id="ob-branch"
         label="Branch name template"
