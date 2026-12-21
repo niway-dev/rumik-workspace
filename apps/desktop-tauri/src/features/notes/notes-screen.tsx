@@ -49,6 +49,7 @@ import { NoteAudio } from "./note-audio";
 import { NoteAiPanel, type NoteAiTeam } from "./ai/note-ai-panel";
 import { createDocFromNote } from "./ai/spawn-doc";
 import { createNoteAndDictate } from "./dictation/create-and-dictate";
+import { useRecordAction } from "./dictation/use-record-action";
 import { editorSink } from "./dictation/editor-sink";
 import { useDictation } from "./dictation/dictation-provider";
 import { useNoteServer } from "./use-note-server";
@@ -290,6 +291,13 @@ export function DesktopNotesScreen({
   );
   useCommandHandler("new-note", () => void create());
   useCommandHandler("record-note", () => void create(true));
+  // The empty canvas's Record a meeting goes through the same guarded path as the New menu: it
+  // stops a running session, ignores a press while one opens or finishes, and with dictation off
+  // opens a plain note and says so instead of asking the Rust side to start.
+  const recordFromCanvas = useRecordAction({
+    openNewNote: () => void create(),
+    recordNewNote: () => void create(true),
+  });
 
   const shown = useMemo(() => {
     if (notes === undefined) return undefined;
@@ -384,7 +392,7 @@ export function DesktopNotesScreen({
                   {t("newNote")}
                   <Keys keys={newNoteKeys} />
                 </Button>
-                <Button type="button" size="sm" variant="outline" onClick={() => void create(true)}>
+                <Button type="button" size="sm" variant="outline" onClick={recordFromCanvas}>
                   {t("recordMeeting")}
                 </Button>
               </div>

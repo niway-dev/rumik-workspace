@@ -1,8 +1,9 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { getFunctionName } from "convex/server";
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@rumik/convex-api/convex/_generated/api";
+import { commands, type DictationSettings } from "@/bindings";
 import { ROWS, chooseNew, renderShell, row, seedStore } from "./harness";
 
 vi.mock("@/features/settings/settings-page", () => ({
@@ -19,8 +20,20 @@ beforeAll(() => {
 beforeEach(() => {
   localStorage.clear();
 });
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 const USER_SCOPE = "user:m1";
+const dictationSettings = (over: Partial<DictationSettings>): DictationSettings => ({
+  enabled: false,
+  modelId: "base",
+  saveAudio: false,
+  retention: "30d",
+  meetingEnabled: false,
+  meetingConsentAccepted: false,
+  ...over,
+});
 const para = (text: string) => ({ type: "paragraph", content: [{ type: "text", text }] });
 const doc = (...texts: string[]) => ({ type: "doc", content: texts.map(para) });
 
@@ -168,8 +181,12 @@ describe("Notes on the desktop (Layer 1)", () => {
     expect(await screen.findByRole("textbox", { name: "Note title" })).toBeVisible();
   });
 
-  it("creates a note from the empty canvas Record a meeting CTA", async () => {
+  it("with dictation off, the empty canvas Record a meeting opens a plain note and says dictation is off", async () => {
     const user = userEvent.setup();
+    const start = vi.spyOn(commands, "dictationStart");
+    vi.spyOn(commands, "dictationGetSettings").mockResolvedValue(
+      dictationSettings({ enabled: false }),
+    );
     const view = await renderShell({ store: await seedNotes(), live });
     await openNotes(user);
     const main = await screen.findByRole("main");
@@ -181,6 +198,33 @@ describe("Notes on the desktop (Layer 1)", () => {
       ),
     );
     expect(await screen.findByRole("textbox", { name: "Note title" })).toBeVisible();
+    expect(await screen.findByText("Dictation is off. Turn it on in Settings.")).toBeVisible();
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it("with dictation on, the empty canvas Record a meeting creates a note and asks dictation to start in it", async () => {
+    const user = userEvent.setup();
+    const start = vi.spyOn(commands, "dictationStart").mockResolvedValue(null);
+    vi.spyOn(commands, "dictationGetSettings").mockResolvedValue(
+      dictationSettings({ enabled: true }),
+    );
+    const view = await renderShell({ store: await seedNotes(), live });
+    await openNotes(user);
+    const main = await screen.findByRole("main");
+
+    await user.click(within(main).getByRole("button", { name: "Record a meeting" }));
+    await waitFor(() =>
+      expect(view.engine.write).toHaveBeenCalledWith(
+        expect.objectContaining({ fn: "notes:createNote" }),
+      ),
+    );
+    // The test replica has no profile key, so the controller refuses before the Rust call: that
+    // error shows the record path ran (dictation was asked to start into the new note).
+    expect(
+      await screen.findByText(/Dictation could not run: The workspace is not open yet/),
+    ).toBeVisible();
+    expect(start).not.toHaveBeenCalled();
+    expect(screen.queryByText("Dictation is off. Turn it on in Settings.")).not.toBeInTheDocument();
   });
 
   it("saves typed text over the revision when online, on blur", async () => {

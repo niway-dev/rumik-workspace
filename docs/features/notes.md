@@ -65,9 +65,11 @@ are described below.
   an over-limit error, offline draft reconciliation notices, and the orphaned-drafts notice with
   Export and Discard. The desktop screen adds an always-visible **New note** button (with its keycap)
   in the panel above search, an empty canvas with **New note** and **Record a meeting** actions, and
-  dictation, meeting controls, saved audio and AI tools. **Record a meeting** uses the same record
-  path as the New menu (`create(true)`: creates a note and starts dictation where enabled; meeting
-  capture itself stays on the note's **Start meeting** control). Web Home lists the 5 newest notes
+  dictation, meeting controls, saved audio and AI tools. **Record a meeting** goes through the same
+  guarded record action as the New menu (`useRecordAction`: a press while listening stops, one while
+  starting or draining is ignored, and with dictation off it opens a plain note and shows the off
+  notice; otherwise it creates a note and starts dictation into it; meeting capture itself stays on
+  the note's **Start meeting** control). Web Home lists the 5 newest notes
   in Private and mounts the Quick Note card, which creates a note and opens it.
 
 ## Shortcuts and the Quick Note entry
