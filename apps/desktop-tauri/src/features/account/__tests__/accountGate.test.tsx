@@ -212,19 +212,20 @@ describe("account gate routes each state", () => {
     });
   });
 
-  it("tells a member without a workspace to create one on the web", async () => {
+  it("opens the onboarding flow when a signed-in account has no workspace", async () => {
     setup({
       convex: createFakeConvex({ workspaces: [], currentUser: { _id: USER_DOC_ID } }),
     });
-    expect(await screen.findByText(/not in a workspace yet/i)).toBeInTheDocument();
-    expect(screen.getByText("https://web.example")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Welcome to Rumik" })).toBeInTheDocument();
+    expect(screen.queryByText(/create one on the web/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/Set up your workspace/)).toBeInTheDocument();
   });
 
-  it("shows who is signed in, with Sign out, when the account has no workspace", async () => {
+  it("shows who is signed in, with Sign out, on onboarding with no workspace", async () => {
     const { auth } = setup({
       convex: createFakeConvex({ workspaces: [], currentUser: { _id: USER_DOC_ID } }),
     });
-    expect(await screen.findByText(/not in a workspace yet/i)).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Welcome to Rumik" })).toBeInTheDocument();
     expect(screen.getByText("a@x.io")).toBeInTheDocument();
 
     await userEvent.setup().click(screen.getByRole("button", { name: "Sign out" }));
@@ -836,6 +837,147 @@ describe("account gate forgets the profile on sign-out", () => {
     expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
     finish();
     await waitFor(() => expect(localStorage.getItem("rumik.lastProfile")).toBeNull());
+  });
+});
+
+describe("desktop onboarding for a signed-in account", () => {
+  it("creates a workspace, its team, an invitation and Getting started, then opens it", async () => {
+    const user = userEvent.setup();
+    const convex = createFakeConvex({
+      workspaces: [],
+      currentUser: { _id: USER_DOC_ID, name: "Cristian" },
+    });
+    convex.state.results.set("workspaces:getWorkspace", {
+      workspaceId: "ws-new",
+      name: "Cristian Tech",
+      slug: "cristian-tech",
+      issuePrefix: "CT",
+      timezone: "America/Lima",
+      branchNameTemplate: "",
+      me: { memberId: "m1", role: "owner", accessVersion: 1, displayName: "Cristian" },
+    });
+    convex.state.results.set("teams:listTeams", [
+      {
+        teamId: "t1",
+        name: "Core",
+        key: "CORE",
+        defaultStatusId: "s",
+        isMember: true,
+        myRole: "lead",
+      },
+      {
+        teamId: "t2",
+        name: "Design",
+        key: "DSN",
+        defaultStatusId: "s",
+        isMember: true,
+        myRole: "lead",
+      },
+    ]);
+    const createWorkspace = vi.fn(async (args: { slug: string }) => ({
+      workspaceId: "ws-new",
+      slug: args.slug,
+    }));
+    const createTeam = vi.fn(async () => ({ teamId: "t2" }));
+    const createInvitation = vi.fn(async () => ({ invitationId: "i1", token: "tok" }));
+    const updatePrefs = vi.fn(async () => null);
+    convex.state.mutations.set("workspaces:createWorkspace", createWorkspace);
+    convex.state.mutations.set("teams:createTeam", createTeam);
+    convex.state.mutations.set("invitations:createInvitation", createInvitation);
+    convex.state.mutations.set("memberPrefs:updateMemberPrefs", updatePrefs);
+
+    const { openStore } = setup({ convex });
+    expect(await screen.findByRole("heading", { name: "Welcome to Rumik" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Your name")).toHaveValue("Cristian");
+
+    await user.click(screen.getByRole("button", { name: /^Get started/ }));
+    await user.type(screen.getByLabelText("Workspace name"), "Cristian Tech");
+    expect(screen.getByLabelText("URL")).toHaveValue("cristian-tech");
+    expect(screen.getByLabelText("Issue prefix")).toHaveValue("CT");
+    await user.click(screen.getByRole("button", { name: /^Continue/ }));
+
+    expect(screen.getByLabelText("First team name")).toHaveValue("Core");
+    await user.click(screen.getByRole("button", { name: /^Design/ }));
+    await user.click(screen.getByRole("button", { name: /^Create workspace/ }));
+
+    expect(await screen.findByRole("heading", { name: "Invite your people" })).toBeInTheDocument();
+    await waitFor(() => expect(createWorkspace).toHaveBeenCalledTimes(1));
+    expect(createWorkspace).toHaveBeenCalledWith({
+      name: "Cristian Tech",
+      slug: "cristian-tech",
+      issuePrefix: "CT",
+      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      displayName: "Cristian",
+      firstTeam: { name: "Core", key: "CORE" },
+    });
+    expect(createTeam).toHaveBeenCalledWith({
+      workspaceId: "ws-new",
+      name: "Design",
+      key: "DSN",
+    });
+    expect(updatePrefs).toHaveBeenCalledWith(
+      expect.objectContaining({
+        workspaceId: "ws-new",
+        gettingStarted: { done: ["workspace", "teams"] },
+      }),
+    );
+
+    await user.type(screen.getByLabelText("Email 1"), "ana@example.com");
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /Create invitation link/i })).toBeEnabled(),
+    );
+    await user.click(screen.getByRole("button", { name: /^Create link/ }));
+    await waitFor(() =>
+      expect(createInvitation).toHaveBeenCalledWith({
+        workspaceId: "ws-new",
+        email: "ana@example.com",
+        role: "member",
+        teamIds: ["t1"],
+      }),
+    );
+    expect(
+      await screen.findByRole("button", { name: "Copy the link for ana@example.com" }),
+    ).toBeInTheDocument();
+    expect(updatePrefs).toHaveBeenCalledWith(
+      expect.objectContaining({
+        workspaceId: "ws-new",
+        gettingStarted: { done: ["invite"] },
+      }),
+    );
+
+    await user.click(screen.getByRole("button", { name: /Done.*Open your workspace|Done/ }));
+    expect(
+      await screen.findByRole("heading", { name: "Cristian Tech is ready" }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^Open Cristian Tech/ }));
+
+    expect(await screen.findByText("workspace area")).toBeInTheDocument();
+    expect(openStore).toHaveBeenCalledWith({
+      deploymentUrl: "https://placeholder.convex.cloud",
+      userId: USER_DOC_ID,
+      workspaceId: "ws-new",
+    });
+    expect(JSON.parse(localStorage.getItem("rumik.lastProfile") ?? "null")).toEqual({
+      userId: USER_DOC_ID,
+      workspaceId: "ws-new",
+    });
+    expect(localStorage.getItem("rumik.lastWorkspace")).toBe("ws-new");
+  });
+
+  it("offers Create workspace from the picker and returns to the existing workspaces", async () => {
+    const user = userEvent.setup();
+    setup({
+      convex: createFakeConvex({
+        workspaces: [WORKSPACE_A, WORKSPACE_B],
+        currentUser: { _id: USER_DOC_ID, name: "Cristian" },
+      }),
+    });
+    expect(await screen.findByRole("heading", { name: "Choose a workspace" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Create workspace" }));
+    expect(await screen.findByRole("heading", { name: "Welcome to Rumik" })).toBeInTheDocument();
+    expect(screen.getByText(/Set up another workspace/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Back to your workspaces" }));
+    expect(await screen.findByRole("heading", { name: "Choose a workspace" })).toBeInTheDocument();
   });
 });
 

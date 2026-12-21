@@ -78,6 +78,7 @@ function AppBody({
         <AccountGate
           serverProfileId={serverProfile.id}
           deploymentUrl={serverProfile.convexUrl}
+          siteUrl={serverProfile.convexSiteUrl}
           authClient={authClient}
           convexClient={convexClient}
           sessionStore={sessionStore}

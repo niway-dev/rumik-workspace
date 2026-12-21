@@ -581,3 +581,93 @@ export type {
   MembersSettingsMember,
   MembersSettingsProps,
 } from "./components/rumik/directory/members-settings";
+
+// The first-run onboarding flow, shared by web and desktop (presentational; apps wire Convex/router).
+export {
+  initialsFromName,
+  isIssuePrefix,
+  isSlug,
+  isUppercaseKey,
+  keyFromName,
+  listTimeZoneGroups,
+  listTimeZones,
+  matchesTimeZoneGroup,
+  prefixFromName,
+  sanitizeKey,
+  slugFromName,
+  timeZoneGroupDisplay,
+} from "./components/rumik/onboarding/derive";
+export type { TimeZoneGroup } from "./components/rumik/onboarding/derive";
+export {
+  AGENT_SCOPES,
+  canSkip,
+  countSkipped,
+  CREATE_STEP,
+  DONE_COPY,
+  linearImportCommand,
+  needsWorkspace,
+  ONBOARDING_SHORTCUTS,
+  onboardingShortcuts,
+  placedLabel,
+  primaryLabel,
+  progressText,
+  resumedRecords,
+  ROLE_OPTIONS,
+  roleLabel,
+  shortcutOf,
+  SKIP_ITEM,
+  statusOf,
+  STEP_COPY,
+  STEP_IDS,
+  stepIndex,
+  stepLabel,
+  STEPS_BEFORE_CREATE,
+  STONE_STEP_IDS,
+  stoneStates,
+  summaryNote,
+  TEAM_SUGGESTIONS,
+} from "./components/rumik/onboarding/flow-model";
+export type {
+  OnboardingShortcut,
+  OnboardingShortcutId,
+  StepId,
+  StepRecord,
+  StepRecords,
+} from "./components/rumik/onboarding/flow-model";
+export {
+  duplicateInviteIds,
+  hasEmail,
+  markOf,
+  rowId,
+} from "./components/rumik/onboarding/flow-state";
+export type {
+  CreatedWorkspace,
+  DraftStage,
+  FieldIssue,
+  FlowDraft,
+  InviteRow,
+  TeamRow,
+} from "./components/rumik/onboarding/flow-state";
+export { FlowMobileHeader, FlowRail } from "./components/rumik/onboarding/flow-rail";
+export type { FlowRailProps } from "./components/rumik/onboarding/flow-rail";
+export {
+  CommandBox,
+  connectCliCommands,
+  connectMcpCommand,
+  connectMcpJson,
+  KEY_PLACEHOLDER,
+} from "./components/rumik/onboarding/commands";
+export { TimeZoneField } from "./components/rumik/onboarding/time-zone-field";
+export type { TimeZoneFieldProps } from "./components/rumik/onboarding/time-zone-field";
+export { CopyButton, KeysPractice, StepForm } from "./components/rumik/onboarding/step-forms";
+export type { StepFormProps } from "./components/rumik/onboarding/step-forms";
+export { StepPreview } from "./components/rumik/onboarding/step-previews";
+export type { StepPreviewProps } from "./components/rumik/onboarding/step-previews";
+export { OnboardingFlowView } from "./components/rumik/onboarding/onboarding-flow-view";
+export type {
+  OnboardingActions,
+  OnboardingErrorInfo,
+  OnboardingFlowViewProps,
+  OnboardingTeam,
+  OnboardingWorkspace,
+} from "./components/rumik/onboarding/onboarding-flow-view";

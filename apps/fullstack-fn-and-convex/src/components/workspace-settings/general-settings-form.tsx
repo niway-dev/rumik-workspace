@@ -13,7 +13,7 @@ import { Button, Field, FieldError, FieldLabel, Input } from "@rumik/web-ui";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 
 import { controlStyles } from "@/components/auth-shell";
-import { TimeZoneField } from "@/components/onboarding/time-zone-field";
+import { TimeZoneField } from "@rumik/web-ui";
 import { Actions, List, Mono, Muted, Row, Section } from "@/components/page";
 import { errorData, errorMessage } from "@/lib/convex-errors";
 

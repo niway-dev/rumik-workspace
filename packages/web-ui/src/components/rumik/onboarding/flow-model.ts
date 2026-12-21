@@ -1,10 +1,13 @@
 import type { ChecklistItemId, MemberRole } from "@rumik/domain/onboarding";
+
+import type { AppId } from "../../../lib/navigation/areas";
 import {
   lessonLabel,
+  shortcutById,
   shortcutKeys,
   type ShortcutId as RegistryShortcutId,
-  type StoneState,
-} from "@rumik/web-ui";
+} from "../../../lib/shortcuts";
+import type { StoneState } from "../stone-progress";
 
 /*
  * The first-run flow as data: its eleven steps, their copy, and the rules that turn a member's
@@ -222,38 +225,65 @@ export function roleLabel(role: MemberRole | null): string {
   return ROLE_OPTIONS.find((option) => option.id === role)?.label ?? "Member";
 }
 
-/**
- * The four shortcuts the Keyboard step teaches, with the keys that count as pressing them. The
- * wording and the keys of all four come from the shortcut registry (the lesson shows the macOS
- * keys, since either Cmd or Ctrl counts). `G I` is the Issues area chord.
- */
-export const SHORTCUTS = [
-  { id: "create", keys: lessonKeys("create-issue"), label: lessonLabel("create-issue") },
-  { id: "command", keys: lessonKeys("command-menu"), label: lessonLabel("command-menu") },
-  { id: "search", keys: lessonKeys("search-issues"), label: lessonLabel("search-issues") },
-  { id: "issues", keys: lessonKeys("go-issues"), label: lessonLabel("go-issues") },
-] as const;
+export type OnboardingShortcutId = "create" | "command" | "search" | "issues" | "home";
 
-function lessonKeys(id: RegistryShortcutId): string[] {
-  return shortcutKeys(id, "web", "mac") ?? [];
+export type OnboardingShortcut = {
+  id: OnboardingShortcutId;
+  /** The registry wording; the lesson shows the macOS keys, since either Cmd or Ctrl counts. */
+  label: string;
+  keys: string[];
+};
+
+type ShortcutDef = { registryId: RegistryShortcutId; label: string };
+
+const SHORTCUT_DEFS: Record<OnboardingShortcutId, ShortcutDef> = {
+  create: { registryId: "create-issue", label: lessonLabel("create-issue") },
+  command: { registryId: "command-menu", label: lessonLabel("command-menu") },
+  search: { registryId: "search-issues", label: lessonLabel("search-issues") },
+  issues: { registryId: "go-issues", label: lessonLabel("go-issues") },
+  home: { registryId: "go-home", label: shortcutById("go-home").label },
+};
+
+const LESSON_ORDER: Record<AppId, readonly OnboardingShortcutId[]> = {
+  web: ["create", "command", "search", "issues"],
+  desktop: ["create", "command", "home", "issues"],
+};
+
+/** The four shortcuts the Keyboard step teaches on one app, read from the shortcut registry. */
+export function onboardingShortcuts(
+  app: AppId = "web",
+  os: "mac" | "other" = "mac",
+): readonly OnboardingShortcut[] {
+  return LESSON_ORDER[app].map((id) => {
+    const def = SHORTCUT_DEFS[id];
+    return {
+      id,
+      label: def.label,
+      keys: shortcutKeys(def.registryId, app, os) ?? [],
+    };
+  });
 }
 
-export type ShortcutId = (typeof SHORTCUTS)[number]["id"];
+/** The web lesson, for callers that are web-only, such as Home's Getting started practice dialog. */
+export const ONBOARDING_SHORTCUTS: readonly OnboardingShortcut[] = onboardingShortcuts("web");
 
 /**
- * Which shortcut a key press completes. `G I` is a sequence, so the previous key is passed in.
- * Either Cmd or Ctrl counts as the command key on every platform.
+ * Which shortcut a key press completes. `G I` and `G H` are sequences, so the previous key is
+ * passed in. Either Cmd or Ctrl counts as the command key on every platform.
  */
 export function shortcutOf(
   event: { key: string; metaKey: boolean; ctrlKey: boolean },
   previousKey: string | null,
-): ShortcutId | null {
+  app: AppId = "web",
+): OnboardingShortcutId | null {
   const key = event.key.toLowerCase();
-  if ((event.metaKey || event.ctrlKey) && key === "k") return "command";
-  if (event.metaKey || event.ctrlKey) return null;
+  const mod = event.metaKey || event.ctrlKey;
+  if (mod && key === "k") return "command";
+  if (mod) return null;
   if (key === "c") return "create";
-  if (key === "/") return "search";
+  if (app === "web" && key === "/") return "search";
   if (key === "i" && previousKey === "g") return "issues";
+  if (app === "desktop" && key === "h" && previousKey === "g") return "home";
   return null;
 }
 

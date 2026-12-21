@@ -70,6 +70,8 @@ export function createFakeConvex(
     ]),
     /** Live `watchQuery` subscriptions by function name: the real `useQuery` unsubscribes on "skip". */
     active: new Map<string, number>(),
+    /** Named mutation handlers; an unregistered mutation resolves to `{}`. */
+    mutations: new Map<string, (args: never) => Promise<unknown> | unknown>(),
     /** What a sync query answers. The default fails fast: a pending call would hang the engine's `idle()`. */
     query: vi.fn(async (_name: string, _args: unknown): Promise<unknown> => {
       throw new ConvexError({ code: "INTERNAL", message: "no server in this test" });
@@ -78,7 +80,10 @@ export function createFakeConvex(
   const client = {
     connectionState: () => ({ isWebSocketConnected: state.online }) as never,
     query: ((ref: never, args: never) => state.query(getFunctionName(ref), args)) as never,
-    mutation: (async () => ({})) as never,
+    mutation: vi.fn(async (ref: never, args: never) => {
+      const handler = state.mutations.get(getFunctionName(ref));
+      return handler ? handler(args) : {};
+    }) as never,
     watchQuery: ((ref: never) => ({
       onUpdate: () => {
         const name = getFunctionName(ref);

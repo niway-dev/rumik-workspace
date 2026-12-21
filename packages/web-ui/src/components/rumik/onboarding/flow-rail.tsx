@@ -1,6 +1,7 @@
 import * as stylex from "@stylexjs/stylex";
-import { StoneProgress } from "@rumik/web-ui";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
+
+import { StoneProgress } from "../stone-progress";
 
 import {
   DONE_COPY,

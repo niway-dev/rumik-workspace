@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
+import { DEFAULT_SERVER_PROFILE_ID } from "@/lib/server-profile";
 import { Button } from "@/ui/button";
 import { Card } from "@/ui/card";
-import { DEFAULT_SERVER_PROFILE_ID } from "@/lib/server-profile";
 import { SignedInAs } from "./account-identity";
 import { CopyLink } from "./copy-link";
 import { readLastWorkspace, writeLastWorkspace } from "./account-storage";
@@ -15,6 +15,7 @@ export function WorkspacePicker({
   serverProfileId = DEFAULT_SERVER_PROFILE_ID,
   email = null,
   onSignOut,
+  onCreate,
   onSelect,
 }: {
   workspaces: WorkspaceOption[];
@@ -24,6 +25,8 @@ export function WorkspacePicker({
   email?: string | null;
   /** Ends the session; with it the empty state offers Sign out. */
   onSignOut?: () => void;
+  /** Starts the native onboarding flow to create another workspace. */
+  onCreate?: () => void;
   onSelect: (workspaceId: string) => void;
 }) {
   const choose = (workspaceId: string) => {
@@ -52,8 +55,14 @@ export function WorkspacePicker({
     return (
       <div className={styles.center}>
         <Card title="No workspace">
-          <p>You are not in a workspace yet. Create one on the web.</p>
-          {webUrl === "" ? null : <CopyLink url={webUrl} />}
+          <p>You are not in a workspace yet. Create your first workspace to get started.</p>
+          {onCreate === undefined ? (
+            webUrl === "" ? null : (
+              <CopyLink url={webUrl} />
+            )
+          ) : (
+            <Button onClick={onCreate}>Create workspace</Button>
+          )}
           {onSignOut === undefined ? null : <SignedInAs email={email} onSignOut={onSignOut} />}
         </Card>
       </div>
@@ -75,6 +84,11 @@ export function WorkspacePicker({
             </li>
           ))}
         </ul>
+        {onCreate === undefined ? null : (
+          <div className={styles.pickerActions}>
+            <Button onClick={onCreate}>Create workspace</Button>
+          </div>
+        )}
       </Card>
     </div>
   );

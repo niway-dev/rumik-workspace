@@ -14,7 +14,10 @@ import {
   GettingStartedCard,
   GettingStartedChip,
   GettingStartedHidden,
+  KeysPractice,
+  ONBOARDING_SHORTCUTS,
   type GettingStartedRow,
+  type OnboardingShortcutId,
 } from "@rumik/web-ui";
 import {
   CHECKLIST_ITEMS,
@@ -27,8 +30,6 @@ import {
 import { useGettingStarted } from "@rumik/sync-react";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { useWorkspaceAgents } from "@/components/directory/directory-support";
-import { SHORTCUTS, type ShortcutId } from "@/components/onboarding/flow-model";
-import { KeysPractice } from "@/components/onboarding/step-forms";
 
 /** The words of each item, in the prototype's voice. */
 export const CHECKLIST_COPY: Record<
@@ -242,14 +243,14 @@ function PracticeDialog({
   onLearned: () => Promise<void> | void;
   onClose: () => void;
 }) {
-  const [learned, setLearned] = useState<ShortcutId[]>(() =>
-    done ? SHORTCUTS.map((shortcut) => shortcut.id) : [],
+  const [learned, setLearned] = useState<OnboardingShortcutId[]>(() =>
+    done ? ONBOARDING_SHORTCUTS.map((shortcut) => shortcut.id) : [],
   );
-  const onShortcut = (id: ShortcutId) => {
+  const onShortcut = (id: OnboardingShortcutId) => {
     if (learned.includes(id)) return;
     const next = [...learned, id];
     setLearned(next);
-    if (next.length === SHORTCUTS.length && !done) void onLearned();
+    if (next.length === ONBOARDING_SHORTCUTS.length && !done) void onLearned();
   };
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
@@ -263,10 +264,10 @@ function PracticeDialog({
         <KeysPractice learned={learned} onShortcut={onShortcut} />
         <DialogFooter>
           <Button
-            variant={learned.length === SHORTCUTS.length ? "default" : "outline"}
+            variant={learned.length === ONBOARDING_SHORTCUTS.length ? "default" : "outline"}
             onClick={onClose}
           >
-            {learned.length === SHORTCUTS.length ? "Done" : "Later"}
+            {learned.length === ONBOARDING_SHORTCUTS.length ? "Done" : "Later"}
           </Button>
         </DialogFooter>
       </DialogContent>
