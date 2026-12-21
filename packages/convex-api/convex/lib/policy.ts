@@ -165,7 +165,9 @@ function allowOwnNoteWrite(a: Access, row: { workspaceId: string; scopeKey: stri
 /**
  * A `notifications` row of the calling member: their workspace, their own `user:` scope, themselves
  * as recipient and an issue team they can currently read. Removing a member from a team thus hides
- * the team's old notifications from every read (bootstrap and the member's devices). An agent is
+ * the team's old notifications from guarded `ctx.db` reads and `bootstrapScope`. The `syncPull`
+ * operation feed still delivers previously written operations of the recipient's `user:` scope;
+ * `useInbox` filters those rows out of the replica so they never show in the Inbox. An agent is
  * always denied, whatever its `personalScope`.
  */
 function isOwnNotificationRow(
