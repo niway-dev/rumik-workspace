@@ -17,6 +17,7 @@ import {
   DocsScreenLayout,
   type DocsExplorerSectionView,
   FilterMenu,
+  Input,
   IssueBoard,
   IssueCalendar,
   IssuePeek,
@@ -76,6 +77,11 @@ const harnessHint = stylex.create({
     opacity: 0.7,
   },
 }).hint;
+
+const harnessSearchStyles = stylex.create({
+  search: { alignItems: "center", display: "flex", flex: "0 1 180px", minWidth: 0, width: "180px" },
+  input: { minWidth: 0, width: "100%" },
+});
 
 const statusOf = (col: SampleIssue["col"]) => STATUSES.find((s) => s.name === col)!;
 
@@ -228,6 +234,13 @@ function Toolbar({
           <ScopeChip scope="team" teamLabel="Dev team" />
           <LayoutToggle value={layout} boardOffered onChange={noop} />
           <DisplayMenu groupBy="status" orderBy="manual" onChange={noop} />
+          <div {...stylex.props(harnessSearchStyles.search)}>
+            <Input
+              aria-label="Search issues"
+              placeholder="Search issues"
+              {...stylex.props(harnessSearchStyles.input)}
+            />
+          </div>
         </>
       }
     />
@@ -376,6 +389,27 @@ export function BoardScreen() {
             selectedId={PEEK_ID}
             onMove={noop}
             onOpen={noop}
+          />
+        </IssuesScreenLayout.Content>
+      </IssuesScreenLayout>
+      <DraftBarSample />
+    </Shell>
+  );
+}
+
+export function EmptyBoardScreen() {
+  return (
+    <Shell>
+      <IssuesScreenLayout>
+        <Header selected="all" />
+        <Toolbar filters={FILTER_GROUPS.map((g) => ({ ...g, selected: [] }))} layout="board" />
+        <IssuesScreenLayout.Content>
+          <IssueBoard
+            columns={STATUSES.map((status) => ({ status, items: [] }))}
+            ordering="manual"
+            onMove={noop}
+            onOpen={noop}
+            onAdd={noop}
           />
         </IssuesScreenLayout.Content>
       </IssuesScreenLayout>
