@@ -40,7 +40,10 @@ export type TabsAction =
   | { type: "go"; location: DesktopLocation; id: string }
   /** Move the active tab. A pinned tab never leaves its root: that opens (or focuses) another tab. */
   | { type: "navigate"; location: DesktopLocation; id: string }
-  /** Rewrite the active tab's current entry (a layout change), without a history entry. */
+  /**
+   * Rewrite the active tab's current entry without a history entry: a layout change, or turning a
+   * no-team Issues tab into a team's Issues. A pinned tab never leaves its root.
+   */
   | { type: "replace"; location: DesktopLocation }
   /** Mod-click, middle-click and the new-tab shortcut: always a new tab, never deduplicated. */
   | { type: "new-tab"; location: DesktopLocation; id: string; activate?: boolean }
@@ -238,8 +241,8 @@ export function tabsReducer(state: TabsState, action: TabsAction): TabsState {
     case "replace": {
       const tab = activeTab(state);
       const here = currentLocation(tab);
-      if (sameLocation(here, action.location) || rootKey(here) !== rootKey(action.location))
-        return state;
+      if (sameLocation(here, action.location)) return state;
+      if (tab.pinned && rootKey(here) !== rootKey(action.location)) return state;
       const history = tab.history.map((entry, index) =>
         index === tab.historyIndex ? action.location : entry,
       );

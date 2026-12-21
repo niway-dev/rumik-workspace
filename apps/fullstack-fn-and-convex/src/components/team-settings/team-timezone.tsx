@@ -39,16 +39,15 @@ export function TeamTimezone({
 }) {
   const updateTeam = useMutation(api.teams.updateTeam);
   const [deviceZone] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+  const [baseline, setBaseline] = useState(timezone);
   const [draft, setDraft] = useState<string | null | undefined>(undefined);
-  const [saved, setSaved] = useState<string | null | undefined>(undefined);
   const [saving, setSaving] = useState(false);
 
+  // A live change from another lead updates the baseline without discarding an active draft.
   useEffect(() => {
-    setSaved(undefined);
-    setDraft(undefined);
+    setBaseline(timezone);
   }, [timezone]);
 
-  const baseline = saved !== undefined ? saved : timezone;
   const current = draft !== undefined ? draft : baseline;
   const dirty = draft !== undefined && draft !== baseline;
   const display = current === null ? `Inherit workspace timezone (${workspaceTimezone})` : current;
@@ -60,7 +59,7 @@ export function TeamTimezone({
         setSaving(true);
         void updateTeam({ workspaceId, teamId, timezone: current })
           .then(() => {
-            setSaved(current);
+            setBaseline(current);
             setDraft(undefined);
             toast.success("Time zone updated");
           })

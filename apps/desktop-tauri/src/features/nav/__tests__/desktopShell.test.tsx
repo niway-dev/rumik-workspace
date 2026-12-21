@@ -456,4 +456,21 @@ describe("the no-team Issues destination (AC3)", () => {
     await waitFor(() => expect(activeLocation(shell)).toEqual({ kind: "issues-empty" }));
     expect(await screen.findByRole("heading", { name: "No teams yet" })).toBeInTheDocument();
   });
+
+  it("moves a restored issues-empty tab to the first team once teams exist", async () => {
+    const shell = await renderShell({
+      landing: { location: { kind: "issues-empty" } },
+    });
+
+    expect(await screen.findByRole("heading", { name: "Engineering" })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(activeLocation(shell)).toEqual({
+        kind: "team-issues",
+        teamId: "t1",
+        layout: "list",
+        peekIssueId: null,
+      }),
+    );
+    expect(screen.queryByText("No teams yet")).not.toBeInTheDocument();
+  });
 });

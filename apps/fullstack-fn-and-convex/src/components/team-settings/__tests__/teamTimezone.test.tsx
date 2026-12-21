@@ -59,6 +59,31 @@ describe("TeamTimezone", () => {
     expect(toastSuccess).toHaveBeenCalledWith("Time zone updated");
   });
 
+  it("keeps an active draft when another lead's live timezone arrives", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<TeamTimezone {...base} timezone={null} />);
+
+    const picker = screen.getByRole("combobox", { name: "Time zone" });
+    await user.clear(picker);
+    await user.type(picker, "lima");
+    await user.click(await screen.findByRole("option", { name: /Peru Standard Time/ }));
+    expect(screen.getByText("America/Lima")).toBeInTheDocument();
+
+    rerender(<TeamTimezone {...base} timezone="Europe/Madrid" />);
+
+    expect(screen.getByText("America/Lima")).toBeInTheDocument();
+    const save = screen.getByRole("button", { name: "Save" });
+    expect(save).toBeEnabled();
+    await user.click(save);
+    await waitFor(() =>
+      expect(updateTeam).toHaveBeenCalledWith({
+        workspaceId: "w1",
+        teamId: "t1",
+        timezone: "America/Lima",
+      }),
+    );
+  });
+
   it("resets an explicit zone back to inherit with timezone: null", async () => {
     const user = userEvent.setup();
     render(<TeamTimezone {...base} timezone="America/Lima" />);

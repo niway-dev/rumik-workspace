@@ -206,6 +206,21 @@ function DesktopShellBody() {
     layout: location?.kind === "team-issues" ? location.layout : "list",
     peekIssueId,
   });
+  // A restored no-team Issues tab is no longer empty once the member has a team (for example
+  // after joining or accepting an invitation): move it to the first team's issues.
+  const firstWarmTeamId = warmTeams[0]?.id ?? null;
+  const activeTabPinned = active?.tab.pinned ?? false;
+  useEffect(() => {
+    if (shellLoading || location?.kind !== "issues-empty" || firstWarmTeamId === null) return;
+    const target: DesktopLocation = {
+      kind: "team-issues",
+      teamId: firstWarmTeamId,
+      layout: "list",
+      peekIssueId: null,
+    };
+    if (activeTabPinned) dispatch({ type: "go", location: target, id: createTabId() });
+    else dispatch({ type: "replace", location: target });
+  }, [shellLoading, location?.kind, firstWarmTeamId, activeTabPinned, dispatch]);
   // A sidebar click focuses the tab already showing the place, else moves this tab there. A
   // mod-click or a middle click is the member asking for one more tab.
   const openPlace = (place: DesktopLocation, event?: MouseEvent) =>
@@ -655,11 +670,15 @@ function DesktopShellBody() {
             // in docs/features/desktop-tauri.md.
             <ShellLoading />
           ) : location?.kind === "issues-empty" ? (
-            <IssuesEmptyState
-              workspaceSlug={workspaceSlug}
-              webUrl={webUrl}
-              onOpenWorkspace={() => openPlace({ kind: "workspace" })}
-            />
+            warmTeams.length === 0 ? (
+              <IssuesEmptyState
+                workspaceSlug={workspaceSlug}
+                webUrl={webUrl}
+                onOpenWorkspace={() => openPlace({ kind: "workspace" })}
+              />
+            ) : (
+              <ShellLoading />
+            )
           ) : location?.kind === "docs" ? (
             workspace === null ? (
               <p style={{ margin: 0, padding: 24 }}>
