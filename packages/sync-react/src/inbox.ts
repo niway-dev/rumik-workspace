@@ -190,7 +190,7 @@ export type NotificationActions = {
 
 /** The four Inbox writes, each one queued mutation with its optimistic row shown at once. */
 export function useNotificationActions(): NotificationActions {
-  const { engine, store } = useSyncEngine();
+  const { engine, store, reader } = useSyncEngine();
   const snapshot = useReplicaSnapshot("inbox", readInboxSnapshot, INBOX_TABLES);
 
   const requireReady = useCallback(() => {
@@ -267,6 +267,13 @@ export function useNotificationActions(): NotificationActions {
         row.data.recipientMemberId !== undefined,
     );
     if (unread.length === 0) return;
+    // Enqueue first: the optimistic rows only follow once the outbox holds the mutation, so a
+    // crash between them cannot leave locally read rows with nothing to push.
+    await engine.write({
+      fn: "notifications:markAllRead",
+      args: { workspaceId },
+      scopeKey: userScope,
+    });
     const now = Date.now();
     await store.applyBatch({
       upserts: unread.map((row) => ({
@@ -275,12 +282,8 @@ export function useNotificationActions(): NotificationActions {
       })),
       deletes: [],
     });
-    await engine.write({
-      fn: "notifications:markAllRead",
-      args: { workspaceId },
-      scopeKey: userScope,
-    });
-  }, [engine, requireReady, store]);
+    reader.touch(["notifications"]);
+  }, [engine, reader, requireReady, store]);
 
   return { markRead, markUnread, markAllRead, archiveNotification };
 }

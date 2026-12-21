@@ -71,6 +71,21 @@ export async function emitNotification(
   ) {
     return null;
   }
+  // A member who lost access to the issue's team must not keep receiving its new titles or
+  // comment previews in their own `user:` scope. Admins and owners read every team; anyone else
+  // needs a live membership in that team.
+  if (recipient.role !== "owner" && recipient.role !== "admin") {
+    const membership = await ctx.db
+      .query("teamMembers")
+      .withIndex("by_ws_team_member", (q) =>
+        q
+          .eq("workspaceId", access.workspaceId)
+          .eq("teamId", input.teamId)
+          .eq("memberId", recipient.id),
+      )
+      .first();
+    if (membership === null || membership.archivedAt !== undefined) return null;
+  }
 
   const id = newLogicalId();
   const now = Date.now();
@@ -120,10 +135,25 @@ export async function markRead(
     rootKind: "notification",
     rootId: row.id,
   });
-  if (replay !== null) return { rev: replay.rootRev ?? row.rev };
+  if (replay !== null) return { rev: row.rev };
   requireLogicalId(input.operationId, "operationId");
   if (row.archivedAt !== undefined) throw appError("CONFLICT", "The notification is archived");
-  if (row.readAt !== undefined) return { rev: row.rev };
+  if (row.readAt !== undefined) {
+    // Record the consumed operationId even for a no-op, so a retry after another device changed
+    // the row replays as a no-op instead of applying the change again.
+    await ctx.sys.appendOperation({
+      operationId: input.operationId,
+      kind: "update",
+      scopeKey: row.scopeKey as `user:${string}`,
+      rootKind: "notification",
+      rootId: row.id,
+      rootRev: row.rev,
+      entityKind: "notification",
+      entityId: row.id,
+      patch: {},
+    });
+    return { rev: row.rev };
+  }
 
   const now = Date.now();
   const rev = row.rev + 1;
@@ -154,10 +184,23 @@ export async function markUnread(
     rootKind: "notification",
     rootId: row.id,
   });
-  if (replay !== null) return { rev: replay.rootRev ?? row.rev };
+  if (replay !== null) return { rev: row.rev };
   requireLogicalId(input.operationId, "operationId");
   if (row.archivedAt !== undefined) throw appError("CONFLICT", "The notification is archived");
-  if (row.readAt === undefined) return { rev: row.rev };
+  if (row.readAt === undefined) {
+    await ctx.sys.appendOperation({
+      operationId: input.operationId,
+      kind: "update",
+      scopeKey: row.scopeKey as `user:${string}`,
+      rootKind: "notification",
+      rootId: row.id,
+      rootRev: row.rev,
+      entityKind: "notification",
+      entityId: row.id,
+      patch: {},
+    });
+    return { rev: row.rev };
+  }
 
   const now = Date.now();
   const rev = row.rev + 1;
@@ -213,6 +256,22 @@ export async function markAllRead(
   const unread = rows
     .filter((row) => row.archivedAt === undefined && row.readAt === undefined)
     .sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  if (unread.length === 0) {
+    // Consume the operationId even when nothing was unread, so a retry after a new notification
+    // arrives does not mark that later notification read.
+    await ctx.sys.appendOperation({
+      operationId: input.operationId,
+      kind: "update",
+      scopeKey: scope,
+      rootKind: "notification",
+      rootId: access.member.id,
+      rootRev: 0,
+      entityKind: "notification",
+      entityId: access.member.id,
+      patch: {},
+    });
+    return { updated: 0 };
+  }
   const now = Date.now();
   for (const [index, row] of unread.entries()) {
     const rev = row.rev + 1;

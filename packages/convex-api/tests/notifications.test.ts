@@ -268,6 +268,34 @@ describe("notifications: emission", () => {
     ]);
   });
 
+  it("stops notifying a recipient who lost access to the issue's team", async () => {
+    const { t, s, w, alice, bob, olivia, notificationsFor, create, comment, update, doing } =
+      await setup();
+    const made = await create(alice, { assigneeMemberId: s.bob.memberId });
+    expect(await notificationsFor(s.bob.memberId)).toHaveLength(1);
+    await olivia.mutation(api.teams.removeTeamMember, {
+      ...w,
+      teamId: s.teamA,
+      memberId: s.bob.memberId,
+    });
+    // Comment, status change and agent lease all try to notify Bob, who can no longer read team A.
+    await comment(alice, made.issueId, "New secret title details");
+    await update(alice, made.issueId, { statusId: doing.id });
+    const agent = await seedAgent(t, {
+      workspaceId: s.workspaceId,
+      memberId: s.alice.memberId,
+      name: "Builder",
+    });
+    await runAsAgent(t, agent.keyHash, async (ctx) =>
+      claimLease(ctx, ctx.access, {
+        issue: await loadIssue(ctx, ctx.access, made.issueId),
+        operationId: newLogicalId(),
+        tokenHash: "hash-a",
+      }),
+    );
+    expect(await notificationsFor(s.bob.memberId)).toHaveLength(1);
+  });
+
   it("does not notify leases on an unassigned issue", async () => {
     const { t, s, alice, notificationsFor, create } = await setup();
     const made = await create(alice);
@@ -425,9 +453,16 @@ describe("notifications: read/archive transitions", () => {
     });
     // Same operationId: replay without new writes.
     expect(await mark(bob, "markRead", notification.id, operationId)).toEqual({ rev: 2 });
-    // New operationId on an already-read row: no-op, no new operation.
+    // New operationId on an already-read row: no state change, one no-op operation records the id.
     expect(await mark(bob, "markRead", notification.id)).toEqual({ rev: 2 });
-    expect(await operationsFor(`user:${s.bob.memberId}`)).toHaveLength(2);
+    expect(await operationsFor(`user:${s.bob.memberId}`)).toHaveLength(3);
+    // A no-op retry after another device changed the row replays instead of applying again.
+    const noopId = newLogicalId();
+    expect(await mark(bob, "markRead", notification.id, noopId)).toEqual({ rev: 2 });
+    await mark(bob, "markUnread", notification.id);
+    expect((await notificationsFor(s.bob.memberId))[0]!.readAt).toBeUndefined();
+    await mark(bob, "markRead", notification.id, noopId);
+    expect((await notificationsFor(s.bob.memberId))[0]!.readAt).toBeUndefined();
   });
 
   it("markUnread clears readAt with a null patch and is idempotent", async () => {
@@ -445,7 +480,8 @@ describe("notifications: read/archive transitions", () => {
       patch: { readAt: null, updatedAt: expect.any(Number) },
     });
     expect(await mark(bob, "markUnread", notification.id)).toEqual({ rev: 3 });
-    expect(await operationsFor(`user:${s.bob.memberId}`)).toHaveLength(3);
+    // The no-op records its operation id; a fresh id after a state change is still a no-op.
+    expect(await operationsFor(`user:${s.bob.memberId}`)).toHaveLength(4);
   });
 
   it("archiveNotification archives with an archive operation and blocks later read changes", async () => {
@@ -535,6 +571,32 @@ describe("notifications: read/archive transitions", () => {
     }
     void a;
     void b;
+  });
+
+  it("markAllRead on an empty unread set consumes its operationId so a retry does not mark later rows", async () => {
+    const { s, alice, bob, create, mark, notificationsFor, operationsFor } = await seeded();
+    await mark(bob, "markRead", (await notificationsFor(s.bob.memberId))[0]!.id);
+    const operationId = newLogicalId();
+    const beforeOps = await operationsFor(`user:${s.bob.memberId}`);
+    expect(
+      await bob.mutation(api.notifications.markAllRead, {
+        workspaceId: s.workspaceId,
+        operationId,
+      }),
+    ).toEqual({ updated: 0 });
+    expect((await operationsFor(`user:${s.bob.memberId}`)).length).toBe(beforeOps.length + 1);
+    // A new notification arrives, then the same call is retried: it must not mark it read.
+    const fresh = await create(alice, { assigneeMemberId: s.bob.memberId });
+    expect(
+      await bob.mutation(api.notifications.markAllRead, {
+        workspaceId: s.workspaceId,
+        operationId,
+      }),
+    ).toEqual({ updated: 0 });
+    const row = (await notificationsFor(s.bob.memberId)).find(
+      (entry) => entry.issueId === fresh.issueId,
+    )!;
+    expect(row.readAt).toBeUndefined();
   });
 
   it("refuses a reused operationId for another notification or kind", async () => {

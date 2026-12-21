@@ -53,6 +53,7 @@ function harness(seed: { rows?: LocalRow[]; ready?: string[] } = {}) {
   }[] = [];
   let opCounter = 0;
   const listeners = new Set<() => void>();
+  let failWrite = false;
   const engine = {
     subscribe: (listener: () => void) => {
       listeners.add(listener);
@@ -72,6 +73,7 @@ function harness(seed: { rows?: LocalRow[]; ready?: string[] } = {}) {
       operationId?: string;
       optimistic?: LocalRow;
     }) => {
+      if (failWrite) throw new Error("enqueue failed");
       opCounter += 1;
       const operationId = input.operationId ?? `op-${opCounter}`;
       writes.push({ ...input, operationId });
@@ -108,7 +110,10 @@ function harness(seed: { rows?: LocalRow[]; ready?: string[] } = {}) {
     listeners.forEach((listener) => listener());
   };
   const emit = () => act(async () => listeners.forEach((listener) => listener()));
-  return { store, writes, wrapper, seedStore, emit };
+  const setFailWrite = (value: boolean) => {
+    failWrite = value;
+  };
+  return { store, writes, wrapper, seedStore, emit, setFailWrite };
 }
 
 describe("useInbox", () => {
@@ -271,5 +276,20 @@ describe("useNotificationActions", () => {
       await result.current.markAllRead();
     });
     expect(writes).toHaveLength(1);
+  });
+
+  it("does not show mark all read optimistically when the outbox write fails", async () => {
+    const { wrapper, seedStore, writes, store, setFailWrite } = harness();
+    await seedStore([notification("a", { createdAt: 100 })]);
+    const inbox = renderHook(() => useInbox(), { wrapper });
+    const { result } = renderHook(() => useNotificationActions(), { wrapper });
+    await waitFor(() => expect(inbox.result.current.ready).toBe(true));
+    setFailWrite(true);
+    await act(async () => {
+      await expect(result.current.markAllRead()).rejects.toThrow(/enqueue failed/);
+    });
+    expect(writes).toHaveLength(0);
+    expect((await store.getRow("notifications", "a"))?.data.readAt).toBeUndefined();
+    await waitFor(() => expect(inbox.result.current.unreadCount).toBe(1));
   });
 });
