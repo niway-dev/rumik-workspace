@@ -3,9 +3,12 @@ import { useQuery } from "@tanstack/react-query";
 import { useMutation } from "convex/react";
 import { useState } from "react";
 import { toast } from "sonner";
+import * as stylex from "@stylexjs/stylex";
 import { Button, Chip, Field, FieldLabel, Input, isSafePullRequestUrl } from "@rumik/web-ui";
+import { v5 } from "@rumik/tokens/v5.stylex";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 
+import { CommandBox } from "@/components/agents/connect-cli";
 import { Actions, FormRow, Grow, List, Muted, Row, Section } from "@/components/page";
 import { errorMessage } from "@/lib/convex-errors";
 import { goToGitHub, postManifestToGitHub } from "./navigation";
@@ -18,6 +21,73 @@ type Props = {
   isOwner: boolean;
 };
 
+const styles = stylex.create({
+  card: {
+    backgroundColor: v5.surf,
+    borderColor: v5.line,
+    borderRadius: "10px",
+    borderStyle: "solid",
+    borderWidth: "1px",
+    boxShadow: v5.sheen,
+    display: "flex",
+    flexDirection: "column",
+    gap: "10px",
+    paddingBlock: "14px",
+    paddingInline: "16px",
+  },
+  statusRow: { alignItems: "center", display: "flex", flexWrap: "wrap", gap: "8px" },
+  body: { color: v5.ink2, fontSize: "12.5px", lineHeight: 1.55, margin: 0 },
+  works: { color: v5.ink, fontSize: "12.5px", lineHeight: 1.55, margin: 0 },
+  code: {
+    backgroundColor: v5.chip,
+    borderColor: v5.line,
+    borderRadius: "4px",
+    borderStyle: "solid",
+    borderWidth: "1px",
+    fontFamily: v5.fontMono,
+    fontSize: "11.5px",
+    paddingBlock: "1px",
+    paddingInline: "5px",
+  },
+  operator: {
+    borderTopColor: v5.line,
+    borderTopStyle: "solid",
+    borderTopWidth: "1px",
+    paddingTop: "10px",
+  },
+  summary: { color: v5.ink2, cursor: "pointer", fontSize: "12.5px", fontWeight: 500 },
+  operatorBody: { display: "flex", flexDirection: "column", gap: "8px", marginTop: "10px" },
+});
+
+/** Matches `GITHUB_APP_ENV_KEYS` in `packages/convex-api/convex/lib/githubCrypto.ts`, all-or-none. */
+const GITHUB_APP_ENV_NAMES = [
+  "GITHUB_APP_ID",
+  "GITHUB_APP_SLUG",
+  "GITHUB_APP_PRIVATE_KEY",
+  "GITHUB_APP_WEBHOOK_SECRET",
+  "GITHUB_APP_CLIENT_ID",
+  "GITHUB_APP_CLIENT_SECRET",
+] as const;
+
+const MANIFEST_SETUP_COMMANDS = [
+  "cd packages/convex-api",
+  "# Add --prod to target the production deployment.",
+  "bunx convex env set GITHUB_APP_MANIFEST_SETUP_ENABLED true",
+  "# Optional: comma-separated workspace owner emails allowed to create the App",
+  'bunx convex env set INSTANCE_OPERATOR_EMAILS "you@example.com"',
+].join("\n");
+
+const CREDENTIAL_COMMANDS = [
+  "cd packages/convex-api",
+  ...GITHUB_APP_ENV_NAMES.map((name) => {
+    if (name === "GITHUB_APP_PRIVATE_KEY") {
+      return 'bunx convex env set GITHUB_APP_PRIVATE_KEY "$(cat <app-private-key.pem>)"';
+    }
+    const placeholder = name.slice("GITHUB_APP_".length).toLowerCase().replaceAll("_", "-");
+    return `bunx convex env set ${name} "<${placeholder}>"`;
+  }),
+].join("\n");
+
 const STATUS_LABEL = { active: "Active", degraded: "Degraded", suspended: "Suspended" } as const;
 const STATUS_DOT = { active: "#4CC38A", degraded: "#D9A04A", suspended: "#E07A7A" } as const;
 
@@ -27,6 +97,53 @@ async function attempt(action: () => Promise<unknown>): Promise<void> {
   } catch (error) {
     toast.error(errorMessage(error));
   }
+}
+
+function UnconfiguredApp() {
+  return (
+    <div {...stylex.props(styles.card)}>
+      <div {...stylex.props(styles.statusRow)}>
+        <Chip>Not enabled on this instance</Chip>
+      </div>
+      <p {...stylex.props(styles.body)}>
+        Connect a read-only GitHub App so pull requests that name an issue key link automatically
+        and move the issue by your status rules — like Linear&apos;s GitHub integration. Rumik never
+        writes to GitHub.
+      </p>
+      <p {...stylex.props(styles.works)}>
+        Branch names already work without it: copy{" "}
+        <code {...stylex.props(styles.code)}>{"{type}/{key}-{slug}"}</code> from any issue with{" "}
+        <strong>Copy branch name</strong> or the{" "}
+        <code {...stylex.props(styles.code)}>Cmd/Ctrl+Shift+.</code> shortcut.
+      </p>
+      <details {...stylex.props(styles.operator)}>
+        <summary {...stylex.props(styles.summary)}>For instance operators / self-hosting</summary>
+        <div {...stylex.props(styles.operatorBody)}>
+          <p {...stylex.props(styles.body)}>
+            Enable the one-click Manifest Flow on your Convex deployment, then reload this page. A
+            workspace owner can then create the App here; when{" "}
+            <code {...stylex.props(styles.code)}>INSTANCE_OPERATOR_EMAILS</code> is set, only
+            addresses on that comma-separated list can.
+          </p>
+          <CommandBox
+            text={MANIFEST_SETUP_COMMANDS}
+            ariaLabel="Manifest setup commands"
+            label="Copy manifest setup commands"
+          />
+          <p {...stylex.props(styles.body)}>
+            Or set all six <code {...stylex.props(styles.code)}>GITHUB_APP_*</code> credentials
+            instead of using the Manifest Flow. Set all six or none: a partial set turns the
+            integration off.
+          </p>
+          <CommandBox
+            text={CREDENTIAL_COMMANDS}
+            ariaLabel="GitHub App credential commands"
+            label="Copy credential commands"
+          />
+        </div>
+      </details>
+    </div>
+  );
 }
 
 /** Settings → Integrations: the GitHub App's state, the Manifest Flow, and this workspace's installation. */
@@ -120,10 +237,7 @@ export function IntegrationsSettings({ workspaceId, slug, isOwner }: Props) {
             </Muted>
           </>
         ) : (
-          <Muted>
-            Not configured. An instance operator sets the <code>GITHUB_APP_*</code> variables, or
-            enables the manifest setup, on the deployment.
-          </Muted>
+          <UnconfiguredApp />
         )}
       </Section>
 

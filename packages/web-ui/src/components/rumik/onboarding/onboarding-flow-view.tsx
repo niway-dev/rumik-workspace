@@ -46,7 +46,7 @@ import {
   type TeamRow,
 } from "./flow-state";
 import { ICONS, Icon, Keys, ui } from "./flow-ui";
-import { StepForm } from "./step-forms";
+import { StepForm, type OnboardingGithubSetup } from "./step-forms";
 import { StepPreview } from "./step-previews";
 
 const styles = stylex.create({
@@ -241,6 +241,8 @@ export type OnboardingFlowViewProps = {
   resumeWorkspace?: OnboardingWorkspace | null;
   /** The teams of the current workspace, once loaded. */
   teams?: readonly OnboardingTeam[];
+  /** The deployment's GitHub App state for the GitHub step; `undefined` while unknown. */
+  githubSetup?: OnboardingGithubSetup;
   actions: OnboardingActions;
   /** Shows a non-field error; the app owns the presentation (toast on web, notice on desktop). */
   onNotify: (message: string) => void;
@@ -303,6 +305,7 @@ export function OnboardingFlowView({
   inviteOrigin,
   resumeWorkspace,
   teams,
+  githubSetup,
   actions,
   onNotify,
   describeError = defaultDescribeError,
@@ -800,6 +803,7 @@ export function OnboardingFlowView({
               draft={draft}
               set={set}
               created={created}
+              githubSetup={githubSetup}
               issue={issue}
               deviceZone={deviceZone}
               host={host}
