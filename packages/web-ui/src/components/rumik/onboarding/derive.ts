@@ -35,7 +35,7 @@ function deriveKey(name: string): string {
           .map((word) => word[0])
           .join("")
           .slice(0, 5)
-      : words[0].slice(0, 5);
+      : words[0]!.slice(0, 5);
   return letters.length === 1 ? letters.repeat(2) : letters;
 }
 
@@ -68,6 +68,15 @@ export function isIssuePrefix(value: string): boolean {
 
 export function isSlug(value: string): boolean {
   return SLUG.test(value);
+}
+
+/** Lowercase, runs of non `[a-z0-9]` become `-`, cut to 32 characters, edge dashes trimmed. */
+export function slugFromName(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .slice(0, 32)
+    .replace(/^-+|-+$/g, "");
 }
 
 /** Capitals of the first two words, for the preview avatar. */
@@ -178,8 +187,8 @@ function toGroup(members: ZoneInfo[], deviceZone: string): TimeZoneGroup {
   const value =
     (zones.includes(deviceZone) && deviceZone) ||
     PREFERRED_ZONES.find((zone) => zones.includes(zone)) ||
-    zones[0];
-  const representative = members.find((member) => member.zone === value) ?? members[0];
+    members[0]!.zone;
+  const representative = members.find((member) => member.zone === value) ?? members[0]!;
   const cities = [
     representative.city,
     ...members

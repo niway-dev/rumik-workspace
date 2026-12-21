@@ -29,8 +29,8 @@ vi.mock("@/env/client", () => ({
 }));
 
 import { appError } from "@rumik/convex-api/convex/lib/errors";
+import { STEP_COPY, importAgentPrompt, importLinearCommands } from "@rumik/web-ui";
 
-import { STEP_COPY, importAgentPrompt, importLinearCommands } from "../flow-model";
 import { OnboardingFlow } from "../onboarding-flow";
 
 const STEP_TITLE = {

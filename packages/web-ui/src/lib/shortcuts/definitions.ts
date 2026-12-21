@@ -65,6 +65,14 @@ export const SHORTCUTS = defineShortcuts([
     rows: [{ apps: WEB, binding: key("n") }, onDesktop(key("n", MOD))],
   },
   {
+    // Desktop-only: `Cmd/Ctrl+Shift+N` creates a private note from any desktop screen. `Cmd/Ctrl+N`
+    // already opens the New menu, and a bare `N` would fire outside Notes.
+    id: "new-note",
+    label: "New note",
+    menu: DESKTOP,
+    rows: [onDesktop(key("n", MOD_SHIFT))],
+  },
+  {
     id: "search-issues",
     label: "Search issues (on a team's issues)",
     menu: WEB,

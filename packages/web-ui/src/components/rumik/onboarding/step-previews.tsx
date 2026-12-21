@@ -1,15 +1,52 @@
 import * as stylex from "@stylexjs/stylex";
+import {
+  BookText,
+  Bot,
+  Building2,
+  CalendarDays,
+  CalendarRange,
+  ChevronDown,
+  ChevronRight,
+  CircleDot,
+  FileText,
+  Folder,
+  Gauge,
+  Home as HomeIcon,
+  Inbox,
+  Layers,
+  NotebookPen,
+  Pin,
+  Plus,
+  Plug,
+  Search,
+  Settings,
+  Sun,
+  Timer,
+  UserCheck,
+  UserPen,
+  UserRound,
+  Users,
+} from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { Button, DraftsToggle, StoneProgress } from "@rumik/web-ui";
 import { motion } from "@rumik/tokens/motion.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 
+import { AREAS, areasForApp, type AppId, type AreaId } from "../../../lib/navigation/areas";
+import {
+  buildAreaPanel,
+  type PanelIcon,
+  type PanelModel,
+  type PanelTarget,
+} from "../../../lib/navigation/area-panel";
+import { Button } from "../../ui/button";
+import { DraftsToggle } from "../issues-toolbar/drafts-toggle";
+import { StoneProgress } from "../stone-progress";
 import { initialsFromName } from "./derive";
 import {
   DONE_COPY,
-  SHORTCUTS,
   STEP_COPY,
   countSkipped,
+  onboardingShortcuts,
   placedLabel,
   roleLabel,
   stoneStates,
@@ -167,53 +204,107 @@ const s = stylex.create({
     minHeight: { default: 0, "@media (max-width: 760px)": "420px" },
     position: "relative",
   },
-  side: {
+  rail: {
+    alignItems: "center",
     backgroundColor: v5.side,
     borderRightColor: v5.line,
     borderRightStyle: "solid",
     borderRightWidth: "1px",
-    display: { default: "flex", "@media (max-width: 1180px)": "none" },
-    flexBasis: "196px",
+    boxSizing: "border-box",
+    display: "flex",
     flexDirection: "column",
     flexShrink: 0,
-    gap: "12px",
-    paddingBlock: "10px",
-    paddingInline: "8px",
+    gap: "4px",
+    paddingBlock: "8px",
+    width: "48px",
   },
-  srow: {
+  railGroup: { alignItems: "center", display: "flex", flexDirection: "column", gap: "4px" },
+  railSpacer: { flex: "1 1 auto" },
+  railItem: {
+    alignItems: "center",
+    borderRadius: "8px",
+    color: v5.ink2,
+    display: "flex",
+    height: "36px",
+    justifyContent: "center",
+    position: "relative",
+    width: "36px",
+  },
+  railItemOn: { backgroundColor: v5.hov, color: v5.ink },
+  railMark: {
+    backgroundColor: v5Accent.acc,
+    borderRadius: "2px",
+    height: "16px",
+    insetInlineStart: "-6px",
+    position: "absolute",
+    width: "3px",
+  },
+  panel: {
+    backgroundColor: v5.side,
+    borderRightColor: v5.line,
+    borderRightStyle: "solid",
+    borderRightWidth: "1px",
+    boxSizing: "border-box",
+    color: v5.ink,
+    display: { default: "flex", "@media (max-width: 980px)": "none" },
+    flexBasis: "148px",
+    flexDirection: "column",
+    flexShrink: 0,
+    fontFamily: v5.fontUi,
+    minWidth: 0,
+  },
+  panelHeader: {
+    alignItems: "center",
+    display: "flex",
+    gap: "8px",
+    minHeight: "36px",
+    overflow: "hidden",
+    paddingInline: "10px",
+  },
+  panelWs: { color: v5.ink, fontWeight: 600 },
+  panelTitle: {
+    color: v5.ink,
+    fontSize: "13px",
+    fontWeight: 600,
+    margin: 0,
+    paddingBlock: "6px 4px",
+    paddingInline: "12px",
+  },
+  panelBody: {
+    display: "flex",
+    flexDirection: "column",
+    gap: "10px",
+    overflow: "hidden",
+    paddingBlock: "0 10px",
+    paddingInline: "6px",
+  },
+  panelSection: { display: "flex", flexDirection: "column", gap: "1px" },
+  panelSectionLabel: {
+    color: v5.ink3,
+    fontSize: "9.5px",
+    fontWeight: 500,
+    letterSpacing: "0.08em",
+    paddingBlock: "4px",
+    paddingInline: "8px",
+    textTransform: "uppercase",
+  },
+  panelRow: {
     alignItems: "center",
     borderRadius: "6px",
     color: v5.ink2,
     display: "flex",
-    fontSize: "12.5px",
-    gap: "8px",
+    fontSize: "12px",
+    gap: "7px",
     minHeight: "26px",
     paddingInline: "8px",
     whiteSpace: "nowrap",
   },
-  srowOn: { backgroundColor: v5.hov, color: v5.ink },
-  srowWs: { color: v5.ink, fontWeight: 600, height: "30px", overflow: "hidden" },
-  search: {
-    backgroundColor: v5.bg,
-    borderColor: v5.line,
-    borderStyle: "solid",
-    borderWidth: "1px",
-    color: v5.ink3,
-    height: "28px",
-  },
-  count: { color: v5.ink3, fontSize: "10.5px", marginLeft: "auto" },
-  group: { display: "flex", flexDirection: "column", gap: "1px" },
-  groupCap: { paddingBottom: "5px", paddingInline: "8px" },
-  sideFoot: {
-    borderRadius: 0,
-    borderTopColor: v5.line,
-    borderTopStyle: "solid",
-    borderTopWidth: "1px",
-    color: v5.ink3,
-    fontSize: "10.5px",
-    marginTop: "auto",
-    paddingTop: "8px",
-  },
+  panelRowOn: { backgroundColor: v5.hov, color: v5.ink, fontWeight: 500 },
+  panelRowLevel: { paddingLeft: "24px" },
+  panelRowLabel: { flexGrow: 1, overflow: "hidden", textOverflow: "ellipsis" },
+  panelCount: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "10px" },
+  panelIcon: { alignItems: "center", display: "inline-flex", flexShrink: 0 },
+  panelChevron: { color: v5.ink3, flexShrink: 0 },
   main: { display: "flex", flexDirection: "column", flexGrow: 1, minWidth: 0 },
   whead: {
     alignItems: "center",
@@ -669,6 +760,8 @@ export type StepPreviewProps = {
   created: CreatedWorkspace | null;
   records: StepRecords;
   host: string;
+  /** The app the flow runs in; the desktop rail and lesson use desktop shortcuts. */
+  app?: AppId;
   onDraftAction: (to?: DraftStage) => void;
   replayKey: number;
   onReplay: () => void;
@@ -698,7 +791,7 @@ export function StepPreview(props: StepPreviewProps) {
         <span {...stylex.props(ui.cap)}>Live preview</span>
         <span {...stylex.props(s.headLabel)}>{label}</span>
       </div>
-      {step === "welcome" || step === "done" ? (
+      {step === "welcome" ? (
         <HeroStage {...props} />
       ) : (
         <>
@@ -728,47 +821,360 @@ function prefixOf(draft: FlowDraft) {
   return draft.issuePrefix || "RMK";
 }
 
-function HeroStage({ step, draft, created, records, replayKey, onReplay }: StepPreviewProps) {
+function HeroStage({ draft, replayKey, onReplay }: StepPreviewProps) {
   const name = draft.displayName.trim() || "You";
-  if (step === "welcome") {
-    return (
-      <div {...stylex.props(s.stage)}>
-        <div {...stylex.props(s.hero)}>
-          <StoneProgress
-            size="fill"
-            states={Array.from({ length: 9 }, () => "done" as const)}
-            entrance="assemble"
-            replayKey={replayKey}
-            label="Stone pieces fit together into the Rumik mark"
-          />
-        </div>
-        <div {...stylex.props(s.heroText)}>
-          <span {...stylex.props(s.heroTitle)}>Every piece in its place.</span>
-          <span {...stylex.props(s.heroSub)}>
-            Rumi is Quechua for stone. In Cusco, a twelve-angled stone still fits its neighbours
-            without mortar.
-          </span>
-        </div>
-        <div {...stylex.props(s.pill, ui.enter, ui.enterLate)}>
-          <span {...stylex.props(ui.avatar, s.bigAvatar)}>{initialsFromName(name)}</span>
-          <span {...stylex.props(s.strong)}>{name}</span>
-          <span {...stylex.props(ui.chip)}>{roleLabel(draft.role)}</span>
-          {draft.name !== "" && <span {...stylex.props(ui.mono, s.sub)}>joins {draft.name}</span>}
-        </div>
-        <Button type="button" variant="outline" size="xs" onClick={onReplay}>
-          <Icon d={ICONS.replay} size={12} />
-          Replay
-        </Button>
+  return (
+    <div {...stylex.props(s.stage)}>
+      <div {...stylex.props(s.hero)}>
+        <StoneProgress
+          size="fill"
+          states={Array.from({ length: 9 }, () => "done" as const)}
+          entrance="assemble"
+          replayKey={replayKey}
+          label="Stone pieces fit together into the Rumik mark"
+        />
       </div>
-    );
+      <div {...stylex.props(s.heroText)}>
+        <span {...stylex.props(s.heroTitle)}>Every piece in its place.</span>
+        <span {...stylex.props(s.heroSub)}>
+          Rumi is Quechua for stone. In Cusco, a twelve-angled stone still fits its neighbours
+          without mortar.
+        </span>
+      </div>
+      <div {...stylex.props(s.pill, ui.enter, ui.enterLate)}>
+        <span {...stylex.props(ui.avatar, s.bigAvatar)}>{initialsFromName(name)}</span>
+        <span {...stylex.props(s.strong)}>{name}</span>
+        <span {...stylex.props(ui.chip)}>{roleLabel(draft.role)}</span>
+        {draft.name !== "" && <span {...stylex.props(ui.mono, s.sub)}>joins {draft.name}</span>}
+      </div>
+      <Button type="button" variant="outline" size="xs" onClick={onReplay}>
+        <Icon d={ICONS.replay} size={12} />
+        Replay
+      </Button>
+    </div>
+  );
+}
+
+/** The screen the preview shows and the area its rail highlights, matching the real shell. */
+function previewPlace(
+  step: StepId,
+  teamId: string,
+  app: AppId,
+): { area: AreaId; current: PanelTarget | null } {
+  switch (step) {
+    case "workspace":
+    case "done":
+      return { area: "home", current: null };
+    case "invite":
+      // Desktop's Settings panel has no Members row (members live in the Settings tab there).
+      return { area: "settings", current: app === "web" ? { kind: "members" } : null };
+    case "agents":
+      return { area: "issues", current: { kind: "agents" } };
+    case "docs":
+      return { area: "docs", current: null };
+    case "teams":
+    case "work":
+    case "drafts":
+    case "github":
+    case "keys":
+      return { area: "issues", current: { kind: "team-issues", teamId } };
+    default:
+      return { area: "home", current: null };
   }
+}
+
+function urlOf(step: StepId, slug: string, teamKey: string, prefix: string) {
+  switch (step) {
+    case "workspace":
+    case "done":
+      return `/w/${slug}`;
+    case "invite":
+      return `/w/${slug}/settings/members`;
+    case "agents":
+      return `/w/${slug}/settings/agents`;
+    case "docs":
+      return `/w/${slug}/docs`;
+    case "github":
+      return `/w/${slug}/team/${teamKey}/issues?peek=${prefix}-11`;
+    default:
+      return `/w/${slug}/team/${teamKey}/issues`;
+  }
+}
+
+/** The id the server or the draft gave a team row, never its key: that is empty while typing. */
+function teamRowKey(row: { id: string } | { teamId: string }): string {
+  return "id" in row ? row.id : row.teamId;
+}
+
+const AREA_LABEL: Record<AreaId, string> = Object.fromEntries(
+  AREAS.map((area) => [area.id, area.label]),
+) as Record<AreaId, string>;
+
+const RAIL_ICONS: Record<AreaId, ReactNode> = {
+  home: <HomeIcon size={17} />,
+  inbox: <Inbox size={17} />,
+  issues: <CircleDot size={17} />,
+  docs: <BookText size={17} />,
+  notes: <NotebookPen size={17} />,
+  calendar: <CalendarDays size={17} />,
+  settings: <Settings size={17} />,
+};
+
+const PANEL_ICONS: Record<PanelIcon, ReactNode> = {
+  inbox: <Inbox size={13} />,
+  today: <Sun size={13} />,
+  week: <CalendarRange size={13} />,
+  assigned: <UserCheck size={13} />,
+  created: <UserPen size={13} />,
+  pin: <Pin size={13} />,
+  agents: <Bot size={13} />,
+  issues: <CircleDot size={13} />,
+  sprints: <Timer size={13} />,
+  views: <Layers size={13} />,
+  team: <Users size={13} />,
+  preferences: <UserRound size={13} />,
+  workspace: <Building2 size={13} />,
+  teams: <Users size={13} />,
+  general: <Settings size={13} />,
+  members: <Users size={13} />,
+  integrations: <Plug size={13} />,
+  usage: <Gauge size={13} />,
+};
+
+function PreviewRail({ area, app }: { area: AreaId; app: AppId }) {
+  const mainAreas = areasForApp(app).filter((entry) => entry.placement === "main");
+  const item = (id: AreaId) => (
+    <span
+      key={id}
+      title={AREA_LABEL[id]}
+      aria-label={AREA_LABEL[id]}
+      data-preview-area={id}
+      data-active={area === id ? "true" : undefined}
+      {...stylex.props(s.railItem, area === id && s.railItemOn)}
+    >
+      {area === id ? <span {...stylex.props(s.railMark)} /> : null}
+      {RAIL_ICONS[id]}
+    </span>
+  );
+  return (
+    <div data-preview-rail="" aria-hidden="true" {...stylex.props(s.rail)}>
+      <div {...stylex.props(s.railGroup)}>{mainAreas.map((entry) => item(entry.id))}</div>
+      <span {...stylex.props(s.railSpacer)} />
+      <div {...stylex.props(s.railGroup)}>
+        <span title="New" aria-label="New" data-preview-area="new" {...stylex.props(s.railItem)}>
+          <Plus size={17} />
+        </span>
+        <span
+          title="Search"
+          aria-label="Search"
+          data-preview-area="search"
+          {...stylex.props(s.railItem)}
+        >
+          <Search size={17} />
+        </span>
+        {item("settings")}
+      </div>
+    </div>
+  );
+}
+
+function PreviewPanel({
+  model,
+  ws,
+  team,
+}: {
+  model: PanelModel;
+  ws: string;
+  team: { name: string; key: string };
+}) {
+  return (
+    <aside
+      data-preview-panel={model.area}
+      aria-hidden="true"
+      aria-label={model.title}
+      {...stylex.props(s.panel)}
+    >
+      <div {...stylex.props(s.panelHeader)}>
+        <span {...stylex.props(ui.teamMark)}>{markOf(ws)}</span>
+        <span {...stylex.props(s.ellipsis, s.panelWs)}>{ws}</span>
+      </div>
+      <h2 {...stylex.props(s.panelTitle)}>{model.title}</h2>
+      {model.slot === "docs-explorer" ? (
+        <DocsPanelTree team={team} />
+      ) : (
+        <div {...stylex.props(s.panelBody)}>
+          {model.sections.map((section) => (
+            <div key={section.id} {...stylex.props(s.panelSection)}>
+              {section.label === undefined ? null : (
+                <div {...stylex.props(s.panelSectionLabel)}>{section.label}</div>
+              )}
+              {section.items.map((item) =>
+                item.kind === "group" ? (
+                  <div key={item.id}>
+                    <div {...stylex.props(s.panelRow)}>
+                      <span {...stylex.props(ui.teamMark)}>{markOf(item.label)}</span>
+                      <span {...stylex.props(s.panelRowLabel)}>{item.label}</span>
+                      {item.open ? (
+                        <ChevronDown size={12} {...stylex.props(s.panelChevron)} />
+                      ) : (
+                        <ChevronRight size={12} {...stylex.props(s.panelChevron)} />
+                      )}
+                    </div>
+                    {item.open ? (
+                      <div {...stylex.props(s.panelSection)}>
+                        {item.children.map((child) => (
+                          <div
+                            key={child.id}
+                            {...stylex.props(
+                              s.panelRow,
+                              s.panelRowLevel,
+                              child.selected && s.panelRowOn,
+                            )}
+                          >
+                            <span {...stylex.props(s.panelIcon)}>{PANEL_ICONS[child.icon]}</span>
+                            <span {...stylex.props(s.panelRowLabel)}>{child.label}</span>
+                            {child.count === undefined ? null : (
+                              <span {...stylex.props(s.panelCount)}>{child.count}</span>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
+                ) : (
+                  <div key={item.id} {...stylex.props(s.panelRow, item.selected && s.panelRowOn)}>
+                    <span {...stylex.props(s.panelIcon)}>{PANEL_ICONS[item.icon]}</span>
+                    <span {...stylex.props(s.panelRowLabel)}>{item.label}</span>
+                    {item.count === undefined ? null : (
+                      <span {...stylex.props(s.panelCount)}>{item.count}</span>
+                    )}
+                  </div>
+                ),
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </aside>
+  );
+}
+
+function DocsPanelTree({ team }: { team: { name: string; key: string } }) {
+  return (
+    <div {...stylex.props(s.panelBody)}>
+      <div {...stylex.props(s.panelSection)}>
+        <div {...stylex.props(s.panelSectionLabel)}>Workspace</div>
+        <div {...stylex.props(s.panelRow)}>
+          <span {...stylex.props(s.panelIcon)}>
+            <Folder size={13} />
+          </span>
+          <span {...stylex.props(s.panelRowLabel)}>Specs</span>
+        </div>
+        <div {...stylex.props(s.panelRow, s.panelRowLevel, s.panelRowOn)}>
+          <span {...stylex.props(s.panelIcon)}>
+            <FileText size={13} />
+          </span>
+          <span {...stylex.props(s.panelRowLabel)}>Tiered sync</span>
+        </div>
+        <div {...stylex.props(s.panelRow)}>
+          <span {...stylex.props(s.panelIcon)}>
+            <Folder size={13} />
+          </span>
+          <span {...stylex.props(s.panelRowLabel)}>Playbooks</span>
+        </div>
+      </div>
+      <div {...stylex.props(s.panelSection)}>
+        <div {...stylex.props(s.panelSectionLabel)}>Teams</div>
+        <div {...stylex.props(s.panelRow)}>
+          <span {...stylex.props(ui.teamMark)}>{markOf(team.name)}</span>
+          <span {...stylex.props(s.panelRowLabel)}>{team.name}</span>
+        </div>
+        <div {...stylex.props(s.panelRow, s.panelRowLevel)}>
+          <span {...stylex.props(s.panelIcon)}>
+            <Folder size={13} />
+          </span>
+          <span {...stylex.props(s.panelRowLabel)}>Specs</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function AppWindow(props: StepPreviewProps) {
+  const { step, draft, created, host, app = "web" } = props;
+  const ws = workspaceName(draft, created);
+  const team = firstTeam(draft, created);
+  const slug = created?.slug ?? (draft.slug || "your-workspace");
+  const teams = draft.teams.length > 0 ? draft.teams : (created?.teams ?? []);
+  const firstId = teams[0] === undefined ? "team-1" : teamRowKey(teams[0]);
+  const { area, current } = previewPlace(step, firstId, app);
+  const panelTeams = teams.map((row, index) => ({
+    id: teamRowKey(row),
+    key: row.key || `T${index + 1}`,
+    name: row.name || "New team",
+  }));
+  const model = buildAreaPanel({
+    area,
+    app,
+    teams: panelTeams,
+    current,
+    openIssues: new Map(panelTeams.length > 0 ? [[panelTeams[0]!.id, 3]] : []),
+    isAdmin: true,
+    usage: true,
+    homeFilters: true,
+  });
+  return (
+    <div
+      key={step}
+      data-preview-window=""
+      data-active-area={area}
+      {...stylex.props(s.win, ui.enter)}
+      aria-hidden={step === "done" ? undefined : "true"}
+    >
+      <div aria-hidden="true" {...stylex.props(s.chrome)}>
+        <span {...stylex.props(s.lights)}>
+          <i {...stylex.props(s.light)} />
+          <i {...stylex.props(s.light)} />
+          <i {...stylex.props(s.light)} />
+        </span>
+        <span {...stylex.props(s.url, ui.mono)}>
+          {host}
+          {urlOf(step, slug, team.key, prefixOf(draft))}
+        </span>
+        <span {...stylex.props(s.sync, ui.mono)}>
+          <span {...stylex.props(ui.liveDot)} />
+          Synced · local
+        </span>
+      </div>
+      <div {...stylex.props(s.body)}>
+        <PreviewRail area={area} app={app} />
+        <PreviewPanel model={model} ws={ws} team={team} />
+        <div {...stylex.props(s.main)}>
+          {step === "workspace" && <WorkspaceHome {...props} />}
+          {step === "teams" && <TeamBoard {...props} />}
+          {step === "invite" && <MembersPane {...props} />}
+          {step === "work" && <WorkPane {...props} />}
+          {step === "drafts" && <DraftPane {...props} />}
+          {step === "agents" && <AgentPane {...props} />}
+          {step === "docs" && <DocPane {...props} />}
+          {step === "github" && <GithubPane {...props} />}
+          {step === "keys" && <KeysPane {...props} />}
+          {step === "done" && <DonePane {...props} />}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function DonePane({ draft, created, records, replayKey, onReplay }: StepPreviewProps) {
   const ws = workspaceName(draft, created);
   const skipped = countSkipped(records);
   const invites = draft.invites.filter((row) => row.link !== undefined).length;
   const teamCount = created?.teams.length || draft.teams.length;
   return (
-    <div {...stylex.props(s.stage)}>
-      <div {...stylex.props(s.hero)}>
+    <div {...stylex.props(s.homePane)}>
+      <span {...stylex.props(ui.cap)}>{ws} · Home</span>
+      <div {...stylex.props(s.hero)} style={{ width: "min(200px, 70%)", marginInline: "auto" }}>
         <StoneProgress
           size="fill"
           states={stoneStates("done", records)}
@@ -798,108 +1204,6 @@ function HeroStage({ step, draft, created, records, replayKey, onReplay }: StepP
         <Icon d={ICONS.replay} size={12} />
         Settle again
       </Button>
-    </div>
-  );
-}
-
-const NAV_ACTIVE: Partial<Record<StepId, string>> = {
-  workspace: "Home",
-  invite: "Home",
-  agents: "Agents",
-  docs: "Docs",
-};
-
-function urlOf(step: StepId, slug: string, teamKey: string, prefix: string) {
-  switch (step) {
-    case "workspace":
-      return `/w/${slug}`;
-    case "invite":
-      return `/w/${slug}/settings/members`;
-    case "agents":
-      return `/w/${slug}/settings/agents`;
-    case "docs":
-      return `/w/${slug}/docs`;
-    case "github":
-      return `/w/${slug}/team/${teamKey}/issues?peek=${prefix}-11`;
-    default:
-      return `/w/${slug}/team/${teamKey}/issues`;
-  }
-}
-
-/** The id the server or the draft gave a team row, never its key: that is empty while typing. */
-function teamRowKey(row: { id: string } | { teamId: string }): string {
-  return "id" in row ? row.id : row.teamId;
-}
-
-function AppWindow(props: StepPreviewProps) {
-  const { step, draft, created, host } = props;
-  const ws = workspaceName(draft, created);
-  const team = firstTeam(draft, created);
-  const slug = created?.slug ?? (draft.slug || "your-workspace");
-  const teams = draft.teams.length > 0 ? draft.teams : (created?.teams ?? []);
-  const active = NAV_ACTIVE[step];
-  return (
-    <div key={step} {...stylex.props(s.win, ui.enter)} aria-hidden="true">
-      <div {...stylex.props(s.chrome)}>
-        <span {...stylex.props(s.lights)}>
-          <i {...stylex.props(s.light)} />
-          <i {...stylex.props(s.light)} />
-          <i {...stylex.props(s.light)} />
-        </span>
-        <span {...stylex.props(s.url, ui.mono)}>
-          {host}
-          {urlOf(step, slug, team.key, prefixOf(draft))}
-        </span>
-        <span {...stylex.props(s.sync, ui.mono)}>
-          <span {...stylex.props(ui.liveDot)} />
-          Synced · local
-        </span>
-      </div>
-      <div {...stylex.props(s.body)}>
-        <aside {...stylex.props(s.side)}>
-          <span {...stylex.props(s.srow, s.srowWs)}>
-            <span {...stylex.props(ui.teamMark)}>{markOf(ws)}</span>
-            <span {...stylex.props(s.ellipsis)}>{ws}</span>
-          </span>
-          <span {...stylex.props(s.srow, s.search)}>
-            <Icon d={ICONS.search} size={12} />
-            Search
-            <span {...stylex.props(ui.mono, s.count)}>⌘K</span>
-          </span>
-          <div {...stylex.props(s.group)}>
-            {["Home", "Inbox", "My issues", "Agents", "Docs"].map((row) => (
-              <span key={row} {...stylex.props(s.srow, active === row && s.srowOn)}>
-                {row}
-              </span>
-            ))}
-          </div>
-          <div {...stylex.props(s.group)}>
-            <span {...stylex.props(ui.cap, s.groupCap)}>Teams</span>
-            {teams.map((row) => (
-              <span key={teamRowKey(row)} {...stylex.props(s.srow)}>
-                <span {...stylex.props(ui.teamMark)}>{markOf(row.name)}</span>
-                <span {...stylex.props(s.ellipsis)}>{row.name || "New team"}</span>
-                <span {...stylex.props(ui.mono, s.count)}>{row.key}</span>
-              </span>
-            ))}
-          </div>
-          <span {...stylex.props(s.srow, s.sideFoot, ui.mono)}>
-            <span {...stylex.props(ui.avatar)}>{initialsFromName(draft.displayName || "You")}</span>
-            {draft.displayName || "You"}
-          </span>
-        </aside>
-        <div {...stylex.props(s.main)}>
-          {step === "workspace" && <WorkspaceHome {...props} />}
-          {step === "teams" && <TeamBoard {...props} />}
-          {step === "invite" && <MembersPane {...props} />}
-          {step === "work" && <WorkPane {...props} />}
-          {step === "drafts" && <DraftPane {...props} />}
-          {step === "agents" && <AgentPane {...props} />}
-          {step === "docs" && <DocPane {...props} />}
-          {step === "github" && <GithubPane {...props} />}
-          {step === "keys" && <KeysPane {...props} />}
-        </div>
-      </div>
     </div>
   );
 }
@@ -1509,10 +1813,11 @@ const ROWS = [
   ["8", "Leases renew while the agent works"],
 ] as const;
 
-function KeysPane({ draft, created }: StepPreviewProps) {
+function KeysPane({ draft, created, app = "web" }: StepPreviewProps) {
   const prefix = prefixOf(draft);
   const team = firstTeam(draft, created);
   const last = draft.lastShortcut;
+  const shortcuts = onboardingShortcuts(app);
   return (
     <>
       <div {...stylex.props(s.whead)}>
@@ -1520,7 +1825,7 @@ function KeysPane({ draft, created }: StepPreviewProps) {
         <span {...stylex.props(s.strong)}>{`${team.name} / Issues`}</span>
         <span {...stylex.props(s.grow)} />
         <span {...stylex.props(ui.mono, s.sub)}>
-          {draft.learned.length} of {SHORTCUTS.length} learned
+          {draft.learned.length} of {shortcuts.length} learned
         </span>
       </div>
       <div {...stylex.props(s.listWrap)}>
@@ -1568,12 +1873,22 @@ function KeysPane({ draft, created }: StepPreviewProps) {
             </span>
           </div>
         )}
+        {last === "home" && (
+          <div {...stylex.props(s.pop, ui.enter)}>
+            <span {...stylex.props(ui.cap)}>Home</span>
+            <span {...stylex.props(s.popTitle)}>{team.name} · My work</span>
+            <span {...stylex.props(ui.row)}>
+              <span {...stylex.props(ui.chip)}>Today</span>
+              <span {...stylex.props(ui.chip)}>Assigned to me</span>
+              <span {...stylex.props(ui.chip)}>Created by me</span>
+            </span>
+          </div>
+        )}
       </div>
       <div {...stylex.props(s.caps)}>
-        <Keys keys={["C"]} />
-        <Keys keys={["⌘", "K"]} />
-        <Keys keys={["/"]} />
-        <Keys keys={["G", "I"]} />
+        {shortcuts.map((shortcut) => (
+          <Keys key={shortcut.id} keys={shortcut.keys} />
+        ))}
       </div>
     </>
   );

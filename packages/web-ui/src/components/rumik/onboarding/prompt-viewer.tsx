@@ -1,16 +1,16 @@
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
+import { v5 } from "@rumik/tokens/v5.stylex";
+
+import { Button } from "../../ui/button";
 import {
-  Button,
   Dialog,
   DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from "@rumik/web-ui";
-import { v5 } from "@rumik/tokens/v5.stylex";
-
+} from "../../ui/dialog";
 import { ICONS, Icon } from "./flow-ui";
 
 const PEEK_LINES = 4;

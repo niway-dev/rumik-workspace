@@ -1,24 +1,24 @@
 import * as stylex from "@stylexjs/stylex";
 import { useRef, useState, type KeyboardEvent } from "react";
-import { Button } from "@rumik/web-ui";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 
-import { CommandBox, connectCliCommands } from "@/components/agents/connect-cli";
-import { connectMcpCommand } from "@/components/agents/connect-mcp";
+import type { AppId } from "../../../lib/navigation/areas";
+import { Button } from "../../ui/button";
 
+import { CommandBox, connectCliCommands, connectMcpCommand } from "./commands";
 import { sanitizeKey } from "./derive";
 import {
   AGENT_SCOPES,
   ROLE_OPTIONS,
-  SHORTCUTS,
   STEP_COPY,
   STONE_STEP_IDS,
   TEAM_SUGGESTIONS,
   importAgentPrompt,
   importLinearCommands,
+  onboardingShortcuts,
   shortcutOf,
   summaryNote,
-  type ShortcutId,
+  type OnboardingShortcutId,
   type StepId,
   type StepRecords,
 } from "./flow-model";
@@ -289,6 +289,8 @@ const styles = stylex.create({
   summaryNote: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "11px" },
   summaryNoteSkipped: { color: v5.dink },
   linkButton: { alignSelf: "flex-start", textDecorationLine: "none" },
+  copyField: { alignItems: "center", display: "flex", flexWrap: "wrap", gap: "8px" },
+  copyUrl: { flexGrow: 1, minWidth: "min(220px, 100%)", overflowWrap: "anywhere" },
 });
 
 export type StepFormProps = {
@@ -300,6 +302,10 @@ export type StepFormProps = {
   deviceZone: string;
   /** The host the workspace URL starts with, like `app.rumik.dev`. */
   host: string;
+  /** The web base URL (`https://app.rumik.dev`), for desktop's copyable settings links. */
+  webUrl: string;
+  /** The app the flow runs in: desktop has no browser opener and its own Settings. */
+  app: AppId;
   /** The Convex site URL the CLI and MCP snippets point at. */
   siteUrl: string;
   records: StepRecords;
@@ -316,7 +322,7 @@ export type StepFormProps = {
   onRemoveInvite: (id: string) => void;
   onCreateLinks: () => void;
   linksBusy: boolean;
-  onShortcut: (id: ShortcutId) => void;
+  onShortcut: (id: OnboardingShortcutId) => void;
   onDraftAction: () => void;
 };
 
@@ -332,7 +338,7 @@ export function StepForm(props: StepFormProps) {
       {step === "work" && <WorkForm {...props} />}
       {step === "drafts" && <DraftsForm {...props} />}
       {step === "agents" && <AgentsForm {...props} />}
-      {step === "docs" && <DocsForm />}
+      {step === "docs" && <DocsForm {...props} />}
       {step === "github" && <GithubForm {...props} />}
       {step === "keys" && <KeysForm {...props} />}
       {step === "done" && <DoneSummary records={props.records} resumed={props.resumed} />}
@@ -690,6 +696,16 @@ export function CopyButton({
   );
 }
 
+/** A web URL the desktop can only copy: no browser opener, so the person opens it themselves. */
+function CopyField({ url, label }: { url: string; label: string }) {
+  return (
+    <div {...stylex.props(styles.copyField)}>
+      <code {...stylex.props(ui.code, styles.copyUrl)}>{url}</code>
+      <CopyButton text={url} label="Copy link" ariaLabel={label} />
+    </div>
+  );
+}
+
 const SOURCES: ReadonlyArray<{
   id: WorkSource;
   label: string;
@@ -718,7 +734,7 @@ const SOURCES: ReadonlyArray<{
   },
 ];
 
-function WorkForm({ draft, set, created, siteUrl }: StepFormProps) {
+function WorkForm({ draft, set, created, siteUrl, app, webUrl }: StepFormProps) {
   const teamKey = draft.teams[0]?.key || created?.teams[0]?.key || "CORE";
   const slug = created?.slug ?? draft.slug;
   return (
@@ -768,20 +784,32 @@ function WorkForm({ draft, set, created, siteUrl }: StepFormProps) {
       )}
       {draft.source === "linear" && (
         <div {...stylex.props(ui.field)}>
-          <Button
-            variant="outline"
-            style={styles.linkButton}
-            render={<a href={`/w/${slug}/settings/agents`} target="_blank" rel="noreferrer" />}
-          >
-            <Icon d={ICONS.agent} size={14} />
-            Get a key in Settings → Agents
-            <Icon d={ICONS.external} size={12} />
-          </Button>
+          {app === "desktop" ? (
+            <>
+              <span {...stylex.props(ui.help)}>
+                {webUrl === ""
+                  ? "Agent keys are managed on the server's web app, which has no address configured on this server profile."
+                  : "Agent keys are managed on the web. Open this link in a browser and create one."}
+              </span>
+              {webUrl === "" ? null : (
+                <CopyField url={`${webUrl}/w/${slug}/settings/agents`} label="Copy Agents link" />
+              )}
+            </>
+          ) : (
+            <Button
+              variant="outline"
+              style={styles.linkButton}
+              render={<a href={`/w/${slug}/settings/agents`} target="_blank" rel="noreferrer" />}
+            >
+              <Icon d={ICONS.agent} size={14} />
+              Get a key in Settings → Agents
+              <Icon d={ICONS.external} size={12} />
+            </Button>
+          )}
           <span {...stylex.props(ui.help)}>
-            Opens Settings → Agents in a new tab. Mint a key with the{" "}
-            <code {...stylex.props(ui.code)}>publish</code> scope: it is required for the live
-            import and comments. Without it, issues stage as private drafts and comments are
-            skipped.
+            Mint a key with the <code {...stylex.props(ui.code)}>publish</code> scope: it is
+            required for the live import and comments. Without it, issues stage as private drafts
+            and comments are skipped.
           </span>
           <span {...stylex.props(ui.help)}>
             The import runs from the Rumik CLI in order. Replace{" "}
@@ -852,8 +880,9 @@ function DraftsForm({ draft, onDraftAction }: StepFormProps) {
   );
 }
 
-function AgentsForm({ draft, set, created, siteUrl }: StepFormProps) {
+function AgentsForm({ draft, set, created, siteUrl, app, webUrl }: StepFormProps) {
   const slug = created?.slug ?? draft.slug;
+  const agentsUrl = `${webUrl}/w/${slug}/settings/agents`;
   const snippet =
     draft.snippet === "mcp" ? connectMcpCommand({ siteUrl }) : connectCliCommands({ siteUrl });
   return (
@@ -873,19 +902,32 @@ function AgentsForm({ draft, set, created, siteUrl }: StepFormProps) {
           </span>
         ))}
       </fieldset>
-      <Button
-        variant="outline"
-        style={styles.linkButton}
-        render={<a href={`/w/${slug}/settings/agents`} target="_blank" rel="noreferrer" />}
-      >
-        <Icon d={ICONS.agent} />
-        Create an agent key
-        <Icon d={ICONS.external} size={12} />
-      </Button>
-      <span {...stylex.props(ui.help)}>
-        Opens Settings → Agents in a new tab. The key is shown once; Rumik stores only its hash.
-        Then paste it into one tool:
-      </span>
+      {app === "desktop" ? (
+        <>
+          <span {...stylex.props(ui.help)}>
+            {webUrl === ""
+              ? "Agent keys are managed on the server's web app, which has no address configured on this server profile."
+              : "Agent keys are managed on the web. Open this link in a browser to create one, then paste it into one tool:"}
+          </span>
+          {webUrl === "" ? null : <CopyField url={agentsUrl} label="Copy Agents link" />}
+        </>
+      ) : (
+        <>
+          <Button
+            variant="outline"
+            style={styles.linkButton}
+            render={<a href={agentsUrl} target="_blank" rel="noreferrer" />}
+          >
+            <Icon d={ICONS.agent} />
+            Create an agent key
+            <Icon d={ICONS.external} size={12} />
+          </Button>
+          <span {...stylex.props(ui.help)}>
+            Opens Settings → Agents in a new tab. The key is shown once; Rumik stores only its hash.
+            Then paste it into one tool:
+          </span>
+        </>
+      )}
       <div role="group" aria-label="Setup snippet" {...stylex.props(styles.seg)}>
         {(
           [
@@ -909,7 +951,7 @@ function AgentsForm({ draft, set, created, siteUrl }: StepFormProps) {
   );
 }
 
-function DocsForm() {
+function DocsForm({ app }: StepFormProps) {
   return (
     <>
       <ul {...stylex.props(styles.facts)}>
@@ -929,32 +971,52 @@ function DocsForm() {
       <div {...stylex.props(ui.note)}>
         <Icon d={ICONS.folder} size={15} />
         <span>
-          On the desktop app, every doc is also a <code {...stylex.props(ui.code)}>.md</code> file
-          in a folder you choose, kept in step both ways. Pick the folder in the desktop app's
-          settings.
+          {app === "desktop" ? (
+            <>
+              On Desktop, every doc is also a <code {...stylex.props(ui.code)}>.md</code> file in a
+              folder you choose, kept in step both ways. Pick the folder under Settings → Markdown
+              mirror.
+            </>
+          ) : (
+            <>
+              On the desktop app, every doc is also a <code {...stylex.props(ui.code)}>.md</code>{" "}
+              file in a folder you choose, kept in step both ways. Pick the folder in the desktop
+              app's settings.
+            </>
+          )}
         </span>
       </div>
     </>
   );
 }
 
-function GithubForm({ draft, created }: StepFormProps) {
+function GithubForm({ draft, created, app, webUrl }: StepFormProps) {
   const slug = created?.slug ?? draft.slug;
   const prefix = draft.issuePrefix || "RMK";
   const team = firstTeamName(draft, created);
+  const integrationsUrl = `${webUrl}/w/${slug}/settings/integrations`;
   return (
     <>
-      <Button
-        style={styles.linkButton}
-        render={<a href={`/w/${slug}/settings/integrations`} target="_blank" rel="noreferrer" />}
-      >
-        <Icon d={ICONS.pr} size={14} />
-        Connect the GitHub App
-        <Icon d={ICONS.external} size={12} />
-      </Button>
+      {app === "desktop" ? (
+        webUrl === "" ? null : (
+          <CopyField url={integrationsUrl} label="Copy Integrations link" />
+        )
+      ) : (
+        <Button
+          style={styles.linkButton}
+          render={<a href={integrationsUrl} target="_blank" rel="noreferrer" />}
+        >
+          <Icon d={ICONS.pr} size={14} />
+          Connect the GitHub App
+          <Icon d={ICONS.external} size={12} />
+        </Button>
+      )}
       <span {...stylex.props(ui.help)}>
-        Opens Settings → Integrations in a new tab. The App only reads: Rumik never writes to your
-        repositories.
+        {app === "desktop"
+          ? webUrl === ""
+            ? "The server's web app address is not configured on this server profile, so the GitHub App settings cannot be opened from here."
+            : "Open this link in a browser to connect the GitHub App. The App only reads: Rumik never writes to your repositories."
+          : "Opens Settings → Integrations in a new tab. The App only reads: Rumik never writes to your repositories."}
       </span>
       <TextField
         id="ob-branch"
@@ -991,23 +1053,26 @@ function GithubForm({ draft, created }: StepFormProps) {
   );
 }
 
-function KeysForm({ draft, onShortcut }: StepFormProps) {
-  return <KeysPractice learned={draft.learned} onShortcut={onShortcut} />;
+function KeysForm({ draft, onShortcut, app }: StepFormProps) {
+  return <KeysPractice learned={draft.learned} onShortcut={onShortcut} app={app} />;
 }
 
 /** The four shortcuts and the practice pad: the Keys step, and the Practice dialog on Home. */
 export function KeysPractice({
   learned: learnedIds,
   onShortcut,
+  app = "web",
 }: {
-  learned: readonly ShortcutId[];
-  onShortcut: (id: ShortcutId) => void;
+  learned: readonly OnboardingShortcutId[];
+  onShortcut: (id: OnboardingShortcutId) => void;
+  app?: AppId;
 }) {
   const previous = useRef<string | null>(null);
+  const shortcuts = onboardingShortcuts(app);
   const onPractice = (event: KeyboardEvent<HTMLButtonElement>) => {
     // Enter and Space still press the pad; Tab still leaves it.
     if (event.key === "Enter" || event.key === " " || event.key === "Tab") return;
-    const id = shortcutOf(event, previous.current);
+    const id = shortcutOf(event, previous.current, app);
     previous.current = event.key.toLowerCase();
     if (id === null) return;
     event.preventDefault();
@@ -1017,7 +1082,7 @@ export function KeysPractice({
   return (
     <>
       <div {...stylex.props(ui.field)}>
-        {SHORTCUTS.map((shortcut) => {
+        {shortcuts.map((shortcut) => {
           const learned = learnedIds.includes(shortcut.id);
           return (
             <button
@@ -1043,7 +1108,7 @@ export function KeysPractice({
       <button type="button" onKeyDown={onPractice} {...stylex.props(styles.pad)}>
         <span {...stylex.props(styles.strong)}>Practice pad</span>
         <span aria-live="polite">
-          Click here, then press the keys. {learnedIds.length} of {SHORTCUTS.length} learned.
+          Click here, then press the keys. {learnedIds.length} of {shortcuts.length} learned.
         </span>
       </button>
     </>
