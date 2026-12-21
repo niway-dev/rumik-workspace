@@ -1,5 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
-import { Lock, Plus } from "lucide-react";
+import { Lock, Plus, Users } from "lucide-react";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 
 const styles = stylex.create({
@@ -22,6 +22,7 @@ const styles = stylex.create({
   tabOn: { backgroundColor: v5Accent.accSoft, color: v5Accent.acc, fontWeight: 500 },
   count: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "11px" },
   lock: { color: v5.dink },
+  shared: { color: v5.ink3 },
   add: {
     alignItems: "center",
     backgroundColor: "transparent",
@@ -38,7 +39,14 @@ const styles = stylex.create({
 });
 
 export type ViewTabPreset = { id: string; label: string };
-export type ViewTabSaved = { id: string; label: string; newer: boolean; readOnly?: boolean };
+export type ViewTabSaved = {
+  id: string;
+  label: string;
+  newer: boolean;
+  /** Personal (private) or shared with the team; defaults to personal when omitted. */
+  scope?: "personal" | "team";
+  readOnly?: boolean;
+};
 
 export type ViewTabsProps = {
   presets: readonly ViewTabPreset[];
@@ -63,20 +71,30 @@ export function ViewTabs({
   onAdd,
   addDisabled = false,
 }: ViewTabsProps) {
-  const tab = (id: string, label: string, isPrivate: boolean) => {
+  const tab = (id: string, label: string, scope: "personal" | "team", kind: "preset" | "saved") => {
     const selected = id === selectedId;
     const count = counts[id];
+    const isPrivate = scope === "personal";
+    const shared = kind === "saved" && scope === "team";
     return (
       <button
         key={id}
         type="button"
         aria-pressed={selected}
         data-private={isPrivate ? "" : undefined}
-        title={isPrivate ? `${label} (private)` : undefined}
+        data-shared={shared ? "" : undefined}
+        data-scope={scope}
+        title={
+          isPrivate ? `${label} (private)` : shared ? `${label} (shared with team)` : undefined
+        }
         onClick={() => onSelect(id)}
         {...stylex.props(styles.tab, selected && styles.tabOn)}
       >
-        {isPrivate ? <Lock size={11} aria-hidden {...stylex.props(styles.lock)} /> : null}
+        {isPrivate ? (
+          <Lock size={11} aria-hidden {...stylex.props(styles.lock)} />
+        ) : shared ? (
+          <Users size={11} aria-hidden {...stylex.props(styles.shared)} />
+        ) : null}
         <span>{label}</span>
         {typeof count === "number" ? <span {...stylex.props(styles.count)}>{count}</span> : null}
       </button>
@@ -84,8 +102,22 @@ export function ViewTabs({
   };
   return (
     <div role="group" aria-label="Views" {...stylex.props(styles.row)}>
-      {presets.map((preset) => tab(preset.id, preset.label, preset.id === "my-active-work"))}
-      {views.map((view) => tab(view.id, view.label, view.readOnly !== true))}
+      {presets.map((preset) =>
+        tab(
+          preset.id,
+          preset.label,
+          preset.id === "my-active-work" ? "personal" : "team",
+          "preset",
+        ),
+      )}
+      {views.map((view) =>
+        tab(
+          view.id,
+          view.label,
+          view.scope ?? (view.readOnly === true ? "team" : "personal"),
+          "saved",
+        ),
+      )}
       {onAdd ? (
         <button
           type="button"

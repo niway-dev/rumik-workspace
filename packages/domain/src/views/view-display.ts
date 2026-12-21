@@ -70,16 +70,17 @@ export function parseViewParam(param: string | null | undefined): ViewSelection 
 }
 
 /**
- * The view a team screen opens (AC13): the first candidate that can open, else All issues. The
- * candidates come in order, the URL's `view` then the desktop tab's stored view. A saved view can
- * open only when it exists (`knownViewIds`: present and not archived); Today and This week are their
- * own screens, so a team screen skips them.
+ * The view a team screen opens (AC13): the first candidate that can open, then the team's default
+ * view (`fallback`), else All issues. The candidates come in order, the URL's `view` then the
+ * desktop tab's stored view. A saved view can open only when it exists (`knownViewIds`: present
+ * and not archived); Today and This week are their own screens, so a team screen skips them.
  */
 export function resolveSelection(
   candidates: readonly (string | null | undefined)[],
   knownViewIds: ReadonlySet<string>,
+  fallback: string | null | undefined = null,
 ): ViewSelection {
-  for (const candidate of candidates) {
+  for (const candidate of [...candidates, fallback]) {
     const selection = parseViewParam(candidate);
     if (selection === null) continue;
     if (

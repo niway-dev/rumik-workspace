@@ -1,16 +1,36 @@
 import * as stylex from "@stylexjs/stylex";
+import { Pin } from "lucide-react";
 import { useState } from "react";
-import { v5 } from "@rumik/tokens/v5.stylex";
+import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { Button } from "../../ui/button";
 import { Input } from "../../ui/input";
+import { ViewVisibilityChoice, type ViewVisibility } from "./view-visibility";
 
 const styles = stylex.create({
-  row: { alignItems: "center", display: "flex", flexShrink: 0, gap: "6px", whiteSpace: "nowrap" },
+  row: {
+    alignItems: "center",
+    display: "flex",
+    flexShrink: 0,
+    flexWrap: "wrap",
+    gap: "6px",
+    whiteSpace: "nowrap",
+  },
   notice: { color: v5.ink2, fontSize: "12px", margin: 0 },
   error: { color: v5.danger, fontSize: "12px", margin: 0 },
+  pinOn: { color: v5Accent.acc },
 });
 
-export type ViewActionsView = { id: string; label: string; newer: boolean; readOnly?: boolean };
+export type ViewActionsView = {
+  id: string;
+  label: string;
+  newer: boolean;
+  /** The server would refuse an edit or archive by this member. */
+  readOnly?: boolean;
+  /** Personal (private) or shared with the team. */
+  scope?: "personal" | "team";
+  /** The member created the view and may move it between personal and team scope. */
+  canMove?: boolean;
+};
 
 export type ViewActionsProps = {
   views: readonly ViewActionsView[];
@@ -21,10 +41,17 @@ export type ViewActionsProps = {
   canSave: boolean;
   /** Filters or display were edited since the selection was opened: offers Reset. */
   dirty: boolean;
+  /** The active view or preset is pinned to Home. */
+  pinned?: boolean;
+  /** The member can share the view with the current team. */
+  canShare?: boolean;
   onReset(): void;
-  onSave(name: string): Promise<void>;
+  onSave(name: string, visibility?: ViewVisibility): Promise<void>;
   onRename(id: string, name: string): Promise<void>;
   onArchive(id: string): Promise<void>;
+  onTogglePin?(): Promise<void>;
+  onShareWithTeam?(id: string): Promise<void>;
+  onMakePersonal?(id: string): Promise<void>;
 };
 
 /** `rename` keeps the id of the view it was opened for: the selection can move while it is open. */
@@ -35,8 +62,9 @@ type Mode =
   | { kind: "archive" };
 
 /**
- * What the member does to the view on screen: reset unsaved edits, save them as a view, rename,
- * or archive. Only the forms are inline; the view list is `ViewTabs`.
+ * What the member does to the view on screen: reset unsaved edits, save them as a view, save them
+ * back, rename, archive, pin, or move between personal and team scope. Only the forms are inline;
+ * the view list is `ViewTabs`.
  */
 export function ViewActions({
   views,
@@ -44,13 +72,19 @@ export function ViewActions({
   ready,
   canSave,
   dirty,
+  pinned = false,
+  canShare = false,
   onReset,
   onSave,
   onRename,
   onArchive,
+  onTogglePin,
+  onShareWithTeam,
+  onMakePersonal,
 }: ViewActionsProps) {
   const [mode, setMode] = useState<Mode>({ kind: "idle" });
   const [name, setName] = useState("");
+  const [visibility, setVisibility] = useState<ViewVisibility>("personal");
   const [error, setError] = useState<string | null>(null);
   const selectedView = views.find((view) => view.id === selectedId);
   const editable = selectedView !== undefined && selectedView.readOnly !== true;
@@ -68,6 +102,14 @@ export function ViewActions({
       setError(failure instanceof Error ? failure.message : "Something went wrong.");
     }
   };
+  const runInline = async (action: () => Promise<void>) => {
+    try {
+      setError(null);
+      await action();
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Something went wrong.");
+    }
+  };
   const submitName = () => {
     const cleaned = name.trim();
     if (cleaned === "") {
@@ -75,8 +117,11 @@ export function ViewActions({
       return;
     }
     setError(null);
-    if (mode.kind === "save") void run(() => onSave(cleaned));
-    else if (mode.kind === "rename") void run(() => onRename(mode.id, cleaned));
+    if (mode.kind === "save") {
+      void run(() => (canShare ? onSave(cleaned, visibility) : (onSave(cleaned) as Promise<void>)));
+    } else if (mode.kind === "rename") {
+      void run(() => onRename(mode.id, cleaned));
+    }
   };
 
   if (mode.kind === "save" || mode.kind === "rename") {
@@ -94,6 +139,9 @@ export function ViewActions({
             if (event.key === "Escape") close();
           }}
         />
+        {mode.kind === "save" && canShare ? (
+          <ViewVisibilityChoice value={visibility} onChange={setVisibility} />
+        ) : null}
         <Button size="sm" onClick={submitName}>
           Save
         </Button>
@@ -123,9 +171,26 @@ export function ViewActions({
         <Button size="sm" variant="outline" onClick={close}>
           Cancel
         </Button>
+        {error ? (
+          <p role="alert" {...stylex.props(styles.error)}>
+            {error}
+          </p>
+        ) : null}
       </div>
     );
   }
+
+  const canShareWithTeam =
+    selectedView !== undefined &&
+    selectedView.canMove === true &&
+    selectedView.scope !== "team" &&
+    canShare &&
+    onShareWithTeam !== undefined;
+  const canMakePersonal =
+    selectedView !== undefined &&
+    selectedView.canMove === true &&
+    selectedView.scope === "team" &&
+    onMakePersonal !== undefined;
 
   return (
     <div {...stylex.props(styles.row)}>
@@ -133,6 +198,19 @@ export function ViewActions({
         <p role="status" {...stylex.props(styles.notice)}>
           Made by a newer version of Rumik: no issues, read-only. You can archive it.
         </p>
+      ) : null}
+      {onTogglePin ? (
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={!ready}
+          aria-pressed={pinned}
+          title={pinned ? "Unpin from Home" : "Pin to Home"}
+          onClick={() => void runInline(onTogglePin)}
+        >
+          <Pin size={12} aria-hidden {...stylex.props(pinned && styles.pinOn)} />
+          {pinned ? "Unpin" : "Pin"}
+        </Button>
       ) : null}
       {dirty ? (
         <Button size="sm" variant="ghost" onClick={onReset}>
@@ -146,10 +224,40 @@ export function ViewActions({
           disabled={!ready}
           onClick={() => {
             setName("");
+            setVisibility(canShare && selectedView?.scope === "team" ? "team" : "personal");
+            setError(null);
             setMode({ kind: "save" });
           }}
         >
           Save as view
+        </Button>
+      ) : null}
+      {canShareWithTeam ? (
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={!ready}
+          onClick={() => {
+            if (selectedView && onShareWithTeam) {
+              void runInline(() => onShareWithTeam(selectedView.id));
+            }
+          }}
+        >
+          Share with team
+        </Button>
+      ) : null}
+      {canMakePersonal ? (
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={!ready}
+          onClick={() => {
+            if (selectedView && onMakePersonal) {
+              void runInline(() => onMakePersonal(selectedView.id));
+            }
+          }}
+        >
+          Make personal
         </Button>
       ) : null}
       {editable && !selectedView.newer ? (
@@ -159,6 +267,7 @@ export function ViewActions({
           disabled={!ready}
           onClick={() => {
             setName(selectedView.label);
+            setError(null);
             setMode({ kind: "rename", id: selectedView.id });
           }}
         >
@@ -174,6 +283,11 @@ export function ViewActions({
         >
           Archive
         </Button>
+      ) : null}
+      {error ? (
+        <p role="alert" {...stylex.props(styles.error)}>
+          {error}
+        </p>
       ) : null}
     </div>
   );

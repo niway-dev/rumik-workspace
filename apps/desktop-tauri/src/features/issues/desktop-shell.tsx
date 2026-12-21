@@ -8,6 +8,7 @@ import {
   useReplicaRows,
   useCalendar,
   useHomePanel,
+  useMemberPrefs,
   useReplicaScopes,
   useSyncStatus,
 } from "@rumik/sync-react";
@@ -333,6 +334,7 @@ function DesktopShellBody() {
   const area = areaOfLocation(location);
   // The panel's Home filters (with their counts) and the member's pins.
   const homePanel = useHomePanel();
+  const prefs = useMemberPrefs();
   const calendar = useCalendar({ enabled: area === "calendar" });
   // The Calendar is one place per window, so its selected sprint is the shell's own state: the
   // panel's sprint rows and the lanes both set it.
@@ -500,6 +502,9 @@ function DesktopShellBody() {
         panel={{
           model,
           resolve: resolvePanel,
+          onUnpinPin: (pinId) => {
+            void prefs.removePin(pinId).catch(() => undefined);
+          },
           header: (
             <div style={{ padding: "8px 8px 0" }}>
               <WorkspaceAccountSwitcher

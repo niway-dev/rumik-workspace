@@ -18,6 +18,7 @@ import {
   UserPen,
   UserRound,
   Users,
+  X,
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import type {
@@ -101,6 +102,23 @@ const styles = stylex.create({
   chevron: { color: v5.ink3, flexShrink: 0 },
   children: { display: "flex", flexDirection: "column", gap: "1px" },
   slot: { display: "flex", flex: "1 1 auto", flexDirection: "column", minHeight: 0 },
+  pinRow: { alignItems: "center", display: "flex", position: "relative", width: "100%" },
+  unpin: {
+    alignItems: "center",
+    backgroundColor: { ":hover": v5.hov, default: "transparent" },
+    borderRadius: "5px",
+    borderStyle: "none",
+    color: v5.ink3,
+    cursor: "pointer",
+    display: "inline-flex",
+    height: "22px",
+    insetInlineEnd: "4px",
+    justifyContent: "center",
+    opacity: { default: 0, ":focus-visible": 1 },
+    position: "absolute",
+    width: "22px",
+  },
+  unpinOn: { opacity: 1 },
 });
 
 const ICONS: Record<PanelIcon, ReactNode> = {
@@ -138,6 +156,41 @@ function PanelLinkRow({ entry, resolve }: { entry: PanelLink; resolve: PanelReso
       selected={entry.selected}
       {...resolve(entry.target)}
     />
+  );
+}
+
+function PanelPinRow({
+  entry,
+  resolve,
+  onUnpinPin,
+}: {
+  entry: PanelLink;
+  resolve: PanelResolver;
+  onUnpinPin?: (pinId: string) => void;
+}) {
+  const [revealed, setRevealed] = useState(false);
+  const pinId = entry.target.kind === "pin" ? entry.target.pinId : null;
+  return (
+    <div
+      {...stylex.props(styles.pinRow)}
+      onMouseEnter={() => setRevealed(true)}
+      onMouseLeave={() => setRevealed(false)}
+      onFocus={() => setRevealed(true)}
+      onBlur={() => setRevealed(false)}
+    >
+      <PanelLinkRow entry={entry} resolve={resolve} />
+      {pinId !== null && onUnpinPin !== undefined ? (
+        <button
+          type="button"
+          aria-label={`Unpin ${entry.label}`}
+          title={`Unpin ${entry.label}`}
+          onClick={() => onUnpinPin(pinId)}
+          {...stylex.props(styles.unpin, revealed && styles.unpinOn)}
+        >
+          <X size={12} aria-hidden />
+        </button>
+      ) : null}
+    </div>
   );
 }
 
@@ -185,6 +238,8 @@ export type AreaPanelProps = {
   /** Below the body: the sync state, the getting-started chip. */
   footer?: ReactNode;
   resizeLabel?: string;
+  /** Remove a pin from Home's Pins list; each pin row gets an Unpin button on hover/focus. */
+  onUnpinPin?: (pinId: string) => void;
 };
 
 /**
@@ -199,6 +254,7 @@ export function AreaPanel({
   header,
   footer,
   resizeLabel = "Resize the panel",
+  onUnpinPin,
 }: AreaPanelProps) {
   const width = usePanelWidth();
   return (
@@ -220,6 +276,13 @@ export function AreaPanel({
               {section.items.map((item) =>
                 item.kind === "group" ? (
                   <PanelGroupRow key={item.id} group={item} resolve={resolve} />
+                ) : item.target.kind === "pin" && onUnpinPin !== undefined ? (
+                  <PanelPinRow
+                    key={item.id}
+                    entry={item}
+                    resolve={resolve}
+                    onUnpinPin={onUnpinPin}
+                  />
                 ) : (
                   <PanelLinkRow key={item.id} entry={item} resolve={resolve} />
                 ),

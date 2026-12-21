@@ -102,7 +102,11 @@ const docsSearch = (search: Record<string, unknown>) => ({
 
 async function mount(
   initial: string,
-  { isAdmin = false, extraTeams = [] as { id: string; key: string; name: string }[] } = {},
+  {
+    isAdmin = false,
+    extraTeams = [] as { id: string; key: string; name: string }[],
+    prefs = {} as Record<string, unknown>,
+  } = {},
 ) {
   liveTeams = [
     ...liveTeams,
@@ -207,12 +211,13 @@ async function mount(
     upserts: [
       row("teams", TEAM_ID, "ws", { key: "CORE", name: "Core" }),
       ...extraTeams.map((team) => row("teams", team.id, "ws", { key: team.key, name: team.name })),
+      row("memberPrefs", "m1", "user:m1", { memberId: "m1", ...prefs }),
     ],
     deletes: [],
   });
-  renderInSync(<RouterProvider router={router} />, store);
+  const rendered = renderInSync(<RouterProvider router={router} />, store);
   await screen.findByRole("navigation", { name: "Areas" });
-  return { router, history };
+  return { router, history, engine: rendered.engine };
 }
 
 const rail = () => screen.getByRole("navigation", { name: "Areas" });
@@ -329,6 +334,20 @@ describe("the Home panel (AC14)", () => {
         .filter((link) => link.getAttribute("aria-current") === "page")
         .map((link) => link.textContent),
     ).toEqual([expect.stringMatching(/^Created by me/)]);
+  });
+
+  it("unpins a Home pin from its row", async () => {
+    const user = userEvent.setup();
+    const { engine } = await mount("/w/acme", {
+      prefs: { pins: [{ kind: "team", teamId: TEAM_ID }] },
+    });
+    const panel = await screen.findByRole("complementary", { name: "Home" });
+    await user.click(await within(panel).findByRole("button", { name: "Unpin Core" }));
+    await waitFor(() => expect(engine.write).toHaveBeenCalled());
+    expect(engine.write.mock.calls[0]![0]).toMatchObject({
+      fn: "memberPrefs:updateMemberPrefs",
+      args: { pins: [] },
+    });
   });
 });
 
