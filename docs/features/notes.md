@@ -1,7 +1,7 @@
 ---
 title: Notes
 description: Private quick notes in the member's own `user:` scope, with no `DOC-N`, offline drafts that merge on reconnect, Notes on web and desktop, dictation, cached-body search and the AI tools on a note
-lastVerified: 2026-12-20
+lastVerified: 2026-12-21
 paths:
   - packages/convex-api/convex/notes.ts
   - packages/convex-api/convex/model/notes.ts
@@ -23,7 +23,10 @@ A note is a private scratchpad: only its author reads it, it never takes a works
 teammate, admin or agent can see it. On Web and Desktop a member lists, searches, creates, edits and
 archives notes, offline included; a note created or edited offline merges into the server copy on
 reconnect without losing text. The web rail has Notes (`G N`, New → Note, `/w/$slug/notes`), and Web
-Home lists the member's 5 newest notes and offers the Quick Note card. Three desktop-global shortcuts
+Home lists the member's 5 newest notes and offers the Quick Note card. Desktop Notes always shows a
+**New note** button in the list and offers **New note** and **Record a meeting** in its empty canvas;
+`Cmd/Ctrl+Shift+N` creates a note from any desktop screen and its keycap appears on both New note
+buttons. Three desktop-global shortcuts
 (new Quick Note, toggle dictation, open Notes) work from any app and are customized in Settings; the
 Quick Note entry creates a note and puts the cursor in it. Dictation, local audio, meeting mode
 (microphone plus system audio, labelled `Me` and `Them`), per-channel stereo playback and phrase
@@ -60,9 +63,10 @@ are described below.
   the rail's `notes-list` panel slot), New note (offline-capable), note view with the
   `Private · Only you` badge, the shared page editor, title edit, archive, a near-limit warning and
   an over-limit error, offline draft reconciliation notices, and the orphaned-drafts notice with
-  Export and Discard. The desktop screen adds dictation, meeting controls, saved audio and AI tools.
-  Web Home lists the 5 newest notes in Private and mounts the Quick Note card, which creates a note
-  and opens it.
+  Export and Discard. The desktop screen adds an always-visible **New note** button (with its keycap)
+  in the panel above search, an empty canvas with **New note** and **Record a meeting** actions, and
+  dictation, meeting controls, saved audio and AI tools. Web Home lists the 5 newest notes in
+  Private and mounts the Quick Note card, which creates a note and opens it.
 
 ## Shortcuts and the Quick Note entry
 
@@ -98,6 +102,12 @@ are described below.
 - **Quick Note entry.** `new` creates a note through the normal create path and opens it with the
   editor focused (`DescriptionEditorHandle.focus()`); `open` shows the Notes screen. `record` opens
   toggles dictation (below); with dictation off it opens a new note and says so.
+- **In-app New note shortcut (desktop).** `new-note` is a desktop-only registry row
+  (`Cmd/Ctrl+Shift+N`), listed in the desktop command menu and shown as a keycap on the Notes panel
+  and empty-canvas **New note** buttons. `useDesktopShortcuts` maps it to the shell's `newNote`
+  action, which goes through the command registry to the Notes screen's `create` (offline capable);
+  it stands down while a dialog is open or Settings records a shortcut. It is separate from the
+  OS-global Quick Notes shortcuts in `shortcuts.rs`, which work while the window is unfocused.
 
 ## Dictation and local audio (Layer 4)
 
@@ -192,6 +202,12 @@ continuation note and `rumik-audio:` are Layer 4 (above).
   slot through a portal, with the rail showing Notes between Docs and Calendar and New → Note on both
   apps. _Rejected:_ a single screen shared with desktop (its dictation/audio/AI wiring is platform
   specific). _Reopen when:_ web needs dictation, audio or AI tools on a note.
+- **Desktop Notes shows a New note button and binds `Cmd/Ctrl+Shift+N` to create one.** The panel
+  button sits above search in the Docs explorer outline-button pattern with its keycap; the empty
+  canvas offers New note and Record a meeting, and both catalogs say only what the controls do.
+  _Rejected:_ a bare `N` (fires outside Notes and competes with navigation), reusing `Cmd/Ctrl+N`
+  (opens the New menu), and relying on the rail's New menu. _Reopen when:_ an OS or webview reserves
+  the chord, or Notes asks for a bare-key shortcut on its own screen.
 - **Replica step 6 rebuilds `note_search` with an indexed `body` column and backfills cached bodies.**
   The v5 `body_text` column was never written; FTS5 cannot alter columns, so v6 drops and recreates
   `note_search`/`note_search_ids` and re-inserts each note with the plain text of its cached `bodies`

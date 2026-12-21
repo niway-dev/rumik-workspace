@@ -68,6 +68,7 @@ describe("Notes on the desktop (Layer 1)", () => {
     await renderShell({ store: await seedNotes(), live });
     const list = await openNotes(user);
 
+    expect(within(list).getByRole("button", { name: "New note" })).toBeVisible();
     const rows = within(list).getAllByRole("button", { name: /Quick|Meeting/ });
     expect(rows).toHaveLength(2);
     // The untitled meeting note is newest: it shows the `Note · date` fallback and its mode pill.
@@ -82,7 +83,7 @@ describe("Notes on the desktop (Layer 1)", () => {
     expect(within(list).getByText("roadmap review")).toBeInTheDocument();
   });
 
-  it("creates a Quick note offline and opens it with the private badge", async () => {
+  it("creates a Quick note offline from the panel New note button and opens it with the private badge", async () => {
     const user = userEvent.setup();
     const view = await renderShell({
       store: await seedNotes(),
@@ -92,9 +93,13 @@ describe("Notes on the desktop (Layer 1)", () => {
     });
     const list = await openNotes(user);
 
-    // The list header's New note button is gone: creating is the rail's New menu.
-    expect(within(list).queryByRole("button", { name: "New note" })).not.toBeInTheDocument();
-    await chooseNew(user, "note");
+    const newNote = within(list).getByRole("button", { name: "New note" });
+    expect(newNote).toBeVisible();
+    // The keycap badge teaches the desktop shortcut (jsdom reads as non-macOS).
+    expect(within(newNote).getByText("Ctrl")).toBeVisible();
+    expect(within(newNote).getByText("⇧")).toBeVisible();
+    expect(within(newNote).getByText("N")).toBeVisible();
+    await user.click(newNote);
 
     await waitFor(() =>
       expect(view.engine.write).toHaveBeenCalledWith(
@@ -116,6 +121,66 @@ describe("Notes on the desktop (Layer 1)", () => {
     expect(screen.getByText("Private · Only you")).toBeInTheDocument();
     // The header's mode pill, beside the one in the list row.
     expect(screen.getAllByText("Quick").some((pill) => !list.contains(pill))).toBe(true);
+  });
+
+  it("creates a note from the rail New menu", async () => {
+    const user = userEvent.setup();
+    const view = await renderShell({ store: await seedNotes(), live });
+    const list = await openNotes(user);
+
+    await chooseNew(user, "note");
+    expect(within(list).getByRole("button", { name: "New note" })).toBeVisible();
+    await waitFor(() =>
+      expect(view.engine.write).toHaveBeenCalledWith(
+        expect.objectContaining({ fn: "notes:createNote" }),
+      ),
+    );
+    expect(await screen.findByRole("textbox", { name: "Note title" })).toBeVisible();
+  });
+
+  it("shows a concise empty list and actionable canvas CTAs with the shortcut", async () => {
+    const user = userEvent.setup();
+    const store = await seedStore({
+      scopes: ["ws", "team:t1", "team:t2", USER_SCOPE],
+      rows: [...ROWS, row("memberPrefs", "m1", USER_SCOPE, { memberId: "m1" })],
+    });
+    const view = await renderShell({ store, live });
+    const list = await openNotes(user);
+
+    expect(await within(list).findByText("No notes yet.")).toBeInTheDocument();
+    expect(within(list).getByRole("button", { name: "New note" })).toBeVisible();
+
+    const main = await screen.findByRole("main");
+    expect(within(main).getByText("No note selected.")).toBeInTheDocument();
+    const canvasNew = within(main).getByRole("button", { name: "New note" });
+    expect(canvasNew).toBeVisible();
+    expect(within(canvasNew).getByText("Ctrl")).toBeVisible();
+    expect(within(canvasNew).getByText("⇧")).toBeVisible();
+    expect(within(canvasNew).getByText("N")).toBeVisible();
+    expect(within(main).getByRole("button", { name: "Record a meeting" })).toBeVisible();
+
+    await user.click(canvasNew);
+    await waitFor(() =>
+      expect(view.engine.write).toHaveBeenCalledWith(
+        expect.objectContaining({ fn: "notes:createNote" }),
+      ),
+    );
+    expect(await screen.findByRole("textbox", { name: "Note title" })).toBeVisible();
+  });
+
+  it("creates a note from the empty canvas Record a meeting CTA", async () => {
+    const user = userEvent.setup();
+    const view = await renderShell({ store: await seedNotes(), live });
+    await openNotes(user);
+    const main = await screen.findByRole("main");
+
+    await user.click(within(main).getByRole("button", { name: "Record a meeting" }));
+    await waitFor(() =>
+      expect(view.engine.write).toHaveBeenCalledWith(
+        expect.objectContaining({ fn: "notes:createNote" }),
+      ),
+    );
+    expect(await screen.findByRole("textbox", { name: "Note title" })).toBeVisible();
   });
 
   it("saves typed text over the revision when online, on blur", async () => {

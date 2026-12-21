@@ -314,7 +314,7 @@ function DesktopShellBody() {
     }
     setNewMenuOpen(true);
   }, [contextTeamId, openNewIssue, warmTeams]);
-  useDesktopShortcuts({ openNewMenu, toggleCommandMenu });
+  useDesktopShortcuts({ openNewMenu, newNote: createNote, toggleCommandMenu });
 
   const docsPlace = (teamId?: string): DesktopLocation => ({
     kind: "docs",

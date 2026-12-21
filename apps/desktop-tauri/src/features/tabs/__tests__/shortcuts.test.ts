@@ -68,6 +68,11 @@ describe("shortcutFor (the keyboard model)", () => {
     expect(other({ key: ",", ctrlKey: true })).toEqual({ type: "settings" });
   });
 
+  it("creates a new note with the mod key, Shift and N", () => {
+    expect(mac({ key: "N", metaKey: true, shiftKey: true })).toEqual({ type: "new-note" });
+    expect(other({ key: "n", ctrlKey: true, shiftKey: true })).toEqual({ type: "new-note" });
+  });
+
   it("leaves plain typing, other chords, key repeat and IME composition alone", () => {
     expect(other({ key: "t" })).toBeNull();
     expect(other({ key: "c", ctrlKey: true })).toBeNull();
@@ -110,7 +115,7 @@ describe("isModalOpen", () => {
   it("leaves N and K alone with the wrong modifier, Shift or Alt", () => {
     expect(mac({ key: "n", ctrlKey: true })).toBeNull();
     expect(other({ key: "k", metaKey: true })).toBeNull();
-    expect(mac({ key: "n", metaKey: true, shiftKey: true })).toBeNull();
+    expect(mac({ key: "n", metaKey: true, shiftKey: true, altKey: true })).toBeNull();
     expect(other({ key: "k", ctrlKey: true, altKey: true })).toBeNull();
     expect(other({ key: "k" })).toBeNull();
   });

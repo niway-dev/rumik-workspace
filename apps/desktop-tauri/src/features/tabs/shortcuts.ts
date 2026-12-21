@@ -9,6 +9,7 @@ export type Shortcut =
   | { type: "history"; by: 1 | -1 }
   | { type: "settings" }
   | { type: "new-menu" }
+  | { type: "new-note" }
   | { type: "command-menu" };
 
 /**
@@ -40,6 +41,7 @@ export function shortcutFor(event: KeyboardEvent, mac: boolean): Shortcut | null
 
   if (!mod || altKey) return null;
   if (letter === "t") return shiftKey ? { type: "reopen" } : { type: "new-tab" };
+  if (letter === "n" && shiftKey) return { type: "new-note" };
   if (shiftKey) return null;
   if (letter === "w") return mac ? null : { type: "close" };
   if (key === ",") return { type: "settings" };

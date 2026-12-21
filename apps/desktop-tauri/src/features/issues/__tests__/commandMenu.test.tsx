@@ -26,7 +26,9 @@ describe("the command menu and the new issue shortcuts (desktop)", () => {
     expect(menu).toHaveAttribute("data-command-menu");
     expect(screen.getByText("Create new issue")).toBeVisible();
     expect(screen.getByText("Create new doc")).toBeVisible();
+    expect(screen.getByText("Create new note")).toBeVisible();
     expect(screen.getByText("Search documents")).toBeVisible();
+    expect(screen.getByText("New note")).toBeVisible();
 
     await user.keyboard("{Control>}k{/Control}");
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
