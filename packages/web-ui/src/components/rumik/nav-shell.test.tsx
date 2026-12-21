@@ -64,6 +64,7 @@ describe("Rail", () => {
       .map((b) => b.getAttribute("aria-label") ?? b.textContent);
     expect(names).toEqual([
       "Home",
+      "Inbox",
       "Issues",
       "Docs",
       "Notes",
@@ -89,6 +90,7 @@ describe("Rail", () => {
       expect(current.map((b) => b.getAttribute("aria-label"))).toEqual([
         {
           home: "Home",
+          inbox: "Inbox",
           issues: "Issues",
           docs: "Docs",
           notes: "Notes",
@@ -116,6 +118,21 @@ describe("Rail", () => {
   it("renders a link when the resolver gives an href", () => {
     render(<Rail app="web" area="home" resolve={(id) => ({ href: `/w/x/${id}` })} />);
     expect(screen.getByRole("link", { name: "Issues" })).toHaveAttribute("href", "/w/x/issues");
+  });
+
+  it("puts a badge count in the tooltip and accessible name with a localized label", () => {
+    render(
+      <Rail
+        app="desktop"
+        area="home"
+        resolve={() => ({})}
+        badges={{ inbox: 3 }}
+        badgeLabel={(_, count) => `${count} sin leer`}
+      />,
+    );
+    const inbox = screen.getByRole("button", { name: "Inbox (3 sin leer)" });
+    expect(inbox).toHaveAttribute("title", "Inbox (3 sin leer)");
+    expect(screen.getByTestId("rail-inbox-badge")).toHaveTextContent("3");
   });
 
   it("takes translated labels", () => {

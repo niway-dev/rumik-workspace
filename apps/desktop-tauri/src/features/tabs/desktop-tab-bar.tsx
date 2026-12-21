@@ -240,7 +240,7 @@ const Building = () => (
   </Icon>
 );
 
-/** The mark of a tab: the team's mark, a gear for Settings, a house for Home, a sun for Today and This week, or a book for Docs. */
+/** The mark of a tab: the team's mark, a gear for Settings, a house for Home, an inbox for Inbox, a sun for Today and This week, or a book for Docs. */
 function TabMark({
   location,
   teamKeys,
@@ -250,6 +250,7 @@ function TabMark({
 }) {
   if (location.kind === "settings") return <Gear />;
   if (location.kind === "home") return <House />;
+  if (location.kind === "inbox") return <InboxGlyph />;
   if (location.kind === "my-day") return <Sun />;
   if (location.kind === "docs") return <Book />;
   if (location.kind === "notes") return <Note />;
@@ -258,6 +259,13 @@ function TabMark({
   if (location.kind === "calendar") return <CalendarGlyph />;
   return <TeamMark teamKey={teamKeys.get(location.teamId) ?? ""} open={false} />;
 }
+
+const InboxGlyph = () => (
+  <Icon>
+    <path d="M2 9h3l1.2 2h3.6L11 9h3" />
+    <path d="M3.2 4.5 1.8 9v3a1 1 0 0 0 1 1h10.4a1 1 0 0 0 1-1V9l-1.4-4.5a1 1 0 0 0-1-.7H4.2a1 1 0 0 0-1 .7Z" />
+  </Icon>
+);
 
 /**
  * The desktop tab bar, mounted in the window chrome strip once signed in: back and forward in the

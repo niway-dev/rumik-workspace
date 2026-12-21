@@ -249,6 +249,7 @@
   },
   "sidebar": {
     "home": "Home",
+    "inbox": "Inbox",
     "today": "Today",
     "thisWeek": "This week",
     "workspaceDocs": "Workspace Docs",
@@ -268,7 +269,8 @@
     "myWork": "My work",
     "assignedToMe": "Assigned to me",
     "createdByMe": "Created by me",
-    "pins": "Pins"
+    "pins": "Pins",
+    "unreadCount": "{count} unread"
   },
   "home": {
     "welcomeBack": "Welcome back",
@@ -285,6 +287,19 @@
     "sprintTitle": "Current sprint",
     "myDay": "My day",
     "docs": "Docs",
+    "waitingTitle": "Waiting on you",
+    "waitingEmpty": "Nothing is waiting on you. Assignments, mentions and agent leases land here.",
+    "subscribedTitle": "Subscribed",
+    "subscribedEmpty": "You're not subscribed to any updates yet. Comment on or create an issue to follow it.",
+    "inbox": "Inbox",
+    "notificationKinds": {
+      "assigned": "assigned you",
+      "mentioned": "mentioned you",
+      "commented": "commented",
+      "status_changed": "changed the status",
+      "agent_lease": "updated an agent lease"
+    },
+    "unknownActor": "Someone",
     "quickNoteTitle": "Quick note",
     "quickNoteBody": "Capture a thought before it gets away. It stays private.",
     "quickNoteAction": "New note",
@@ -301,6 +316,36 @@
     "greetingEvening": "{hasName, select, yes {Good evening, {name}} other {Good evening}}",
     "summaryAssigned": "{count, plural, =0 {No issues assigned to you} one {# issue assigned to you} other {# issues assigned to you}}",
     "summaryLeases": "{count, plural, one {# agent lease running} other {# agent leases running}}"
+  },
+  "inbox": {
+    "title": "Inbox",
+    "loading": "Loading Inbox",
+    "markAllRead": "Mark all read",
+    "filters": {
+      "all": "All",
+      "unread": "Unread",
+      "waiting": "Waiting on you",
+      "subscribed": "Subscribed"
+    },
+    "empty": {
+      "all": "You're all caught up. Notifications appear here when someone assigns, mentions or changes an issue you follow.",
+      "unread": "No unread notifications. Everything here has been read.",
+      "waiting": "Nothing is waiting on you. Assignments, mentions and agent leases land here.",
+      "subscribed": "You're not subscribed to any updates yet. Comment on or create an issue to follow it."
+    },
+    "markRead": "Mark read",
+    "markUnread": "Mark unread",
+    "archive": "Archive",
+    "unread": "Unread",
+    "unknownActor": "Someone",
+    "open": "Open {title}",
+    "kinds": {
+      "assigned": "assigned you",
+      "mentioned": "mentioned you",
+      "commented": "commented",
+      "status_changed": "changed the status",
+      "agent_lease": "updated an agent lease"
+    }
   },
   "sprints": {
     "title": "{team} sprints",

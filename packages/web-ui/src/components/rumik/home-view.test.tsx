@@ -31,7 +31,37 @@ const COPY: HomeCopy = {
   sprintProgress: (done, total) => `${done} of ${total} done`,
   sprintDaysLeft: (days) => (days === 1 ? "Last day" : `${days} days left`),
   loading: (title) => `${title} (loading)`,
+  waitingTitle: "Waiting on you",
+  waitingEmpty: "Nothing is waiting on you.",
+  subscribedTitle: "Subscribed",
+  subscribedEmpty: "You are not subscribed to anything yet.",
+  inbox: "Inbox",
+  unknownActor: "Someone",
+  notificationKinds: {
+    assigned: "assigned you",
+    mentioned: "mentioned you",
+    commented: "commented",
+    status_changed: "changed the status",
+    agent_lease: "updated an agent lease",
+  },
 };
+
+const notification = (
+  id: string,
+  extra: Partial<import("../../index").HomeViewNotification> = {},
+) => ({
+  id,
+  actorName: "Bob",
+  kind: "assigned" as const,
+  bucket: "waiting" as const,
+  issueId: `issue-${id}`,
+  issueKey: "RMK-7",
+  issueTitle: `Issue ${id}`,
+  preview: null,
+  readAt: null,
+  createdAt: 0,
+  ...extra,
+});
 
 const issue = (id: string, extra: Partial<HomeViewIssue> = {}): HomeViewIssue => ({
   id,
@@ -85,7 +115,12 @@ describe("HomeView", () => {
   it("shows a skeleton per block and no empty state while loading", () => {
     render(<HomeView {...base({ loading: true, intro: null })} />);
     expect(screen.getByRole("heading", { level: 1, name: "Welcome back" })).toBeInTheDocument();
-    for (const title of [COPY.listTitle.sprints, COPY.privateTitle]) {
+    for (const title of [
+      COPY.listTitle.sprints,
+      COPY.privateTitle,
+      COPY.waitingTitle,
+      COPY.subscribedTitle,
+    ]) {
       expect(screen.getByLabelText(`${title} (loading)`)).toHaveAttribute("aria-busy", "true");
     }
     expect(screen.queryByText(/Nothing of yours/)).toBeNull();
@@ -101,7 +136,9 @@ describe("HomeView", () => {
     expect(screen.getByText(/No private drafts or notes yet/)).toBeInTheDocument();
     // No running sprint: no sprint card, and no "Waiting on you" block ever.
     expect(screen.queryByRole("region", { name: "Current sprint" })).toBeNull();
-    expect(screen.queryByText(/Waiting on you/)).toBeNull();
+    expect(screen.getByRole("region", { name: "Waiting on you" })).toBeInTheDocument();
+    expect(screen.getByText("Nothing is waiting on you.")).toBeInTheDocument();
+    expect(screen.getByText("You are not subscribed to anything yet.")).toBeInTheDocument();
 
     rerender(<HomeView {...base({ filter: "created" })} />);
     expect(screen.getByRole("region", { name: "Created by me" })).toBeInTheDocument();
@@ -148,6 +185,36 @@ describe("HomeView", () => {
     const card = screen.getByRole("region", { name: "Quick note" });
     fireEvent.click(within(card).getByRole("button", { name: "New note" }));
     expect(onNewNote).toHaveBeenCalledTimes(1);
+  });
+
+  it("draws Waiting on you and Subscribed from unread Inbox items and opens an issue", () => {
+    const onOpenNotification = vi.fn();
+    const props = base({
+      waitingOnYou: [notification("a")],
+      subscribed: [notification("b", { kind: "commented", bucket: "subscribed", preview: "hi" })],
+      onOpenNotification,
+      links: {
+        inbox: ({ children, ...look }) => (
+          <a href="/inbox" {...look}>
+            {children}
+          </a>
+        ),
+      },
+    });
+    render(<HomeView {...props} />);
+    const waiting = screen.getByRole("region", { name: "Waiting on you" });
+    expect(within(waiting).getByText("Bob")).toBeInTheDocument();
+    expect(within(waiting).getByText("assigned you")).toBeInTheDocument();
+    expect(within(waiting).getByText("RMK-7")).toBeInTheDocument();
+    fireEvent.click(within(waiting).getByRole("button", { name: /Issue a/ }));
+    expect(onOpenNotification).toHaveBeenCalledWith(props.waitingOnYou![0]);
+    const subscribed = screen.getByRole("region", { name: "Subscribed" });
+    expect(within(subscribed).getByText("commented")).toBeInTheDocument();
+    expect(within(subscribed).getByText("hi")).toBeInTheDocument();
+    // The Inbox link renders beside each block when the app passes it.
+    const linked = screen.getAllByRole("link", { name: "Inbox" });
+    expect(linked).toHaveLength(2);
+    expect(linked[0]).toHaveAttribute("href", "/inbox");
   });
 
   it("draws only the links the app passes, with the shared link look", () => {

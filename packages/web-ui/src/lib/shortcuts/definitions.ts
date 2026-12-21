@@ -79,6 +79,12 @@ export const SHORTCUTS = defineShortcuts([
     rows: [everywhere(chord("g", "h"))],
   },
   {
+    id: "go-inbox",
+    label: "Go to Inbox",
+    menu: ["web", "desktop"],
+    rows: [everywhere(chord("g", "b"))],
+  },
+  {
     id: "go-issues",
     label: "Go to Issues",
     menu: ["web", "desktop"],

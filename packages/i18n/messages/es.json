@@ -249,6 +249,7 @@
   },
   "sidebar": {
     "home": "Inicio",
+    "inbox": "Bandeja de entrada",
     "today": "Hoy",
     "thisWeek": "Esta semana",
     "workspaceDocs": "Docs del espacio de trabajo",
@@ -268,7 +269,8 @@
     "myWork": "Mi trabajo",
     "assignedToMe": "Asignadas a mí",
     "createdByMe": "Creadas por mí",
-    "pins": "Fijados"
+    "pins": "Fijados",
+    "unreadCount": "{count} sin leer"
   },
   "home": {
     "welcomeBack": "Te damos la bienvenida",
@@ -285,6 +287,19 @@
     "sprintTitle": "Sprint actual",
     "myDay": "Mi día",
     "docs": "Docs",
+    "waitingTitle": "Esperando por ti",
+    "waitingEmpty": "No hay nada esperando por ti. Las asignaciones, menciones y arrendamientos de agentes aparecen aquí.",
+    "subscribedTitle": "Suscrito",
+    "subscribedEmpty": "Aún no estás suscrito a ninguna actualización. Comenta o crea una incidencia para seguirla.",
+    "inbox": "Bandeja de entrada",
+    "notificationKinds": {
+      "assigned": "te asignó",
+      "mentioned": "te mencionó",
+      "commented": "comentó",
+      "status_changed": "cambió el estado",
+      "agent_lease": "actualizó un lease de agente"
+    },
+    "unknownActor": "Alguien",
     "quickNoteTitle": "Nota rápida",
     "quickNoteBody": "Apunta una idea antes de que se escape. Es privada.",
     "quickNoteAction": "Nueva nota",
@@ -301,6 +316,36 @@
     "greetingEvening": "{hasName, select, yes {Buenas noches, {name}} other {Buenas noches}}",
     "summaryAssigned": "{count, plural, =0 {Ninguna incidencia asignada a ti} one {# incidencia asignada a ti} other {# incidencias asignadas a ti}}",
     "summaryLeases": "{count, plural, one {# arrendamiento de agente en curso} other {# arrendamientos de agente en curso}}"
+  },
+  "inbox": {
+    "title": "Bandeja de entrada",
+    "loading": "Cargando la bandeja de entrada",
+    "markAllRead": "Marcar todo como leído",
+    "filters": {
+      "all": "Todo",
+      "unread": "No leído",
+      "waiting": "Esperando por ti",
+      "subscribed": "Suscrito"
+    },
+    "empty": {
+      "all": "Estás al día. Las notificaciones aparecen aquí cuando alguien te asigna, te menciona o cambia una incidencia que sigues.",
+      "unread": "No hay notificaciones sin leer. Todo lo que hay aquí ya se leyó.",
+      "waiting": "No hay nada esperando por ti. Las asignaciones, menciones y arrendamientos de agentes aparecen aquí.",
+      "subscribed": "Aún no estás suscrito a ninguna actualización. Comenta o crea una incidencia para seguirla."
+    },
+    "markRead": "Marcar como leído",
+    "markUnread": "Marcar como no leído",
+    "archive": "Archivar",
+    "unread": "No leído",
+    "unknownActor": "Alguien",
+    "open": "Abrir {title}",
+    "kinds": {
+      "assigned": "te asignó",
+      "mentioned": "te mencionó",
+      "commented": "comentó",
+      "status_changed": "cambió el estado",
+      "agent_lease": "actualizó un lease de agente"
+    }
   },
   "sprints": {
     "title": "Sprints de {team}",

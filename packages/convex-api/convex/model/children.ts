@@ -3,11 +3,20 @@ import { neutralizeMentionLabels } from "@rumik/markdown/mentions";
 import type { Doc } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
 import type { Access } from "../lib/guard";
+import { formatIssueKey } from "../lib/issueKey";
 import { canWrite, requireWrite } from "../lib/policy";
 import { rateLimit } from "../lib/rateLimits";
 import { claimAttachments, orphanUnreferenced } from "./attachments";
 import { nextInlineTags, recordDocRevision, rebuildDocLinks } from "./docBodies";
-import { findReplay, requireLogicalId, type ReadCtx, type WriteCtx } from "./shared";
+import { emitNotification } from "./notifications";
+import {
+  asMemberAccess,
+  findReplay,
+  notificationActor,
+  requireLogicalId,
+  type ReadCtx,
+  type WriteCtx,
+} from "./shared";
 
 /** A body is refused above 512 KiB of UTF-8 JSON; the later file-storage tier takes larger ones. */
 export const MAX_BODY_BYTES = 524_288;
@@ -555,6 +564,60 @@ async function appendCommentPointer(
   });
 }
 
+/** Does `body` mention `@<displayName>` at a word boundary? Case-insensitive; escaped name. */
+function mentionsDisplayName(body: string, displayName: string): boolean {
+  const name = displayName.trim();
+  if (name === "") return false;
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(^|[^\\w@])@${escaped}(?=$|[^\\w])`, "i").test(body);
+}
+
+/** One-line preview of a comment, at most 160 characters. */
+function commentPreview(body: string): string {
+  const oneLine = body.replace(/\s+/g, " ").trim();
+  return oneLine.length <= 160 ? oneLine : `${oneLine.slice(0, 157)}...`;
+}
+
+async function emitCommentNotifications(
+  ctx: WriteCtx,
+  access: Access,
+  issue: Doc<"issues">,
+  body: string,
+): Promise<void> {
+  const recipients = new Set<string>();
+  if (issue.assigneeMemberId !== undefined) recipients.add(issue.assigneeMemberId);
+  if (issue.createdBy.kind === "member") recipients.add(issue.createdBy.id);
+  recipients.delete(access.member.id);
+  if (recipients.size === 0) return;
+
+  const workspace = await ctx.db
+    .query("workspaces")
+    .withIndex("by_logical_id", (q) => q.eq("id", access.workspaceId))
+    .first();
+  const issueKey =
+    workspace === null ? undefined : formatIssueKey(workspace.issuePrefix, issue.number);
+  const preview = commentPreview(body);
+  for (const recipientId of recipients) {
+    const member = await ctx.db
+      .query("members")
+      .withIndex("by_logical_id", (q) => q.eq("id", recipientId))
+      .first();
+    if (member === null || member.status !== "active") continue;
+    const mentioned = mentionsDisplayName(body, member.displayName);
+    await emitNotification(ctx, asMemberAccess(access), {
+      recipientMemberId: recipientId,
+      ...notificationActor(access),
+      kind: mentioned ? "mentioned" : "commented",
+      bucket: mentioned ? "waiting" : "subscribed",
+      issueId: issue.id,
+      teamId: issue.teamId,
+      ...(issueKey === undefined ? {} : { issueKey }),
+      issueTitle: issue.title,
+      preview,
+    });
+  }
+}
+
 export async function addComment(
   ctx: WriteCtx,
   access: Access,
@@ -609,6 +672,9 @@ export async function addComment(
     author: access.actor,
     createdAt: Date.now(),
   });
+  if (input.rootKind === "issue") {
+    await emitCommentNotifications(ctx, access, root as Doc<"issues">, body);
+  }
   return { commentId };
 }
 

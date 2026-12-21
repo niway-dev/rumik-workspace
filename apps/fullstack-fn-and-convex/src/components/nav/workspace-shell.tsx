@@ -22,6 +22,7 @@ import { api } from "@rumik/convex-api/convex/_generated/api";
 import {
   useCalendar,
   useHomePanel,
+  useInbox,
   useMemberPrefs,
   useNoteActions,
   useReplicaRows,
@@ -55,8 +56,7 @@ import { errorMessage } from "@/lib/convex-errors";
 import { getUsageAvailability } from "@/lib/usage/usage-fns";
 
 /** The areas the web rail shows. */
-const WEB_RAIL_AREAS: readonly AreaId[] = ["home", "issues", "docs", "notes", "calendar"];
-
+const WEB_RAIL_AREAS: readonly AreaId[] = ["home", "inbox", "issues", "docs", "notes", "calendar"];
 type Props = {
   slug: string;
   workspaceId: string;
@@ -199,6 +199,7 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
   };
   useAreaChords({
     "go-home": () => goToArea("home"),
+    "go-inbox": () => goToArea("inbox"),
     "go-issues": () => goToArea("issues"),
     "go-docs": () => goToArea("docs"),
     "go-notes": () => goToArea("notes"),
@@ -222,6 +223,7 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
   };
 
   const homePanel = useHomePanel({ isAdminOnWeb: isAdmin });
+  const inbox = useInbox();
   const prefs = useMemberPrefs();
   const calendar = useCalendar({ enabled: area === "calendar" });
   const model = buildAreaPanel({
@@ -282,6 +284,10 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
       case "this-week":
         return {
           render: <Link activeOptions={PANEL_ACTIVE} to="/w/$slug/this-week" params={{ slug }} />,
+        };
+      case "inbox":
+        return {
+          render: <Link activeOptions={PANEL_ACTIVE} to="/w/$slug/inbox" params={{ slug }} />,
         };
       case "workspace-docs":
         return {
@@ -493,6 +499,7 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
           app: "web",
           area,
           areas: WEB_RAIL_AREAS,
+          badges: { inbox: inbox.unreadCount },
           resolve: resolveArea,
           newMenu: {
             open: newMenuOpen,

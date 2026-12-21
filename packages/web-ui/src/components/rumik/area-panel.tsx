@@ -8,6 +8,7 @@ import {
   ChevronRight,
   CircleDot,
   Gauge,
+  Inbox,
   Layers,
   Pin,
   Plug,
@@ -132,6 +133,7 @@ const styles = stylex.create({
 const ICONS: Record<PanelIcon, ReactNode> = {
   today: <Sun size={14} />,
   week: <CalendarRange size={14} />,
+  inbox: <Inbox size={14} />,
   assigned: <UserCheck size={14} />,
   created: <UserPen size={14} />,
   pin: <Pin size={14} />,

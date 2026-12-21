@@ -3,11 +3,20 @@ import type { Doc } from "../_generated/dataModel";
 import { internal } from "../_generated/api";
 import { appError } from "../lib/errors";
 import { appendOperationWith, type Access } from "../lib/guard";
+import { formatIssueKey } from "../lib/issueKey";
 import { canRead, canWrite } from "../lib/policy";
 import { toLogicalRow } from "../lib/rootKinds";
 import { requireMemberActor } from "./access";
-import { loadIssue, type OperationMeta } from "./issues";
-import { findReplay, requireLogicalId, type ReadCtx, type WriteCtx } from "./shared";
+import { loadIssue, workspaceOf, type OperationMeta } from "./issues";
+import { emitNotification } from "./notifications";
+import {
+  asMemberAccess,
+  findReplay,
+  notificationActor,
+  requireLogicalId,
+  type ReadCtx,
+  type WriteCtx,
+} from "./shared";
 
 const MINUTE = 60_000;
 const DEFAULT_TTL_MINUTES = 15;
@@ -126,6 +135,34 @@ async function findLeaseReplay(
 }
 
 type Terms = { holder: LeaseHolder; tokenHash: string };
+
+/**
+ * Tells the issue's assignee that an agent claimed or released a lease on it. A member force
+ * release is attributed to that member, never to the agent they stopped, and every event carries
+ * its own preview so claim and release cannot read alike.
+ */
+async function emitLeaseNotification(
+  ctx: WriteCtx,
+  access: Access,
+  issue: Doc<"issues">,
+  event: { agentName: string; preview: string; forceRelease?: boolean },
+): Promise<void> {
+  if (issue.assigneeMemberId === undefined) return;
+  const workspace = await workspaceOf(ctx, access);
+  const forceRelease = event.forceRelease === true;
+  await emitNotification(ctx, asMemberAccess(access), {
+    recipientMemberId: issue.assigneeMemberId,
+    ...notificationActor(access),
+    ...(forceRelease ? {} : { actorAgentName: event.agentName }),
+    kind: "agent_lease",
+    bucket: "waiting",
+    issueId: issue.id,
+    teamId: issue.teamId,
+    issueKey: formatIssueKey(workspace.issuePrefix, issue.number),
+    issueTitle: issue.title,
+    preview: event.preview,
+  });
+}
 
 /**
  * Cancels the row's pending expiry job. A job that already ran, failed or was purged (Convex
@@ -251,6 +288,12 @@ export async function claimLease(
       holder,
       tokenHash: input.tokenHash,
     });
+    if (!mine) {
+      await emitLeaseNotification(ctx, access, issue, {
+        agentName: holder.agentName,
+        preview: "Claimed the lease",
+      });
+    }
     return { lease: toLeaseView(updated), replayed: false };
   }
 
@@ -283,6 +326,10 @@ export async function claimLease(
     entityKind: "issueLease",
     entityId: created.id,
     patch: toLogicalRow("issueLeases", created),
+  });
+  await emitLeaseNotification(ctx, access, issue, {
+    agentName: holder.agentName,
+    preview: "Claimed the lease",
   });
   return { lease: toLeaseView(created), replayed: false };
 }
@@ -375,7 +422,12 @@ export async function releaseAgentLease(
   if (row.tokenHash !== input.tokenHash || row.holder.agentId !== access.actor.id) {
     throw appError("FORBIDDEN", "Wrong lease token", { reason: "token" });
   }
+  const agentName = row.holder.agentName;
   const updated = await changeHolder(ctx, row, input.operationId, null);
+  await emitLeaseNotification(ctx, access, loaded.issue, {
+    agentName,
+    preview: "Released the lease",
+  });
   return { lease: toLeaseView(updated), replayed: false };
 }
 
@@ -417,7 +469,13 @@ export async function releaseLease(
   }
   if (row === null || row.holder === undefined) return { released: false };
   requireLogicalId(input.operationId, "operationId");
+  const agentName = row.holder.agentName;
   await changeHolder(ctx, row, input.operationId, null);
+  await emitLeaseNotification(ctx, access, issue, {
+    agentName,
+    preview: `Stopped ${agentName}'s lease`,
+    forceRelease: true,
+  });
   return { released: true };
 }
 

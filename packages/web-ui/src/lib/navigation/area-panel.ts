@@ -18,6 +18,7 @@ export type PanelTarget =
   | { kind: "team-views"; teamId: string }
   | { kind: "members" }
   | { kind: "teams" }
+  | { kind: "inbox" }
   | { kind: "filter"; filter: HomeFilter }
   | { kind: "pin"; pinId: string }
   /** A sprint of the Calendar: the Calendar opens with its detail showing. */
@@ -26,6 +27,7 @@ export type PanelTarget =
 export type PanelIcon =
   | "today"
   | "week"
+  | "inbox"
   | "assigned"
   | "created"
   | "pin"
@@ -82,6 +84,7 @@ export type PanelModel = {
 /** The words of the panel. Each app passes its translations; a missing one stays English. */
 export type PanelCopy = {
   areas: Record<AreaId, string>;
+  inbox: string;
   myWork: string;
   today: string;
   thisWeek: string;
@@ -105,6 +108,7 @@ export type PanelCopy = {
 
 export const DEFAULT_PANEL_COPY: PanelCopy = {
   areas: Object.fromEntries(AREAS.map((area) => [area.id, area.label])) as Record<AreaId, string>,
+  inbox: "Inbox",
   myWork: "My work",
   today: "Today",
   thisWeek: "This week",
@@ -252,6 +256,13 @@ export function buildAreaPanel(input: AreaPanelInput): PanelModel {
           ),
         });
       }
+      break;
+    }
+    case "inbox": {
+      sections.push({
+        id: "inbox",
+        items: [link("inbox", copy.inbox, "inbox", { kind: "inbox" }, current)],
+      });
       break;
     }
     case "issues": {

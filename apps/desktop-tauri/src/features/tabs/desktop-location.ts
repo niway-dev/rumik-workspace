@@ -18,6 +18,8 @@ export type DesktopLocation =
       view?: string;
     }
   | { kind: "settings" }
+  /** Inbox: the member's notifications. One place per window, so it holds no fields. */
+  | { kind: "inbox" }
   /**
    * Home: the member's plate across teams, and where a new tab and a first launch open. `filter`
    * is the panel's Assigned to me / Created by me list; absent is the running sprints list.
@@ -48,6 +50,7 @@ export type DesktopLocation =
  */
 export function dedupKey(location: DesktopLocation): string {
   if (location.kind === "settings") return "settings";
+  if (location.kind === "inbox") return "inbox";
   if (location.kind === "home")
     return location.filter === undefined ? "home" : `home:${location.filter}`;
   if (location.kind === "calendar") return "calendar";
@@ -76,6 +79,7 @@ export function dedupKey(location: DesktopLocation): string {
  */
 export function rootKey(location: DesktopLocation): string {
   if (location.kind === "settings") return "settings";
+  if (location.kind === "inbox") return "inbox";
   if (location.kind === "home") return "home";
   if (location.kind === "calendar") return "calendar";
   if (location.kind === "workspace") return "workspace";
@@ -89,6 +93,7 @@ export function rootKey(location: DesktopLocation): string {
 
 export function sameLocation(a: DesktopLocation, b: DesktopLocation): boolean {
   if (a.kind === "settings" || b.kind === "settings") return a.kind === b.kind;
+  if (a.kind === "inbox" || b.kind === "inbox") return a.kind === "inbox" && b.kind === "inbox";
   if (a.kind === "home" || b.kind === "home") {
     return a.kind === "home" && b.kind === "home" && a.filter === b.filter;
   }
@@ -126,6 +131,7 @@ export function parseLocation(value: unknown): DesktopLocation | null {
   if (typeof value !== "object" || value === null) return null;
   const record = value as Record<string, unknown>;
   if (record.kind === "settings") return { kind: "settings" };
+  if (record.kind === "inbox") return { kind: "inbox" };
   if (record.kind === "home") {
     // An older envelope has no `filter`: it loads as the plain Home.
     return record.filter === "assigned" || record.filter === "created"

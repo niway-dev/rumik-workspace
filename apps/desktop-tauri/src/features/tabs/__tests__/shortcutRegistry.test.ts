@@ -66,6 +66,7 @@ describe("every desktop location kind belongs to an area", () => {
   const KINDS: Record<DesktopLocation["kind"], true> = {
     "team-issues": true,
     settings: true,
+    inbox: true,
     home: true,
     "my-day": true,
     docs: true,
@@ -83,6 +84,7 @@ describe("every desktop location kind belongs to an area", () => {
     expect(areas).toEqual({
       "team-issues": "issues",
       settings: "settings",
+      inbox: "inbox",
       home: "home",
       "my-day": "home",
       docs: "docs",
