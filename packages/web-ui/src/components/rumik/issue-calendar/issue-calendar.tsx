@@ -1,7 +1,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useRef, useState, type MouseEvent, type PointerEvent } from "react";
-import { placeSprintBands, type CalendarSprint } from "@rumik/domain/views";
+import { placeSprintBands, type CalendarSprint } from "@rumik/domain/views/calendar";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { StatusGlyph, type StatusCategory } from "../status-glyph";

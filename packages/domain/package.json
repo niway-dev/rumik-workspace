@@ -28,6 +28,7 @@
     "./sync": "./src/sync/index.ts",
     "./types": "./src/types/index.ts",
     "./views": "./src/views/index.ts",
+    "./views/calendar": "./src/views/calendar.ts",
     "./package.json": "./package.json"
   },
   "publishConfig": {
@@ -44,6 +45,7 @@
       "./sync": "./dist/sync.mjs",
       "./types": "./dist/types.mjs",
       "./views": "./dist/views.mjs",
+      "./views/calendar": "./dist/views-calendar.mjs",
       "./package.json": "./package.json"
     }
   },
