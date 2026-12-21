@@ -552,26 +552,43 @@ describe("buildProdEnvPlan: deployment identity variables", () => {
     expect("error" in absolute && absolute.error).toContain("RUMIK_INSTANCE_LOGO_URL");
   });
 
+  it("treats blank values, as GitHub Actions passes for unset variables, like unset", () => {
+    for (const blank of ["", "   "]) {
+      const res = buildProdEnvPlan({
+        ...BASE_ENV,
+        RUMIK_INSTANCE_NAME: blank,
+        RUMIK_INSTANCE_MODE: blank,
+        RUMIK_INSTANCE_LOGO_URL: blank,
+      });
+      if (!("desired" in res)) throw new Error(res.error);
+      expect(res.desired.has("RUMIK_INSTANCE_NAME")).toBe(false);
+      expect(res.desired.has("RUMIK_INSTANCE_MODE")).toBe(false);
+      expect(res.desired.has("RUMIK_INSTANCE_LOGO_URL")).toBe(false);
+      const notices = res.notices.join("\n");
+      expect(notices).toContain("RUMIK_INSTANCE_NAME is not set");
+      expect(notices).toContain("RUMIK_INSTANCE_MODE is not set");
+      expect(notices).toContain("RUMIK_INSTANCE_LOGO_URL is not set");
+    }
+  });
+
   it("refuses invalid instance names fail-closed without echoing them", () => {
-    for (const bad of ["", "   ", "x".repeat(81), "Ac\u0000me", "Acme\n"]) {
+    for (const bad of ["x".repeat(81), "Ac\u0000me", "Ac\u001fme"]) {
       const res = buildProdEnvPlan({ ...BASE_ENV, RUMIK_INSTANCE_NAME: bad });
       expect("error" in res && res.error).toContain("RUMIK_INSTANCE_NAME");
-      if ("error" in res && bad.trim() !== "") expect(res.error).not.toContain(bad);
+      expect("error" in res && res.error).not.toContain(bad);
     }
   });
 
   it("refuses every instance mode that is not cloud or self-hosted", () => {
-    for (const bad of ["Cloud", "cloudy", "selfhosted", "true", ""]) {
+    for (const bad of ["Cloud", "cloudy", "selfhosted", "true"]) {
       const res = buildProdEnvPlan({ ...BASE_ENV, RUMIK_INSTANCE_MODE: bad });
       expect("error" in res && res.error).toContain("RUMIK_INSTANCE_MODE");
-      if (bad !== "") expect("error" in res && res.error).not.toContain(bad);
+      expect("error" in res && res.error).not.toContain(bad);
     }
   });
 
   it("refuses an invalid, cross-origin or credentialed logo URL", () => {
     for (const bad of [
-      "",
-      "   ",
       "https://tracker.example/pixel.png",
       `https://user:pass@happy-otter-123.convex.site/logo.png`,
       "http://happy-otter-123.convex.site/logo.png",
@@ -583,7 +600,7 @@ describe("buildProdEnvPlan: deployment identity variables", () => {
         CONVEX_SITE_URL: SITE,
       });
       expect("error" in res && res.error).toContain("RUMIK_INSTANCE_LOGO_URL");
-      if (bad.trim() !== "") expect("error" in res && res.error).not.toContain(bad);
+      expect("error" in res && res.error).not.toContain(bad);
     }
   });
 });

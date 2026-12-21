@@ -327,45 +327,41 @@ function planInstanceIdentity(
   desired: Map<string, string>,
   notices: string[],
 ): string | null {
-  const rawName = env.RUMIK_INSTANCE_NAME;
-  if (rawName === undefined) {
+  // GitHub Actions maps an unset `vars.X || secrets.X` to "", so a blank value is unset too (the
+  // same `trimmed` behavior `SIGNUP_INVITE_ONLY` uses through `parseStrictBool`).
+  const name = env.RUMIK_INSTANCE_NAME?.trim();
+  if (name === undefined || name === "") {
     notices.push(
       "RUMIK_INSTANCE_NAME is not set in GitHub Environment production: keeping the existing Convex deployment setting. Set the deployment display name (1-80 characters) explicitly.",
     );
   } else {
-    if (CONTROL_CHARACTERS.test(rawName)) {
+    if (CONTROL_CHARACTERS.test(name)) {
       return "RUMIK_INSTANCE_NAME must not contain control characters.";
     }
-    const name = rawName.trim();
-    if (name.length < 1 || name.length > MAX_INSTANCE_NAME_LENGTH) {
+    if (name.length > MAX_INSTANCE_NAME_LENGTH) {
       return `RUMIK_INSTANCE_NAME must be 1..${MAX_INSTANCE_NAME_LENGTH} characters after trimming when set.`;
     }
     desired.set("RUMIK_INSTANCE_NAME", name);
   }
 
-  const rawMode = env.RUMIK_INSTANCE_MODE;
-  if (rawMode === undefined) {
+  const mode = env.RUMIK_INSTANCE_MODE?.trim();
+  if (mode === undefined || mode === "") {
     notices.push(
       "RUMIK_INSTANCE_MODE is not set in GitHub Environment production: keeping the existing Convex deployment setting. Set it to cloud or self-hosted explicitly.",
     );
   } else {
-    const mode = rawMode.trim();
     if (mode !== "cloud" && mode !== "self-hosted") {
       return 'RUMIK_INSTANCE_MODE must be "cloud" or "self-hosted" when set.';
     }
     desired.set("RUMIK_INSTANCE_MODE", mode);
   }
 
-  const rawLogo = env.RUMIK_INSTANCE_LOGO_URL;
-  if (rawLogo === undefined) {
+  const logo = env.RUMIK_INSTANCE_LOGO_URL?.trim();
+  if (logo === undefined || logo === "") {
     notices.push(
       "RUMIK_INSTANCE_LOGO_URL is not set in GitHub Environment production: keeping the existing Convex deployment setting. Set a relative path or same-origin URL to publish a logo.",
     );
   } else {
-    const logo = rawLogo.trim();
-    if (logo === "") {
-      return "RUMIK_INSTANCE_LOGO_URL must not be blank when set; unset it to keep the deployment value.";
-    }
     const siteOrigin = trimmed(env, "CONVEX_SITE_URL", "VITE_CONVEX_SITE_URL");
     const valid =
       siteOrigin !== undefined
