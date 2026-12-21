@@ -149,6 +149,10 @@ describe("Settings → Integrations (AC15)", () => {
     live = { "github:getSetupStatus": status({ problem: "PARTIAL_ENV_CONFIG" }) };
     render(<IntegrationsSettings {...props} />);
     expect(screen.getByText(/only some of the GitHub App variables/)).toBeInTheDocument();
+    // Onboarding links here for setup instructions in this state too.
+    const credentials = screen.getByLabelText("GitHub App credential commands").textContent ?? "";
+    for (const name of GITHUB_APP_ENV_KEYS) expect(credentials).toContain(name);
+    expect(screen.queryByLabelText("Manifest setup commands")).toBeNull();
     expect(screen.queryByText("Organization")).toBeNull();
   });
 

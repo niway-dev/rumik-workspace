@@ -90,8 +90,7 @@ export function DesktopOnboarding({
     api.teams.listTeams,
     resumeId === undefined ? "skip" : { workspaceId: resumeId },
   );
-  // Best effort: a server older than this app may lack the query. `useQueries` returns the error
-  // instead of throwing it, and the GitHub step then keeps its plain Integrations link.
+  // Best effort through `useQueries`: `docs/features/github-integration.md`, Decisions.
   const githubQueries = useMemo(() => {
     const queries: RequestForQueries = {};
     if (step === "github" && resumeId !== undefined) {

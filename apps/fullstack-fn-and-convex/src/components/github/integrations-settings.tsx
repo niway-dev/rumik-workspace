@@ -77,13 +77,11 @@ const MANIFEST_SETUP_COMMANDS = [
   '# bunx convex env set INSTANCE_OPERATOR_EMAILS "you@example.com"',
 ].join("\n");
 
-// The placeholders stay unquoted on purpose: a shell rejects `<app-id>` as a broken redirect, so a
-// line pasted unedited fails instead of storing the placeholder on the deployment.
+// Unquoted placeholders and the piped key: `docs/features/github-integration.md`, Decisions.
 const CREDENTIAL_COMMANDS = [
   "cd packages/convex-api",
   ...GITHUB_APP_ENV_NAMES.map((name) => {
     if (name === "GITHUB_APP_PRIVATE_KEY") {
-      // The PEM starts with "-----BEGIN", which the CLI reads as an option if passed as an argument.
       return "cat <app-private-key.pem> | bunx convex env set GITHUB_APP_PRIVATE_KEY";
     }
     const placeholder = name.slice("GITHUB_APP_".length).toLowerCase().replaceAll("_", "-");
@@ -100,6 +98,23 @@ async function attempt(action: () => Promise<unknown>): Promise<void> {
   } catch (error) {
     toast.error(errorMessage(error));
   }
+}
+
+function CredentialCommands() {
+  return (
+    <>
+      <p {...stylex.props(styles.body)}>
+        Replace every <code {...stylex.props(styles.code)}>{"<placeholder>"}</code> first; a line
+        left unedited fails and sets nothing. Set all six or none: a partial set turns the
+        integration off.
+      </p>
+      <CommandBox
+        text={CREDENTIAL_COMMANDS}
+        ariaLabel="GitHub App credential commands"
+        label="Copy credential commands"
+      />
+    </>
+  );
 }
 
 function UnconfiguredApp() {
@@ -136,16 +151,9 @@ function UnconfiguredApp() {
           />
           <p {...stylex.props(styles.body)}>
             Or set all six <code {...stylex.props(styles.code)}>GITHUB_APP_*</code> credentials
-            instead of using the Manifest Flow. Replace every{" "}
-            <code {...stylex.props(styles.code)}>{"<placeholder>"}</code> first; a line left
-            unedited fails and sets nothing. Set all six or none: a partial set turns the
-            integration off.
+            instead of using the Manifest Flow.
           </p>
-          <CommandBox
-            text={CREDENTIAL_COMMANDS}
-            ariaLabel="GitHub App credential commands"
-            label="Copy credential commands"
-          />
+          <CredentialCommands />
         </div>
       </details>
     </div>
@@ -178,10 +186,20 @@ export function IntegrationsSettings({ workspaceId, slug, isOwner }: Props) {
     <>
       <Section title="GitHub App">
         {data.problem === "PARTIAL_ENV_CONFIG" ? (
-          <Muted>
-            The deployment sets only some of the GitHub App variables, so the integration is off. An
-            operator must set all six <code>GITHUB_APP_*</code> credentials or none.
-          </Muted>
+          <>
+            <Muted>
+              The deployment sets only some of the GitHub App variables, so the integration is off.
+              An operator must set all six <code>GITHUB_APP_*</code> credentials or none.
+            </Muted>
+            <details>
+              <summary {...stylex.props(styles.summary)}>
+                For instance operators / self-hosting
+              </summary>
+              <div {...stylex.props(styles.operatorBody)}>
+                <CredentialCommands />
+              </div>
+            </details>
+          </>
         ) : data.configured ? (
           <Row>
             <Grow>
