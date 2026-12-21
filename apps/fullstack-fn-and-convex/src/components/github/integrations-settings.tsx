@@ -80,6 +80,7 @@ const MANIFEST_SETUP_COMMANDS = [
 // Unquoted placeholders and the piped key: `docs/features/github-integration.md`, Decisions.
 const CREDENTIAL_COMMANDS = [
   "cd packages/convex-api",
+  "# Add --prod to each command to target the production deployment.",
   ...GITHUB_APP_ENV_NAMES.map((name) => {
     if (name === "GITHUB_APP_PRIVATE_KEY") {
       return "cat <app-private-key.pem> | bunx convex env set GITHUB_APP_PRIVATE_KEY";
