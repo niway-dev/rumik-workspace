@@ -1,12 +1,12 @@
 # Centralized Shortcuts Catalog (`@rumik/domain/shortcuts`) — Architecture & Contract Design
 
-- **Status:** proposed (2026-12-21) — ready for DeepSeek execution once approved.
-- **Target baseline:** `origin/main` (`c24272fe`, post-[PR #258: Make C create a new issue directly](https://github.com/niway-dev/rumik-workspace/pull/258)).
+- **Status:** shipped (2026-12-21) — implemented in [PR #265](https://github.com/niway-dev/rumik-workspace/pull/265) on top of `origin/main` (`9c924c84`); surviving decisions folded into the feature docs and `docs/architecture.md`.
+- **Target baseline:** started from `origin/main` (`c24272fe`, post-[PR #258: Make C create a new issue directly](https://github.com/niway-dev/rumik-workspace/pull/258)) and shipped rebased on `9c924c84`, which added `goInbox` (`G B`, Go to Inbox).
 - **Companion execution plan:** [2026-12-21-centralized-shortcuts-catalog-execution-plan.md](2026-12-21-centralized-shortcuts-catalog-execution-plan.md)
 - **Prior art in this workspace:** `kaipu-record-monorepo` (`packages/domain/src/constants/shortcuts.ts` + `packages/i18n/src/__tests__/shortcut-copy.test.ts` + `apps/kaipu-record/src/shared/types/shortcut-defaults.test.ts`).
 - **Release strategy:** `direct` — pure internal centralization and refactor; **zero key bindings or runtime behaviors change**.
 - **Risk:** low–medium — touches keyboard event matching across web and desktop, mitigated by preserving every existing binding, conflict check, DOM guard, and adding parity/regression tests.
-- **Lifecycle:** Ephemeral design spec. When shipped, surviving decisions fold into `docs/features/web-ui-and-tokens.md`, `docs/features/desktop-tauri.md`, `docs/features/notes.md`, and cross-cutting invariants into `docs/architecture.md`.
+- **Lifecycle:** Ephemeral design spec. Shipped in PR #265; surviving decisions folded into `docs/features/web-ui-and-tokens.md`, `docs/features/desktop-tauri.md`, `docs/features/notes.md`, and cross-cutting invariants into `docs/architecture.md`.
 
 ---
 
@@ -210,7 +210,7 @@ export type GlobalShortcutSpec = {
 
 ### 4.3 Canonical `SHORTCUT_CATALOG` (`packages/domain/src/shortcuts/catalog.ts`)
 
-Every single one of the **28 in-app shortcuts** currently on `origin/main` (`c24272fe`), in exact Command Menu display order, stored in a single `const` object `as const satisfies Record<string, ShortcutSpec>`:
+Every single one of the **29 in-app shortcuts** (the original 28 on `c24272fe` plus `goInbox` added by Inbox on `9c924c84`), in exact Command Menu display order, stored in a single `const` object `as const satisfies Record<string, ShortcutSpec>`:
 
 | Object key (`ShortcutKey`) | `id` (`ShortcutId`)     | `scope`        | `commandId`   | `menu`       | `lessonId`  | Default bindings (web / desktop)                                  |
 | -------------------------- | ----------------------- | -------------- | ------------- | ------------ | ----------- | ----------------------------------------------------------------- |
@@ -219,6 +219,7 @@ Every single one of the **28 in-app shortcuts** currently on `origin/main` (`c24
 | `newMenu`                  | `"new-menu"`            | `"global"`     | —             | web, desktop | —           | Web: `N`; Desktop: `Mod+N`                                        |
 | `searchIssues`             | `"search-issues"`       | `"issues"`     | —             | web          | `"search"`  | Web: `/`                                                          |
 | `goHome`                   | `"go-home"`             | `"navigation"` | —             | web, desktop | —           | Everywhere: `G H`                                                 |
+| `goInbox`                  | `"go-inbox"`            | `"navigation"` | —             | web, desktop | —           | Everywhere: `G B`                                                 |
 | `goIssues`                 | `"go-issues"`           | `"navigation"` | —             | web, desktop | `"issues"`  | Everywhere: `G I`                                                 |
 | `goDocs`                   | `"go-docs"`             | `"navigation"` | —             | web, desktop | —           | Everywhere: `G D`                                                 |
 | `goNotes`                  | `"go-notes"`            | `"navigation"` | —             | web, desktop | —           | Everywhere: `G N`                                                 |

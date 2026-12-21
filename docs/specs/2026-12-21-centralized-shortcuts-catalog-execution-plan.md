@@ -1,8 +1,9 @@
 # DeepSeek-Ready Execution Plan: Centralized Shortcuts Catalog (`@rumik/domain/shortcuts`)
 
 - **Date:** 2026-12-21
+- **Status:** executed (2026-12-21) — implemented in [PR #265](https://github.com/niway-dev/rumik-workspace/pull/265) on top of `origin/main` (`9c924c84`).
 - **Design spec:** [2026-12-21-centralized-shortcuts-catalog-design.md](2026-12-21-centralized-shortcuts-catalog-design.md)
-- **Target baseline:** `origin/main` (`c24272fe`, post-PR #258).
+- **Target baseline:** started from `origin/main` (`c24272fe`, post-PR #258) and shipped rebased on `9c924c84`, which added `goInbox` (`G B`, Go to Inbox).
 - **Target audience:** Autonomous coding agent (**DeepSeek**) executing one atomic Unit at a time without architectural guesswork.
 
 ---
@@ -152,7 +153,7 @@ const onDesktop = (
 });
 ```
 
-Define `SHORTCUT_CATALOG` as a keyed `const` object containing all **28** entries from [Section 4.3 of the Design Spec](2026-12-21-centralized-shortcuts-catalog-design.md#43-canonical-shortcut_catalog-packagesdomainsrcshortcutscatalogts) in exact Command Menu order. Double-check every single entry's exact strings against `packages/web-ui/src/lib/shortcuts/definitions.ts` on `origin/main` (`c24272fe`):
+Define `SHORTCUT_CATALOG` as a keyed `const` object containing all **29** entries (including `goInbox`, added by Inbox on `9c924c84`) from [Section 4.3 of the Design Spec](2026-12-21-centralized-shortcuts-catalog-design.md#43-canonical-shortcut_catalog-packagesdomainsrcshortcutscatalogts) in exact Command Menu order. Double-check every single entry's exact strings against `packages/web-ui/src/lib/shortcuts/definitions.ts` on `origin/main` (`c24272fe`) plus `goInbox` from `9c924c84`:
 
 - `commandMenu`: `id: "command-menu"`, `scope: "global"`, `label: "Command menu"`, `description: "Open or close the command menu"`, `lesson: "Open the command menu"`, `lessonId: "command"`, `i18nKey: "shortcuts.inApp.commandMenu"`, `menu: BOTH`, `rows: [everywhere(key("k", MOD))]`
 - `createIssue`: `id: "create-issue"`, `scope: "issues"`, `commandId: "new-issue"`, `label: "Create issue"`, `description: "Open the New issue composer directly"`, `lesson: "Create a new issue"`, `lessonId: "create"`, `i18nKey: "shortcuts.inApp.createIssue"`, `menu: BOTH`, `rows: [everywhere(key("c"))]`
@@ -238,7 +239,7 @@ Implement:
 ### Tests to write (Unit 1)
 
 - `packages/domain/src/shortcuts/__tests__/catalog.test.ts`:
-  - All 28 entries exist in `SHORTCUT_CATALOG`, exact `SHORTCUT_LIST` order matches the pre-refactor table.
+  - All 29 entries exist in `SHORTCUT_CATALOG`, exact `SHORTCUT_LIST` order matches the pre-refactor table plus `goInbox`.
   - `resolveShortcut` works for both camelCase key (`"createIssue"`) and kebab-case id (`"create-issue"`), throws on unknown id.
   - `menuShortcuts("web", "mac")`, `menuShortcuts("desktop", "mac")`, `menuShortcuts("desktop", "other")` match exact lists.
   - `lessonShortcuts("web", "mac")` returns `create` (`C`), `command` (`⌘ K`), `search` (`/`), `issues` (`G I`).
@@ -423,7 +424,7 @@ Eliminate every remaining duplicate key check and hardcoded keycap/copy string i
    - For the `CoachMark` (`Tip 1 of 2`, around line 1074):
      - Replace hardcoded `"Press C to create an issue."` with:
        ```ts
-       const createIssueKey = shortcutKeysLabel("createIssue", "web", currentOs()) ?? "C";
+       const createIssueKey = shortcutKeysLabel("createIssue", "web", currentOs()) ?? "";
        // title={`Press ${createIssueKey} to create an issue.`}
        ```
 4. `apps/fullstack-fn-and-convex/src/components/home/home-screen.tsx`:
@@ -440,10 +441,10 @@ Eliminate every remaining duplicate key check and hardcoded keycap/copy string i
 
      ```ts
      const lessonKeySummary = () => {
-       const create = shortcutKeysLabel("createIssue", "web", "mac") ?? "C";
-       const command = shortcutKeysLabel("commandMenu", "web", "mac") ?? "⌘K";
-       const search = shortcutKeysLabel("searchIssues", "web", "mac") ?? "/";
-       const issues = shortcutKeysLabel("goIssues", "web", "mac", { sequenceSeparator: " then " }) ?? "G then I";
+       const create = shortcutKeysLabel("createIssue", "web", "mac") ?? "";
+       const command = shortcutKeysLabel("commandMenu", "web", "mac") ?? "";
+       const search = shortcutKeysLabel("searchIssues", "web", "mac") ?? "";
+       const issues = shortcutKeysLabel("goIssues", "web", "mac", { sequenceSeparator: " then " }) ?? "";
        return `${create}, ${command}, ${search} and ${issues}`;
      };
      ```

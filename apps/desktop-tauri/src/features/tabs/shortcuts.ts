@@ -14,14 +14,6 @@ export type Shortcut =
   | { type: "new-note" }
   | { type: "command-menu" };
 
-/**
- * Reads a `keydown` against the keyboard model in the Decisions of `docs/features/desktop-tauri.md`.
- * `null` means the key is not a tab shortcut and must be left alone. A held key's repeats still
- * map: the caller claims them from the webview and acts only on the first press.
- *
- * - `Cmd+W` is absent on macOS on purpose: the native menu owns it (it must not close two tabs).
- * - `Ctrl+Alt+arrows` is absent everywhere: GNOME and the Windows drivers take it.
- */
 const TAB_SHORTCUT_IDS: readonly ShortcutId[] = [
   "tab-new",
   "tab-reopen",
@@ -37,6 +29,14 @@ const TAB_SHORTCUT_IDS: readonly ShortcutId[] = [
   "command-menu",
 ];
 
+/**
+ * Reads a `keydown` against the keyboard model in the Decisions of `docs/features/desktop-tauri.md`.
+ * `null` means the key is not a tab shortcut and must be left alone. A held key's repeats still
+ * map: the caller claims them from the webview and acts only on the first press.
+ *
+ * - `Cmd+W` is absent on macOS on purpose: the native menu owns it (it must not close two tabs).
+ * - `Ctrl+Alt+arrows` is absent everywhere: GNOME and the Windows drivers take it.
+ */
 export function shortcutFor(event: KeyboardEvent, mac: boolean): Shortcut | null {
   if (event.isComposing) return null;
   const id = matchSingleKeyShortcut(event, {
