@@ -1,23 +1,24 @@
 import * as stylex from "@stylexjs/stylex";
 import { useRef, useState, type KeyboardEvent } from "react";
-import { Button } from "@rumik/web-ui";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 
-import { CommandBox, connectCliCommands } from "@/components/agents/connect-cli";
-import { connectMcpCommand } from "@/components/agents/connect-mcp";
+import type { AppId } from "../../../lib/navigation/areas";
+import { Button } from "../../ui/button";
 
+import { CommandBox, connectCliCommands, connectMcpCommand } from "./commands";
 import { sanitizeKey } from "./derive";
 import {
   AGENT_SCOPES,
   ROLE_OPTIONS,
-  SHORTCUTS,
   STEP_COPY,
   STONE_STEP_IDS,
   TEAM_SUGGESTIONS,
-  linearImportCommand,
+  importAgentPrompt,
+  importLinearCommands,
+  onboardingShortcuts,
   shortcutOf,
   summaryNote,
-  type ShortcutId,
+  type OnboardingShortcutId,
   type StepId,
   type StepRecords,
 } from "./flow-model";
@@ -30,8 +31,10 @@ import {
   type FlowDraft,
   type InviteRow,
   type TeamRow,
+  type WorkSource,
 } from "./flow-state";
 import { ICONS, Icon, Keys, Pick, SelectField, TextField, ui } from "./flow-ui";
+import { PromptViewer } from "./prompt-viewer";
 import { TimeZoneField } from "./time-zone-field";
 
 const styles = stylex.create({
@@ -286,17 +289,37 @@ const styles = stylex.create({
   summaryNote: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "11px" },
   summaryNoteSkipped: { color: v5.dink },
   linkButton: { alignSelf: "flex-start", textDecorationLine: "none" },
+  copyField: { alignItems: "center", display: "flex", flexWrap: "wrap", gap: "8px" },
+  copyUrl: { flexGrow: 1, minWidth: "min(220px, 100%)", overflowWrap: "anywhere" },
+  wrapButton: {
+    height: "auto",
+    lineHeight: 1.4,
+    maxWidth: "100%",
+    minHeight: "32px",
+    paddingBlock: "6px",
+    textAlign: "left",
+    whiteSpace: "normal",
+  },
 });
+
+/** What the GitHub step needs from `github:getSetupStatus`. */
+export type OnboardingGithubSetup = { configured: boolean; manifestSetupAllowed: boolean };
 
 export type StepFormProps = {
   step: StepId;
   draft: FlowDraft;
   set: (patch: Partial<FlowDraft>) => void;
   created: CreatedWorkspace | null;
+  /** `undefined` while loading, skipped or failed. */
+  githubSetup?: OnboardingGithubSetup;
   issue: FieldIssue | null;
   deviceZone: string;
   /** The host the workspace URL starts with, like `app.rumik.dev`. */
   host: string;
+  /** The web base URL (`https://app.rumik.dev`), for desktop's copyable settings links. */
+  webUrl: string;
+  /** The app the flow runs in: desktop has no browser opener and its own Settings. */
+  app: AppId;
   /** The Convex site URL the CLI and MCP snippets point at. */
   siteUrl: string;
   records: StepRecords;
@@ -313,7 +336,7 @@ export type StepFormProps = {
   onRemoveInvite: (id: string) => void;
   onCreateLinks: () => void;
   linksBusy: boolean;
-  onShortcut: (id: ShortcutId) => void;
+  onShortcut: (id: OnboardingShortcutId) => void;
   onDraftAction: () => void;
 };
 
@@ -329,7 +352,7 @@ export function StepForm(props: StepFormProps) {
       {step === "work" && <WorkForm {...props} />}
       {step === "drafts" && <DraftsForm {...props} />}
       {step === "agents" && <AgentsForm {...props} />}
-      {step === "docs" && <DocsForm />}
+      {step === "docs" && <DocsForm {...props} />}
       {step === "github" && <GithubForm {...props} />}
       {step === "keys" && <KeysForm {...props} />}
       {step === "done" && <DoneSummary records={props.records} resumed={props.resumed} />}
@@ -687,11 +710,34 @@ export function CopyButton({
   );
 }
 
-const SOURCES = [
+/** A web URL the desktop can only copy: no browser opener, so the person opens it themselves. */
+function CopyField({ url, label }: { url: string; label: string }) {
+  return (
+    <div {...stylex.props(styles.copyField)}>
+      <code {...stylex.props(ui.code, styles.copyUrl)}>{url}</code>
+      <CopyButton text={url} label="Copy link" ariaLabel={label} />
+    </div>
+  );
+}
+
+const SOURCES: ReadonlyArray<{
+  id: WorkSource;
+  label: string;
+  note: string;
+  icon: string;
+  recommended?: boolean;
+}> = [
+  {
+    id: "agent",
+    label: "Import with your AI agent",
+    note: "Paste one prompt into Claude Code, Codex, Gemini or any coding agent to learn Rumik and migrate from Linear or any other tracker.",
+    icon: ICONS.agent,
+    recommended: true,
+  },
   {
     id: "linear",
-    label: "Import from Linear",
-    note: "Issues, comments, labels, statuses and estimates, into one of your teams.",
+    label: "Import from Linear in the terminal",
+    note: "Run the complete CLI setup yourself, dry-run the Linear import, then run it for real.",
     icon: ICONS.upload,
   },
   {
@@ -700,10 +746,11 @@ const SOURCES = [
     note: "A clean board. Press C to create the first issue.",
     icon: ICONS.plus,
   },
-] as const;
+];
 
-function WorkForm({ draft, set, created }: StepFormProps) {
+function WorkForm({ draft, set, created, siteUrl, app, webUrl }: StepFormProps) {
   const teamKey = draft.teams[0]?.key || created?.teams[0]?.key || "CORE";
+  const slug = created?.slug ?? draft.slug;
   return (
     <>
       <div role="radiogroup" aria-label="Where to start" {...stylex.props(ui.field)}>
@@ -722,7 +769,12 @@ function WorkForm({ draft, set, created }: StepFormProps) {
                 <Icon d={source.icon} size={15} />
               </span>
               <span {...stylex.props(styles.cardText)}>
-                <span {...stylex.props(styles.strong)}>{source.label}</span>
+                <span {...stylex.props(ui.row)}>
+                  <span {...stylex.props(styles.strong)}>{source.label}</span>
+                  {source.recommended === true && (
+                    <span {...stylex.props(ui.chip)}>Recommended</span>
+                  )}
+                </span>
                 <span {...stylex.props(styles.cardNote)}>{source.note}</span>
               </span>
               <span aria-hidden="true" {...stylex.props(styles.radio, on && styles.radioOn)} />
@@ -730,19 +782,62 @@ function WorkForm({ draft, set, created }: StepFormProps) {
           );
         })}
       </div>
-      {draft.source === "linear" ? (
+      {draft.source === "agent" && (
         <div {...stylex.props(ui.field)}>
           <span {...stylex.props(ui.help)}>
-            The import runs from the Rumik CLI today. Replace{" "}
-            <code {...stylex.props(ui.code)}>ENG</code> with your Linear team key:
+            Copy this into Claude Code, Codex, Gemini or any coding agent. The prompt contains no
+            key: the agent asks you for one with <code {...stylex.props(ui.code)}>publish</code>{" "}
+            scope and dry-runs the migration first. Use View prompt to read all of it.
           </span>
-          <CommandBox
-            text={linearImportCommand(teamKey)}
-            ariaLabel="Linear import command"
-            label="Copy command"
+          <PromptViewer
+            text={importAgentPrompt({ siteUrl, teamKey, workspaceSlug: slug })}
+            title="AI import prompt"
+            description="Read it first, then paste it into your coding agent. It contains no key."
           />
         </div>
-      ) : (
+      )}
+      {draft.source === "linear" && (
+        <div {...stylex.props(ui.field)}>
+          {app === "desktop" ? (
+            <>
+              <span {...stylex.props(ui.help)}>
+                {webUrl === ""
+                  ? "Agent keys are managed on the server's web app, which has no address configured on this server profile."
+                  : "Agent keys are managed on the web. Open this link in a browser and create one."}
+              </span>
+              {webUrl === "" ? null : (
+                <CopyField url={`${webUrl}/w/${slug}/settings/agents`} label="Copy Agents link" />
+              )}
+            </>
+          ) : (
+            <Button
+              variant="outline"
+              style={styles.linkButton}
+              render={<a href={`/w/${slug}/settings/agents`} target="_blank" rel="noreferrer" />}
+            >
+              <Icon d={ICONS.agent} size={14} />
+              Get a key in Settings → Agents
+              <Icon d={ICONS.external} size={12} />
+            </Button>
+          )}
+          <span {...stylex.props(ui.help)}>
+            Mint a key with the <code {...stylex.props(ui.code)}>publish</code> scope: it is
+            required for the live import and comments. Without it, issues stage as private drafts
+            and comments are skipped.
+          </span>
+          <span {...stylex.props(ui.help)}>
+            The import runs from the Rumik CLI in order. Replace{" "}
+            <code {...stylex.props(ui.code)}>ENG</code> with your Linear team key; the first import
+            command is a dry run.
+          </span>
+          <CommandBox
+            text={`${connectCliCommands({ siteUrl })}\n\n${importLinearCommands(teamKey)}`}
+            ariaLabel="Linear import commands"
+            label="Copy commands"
+          />
+        </div>
+      )}
+      {draft.source === "empty" && (
         <span {...stylex.props(ui.help)}>
           Your board starts empty. Getting started on Home walks you to the first issue.
         </span>
@@ -752,14 +847,17 @@ function WorkForm({ draft, set, created }: StepFormProps) {
 }
 
 const BEATS = [
-  ["Edit anything", "Your change lands in a private draft. The card turns dashed amber."],
+  [
+    "Turn on My drafts — or let an agent propose",
+    "Normal edits are live. Flip on My drafts to stage privately; agent proposals always wait here.",
+  ],
   ["Review the diff", "See exactly what changes, and whether live moved meanwhile."],
   ["Publish when ready", "One click and the team sees it. Until then, nobody does."],
 ] as const;
 
 const BEAT_OF = { live: 0, draft: 1, review: 2, published: 3 } as const;
 const DRAFT_ACTION = {
-  live: "Edit the card",
+  live: "Turn on My drafts",
   draft: "Review the change",
   review: "Publish 1 change",
   published: "Try it again",
@@ -796,8 +894,9 @@ function DraftsForm({ draft, onDraftAction }: StepFormProps) {
   );
 }
 
-function AgentsForm({ draft, set, created, siteUrl }: StepFormProps) {
+function AgentsForm({ draft, set, created, siteUrl, app, webUrl }: StepFormProps) {
   const slug = created?.slug ?? draft.slug;
+  const agentsUrl = `${webUrl}/w/${slug}/settings/agents`;
   const snippet =
     draft.snippet === "mcp" ? connectMcpCommand({ siteUrl }) : connectCliCommands({ siteUrl });
   return (
@@ -817,19 +916,32 @@ function AgentsForm({ draft, set, created, siteUrl }: StepFormProps) {
           </span>
         ))}
       </fieldset>
-      <Button
-        variant="outline"
-        style={styles.linkButton}
-        render={<a href={`/w/${slug}/settings/agents`} target="_blank" rel="noreferrer" />}
-      >
-        <Icon d={ICONS.agent} />
-        Create an agent key
-        <Icon d={ICONS.external} size={12} />
-      </Button>
-      <span {...stylex.props(ui.help)}>
-        Opens Settings → Agents in a new tab. The key is shown once; Rumik stores only its hash.
-        Then paste it into one tool:
-      </span>
+      {app === "desktop" ? (
+        <>
+          <span {...stylex.props(ui.help)}>
+            {webUrl === ""
+              ? "Agent keys are managed on the server's web app, which has no address configured on this server profile."
+              : "Agent keys are managed on the web. Open this link in a browser to create one, then paste it into one tool:"}
+          </span>
+          {webUrl === "" ? null : <CopyField url={agentsUrl} label="Copy Agents link" />}
+        </>
+      ) : (
+        <>
+          <Button
+            variant="outline"
+            style={styles.linkButton}
+            render={<a href={agentsUrl} target="_blank" rel="noreferrer" />}
+          >
+            <Icon d={ICONS.agent} />
+            Create an agent key
+            <Icon d={ICONS.external} size={12} />
+          </Button>
+          <span {...stylex.props(ui.help)}>
+            Opens Settings → Agents in a new tab. The key is shown once; Rumik stores only its hash.
+            Then paste it into one tool:
+          </span>
+        </>
+      )}
       <div role="group" aria-label="Setup snippet" {...stylex.props(styles.seg)}>
         {(
           [
@@ -853,7 +965,7 @@ function AgentsForm({ draft, set, created, siteUrl }: StepFormProps) {
   );
 }
 
-function DocsForm() {
+function DocsForm({ app }: StepFormProps) {
   return (
     <>
       <ul {...stylex.props(styles.facts)}>
@@ -873,33 +985,82 @@ function DocsForm() {
       <div {...stylex.props(ui.note)}>
         <Icon d={ICONS.folder} size={15} />
         <span>
-          On the desktop app, every doc is also a <code {...stylex.props(ui.code)}>.md</code> file
-          in a folder you choose, kept in step both ways. Pick the folder in the desktop app's
-          settings.
+          {app === "desktop" ? (
+            <>
+              On Desktop, every doc is also a <code {...stylex.props(ui.code)}>.md</code> file in a
+              folder you choose, kept in step both ways. Pick the folder under Settings → Markdown
+              mirror.
+            </>
+          ) : (
+            <>
+              On the desktop app, every doc is also a <code {...stylex.props(ui.code)}>.md</code>{" "}
+              file in a folder you choose, kept in step both ways. Pick the folder in the desktop
+              app's settings.
+            </>
+          )}
         </span>
       </div>
     </>
   );
 }
 
-function GithubForm({ draft, created }: StepFormProps) {
+function GithubForm({ draft, created, githubSetup, app, webUrl }: StepFormProps) {
   const slug = created?.slug ?? draft.slug;
   const prefix = draft.issuePrefix || "RMK";
   const team = firstTeamName(draft, created);
+  const integrationsUrl = `${webUrl}/w/${slug}/settings/integrations`;
+  const unavailable =
+    githubSetup !== undefined && !githubSetup.configured && !githubSetup.manifestSetupAllowed;
   return (
     <>
-      <Button
-        style={styles.linkButton}
-        render={<a href={`/w/${slug}/settings/integrations`} target="_blank" rel="noreferrer" />}
-      >
-        <Icon d={ICONS.pr} size={14} />
-        Connect the GitHub App
-        <Icon d={ICONS.external} size={12} />
-      </Button>
-      <span {...stylex.props(ui.help)}>
-        Opens Settings → Integrations in a new tab. The App only reads: Rumik never writes to your
-        repositories.
-      </span>
+      {unavailable && (
+        <div {...stylex.props(ui.note)}>
+          <Icon d={ICONS.pr} size={15} />
+          <span>
+            The GitHub App is not set up on this deployment yet — you can skip for now and still
+            copy branch names from every issue.
+          </span>
+        </div>
+      )}
+      {app === "desktop" ? (
+        <>
+          {webUrl !== "" && <CopyField url={integrationsUrl} label="Copy Integrations link" />}
+          <span {...stylex.props(ui.help)}>
+            {webUrl === ""
+              ? "The server's web app address is not configured on this server profile, so the GitHub App settings cannot be opened from here."
+              : unavailable
+                ? "Open this link in a browser to see the setup instructions."
+                : "Open this link in a browser to connect the GitHub App. The App only reads: Rumik never writes to your repositories."}
+          </span>
+        </>
+      ) : unavailable ? (
+        <Button
+          variant="outline"
+          style={[styles.linkButton, styles.wrapButton]}
+          render={<a href={integrationsUrl} target="_blank" rel="noreferrer" />}
+        >
+          <Icon d={ICONS.pr} size={14} />
+          View setup instructions in Settings → Integrations
+          <Icon d={ICONS.external} size={12} />
+        </Button>
+      ) : githubSetup === undefined ? (
+        <span {...stylex.props(ui.help)}>Checking GitHub App availability…</span>
+      ) : (
+        <>
+          <Button
+            style={styles.linkButton}
+            render={<a href={integrationsUrl} target="_blank" rel="noreferrer" />}
+          >
+            <Icon d={ICONS.pr} size={14} />
+            Connect the GitHub App
+            <Icon d={ICONS.external} size={12} />
+          </Button>
+          <span {...stylex.props(ui.help)}>
+            Opens Settings → Integrations in a new tab. The App only reads: Rumik never writes to
+            your repositories.
+          </span>
+        </>
+      )}
       <TextField
         id="ob-branch"
         label="Branch name template"
@@ -935,23 +1096,26 @@ function GithubForm({ draft, created }: StepFormProps) {
   );
 }
 
-function KeysForm({ draft, onShortcut }: StepFormProps) {
-  return <KeysPractice learned={draft.learned} onShortcut={onShortcut} />;
+function KeysForm({ draft, onShortcut, app }: StepFormProps) {
+  return <KeysPractice learned={draft.learned} onShortcut={onShortcut} app={app} />;
 }
 
 /** The four shortcuts and the practice pad: the Keys step, and the Practice dialog on Home. */
 export function KeysPractice({
   learned: learnedIds,
   onShortcut,
+  app = "web",
 }: {
-  learned: readonly ShortcutId[];
-  onShortcut: (id: ShortcutId) => void;
+  learned: readonly OnboardingShortcutId[];
+  onShortcut: (id: OnboardingShortcutId) => void;
+  app?: AppId;
 }) {
   const previous = useRef<string | null>(null);
+  const shortcuts = onboardingShortcuts(app);
   const onPractice = (event: KeyboardEvent<HTMLButtonElement>) => {
     // Enter and Space still press the pad; Tab still leaves it.
     if (event.key === "Enter" || event.key === " " || event.key === "Tab") return;
-    const id = shortcutOf(event, previous.current);
+    const id = shortcutOf(event, previous.current, app);
     previous.current = event.key.toLowerCase();
     if (id === null) return;
     event.preventDefault();
@@ -961,7 +1125,7 @@ export function KeysPractice({
   return (
     <>
       <div {...stylex.props(ui.field)}>
-        {SHORTCUTS.map((shortcut) => {
+        {shortcuts.map((shortcut) => {
           const learned = learnedIds.includes(shortcut.id);
           return (
             <button
@@ -987,7 +1151,7 @@ export function KeysPractice({
       <button type="button" onKeyDown={onPractice} {...stylex.props(styles.pad)}>
         <span {...stylex.props(styles.strong)}>Practice pad</span>
         <span aria-live="polite">
-          Click here, then press the keys. {learnedIds.length} of {SHORTCUTS.length} learned.
+          Click here, then press the keys. {learnedIds.length} of {shortcuts.length} learned.
         </span>
       </button>
     </>

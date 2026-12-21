@@ -15,7 +15,7 @@ Layer 8a (the agents server: keys, `/agent/v1` routes, leases, the Agents screen
 `docs/features/agents.md`) and Layer 9a (branch names and the issue-reference parser), and Layer 7 (the docs bank: documents, live
 editing, offline drafts, agent routes and the desktop `.md` mirror; see `docs/features/docs-bank.md`);
 Layer 9b (the GitHub App, pull request links and status rules; see
-`docs/features/github-integration.md`) is shipped too; Layer 8b is shipped too: the `rumik-cli` package (`packages/cli`: config, issues, comments, leases, online docs, the session snapshot, the Git-style document checkout, `import linear` and `skill install` with its first-minute benchmark; see `docs/features/cli.md`) and the `rumik-mcp` server (`packages/mcp`: ten tools over `stdio`; see `docs/features/mcp.md`) are on `main` and published to npm (0.1.1), and so is the publishing of a changeset that holds a document edit, reviewed in the Offline 3-way merge screen. Layer 5 (views, Today, This week and the month calendar; see `docs/features/views.md`) is shipped, while Layer 6 (sprints with manual and scheduled rollover, and the Calendar area of team lanes; see `docs/features/sprints.md`) and the rail + panel navigation shell are built on their stack branches, not shipped.
+`docs/features/github-integration.md`) is shipped too; Layer 8b is shipped too: the `rumik-cli` package (`packages/cli`: config, issues, comments, leases, online docs, the session snapshot, the Git-style document checkout, `import linear` and `skill install` with its first-minute benchmark; see `docs/features/cli.md`) and the `rumik-mcp` server (`packages/mcp`: ten tools over `stdio`; see `docs/features/mcp.md`) are on `main` and published to npm (0.1.1), and so is the publishing of a changeset that holds a document edit, reviewed in the Offline 3-way merge screen. Layer 5 (views, Today, This week and the month calendar; see `docs/features/views.md`) and Layer 6 (sprints with manual and scheduled rollover, the Calendar area of team lanes and sprint bands on the month calendar; see `docs/features/sprints.md`) are shipped, while the rail + panel navigation shell is built on its stack branch, not shipped.
 
 ## Knowledge lives in the hub, not here
 
@@ -79,7 +79,7 @@ here):
   commands in a Linux `verify` job that the macOS job `needs:`. `pr-validation.yml` runs `verify`
   on every non-draft pull request (drafts skip it; release-please opens its release pull request as
   a draft, so mark it "Ready for review" before merging). `ci-desktop-tauri.yml` is
-  `workflow_dispatch`, the desktop release also runs on a `desktop-tauri-v*` tag push, and
+  `workflow_dispatch`, `release-desktop-tauri.yml` maintains its own release-please PR (`desktop-tauri-v*`) and chains the macOS release build, and
   `release.yml` calls `deploy-production.yml` after a release is cut. See
   `docs/features/ci-and-release.md`.
   Change the checks in `verify`, never in one caller.

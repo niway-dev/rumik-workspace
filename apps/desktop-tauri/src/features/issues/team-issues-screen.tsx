@@ -1,5 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { matchSingleKeyShortcut } from "@rumik/domain/shortcuts";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { errorData, errorMessage } from "@rumik/convex-api/convex/lib/errors";
 import type { LocalRow } from "@rumik/domain/repositories";
@@ -64,6 +65,7 @@ import {
   type NewIssueValues,
   type SubIssue,
 } from "@rumik/web-ui";
+import { isMac } from "@/features/tabs/native-window";
 import { useConvexClient } from "@/features/sync/desktop-sync-provider";
 import { useImageUpload } from "./use-issue-images";
 import type { TabScroll } from "@/features/tabs/desktop-tabs-provider";
@@ -212,6 +214,7 @@ export function TeamIssuesScreen({
   onPeekChange,
   onFocusIssue,
   onOpenIssueInNewTab,
+  onOpenSprint,
   scroll,
   webUrl,
   workspace,
@@ -234,6 +237,8 @@ export function TeamIssuesScreen({
   onFocusIssue(issueId: string): void;
   /** A mod-click or middle click on a card, row or result: one more tab, on that issue. */
   onOpenIssueInNewTab(issueId: string): void;
+  /** Opens this team's Sprints tab from a month-calendar sprint band. */
+  onOpenSprint(sprintId: string): void;
   scroll: TabScroll;
   /** The web app's origin, for the peek's copy-link action. */
   webUrl: string;
@@ -303,13 +308,17 @@ export function TeamIssuesScreen({
   const stepPeekRef = useRef<(offset: -1 | 1) => boolean>(() => false);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return;
-      if (isTyping(event.target) || inOverlay(event.target)) return;
-      if (event.key === "b" || event.key === "B") onLayoutChangeRef.current("board");
-      else if (event.key === "l" || event.key === "L") onLayoutChangeRef.current("list");
+      if (event.defaultPrevented || isTyping(event.target) || inOverlay(event.target)) return;
+      const id = matchSingleKeyShortcut(event, {
+        app: "desktop",
+        os: isMac() ? "mac" : "other",
+        only: ["layout-board", "layout-list", "peek-next", "peek-previous"],
+      });
+      if (id === "layout-board") onLayoutChangeRef.current("board");
+      else if (id === "layout-list") onLayoutChangeRef.current("list");
       else if (
-        (event.key === "j" || event.key === "J" || event.key === "k" || event.key === "K") &&
-        stepPeekRef.current(event.key.toLowerCase() === "j" ? 1 : -1)
+        (id === "peek-next" || id === "peek-previous") &&
+        stepPeekRef.current(id === "peek-next" ? 1 : -1)
       ) {
         event.preventDefault();
       }
@@ -1053,6 +1062,8 @@ export function TeamIssuesScreen({
         )}
         <IssueCalendar
           {...calendar}
+          sprints={teamSprints.calendarSprints}
+          onOpenSprint={onOpenSprint}
           selectedId={peekId ?? undefined}
           moveBlock={(item) => calendarMoveBlock({ canWrite: boardCanWrite, draftMode }, item)}
           onOpen={(item, event) => {
@@ -1069,8 +1080,6 @@ export function TeamIssuesScreen({
         />
       </div>
     );
-  } else if (shownGroups.length === 0) {
-    body = <p {...stylex.props(styles.message)}>{emptyText}</p>;
   } else if (effectiveLayout === "board") {
     body = (
       <div {...stylex.props(styles.boardHost)}>
@@ -1086,6 +1095,7 @@ export function TeamIssuesScreen({
           moveBlock={(item) => boardMoveBlock({ canWrite: boardCanWrite, draftMode }, item)}
           onMove={moveCard}
           onRefuse={setMoveError}
+          onAdd={canCreate ? (statusId) => openNewIssue(statusId) : undefined}
           initialScrollLeft={scroll.get(tabId, teamId).left}
           onScrollLeft={(left) => scroll.set(tabId, teamId, { left })}
           onOpen={(item, event) => {
@@ -1102,6 +1112,8 @@ export function TeamIssuesScreen({
         />
       </div>
     );
+  } else if (shownGroups.length === 0) {
+    body = <p {...stylex.props(styles.message)}>{emptyText}</p>;
   } else {
     body = (
       <div

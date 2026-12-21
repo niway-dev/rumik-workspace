@@ -2,7 +2,7 @@ import { convexQuery } from "@convex-dev/react-query";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate, useRouter, useSearch } from "@tanstack/react-router";
 import { Plus } from "lucide-react";
-import { useEffect, useMemo, useState, type MouseEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type MouseEvent, type ReactNode } from "react";
 import {
   CommandRegistryProvider,
   DropdownMenuItem,
@@ -12,6 +12,9 @@ import {
   RumikSidebarSwitcher,
   areaOfWebPath,
   buildAreaPanel,
+  currentOs,
+  matchesShortcut,
+  resolveNewIssueTarget,
   type AreaId,
   type AreaResolver,
   type PanelResolver,
@@ -21,6 +24,9 @@ import { api } from "@rumik/convex-api/convex/_generated/api";
 import {
   useCalendar,
   useHomePanel,
+  useInbox,
+  useMemberPrefs,
+  useNoteActions,
   useReplicaRows,
   useSyncEngine,
   useSyncStatus,
@@ -34,6 +40,8 @@ import {
 import { DocsPanel } from "@/components/docs/docs-panel";
 import { GettingStartedSidebarChip } from "@/components/home/getting-started";
 import { AccountMenu } from "@/components/nav/account-menu";
+import { NotesPanelHostContext } from "@/components/notes/notes-panel-host";
+import { useWebNoteServer } from "@/components/notes/use-web-note-server";
 import { PrivateDraftEntry } from "@/components/nav/private-draft-entry";
 import { useAreaChords } from "@/components/nav/use-area-chords";
 import { SIGN_OUT_FAILED, unsyncedWarning } from "@/components/sync/account-footer";
@@ -46,11 +54,11 @@ import {
   panelTargetOfPath,
   pinDestination,
 } from "@/lib/nav/web-nav";
+import { errorMessage } from "@/lib/convex-errors";
 import { getUsageAvailability } from "@/lib/usage/usage-fns";
 
-/** The areas the web rail shows. Notes is a desktop area. */
-const WEB_RAIL_AREAS: readonly AreaId[] = ["home", "issues", "docs", "calendar"];
-
+/** The areas the web rail shows. */
+const WEB_RAIL_AREAS: readonly AreaId[] = ["home", "inbox", "issues", "docs", "notes", "calendar"];
 type Props = {
   slug: string;
   workspaceId: string;
@@ -95,6 +103,21 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
   };
   const openNewIssue = useOpenNewIssue(slug, workspaceId);
   const createDoc = useCreateDoc(slug);
+  const noteServer = useWebNoteServer(workspaceId);
+  const noteActions = useNoteActions(workspaceId, noteServer);
+  const createNote = useCallback(async () => {
+    try {
+      const created = await noteActions.createNote();
+      await navigate({
+        to: "/w/$slug/notes",
+        params: { slug },
+        search: { note: created.noteId },
+      });
+    } catch (error) {
+      window.alert(errorMessage(error));
+    }
+  }, [noteActions, navigate, slug]);
+  const [notesHost, setNotesHost] = useState<HTMLElement | null>(null);
   const { signOutLocal } = useSyncEngine();
   const { pending } = useSyncStatus();
   const signOut = useSignOut(signOutLocal);
@@ -160,7 +183,23 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
   useEffect(() => {
     if (area !== "docs") return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || !(event.metaKey || event.ctrlKey) || event.key !== "\\") return;
+      if (
+        event.defaultPrevented ||
+        !matchesShortcut(
+          "docsSidebarToggle",
+          {
+            key: event.key,
+            code: event.code,
+            shiftKey: false,
+            metaKey: event.metaKey,
+            ctrlKey: event.ctrlKey,
+            altKey: false,
+          },
+          { app: "web", os: currentOs(), anyMod: true },
+        )
+      ) {
+        return;
+      }
       event.preventDefault();
       setDocsPanelHidden((hidden) => !hidden);
     };
@@ -178,8 +217,10 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
   };
   useAreaChords({
     "go-home": () => goToArea("home"),
+    "go-inbox": () => goToArea("inbox"),
     "go-issues": () => goToArea("issues"),
     "go-docs": () => goToArea("docs"),
+    "go-notes": () => goToArea("notes"),
     "go-calendar": () => goToArea("calendar"),
     "go-settings": () => goToArea("settings"),
   });
@@ -200,6 +241,8 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
   };
 
   const homePanel = useHomePanel({ isAdminOnWeb: isAdmin });
+  const inbox = useInbox();
+  const prefs = useMemberPrefs();
   const calendar = useCalendar({ enabled: area === "calendar" });
   const model = buildAreaPanel({
     area,
@@ -224,6 +267,20 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
   });
 
   const teamKeyOf = (teamId: string) => memberTeams.find((team) => team.id === teamId)?.key ?? "";
+  // `C` creates an issue in the team on screen or the member's only team; with several teams and
+  // none on screen (or no team at all) the rail's New menu is the team picker.
+  const createIssue = useCallback(() => {
+    const target = resolveNewIssueTarget(
+      memberTeams.map((team) => ({ id: team.id, label: team.name })),
+      teamIdOnScreen ?? null,
+    );
+    if (target.kind === "team") {
+      const team = memberTeams.find((entry) => entry.id === target.teamId);
+      if (team !== undefined) openNewIssue(team.key);
+      return;
+    }
+    setNewMenuOpen(true);
+  }, [memberTeams, teamIdOnScreen, openNewIssue]);
   // A pin may name a team the member only reads (an owner or admin who is not a member), so it
   // resolves against every team row the replica holds, not only the member's teams.
   const pinTeamKeyOf = (teamId: string): string | undefined => {
@@ -245,6 +302,10 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
       case "this-week":
         return {
           render: <Link activeOptions={PANEL_ACTIVE} to="/w/$slug/this-week" params={{ slug }} />,
+        };
+      case "inbox":
+        return {
+          render: <Link activeOptions={PANEL_ACTIVE} to="/w/$slug/inbox" params={{ slug }} />,
         };
       case "workspace-docs":
         return {
@@ -407,7 +468,7 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
               ),
             };
       }
-      // Notes has no web row.
+      // Notes draws its own list into the panel slot.
       case "notes":
         return {};
     }
@@ -449,13 +510,14 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
   );
 
   return (
-    <>
+    <NotesPanelHostContext.Provider value={notesHost}>
       <NavShell
         panelHidden={area === "docs" && docsPanelHidden}
         rail={{
           app: "web",
           area,
           areas: WEB_RAIL_AREAS,
+          badges: { inbox: inbox.unreadCount },
           resolve: resolveArea,
           newMenu: {
             open: newMenuOpen,
@@ -464,6 +526,7 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
             contextTeamId: teamIdOnScreen ?? null,
             onIssue: (teamId) => openNewIssue(teamKeyOf(teamId)),
             onDoc: createDoc,
+            onNote: () => void createNote(),
           },
           onSearch: () => setMenuOpen(true),
           account: (
@@ -479,6 +542,7 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
           model,
           resolve: resolvePanel,
           header: switcher,
+          onUnpinPin: (pinId) => prefs.removePin(pinId),
           footer: (
             <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: 8 }}>
               <PrivateDraftEntry slug={slug} liveTeams={teams} />
@@ -494,6 +558,18 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
                 {...(docsLocation?.teamKey === undefined ? {} : { teamKey: docsLocation.teamKey })}
               />
             ),
+            "notes-list": (
+              <div
+                ref={setNotesHost}
+                style={{
+                  display: "flex",
+                  flex: "1 1 auto",
+                  flexDirection: "column",
+                  minHeight: 0,
+                  width: "100%",
+                }}
+              />
+            ),
           },
         }}
       >
@@ -504,8 +580,9 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
         workspaceId={workspaceId}
         open={menuOpen}
         onOpenChange={setMenuOpen}
+        onCreateIssue={createIssue}
         onNewMenu={() => setNewMenuOpen(true)}
       />
-    </>
+    </NotesPanelHostContext.Provider>
   );
 }

@@ -119,7 +119,10 @@ describe("viewRows", () => {
   });
 });
 
-function harness(views: { id: string; data?: Record<string, unknown> }[] = []) {
+function harness(
+  views: { id: string; scopeKey?: string; data?: Record<string, unknown> }[] = [],
+  options: { prefs?: Record<string, unknown>; rows?: LocalRow[] } = {},
+) {
   const store = new MemoryLocalStore();
   const listeners = new Set<() => void>();
   const engine = {
@@ -150,15 +153,18 @@ function harness(views: { id: string; data?: Record<string, unknown> }[] = []) {
     await store.applyBatch({
       upserts: [
         row("workspaces", "W", "ws", { issuePrefix: "RMK", timezone: "UTC" }),
-        row("memberPrefs", "M", "user:M", { memberId: "M" }),
+        row("teams", TEAM, "ws", { key: "TT", name: "Team T" }),
+        row("members", "M", "ws", { displayName: "Me", role: "member", status: "active" }),
+        row("memberPrefs", "M", "user:M", { memberId: "M", ...options.prefs }),
         ...views.map((view) =>
-          row("views", view.id, "user:M", {
+          row("views", view.id, view.scopeKey ?? "user:M", {
             name: `View ${view.id}`,
             filters: { v: 1, teams: [TEAM], priority: [1] },
             display: { layout: "list", groupBy: "priority", orderBy: "manual" },
             ...view.data,
           }),
         ),
+        ...(options.rows ?? []),
         ...scopes.map((scope) => row("syncSchema", scope, scope, { tables: ["views"] })),
       ],
       deletes: [],
@@ -173,7 +179,7 @@ function harness(views: { id: string; data?: Record<string, unknown> }[] = []) {
       {children}
     </SyncContextProvider>
   );
-  return { engine, seed, wrapper };
+  return { engine, seed, wrapper, store };
 }
 
 const input = (view: string | undefined, onSelect = vi.fn()) => ({
@@ -231,8 +237,33 @@ describe("useTeamViews", () => {
 
     act(() => result.current.filterMenu.onClear());
     expect(result.current.filters).toEqual({ v: 1, teams: [TEAM] });
-    // A saved view cannot be saved as an empty bar: that is All issues.
+    // Clearing the last non-team filter is still a draft difference that can be saved.
+    expect(result.current.switcher.canSave).toBe(true);
+  });
+
+  it("allows saving display changes on a saved view whose filters are team-only", async () => {
+    const { seed, wrapper } = harness([
+      {
+        id: "team-display",
+        data: {
+          filters: { v: 1, teams: [TEAM] },
+          display: { layout: "list", groupBy: "priority", orderBy: "manual" },
+        },
+      },
+    ]);
+    await seed();
+    const { result } = renderHook(() => useTeamViews(input("team-display")), { wrapper });
+    await waitFor(() => expect(result.current.selection.id).toBe("team-display"));
     expect(result.current.switcher.canSave).toBe(false);
+    act(() => result.current.displayMenu.onChange({ orderBy: "dueDate" }));
+    expect(result.current.display).toMatchObject({
+      layout: "list",
+      groupBy: "priority",
+      orderBy: "dueDate",
+    });
+    expect(result.current.switcher.canSave).toBe(true);
+    expect(result.current.switcher.canSaveChanges).toBe(true);
+    expect(result.current.displayMenu.canSaveAsNew).toBe(true);
   });
 
   it("drops unsaved edits when the member picks a view, even the one they were on", async () => {
@@ -276,6 +307,138 @@ describe("useTeamViews", () => {
     await waitFor(() => expect(result.current.selection.id).toBe("mine"));
     await act(() => result.current.switcher.onArchive("mine"));
     expect(onSelect).toHaveBeenCalledWith("all-issues");
+  });
+
+  it("uses the team default view after an explicit view and before All issues", async () => {
+    const { seed, wrapper } = harness([{ id: "mine" }], {
+      prefs: { defaultViewsByTeam: { [TEAM]: { kind: "view", id: "mine" } } },
+    });
+    await seed();
+    const fallback = renderHook(() => useTeamViews(input(undefined)), { wrapper });
+    await waitFor(() =>
+      expect(fallback.result.current.selection).toEqual({ kind: "view", id: "mine" }),
+    );
+
+    const explicit = renderHook(() => useTeamViews(input("all-issues")), { wrapper });
+    await waitFor(() => expect(explicit.result.current.switcher.ready).toBe(true));
+    expect(explicit.result.current.selection).toEqual({ kind: "preset", id: "all-issues" });
+  });
+
+  it("falls back to All issues when the stored default view is gone", async () => {
+    const { seed, wrapper } = harness([], {
+      prefs: { defaultViewsByTeam: { [TEAM]: { kind: "view", id: "gone" } } },
+    });
+    await seed();
+    const { result } = renderHook(() => useTeamViews(input(undefined)), { wrapper });
+    await waitFor(() => expect(result.current.switcher.ready).toBe(true));
+    expect(result.current.selection).toEqual({ kind: "preset", id: "all-issues" });
+  });
+
+  it("reflects and writes the active pin and the team default view", async () => {
+    const { seed, wrapper, engine } = harness([], {
+      prefs: {
+        pins: [{ kind: "preset", id: "active", teamId: TEAM }],
+        defaultViewsByTeam: {
+          [TEAM]: { kind: "preset", id: "active", teamId: TEAM },
+        },
+      },
+    });
+    await seed();
+    const { result } = renderHook(() => useTeamViews(input("active")), { wrapper });
+    await waitFor(() => expect(result.current.switcher.ready).toBe(true));
+    expect(result.current.switcher.pinned).toBe(true);
+    expect(result.current.displayMenu.isDefault).toBe(true);
+
+    await act(() => result.current.switcher.onTogglePin());
+    expect(vi.mocked(engine.write).mock.calls[0]?.[0]).toMatchObject({
+      fn: "memberPrefs:updateMemberPrefs",
+      args: { pins: [] },
+    });
+
+    await act(() => result.current.displayMenu.onClearDefault());
+    expect(vi.mocked(engine.write).mock.calls[1]?.[0]).toMatchObject({
+      fn: "memberPrefs:updateMemberPrefs",
+      args: { defaultViewsByTeam: { [TEAM]: null } },
+    });
+  });
+
+  it("saves a shared view in the team scope and switches the board draft to list", async () => {
+    const { seed, wrapper, engine } = harness();
+    await seed();
+    const { result } = renderHook(() => useTeamViews(input("active")), { wrapper });
+    await waitFor(() => expect(result.current.switcher.ready).toBe(true));
+    act(() => result.current.displayMenu.onChange({ groupBy: "priority" }));
+    expect(result.current.display).toMatchObject({ layout: "list", groupBy: "priority" });
+    expect(result.current.displayMenu.canSaveAsNew).toBe(true);
+
+    await act(() => result.current.switcher.onSave("Team priority", "team"));
+    expect(vi.mocked(engine.write).mock.calls[0]?.[0]).toMatchObject({
+      fn: "views:createView",
+      scopeKey: `team:${TEAM}`,
+      args: {
+        scopeKey: `team:${TEAM}`,
+        filters: { v: 1, teams: [TEAM] },
+        display: { layout: "list", groupBy: "priority", orderBy: "manual" },
+      },
+    });
+  });
+
+  it("offers Save changes only for an editable saved view and writes its display", async () => {
+    const { seed, wrapper, engine } = harness([{ id: "mine" }]);
+    await seed();
+    const { result } = renderHook(() => useTeamViews(input("mine")), { wrapper });
+    await waitFor(() => expect(result.current.selection.id).toBe("mine"));
+    expect(result.current.switcher.canSaveChanges).toBe(false);
+    act(() => result.current.displayMenu.onChange({ orderBy: "dueDate" }));
+    expect(result.current.switcher.canSaveChanges).toBe(true);
+    await act(() => result.current.switcher.onSaveChanges());
+    expect(vi.mocked(engine.write).mock.calls[0]?.[0]).toMatchObject({
+      fn: "views:updateView",
+      args: {
+        viewId: "mine",
+        display: { layout: "list", groupBy: "priority", orderBy: "dueDate" },
+      },
+    });
+  });
+
+  it("hides edit and move actions the server would refuse on shared team views", async () => {
+    const teamView = (id: string, creator: string) => ({
+      id,
+      scopeKey: `team:${TEAM}`,
+      data: {
+        teamId: TEAM,
+        createdBy: { kind: "member", id: creator },
+      },
+    });
+    const { seed, wrapper } = harness([teamView("mine", "M"), teamView("other", "O")]);
+    await seed();
+    const mine = renderHook(() => useTeamViews(input("mine")), { wrapper });
+    await waitFor(() => expect(mine.result.current.selection.id).toBe("mine"));
+    expect(mine.result.current.switcher.views).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: "mine", scope: "team", readOnly: false, canMove: true }),
+        expect.objectContaining({ id: "other", scope: "team", readOnly: true, canMove: false }),
+      ]),
+    );
+
+    const lead = harness([teamView("other", "O")], {
+      rows: [
+        {
+          table: "teamMembers",
+          id: "tm1",
+          scopeKey: "ws",
+          rev: 1,
+          data: { id: "tm1", teamId: TEAM, memberId: "M", role: "lead" },
+        },
+      ],
+    });
+    await lead.seed();
+    const asLead = renderHook(() => useTeamViews(input("other")), { wrapper: lead.wrapper });
+    await waitFor(() => expect(asLead.result.current.selection.id).toBe("other"));
+    expect(asLead.result.current.switcher.views.find((row) => row.id === "other")).toMatchObject({
+      readOnly: false,
+      canMove: false,
+    });
   });
 });
 

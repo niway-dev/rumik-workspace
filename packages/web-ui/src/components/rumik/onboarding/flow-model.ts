@@ -1,10 +1,13 @@
 import type { ChecklistItemId, MemberRole } from "@rumik/domain/onboarding";
+
+import type { AppId } from "../../../lib/navigation/areas";
 import {
-  lessonLabel,
-  shortcutKeys,
-  type ShortcutId as RegistryShortcutId,
-  type StoneState,
-} from "@rumik/web-ui";
+  lessonShortcuts,
+  matchesShortcut,
+  SHORTCUT_CATALOG,
+  type ShortcutSpec,
+} from "../../../lib/shortcuts";
+import type { StoneState } from "../stone-progress";
 
 /*
  * The first-run flow as data: its eleven steps, their copy, and the rules that turn a member's
@@ -65,17 +68,17 @@ export const STEP_COPY: Record<Exclude<StepId, "done">, StepCopy> = {
   },
   work: {
     label: "Bring your work",
-    sub: "Linear or empty",
+    sub: "AI agent, Linear or empty",
     title: "Bring your work",
-    lead: "Start with what you already have, or with a clean slate.",
+    lead: "Bring your tickets with an AI coding agent, import from Linear in the terminal, or start with a clean slate.",
     preview: "Your first board",
   },
   drafts: {
     label: "Private drafts",
-    sub: "Edit before it is live",
-    title: "Draft in private, publish on purpose",
-    lead: "Every edit you make, and every change an agent proposes, starts as a private draft. Try it on the card to the right.",
-    preview: "Board with a private draft",
+    sub: "Live by default, draft on request",
+    title: "Draft privately when you want to",
+    lead: "Normal issue edits save live, immediately. Turn on My drafts to stage changes privately first; agent changes without publish wait as drafts for review. Docs can start private too, or merge offline edits when you reconnect.",
+    preview: "Board with My drafts on",
   },
   agents: {
     label: "Agents",
@@ -150,13 +153,19 @@ export const SKIP_ITEM: Partial<Record<StepId, ChecklistItemId>> = {
 
 export function primaryLabel(
   id: StepId,
-  context: { hasInvites: boolean; pendingInvites?: number; workspaceName: string },
+  context: {
+    hasInvites: boolean;
+    pendingInvites?: number;
+    /** Back on the teams step after creating: the button only moves on. */
+    workspaceCreated?: boolean;
+    workspaceName: string;
+  },
 ) {
   switch (id) {
     case "welcome":
       return "Get started";
     case "teams":
-      return "Create workspace";
+      return context.workspaceCreated === true ? "Continue" : "Create workspace";
     case "invite":
       if (context.pendingInvites !== undefined && context.pendingInvites > 0) {
         return context.pendingInvites > 1
@@ -222,38 +231,63 @@ export function roleLabel(role: MemberRole | null): string {
   return ROLE_OPTIONS.find((option) => option.id === role)?.label ?? "Member";
 }
 
-/**
- * The four shortcuts the Keyboard step teaches, with the keys that count as pressing them. The
- * wording and the keys of all four come from the shortcut registry (the lesson shows the macOS
- * keys, since either Cmd or Ctrl counts). `G I` is the Issues area chord.
- */
-export const SHORTCUTS = [
-  { id: "create", keys: lessonKeys("new-menu"), label: lessonLabel("new-menu") },
-  { id: "command", keys: lessonKeys("command-menu"), label: lessonLabel("command-menu") },
-  { id: "search", keys: lessonKeys("search-issues"), label: lessonLabel("search-issues") },
-  { id: "issues", keys: lessonKeys("go-issues"), label: lessonLabel("go-issues") },
-] as const;
+export type OnboardingShortcutId = "create" | "command" | "search" | "issues" | "home";
 
-function lessonKeys(id: RegistryShortcutId): string[] {
-  return shortcutKeys(id, "web", "mac") ?? [];
+export type OnboardingShortcut = {
+  id: OnboardingShortcutId;
+  /** The registry wording; the lesson shows the macOS keys, since either Cmd or Ctrl counts. */
+  label: string;
+  keys: string[];
+};
+
+/** The four shortcuts the Keyboard step teaches on one app, read from the shortcut registry. */
+export function onboardingShortcuts(
+  app: AppId = "web",
+  os: "mac" | "other" = "mac",
+): readonly OnboardingShortcut[] {
+  return lessonShortcuts(app, os).map(({ id, label, keys }) => ({ id, label, keys }));
 }
 
-export type ShortcutId = (typeof SHORTCUTS)[number]["id"];
+/** The web lesson, for callers that are web-only, such as Home's Getting started practice dialog. */
+export const ONBOARDING_SHORTCUTS: readonly OnboardingShortcut[] = onboardingShortcuts("web");
+
+function matchesChord(spec: ShortcutSpec, previousKey: string | null, key: string): boolean {
+  if (previousKey === null) return false;
+  const first = previousKey.toLowerCase();
+  const second = key.toLowerCase();
+  return spec.rows.some(
+    (row) =>
+      row.binding.type === "sequence" &&
+      row.binding.keys[0]?.toLowerCase() === first &&
+      row.binding.keys[1]?.toLowerCase() === second,
+  );
+}
 
 /**
- * Which shortcut a key press completes. `G I` is a sequence, so the previous key is passed in.
- * Either Cmd or Ctrl counts as the command key on every platform.
+ * Which shortcut a key press completes. `G I` and `G H` are sequences, so the previous key is
+ * passed in. Either Cmd or Ctrl counts as the command key on every platform.
  */
 export function shortcutOf(
   event: { key: string; metaKey: boolean; ctrlKey: boolean },
   previousKey: string | null,
-): ShortcutId | null {
-  const key = event.key.toLowerCase();
-  if ((event.metaKey || event.ctrlKey) && key === "k") return "command";
+  app: AppId = "web",
+): OnboardingShortcutId | null {
+  const eventLike = {
+    key: event.key,
+    shiftKey: false,
+    altKey: false,
+    metaKey: event.metaKey,
+    ctrlKey: event.ctrlKey,
+  };
+  const os = "mac";
+  if (matchesShortcut("commandMenu", eventLike, { app, os, anyMod: true })) return "command";
   if (event.metaKey || event.ctrlKey) return null;
-  if (key === "c") return "create";
-  if (key === "/") return "search";
-  if (key === "i" && previousKey === "g") return "issues";
+  if (matchesShortcut("createIssue", eventLike, { app, os })) return "create";
+  if (app === "web" && matchesShortcut("searchIssues", eventLike, { app, os })) return "search";
+  if (matchesChord(SHORTCUT_CATALOG.goIssues, previousKey, event.key)) return "issues";
+  if (app === "desktop" && matchesChord(SHORTCUT_CATALOG.goHome, previousKey, event.key)) {
+    return "home";
+  }
   return null;
 }
 
@@ -271,8 +305,83 @@ export const AGENT_SCOPES = [
   { id: "publish", note: "Writes live without review", risky: true },
 ] as const;
 
-export function linearImportCommand(teamKey: string): string {
-  return `rumik import linear --from-team ENG --team ${teamKey}`;
+export function importLinearCommands(teamKey: string): string {
+  return [
+    "# 4. Preview the Linear import (replace ENG with your Linear team key)",
+    `LINEAR_API_KEY=lin_api_... rumik import linear --from-team ENG --team ${teamKey} --dry-run`,
+    "",
+    "# 5. Run the import (safe to re-run; a second run adds nothing)",
+    `LINEAR_API_KEY=lin_api_... rumik import linear --from-team ENG --team ${teamKey}`,
+  ].join("\n");
+}
+
+/**
+ * The copy-ready prompt for any coding agent (Claude Code, Codex, Gemini, ...). It holds only the
+ * public URL, workspace slug and target team key; every secret is a placeholder the agent asks
+ * the member for, and the prompt forbids printing, logging or committing it.
+ */
+export function importAgentPrompt({
+  siteUrl,
+  teamKey,
+  workspaceSlug,
+}: {
+  siteUrl: string;
+  teamKey: string;
+  workspaceSlug: string;
+}): string {
+  return [
+    "Help me migrate my team's work into Rumik.",
+    "",
+    `Rumik workspace: ${workspaceSlug}`,
+    `Target team: ${teamKey}`,
+    `Rumik site URL: ${siteUrl}`,
+    "",
+    "Security: never print, echo, log, or commit any API key. Keep secrets",
+    "in environment variables or the CLI config only, never in repository files.",
+    "",
+    "1. Install the Rumik CLI and learn its commands.",
+    "   - Install with `bun add -g rumik-cli`, or prefix commands with `npx rumik-cli`.",
+    "   - Run `rumik skill install` to install the Rumik skill.",
+    "   - Run `rumik guide` and follow its command reference and five Markdown",
+    "     dialect rules.",
+    "2. Check the connection and target.",
+    "   - Run `rumik doctor` and `rumik whoami --json`.",
+    `   - Verify the active workspace slug is \`${workspaceSlug}\` and the key includes`,
+    "     the `publish` scope. If the CLI is not configured, points at another",
+    "     workspace, or lacks `publish`, ask me for a Rumik agent key (rmk_...)",
+    `     with the publish scope from Settings → Agents (/w/${workspaceSlug}/settings/agents).`,
+    "   - Authenticate with:",
+    `     rumik auth login --url ${siteUrl} --key <key>`,
+    "     or, for this shell only, set:",
+    `     RUMIK_URL=${siteUrl} RUMIK_API_KEY=<key>`,
+    "   - The publish scope is required for live issues and comments: without it,",
+    "     writes become private drafts and comments are skipped.",
+    "3. Discover the workspace before writing.",
+    "   - Run `rumik context --json` to list valid teams, statuses, labels and projects.",
+    `   - Confirm the target team ${teamKey} exists and use only names that command returns.`,
+    "4. Ask me where my tickets live, then migrate them:",
+    "   - Linear: ask for my LINEAR_API_KEY (environment variable only) and my",
+    "     Linear source team key. Run a dry run first:",
+    `     LINEAR_API_KEY=lin_api_... rumik import linear --from-team <SOURCE_TEAM> --team ${teamKey} --dry-run`,
+    "     Review warnings and mapping gaps with me, then run the same command",
+    "     without --dry-run. Add --include-closed for completed and canceled issues.",
+    "     Re-running is safe and adds nothing.",
+    "   - Any other tracker or local files (GitHub, Jira, CSV, Markdown): inspect",
+    "     the export or API, map statuses, labels and projects to the names from",
+    "     `rumik context --json`, follow Rumik's five Markdown rules from",
+    "     `rumik guide`, and preview a small batch with me before importing the rest.",
+    "     Create issues with:",
+    `     rumik issues create --team ${teamKey} --title "<title>" --body-file <file.md> --comments-file <comments.json>`,
+    "     Create docs with:",
+    `     rumik docs create --team ${teamKey} --title "<title>" --file <file.md>`,
+    "     For a folder of Markdown docs, initialize a checkout first:",
+    `     rumik docs checkout <dir> --team ${teamKey}`,
+    "     Then preview and push:",
+    `     rumik docs push <dir> --team ${teamKey} --dry-run`,
+    `     rumik docs push <dir> --team ${teamKey}`,
+    "5. Report what was imported, what was skipped, and any status, label or",
+    "   project gaps I should fix.",
+  ].join("\n");
 }
 
 export function summaryNote(record: StepRecord | undefined): string {

@@ -215,6 +215,19 @@ describe("resolveSelection", () => {
   it("skips the day presets, which are their own screens", () => {
     expect(resolveSelection(["today"], known)).toEqual({ kind: "preset", id: "all-issues" });
   });
+
+  it("uses the team default after explicit candidates and before All issues", () => {
+    expect(resolveSelection(["active"], known, "v1")).toEqual({ kind: "preset", id: "active" });
+    expect(resolveSelection([null], known, "v1")).toEqual({ kind: "view", id: "v1" });
+    expect(resolveSelection(["gone"], known, "active")).toEqual({
+      kind: "preset",
+      id: "active",
+    });
+    expect(resolveSelection([null], known, "archived")).toEqual({
+      kind: "preset",
+      id: "all-issues",
+    });
+  });
 });
 
 describe("filters helpers", () => {

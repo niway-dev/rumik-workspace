@@ -23,7 +23,12 @@ export {
 export type { DraftServer, DraftTarget, OpenChangesetView, ReplicaDraft } from "./replica-draft";
 export { MOVE_REFUSALS, boardMoveBlock, useQueuedMoves } from "./board-moves";
 export type { MoveGuardItem } from "./board-moves";
-export { CALENDAR_REFUSALS, calendarMoveBlock, useIssueCalendar } from "./issue-calendar";
+export {
+  CALENDAR_REFUSALS,
+  calendarMoveBlock,
+  useCalendarSprints,
+  useIssueCalendar,
+} from "./issue-calendar";
 export type { CalendarSource, IssueCalendarInput } from "./issue-calendar";
 export { issueKeyOf } from "./issue-key";
 export { leasesByIssue } from "./issue-lease";
@@ -78,6 +83,15 @@ export {
   useMinuteNow,
 } from "./home";
 export type { Home, HomeDoc, HomeIssue, HomeSprintCard, HomeStatusGroup } from "./home";
+export {
+  useInbox,
+  useNotificationActions,
+  type Inbox,
+  type InboxItem,
+  type NotificationActions,
+  type NotificationBucket,
+  type NotificationKind,
+} from "./inbox";
 export { pinIdOf, readPinsSnapshot, resolvePins, useHomePins } from "./home-pins";
 export type { HomePin } from "./home-pins";
 export { readHomeCountsSnapshot, useHomePanel } from "./home-panel";
@@ -97,10 +111,19 @@ export {
   useViewEvalContext,
   useViews,
 } from "./views";
-export type { CreateViewInput, SavedView, TeamViews, ViewActions, ViewEvalState } from "./views";
+export type {
+  CreateViewInput,
+  SavedView,
+  TeamViews,
+  UpdateViewInput,
+  ViewActions,
+  ViewEvalState,
+} from "./views";
 export {
   AGENT_LEASES_EMPTY,
   listGroupsOf,
+  selectionDefaultRef,
+  selectionPinRef,
   useTeamViews,
   viewCountsOf,
   viewRows,
@@ -112,6 +135,7 @@ export type {
   TeamViewsInput,
   TeamViewsState,
   ViewRows,
+  ViewVisibility,
 } from "./team-views";
 export { docRowOf, readDocsSnapshot, useDocSearch, useDocsExplorer } from "./docs";
 export type { DocHit, DocsExplorer, DocsSnapshot } from "./docs";
@@ -215,7 +239,7 @@ export type {
 export { buildDocAudience, useDocAudience } from "./doc-audience";
 export type { DocAudience, DocAudienceKind, DocGrantInput } from "./doc-audience";
 export type { MemberRole, TeamRole } from "./roster";
-export { currentSprint, toSprintItems, useTeamSprints } from "./sprints";
+export { currentSprint, toCalendarSprints, toSprintItems, useTeamSprints } from "./sprints";
 export { buildCalendar, readCalendarSnapshot, useCalendar } from "./calendar";
 export type { Calendar, CalendarLane, CalendarSnapshot, CalendarSnapshotTeam } from "./calendar";
 export type { SprintItem, TeamSprints } from "./sprints";

@@ -1,4 +1,7 @@
 import * as stylex from "@stylexjs/stylex";
+import { useMemo } from "react";
+import { v5 } from "@rumik/tokens/v5.stylex";
+
 import {
   Combobox,
   ComboboxCollection,
@@ -9,10 +12,7 @@ import {
   ComboboxInput,
   ComboboxItem,
   ComboboxList,
-} from "@rumik/web-ui";
-import { useMemo } from "react";
-
-import { controlStyles } from "@/components/auth-shell";
+} from "../../ui/combobox";
 
 import {
   listTimeZoneGroups,
@@ -22,6 +22,18 @@ import {
 } from "./derive";
 
 const CITIES_SHOWN = 3;
+
+const controlStyles = stylex.create({
+  input: {
+    borderRadius: "8px",
+    fontSize: "13px",
+    height: "36px",
+  },
+  mono: {
+    fontFamily: v5.fontMono,
+    fontSize: "12.5px",
+  },
+});
 
 const styles = stylex.create({
   text: {
@@ -42,18 +54,18 @@ const styles = stylex.create({
     whiteSpace: "nowrap",
   },
   device: {
-    borderColor: "var(--border)",
+    borderColor: v5.line,
     borderRadius: "999px",
     borderStyle: "solid",
     borderWidth: "1px",
-    color: "var(--muted-foreground)",
+    color: v5.ink3,
     flexShrink: 0,
     fontSize: "11px",
     lineHeight: 1.5,
     paddingInline: "6px",
   },
   meta: {
-    color: "var(--muted-foreground)",
+    color: v5.ink3,
     fontSize: "12px",
     overflow: "hidden",
     textOverflow: "ellipsis",
@@ -101,7 +113,7 @@ function metaOf(row: TimeZoneGroup): string {
 export type TimeZoneFieldProps = {
   id: string;
   value: string;
-  /** The browser's own zone, listed first-class and marked "Your device". */
+  /** The device's own zone, listed first-class and marked "Your device". */
   deviceZone: string;
   onValueChange: (zone: string) => void;
 };

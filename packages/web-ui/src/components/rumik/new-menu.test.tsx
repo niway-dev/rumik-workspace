@@ -59,11 +59,13 @@ describe("the rail's New menu", () => {
     );
   });
 
-  it("never offers Note or Record on the web, even when handed their handlers", async () => {
-    const { user } = mount("web", { contextTeamId: "t1", onNote: vi.fn(), onRecord: vi.fn() });
+  it("offers Note on the web when handed its handler, and never Record a meeting", async () => {
+    const { user, onNote } = mount("web", { contextTeamId: "t1" }, { desktopOnly: true });
     await openMenu(user);
-    expect(screen.queryByTestId("new-note")).toBeNull();
+    expect(screen.getByTestId("new-note")).toBeInTheDocument();
     expect(screen.queryByTestId("new-record")).toBeNull();
+    await user.click(screen.getByTestId("new-note"));
+    expect(onNote).toHaveBeenCalledTimes(1);
   });
 
   it("creates the issue in the team on screen", async () => {

@@ -1,6 +1,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useRef, useState, type MouseEvent, type PointerEvent } from "react";
+import { placeSprintBands, type CalendarSprint } from "@rumik/domain/views/calendar";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { StatusGlyph, type StatusCategory } from "../status-glyph";
@@ -55,19 +56,101 @@ const styles = stylex.create({
     flexShrink: 0,
     gridTemplateColumns: "repeat(7, minmax(0, 1fr))",
   },
-  row: { display: "contents" },
   weekday: { color: v5.ink3, fontSize: "11.5px", paddingBlock: "4px", paddingInline: "6px" },
   weeks: {
     borderColor: v5.line,
     borderRadius: radii.card,
     borderStyle: "solid",
     borderWidth: "1px",
-    display: "grid",
+    display: "flex",
     flex: "1 1 auto",
-    gridAutoRows: "minmax(96px, 1fr)",
-    gridTemplateColumns: "repeat(7, minmax(0, 1fr))",
+    flexDirection: "column",
     marginBottom: "12px",
     overflow: "auto",
+  },
+  week: {
+    display: "grid",
+    flex: "1 0 96px",
+    gridTemplateColumns: "repeat(7, minmax(0, 1fr))",
+    position: "relative",
+  },
+  bandLayer: {
+    bottom: 0,
+    display: "grid",
+    gridTemplateColumns: "repeat(7, minmax(0, 1fr))",
+    left: 0,
+    paddingTop: "4px",
+    pointerEvents: "none",
+    position: "absolute",
+    right: 0,
+    top: 0,
+    zIndex: 1,
+  },
+  band: {
+    alignItems: "center",
+    borderRadius: "4px",
+    borderTopStyle: "solid",
+    borderTopWidth: "2px",
+    boxSizing: "border-box",
+    display: "flex",
+    height: "20px",
+    marginInline: "1px",
+    minWidth: 0,
+    overflow: "hidden",
+    paddingInline: "2px",
+  },
+  bandUpcoming: {
+    backgroundColor: `color-mix(in srgb, ${v5.ink3} 10%, transparent)`,
+    borderTopColor: v5.ink3,
+  },
+  bandActive: {
+    backgroundColor: `color-mix(in srgb, ${v5.live} 12%, transparent)`,
+    borderTopColor: v5.live,
+  },
+  bandEnded: {
+    backgroundColor: `color-mix(in srgb, ${v5.dink} 13%, transparent)`,
+    borderTopColor: v5.dink,
+  },
+  bandClosing: {
+    backgroundColor: `color-mix(in srgb, ${v5.agent} 12%, transparent)`,
+    borderTopColor: v5.agent,
+  },
+  bandClosed: {
+    backgroundColor: `color-mix(in srgb, ${v5.ink3} 7%, transparent)`,
+    borderTopColor: v5.ink3,
+    opacity: 0.75,
+  },
+  bandLabel: {
+    backgroundColor: v5.chip,
+    borderColor: v5.line,
+    borderRadius: "3px",
+    borderStyle: "solid",
+    borderWidth: "1px",
+    boxSizing: "border-box",
+    color: v5.ink2,
+    cursor: "pointer",
+    fontFamily: "inherit",
+    fontSize: "10px",
+    fontWeight: 500,
+    height: "15px",
+    lineHeight: "13px",
+    maxWidth: "100%",
+    outlineColor: v5Accent.acc,
+    outlineStyle: { ":focus-visible": "solid", default: "none" },
+    outlineWidth: "2px",
+    overflow: "hidden",
+    paddingInline: "5px",
+    pointerEvents: "auto",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+  bandLabelStatic: { cursor: "default", pointerEvents: "none" },
+  sprintPill: {
+    left: "28px",
+    maxWidth: "calc(100% - 32px)",
+    position: "absolute",
+    top: "6px",
+    zIndex: 2,
   },
   day: {
     borderColor: v5.line,
@@ -80,9 +163,14 @@ const styles = stylex.create({
     minHeight: 0,
     minWidth: 0,
     padding: "4px",
+    position: "relative",
   },
   dayOutside: { backgroundColor: v5.col },
-  dayOver: { backgroundColor: v5Accent.accSoft, boxShadow: `inset 0 0 0 1px ${v5Accent.acc}` },
+  dayOver: {
+    backgroundColor: v5Accent.accSoft,
+    boxShadow: `inset 0 0 0 1px ${v5Accent.acc}`,
+    zIndex: 2,
+  },
   dayNumber: {
     alignItems: "center",
     alignSelf: "flex-start",
@@ -96,6 +184,8 @@ const styles = stylex.create({
     marginBottom: "2px",
     minWidth: "20px",
     paddingInline: "2px",
+    position: "relative",
+    zIndex: 2,
   },
   dayNumberOutside: { color: v5.ink3 },
   dayNumberToday: { backgroundColor: v5Accent.acc, color: v5.ctaInk, fontWeight: 600 },
@@ -120,10 +210,12 @@ const styles = stylex.create({
     outlineStyle: { ":focus-visible": "solid", default: "none" },
     outlineWidth: "2px",
     paddingInline: "5px",
+    position: "relative",
     textAlign: "start",
     touchAction: "none",
     userSelect: "none",
     width: "100%",
+    zIndex: 2,
   },
   chipSelected: { borderColor: v5Accent.acc },
   chipLocked: { cursor: "default" },
@@ -148,7 +240,9 @@ const styles = stylex.create({
     fontSize: "11.5px",
     paddingBlock: "1px",
     paddingInline: "5px",
+    position: "relative",
     textAlign: "start",
+    zIndex: 2,
   },
   ghost: {
     boxShadow: v5.shadow,
@@ -235,6 +329,10 @@ export type IssueCalendarProps<T extends CalendarCardItem> = {
   byDay: ReadonlyMap<string, readonly T[]>;
   /** The issues without a due date, in the order they are drawn. */
   unscheduled: readonly T[];
+  /** The team's non-archived sprints, drawn as clipped bands behind each week's cells. */
+  sprints?: readonly CalendarSprint[];
+  /** Opens a sprint (the team's Sprints screen). Called only by a band pill. */
+  onOpenSprint?: (sprintId: string) => void;
   selectedId?: string | undefined;
   onPreviousMonth(): void;
   onNextMonth(): void;
@@ -259,11 +357,28 @@ function dayAt(x: number, y: number): string | null {
   return null;
 }
 
+const BAND_STATE_LABELS: Record<CalendarSprint["state"], string> = {
+  upcoming: "Upcoming",
+  active: "Active",
+  ended: "Ended, closing soon",
+  closing: "Closing",
+  closed: "Closed",
+};
+
+const BAND_STATE_STYLES = {
+  upcoming: styles.bandUpcoming,
+  active: styles.bandActive,
+  ended: styles.bandEnded,
+  closing: styles.bandClosing,
+  closed: styles.bandClosed,
+};
+
 /**
  * The month calendar of web and desktop: six weeks of days with the issues due on them, and a
  * "No due date" tray beside the grid. A card is moved by the pointer (pointer events, never the
  * HTML5 drag API: Tauri's file-drop handler breaks that on Windows); a drop on a day is reported
- * through `onMove`. Layer 6 adds sprint bands behind the days through the same `byDay` shape.
+ * through `onMove`. Sprint bands sit in a `pointer-events: none` layer behind the top of each week,
+ * so only their label pills are interactive and the day cells keep receiving drops.
  */
 export function IssueCalendar<T extends CalendarCardItem>({
   weeks,
@@ -272,6 +387,8 @@ export function IssueCalendar<T extends CalendarCardItem>({
   today,
   byDay,
   unscheduled,
+  sprints,
+  onOpenSprint,
   selectedId,
   onPreviousMonth,
   onNextMonth,
@@ -435,57 +552,117 @@ export function IssueCalendar<T extends CalendarCardItem>({
             ))}
           </div>
           <div role="grid" aria-label={monthLabel} {...stylex.props(styles.weeks)}>
-            {weeks.map((week) => (
-              <div key={week[0]!.date} role="row" {...stylex.props(styles.row)}>
-                {week.map((day) => {
-                  const issues = byDay.get(day.date) ?? [];
-                  const open = expanded.has(day.date);
-                  const shown = open ? issues : issues.slice(0, CALENDAR_DAY_LIMIT);
-                  const isToday = day.date === today;
-                  return (
+            {weeks.map((week) => {
+              const bands = placeSprintBands(week, sprints ?? []);
+              const hasBands = bands.length > 0;
+              return (
+                <div key={week[0]!.date} role="row" {...stylex.props(styles.week)}>
+                  {hasBands ? (
                     <div
-                      key={day.date}
-                      role="gridcell"
-                      data-calendar-day={day.date}
-                      aria-label={day.date}
-                      {...stylex.props(
-                        styles.day,
-                        !day.inMonth && styles.dayOutside,
-                        held?.over === day.date && styles.dayOver,
-                      )}
+                      data-calendar-sprint-layer=""
+                      aria-hidden
+                      style={{ pointerEvents: "none" }}
+                      {...stylex.props(styles.bandLayer)}
                     >
-                      <span
-                        aria-current={isToday ? "date" : undefined}
+                      {bands.map((band) => {
+                        const sprint = band.sprint;
+                        return (
+                          <div
+                            key={sprint.id}
+                            data-calendar-sprint-band={sprint.id}
+                            data-sprint-state={sprint.state}
+                            data-start-col={band.startCol}
+                            data-span-cols={band.spanCols}
+                            data-starts-in-week={String(band.startsInWeek)}
+                            data-ends-in-week={String(band.endsInWeek)}
+                            style={{ gridColumn: `${band.startCol + 1} / span ${band.spanCols}` }}
+                            {...stylex.props(styles.band, BAND_STATE_STYLES[sprint.state])}
+                          />
+                        );
+                      })}
+                    </div>
+                  ) : null}
+                  {week.map((day, dayIndex) => {
+                    const issues = byDay.get(day.date) ?? [];
+                    const open = expanded.has(day.date);
+                    const shown = open ? issues : issues.slice(0, CALENDAR_DAY_LIMIT);
+                    const isToday = day.date === today;
+                    const band = bands.find((segment) => segment.startCol === dayIndex);
+                    const sprint = band?.sprint;
+                    const sprintAccessibleName =
+                      sprint === undefined
+                        ? ""
+                        : `${sprint.label}, ${sprint.startsOn} to ${sprint.endsOn}, ${BAND_STATE_LABELS[sprint.state]}`;
+                    return (
+                      <div
+                        key={day.date}
+                        role="gridcell"
+                        data-calendar-day={day.date}
+                        aria-label={day.date}
                         {...stylex.props(
-                          styles.dayNumber,
-                          !day.inMonth && styles.dayNumberOutside,
-                          isToday && styles.dayNumberToday,
+                          styles.day,
+                          !day.inMonth && styles.dayOutside,
+                          held?.over === day.date && styles.dayOver,
                         )}
                       >
-                        {Number(day.date.slice(8, 10))}
-                      </span>
-                      {shown.map((item) => chip(item, false))}
-                      {issues.length > CALENDAR_DAY_LIMIT ? (
-                        <button
-                          type="button"
-                          aria-expanded={open}
-                          onClick={() =>
-                            setExpanded((current) => {
-                              const next = new Set(current);
-                              if (!next.delete(day.date)) next.add(day.date);
-                              return next;
-                            })
-                          }
-                          {...stylex.props(styles.more)}
+                        {sprint === undefined ? null : onOpenSprint === undefined ? (
+                          <span
+                            data-calendar-sprint-label={sprint.id}
+                            title={sprintAccessibleName}
+                            {...stylex.props(
+                              styles.bandLabel,
+                              styles.bandLabelStatic,
+                              styles.sprintPill,
+                            )}
+                          >
+                            {sprint.label}
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            data-calendar-sprint-label={sprint.id}
+                            title={sprintAccessibleName}
+                            aria-label={sprintAccessibleName}
+                            onClick={() => onOpenSprint(sprint.id)}
+                            style={{ pointerEvents: "auto" }}
+                            {...stylex.props(styles.bandLabel, styles.sprintPill)}
+                          >
+                            {sprint.label}
+                          </button>
+                        )}
+                        <span
+                          aria-current={isToday ? "date" : undefined}
+                          {...stylex.props(
+                            styles.dayNumber,
+                            !day.inMonth && styles.dayNumberOutside,
+                            isToday && styles.dayNumberToday,
+                          )}
                         >
-                          {open ? "Show less" : `+${issues.length - CALENDAR_DAY_LIMIT} more`}
-                        </button>
-                      ) : null}
-                    </div>
-                  );
-                })}
-              </div>
-            ))}
+                          {Number(day.date.slice(8, 10))}
+                        </span>
+                        {shown.map((item) => chip(item, false))}
+                        {issues.length > CALENDAR_DAY_LIMIT ? (
+                          <button
+                            type="button"
+                            aria-expanded={open}
+                            onClick={() =>
+                              setExpanded((current) => {
+                                const next = new Set(current);
+                                if (!next.delete(day.date)) next.add(day.date);
+                                return next;
+                              })
+                            }
+                            {...stylex.props(styles.more)}
+                          >
+                            {open ? "Show less" : `+${issues.length - CALENDAR_DAY_LIMIT} more`}
+                          </button>
+                        ) : null}
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })}
           </div>
         </div>
         <aside

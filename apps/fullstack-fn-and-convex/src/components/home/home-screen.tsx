@@ -1,23 +1,36 @@
 import { convexQuery } from "@convex-dev/react-query";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
+import { useMemo } from "react";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import {
   HomeView,
+  DEFAULT_INBOX_COPY,
+  currentOs,
   firstNameSuffix,
   greetingPeriod,
   longDateLabel,
+  shortcutKeys,
   type HomeCopy,
   type HomeLinks,
   type HomeListFilter,
+  type HomeViewNote,
+  type HomeViewNotification,
 } from "@rumik/web-ui";
 import { GettingStartedSection } from "@/components/home/getting-started";
-import { formatAgo, useHome, useMinuteNow, type HomeDoc, type HomeIssue } from "@rumik/sync-react";
+import {
+  formatAgo,
+  useHome,
+  useInbox,
+  useMinuteNow,
+  useNoteActions,
+  useNotes,
+  type HomeDoc,
+  type HomeIssue,
+} from "@rumik/sync-react";
 
 import { useOpenNewIssue } from "@/components/command-menu/workspace-commands";
-
-const MOD_KEY =
-  typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl";
+import { useWebNoteServer } from "@/components/notes/use-web-note-server";
 
 const GREETINGS = {
   morning: "Good morning",
@@ -55,20 +68,26 @@ const COPY: HomeCopy = {
     created: "Created by me",
   },
   listEmpty: {
-    sprints:
-      "None of your issues is in a running sprint. Press {key} to open New and file an issue.",
-    assigned: "Nothing assigned to you. Press {key} to open New and file an issue.",
-    created: "You have not created an open issue. Press {key} to open New and file one.",
+    sprints: "None of your issues is in a running sprint. Press {key} to create an issue.",
+    assigned: "Nothing assigned to you. Press {key} to create an issue.",
+    created: "You have not created an open issue. Press {key} to create one.",
   },
   privateTitle: "Private",
-  privateEmpty: "No private drafts yet. They show here and stay yours until you publish them.",
+  privateEmpty: "No private drafts or notes yet. They show here and stay yours.",
+  waitingTitle: "Waiting on you",
+  waitingEmpty: "Nothing is waiting on you. Assignments, mentions and agent leases land here.",
+  subscribedTitle: "Subscribed",
+  subscribedEmpty:
+    "You're not subscribed to any updates yet. Comment on or create an issue to follow it.",
+  inbox: "Inbox",
   sprintTitle: "Current sprint",
   myDay: "My day",
   docs: "Docs",
-  // The web has no Notes screen yet, so the quick-note card is never drawn here.
+  notificationKinds: DEFAULT_INBOX_COPY.kinds,
+  unknownActor: DEFAULT_INBOX_COPY.unknownActor,
   quickNoteTitle: "Quick note",
-  quickNoteBody: "",
-  quickNoteAction: "",
+  quickNoteBody: "Capture a thought before it gets away. It stays private.",
+  quickNoteAction: "New note",
   draftKey: "DRAFT",
   untitledDoc: "Untitled",
   untitledNote: "Untitled note",
@@ -93,10 +112,23 @@ export function HomeScreen({
   filter?: "assigned" | "created" | undefined;
 }) {
   const home = useHome();
+  const inbox = useInbox();
   const navigate = useNavigate();
   const details = useQuery(convexQuery(api.workspaces.getWorkspace, { workspaceId }));
   const openNewIssue = useOpenNewIssue(slug, workspaceId);
   const title = details.data?.name ?? slug;
+  const notes = useNotes();
+  const noteServer = useWebNoteServer(workspaceId);
+  const noteActions = useNoteActions(workspaceId, noteServer);
+  const homeNotes = useMemo<HomeViewNote[]>(
+    () =>
+      (notes ?? []).slice(0, 5).map((note) => ({
+        id: note.id,
+        title: note.title,
+        updatedAt: note.updatedAt,
+      })),
+    [notes],
+  );
 
   const nowMs = useMinuteNow();
 
@@ -121,6 +153,28 @@ export function HomeScreen({
         }));
   const openSprint = (teamKey: string) =>
     void navigate({ to: "/w/$slug/team/$teamKey/sprints", params: { slug, teamKey } });
+  const openNotification = (item: HomeViewNotification) => {
+    const teamKey = item.teamKey ?? null;
+    if (teamKey === null) {
+      void navigate({ to: "/w/$slug/inbox", params: { slug } });
+      return;
+    }
+    void navigate({
+      to: "/w/$slug/team/$teamKey/issues",
+      params: { slug, teamKey },
+      search: { layout: "board", peek: item.issueKey ?? item.issueId },
+    });
+  };
+  const openNote = (note: HomeViewNote) =>
+    void navigate({ to: "/w/$slug/notes", params: { slug }, search: { note: note.id } });
+  const newNote = () => {
+    void noteActions
+      .createNote()
+      .then(({ noteId }) =>
+        navigate({ to: "/w/$slug/notes", params: { slug }, search: { note: noteId } }),
+      )
+      .catch(() => undefined);
+  };
 
   // The command menu owns Cmd/Ctrl+K on `window`; this presses the same key rather than reaching
   // into its state, so the button and the shortcut can never disagree.
@@ -143,9 +197,15 @@ export function HomeScreen({
         {children}
       </Link>
     ),
+    inbox: ({ children, ...look }) => (
+      <Link to="/w/$slug/inbox" params={{ slug }} {...look}>
+        {children}
+      </Link>
+    ),
   };
 
   const ready = home.state === "ready" ? home : null;
+  const os = currentOs();
   const list: HomeListFilter = filter ?? "sprints";
   const issues = {
     sprints: [ready?.inSprints ?? [], ready?.inSprintsCount ?? 0],
@@ -171,14 +231,23 @@ export function HomeScreen({
       issues={[...issues[list][0]]}
       issueCount={issues[list][1]}
       drafts={ready?.drafts ?? []}
+      waitingOnYou={inbox.waitingOnYou}
+      subscribed={inbox.subscribed}
+      onOpenNotification={openNotification}
+      notes={homeNotes}
       sprints={ready?.sprintCards ?? []}
       copy={COPY}
-      keys={{ newMenu: ["C"], search: [MOD_KEY, "K"] }}
+      keys={{
+        createIssue: shortcutKeys("createIssue", "web", os) ?? [],
+        search: shortcutKeys("commandMenu", "web", os) ?? [],
+      }}
       runUrlMode="link"
       links={links}
       onSearch={openSearch}
       onOpenIssue={openIssue}
       onOpenDoc={openDoc}
+      onOpenNote={openNote}
+      onNewNote={newNote}
       onOpenSprint={openSprint}
       banner={
         <GettingStartedSection

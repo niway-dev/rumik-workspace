@@ -23,20 +23,24 @@ import {
 } from "@rumik/sync-react";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import {
+  Button,
   DescriptionEditorView,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
+  Keys,
   OfflineConflictView,
   OrphanedDraftsNotice,
   Skeleton,
+  shortcutKeys,
   useCommandHandler,
   type DescriptionEditorHandle,
 } from "@rumik/web-ui";
 import { mergeReviewCopy } from "@rumik/sync-react";
 import { useConvexClient, useReplicaKey } from "@/features/sync/desktop-sync-provider";
 import { useTabDirtyRegistry } from "@/features/tabs/desktop-tabs-provider";
+import { isMac } from "@/features/tabs/native-window";
 import { PanelPortal, type PanelHost } from "@/features/nav/panel-portal";
 import { formatNoteDate } from "./note-format";
 import { DictationNoteStatus } from "./dictation/dictation-note-status";
@@ -45,6 +49,7 @@ import { NoteAudio } from "./note-audio";
 import { NoteAiPanel, type NoteAiTeam } from "./ai/note-ai-panel";
 import { createDocFromNote } from "./ai/spawn-doc";
 import { createNoteAndDictate } from "./dictation/create-and-dictate";
+import { useRecordAction } from "./dictation/use-record-action";
 import { editorSink } from "./dictation/editor-sink";
 import { useDictation } from "./dictation/dictation-provider";
 import { useNoteServer } from "./use-note-server";
@@ -74,6 +79,7 @@ const styles = stylex.create({
   },
   listHead: { alignItems: "center", display: "flex", gap: "8px", justifyContent: "space-between" },
   heading: { color: v5.ink, fontSize: "14px", fontWeight: 600, margin: 0 },
+  tools: { alignItems: "center", display: "flex", gap: "4px" },
   search: {
     backgroundColor: v5.surf,
     borderColor: v5.line2,
@@ -142,6 +148,22 @@ const styles = stylex.create({
     padding: "20px 32px 20px 68px",
   },
   canvas: { fontSize: "16px", margin: "0 auto", maxWidth: "78ch" },
+  emptyCanvas: {
+    alignItems: "center",
+    display: "flex",
+    flexDirection: "column",
+    gap: "12px",
+    paddingTop: "18vh",
+    textAlign: "center",
+  },
+  emptyTitle: { color: v5.ink2, fontSize: "14px", margin: 0 },
+  emptyActions: {
+    alignItems: "center",
+    display: "flex",
+    flexWrap: "wrap",
+    gap: "8px",
+    justifyContent: "center",
+  },
   note: { color: v5.ink3, fontSize: "13px", margin: "8px 0" },
   warning: {
     backgroundColor: v5.dbadge,
@@ -269,6 +291,11 @@ export function DesktopNotesScreen({
   );
   useCommandHandler("new-note", () => void create());
   useCommandHandler("record-note", () => void create(true));
+  // Why the canvas shares the New menu's record path: docs/features/notes.md.
+  const recordFromCanvas = useRecordAction({
+    openNewNote: () => void create(),
+    recordNewNote: () => void create(true),
+  });
 
   const shown = useMemo(() => {
     if (notes === undefined) return undefined;
@@ -278,6 +305,9 @@ export function DesktopNotesScreen({
   }, [notes, hits, search]);
   const fallback = (date: string) => t("untitledFallback", { date });
   const inPanel = panelHost !== undefined;
+  const mac = isMac();
+  const newNoteKeys = shortcutKeys("new-note", "desktop", mac ? "mac" : "other") ?? [];
+  const newNoteShortcut = mac ? "Meta+Shift+N" : "Control+Shift+N";
 
   const list = (
     <nav aria-label={t("listLabel")} {...stylex.props(styles.list, inPanel && styles.listInPanel)}>
@@ -286,6 +316,19 @@ export function DesktopNotesScreen({
           <h2 {...stylex.props(styles.heading)}>{t("title")}</h2>
         </div>
       )}
+      <div {...stylex.props(styles.tools)}>
+        <Button
+          type="button"
+          size="xs"
+          variant="outline"
+          aria-label={t("newNote")}
+          aria-keyshortcuts={newNoteShortcut}
+          onClick={() => void create()}
+        >
+          {t("newNote")}
+          <Keys keys={newNoteKeys} />
+        </Button>
+      </div>
       <input
         type="search"
         aria-label={t("searchLabel")}
@@ -334,7 +377,24 @@ export function DesktopNotesScreen({
         {inPanel ? null : list}
         <div {...stylex.props(styles.main)}>
           {noteId === null ? (
-            <p {...stylex.props(styles.note)}>{t("select")}</p>
+            <div {...stylex.props(styles.emptyCanvas)}>
+              <p {...stylex.props(styles.emptyTitle)}>{t("select")}</p>
+              <div {...stylex.props(styles.emptyActions)}>
+                <Button
+                  type="button"
+                  size="sm"
+                  aria-label={t("newNote")}
+                  aria-keyshortcuts={newNoteShortcut}
+                  onClick={() => void create()}
+                >
+                  {t("newNote")}
+                  <Keys keys={newNoteKeys} />
+                </Button>
+                <Button type="button" size="sm" variant="outline" onClick={recordFromCanvas}>
+                  {t("recordMeeting")}
+                </Button>
+              </div>
+            </div>
           ) : (
             <NoteView
               key={noteId}

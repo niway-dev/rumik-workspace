@@ -29,7 +29,12 @@ import {
   useTeamSprints,
   currentSprint,
 } from "@rumik/sync-react";
-import { civilDateInZone, isTeamOnlyFilter, type ViewGroup } from "@rumik/domain/views";
+import {
+  civilDateInZone,
+  isTeamOnlyFilter,
+  type CalendarSprint,
+  type ViewGroup,
+} from "@rumik/domain/views";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import type { IssueLeaseView } from "@rumik/sync-react";
 import {
@@ -50,7 +55,10 @@ import {
   Skeleton,
   ViewActions,
   ViewTabs,
+  currentOs,
+  matchesShortcut,
   patchOf,
+  shortcutKeysLabel,
   useSheetPresence,
   type SubIssue,
   type BoardMove,
@@ -127,6 +135,8 @@ export type TeamIssuesProps = {
   onSearchChange(next: SearchChange): void;
   /** Opens an issue of another team: that team's issues page with `?peek=<token>`. */
   onOpenIssue?(teamKey: string, token: string): void;
+  /** Opens this team's Sprints screen from a month-calendar sprint band. */
+  onOpenSprint?(sprintId: string): void;
   /** Leaves the team page for the workspace home. */
   onLeave(): void;
 };
@@ -147,6 +157,8 @@ type TeamData = {
   sprints: PeekSprintRow[] | null;
   /** The sprint running today, which a new issue starts in; `null` when there is none or it is unreadable. */
   currentSprint: { id: string; label: string } | null;
+  /** The team's non-archived sprints for the month calendar's bands. */
+  calendarSprints: readonly CalendarSprint[];
   /** The workspace's `branchNameTemplate`; `null` or absent means the default. */
   branchTemplate: string | null;
   /** `undefined` while loading, `null` when `peek` names no readable issue. */
@@ -277,6 +289,7 @@ function ReplicaTeam(props: TeamIssuesProps) {
       ),
       sprints: teamSprints.sprints.map(({ id, label, open }) => ({ id, label, open })),
       currentSprint: currentSprintChip(teamSprints.sprints),
+      calendarSprints: teamSprints.calendarSprints,
       branchTemplate:
         typeof workspace?.data.branchNameTemplate === "string"
           ? workspace.data.branchNameTemplate
@@ -302,6 +315,7 @@ function ReplicaTeam(props: TeamIssuesProps) {
     team.teamId,
     leaseRows,
     teamSprints.sprints,
+    teamSprints.calendarSprints,
     me.data,
   ]);
 
@@ -439,6 +453,7 @@ function LiveTeam(props: TeamIssuesProps) {
       // An admin outside the team reads no replica, so the Sprint property is not offered.
       sprints: null,
       currentSprint: null,
+      calendarSprints: [],
       branchTemplate: workspaceInfo.data?.branchNameTemplate ?? null,
       peeked: peek === undefined ? undefined : (peeked.data as IssueLike | null | undefined),
       moveTargets: [],
@@ -506,6 +521,7 @@ function TeamIssuesView({
   peek,
   onSearchChange,
   onOpenIssue,
+  onOpenSprint,
   data,
   writes,
   readOnly,
@@ -764,7 +780,8 @@ function TeamIssuesView({
     else onOpenIssue?.(result.teamKey, result.token);
   };
 
-  // `C` opens the dialog; `/` focuses the search box; `Esc` closes the peek unless the title field, a menu or the dialog took it.
+  // `/` focuses the search box; `Esc` closes the peek unless the title field, a menu or the dialog took it.
+  // `C` creates an issue through the shell's registry shortcut, not in this screen listener.
   const onKeyDownRef = useRef<(event: KeyboardEvent) => void>(() => {});
   onKeyDownRef.current = (event: KeyboardEvent) => {
     if (event.defaultPrevented) return;
@@ -776,20 +793,24 @@ function TeamIssuesView({
       return;
     }
     if (event.metaKey || event.ctrlKey || event.altKey) return;
+    const os = currentOs();
     const blocked = dialog.open || isOverlayOpen();
-    // `C` is the rail's New menu (the shell listens for it), not a screen shortcut.
-    if (event.key === "/" && !isTyping(event.target) && !blocked) {
+    const searchKey = matchesShortcut("searchIssues", event, { app: "web", os });
+    const nextKey = matchesShortcut("peekNext", event, { app: "web", os });
+    const previousKey = matchesShortcut("peekPrevious", event, { app: "web", os });
+    const closeKey = matchesShortcut("close", event, { app: "web", os });
+    if (searchKey && !isTyping(event.target) && !blocked) {
       event.preventDefault();
       searchRef.current?.focus();
     } else if (
-      (event.key.toLowerCase() === "j" || event.key.toLowerCase() === "k") &&
+      (nextKey || previousKey) &&
       peek !== undefined &&
       !isTyping(event.target) &&
       !blocked
     ) {
       event.preventDefault();
-      stepPeek(event.key.toLowerCase() === "j" ? 1 : -1);
-    } else if (event.key === "Escape" && peek !== undefined && !blocked) {
+      stepPeek(nextKey ? 1 : -1);
+    } else if (closeKey && peek !== undefined && !blocked) {
       // A menu, picker, popover or dialog that is open owns this Escape: it closes itself, not the peek.
       setSearch({ peek: undefined });
     }
@@ -1030,6 +1051,8 @@ function TeamIssuesView({
     effectiveLayout === "board";
   const tip = !tipsShown ? null : data.issues.length === 0 && tipStep === 1 ? 1 : 2;
   const endTips = () => tips?.dismiss();
+  const createIssueKey = shortcutKeysLabel("createIssue", "web", currentOs()) ?? "";
+  const searchHint = shortcutKeysLabel("searchIssues", "web", currentOs()) ?? "";
 
   return (
     <>
@@ -1061,7 +1084,7 @@ function TeamIssuesView({
                 {tip === 1 ? (
                   <CoachMark
                     step="Tip 1 of 2"
-                    title="Press C, then pick Issue."
+                    title={`Press ${createIssueKey} to create an issue.`}
                     body={
                       <>
                         Your first issue becomes <CoachCode>{team.key}-1</CoachCode>. It is created
@@ -1121,7 +1144,7 @@ function TeamIssuesView({
                   }}
                   {...stylex.props(styles.searchInput)}
                 />
-                <span {...stylex.props(styles.hint)}>/</span>
+                <span {...stylex.props(styles.hint)}>{searchHint}</span>
               </div>
             </>
           }
@@ -1147,8 +1170,8 @@ function TeamIssuesView({
                   title="Drag across to move it."
                   body={
                     <>
-                      Or open it and press <CoachCode>S</CoachCode> for status. A linked pull
-                      request moves it for you once GitHub is connected.
+                      Or open it and change its status. A linked pull request moves it for you once
+                      GitHub is connected.
                     </>
                   }
                   primary="Got it"
@@ -1172,6 +1195,8 @@ function TeamIssuesView({
             ) : effectiveLayout === "calendar" ? (
               <IssueCalendar
                 {...calendar}
+                sprints={data.calendarSprints}
+                onOpenSprint={onOpenSprint}
                 selectedId={peekIssue?.id}
                 moveBlock={(item) => calendarMoveBlock({ canWrite, draftMode }, item)}
                 onOpen={(item) => {

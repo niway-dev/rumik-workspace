@@ -3,6 +3,7 @@ import { useLocale, useTranslations } from "@rumik/i18n";
 import {
   formatAgo,
   useHome,
+  useInbox,
   useMinuteNow,
   useNotes,
   type HomeDoc,
@@ -13,10 +14,12 @@ import {
   firstNameSuffix,
   greetingPeriod,
   longDateLabel,
+  shortcutKeys,
   type HomeCopy,
   type HomeLinks,
   type HomeListFilter,
   type HomeViewNote,
+  type HomeViewNotification,
 } from "@rumik/web-ui";
 import { isMac } from "@/features/tabs/native-window";
 
@@ -25,8 +28,6 @@ const GREETING_KEY = {
   afternoon: "greetingAfternoon",
   evening: "greetingEvening",
 } as const;
-
-const MOD_KEY = () => (isMac() ? "⌘" : "Ctrl");
 
 /** The private block lists this many notes after the drafts. */
 const HOME_NOTES = 5;
@@ -40,6 +41,8 @@ export type DesktopHomeActions = {
   openDoc(docId: string, teamId: string | null): void;
   openMyDay(): void;
   openDocs(): void;
+  /** Opens the Inbox screen (the Waiting on you / Subscribed blocks' link). */
+  openInbox(): void;
   /** Opens a team's sprints screen. */
   openSprints(teamId: string): void;
   openNote(noteId: string): void;
@@ -63,8 +66,10 @@ export function DesktopHomeScreen({
   filter?: "assigned" | "created" | undefined;
 }) {
   const t = useTranslations("home");
+  const tInbox = useTranslations("inbox");
   const locale = useLocale();
   const home = useHome();
+  const inbox = useInbox();
   const nowMs = useMinuteNow();
 
   const notes = useNotes();
@@ -87,9 +92,22 @@ export function DesktopHomeScreen({
       },
       privateTitle: t("privateTitle"),
       privateEmpty: t("privateEmpty"),
+      waitingTitle: t("waitingTitle"),
+      waitingEmpty: t("waitingEmpty"),
+      subscribedTitle: t("subscribedTitle"),
+      subscribedEmpty: t("subscribedEmpty"),
+      inbox: t("inbox"),
       sprintTitle: t("sprintTitle"),
       myDay: t("myDay"),
       docs: t("docs"),
+      notificationKinds: {
+        assigned: tInbox("kinds.assigned"),
+        mentioned: tInbox("kinds.mentioned"),
+        commented: tInbox("kinds.commented"),
+        status_changed: tInbox("kinds.status_changed"),
+        agent_lease: tInbox("kinds.agent_lease"),
+      },
+      unknownActor: tInbox("unknownActor"),
       quickNoteTitle: t("quickNoteTitle"),
       quickNoteBody: t("quickNoteBody"),
       quickNoteAction: t("quickNoteAction"),
@@ -101,7 +119,7 @@ export function DesktopHomeScreen({
       sprintDaysLeft: (days) => t("sprintDaysLeft", { days }),
       loading: (title) => t("loading", { title }),
     }),
-    [t],
+    [t, tInbox],
   );
 
   const ready = home.state === "ready" ? home : null;
@@ -142,8 +160,19 @@ export function DesktopHomeScreen({
         {children}
       </button>
     ),
+    inbox: ({ children, ...look }) => (
+      <button type="button" onClick={actions.openInbox} {...look}>
+        {children}
+      </button>
+    ),
   };
 
+  const openNotification = (item: HomeViewNotification) => {
+    if (item.teamId === undefined) return;
+    actions.openTeam(item.teamId, item.issueId);
+  };
+
+  const os = isMac() ? "mac" : "other";
   const list: HomeListFilter = filter ?? "sprints";
   const issues = {
     sprints: [ready?.inSprints ?? [], ready?.inSprintsCount ?? 0],
@@ -172,9 +201,15 @@ export function DesktopHomeScreen({
       issueCount={issues[list][1]}
       drafts={ready?.drafts ?? []}
       notes={homeNotes}
+      waitingOnYou={inbox.waitingOnYou}
+      subscribed={inbox.subscribed}
+      onOpenNotification={openNotification}
       sprints={ready?.sprintCards ?? []}
       copy={copy}
-      keys={{ newMenu: [MOD_KEY(), "N"], search: [MOD_KEY(), "K"] }}
+      keys={{
+        createIssue: shortcutKeys("createIssue", "desktop", os) ?? [],
+        search: shortcutKeys("commandMenu", "desktop", os) ?? [],
+      }}
       // The desktop never follows an agent-supplied URL in the webview: it shows the text.
       runUrlMode="text"
       links={links}

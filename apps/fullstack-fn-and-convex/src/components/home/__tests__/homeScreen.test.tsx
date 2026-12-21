@@ -1,4 +1,4 @@
-import { fireEvent, screen, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryLocalStore } from "@rumik/infra-sync";
@@ -14,6 +14,12 @@ vi.mock("@tanstack/react-router", () => ({
 vi.mock("@tanstack/react-query", () => ({
   useQuery: () => ({ data: { name: "Rumik Core" } }),
 }));
+const convexClient = vi.hoisted(() => ({
+  connectionState: () => ({ isWebSocketConnected: true, connectionCount: 1 }),
+  query: vi.fn(async (): Promise<unknown> => null),
+  mutation: vi.fn(async (): Promise<unknown> => ({ rev: 1 })),
+}));
+vi.mock("convex/react", () => ({ useConvex: () => convexClient }));
 vi.mock("@/components/command-menu/workspace-commands", () => ({
   useOpenNewIssue: () => openNewIssue,
 }));
@@ -80,7 +86,7 @@ describe("Home", () => {
     await seed(store);
     renderInSync(<HomeScreen slug="acme" workspaceId="w1" />, store);
     expect(await screen.findByText(/None of your issues is in a running sprint/)).toBeVisible();
-    expect(screen.getByText(/No private drafts yet/)).toBeInTheDocument();
+    expect(screen.getByText(/No private drafts or notes yet/)).toBeInTheDocument();
     expect(screen.queryByText("Current sprint")).toBeNull();
     // The removed blocks never come back: no recent feed, leases block or teams grid.
     expect(screen.queryByRole("region", { name: "Agent leases" })).toBeNull();
@@ -156,7 +162,7 @@ describe("Home", () => {
     expect(screen.queryByText("Mine, assigned")).toBeNull();
   });
 
-  it("offers Search only: creating is the rail's New menu", async () => {
+  it("offers Search only: C creates an issue directly", async () => {
     const store = new MemoryLocalStore();
     await seed(store, { extra: [issue("a", 1)] });
     renderInSync(<HomeScreen slug="acme" workspaceId="w1" />, store);
@@ -173,12 +179,92 @@ describe("Home", () => {
     expect(pressed[0]).toMatchObject({ key: "k", ctrlKey: true });
   });
 
-  it("has no quick-note card on the web (there is no Notes screen)", async () => {
+  it("lists the 5 newest private notes and opens one on the Notes screen", async () => {
+    const store = new MemoryLocalStore();
+    const notes = Array.from({ length: 6 }, (_, index) =>
+      row("notes", `n${index + 1}`, "user:M", {
+        title: `Note ${index + 1}`,
+        mode: "quick",
+        tags: [],
+        updatedAt: NOW - (index + 1) * 1000,
+        createdAt: NOW - (index + 1) * 1000,
+      }),
+    );
+    await seed(store, { extra: notes });
+    renderInSync(<HomeScreen slug="acme" workspaceId="w1" />, store);
+    expect(await screen.findByText("Note 1")).toBeVisible();
+    expect(screen.getByText("Note 5")).toBeVisible();
+    expect(screen.queryByText("Note 6")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /^Note 1/ }));
+    expect(navigate).toHaveBeenCalledWith({
+      to: "/w/$slug/notes",
+      params: { slug: "acme" },
+      search: { note: "n1" },
+    });
+  });
+
+  it("shows the Quick note card and creates a private note from it", async () => {
     const store = new MemoryLocalStore();
     await seed(store);
+    const view = renderInSync(<HomeScreen slug="acme" workspaceId="w1" />, store);
+    const card = await screen.findByRole("region", { name: "Quick note" });
+    expect(within(card).getByText(/Capture a thought/)).toBeVisible();
+    fireEvent.click(within(card).getByRole("button", { name: "New note" }));
+    await waitFor(() =>
+      expect(view.engine.write).toHaveBeenCalledWith(
+        expect.objectContaining({ fn: "notes:createNote" }),
+      ),
+    );
+    await waitFor(() =>
+      expect(navigate).toHaveBeenCalledWith({
+        to: "/w/$slug/notes",
+        params: { slug: "acme" },
+        search: { note: expect.any(String) },
+      }),
+    );
+  });
+
+  it("shows unread Waiting on you and Subscribed blocks and opens the issue or Inbox", async () => {
+    const store = new MemoryLocalStore();
+    await seed(store, {
+      extra: [
+        row("notifications", "n1", "user:M", {
+          recipientMemberId: "M",
+          actorMemberId: "B",
+          kind: "assigned",
+          bucket: "waiting",
+          issueId: "issue-1",
+          teamId: "T",
+          issueKey: "RMK-7",
+          issueTitle: "Fix login",
+          createdAt: NOW - 60_000,
+          updatedAt: NOW - 60_000,
+        }),
+        row("notifications", "n2", "user:M", {
+          recipientMemberId: "M",
+          actorMemberId: "B",
+          kind: "commented",
+          bucket: "subscribed",
+          issueId: "issue-2",
+          teamId: "T",
+          issueKey: "RMK-8",
+          issueTitle: "Write docs",
+          preview: "Looks good",
+          createdAt: NOW - 120_000,
+          updatedAt: NOW - 120_000,
+        }),
+      ],
+    });
     renderInSync(<HomeScreen slug="acme" workspaceId="w1" />, store);
-    await screen.findByText(/No private drafts yet/);
-    expect(screen.queryByText("Quick note")).toBeNull();
+    expect(await screen.findByText("Fix login")).toBeVisible();
+    expect(screen.getByRole("region", { name: "Waiting on you" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Subscribed" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Fix login/ }));
+    expect(navigate).toHaveBeenCalledWith({
+      to: "/w/$slug/team/$teamKey/issues",
+      params: { slug: "acme", teamKey: "WEB" },
+      search: { layout: "board", peek: "RMK-7" },
+    });
   });
 });
 

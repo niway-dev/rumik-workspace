@@ -8,6 +8,7 @@ const CONFIG_FILES = [
   "release-please-config.json",
   "release-please-cli-config.json",
   "release-please-web-config.json",
+  ".github/release-please/desktop-config.json",
 ] as const;
 
 type ReleasePleaseConfig = {

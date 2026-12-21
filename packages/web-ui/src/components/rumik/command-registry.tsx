@@ -1,8 +1,11 @@
+import type { ShortcutCommandId } from "@rumik/domain/shortcuts";
 import { isShortcutSuppressed } from "../../lib/shortcuts/guard";
+import { matchesShortcut } from "../../lib/shortcuts/matcher";
+import { currentOs } from "../../lib/shortcuts/registry";
 import { createContext, useContext, useEffect, useMemo, useRef, type ReactNode } from "react";
 
 /** Commands a mounted screen can perform for the command menu and the global shortcuts. */
-export type CommandId = "new-issue" | "new-doc" | "new-note" | "record-note" | "search-docs";
+export type CommandId = ShortcutCommandId;
 
 export type CommandRegistry = {
   /**
@@ -80,16 +83,23 @@ export function useCommandHandler(id: CommandId, handler: () => void, enabled = 
 }
 
 /**
- * The web's New menu key: a plain `C` (no Cmd, Ctrl or Alt, not a held key's repeat) that no one
- * has handled, pressed outside a field, an editor and a menu, while no dialog is open. The web
- * shell listens for it and opens the rail's New menu; no screen claims it any more (the desktop
- * has no `C`: its New menu is `⌘N`).
+ * A bare web shortcut key from the catalog: not a held key's repeat, no one has handled it, pressed
+ * outside a field, an editor, a menu and a dialog. The stand-down rules (including the
+ * shortcut-capture field and the dirty-editor bar) live in the shortcut registry's guard, shared
+ * by every shortcut.
  */
-export function isNewMenuKey(event: KeyboardEvent): boolean {
+function matchesBareWebShortcut(ref: "createIssue" | "newMenu", event: KeyboardEvent): boolean {
   if (event.defaultPrevented || event.repeat) return false;
-  if (event.metaKey || event.ctrlKey || event.altKey) return false;
-  if (event.key.toLowerCase() !== "c") return false;
-  // The stand-down rules (a field, an editor, a menu, a dialog, the shortcut-capture field and
-  // the dirty-editor bar) live in the shortcut registry's guard, shared by every shortcut.
+  if (!matchesShortcut(ref, event, { app: "web", os: currentOs() })) return false;
   return !isShortcutSuppressed(event, document, true);
+}
+
+/** The web's Create issue key: a plain `C`, claimed by the capture-phase area matcher on `G C`. */
+export function isCreateIssueKey(event: KeyboardEvent): boolean {
+  return matchesBareWebShortcut("createIssue", event);
+}
+
+/** The web's New menu key: a plain `N` (browsers reserve `Cmd/Ctrl+N` for a new window). */
+export function isNewMenuKey(event: KeyboardEvent): boolean {
+  return matchesBareWebShortcut("newMenu", event);
 }

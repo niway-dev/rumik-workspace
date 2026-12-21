@@ -1,6 +1,6 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { NoteAudioDto } from "@/bindings";
 import { installFakeApi } from "@/test/fake-api";
 import { renderWithProviders } from "@/test/render";
@@ -17,9 +17,82 @@ function part(over: Partial<NoteAudioDto> = {}): NoteAudioDto {
     createdAt: Date.UTC(2026, 11, 1),
     expiresAt: Date.UTC(2027, 0, 5, 12),
     hasPeaks: true,
+    channelMode: "mono",
     ...over,
   };
 }
+
+type FakeNodeRecord = {
+  connections: { dest: unknown; output?: number | undefined; input?: number | undefined }[];
+  disconnect(): void;
+  connect(dest: unknown, output?: number, input?: number): unknown;
+};
+
+class FakeNode implements FakeNodeRecord {
+  connections: FakeNodeRecord["connections"] = [];
+  connect(dest: unknown, output?: number, input?: number) {
+    this.connections.push({ dest, output, input });
+    return dest;
+  }
+  disconnect() {
+    this.connections = [];
+  }
+}
+class FakeGainNode extends FakeNode {
+  gain = { value: 1 };
+}
+
+function installFakeAudioContext() {
+  const contexts: FakeAudioContext[] = [];
+  class FakeAudioContext {
+    state = "suspended";
+    destination = new FakeNode();
+    sources: FakeNode[] = [];
+    splitters: FakeNode[] = [];
+    gains: FakeGainNode[] = [];
+    mergers: FakeNode[] = [];
+    resume = vi.fn(async () => {
+      this.state = "running";
+    });
+    close = vi.fn(async () => {});
+    constructor() {
+      contexts.push(this);
+    }
+    createMediaElementSource() {
+      const node = new FakeNode();
+      this.sources.push(node);
+      return node;
+    }
+    createChannelSplitter() {
+      const node = new FakeNode();
+      this.splitters.push(node);
+      return node;
+    }
+    createGain() {
+      const node = new FakeGainNode();
+      this.gains.push(node);
+      return node;
+    }
+    createChannelMerger() {
+      const node = new FakeNode();
+      this.mergers.push(node);
+      return node;
+    }
+  }
+  const original = (globalThis as { AudioContext?: unknown }).AudioContext;
+  (globalThis as { AudioContext?: unknown }).AudioContext = FakeAudioContext;
+  return {
+    contexts,
+    restore: () => {
+      if (original === undefined) delete (globalThis as { AudioContext?: unknown }).AudioContext;
+      else (globalThis as { AudioContext?: unknown }).AudioContext = original;
+    },
+  };
+}
+
+afterEach(() => {
+  delete (globalThis as { AudioContext?: unknown }).AudioContext;
+});
 
 function fakeAudio(initial: NoteAudioDto[]) {
   let parts = initial;
@@ -77,6 +150,7 @@ describe("NoteAudio", () => {
     const players = [...t.view.container.querySelectorAll("audio")];
     expect(players).toHaveLength(2);
     expect(players[0]?.getAttribute("preload")).toBe("none");
+    expect(players[0]?.getAttribute("crossorigin")).toBe("anonymous");
     expect(players[0]?.getAttribute("src")).toMatch(
       /^(rumik-audio:\/\/localhost|http:\/\/rumik-audio\.localhost)\/a1$/,
     );
@@ -156,5 +230,76 @@ describe("NoteAudio", () => {
       "Could not delete the audio: note is busy",
     );
     expect(screen.getByText(/^Part 1/)).toBeInTheDocument();
+  });
+
+  it("shows no channel control for mono parts", async () => {
+    installFakeAudioContext();
+    setup(fakeAudio([part({ channelMode: "mono" })]));
+    await screen.findByText(/^Part 1/);
+    expect(screen.queryByRole("group", { name: "Playback channels" })).toBeNull();
+  });
+
+  it("routes a stereo part through Web Audio: Both, Me and Them", async () => {
+    const user = userEvent.setup();
+    const fake = installFakeAudioContext();
+    try {
+      setup(fakeAudio([part({ channelMode: "stereo" })]));
+      const group = await screen.findByRole("group", { name: "Playback channels" });
+      const both = within(group).getByRole("button", { name: "Both" });
+      const me = within(group).getByRole("button", { name: "Me" });
+      const them = within(group).getByRole("button", { name: "Them" });
+      expect(both).toHaveAttribute("aria-pressed", "true");
+      await waitFor(() => expect(fake.contexts).toHaveLength(1));
+      const context = fake.contexts[0]!;
+      expect(context.sources).toHaveLength(1);
+      expect(context.splitters).toHaveLength(1);
+      expect(context.gains).toHaveLength(2);
+      expect(context.mergers).toHaveLength(1);
+      const [left, right] = context.gains;
+      const [splitter] = context.splitters;
+      const [merger] = context.mergers;
+      const [source] = context.sources;
+      expect(source!.connections).toContainEqual({
+        dest: splitter,
+        output: undefined,
+        input: undefined,
+      });
+      expect(splitter!.connections).toContainEqual({ dest: left, output: 0, input: undefined });
+      expect(splitter!.connections).toContainEqual({ dest: right, output: 1, input: undefined });
+      expect(merger!.connections).toContainEqual({
+        dest: context.destination,
+        output: undefined,
+        input: undefined,
+      });
+      expect(left!.gain.value).toBe(1);
+      expect(right!.gain.value).toBe(1);
+      expect(left!.connections.map((c) => c.input)).toEqual([0]);
+      expect(right!.connections.map((c) => c.input)).toEqual([1]);
+
+      await user.click(me);
+      expect(me).toHaveAttribute("aria-pressed", "true");
+      expect(left!.gain.value).toBe(1);
+      expect(right!.gain.value).toBe(0);
+      expect(left!.connections.map((c) => c.input)).toEqual([0, 1]);
+      expect(right!.connections).toEqual([]);
+
+      await user.click(them);
+      expect(left!.gain.value).toBe(0);
+      expect(right!.gain.value).toBe(1);
+      expect(left!.connections).toEqual([]);
+      expect(right!.connections.map((c) => c.input)).toEqual([0, 1]);
+    } finally {
+      fake.restore();
+    }
+  });
+
+  it("degrades to the plain player when AudioContext is absent", async () => {
+    setup(fakeAudio([part({ channelMode: "stereo" })]));
+    const player = await screen
+      .findByRole("group", { name: "Playback channels" })
+      .catch(() => null);
+    // jsdom has no AudioContext: the control is hidden and the player still renders.
+    expect(player).toBeNull();
+    expect(await screen.findByText(/^Part 1/)).toBeInTheDocument();
   });
 });

@@ -79,6 +79,8 @@ export type TeamState =
       key: string;
       /** Where a new issue lands; `null` for a team created before issue 11. */
       defaultStatusId: string | null;
+      /** The team's own IANA zone, or `null` when it inherits the workspace's zone. */
+      timezone: string | null;
       isMember: boolean;
       myRole: "lead" | "member" | null;
     };
@@ -112,11 +114,12 @@ export function useTeamByKey(
       name: typeof row.data.name === "string" ? row.data.name : key,
       key,
       defaultStatusId: typeof defaultStatusId === "string" ? defaultStatusId : null,
+      timezone: typeof row.data.timezone === "string" ? row.data.timezone : null,
       isMember: true,
       myRole: null,
     };
   }
   const found = data.find((team) => team.key === key);
   if (found === undefined) return { status: "missing" };
-  return { status: "ready", ...found };
+  return { status: "ready", ...found, timezone: found.timezone ?? null };
 }

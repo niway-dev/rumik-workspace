@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { LocalRow } from "@rumik/domain/repositories";
 
 type Workspaces = { workspaceId: string; slug: string; name: string; role: "member" | "admin" }[];
-type Teams = { teamId: string; key: string; name: string }[];
+type Teams = { teamId: string; key: string; name: string; timezone?: string | null }[];
 
 let liveWorkspaces: Workspaces | undefined;
 let liveTeams: Teams | undefined;
@@ -158,6 +158,7 @@ describe("useTeamByKey", () => {
       name: "Team ENG",
       key: "ENG",
       defaultStatusId: "s1",
+      timezone: null,
       isMember: true,
       myRole: null,
     });

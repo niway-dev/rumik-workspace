@@ -174,6 +174,7 @@ export async function listTeams(ctx: ReadCtx, access: Access) {
       name: team.name,
       key: team.key,
       defaultStatusId: team.defaultStatusId ?? null,
+      timezone: team.timezone ?? null,
       isMember: access.teamIds.has(team.id),
       myRole: access.leadTeamIds.has(team.id)
         ? ("lead" as const)

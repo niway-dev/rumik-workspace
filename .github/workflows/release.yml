@@ -7,8 +7,8 @@ name: Release
 #
 # Why the deploy is a job here and not triggered by the tag: a tag or release
 # created with the default GITHUB_TOKEN does not start other workflows. The
-# desktop app is not part of this flow; it keeps its own `desktop-tauri-v*` tag
-# (release-desktop-tauri.yml), pushed by hand for the same reason.
+# desktop app is not part of this flow; it has its own independent release-please
+# PR and `desktop-tauri-v*` tag inside `release-desktop-tauri.yml`.
 #
 # Tier: release (docs/features/ci-and-release.md, docs/features/production-deploy.md).
 # Trigger: push to `main`.

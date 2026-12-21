@@ -4,6 +4,7 @@ import {
   REPLICA_V3_SQL,
   REPLICA_V4_SQL,
   REPLICA_V5_SQL,
+  REPLICA_V6_SQL,
 } from "@rumik/domain/sync";
 import { NewerSchemaError } from "./errors";
 import type { SqlDb } from "./sql-db";
@@ -20,6 +21,7 @@ export const REPLICA_MIGRATIONS: readonly string[] = [
   REPLICA_V3_SQL,
   REPLICA_V4_SQL,
   REPLICA_V5_SQL,
+  REPLICA_V6_SQL,
 ];
 
 /**

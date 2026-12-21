@@ -249,6 +249,7 @@
   },
   "sidebar": {
     "home": "Inicio",
+    "inbox": "Bandeja de entrada",
     "today": "Hoy",
     "thisWeek": "Esta semana",
     "workspaceDocs": "Docs del espacio de trabajo",
@@ -268,7 +269,8 @@
     "myWork": "Mi trabajo",
     "assignedToMe": "Asignadas a mí",
     "createdByMe": "Creadas por mí",
-    "pins": "Fijados"
+    "pins": "Fijados",
+    "unreadCount": "{count} sin leer"
   },
   "home": {
     "welcomeBack": "Te damos la bienvenida",
@@ -277,14 +279,27 @@
     "listSprints": "Mis incidencias en los sprints actuales",
     "listAssigned": "Asignadas a mí",
     "listCreated": "Creadas por mí",
-    "emptySprints": "Ninguna de tus incidencias está en un sprint en curso. Pulsa {key} para abrir Nuevo y crear una incidencia.",
-    "emptyAssigned": "No tienes nada asignado. Pulsa {key} para abrir Nuevo y crear una incidencia.",
-    "emptyCreated": "No has creado ninguna incidencia abierta. Pulsa {key} para abrir Nuevo y crear una.",
+    "emptySprints": "Ninguna de tus incidencias está en un sprint en curso. Pulsa {key} para crear una incidencia.",
+    "emptyAssigned": "No tienes nada asignado. Pulsa {key} para crear una incidencia.",
+    "emptyCreated": "No has creado ninguna incidencia abierta. Pulsa {key} para crear una.",
     "privateTitle": "Privado",
     "privateEmpty": "Aún no tienes borradores ni notas privadas. Aparecen aquí y siguen siendo tuyas.",
     "sprintTitle": "Sprint actual",
     "myDay": "Mi día",
     "docs": "Docs",
+    "waitingTitle": "Esperando por ti",
+    "waitingEmpty": "No hay nada esperando por ti. Las asignaciones, menciones y arrendamientos de agentes aparecen aquí.",
+    "subscribedTitle": "Suscrito",
+    "subscribedEmpty": "Aún no estás suscrito a ninguna actualización. Comenta o crea una incidencia para seguirla.",
+    "inbox": "Bandeja de entrada",
+    "notificationKinds": {
+      "assigned": "te asignó",
+      "mentioned": "te mencionó",
+      "commented": "comentó",
+      "status_changed": "cambió el estado",
+      "agent_lease": "actualizó un lease de agente"
+    },
+    "unknownActor": "Alguien",
     "quickNoteTitle": "Nota rápida",
     "quickNoteBody": "Apunta una idea antes de que se escape. Es privada.",
     "quickNoteAction": "Nueva nota",
@@ -301,6 +316,36 @@
     "greetingEvening": "{hasName, select, yes {Buenas noches, {name}} other {Buenas noches}}",
     "summaryAssigned": "{count, plural, =0 {Ninguna incidencia asignada a ti} one {# incidencia asignada a ti} other {# incidencias asignadas a ti}}",
     "summaryLeases": "{count, plural, one {# arrendamiento de agente en curso} other {# arrendamientos de agente en curso}}"
+  },
+  "inbox": {
+    "title": "Bandeja de entrada",
+    "loading": "Cargando la bandeja de entrada",
+    "markAllRead": "Marcar todo como leído",
+    "filters": {
+      "all": "Todo",
+      "unread": "No leído",
+      "waiting": "Esperando por ti",
+      "subscribed": "Suscrito"
+    },
+    "empty": {
+      "all": "Estás al día. Las notificaciones aparecen aquí cuando alguien te asigna, te menciona o cambia una incidencia que sigues.",
+      "unread": "No hay notificaciones sin leer. Todo lo que hay aquí ya se leyó.",
+      "waiting": "No hay nada esperando por ti. Las asignaciones, menciones y arrendamientos de agentes aparecen aquí.",
+      "subscribed": "Aún no estás suscrito a ninguna actualización. Comenta o crea una incidencia para seguirla."
+    },
+    "markRead": "Marcar como leído",
+    "markUnread": "Marcar como no leído",
+    "archive": "Archivar",
+    "unread": "No leído",
+    "unknownActor": "Alguien",
+    "open": "Abrir {title}",
+    "kinds": {
+      "assigned": "te asignó",
+      "mentioned": "te mencionó",
+      "commented": "comentó",
+      "status_changed": "cambió el estado",
+      "agent_lease": "actualizó un lease de agente"
+    }
   },
   "sprints": {
     "title": "Sprints de {team}",
@@ -381,9 +426,11 @@
     "searchPlaceholder": "Buscar notas",
     "listLabel": "Notas",
     "loading": "Cargando notas",
-    "empty": "Aún no hay notas. Crea una con Nueva nota.",
+    "newNote": "Nueva nota",
+    "recordMeeting": "Grabar una reunión",
+    "empty": "Aún no hay notas.",
     "noResults": "Ninguna nota coincide con tu búsqueda.",
-    "select": "Elige una nota, o crea una desde Nuevo → Nota.",
+    "select": "Ninguna nota seleccionada.",
     "untitledFallback": "Nota · {date}",
     "emptyExcerpt": "Nota vacía",
     "titleLabel": "Título de la nota",
@@ -428,6 +475,136 @@
   "shortcuts": {
     "title": "Atajos de Quick Notes",
     "description": "Combinaciones de teclas que funcionan desde cualquier app y abren una nota privada. Rumik puede quedarse en la bandeja.",
+    "inApp": {
+      "commandMenu": {
+        "label": "Menú de comandos",
+        "description": "Abre o cierra el menú de comandos",
+        "lesson": "Abre el menú de comandos"
+      },
+      "createIssue": {
+        "label": "Crear incidencia",
+        "description": "Abre directamente el diálogo de nueva incidencia",
+        "lesson": "Crea una incidencia nueva"
+      },
+      "newMenu": {
+        "label": "Menú Nuevo",
+        "webLabel": "Nuevo (Incidencia, Doc, Nota)",
+        "desktopLabel": "Nuevo (Incidencia, Doc, Nota, Grabar reunión)",
+        "description": "Abre el menú Nuevo de la barra lateral",
+        "lesson": "Abre el menú Nuevo"
+      },
+      "newNote": {
+        "label": "Nueva nota",
+        "description": "Crea una nota privada desde cualquier pantalla de escritorio"
+      },
+      "searchIssues": {
+        "label": "Buscar incidencias (en las incidencias de un equipo)",
+        "description": "Enfoca el campo de búsqueda local de incidencias",
+        "lesson": "Busca todo, en local"
+      },
+      "goHome": {
+        "label": "Ir a Inicio",
+        "description": "Abre el área de Inicio",
+        "lesson": "Ir a Inicio"
+      },
+      "goInbox": {
+        "label": "Ir a la bandeja de entrada",
+        "description": "Abre el área de la bandeja de entrada"
+      },
+      "goIssues": {
+        "label": "Ir a Incidencias",
+        "description": "Abre el área de Incidencias",
+        "lesson": "Ve a Incidencias"
+      },
+      "goDocs": {
+        "label": "Ir a Docs",
+        "description": "Abre el área de Docs"
+      },
+      "goNotes": {
+        "label": "Ir a Notas",
+        "description": "Abre el área de Notas"
+      },
+      "goCalendar": {
+        "label": "Ir a Calendario",
+        "description": "Abre el área de Calendario"
+      },
+      "goSettings": {
+        "label": "Ir a Ajustes",
+        "description": "Abre el área de Ajustes"
+      },
+      "tabNew": {
+        "label": "Nueva pestaña",
+        "description": "Abre una pestaña nueva en Inicio"
+      },
+      "tabReopen": {
+        "label": "Reabrir la pestaña cerrada",
+        "description": "Reabre la última pestaña cerrada"
+      },
+      "tabClose": {
+        "label": "Cerrar la pestaña",
+        "description": "Cierra la pestaña activa u oculta la ventana en la bandeja"
+      },
+      "tabSwitch": {
+        "label": "Ir a la pestaña 1 a 8",
+        "description": "Cambia a una pestaña según su posición"
+      },
+      "tabLast": {
+        "label": "Ir a la última pestaña",
+        "description": "Cambia a la última pestaña abierta"
+      },
+      "tabNext": {
+        "label": "Pestaña siguiente",
+        "description": "Pasa a la pestaña siguiente"
+      },
+      "tabPrevious": {
+        "label": "Pestaña anterior",
+        "description": "Pasa a la pestaña anterior"
+      },
+      "historyBack": {
+        "label": "Atrás",
+        "description": "Retrocede en el historial de la pestaña activa"
+      },
+      "historyForward": {
+        "label": "Adelante",
+        "description": "Avanza en el historial de la pestaña activa"
+      },
+      "settings": {
+        "label": "Ajustes",
+        "description": "Abre Ajustes"
+      },
+      "layoutBoard": {
+        "label": "Vista de tablero (en las incidencias de un equipo)",
+        "description": "Muestra las incidencias de un equipo como tablero"
+      },
+      "layoutList": {
+        "label": "Vista de lista (en las incidencias de un equipo)",
+        "description": "Muestra las incidencias de un equipo como lista"
+      },
+      "peekNext": {
+        "label": "Incidencia siguiente en la vista rápida",
+        "description": "Abre la incidencia siguiente en la vista rápida"
+      },
+      "peekPrevious": {
+        "label": "Incidencia anterior en la vista rápida",
+        "description": "Abre la incidencia anterior en la vista rápida"
+      },
+      "submit": {
+        "label": "Enviar la nueva incidencia",
+        "description": "Envía el diálogo de nueva incidencia"
+      },
+      "copyBranch": {
+        "label": "Copiar el nombre de la rama (en la vista rápida de una incidencia)",
+        "description": "Copia el nombre de rama de la incidencia al portapapeles"
+      },
+      "docsSidebarToggle": {
+        "label": "Ocultar la barra lateral de Docs (en Docs)",
+        "description": "Muestra u oculta la barra lateral de Docs"
+      },
+      "close": {
+        "label": "Cerrar",
+        "description": "Cierra el diálogo, menú o vista rápida activos"
+      }
+    },
     "actions": {
       "newNote": {
         "label": "Nueva Quick Note",
@@ -535,7 +712,11 @@
     "confirm": "Borrar audio",
     "keep": "Conservar audio",
     "deleteFailed": "No se pudo borrar el audio: {reason}",
-    "audioLabel": "Audio de la parte {number}"
+    "audioLabel": "Audio de la parte {number}",
+    "channelLabel": "Canales de reproducción",
+    "channelBoth": "Ambos",
+    "channelMe": "Yo",
+    "channelThem": "Ellos"
   },
   "noteAi": {
     "toggleOpen": "Herramientas de IA",

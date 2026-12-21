@@ -1,8 +1,8 @@
 import { setCapturingShortcut } from "@/lib/shortcut-capture";
-import { act, fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { installFakeApi } from "@/test/fake-api";
-import { PROFILE, renderShell } from "@/features/issues/__tests__/harness";
+import { PROFILE, ROWS, renderShell, row, seedStore } from "@/features/issues/__tests__/harness";
 import type { DesktopLocation } from "../desktop-location";
 import { openTabsProfile } from "../tabs-storage";
 
@@ -78,6 +78,30 @@ const openModal = () => {
   document.body.append(dialog);
   return () => dialog.remove();
 };
+
+describe("Cmd/Ctrl+Shift+N", () => {
+  it("creates a note from another screen and opens it in Notes", async () => {
+    const shell = await renderShell({
+      store: await seedStore({
+        scopes: ["ws", "team:t1", "team:t2", "user:m1"],
+        rows: [...ROWS, row("memberPrefs", "m1", "user:m1", { memberId: "m1" })],
+      }),
+    });
+    await screen.findByRole("heading", { name: "Engineering" });
+    press({ key: "N", ctrlKey: true, shiftKey: true });
+    await waitFor(() =>
+      expect(shell.tabs().active!.location).toMatchObject({
+        kind: "notes",
+        noteId: expect.any(String),
+      }),
+    );
+    await waitFor(() =>
+      expect(vi.mocked(shell.engine.write)).toHaveBeenCalledWith(
+        expect.objectContaining({ fn: "notes:createNote" }),
+      ),
+    );
+  });
+});
 
 describe("Cmd/Ctrl+T and Cmd/Ctrl+Shift+T", () => {
   it("opens a Home tab", async () => {
@@ -393,6 +417,7 @@ describe("switching tabs", () => {
       () => ctrl("Tab"),
       () => press({ key: "ArrowLeft", altKey: true }),
       () => ctrl(","),
+      () => press({ key: "n", ctrlKey: true, shiftKey: true }),
     ]) {
       run();
     }

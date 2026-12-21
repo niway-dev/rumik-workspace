@@ -55,7 +55,12 @@ async function warmStore() {
 
 async function openMenu() {
   renderInSync(
-    <WorkspaceCommandMenu slug="niway" workspaceId="w1" onNewMenu={vi.fn()} />,
+    <WorkspaceCommandMenu
+      slug="niway"
+      workspaceId="w1"
+      onCreateIssue={vi.fn()}
+      onNewMenu={vi.fn()}
+    />,
     await warmStore(),
   );
   const user = userEvent.setup();
@@ -65,21 +70,32 @@ async function openMenu() {
 }
 
 describe("the workspace command menu", () => {
-  it("opens the New menu on C, and not from a field", async () => {
+  it("creates an issue on C and opens the New menu on N, and neither from a field", async () => {
+    const onCreateIssue = vi.fn();
     const onNewMenu = vi.fn();
     renderInSync(
       <>
         <input aria-label="Field" />
-        <WorkspaceCommandMenu slug="niway" workspaceId="w1" onNewMenu={onNewMenu} />
+        <WorkspaceCommandMenu
+          slug="niway"
+          workspaceId="w1"
+          onCreateIssue={onCreateIssue}
+          onNewMenu={onNewMenu}
+        />
       </>,
       await warmStore(),
     );
     const user = userEvent.setup();
     await user.click(screen.getByLabelText("Field"));
-    await user.keyboard("c");
+    await user.keyboard("cn");
+    expect(onCreateIssue).not.toHaveBeenCalled();
     expect(onNewMenu).not.toHaveBeenCalled();
     await user.click(document.body);
     await user.keyboard("c");
+    expect(onCreateIssue).toHaveBeenCalledTimes(1);
+    expect(onNewMenu).not.toHaveBeenCalled();
+    await user.keyboard("n");
+    expect(onCreateIssue).toHaveBeenCalledTimes(1);
     expect(onNewMenu).toHaveBeenCalledTimes(1);
   });
 

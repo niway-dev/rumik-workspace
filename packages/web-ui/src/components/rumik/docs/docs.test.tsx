@@ -399,6 +399,21 @@ describe("DocsHeaderBar", () => {
     expect(screen.getByRole("tab", { name: "Agent proposal" })).toBeInTheDocument();
   });
 
+  it("shows a Private draft pill only when the app marks the doc as a private draft", () => {
+    const base = {
+      breadcrumb: ["Workspace", "PRIVATE", "DOC-3"],
+      tab: "editor" as const,
+      onTabChange: vi.fn(),
+      inspectorOpen: false,
+      onToggleInspector: vi.fn(),
+    };
+    const view = render(<DocsHeaderBar {...base} />);
+    expect(screen.queryByText("Private draft")).not.toBeInTheDocument();
+    view.rerender(<DocsHeaderBar {...base} privateDraft />);
+    expect(screen.getByText("Private draft")).toBeInTheDocument();
+    expect(screen.getByTitle("Only you can see this doc until you publish it")).toBeInTheDocument();
+  });
+
   it("has no New doc button: creating a doc is the rail's New menu", () => {
     render(
       <DocsHeaderBar

@@ -22,8 +22,10 @@ const issues = (teamId: string, extra: Partial<{ view: string; layout: "list" | 
 // One location per kind: a new kind without a row in the matrix fails here, not on a blank rail.
 const EVERY_KIND: Record<DesktopLocation["kind"], DesktopLocation> = {
   home: { kind: "home" },
+  inbox: { kind: "inbox" },
   "my-day": { kind: "my-day", view: "today" },
   "team-issues": issues("t1"),
+  "issues-empty": { kind: "issues-empty" },
   sprints: { kind: "sprints", teamId: "t1" },
   team: { kind: "team", teamId: "t1" },
   docs: { kind: "docs", docId: null, tab: "editor" },
@@ -36,8 +38,10 @@ const EVERY_KIND: Record<DesktopLocation["kind"], DesktopLocation> = {
 describe("areaOfLocation", () => {
   it.each([
     ["home", "home"],
+    ["inbox", "inbox"],
     ["my-day", "home"],
     ["team-issues", "issues"],
+    ["issues-empty", "issues"],
     ["sprints", "issues"],
     ["team", "issues"],
     ["docs", "docs"],
@@ -75,6 +79,7 @@ describe("areaPlace (a rail click and its G chord)", () => {
     const at = (area: Parameters<typeof areaPlace>[0]) =>
       areaPlace(area, { location: null, teamIds });
     expect(at("home")).toEqual({ kind: "home" });
+    expect(at("inbox")).toEqual({ kind: "inbox" });
     expect(at("docs")).toEqual({ kind: "docs", docId: null, tab: "editor" });
     expect(at("notes")).toEqual({ kind: "notes", noteId: null });
     expect(at("settings")).toEqual({ kind: "settings" });
@@ -99,15 +104,29 @@ describe("areaPlace (a rail click and its G chord)", () => {
     ).toMatchObject({ layout: "board", peekIssueId: null });
   });
 
-  it("has no Issues place for a member with no team, and opens Calendar with or without one", () => {
-    expect(areaPlace("issues", { location: null, teamIds: [] })).toBeNull();
+  it("sends Issues to the dedicated empty place for a member with no team, and opens Calendar with or without one", () => {
+    expect(areaPlace("issues", { location: null, teamIds: [] })).toEqual({ kind: "issues-empty" });
+    expect(areaPlace("issues", { location: { kind: "home" }, teamIds: [] })).toEqual({
+      kind: "issues-empty",
+    });
     expect(areaPlace("calendar", { location: null, teamIds })).toEqual({ kind: "calendar" });
     expect(areaPlace("calendar", { location: null, teamIds: [] })).toEqual({ kind: "calendar" });
+  });
+
+  it("keeps the team on screen when its scope left the access state, even with no teams left in the panel", () => {
+    expect(areaPlace("issues", { location: issues("t9"), teamIds: [] })).toMatchObject({
+      kind: "team-issues",
+      teamId: "t9",
+    });
+    expect(
+      areaPlace("issues", { location: { kind: "sprints", teamId: "t9" }, teamIds: [] }),
+    ).toMatchObject({ kind: "team-issues", teamId: "t9" });
   });
 });
 
 describe("panelTargetOfLocation (the row a tab lights up)", () => {
   it("lights the matching row for each kind", () => {
+    expect(panelTargetOfLocation({ kind: "inbox" })).toEqual({ kind: "inbox" });
     expect(panelTargetOfLocation({ kind: "my-day", view: "this-week" })).toEqual({
       kind: "this-week",
     });
@@ -151,6 +170,10 @@ describe("panelTargetOfLocation (the row a tab lights up)", () => {
     expect(panelTargetOfLocation({ kind: "home" }, "s1")).toEqual({ kind: "home" });
   });
 
+  it("lights no row for the no-team Issues place", () => {
+    expect(panelTargetOfLocation({ kind: "issues-empty" })).toBeNull();
+  });
+
   it("answers for every kind a tab can hold", () => {
     for (const location of Object.values(EVERY_KIND)) {
       expect(() => panelTargetOfLocation(location)).not.toThrow();
@@ -162,6 +185,7 @@ describe("placeOfPanelTarget (a panel row click)", () => {
   const context = { location: issues("t1", { layout: "board" }), teamIds: ["t1", "t2"] };
 
   it("opens another team's issues in the layout the member uses", () => {
+    expect(placeOfPanelTarget({ kind: "inbox" }, context)).toEqual({ kind: "inbox" });
     expect(placeOfPanelTarget({ kind: "team-issues", teamId: "t2" }, context)).toEqual({
       kind: "team-issues",
       teamId: "t2",

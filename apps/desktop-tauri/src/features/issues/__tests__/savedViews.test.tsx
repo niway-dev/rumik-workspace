@@ -1,10 +1,11 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { LocalRow } from "@rumik/domain/repositories";
 import type { DesktopLocation } from "@/features/tabs/desktop-location";
 import { createTabsState } from "@/features/tabs/tabs-reducer";
 import { saveTabs } from "@/features/tabs/tabs-storage";
-import { PROFILE, ROWS, renderShell, row, seedStore } from "./harness";
+import { PROFILE, ROWS, panelOf, renderShell, row, seedStore } from "./harness";
 
 // The menu primitive reads two pointer APIs jsdom lacks.
 beforeAll(() => {
@@ -17,13 +18,19 @@ const USER_SCOPE = "user:m1";
 const SCOPES = ["ws", "team:t1", "team:t2", USER_SCOPE];
 const LIST_DISPLAY = { layout: "list", groupBy: "none", orderBy: "manual" };
 
-type SeedView = { id: string; data?: Record<string, unknown> };
+type SeedView = { id: string; scopeKey?: string; data?: Record<string, unknown> };
+type SeedOptions = {
+  cursors?: string[];
+  prefs?: Record<string, unknown>;
+  rows?: LocalRow[];
+};
 
 /** The replica of a member whose `user:` scope is downloaded, with a finished issue and these views. */
-const seed = (views: SeedView[] = [], cursors?: string[]) =>
-  seedStore({
+const seed = (views: SeedView[] = [], options: string[] | SeedOptions = {}) => {
+  const opts: SeedOptions = Array.isArray(options) ? { cursors: options } : options;
+  return seedStore({
     scopes: SCOPES,
-    ...(cursors === undefined ? {} : { cursors }),
+    ...(opts.cursors === undefined ? {} : { cursors: opts.cursors }),
     rows: [
       ...ROWS,
       row("issues", "i6", "team:t1", {
@@ -35,9 +42,10 @@ const seed = (views: SeedView[] = [], cursors?: string[]) =>
         labelIds: [],
         sortKey: "a4",
       }),
-      row("memberPrefs", "m1", USER_SCOPE, { memberId: "m1" }),
+      row("memberPrefs", "m1", USER_SCOPE, { memberId: "m1", ...opts.prefs }),
+      ...(opts.rows ?? []),
       ...views.map((view) =>
-        row("views", view.id, USER_SCOPE, {
+        row("views", view.id, view.scopeKey ?? USER_SCOPE, {
           name: `View ${view.id}`,
           filters: { v: 1, teams: ["t1"], priority: [2] },
           display: LIST_DISPLAY,
@@ -46,6 +54,7 @@ const seed = (views: SeedView[] = [], cursors?: string[]) =>
       ),
     ],
   });
+};
 
 const teamTab = (view?: string): DesktopLocation => ({
   kind: "team-issues",
@@ -252,5 +261,160 @@ describe("saved views in a team tab", () => {
     await waitFor(() => expect(viewOf(shell)).toBe("active"));
 
     expect(shell.tabs().titles.get(shell.tabs().active!.tab.id)).toBe("Engineering · Active");
+  });
+
+  it("opens the team default view when the tab has no explicit view, and explicit wins", async () => {
+    restoreTab();
+    const shell = await renderShell({
+      store: await seed([], {
+        prefs: { defaultViewsByTeam: { t1: { kind: "preset", id: "active", teamId: "t1" } } },
+      }),
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Active" })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      ),
+    );
+    expect(screen.queryByText("Shipped the thing")).toBeNull();
+    shell.unmount();
+
+    localStorage.clear();
+    restoreTab("all-issues");
+    await renderShell({
+      store: await seed([], {
+        prefs: { defaultViewsByTeam: { t1: { kind: "preset", id: "active", teamId: "t1" } } },
+      }),
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "All issues" })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      ),
+    );
+  });
+
+  it("pins the active preset to Home through memberPrefs", async () => {
+    const user = userEvent.setup();
+    const shell = await renderShell({ store: await seed() });
+    await issue("Fix login redirect");
+    await user.click(screen.getByRole("button", { name: "Pin" }));
+    await waitFor(() => expect(shell.engine.write).toHaveBeenCalled());
+    const call = vi.mocked(shell.engine.write).mock.calls[0]![0] as unknown as {
+      fn: string;
+      args: Record<string, unknown>;
+    };
+    expect(call.fn).toBe("memberPrefs:updateMemberPrefs");
+    expect(call.args).toMatchObject({
+      pins: [{ kind: "preset", id: "all-issues", teamId: "t1" }],
+    });
+  });
+
+  it("unpins a pin from Home's panel", async () => {
+    const user = userEvent.setup();
+    const shell = await renderShell({
+      store: await seed([], { prefs: { pins: [{ kind: "team", teamId: "t1" }] } }),
+      landing: "home",
+    });
+    const panel = await panelOf("home");
+    await user.click(await within(panel).findByRole("button", { name: "Unpin Engineering" }));
+    await waitFor(() => expect(shell.engine.write).toHaveBeenCalled());
+    const call = vi.mocked(shell.engine.write).mock.calls[0]![0] as unknown as {
+      fn: string;
+      args: Record<string, unknown>;
+    };
+    expect(call.fn).toBe("memberPrefs:updateMemberPrefs");
+    expect(call.args).toMatchObject({ pins: [] });
+  });
+
+  it("edits display live and saves changes back to the saved view", async () => {
+    const user = userEvent.setup();
+    restoreTab("mine");
+    const shell = await renderShell({ store: await seed([{ id: "mine" }]) });
+    await waitFor(async () =>
+      expect(await pill("View mine")).toHaveAttribute("aria-pressed", "true"),
+    );
+    await user.click(screen.getByRole("button", { name: "Display" }));
+    const ordering = within(screen.getByRole("radiogroup", { name: "Ordering" }));
+    await user.click(ordering.getByRole("radio", { name: /^Last updated/ }));
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(shell.engine.write).toHaveBeenCalled());
+    const call = vi.mocked(shell.engine.write).mock.calls[0]![0] as unknown as {
+      fn: string;
+      args: Record<string, unknown>;
+    };
+    expect(call.fn).toBe("views:updateView");
+    expect(call.args).toMatchObject({
+      viewId: "mine",
+      display: { layout: "list", groupBy: "none", orderBy: "updatedAt" },
+    });
+  });
+
+  it("saves a shared team view and lets its creator make it personal", async () => {
+    const user = userEvent.setup();
+    const shell = await renderShell({
+      store: await seed([
+        {
+          id: "shared",
+          scopeKey: "team:t1",
+          data: {
+            teamId: "t1",
+            createdBy: { kind: "member", id: "m1" },
+            filters: { v: 1, teams: ["t1"] },
+          },
+        },
+      ]),
+    });
+    await issue("Fix login redirect");
+    await user.click(screen.getByRole("button", { name: "Display" }));
+    const grouping = within(screen.getByRole("radiogroup", { name: "Grouping" }));
+    await user.click(grouping.getByRole("radio", { name: /^Priority/ }));
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: "Save as view" }));
+    await user.click(screen.getByRole("radio", { name: "Shared with team" }));
+    await user.type(screen.getByLabelText("View name"), "Team priority");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(shell.engine.write).toHaveBeenCalled());
+    const created = vi.mocked(shell.engine.write).mock.calls[0]![0] as unknown as {
+      fn: string;
+      scopeKey: string;
+      args: Record<string, unknown>;
+    };
+    expect(created).toMatchObject({
+      fn: "views:createView",
+      scopeKey: "team:t1",
+      args: { scopeKey: "team:t1", filters: { v: 1, teams: ["t1"] } },
+    });
+    shell.unmount();
+
+    localStorage.clear();
+    restoreTab("shared");
+    const viewShell = await renderShell({
+      store: await seed([
+        {
+          id: "shared",
+          scopeKey: "team:t1",
+          data: {
+            teamId: "t1",
+            createdBy: { kind: "member", id: "m1" },
+            filters: { v: 1, teams: ["t1"] },
+          },
+        },
+      ]),
+    });
+    await waitFor(async () =>
+      expect(await pill("View shared")).toHaveAttribute("aria-pressed", "true"),
+    );
+    await user.click(screen.getByRole("button", { name: "Make personal" }));
+    await waitFor(() => expect(viewShell.engine.write).toHaveBeenCalled());
+    const moved = vi.mocked(viewShell.engine.write).mock.calls[0]![0] as unknown as {
+      fn: string;
+      args: Record<string, unknown>;
+    };
+    expect(moved).toMatchObject({
+      fn: "views:moveView",
+      args: { viewId: "shared", toScopeKey: "user:m1" },
+    });
+    viewShell.unmount();
   });
 });

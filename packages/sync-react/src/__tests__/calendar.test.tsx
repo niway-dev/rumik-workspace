@@ -2,7 +2,7 @@ import { renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryLocalStore } from "@rumik/infra-sync";
 import type { LocalRow } from "@rumik/domain/repositories";
-import { buildCalendar, readCalendarSnapshot, useCalendar } from "../index";
+import { buildCalendar, readCalendarSnapshot, useCalendar, useCalendarSprints } from "../index";
 import type { Calendar, CalendarSnapshot } from "../index";
 import { NOW, ROSTER_ROWS, harness, row, until } from "./rosterHarness";
 
@@ -13,8 +13,14 @@ afterEach(() => vi.useRealTimers());
 
 type Ready = Extract<Calendar, { state: "ready" }>;
 
-const sprint = (id: string, teamId: string, number: number, startsOn: string, endsOn: string) =>
-  row("sprints", id, `team:${teamId}`, { teamId, number, startsOn, endsOn });
+const sprint = (
+  id: string,
+  teamId: string,
+  number: number,
+  startsOn: string,
+  endsOn: string,
+  extra: Record<string, unknown> = {},
+) => row("sprints", id, `team:${teamId}`, { teamId, number, startsOn, endsOn, ...extra });
 
 const SPRINTS: LocalRow[] = [
   sprint("s1", "T1", 1, "2026-12-07", "2026-12-20"),
@@ -75,6 +81,48 @@ describe("useCalendar", () => {
     const owner = await mount({ viewer: "CS", teams: ["T1", "T2"] });
     expect(byKey(owner, "CORE")).toBe(true);
     expect(byKey(owner, "WEB")).toBe(true);
+  });
+});
+
+describe("useCalendarSprints", () => {
+  it("reads non-archived sprints with state judged in the team's effective timezone", async () => {
+    const h = harness({
+      viewer: "LM",
+      teams: ["T1"],
+      extra: [
+        row("teams", "T1", "ws", {
+          key: "CORE",
+          name: "Core",
+          timezone: "Pacific/Kiritimati",
+        }),
+        sprint("s1", "T1", 1, "2026-12-07", "2026-12-17"),
+        sprint("s2", "T1", 2, "2026-12-18", "2026-12-31", { name: "Hardening" }),
+        sprint("gone", "T1", 3, "2026-12-01", "2026-12-31", { archivedAt: 9 }),
+      ],
+    });
+    const view = renderHook(() => useCalendarSprints("T1"), { wrapper: h.wrapper });
+    expect(view.result.current).toEqual([]);
+    await h.seedStore();
+    // NOW is 2026-12-17T12:00Z: 2026-12-18 in UTC+14, so s1 has ended and s2 is already active.
+    await until(() =>
+      expect(view.result.current.find((item) => item.id === "s1")?.state).toBe("ended"),
+    );
+    expect(view.result.current).toEqual([
+      {
+        id: "s1",
+        label: "Sprint 1",
+        startsOn: "2026-12-07",
+        endsOn: "2026-12-17",
+        state: "ended",
+      },
+      {
+        id: "s2",
+        label: "Sprint 2: Hardening",
+        startsOn: "2026-12-18",
+        endsOn: "2026-12-31",
+        state: "active",
+      },
+    ]);
   });
 });
 

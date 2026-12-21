@@ -12,6 +12,7 @@ import type { DesktopLocation } from "@/features/tabs/desktop-location";
 /** The areas the desktop rail lists. */
 export const DESKTOP_RAIL_AREAS: readonly AreaId[] = [
   "home",
+  "inbox",
   "issues",
   "docs",
   "notes",
@@ -42,17 +43,19 @@ export function teamIdOf(location: DesktopLocation | null): string | null {
 
 /**
  * Where a rail area (or its `G` chord) goes: the place the old sidebar's row went. Issues keeps the
- * team on screen, else the first team (the layout carries over from a team screen); `null` for an
- * area with no destination yet (Issues with no team).
+ * team on screen, else the first team (the layout carries over from a team screen); with no team on
+ * screen and no teams in the panel it lands on the dedicated `issues-empty` place.
  */
 export function areaPlace(area: AreaId, context: AreaContext): DesktopLocation | null {
   const { location } = context;
   switch (area) {
     case "home":
       return { kind: "home" };
+    case "inbox":
+      return { kind: "inbox" };
     case "issues": {
       const teamId = teamIdOf(location) ?? context.teamIds[0];
-      if (teamId === undefined) return null;
+      if (teamId === undefined) return { kind: "issues-empty" };
       return {
         kind: "team-issues",
         teamId,
@@ -82,12 +85,16 @@ export function panelTargetOfLocation(
 ): PanelTarget | null {
   if (location === null) return null;
   switch (location.kind) {
+    case "issues-empty":
+      return null;
     case "home":
       return location.filter === undefined
         ? { kind: "home" }
         : { kind: "filter", filter: location.filter };
     case "my-day":
       return { kind: location.view === "today" ? "today" : "this-week" };
+    case "inbox":
+      return { kind: "inbox" };
     case "notes":
       return { kind: "notes" };
     case "docs":
@@ -170,6 +177,8 @@ export function placeOfPanelTarget(
       return { kind: "my-day", view: "today" };
     case "this-week":
       return { kind: "my-day", view: "this-week" };
+    case "inbox":
+      return { kind: "inbox" };
     case "workspace-docs":
       return { kind: "docs", docId: null, tab: "editor" };
     case "team-docs":

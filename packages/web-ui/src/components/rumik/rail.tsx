@@ -5,6 +5,7 @@ import {
   CalendarDays,
   CircleDot,
   Home,
+  Inbox,
   NotebookPen,
   Plus,
   Search,
@@ -63,10 +64,30 @@ const styles = stylex.create({
     width: "3px",
   },
   markPrivate: { backgroundColor: v5.dbadge },
+  badge: {
+    alignItems: "center",
+    backgroundColor: v5Accent.acc,
+    borderRadius: "999px",
+    color: v5.ctaInk,
+    display: "flex",
+    fontFamily: v5.fontMono,
+    fontSize: "8.5px",
+    fontWeight: 700,
+    height: "14px",
+    justifyContent: "center",
+    lineHeight: 1,
+    minWidth: "14px",
+    paddingInline: "3px",
+    position: "absolute",
+    insetBlockStart: "1px",
+    insetInlineEnd: "0px",
+    pointerEvents: "none",
+  },
 });
 
 const AREA_ICONS: Record<AreaId, ReactNode> = {
   home: <Home size={18} />,
+  inbox: <Inbox size={18} />,
   issues: <CircleDot size={18} />,
   docs: <BookText size={18} />,
   notes: <NotebookPen size={18} />,
@@ -95,6 +116,10 @@ export type RailProps = {
   label?: string;
   /** Per-area words, for the tooltip and the accessible name; a missing one stays English. */
   areaLabels?: Partial<Record<AreaId, string>>;
+  /** Per-area unread count; an area with a positive count shows a badge. */
+  badges?: Partial<Record<AreaId, number>>;
+  /** Localized unread count wording used in the tooltip and accessible name. Default: "N unread". */
+  badgeLabel?: (area: AreaId, count: number) => string;
   newLabel?: string;
   searchLabel?: string;
   /**
@@ -112,6 +137,8 @@ function RailItem({
   selected,
   private: isPrivate = false,
   icon,
+  badgeCount,
+  badgeText,
   href,
   onClick,
   onAuxClick,
@@ -121,24 +148,38 @@ function RailItem({
   selected?: boolean;
   private?: boolean;
   icon: ReactNode;
+  badgeCount?: number;
+  badgeText?: string;
   href?: string;
   onClick?: (event: MouseEvent<HTMLElement>) => void;
   onAuxClick?: (event: MouseEvent<HTMLElement>) => void;
   testId: string;
 }) {
+  const showBadge = badgeCount !== undefined && badgeCount > 0;
   const inner = (
     <>
       {selected === true ? (
         <span {...stylex.props(styles.mark, isPrivate && styles.markPrivate)} />
       ) : null}
       {icon}
+      {showBadge ? (
+        <span
+          aria-hidden
+          data-count={badgeCount}
+          data-testid={`${testId}-badge`}
+          {...stylex.props(styles.badge)}
+        >
+          {badgeCount > 99 ? "99+" : badgeCount}
+        </span>
+      ) : null}
     </>
   );
+  const accessibleLabel = showBadge ? `${label} (${badgeText ?? `${badgeCount} unread`})` : label;
   const common = {
-    "aria-label": label,
+    "aria-label": accessibleLabel,
     "aria-current": selected === true ? ("page" as const) : undefined,
     "data-testid": testId,
-    title: label,
+    title: accessibleLabel,
     ...stylex.props(styles.item, selected === true && styles.selected),
   };
   return href === undefined ? (
@@ -164,6 +205,8 @@ export function Rail({
   areas,
   label = "Areas",
   areaLabels,
+  badges,
+  badgeLabel,
   newLabel = "New",
   searchLabel = "Search",
   newMenu,
@@ -177,6 +220,10 @@ export function Rail({
       key={id}
       label={labelOf(id)}
       icon={AREA_ICONS[id]}
+      badgeCount={badges?.[id]}
+      badgeText={
+        (badges?.[id] ?? 0) > 0 ? (badgeLabel?.(id, badges?.[id] ?? 0) ?? undefined) : undefined
+      }
       selected={area === id}
       private={id === "notes"}
       testId={`rail-${id}`}
