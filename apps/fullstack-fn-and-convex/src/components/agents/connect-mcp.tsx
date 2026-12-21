@@ -1,8 +1,8 @@
 import * as stylex from "@stylexjs/stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { CommandBox, connectMcpCommand, connectMcpJson } from "@rumik/web-ui";
 
 import { Muted } from "@/components/page";
-import { CommandBox, KEY_PLACEHOLDER } from "./connect-cli";
 
 const styles = stylex.create({
   details: { color: v5.ink, fontSize: "13px", marginTop: "20px" },
@@ -11,44 +11,7 @@ const styles = stylex.create({
   label: { color: v5.ink, fontSize: "12px", fontWeight: 500, margin: 0 },
 });
 
-/** The command that registers the MCP server with Claude Code. */
-export function connectMcpCommand({
-  siteUrl,
-  apiKey = KEY_PLACEHOLDER,
-}: {
-  siteUrl: string;
-  apiKey?: string;
-}): string {
-  return [
-    "claude mcp add rumik \\",
-    `  --env RUMIK_URL=${siteUrl} \\`,
-    `  --env RUMIK_API_KEY=${apiKey} \\`,
-    "  -- npx -y rumik-mcp",
-  ].join("\n");
-}
-
-/** The `mcpServers` entry for any other MCP client (Cursor, Windsurf, Claude Desktop, ...). */
-export function connectMcpJson({
-  siteUrl,
-  apiKey = KEY_PLACEHOLDER,
-}: {
-  siteUrl: string;
-  apiKey?: string;
-}): string {
-  return JSON.stringify(
-    {
-      mcpServers: {
-        rumik: {
-          command: "npx",
-          args: ["-y", "rumik-mcp"],
-          env: { RUMIK_URL: siteUrl, RUMIK_API_KEY: apiKey },
-        },
-      },
-    },
-    null,
-    2,
-  );
-}
+export { connectMcpCommand, connectMcpJson };
 
 /** Both MCP setups, copy-ready. `apiKey` is only ever a key just minted; otherwise `rmk_...`. */
 export function ConnectMcpBlock({ siteUrl, apiKey }: { siteUrl: string; apiKey?: string }) {

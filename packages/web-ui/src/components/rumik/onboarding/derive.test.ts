@@ -11,7 +11,7 @@ import {
   prefixFromName,
   sanitizeKey,
   timeZoneGroupDisplay,
-} from "../derive";
+} from "./derive";
 
 describe("prefixFromName", () => {
   it("uses the initials of the words", () => {
@@ -101,17 +101,17 @@ describe("listTimeZoneGroups", () => {
   it("collapses zones that share an offset and a generic name into one row", () => {
     const eastern = groups.filter((group) => group.zones.includes("America/New_York"));
     expect(eastern).toHaveLength(1);
-    expect(eastern[0]).toMatchObject({
+    expect(eastern[0]!).toMatchObject({
       value: "America/New_York",
       offsetLabel: "GMT-5",
       offsetMinutes: -300,
       longName: "Eastern Time",
     });
-    expect(eastern[0].zones).toEqual(
+    expect(eastern[0]!.zones).toEqual(
       expect.arrayContaining(["America/New_York", "America/Detroit"]),
     );
-    expect(eastern[0].cities).toEqual(expect.arrayContaining(["New York", "Detroit"]));
-    expect(eastern[0].countries).toEqual(expect.arrayContaining(["Canada", "United States"]));
+    expect(eastern[0]!.cities).toEqual(expect.arrayContaining(["New York", "Detroit"]));
+    expect(eastern[0]!.countries).toEqual(expect.arrayContaining(["Canada", "United States"]));
   });
 
   it("keeps Central Time as its own row, apart from Eastern Time", () => {

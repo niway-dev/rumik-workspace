@@ -1,6 +1,6 @@
 import type { MemberRole } from "@rumik/domain/onboarding";
 
-import type { ShortcutId } from "./flow-model";
+import type { OnboardingShortcutId } from "./flow-model";
 
 /*
  * What the member has typed and chosen so far. The pre-creation part becomes the workspace; the
@@ -35,9 +35,9 @@ export type FlowDraft = {
   draftStage: DraftStage;
   scopes: ReadonlyArray<string>;
   snippet: "mcp" | "cli";
-  learned: ReadonlyArray<ShortcutId>;
+  learned: ReadonlyArray<OnboardingShortcutId>;
   /** The shortcut tried last, for the Keyboard preview. */
-  lastShortcut: ShortcutId | null;
+  lastShortcut: OnboardingShortcutId | null;
 };
 
 /** The workspace once it exists on the server. */

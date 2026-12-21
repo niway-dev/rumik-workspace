@@ -210,6 +210,12 @@
   justify-content: space-between;
 }
 
+.pickerActions {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
 .role {
   color: var(--muted-foreground);
   font-size: 0.75rem;
@@ -252,4 +258,23 @@
 .identityEmail strong {
   color: var(--foreground);
   font-weight: 500;
+}
+
+.onboardingNotice {
+  position: fixed;
+  left: 50%;
+  bottom: 16px;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: min(32rem, calc(100vw - 32px));
+  padding: 10px 14px;
+  border: 1px solid color-mix(in oklab, var(--destructive, #b3261e) 35%, transparent);
+  border-radius: 8px;
+  background: var(--popover);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+  color: var(--popover-foreground);
+  font-size: 12.5px;
+  transform: translateX(-50%);
 }
