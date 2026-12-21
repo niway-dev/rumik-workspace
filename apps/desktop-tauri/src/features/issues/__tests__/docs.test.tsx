@@ -258,18 +258,19 @@ describe("Docs on the desktop (AC9, AC10)", () => {
     prompt.mockRestore();
   });
 
-  it("creates a doc from the New menu, which the docs screen answers, and C creates none", async () => {
+  it("creates a doc from the New menu, which the docs screen answers, and C creates no doc", async () => {
     const user = userEvent.setup();
     const mutation = vi.fn(async () => ({}));
     await renderShell({ store: await seedDocs(), live, mutation });
     await user.click(await railButton("docs"));
 
-    // Creating is the rail's New menu; the docs header has no New doc button of its own.
+    // Creating a doc is the rail's New menu; the docs header has no New doc button of its own.
     await panelOf("docs");
     await chooseNew(user, "doc");
     await waitFor(() => expect(mutation).toHaveBeenCalledTimes(1));
     await chooseNew(user, "doc");
     await waitFor(() => expect(mutation).toHaveBeenCalledTimes(2));
+    // `C` is create-issue now, never a second doc.
     await user.keyboard("c");
     expect(mutation).toHaveBeenCalledTimes(2);
     for (const [ref, args] of mutation.mock.calls as unknown as [

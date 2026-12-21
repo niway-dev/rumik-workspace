@@ -17,6 +17,7 @@ describe("the shortcut table", () => {
   it("holds every shortcut the apps handle today", () => {
     expect(ids).toEqual([
       "command-menu",
+      "create-issue",
       "new-menu",
       "search-issues",
       "go-home",
@@ -72,8 +73,11 @@ describe("the shortcut table", () => {
     }
   });
 
-  it("binds the New menu to C on the web and to Cmd/Ctrl+N on the desktop, and not C on the desktop", () => {
-    expect(shortcutKeys("new-menu", "web", "mac")).toEqual(["C"]);
+  it("binds Create issue to C on both apps and the New menu to N on the web and Cmd/Ctrl+N on the desktop", () => {
+    expect(shortcutKeys("create-issue", "web", "mac")).toEqual(["C"]);
+    expect(shortcutKeys("create-issue", "desktop", "mac")).toEqual(["C"]);
+    expect(shortcutKeys("create-issue", "desktop", "other")).toEqual(["C"]);
+    expect(shortcutKeys("new-menu", "web", "mac")).toEqual(["N"]);
     expect(shortcutKeys("new-menu", "desktop", "mac")).toEqual(["⌘", "N"]);
     expect(shortcutKeys("new-menu", "desktop", "other")).toEqual(["Ctrl", "N"]);
   });
@@ -222,7 +226,8 @@ describe("the command menu's list", () => {
   it("is the web list: what it showed before the registry, plus the area chords", () => {
     expect(menuShortcuts("web", "mac")).toEqual([
       { label: "Command menu", keys: ["⌘", "K"] },
-      { label: "New (Issue, Doc, Note)", keys: ["C"] },
+      { label: "Create issue", keys: ["C"] },
+      { label: "New (Issue, Doc, Note)", keys: ["N"] },
       { label: "Search issues (on a team's issues)", keys: ["/"] },
       { label: "Go to Home", keys: ["G", "H"] },
       { label: "Go to Issues", keys: ["G", "I"] },
@@ -248,6 +253,7 @@ describe("the command menu's list", () => {
     ] as const) {
       expect(menuShortcuts("desktop", os)).toEqual([
         { label: "Command menu", keys: [mod, "K"] },
+        { label: "Create issue", keys: ["C"] },
         { label: "New (Issue, Doc, Note, Record a meeting)", keys: [mod, "N"] },
         { label: "Go to Home", keys: ["G", "H"] },
         { label: "Go to Issues", keys: ["G", "I"] },
@@ -275,7 +281,8 @@ describe("the command menu's list", () => {
 });
 
 describe("the onboarding keyboard lesson", () => {
-  it("words the three real shortcuts from the table", () => {
+  it("words the real shortcuts from the table", () => {
+    expect(lessonLabel("create-issue")).toBe("Create a new issue");
     expect(lessonLabel("new-menu")).toBe("Open the New menu");
     expect(lessonLabel("command-menu")).toBe("Open the command menu");
     expect(lessonLabel("search-issues")).toBe("Search everything, locally");

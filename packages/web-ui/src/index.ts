@@ -182,6 +182,7 @@ export type {
 export {
   CommandRegistryProvider,
   createCommandRegistry,
+  isCreateIssueKey,
   isNewMenuKey,
   PENDING_MS,
   useCommandHandler,

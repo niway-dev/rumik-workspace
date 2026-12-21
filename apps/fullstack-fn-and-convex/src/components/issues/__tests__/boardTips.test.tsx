@@ -53,6 +53,7 @@ describe("board tips", () => {
     const { engine } = renderInSync(<TeamIssues {...screenProps} />, store);
 
     const first = await screen.findByRole("group", { name: "Tip 1 of 2" });
+    expect(first.textContent).toContain("Press C to create an issue.");
     expect(first.textContent).toContain(`${team.key}-1`);
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
 

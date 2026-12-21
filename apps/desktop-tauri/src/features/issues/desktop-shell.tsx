@@ -24,6 +24,7 @@ import {
   buildAreaPanel,
   menuShortcuts,
   PENDING_MS,
+  resolveNewIssueTarget,
   useCommandRegistry,
   type AreaResolver,
   type MenuShortcut,
@@ -297,6 +298,22 @@ function DesktopShellBody() {
   const toggleCommandMenu = useCallback(() => setMenuOpen((open) => !open), []);
   const [newMenuOpen, setNewMenuOpen] = useState(false);
   const openNewMenu = useCallback(() => setNewMenuOpen(true), []);
+  // `C` creates an issue in the team on screen or the member's only warm team; with several
+  // teams and none on screen (or no team) the rail's New menu is the team picker.
+  const createIssue = useCallback(() => {
+    const target = resolveNewIssueTarget(
+      warmTeams.map((team) => ({
+        id: team.id,
+        label: String(team.data.name ?? team.data.key ?? team.id),
+      })),
+      contextTeamId,
+    );
+    if (target.kind === "team") {
+      openNewIssue(target.teamId);
+      return;
+    }
+    setNewMenuOpen(true);
+  }, [contextTeamId, openNewIssue, warmTeams]);
   useDesktopShortcuts({ openNewMenu, toggleCommandMenu });
 
   const docsPlace = (teamId?: string): DesktopLocation => ({
@@ -439,6 +456,7 @@ function DesktopShellBody() {
     if (place !== null) dispatch({ type: "go", location: place, id: createTabId() });
   };
   useDesktopAreaChords({
+    "create-issue": createIssue,
     "go-home": () => goToArea("home"),
     "go-issues": () => goToArea("issues"),
     "go-docs": () => goToArea("docs"),
