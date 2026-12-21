@@ -6,8 +6,7 @@ import {
   matchesKeyBinding,
   type ShortcutDefinition,
 } from "./index";
-import { SHORTCUTS } from "./registry";
-import { APPS, OSES } from "./conflicts";
+import { APPS, OSES, SHORTCUTS } from "./registry";
 
 type Init = Partial<{
   key: string;
@@ -40,10 +39,38 @@ afterEach(() => {
 
 // Layer 2 adds the G chords to the shared table; the matcher is proven here on its own table.
 const CHORDS: ShortcutDefinition[] = [
-  { id: "go-home", label: "Home", rows: [{ binding: { type: "sequence", keys: ["g", "h"] } }] },
-  { id: "go-issues", label: "Issues", rows: [{ binding: { type: "sequence", keys: ["g", "i"] } }] },
-  { id: "palette", label: "Palette", rows: [{ binding: { type: "key", key: "k", mod: true } }] },
-  { id: "create", label: "Create", rows: [{ binding: { type: "key", key: "c" } }] },
+  {
+    id: "go-home",
+    scope: "navigation",
+    label: "Home",
+    description: "Home",
+    i18nKey: "shortcuts.inApp.goHome",
+    rows: [{ binding: { type: "sequence", keys: ["g", "h"] } }],
+  },
+  {
+    id: "go-issues",
+    scope: "navigation",
+    label: "Issues",
+    description: "Issues",
+    i18nKey: "shortcuts.inApp.goIssues",
+    rows: [{ binding: { type: "sequence", keys: ["g", "i"] } }],
+  },
+  {
+    id: "palette",
+    scope: "global",
+    label: "Palette",
+    description: "Palette",
+    i18nKey: "shortcuts.inApp.palette",
+    rows: [{ binding: { type: "key", key: "k", mod: true } }],
+  },
+  {
+    id: "create",
+    scope: "issues",
+    label: "Create",
+    description: "Create",
+    i18nKey: "shortcuts.inApp.create",
+    rows: [{ binding: { type: "key", key: "c" } }],
+  },
 ];
 
 function chordMatcher(extra: { blocked?: () => boolean; now?: () => number } = {}) {
@@ -113,7 +140,14 @@ describe("a key press is exactly its binding", () => {
   });
 
   it("takes the period key on any layout for Cmd+Shift+.", () => {
-    const binding = { type: "key", key: ".", mod: true, shift: true } as const;
+    const binding = {
+      type: "key",
+      key: ".",
+      mod: true,
+      shift: true,
+      codes: ["Period"],
+      aliases: [">"],
+    } as const;
     expect(
       matchesKeyBinding(
         binding,
@@ -290,8 +324,22 @@ describe("chords", () => {
 
   it("rejects a table that binds a chord twice", () => {
     const twice: ShortcutDefinition[] = [
-      { id: "a", label: "a", rows: [{ binding: { type: "sequence", keys: ["g", "i"] } }] },
-      { id: "b", label: "b", rows: [{ binding: { type: "sequence", keys: ["g", "i"] } }] },
+      {
+        id: "a",
+        scope: "navigation",
+        label: "a",
+        description: "a",
+        i18nKey: "shortcuts.inApp.a",
+        rows: [{ binding: { type: "sequence", keys: ["g", "i"] } }],
+      },
+      {
+        id: "b",
+        scope: "navigation",
+        label: "b",
+        description: "b",
+        i18nKey: "shortcuts.inApp.b",
+        rows: [{ binding: { type: "sequence", keys: ["g", "i"] } }],
+      },
     ];
     expect(() => createShortcutMatcher({ app: "web", os: "mac", table: twice })).toThrow();
   });

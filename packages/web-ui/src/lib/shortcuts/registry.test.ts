@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { findShortcutConflicts, assertNoConflicts } from "./conflicts";
 import {
   SHORTCUTS,
+  assertNoConflicts,
   bindingKeys,
+  findShortcutConflicts,
   lessonLabel,
   menuShortcuts,
   osOfPlatform,
@@ -17,9 +18,12 @@ describe("the shortcut table", () => {
   it("holds every shortcut the apps handle today", () => {
     expect(ids).toEqual([
       "command-menu",
+      "create-issue",
       "new-menu",
+      "new-note",
       "search-issues",
       "go-home",
+      "go-inbox",
       "go-issues",
       "go-docs",
       "go-notes",
@@ -72,10 +76,20 @@ describe("the shortcut table", () => {
     }
   });
 
-  it("binds the New menu to C on the web and to Cmd/Ctrl+N on the desktop, and not C on the desktop", () => {
-    expect(shortcutKeys("new-menu", "web", "mac")).toEqual(["C"]);
+  it("binds Create issue to C on both apps and the New menu to N on the web and Cmd/Ctrl+N on the desktop", () => {
+    expect(shortcutKeys("create-issue", "web", "mac")).toEqual(["C"]);
+    expect(shortcutKeys("create-issue", "desktop", "mac")).toEqual(["C"]);
+    expect(shortcutKeys("create-issue", "desktop", "other")).toEqual(["C"]);
+    expect(shortcutKeys("new-menu", "web", "mac")).toEqual(["N"]);
     expect(shortcutKeys("new-menu", "desktop", "mac")).toEqual(["⌘", "N"]);
     expect(shortcutKeys("new-menu", "desktop", "other")).toEqual(["Ctrl", "N"]);
+  });
+
+  it("binds new-note to Cmd/Ctrl+Shift+N on the desktop only", () => {
+    expect(shortcutKeys("new-note", "desktop", "mac")).toEqual(["⌘", "⇧", "N"]);
+    expect(shortcutKeys("new-note", "desktop", "other")).toEqual(["Ctrl", "⇧", "N"]);
+    expect(shortcutKeys("new-note", "web", "mac")).toBeNull();
+    expect(shortcutKeys("new-note", "web", "other")).toBeNull();
   });
 
   it("keeps the tab chords on the desktop only", () => {
@@ -89,7 +103,10 @@ describe("the shortcut table", () => {
 describe("conflicts", () => {
   const entry = (id: string, key: string, extra: object = {}): ShortcutDefinition => ({
     id,
+    scope: "global",
     label: id,
+    description: id,
+    i18nKey: `shortcuts.inApp.${id}`,
     rows: [{ binding: { type: "key", key, ...extra } }],
   });
 
@@ -111,10 +128,10 @@ describe("conflicts", () => {
 
   it("allows the same key on different apps or operating systems", () => {
     const table: ShortcutDefinition[] = [
-      { id: "a", label: "a", rows: [{ apps: ["web"], binding: { type: "key", key: "x" } }] },
-      { id: "b", label: "b", rows: [{ apps: ["desktop"], binding: { type: "key", key: "x" } }] },
-      { id: "c", label: "c", rows: [{ os: "mac", binding: { type: "key", key: "y" } }] },
-      { id: "d", label: "d", rows: [{ os: "other", binding: { type: "key", key: "y" } }] },
+      { ...entry("a", "x"), rows: [{ apps: ["web"], binding: { type: "key", key: "x" } }] },
+      { ...entry("b", "x"), rows: [{ apps: ["desktop"], binding: { type: "key", key: "x" } }] },
+      { ...entry("c", "y"), rows: [{ os: "mac", binding: { type: "key", key: "y" } }] },
+      { ...entry("d", "y"), rows: [{ os: "other", binding: { type: "key", key: "y" } }] },
     ];
     expect(findShortcutConflicts(table)).toEqual([]);
   });
@@ -127,7 +144,10 @@ describe("conflicts", () => {
   it("finds two chords with the same keys, and a repeated id", () => {
     const chord = (id: string): ShortcutDefinition => ({
       id,
+      scope: "navigation",
       label: id,
+      description: id,
+      i18nKey: `shortcuts.inApp.${id}`,
       rows: [{ binding: { type: "sequence", keys: ["g", "i"] } }],
     });
     expect(() => assertNoConflicts([chord("a"), chord("b")])).toThrow();
@@ -157,7 +177,10 @@ describe("conflicts", () => {
   it("finds a bare key that is also the first key of a chord", () => {
     const table: ShortcutDefinition[] = [
       entry("bare-g", "g"),
-      { id: "go", label: "go", rows: [{ binding: { type: "sequence", keys: ["g", "i"] } }] },
+      {
+        ...entry("go", "g"),
+        rows: [{ binding: { type: "sequence", keys: ["g", "i"] } }],
+      },
     ];
     expect(findShortcutConflicts(table)).toContainEqual({
       app: "web",
@@ -170,15 +193,13 @@ describe("conflicts", () => {
 
   it("lets a chord start on a key another app or a modifier chord uses", () => {
     const table: ShortcutDefinition[] = [
-      { id: "mod-g", label: "g", rows: [{ binding: { type: "key", key: "g", mod: true } }] },
+      entry("mod-g", "g", { mod: true }),
       {
-        id: "desk-g",
-        label: "g",
+        ...entry("desk-g", "g"),
         rows: [{ apps: ["desktop"], binding: { type: "key", key: "g" } }],
       },
       {
-        id: "go",
-        label: "go",
+        ...entry("go", "g"),
         rows: [{ apps: ["web"], binding: { type: "sequence", keys: ["g", "i"] } }],
       },
     ];
@@ -222,9 +243,11 @@ describe("the command menu's list", () => {
   it("is the web list: what it showed before the registry, plus the area chords", () => {
     expect(menuShortcuts("web", "mac")).toEqual([
       { label: "Command menu", keys: ["⌘", "K"] },
-      { label: "New (Issue, Doc, Note)", keys: ["C"] },
+      { label: "Create issue", keys: ["C"] },
+      { label: "New (Issue, Doc, Note)", keys: ["N"] },
       { label: "Search issues (on a team's issues)", keys: ["/"] },
       { label: "Go to Home", keys: ["G", "H"] },
+      { label: "Go to Inbox", keys: ["G", "B"] },
       { label: "Go to Issues", keys: ["G", "I"] },
       { label: "Go to Docs", keys: ["G", "D"] },
       { label: "Go to Notes", keys: ["G", "N"] },
@@ -248,8 +271,11 @@ describe("the command menu's list", () => {
     ] as const) {
       expect(menuShortcuts("desktop", os)).toEqual([
         { label: "Command menu", keys: [mod, "K"] },
+        { label: "Create issue", keys: ["C"] },
         { label: "New (Issue, Doc, Note, Record a meeting)", keys: [mod, "N"] },
+        { label: "New note", keys: [mod, "⇧", "N"] },
         { label: "Go to Home", keys: ["G", "H"] },
+        { label: "Go to Inbox", keys: ["G", "B"] },
         { label: "Go to Issues", keys: ["G", "I"] },
         { label: "Go to Docs", keys: ["G", "D"] },
         { label: "Go to Notes", keys: ["G", "N"] },
@@ -275,7 +301,8 @@ describe("the command menu's list", () => {
 });
 
 describe("the onboarding keyboard lesson", () => {
-  it("words the three real shortcuts from the table", () => {
+  it("words the real shortcuts from the table", () => {
+    expect(lessonLabel("create-issue")).toBe("Create a new issue");
     expect(lessonLabel("new-menu")).toBe("Open the New menu");
     expect(lessonLabel("command-menu")).toBe("Open the command menu");
     expect(lessonLabel("search-issues")).toBe("Search everything, locally");

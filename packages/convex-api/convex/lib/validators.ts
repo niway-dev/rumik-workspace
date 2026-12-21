@@ -67,6 +67,14 @@ export const docStatusValidator = v.union(
   v.literal("deprecated"),
 );
 export const docGrantRoleValidator = v.union(v.literal("view"), v.literal("edit"));
+export const notificationKindValidator = v.union(
+  v.literal("assigned"),
+  v.literal("mentioned"),
+  v.literal("commented"),
+  v.literal("status_changed"),
+  v.literal("agent_lease"),
+);
+export const notificationBucketValidator = v.union(v.literal("waiting"), v.literal("subscribed"));
 /** The roots a body, a comment or a changeset op can hang off. */
 export const rootKindValidator = v.union(v.literal("issue"), v.literal("doc"));
 export const agentStatusValidator = v.union(v.literal("active"), v.literal("archived"));

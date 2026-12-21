@@ -289,6 +289,25 @@ describe("the notes location", () => {
   });
 });
 
+describe("the no-team Issues location", () => {
+  const empty: DesktopLocation = { kind: "issues-empty" };
+
+  it("is one place apart from every other kind", () => {
+    expect(dedupKey(empty)).toBe("issues-empty");
+    expect(rootKey(empty)).toBe("issues-empty");
+    expect(sameLocation(empty, { kind: "issues-empty" })).toBe(true);
+    expect(sameLocation(empty, { kind: "home" })).toBe(false);
+    expect(sameLocation({ kind: "home" }, empty)).toBe(false);
+    expect(sameLocation(empty, team("t1"))).toBe(false);
+    expect(sameLocation(team("t1"), empty)).toBe(false);
+  });
+
+  it("round-trips through parseLocation and drops unknown fields", () => {
+    expect(parseLocation({ kind: "issues-empty" })).toEqual(empty);
+    expect(parseLocation({ kind: "issues-empty", teamId: "t1", extra: 1 })).toEqual(empty);
+  });
+});
+
 describe("the calendar location", () => {
   const calendar: DesktopLocation = { kind: "calendar" };
 
@@ -329,5 +348,23 @@ describe("Home's filter", () => {
       filter: "created",
     });
     expect(parseLocation({ kind: "home", filter: "bogus" })).toEqual({ kind: "home" });
+  });
+});
+
+describe("the inbox location", () => {
+  const inbox: DesktopLocation = { kind: "inbox" };
+
+  it("is one place per window and apart from every other kind", () => {
+    expect(dedupKey(inbox)).toBe("inbox");
+    expect(rootKey(inbox)).toBe("inbox");
+    expect(sameLocation(inbox, { kind: "inbox" })).toBe(true);
+    expect(sameLocation(inbox, { kind: "home" })).toBe(false);
+    expect(sameLocation({ kind: "home" }, inbox)).toBe(false);
+    expect(sameLocation(inbox, team("t1"))).toBe(false);
+  });
+
+  it("round-trips through parseLocation and drops unknown fields", () => {
+    expect(parseLocation({ kind: "inbox", extra: 1 })).toEqual(inbox);
+    expect(parseLocation({ kind: "inbox", filter: "assigned" })).toEqual(inbox);
   });
 });

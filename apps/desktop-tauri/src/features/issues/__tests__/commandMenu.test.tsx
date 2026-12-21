@@ -1,7 +1,15 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it } from "vitest";
-import { chooseNew, headerNewIssueButton, panelOf, railButton, renderShell } from "./harness";
+import {
+  ROWS,
+  chooseNew,
+  headerNewIssueButton,
+  panelOf,
+  railButton,
+  renderShell,
+  seedStore,
+} from "./harness";
 
 // jsdom reports no platform, so the shortcuts read as the non-macOS (Ctrl) ones.
 // The tab state persists: a test that moves the tab must not leak it into the next.
@@ -18,7 +26,9 @@ describe("the command menu and the new issue shortcuts (desktop)", () => {
     expect(menu).toHaveAttribute("data-command-menu");
     expect(screen.getByText("Create new issue")).toBeVisible();
     expect(screen.getByText("Create new doc")).toBeVisible();
+    expect(screen.getByText("Create new note")).toBeVisible();
     expect(screen.getByText("Search documents")).toBeVisible();
+    expect(screen.getByText("New note")).toBeVisible();
 
     await user.keyboard("{Control>}k{/Control}");
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
@@ -45,7 +55,7 @@ describe("the command menu and the new issue shortcuts (desktop)", () => {
     expect(await screen.findByRole("dialog", { name: /New issue/ })).toBeVisible();
   });
 
-  it("creates the issue from New on a screen that is not a team's issues, and C creates nothing", async () => {
+  it("asks which team on C when several are off screen, then opens that team's composer", async () => {
     const user = userEvent.setup();
     await renderShell();
     await screen.findByRole("button", { name: "Fix login redirect" });
@@ -55,13 +65,9 @@ describe("the command menu and the new issue shortcuts (desktop)", () => {
       expect(screen.queryByRole("button", { name: "Fix login redirect" })).not.toBeInTheDocument(),
     );
 
-    // `C` no longer creates anywhere on the desktop: it is not a shortcut at all.
+    // Two teams and none on screen: C opens the rail's New menu team picker, never guessing a team.
     await user.keyboard("c");
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(screen.queryByTestId("new-issue")).not.toBeInTheDocument();
-
-    // Two teams and none on screen: the Issue entry asks which team, then opens that team's composer.
-    await user.click(screen.getByTestId("rail-new"));
+    expect(screen.queryByRole("dialog", { name: /New issue/ })).not.toBeInTheDocument();
     const issue = await screen.findByTestId("new-issue");
     issue.focus();
     await user.keyboard("{ArrowRight}");
@@ -69,6 +75,21 @@ describe("the command menu and the new issue shortcuts (desktop)", () => {
     expect(screen.getByTestId("new-issue-team-t2")).toBeVisible();
     await user.keyboard("{Enter}");
     expect(await screen.findByRole("dialog", { name: /New issue/ })).toBeVisible();
+  });
+
+  it("opens the composer directly with C off a team screen when the member has one team", async () => {
+    const user = userEvent.setup();
+    const store = await seedStore({
+      rows: ROWS.filter((entry) => !(entry.table === "teams" && entry.id === "t2")),
+      scopes: ["ws", "team:t1", "team:t2", "user:m1"],
+      cursors: ["ws", "team:t1", "team:t2", "user:m1"],
+    });
+    await renderShell({ landing: "home", store });
+    await screen.findByText(/None of your issues is in a running sprint/);
+
+    await user.keyboard("c");
+    const dialog = await screen.findByRole("dialog", { name: /New issue/ });
+    expect(within(dialog).getByText("ENG")).toBeVisible();
   });
 
   it("creates in the team of a team screen that is not its issues, without asking which team", async () => {

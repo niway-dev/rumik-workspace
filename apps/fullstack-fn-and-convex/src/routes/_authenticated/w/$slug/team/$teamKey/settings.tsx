@@ -24,6 +24,7 @@ import { TeamGitHubSection } from "@/components/github/team-github-section";
 import { LabelsSection } from "@/components/team-settings/labels-section";
 import { ProjectsSection } from "@/components/team-settings/projects-section";
 import { StatusesSection } from "@/components/team-settings/statuses-section";
+import { TeamTimezone } from "@/components/team-settings/team-timezone";
 import { useTeamByKey, useWorkspaceBySlug } from "@/hooks/use-workspace";
 import { errorMessage } from "@/lib/convex-errors";
 
@@ -80,7 +81,7 @@ function TeamLoader(props: {
 type TeamSettingsProps = {
   slug: string;
   workspaceId: string;
-  team: { teamId: string; name: string; key: string };
+  team: { teamId: string; name: string; key: string; timezone?: string | null };
   canManage: boolean;
   canRead: boolean;
   isMember: boolean;
@@ -111,6 +112,15 @@ function TeamSettings({
   const removeMember = useMutation(api.teams.removeTeamMember);
   const addMember = useMutation(api.teams.addTeamMember);
   const decide = useMutation(api.joinRequests.decideJoinRequest);
+  const workspaceDetails = useQuery(convexQuery(api.workspaces.getWorkspace, { workspaceId }));
+  const workspaceRows = useReplicaRows("workspaces");
+  const storedWorkspaceZone = workspaceRows?.[0]?.data.timezone;
+  const workspaceTimezone =
+    typeof workspaceDetails.data?.timezone === "string" && workspaceDetails.data.timezone !== ""
+      ? workspaceDetails.data.timezone
+      : typeof storedWorkspaceZone === "string" && storedWorkspaceZone !== ""
+        ? storedWorkspaceZone
+        : "UTC";
 
   const [candidate, setCandidate] = useState("");
 
@@ -135,6 +145,12 @@ function TeamSettings({
           <Section title="Team">
             <NameAndKey slug={slug} workspaceId={workspaceId} team={team} />
             <TeamDescription workspaceId={workspaceId} teamId={team.teamId} />
+            <TeamTimezone
+              workspaceId={workspaceId}
+              teamId={team.teamId}
+              timezone={team.timezone ?? null}
+              workspaceTimezone={workspaceTimezone}
+            />
           </Section>
         ) : null}
 

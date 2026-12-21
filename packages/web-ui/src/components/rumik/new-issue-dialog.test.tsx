@@ -163,6 +163,20 @@ describe("NewIssueDialog keyboard", () => {
     expect(onSubmit).toHaveBeenCalledTimes(1);
   });
 
+  it("accepts Shift on Cmd+Enter, as before", async () => {
+    const { user, onSubmit } = setup();
+    await user.type(screen.getByLabelText("Title"), "First");
+    await user.keyboard("{Meta>}{Shift>}{Enter}{/Shift}{/Meta}");
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it("accepts Alt on Ctrl+Enter, as before", async () => {
+    const { user, onSubmit } = setup();
+    await user.type(screen.getByLabelText("Title"), "First");
+    await user.keyboard("{Control>}{Alt>}{Enter}{/Alt}{/Control}");
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
   it("submits with Ctrl+Enter from a picker's search field", async () => {
     const { user, onSubmit } = setup();
     await user.type(screen.getByLabelText("Title"), "First");

@@ -33,8 +33,13 @@ const team = (peekIssueId: string | null, teamId = "t1"): DesktopLocation => ({
 });
 
 describe("tabTitle", () => {
-  it("names Settings", () => {
+  it("names Settings and Inbox", () => {
     expect(tabTitle({ kind: "settings" }, rows)).toBe("Settings");
+    expect(tabTitle({ kind: "inbox" }, rows)).toBe("Inbox");
+  });
+
+  it("names the no-team Issues place", () => {
+    expect(tabTitle({ kind: "issues-empty" }, rows)).toBe("Issues");
   });
 
   it("is the team name, plus the issue key while a peek is open", () => {

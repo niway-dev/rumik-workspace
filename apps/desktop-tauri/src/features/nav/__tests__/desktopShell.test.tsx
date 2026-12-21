@@ -3,11 +3,23 @@ import userEvent from "@testing-library/user-event";
 import { ConvexError } from "convex/values";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { areasForApp } from "@rumik/web-ui";
-import { PROFILE, panelOf, railButton, renderShell } from "@/features/issues/__tests__/harness";
+import {
+  PROFILE,
+  ROWS,
+  WORKSPACE_ID,
+  panelOf,
+  railButton,
+  renderShell,
+  row,
+  seedStore,
+} from "@/features/issues/__tests__/harness";
 import type { DesktopLocation } from "@/features/tabs/desktop-location";
 import { MAX_TABS } from "@/features/tabs/tabs-reducer";
 import { openTabsProfile } from "@/features/tabs/tabs-storage";
 
+const external = vi.hoisted(() => ({ open: vi.fn() }));
+
+vi.mock("@/lib/open-external-url", () => ({ openExternalUrl: external.open }));
 vi.mock("@/features/settings/settings-page", () => ({
   SettingsPage: () => <p>settings page</p>,
 }));
@@ -23,10 +35,11 @@ beforeAll(() => {
 beforeEach(() => {
   localStorage.clear();
   openTabsProfile(PROFILE);
+  external.open.mockReset();
 });
 
 type Shell = Awaited<ReturnType<typeof renderShell>>;
-type Area = "home" | "issues" | "docs" | "notes" | "calendar" | "settings";
+type Area = "home" | "inbox" | "issues" | "docs" | "notes" | "calendar" | "settings";
 
 const issues = (teamId = "t1", peekIssueId: string | null = null): DesktopLocation => ({
   kind: "team-issues",
@@ -45,7 +58,7 @@ const activeLocation = (shell: Shell) => shell.tabs().active!.location;
 const tabCount = (shell: Shell) => shell.tabs().state!.tabs.length;
 /** The area the rail marks, read from the DOM, as a member sees it. */
 const markedArea = () =>
-  (["home", "issues", "docs", "notes", "calendar", "settings"] as const).filter(
+  (["home", "inbox", "issues", "docs", "notes", "calendar", "settings"] as const).filter(
     (area) => screen.getByTestId(`rail-${area}`).getAttribute("aria-current") === "page",
   );
 const open = async (options: Parameters<typeof renderShell>[0] = {}) => {
@@ -70,6 +83,7 @@ describe("the rail and panel sit inside the window chrome (AC6)", () => {
 
   it.each<[string, DesktopLocation, Area]>([
     ["Home", { kind: "home" }, "home"],
+    ["Inbox", { kind: "inbox" }, "inbox"],
     ["Today", { kind: "my-day", view: "today" }, "home"],
     ["a team's issues", issues("t2"), "issues"],
     ["a team's sprints", { kind: "sprints", teamId: "t1" }, "issues"],
@@ -280,6 +294,8 @@ describe("the G area chords", () => {
 
     await waitFor(() => expect(markedArea()).toEqual([area]));
     expect(tabCount(shell)).toBe(1);
+    // A chord such as `G C` must not also fire the bare `C` create-issue key.
+    expect(screen.queryByRole("dialog", { name: /New issue/ })).not.toBeInTheDocument();
   });
 
   it("goes to Issues with G I: the team on screen, else the first team", async () => {
@@ -332,6 +348,75 @@ describe("the G area chords", () => {
   });
 });
 
+describe("the Inbox area", () => {
+  it("opens the Inbox with G B, shows the unread badge and draws the Inbox panel", async () => {
+    const user = userEvent.setup();
+    const store = await seedStore({
+      scopes: ["ws", "team:t1", "team:t2", "user:m1"],
+      rows: [
+        ...ROWS,
+        row("notifications", "n1", "user:m1", {
+          workspaceId: WORKSPACE_ID,
+          recipientMemberId: "m1",
+          actorMemberId: "m2",
+          kind: "assigned",
+          bucket: "waiting",
+          issueId: "i1",
+          teamId: "t1",
+          issueKey: "RUM-7",
+          issueTitle: "Fix login redirect",
+          createdAt: 100,
+          updatedAt: 100,
+        }),
+      ],
+    });
+    const shell = await open({ store });
+    expect(await screen.findByTestId("rail-inbox-badge")).toHaveTextContent("1");
+    expect(screen.getByTestId("rail-inbox")).toHaveAttribute("title", "Inbox (1 unread)");
+    expect(screen.getByTestId("rail-inbox")).toHaveAttribute("aria-label", "Inbox (1 unread)");
+
+    await user.keyboard("gb");
+    await waitFor(() => expect(activeLocation(shell)).toEqual({ kind: "inbox" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Inbox" })).toBeInTheDocument();
+    expect((await panelOf("inbox")).getAttribute("data-area")).toBe("inbox");
+    expect(markedArea()).toEqual(["inbox"]);
+  });
+
+  it("opens the issue in its team's peek from an Inbox row", async () => {
+    const user = userEvent.setup();
+    const store = await seedStore({
+      scopes: ["ws", "team:t1", "team:t2", "user:m1"],
+      rows: [
+        ...ROWS,
+        row("notifications", "n1", "user:m1", {
+          workspaceId: WORKSPACE_ID,
+          recipientMemberId: "m1",
+          actorMemberId: "m2",
+          kind: "assigned",
+          bucket: "waiting",
+          issueId: "i1",
+          teamId: "t1",
+          issueKey: "RUM-7",
+          issueTitle: "Fix login redirect",
+          createdAt: 100,
+          updatedAt: 100,
+        }),
+      ],
+    });
+    const shell = await renderShell({ chrome: true, store, landing: "home" });
+    await screen.findByRole("main");
+    await user.click(await railButton("inbox"));
+    fireEvent.click(await screen.findByRole("button", { name: "Open Fix login redirect" }));
+    await waitFor(() =>
+      expect(activeLocation(shell)).toMatchObject({
+        kind: "team-issues",
+        teamId: "t1",
+        peekIssueId: "i1",
+      }),
+    );
+  });
+});
+
 describe("the Notes area (AC9)", () => {
   it("draws the Notes list in the panel, not as a column of its own", async () => {
     const shell = await open();
@@ -357,5 +442,127 @@ describe("the Notes area (AC9)", () => {
     const panel = await panelOf("docs");
     expect(await within(panel).findByRole("navigation", { name: "Docs explorer" })).toBeVisible();
     expect(screen.getAllByRole("navigation", { name: "Docs explorer" })).toHaveLength(1);
+  });
+});
+
+describe("the desktop rail account control (AC2)", () => {
+  it("mounts the avatar AccountMenu in the rail foot and keeps the panel footer free of a duplicate", async () => {
+    const user = userEvent.setup();
+    await open();
+
+    const rail = screen.getByRole("navigation", { name: "Areas" });
+    const account = within(rail).getByRole("button", { name: "Account" });
+    expect(account).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Account" })).toHaveLength(1);
+    const panel = await panelOf("issues");
+    expect(within(panel).queryByRole("button", { name: "Account" })).toBeNull();
+    expect(await within(panel).findByRole("status")).toHaveTextContent("Synced");
+
+    await user.click(screen.getByRole("button", { name: "Workspace menu" }));
+    expect(await screen.findByRole("menu")).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Sign out" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "Preferences" })).toBeNull();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+
+    await user.click(account);
+    expect(await screen.findByRole("menuitem", { name: "Sign out" })).toBeInTheDocument();
+    expect(await screen.findByRole("menuitem", { name: "Preferences" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("menuitem", { name: "Sign out and remove local data" }),
+    ).toBeInTheDocument();
+  });
+});
+
+describe("the no-team Issues destination (AC3)", () => {
+  const noTeamStore = async () =>
+    await seedStore({
+      scopes: ["ws"],
+      cursors: ["ws"],
+      rows: [
+        row("workspaces", WORKSPACE_ID, "ws", {
+          name: "Acme",
+          slug: "acme",
+          issuePrefix: "RUM",
+        }),
+      ],
+    });
+
+  async function openNoTeam() {
+    const store = await noTeamStore();
+    const shell = await renderShell({ landing: "home", store });
+    await screen.findByText("Acme");
+    await waitFor(() => expect(shell.tabs().active).not.toBeNull());
+    return shell;
+  }
+
+  it("makes the rail Issues button open the empty state with Workspace/Teams and Agents actions", async () => {
+    const user = userEvent.setup();
+    const shell = await openNoTeam();
+
+    await user.click(await railButton("issues"));
+
+    await waitFor(() => expect(activeLocation(shell)).toEqual({ kind: "issues-empty" }));
+    expect(await screen.findByRole("heading", { name: "No teams yet" })).toBeInTheDocument();
+    await waitFor(() => expect(markedArea()).toEqual(["issues"]));
+    const panel = await panelOf("issues");
+    expect(within(panel).getByRole("button", { name: /Agents/ })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Open Agents" }));
+    expect(external.open).toHaveBeenCalledWith("http://localhost:3004/w/acme/settings/agents");
+    await user.click(screen.getByRole("button", { name: "Copy Agents link" }));
+    expect(await navigator.clipboard.readText()).toBe(
+      "http://localhost:3004/w/acme/settings/agents",
+    );
+    expect(screen.getByRole("button", { name: "Copied" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Open Workspace & Teams" }));
+    await waitFor(() => expect(activeLocation(shell)).toEqual({ kind: "workspace" }));
+  });
+
+  it("makes the G I chord open the empty state instead of doing nothing", async () => {
+    const user = userEvent.setup();
+    const shell = await openNoTeam();
+
+    await user.keyboard("gi");
+
+    await waitFor(() => expect(activeLocation(shell)).toEqual({ kind: "issues-empty" }));
+    expect(await screen.findByRole("heading", { name: "No teams yet" })).toBeInTheDocument();
+  });
+
+  it("moves a pinned issues-empty tab in place, so it can be selected again", async () => {
+    const shell = await renderShell({ landing: { teamId: "t1" } });
+    await screen.findByRole("heading", { name: "Engineering" });
+    await send(shell, {
+      type: "new-tab",
+      location: { kind: "issues-empty" },
+      id: "empty",
+      activate: false,
+    });
+    await send(shell, { type: "pin", tabId: "empty" });
+    await send(shell, { type: "activate", tabId: "empty" });
+
+    await waitFor(() =>
+      expect(activeLocation(shell)).toMatchObject({ kind: "team-issues", teamId: "t1" }),
+    );
+    expect(shell.tabs().state!.activeTabId).toBe("empty");
+    expect(tabCount(shell)).toBe(2);
+  });
+
+  it("moves a restored issues-empty tab to the first team once teams exist", async () => {
+    const shell = await renderShell({
+      landing: { location: { kind: "issues-empty" } },
+    });
+
+    expect(await screen.findByRole("heading", { name: "Engineering" })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(activeLocation(shell)).toEqual({
+        kind: "team-issues",
+        teamId: "t1",
+        layout: "list",
+        peekIssueId: null,
+      }),
+    );
+    expect(screen.queryByText("No teams yet")).not.toBeInTheDocument();
   });
 });

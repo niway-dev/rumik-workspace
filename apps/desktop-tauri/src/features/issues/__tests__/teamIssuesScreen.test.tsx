@@ -56,10 +56,33 @@ describe("the list", () => {
     expect(screen.queryByLabelText("Loading issues")).not.toBeInTheDocument();
   });
 
-  it("says a ready team with no issues is empty", async () => {
+  it("says a ready team with no issues is empty in list layout", async () => {
     const store = await seedStore({ rows: ROWS.filter((r) => r.table !== "issues") });
-    await renderShell({ store });
+    await renderShell({
+      store,
+      landing: {
+        location: { kind: "team-issues", teamId: "t1", layout: "list", peekIssueId: null },
+      },
+    });
     expect(await screen.findByText("No issues in this team yet.")).toBeInTheDocument();
+  });
+
+  it("keeps the empty team's board columns and + buttons instead of the empty message", async () => {
+    const store = await seedStore({ rows: ROWS.filter((r) => r.table !== "issues") });
+    await renderShell({
+      store,
+      landing: {
+        location: { kind: "team-issues", teamId: "t1", layout: "board", peekIssueId: null },
+      },
+    });
+
+    const board = await screen.findByRole("region", { name: "Issue board" });
+    expect(within(board).getByRole("region", { name: "Todo" })).toBeInTheDocument();
+    expect(within(board).getByRole("region", { name: "In Progress" })).toBeInTheDocument();
+    expect(within(board).getByRole("region", { name: "Done" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add issue to Todo" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add issue to Done" })).toBeInTheDocument();
+    expect(screen.queryByText("No issues in this team yet.")).not.toBeInTheDocument();
   });
 });
 

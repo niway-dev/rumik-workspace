@@ -1,9 +1,20 @@
 import { useState } from "react";
 import type { BoardItem, LabelRow, MemberRow, StatusRow } from "./draft-overlay";
-import { useViewActions, useViewEvalContext, useViews, type ViewEvalState } from "./views";
+import { useReplicaSnapshot } from "./hooks";
+import { pinIdOf } from "./home-pins";
+import { useMemberPrefs } from "./member-prefs";
+import { ROSTER_TABLES, readRoster } from "./roster";
+import {
+  useViewActions,
+  useViewEvalContext,
+  useViews,
+  type SavedView,
+  type ViewEvalState,
+} from "./views";
 import {
   DEFAULT_SELECTION,
   PRESET_LABELS,
+  TEAM_PRESET_IDS,
   TEAM_SCREEN_PRESET_IDS,
   applyFilterGroup,
   evaluateView,
@@ -13,8 +24,11 @@ import {
   isTeamOnlyFilter,
   presetOf,
   resolveSelection,
+  type DefaultViewRef,
   type FilterBarField,
   type FilterGroupSpec,
+  type PinRef,
+  type PresetId,
   type ViewDisplay,
   type ViewGroupBy,
   type ViewOrderBy,
@@ -28,18 +42,40 @@ import {
  * `ViewActions` in `@rumik/web-ui`, which this package must not import; the apps spread them into
  * the components, and the type-check of each app proves the two stay equal.
  */
+export type ViewVisibility = "personal" | "team";
+
 export type TeamViewSwitcher = {
   presets: readonly { id: string; label: string }[];
-  views: readonly { id: string; label: string; newer: boolean; readOnly?: boolean }[];
+  views: readonly {
+    id: string;
+    label: string;
+    newer: boolean;
+    /** Personal (private) or shared with the current team. */
+    scope: "personal" | "team";
+    /** The server would refuse an edit or archive by this member. */
+    readOnly?: boolean;
+    /** The member created the view and can move it between personal and team scope. */
+    canMove?: boolean;
+  }[];
   selectedId: string;
   ready: boolean;
   canSave: boolean;
+  /** The active selection is pinned to Home's Pins. */
+  pinned: boolean;
+  /** The member can write the current team: saving may share the view with it. */
+  canShare: boolean;
+  /** The selected saved view can be updated in place with the current draft. */
+  canSaveChanges: boolean;
   onSelect(id: string): void;
   /** The `+` after the tabs: forks the current filters into a new private view, then opens it. */
   onAdd(): Promise<void>;
-  onSave(name: string): Promise<void>;
+  onSave(name: string, visibility?: ViewVisibility): Promise<void>;
+  onSaveChanges(): Promise<void>;
   onRename(id: string, name: string): Promise<void>;
   onArchive(id: string): Promise<void>;
+  onTogglePin(): Promise<void>;
+  onShareWithTeam(id: string): Promise<void>;
+  onMakePersonal(id: string): Promise<void>;
 };
 
 export type TeamFilterMenu = {
@@ -52,6 +88,15 @@ export type TeamDisplayMenu = {
   groupBy: ViewGroupBy;
   orderBy: ViewOrderBy;
   onChange(patch: { groupBy?: ViewGroupBy; orderBy?: ViewOrderBy }): void;
+  /** The current selection is this team's default view. */
+  isDefault: boolean;
+  onSetDefault(): Promise<void>;
+  onClearDefault(): Promise<void>;
+  canSaveChanges: boolean;
+  onSaveChanges(): Promise<void>;
+  canSaveAsNew: boolean;
+  canShare: boolean;
+  onSaveAsNew(name: string, visibility?: ViewVisibility): Promise<void>;
 };
 
 /** Built-in presets whose tab shows a live count of the rows it matches. */
@@ -122,8 +167,6 @@ const BAR_KEEPS = new Set(["v", "teams"]);
 const displayEqual = (a: ViewDisplay, b: ViewDisplay) =>
   a.layout === b.layout && a.groupBy === b.groupBy && a.orderBy === b.orderBy;
 
-const isEmptyDraft = (filters: ViewFiltersV1) => isTeamOnlyFilter(filters);
-
 /**
  * The display a new view stores: the calendar when the screen shows it, and otherwise a list or a
  * board (a board only when the view groups by status, as the schema requires) in place of one.
@@ -135,6 +178,22 @@ export function displayToSave(display: ViewDisplay, layout: TeamViewsInput["layo
     ...display,
     layout: layout === "board" && display.groupBy === "status" ? "board" : "list",
   };
+}
+
+const isTeamPreset = (id: PresetId): boolean => (TEAM_PRESET_IDS as readonly string[]).includes(id);
+
+/** The ref `memberPrefs.pins` stores for a team screen's selection. */
+export function selectionPinRef(selection: ViewSelection, teamId: string): PinRef {
+  if (selection.kind === "view") return { kind: "view", id: selection.id };
+  if (isTeamPreset(selection.id)) return { kind: "preset", id: selection.id, teamId };
+  return { kind: "preset", id: selection.id };
+}
+
+/** The ref `memberPrefs.defaultViewsByTeam[teamId]` stores for a team screen's selection. */
+export function selectionDefaultRef(selection: ViewSelection, teamId: string): DefaultViewRef {
+  const ref = selectionPinRef(selection, teamId);
+  if (ref.kind === "team") return { kind: "preset", id: "all-issues", teamId };
+  return ref;
 }
 
 /** The filters, the display and the "made by a newer version" flag of whatever is selected. */
@@ -158,11 +217,31 @@ function selectionContent(
 /** The saved-views layer of a team screen on the replica: switcher, filter menu, display and the selection. */
 export function useTeamViews(input: TeamViewsInput): TeamViewsState {
   const { team, statuses, labels, members, projects, view, onSelect, layout } = input;
-  const { views, ready: viewsReady } = useViews(team.teamId);
+  const { views, ready: viewsReady, canWriteTeam, memberId: viewsMemberId } = useViews(team.teamId);
   const actions = useViewActions();
   const evalState = useViewEvalContext(team.teamId, statuses);
+  const prefs = useMemberPrefs();
+  const roster = useReplicaSnapshot("team-views-roster", readRoster, ROSTER_TABLES);
+  const memberId = viewsMemberId ?? prefs.memberId;
+  const viewerRole = roster?.members.find((member) => member.id === memberId)?.role;
+  const isAdmin = viewerRole === "owner" || viewerRole === "admin";
+  const isLead =
+    memberId !== null &&
+    (roster?.entries.some(
+      (entry) =>
+        entry.teamId === team.teamId && entry.memberId === memberId && entry.role === "lead",
+    ) ??
+      false);
 
-  const selection = resolveSelection([view], new Set(views.map((row) => row.id)));
+  const defaultRef = prefs.defaultViewsByTeam[team.teamId];
+  const defaultCandidate =
+    defaultRef !== undefined &&
+    (defaultRef.kind === "view" ||
+      defaultRef.teamId === undefined ||
+      defaultRef.teamId === team.teamId)
+      ? defaultRef.id
+      : undefined;
+  const selection = resolveSelection([view], new Set(views.map((row) => row.id)), defaultCandidate);
   const base = selectionContent(selection, team.teamId, views);
   // The edits belong to the selection they were made on: another selection starts from its own content.
   const [edits, setEdits] = useState<{
@@ -187,9 +266,31 @@ export function useTeamViews(input: TeamViewsInput): TeamViewsState {
     else onSelect(id);
   };
 
+  const selectedView =
+    selection.kind === "view" ? views.find((row) => row.id === selection.id) : undefined;
+  const canEditView = (row: SavedView): boolean => {
+    if (row.teamId === null) {
+      return memberId !== null && row.scopeKey === `user:${memberId}`;
+    }
+    if (!canWriteTeam) return false;
+    const isCreator = row.createdByMemberId !== null && row.createdByMemberId === memberId;
+    return isCreator || isLead || isAdmin;
+  };
+  const canMoveView = (row: SavedView): boolean => {
+    if (row.state === "newer" || !canWriteTeam) return false;
+    if (row.createdByMemberId === null || row.createdByMemberId !== memberId) return false;
+    return row.teamId !== null || (memberId !== null && row.scopeKey === `user:${memberId}`);
+  };
+
   const differs =
     !base.newer && (!filtersEqual(filters, base.filters) || !displayEqual(display, base.display));
-  const canSave = differs && (selection.kind === "preset" || !isEmptyDraft(filters));
+  const canSaveDraft = differs;
+  const canSave = canSaveDraft;
+  const canSaveChanges =
+    canSaveDraft &&
+    selectedView !== undefined &&
+    selectedView.state !== "newer" &&
+    canEditView(selectedView);
   const scope: "team" | "private" =
     selection.kind === "preset"
       ? selection.id === "my-active-work"
@@ -198,6 +299,33 @@ export function useTeamViews(input: TeamViewsInput): TeamViewsState {
       : views.find((row) => row.id === selection.id)?.teamId == null
         ? "private"
         : "team";
+
+  const activePinRef = selectionPinRef(selection, team.teamId);
+  const activeDefaultRef = selectionDefaultRef(selection, team.teamId);
+  const pinned = prefs.pins.some((pin) => pinIdOf(pin) === pinIdOf(activePinRef));
+  const isDefault = defaultRef !== undefined && pinIdOf(defaultRef) === pinIdOf(activeDefaultRef);
+
+  const saveNew = async (name: string, visibility: ViewVisibility = "personal") => {
+    if (visibility === "team" && !canWriteTeam) {
+      throw new Error("You can only share a view with a team you can edit.");
+    }
+    const id = await actions.createView({
+      name,
+      filters,
+      display: displayToSave(display, layout),
+      ...(visibility === "team" ? { teamId: team.teamId } : {}),
+    });
+    select(id);
+  };
+  const saveChanges = async () => {
+    if (!canSaveChanges || selectedView === undefined) {
+      throw new Error("This view cannot be saved.");
+    }
+    await actions.updateView(selectedView.id, {
+      filters,
+      display: displayToSave(display, layout),
+    });
+  };
 
   const switcher: TeamViewSwitcher = {
     presets: TEAM_SCREEN_PRESET_IDS.map((id) => ({
@@ -208,12 +336,16 @@ export function useTeamViews(input: TeamViewsInput): TeamViewsState {
       id: row.id,
       label: row.name,
       newer: row.state === "newer",
-      // A team's shared view is edited by its creator, a lead or an admin; this layer manages private ones.
-      readOnly: row.teamId !== null,
+      scope: row.teamId === null ? "personal" : "team",
+      readOnly: !canEditView(row),
+      canMove: canMoveView(row),
     })),
     selectedId: selection.id,
     ready: actions.ready && viewsReady,
     canSave,
+    pinned,
+    canShare: canWriteTeam,
+    canSaveChanges,
     onSelect: select,
     onAdd: async () => {
       const id = await actions.createView({
@@ -223,18 +355,20 @@ export function useTeamViews(input: TeamViewsInput): TeamViewsState {
       });
       select(id);
     },
-    onSave: async (name) => {
-      const id = await actions.createView({
-        name,
-        filters,
-        display: displayToSave(display, layout),
-      });
-      select(id);
-    },
+    onSave: saveNew,
+    onSaveChanges: saveChanges,
     onRename: (id, name) => actions.renameView(id, name),
     onArchive: async (id) => {
       await actions.archiveView(id);
       if (id === selection.id) select(DEFAULT_SELECTION.id);
+    },
+    onTogglePin: () => prefs.togglePin(activePinRef),
+    onShareWithTeam: (id) => actions.moveView(id, `team:${team.teamId}`),
+    onMakePersonal: async (id) => {
+      if (memberId === null) {
+        throw new Error("Your account is still loading. Try again in a moment.");
+      }
+      await actions.moveView(id, `user:${memberId}`);
     },
   };
 
@@ -264,6 +398,14 @@ export function useTeamViews(input: TeamViewsInput): TeamViewsState {
       if (next.groupBy !== "status" && next.layout === "board") next.layout = "list";
       editTo({ display: next });
     },
+    isDefault,
+    onSetDefault: () => prefs.setTeamDefaultView(team.teamId, activeDefaultRef),
+    onClearDefault: () => prefs.setTeamDefaultView(team.teamId, null),
+    canSaveChanges,
+    onSaveChanges: saveChanges,
+    canSaveAsNew: canSave,
+    canShare: canWriteTeam,
+    onSaveAsNew: saveNew,
   };
 
   return {

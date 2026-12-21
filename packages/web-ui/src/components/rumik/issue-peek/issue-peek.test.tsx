@@ -72,6 +72,21 @@ describe("IssuePeekTitle", () => {
   });
 });
 
+describe("IssuePeek", () => {
+  it("closes on Escape even with extra modifiers, as before", async () => {
+    const user = userEvent.setup();
+    const onEscape = vi.fn();
+    render(
+      <IssuePeek onEscape={onEscape}>
+        <button type="button">Inside</button>
+      </IssuePeek>,
+    );
+    await user.click(screen.getByRole("button", { name: "Inside" }));
+    await user.keyboard("{Control>}{Escape}{/Control}");
+    expect(onEscape).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("IssuePeekProperties", () => {
   const statusOptions = [
     { value: "s1", label: "Todo" },

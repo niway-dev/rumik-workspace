@@ -385,6 +385,11 @@ export type Sys = RawLookups & {
   githubInstallationBindings(
     installationId: string,
   ): Promise<{ id: string; workspaceId: string; status: Doc<"githubInstallations">["status"] }[]>;
+  /**
+   * Inserts a server-emitted notification into its recipient's `user:` scope through the raw db:
+   * the actor emitting it is not the recipient, so the recipient-only policy would deny it.
+   */
+  insertNotification(row: Omit<Doc<"notifications">, "_id" | "_creationTime">): Promise<void>;
 };
 
 const deny = { defaultPolicy: "deny" } as const;
@@ -625,6 +630,9 @@ function wrapCtx(
         githubInstallationBindings: (installationId) => {
           requireMemberSys(access);
           return installationBindings(db, installationId);
+        },
+        insertNotification: async (row) => {
+          await db.insert("notifications", row);
         },
       } satisfies Sys,
     };

@@ -67,6 +67,7 @@ import {
   OfflineConflictView,
   consumeNewDocFocus,
   markNewDocFocus,
+  shortcutCrossOsLabel,
   useCommandHandler,
   OrphanedDraftsNotice,
   type DescriptionEditorHandle,
@@ -448,6 +449,7 @@ export function DesktopDocsScreen({
           setConflictsOpen(false);
           onNavigate({ docId, tab });
         },
+        ...(doc && doc.scopeKey.startsWith("user:") ? { privateDraft: true } : {}),
         ...(location.tab === "editor" && doc
           ? {
               revision: rev ?? 0,
@@ -581,7 +583,7 @@ export function DesktopDocsScreen({
         />
       ) : docId === null ? (
         <p {...stylex.props(styles.note)} style={{ padding: "20px 32px" }}>
-          Select a doc in the explorer, or create one from New (Ctrl/⌘ N) → Doc.
+          {`Select a doc in the explorer, or create one from New (${shortcutCrossOsLabel("newMenu", "desktop") ?? ""}) → Doc.`}
         </p>
       ) : doc === undefined ? (
         <p {...stylex.props(styles.note)} style={{ padding: "20px 32px" }}>
@@ -612,6 +614,7 @@ export function DesktopDocsScreen({
           handleRef={editorHandle}
           mergePending={merge.hasDraft && online}
           mergeError={merge.publishError ?? merge.reconcileError}
+          mergeErrorRetryable={merge.canRetry}
           onRetryMerge={() => void merge.reconcile()}
           review={review}
           onOpenConflicts={() => setConflictsOpen(true)}
@@ -842,6 +845,7 @@ function DocEditor({
   handleRef,
   mergePending,
   mergeError,
+  mergeErrorRetryable,
   onRetryMerge,
   review,
   onOpenConflicts,
@@ -872,6 +876,8 @@ function DocEditor({
   mergePending: boolean;
   /** Why the merge is not moving, when it is not. */
   mergeError: string | undefined;
+  /** Whether `mergeError` has a retry path (proposal open/merge yes, failed discard no). */
+  mergeErrorRetryable: boolean;
   onRetryMerge(): void;
   review: MergeReviewCopy | null;
   onOpenConflicts(): void;
@@ -1226,6 +1232,14 @@ function DocEditor({
             onInlineTagClick={(tag) => onTagFilter({ tag, docId: doc.id })}
             readOnly={!canWrite}
           />
+          {isDraft ? (
+            <p {...stylex.props(styles.note)}>
+              Private draft — only you can see this doc.{" "}
+              {online
+                ? "Publish it from the Scope menu when ready."
+                : "Publishing needs a connection."}
+            </p>
+          ) : null}
           {online ? null : offlineEditable ? (
             <p {...stylex.props(styles.note)}>
               You are offline: your edits stay on this device and merge when you reconnect.
@@ -1254,6 +1268,18 @@ function DocEditor({
                   </button>
                 </>
               )}
+            </p>
+          ) : online && mergeError !== undefined ? (
+            <p role="alert" {...stylex.props(styles.note)}>
+              {mergeError}
+              {mergeErrorRetryable ? (
+                <>
+                  {" "}
+                  <button type="button" onClick={onRetryMerge}>
+                    Try again
+                  </button>
+                </>
+              ) : null}
             </p>
           ) : null}
           {message === null ? null : (

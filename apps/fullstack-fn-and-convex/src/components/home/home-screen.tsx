@@ -5,18 +5,23 @@ import { useMemo } from "react";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import {
   HomeView,
+  DEFAULT_INBOX_COPY,
+  currentOs,
   firstNameSuffix,
   greetingPeriod,
   longDateLabel,
+  shortcutKeys,
   type HomeCopy,
   type HomeLinks,
   type HomeListFilter,
   type HomeViewNote,
+  type HomeViewNotification,
 } from "@rumik/web-ui";
 import { GettingStartedSection } from "@/components/home/getting-started";
 import {
   formatAgo,
   useHome,
+  useInbox,
   useMinuteNow,
   useNoteActions,
   useNotes,
@@ -26,9 +31,6 @@ import {
 
 import { useOpenNewIssue } from "@/components/command-menu/workspace-commands";
 import { useWebNoteServer } from "@/components/notes/use-web-note-server";
-
-const MOD_KEY =
-  typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl";
 
 const GREETINGS = {
   morning: "Good morning",
@@ -66,16 +68,23 @@ const COPY: HomeCopy = {
     created: "Created by me",
   },
   listEmpty: {
-    sprints:
-      "None of your issues is in a running sprint. Press {key} to open New and file an issue.",
-    assigned: "Nothing assigned to you. Press {key} to open New and file an issue.",
-    created: "You have not created an open issue. Press {key} to open New and file one.",
+    sprints: "None of your issues is in a running sprint. Press {key} to create an issue.",
+    assigned: "Nothing assigned to you. Press {key} to create an issue.",
+    created: "You have not created an open issue. Press {key} to create one.",
   },
   privateTitle: "Private",
   privateEmpty: "No private drafts or notes yet. They show here and stay yours.",
+  waitingTitle: "Waiting on you",
+  waitingEmpty: "Nothing is waiting on you. Assignments, mentions and agent leases land here.",
+  subscribedTitle: "Subscribed",
+  subscribedEmpty:
+    "You're not subscribed to any updates yet. Comment on or create an issue to follow it.",
+  inbox: "Inbox",
   sprintTitle: "Current sprint",
   myDay: "My day",
   docs: "Docs",
+  notificationKinds: DEFAULT_INBOX_COPY.kinds,
+  unknownActor: DEFAULT_INBOX_COPY.unknownActor,
   quickNoteTitle: "Quick note",
   quickNoteBody: "Capture a thought before it gets away. It stays private.",
   quickNoteAction: "New note",
@@ -103,6 +112,7 @@ export function HomeScreen({
   filter?: "assigned" | "created" | undefined;
 }) {
   const home = useHome();
+  const inbox = useInbox();
   const navigate = useNavigate();
   const details = useQuery(convexQuery(api.workspaces.getWorkspace, { workspaceId }));
   const openNewIssue = useOpenNewIssue(slug, workspaceId);
@@ -143,6 +153,18 @@ export function HomeScreen({
         }));
   const openSprint = (teamKey: string) =>
     void navigate({ to: "/w/$slug/team/$teamKey/sprints", params: { slug, teamKey } });
+  const openNotification = (item: HomeViewNotification) => {
+    const teamKey = item.teamKey ?? null;
+    if (teamKey === null) {
+      void navigate({ to: "/w/$slug/inbox", params: { slug } });
+      return;
+    }
+    void navigate({
+      to: "/w/$slug/team/$teamKey/issues",
+      params: { slug, teamKey },
+      search: { layout: "board", peek: item.issueKey ?? item.issueId },
+    });
+  };
   const openNote = (note: HomeViewNote) =>
     void navigate({ to: "/w/$slug/notes", params: { slug }, search: { note: note.id } });
   const newNote = () => {
@@ -175,9 +197,15 @@ export function HomeScreen({
         {children}
       </Link>
     ),
+    inbox: ({ children, ...look }) => (
+      <Link to="/w/$slug/inbox" params={{ slug }} {...look}>
+        {children}
+      </Link>
+    ),
   };
 
   const ready = home.state === "ready" ? home : null;
+  const os = currentOs();
   const list: HomeListFilter = filter ?? "sprints";
   const issues = {
     sprints: [ready?.inSprints ?? [], ready?.inSprintsCount ?? 0],
@@ -203,10 +231,16 @@ export function HomeScreen({
       issues={[...issues[list][0]]}
       issueCount={issues[list][1]}
       drafts={ready?.drafts ?? []}
+      waitingOnYou={inbox.waitingOnYou}
+      subscribed={inbox.subscribed}
+      onOpenNotification={openNotification}
       notes={homeNotes}
       sprints={ready?.sprintCards ?? []}
       copy={COPY}
-      keys={{ newMenu: ["C"], search: [MOD_KEY, "K"] }}
+      keys={{
+        createIssue: shortcutKeys("createIssue", "web", os) ?? [],
+        search: shortcutKeys("commandMenu", "web", os) ?? [],
+      }}
       runUrlMode="link"
       links={links}
       onSearch={openSearch}

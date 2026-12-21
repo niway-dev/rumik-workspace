@@ -6,7 +6,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   CommandMenu,
   currentOs,
+  isCreateIssueKey,
   isNewMenuKey,
+  matchesShortcut,
   menuShortcuts,
   PENDING_MS,
   useCommandRegistry,
@@ -106,19 +108,23 @@ function otherDialogOpen(): boolean {
 }
 
 /**
- * The workspace's Cmd/Ctrl+K menu and the `C` key (the New menu), one listener for the whole app.
- * No screen claims `C`: the rail's New menu is the one place that creates.
+ * The workspace's Cmd/Ctrl+K menu plus the app's bare shortcuts: `C` creates an issue and `N`
+ * opens the rail's New menu. One listener for the whole app; the registry's guard keeps both quiet
+ * in fields, editors, menus and dialogs, and the capture-phase area matcher claims `G C` first.
  */
 export function WorkspaceCommandMenu({
   slug,
   workspaceId,
   open: controlledOpen,
   onOpenChange,
+  onCreateIssue,
   onNewMenu,
 }: {
   slug: string;
   workspaceId: string;
-  /** `C` opens the rail's New menu. */
+  /** `C` creates an issue (the shell resolves the team). */
+  onCreateIssue: () => void;
+  /** `N` opens the rail's New menu. */
   onNewMenu: () => void;
   /** Controlled by the shell, so the rail's Search button opens the same menu. */
   open?: boolean;
@@ -139,17 +145,25 @@ export function WorkspaceCommandMenu({
   const openNewIssue = useOpenNewIssue(slug, workspaceId);
   const createDoc = useCreateDoc(slug);
 
+  const onCreateIssueRef = useRef(onCreateIssue);
+  onCreateIssueRef.current = onCreateIssue;
   const onNewMenuRef = useRef(onNewMenu);
   onNewMenuRef.current = onNewMenu;
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (isCreateIssueKey(event)) {
+        event.preventDefault();
+        onCreateIssueRef.current();
+        return;
+      }
       if (isNewMenuKey(event)) {
         event.preventDefault();
         onNewMenuRef.current();
         return;
       }
-      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
-      if (event.key.toLowerCase() !== "k") return;
+      if (!matchesShortcut("commandMenu", event, { app: "web", os: currentOs(), anyMod: true })) {
+        return;
+      }
       event.preventDefault();
       if (event.repeat) return;
       setOpen(openRef.current ? false : !otherDialogOpen());

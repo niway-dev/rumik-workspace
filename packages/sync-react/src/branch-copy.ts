@@ -1,21 +1,31 @@
 import { useCallback, useEffect, useSyncExternalStore } from "react";
+import { matchesShortcut, shortcutCrossOsLabel, type KeyEventLike } from "@rumik/domain/shortcuts";
 import { newLogicalId } from "@rumik/domain/scope";
 import { SYNC_SCHEMA_TABLE } from "@rumik/application/sync";
 import { useReplicaRow, useReplicaRows, useReplicaScopes, useSyncEngine } from "./hooks";
 import { formatBranchName, resolveAutoStartStatus, type AutoStartStatus } from "@rumik/domain/git";
 
+function copyBranchShortcutLabel(): string {
+  const label = shortcutCrossOsLabel("copyBranch", "web");
+  if (label === null) throw new Error('Shortcut "copyBranch" has no web binding');
+  return label;
+}
+
 /** What the "Copy branch name" action is bound to, shown in its tooltip. */
-export const COPY_BRANCH_SHORTCUT_LABEL = "Ctrl/⌘ Shift .";
+export const COPY_BRANCH_SHORTCUT_LABEL = copyBranchShortcutLabel();
 
 type ShortcutEvent = Pick<
   KeyboardEvent,
   "code" | "key" | "shiftKey" | "metaKey" | "ctrlKey" | "altKey"
 >;
 
-/** `Cmd/Ctrl+Shift+.` on any layout: the physical period key, or the character it types. */
+/** `Cmd/Ctrl+Shift+.` on any layout: derived from `SHORTCUT_CATALOG.copyBranch`. */
 export function isCopyBranchShortcut(event: ShortcutEvent): boolean {
-  if (!event.shiftKey || event.altKey || (!event.metaKey && !event.ctrlKey)) return false;
-  return event.code === "Period" || event.key === "." || event.key === ">";
+  return matchesShortcut("copyBranch", event as KeyEventLike, {
+    app: "web",
+    os: "mac",
+    anyMod: true,
+  });
 }
 
 // ---- the personal `autoStartOnBranchCopy` preference ---------------------------------------

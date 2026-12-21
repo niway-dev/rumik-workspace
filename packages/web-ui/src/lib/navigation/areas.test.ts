@@ -10,13 +10,22 @@ import {
 } from "./areas";
 
 describe("area model", () => {
-  it("names the six areas", () => {
-    expect([...AREA_IDS]).toEqual(["home", "issues", "docs", "notes", "calendar", "settings"]);
+  it("names the seven areas", () => {
+    expect([...AREA_IDS]).toEqual([
+      "home",
+      "inbox",
+      "issues",
+      "docs",
+      "notes",
+      "calendar",
+      "settings",
+    ]);
   });
 
   it("puts Notes in both rails, and Settings in the rail's foot", () => {
     expect(areasForApp("desktop").map((area) => area.id)).toEqual([
       "home",
+      "inbox",
       "issues",
       "docs",
       "notes",
@@ -24,6 +33,7 @@ describe("area model", () => {
     ]);
     expect(areasForApp("web").map((area) => area.id)).toEqual([
       "home",
+      "inbox",
       "issues",
       "docs",
       "notes",
@@ -38,6 +48,7 @@ describe("web route to area matrix", () => {
     ["/w/acme/", "home"],
     ["/w/acme/today", "home"],
     ["/w/acme/this-week", "home"],
+    ["/w/acme/inbox", "inbox"],
     ["/w/acme/team/ENG", "issues"],
     ["/w/acme/team/ENG/", "issues"],
     ["/w/acme/team/ENG/issues", "issues"],
@@ -97,8 +108,10 @@ describe("web route to area matrix", () => {
 describe("desktop location kind to area matrix", () => {
   const cases: [string, AreaId][] = [
     ["home", "home"],
+    ["inbox", "inbox"],
     ["my-day", "home"],
     ["team-issues", "issues"],
+    ["issues-empty", "issues"],
     ["team", "issues"],
     ["sprints", "issues"],
     ["docs", "docs"],
@@ -113,7 +126,7 @@ describe("desktop location kind to area matrix", () => {
   });
 
   it("is null for a kind it does not know", () => {
-    expect(areaOfDesktopKind("inbox")).toBeNull();
+    expect(areaOfDesktopKind("from-the-future")).toBeNull();
   });
 
   it("lists exactly the kinds the cases cover", () => {

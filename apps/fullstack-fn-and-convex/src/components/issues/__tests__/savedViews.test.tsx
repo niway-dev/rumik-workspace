@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { getFunctionName } from "convex/server";
 import { useState } from "react";
@@ -55,10 +55,14 @@ function Screen(props: { initialView?: string; onSearchChange?: (next: unknown) 
   );
 }
 
-type SeedView = { id: string; data?: Record<string, unknown> };
+type SeedView = { id: string; scopeKey?: string; data?: Record<string, unknown> };
 
 /** A warm team with a Todo, a Doing and a Done status, the member's scope and these views. */
-async function warm(issues: ReturnType<typeof issueRow>[], views: SeedView[] = []) {
+async function warm(
+  issues: ReturnType<typeof issueRow>[],
+  views: SeedView[] = [],
+  prefs: Record<string, unknown> = {},
+) {
   const store = new MemoryLocalStore();
   await seedWarmTeam(store, issues);
   await store.applyBatch({
@@ -75,20 +79,25 @@ async function warm(issues: ReturnType<typeof issueRow>[], views: SeedView[] = [
         category: "completed",
         position: 2,
       }),
+      row("teams", TEAM_ID, "ws", { key: "CORE", name: "Core" }),
+      row("members", "m1", "ws", { displayName: "Ada", role: "member", status: "active" }),
     ],
     deletes: [],
     cursor: { scopeKey: TEAM_SCOPE, seq: 2 },
   });
   await store.setAccessState({ accessVersion: 1, scopes: ["ws", TEAM_SCOPE, USER_SCOPE] });
   await store.applyBatch({
-    upserts: views.map((view) =>
-      row("views", view.id, USER_SCOPE, {
-        name: `View ${view.id}`,
-        filters: { v: 1, teams: [TEAM_ID], priority: [1] },
-        display: LIST_DISPLAY,
-        ...view.data,
-      }),
-    ),
+    upserts: [
+      row("memberPrefs", "m1", USER_SCOPE, { memberId: "m1", ...prefs }),
+      ...views.map((view) =>
+        row("views", view.id, view.scopeKey ?? USER_SCOPE, {
+          name: `View ${view.id}`,
+          filters: { v: 1, teams: [TEAM_ID], priority: [1] },
+          display: LIST_DISPLAY,
+          ...view.data,
+        }),
+      ),
+    ],
     deletes: [],
     cursor: { scopeKey: USER_SCOPE, seq: 1 },
   });
@@ -259,5 +268,139 @@ describe("saved views on the team screen", () => {
     await waitFor(() => expect(engine.write).toHaveBeenCalledTimes(1));
     expect(engine.write.mock.calls[0]![0]).toMatchObject({ fn: "views:archiveView" });
     await waitFor(() => expect(onSearchChange).toHaveBeenCalledWith({ view: "all-issues" }));
+  });
+
+  it("pins the active preset and sets or clears it as the team default", async () => {
+    const store = await warm([todo]);
+    const { engine } = renderInSync(<Screen />, store);
+    const user = userEvent.setup();
+    await screen.findByText("Alpha todo");
+
+    await user.click(screen.getByRole("button", { name: "Pin" }));
+    await waitFor(() => expect(engine.write).toHaveBeenCalledTimes(1));
+    expect(engine.write.mock.calls[0]![0]).toMatchObject({
+      fn: "memberPrefs:updateMemberPrefs",
+      scopeKey: USER_SCOPE,
+      args: { pins: [{ kind: "preset", id: "all-issues", teamId: TEAM_ID }] },
+    });
+
+    await user.click(screen.getByRole("button", { name: "Display" }));
+    await user.click(screen.getByRole("button", { name: "Set as default view" }));
+    await waitFor(() => expect(engine.write).toHaveBeenCalledTimes(2));
+    expect(engine.write.mock.calls[1]![0]).toMatchObject({
+      fn: "memberPrefs:updateMemberPrefs",
+      args: {
+        defaultViewsByTeam: {
+          [TEAM_ID]: { kind: "preset", id: "all-issues", teamId: TEAM_ID },
+        },
+      },
+    });
+  });
+
+  it("opens the team default view when no explicit view is in the URL, and explicit wins", async () => {
+    const store = await warm([todo, done, doing], [], {
+      defaultViewsByTeam: {
+        [TEAM_ID]: { kind: "preset", id: "active", teamId: TEAM_ID },
+      },
+    });
+    const fallback = renderInSync(<Screen />, store);
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Active" })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      ),
+    );
+    expect(screen.queryByText("Beta done")).toBeNull();
+    fallback.unmount();
+
+    renderInSync(<Screen initialView="all-issues" />, store);
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "All issues" })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      ),
+    );
+  });
+
+  it("edits display live, offers Save changes on a saved view, and saves a shared copy", async () => {
+    const store = await warm([todo], [{ id: "mine" }]);
+    const { engine } = renderInSync(<Screen initialView="mine" />, store);
+    const user = userEvent.setup();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "View mine" })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      ),
+    );
+    await user.click(screen.getByRole("button", { name: "Display" }));
+    const ordering = within(screen.getByRole("radiogroup", { name: "Ordering" }));
+    await user.click(ordering.getByRole("radio", { name: /^Due date/ }));
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(engine.write).toHaveBeenCalledTimes(1));
+    expect(engine.write.mock.calls[0]![0]).toMatchObject({
+      fn: "views:updateView",
+      args: {
+        viewId: "mine",
+        display: { layout: "list", groupBy: "none", orderBy: "dueDate" },
+      },
+    });
+    await user.keyboard("{Escape}");
+
+    await user.click(screen.getByRole("button", { name: "Save as view" }));
+    await user.click(screen.getByRole("radio", { name: "Shared with team" }));
+    await user.type(screen.getByLabelText("View name"), "Team priority");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(engine.write).toHaveBeenCalledTimes(2));
+    expect(engine.write.mock.calls[1]![0]).toMatchObject({
+      fn: "views:createView",
+      scopeKey: TEAM_SCOPE,
+      args: {
+        scopeKey: TEAM_SCOPE,
+        filters: { v: 1, teams: [TEAM_ID], priority: [1] },
+      },
+    });
+  });
+
+  it("lets only the creator share or make personal, and hides edit on someone else's team view", async () => {
+    const teamView = (id: string, creator: string) => ({
+      id,
+      scopeKey: TEAM_SCOPE,
+      data: {
+        teamId: TEAM_ID,
+        createdBy: { kind: "member", id: creator },
+        filters: { v: 1, teams: [TEAM_ID] },
+      },
+    });
+    const store = await warm(
+      [todo],
+      [teamView("mine-shared", "m1"), teamView("other-shared", "m2")],
+    );
+    const mine = renderInSync(<Screen initialView="mine-shared" />, store);
+    const user = userEvent.setup();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "View mine-shared" })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      ),
+    );
+    expect(screen.getByRole("button", { name: "Rename" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Make personal" }));
+    await waitFor(() =>
+      expect(mine.engine.write.mock.calls[0]?.[0]).toMatchObject({
+        fn: "views:moveView",
+        args: { viewId: "mine-shared", toScopeKey: USER_SCOPE },
+      }),
+    );
+    mine.unmount();
+
+    renderInSync(<Screen initialView="other-shared" />, store);
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "View other-shared" })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      ),
+    );
+    expect(screen.queryByRole("button", { name: "Rename" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Make personal" })).toBeNull();
   });
 });

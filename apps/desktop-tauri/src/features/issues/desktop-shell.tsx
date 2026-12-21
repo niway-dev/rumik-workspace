@@ -8,6 +8,8 @@ import {
   useReplicaRows,
   useCalendar,
   useHomePanel,
+  useInbox,
+  useMemberPrefs,
   useReplicaScopes,
   useSyncStatus,
 } from "@rumik/sync-react";
@@ -23,6 +25,7 @@ import {
   buildAreaPanel,
   menuShortcuts,
   PENDING_MS,
+  resolveNewIssueTarget,
   useCommandRegistry,
   type AreaResolver,
   type MenuShortcut,
@@ -31,7 +34,7 @@ import {
   type PanelTarget,
 } from "@rumik/web-ui";
 import { openExternalUrl } from "@/lib/open-external-url";
-import { WorkspaceAccountSwitcher } from "@/features/account/account-menu";
+import { AccountMenu, WorkspaceAccountSwitcher } from "@/features/account/account-menu";
 import { useServers } from "@/features/servers/servers-context";
 import { useSettings } from "@/app/settings-context";
 import { agentsUrlOf, preferencesUrlOf, teamSettingsUrlOf } from "@/features/settings/agents-url";
@@ -61,6 +64,7 @@ import { DictationIndicator } from "@/features/notes/dictation/dictation-indicat
 import { useRecordAction } from "@/features/notes/dictation/use-record-action";
 import { DesktopNotesScreen } from "@/features/notes/notes-screen";
 import { DesktopHomeScreen } from "@/features/home/desktop-home-screen";
+import { DesktopInboxScreen } from "@/features/inbox/desktop-inbox-screen";
 import { DesktopCalendarScreen } from "@/features/calendar/desktop-calendar-screen";
 import { DesktopSprintsScreen } from "@/features/sprints/desktop-sprints-screen";
 import {
@@ -72,6 +76,7 @@ import {
 } from "@/features/nav/desktop-nav";
 import { DesktopPrivateDraftEntry } from "@/features/nav/private-draft-entry";
 import { useDesktopAreaChords } from "@/features/nav/use-area-chords";
+import { IssuesEmptyState } from "./issues-empty-state";
 import { MyDayScreen } from "./my-day-screen";
 import { useDesktopMenuResults } from "./menu-results";
 import { TeamIssuesScreen, type DraftState } from "./team-issues-screen";
@@ -205,6 +210,16 @@ function DesktopShellBody() {
     layout: location?.kind === "team-issues" ? location.layout : "list",
     peekIssueId,
   });
+  // A restored no-team Issues tab is no longer empty once the member has a team (for example
+  // after joining or accepting an invitation): move it to the first team's issues.
+  const firstWarmTeamId = warmTeams[0]?.id ?? null;
+  useEffect(() => {
+    if (shellLoading || location?.kind !== "issues-empty" || firstWarmTeamId === null) return;
+    dispatch({
+      type: "replace",
+      location: { kind: "team-issues", teamId: firstWarmTeamId, layout: "list", peekIssueId: null },
+    });
+  }, [shellLoading, location?.kind, firstWarmTeamId, dispatch]);
   // A sidebar click focuses the tab already showing the place, else moves this tab there. A
   // mod-click or a middle click is the member asking for one more tab.
   const openPlace = (place: DesktopLocation, event?: MouseEvent) =>
@@ -296,7 +311,23 @@ function DesktopShellBody() {
   const toggleCommandMenu = useCallback(() => setMenuOpen((open) => !open), []);
   const [newMenuOpen, setNewMenuOpen] = useState(false);
   const openNewMenu = useCallback(() => setNewMenuOpen(true), []);
-  useDesktopShortcuts({ openNewMenu, toggleCommandMenu });
+  // `C` creates an issue in the team on screen or the member's only warm team; with several
+  // teams and none on screen (or no team) the rail's New menu is the team picker.
+  const createIssue = useCallback(() => {
+    const target = resolveNewIssueTarget(
+      warmTeams.map((team) => ({
+        id: team.id,
+        label: String(team.data.name ?? team.data.key ?? team.id),
+      })),
+      contextTeamId,
+    );
+    if (target.kind === "team") {
+      openNewIssue(target.teamId);
+      return;
+    }
+    setNewMenuOpen(true);
+  }, [contextTeamId, openNewIssue, warmTeams]);
+  useDesktopShortcuts({ openNewMenu, newNote: createNote, toggleCommandMenu });
 
   const docsPlace = (teamId?: string): DesktopLocation => ({
     kind: "docs",
@@ -331,8 +362,10 @@ function DesktopShellBody() {
     ? changeset.ops[0].targetScopeKey.slice("team:".length)
     : null;
   const area = areaOfLocation(location);
-  // The panel's Home filters (with their counts) and the member's pins.
+  // The panel's Home filters (with their counts), the Inbox badge and the member's pins.
   const homePanel = useHomePanel();
+  const inbox = useInbox();
+  const prefs = useMemberPrefs();
   const calendar = useCalendar({ enabled: area === "calendar" });
   // The Calendar is one place per window, so its selected sprint is the shell's own state: the
   // panel's sprint rows and the lanes both set it.
@@ -383,6 +416,7 @@ function DesktopShellBody() {
       pins: tSidebar("pins"),
       areas: {
         home: tSidebar("home"),
+        inbox: tSidebar("inbox"),
         issues: tSidebar("issues"),
         docs: tSidebar("docs"),
         notes: tSidebar("notes"),
@@ -394,6 +428,7 @@ function DesktopShellBody() {
       workspace: tSidebar("workspace"),
       agents: tSidebar("agents"),
       teams: tSidebar("teams"),
+      inbox: tSidebar("inbox"),
       issues: tSidebar("issues"),
       sprints: tSidebar("sprints"),
       overview: tSidebar("overview"),
@@ -437,7 +472,9 @@ function DesktopShellBody() {
     if (place !== null) dispatch({ type: "go", location: place, id: createTabId() });
   };
   useDesktopAreaChords({
+    "create-issue": createIssue,
     "go-home": () => goToArea("home"),
+    "go-inbox": () => goToArea("inbox"),
     "go-issues": () => goToArea("issues"),
     "go-docs": () => goToArea("docs"),
     "go-calendar": () => goToArea("calendar"),
@@ -471,9 +508,12 @@ function DesktopShellBody() {
           app: "desktop",
           area,
           areas: DESKTOP_RAIL_AREAS,
+          badges: { inbox: inbox.unreadCount },
+          badgeLabel: (_area, count) => tSidebar("unreadCount", { count }),
           resolve: resolveArea,
           areaLabels: {
             home: tSidebar("home"),
+            inbox: tSidebar("inbox"),
             issues: tSidebar("issues"),
             docs: tSidebar("docs"),
             notes: tSidebar("notes"),
@@ -481,6 +521,7 @@ function DesktopShellBody() {
             settings: tSidebar("settings"),
           },
           newLabel: tNew("label"),
+          account: <AccountMenu preferencesUrl={preferencesUrlOf(webUrl, workspaceSlug)} />,
           newMenu: {
             open: newMenuOpen,
             onOpenChange: setNewMenuOpen,
@@ -500,12 +541,12 @@ function DesktopShellBody() {
         panel={{
           model,
           resolve: resolvePanel,
+          onUnpinPin: (pinId) => prefs.removePin(pinId),
           header: (
             <div style={{ padding: "8px 8px 0" }}>
               <WorkspaceAccountSwitcher
                 mark={<RumikMark size={18} />}
                 name={typeof workspace?.data.name === "string" ? workspace.data.name : "Workspace"}
-                preferencesUrl={preferencesUrlOf(webUrl, workspaceSlug)}
                 nameLink={{
                   ...at({ kind: "workspace" }),
                   selected: location?.kind === "workspace",
@@ -623,6 +664,7 @@ function DesktopShellBody() {
                   }),
                 openMyDay: () => openPlace(myDay("today")),
                 openDocs: () => openPlace(docsPlace()),
+                openInbox: () => openPlace({ kind: "inbox" }),
                 openSprints: (teamId) =>
                   dispatch({
                     type: "go",
@@ -636,6 +678,22 @@ function DesktopShellBody() {
                     id: createTabId(),
                   }),
                 newNote: createNote,
+              }}
+            />
+          ) : location?.kind === "inbox" ? (
+            <DesktopInboxScreen
+              onOpenIssue={(item) => {
+                if (item.teamId === undefined) return;
+                dispatch({
+                  type: "go",
+                  location: {
+                    kind: "team-issues",
+                    teamId: item.teamId,
+                    layout: "list",
+                    peekIssueId: item.issueId,
+                  },
+                  id: createTabId(),
+                });
               }}
             />
           ) : location?.kind === "calendar" ? (
@@ -653,6 +711,16 @@ function DesktopShellBody() {
             // Settings and Home are checked first on purpose: see "first launch shows skeletons"
             // in docs/features/desktop-tauri.md.
             <ShellLoading />
+          ) : location?.kind === "issues-empty" ? (
+            warmTeams.length === 0 ? (
+              <IssuesEmptyState
+                workspaceSlug={workspaceSlug}
+                webUrl={webUrl}
+                onOpenWorkspace={() => openPlace({ kind: "workspace" })}
+              />
+            ) : (
+              <ShellLoading />
+            )
           ) : location?.kind === "docs" ? (
             workspace === null ? (
               <p style={{ margin: 0, padding: 24 }}>
@@ -805,6 +873,13 @@ function DesktopShellBody() {
                 dispatch({
                   type: "new-tab",
                   location: { ...location, peekIssueId: issueId },
+                  id: createTabId(),
+                })
+              }
+              onOpenSprint={() =>
+                dispatch({
+                  type: "go",
+                  location: { kind: "sprints", teamId: location.teamId },
                   id: createTabId(),
                 })
               }

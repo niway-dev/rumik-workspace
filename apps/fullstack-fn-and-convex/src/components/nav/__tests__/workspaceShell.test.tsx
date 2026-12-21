@@ -67,16 +67,27 @@ vi.mock("@/components/docs/docs-panel", () => ({
 }));
 vi.mock("@/components/command-menu/workspace-commands", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/components/command-menu/workspace-commands")>()),
-  // The real menu owns the `C` listener (covered in its own test); the shell only hands it `onNewMenu`.
-  WorkspaceCommandMenu: ({ open, onNewMenu }: { open: boolean; onNewMenu: () => void }) => {
+  // The real menu owns the `C`/`N` listeners (covered in its own test); the shell only hands it
+  // the create-issue and onNewMenu callbacks.
+  WorkspaceCommandMenu: ({
+    open,
+    onCreateIssue,
+    onNewMenu,
+  }: {
+    open?: boolean;
+    onCreateIssue: () => void;
+    onNewMenu: () => void;
+  }) => {
     useEffect(() => {
       const onKey = (event: KeyboardEvent) => {
-        // Like the real `isNewMenuKey`: a key something already handled (a chord's) is not `C`.
-        if (event.key === "c" && !event.defaultPrevented) onNewMenu();
+        // Like the real key helpers: a key something already handled (a chord's) is not ours.
+        if (event.defaultPrevented) return;
+        if (event.key === "c") onCreateIssue();
+        else if (event.key === "n") onNewMenu();
       };
       window.addEventListener("keydown", onKey);
       return () => window.removeEventListener("keydown", onKey);
-    }, [onNewMenu]);
+    }, [onCreateIssue, onNewMenu]);
     return open ? <div>Command menu open</div> : null;
   },
 }));
@@ -102,7 +113,12 @@ const docsSearch = (search: Record<string, unknown>) => ({
 
 async function mount(
   initial: string,
-  { isAdmin = false, extraTeams = [] as { id: string; key: string; name: string }[] } = {},
+  {
+    isAdmin = false,
+    extraTeams = [] as { id: string; key: string; name: string }[],
+    notifications = [] as ReturnType<typeof row>[],
+    prefs = {} as Record<string, unknown>,
+  } = {},
 ) {
   liveTeams = [
     ...liveTeams,
@@ -132,6 +148,11 @@ async function mount(
       getParentRoute: () => root,
       path: "/w/$slug/this-week",
       component: page("Week screen"),
+    }),
+    createRoute({
+      getParentRoute: () => root,
+      path: "/w/$slug/inbox",
+      component: page("Inbox screen"),
     }),
     createRoute({
       getParentRoute: () => root,
@@ -207,12 +228,14 @@ async function mount(
     upserts: [
       row("teams", TEAM_ID, "ws", { key: "CORE", name: "Core" }),
       ...extraTeams.map((team) => row("teams", team.id, "ws", { key: team.key, name: team.name })),
+      ...notifications,
+      row("memberPrefs", "m1", "user:m1", { memberId: "m1", ...prefs }),
     ],
     deletes: [],
   });
-  renderInSync(<RouterProvider router={router} />, store);
+  const rendered = renderInSync(<RouterProvider router={router} />, store);
   await screen.findByRole("navigation", { name: "Areas" });
-  return { router, history };
+  return { router, history, engine: rendered.engine };
 }
 
 const rail = () => screen.getByRole("navigation", { name: "Areas" });
@@ -231,13 +254,14 @@ beforeEach(() => {
 });
 
 describe("the web rail shell (AC2)", () => {
-  it("shows Home, Issues, Docs, Notes and Calendar, then New, Search, Settings and the account", async () => {
+  it("shows Home, Inbox, Issues, Docs, Notes and Calendar, then New, Search, Settings and the account", async () => {
     await mount("/w/acme");
     const names = Array.from(rail().querySelectorAll("a, button")).map((el) =>
       el.getAttribute("aria-label"),
     );
     expect(names).toEqual([
       "Home",
+      "Inbox",
       "Issues",
       "Docs",
       "Notes",
@@ -260,6 +284,7 @@ describe("the web rail shell (AC2)", () => {
       expect(selectedArea()).toEqual([area]);
     };
     await visit("/w/acme/today", "Home", "Today screen");
+    await visit("/w/acme/inbox", "Inbox", "Inbox screen");
     await visit("/w/acme/team/CORE/issues", "Issues", "Issues screen");
     await visit("/w/acme/team/CORE/sprints", "Issues", "Sprints screen");
     await visit("/w/acme/settings/agents", "Issues", "Agents screen");
@@ -306,6 +331,30 @@ describe("the web rail shell (AC2)", () => {
   });
 });
 
+describe("the Inbox rail item", () => {
+  it("shows the unread count badge and opens the Inbox panel", async () => {
+    await mount("/w/acme", {
+      notifications: [
+        row("notifications", "n1", "user:m1", {
+          recipientMemberId: "m1",
+          actorMemberId: "m2",
+          kind: "assigned",
+          bucket: "waiting",
+          issueId: "i1",
+          teamId: TEAM_ID,
+          issueKey: "NIW-1",
+          issueTitle: "Fix login",
+          createdAt: 100,
+          updatedAt: 100,
+        }),
+      ],
+    });
+    expect(await screen.findByTestId("rail-inbox-badge")).toHaveTextContent("1");
+    expect(screen.getByTestId("rail-inbox")).toHaveAttribute("title", "Inbox (1 unread)");
+    expect(screen.getByTestId("rail-inbox")).toHaveAttribute("aria-label", "Inbox (1 unread)");
+  });
+});
+
 describe("the Home panel (AC14)", () => {
   it("lists Today, Assigned to me and Created by me, and marks the filter Home shows", async () => {
     const { router } = await mount("/w/acme");
@@ -329,6 +378,20 @@ describe("the Home panel (AC14)", () => {
         .filter((link) => link.getAttribute("aria-current") === "page")
         .map((link) => link.textContent),
     ).toEqual([expect.stringMatching(/^Created by me/)]);
+  });
+
+  it("unpins a Home pin from its row", async () => {
+    const user = userEvent.setup();
+    const { engine } = await mount("/w/acme", {
+      prefs: { pins: [{ kind: "team", teamId: TEAM_ID }] },
+    });
+    const panel = await screen.findByRole("complementary", { name: "Home" });
+    await user.click(await within(panel).findByRole("button", { name: "Unpin Core" }));
+    await waitFor(() => expect(engine.write).toHaveBeenCalled());
+    expect(engine.write.mock.calls[0]![0]).toMatchObject({
+      fn: "memberPrefs:updateMemberPrefs",
+      args: { pins: [] },
+    });
   });
 });
 
@@ -438,6 +501,16 @@ describe("the Docs panel (AC4)", () => {
     await screen.findByText("Workspace screen");
     expect(await screen.findByRole("complementary", { name: "Settings" })).toBeVisible();
   });
+
+  it("accepts extra Shift or Alt on Ctrl+\\ on Docs, as before", async () => {
+    const user = userEvent.setup();
+    await mount("/w/acme/docs");
+    const explorer = await screen.findByText("Docs explorer workspace");
+    await user.keyboard("{Control>}{Shift>}\\{/Shift}{/Control}");
+    expect(explorer).not.toBeVisible();
+    await user.keyboard("{Control>}{Alt>}\\{/Alt}{/Control}");
+    expect(explorer).toBeVisible();
+  });
 });
 
 describe("the Settings panel", () => {
@@ -501,9 +574,11 @@ describe("the Settings panel", () => {
 });
 
 describe("the area chords (AC10, AC11)", () => {
-  it("goes to Issues on G then I, Docs on G D, Notes on G N, Settings on G S and Home on G H", async () => {
+  it("goes to Issues on G I, Inbox on G B, Docs on G D, Notes on G N, Settings on G S and Home on G H", async () => {
     const user = userEvent.setup();
     await mount("/w/acme/today");
+    await user.keyboard("gb");
+    await screen.findByText("Inbox screen");
     await user.keyboard("gi");
     await screen.findByText("Issues screen");
     await user.keyboard("gd");
@@ -604,12 +679,46 @@ describe("the rail's New, Search and account", () => {
     await waitFor(() => expect(newIssueHandler).toHaveBeenCalledTimes(2));
   });
 
-  it("opens the New menu with C, and C no longer creates an issue by itself", async () => {
+  it("creates an issue directly with C on a team screen, and G C still goes to Calendar", async () => {
+    const user = userEvent.setup();
+    const { router } = await mount("/w/acme/team/CORE/issues");
+    await screen.findByText("Issues screen");
+    await user.keyboard("c");
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(newIssueHandler).toHaveBeenCalledTimes(1);
+
+    await user.keyboard("gc");
+    await screen.findByText("Calendar screen");
+    expect(router.state.location.pathname).toBe("/w/acme/calendar");
+    expect(newIssueHandler).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens the New menu with N", async () => {
     const user = userEvent.setup();
     await mount("/w/acme/team/CORE/issues");
     await screen.findByText("Issues screen");
-    await user.keyboard("c");
+    await user.keyboard("n");
     expect(await screen.findByRole("menu")).toBeInTheDocument();
+    expect(newIssueHandler).not.toHaveBeenCalled();
+  });
+
+  it("creates an issue on C off a team screen when the member has one team", async () => {
+    const user = userEvent.setup();
+    const { router } = await mount("/w/acme");
+    await user.keyboard("c");
+    await screen.findByText("Issues screen");
+    expect(router.state.location.pathname).toBe("/w/acme/team/CORE/issues");
+    await waitFor(() => expect(newIssueHandler).toHaveBeenCalledTimes(1));
+  });
+
+  it("opens the team picker on C with several teams and none on screen", async () => {
+    const user = userEvent.setup();
+    await mount("/w/acme", {
+      extraTeams: [{ id: "t2", key: "DES", name: "Design" }],
+    });
+    await user.keyboard("c");
+    const menu = await screen.findByRole("menu");
+    expect(within(menu).getByTestId("new-issue")).toBeInTheDocument();
     expect(newIssueHandler).not.toHaveBeenCalled();
   });
 

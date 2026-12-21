@@ -2,6 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { getFunctionName } from "convex/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { GITHUB_APP_ENV_KEYS } from "@rumik/convex-api/convex/lib/githubCrypto";
 
 let live: Record<string, unknown> = {};
 const mutations = vi.hoisted(() => new Map<string, ReturnType<typeof import("vitest").vi.fn>>());
@@ -111,16 +112,47 @@ describe("Settings → Integrations (AC15)", () => {
     );
   });
 
-  it("offers no form when the manifest setup is not allowed", () => {
+  it("offers no form and explains what works when the App is not enabled", async () => {
+    const user = userEvent.setup();
     render(<IntegrationsSettings {...props} />);
+
     expect(screen.queryByRole("button", { name: "Create GitHub App" })).toBeNull();
-    expect(screen.getByText(/instance operator/)).toBeInTheDocument();
+    expect(screen.getByText("Not set up on this instance")).toBeInTheDocument();
+    expect(screen.getByText(/read-only GitHub App/)).toBeInTheDocument();
+    expect(screen.getByText(/Branch names already work without it/)).toBeInTheDocument();
+    expect(screen.queryByText(/instance operator sets/)).toBeNull();
+
+    const operator = screen.getByText(/For instance operators/);
+    expect(operator.closest("details")).not.toHaveAttribute("open");
+    await user.click(operator);
+
+    expect(screen.getByText(/GITHUB_APP_MANIFEST_SETUP_ENABLED true/)).toBeInTheDocument();
+    expect(screen.getAllByText(/INSTANCE_OPERATOR_EMAILS/).length).toBeGreaterThan(0);
+    for (const name of GITHUB_APP_ENV_KEYS) {
+      expect(screen.getAllByText(new RegExp(name)).length).toBeGreaterThan(0);
+    }
+    expect(
+      screen.getByText(/cat <app-private-key\.pem> \| bunx convex env set GITHUB_APP_PRIVATE_KEY/),
+    ).toBeInTheDocument();
+
+    // Pasted unedited, neither block may store a placeholder: the allowlist line is commented out
+    // and an unquoted `<placeholder>` is a shell syntax error.
+    const manifest = screen.getByLabelText("Manifest setup commands").textContent ?? "";
+    expect(manifest).toContain("# bunx convex env set INSTANCE_OPERATOR_EMAILS");
+    expect(manifest).not.toMatch(/^bunx convex env set INSTANCE_OPERATOR_EMAILS/m);
+    const credentials = screen.getByLabelText("GitHub App credential commands").textContent ?? "";
+    expect(credentials).toContain("bunx convex env set GITHUB_APP_ID <id>");
+    expect(credentials).not.toMatch(/"</);
   });
 
   it("explains a half-set environment instead of offering a setup", () => {
     live = { "github:getSetupStatus": status({ problem: "PARTIAL_ENV_CONFIG" }) };
     render(<IntegrationsSettings {...props} />);
     expect(screen.getByText(/only some of the GitHub App variables/)).toBeInTheDocument();
+    const credentials = screen.getByLabelText("GitHub App credential commands").textContent ?? "";
+    for (const name of GITHUB_APP_ENV_KEYS) expect(credentials).toContain(name);
+    expect(credentials).toContain("# Add --prod to each command");
+    expect(screen.queryByLabelText("Manifest setup commands")).toBeNull();
     expect(screen.queryByText("Organization")).toBeNull();
   });
 
