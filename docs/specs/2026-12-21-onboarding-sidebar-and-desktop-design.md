@@ -7,7 +7,7 @@
 
 The onboarding flow's live previews still mock the old single-column sidebar (`Search ⌘K`, `Home`,
 `Inbox`, `My issues`, `Agents`, `Docs`, `TEAMS`), while the real shell is the v5 Rail + Area Panel.
-The previews now draw that real layout: a 48 px icon rail (Home, Issues, Docs, Notes, Calendar, New,
+The previews now draw that real layout: a 48 px icon rail (Home, Inbox, Issues, Docs, Notes, Calendar, New,
 Search, Settings) with the active area matching the step, next to the area panel with the workspace
 switcher, area title, panel rows or docs explorer tree. The onboarding flow and its pure helpers move
 into `@rumik/web-ui` as presentational components taking data and callbacks only, so the desktop app

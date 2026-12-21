@@ -12,6 +12,7 @@ import {
   Folder,
   Gauge,
   Home as HomeIcon,
+  Inbox,
   Layers,
   NotebookPen,
   Pin,
@@ -911,6 +912,7 @@ const AREA_LABEL: Record<AreaId, string> = Object.fromEntries(
 
 const RAIL_ICONS: Record<AreaId, ReactNode> = {
   home: <HomeIcon size={17} />,
+  inbox: <Inbox size={17} />,
   issues: <CircleDot size={17} />,
   docs: <BookText size={17} />,
   notes: <NotebookPen size={17} />,
@@ -919,6 +921,7 @@ const RAIL_ICONS: Record<AreaId, ReactNode> = {
 };
 
 const PANEL_ICONS: Record<PanelIcon, ReactNode> = {
+  inbox: <Inbox size={13} />,
   today: <Sun size={13} />,
   week: <CalendarRange size={13} />,
   assigned: <UserCheck size={13} />,

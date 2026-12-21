@@ -132,6 +132,7 @@ describe("onboarding live previews", () => {
   it("keeps the desktop rail with Notes and desktop keyboard keys", () => {
     const { container } = preview("keys", "desktop");
     expect(container.querySelector('[data-preview-area="notes"]')).not.toBeNull();
+    expect(container.querySelector('[data-preview-area="inbox"]')).not.toBeNull();
     expect(container.querySelector('[data-active-area="issues"]')).not.toBeNull();
     const caps = [...container.querySelectorAll("kbd")].map((key) => key.textContent);
     expect(caps).toEqual(expect.arrayContaining(["C", "⌘", "K", "G", "H", "I"]));
