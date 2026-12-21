@@ -117,7 +117,7 @@ describe("Settings → Integrations (AC15)", () => {
     render(<IntegrationsSettings {...props} />);
 
     expect(screen.queryByRole("button", { name: "Create GitHub App" })).toBeNull();
-    expect(screen.getByText("Not enabled on this instance")).toBeInTheDocument();
+    expect(screen.getByText("Not set up on this instance")).toBeInTheDocument();
     expect(screen.getByText(/read-only GitHub App/)).toBeInTheDocument();
     expect(screen.getByText(/Branch names already work without it/)).toBeInTheDocument();
     expect(screen.queryByText(/instance operator sets/)).toBeNull();
@@ -134,6 +134,15 @@ describe("Settings → Integrations (AC15)", () => {
     expect(
       screen.getByText(/cat <app-private-key\.pem> \| bunx convex env set GITHUB_APP_PRIVATE_KEY/),
     ).toBeInTheDocument();
+
+    // Pasted unedited, neither block may store a placeholder: the allowlist line is commented out
+    // and an unquoted `<placeholder>` is a shell syntax error.
+    const manifest = screen.getByLabelText("Manifest setup commands").textContent ?? "";
+    expect(manifest).toContain("# bunx convex env set INSTANCE_OPERATOR_EMAILS");
+    expect(manifest).not.toMatch(/^bunx convex env set INSTANCE_OPERATOR_EMAILS/m);
+    const credentials = screen.getByLabelText("GitHub App credential commands").textContent ?? "";
+    expect(credentials).toContain("bunx convex env set GITHUB_APP_ID <id>");
+    expect(credentials).not.toMatch(/"</);
   });
 
   it("explains a half-set environment instead of offering a setup", () => {

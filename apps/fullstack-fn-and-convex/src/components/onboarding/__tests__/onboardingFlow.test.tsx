@@ -522,8 +522,11 @@ describe("OnboardingFlow", () => {
       await renderGithubStep({ configured: true, manifestSetupAllowed: false });
 
       const connect = screen.getByRole("link", { name: /Connect the GitHub App/ });
-      expect(connect).toHaveAttribute("href", "/w/cristian-tech/settings/integrations");
-      expect(screen.queryByText(/not enabled on this deployment/)).toBeNull();
+      expect(connect).toHaveAttribute(
+        "href",
+        `${window.location.origin}/w/cristian-tech/settings/integrations`,
+      );
+      expect(screen.queryByText(/not set up on this deployment/)).toBeNull();
       expect(screen.getByLabelText("Branch name template")).toBeInTheDocument();
     });
 
@@ -532,9 +535,9 @@ describe("OnboardingFlow", () => {
 
       expect(screen.getByRole("link", { name: /Connect the GitHub App/ })).toHaveAttribute(
         "href",
-        "/w/cristian-tech/settings/integrations",
+        `${window.location.origin}/w/cristian-tech/settings/integrations`,
       );
-      expect(screen.queryByText(/not enabled on this deployment/)).toBeNull();
+      expect(screen.queryByText(/not set up on this deployment/)).toBeNull();
     });
 
     it("demotes the link and says so when the deployment has no GitHub App", async () => {
@@ -542,11 +545,11 @@ describe("OnboardingFlow", () => {
 
       expect(screen.queryByRole("link", { name: /Connect the GitHub App/ })).toBeNull();
       expect(
-        screen.getByText(/GitHub App is not enabled on this deployment yet/),
+        screen.getByText(/GitHub App is not set up on this deployment yet/),
       ).toBeInTheDocument();
       expect(
         screen.getByRole("link", { name: /View setup instructions in Settings → Integrations/ }),
-      ).toHaveAttribute("href", "/w/cristian-tech/settings/integrations");
+      ).toHaveAttribute("href", `${window.location.origin}/w/cristian-tech/settings/integrations`);
       expect(screen.getByLabelText("Branch name template")).toBeInTheDocument();
     });
   });

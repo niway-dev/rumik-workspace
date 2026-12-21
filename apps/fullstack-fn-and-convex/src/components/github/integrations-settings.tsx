@@ -73,10 +73,12 @@ const MANIFEST_SETUP_COMMANDS = [
   "cd packages/convex-api",
   "# Add --prod to target the production deployment.",
   "bunx convex env set GITHUB_APP_MANIFEST_SETUP_ENABLED true",
-  "# Optional: comma-separated workspace owner emails allowed to create the App",
-  'bunx convex env set INSTANCE_OPERATOR_EMAILS "you@example.com"',
+  "# Optional: uncomment to let only these workspace owners create the App",
+  '# bunx convex env set INSTANCE_OPERATOR_EMAILS "you@example.com"',
 ].join("\n");
 
+// The placeholders stay unquoted on purpose: a shell rejects `<app-id>` as a broken redirect, so a
+// line pasted unedited fails instead of storing the placeholder on the deployment.
 const CREDENTIAL_COMMANDS = [
   "cd packages/convex-api",
   ...GITHUB_APP_ENV_NAMES.map((name) => {
@@ -85,7 +87,7 @@ const CREDENTIAL_COMMANDS = [
       return "cat <app-private-key.pem> | bunx convex env set GITHUB_APP_PRIVATE_KEY";
     }
     const placeholder = name.slice("GITHUB_APP_".length).toLowerCase().replaceAll("_", "-");
-    return `bunx convex env set ${name} "<${placeholder}>"`;
+    return `bunx convex env set ${name} <${placeholder}>`;
   }),
 ].join("\n");
 
@@ -104,7 +106,7 @@ function UnconfiguredApp() {
   return (
     <div {...stylex.props(styles.card)}>
       <div {...stylex.props(styles.statusRow)}>
-        <Chip>Not enabled on this instance</Chip>
+        <Chip>Not set up on this instance</Chip>
       </div>
       <p {...stylex.props(styles.body)}>
         Connect a read-only GitHub App so pull requests that name an issue key link automatically
@@ -121,10 +123,11 @@ function UnconfiguredApp() {
         <summary {...stylex.props(styles.summary)}>For instance operators / self-hosting</summary>
         <div {...stylex.props(styles.operatorBody)}>
           <p {...stylex.props(styles.body)}>
-            Enable the one-click Manifest Flow on your Convex deployment, then reload this page. A
-            workspace owner can then create the App here; when{" "}
-            <code {...stylex.props(styles.code)}>INSTANCE_OPERATOR_EMAILS</code> is set, only
-            addresses on that comma-separated list can.
+            A workspace owner can create the App here once the one-click Manifest Flow is enabled on
+            your Convex deployment; reload this page after enabling it. If it is already enabled,
+            this account cannot use it: it needs the owner role and, when{" "}
+            <code {...stylex.props(styles.code)}>INSTANCE_OPERATOR_EMAILS</code> is set, an address
+            on that comma-separated list.
           </p>
           <CommandBox
             text={MANIFEST_SETUP_COMMANDS}
@@ -133,7 +136,9 @@ function UnconfiguredApp() {
           />
           <p {...stylex.props(styles.body)}>
             Or set all six <code {...stylex.props(styles.code)}>GITHUB_APP_*</code> credentials
-            instead of using the Manifest Flow. Set all six or none: a partial set turns the
+            instead of using the Manifest Flow. Replace every{" "}
+            <code {...stylex.props(styles.code)}>{"<placeholder>"}</code> first; a line left
+            unedited fails and sets nothing. Set all six or none: a partial set turns the
             integration off.
           </p>
           <CommandBox
