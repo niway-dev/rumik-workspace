@@ -29,7 +29,17 @@ export function signaturesOf(binding: Binding, os: ShortcutOs): string[] {
   if (binding.alt === true) parts.push("alt");
   // Shift tells keys apart only next to another modifier; a bare key ignores it.
   if (withModifier && binding.shift === true) parts.push("shift");
-  return expandKey(binding.key).map((key) => [...parts, key.toLowerCase()].join("+"));
+  const signatures = new Set<string>();
+  // Logical keys and aliases can be typed by the same press, so they share signatures.
+  for (const key of [...expandKey(binding.key), ...(binding.aliases ?? [])]) {
+    signatures.add([...parts, key.toLowerCase()].join("+"));
+  }
+  // Physical codes match independently of the layout's typed key, so two bindings sharing a
+  // code overlap even when their logical keys differ.
+  for (const code of binding.codes ?? []) {
+    signatures.add([...parts, `code:${code.toLowerCase()}`].join("+"));
+  }
+  return [...signatures];
 }
 
 /**

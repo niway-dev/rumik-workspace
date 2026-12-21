@@ -105,6 +105,15 @@ export const SHORTCUT_CATALOG = {
     menu: BOTH,
     rows: [everywhere(chord("g", "h"))],
   },
+  goInbox: {
+    id: "go-inbox",
+    scope: "navigation",
+    label: "Go to Inbox",
+    description: "Open the Inbox area",
+    i18nKey: "shortcuts.inApp.goInbox",
+    menu: BOTH,
+    rows: [everywhere(chord("g", "b"))],
+  },
   goIssues: {
     id: "go-issues",
     scope: "navigation",

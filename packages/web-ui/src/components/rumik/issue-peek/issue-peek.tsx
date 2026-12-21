@@ -208,10 +208,21 @@ export function IssuePeek({
           : (event) => {
               const target = event.target as HTMLElement;
               if (
-                matchesShortcut("close", event.nativeEvent, {
-                  app: "web",
-                  os: currentOs(),
-                }) &&
+                matchesShortcut(
+                  "close",
+                  {
+                    key: event.nativeEvent.key,
+                    code: event.nativeEvent.code,
+                    shiftKey: false,
+                    metaKey: false,
+                    ctrlKey: false,
+                    altKey: false,
+                  },
+                  {
+                    app: "web",
+                    os: currentOs(),
+                  },
+                ) &&
                 !event.defaultPrevented &&
                 !target.closest('[role="menu"]')
               ) {

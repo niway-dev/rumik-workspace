@@ -1052,6 +1052,7 @@ function TeamIssuesView({
   const tip = !tipsShown ? null : data.issues.length === 0 && tipStep === 1 ? 1 : 2;
   const endTips = () => tips?.dismiss();
   const createIssueKey = shortcutKeysLabel("createIssue", "web", currentOs()) ?? "";
+  const searchHint = shortcutKeysLabel("searchIssues", "web", currentOs()) ?? "";
 
   return (
     <>
@@ -1143,7 +1144,7 @@ function TeamIssuesView({
                   }}
                   {...stylex.props(styles.searchInput)}
                 />
-                <span {...stylex.props(styles.hint)}>/</span>
+                <span {...stylex.props(styles.hint)}>{searchHint}</span>
               </div>
             </>
           }
@@ -1169,8 +1170,8 @@ function TeamIssuesView({
                   title="Drag across to move it."
                   body={
                     <>
-                      Or open it and press <CoachCode>S</CoachCode> for status. A linked pull
-                      request moves it for you once GitHub is connected.
+                      Or open it and change its status. A linked pull request moves it for you once
+                      GitHub is connected.
                     </>
                   }
                   primary="Got it"

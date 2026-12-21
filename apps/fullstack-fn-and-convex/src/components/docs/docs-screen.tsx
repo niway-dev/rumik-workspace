@@ -11,6 +11,8 @@ import { blocksOfDoc, docKey, extractOutline, type DocRow } from "@rumik/domain/
 import { newLogicalId } from "@rumik/domain/scope";
 import {
   DocsPageEditor,
+  currentOs,
+  shortcutKeysLabel,
   type DescriptionEditorHandle,
   type DescriptionEditorPort,
   type DocOutlineEntry,
@@ -342,7 +344,7 @@ export function DocsScreen({ slug, workspaceId, teamKey, teamId, search }: Props
         />
       ) : search.doc === undefined ? (
         <p {...stylex.props(styles.note)} style={{ padding: "20px 32px" }}>
-          Select a doc in the explorer, or create one from New (C) → Doc.
+          {`Select a doc in the explorer, or create one from New (${shortcutKeysLabel("newMenu", "web", currentOs()) ?? ""}) → Doc.`}
         </p>
       ) : doc === undefined ? (
         <p {...stylex.props(styles.note)} style={{ padding: "20px 32px" }}>

@@ -502,6 +502,10 @@
         "label": "Go to Home",
         "description": "Open the Home area"
       },
+      "goInbox": {
+        "label": "Go to Inbox",
+        "description": "Open the Inbox area"
+      },
       "goIssues": {
         "label": "Go to Issues",
         "description": "Open the Issues area",

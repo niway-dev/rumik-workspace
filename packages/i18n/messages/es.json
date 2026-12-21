@@ -502,6 +502,10 @@
         "label": "Ir a Inicio",
         "description": "Abre el área de Inicio"
       },
+      "goInbox": {
+        "label": "Ir a la bandeja de entrada",
+        "description": "Abre el área de la bandeja de entrada"
+      },
       "goIssues": {
         "label": "Ir a Incidencias",
         "description": "Abre el área de Incidencias",

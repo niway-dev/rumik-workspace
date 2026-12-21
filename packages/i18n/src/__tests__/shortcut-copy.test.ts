@@ -66,12 +66,14 @@ describe("shortcuts.inApp catalog parity", () => {
 });
 
 describe("shortcuts.actions global parity", () => {
-  it("defines label and hint for every OS-global action in en and es", () => {
+  it("defines label and hint for every OS-global action through its i18nKey", () => {
     for (const action of GLOBAL_SHORTCUT_ACTIONS) {
-      expect(GLOBAL_SHORTCUT_CATALOG[action].action).toBe(action);
+      const spec = GLOBAL_SHORTCUT_CATALOG[action];
+      expect(spec.action).toBe(action);
+      expect(spec.i18nKey).toBe(`shortcuts.actions.${action}`);
       for (const catalog of [enMessages, esMessages]) {
-        const raw = at(catalog, `shortcuts.actions.${action}`);
-        expect(raw, `shortcuts.actions.${action}`).toBeTypeOf("object");
+        const raw = at(catalog, spec.i18nKey);
+        expect(raw, spec.i18nKey).toBeTypeOf("object");
         const entry = raw as Messages;
         const label = entry.label as string;
         const hint = entry.hint as string;

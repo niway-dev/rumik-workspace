@@ -185,7 +185,18 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
     const onKey = (event: KeyboardEvent) => {
       if (
         event.defaultPrevented ||
-        !matchesShortcut("docsSidebarToggle", event, { app: "web", os: currentOs(), anyMod: true })
+        !matchesShortcut(
+          "docsSidebarToggle",
+          {
+            key: event.key,
+            code: event.code,
+            shiftKey: false,
+            metaKey: event.metaKey,
+            ctrlKey: event.ctrlKey,
+            altKey: false,
+          },
+          { app: "web", os: currentOs(), anyMod: true },
+        )
       ) {
         return;
       }

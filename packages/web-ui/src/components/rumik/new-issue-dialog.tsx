@@ -407,13 +407,25 @@ function NewIssueContent({
   // capture phase, before the editor's own keymaps (task item, list item, code block) or a node
   // view can take the event, and ends there so the editor never adds a line break for it.
   const onKeyDownCapture = (event: KeyboardEvent<HTMLElement>) => {
+    const native = event.nativeEvent;
     if (
-      !event.nativeEvent.isComposing &&
-      matchesShortcut("submit", event.nativeEvent, {
-        app: "web",
-        os: currentOs(),
-        anyMod: true,
-      })
+      !native.isComposing &&
+      matchesShortcut(
+        "submit",
+        {
+          key: native.key,
+          code: native.code,
+          shiftKey: false,
+          metaKey: native.metaKey,
+          ctrlKey: native.ctrlKey,
+          altKey: false,
+        },
+        {
+          app: "web",
+          os: currentOs(),
+          anyMod: true,
+        },
+      )
     ) {
       event.preventDefault();
       event.stopPropagation();

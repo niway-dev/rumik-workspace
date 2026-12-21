@@ -82,6 +82,29 @@ describe("conflict detection", () => {
     expect(() => assertNoConflicts(table)).toThrow(/i18n key/);
   });
 
+  it("finds an alias or shared physical code that overlaps another binding", () => {
+    const copyBranch = spec("copy", ".", {
+      mod: true,
+      shift: true,
+      codes: ["Period"],
+      aliases: [">"],
+    });
+    expect(
+      findShortcutConflicts([copyBranch, spec("greater", ">", { mod: true, shift: true })]).length,
+    ).toBeGreaterThan(0);
+    expect(
+      findShortcutConflicts([
+        copyBranch,
+        spec("other-code", ":", { mod: true, shift: true, codes: ["Period"] }),
+      ]),
+    ).toContainEqual({
+      app: "web",
+      os: "mac",
+      signature: "meta+shift+code:period",
+      ids: ["copy", "other-code"],
+    });
+  });
+
   it("finds a bare key that is also the first key of a chord", () => {
     const table = [spec("bare-g", "g"), chord("go", ["g", "i"])];
     expect(findShortcutConflicts(table)).toContainEqual({

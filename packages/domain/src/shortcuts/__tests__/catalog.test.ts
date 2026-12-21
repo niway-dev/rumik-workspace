@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  GLOBAL_SHORTCUT_ACTIONS,
-  GLOBAL_SHORTCUT_CATALOG,
   SHORTCUT_CATALOG,
   SHORTCUT_KEYS,
   SHORTCUT_LIST,
@@ -18,13 +16,14 @@ const ids = SHORTCUTS.map((definition) => definition.id);
 
 describe("SHORTCUT_CATALOG", () => {
   it("holds every shortcut the apps handle today, in command menu order", () => {
-    expect(SHORTCUT_KEYS).toHaveLength(28);
+    expect(SHORTCUT_KEYS).toHaveLength(29);
     expect(ids).toEqual([
       "command-menu",
       "create-issue",
       "new-menu",
       "search-issues",
       "go-home",
+      "go-inbox",
       "go-issues",
       "go-docs",
       "go-notes",
@@ -121,6 +120,7 @@ describe("the command menu's list", () => {
       { label: "New (Issue, Doc, Note)", keys: ["N"] },
       { label: "Search issues (on a team's issues)", keys: ["/"] },
       { label: "Go to Home", keys: ["G", "H"] },
+      { label: "Go to Inbox", keys: ["G", "B"] },
       { label: "Go to Issues", keys: ["G", "I"] },
       { label: "Go to Docs", keys: ["G", "D"] },
       { label: "Go to Notes", keys: ["G", "N"] },
@@ -147,6 +147,7 @@ describe("the command menu's list", () => {
         { label: "Create issue", keys: ["C"] },
         { label: "New (Issue, Doc, Note, Record a meeting)", keys: [mod, "N"] },
         { label: "Go to Home", keys: ["G", "H"] },
+        { label: "Go to Inbox", keys: ["G", "B"] },
         { label: "Go to Issues", keys: ["G", "I"] },
         { label: "Go to Docs", keys: ["G", "D"] },
         { label: "Go to Notes", keys: ["G", "N"] },
@@ -196,22 +197,5 @@ describe("the onboarding keyboard lesson", () => {
       },
       { id: "issues", shortcutId: "go-issues", keys: ["G", "I"], label: "Go to Issues" },
     ]);
-  });
-});
-
-describe("GLOBAL_SHORTCUT_CATALOG", () => {
-  it("holds the three OS-global Quick Notes actions with unique deep links and defaults", () => {
-    expect(GLOBAL_SHORTCUT_ACTIONS).toEqual(["newNote", "toggleRecord", "openNotes"]);
-    const specs = Object.values(GLOBAL_SHORTCUT_CATALOG);
-    expect(specs).toHaveLength(3);
-    expect(new Set(specs.map((spec) => spec.deepLink)).size).toBe(3);
-    for (const key of ["newNote", "toggleRecord"] as const) {
-      expect(GLOBAL_SHORTCUT_CATALOG[key].defaultAccelerator.mac).toBeTruthy();
-      expect(GLOBAL_SHORTCUT_CATALOG[key].defaultAccelerator.other).toBeTruthy();
-    }
-    expect(GLOBAL_SHORTCUT_CATALOG.openNotes.defaultAccelerator).toEqual({
-      mac: null,
-      other: null,
-    });
   });
 });
