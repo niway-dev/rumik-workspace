@@ -348,8 +348,17 @@ export type {
   HomeViewGroup,
   HomeViewIssue,
   HomeViewNote,
+  HomeViewNotification,
   HomeViewSprint,
 } from "./components/rumik/home-blocks";
+export { DEFAULT_INBOX_COPY, InboxView } from "./components/rumik/inbox-view";
+export type {
+  InboxCopy,
+  InboxFilter,
+  InboxKind,
+  InboxViewItem,
+  InboxViewProps,
+} from "./components/rumik/inbox-view";
 export { firstNameSuffix, greetingPeriod, longDateLabel } from "./components/rumik/home-intro";
 export type { GreetingPeriod } from "./components/rumik/home-intro";
 export type {

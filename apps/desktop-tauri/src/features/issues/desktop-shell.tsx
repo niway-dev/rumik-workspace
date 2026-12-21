@@ -8,6 +8,7 @@ import {
   useReplicaRows,
   useCalendar,
   useHomePanel,
+  useInbox,
   useReplicaScopes,
   useSyncStatus,
 } from "@rumik/sync-react";
@@ -61,6 +62,7 @@ import { DictationIndicator } from "@/features/notes/dictation/dictation-indicat
 import { useRecordAction } from "@/features/notes/dictation/use-record-action";
 import { DesktopNotesScreen } from "@/features/notes/notes-screen";
 import { DesktopHomeScreen } from "@/features/home/desktop-home-screen";
+import { DesktopInboxScreen } from "@/features/inbox/desktop-inbox-screen";
 import { DesktopCalendarScreen } from "@/features/calendar/desktop-calendar-screen";
 import { DesktopSprintsScreen } from "@/features/sprints/desktop-sprints-screen";
 import {
@@ -331,8 +333,9 @@ function DesktopShellBody() {
     ? changeset.ops[0].targetScopeKey.slice("team:".length)
     : null;
   const area = areaOfLocation(location);
-  // The panel's Home filters (with their counts) and the member's pins.
+  // The panel's Home filters (with their counts), the Inbox badge and the member's pins.
   const homePanel = useHomePanel();
+  const inbox = useInbox();
   const calendar = useCalendar({ enabled: area === "calendar" });
   // The Calendar is one place per window, so its selected sprint is the shell's own state: the
   // panel's sprint rows and the lanes both set it.
@@ -383,6 +386,7 @@ function DesktopShellBody() {
       pins: tSidebar("pins"),
       areas: {
         home: tSidebar("home"),
+        inbox: tSidebar("inbox"),
         issues: tSidebar("issues"),
         docs: tSidebar("docs"),
         notes: tSidebar("notes"),
@@ -394,6 +398,7 @@ function DesktopShellBody() {
       workspace: tSidebar("workspace"),
       agents: tSidebar("agents"),
       teams: tSidebar("teams"),
+      inbox: tSidebar("inbox"),
       issues: tSidebar("issues"),
       sprints: tSidebar("sprints"),
       overview: tSidebar("overview"),
@@ -438,6 +443,7 @@ function DesktopShellBody() {
   };
   useDesktopAreaChords({
     "go-home": () => goToArea("home"),
+    "go-inbox": () => goToArea("inbox"),
     "go-issues": () => goToArea("issues"),
     "go-docs": () => goToArea("docs"),
     "go-calendar": () => goToArea("calendar"),
@@ -471,9 +477,11 @@ function DesktopShellBody() {
           app: "desktop",
           area,
           areas: DESKTOP_RAIL_AREAS,
+          badges: { inbox: inbox.unreadCount },
           resolve: resolveArea,
           areaLabels: {
             home: tSidebar("home"),
+            inbox: tSidebar("inbox"),
             issues: tSidebar("issues"),
             docs: tSidebar("docs"),
             notes: tSidebar("notes"),
@@ -623,6 +631,7 @@ function DesktopShellBody() {
                   }),
                 openMyDay: () => openPlace(myDay("today")),
                 openDocs: () => openPlace(docsPlace()),
+                openInbox: () => openPlace({ kind: "inbox" }),
                 openSprints: (teamId) =>
                   dispatch({
                     type: "go",
@@ -636,6 +645,22 @@ function DesktopShellBody() {
                     id: createTabId(),
                   }),
                 newNote: createNote,
+              }}
+            />
+          ) : location?.kind === "inbox" ? (
+            <DesktopInboxScreen
+              onOpenIssue={(item) => {
+                if (item.teamId === undefined) return;
+                dispatch({
+                  type: "go",
+                  location: {
+                    kind: "team-issues",
+                    teamId: item.teamId,
+                    layout: "list",
+                    peekIssueId: item.issueId,
+                  },
+                  id: createTabId(),
+                });
               }}
             />
           ) : location?.kind === "calendar" ? (

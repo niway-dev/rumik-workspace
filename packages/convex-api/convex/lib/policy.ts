@@ -163,6 +163,32 @@ function allowOwnNoteWrite(a: Access, row: { workspaceId: string; scopeKey: stri
 }
 
 /**
+ * A `notifications` row of the calling member: their workspace, their own `user:` scope and
+ * themselves as recipient. An agent is always denied, whatever its `personalScope`.
+ */
+function isOwnNotificationRow(
+  a: Access,
+  row: { workspaceId: string; scopeKey: string; recipientMemberId: string },
+): boolean {
+  return (
+    a.actor.kind === "member" &&
+    row.workspaceId === a.workspaceId &&
+    row.scopeKey === scopeKey.user(a.member.id) &&
+    row.recipientMemberId === a.member.id
+  );
+}
+
+function allowOwnNotificationWrite(
+  a: Access,
+  row: { workspaceId: string; scopeKey: string; recipientMemberId: string },
+): true {
+  if (a.actor.kind !== "member") {
+    throw appError("FORBIDDEN", "A member must do this", { reason: "agent" });
+  }
+  return allow(isOwnNotificationRow(a, row), "Notifications live in the recipient's own scope");
+}
+
+/**
  * Does the caller hold `requiredRole` on a doc? The fast path is the doc's own scope (zero reads).
  * Only a `team:` doc can be reached another way: through an active `docGrants` row for one of the
  * caller's teams (`a.teamIds` already holds an agent key's intersection).
@@ -416,6 +442,14 @@ export const policy: Policy = {
     read: (a, row) => isOwnNoteRow(a, row),
     insert: (a, row) => allowOwnNoteWrite(a, row),
     modify: (a, row) => allowOwnNoteWrite(a, row),
+  },
+  // Server-emitted notifications live in the recipient's own `user:` scope; only that member reads
+  // or changes them (mark read/unread, archive), and every agent is denied.
+  notifications: {
+    mode: "rule",
+    read: (a, row) => isOwnNotificationRow(a, row),
+    insert: (a, row) => allowOwnNotificationWrite(a, row),
+    modify: (a, row) => allowOwnNotificationWrite(a, row),
   },
   bodies: { mode: "child", rootTables: ["issues", "docs"] },
   comments: { mode: "child", rootTables: ["issues", "docs"] },

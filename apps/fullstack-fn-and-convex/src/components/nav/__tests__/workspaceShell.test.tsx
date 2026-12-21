@@ -96,7 +96,11 @@ const docsSearch = (search: Record<string, unknown>) => ({
 
 async function mount(
   initial: string,
-  { isAdmin = false, extraTeams = [] as { id: string; key: string; name: string }[] } = {},
+  {
+    isAdmin = false,
+    extraTeams = [] as { id: string; key: string; name: string }[],
+    notifications = [] as ReturnType<typeof row>[],
+  } = {},
 ) {
   liveTeams = [
     ...liveTeams,
@@ -126,6 +130,11 @@ async function mount(
       getParentRoute: () => root,
       path: "/w/$slug/this-week",
       component: page("Week screen"),
+    }),
+    createRoute({
+      getParentRoute: () => root,
+      path: "/w/$slug/inbox",
+      component: page("Inbox screen"),
     }),
     createRoute({
       getParentRoute: () => root,
@@ -196,6 +205,7 @@ async function mount(
     upserts: [
       row("teams", TEAM_ID, "ws", { key: "CORE", name: "Core" }),
       ...extraTeams.map((team) => row("teams", team.id, "ws", { key: team.key, name: team.name })),
+      ...notifications,
     ],
     deletes: [],
   });
@@ -220,13 +230,14 @@ beforeEach(() => {
 });
 
 describe("the web rail shell (AC2)", () => {
-  it("shows Home, Issues, Docs and Calendar, then New, Search, Settings and the account (no Notes)", async () => {
+  it("shows Home, Inbox, Issues, Docs and Calendar, then New, Search, Settings and the account (no Notes)", async () => {
     await mount("/w/acme");
     const names = Array.from(rail().querySelectorAll("a, button")).map((el) =>
       el.getAttribute("aria-label"),
     );
     expect(names).toEqual([
       "Home",
+      "Inbox",
       "Issues",
       "Docs",
       "Calendar",
@@ -248,6 +259,7 @@ describe("the web rail shell (AC2)", () => {
       expect(selectedArea()).toEqual([area]);
     };
     await visit("/w/acme/today", "Home", "Today screen");
+    await visit("/w/acme/inbox", "Inbox", "Inbox screen");
     await visit("/w/acme/team/CORE/issues", "Issues", "Issues screen");
     await visit("/w/acme/team/CORE/sprints", "Issues", "Sprints screen");
     await visit("/w/acme/settings/agents", "Issues", "Agents screen");
@@ -290,6 +302,29 @@ describe("the web rail shell (AC2)", () => {
     expect(router.state.location.pathname).toBe("/w/acme");
     await user.click(docs);
     await screen.findByText("Docs screen");
+  });
+});
+
+describe("the Inbox rail item", () => {
+  it("shows the unread count badge and opens the Inbox panel", async () => {
+    await mount("/w/acme", {
+      notifications: [
+        row("notifications", "n1", "user:m1", {
+          recipientMemberId: "m1",
+          actorMemberId: "m2",
+          kind: "assigned",
+          bucket: "waiting",
+          issueId: "i1",
+          teamId: TEAM_ID,
+          issueKey: "NIW-1",
+          issueTitle: "Fix login",
+          createdAt: 100,
+          updatedAt: 100,
+        }),
+      ],
+    });
+    expect(await screen.findByTestId("rail-inbox-badge")).toHaveTextContent("1");
+    expect(screen.getByTestId("rail-inbox")).toHaveAttribute("title", "Inbox (1 unread)");
   });
 });
 
@@ -488,9 +523,11 @@ describe("the Settings panel", () => {
 });
 
 describe("the area chords (AC10, AC11)", () => {
-  it("goes to Issues on G then I, Docs on G D, Settings on G S and Home on G H", async () => {
+  it("goes to Issues on G then I, Inbox on G B, Docs on G D, Settings on G S and Home on G H", async () => {
     const user = userEvent.setup();
     await mount("/w/acme/today");
+    await user.keyboard("gb");
+    await screen.findByText("Inbox screen");
     await user.keyboard("gi");
     await screen.findByText("Issues screen");
     await user.keyboard("gd");

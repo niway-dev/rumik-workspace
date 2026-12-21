@@ -4,15 +4,24 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import {
   HomeView,
+  DEFAULT_INBOX_COPY,
   firstNameSuffix,
   greetingPeriod,
   longDateLabel,
   type HomeCopy,
   type HomeLinks,
   type HomeListFilter,
+  type HomeViewNotification,
 } from "@rumik/web-ui";
 import { GettingStartedSection } from "@/components/home/getting-started";
-import { formatAgo, useHome, useMinuteNow, type HomeDoc, type HomeIssue } from "@rumik/sync-react";
+import {
+  formatAgo,
+  useHome,
+  useInbox,
+  useMinuteNow,
+  type HomeDoc,
+  type HomeIssue,
+} from "@rumik/sync-react";
 
 import { useOpenNewIssue } from "@/components/command-menu/workspace-commands";
 
@@ -62,9 +71,17 @@ const COPY: HomeCopy = {
   },
   privateTitle: "Private",
   privateEmpty: "No private drafts yet. They show here and stay yours until you publish them.",
+  waitingTitle: "Waiting on you",
+  waitingEmpty: "Nothing is waiting on you. Assignments, mentions and agent leases land here.",
+  subscribedTitle: "Subscribed",
+  subscribedEmpty:
+    "You're not subscribed to any updates yet. Comment on or create an issue to follow it.",
+  inbox: "Inbox",
   sprintTitle: "Current sprint",
   myDay: "My day",
   docs: "Docs",
+  notificationKinds: DEFAULT_INBOX_COPY.kinds,
+  unknownActor: DEFAULT_INBOX_COPY.unknownActor,
   // The web has no Notes screen yet, so the quick-note card is never drawn here.
   quickNoteTitle: "Quick note",
   quickNoteBody: "",
@@ -93,6 +110,7 @@ export function HomeScreen({
   filter?: "assigned" | "created" | undefined;
 }) {
   const home = useHome();
+  const inbox = useInbox();
   const navigate = useNavigate();
   const details = useQuery(convexQuery(api.workspaces.getWorkspace, { workspaceId }));
   const openNewIssue = useOpenNewIssue(slug, workspaceId);
@@ -121,6 +139,18 @@ export function HomeScreen({
         }));
   const openSprint = (teamKey: string) =>
     void navigate({ to: "/w/$slug/team/$teamKey/sprints", params: { slug, teamKey } });
+  const openNotification = (item: HomeViewNotification) => {
+    const teamKey = item.teamKey ?? null;
+    if (teamKey === null) {
+      void navigate({ to: "/w/$slug/inbox", params: { slug } });
+      return;
+    }
+    void navigate({
+      to: "/w/$slug/team/$teamKey/issues",
+      params: { slug, teamKey },
+      search: { layout: "board", peek: item.issueKey ?? item.issueId },
+    });
+  };
 
   // The command menu owns Cmd/Ctrl+K on `window`; this presses the same key rather than reaching
   // into its state, so the button and the shortcut can never disagree.
@@ -140,6 +170,11 @@ export function HomeScreen({
         search={{ doc: undefined, tab: "editor" }}
         {...look}
       >
+        {children}
+      </Link>
+    ),
+    inbox: ({ children, ...look }) => (
+      <Link to="/w/$slug/inbox" params={{ slug }} {...look}>
         {children}
       </Link>
     ),
@@ -171,6 +206,9 @@ export function HomeScreen({
       issues={[...issues[list][0]]}
       issueCount={issues[list][1]}
       drafts={ready?.drafts ?? []}
+      waitingOnYou={inbox.waitingOnYou}
+      subscribed={inbox.subscribed}
+      onOpenNotification={openNotification}
       sprints={ready?.sprintCards ?? []}
       copy={COPY}
       keys={{ newMenu: ["C"], search: [MOD_KEY, "K"] }}

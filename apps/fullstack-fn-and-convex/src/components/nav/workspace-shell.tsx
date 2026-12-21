@@ -21,6 +21,7 @@ import { api } from "@rumik/convex-api/convex/_generated/api";
 import {
   useCalendar,
   useHomePanel,
+  useInbox,
   useReplicaRows,
   useSyncEngine,
   useSyncStatus,
@@ -49,7 +50,7 @@ import {
 import { getUsageAvailability } from "@/lib/usage/usage-fns";
 
 /** The areas the web rail shows. Notes is a desktop area. */
-const WEB_RAIL_AREAS: readonly AreaId[] = ["home", "issues", "docs", "calendar"];
+const WEB_RAIL_AREAS: readonly AreaId[] = ["home", "inbox", "issues", "docs", "calendar"];
 
 type Props = {
   slug: string;
@@ -178,6 +179,7 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
   };
   useAreaChords({
     "go-home": () => goToArea("home"),
+    "go-inbox": () => goToArea("inbox"),
     "go-issues": () => goToArea("issues"),
     "go-docs": () => goToArea("docs"),
     "go-calendar": () => goToArea("calendar"),
@@ -200,6 +202,7 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
   };
 
   const homePanel = useHomePanel({ isAdminOnWeb: isAdmin });
+  const inbox = useInbox();
   const calendar = useCalendar({ enabled: area === "calendar" });
   const model = buildAreaPanel({
     area,
@@ -245,6 +248,10 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
       case "this-week":
         return {
           render: <Link activeOptions={PANEL_ACTIVE} to="/w/$slug/this-week" params={{ slug }} />,
+        };
+      case "inbox":
+        return {
+          render: <Link activeOptions={PANEL_ACTIVE} to="/w/$slug/inbox" params={{ slug }} />,
         };
       case "workspace-docs":
         return {
@@ -456,6 +463,7 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
           app: "web",
           area,
           areas: WEB_RAIL_AREAS,
+          badges: { inbox: inbox.unreadCount },
           resolve: resolveArea,
           newMenu: {
             open: newMenuOpen,

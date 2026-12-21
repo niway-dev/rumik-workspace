@@ -1,11 +1,12 @@
 import * as stylex from "@stylexjs/stylex";
 import { FileText, StickyNote } from "lucide-react";
 import type { ReactNode } from "react";
-import { v5 } from "@rumik/tokens/v5.stylex";
+import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { Button } from "../ui/button";
 import { Skeleton } from "../ui/skeleton";
 import { Keys } from "./command-menu";
 import { IssueRow } from "./issue-row";
+import type { InboxKind, InboxViewItem } from "./inbox-view";
 import type { Priority } from "./priority-icon";
 import { StatusGlyph, type StatusCategory } from "./status-glyph";
 
@@ -47,6 +48,9 @@ export type HomeViewDoc = {
 /** A private note (desktop only), as the private block lists it. */
 export type HomeViewNote = { id: string; title: string; updatedAt: number };
 
+/** An Inbox notification as the Home blocks list it. */
+export type HomeViewNotification = InboxViewItem;
+
 /** A team's running sprint with its progress. */
 export type HomeViewSprint = {
   id: string;
@@ -74,6 +78,9 @@ export type HomeBlockCopy = {
   sprintDaysLeft: (days: number) => string;
   /** The title of a block while it loads. */
   loading: (title: string) => string;
+  /** Inbox notification wording on Home's Waiting on you and Subscribed blocks. */
+  notificationKinds: Record<InboxKind, string>;
+  unknownActor: string;
 };
 
 /** "6m" / "3h" / "Dec 4": the age of a row. Passed in so the app owns how time reads. */
@@ -164,6 +171,24 @@ const styles = stylex.create({
   },
   emptyText: { color: v5.ink2, fontSize: "13px", margin: 0 },
   teamKey: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "11px" },
+  notificationDot: {
+    backgroundColor: v5Accent.acc,
+    borderRadius: "999px",
+    flexShrink: 0,
+    height: "6px",
+    width: "6px",
+  },
+  notificationBody: { display: "flex", flexDirection: "column", gap: "1px", minWidth: 0 },
+  notificationMeta: { alignItems: "baseline", display: "flex", gap: "5px", minWidth: 0 },
+  notificationActor: { color: v5.ink, flexShrink: 0, fontWeight: 600 },
+  notificationKind: { color: v5.ink2, flexShrink: 0 },
+  notificationPreview: {
+    color: v5.ink3,
+    fontSize: "11.5px",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
   // Private things (drafts, notes) read amber, as the private draft badge does.
   privateIcon: { color: v5.dink, flexShrink: 0 },
   sprintCard: {
@@ -402,6 +427,45 @@ export function NoteRow({
       />
       <span {...stylex.props(styles.title)}>{note.title === "" ? untitled : note.title}</span>
       <span {...stylex.props(styles.ago)}>{formatAgo(note.updatedAt, nowMs)}</span>
+    </button>
+  );
+}
+
+/** One Inbox notification on Home: unread mark, actor, kind, issue key, title, preview and time. */
+export function NotificationRow({
+  item,
+  nowMs,
+  formatAgo,
+  copy,
+  onOpen,
+}: {
+  item: HomeViewNotification;
+  nowMs: number;
+  formatAgo: FormatAgo;
+  copy: Pick<HomeBlockCopy, "notificationKinds" | "unknownActor">;
+  onOpen: () => void;
+}) {
+  return (
+    <button type="button" onClick={onOpen} {...stylex.props(styles.row)}>
+      {item.readAt === null ? <span aria-hidden {...stylex.props(styles.notificationDot)} /> : null}
+      <span {...stylex.props(styles.notificationBody)}>
+        <span {...stylex.props(styles.notificationMeta)}>
+          <span {...stylex.props(styles.notificationActor)}>
+            {item.actorName ?? copy.unknownActor}
+          </span>
+          <span {...stylex.props(styles.notificationKind)}>
+            {copy.notificationKinds[item.kind]}
+          </span>
+          {item.issueKey === null ? null : (
+            <span {...stylex.props(styles.key)}>{item.issueKey}</span>
+          )}
+        </span>
+        <span {...stylex.props(styles.title)}>{item.issueTitle}</span>
+        {item.preview === null ? null : (
+          <span {...stylex.props(styles.notificationPreview)}>{item.preview}</span>
+        )}
+      </span>
+      <span {...stylex.props(styles.ago)}>{formatAgo(item.createdAt, nowMs)}</span>
     </button>
   );
 }

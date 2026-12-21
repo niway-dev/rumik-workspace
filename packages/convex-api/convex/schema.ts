@@ -15,6 +15,8 @@ import {
   carryToValidator,
   leaseHolderValidator,
   memberStatusValidator,
+  notificationBucketValidator,
+  notificationKindValidator,
   projectStateValidator,
   roleValidator,
   statusCategoryValidator,
@@ -521,6 +523,29 @@ export default defineSchema({
   })
     .index("by_logical_id", ["id"])
     .index("by_ws_scope", ["workspaceId", "scopeKey"]),
+
+  /**
+   * One Inbox notification for a member, always in `user:<recipientMemberId>`. Written only by
+   * the server from issue, comment and agent-lease mutations; the recipient marks it read or
+   * archives it. Never readable or writable by an agent (policy `rule`, `lib/policy.ts`).
+   */
+  notifications: defineTable({
+    ...rootFields,
+    recipientMemberId: v.string(),
+    actorMemberId: v.optional(v.string()),
+    actorAgentName: v.optional(v.string()),
+    kind: notificationKindValidator,
+    bucket: notificationBucketValidator,
+    issueId: v.string(),
+    teamId: v.string(),
+    issueKey: v.optional(v.string()),
+    issueTitle: v.string(),
+    preview: v.optional(v.string()),
+    readAt: v.optional(v.number()),
+  })
+    .index("by_logical_id", ["id"])
+    .index("by_ws_scope", ["workspaceId", "scopeKey"])
+    .index("by_ws_recipient_created", ["workspaceId", "recipientMemberId", "createdAt"]),
 
   // The body of a note, database text like `bodies` (no `workspaceStorage` bytes). Not a root: it
   // never rides the operations feed or a bootstrap, only a `pointer` operation names its head.

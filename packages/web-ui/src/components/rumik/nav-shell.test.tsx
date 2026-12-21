@@ -64,6 +64,7 @@ describe("Rail", () => {
       .map((b) => b.getAttribute("aria-label") ?? b.textContent);
     expect(names).toEqual([
       "Home",
+      "Inbox",
       "Issues",
       "Docs",
       "Calendar",
@@ -88,6 +89,7 @@ describe("Rail", () => {
       expect(current.map((b) => b.getAttribute("aria-label"))).toEqual([
         {
           home: "Home",
+          inbox: "Inbox",
           issues: "Issues",
           docs: "Docs",
           notes: "Notes",

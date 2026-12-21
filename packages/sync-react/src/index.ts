@@ -78,6 +78,15 @@ export {
   useMinuteNow,
 } from "./home";
 export type { Home, HomeDoc, HomeIssue, HomeSprintCard, HomeStatusGroup } from "./home";
+export {
+  useInbox,
+  useNotificationActions,
+  type Inbox,
+  type InboxItem,
+  type NotificationActions,
+  type NotificationBucket,
+  type NotificationKind,
+} from "./inbox";
 export { pinIdOf, readPinsSnapshot, resolvePins, useHomePins } from "./home-pins";
 export type { HomePin } from "./home-pins";
 export { readHomeCountsSnapshot, useHomePanel } from "./home-panel";

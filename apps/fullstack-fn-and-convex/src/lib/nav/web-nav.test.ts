@@ -15,6 +15,7 @@ describe("panelTargetOfPath", () => {
     expect(target("/w/acme/")).toEqual({ kind: "home" });
     expect(target("/w/acme/today")).toEqual({ kind: "today" });
     expect(target("/w/acme/this-week")).toEqual({ kind: "this-week" });
+    expect(target("/w/acme/inbox")).toEqual({ kind: "inbox" });
     expect(target("/w/acme/docs")).toEqual({ kind: "workspace-docs" });
     expect(target("/w/acme/workspace")).toEqual({ kind: "workspace" });
     // Workspace and Teams are one page: the Teams row is its `#teams` anchor.
@@ -69,6 +70,7 @@ describe("panelTargetOfPath", () => {
 
 describe("the rail area of every route the panel target names", () => {
   it("agrees with the area matrix for a team's pages", () => {
+    expect(areaOfWebPath("/w/acme/inbox")).toBe("inbox");
     expect(areaOfWebPath("/w/acme/team/ENG/issues")).toBe("issues");
     expect(areaOfWebPath("/w/acme/team/ENG/settings")).toBe("settings");
   });
@@ -115,6 +117,10 @@ describe("areaDestination", () => {
   it("sends Home, Docs and Settings to their fixed screens", () => {
     expect(areaDestination("home", { slug, teamKey: undefined })).toEqual({
       to: "/w/$slug",
+      params: { slug },
+    });
+    expect(areaDestination("inbox", { slug, teamKey: undefined })).toEqual({
+      to: "/w/$slug/inbox",
       params: { slug },
     });
     expect(areaDestination("docs", { slug, teamKey: undefined })).toMatchObject({

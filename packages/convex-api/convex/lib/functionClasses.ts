@@ -79,6 +79,11 @@ export const FUNCTION_CLASSES: Record<string, FunctionClass> = {
   "notes:getNoteBody": "governance",
   "notes:getNote": "governance",
   "notes:listNotes": "governance",
+  // Notifications are the recipient member's own inbox; every function refuses an agent first.
+  "notifications:markRead": "governance",
+  "notifications:markUnread": "governance",
+  "notifications:markAllRead": "governance",
+  "notifications:archiveNotification": "governance",
   // A team's sprints are its lead's or an admin's to plan and close; an agent never governs them.
   "sprints:createSprint": "governance",
   "sprints:updateSprint": "governance",
@@ -209,6 +214,12 @@ export const FUNCTION_CLASSES: Record<string, FunctionClass> = {
   "model/notes:getNoteBody": "governance",
   "model/notes:getNote": "governance",
   "model/notes:listNotes": "governance",
+  "model/notifications:markRead": "governance",
+  "model/notifications:markUnread": "governance",
+  "model/notifications:markAllRead": "governance",
+  "model/notifications:archiveNotification": "governance",
+  // Internal emitter called by issue, comment and lease operations: refuses a raw agent first.
+  "model/notifications:emitNotification": "governance",
   "model/sprints:createSprint": "governance",
   "model/sprints:updateSprint": "governance",
   "model/sprints:archiveSprint": "governance",
@@ -405,6 +416,8 @@ export const FUNCTION_CLASSES: Record<string, FunctionClass> = {
   "model/shared:findReplay": "content",
   "model/shared:parseContentScope": "content",
   "model/shared:assertNameFree": "content",
+  "model/shared:asMemberAccess": "content",
+  "model/shared:notificationActor": "content",
   "model/validation:validateName": "content",
   "model/validation:validateDescription": "content",
   "model/validation:validateSlug": "content",
