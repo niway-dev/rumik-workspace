@@ -36,6 +36,7 @@ export default defineConfig({
         "react-dom",
         "react-markdown",
         "remark-gfm",
+        "@rumik/domain/views",
         "@rumik/markdown",
         /^@tiptap\//,
       ],

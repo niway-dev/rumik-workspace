@@ -212,6 +212,7 @@ export function TeamIssuesScreen({
   onPeekChange,
   onFocusIssue,
   onOpenIssueInNewTab,
+  onOpenSprint,
   scroll,
   webUrl,
   workspace,
@@ -234,6 +235,8 @@ export function TeamIssuesScreen({
   onFocusIssue(issueId: string): void;
   /** A mod-click or middle click on a card, row or result: one more tab, on that issue. */
   onOpenIssueInNewTab(issueId: string): void;
+  /** Opens this team's Sprints tab from a month-calendar sprint band. */
+  onOpenSprint(sprintId: string): void;
   scroll: TabScroll;
   /** The web app's origin, for the peek's copy-link action. */
   webUrl: string;
@@ -1053,6 +1056,8 @@ export function TeamIssuesScreen({
         )}
         <IssueCalendar
           {...calendar}
+          sprints={teamSprints.calendarSprints}
+          onOpenSprint={onOpenSprint}
           selectedId={peekId ?? undefined}
           moveBlock={(item) => calendarMoveBlock({ canWrite: boardCanWrite, draftMode }, item)}
           onOpen={(item, event) => {

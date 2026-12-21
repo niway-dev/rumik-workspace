@@ -29,7 +29,12 @@ import {
   useTeamSprints,
   currentSprint,
 } from "@rumik/sync-react";
-import { civilDateInZone, isTeamOnlyFilter, type ViewGroup } from "@rumik/domain/views";
+import {
+  civilDateInZone,
+  isTeamOnlyFilter,
+  type CalendarSprint,
+  type ViewGroup,
+} from "@rumik/domain/views";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import type { IssueLeaseView } from "@rumik/sync-react";
 import {
@@ -127,6 +132,8 @@ export type TeamIssuesProps = {
   onSearchChange(next: SearchChange): void;
   /** Opens an issue of another team: that team's issues page with `?peek=<token>`. */
   onOpenIssue?(teamKey: string, token: string): void;
+  /** Opens this team's Sprints screen from a month-calendar sprint band. */
+  onOpenSprint?(sprintId: string): void;
   /** Leaves the team page for the workspace home. */
   onLeave(): void;
 };
@@ -147,6 +154,8 @@ type TeamData = {
   sprints: PeekSprintRow[] | null;
   /** The sprint running today, which a new issue starts in; `null` when there is none or it is unreadable. */
   currentSprint: { id: string; label: string } | null;
+  /** The team's non-archived sprints for the month calendar's bands. */
+  calendarSprints: readonly CalendarSprint[];
   /** The workspace's `branchNameTemplate`; `null` or absent means the default. */
   branchTemplate: string | null;
   /** `undefined` while loading, `null` when `peek` names no readable issue. */
@@ -277,6 +286,7 @@ function ReplicaTeam(props: TeamIssuesProps) {
       ),
       sprints: teamSprints.sprints.map(({ id, label, open }) => ({ id, label, open })),
       currentSprint: currentSprintChip(teamSprints.sprints),
+      calendarSprints: teamSprints.calendarSprints,
       branchTemplate:
         typeof workspace?.data.branchNameTemplate === "string"
           ? workspace.data.branchNameTemplate
@@ -302,6 +312,7 @@ function ReplicaTeam(props: TeamIssuesProps) {
     team.teamId,
     leaseRows,
     teamSprints.sprints,
+    teamSprints.calendarSprints,
     me.data,
   ]);
 
@@ -439,6 +450,7 @@ function LiveTeam(props: TeamIssuesProps) {
       // An admin outside the team reads no replica, so the Sprint property is not offered.
       sprints: null,
       currentSprint: null,
+      calendarSprints: [],
       branchTemplate: workspaceInfo.data?.branchNameTemplate ?? null,
       peeked: peek === undefined ? undefined : (peeked.data as IssueLike | null | undefined),
       moveTargets: [],
@@ -506,6 +518,7 @@ function TeamIssuesView({
   peek,
   onSearchChange,
   onOpenIssue,
+  onOpenSprint,
   data,
   writes,
   readOnly,
@@ -1172,6 +1185,8 @@ function TeamIssuesView({
             ) : effectiveLayout === "calendar" ? (
               <IssueCalendar
                 {...calendar}
+                sprints={data.calendarSprints}
+                onOpenSprint={onOpenSprint}
                 selectedId={peekIssue?.id}
                 moveBlock={(item) => calendarMoveBlock({ canWrite, draftMode }, item)}
                 onOpen={(item) => {

@@ -4,6 +4,15 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { IssueCalendar, type CalendarCardItem, type IssueCalendarProps } from "./issue-calendar";
 
 type Item = CalendarCardItem;
+type Sprint = NonNullable<IssueCalendarProps<Item>["sprints"]>[number];
+
+const sprint = (over: Partial<Sprint> & { id: string }): Sprint => ({
+  label: `Sprint ${over.id}`,
+  startsOn: "2026-12-08",
+  endsOn: "2026-12-10",
+  state: "active",
+  ...over,
+});
 
 const item = (id: string, over: Partial<Item> = {}): Item => ({
   id,
@@ -204,5 +213,72 @@ describe("IssueCalendar", () => {
     drag("a", "2026-12-22");
     await act(async () => {});
     expect(onMove).toHaveBeenCalledOnce();
+  });
+
+  it("draws sprint bands with state, label and placement", () => {
+    setup({
+      sprints: [sprint({ id: "s1", label: "Sprint 1", state: "closing" })],
+    });
+    const band = document.querySelector<HTMLElement>('[data-calendar-sprint-band="s1"]');
+    expect(band).not.toBeNull();
+    expect(band).toHaveAttribute("data-sprint-state", "closing");
+    expect(band).toHaveAttribute("data-start-col", "1");
+    expect(band).toHaveAttribute("data-span-cols", "3");
+    expect(band).toHaveAttribute("data-starts-in-week", "true");
+    expect(band).toHaveAttribute("data-ends-in-week", "true");
+    expect(band).toHaveTextContent("Sprint 1");
+    expect(band).toHaveStyle({ gridColumn: "2 / span 3" });
+    expect(document.querySelectorAll("[data-calendar-sprint-band]")).toHaveLength(1);
+  });
+
+  it("clips a multi-week sprint to each week and labels its first visible column", () => {
+    setup({
+      sprints: [
+        sprint({
+          id: "s2",
+          label: "Sprint 2",
+          startsOn: "2026-12-09",
+          endsOn: "2026-12-22",
+        }),
+      ],
+      onOpenSprint: vi.fn(),
+    });
+    const bands = [...document.querySelectorAll<HTMLElement>('[data-calendar-sprint-band="s2"]')];
+    expect(
+      bands.map((band) => ({
+        startCol: band.dataset.startCol,
+        spanCols: band.dataset.spanCols,
+        startsInWeek: band.dataset.startsInWeek,
+        endsInWeek: band.dataset.endsInWeek,
+      })),
+    ).toEqual([
+      { startCol: "2", spanCols: "5", startsInWeek: "true", endsInWeek: "false" },
+      { startCol: "0", spanCols: "7", startsInWeek: "false", endsInWeek: "false" },
+      { startCol: "0", spanCols: "2", startsInWeek: "false", endsInWeek: "true" },
+    ]);
+    expect(screen.getAllByRole("button", { name: "Sprint 2" })).toHaveLength(3);
+  });
+
+  it("calls onOpenSprint with the clicked sprint", async () => {
+    const user = userEvent.setup();
+    const onOpenSprint = vi.fn();
+    setup({ sprints: [sprint({ id: "s1", label: "Sprint 1" })], onOpenSprint });
+    await user.click(screen.getByRole("button", { name: "Sprint 1" }));
+    expect(onOpenSprint).toHaveBeenCalledWith("s1");
+  });
+
+  it("keeps the background band layer out of pointer events so drag and drop still reaches days", () => {
+    const { props } = setup({
+      sprints: [sprint({ id: "s1", label: "Sprint 1" })],
+      onOpenSprint: vi.fn(),
+    });
+    const layer = document.querySelector<HTMLElement>("[data-calendar-sprint-layer]");
+    expect(layer).not.toBeNull();
+    expect(layer).toHaveStyle({ pointerEvents: "none" });
+    expect(screen.getByRole("button", { name: "Sprint 1" })).toHaveStyle({
+      pointerEvents: "auto",
+    });
+    drag("a", "2026-12-22");
+    expect(props.onMove).toHaveBeenCalledWith(expect.objectContaining({ id: "a" }), "2026-12-22");
   });
 });

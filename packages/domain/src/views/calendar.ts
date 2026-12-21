@@ -77,6 +77,68 @@ export function placeOnCalendar<T extends CalendarIssue>(
   return { byDay, unscheduled };
 }
 
+export type CalendarSprintState = "upcoming" | "active" | "ended" | "closing" | "closed";
+
+/** The calendar's view of a sprint: enough to place its band and paint its state. */
+export type CalendarSprint = {
+  id: string;
+  label: string;
+  /** `YYYY-MM-DD`, inclusive. */
+  startsOn: string;
+  endsOn: string;
+  state: CalendarSprintState;
+};
+
+/** One sprint's band clipped to a single week's seven columns. */
+export type SprintBandSegment = {
+  sprint: CalendarSprint;
+  /** Column of the first visible day, 0..6. */
+  startCol: number;
+  /** Number of columns covered, 1..7. */
+  spanCols: number;
+  /** The sprint starts inside this week (not before its first day). */
+  startsInWeek: boolean;
+  /** The sprint ends inside this week (not after its last day). */
+  endsInWeek: boolean;
+};
+
+/**
+ * The sprint bands visible in one week, clipped to its date range. A sprint that starts before the
+ * week begins at column 0 with `startsInWeek: false`; one that ends after the week stops at its last
+ * column with `endsInWeek: false`. Sprints outside the week are omitted. Ordered left to right.
+ */
+export function placeSprintBands(
+  weekDays: readonly CalendarDay[],
+  sprints: readonly CalendarSprint[],
+): SprintBandSegment[] {
+  if (weekDays.length === 0) return [];
+  const weekStart = weekDays[0]!.date;
+  const weekEnd = weekDays[weekDays.length - 1]!.date;
+  const lastCol = weekDays.length - 1;
+  const segments: SprintBandSegment[] = [];
+  for (const sprint of sprints) {
+    if (sprint.endsOn < weekStart || sprint.startsOn > weekEnd) continue;
+    const clippedStart = sprint.startsOn < weekStart ? weekStart : sprint.startsOn;
+    const clippedEnd = sprint.endsOn > weekEnd ? weekEnd : sprint.endsOn;
+    const startCol = Math.min(Math.max(daysBetween(weekStart, clippedStart), 0), lastCol);
+    const endCol = Math.min(Math.max(daysBetween(weekStart, clippedEnd), 0), lastCol);
+    if (endCol < startCol) continue;
+    segments.push({
+      sprint,
+      startCol,
+      spanCols: endCol - startCol + 1,
+      startsInWeek: sprint.startsOn >= weekStart && sprint.startsOn <= weekEnd,
+      endsInWeek: sprint.endsOn >= weekStart && sprint.endsOn <= weekEnd,
+    });
+  }
+  return segments.sort(
+    (a, b) =>
+      a.startCol - b.startCol ||
+      a.sprint.startsOn.localeCompare(b.sprint.startsOn) ||
+      a.sprint.id.localeCompare(b.sprint.id),
+  );
+}
+
 export type CalendarDatePatch = { dueDate: string; startDate?: string };
 
 /**
