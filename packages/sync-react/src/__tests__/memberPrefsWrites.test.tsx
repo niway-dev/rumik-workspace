@@ -227,4 +227,25 @@ describe("useMemberPrefs pins and defaults", () => {
     ).rejects.toThrow(/another team/);
     expect(job.writes).toHaveLength(0);
   });
+
+  it("serializes overlapping pin writes without resurrecting a removed pin", async () => {
+    const job = harness({
+      prefs: {
+        pins: [
+          { kind: "view", id: "a" },
+          { kind: "view", id: "b" },
+        ],
+      },
+    });
+    await job.seedStore();
+    const { result } = renderHook(() => useMemberPrefs(), { wrapper: job.wrapper });
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    await act(async () => {
+      await Promise.all([result.current.removePin("view:a"), result.current.removePin("view:b")]);
+    });
+    expect(job.writes).toHaveLength(2);
+    expect(job.writes[0]?.args.pins).toEqual([{ kind: "view", id: "b" }]);
+    expect(job.writes[1]?.args.pins).toEqual([]);
+    expect((await job.store.getRow("memberPrefs", "M"))?.data.pins).toEqual([]);
+  });
 });

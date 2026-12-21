@@ -237,8 +237,33 @@ describe("useTeamViews", () => {
 
     act(() => result.current.filterMenu.onClear());
     expect(result.current.filters).toEqual({ v: 1, teams: [TEAM] });
-    // A saved view cannot be saved as an empty bar: that is All issues.
+    // Clearing the last non-team filter is still a draft difference that can be saved.
+    expect(result.current.switcher.canSave).toBe(true);
+  });
+
+  it("allows saving display changes on a saved view whose filters are team-only", async () => {
+    const { seed, wrapper } = harness([
+      {
+        id: "team-display",
+        data: {
+          filters: { v: 1, teams: [TEAM] },
+          display: { layout: "list", groupBy: "priority", orderBy: "manual" },
+        },
+      },
+    ]);
+    await seed();
+    const { result } = renderHook(() => useTeamViews(input("team-display")), { wrapper });
+    await waitFor(() => expect(result.current.selection.id).toBe("team-display"));
     expect(result.current.switcher.canSave).toBe(false);
+    act(() => result.current.displayMenu.onChange({ orderBy: "dueDate" }));
+    expect(result.current.display).toMatchObject({
+      layout: "list",
+      groupBy: "priority",
+      orderBy: "dueDate",
+    });
+    expect(result.current.switcher.canSave).toBe(true);
+    expect(result.current.switcher.canSaveChanges).toBe(true);
+    expect(result.current.displayMenu.canSaveAsNew).toBe(true);
   });
 
   it("drops unsaved edits when the member picks a view, even the one they were on", async () => {

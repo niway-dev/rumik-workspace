@@ -167,8 +167,6 @@ const BAR_KEEPS = new Set(["v", "teams"]);
 const displayEqual = (a: ViewDisplay, b: ViewDisplay) =>
   a.layout === b.layout && a.groupBy === b.groupBy && a.orderBy === b.orderBy;
 
-const isEmptyDraft = (filters: ViewFiltersV1) => isTeamOnlyFilter(filters);
-
 /**
  * The display a new view stores: the calendar when the screen shows it, and otherwise a list or a
  * board (a board only when the view groups by status, as the schema requires) in place of one.
@@ -286,7 +284,7 @@ export function useTeamViews(input: TeamViewsInput): TeamViewsState {
 
   const differs =
     !base.newer && (!filtersEqual(filters, base.filters) || !displayEqual(display, base.display));
-  const canSaveDraft = differs && (selection.kind === "preset" || !isEmptyDraft(filters));
+  const canSaveDraft = differs;
   const canSave = canSaveDraft;
   const canSaveChanges =
     canSaveDraft &&

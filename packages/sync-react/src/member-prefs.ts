@@ -152,61 +152,102 @@ type PrefsPatch = {
 
 const PREFS_TABLES = ["$access", "$cursors", "workspaces", "memberPrefs"] as const;
 
+/** One queue per store and user scope: two writes for the same member run in order. */
+const prefsWriteQueues = new WeakMap<ILocalStore, Map<string, Promise<unknown>>>();
+
+function enqueuePrefsWrite<T>(store: ILocalStore, key: string, task: () => Promise<T>): Promise<T> {
+  let queue = prefsWriteQueues.get(store);
+  if (queue === undefined) {
+    queue = new Map();
+    prefsWriteQueues.set(store, queue);
+  }
+  const previous = queue.get(key) ?? Promise.resolve();
+  const result = previous.catch(() => undefined).then(task);
+  queue.set(key, result);
+  const clear = () => {
+    if (queue.get(key) === result) queue.delete(key);
+  };
+  result.then(clear, clear);
+  return result;
+}
+
 /** The member's zone and week start, with writers that go through `memberPrefs:updateMemberPrefs`. */
 export function useMemberPrefs(): MemberPrefs {
-  const { engine } = useSyncEngine();
+  const { engine, store } = useSyncEngine();
   const snapshot = useReplicaSnapshot("prefs", readPrefsSnapshot, PREFS_TABLES);
 
-  const write = useCallback(
-    async (patch: PrefsPatch) => {
+  const enqueue = useCallback(
+    (
+      build: (current: {
+        row: LocalRow | null;
+        pins: PinRef[];
+        defaults: Record<string, DefaultViewRef>;
+      }) => PrefsPatch | null,
+    ): Promise<void> => {
       if (snapshot === undefined || !snapshot.ready) {
-        throw new Error("Your preferences are still loading. Try again in a moment.");
+        return Promise.reject(
+          new Error("Your preferences are still loading. Try again in a moment."),
+        );
       }
-      const operationId = newLogicalId();
-      const { workspaceId, memberId, userScope, row, defaultViewsByTeam } = snapshot;
-      const data: Record<string, unknown> = {
-        ...(row?.data ?? { id: memberId, memberId, scopeKey: userScope, rev: 0 }),
-      };
-      const args: Record<string, unknown> = { workspaceId, operationId };
-      if ("timezone" in patch) {
-        args.timezone = patch.timezone;
-        if (patch.timezone === null) delete data.timezone;
-        else if (patch.timezone !== undefined) data.timezone = patch.timezone;
-      }
-      if ("weekStartsOn" in patch) {
-        args.weekStartsOn = patch.weekStartsOn;
-        if (patch.weekStartsOn === null) delete data.weekStartsOn;
-        else if (patch.weekStartsOn !== undefined) data.weekStartsOn = patch.weekStartsOn;
-      }
-      if (patch.pins !== undefined) {
-        args.pins = patch.pins;
-        data.pins = patch.pins;
-      }
-      if (patch.defaultViewsByTeam !== undefined) {
-        args.defaultViewsByTeam = patch.defaultViewsByTeam;
-        const merged = { ...defaultViewsByTeam };
-        for (const [teamId, value] of Object.entries(patch.defaultViewsByTeam)) {
-          if (value === null) delete merged[teamId];
-          else merged[teamId] = value;
+      const { workspaceId, memberId, userScope } = snapshot;
+      return enqueuePrefsWrite(store, userScope, async () => {
+        // Read the latest row (including an earlier queued optimistic write) so whole-list pins
+        // and merged defaults never overwrite a sibling action from the same render.
+        const row = await store.getRow("memberPrefs", memberId);
+        const current = {
+          row,
+          pins: parsePins(row?.data.pins),
+          defaults: parseDefaults(row?.data.defaultViewsByTeam),
+        };
+        const patch = build(current);
+        if (patch === null) return;
+        const operationId = newLogicalId();
+        const data: Record<string, unknown> = {
+          ...(row?.data ?? { id: memberId, memberId, scopeKey: userScope, rev: 0 }),
+        };
+        const args: Record<string, unknown> = { workspaceId, operationId };
+        if ("timezone" in patch) {
+          args.timezone = patch.timezone;
+          if (patch.timezone === null) delete data.timezone;
+          else if (patch.timezone !== undefined) data.timezone = patch.timezone;
         }
-        data.defaultViewsByTeam = merged;
-      }
-      await engine.write({
-        fn: UPDATE_PREFS_FN,
-        args,
-        scopeKey: userScope,
-        operationId,
-        optimistic: {
-          table: "memberPrefs",
-          id: memberId,
+        if ("weekStartsOn" in patch) {
+          args.weekStartsOn = patch.weekStartsOn;
+          if (patch.weekStartsOn === null) delete data.weekStartsOn;
+          else if (patch.weekStartsOn !== undefined) data.weekStartsOn = patch.weekStartsOn;
+        }
+        if (patch.pins !== undefined) {
+          args.pins = patch.pins;
+          data.pins = patch.pins;
+        }
+        if (patch.defaultViewsByTeam !== undefined) {
+          args.defaultViewsByTeam = patch.defaultViewsByTeam;
+          const merged = { ...current.defaults };
+          for (const [teamId, value] of Object.entries(patch.defaultViewsByTeam)) {
+            if (value === null) delete merged[teamId];
+            else merged[teamId] = value;
+          }
+          data.defaultViewsByTeam = merged;
+        }
+        await engine.write({
+          fn: UPDATE_PREFS_FN,
+          args,
           scopeKey: userScope,
-          rev: row?.rev ?? 0,
-          data,
-        },
+          operationId,
+          optimistic: {
+            table: "memberPrefs",
+            id: memberId,
+            scopeKey: userScope,
+            rev: row?.rev ?? 0,
+            data,
+          },
+        });
       });
     },
-    [engine, snapshot],
+    [engine, snapshot, store],
   );
+
+  const write = useCallback((patch: PrefsPatch) => enqueue(() => patch), [enqueue]);
 
   const ready = snapshot?.ready === true;
   const timezone = snapshot?.ready ? (snapshot.timezone ?? undefined) : undefined;
@@ -233,43 +274,42 @@ export function useMemberPrefs(): MemberPrefs {
       await write({ timezone: zone });
     },
     setWeekStartsOn: (day) => write({ weekStartsOn: day }),
-    togglePin: async (ref) => {
+    togglePin: (ref) => {
       const parsed = pinRefSchema.safeParse(ref);
-      if (!parsed.success) throw new Error("That pin is not valid.");
-      if (!ready) throw new Error("Your preferences are still loading. Try again in a moment.");
-      const id = pinIdOf(parsed.data);
-      const current = uniquePins(pins);
-      if (current.some((pin) => pinIdOf(pin) === id)) {
-        await write({ pins: current.filter((pin) => pinIdOf(pin) !== id) });
-        return;
-      }
-      if (current.length >= MAX_PINS) {
-        throw new Error(`You can pin up to ${MAX_PINS} items.`);
-      }
-      await write({ pins: [...current, parsed.data] });
+      if (!parsed.success) return Promise.reject(new Error("That pin is not valid."));
+      return enqueue(({ pins: stored }) => {
+        const current = uniquePins(stored);
+        const id = pinIdOf(parsed.data);
+        if (current.some((pin) => pinIdOf(pin) === id)) {
+          return { pins: current.filter((pin) => pinIdOf(pin) !== id) };
+        }
+        if (current.length >= MAX_PINS) {
+          throw new Error(`You can pin up to ${MAX_PINS} items.`);
+        }
+        return { pins: [...current, parsed.data] };
+      });
     },
-    removePin: async (pinId) => {
-      if (!ready) throw new Error("Your preferences are still loading. Try again in a moment.");
-      const current = uniquePins(pins);
-      const next = current.filter((pin) => pinIdOf(pin) !== pinId);
-      if (next.length === current.length) return;
-      await write({ pins: next });
-    },
-    setTeamDefaultView: async (teamId, ref) => {
-      if (!ready) throw new Error("Your preferences are still loading. Try again in a moment.");
-      if (teamId === "") throw new Error("A team id is required.");
+    removePin: (pinId) =>
+      enqueue(({ pins: stored }) => {
+        const current = uniquePins(stored);
+        const next = current.filter((pin) => pinIdOf(pin) !== pinId);
+        if (next.length === current.length) return null;
+        return { pins: next };
+      }),
+    setTeamDefaultView: (teamId, ref) => {
+      if (teamId === "") return Promise.reject(new Error("A team id is required."));
       if (ref !== null) {
         const parsed = defaultViewRefSchema.safeParse(ref);
-        if (!parsed.success) throw new Error("That default view is not valid.");
+        if (!parsed.success) return Promise.reject(new Error("That default view is not valid."));
         if (
           parsed.data.kind === "preset" &&
           parsed.data.teamId !== undefined &&
           parsed.data.teamId !== teamId
         ) {
-          throw new Error("A default preset names another team.");
+          return Promise.reject(new Error("A default preset names another team."));
         }
       }
-      await write({ defaultViewsByTeam: { [teamId]: ref } });
+      return enqueue(() => ({ defaultViewsByTeam: { [teamId]: ref } }));
     },
   };
 }
