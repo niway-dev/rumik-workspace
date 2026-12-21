@@ -242,7 +242,9 @@ export function tabsReducer(state: TabsState, action: TabsAction): TabsState {
       const tab = activeTab(state);
       const here = currentLocation(tab);
       if (sameLocation(here, action.location)) return state;
-      if (tab.pinned && rootKey(here) !== rootKey(action.location)) return state;
+      // The no-team Issues place is a placeholder, so even a pinned tab may leave it.
+      const keepsRoot = tab.pinned && here.kind !== "issues-empty";
+      if (keepsRoot && rootKey(here) !== rootKey(action.location)) return state;
       const history = tab.history.map((entry, index) =>
         index === tab.historyIndex ? action.location : entry,
       );

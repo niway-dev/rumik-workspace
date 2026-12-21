@@ -530,6 +530,25 @@ describe("the no-team Issues destination (AC3)", () => {
     expect(await screen.findByRole("heading", { name: "No teams yet" })).toBeInTheDocument();
   });
 
+  it("moves a pinned issues-empty tab in place, so it can be selected again", async () => {
+    const shell = await renderShell({ landing: { teamId: "t1" } });
+    await screen.findByRole("heading", { name: "Engineering" });
+    await send(shell, {
+      type: "new-tab",
+      location: { kind: "issues-empty" },
+      id: "empty",
+      activate: false,
+    });
+    await send(shell, { type: "pin", tabId: "empty" });
+    await send(shell, { type: "activate", tabId: "empty" });
+
+    await waitFor(() =>
+      expect(activeLocation(shell)).toMatchObject({ kind: "team-issues", teamId: "t1" }),
+    );
+    expect(shell.tabs().state!.activeTabId).toBe("empty");
+    expect(tabCount(shell)).toBe(2);
+  });
+
   it("moves a restored issues-empty tab to the first team once teams exist", async () => {
     const shell = await renderShell({
       landing: { location: { kind: "issues-empty" } },

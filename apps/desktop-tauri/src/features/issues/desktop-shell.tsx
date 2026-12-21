@@ -213,18 +213,13 @@ function DesktopShellBody() {
   // A restored no-team Issues tab is no longer empty once the member has a team (for example
   // after joining or accepting an invitation): move it to the first team's issues.
   const firstWarmTeamId = warmTeams[0]?.id ?? null;
-  const activeTabPinned = active?.tab.pinned ?? false;
   useEffect(() => {
     if (shellLoading || location?.kind !== "issues-empty" || firstWarmTeamId === null) return;
-    const target: DesktopLocation = {
-      kind: "team-issues",
-      teamId: firstWarmTeamId,
-      layout: "list",
-      peekIssueId: null,
-    };
-    if (activeTabPinned) dispatch({ type: "go", location: target, id: createTabId() });
-    else dispatch({ type: "replace", location: target });
-  }, [shellLoading, location?.kind, firstWarmTeamId, activeTabPinned, dispatch]);
+    dispatch({
+      type: "replace",
+      location: { kind: "team-issues", teamId: firstWarmTeamId, layout: "list", peekIssueId: null },
+    });
+  }, [shellLoading, location?.kind, firstWarmTeamId, dispatch]);
   // A sidebar click focuses the tab already showing the place, else moves this tab there. A
   // mod-click or a middle click is the member asking for one more tab.
   const openPlace = (place: DesktopLocation, event?: MouseEvent) =>
