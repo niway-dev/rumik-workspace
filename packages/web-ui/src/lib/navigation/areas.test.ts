@@ -14,7 +14,7 @@ describe("area model", () => {
     expect([...AREA_IDS]).toEqual(["home", "issues", "docs", "notes", "calendar", "settings"]);
   });
 
-  it("puts Notes in the desktop rail only, and Settings in the rail's foot", () => {
+  it("puts Notes in both rails, and Settings in the rail's foot", () => {
     expect(areasForApp("desktop").map((area) => area.id)).toEqual([
       "home",
       "issues",
@@ -26,6 +26,7 @@ describe("area model", () => {
       "home",
       "issues",
       "docs",
+      "notes",
       "calendar",
     ]);
   });
@@ -44,6 +45,8 @@ describe("web route to area matrix", () => {
     ["/w/acme/settings/agents", "issues"],
     ["/w/acme/docs", "docs"],
     ["/w/acme/docs/some-doc", "docs"],
+    ["/w/acme/notes", "notes"],
+    ["/w/acme/notes/some-note", "notes"],
     ["/w/acme/team/ENG/docs", "docs"],
     ["/w/acme/calendar", "calendar"],
     ["/w/acme/team/ENG/settings", "settings"],

@@ -14,7 +14,7 @@ export type AreaDef = {
   id: AreaId;
   /** The rail label and tooltip. */
   label: string;
-  /** The apps whose rail shows the area. Notes has no web screen yet. */
+  /** The apps whose rail shows the area. */
   apps: readonly AppId[];
   /** Settings sits in the rail's foot, beside New, Search and the account. */
   placement: "main" | "foot";
@@ -24,7 +24,7 @@ export const AREAS: readonly AreaDef[] = [
   { id: "home", label: "Home", apps: ["web", "desktop"], placement: "main" },
   { id: "issues", label: "Issues", apps: ["web", "desktop"], placement: "main" },
   { id: "docs", label: "Docs", apps: ["web", "desktop"], placement: "main" },
-  { id: "notes", label: "Notes", apps: ["desktop"], placement: "main" },
+  { id: "notes", label: "Notes", apps: ["web", "desktop"], placement: "main" },
   { id: "calendar", label: "Calendar", apps: ["web", "desktop"], placement: "main" },
   { id: "settings", label: "Settings", apps: ["web", "desktop"], placement: "foot" },
 ];
@@ -61,6 +61,8 @@ export const WEB_AREA_ROUTES: readonly WebAreaRoute[] = [
   { pattern: "/team/$teamKey/sprints/*", area: "issues" },
   { pattern: "/docs", area: "docs" },
   { pattern: "/docs/*", area: "docs" },
+  { pattern: "/notes", area: "notes" },
+  { pattern: "/notes/*", area: "notes" },
   { pattern: "/calendar", area: "calendar" },
   { pattern: "/settings/agents", area: "issues" },
   { pattern: "/settings/agents/*", area: "issues" },

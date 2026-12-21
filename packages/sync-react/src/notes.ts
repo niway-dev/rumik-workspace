@@ -1,5 +1,5 @@
-// Quick Notes as hooks (Layer 1): the member's own notes from the replica, their title and excerpt
-// search, a body that opens online and offline, and the writes. A note is private to its owner and
+// Quick Notes as hooks (Layer 1): the member's own notes from the replica, their title, excerpt and
+// cached body search, a body that opens online and offline, and the writes. A note is private to its owner and
 // lives in the `user:<memberId>` scope, so nothing here takes a scope from the UI.
 //
 // The body follows the doc rule (Layer 7.3): the replica holds the note row (a pointer with a
@@ -67,13 +67,13 @@ export function useNotes(): NoteRow[] | undefined {
   );
 }
 
-/** Title and excerpt search over `note_search` (FTS5 on the replica; every word is a prefix). */
+/** Title, excerpt and cached body search over `note_search` (FTS5 on the replica; every word is a prefix). */
 export function useNoteSearch(text: string): NoteRow[] {
   const query = text.trim();
   const hits = useReplicaSnapshot(
     `notesearch|${query}`,
     async (store) => (query === "" ? [] : (await store.searchNotes(query)).map(noteRowOf)),
-    ["notes"],
+    ["notes", "bodies"],
   );
   return hits ?? [];
 }

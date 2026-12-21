@@ -2,7 +2,7 @@ import { convexQuery } from "@convex-dev/react-query";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate, useRouter, useSearch } from "@tanstack/react-router";
 import { Plus } from "lucide-react";
-import { useEffect, useMemo, useState, type MouseEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type MouseEvent, type ReactNode } from "react";
 import {
   CommandRegistryProvider,
   DropdownMenuItem,
@@ -21,6 +21,7 @@ import { api } from "@rumik/convex-api/convex/_generated/api";
 import {
   useCalendar,
   useHomePanel,
+  useNoteActions,
   useReplicaRows,
   useSyncEngine,
   useSyncStatus,
@@ -34,6 +35,8 @@ import {
 import { DocsPanel } from "@/components/docs/docs-panel";
 import { GettingStartedSidebarChip } from "@/components/home/getting-started";
 import { AccountMenu } from "@/components/nav/account-menu";
+import { NotesPanelHostContext } from "@/components/notes/notes-panel-host";
+import { useWebNoteServer } from "@/components/notes/use-web-note-server";
 import { PrivateDraftEntry } from "@/components/nav/private-draft-entry";
 import { useAreaChords } from "@/components/nav/use-area-chords";
 import { SIGN_OUT_FAILED, unsyncedWarning } from "@/components/sync/account-footer";
@@ -46,10 +49,11 @@ import {
   panelTargetOfPath,
   pinDestination,
 } from "@/lib/nav/web-nav";
+import { errorMessage } from "@/lib/convex-errors";
 import { getUsageAvailability } from "@/lib/usage/usage-fns";
 
-/** The areas the web rail shows. Notes is a desktop area. */
-const WEB_RAIL_AREAS: readonly AreaId[] = ["home", "issues", "docs", "calendar"];
+/** The areas the web rail shows. */
+const WEB_RAIL_AREAS: readonly AreaId[] = ["home", "issues", "docs", "notes", "calendar"];
 
 type Props = {
   slug: string;
@@ -95,6 +99,21 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
   };
   const openNewIssue = useOpenNewIssue(slug, workspaceId);
   const createDoc = useCreateDoc(slug);
+  const noteServer = useWebNoteServer(workspaceId);
+  const noteActions = useNoteActions(workspaceId, noteServer);
+  const createNote = useCallback(async () => {
+    try {
+      const created = await noteActions.createNote();
+      await navigate({
+        to: "/w/$slug/notes",
+        params: { slug },
+        search: { note: created.noteId },
+      });
+    } catch (error) {
+      window.alert(errorMessage(error));
+    }
+  }, [noteActions, navigate, slug]);
+  const [notesHost, setNotesHost] = useState<HTMLElement | null>(null);
   const { signOutLocal } = useSyncEngine();
   const { pending } = useSyncStatus();
   const signOut = useSignOut(signOutLocal);
@@ -180,6 +199,7 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
     "go-home": () => goToArea("home"),
     "go-issues": () => goToArea("issues"),
     "go-docs": () => goToArea("docs"),
+    "go-notes": () => goToArea("notes"),
     "go-calendar": () => goToArea("calendar"),
     "go-settings": () => goToArea("settings"),
   });
@@ -407,7 +427,7 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
               ),
             };
       }
-      // Notes has no web row.
+      // Notes draws its own list into the panel slot.
       case "notes":
         return {};
     }
@@ -449,7 +469,7 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
   );
 
   return (
-    <>
+    <NotesPanelHostContext.Provider value={notesHost}>
       <NavShell
         panelHidden={area === "docs" && docsPanelHidden}
         rail={{
@@ -464,6 +484,7 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
             contextTeamId: teamIdOnScreen ?? null,
             onIssue: (teamId) => openNewIssue(teamKeyOf(teamId)),
             onDoc: createDoc,
+            onNote: () => void createNote(),
           },
           onSearch: () => setMenuOpen(true),
           account: (
@@ -494,6 +515,18 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
                 {...(docsLocation?.teamKey === undefined ? {} : { teamKey: docsLocation.teamKey })}
               />
             ),
+            "notes-list": (
+              <div
+                ref={setNotesHost}
+                style={{
+                  display: "flex",
+                  flex: "1 1 auto",
+                  flexDirection: "column",
+                  minHeight: 0,
+                  width: "100%",
+                }}
+              />
+            ),
           },
         }}
       >
@@ -506,6 +539,6 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
         onOpenChange={setMenuOpen}
         onNewMenu={() => setNewMenuOpen(true)}
       />
-    </>
+    </NotesPanelHostContext.Provider>
   );
 }

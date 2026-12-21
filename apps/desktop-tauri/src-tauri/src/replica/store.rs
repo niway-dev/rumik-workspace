@@ -286,8 +286,8 @@ impl ReplicaStore {
         self.search_titles("docs", "doc_search", text)
     }
 
-    /// Notes whose title or excerpt (or cached body, once one is indexed) has every query word
-    /// as a prefix of one of its words, not archived, newest first, at most 50.
+    /// Notes whose title, excerpt or cached body has every query word as a prefix of one of its
+    /// words, not archived, newest first, at most 50.
     pub fn search_notes(&self, text: &str) -> Result<Vec<LocalRowDto>> {
         self.search_fts("notes", "note_search", "", text)
     }
@@ -717,7 +717,14 @@ fn upsert_row(tx: &Transaction<'_>, row: &LocalRowDto) -> Result<()> {
                 Value::Text(text) => fold_title(&text).join(" "),
                 _ => String::new(),
             };
-            put_note_search(tx, &row.id, &row.scope_key, &fold(title), &fold(excerpt))?;
+            put_note_search(
+                tx,
+                &row.id,
+                &row.scope_key,
+                Some(&fold(title)),
+                Some(&fold(excerpt)),
+                None,
+            )?;
         }
         "bodies" => {
             // The one place Rust parses a synced row: the body's text feeds the index.
@@ -727,7 +734,23 @@ fn upsert_row(tx: &Transaction<'_>, row: &LocalRowDto) -> Result<()> {
                 .and_then(serde_json::Value::as_str)
                 .unwrap_or(&row.id);
             let text = plain_text(data.get("content").unwrap_or(&serde_json::Value::Null));
-            merge_search(tx, root_id, &row.scope_key, false, None, Some(&text))?;
+            let is_note: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM rows WHERE tbl = 'notes' AND id = ?1)",
+                [root_id],
+                |r| r.get(0),
+            )?;
+            if is_note {
+                put_note_search(
+                    tx,
+                    root_id,
+                    &row.scope_key,
+                    None,
+                    None,
+                    Some(&fold_title(&text).join(" ")),
+                )?;
+            } else {
+                merge_search(tx, root_id, &row.scope_key, false, None, Some(&text))?;
+            }
         }
         _ => {}
     }
@@ -750,9 +773,12 @@ fn delete_row(tx: &Transaction<'_>, key: &RowKeyDto) -> Result<()> {
             drop_note_search(tx, &key.id)?;
         }
         "bodies" => {
-            // Only an existing search row is touched; one left with no title and no body
-            // (a body that arrived before its issue) goes away.
-            if let Some((_, title, _, scope_key)) = find_search(tx, &key.id)? {
+            // A note body clears only the note's search body, keeping its title and excerpt.
+            if let Some((_, _, scope_key)) = find_note_search(tx, &key.id)? {
+                put_note_search(tx, &key.id, &scope_key, None, None, Some(""))?;
+            } else if let Some((_, title, _, scope_key)) = find_search(tx, &key.id)? {
+                // Only an existing search row is touched; one left with no title and no body
+                // (a body that arrived before its issue) goes away.
                 if title.is_empty() {
                     drop_search(tx, &key.id)?;
                 } else {
@@ -800,15 +826,17 @@ fn drop_doc_search(tx: &Transaction<'_>, id: &str) -> Result<()> {
     Ok(())
 }
 
-/// A note's search row is its folded title and excerpt and its scope. `body_text` is kept as it
-/// is (empty until a body is cached and indexed), so a metadata update never wipes it. Stored
-/// under the rowid `note_search_ids` gives the note, since FTS5 has no update in place.
+/// A note's search row is its folded title, excerpt and cached body text and its scope. Columns
+/// given as `Some` replace the stored value; `None` keeps it, so a metadata update never wipes
+/// the body and a body update never wipes the title or excerpt. Stored under the rowid
+/// `note_search_ids` gives the note, since FTS5 has no update in place.
 fn put_note_search(
     tx: &Transaction<'_>,
     id: &str,
     scope_key: &str,
-    title: &str,
-    excerpt: &str,
+    title: Option<&str>,
+    excerpt: Option<&str>,
+    body: Option<&str>,
 ) -> Result<()> {
     tx.execute(
         "INSERT OR IGNORE INTO note_search_ids (id) VALUES (?1)",
@@ -819,21 +847,50 @@ fn put_note_search(
         [id],
         |r| r.get(0),
     )?;
-    let body_text: String = tx
+    let existing = tx
         .query_row(
-            "SELECT body_text FROM note_search WHERE rowid = ?1",
+            "SELECT title, excerpt, body FROM note_search WHERE rowid = ?1",
             [rowid],
-            |r| r.get(0),
+            |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            },
         )
-        .optional()?
-        .unwrap_or_default();
-    tx.execute("DELETE FROM note_search WHERE rowid = ?1", [rowid])?;
+        .optional()?;
+    let (old_title, old_excerpt, old_body) = match existing {
+        Some((title, excerpt, body)) => {
+            tx.execute("DELETE FROM note_search WHERE rowid = ?1", [rowid])?;
+            (title, excerpt, body)
+        }
+        None => (String::new(), String::new(), String::new()),
+    };
     tx.execute(
-        "INSERT INTO note_search (rowid, id, scope_key, title, excerpt, body_text)
+        "INSERT INTO note_search (rowid, id, scope_key, title, excerpt, body)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-        params![rowid, id, scope_key, title, excerpt, body_text],
+        params![
+            rowid,
+            id,
+            scope_key,
+            title.unwrap_or(&old_title),
+            excerpt.unwrap_or(&old_excerpt),
+            body.unwrap_or(&old_body)
+        ],
     )?;
     Ok(())
+}
+
+fn find_note_search(tx: &Transaction<'_>, id: &str) -> Result<Option<(i64, String, String)>> {
+    Ok(tx
+        .query_row(
+            "SELECT s.rowid, s.title, s.scope_key
+             FROM note_search_ids m JOIN note_search s ON s.rowid = m.rowid WHERE m.id = ?1",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()?)
 }
 
 fn drop_note_search(tx: &Transaction<'_>, id: &str) -> Result<()> {
