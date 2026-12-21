@@ -196,7 +196,7 @@ function initialDraft(sessionName: string, timezone: string): FlowDraft {
     timezone,
     teams: [{ id: rowId(), name: "Core", key: keyFromName("Core"), keyEdited: false }],
     invites: [{ id: rowId(), email: "", role: "member" }],
-    source: "empty",
+    source: "agent",
     draftStage: "live",
     scopes: ["read", "drafts:write", "lease"],
     snippet: "mcp",

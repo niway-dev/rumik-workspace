@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { getFunctionName } from "convex/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -30,7 +30,7 @@ vi.mock("@/env/client", () => ({
 
 import { appError } from "@rumik/convex-api/convex/lib/errors";
 
-import { STEP_COPY } from "../flow-model";
+import { STEP_COPY, importAgentPrompt, importLinearCommands } from "../flow-model";
 import { OnboardingFlow } from "../onboarding-flow";
 
 const STEP_TITLE = {
@@ -255,6 +255,148 @@ describe("OnboardingFlow", () => {
     expect(screen.getByText("Already listed above")).toBeTruthy();
     await user.click(cta(/invitation links?$/));
     expect(mutations["invitations:createInvitation"]).not.toHaveBeenCalled();
+  });
+
+  it("generates the AI import prompt with workspace values and no secrets", () => {
+    const prompt = importAgentPrompt({
+      siteUrl: "https://x.convex.site",
+      teamKey: "CORE",
+      workspaceSlug: "cristian-tech",
+    });
+    expect(prompt).toContain("https://x.convex.site");
+    expect(prompt).toContain("Target team: CORE");
+    expect(prompt).toContain("/w/cristian-tech/settings/agents");
+    expect(prompt).toContain("bun add -g rumik-cli");
+    expect(prompt).toContain("npx rumik-cli");
+    expect(prompt).toContain("rumik skill install");
+    expect(prompt).toContain("rumik guide");
+    expect(prompt).toContain("rumik doctor");
+    expect(prompt).toContain("rumik auth login --url https://x.convex.site --key <key>");
+    expect(prompt).toContain("RUMIK_URL=https://x.convex.site");
+    expect(prompt).toContain("RUMIK_API_KEY");
+    expect(prompt).toContain("rumik context --json");
+    expect(prompt).toContain("--from-team <SOURCE_TEAM> --team CORE --dry-run");
+    expect(prompt).toContain("--team CORE");
+    expect(prompt).toContain("rumik import linear");
+    expect(prompt).toContain("rumik issues create --team CORE");
+    expect(prompt).toContain("--body-file");
+    expect(prompt).toContain("--comments-file");
+    expect(prompt).toContain("rumik docs create --team CORE");
+    expect(prompt).toContain("rumik docs push");
+    expect(prompt).toMatch(/never print, echo, log, or commit any API key/i);
+    expect(prompt).toContain("publish scope");
+    expect(prompt).not.toMatch(/rmk_[A-Za-z0-9]{8,}/);
+    expect(prompt).not.toMatch(/lin_api_[A-Za-z0-9]{8,}/);
+  });
+
+  it("orders the Linear import commands with the dry run first", () => {
+    const commands = importLinearCommands("CORE");
+    expect(commands).toContain(
+      "LINEAR_API_KEY=lin_api_... rumik import linear --from-team ENG --team CORE --dry-run",
+    );
+    expect(commands).toContain(
+      "LINEAR_API_KEY=lin_api_... rumik import linear --from-team ENG --team CORE",
+    );
+    expect(commands.indexOf("--dry-run")).toBeLessThan(
+      commands.lastIndexOf("rumik import linear --from-team ENG --team CORE"),
+    );
+  });
+
+  it("offers the copyable AI prompt, full terminal setup and Settings link on Step 5", async () => {
+    queries["workspaces:listMyWorkspaces"] = [
+      { workspaceId: "ws1", name: "Cristian Tech", slug: "cristian-tech", role: "owner" },
+    ];
+    queries["workspaces:getWorkspace"] = {
+      workspaceId: "ws1",
+      name: "Cristian Tech",
+      slug: "cristian-tech",
+      issuePrefix: "CT",
+      timezone: "America/Lima",
+      branchNameTemplate: "",
+      me: { memberId: "m1", role: "owner", accessVersion: 1, displayName: "Cristian" },
+    };
+    queries["teams:listTeams"] = TEAMS;
+    const user = userEvent.setup();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+    render(<OnboardingFlow sessionName="Cristian" workspaceSlug="cristian-tech" step="work" />);
+
+    expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent(STEP_TITLE.work);
+    expect(screen.getByRole("radio", { name: /Import with your AI agent/ })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    const prompt = screen.getByLabelText("AI import prompt");
+    expect(prompt).toHaveTextContent("https://x.convex.site");
+    expect(prompt).toHaveTextContent("Target team: CORE");
+    expect(prompt).toHaveTextContent("/w/cristian-tech/settings/agents");
+    const preview = screen.getByRole("region", { name: /Live preview/ });
+    expect(
+      within(preview).getByText(
+        "No secrets in the prompt: your agent asks for a publish-scoped key.",
+      ),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Copy prompt" }));
+    await waitFor(() =>
+      expect(writeText).toHaveBeenCalledWith(
+        importAgentPrompt({
+          siteUrl: "https://x.convex.site",
+          teamKey: "CORE",
+          workspaceSlug: "cristian-tech",
+        }),
+      ),
+    );
+    expect(await screen.findByRole("button", { name: "Copied" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("radio", { name: /Import from Linear in the terminal/ }));
+    expect(screen.queryByLabelText("AI import prompt")).toBeNull();
+    const commands = screen.getByLabelText("Linear import commands");
+    const text = commands.textContent ?? "";
+    const lines = text.split("\n");
+    const lineOf = (part: string) => lines.findIndex((line) => line.includes(part));
+    const ordered = [
+      "bun add -g rumik-cli",
+      "rumik auth login --url https://x.convex.site --key rmk_...",
+      "rumik skill install",
+      "rumik doctor",
+      "--from-team ENG --team CORE --dry-run",
+    ];
+    for (const command of ordered) expect(text).toContain(command);
+    const positions = ordered.map(lineOf);
+    expect([...positions].sort((a, b) => a - b)).toEqual(positions);
+    const liveImportLine = lines.findIndex(
+      (line) =>
+        line.includes("rumik import linear --from-team ENG --team CORE") &&
+        !line.includes("--dry-run"),
+    );
+    expect(liveImportLine).toBeGreaterThan(lineOf("--from-team ENG --team CORE --dry-run"));
+    expect(text).not.toMatch(/rmk_[A-Za-z0-9]{8,}/);
+
+    const link = screen.getByRole("link", { name: /Settings → Agents/ });
+    expect(link).toHaveAttribute("href", "/w/cristian-tech/settings/agents");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noreferrer");
+    expect(screen.getByText(/mint a key with the/i)).toHaveTextContent(
+      /publish.*required for the live import and comments.*without it, issues stage as private drafts and comments are skipped/i,
+    );
+    expect(within(preview).getByText("Import from Linear")).toBeInTheDocument();
+
+    writeText.mockClear();
+    await user.click(screen.getByRole("button", { name: "Copy commands" }));
+    await waitFor(() =>
+      expect(writeText).toHaveBeenCalledWith(
+        expect.stringContaining("rumik import linear --from-team ENG --team CORE"),
+      ),
+    );
+
+    await user.click(screen.getByRole("radio", { name: /Start empty/ }));
+    expect(screen.queryByLabelText("Linear import commands")).toBeNull();
+    expect(screen.queryByLabelText("AI import prompt")).toBeNull();
+    expect(within(preview).getByText("Empty")).toBeInTheDocument();
   });
 
   it("does not claim every step is done after a reload mid-flow", async () => {
