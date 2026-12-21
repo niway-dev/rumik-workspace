@@ -6,17 +6,19 @@ import {
   CalendarScreen,
   DocsDesktopScreen,
   DocsScreen,
+  EmptyBoardScreen,
   FiltersScreen,
   ListScreen,
   ReadingDocScreen,
   ReadingPeekScreen,
 } from "./screens";
 
-// Routes: ?view=board (default), ?view=list, ?view=calendar (add &locked for a read-only member), ?view=filters (shoot.ts opens the Filter popover),
+// Routes: ?view=board (default), ?view=empty-board, ?view=list, ?view=calendar (add &locked for a read-only member), ?view=filters (shoot.ts opens the Filter popover),
 // ?view=reading-peek and ?view=reading-doc (a long description and a doc body), ?view=docs and
 // ?view=docs-desktop (the v7 Editor screen; the desktop one adds the .md mirror).
 const view = new URLSearchParams(window.location.search).get("view");
 const SCREENS = {
+  "empty-board": EmptyBoardScreen,
   list: ListScreen,
   calendar: CalendarScreen,
   filters: FiltersScreen,

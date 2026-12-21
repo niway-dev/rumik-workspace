@@ -1,6 +1,6 @@
 import type { MemberRole } from "@rumik/domain/onboarding";
 
-import type { ShortcutId } from "./flow-model";
+import type { OnboardingShortcutId } from "./flow-model";
 
 /*
  * What the member has typed and chosen so far. The pre-creation part becomes the workspace; the
@@ -20,6 +20,9 @@ export type InviteRow = {
 /** The try-it card of the Private drafts step: live, edited in a draft, in review, published. */
 export type DraftStage = "live" | "draft" | "review" | "published";
 
+/** How Step 5 brings existing work in: an AI agent prompt, terminal Linear CLI, or a clean board. */
+export type WorkSource = "agent" | "linear" | "empty";
+
 export type FlowDraft = {
   displayName: string;
   role: MemberRole | null;
@@ -31,13 +34,13 @@ export type FlowDraft = {
   timezone: string;
   teams: TeamRow[];
   invites: InviteRow[];
-  source: "linear" | "empty";
+  source: WorkSource;
   draftStage: DraftStage;
   scopes: ReadonlyArray<string>;
   snippet: "mcp" | "cli";
-  learned: ReadonlyArray<ShortcutId>;
+  learned: ReadonlyArray<OnboardingShortcutId>;
   /** The shortcut tried last, for the Keyboard preview. */
-  lastShortcut: ShortcutId | null;
+  lastShortcut: OnboardingShortcutId | null;
 };
 
 /** The workspace once it exists on the server. */

@@ -249,6 +249,7 @@
   },
   "sidebar": {
     "home": "Home",
+    "inbox": "Inbox",
     "today": "Today",
     "thisWeek": "This week",
     "workspaceDocs": "Workspace Docs",
@@ -268,7 +269,8 @@
     "myWork": "My work",
     "assignedToMe": "Assigned to me",
     "createdByMe": "Created by me",
-    "pins": "Pins"
+    "pins": "Pins",
+    "unreadCount": "{count} unread"
   },
   "home": {
     "welcomeBack": "Welcome back",
@@ -277,14 +279,27 @@
     "listSprints": "My issues in current sprints",
     "listAssigned": "Assigned to me",
     "listCreated": "Created by me",
-    "emptySprints": "None of your issues is in a running sprint. Press {key} to open New and file an issue.",
-    "emptyAssigned": "Nothing assigned to you. Press {key} to open New and file an issue.",
-    "emptyCreated": "You have not created an open issue. Press {key} to open New and file one.",
+    "emptySprints": "None of your issues is in a running sprint. Press {key} to create an issue.",
+    "emptyAssigned": "Nothing assigned to you. Press {key} to create an issue.",
+    "emptyCreated": "You have not created an open issue. Press {key} to create one.",
     "privateTitle": "Private",
     "privateEmpty": "No private drafts or notes yet. They show here and stay yours.",
     "sprintTitle": "Current sprint",
     "myDay": "My day",
     "docs": "Docs",
+    "waitingTitle": "Waiting on you",
+    "waitingEmpty": "Nothing is waiting on you. Assignments, mentions and agent leases land here.",
+    "subscribedTitle": "Subscribed",
+    "subscribedEmpty": "You're not subscribed to any updates yet. Comment on or create an issue to follow it.",
+    "inbox": "Inbox",
+    "notificationKinds": {
+      "assigned": "assigned you",
+      "mentioned": "mentioned you",
+      "commented": "commented",
+      "status_changed": "changed the status",
+      "agent_lease": "updated an agent lease"
+    },
+    "unknownActor": "Someone",
     "quickNoteTitle": "Quick note",
     "quickNoteBody": "Capture a thought before it gets away. It stays private.",
     "quickNoteAction": "New note",
@@ -301,6 +316,36 @@
     "greetingEvening": "{hasName, select, yes {Good evening, {name}} other {Good evening}}",
     "summaryAssigned": "{count, plural, =0 {No issues assigned to you} one {# issue assigned to you} other {# issues assigned to you}}",
     "summaryLeases": "{count, plural, one {# agent lease running} other {# agent leases running}}"
+  },
+  "inbox": {
+    "title": "Inbox",
+    "loading": "Loading Inbox",
+    "markAllRead": "Mark all read",
+    "filters": {
+      "all": "All",
+      "unread": "Unread",
+      "waiting": "Waiting on you",
+      "subscribed": "Subscribed"
+    },
+    "empty": {
+      "all": "You're all caught up. Notifications appear here when someone assigns, mentions or changes an issue you follow.",
+      "unread": "No unread notifications. Everything here has been read.",
+      "waiting": "Nothing is waiting on you. Assignments, mentions and agent leases land here.",
+      "subscribed": "You're not subscribed to any updates yet. Comment on or create an issue to follow it."
+    },
+    "markRead": "Mark read",
+    "markUnread": "Mark unread",
+    "archive": "Archive",
+    "unread": "Unread",
+    "unknownActor": "Someone",
+    "open": "Open {title}",
+    "kinds": {
+      "assigned": "assigned you",
+      "mentioned": "mentioned you",
+      "commented": "commented",
+      "status_changed": "changed the status",
+      "agent_lease": "updated an agent lease"
+    }
   },
   "sprints": {
     "title": "{team} sprints",
@@ -381,9 +426,11 @@
     "searchPlaceholder": "Search notes",
     "listLabel": "Notes",
     "loading": "Loading notes",
-    "empty": "No notes yet. Create one with New note.",
+    "newNote": "New note",
+    "recordMeeting": "Record a meeting",
+    "empty": "No notes yet.",
     "noResults": "No notes match your search.",
-    "select": "Select a note, or create one from New → Note.",
+    "select": "No note selected.",
     "untitledFallback": "Note · {date}",
     "emptyExcerpt": "Empty note",
     "titleLabel": "Note title",
@@ -428,6 +475,136 @@
   "shortcuts": {
     "title": "Quick Notes shortcuts",
     "description": "Key combinations that work from any app and open a private note. Rumik can stay in the tray.",
+    "inApp": {
+      "commandMenu": {
+        "label": "Command menu",
+        "description": "Open or close the command menu",
+        "lesson": "Open the command menu"
+      },
+      "createIssue": {
+        "label": "Create issue",
+        "description": "Open the New issue composer directly",
+        "lesson": "Create a new issue"
+      },
+      "newMenu": {
+        "label": "New menu",
+        "webLabel": "New (Issue, Doc, Note)",
+        "desktopLabel": "New (Issue, Doc, Note, Record a meeting)",
+        "description": "Open the rail New menu",
+        "lesson": "Open the New menu"
+      },
+      "newNote": {
+        "label": "New note",
+        "description": "Create a private note from any desktop screen"
+      },
+      "searchIssues": {
+        "label": "Search issues (on a team's issues)",
+        "description": "Focus the local issue search input",
+        "lesson": "Search everything, locally"
+      },
+      "goHome": {
+        "label": "Go to Home",
+        "description": "Open the Home area",
+        "lesson": "Go to Home"
+      },
+      "goInbox": {
+        "label": "Go to Inbox",
+        "description": "Open the Inbox area"
+      },
+      "goIssues": {
+        "label": "Go to Issues",
+        "description": "Open the Issues area",
+        "lesson": "Go to Issues"
+      },
+      "goDocs": {
+        "label": "Go to Docs",
+        "description": "Open the Docs area"
+      },
+      "goNotes": {
+        "label": "Go to Notes",
+        "description": "Open the Notes area"
+      },
+      "goCalendar": {
+        "label": "Go to Calendar",
+        "description": "Open the Calendar area"
+      },
+      "goSettings": {
+        "label": "Go to Settings",
+        "description": "Open the Settings area"
+      },
+      "tabNew": {
+        "label": "New tab",
+        "description": "Open a new tab on Home"
+      },
+      "tabReopen": {
+        "label": "Reopen the closed tab",
+        "description": "Reopen the last closed tab"
+      },
+      "tabClose": {
+        "label": "Close the tab",
+        "description": "Close the active tab, or hide the window to the tray"
+      },
+      "tabSwitch": {
+        "label": "Switch to tab 1 to 8",
+        "description": "Switch to a tab by its position"
+      },
+      "tabLast": {
+        "label": "Switch to the last tab",
+        "description": "Switch to the last open tab"
+      },
+      "tabNext": {
+        "label": "Next tab",
+        "description": "Cycle to the next tab"
+      },
+      "tabPrevious": {
+        "label": "Previous tab",
+        "description": "Cycle to the previous tab"
+      },
+      "historyBack": {
+        "label": "Back",
+        "description": "Go back in the active tab's history"
+      },
+      "historyForward": {
+        "label": "Forward",
+        "description": "Go forward in the active tab's history"
+      },
+      "settings": {
+        "label": "Settings",
+        "description": "Open Settings"
+      },
+      "layoutBoard": {
+        "label": "Board layout (on a team's issues)",
+        "description": "Show a team's issues as a board"
+      },
+      "layoutList": {
+        "label": "List layout (on a team's issues)",
+        "description": "Show a team's issues as a list"
+      },
+      "peekNext": {
+        "label": "Next issue in the peek",
+        "description": "Open the next issue in the peek"
+      },
+      "peekPrevious": {
+        "label": "Previous issue in the peek",
+        "description": "Open the previous issue in the peek"
+      },
+      "submit": {
+        "label": "Submit the new issue",
+        "description": "Submit the New issue composer"
+      },
+      "copyBranch": {
+        "label": "Copy the branch name (in an issue peek)",
+        "description": "Copy the issue's branch name to the clipboard"
+      },
+      "docsSidebarToggle": {
+        "label": "Hide the docs sidebar (on docs)",
+        "description": "Show or hide the docs sidebar"
+      },
+      "close": {
+        "label": "Close",
+        "description": "Close the active dialog, menu or peek"
+      }
+    },
     "actions": {
       "newNote": {
         "label": "New Quick Note",

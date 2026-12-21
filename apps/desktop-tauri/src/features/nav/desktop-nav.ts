@@ -12,6 +12,7 @@ import type { DesktopLocation } from "@/features/tabs/desktop-location";
 /** The areas the desktop rail lists. */
 export const DESKTOP_RAIL_AREAS: readonly AreaId[] = [
   "home",
+  "inbox",
   "issues",
   "docs",
   "notes",
@@ -50,6 +51,8 @@ export function areaPlace(area: AreaId, context: AreaContext): DesktopLocation |
   switch (area) {
     case "home":
       return { kind: "home" };
+    case "inbox":
+      return { kind: "inbox" };
     case "issues": {
       const teamId = teamIdOf(location) ?? context.teamIds[0];
       if (teamId === undefined) return { kind: "issues-empty" };
@@ -90,6 +93,8 @@ export function panelTargetOfLocation(
         : { kind: "filter", filter: location.filter };
     case "my-day":
       return { kind: location.view === "today" ? "today" : "this-week" };
+    case "inbox":
+      return { kind: "inbox" };
     case "notes":
       return { kind: "notes" };
     case "docs":
@@ -172,6 +177,8 @@ export function placeOfPanelTarget(
       return { kind: "my-day", view: "today" };
     case "this-week":
       return { kind: "my-day", view: "this-week" };
+    case "inbox":
+      return { kind: "inbox" };
     case "workspace-docs":
       return { kind: "docs", docId: null, tab: "editor" };
     case "team-docs":

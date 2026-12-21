@@ -78,14 +78,15 @@ Rules that hold on this branch today.
   _Not built yet:_ the playbook and skill approval gates the
   first sentence names. _Rejected:_ implicit full access for agents. _Reopen when:_ automation must
   outlive any one person.
-- **The rail lists areas, not teams; teams live in an area's panel.** Home, Issues, Docs, Notes and
-  Calendar are the rail's items on web and desktop (`AREAS` in `@rumik/web-ui`), and
-  the area is derived from the route or the active tab, never stored. A team is a filter on work,
-  not a place, so team rows, a team's sprints and the Docs explorer are panel content. The
-  workspace, docs, sprints, calendar and desktop features each lean on it. _Rejected:_ teams as
-  top-level rows. _Reopen when:_ a team needs a home page beyond its issues. See
+- **The rail lists areas, not teams; teams live in an area's panel.** Home, Inbox, Issues, Docs, Notes
+  and Calendar are the rail's items on web and desktop (`AREAS` in `@rumik/web-ui`), and the area is
+  derived from the route or the active tab, never stored. A team is a filter on work, not a place,
+  so team rows, a team's sprints and the Docs explorer are panel content. The workspace, docs,
+  sprints, calendar and desktop features each lean on it. _Rejected:_ teams as top-level rows.
+  _Reopen when:_ a team needs a home page beyond its issues. See
   [web-ui-and-tokens](features/web-ui-and-tokens.md) and
   [workspace-and-teams](features/workspace-and-teams.md).
+- **Keyboard shortcuts have one pure `as const` source of truth in `@rumik/domain/shortcuts`:** every in-app shortcut's identity, command link, scope, per-app/per-OS bindings, menu surfaces, copy and i18n key lives in `SHORTCUT_CATALOG`, and the OS-global Quick Notes actions live in `GLOBAL_SHORTCUT_CATALOG` mirroring Rust `shortcuts.rs`. Screens and packages read keys, labels and matching through the catalog and must not hardcode shortcut letters, keycaps or shortcut prose. _Enforced by:_ `packages/domain/src/shortcuts/__tests__/`, the web-ui and desktop shortcut registry tests, `packages/i18n/src/__tests__/shortcut-copy.test.ts`, and `apps/desktop-tauri/src/features/settings/__tests__/globalShortcutParity.test.ts`. _Rejected:_ per-app key tables or hardcoded keycaps (changing one key in PR #258 touched 35 files). _Reopen when:_ never for in-app shortcuts; global shortcuts reopen if Rust reads a generated JSON artifact shared at build time.
 
 ## Planned invariants
 

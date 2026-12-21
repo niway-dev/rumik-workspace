@@ -196,8 +196,8 @@ describe("AC12: issues.start", () => {
     const after = await snapshot(x, issueId);
     expect(after.issue).toEqual(before.issue);
     expect(after.leases).toHaveLength(1);
-    // Only the lease create operation was written.
-    expect(after.operationCount).toBe(before.operationCount + 1);
+    // The lease create and the assignee's agent-lease notification were written; the issue was not.
+    expect(after.operationCount).toBe(before.operationCount + 2);
   });
 
   it("refuses an archived issue with 409 archived and changes nothing", async () => {
@@ -312,7 +312,7 @@ describe("AC12: issues.start", () => {
     });
     expect(status).toBe(200);
     const ops = (await operations(x)).filter((op) => op.actor.kind === "agent");
-    expect(ops.map((op) => op.rootKind).sort()).toEqual(["issue", "issueLease"]);
+    expect(ops.map((op) => op.rootKind).sort()).toEqual(["issue", "issueLease", "notification"]);
     for (const op of ops) {
       expect(op.actor).toEqual({ kind: "agent", id: x.agent.agentId });
       expect(op.onBehalfOf).toEqual({ kind: "member", id: x.s.bob.memberId });

@@ -30,7 +30,7 @@ const openDialog = async (user: ReturnType<typeof userEvent.setup>) => {
 };
 
 describe("new issue (desktop)", () => {
-  it("does not open with C, and C is still plain typing in a field", async () => {
+  it("opens with C outside a field, and C is still plain typing in a field", async () => {
     const user = userEvent.setup();
     await renderShell();
     await screen.findByRole("button", { name: "Fix login redirect" });
@@ -43,8 +43,7 @@ describe("new issue (desktop)", () => {
 
     await user.click(document.body);
     await user.keyboard("c");
-    // The desktop `C` was replaced by the rail's New menu (Ctrl+N).
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: /New issue/ })).toBeVisible();
   });
 
   it("opens from the New issue button and creates through the engine with an optimistic row", async () => {
@@ -94,6 +93,25 @@ describe("new issue (desktop)", () => {
         title: "Ship the importer",
         statusId: "s-todo",
       },
+    });
+  });
+
+  it("opens from a board column's + in that status and creates the issue there", async () => {
+    const user = userEvent.setup();
+    const { engine } = await renderShell();
+    await screen.findByRole("button", { name: "Fix login redirect" });
+    await user.keyboard("b");
+
+    await user.click(await screen.findByRole("button", { name: "Add issue to Done" }));
+    const dialog = await screen.findByRole("dialog", { name: /New issue/ });
+    expect(within(dialog).getByRole("combobox", { name: "Status: Done" })).toBeInTheDocument();
+
+    await user.type(within(dialog).getByLabelText("Title"), "Created in Done");
+    await user.click(within(dialog).getByRole("button", { name: "Create issue" }));
+    await waitFor(() => expect(writes(engine)).toHaveLength(1));
+    expect(writes(engine)[0]).toMatchObject({
+      fn: "issues:createIssue",
+      args: { teamId: "t1", title: "Created in Done", statusId: "s-done" },
     });
   });
 

@@ -77,6 +77,12 @@ const styles = stylex.create({
   dot: { borderRadius: "50%", height: "6px", width: "6px" },
   dotLive: { backgroundColor: v5.live },
   dotIdle: { backgroundColor: v5.ink3 },
+  privatePill: {
+    backgroundColor: v5.dbadge,
+    borderColor: v5.dline,
+    color: v5.dink,
+    fontWeight: 600,
+  },
 });
 
 export type DocsTab = "editor" | "table" | "conflicts";
@@ -99,6 +105,8 @@ export type DocsHeaderBarProps = {
   editCount?: number;
   /** Shows the review tab with this text even when no conflict is left (an agent's proposal). */
   conflictsLabel?: string;
+  /** The open doc is a private draft (`user:` scope): show that only the member can see it. */
+  privateDraft?: boolean;
   onShare?(): void;
   shareDisabled?: boolean;
   /** `Publish`, or `Unpublish`-style text when the host wants it. */
@@ -124,6 +132,7 @@ export function DocsHeaderBar({
   sync,
   editCount = 0,
   conflictsLabel,
+  privateDraft = false,
   onShare,
   shareDisabled = false,
   publishLabel = "Publish",
@@ -163,6 +172,14 @@ export function DocsHeaderBar({
           })}
         </nav>
         <div {...stylex.props(styles.actions)}>
+          {privateDraft ? (
+            <span
+              title="Only you can see this doc until you publish it"
+              {...stylex.props(styles.pill, styles.privatePill)}
+            >
+              Private draft
+            </span>
+          ) : null}
           {revision == null ? null : (
             <span title="Body revision" {...stylex.props(styles.pill)}>
               r{revision}

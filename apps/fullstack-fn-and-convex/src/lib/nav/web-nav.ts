@@ -34,6 +34,7 @@ export function panelTargetOfPath(
   const fixed: Record<string, PanelTarget> = {
     [`${base}/today`]: { kind: "today" },
     [`${base}/this-week`]: { kind: "this-week" },
+    [`${base}/inbox`]: { kind: "inbox" },
     [`${base}/docs`]: { kind: "workspace-docs" },
     [`${base}/workspace`]: { kind: "workspace" },
     [`${base}/teams`]: { kind: "teams" },
@@ -103,6 +104,8 @@ export function areaDestination(area: AreaId, context: AreaContext): RouteDescri
   switch (area) {
     case "home":
       return { to: "/w/$slug", params: { slug } };
+    case "inbox":
+      return { to: "/w/$slug/inbox", params: { slug } };
     case "issues": {
       const teamKey = context.teamKey ?? context.firstTeamKey;
       if (teamKey === undefined) return { to: "/w/$slug/settings/agents", params: { slug } };

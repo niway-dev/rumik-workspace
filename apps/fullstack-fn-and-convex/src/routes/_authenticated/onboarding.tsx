@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 
-import { STEP_IDS, type StepId } from "@/components/onboarding/flow-model";
+import { STEP_IDS, type StepId } from "@rumik/web-ui";
 import { OnboardingFlow } from "@/components/onboarding/onboarding-flow";
 import { useSignOut } from "@/hooks/use-session";
 

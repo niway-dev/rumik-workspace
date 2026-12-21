@@ -25,6 +25,7 @@ const TAB_SHORTCUTS: Record<string, (key: string) => Shortcut> = {
   "history-forward": () => ({ type: "history", by: 1 }),
   settings: () => ({ type: "settings" }),
   "new-menu": () => ({ type: "new-menu" }),
+  "new-note": () => ({ type: "new-note" }),
   "command-menu": () => ({ type: "command-menu" }),
 };
 
@@ -67,6 +68,7 @@ describe("every desktop location kind belongs to an area", () => {
     "team-issues": true,
     "issues-empty": true,
     settings: true,
+    inbox: true,
     home: true,
     "my-day": true,
     docs: true,
@@ -85,6 +87,7 @@ describe("every desktop location kind belongs to an area", () => {
       "team-issues": "issues",
       "issues-empty": "issues",
       settings: "settings",
+      inbox: "inbox",
       home: "home",
       "my-day": "home",
       docs: "docs",

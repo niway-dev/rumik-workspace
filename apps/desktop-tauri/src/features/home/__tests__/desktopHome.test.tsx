@@ -126,4 +126,80 @@ describe("the desktop Home", () => {
       expect(shell.tabs().active?.location).toEqual({ kind: "sprints", teamId: "t1" }),
     );
   });
+
+  it("shows Waiting on you and Subscribed from unread Inbox items and opens the issue or Inbox", async () => {
+    const user = userEvent.setup();
+    const notification = (id: string, data: Record<string, unknown>) =>
+      row("notifications", id, "user:m1", {
+        workspaceId: "w1",
+        recipientMemberId: "m1",
+        actorMemberId: "m2",
+        issueId: "i1",
+        teamId: "t1",
+        issueKey: "RUM-7",
+        issueTitle: "Fix login redirect",
+        createdAt: 1_000,
+        updatedAt: 1_000,
+        ...data,
+      });
+    const store = await seedStore({
+      scopes: SCOPES,
+      rows: [
+        ...ROWS,
+        notification("n1", {
+          kind: "assigned",
+          bucket: "waiting",
+        }),
+        notification("n2", {
+          kind: "commented",
+          bucket: "subscribed",
+          preview: "Looks good",
+          createdAt: 900,
+        }),
+      ],
+    });
+    const shell = await renderShell({ landing: "home", store });
+    const main = await screen.findByRole("main");
+    const waiting = await within(main).findByRole("region", { name: "Waiting on you" });
+    expect(waiting).toBeVisible();
+    expect(within(main).getByRole("region", { name: "Subscribed" })).toBeVisible();
+    expect(within(main).getByText("Looks good")).toBeVisible();
+
+    await user.click(within(waiting).getByRole("button", { name: /Fix login redirect/ }));
+    await waitFor(() =>
+      expect(shell.tabs().active?.location).toMatchObject({
+        kind: "team-issues",
+        teamId: "t1",
+        peekIssueId: "i1",
+      }),
+    );
+  });
+
+  it("links from the Inbox blocks to the Inbox screen", async () => {
+    const user = userEvent.setup();
+    const store = await seedStore({
+      scopes: SCOPES,
+      rows: [
+        ...ROWS,
+        row("notifications", "n1", "user:m1", {
+          workspaceId: "w1",
+          recipientMemberId: "m1",
+          actorMemberId: "m2",
+          kind: "assigned",
+          bucket: "waiting",
+          issueId: "i1",
+          teamId: "t1",
+          issueKey: "RUM-7",
+          issueTitle: "Fix login redirect",
+          createdAt: 1_000,
+          updatedAt: 1_000,
+        }),
+      ],
+    });
+    const shell = await renderShell({ landing: "home", store });
+    const main = await screen.findByRole("main");
+    const inboxLinks = await within(main).findAllByRole("button", { name: "Inbox" });
+    await user.click(inboxLinks[0]!);
+    await waitFor(() => expect(shell.tabs().active?.location).toEqual({ kind: "inbox" }));
+  });
 });

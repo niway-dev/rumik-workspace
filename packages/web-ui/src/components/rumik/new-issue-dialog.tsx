@@ -3,6 +3,7 @@ import { radii } from "@rumik/tokens/radii.stylex";
 import { ChevronRight, Ellipsis, Maximize2, Minimize2, X } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
+import { currentOs, matchesShortcut, shortcutKeys } from "../../lib/shortcuts";
 import { Button } from "../ui/button";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "../ui/dialog";
 import {
@@ -405,10 +406,25 @@ function NewIssueContent({
   // capture phase, before the editor's own keymaps (task item, list item, code block) or a node
   // view can take the event, and ends there so the editor never adds a line break for it.
   const onKeyDownCapture = (event: KeyboardEvent<HTMLElement>) => {
+    const native = event.nativeEvent;
     if (
-      event.key === "Enter" &&
-      (event.metaKey || event.ctrlKey) &&
-      !event.nativeEvent.isComposing
+      !native.isComposing &&
+      matchesShortcut(
+        "submit",
+        {
+          key: native.key,
+          code: native.code,
+          shiftKey: false,
+          metaKey: native.metaKey,
+          ctrlKey: native.ctrlKey,
+          altKey: false,
+        },
+        {
+          app: "web",
+          os: currentOs(),
+          anyMod: true,
+        },
+      )
     ) {
       event.preventDefault();
       event.stopPropagation();
@@ -680,15 +696,11 @@ function NewIssueContent({
           <Button type="submit" disabled={busy || uploading || title.trim() === "" || draftTooLong}>
             {asDraft ? "Add to draft" : "Create issue"}
             <span aria-hidden {...stylex.props(styles.submitKeys)}>
-              <Keys keys={[isMac() ? "⌘" : "Ctrl", "↵"]} />
+              <Keys keys={shortcutKeys("submit", "web", currentOs()) ?? []} />
             </span>
           </Button>
         </div>
       </form>
     </DialogContent>
   );
-}
-
-function isMac(): boolean {
-  return typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 }

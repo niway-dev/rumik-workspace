@@ -163,7 +163,7 @@ describe("Getting started on Home", () => {
     fireEvent.click(screen.getByRole("button", { name: /Learn four keys/ }));
     const dialog = screen.getByRole("dialog", { name: "Learn four keys" });
     for (const label of [
-      "Open the New menu",
+      "Create a new issue",
       "Open the command menu",
       "Search everything, locally",
     ]) {

@@ -5,6 +5,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { areasForApp } from "@rumik/web-ui";
 import {
   PROFILE,
+  ROWS,
   WORKSPACE_ID,
   panelOf,
   railButton,
@@ -38,7 +39,7 @@ beforeEach(() => {
 });
 
 type Shell = Awaited<ReturnType<typeof renderShell>>;
-type Area = "home" | "issues" | "docs" | "notes" | "calendar" | "settings";
+type Area = "home" | "inbox" | "issues" | "docs" | "notes" | "calendar" | "settings";
 
 const issues = (teamId = "t1", peekIssueId: string | null = null): DesktopLocation => ({
   kind: "team-issues",
@@ -57,7 +58,7 @@ const activeLocation = (shell: Shell) => shell.tabs().active!.location;
 const tabCount = (shell: Shell) => shell.tabs().state!.tabs.length;
 /** The area the rail marks, read from the DOM, as a member sees it. */
 const markedArea = () =>
-  (["home", "issues", "docs", "notes", "calendar", "settings"] as const).filter(
+  (["home", "inbox", "issues", "docs", "notes", "calendar", "settings"] as const).filter(
     (area) => screen.getByTestId(`rail-${area}`).getAttribute("aria-current") === "page",
   );
 const open = async (options: Parameters<typeof renderShell>[0] = {}) => {
@@ -82,6 +83,7 @@ describe("the rail and panel sit inside the window chrome (AC6)", () => {
 
   it.each<[string, DesktopLocation, Area]>([
     ["Home", { kind: "home" }, "home"],
+    ["Inbox", { kind: "inbox" }, "inbox"],
     ["Today", { kind: "my-day", view: "today" }, "home"],
     ["a team's issues", issues("t2"), "issues"],
     ["a team's sprints", { kind: "sprints", teamId: "t1" }, "issues"],
@@ -292,6 +294,8 @@ describe("the G area chords", () => {
 
     await waitFor(() => expect(markedArea()).toEqual([area]));
     expect(tabCount(shell)).toBe(1);
+    // A chord such as `G C` must not also fire the bare `C` create-issue key.
+    expect(screen.queryByRole("dialog", { name: /New issue/ })).not.toBeInTheDocument();
   });
 
   it("goes to Issues with G I: the team on screen, else the first team", async () => {
@@ -341,6 +345,75 @@ describe("the G area chords", () => {
     fireEvent.keyDown(document.body, { key: "d" });
 
     expect(activeLocation(shell)).toMatchObject({ kind: "team-issues" });
+  });
+});
+
+describe("the Inbox area", () => {
+  it("opens the Inbox with G B, shows the unread badge and draws the Inbox panel", async () => {
+    const user = userEvent.setup();
+    const store = await seedStore({
+      scopes: ["ws", "team:t1", "team:t2", "user:m1"],
+      rows: [
+        ...ROWS,
+        row("notifications", "n1", "user:m1", {
+          workspaceId: WORKSPACE_ID,
+          recipientMemberId: "m1",
+          actorMemberId: "m2",
+          kind: "assigned",
+          bucket: "waiting",
+          issueId: "i1",
+          teamId: "t1",
+          issueKey: "RUM-7",
+          issueTitle: "Fix login redirect",
+          createdAt: 100,
+          updatedAt: 100,
+        }),
+      ],
+    });
+    const shell = await open({ store });
+    expect(await screen.findByTestId("rail-inbox-badge")).toHaveTextContent("1");
+    expect(screen.getByTestId("rail-inbox")).toHaveAttribute("title", "Inbox (1 unread)");
+    expect(screen.getByTestId("rail-inbox")).toHaveAttribute("aria-label", "Inbox (1 unread)");
+
+    await user.keyboard("gb");
+    await waitFor(() => expect(activeLocation(shell)).toEqual({ kind: "inbox" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Inbox" })).toBeInTheDocument();
+    expect((await panelOf("inbox")).getAttribute("data-area")).toBe("inbox");
+    expect(markedArea()).toEqual(["inbox"]);
+  });
+
+  it("opens the issue in its team's peek from an Inbox row", async () => {
+    const user = userEvent.setup();
+    const store = await seedStore({
+      scopes: ["ws", "team:t1", "team:t2", "user:m1"],
+      rows: [
+        ...ROWS,
+        row("notifications", "n1", "user:m1", {
+          workspaceId: WORKSPACE_ID,
+          recipientMemberId: "m1",
+          actorMemberId: "m2",
+          kind: "assigned",
+          bucket: "waiting",
+          issueId: "i1",
+          teamId: "t1",
+          issueKey: "RUM-7",
+          issueTitle: "Fix login redirect",
+          createdAt: 100,
+          updatedAt: 100,
+        }),
+      ],
+    });
+    const shell = await renderShell({ chrome: true, store, landing: "home" });
+    await screen.findByRole("main");
+    await user.click(await railButton("inbox"));
+    fireEvent.click(await screen.findByRole("button", { name: "Open Fix login redirect" }));
+    await waitFor(() =>
+      expect(activeLocation(shell)).toMatchObject({
+        kind: "team-issues",
+        teamId: "t1",
+        peekIssueId: "i1",
+      }),
+    );
   });
 });
 

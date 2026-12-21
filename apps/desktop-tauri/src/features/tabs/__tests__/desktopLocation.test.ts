@@ -350,3 +350,21 @@ describe("Home's filter", () => {
     expect(parseLocation({ kind: "home", filter: "bogus" })).toEqual({ kind: "home" });
   });
 });
+
+describe("the inbox location", () => {
+  const inbox: DesktopLocation = { kind: "inbox" };
+
+  it("is one place per window and apart from every other kind", () => {
+    expect(dedupKey(inbox)).toBe("inbox");
+    expect(rootKey(inbox)).toBe("inbox");
+    expect(sameLocation(inbox, { kind: "inbox" })).toBe(true);
+    expect(sameLocation(inbox, { kind: "home" })).toBe(false);
+    expect(sameLocation({ kind: "home" }, inbox)).toBe(false);
+    expect(sameLocation(inbox, team("t1"))).toBe(false);
+  });
+
+  it("round-trips through parseLocation and drops unknown fields", () => {
+    expect(parseLocation({ kind: "inbox", extra: 1 })).toEqual(inbox);
+    expect(parseLocation({ kind: "inbox", filter: "assigned" })).toEqual(inbox);
+  });
+});

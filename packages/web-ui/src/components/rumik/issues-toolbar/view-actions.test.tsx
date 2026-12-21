@@ -117,4 +117,75 @@ describe("ViewActions", () => {
     render(<ViewActions {...base({ ready: false })} />);
     expect(screen.getByRole("button", { name: "Save as view" })).toBeDisabled();
   });
+
+  it("toggles the pin of the active view or preset", async () => {
+    const onTogglePin = vi.fn().mockResolvedValue(undefined);
+    const props = base({ onTogglePin, pinned: false });
+    const { rerender } = render(<ViewActions {...props} />);
+    const pin = screen.getByRole("button", { name: "Pin" });
+    expect(pin).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(pin);
+    await waitFor(() => expect(onTogglePin).toHaveBeenCalledTimes(1));
+    rerender(<ViewActions {...props} pinned />);
+    const unpin = screen.getByRole("button", { name: "Unpin" });
+    expect(unpin).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(unpin);
+    await waitFor(() => expect(onTogglePin).toHaveBeenCalledTimes(2));
+  });
+
+  it("offers Personal or Shared with team when saving and the member can write the team", async () => {
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    render(<ViewActions {...base({ canShare: true, onSave })} />);
+    fireEvent.click(screen.getByRole("button", { name: "Save as view" }));
+    expect(screen.getByRole("radio", { name: "Personal" })).toHaveAttribute("aria-checked", "true");
+    fireEvent.change(screen.getByLabelText("View name"), { target: { value: "Team bugs" } });
+    fireEvent.click(screen.getByRole("radio", { name: "Shared with team" }));
+    expect(screen.getByRole("radio", { name: "Shared with team" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith("Team bugs", "team"));
+  });
+
+  it("hides the visibility choice when saving privately", () => {
+    render(<ViewActions {...base({ canShare: false })} />);
+    fireEvent.click(screen.getByRole("button", { name: "Save as view" }));
+    expect(screen.queryByRole("radiogroup", { name: "Visibility" })).toBeNull();
+  });
+
+  it("shares a private view with the team and makes a shared view personal", async () => {
+    const onShareWithTeam = vi.fn().mockResolvedValue(undefined);
+    const onMakePersonal = vi.fn().mockResolvedValue(undefined);
+    const props = base({
+      selectedId: "v1",
+      canShare: true,
+      onShareWithTeam,
+      onMakePersonal,
+      views: [
+        { id: "v1", label: "Mine", newer: false, scope: "personal", canMove: true },
+        { id: "v2", label: "Shared", newer: false, scope: "team", canMove: true },
+      ],
+    });
+    const { rerender } = render(<ViewActions {...props} />);
+    fireEvent.click(screen.getByRole("button", { name: "Share with team" }));
+    await waitFor(() => expect(onShareWithTeam).toHaveBeenCalledWith("v1"));
+
+    rerender(<ViewActions {...props} selectedId="v2" />);
+    fireEvent.click(screen.getByRole("button", { name: "Make personal" }));
+    await waitFor(() => expect(onMakePersonal).toHaveBeenCalledWith("v2"));
+  });
+
+  it("hides Share with team when the member cannot write the team and hides move for non-creators", () => {
+    const props = base({
+      selectedId: "v1",
+      canShare: false,
+      onShareWithTeam: vi.fn(),
+      onMakePersonal: vi.fn(),
+      views: [{ id: "v1", label: "Mine", newer: false, scope: "personal", canMove: true }],
+    });
+    render(<ViewActions {...props} />);
+    expect(screen.queryByRole("button", { name: "Share with team" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Make personal" })).toBeNull();
+  });
 });

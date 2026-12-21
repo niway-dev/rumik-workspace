@@ -60,6 +60,7 @@ export function createFakeConvex(
     currentUser: { _id: USER_DOC_ID },
   },
 ) {
+  const updateListeners = new Map<string, Set<() => void>>();
   const state = {
     online: true,
     results: new Map<string, unknown>([
@@ -70,22 +71,45 @@ export function createFakeConvex(
     ]),
     /** Live `watchQuery` subscriptions by function name: the real `useQuery` unsubscribes on "skip". */
     active: new Map<string, number>(),
+    /** Named mutation handlers; an unregistered mutation resolves to `{}`. */
+    mutations: new Map<string, (args: never) => Promise<unknown> | unknown>(),
     /** What a sync query answers. The default fails fast: a pending call would hang the engine's `idle()`. */
     query: vi.fn(async (_name: string, _args: unknown): Promise<unknown> => {
       throw new ConvexError({ code: "INTERNAL", message: "no server in this test" });
     }),
+    /** Updates a live query result and notifies its watchers, like the real client pushing a row. */
+    publishResult: (name: string, value: unknown) => {
+      state.results.set(name, value);
+      for (const listener of updateListeners.get(name) ?? []) listener();
+    },
   };
   const client = {
     connectionState: () => ({ isWebSocketConnected: state.online }) as never,
     query: ((ref: never, args: never) => state.query(getFunctionName(ref), args)) as never,
-    mutation: (async () => ({})) as never,
+    mutation: vi.fn(async (ref: never, args: never) => {
+      const handler = state.mutations.get(getFunctionName(ref));
+      return handler ? handler(args) : {};
+    }) as never,
     watchQuery: ((ref: never) => ({
-      onUpdate: () => {
+      onUpdate: (callback?: () => void) => {
         const name = getFunctionName(ref);
         state.active.set(name, (state.active.get(name) ?? 0) + 1);
-        return () => state.active.set(name, (state.active.get(name) ?? 1) - 1);
+        if (callback) {
+          const set = updateListeners.get(name) ?? new Set<() => void>();
+          updateListeners.set(name, set);
+          set.add(callback);
+        }
+        return () => {
+          state.active.set(name, (state.active.get(name) ?? 1) - 1);
+          if (callback) updateListeners.get(name)?.delete(callback);
+        };
       },
-      localQueryResult: () => state.results.get(getFunctionName(ref)),
+      localQueryResult: () => {
+        const result = state.results.get(getFunctionName(ref));
+        // The real client throws a failed query's error here.
+        if (result instanceof Error) throw result;
+        return result;
+      },
       localQueryLogs: () => undefined,
       journal: () => undefined,
     })) as never,

@@ -4,7 +4,15 @@
  * `areaOfDesktopKind(location.kind)` on the desktop, so the two apps cannot disagree.
  */
 
-export const AREA_IDS = ["home", "issues", "docs", "notes", "calendar", "settings"] as const;
+export const AREA_IDS = [
+  "home",
+  "inbox",
+  "issues",
+  "docs",
+  "notes",
+  "calendar",
+  "settings",
+] as const;
 
 export type AreaId = (typeof AREA_IDS)[number];
 
@@ -22,6 +30,7 @@ export type AreaDef = {
 
 export const AREAS: readonly AreaDef[] = [
   { id: "home", label: "Home", apps: ["web", "desktop"], placement: "main" },
+  { id: "inbox", label: "Inbox", apps: ["web", "desktop"], placement: "main" },
   { id: "issues", label: "Issues", apps: ["web", "desktop"], placement: "main" },
   { id: "docs", label: "Docs", apps: ["web", "desktop"], placement: "main" },
   { id: "notes", label: "Notes", apps: ["web", "desktop"], placement: "main" },
@@ -50,6 +59,7 @@ export const WEB_AREA_ROUTES: readonly WebAreaRoute[] = [
   { pattern: "/", area: "home" },
   { pattern: "/today", area: "home" },
   { pattern: "/this-week", area: "home" },
+  { pattern: "/inbox", area: "inbox" },
   { pattern: "/team/$teamKey/docs", area: "docs" },
   { pattern: "/team/$teamKey/docs/*", area: "docs" },
   { pattern: "/team/$teamKey/settings", area: "settings" },
@@ -104,6 +114,7 @@ export function areaOfWebPath(pathname: string): AreaId | null {
  */
 export const DESKTOP_AREA_BY_KIND: Readonly<Record<string, AreaId>> = {
   home: "home",
+  inbox: "inbox",
   "my-day": "home",
   "team-issues": "issues",
   "issues-empty": "issues",

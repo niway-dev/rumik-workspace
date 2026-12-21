@@ -22,6 +22,7 @@ const issues = (teamId: string, extra: Partial<{ view: string; layout: "list" | 
 // One location per kind: a new kind without a row in the matrix fails here, not on a blank rail.
 const EVERY_KIND: Record<DesktopLocation["kind"], DesktopLocation> = {
   home: { kind: "home" },
+  inbox: { kind: "inbox" },
   "my-day": { kind: "my-day", view: "today" },
   "team-issues": issues("t1"),
   "issues-empty": { kind: "issues-empty" },
@@ -37,6 +38,7 @@ const EVERY_KIND: Record<DesktopLocation["kind"], DesktopLocation> = {
 describe("areaOfLocation", () => {
   it.each([
     ["home", "home"],
+    ["inbox", "inbox"],
     ["my-day", "home"],
     ["team-issues", "issues"],
     ["issues-empty", "issues"],
@@ -77,6 +79,7 @@ describe("areaPlace (a rail click and its G chord)", () => {
     const at = (area: Parameters<typeof areaPlace>[0]) =>
       areaPlace(area, { location: null, teamIds });
     expect(at("home")).toEqual({ kind: "home" });
+    expect(at("inbox")).toEqual({ kind: "inbox" });
     expect(at("docs")).toEqual({ kind: "docs", docId: null, tab: "editor" });
     expect(at("notes")).toEqual({ kind: "notes", noteId: null });
     expect(at("settings")).toEqual({ kind: "settings" });
@@ -123,6 +126,7 @@ describe("areaPlace (a rail click and its G chord)", () => {
 
 describe("panelTargetOfLocation (the row a tab lights up)", () => {
   it("lights the matching row for each kind", () => {
+    expect(panelTargetOfLocation({ kind: "inbox" })).toEqual({ kind: "inbox" });
     expect(panelTargetOfLocation({ kind: "my-day", view: "this-week" })).toEqual({
       kind: "this-week",
     });
@@ -181,6 +185,7 @@ describe("placeOfPanelTarget (a panel row click)", () => {
   const context = { location: issues("t1", { layout: "board" }), teamIds: ["t1", "t2"] };
 
   it("opens another team's issues in the layout the member uses", () => {
+    expect(placeOfPanelTarget({ kind: "inbox" }, context)).toEqual({ kind: "inbox" });
     expect(placeOfPanelTarget({ kind: "team-issues", teamId: "t2" }, context)).toEqual({
       kind: "team-issues",
       teamId: "t2",

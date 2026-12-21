@@ -23,6 +23,7 @@ export const ENTITY_TABLES: Record<string, string> = {
   doc: "docs",
   docGrant: "docGrants",
   note: "notes",
+  notification: "notifications",
 };
 
 /**
