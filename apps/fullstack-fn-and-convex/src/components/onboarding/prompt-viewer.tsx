@@ -1,5 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Button,
   Dialog,
@@ -99,12 +99,18 @@ export function PromptViewer({
 }) {
   const [copied, setCopied] = useState(false);
   const [open, setOpen] = useState(false);
+  const resetTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(resetTimer.current), []);
   const lines = text.split("\n");
   const peek = lines.slice(0, PEEK_LINES).join("\n");
 
   const copy = () => {
     void navigator.clipboard?.writeText(text).then(
-      () => setCopied(true),
+      () => {
+        setCopied(true);
+        window.clearTimeout(resetTimer.current);
+        resetTimer.current = window.setTimeout(() => setCopied(false), 1600);
+      },
       () => undefined,
     );
   };
@@ -118,10 +124,10 @@ export function PromptViewer({
         <span aria-hidden="true" {...stylex.props(styles.fade)} />
       </div>
       <div {...stylex.props(styles.actions)}>
-        <Button variant="outline" size="sm" onClick={copy}>
+        <Button type="button" variant="outline" size="sm" onClick={copy}>
           {copied ? "Copied" : copyLabel}
         </Button>
-        <Button variant="ghost" size="sm" onClick={() => setOpen(true)}>
+        <Button type="button" variant="ghost" size="sm" onClick={() => setOpen(true)}>
           <Icon d={ICONS.external} size={12} />
           View prompt
         </Button>
@@ -137,7 +143,7 @@ export function PromptViewer({
             {text}
           </pre>
           <DialogFooter>
-            <Button size="sm" onClick={copy}>
+            <Button type="button" size="sm" onClick={copy}>
               {copied ? "Copied" : copyLabel}
             </Button>
           </DialogFooter>

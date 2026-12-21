@@ -361,6 +361,11 @@ describe("OnboardingFlow", () => {
       ),
     );
     expect(await screen.findByRole("button", { name: "Copied" })).toBeInTheDocument();
+    // The buttons are not submit buttons: copying must not advance the step, and the label resets.
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(STEP_TITLE.work);
+    expect(
+      await screen.findByRole("button", { name: "Copy prompt" }, { timeout: 3000 }),
+    ).toBeInTheDocument();
 
     await user.click(screen.getByRole("radio", { name: /Import from Linear in the terminal/ }));
     expect(screen.queryByLabelText("Full prompt text")).toBeNull();

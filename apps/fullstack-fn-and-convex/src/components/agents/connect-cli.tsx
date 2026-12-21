@@ -77,6 +77,7 @@ export function CommandBox({
       </pre>
       <Actions>
         <Button
+          type="button"
           variant="outline"
           size="sm"
           onClick={() => {
