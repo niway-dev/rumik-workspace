@@ -2,11 +2,10 @@ import * as stylex from "@stylexjs/stylex";
 import { useMutation } from "convex/react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Button, Field, FieldLabel } from "@rumik/web-ui";
+import { Button, Field, FieldLabel, TimeZoneField } from "@rumik/web-ui";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 
 import { controlStyles } from "@/components/auth-shell";
-import { TimeZoneField } from "@/components/onboarding/time-zone-field";
 import { Actions, FormRow } from "@/components/page";
 import { errorMessage } from "@/lib/convex-errors";
 
