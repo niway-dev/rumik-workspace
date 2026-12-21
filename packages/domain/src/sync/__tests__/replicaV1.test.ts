@@ -161,6 +161,8 @@ describe("replica-v6.sql", () => {
     expect(REPLICA_V6_SQL).toMatch(/id UNINDEXED, scope_key UNINDEXED, title, excerpt, body/);
     expect(REPLICA_V6_SQL).toMatch(/unicode61 remove_diacritics 2/);
     expect(REPLICA_V6_SQL).toMatch(/json_tree\(b\.data, '\$\.content'\)/);
+    expect(REPLICA_V6_SQL).toMatch(/rtrim\(j\.path, '0123456789\]'\)/);
+    expect(REPLICA_V6_SQL).toMatch(/hardBreak/);
     expect(REPLICA_V6_SQL).toMatch(/FROM note_search_ids m/);
   });
 });

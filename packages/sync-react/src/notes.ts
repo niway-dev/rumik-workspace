@@ -73,7 +73,7 @@ export function useNoteSearch(text: string): NoteRow[] {
   const hits = useReplicaSnapshot(
     `notesearch|${query}`,
     async (store) => (query === "" ? [] : (await store.searchNotes(query)).map(noteRowOf)),
-    ["notes"],
+    ["notes", "bodies"],
   );
   return hits ?? [];
 }

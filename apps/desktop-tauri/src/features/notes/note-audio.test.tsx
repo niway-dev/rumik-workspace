@@ -150,6 +150,7 @@ describe("NoteAudio", () => {
     const players = [...t.view.container.querySelectorAll("audio")];
     expect(players).toHaveLength(2);
     expect(players[0]?.getAttribute("preload")).toBe("none");
+    expect(players[0]?.getAttribute("crossorigin")).toBe("anonymous");
     expect(players[0]?.getAttribute("src")).toMatch(
       /^(rumik-audio:\/\/localhost|http:\/\/rumik-audio\.localhost)\/a1$/,
     );

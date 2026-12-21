@@ -1499,8 +1499,31 @@ fn a_v5_file_upgrades_to_v6_and_backfills_note_bodies() {
         }
         conn.pragma_update(None, "user_version", 5).unwrap();
         let note = note_row("n1", "user:m1", "Upgrade note", "short", 1.0);
-        let long = format!("{}needlebody", "filler ".repeat(40));
-        let cached = body("n1", "user:m1", doc(&long));
+        let long = format!("{}needle", "filler ".repeat(40));
+        let cached = body(
+            "n1",
+            "user:m1",
+            json!({
+                "type": "doc",
+                "content": [
+                    {
+                        "type": "paragraph",
+                        "content": [
+                            { "type": "text", "text": long },
+                            { "type": "text", "text": "body", "marks": [{ "type": "bold" }] }
+                        ]
+                    },
+                    {
+                        "type": "paragraph",
+                        "content": [
+                            { "type": "text", "text": "line" },
+                            { "type": "hardBreak" },
+                            { "type": "text", "text": "two" }
+                        ]
+                    }
+                ]
+            }),
+        );
         conn.execute(
             "INSERT INTO rows (tbl, id, scope_key, rev, data) VALUES ('notes', ?1, ?2, 1, ?3)",
             rusqlite::params![note.id, note.scope_key, note.data_json],
@@ -1519,7 +1542,9 @@ fn a_v5_file_upgrades_to_v6_and_backfills_note_bodies() {
         .unwrap();
     assert_eq!(version, 6);
     assert_eq!(note_ids(&store, "upgrade"), ["n1"]);
+    // Adjacent formatted inline text joins like the runtime extractor; blocks and hard breaks separate.
     assert_eq!(note_ids(&store, "needlebody"), ["n1"]);
+    assert_eq!(note_ids(&store, "line two"), ["n1"]);
 }
 
 #[test]

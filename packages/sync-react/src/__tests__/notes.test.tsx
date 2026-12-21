@@ -129,6 +129,39 @@ describe("useNotes and useNoteSearch", () => {
     const { result } = renderHook(() => useNoteSearch("roadm"), { wrapper });
     await waitFor(() => expect(result.current.map((n) => n.id)).toEqual(["a"]));
   });
+
+  it("refreshes search results when a cached note body changes", async () => {
+    const { store, wrapper } = await harness();
+    await store.applyBatch({
+      upserts: [noteRow("a", { title: "Weekly sync", excerpt: "short" })],
+      deletes: [],
+    });
+    const { result } = renderHook(
+      () => ({ hits: useNoteSearch("needleword"), engine: useSyncEngine() }),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.hits).toEqual([]));
+    await store.applyBatch({
+      upserts: [
+        {
+          table: "bodies",
+          id: "a",
+          scopeKey: SCOPE,
+          rev: 1,
+          data: {
+            rootId: "a",
+            rev: 1,
+            headRev: 1,
+            schemaVersion: 1,
+            content: doc("needleword"),
+          },
+        },
+      ],
+      deletes: [],
+    });
+    act(() => result.current.engine.reader.touch(["bodies"]));
+    await waitFor(() => expect(result.current.hits.map((n) => n.id)).toEqual(["a"]));
+  });
 });
 
 describe("noteBodySize", () => {

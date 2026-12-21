@@ -53,6 +53,7 @@ fn no_range_on_a_small_file_is_a_whole_200_with_the_playback_headers() {
     assert_eq!(reply.header("Accept-Ranges"), Some("bytes"));
     assert_eq!(reply.header("X-Content-Type-Options"), Some("nosniff"));
     assert_eq!(reply.header("Cache-Control"), Some("no-store"));
+    assert_eq!(reply.header("Access-Control-Allow-Origin"), Some("*"));
     assert_eq!(reply.header("Content-Range"), None);
 }
 
@@ -76,13 +77,26 @@ fn head_has_the_headers_of_a_get_and_no_body() {
 }
 
 #[test]
-fn only_get_and_head_are_served_the_rest_get_405_with_allow() {
-    for method in ["POST", "PUT", "DELETE", "OPTIONS", "PATCH", "get"] {
+fn only_get_head_and_cors_preflight_are_served_the_rest_get_405_with_allow() {
+    for method in ["POST", "PUT", "DELETE", "PATCH", "get"] {
         let reply = respond(method, None, &mut Cursor::new(bytes(10)), 10);
         assert_eq!(reply.status, 405, "{method}");
         assert_eq!(reply.header("Allow"), Some("GET, HEAD"));
         assert!(reply.body.is_empty());
     }
+}
+
+#[test]
+fn options_is_a_cors_preflight_without_a_body_or_part_lookup() {
+    let reply = respond("OPTIONS", None, &mut Cursor::new(bytes(10)), 10);
+    assert_eq!(reply.status, 204);
+    assert!(reply.body.is_empty());
+    assert_eq!(reply.header("Access-Control-Allow-Origin"), Some("*"));
+    assert_eq!(
+        reply.header("Access-Control-Allow-Methods"),
+        Some("GET, HEAD")
+    );
+    assert_eq!(reply.header("Access-Control-Allow-Headers"), Some("Range"));
 }
 
 #[test]

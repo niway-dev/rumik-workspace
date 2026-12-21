@@ -253,6 +253,7 @@ function AudioPart({
       <audio
         ref={audioRef}
         controls
+        crossOrigin="anonymous"
         preload="none"
         aria-label={t("audioLabel", { number })}
         src={noteAudioUrl(part.audioId)}

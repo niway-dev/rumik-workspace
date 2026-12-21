@@ -126,7 +126,7 @@ describe("replica schema", () => {
     db.exec(
       `INSERT INTO rows (tbl, id, scope_key, rev, data) VALUES ('notes', 'n1', 'user:m1', 1, '{"id":"n1","title":"Upgrade note","excerpt":"short","updatedAt":1}')`,
     );
-    const long = `${"filler ".repeat(40)}needlebody`;
+    const long = `${"filler ".repeat(40)}needle`;
     const content = JSON.stringify({
       rootId: "n1",
       rev: 1,
@@ -134,7 +134,23 @@ describe("replica schema", () => {
       schemaVersion: 1,
       content: {
         type: "doc",
-        content: [{ type: "paragraph", content: [{ type: "text", text: long }] }],
+        content: [
+          {
+            type: "paragraph",
+            content: [
+              { type: "text", text: long },
+              { type: "text", text: "body", marks: [{ type: "bold" }] },
+            ],
+          },
+          {
+            type: "paragraph",
+            content: [
+              { type: "text", text: "line" },
+              { type: "hardBreak" },
+              { type: "text", text: "two" },
+            ],
+          },
+        ],
       },
     }).replaceAll("'", "''");
     db.exec(
@@ -143,7 +159,9 @@ describe("replica schema", () => {
     const store = SqliteReplicaCore.open(db);
     expect(store.pragmas().userVersion).toBe(6);
     expect((await store.searchNotes("upgrade")).map((row) => row.id)).toEqual(["n1"]);
+    // Adjacent formatted inline text joins like the runtime extractor; blocks and hard breaks separate.
     expect((await store.searchNotes("needlebody")).map((row) => row.id)).toEqual(["n1"]);
+    expect((await store.searchNotes("line two")).map((row) => row.id)).toEqual(["n1"]);
     store.close();
   });
 
