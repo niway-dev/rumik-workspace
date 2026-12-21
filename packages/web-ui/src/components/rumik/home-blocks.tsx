@@ -431,6 +431,51 @@ export function NoteRow({
   );
 }
 
+const ISO_CIVIL_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const SPRINT_MONTH_DAY = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  day: "numeric",
+  timeZone: "UTC",
+});
+const SPRINT_MONTH_DAY_YEAR = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
+function utcCivilDate(value: string): { date: Date; year: number } | null {
+  const match = ISO_CIVIL_DATE.exec(value);
+  if (match === null) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day
+  ) {
+    return null;
+  }
+  return { date, year };
+}
+
+/**
+ * A sprint's inclusive civil dates as a readable range: `Dec 14 – Dec 27` in one year, and
+ * `Dec 28, 2026 – Jan 10, 2027` across years. Both dates are parsed as UTC civil dates so the
+ * local time zone can never shift the day; malformed input falls back to the stored strings.
+ */
+export function formatSprintDates(startsOn: string, endsOn: string): string {
+  const start = utcCivilDate(startsOn);
+  const end = utcCivilDate(endsOn);
+  if (start === null || end === null) return `${startsOn} – ${endsOn}`;
+  if (start.year === end.year) {
+    return `${SPRINT_MONTH_DAY.format(start.date)} – ${SPRINT_MONTH_DAY.format(end.date)}`;
+  }
+  return `${SPRINT_MONTH_DAY_YEAR.format(start.date)} – ${SPRINT_MONTH_DAY_YEAR.format(end.date)}`;
+}
+
 /** One Inbox notification on Home: unread mark, actor, kind, issue key, title, preview and time. */
 export function NotificationRow({
   item,
@@ -489,7 +534,7 @@ export function SprintCard({
         </button>
         <span {...stylex.props(styles.sprintTeam)}>{sprint.teamKey}</span>
         <span {...stylex.props(styles.sprintMeta)}>
-          {sprint.startsOn} – {sprint.endsOn}
+          {formatSprintDates(sprint.startsOn, sprint.endsOn)}
         </span>
       </div>
       <div

@@ -9,6 +9,7 @@ import type { LocalRow } from "@rumik/domain/repositories";
 import { MemoryLocalStore } from "@rumik/infra-sync";
 import { I18nRoot } from "@/app/i18n-root";
 import { SettingsProvider } from "@/app/settings-context";
+import { AccountActionsContext, AccountIdentityContext } from "@/features/account/account-actions";
 import { DesktopSyncProvider } from "@/features/sync/desktop-sync-provider";
 import { DesktopTabsProvider, useDesktopTabs } from "@/features/tabs/desktop-tabs-provider";
 import type { DesktopLocation } from "@/features/tabs/desktop-location";
@@ -337,6 +338,7 @@ export async function renderShell(
       results.set(getFunctionName(api.comments.listComments), comments);
       listeners.forEach((listener) => listener());
     });
+  const closeProfile = async () => {};
   const tree = (
     <ConvexProvider client={convexClient}>
       <DesktopSyncProvider
@@ -348,10 +350,14 @@ export async function renderShell(
         onSessionExpired={() => {}}
         onSignOut={() => {}}
       >
-        <DesktopTabsProvider>
-          <DesktopShell />
-          <CaptureTabs onTabs={(api) => (tabsApi = api)} />
-        </DesktopTabsProvider>
+        <AccountActionsContext.Provider value={closeProfile}>
+          <AccountIdentityContext.Provider value={{ email: "ada@acme.test", name: "Ada Lovelace" }}>
+            <DesktopTabsProvider>
+              <DesktopShell />
+              <CaptureTabs onTabs={(api) => (tabsApi = api)} />
+            </DesktopTabsProvider>
+          </AccountIdentityContext.Provider>
+        </AccountActionsContext.Provider>
       </DesktopSyncProvider>
     </ConvexProvider>
   );

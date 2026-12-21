@@ -34,7 +34,7 @@ import {
   type PanelTarget,
 } from "@rumik/web-ui";
 import { openExternalUrl } from "@/lib/open-external-url";
-import { WorkspaceAccountSwitcher } from "@/features/account/account-menu";
+import { AccountMenu, WorkspaceAccountSwitcher } from "@/features/account/account-menu";
 import { useServers } from "@/features/servers/servers-context";
 import { useSettings } from "@/app/settings-context";
 import { agentsUrlOf, preferencesUrlOf, teamSettingsUrlOf } from "@/features/settings/agents-url";
@@ -76,6 +76,7 @@ import {
 } from "@/features/nav/desktop-nav";
 import { DesktopPrivateDraftEntry } from "@/features/nav/private-draft-entry";
 import { useDesktopAreaChords } from "@/features/nav/use-area-chords";
+import { IssuesEmptyState } from "./issues-empty-state";
 import { MyDayScreen } from "./my-day-screen";
 import { useDesktopMenuResults } from "./menu-results";
 import { TeamIssuesScreen, type DraftState } from "./team-issues-screen";
@@ -209,6 +210,16 @@ function DesktopShellBody() {
     layout: location?.kind === "team-issues" ? location.layout : "list",
     peekIssueId,
   });
+  // A restored no-team Issues tab is no longer empty once the member has a team (for example
+  // after joining or accepting an invitation): move it to the first team's issues.
+  const firstWarmTeamId = warmTeams[0]?.id ?? null;
+  useEffect(() => {
+    if (shellLoading || location?.kind !== "issues-empty" || firstWarmTeamId === null) return;
+    dispatch({
+      type: "replace",
+      location: { kind: "team-issues", teamId: firstWarmTeamId, layout: "list", peekIssueId: null },
+    });
+  }, [shellLoading, location?.kind, firstWarmTeamId, dispatch]);
   // A sidebar click focuses the tab already showing the place, else moves this tab there. A
   // mod-click or a middle click is the member asking for one more tab.
   const openPlace = (place: DesktopLocation, event?: MouseEvent) =>
@@ -510,6 +521,7 @@ function DesktopShellBody() {
             settings: tSidebar("settings"),
           },
           newLabel: tNew("label"),
+          account: <AccountMenu preferencesUrl={preferencesUrlOf(webUrl, workspaceSlug)} />,
           newMenu: {
             open: newMenuOpen,
             onOpenChange: setNewMenuOpen,
@@ -535,7 +547,6 @@ function DesktopShellBody() {
               <WorkspaceAccountSwitcher
                 mark={<RumikMark size={18} />}
                 name={typeof workspace?.data.name === "string" ? workspace.data.name : "Workspace"}
-                preferencesUrl={preferencesUrlOf(webUrl, workspaceSlug)}
                 nameLink={{
                   ...at({ kind: "workspace" }),
                   selected: location?.kind === "workspace",
@@ -700,6 +711,16 @@ function DesktopShellBody() {
             // Settings and Home are checked first on purpose: see "first launch shows skeletons"
             // in docs/features/desktop-tauri.md.
             <ShellLoading />
+          ) : location?.kind === "issues-empty" ? (
+            warmTeams.length === 0 ? (
+              <IssuesEmptyState
+                workspaceSlug={workspaceSlug}
+                webUrl={webUrl}
+                onOpenWorkspace={() => openPlace({ kind: "workspace" })}
+              />
+            ) : (
+              <ShellLoading />
+            )
           ) : location?.kind === "docs" ? (
             workspace === null ? (
               <p style={{ margin: 0, padding: 24 }}>

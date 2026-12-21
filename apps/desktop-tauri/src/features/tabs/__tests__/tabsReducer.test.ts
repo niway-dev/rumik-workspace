@@ -220,6 +220,25 @@ describe("navigate and replace", () => {
     expect(currentLocation(activeTab(state))).toMatchObject({ layout: "board" });
   });
 
+  it("replace rewrites an unpinned tab across roots without growing the history", () => {
+    const state = run(createTabsState({ kind: "issues-empty" }, "a"), {
+      type: "replace",
+      location: team("t1"),
+    });
+    expect(activeTab(state).history).toEqual([team("t1")]);
+    expect(activeTab(state).historyIndex).toBe(0);
+  });
+
+  it("replace rewrites a pinned no-team Issues tab in place", () => {
+    const state = run(
+      createTabsState({ kind: "issues-empty" }, "a"),
+      { type: "pin", tabId: "a" },
+      { type: "replace", location: team("t1") },
+    );
+    expect(activeTab(state).history).toEqual([team("t1")]);
+    expect(activeTab(state).pinned).toBe(true);
+  });
+
   it("replace never moves a pinned tab off its team", () => {
     const state = run(three(), { type: "pin", tabId: "a" });
     expect(run(state, { type: "replace", location: team("t9") })).toBe(state);

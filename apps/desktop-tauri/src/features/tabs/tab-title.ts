@@ -47,6 +47,7 @@ export function tabTitleState(location: DesktopLocation, rows: TitleRows): TabTi
   const lost: TabTitle = { title: UNAVAILABLE, lost: true };
   const shown = (title: string): TabTitle => ({ title, lost: false });
   if (location.kind === "settings") return shown("Settings");
+  if (location.kind === "issues-empty") return shown("Issues");
   if (location.kind === "inbox") return shown("Inbox");
   if (location.kind === "home") return shown("Home");
   if (location.kind === "calendar") return shown("Calendar");

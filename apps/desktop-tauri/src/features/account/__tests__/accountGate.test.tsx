@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useSyncStatus } from "@rumik/sync-react";
 import { installFakeApi } from "@/test/fake-api";
 import { ReplicaIpcError } from "@/infrastructure/tauri-local-store";
-import { WorkspaceAccountSwitcher } from "../account-menu";
+import { AccountMenu } from "../account-menu";
 import { ACCOUNT_LOAD_TIMEOUT_MS, AccountGate, type GateSessionStore } from "../account-gate";
 import { SIGN_OUT_REQUEST_TIMEOUT_MS } from "../account-actions";
 import {
@@ -36,18 +36,18 @@ import {
  */
 async function menuItem(user: UserEvent, name: string): Promise<HTMLElement> {
   if (screen.queryByRole("menu") === null) {
-    await user.click(screen.getByRole("button", { name: "Workspace menu" }));
+    await user.click(screen.getByRole("button", { name: "Account" }));
     await screen.findByRole("menu", {}, { timeout: 5000 });
   }
   return screen.findByRole("menuitem", { name }, { timeout: 5000 });
 }
 
-/** What the workspace area is in the app: the workspace menu, plus the sync state as text. */
+/** What the workspace area is in the app: the account menu, plus the sync state as text. */
 function WorkspaceArea() {
   const { state } = useSyncStatus();
   return (
     <>
-      <WorkspaceAccountSwitcher name="Workspace" />
+      <AccountMenu preferencesUrl="https://web.example/preferences" />
       <span>{state === "offline" ? "Offline" : state === "syncing" ? "Syncing…" : "Synced"}</span>
       <p>workspace area</p>
     </>

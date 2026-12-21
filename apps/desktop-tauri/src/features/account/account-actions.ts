@@ -9,6 +9,13 @@ export const AccountActionsContext = createContext<(() => Promise<void>) | null>
 
 export const useCloseProfile = () => useContext(AccountActionsContext);
 
+/** Who is signed in, for the rail's account control; `null` outside the gate. */
+export type AccountIdentity = { email: string; name: string };
+
+export const AccountIdentityContext = createContext<AccountIdentity | null>(null);
+
+export const useAccountIdentity = () => useContext(AccountIdentityContext);
+
 /** How long a sign-out request may take before the local session is cleared without waiting for it. */
 export const SIGN_OUT_REQUEST_TIMEOUT_MS = 5_000;
 

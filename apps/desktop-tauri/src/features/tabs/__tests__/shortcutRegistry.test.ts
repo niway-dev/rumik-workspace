@@ -66,6 +66,7 @@ describe("every desktop location kind belongs to an area", () => {
   // A `Record` over the union's kinds: a new kind fails the type-check until it is listed here.
   const KINDS: Record<DesktopLocation["kind"], true> = {
     "team-issues": true,
+    "issues-empty": true,
     settings: true,
     inbox: true,
     home: true,
@@ -84,6 +85,7 @@ describe("every desktop location kind belongs to an area", () => {
     );
     expect(areas).toEqual({
       "team-issues": "issues",
+      "issues-empty": "issues",
       settings: "settings",
       inbox: "inbox",
       home: "home",
