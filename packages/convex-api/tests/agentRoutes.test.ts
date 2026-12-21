@@ -11,6 +11,7 @@ import { FUNCTION_CLASSES } from "../convex/lib/functionClasses";
 import { GITHUB_ROUTES } from "../convex/lib/githubRoutes";
 import { AUTH_RATE_LIMITED_ROUTES } from "../convex/lib/authRateLimit";
 import { OPS_ROUTES } from "../convex/lib/opsRoutes";
+import { PUBLIC_META_ROUTES } from "../convex/lib/wellKnownRoutes";
 import { seedAgent } from "./agentHelpers";
 import { newTest, seedWorkspace } from "./helpers";
 
@@ -47,6 +48,7 @@ const TRANSPORT_FILES = [
   "lib/githubRoutes.ts",
   "lib/fileRoutes.ts",
   "lib/desktopRoutes.ts",
+  "lib/wellKnownRoutes.ts",
   "lib/opsRoutes.ts",
   "lib/authRateLimit.ts",
   "authRateLimit.ts",
@@ -108,6 +110,7 @@ export function unregisteredRoutes(
   desktopTable: readonly { method: string; path: string }[] = [],
   opsTable: readonly Pick<{ name: string }, "name">[] = [],
   authLimitedTable: readonly { path: string }[] = [],
+  publicMetaTable: readonly { method: string; path: string }[] = [],
 ): string[] {
   const known = new Set([
     ...table.map((route) => `POST /agent/v1/${route.name}`),
@@ -116,6 +119,7 @@ export function unregisteredRoutes(
     ...desktopTable.map((route) => `${route.method} ${route.path}`),
     ...opsTable.map((route) => `POST /ops/v1/${route.name}`),
     ...authLimitedTable.map((route) => `POST ${route.path}`),
+    ...publicMetaTable.map((route) => `${route.method} ${route.path}`),
   ]);
   return routes
     .map(([path, method]) => `${method} ${path}`)
@@ -153,7 +157,7 @@ describe("AC7: the route table", () => {
   ) as Record<string, Record<string, unknown>>;
   const mods = Object.fromEntries(Object.entries(loaded).map(([k, v]) => [moduleOf(k), v]));
 
-  it("registers only Better Auth routes, AGENT_ROUTES, GITHUB_ROUTES, FILE_ROUTES, DESKTOP_AUTH_ROUTES, OPS_ROUTES and AUTH_RATE_LIMITED_ROUTES entries", () => {
+  it("registers only Better Auth routes, AGENT_ROUTES, GITHUB_ROUTES, FILE_ROUTES, DESKTOP_AUTH_ROUTES, OPS_ROUTES, AUTH_RATE_LIMITED_ROUTES and PUBLIC_META_ROUTES entries", () => {
     const baseline = betterAuthRoutes();
     expect(baseline.size).toBeGreaterThan(0);
     const routes = http.getRoutes();
@@ -167,8 +171,14 @@ describe("AC7: the route table", () => {
         DESKTOP_AUTH_ROUTES,
         OPS_ROUTES,
         AUTH_RATE_LIMITED_ROUTES,
+        PUBLIC_META_ROUTES,
       ),
     ).toEqual([]);
+    for (const route of PUBLIC_META_ROUTES) {
+      expect(routes.map(([path, method]) => `${method} ${path}`)).toContain(
+        `${route.method} ${route.path}`,
+      );
+    }
     for (const route of AUTH_RATE_LIMITED_ROUTES) {
       expect(routes.map(([path, method]) => `${method} ${path}`)).toContain(`POST ${route.path}`);
     }
@@ -230,6 +240,26 @@ describe("AC7: the route table", () => {
         [{ name: "allowlist.approve" }],
       ),
     ).toEqual(["POST /ops/v1/allowlist.drop"]);
+  });
+
+  it("the checker accepts PUBLIC_META_ROUTES entries and flags another well-known route", () => {
+    expect(
+      unregisteredRoutes(
+        [
+          ["/.well-known/rumik.json", "GET"],
+          ["/.well-known/rumik.json", "OPTIONS"],
+          ["/.well-known/other.json", "GET"],
+        ],
+        new Set(),
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        PUBLIC_META_ROUTES,
+      ),
+    ).toEqual(["GET /.well-known/other.json"]);
   });
 
   it("the checker flags a stray route", () => {

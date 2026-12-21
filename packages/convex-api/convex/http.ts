@@ -4,6 +4,7 @@ import { GITHUB_ROUTES, githubRoute } from "./lib/githubRoutes";
 import { DESKTOP_AUTH_ROUTES, desktopAuthRoute } from "./lib/desktopRoutes";
 import { FILE_ROUTES, fileRoute } from "./lib/fileRoutes";
 import { OPS_ROUTES, opsRoute } from "./lib/opsRoutes";
+import { PUBLIC_META_ROUTES, publicMetaRoute } from "./lib/wellKnownRoutes";
 import { registerAuthRateLimits } from "./lib/authRateLimit";
 import { authComponent, createAuth } from "./auth";
 
@@ -41,5 +42,9 @@ for (const route of DESKTOP_AUTH_ROUTES) desktopAuthRoute(http, route);
 // The operator API: `POST /ops/v1/<name>`, one entry per route in `OPS_ROUTES`. Authenticated by one
 // shared secret (`OPS_API_SECRET`, compared in constant time; 404 while it is unset). No CORS.
 for (const route of OPS_ROUTES) opsRoute(http, route);
+
+// The public deployment metadata: `GET /.well-known/rumik.json` (and its `OPTIONS` preflight).
+// Env-derived identity only, no database, no session, no secrets, CORS `*` before sign-in.
+for (const route of PUBLIC_META_ROUTES) publicMetaRoute(http, route);
 
 export default http;
