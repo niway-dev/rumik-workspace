@@ -1,3 +1,4 @@
+import { GLOBAL_SHORTCUT_ACTIONS } from "@rumik/domain/shortcuts";
 import type { ShortcutAction, ShortcutEntry, ShortcutsReport } from "@/bindings";
 
 const MODIFIER_CODES = new Set([
@@ -75,4 +76,4 @@ export function fallbackEntries(report: ShortcutsReport): ShortcutEntry[] {
   );
 }
 
-export const SHORTCUT_ACTIONS: readonly ShortcutAction[] = ["newNote", "toggleRecord", "openNotes"];
+export const SHORTCUT_ACTIONS: readonly ShortcutAction[] = GLOBAL_SHORTCUT_ACTIONS;

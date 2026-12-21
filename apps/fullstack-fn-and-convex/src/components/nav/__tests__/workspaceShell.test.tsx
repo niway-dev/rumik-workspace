@@ -501,6 +501,16 @@ describe("the Docs panel (AC4)", () => {
     await screen.findByText("Workspace screen");
     expect(await screen.findByRole("complementary", { name: "Settings" })).toBeVisible();
   });
+
+  it("accepts extra Shift or Alt on Ctrl+\\ on Docs, as before", async () => {
+    const user = userEvent.setup();
+    await mount("/w/acme/docs");
+    const explorer = await screen.findByText("Docs explorer workspace");
+    await user.keyboard("{Control>}{Shift>}\\{/Shift}{/Control}");
+    expect(explorer).not.toBeVisible();
+    await user.keyboard("{Control>}{Alt>}\\{/Alt}{/Control}");
+    expect(explorer).toBeVisible();
+  });
 });
 
 describe("the Settings panel", () => {

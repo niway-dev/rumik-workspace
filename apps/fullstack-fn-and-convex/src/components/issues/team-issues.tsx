@@ -55,7 +55,10 @@ import {
   Skeleton,
   ViewActions,
   ViewTabs,
+  currentOs,
+  matchesShortcut,
   patchOf,
+  shortcutKeysLabel,
   useSheetPresence,
   type SubIssue,
   type BoardMove,
@@ -790,19 +793,24 @@ function TeamIssuesView({
       return;
     }
     if (event.metaKey || event.ctrlKey || event.altKey) return;
+    const os = currentOs();
     const blocked = dialog.open || isOverlayOpen();
-    if (event.key === "/" && !isTyping(event.target) && !blocked) {
+    const searchKey = matchesShortcut("searchIssues", event, { app: "web", os });
+    const nextKey = matchesShortcut("peekNext", event, { app: "web", os });
+    const previousKey = matchesShortcut("peekPrevious", event, { app: "web", os });
+    const closeKey = matchesShortcut("close", event, { app: "web", os });
+    if (searchKey && !isTyping(event.target) && !blocked) {
       event.preventDefault();
       searchRef.current?.focus();
     } else if (
-      (event.key.toLowerCase() === "j" || event.key.toLowerCase() === "k") &&
+      (nextKey || previousKey) &&
       peek !== undefined &&
       !isTyping(event.target) &&
       !blocked
     ) {
       event.preventDefault();
-      stepPeek(event.key.toLowerCase() === "j" ? 1 : -1);
-    } else if (event.key === "Escape" && peek !== undefined && !blocked) {
+      stepPeek(nextKey ? 1 : -1);
+    } else if (closeKey && peek !== undefined && !blocked) {
       // A menu, picker, popover or dialog that is open owns this Escape: it closes itself, not the peek.
       setSearch({ peek: undefined });
     }
@@ -1043,6 +1051,8 @@ function TeamIssuesView({
     effectiveLayout === "board";
   const tip = !tipsShown ? null : data.issues.length === 0 && tipStep === 1 ? 1 : 2;
   const endTips = () => tips?.dismiss();
+  const createIssueKey = shortcutKeysLabel("createIssue", "web", currentOs()) ?? "";
+  const searchHint = shortcutKeysLabel("searchIssues", "web", currentOs()) ?? "";
 
   return (
     <>
@@ -1074,7 +1084,7 @@ function TeamIssuesView({
                 {tip === 1 ? (
                   <CoachMark
                     step="Tip 1 of 2"
-                    title="Press C to create an issue."
+                    title={`Press ${createIssueKey} to create an issue.`}
                     body={
                       <>
                         Your first issue becomes <CoachCode>{team.key}-1</CoachCode>. It is created
@@ -1134,7 +1144,7 @@ function TeamIssuesView({
                   }}
                   {...stylex.props(styles.searchInput)}
                 />
-                <span {...stylex.props(styles.hint)}>/</span>
+                <span {...stylex.props(styles.hint)}>{searchHint}</span>
               </div>
             </>
           }
@@ -1160,8 +1170,8 @@ function TeamIssuesView({
                   title="Drag across to move it."
                   body={
                     <>
-                      Or open it and press <CoachCode>S</CoachCode> for status. A linked pull
-                      request moves it for you once GitHub is connected.
+                      Or open it and change its status. A linked pull request moves it for you once
+                      GitHub is connected.
                     </>
                   }
                   primary="Got it"

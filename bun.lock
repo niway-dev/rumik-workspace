@@ -274,6 +274,7 @@
         "use-intl": "catalog:",
       },
       "devDependencies": {
+        "@rumik/domain": "workspace:*",
         "@types/node": "^22.14.1",
         "@types/react": "catalog:",
         "tsdown": "catalog:",

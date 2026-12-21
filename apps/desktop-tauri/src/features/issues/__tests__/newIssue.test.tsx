@@ -96,6 +96,25 @@ describe("new issue (desktop)", () => {
     });
   });
 
+  it("opens from a board column's + in that status and creates the issue there", async () => {
+    const user = userEvent.setup();
+    const { engine } = await renderShell();
+    await screen.findByRole("button", { name: "Fix login redirect" });
+    await user.keyboard("b");
+
+    await user.click(await screen.findByRole("button", { name: "Add issue to Done" }));
+    const dialog = await screen.findByRole("dialog", { name: /New issue/ });
+    expect(within(dialog).getByRole("combobox", { name: "Status: Done" })).toBeInTheDocument();
+
+    await user.type(within(dialog).getByLabelText("Title"), "Created in Done");
+    await user.click(within(dialog).getByRole("button", { name: "Create issue" }));
+    await waitFor(() => expect(writes(engine)).toHaveLength(1));
+    expect(writes(engine)[0]).toMatchObject({
+      fn: "issues:createIssue",
+      args: { teamId: "t1", title: "Created in Done", statusId: "s-done" },
+    });
+  });
+
   it("starts the New menu's issue in the team's current sprint and creates it there", async () => {
     const user = userEvent.setup();
     // Active today: it began long ago and ends far ahead.

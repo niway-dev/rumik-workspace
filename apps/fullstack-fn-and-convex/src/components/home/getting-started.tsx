@@ -16,6 +16,7 @@ import {
   GettingStartedHidden,
   KeysPractice,
   ONBOARDING_SHORTCUTS,
+  shortcutKeysLabel,
   type GettingStartedRow,
   type OnboardingShortcutId,
 } from "@rumik/web-ui";
@@ -31,6 +32,16 @@ import { useGettingStarted } from "@rumik/sync-react";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { useWorkspaceAgents } from "@/components/directory/directory-support";
 
+const lessonKeySummary = () => {
+  const create = shortcutKeysLabel("createIssue", "web", "mac") ?? "";
+  const command = shortcutKeysLabel("commandMenu", "web", "mac") ?? "";
+  const search = shortcutKeysLabel("searchIssues", "web", "mac") ?? "";
+  const issues = shortcutKeysLabel("goIssues", "web", "mac", { sequenceSeparator: " then " }) ?? "";
+  return `${create}, ${command}, ${search} and ${issues}`;
+};
+
+const createIssueKey = () => shortcutKeysLabel("createIssue", "web", "mac") ?? "";
+
 /** The words of each item, in the prototype's voice. */
 export const CHECKLIST_COPY: Record<
   ChecklistItemId,
@@ -39,10 +50,10 @@ export const CHECKLIST_COPY: Record<
   workspace: { label: "Create your workspace", where: "Workspace settings", cta: "Open" },
   teams: { label: "Set up your teams", where: "Teams", cta: "Open" },
   invite: { label: "Invite your people", where: "Settings → Members", cta: "Open" },
-  keys: { label: "Learn four keys", note: "C, ⌘K, / and G then I", cta: "Practice" },
+  keys: { label: "Learn four keys", note: lessonKeySummary(), cta: "Practice" },
   issue: {
     label: "Create your first issue",
-    note: "Press C to create an issue. It becomes your team's first issue.",
+    note: `Press ${createIssueKey()} to create an issue. It becomes your team's first issue.`,
     cta: "Create",
   },
   agent: {

@@ -6,9 +6,11 @@ import { api } from "@rumik/convex-api/convex/_generated/api";
 import {
   HomeView,
   DEFAULT_INBOX_COPY,
+  currentOs,
   firstNameSuffix,
   greetingPeriod,
   longDateLabel,
+  shortcutKeys,
   type HomeCopy,
   type HomeLinks,
   type HomeListFilter,
@@ -29,9 +31,6 @@ import {
 
 import { useOpenNewIssue } from "@/components/command-menu/workspace-commands";
 import { useWebNoteServer } from "@/components/notes/use-web-note-server";
-
-const MOD_KEY =
-  typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl";
 
 const GREETINGS = {
   morning: "Good morning",
@@ -206,6 +205,7 @@ export function HomeScreen({
   };
 
   const ready = home.state === "ready" ? home : null;
+  const os = currentOs();
   const list: HomeListFilter = filter ?? "sprints";
   const issues = {
     sprints: [ready?.inSprints ?? [], ready?.inSprintsCount ?? 0],
@@ -237,7 +237,10 @@ export function HomeScreen({
       notes={homeNotes}
       sprints={ready?.sprintCards ?? []}
       copy={COPY}
-      keys={{ createIssue: ["C"], search: [MOD_KEY, "K"] }}
+      keys={{
+        createIssue: shortcutKeys("createIssue", "web", os) ?? [],
+        search: shortcutKeys("commandMenu", "web", os) ?? [],
+      }}
       runUrlMode="link"
       links={links}
       onSearch={openSearch}
