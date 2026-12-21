@@ -11,7 +11,7 @@ flowchart LR
   Invite["Invite link\nrumik.dev/join#host/token"] -->|"fragment stays local"| JoinPage["Static /join\n(apps/web)"]
   JoinPage -->|"GET /.well-known/rumik.json\n(no credentials)"| Deploy["Convex deployment\n(*.convex.site)"]
   JoinPage -->|"webUrl set"| WebApp["Web app\n(app.rumik.dev or custom)"]
-  JoinPage -->|"no webUrl / desktop"| DeepLink["rumik://join#host/token"]
+  JoinPage -->|"no webUrl / desktop"| DeepLink["rumik://join?server=&token="]
   DeepLink --> Desktop["Desktop app\n(apps/desktop-tauri)"]
   Desktop -->|"GET rumik.json +\npreviewInvitation"| Deploy
   Desktop -->|"user clicks CTA\n(exact host shown)"| Auth["Better Auth +\nacceptInvitation"]
@@ -45,13 +45,13 @@ flowchart LR
 
 ## Layers
 
-| #   | Goal                                                                                                                                                               | Criteria                                        | Risk      | Depends on |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------- | --------- | ---------- |
-| 1   | Server: `GET /.well-known/rumik.json` route + env sync, `previewInvitation` `teamNames`, tests (`docs/features/auth.md`)                                           | AC1, AC2, AC15                                  | 🟢 Low    | —          |
-| 2   | Shared: join-link v2 parser, identity fetch/validation/cache in `@rumik/application`, pre-session UI in `@rumik/web-ui` (`docs/features/web-ui-and-tokens.md`)     | AC3, AC4, AC5, AC8, AC10, AC15                  | 🟡 Medium | 1          |
-| 3   | Desktop: workspace sign-in, Join, Invite, Chooser, `GateProblem` copy, remove server bar/modal, rewrite Host-Trust in `docs/features/desktop-tauri.md`             | AC5, AC6, AC7, AC8, AC9, AC10, AC11, AC12, AC15 | 🔴 High   | 2          |
-| 4   | Web: shared screens on `app.rumik.dev`, static `apps/web/src/pages/join.astro`, emit v2 join links (`docs/features/production-deploy.md`, `docs/features/auth.md`) | AC5, AC6, AC7, AC8, AC9, AC13, AC15             | 🟡 Medium | 2          |
-| 5   | In-app rail switcher on desktop and web (`Rail` workspace mark + popover grouped by deployment), absorb decisions, delete spec                                     | AC8, AC11, AC14, AC15                           | 🟡 Medium | 3, 4       |
+| #   | Goal                                                                                                                                                               | Criteria                                              | Risk      | Depends on |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------- | --------- | ---------- |
+| 1   | Server: `GET /.well-known/rumik.json` route + env sync, `previewInvitation` `teamNames`, tests (`docs/features/auth.md`)                                           | AC1, AC2, AC15                                        | 🟢 Low    | —          |
+| 2   | Shared: join-link v2 parser, identity fetch/validation/cache in `@rumik/application`, pre-session UI in `@rumik/web-ui` (`docs/features/web-ui-and-tokens.md`)     | AC3, AC4, AC5, AC8, AC10, AC15, AC16                  | 🟡 Medium | 1          |
+| 3   | Desktop: workspace sign-in, Join, Invite, Chooser, `GateProblem` copy, remove server bar/modal, rewrite Host-Trust in `docs/features/desktop-tauri.md`             | AC5, AC6, AC7, AC8, AC9, AC10, AC11, AC12, AC15, AC16 | 🔴 High   | 2          |
+| 4   | Web: shared screens on `app.rumik.dev`, static `apps/web/src/pages/join.astro`, emit v2 join links (`docs/features/production-deploy.md`, `docs/features/auth.md`) | AC5, AC6, AC7, AC8, AC9, AC13, AC15, AC16             | 🟡 Medium | 2          |
+| 5   | In-app rail switcher on desktop and web (`Rail` workspace mark + popover grouped by deployment), absorb decisions, delete spec                                     | AC8, AC11, AC14, AC15                                 | 🟡 Medium | 3, 4       |
 
 ## Open questions
 
@@ -69,6 +69,8 @@ flowchart LR
 ## Failures this must protect against
 
 - **Host spoofing / phishing via `rumik.json`:** an attacker runs a deployment whose `name` is `"Rumik Cloud"` or an employer's name and whose `logoUrl` copies their mark. Protection: the exact host is always rendered in monospace (punycode preserved), self-hosted invites show the shield notice `"Self-hosted by {name}"` + host, `logoUrl` must be same-origin with the deployment, and no credential, OAuth flow, profile save, or `acceptInvitation` runs until the user presses the CTA.
+- **A self-hosted deployment posing as Rumik Cloud:** `rumik.json` is unauthenticated, so any deployment can answer `mode: "cloud"`. Protection: the client shows the `Cloud` tag and hides the host only when the deployment origin equals the Cloud origin compiled into that build (`resolveDisplayMode`); `mode` from the JSON alone never hides a host (AC16).
+- **Open redirect through `rumik.dev/join`:** a link with an attacker's deployment whose `webUrl` points at a phishing page would bounce a visitor there from a trusted `rumik.dev` address. Protection: automatic navigation happens only for the Cloud origin; every other target shows both hosts and needs a click (AC13).
 - **Cross-origin `logoUrl` tracking or SSRF:** a malicious `rumik.json` returns `logoUrl: "https://tracker.example/pixel.png"` or an internal IP. Protection: both server derivation and client validation reject any `logoUrl` whose origin differs from the deployment's `convexSiteUrl` origin (and reject non-`https:` except loopback dev); UI never renders `<img src>` from unvalidated URLs.
 - **Invite token leakage to Rumik's servers:** sending the token in a query string or path to `rumik.dev/join` logs it in CDN/Worker access logs. Protection: v2 invite links place `<host-or-deployment>/<token>` strictly in `#` (never transmitted in HTTP requests), `apps/web/src/pages/join.astro` sends `Referrer-Policy: no-referrer` and makes zero requests carrying the token to Rumik, and only sends the token to the target deployment's `previewInvitation` or `rumik://join`.
 - **Hostile or non-Rumik host hang / payload abuse:** entering an arbitrary URL on Join could stall, stream gigabytes, return an HTML 200 page, or redirect cross-origin. Protection: `fetchDeploymentIdentity` enforces a 5 s timeout, a 16 KiB body cap, `credentials: "omit"`, `redirect: "error"`, and strict JSON schema validation; every non-Rumik response renders `"No Rumik workspace answers there."` and keeps the user's input.
@@ -92,8 +94,9 @@ flowchart LR
 - [ ] **AC10** Non-Rumik host renders "No Rumik workspace answers there. Check the link with whoever invited you. The invite may also have expired." keeping typed input.
 - [ ] **AC11** With two stored workspaces and no valid session, desktop launch opens the Chooser; each deployment keeps an isolated keychain session and replica.
 - [ ] **AC12** Desktop removes the sign-in server bar, "Servers and accounts" modal, "Use the account you created on the web.", and "Change server" in `GateProblem`.
-- [ ] **AC13** Static `https://rumik.dev/join` reads only `location.hash`, redirects to `webUrl` or `rumik://join`, offers "Download Rumik", and never sends the token to Rumik.
+- [ ] **AC13** Static `https://rumik.dev/join` reads only `location.hash`, navigates on its own only to Rumik Cloud, shows the host and waits for a click before opening any self-hosted `webUrl` or `rumik://join`, offers "Download Rumik", and never sends the token to Rumik.
 - [ ] **AC14** In-app rail switcher on desktop and web lists cached workspaces grouped by deployment, switches valid sessions instantly, and routes expired ones to sign-in.
+- [ ] **AC16** A deployment that is not the build's own Cloud origin never shows the `Cloud` tag or "Hosted by Rumik": it shows `Self-hosted` and its exact host, even when its `rumik.json` reports `mode: "cloud"` and the name "Rumik Cloud" (unit test on `resolveDisplayMode` plus one rendered-card test).
 - [ ] **AC15** `bun run verify` passes on every layer; Layer 3 rewrites the Host-Trust decision in place, and the last layer absorbs decisions and deletes this spec.
 
 ---
@@ -441,7 +444,8 @@ export type ParsedJoinInput =
 - `mode`: strictly `"cloud"` or `"self-hosted"`.
 - `authMethods`: non-empty array containing only `"password"` and/or `"google"` (deduplicated).
 - `signup`: strictly `"open"` or `"invite-only"`.
-- `logoUrl`: `null` or string. If string -> must pass `isSameOriginLogoUrl(logoUrl, deploymentOrigin)` (resolves relative to `deploymentOrigin` or parses absolute URL; MUST have `url.origin === expectedOrigin` and `https:` or loopback `http:`, no credentials). If cross-origin or invalid -> **reject** (set `logoUrl: null` or fail validation? Wait — check AC5: "A `logoUrl` on another origin is not requested" and Decision 4: "`logoUrl` is rendered only when it is same-origin with the deployment". Best behavior: `isSameOriginLogoUrl` returns `false` and `validateDeploymentIdentity` strips a cross-origin `logoUrl` to `null` AND exports `isSameOriginLogoUrl` so UI components also double-check before rendering `<img>`! Wait: what if a test asserts validator rejects cross-origin `logoUrl`? Let's make `isSameOriginLogoUrl(url, origin)` return `false` AND have `validateDeploymentIdentity` normalize invalid/cross-origin `logoUrl` to `null` while recording `logoRejected: true` or rejecting? Even cleaner for AC5: `sanitizeLogoUrl(rawLogoUrl, deploymentOrigin): string | null` returns `null` for any cross-origin/non-https URL, and `validateDeploymentIdentity` rejects non-string/non-null types while coercing any cross-origin `logoUrl` string to `null` so a misconfigured deployment never breaks sign-in AND never issues a cross-origin image request! Document this exact contract clearly and test both `isSameOriginLogoUrl` returning `false` and rendered UI having zero `<img>` requests!).
+- `logoUrl`: `null` or string; any other type fails validation. A string goes through `sanitizeLogoUrl(rawLogoUrl, deploymentOrigin): string | null`, which resolves it against `deploymentOrigin` and returns the absolute URL only when its origin equals `deploymentOrigin`, the protocol is `https:` (or `http:` on loopback) and it carries no credentials; otherwise it returns `null`. `validateDeploymentIdentity` stores that result, so a cross-origin or malformed `logoUrl` becomes `null` and never fails sign-in. `isSameOriginLogoUrl(url, origin)` is exported as the boolean form, and `WorkspaceMark` calls it again before setting `<img src>` (a cached profile may predate the rule). Tests cover both: the validator returns `logoUrl: null` for a cross-origin value, and the rendered mark has no `<img>`.
+- **Displayed mode is decided by the client, never by the JSON alone:** export `resolveDisplayMode(identity, deploymentOrigin, trustedCloudOrigins): "cloud" | "self-hosted"`, which returns `"cloud"` only when `identity.mode === "cloud"` AND `deploymentOrigin` is one of `trustedCloudOrigins` (the site origin the client build ships with: the desktop default profile's `VITE_CONVEX_SITE_URL`, the web app's `ENV.VITE_CONVEX_SITE_URL`). Every other deployment renders the `Self-hosted` pill and its exact host in mono, even when its JSON says `"cloud"` and its name says `"Rumik Cloud"`. `"Hosted by Rumik"` and the hidden host are allowed only for `resolveDisplayMode(...) === "cloud"`. Every screen and the cached `ServerProfile.mode` use this function's result.
 - `webUrl`: optional `undefined` or valid `checkServerOrigin` origin.
 - `convexUrl`: optional `undefined` or valid `checkServerOrigin` origin.
 
@@ -460,7 +464,7 @@ export type ParsedJoinInput =
 
 **Per-device cache (`DeploymentIdentityCache` in `@rumik/application/byoc` + `ServerProfile` extension on desktop):**
 
-- Extend `ServerProfile` (`apps/desktop-tauri/src/lib/server-profile.ts`) with non-secret cached metadata (stored in existing `localStorage` `rumik.servers.v1`, preserving backward compatibility with existing stored profiles!):
+- Extend `ServerProfile` (`apps/desktop-tauri/src/lib/server-profile.ts`) with non-secret cached metadata (stored in existing `localStorage` `rumik.servers.v1`, preserving backward compatibility with existing stored profiles):
   ```ts
   readonly mode?: "cloud" | "self-hosted"; // derived from rumik.json; falls back from legacy kind ("trial" -> "cloud", others -> "self-hosted")
   readonly logoUrl?: string | null;        // always re-checked with isSameOriginLogoUrl(logoUrl, convexSiteUrl) before render
@@ -490,7 +494,7 @@ Each row of `## Layers` is built in its own PR and fresh thread. Every layer run
 - **Criteria:** `AC1`, `AC2`, `AC15`.
 - **Depends on:** None.
 - **Files to create / edit:**
-  - **Create** `packages/convex-api/convex/lib/wellKnownRoutes.ts` (camelCase!):
+  - **Create** `packages/convex-api/convex/lib/wellKnownRoutes.ts` (camelCase):
     - Export `PUBLIC_META_ROUTES` (`[{ method: "GET", path: "/.well-known/rumik.json" }, { method: "OPTIONS", path: "/.well-known/rumik.json" }]` or GET only — include OPTIONS returning `204` with `Access-Control-Allow-Origin: *`, `Access-Control-Allow-Methods: GET, OPTIONS` so any browser preflight succeeds cleanly), `buildDeploymentIdentity(env)`, and `publicMetaRoute(http, def)`.
     - Zero references to `ctx.auth`, `getUserIdentity`, or `requireVerifiedIdentity`.
     - Reuse `isGoogleOAuthEnabled` (`lib/authEnv.ts`) and `isSignupInviteOnly` (`lib/signupGate.ts`).
@@ -505,7 +509,7 @@ Each row of `## Layers` is built in its own PR and fresh thread. Every layer run
 
 ### Layer 2 — Shared: Join-Link v2 Parser, Identity Fetch/Cache, and Shared Pre-Session UI
 
-- **Criteria:** `AC3`, `AC4`, `AC5`, `AC8`, `AC10`, `AC15`.
+- **Criteria:** `AC3`, `AC4`, `AC5`, `AC8`, `AC10`, `AC15`, `AC16`.
 - **Depends on:** Layer 1.
 - **Files to create / edit:**
   - **Edit** `packages/application/src/byoc/joinLink.ts` & `packages/application/src/byoc/index.ts`:
@@ -528,7 +532,7 @@ Each row of `## Layers` is built in its own PR and fresh thread. Every layer run
 
 ### Layer 3 — Desktop: Workspace-First Pre-Session Flows & Host-Trust Rewrite
 
-- **Criteria:** `AC5`, `AC6`, `AC7`, `AC8`, `AC9`, `AC10`, `AC11`, `AC12`, `AC15`.
+- **Criteria:** `AC5`, `AC6`, `AC7`, `AC8`, `AC9`, `AC10`, `AC11`, `AC12`, `AC15`, `AC16`.
 - **Depends on:** Layer 2.
 - **Files to edit / create / remove:**
   - **Edit** `apps/desktop-tauri/src/lib/server-profile.ts` & `server-registry.ts`:
@@ -557,7 +561,7 @@ Each row of `## Layers` is built in its own PR and fresh thread. Every layer run
 
 ### Layer 4 — Web: Parity Screens on `app.rumik.dev`, Static `/join` on `apps/web`, and v2 Invite Link Emission
 
-- **Criteria:** `AC5`, `AC6`, `AC7`, `AC8`, `AC9`, `AC13`, `AC15`.
+- **Criteria:** `AC5`, `AC6`, `AC7`, `AC8`, `AC9`, `AC13`, `AC15`, `AC16`.
 - **Depends on:** Layer 2.
 - **Files to create / edit:**
   - **Create** `apps/web/src/pages/join.astro` (plus unit-tested pure client helper module in `apps/web/src/lib/join-handler.ts`, importing `parseJoinLink` and `fetchDeploymentIdentity` from `@rumik/application/byoc` — add `"@rumik/application": "workspace:*"` to `apps/web/package.json` and check `apps/web/vitest.config.ts`):
@@ -565,17 +569,18 @@ Each row of `## Layers` is built in its own PR and fresh thread. Every layer run
     - Client-side script reads `window.location.hash` (and legacy `window.location.search` fallback for v1 links, clearing the URL bar via `history.replaceState(null, "", "/join")`).
     - Makes **zero** HTTP requests to `rumik.dev` carrying the fragment or token.
     - Parses with `parseJoinLink`; fetches `GET https://<site>/.well-known/rumik.json` (`credentials: "omit"`) directly from the browser to the target deployment.
-    - Routing:
-      - If `rumik.json` returns a valid `webUrl`: shows workspace identity card (`name`, `mode`, mono host) with **"Open in browser"** (`${webUrl}/invite/${token}` — or auto-offers both **"Open in Rumik Desktop"** via `rumik://join#<target>/<token>` and **"Continue in browser"**!). Wait: let's match Owner Decision 5 precisely: "when `rumik.json` publishes `webUrl`, the join page sends the browser there; otherwise it opens the desktop app [with a 'Download Rumik' fallback]." Specifically:
-        - When `rumik.json` returns `webUrl` -> redirects to `${webUrl}/invite/${token}` (with a visible fallback link `"Continue to {name} in browser"` and `"Open in Rumik Desktop"`).
-        - When `rumik.json` omits `webUrl` (desktop-only self-hosted) -> triggers `rumik://join#<target>/<token>` and renders the workspace identity card (`name`, `Self-hosted`, mono host), `"Open Rumik"` button, and `"Download Rumik"` fallback link (pointing to `https://github.com/niway-dev/rumik-workspace/releases` or `https://rumik.dev/#download`).
-        - When `rumik.json` fails / invalid link -> renders the exact `"No Rumik workspace answers there. Check the link with whoever invited you. The invite may also have expired."` state.
+    - Routing (one rule; the page never navigates to a self-hosted address without a click):
+      - Target is Rumik Cloud (`resolveDisplayMode(...) === "cloud"`, so the deployment origin is the build's own Cloud site origin): navigate straight to `${webUrl}/invite/${token}`, with a visible `"Continue to Rumik Cloud in browser"` link and `"Open in Rumik Desktop"`.
+      - Any other target that publishes `webUrl`: render the identity card (`name`, `Self-hosted` pill, the deployment host AND the `webUrl` host in mono) with the button `"Continue to {name} in browser"` (`${webUrl}/invite/${token}`) and `"Open in Rumik Desktop"`. No automatic navigation: `rumik.dev/join` must not work as an open redirect to an address chosen by whoever wrote the link.
+      - Target omits `webUrl` (desktop-only self-hosted): render the identity card (`name`, `Self-hosted`, mono host), the `"Open Rumik"` button and a `"Download Rumik"` fallback link (`https://github.com/niway-dev/rumik-workspace/releases` or `https://rumik.dev/#download`). The deep link fires on the button click, not on page load.
+      - `rumik.json` fails or the link is invalid: render the exact `"No Rumik workspace answers there. Check the link with whoever invited you. The invite may also have expired."` state.
+    - Every desktop deep link this page (and `/auth/join` below) emits uses the legacy form `rumik://join?server=<site-origin>&token=<token>`, built from the validated site origin. A custom-scheme URL goes to the OS and never to a Rumik server, so the token stays off Rumik's logs, and desktop builds that predate Layer 3 still accept it. This is why Layer 4 does not depend on Layer 3. The `rumik://join#<target>/<token>` form is accepted by the Layer 2 parser but is not emitted by anything in this spec.
   - **Edit** `apps/fullstack-fn-and-convex/src/routes/auth/login.tsx`, `signup.tsx`, `components/auth/auth-shell.tsx`, `components/sign-in-form.tsx`, `components/sign-up-form.tsx`:
     - Adopt shared `AuthScreenFrame` + `WorkspaceSignInCard` (and matching StyleX card styling for sign-up) so Cloud sign-in on `app.rumik.dev` matches Desktop (`"Sign in to Rumik"`, `"Welcome back."`, quiet `"Got an invite? Join a workspace"` and `"Your team hosts its own Rumik? Sign in to a self-hosted workspace"` links below the card; remove `"Auth runs inside your Convex deployment"`).
     - Add `/auth/join` route on `app.rumik.dev` rendering shared `WorkspaceJoinCard`:
       - Cloud invite link -> routes directly to `/invite/$token`.
-      - Self-hosted deployment with `webUrl` -> navigates browser to `${webUrl}/invite/${token}` (or `webUrl`).
-      - Self-hosted deployment without `webUrl` -> shows Found card with `"Open in Rumik Desktop"` (`rumik://join#...`) and `"Download Rumik"` (enforcing Decision 6: `app.rumik.dev` never authenticates against arbitrary third-party deployments).
+      - Self-hosted deployment with `webUrl` -> shows the Found card with both hosts and the button `"Continue to {name} in browser"` (`${webUrl}/invite/${token}`, or `webUrl` when there is no token); it navigates on that click only.
+      - Self-hosted deployment without `webUrl` -> shows Found card with `"Open in Rumik Desktop"` (legacy `rumik://join?server=&token=` form) and `"Download Rumik"` (enforcing Decision 6: `app.rumik.dev` never authenticates against arbitrary third-party deployments).
     - Keep `InviteOnlyNotice` and `VITE_WAITLIST_URL` on `/auth/signup` when `signup === "invite-only"`; hide `"New here? Create an account"` on `/auth/login` when `signup === "invite-only"` (fetching `rumik.json` from `ENV.VITE_CONVEX_SITE_URL` with `auth:getAuthProviders` fallback).
   - **Edit** `apps/fullstack-fn-and-convex/src/routes/invite/$token.tsx`:
     - Render shared `WorkspaceInviteCard` using `previewInvitation` (including `teamNames`) + deployment `rumik.json`, preserving signed-in email display, `Accept invitation`, `Sign out and switch account`, and wrong-account `FORBIDDEN` copy.
