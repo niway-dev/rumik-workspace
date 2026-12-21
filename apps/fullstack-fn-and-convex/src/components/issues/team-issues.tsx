@@ -791,7 +791,6 @@ function TeamIssuesView({
     }
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     const blocked = dialog.open || isOverlayOpen();
-    // `C` is the shell's create-issue shortcut (via the command registry), not a screen key here.
     if (event.key === "/" && !isTyping(event.target) && !blocked) {
       event.preventDefault();
       searchRef.current?.focus();
