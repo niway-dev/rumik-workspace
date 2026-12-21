@@ -56,10 +56,25 @@ describe("the list", () => {
     expect(screen.queryByLabelText("Loading issues")).not.toBeInTheDocument();
   });
 
-  it("says a ready team with no issues is empty", async () => {
+  it("says a ready team with no issues is empty in list layout", async () => {
+    localStorage.setItem("rumik.desktop.view", "list");
     const store = await seedStore({ rows: ROWS.filter((r) => r.table !== "issues") });
     await renderShell({ store });
     expect(await screen.findByText("No issues in this team yet.")).toBeInTheDocument();
+  });
+
+  it("keeps the empty team's board columns and + buttons instead of the empty message", async () => {
+    localStorage.setItem("rumik.desktop.view", "board");
+    const store = await seedStore({ rows: ROWS.filter((r) => r.table !== "issues") });
+    await renderShell({ store });
+
+    const board = await screen.findByRole("region", { name: "Issue board" });
+    expect(within(board).getByRole("region", { name: "Todo" })).toBeInTheDocument();
+    expect(within(board).getByRole("region", { name: "In Progress" })).toBeInTheDocument();
+    expect(within(board).getByRole("region", { name: "Done" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add issue to Todo" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add issue to Done" })).toBeInTheDocument();
+    expect(screen.queryByText("No issues in this team yet.")).not.toBeInTheDocument();
   });
 });
 
