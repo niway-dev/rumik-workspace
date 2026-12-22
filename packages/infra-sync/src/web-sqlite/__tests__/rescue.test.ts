@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { MemoryLocalStore } from "../../memory-local-store";
 import { CorruptReplicaError } from "../errors";
-import { deserializeError, serializeError } from "../protocol";
+import { deserializeError, enqueueOnce, isDuplicateOutboxError, serializeError } from "../protocol";
 import { rescueQueue, restoreQueue } from "../rescue";
 import { SQLITE_FULL, isSqliteFull } from "../sql-db";
 import { SqliteReplicaCore } from "../sqlite-replica-core";
@@ -72,6 +73,72 @@ describe("restoreQueue", () => {
     expect(restored).toBe(2);
     expect((await fresh.listOutbox()).map((entry) => entry.operationId)).toEqual(["a", "b"]);
     expect((await fresh.listRejected()).map((entry) => entry.operationId)).toEqual(["r"]);
+  });
+});
+
+describe("enqueueOnce", () => {
+  const stores = async () => [new MemoryLocalStore(), SqliteReplicaCore.open(await openMemoryDb())];
+
+  it("treats a concurrent duplicate operationId as done without listing the outbox", async () => {
+    for (const store of await stores()) {
+      let listed = 0;
+      const list = store.listOutbox.bind(store);
+      store.listOutbox = async () => {
+        listed += 1;
+        return list();
+      };
+
+      await Promise.all([enqueueOnce(store, item("op-1")), enqueueOnce(store, item("op-1"))]);
+
+      expect(listed).toBe(0);
+      expect((await store.listOutbox()).map((entry) => entry.operationId)).toEqual(["op-1"]);
+    }
+  });
+
+  it("never swallows an unrelated enqueue failure", async () => {
+    for (const store of await stores()) {
+      await expect(
+        enqueueOnce(store, item("op-1"), {
+          table: "",
+          id: "",
+          scopeKey: "team:A",
+          rev: 1,
+          data: {},
+        }),
+      ).rejects.toThrow(/needs a table and an id/);
+      expect(await store.listOutbox()).toEqual([]);
+    }
+  });
+});
+
+describe("isDuplicateOutboxError", () => {
+  it("recognizes only duplicate outbox operationId collisions", async () => {
+    const sqlite = SqliteReplicaCore.open(await openMemoryDb());
+    await sqlite.enqueue(item("op-1"));
+    const sqliteError = await sqlite
+      .enqueue(item("op-1"))
+      .then(() => new Error("expected the duplicate enqueue to fail"))
+      .catch((error: unknown) => error);
+    expect(isDuplicateOutboxError(sqliteError)).toBe(true);
+
+    const memory = new MemoryLocalStore();
+    await memory.enqueue(item("op-1"));
+    const memoryError = await memory
+      .enqueue(item("op-1"))
+      .then(() => new Error("expected the duplicate enqueue to fail"))
+      .catch((error: unknown) => error);
+    expect(isDuplicateOutboxError(memoryError)).toBe(true);
+
+    expect(isDuplicateOutboxError(new Error("duplicate-ish"))).toBe(false);
+    expect(isDuplicateOutboxError(Object.assign(new Error("full"), { resultCode: 13 }))).toBe(
+      false,
+    );
+    expect(isDuplicateOutboxError(new CorruptReplicaError(new Error("corrupt")))).toBe(false);
+    expect(
+      isDuplicateOutboxError(
+        Object.assign(new Error("UNIQUE constraint failed: issues.id"), { resultCode: 1555 }),
+      ),
+    ).toBe(false);
   });
 });
 

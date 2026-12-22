@@ -1,5 +1,6 @@
 import type { ILocalStore, LocalBatch, LocalRow, OutboxItem } from "@rumik/domain/repositories";
 import { CorruptReplicaError, NewerSchemaError, WorkerClosedError } from "./errors";
+import { isSqliteFull } from "./sql-db";
 
 /** Bumped by any change a tab running the previous build cannot read. */
 export const PROTOCOL_VERSION = 1;
@@ -252,17 +253,37 @@ export function deserializeError(serialized: SerializedError): Error {
 
 // ---- idempotent enqueue -----------------------------------------------------------------------
 
+const SQLITE_CONSTRAINT_PRIMARYKEY = 1555;
+const DUPLICATE_OUTBOX_SQLITE = "UNIQUE constraint failed: outbox.operation_id";
+const DUPLICATE_OUTBOX_MEMORY = "Outbox already holds operation";
+
+/**
+ * Whether `error` is only the outbox refusing a second row for one `operationId`: SQLite's
+ * primary-key constraint on `outbox.operation_id`, or the in-memory store's duplicate error.
+ * Every other failure (a full disk, a corrupt replica, another table's constraint) stays an error.
+ */
+export function isDuplicateOutboxError(error: unknown): boolean {
+  if (error instanceof CorruptReplicaError || isSqliteFull(error)) return false;
+  const message = error instanceof Error ? error.message : String(error);
+  if (message.includes(DUPLICATE_OUTBOX_MEMORY)) return true;
+  if (!message.includes("outbox.operation_id")) return false;
+  const resultCode = (error as { resultCode?: unknown } | null)?.resultCode;
+  return message.includes(DUPLICATE_OUTBOX_SQLITE) || resultCode === SQLITE_CONSTRAINT_PRIMARYKEY;
+}
+
 /**
  * `enqueue` for a call that may be a replay: an `operationId` the outbox already holds means the
  * first attempt committed, so it is success. `ILocalStore.enqueue` itself stays strict for fresh
- * calls.
+ * calls, and its atomic insert means this never has to list the outbox to look first.
  */
 export async function enqueueOnce(
   store: ILocalStore,
   item: OutboxItem,
   optimistic?: LocalRow,
 ): Promise<void> {
-  const queued = await store.listOutbox();
-  if (queued.some((entry) => entry.operationId === item.operationId)) return;
-  await store.enqueue(item, optimistic);
+  try {
+    await store.enqueue(item, optimistic);
+  } catch (error) {
+    if (!isDuplicateOutboxError(error)) throw error;
+  }
 }
