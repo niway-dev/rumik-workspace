@@ -176,14 +176,15 @@ function hostOfOrigin(origin: string): string {
 }
 
 function provenanceTarget(origin: string): string {
+  let url: URL;
   try {
-    const url = new URL(origin);
-    if (url.protocol === "https:" && url.port === "" && url.hostname.endsWith(".convex.site")) {
-      const slug = url.hostname.slice(0, -".convex.site".length);
-      if (slug !== "") return slug;
-    }
+    url = new URL(origin);
   } catch {
-    // Fall through to the exact host.
+    return hostOfOrigin(origin);
+  }
+  if (url.protocol === "https:" && url.port === "" && url.hostname.endsWith(".convex.site")) {
+    const slug = url.hostname.slice(0, -".convex.site".length);
+    if (slug !== "") return slug;
   }
   return hostOfOrigin(origin);
 }
@@ -996,8 +997,8 @@ export function ServerSessionProvider({
           const found = sessionEmail(session?.data);
           if (found !== null) email = found;
         }
-      } catch {
-        // Fall back to the remembered email.
+      } catch (error) {
+        console.warn("[servers] could not read the invite workspace's session email", error);
       }
       if (cancelled) return;
       dispatch({ type: "inviteSignedInEmail", email });
@@ -1072,8 +1073,8 @@ export function ServerSessionProvider({
         if (profile === null) return;
         try {
           await navigator.clipboard.writeText(profile.convexSiteUrl);
-        } catch {
-          // Clipboard unavailable; nothing else to do.
+        } catch (error) {
+          console.warn("[servers] clipboard is unavailable", error);
         }
       },
       removeProfile: async (id) => {
