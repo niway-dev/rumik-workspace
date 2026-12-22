@@ -349,14 +349,6 @@ describe("join links", () => {
   });
 });
 
-describe("deriveConvexCloudUrl", () => {
-  it("pairs a convex.site address with its convex.cloud deployment", () => {
-    expect(deriveConvexCloudUrl("https://acme.convex.site")).toBe("https://acme.convex.cloud");
-    expect(deriveConvexCloudUrl("https://rumik.example.com")).toBeNull();
-    expect(deriveConvexCloudUrl("http://localhost:3211")).toBeNull();
-  });
-});
-
 describe("parseJoinInput", () => {
   const server = "https://acme-eng.convex.site";
   const cloud = "https://acme-eng.convex.cloud";

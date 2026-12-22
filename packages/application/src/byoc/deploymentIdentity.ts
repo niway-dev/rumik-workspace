@@ -162,11 +162,7 @@ async function readBoundedBody(
       if (value === undefined) continue;
       total += value.byteLength;
       if (total > maxBytes) {
-        try {
-          await reader.cancel();
-        } catch {
-          // The byte cap already failed closed; a failed cancel changes nothing.
-        }
+        await reader.cancel().catch(() => undefined);
         return { ok: false, detail: "The workspace identity response is too large." };
       }
       chunks.push(value);
@@ -267,6 +263,26 @@ function cacheKey(siteOrigin: string): string | null {
   return origin === null ? null : `${IDENTITY_CACHE_KEY_PREFIX}${origin}`;
 }
 
+function writeCacheEntry(
+  storage: IdentityCacheStorage,
+  key: string,
+  entry: IdentityCacheEntry,
+): void {
+  try {
+    storage.setItem(key, JSON.stringify(entry));
+  } catch {
+    return;
+  }
+}
+
+function removeCacheEntry(storage: IdentityCacheStorage, key: string): void {
+  try {
+    storage.removeItem(key);
+  } catch {
+    return;
+  }
+}
+
 /**
  * Per-device deployment identity cache over an injected storage (window.localStorage on clients).
  * Keys are normalized site origins; corrupt or schema-invalid entries read as absent.
@@ -293,23 +309,12 @@ export function createIdentityCache(storage: IdentityCacheStorage): DeploymentId
     },
     write(siteOrigin, identity, fetchedAt = Date.now()) {
       const key = cacheKey(siteOrigin);
-      if (key !== null) {
-        try {
-          storage.setItem(key, JSON.stringify({ identity, fetchedAt }));
-        } catch {
-          // A refused storage write leaves the in-memory identity usable; caching is best effort.
-        }
-      }
+      if (key !== null) writeCacheEntry(storage, key, { identity, fetchedAt });
       return { identity, fetchedAt };
     },
     clear(siteOrigin) {
       const key = cacheKey(siteOrigin);
-      if (key === null) return;
-      try {
-        storage.removeItem(key);
-      } catch {
-        // A refused removal is harmless; the next read treats a corrupt entry as absent.
-      }
+      if (key !== null) removeCacheEntry(storage, key);
     },
     isStale(siteOrigin, now = Date.now(), maxAgeMs = IDENTITY_CACHE_MAX_AGE_MS) {
       const entry = this.read(siteOrigin);

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { deriveConvexCloudUrl } from "@rumik/application/byoc";
 import {
   buildAuthCallbackUrl,
   completeAuthCallback,
@@ -130,6 +131,14 @@ describe("parseDeepLink: join", () => {
     const result = parseServerOrigin("https://аcme.convex.site");
     expect(result).toMatchObject({ ok: true });
     expect(result.ok && result.host).toMatch(/^xn--/);
+  });
+});
+
+describe("deriveConvexCloudUrl", () => {
+  it("pairs a convex.site address with its convex.cloud deployment", () => {
+    expect(deriveConvexCloudUrl("https://acme.convex.site")).toBe("https://acme.convex.cloud");
+    expect(deriveConvexCloudUrl("https://rumik.example.com")).toBeNull();
+    expect(deriveConvexCloudUrl("http://localhost:3211")).toBeNull();
   });
 });
 

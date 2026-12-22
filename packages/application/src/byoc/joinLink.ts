@@ -49,7 +49,7 @@ export function deriveConvexCloudUrl(siteOrigin: string): string | null {
       return `https://${url.hostname.slice(0, -".convex.site".length)}.convex.cloud`;
     }
   } catch {
-    // Falls through to null.
+    return null;
   }
   return null;
 }

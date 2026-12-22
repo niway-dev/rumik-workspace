@@ -118,7 +118,7 @@ export function formatJoinLink(serverOrigin: string, token: string): string {
       if (match !== null) target = match[1]!;
     }
   } catch {
-    // Not a URL: encode the caller's text as a custom target.
+    target = serverOrigin;
   }
   const encodedTarget = target === serverOrigin ? encodeURIComponent(serverOrigin) : target;
   return `https://rumik.dev/join#${encodedTarget}/${token}`;
