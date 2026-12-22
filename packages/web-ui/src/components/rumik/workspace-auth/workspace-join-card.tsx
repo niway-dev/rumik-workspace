@@ -136,7 +136,7 @@ export function WorkspaceJoinCard({
             </button>
           </>
         ) : null}
-        {result.status === "not-found" ? (
+        {result.status === "not-found" && !staleResult && raw === submitted ? (
           <div role="alert" {...stylex.props(styles.alertRow)}>
             <span {...stylex.props(styles.alertDot)} aria-hidden="true" />
             <p {...stylex.props(styles.alertText)}>

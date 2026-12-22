@@ -185,7 +185,10 @@ describe("WorkspaceInviteCard", () => {
         `https://rumik.dev/join?server=https%3A%2F%2Fhappy-otter-123.convex.site&token=${token}`,
         null,
       ],
+      [`rumik.dev/join?server=https%3A%2F%2Fhappy-otter-123.convex.site&token=${token}`, null],
+      [`rumik://join?server=https%3A%2F%2Fhappy-otter-123.convex.site&token=${token}`, null],
       [`https%3A%2F%2Fx.example%2F${token}`, null],
+      ["notahost", null],
     ];
     for (const [raw, expected] of cases) {
       const view = renderCard({ openedFromTarget: raw });

@@ -273,8 +273,8 @@ describe("fetchDeploymentIdentity", () => {
     ).resolves.toMatchObject({ ok: false, reason: "unreachable" });
   });
 
-  it("times out a hung request and resolves as unreachable", async () => {
-    const { fetchImpl } = fakeFetch(
+  it("times out a hung request even when the port ignores the abort signal", async () => {
+    const signalAware = fakeFetch(
       (init) =>
         new Promise((_resolve, reject) => {
           init.signal?.addEventListener("abort", () =>
@@ -283,7 +283,11 @@ describe("fetchDeploymentIdentity", () => {
         }),
     );
     await expect(
-      fetchDeploymentIdentity(SITE, { fetchImpl, timeoutMs: 10 }),
+      fetchDeploymentIdentity(SITE, { fetchImpl: signalAware.fetchImpl, timeoutMs: 10 }),
+    ).resolves.toMatchObject({ ok: false, reason: "unreachable" });
+    const ignoresSignal = fakeFetch(() => new Promise<never>(() => undefined));
+    await expect(
+      fetchDeploymentIdentity(SITE, { fetchImpl: ignoresSignal.fetchImpl, timeoutMs: 10 }),
     ).resolves.toMatchObject({ ok: false, reason: "unreachable" });
   });
 

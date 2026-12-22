@@ -60,11 +60,13 @@ describe("WorkspaceJoinCard", () => {
     expect(props.onContinue).toHaveBeenCalledWith(found);
   });
 
-  it("renders the exact non-Rumik alert and preserves the typed input", async () => {
+  it("renders the exact non-Rumik alert, preserves typed input and hides it after editing", async () => {
     const user = userEvent.setup();
     const { rerender, props } = renderCard();
     const input = screen.getByLabelText("Invite link or workspace address");
     await user.type(input, "happy-otter-999");
+    await user.click(screen.getByRole("button", { name: "Find" }));
+    expect(props.onFind).toHaveBeenLastCalledWith("happy-otter-999");
     rerender(
       <WorkspaceJoinCard
         onFind={props.onFind}
@@ -77,6 +79,8 @@ describe("WorkspaceJoinCard", () => {
       "No Rumik workspace answers there. Check the link with whoever invited you. The invite may also have expired.",
     );
     expect(input).toBeInTheDocument();
+    await user.type(input, "2");
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("hides a stale Found result once the input is edited until a new result arrives", async () => {

@@ -79,17 +79,37 @@ const TOKEN_SHAPE = /^[A-Za-z0-9_-]{43}$/;
 // oxlint-disable-next-line no-control-regex
 const TARGET_STOP = /[/?#\s\u0000-\u001f\u007f]|%2f/i;
 const JOIN_LINK_PREFIX = /^(?:(?:https?:\/\/)?rumik\.dev\/join#|rumik:\/\/join#)/i;
+const OTHER_JOIN_LINK = /^(?:(?:https?:\/\/)?rumik\.dev\/join(?:[?#]|$)|rumik:\/\/join(?:[?#]|$))/i;
 const BARE_SCHEMES = new Set(["https:", "http:", "rumik:"]);
+const HOST_LIKE = /^[A-Za-z0-9.:[\]-]+$/;
+
+function isHostTarget(value: string): boolean {
+  if (!HOST_LIKE.test(value)) return false;
+  try {
+    const url = new URL(`https://${value}`);
+    return (
+      url.host === value &&
+      url.pathname === "/" &&
+      (url.hostname === "localhost" || url.hostname.startsWith("[") || url.hostname.includes("."))
+    );
+  } catch {
+    return false;
+  }
+}
 
 function provenanceTarget(raw: string): string {
   const trimmed = raw.trim();
   if (trimmed === "") return "";
-  const afterPrefix = trimmed.replace(JOIN_LINK_PREFIX, "");
+  const prefix = JOIN_LINK_PREFIX.exec(trimmed);
+  if (prefix === null && OTHER_JOIN_LINK.test(trimmed)) return "";
+  const afterPrefix = prefix === null ? trimmed : trimmed.slice(prefix[0].length);
   const stop = afterPrefix.search(TARGET_STOP);
   const candidate = stop === -1 ? afterPrefix : afterPrefix.slice(0, stop);
   if (candidate === "" || candidate.includes("%")) return "";
   if (BARE_SCHEMES.has(candidate)) return "";
-  if (!isDeploymentSlug(candidate) && TOKEN_SHAPE.test(candidate)) return "";
+  if (!isDeploymentSlug(candidate)) {
+    if (TOKEN_SHAPE.test(candidate) || !isHostTarget(candidate)) return "";
+  }
   return candidate;
 }
 

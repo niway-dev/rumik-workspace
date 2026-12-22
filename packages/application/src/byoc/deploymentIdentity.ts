@@ -182,6 +182,25 @@ async function readBoundedBody(
   return { ok: true, text: new TextDecoder().decode(bytes) };
 }
 
+function createDeadline(timeoutMs: number, controller: AbortController) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const error = new Error("The workspace did not answer in time.");
+  error.name = "TimeoutError";
+  const promise = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(error);
+    }, timeoutMs);
+  });
+  return {
+    error,
+    promise,
+    clear: () => {
+      if (timer !== undefined) clearTimeout(timer);
+    },
+  };
+}
+
 const defaultFetchPort: FetchPort = (url, init) => fetch(url, init);
 
 /**
@@ -200,15 +219,18 @@ export async function fetchDeploymentIdentity(
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const maxBytes = options.maxBytes ?? DEFAULT_MAX_BYTES;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const deadline = createDeadline(timeoutMs, controller);
   try {
-    const response = await fetchImpl(`${origin}/.well-known/rumik.json`, {
-      method: "GET",
-      credentials: "omit",
-      redirect: "error",
-      headers: { accept: "application/json" },
-      signal: controller.signal,
-    });
+    const response = await Promise.race([
+      fetchImpl(`${origin}/.well-known/rumik.json`, {
+        method: "GET",
+        credentials: "omit",
+        redirect: "error",
+        headers: { accept: "application/json" },
+        signal: controller.signal,
+      }),
+      deadline.promise,
+    ]);
     if (response.status >= 300 && response.status < 400) {
       return notARumik("The workspace redirected the identity request.");
     }
@@ -219,7 +241,7 @@ export async function fetchDeploymentIdentity(
     if (!contentType.includes("application/json")) {
       return notARumik("The workspace did not answer with JSON.");
     }
-    const body = await readBoundedBody(response, maxBytes);
+    const body = await Promise.race([readBoundedBody(response, maxBytes), deadline.promise]);
     if (!body.ok) return notARumik(body.detail);
     let parsed: unknown;
     try {
@@ -239,7 +261,7 @@ export async function fetchDeploymentIdentity(
       );
     }
   } catch (error) {
-    if (controller.signal.aborted || isAbortError(error)) {
+    if (error === deadline.error || controller.signal.aborted || isAbortError(error)) {
       return unreachable("The workspace did not answer in time.");
     }
     if (looksLikeRedirect(error)) {
@@ -247,7 +269,7 @@ export async function fetchDeploymentIdentity(
     }
     return unreachable("The workspace could not be reached.");
   } finally {
-    clearTimeout(timer);
+    deadline.clear();
   }
 }
 
