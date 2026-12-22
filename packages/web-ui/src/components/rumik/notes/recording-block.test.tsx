@@ -262,6 +262,36 @@ describe("recording card", () => {
     expect(onStop).toHaveBeenCalled();
   });
 
+  it("previews the words being heard, and listens again once they are committed", async () => {
+    const active: RecordingBlockHost["active"] = {
+      recordingId: "rec-1",
+      phase: "listening",
+      kind: "meeting",
+      startedAt: Date.now(),
+      baseMs: 0,
+      partial: { speaker: "them", text: "hello ther" },
+    };
+    const { rerender } = setup([long], { recordingBlock: { active } });
+    await editable();
+    expect(screen.getByText("hello ther")).toBeInTheDocument();
+    expect(screen.queryByText("Listening…")).toBeNull();
+
+    rerender(
+      <DescriptionEditorView
+        presentation="page"
+        heading={null}
+        ariaLabel="Note body"
+        body={{ rev: 1, content: { type: "doc", content: [long] } }}
+        onSave={async () => ({ status: "saved", rev: 2 })}
+        onReload={async () => undefined}
+        onNotify={() => {}}
+        recordingBlock={{ active: { ...active, partial: null } }}
+      />,
+    );
+    await waitFor(() => expect(screen.getByText("Listening…")).toBeInTheDocument());
+    expect(screen.queryByText("hello ther")).toBeNull();
+  });
+
   it("starts a ready block with the kind chosen on it", async () => {
     const onRecord = vi.fn();
     const note = setup([recording({})], { recordingBlock: { onRecord } });
@@ -270,6 +300,94 @@ describe("recording card", () => {
     await userEvent.click(screen.getByRole("button", { name: "Start recording" }));
     expect(onRecord).toHaveBeenCalledWith("voice", "rec-1");
     expect(note.doc()[0]?.attrs?.kind).toBe("voice");
+  });
+
+  it("replaces every line of a recording in one step", async () => {
+    const note = setup([long]);
+    await editable();
+    act(() => {
+      expect(
+        note.handle.current!.replaceRecordingLines("rec-1", [line("them", "Again", 4000)], 9000),
+      ).toBe(true);
+    });
+    expect(note.doc()[0]?.attrs).toMatchObject({
+      lines: [line("them", "Again", 4000)],
+      durationMs: 9000,
+    });
+    // A recording the note no longer holds has nothing to replace.
+    act(() => {
+      expect(note.handle.current!.replaceRecordingLines("gone", [line("me", "x", 0)])).toBe(true);
+    });
+  });
+});
+
+describe("recording card with saved audio", () => {
+  const part = (over: Record<string, unknown> = {}) => ({
+    audioId: "a1",
+    url: "rumik-audio://localhost/a1",
+    durationMs: 65_000,
+    createdAt: 2000,
+    stereo: false,
+    hasPeaks: true,
+    ...over,
+  });
+  const audioOf = (over: Partial<RecordingBlockHost["audio"]> = {}) => ({
+    parts: [part()],
+    loadPeaks: async () => [0, 127, 64, 10],
+    deleteAll: async () => {},
+    ...over,
+  });
+  const finished = recording({ startedAt: 1000, durationMs: 65_000, lines: [] });
+
+  it("regenerates the transcript of a recording with no lines", async () => {
+    const retranscribe = vi.fn(async () => [line("me", "Regenerated", 3000)]);
+    const note = setup([finished], {
+      recordingBlock: { audio: audioOf({ retranscribe }) },
+    });
+    await editable();
+    expect(screen.getByText("No speech was transcribed.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Regenerate transcript" }));
+    expect(retranscribe).toHaveBeenCalledWith(["a1"]);
+    await waitFor(() => expect(screen.getByText("Regenerated")).toBeInTheDocument());
+    expect(note.doc()[0]?.attrs?.lines).toEqual([line("me", "Regenerated", 3000)]);
+    expect(note.doc()[0]?.attrs?.durationMs).toBe(65_000);
+  });
+
+  it("says so when a transcript cannot be regenerated", async () => {
+    const retranscribe = vi.fn(async () => {
+      throw new Error("no model");
+    });
+    setup([finished], { recordingBlock: { audio: audioOf({ retranscribe }) } });
+    await editable();
+    await userEvent.click(screen.getByRole("button", { name: "Regenerate transcript" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The transcript could not be regenerated.",
+    );
+  });
+
+  it("offers no way to regenerate without audio or without the host's command", async () => {
+    setup([finished]);
+    await editable();
+    expect(screen.queryByRole("button", { name: "Regenerate transcript" })).toBeNull();
+    setup([finished], { recordingBlock: { audio: audioOf() } });
+    await waitFor(() => expect(screen.getAllByText("No speech was transcribed.")).toHaveLength(2));
+    expect(screen.queryByRole("button", { name: "Regenerate transcript" })).toBeNull();
+  });
+
+  it("loads the audio's metadata and offers a seek slider and clickable timestamps", async () => {
+    setup(
+      [recording({ startedAt: 1000, durationMs: 65_000, lines: [line("me", "Short", 13_000)] })],
+      {
+        recordingBlock: { audio: audioOf() },
+      },
+    );
+    await editable();
+    const audio = document.querySelector("audio");
+    expect(audio?.getAttribute("preload")).toBe("metadata");
+    const slider = await screen.findByRole("slider", { name: "Seek in the audio" });
+    expect(slider).toHaveAttribute("aria-valuemin", "0");
+    expect(slider).toHaveAttribute("aria-valuemax", "100");
+    expect(screen.getByRole("button", { name: "00:13" })).toBeInTheDocument();
   });
 });
 

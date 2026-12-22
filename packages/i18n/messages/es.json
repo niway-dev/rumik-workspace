@@ -508,7 +508,11 @@
       "deleteConfirm": "¿Borrar todo el audio guardado de esta nota en este dispositivo? El texto se conserva.",
       "keepAudio": "Conservar audio",
       "deleteFailed": "No se pudo borrar el audio.",
-      "audioUnavailable": "Este audio ya no está disponible."
+      "audioUnavailable": "Este audio ya no está disponible.",
+      "regenerate": "Regenerar transcripción",
+      "regenerating": "Regenerando la transcripción…",
+      "regenerateFailed": "No se pudo regenerar la transcripción.",
+      "seekAudio": "Moverse por el audio"
     },
     "toolbar": {
       "toolbar": "Herramientas de la nota",
@@ -768,6 +772,7 @@
   },
   "noteAudio": {
     "region": "Audio guardado",
+    "unlinked": "Audio guardado en este dispositivo (sin vincular a un bloque de grabación)",
     "part": "Parte {number}",
     "expires": "vence el {date}",
     "kept": "se conserva",
@@ -778,6 +783,9 @@
     "confirm": "Borrar audio",
     "keep": "Conservar audio",
     "deleteFailed": "No se pudo borrar el audio: {reason}",
+    "transcribe": "Transcribir a un bloque",
+    "transcribing": "Transcribiendo…",
+    "transcribeFailed": "No se pudo transcribir este audio en un bloque de grabación.",
     "audioLabel": "Audio de la parte {number}",
     "channelLabel": "Canales de reproducción",
     "channelBoth": "Ambos",

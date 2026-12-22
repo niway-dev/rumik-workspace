@@ -199,7 +199,7 @@ fn a_disk_that_fails_mid_session_stops_the_saving_flag_and_not_the_text() {
             fail_after_headers: true,
             ..FlakyFs::default()
         },
-        texts: vec!["after the failure"],
+        texts: vec!["after the failure"; 4],
         ..Options::default()
     });
     a.listen();
@@ -355,7 +355,7 @@ fn ids_that_are_not_plain_are_refused_before_any_path_is_built() {
 #[test]
 fn turning_save_audio_off_mid_session_closes_the_part_and_dictation_goes_on() {
     let a = audio_rig(Options {
-        texts: vec!["after the switch"],
+        texts: vec!["after the switch"; 3],
         ..Options::default()
     });
     a.listen();

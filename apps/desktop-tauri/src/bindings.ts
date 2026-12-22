@@ -198,6 +198,7 @@ export const commands = {
 	noteAudioPeaks: (profileKey: string, audioId: string) => __TAURI_INVOKE<number[]>("note_audio_peaks", { profileKey, audioId }),
 	noteAudioPath: (profileKey: string, audioId: string) => __TAURI_INVOKE<string | null>("note_audio_path", { profileKey, audioId }),
 	noteAudioDelete: (profileKey: string, noteId: string) => __TAURI_INVOKE<number | null>("note_audio_delete", { profileKey, noteId }),
+	noteAudioRetranscribe: (profileKey: string, audioId: string) => __TAURI_INVOKE<RetranscribedLine[]>("note_audio_retranscribe", { profileKey, audioId }),
 	/**
 	 *  Hide the main window to the tray, which stays alive. This is what the close
 	 *  button does too; the renderer calls it when the last tab is closed.
@@ -233,6 +234,7 @@ export const events = {
 	dictationStateChanged: makeEvent<DictationStateChanged>("dictation-state-changed"),
 	markdownDrop: makeEvent<MarkdownDrop>("markdown-drop"),
 	settingsChanged: makeEvent<SettingsChanged>("settings-changed"),
+	sttTranscriptPartial: makeEvent<SttTranscriptPartial>("stt-transcript-partial"),
 	sttTranscriptSegment: makeEvent<SttTranscriptSegment>("stt-transcript-segment"),
 };
 
@@ -633,6 +635,14 @@ export type ReplicaErrorDto = { code: "NOT_OPEN"; message: string } | { code: "N
 /**  How long saved dictation audio is kept before it is deleted. */
 export type Retention = "30d" | "90d" | "manual";
 
+/**  One phrase recovered from a saved part by re-transcription. */
+export type RetranscribedLine = {
+	/**  `"me"` or `"them"`. */
+	speaker: string,
+	text: string,
+	offsetMs: number | null,
+};
+
 /**  A root whose hydration is done (`hydrated`) or still pending. */
 export type RootKeyDto = {
 	rootKind: string,
@@ -733,6 +743,16 @@ export type SttStatus = {
 	engine: EngineState,
 	install: InstallStatus | null,
 	catalogProblems: string[],
+};
+
+/**  Live interim hypothesis for the phrase currently being spoken. Text only. */
+export type SttTranscriptPartial = {
+	sessionId: string,
+	noteId: string,
+	/**  Empty string clears the active preview for this speaker. */
+	text: string,
+	/**  Who is speaking: always set in a meeting, `None` in plain dictation. */
+	speaker: Speaker | null,
 };
 
 /**  One transcribed phrase. Text only: the samples never leave the Rust core. */

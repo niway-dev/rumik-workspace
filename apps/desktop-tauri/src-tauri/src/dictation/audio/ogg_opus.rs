@@ -19,8 +19,9 @@ use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher, Hasher};
 use std::io::{self, Write};
 
+use ogg::reading::PacketReader;
 use ogg::writing::{PacketWriteEndInfo, PacketWriter};
-use opus::{Application, Bitrate, Channels, Encoder};
+use opus::{Application, Bitrate, Channels, Decoder, Encoder};
 
 use crate::dictation::{DictationError, DictationResult};
 
@@ -117,6 +118,97 @@ pub struct OggOpusWriter<W: Write> {
     encoded_frames: u64,
     /// Whole sample-frames accepted so far.
     samples: u64,
+}
+
+/// Opus packets decoded at [`SAMPLE_RATE`]: 120 ms is the longest legal frame, 1920 samples
+/// per channel at 16 kHz.
+const MAX_OPUS_FRAME_16K: usize = 1_920;
+/// Upper bound on decoded PCM length: four hours at [`SAMPLE_RATE`], so a crafted or corrupted
+/// file cannot grow memory without limit.
+const MAX_DECODED_FRAMES: usize = 4 * 3_600 * SAMPLE_RATE as usize;
+
+/// Decoded 16 kHz PCM from a saved Ogg Opus file, ready to segment and transcribe again.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DecodedOggAudio {
+    /// 1 for mono dictation, 2 for stereo meeting (`Me` left, `Them` right).
+    pub channels: u8,
+    /// Interleaved 16 kHz `f32` PCM samples with `pre_skip` and trailing padding trimmed.
+    pub samples: Vec<f32>,
+}
+
+fn malformed(message: impl Into<String>) -> DictationError {
+    DictationError::Storage(format!("ogg opus: {}", message.into()))
+}
+
+/// Decodes a saved Ogg Opus stream back to 16 kHz `f32` samples, removing the encoder delay and
+/// clamping to the last granule position so the result matches what was written. Malformed or
+/// truncated files return an error instead of panicking.
+pub fn decode_ogg_opus_to_pcm16k<R: std::io::Read + std::io::Seek>(
+    reader: R,
+) -> DictationResult<DecodedOggAudio> {
+    let mut reader = PacketReader::new(reader);
+    let head = reader
+        .read_packet_expected()
+        .map_err(|error| malformed(format!("OpusHead: {error}")))?;
+    if head.data.len() < 19 || &head.data[..8] != b"OpusHead" {
+        return Err(malformed("missing or short OpusHead"));
+    }
+    let channels = head.data[9];
+    if channels != 1 && channels != 2 {
+        return Err(malformed(format!("unsupported channel count {channels}")));
+    }
+    let pre_skip_48k = u16::from_le_bytes([head.data[10], head.data[11]]);
+    let tags = reader
+        .read_packet_expected()
+        .map_err(|error| malformed(format!("OpusTags: {error}")))?;
+    if tags.data.len() < 8 || &tags.data[..8] != b"OpusTags" {
+        return Err(malformed("missing or short OpusTags"));
+    }
+
+    let opus_channels = if channels == 1 {
+        Channels::Mono
+    } else {
+        Channels::Stereo
+    };
+    let mut decoder = Decoder::new(SAMPLE_RATE, opus_channels).map_err(opus_decode_error)?;
+    let per_frame = usize::from(channels);
+    let mut frame_buf = vec![0f32; MAX_OPUS_FRAME_16K * per_frame];
+    let mut pcm: Vec<f32> = Vec::new();
+    let mut last_granule: Option<u64> = None;
+    let mut decoded_frames: usize = 0;
+    while let Some(packet) = reader
+        .read_packet()
+        .map_err(|error| malformed(format!("audio packet: {error}")))?
+    {
+        let frames = decoder
+            .decode_float(&packet.data, &mut frame_buf, false)
+            .map_err(opus_decode_error)?;
+        decoded_frames = decoded_frames.saturating_add(frames);
+        if decoded_frames > MAX_DECODED_FRAMES {
+            return Err(malformed("audio exceeds maximum decoded length"));
+        }
+        pcm.extend_from_slice(&frame_buf[..frames * per_frame]);
+        let granule = packet.absgp_page();
+        if granule != 0 && granule != u64::MAX {
+            last_granule = Some(granule);
+        }
+    }
+
+    let skip_frames = usize::from(pre_skip_48k) / GRANULE_PER_SAMPLE as usize;
+    let granule_frames = last_granule.unwrap_or(0) / GRANULE_PER_SAMPLE;
+    let keep_frames = (granule_frames as usize).saturating_sub(skip_frames);
+    let start = skip_frames.saturating_mul(per_frame).min(pcm.len());
+    let end = start
+        .saturating_add(keep_frames.saturating_mul(per_frame))
+        .min(pcm.len());
+    Ok(DecodedOggAudio {
+        channels,
+        samples: pcm[start..end].to_vec(),
+    })
+}
+
+fn opus_decode_error(error: opus::Error) -> DictationError {
+    DictationError::Storage(format!("opus decoder: {error}"))
 }
 
 fn opus_error(error: opus::Error) -> DictationError {

@@ -255,6 +255,7 @@ mod audio;
 mod audio_rig;
 mod consent;
 mod meeting;
+mod partial;
 mod retarget;
 
 #[test]
@@ -409,7 +410,8 @@ fn a_decode_that_finishes_after_cancel_delivers_nothing() {
 
 #[test]
 fn stop_delivers_the_phrase_still_open_and_then_goes_idle() {
-    let r = rig(FakeTranscriber::says(&["the tail"]));
+    // The open phrase may already have produced one live preview with the same text.
+    let r = rig(FakeTranscriber::says(&["the tail", "the tail"]));
     r.listen();
     // Speech with no pause after it: the phrase is still open when the member stops.
     r.capture.push(&speech(600));

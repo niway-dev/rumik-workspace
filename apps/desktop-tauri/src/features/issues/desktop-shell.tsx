@@ -599,6 +599,7 @@ function DesktopShellBody() {
           useResults={useDesktopMenuResults}
         />
         <DictationIndicator
+          pillShown
           onOpenNote={(noteId) =>
             dispatch({ type: "go", location: { kind: "notes", noteId }, id: createTabId() })
           }

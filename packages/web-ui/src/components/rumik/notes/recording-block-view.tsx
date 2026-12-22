@@ -3,7 +3,15 @@ import { recordingAttrs, type RecordingBlockAttrs, type RecordingKind } from "@r
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
 import { Mic, MoreHorizontal, Pause, Play, Square, Users } from "lucide-react";
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type MouseEvent,
+} from "react";
 import { Button } from "../../ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "../../ui/popover";
 import {
@@ -56,7 +64,13 @@ const styles = stylex.create({
     whiteSpace: "normal",
   },
   live: { borderColor: `color-mix(in srgb, ${v5.danger} 45%, transparent)` },
-  selected: { borderColor: v5Accent.acc },
+  // A ring, not a border: the live card paints its own red border, which used to hide the selection.
+  selected: {
+    outlineColor: v5Accent.acc,
+    outlineOffset: "1px",
+    outlineStyle: "solid",
+    outlineWidth: "2px",
+  },
   head: {
     alignItems: "center",
     display: "flex",
@@ -102,6 +116,9 @@ const styles = stylex.create({
   },
   stop: { borderColor: v5.danger, color: v5.danger },
   wave: { color: v5.ink3, height: "26px", paddingInline: "10px", width: "calc(100% - 20px)" },
+  waveSeek: { cursor: "pointer" },
+  barPlayed: { fill: v5Accent.acc },
+  barRest: { fill: v5.ink3 },
   body: {
     borderTopColor: v5.line,
     borderTopStyle: "solid",
@@ -126,7 +143,30 @@ const styles = stylex.create({
   },
   mine: { color: v5Accent.acc },
   text: { overflowWrap: "anywhere", whiteSpace: "pre-wrap" },
+  // What is being heard right now: not committed yet, so it reads as provisional.
+  partialText: { color: v5.ink2, fontStyle: "italic" },
+  caret: {
+    animationDuration: "1.1s",
+    animationIterationCount: "infinite",
+    animationName: { default: pulse, [REDUCED]: "none" },
+    backgroundColor: v5.ink3,
+    borderRadius: "1px",
+    display: "inline-block",
+    height: "12px",
+    width: "2px",
+  },
+  stamp: {
+    backgroundColor: "transparent",
+    borderStyle: "none",
+    color: "inherit",
+    cursor: "pointer",
+    fontFamily: "inherit",
+    fontSize: "inherit",
+    padding: 0,
+    textDecoration: { default: "none", ":hover": "underline" },
+  },
   muted: { color: v5.ink3, fontSize: "12px" },
+  emptyBody: { alignItems: "center", display: "flex", flexWrap: "wrap", gap: "8px" },
   foot: {
     alignItems: "center",
     borderTopColor: v5.line,
@@ -203,16 +243,55 @@ function TitleInput({
   );
 }
 
-function Waveform({ peaks }: { peaks: readonly number[] }) {
+/** How far a pointer or a key moves the playhead, as a fraction of the recording. */
+const SEEK_STEP = 0.05;
+const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
+
+/**
+ * The bars of a recording's waveform. With `onSeek` it is a slider: a click jumps there, and the
+ * arrow keys step by {@link SEEK_STEP}. Bars before `progress` take the accent, the rest stay muted.
+ */
+function Waveform({
+  peaks,
+  progress = 0,
+  onSeek,
+  label,
+}: {
+  peaks: readonly number[];
+  progress?: number;
+  onSeek?: (ratio: number) => void;
+  label?: string;
+}) {
   const bars = bucketPeaks(peaks);
   if (bars.length === 0) return null;
+  const played = Math.round(clamp01(progress) * bars.length);
+  const seekable = onSeek !== undefined;
   return (
     <svg
-      aria-hidden="true"
+      {...(seekable
+        ? {
+            role: "slider",
+            tabIndex: 0,
+            "aria-label": label,
+            "aria-valuemin": 0,
+            "aria-valuemax": 100,
+            "aria-valuenow": Math.round(clamp01(progress) * 100),
+            onClick: (event: MouseEvent<SVGSVGElement>) => {
+              const box = event.currentTarget.getBoundingClientRect();
+              if (box.width === 0) return;
+              onSeek(clamp01((event.clientX - box.left) / box.width));
+            },
+            onKeyDown: (event: KeyboardEvent<SVGSVGElement>) => {
+              if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+              event.preventDefault();
+              onSeek(clamp01(progress + (event.key === "ArrowRight" ? SEEK_STEP : -SEEK_STEP)));
+            },
+          }
+        : { "aria-hidden": true })}
       focusable="false"
       viewBox={`0 0 ${bars.length} 100`}
       preserveAspectRatio="none"
-      {...stylex.props(styles.wave)}
+      {...stylex.props(styles.wave, seekable && styles.waveSeek)}
     >
       {bars.map((height, index) => {
         const h = Math.max(2, height * 100);
@@ -223,7 +302,7 @@ function Waveform({ peaks }: { peaks: readonly number[] }) {
             y={(100 - h) / 2}
             width={0.7}
             height={h}
-            fill="currentColor"
+            {...stylex.props(index < played ? styles.barPlayed : styles.barRest)}
           />
         );
       })}
@@ -237,12 +316,20 @@ function RecordingPlayer({
   audio,
   busy,
   labels,
+  registerSeek,
+  onRegenerate,
+  regenerating,
 }: {
   parts: readonly RecordingAudioPart[];
   audio: RecordingAudio;
   /** A session writes into this note: its audio cannot be deleted now. */
   busy: boolean;
   labels: RecordingBlockLabels;
+  /** Hands the card a way to jump to a time of the whole recording (a clicked transcript line). */
+  registerSeek?(seek: ((offsetMs: number) => void) | null): void;
+  /** Regenerates the transcript of this recording; without it the menu offers no such row. */
+  onRegenerate?(): void;
+  regenerating?: boolean;
 }) {
   const element = useRef<HTMLAudioElement>(null);
   const [index, setIndex] = useState(0);
@@ -252,6 +339,8 @@ function RecordingPlayer({
   const [peaks, setPeaks] = useState<number[]>([]);
   const [confirming, setConfirming] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [length, setLength] = useState(0);
   const stereo = parts.some((part) => part.stereo) && hasAudioContext();
   const resume = useChannelMix(element, stereo, mix);
   const part = parts[Math.min(index, parts.length - 1)]!;
@@ -281,15 +370,50 @@ function RecordingPlayer({
     resume();
     void element.current?.play()?.catch?.(() => setBroken(true));
   };
-  // The next part of the same recording plays on.
+  // The next part of the same recording plays on, and so does a jump into another part.
   const continuing = useRef(false);
+  const pendingSeek = useRef<number | null>(null);
   useEffect(() => {
-    if (!continuing.current) return;
+    if (!continuing.current && pendingSeek.current === null) return;
     continuing.current = false;
     start();
     // `start` only reads refs.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [index]);
+
+  // Where the playhead is over the whole recording: every earlier part, then this one.
+  const before = parts.slice(0, index).reduce((sum, entry) => sum + (entry.durationMs ?? 0), 0);
+  const known = parts.reduce((sum, entry) => sum + (entry.durationMs ?? 0), 0);
+  const totalMs = known > 0 ? known : length * 1000;
+  const elapsedMs = Math.min(totalMs, before + currentTime * 1000);
+  const progress = totalMs > 0 ? elapsedMs / totalMs : 0;
+
+  // Read on every use, so a jump always sees the parts and the part playing now.
+  const seek = useRef<(offsetMs: number) => void>(() => {});
+  seek.current = (offsetMs: number) => {
+    const wanted = Math.max(0, offsetMs);
+    let at = 0;
+    for (let i = 0; i < parts.length; i += 1) {
+      const size = parts[i]!.durationMs ?? 0;
+      if (wanted < at + size || i === parts.length - 1) {
+        const local = Math.max(0, wanted - at) / 1000;
+        if (i === index) element.current!.currentTime = local;
+        else {
+          pendingSeek.current = local;
+          setIndex(i);
+        }
+        start();
+        return;
+      }
+      at += size;
+    }
+  };
+  const seekRef = useRef(registerSeek);
+  seekRef.current = registerSeek;
+  useEffect(() => {
+    seekRef.current?.((offsetMs) => seek.current(offsetMs));
+    return () => seekRef.current?.(null);
+  }, []);
 
   return (
     <>
@@ -338,6 +462,17 @@ function RecordingPlayer({
                 ))}
               </div>
             ) : null}
+            {onRegenerate === undefined ? null : (
+              <Button
+                type="button"
+                size="xs"
+                variant="ghost"
+                disabled={busy || regenerating === true}
+                onClick={onRegenerate}
+              >
+                {regenerating === true ? labels.regenerating : labels.regenerate}
+              </Button>
+            )}
             {confirming ? (
               <>
                 <span {...stylex.props(styles.muted)}>{labels.deleteConfirm}</span>
@@ -385,13 +520,21 @@ function RecordingPlayer({
       <audio
         ref={element}
         crossOrigin="anonymous"
-        preload="none"
+        preload="metadata"
         src={part.url}
         onPlay={() => setPlaying(true)}
         onPause={() => setPlaying(false)}
+        onTimeUpdate={(event) => setCurrentTime(event.currentTarget.currentTime)}
+        onLoadedMetadata={(event) => {
+          setLength(event.currentTarget.duration);
+          const at = pendingSeek.current;
+          pendingSeek.current = null;
+          if (at !== null) event.currentTarget.currentTime = at;
+        }}
         onError={() => setBroken(true)}
         onEnded={() => {
           setPlaying(false);
+          setCurrentTime(0);
           if (index + 1 < parts.length) {
             continuing.current = true;
             setIndex(index + 1);
@@ -400,7 +543,19 @@ function RecordingPlayer({
           }
         }}
       />
-      {peaks.length > 0 ? <Waveform peaks={peaks} /> : null}
+      {length > 0 || playing ? (
+        <span {...stylex.props(styles.clock)}>
+          {`${formatClock(elapsedMs)} / ${formatClock(totalMs)}`}
+        </span>
+      ) : null}
+      {peaks.length > 0 ? (
+        <Waveform
+          peaks={peaks}
+          progress={progress}
+          label={labels.seekAudio}
+          onSeek={(ratio) => seek.current(ratio * totalMs)}
+        />
+      ) : null}
       {broken ? (
         <p role="status" {...stylex.props(styles.error)}>
           {labels.audioUnavailable}
@@ -414,10 +569,13 @@ function Lines({
   attrs,
   limit,
   labels,
+  onSeek,
 }: {
   attrs: RecordingBlockAttrs;
   limit: number;
   labels: RecordingBlockLabels;
+  /** With saved audio, a line's timestamp jumps the player there and plays. */
+  onSeek?: (offsetMs: number) => void;
 }) {
   return (
     <>
@@ -427,7 +585,19 @@ function Lines({
             {speakerName(line.speaker, labels)}
           </span>
           <span {...stylex.props(styles.text)}>{line.text}</span>
-          <span {...stylex.props(styles.clock)}>{formatClock(line.offsetMs)}</span>
+          <span {...stylex.props(styles.clock)}>
+            {onSeek === undefined ? (
+              formatClock(line.offsetMs)
+            ) : (
+              <button
+                type="button"
+                onClick={() => onSeek(line.offsetMs)}
+                {...stylex.props(styles.stamp)}
+              >
+                {formatClock(line.offsetMs)}
+              </button>
+            )}
+          </span>
         </div>
       ))}
     </>
@@ -534,6 +704,30 @@ function RecordingBlockView({ node, selected, updateAttributes, editor }: NodeVi
   const summarize = attrs.lines.length > 0 ? host.onSummarize : undefined;
   const actions = expandable || summarize !== undefined || record !== undefined;
 
+  // Regenerating asks the device for a new transcript of the audio this block owns. The lines and
+  // the length are written in one step, so a half-written transcript never shows.
+  const retranscribe = audio?.retranscribe;
+  const canRegenerate = editable && retranscribe !== undefined && parts.length > 0;
+  const [regenerating, setRegenerating] = useState(false);
+  const [regenerateFailed, setRegenerateFailed] = useState(false);
+  const regenerate = () => {
+    if (retranscribe === undefined || regenerating) return;
+    setRegenerateFailed(false);
+    setRegenerating(true);
+    void retranscribe(parts.map((part) => part.audioId))
+      .then((lines) => {
+        const heard = parts.reduce((sum, part) => sum + (part.durationMs ?? 0), 0);
+        const last = lines.at(-1)?.offsetMs ?? 0;
+        updateAttributes({ lines, durationMs: Math.max(heard, last) });
+      })
+      .catch(() => setRegenerateFailed(true))
+      .finally(() => setRegenerating(false));
+  };
+  // A clicked timestamp jumps the player; only a finished card with saved audio can.
+  const seek = useRef<((offsetMs: number) => void) | null>(null);
+  const seekLine =
+    active === null && parts.length > 0 ? (ms: number) => seek.current?.(ms) : undefined;
+
   return (
     <NodeViewWrapper data-recording-block="" data-recording-id={attrs.recordingId}>
       <div
@@ -593,6 +787,10 @@ function RecordingBlockView({ node, selected, updateAttributes, editor }: NodeVi
                   audio={audio}
                   busy={(host.active ?? null) !== null}
                   labels={labels}
+                  registerSeek={(next) => {
+                    seek.current = next;
+                  }}
+                  {...(canRegenerate ? { onRegenerate: regenerate, regenerating } : {})}
                 />
               )}
             </>
@@ -600,11 +798,54 @@ function RecordingBlockView({ node, selected, updateAttributes, editor }: NodeVi
         </div>
         {ready ? null : (
           <div data-recording-transcript="" {...stylex.props(styles.body)}>
-            <Lines attrs={attrs} limit={attrs.lines.length - hidden} labels={labels} />
+            <Lines
+              attrs={attrs}
+              limit={attrs.lines.length - hidden}
+              labels={labels}
+              {...(seekLine === undefined ? {} : { onSeek: seekLine })}
+            />
             {active !== null ? (
-              <span {...stylex.props(styles.muted)}>{labels.listening}</span>
+              active.partial !== null &&
+              active.partial !== undefined &&
+              active.partial.text !== "" ? (
+                // The words being heard right now, shown before they are committed as a line.
+                <div data-recording-partial="" {...stylex.props(styles.line)}>
+                  <span
+                    {...stylex.props(
+                      styles.speaker,
+                      active.partial.speaker === "me" && styles.mine,
+                    )}
+                  >
+                    {speakerName(active.partial.speaker, labels)}
+                  </span>
+                  <span {...stylex.props(styles.text, styles.partialText)}>
+                    {active.partial.text}
+                  </span>
+                  <span aria-hidden="true" {...stylex.props(styles.caret)} />
+                </div>
+              ) : (
+                <span {...stylex.props(styles.muted)}>{labels.listening}</span>
+              )
             ) : attrs.lines.length === 0 ? (
-              <span {...stylex.props(styles.muted)}>{labels.noSpeech}</span>
+              <div {...stylex.props(styles.emptyBody)}>
+                <span {...stylex.props(styles.muted)}>{labels.noSpeech}</span>
+                {canRegenerate ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="xs"
+                    disabled={regenerating}
+                    onClick={regenerate}
+                  >
+                    {regenerating ? labels.regenerating : labels.regenerate}
+                  </Button>
+                ) : null}
+              </div>
+            ) : null}
+            {regenerateFailed ? (
+              <p role="alert" {...stylex.props(styles.error)}>
+                {labels.regenerateFailed}
+              </p>
             ) : null}
           </div>
         )}

@@ -2,6 +2,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useTranslations } from "@rumik/i18n";
 import { useNotes } from "@rumik/sync-react";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { formatNoteDate } from "../note-format";
 import { noticeText } from "./dictation-notice-text";
 import { useDictation } from "./dictation-provider";
 
@@ -81,19 +82,38 @@ const styles = stylex.create({
  * member can always see that the microphone is in use and stop it. Every state has words, never
  * only a color: a red dot sits beside the text "Dictating". The "Saving audio" badge appears only
  * while a recorder is really running (`savingAudio`). A status that does not run is not shown.
+ *
+ * With `pillShown`, the title bar already carries the running session (the recording pill), so a
+ * healthy session shows no bar here; an error or a notice always does.
  */
-export function DictationIndicator({ onOpenNote }: { onOpenNote(noteId: string): void }) {
+export function DictationIndicator({
+  onOpenNote,
+  pillShown = false,
+}: {
+  onOpenNote(noteId: string): void;
+  /** The shell shows the running session elsewhere; only errors and notices belong here. */
+  pillShown?: boolean;
+}) {
   const t = useTranslations("dictation");
+  const tNotes = useTranslations("notes");
   const dictation = useDictation();
   const notes = useNotes();
   const { phase, mode, noteId, targetNoteId, savingAudio, error, notices } = dictation.snapshot;
   const meeting = mode === "meeting";
   const shownId = targetNoteId ?? noteId;
-  const stored = notes?.find((note) => note.id === shownId)?.title ?? "";
-  const title = stored.trim() === "" ? t("untitled") : stored;
+  const note = notes?.find((entry) => entry.id === shownId);
+  // A note without a title still has a name: the date it was made, as the note list shows it.
+  const title =
+    note === undefined
+      ? t("untitled")
+      : note.title.trim() === ""
+        ? tNotes("titlePlaceholder", { date: formatNoteDate(note.createdAt) })
+        : note.title;
   const running = phase === "starting" || phase === "listening" || phase === "draining";
   // Nothing to say (idle, or an error the member dismissed): no empty bar.
   if (!running && error === null && notices.length === 0) return null;
+  // The pill already says a session runs and stops it: this bar would only repeat it.
+  if (pillShown && error === null && notices.length === 0) return null;
   const label =
     phase === "listening"
       ? meeting

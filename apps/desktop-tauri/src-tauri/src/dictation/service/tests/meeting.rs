@@ -349,7 +349,7 @@ fn a_phrase_of_a_side_that_then_goes_quiet_still_ends() {
     // The system side says something and then delivers nothing at all (a loopback with nothing
     // playing); only the microphone keeps the stream alive. The silence the shared clock owes the
     // system side must reach its segmenter, or its phrase would wait for Stop.
-    let r = meeting_rig(FakeTranscriber::says(&["are you there"]));
+    let r = meeting_rig(FakeTranscriber::says(&["are you there", "are you there"]));
     allow_meetings(&r);
     r.meet();
     r.system.push(&speech(600));

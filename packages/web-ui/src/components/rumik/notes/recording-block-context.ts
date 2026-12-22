@@ -1,6 +1,6 @@
 // What a host gives the recording cards of a note. Without it a card still shows its transcript;
 // each control appears only when the host can do what it says.
-import type { RecordingKind } from "@rumik/markdown";
+import type { RecordingKind, RecordingLine } from "@rumik/markdown";
 import { createContext } from "react";
 
 /** The capture session that runs now. */
@@ -12,6 +12,8 @@ export type ActiveRecording = {
   startedAt: number;
   /** What the recording already held before this session. */
   baseMs: number;
+  /** The words being heard right now, before they are committed as a line. */
+  partial?: { speaker: string; text: string } | null;
 };
 
 export type RecordingAudioPart = {
@@ -30,6 +32,11 @@ export type RecordingAudio = {
   loadPeaks(audioId: string): Promise<number[]>;
   /** Deletes every saved part of the note on this device; the text stays. */
   deleteAll(): Promise<void>;
+  /**
+   * Transcribes the given parts again on this device and answers the lines of the whole recording,
+   * timed from its start. Without it a card offers no way to regenerate its transcript.
+   */
+  retranscribe?(audioIds: readonly string[]): Promise<RecordingLine[]>;
 };
 
 export type RecordingBlockLabels = {
@@ -63,6 +70,10 @@ export type RecordingBlockLabels = {
   keepAudio: string;
   deleteFailed: string;
   audioUnavailable: string;
+  regenerate: string;
+  regenerating: string;
+  regenerateFailed: string;
+  seekAudio: string;
 };
 
 export const DEFAULT_RECORDING_LABELS: RecordingBlockLabels = {
@@ -97,6 +108,10 @@ export const DEFAULT_RECORDING_LABELS: RecordingBlockLabels = {
   keepAudio: "Keep audio",
   deleteFailed: "The audio could not be deleted.",
   audioUnavailable: "This audio is no longer available.",
+  regenerate: "Regenerate transcript",
+  regenerating: "Regenerating transcript…",
+  regenerateFailed: "The transcript could not be regenerated.",
+  seekAudio: "Seek in the audio",
 };
 
 export type RecordingBlockHost = {

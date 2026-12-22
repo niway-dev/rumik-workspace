@@ -48,6 +48,7 @@ export function createTauriDictationApi(): DictationHostApi {
     },
     onStateChanged: (listener) => subscribe(events.dictationStateChanged, listener),
     onSegment: (listener) => subscribe(events.sttTranscriptSegment, listener),
+    onPartial: (listener) => subscribe(events.sttTranscriptPartial, listener),
     onNotice: (listener) => subscribe(events.dictationNotice, listener),
   };
 }

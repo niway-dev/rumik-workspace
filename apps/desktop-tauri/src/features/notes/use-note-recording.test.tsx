@@ -90,7 +90,7 @@ describe("recording from a note", () => {
 
   it("refuses a second recording while one runs", async () => {
     const { fake, view } = setup({ enabled: true });
-    await waitFor(() => expect(fake.listenerCount()).toBe(3));
+    await waitFor(() => expect(fake.listenerCount()).toBe(4));
     act(() => fake.emitState("listening"));
     await act(() => view.result.current.recording.record("voice"));
     expect(view.result.current.recording.refusal?.message).toContain("already running");
@@ -103,7 +103,7 @@ describe("title-bar recording pill", () => {
     const fake = fakeDictationApi();
     const onOpenNote = vi.fn();
     renderWithProviders(provide(fake, <RecordingPill onOpenNote={onOpenNote} />));
-    await waitFor(() => expect(fake.listenerCount()).toBe(3));
+    await waitFor(() => expect(fake.listenerCount()).toBe(4));
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
     act(() => fake.emitState("listening", { mode: "meeting" }));
     await userEvent.click(screen.getByRole("button", { name: /Meeting/ }));

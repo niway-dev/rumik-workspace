@@ -69,6 +69,10 @@ pub struct ServiceConfig {
     pub max_queued_segments: usize,
     /// How long `stop` may keep transcribing before it discards the rest.
     pub drain_deadline: Duration,
+    /// Minimum time between two live interim decodes of the same speaker.
+    pub partial_interval: Duration,
+    /// New samples a speaker must accumulate before another live preview decode.
+    pub partial_min_new_samples: usize,
 }
 
 impl Default for ServiceConfig {
@@ -78,6 +82,8 @@ impl Default for ServiceConfig {
             channel_chunks: 4096,
             max_queued_segments: 8,
             drain_deadline: Duration::from_secs(20),
+            partial_interval: Duration::from_millis(650),
+            partial_min_new_samples: 6_400,
         }
     }
 }
@@ -341,6 +347,15 @@ impl DictationService {
 
     pub fn status(&self) -> DictationStateChanged {
         lock(&self.shared.inner).status.clone()
+    }
+
+    /// True while a session is starting, listening or draining; false while idle or in error.
+    /// Saved-audio work below relies on this so it never races a live recorder.
+    pub fn is_active(&self) -> bool {
+        !matches!(
+            self.status().phase,
+            DictationPhase::Idle | DictationPhase::Error
+        )
     }
 
     /// The live session's profile and note, from the moment `start` accepted it until it ends.

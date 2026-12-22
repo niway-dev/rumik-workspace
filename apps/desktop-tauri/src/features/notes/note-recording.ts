@@ -1,5 +1,6 @@
 // The recording side of a note on screen: what the editor's recording blocks and the toolbar need.
 import type { useTranslations } from "@rumik/i18n";
+import type { RecordingLine } from "@rumik/markdown";
 import type { RecordingAudio, RecordingBlockLabels } from "@rumik/web-ui";
 import { noteAudioUrl } from "./note-audio-model";
 import type { NoteAudioState } from "./note-audio";
@@ -30,20 +31,39 @@ export function recordingIn(
 }
 
 export function recordingAudioOf(
-  audio: Pick<NoteAudioState, "profileKey" | "parts" | "peaks" | "removeAll">,
+  audio: Pick<NoteAudioState, "profileKey" | "parts" | "peaks" | "removeAll" | "retranscribe">,
 ): RecordingAudio | null {
   if (audio.profileKey === null) return null;
+  const parts = audio.parts.map((part) => ({
+    audioId: part.audioId,
+    url: noteAudioUrl(part.audioId),
+    durationMs: part.durationMs,
+    createdAt: part.createdAt,
+    stereo: part.channelMode === "stereo",
+    hasPeaks: part.hasPeaks,
+  }));
   return {
-    parts: audio.parts.map((part) => ({
-      audioId: part.audioId,
-      url: noteAudioUrl(part.audioId),
-      durationMs: part.durationMs,
-      createdAt: part.createdAt,
-      stereo: part.channelMode === "stereo",
-      hasPeaks: part.hasPeaks,
-    })),
+    parts,
     loadPeaks: audio.peaks,
     deleteAll: audio.removeAll,
+    // Each part is transcribed on its own, so the lines of a later part start after the earlier
+    // ones: the block shows one recording, timed from its start.
+    retranscribe: async (audioIds) => {
+      const lines: RecordingLine[] = [];
+      let offsetMs = 0;
+      for (const audioId of audioIds) {
+        const heard = await audio.retranscribe(audioId);
+        for (const line of heard) {
+          lines.push({
+            speaker: line.speaker,
+            text: line.text,
+            offsetMs: offsetMs + (line.offsetMs ?? 0),
+          });
+        }
+        offsetMs += parts.find((part) => part.audioId === audioId)?.durationMs ?? 0;
+      }
+      return lines;
+    },
   };
 }
 
@@ -84,5 +104,9 @@ export function recordingLabels(t: Translate): RecordingBlockLabels {
     keepAudio: t("recording.keepAudio"),
     deleteFailed: t("recording.deleteFailed"),
     audioUnavailable: t("recording.audioUnavailable"),
+    regenerate: t("recording.regenerate"),
+    regenerating: t("recording.regenerating"),
+    regenerateFailed: t("recording.regenerateFailed"),
+    seekAudio: t("recording.seekAudio"),
   };
 }
