@@ -1,7 +1,10 @@
+import { formatJoinLink, isDeploymentSlug } from "@rumik/domain/deployment";
+
 import { ByocError } from "./errors";
 import { checkServerOrigin, validateServerOrigin, type ValidatedOrigin } from "./origin";
 
 export type JoinLinkScheme = "https" | "rumik";
+export type JoinLinkFormat = "v2" | "v1";
 
 /** The web host that serves `/join`; a link to any other host is not a Rumik join link. */
 export const JOIN_WEB_HOST = "rumik.dev";
@@ -16,7 +19,13 @@ export type ParsedJoinLink = {
   scheme: JoinLinkScheme;
   server: ValidatedOrigin;
   token: string;
+  derivedConvexUrl: string | null;
+  format: JoinLinkFormat;
 };
+
+export type ParsedJoinInput =
+  | { kind: "invite"; link: ParsedJoinLink }
+  | { kind: "deployment"; server: ValidatedOrigin; derivedConvexUrl: string | null };
 
 function invalid(message: string): ByocError {
   return new ByocError("INVALID_JOIN_LINK", message);
@@ -30,11 +39,74 @@ function requireToken(token: unknown): string {
 }
 
 /**
- * Parses `https://rumik.dev/join?server=<origin>&token=<token>` or
- * `rumik://join?server=<origin>&token=<token>`. Strict on purpose: the web host must be exactly
- * `rumik.dev`, the path exactly `/join`, no credentials, port or fragment, exactly the two query
- * keys once each, the server a valid origin (`validateServerOrigin`) and the token well formed.
- * The server named by a link is untrusted until the owner confirms its host on screen.
+ * The Convex deployment URL that pairs with a `*.convex.site` address, or `null` when it cannot be
+ * derived (self-hosted servers, loopback): the member then enters it by hand.
+ */
+export function deriveConvexCloudUrl(siteOrigin: string): string | null {
+  try {
+    const url = new URL(siteOrigin);
+    if (url.protocol === "https:" && url.hostname.endsWith(".convex.site")) {
+      return `https://${url.hostname.slice(0, -".convex.site".length)}.convex.cloud`;
+    }
+  } catch {
+    // Falls through to null.
+  }
+  return null;
+}
+
+function convexSiteOrigin(slug: string): ValidatedOrigin {
+  return { origin: `https://${slug}.convex.site`, host: `${slug}.convex.site` };
+}
+
+function validateLinkTarget(rawTarget: string): ValidatedOrigin {
+  let target = rawTarget;
+  if (target.includes("%")) {
+    try {
+      target = decodeURIComponent(target);
+    } catch {
+      throw invalid("The join link target encoding is not valid.");
+    }
+  }
+  if (target === "") throw invalid("The join link needs a workspace target.");
+  if (isDeploymentSlug(target)) return convexSiteOrigin(target);
+  const check = checkServerOrigin(target);
+  if (!check.ok) throw invalid(`The join link server is not accepted: ${check.reason}`);
+  if (check.origin !== target) throw invalid("The join link server is not a normalized origin.");
+  return { origin: check.origin, host: check.host };
+}
+
+function parseFragment(fragment: string): { server: ValidatedOrigin; token: string } {
+  if (fragment === "") throw invalid("The join link has an empty fragment.");
+  const slash = fragment.lastIndexOf("/");
+  if (slash <= 0) throw invalid("The join link needs a workspace target and a token.");
+  const rawTarget = fragment.slice(0, slash);
+  const rawToken = fragment.slice(slash + 1);
+  if (rawTarget === "" || rawTarget.endsWith("/")) {
+    throw invalid("The join link has an empty or trailing-slash target.");
+  }
+  return { server: validateLinkTarget(rawTarget), token: requireToken(rawToken) };
+}
+
+function parseLegacyQuery(url: URL): { server: ValidatedOrigin; token: string } {
+  const keys = [...url.searchParams.keys()].sort();
+  if (keys.length !== 2 || keys[0] !== "server" || keys[1] !== "token") {
+    throw invalid("The join link needs exactly a server and a token.");
+  }
+  const server = url.searchParams.get("server");
+  const check = checkServerOrigin(server);
+  if (!check.ok) throw invalid(`The join link server is not accepted: ${check.reason}`);
+  if (check.origin !== server) throw invalid("The join link server is not a normalized origin.");
+  return {
+    server: { origin: check.origin, host: check.host },
+    token: requireToken(url.searchParams.get("token")),
+  };
+}
+
+/**
+ * Parses the v2 fragment links (`https://rumik.dev/join#<slug-or-origin>/<token>` and
+ * `rumik://join#<slug-or-origin>/<token>`) and the legacy v1 query links
+ * (`?server=<origin>&token=<token>`). Strict on purpose: the web host/path must match exactly, no
+ * credentials or port, tokens exactly 43 base64url characters, servers valid origins.
  */
 export function parseJoinLink(link: unknown): ParsedJoinLink {
   if (typeof link !== "string" || link.trim() === "" || link.length > 4096) {
@@ -48,7 +120,6 @@ export function parseJoinLink(link: unknown): ParsedJoinLink {
   }
   if (url.username !== "" || url.password !== "") throw invalid("The join link has credentials.");
   if (url.port !== "") throw invalid("The join link has a port.");
-  if (url.hash !== "") throw invalid("The join link has a fragment.");
 
   let scheme: JoinLinkScheme;
   if (url.protocol === "https:") {
@@ -63,22 +134,24 @@ export function parseJoinLink(link: unknown): ParsedJoinLink {
     throw invalid("The join link must be https or rumik.");
   }
 
-  const keys = [...url.searchParams.keys()].sort();
-  if (keys.length !== 2 || keys[0] !== "server" || keys[1] !== "token") {
-    throw invalid("The join link needs exactly a server and a token.");
+  let server: ValidatedOrigin;
+  let token: string;
+  let format: JoinLinkFormat;
+  if (url.hash !== "") {
+    if (url.search !== "") throw invalid("The join link cannot have both a query and a fragment.");
+    ({ server, token } = parseFragment(url.hash.slice(1)));
+    format = "v2";
+  } else {
+    ({ server, token } = parseLegacyQuery(url));
+    format = "v1";
   }
-  const server = url.searchParams.get("server");
-  const check = checkServerOrigin(server);
-  if (!check.ok) throw invalid(`The join link server is not accepted: ${check.reason}`);
-  if (check.origin !== server) throw invalid("The join link server is not a normalized origin.");
-  return {
-    scheme,
-    server: { origin: check.origin, host: check.host },
-    token: requireToken(url.searchParams.get("token")),
-  };
+  return { scheme, server, token, derivedConvexUrl: deriveConvexCloudUrl(server.origin), format };
 }
 
-/** Builds a join link; the server origin and the token are validated first. */
+/**
+ * Builds a join link. The `https` scheme emits the v2 fragment format via `formatJoinLink`; the
+ * `rumik` scheme keeps the legacy query form because older desktop builds parse only that.
+ */
 export function buildJoinLink(input: {
   serverOrigin: string;
   token: string;
@@ -86,8 +159,52 @@ export function buildJoinLink(input: {
 }): string {
   const server = validateServerOrigin(input.serverOrigin);
   const token = requireToken(input.token);
-  const query = new URLSearchParams({ server: server.origin, token }).toString();
-  return input.scheme === "rumik"
-    ? `rumik://join?${query}`
-    : `https://${JOIN_WEB_HOST}/join?${query}`;
+  if (input.scheme === "rumik") {
+    const query = new URLSearchParams({ server: server.origin, token }).toString();
+    return `rumik://join?${query}`;
+  }
+  return formatJoinLink(server.origin, token);
+}
+
+function isInviteLink(url: URL): boolean {
+  if (url.protocol === "https:") {
+    return (
+      url.hostname === JOIN_WEB_HOST &&
+      (url.pathname === "/join" || url.pathname.startsWith("/join/"))
+    );
+  }
+  return url.protocol === "rumik:" && url.hostname === "join";
+}
+
+/**
+ * Parses the single Join screen input: a v1 or v2 invite link, a bare Convex deployment slug, or a
+ * deployment origin (a bare dotted hostname gets `https://`). Every rejection is a typed ByocError.
+ */
+export function parseJoinInput(raw: string): ParsedJoinInput {
+  if (typeof raw !== "string") {
+    throw new ByocError("INVALID_ORIGIN", "The workspace address must be text.", {
+      field: "serverOrigin",
+    });
+  }
+  const trimmed = raw.trim();
+  if (trimmed === "") {
+    throw new ByocError("INVALID_ORIGIN", "Enter a workspace address.", { field: "serverOrigin" });
+  }
+  let parsed: URL | null = null;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    parsed = null;
+  }
+  if (parsed !== null && isInviteLink(parsed)) {
+    return { kind: "invite", link: parseJoinLink(trimmed) };
+  }
+  if (!trimmed.includes("://") && isDeploymentSlug(trimmed)) {
+    const server = convexSiteOrigin(trimmed);
+    return { kind: "deployment", server, derivedConvexUrl: deriveConvexCloudUrl(server.origin) };
+  }
+  const candidate =
+    !trimmed.includes("://") && trimmed.includes(".") ? `https://${trimmed}` : trimmed;
+  const server = validateServerOrigin(candidate);
+  return { kind: "deployment", server, derivedConvexUrl: deriveConvexCloudUrl(server.origin) };
 }

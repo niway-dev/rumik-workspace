@@ -4,8 +4,15 @@ export { AUTH_SECRET_BYTES, AUTH_SECRET_PATTERN, base64url, generateAuthSecret }
 export type { RandomFill } from "./secret";
 export { checkServerOrigin, validateServerOrigin } from "./origin";
 export type { OriginCheck, ValidatedOrigin } from "./origin";
-export { buildJoinLink, INVITE_TOKEN_PATTERN, JOIN_WEB_HOST, parseJoinLink } from "./joinLink";
-export type { JoinLinkScheme, ParsedJoinLink } from "./joinLink";
+export {
+  buildJoinLink,
+  deriveConvexCloudUrl,
+  INVITE_TOKEN_PATTERN,
+  JOIN_WEB_HOST,
+  parseJoinInput,
+  parseJoinLink,
+} from "./joinLink";
+export type { JoinLinkFormat, JoinLinkScheme, ParsedJoinInput, ParsedJoinLink } from "./joinLink";
 export { buildByocEnvVars, redactEnvVars, SECRET_ENV_VAR_NAMES, secretValuesOf } from "./envVars";
 export type { ByocConfig, ByocEnvVars, EmailConfig } from "./envVars";
 export {

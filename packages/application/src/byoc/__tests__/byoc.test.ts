@@ -8,7 +8,9 @@ import {
   buildJoinLink,
   checkServerOrigin,
   deployKeyAuthHeader,
+  deriveConvexCloudUrl,
   generateAuthSecret,
+  parseJoinInput,
   parseJoinLink,
   redactEnvVars,
   redactSecrets,
@@ -158,36 +160,112 @@ describe("validateServerOrigin", () => {
 
 describe("join links", () => {
   const server = "https://acme-eng.convex.site";
+  const cloud = "https://acme-eng.convex.cloud";
 
-  it("round-trips the https and rumik forms", () => {
-    for (const scheme of ["https", "rumik"] as const) {
-      const link = buildJoinLink({ serverOrigin: server, token: TOKEN, scheme });
-      expect(parseJoinLink(link)).toEqual({
-        scheme,
-        server: { origin: server, host: "acme-eng.convex.site" },
-        token: TOKEN,
+  it("round-trips the https v2 form and the rumik legacy form", () => {
+    const httpsLink = buildJoinLink({ serverOrigin: server, token: TOKEN });
+    expect(httpsLink).toBe(`https://rumik.dev/join#acme-eng/${TOKEN}`);
+    expect(parseJoinLink(httpsLink)).toEqual({
+      scheme: "https",
+      server: { origin: server, host: "acme-eng.convex.site" },
+      token: TOKEN,
+      derivedConvexUrl: cloud,
+      format: "v2",
+    });
+
+    const rumikLink = buildJoinLink({ serverOrigin: server, token: TOKEN, scheme: "rumik" });
+    expect(rumikLink).toBe(`rumik://join?server=${encodeURIComponent(server)}&token=${TOKEN}`);
+    expect(parseJoinLink(rumikLink)).toEqual({
+      scheme: "rumik",
+      server: { origin: server, host: "acme-eng.convex.site" },
+      token: TOKEN,
+      derivedConvexUrl: cloud,
+      format: "v1",
+    });
+  });
+
+  it("builds the documented shapes, with custom origins percent-encoded", () => {
+    expect(buildJoinLink({ serverOrigin: server, token: TOKEN })).toBe(
+      `https://rumik.dev/join#acme-eng/${TOKEN}`,
+    );
+    const custom = "https://rumik.acme.com";
+    expect(buildJoinLink({ serverOrigin: custom, token: TOKEN })).toBe(
+      `https://rumik.dev/join#${encodeURIComponent(custom)}/${TOKEN}`,
+    );
+    expect(
+      buildJoinLink({ serverOrigin: "http://localhost:3211", token: TOKEN, scheme: "rumik" }),
+    ).toBe(`rumik://join?server=http%3A%2F%2Flocalhost%3A3211&token=${TOKEN}`);
+  });
+
+  it("parses legacy v1 query links identically", () => {
+    const query = new URLSearchParams({ server, token: TOKEN }).toString();
+    expect(parseJoinLink(`https://rumik.dev/join?${query}`)).toEqual({
+      scheme: "https",
+      server: { origin: server, host: "acme-eng.convex.site" },
+      token: TOKEN,
+      derivedConvexUrl: cloud,
+      format: "v1",
+    });
+    expect(parseJoinLink(`rumik://join?${query}`)).toMatchObject({
+      scheme: "rumik",
+      format: "v1",
+    });
+  });
+
+  it("accepts v2 bare slugs, percent-encoded origins, loopback and punycode", () => {
+    expect(parseJoinLink(`https://rumik.dev/join#happy-otter-123/${TOKEN}`)).toMatchObject({
+      server: {
+        origin: "https://happy-otter-123.convex.site",
+        host: "happy-otter-123.convex.site",
+      },
+      derivedConvexUrl: "https://happy-otter-123.convex.cloud",
+      format: "v2",
+    });
+    for (const target of [
+      "https://rumik.acme.com",
+      encodeURIComponent("https://rumik.acme.com"),
+      "http://localhost:3211",
+      encodeURIComponent("http://127.0.0.1:3211"),
+    ]) {
+      expect(parseJoinLink(`https://rumik.dev/join#${target}/${TOKEN}`)).toMatchObject({
+        format: "v2",
+        scheme: "https",
       });
     }
+    expect(parseJoinLink(`rumik://join#https://rumik.acme.com/${TOKEN}`)).toMatchObject({
+      scheme: "rumik",
+      server: { origin: "https://rumik.acme.com", host: "rumik.acme.com" },
+      format: "v2",
+    });
+    const puny = "https://xn--bcher-kva.example";
+    expect(
+      parseJoinLink(`https://rumik.dev/join#${encodeURIComponent(puny)}/${TOKEN}`),
+    ).toMatchObject({
+      server: { origin: puny, host: "xn--bcher-kva.example" },
+    });
   });
 
-  it("builds the documented shapes, with the server percent-encoded", () => {
-    expect(buildJoinLink({ serverOrigin: server, token: TOKEN })).toBe(
-      `https://rumik.dev/join?server=https%3A%2F%2Facme-eng.convex.site&token=${TOKEN}`,
+  it("rejects short tokens such as 7Q2K-M4 on parse and on build", () => {
+    expect(codeOf(() => parseJoinLink(`https://rumik.dev/join#acme-eng/7Q2K-M4`))).toBe(
+      "INVALID_TOKEN",
     );
-    expect(buildJoinLink({ serverOrigin: server, token: TOKEN, scheme: "rumik" })).toBe(
-      `rumik://join?server=https%3A%2F%2Facme-eng.convex.site&token=${TOKEN}`,
+    expect(codeOf(() => buildJoinLink({ serverOrigin: server, token: "7Q2K-M4" }))).toBe(
+      "INVALID_TOKEN",
     );
   });
 
-  it("round-trips a localhost server and a port", () => {
+  it("round-trips a localhost server and a port through the legacy builder", () => {
     for (const origin of ["http://localhost:3211", "https://rumik.acme.com:8443"]) {
-      const parsed = parseJoinLink(buildJoinLink({ serverOrigin: origin, token: TOKEN }));
+      const parsed = parseJoinLink(
+        buildJoinLink({ serverOrigin: origin, token: TOKEN, scheme: "rumik" }),
+      );
       expect(parsed.server.origin).toBe(origin);
     }
   });
 
   const good = (extra = "") =>
     `https://rumik.dev/join?server=${encodeURIComponent(server)}&token=${TOKEN}${extra}`;
+  const v2 = (target: string, token = TOKEN) => `https://rumik.dev/join#${target}/${token}`;
 
   it("rejects a link on another host or path", () => {
     for (const bad of [
@@ -232,6 +310,29 @@ describe("join links", () => {
     }
   });
 
+  it("rejects malformed v2 targets, tokens, queries and fragments", () => {
+    for (const bad of [
+      "https://rumik.dev/join#",
+      "https://rumik.dev/join#acme-eng/",
+      v2(""),
+      v2("acme-eng/extra"),
+      v2("https://evil.example", "short"),
+      v2("http://evil.example"),
+      v2("https://u:p@evil.example"),
+      v2("https://ACME.example.com"),
+      v2("happy-otter-123", "7Q2K-M4"),
+      `https://rumik.dev/join?server=${encodeURIComponent(server)}#acme-eng/${TOKEN}`,
+      `https://rumik.dev/join#acme-eng/${TOKEN}?x=1`,
+      `https://rumik.dev/join#https%ZZ/${TOKEN}`,
+      `rumik://join/x#acme-eng/${TOKEN}`,
+    ]) {
+      expect(
+        codeOf(() => parseJoinLink(bad)),
+        bad,
+      ).toMatch(/^INVALID_(JOIN_LINK|TOKEN)$/);
+    }
+  });
+
   it("rejects a malformed token on parse and on build", () => {
     for (const token of ["short", "x".repeat(44), `${"a".repeat(42)}!`, `${"a".repeat(42)} `, ""]) {
       expect(codeOf(() => parseJoinLink(good().replace(TOKEN, encodeURIComponent(token))))).toBe(
@@ -244,6 +345,74 @@ describe("join links", () => {
   it("refuses to build for an untrusted server", () => {
     expect(codeOf(() => buildJoinLink({ serverOrigin: "http://evil.example", token: TOKEN }))).toBe(
       "INVALID_ORIGIN",
+    );
+  });
+});
+
+describe("deriveConvexCloudUrl", () => {
+  it("pairs a convex.site address with its convex.cloud deployment", () => {
+    expect(deriveConvexCloudUrl("https://acme.convex.site")).toBe("https://acme.convex.cloud");
+    expect(deriveConvexCloudUrl("https://rumik.example.com")).toBeNull();
+    expect(deriveConvexCloudUrl("http://localhost:3211")).toBeNull();
+  });
+});
+
+describe("parseJoinInput", () => {
+  const server = "https://acme-eng.convex.site";
+  const cloud = "https://acme-eng.convex.cloud";
+
+  it("returns an invite for v2 and legacy v1 links", () => {
+    for (const link of [
+      `https://rumik.dev/join#acme-eng/${TOKEN}`,
+      `https://rumik.dev/join?server=${encodeURIComponent(server)}&token=${TOKEN}`,
+      `rumik://join#acme-eng/${TOKEN}`,
+      `rumik://join?server=${encodeURIComponent(server)}&token=${TOKEN}`,
+    ]) {
+      expect(parseJoinInput(link)).toMatchObject({
+        kind: "invite",
+        link: { server: { origin: server, host: "acme-eng.convex.site" }, token: TOKEN },
+      });
+    }
+  });
+
+  it("returns a deployment for a bare slug, an origin and a bare hostname", () => {
+    expect(parseJoinInput("happy-otter-123")).toEqual({
+      kind: "deployment",
+      server: {
+        origin: "https://happy-otter-123.convex.site",
+        host: "happy-otter-123.convex.site",
+      },
+      derivedConvexUrl: "https://happy-otter-123.convex.cloud",
+    });
+    expect(parseJoinInput(server)).toEqual({
+      kind: "deployment",
+      server: { origin: server, host: "acme-eng.convex.site" },
+      derivedConvexUrl: cloud,
+    });
+    expect(parseJoinInput("rumik.acme.com")).toEqual({
+      kind: "deployment",
+      server: { origin: "https://rumik.acme.com", host: "rumik.acme.com" },
+      derivedConvexUrl: null,
+    });
+    expect(parseJoinInput("https://xn--bcher-kva.example")).toMatchObject({
+      kind: "deployment",
+      server: { origin: "https://xn--bcher-kva.example", host: "xn--bcher-kva.example" },
+      derivedConvexUrl: null,
+    });
+  });
+
+  it("rejects invalid input with typed ByocError", () => {
+    expect(codeOf(() => parseJoinInput(""))).toBe("INVALID_ORIGIN");
+    expect(codeOf(() => parseJoinInput("ftp://acme.example.com"))).toBe("INVALID_ORIGIN");
+    expect(codeOf(() => parseJoinInput("http://acme.example.com"))).toBe("INVALID_ORIGIN");
+    expect(codeOf(() => parseJoinInput("https://u:p@acme.example.com"))).toBe("INVALID_ORIGIN");
+    expect(codeOf(() => parseJoinInput("https://acme.example.com/path"))).toBe("INVALID_ORIGIN");
+    expect(codeOf(() => parseJoinInput("https://acme.example.com bad"))).toBe("INVALID_ORIGIN");
+    expect(codeOf(() => parseJoinInput(`https://rumik.dev/join#acme-eng/7Q2K-M4`))).toBe(
+      "INVALID_TOKEN",
+    );
+    expect(codeOf(() => parseJoinInput("https://rumik.dev/join?server=x"))).toBe(
+      "INVALID_JOIN_LINK",
     );
   });
 });
