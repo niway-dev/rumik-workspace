@@ -385,3 +385,185 @@ describe("checked apply and SQLITE_FULL relief", () => {
     expect(db.selectValue("SELECT last_accessed_at FROM body_lru WHERE id = 'a'")).toBe(before);
   });
 });
+
+describe("dropping cached bodies", () => {
+  async function observed() {
+    const db = await openMemoryDb();
+    const statements: string[] = [];
+    let recording = false;
+    const spied: Oo1DatabaseLike = {
+      exec: (...args: never[]) => {
+        const [options] = args as unknown as [{ sql: string }];
+        if (recording) statements.push(options.sql);
+        return (db.exec as (options: unknown) => unknown)(options);
+      },
+      close: () => db.close(),
+    };
+    return { db, spied, statements, record: (on: boolean) => (recording = on) };
+  }
+
+  const noteSearchWrites = (statements: string[]) =>
+    statements.filter((sql) =>
+      /^\s*(DELETE FROM note_search\s|INSERT INTO note_search\s)/i.test(sql),
+    );
+
+  it("writes no note_search rows for empty-body notes or issue bodies", async () => {
+    const { db, spied, statements, record } = await observed();
+    const store = SqliteReplicaCore.open(spied);
+    const notes = Array.from({ length: 500 }, (_, index) => {
+      const id = `note-${String(index).padStart(3, "0")}`;
+      return {
+        table: "notes",
+        id,
+        scopeKey: "user:m1",
+        rev: 1,
+        data: { id, title: `Note ${id}`, excerpt: "empty" },
+      };
+    });
+    const issues = Array.from({ length: 50 }, (_, index) => {
+      const id = `issue-${String(index).padStart(3, "0")}`;
+      return {
+        table: "issues",
+        id,
+        scopeKey: "team:A",
+        rev: 1,
+        data: { id, title: `Issue ${id}` },
+      };
+    });
+    await store.applyBatch({ upserts: [...notes, ...issues], deletes: [] });
+    await store.applyBatch({
+      upserts: issues.map((issue) => ({
+        table: "bodies",
+        id: issue.id,
+        scopeKey: "team:A",
+        rev: 1,
+        data: { content: { type: "doc", content: [] } },
+      })),
+      deletes: [],
+    });
+
+    statements.length = 0;
+    record(true);
+    await store.dropCachedBodies();
+    record(false);
+
+    expect(noteSearchWrites(statements)).toEqual([]);
+    expect(await store.listRows("bodies")).toEqual([]);
+    expect(await store.listRows("notes")).toHaveLength(500);
+    expect(db.selectValue("SELECT count(*) FROM note_search WHERE body <> ''")).toBe(0);
+  });
+
+  it("still clears note_search.body for a note that had a cached body", async () => {
+    const store = SqliteReplicaCore.open(await openMemoryDb());
+    await store.applyBatch({
+      upserts: [
+        {
+          table: "notes",
+          id: "n1",
+          scopeKey: "user:m1",
+          rev: 1,
+          data: { id: "n1", title: "Café notes", excerpt: "short" },
+        },
+        {
+          table: "bodies",
+          id: "n1",
+          scopeKey: "user:m1",
+          rev: 1,
+          data: {
+            content: {
+              type: "doc",
+              content: [
+                {
+                  type: "paragraph",
+                  content: [{ type: "text", text: "needletoken inside body" }],
+                },
+              ],
+            },
+          },
+        },
+      ],
+      deletes: [],
+    });
+    expect((await store.searchNotes("needletoken")).map((row) => row.id)).toEqual(["n1"]);
+
+    await store.dropCachedBodies();
+
+    expect(await store.searchNotes("needletoken")).toEqual([]);
+    expect((await store.searchNotes("cafe")).map((row) => row.id)).toEqual(["n1"]);
+  });
+
+  it("clears stale note_search.body when the note's bodies row is already gone", async () => {
+    const { db, store } = await open();
+    await store.applyBatch({
+      upserts: [
+        {
+          table: "notes",
+          id: "n1",
+          scopeKey: "user:m1",
+          rev: 1,
+          data: { id: "n1", title: "Café notes", excerpt: "short" },
+        },
+        {
+          table: "bodies",
+          id: "n1",
+          scopeKey: "user:m1",
+          rev: 1,
+          data: {
+            content: {
+              type: "doc",
+              content: [
+                {
+                  type: "paragraph",
+                  content: [{ type: "text", text: "needletoken inside body" }],
+                },
+              ],
+            },
+          },
+        },
+      ],
+      deletes: [],
+    });
+    expect((await store.searchNotes("needletoken")).map((row) => row.id)).toEqual(["n1"]);
+
+    db.exec("DELETE FROM rows WHERE tbl = 'bodies' AND id = 'n1'");
+    expect((await store.searchNotes("needletoken")).map((row) => row.id)).toEqual(["n1"]);
+
+    await store.dropCachedBodies();
+
+    expect(await store.searchNotes("needletoken")).toEqual([]);
+    expect((await store.searchNotes("cafe")).map((row) => row.id)).toEqual(["n1"]);
+    expect(db.selectValue("SELECT count(*) FROM note_search WHERE body <> ''")).toBe(0);
+  });
+
+  it("deleting a body whose note search text is already empty writes no note_search row", async () => {
+    const { db, spied, statements, record } = await observed();
+    const store = SqliteReplicaCore.open(spied);
+    await store.applyBatch({
+      upserts: [
+        {
+          table: "notes",
+          id: "n1",
+          scopeKey: "user:m1",
+          rev: 1,
+          data: { id: "n1", title: "Empty body note", excerpt: "" },
+        },
+        {
+          table: "bodies",
+          id: "n1",
+          scopeKey: "user:m1",
+          rev: 1,
+          data: { content: { type: "doc", content: [] } },
+        },
+      ],
+      deletes: [],
+    });
+    expect(db.selectValue("SELECT body FROM note_search WHERE id = 'n1'")).toBe("");
+
+    statements.length = 0;
+    record(true);
+    await store.applyBatch({ upserts: [], deletes: [{ table: "bodies", id: "n1" }] });
+    record(false);
+
+    expect(noteSearchWrites(statements)).toEqual([]);
+  });
+});

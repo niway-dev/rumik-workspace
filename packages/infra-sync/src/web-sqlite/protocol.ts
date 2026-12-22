@@ -1,5 +1,6 @@
 import type { ILocalStore, LocalBatch, LocalRow, OutboxItem } from "@rumik/domain/repositories";
 import { CorruptReplicaError, NewerSchemaError, WorkerClosedError } from "./errors";
+import { isSqliteFull } from "./sql-db";
 
 /** Bumped by any change a tab running the previous build cannot read. */
 export const PROTOCOL_VERSION = 1;
@@ -129,9 +130,11 @@ export function tablesChangedBy(
     case "dismissRejected":
       return [META_TABLES.rejected];
     case "putOfflineDraft":
+    case "replaceOfflineDraft":
     case "deleteOfflineDraft":
       return [META_TABLES.offlineDrafts];
     case "putOfflineNoteDraft":
+    case "replaceOfflineNoteDraft":
     case "deleteOfflineNoteDraft":
       return [META_TABLES.offlineNoteDrafts];
     default:
@@ -252,17 +255,52 @@ export function deserializeError(serialized: SerializedError): Error {
 
 // ---- idempotent enqueue -----------------------------------------------------------------------
 
+const SQLITE_CONSTRAINT_PRIMARYKEY = 1555;
+const OUTBOX_OPERATION_ID = /(?:^|[^a-zA-Z0-9_])outbox\.operation_id(?![a-zA-Z0-9_])/;
+const UNIQUE_OUTBOX_OPERATION_ID =
+  /(?:^|[^a-zA-Z0-9_])UNIQUE constraint failed: outbox\.operation_id(?![a-zA-Z0-9_])/;
+const DUPLICATE_OUTBOX_MEMORY_PREFIX = "Outbox already holds operation ";
+
+type ErrorLike = { name: string; message: string; resultCode?: unknown };
+
+function asErrorLike(error: unknown): ErrorLike | null {
+  if (error instanceof Error) return error as ErrorLike;
+  if (typeof error !== "object" || error === null) return null;
+  const candidate = error as { name?: unknown; message?: unknown; resultCode?: unknown };
+  if (typeof candidate.name !== "string" || typeof candidate.message !== "string") return null;
+  return candidate as ErrorLike;
+}
+
+/**
+ * Whether `error` is only the outbox refusing a second row for one `operationId`: SQLite's
+ * primary-key constraint on `outbox.operation_id`, or the in-memory store's duplicate error.
+ * Every other failure (a full disk, a corrupt replica, another table's constraint) stays an error.
+ */
+export function isDuplicateOutboxError(error: unknown): boolean {
+  if (error instanceof CorruptReplicaError || isSqliteFull(error)) return false;
+  const like = asErrorLike(error);
+  if (like === null) return false;
+  if (like.name === "Error" && like.message.startsWith(DUPLICATE_OUTBOX_MEMORY_PREFIX)) return true;
+  if (!OUTBOX_OPERATION_ID.test(like.message)) return false;
+  return (
+    like.resultCode === SQLITE_CONSTRAINT_PRIMARYKEY ||
+    UNIQUE_OUTBOX_OPERATION_ID.test(like.message)
+  );
+}
+
 /**
  * `enqueue` for a call that may be a replay: an `operationId` the outbox already holds means the
  * first attempt committed, so it is success. `ILocalStore.enqueue` itself stays strict for fresh
- * calls.
+ * calls, and its atomic insert means this never has to list the outbox to look first.
  */
 export async function enqueueOnce(
   store: ILocalStore,
   item: OutboxItem,
   optimistic?: LocalRow,
 ): Promise<void> {
-  const queued = await store.listOutbox();
-  if (queued.some((entry) => entry.operationId === item.operationId)) return;
-  await store.enqueue(item, optimistic);
+  try {
+    await store.enqueue(item, optimistic);
+  } catch (error) {
+    if (!isDuplicateOutboxError(error)) throw error;
+  }
 }

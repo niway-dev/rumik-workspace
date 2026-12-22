@@ -6,7 +6,6 @@ import { createSyncEngine, TransportError, type SyncEngine } from "@rumik/applic
 import type {
   BootstrapResult,
   FeedOp,
-  ILocalStore,
   ISyncTransport,
   SyncPullResult,
 } from "@rumik/domain/repositories";
@@ -386,10 +385,13 @@ export class World {
           return result;
         };
       },
-    }) as ILocalStore;
+    });
     return {
       store,
+      rescueQueue: () => file.rescueQueue(),
       flushBodyAccess: () => file.flushBodyAccess(),
+      replaceOfflineDraft: (draft) => store.replaceOfflineDraft(draft),
+      replaceOfflineNoteDraft: (draft) => store.replaceOfflineNoteDraft(draft),
       // The file stays: it is what the next leader opens.
       shutdown: async () => {},
     };

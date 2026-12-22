@@ -75,7 +75,10 @@ export async function openReplicaOnSqlite(
   }
   return {
     store: core,
+    rescueQueue: () => core.rescueQueue(),
     flushBodyAccess: () => core.flushBodyAccess(),
+    replaceOfflineDraft: (draft) => core.replaceOfflineDraft(draft),
+    replaceOfflineNoteDraft: (draft) => core.replaceOfflineNoteDraft(draft),
     shutdown: async () => {
       await core.flushBodyAccess().catch(() => undefined);
       core.close();
@@ -100,7 +103,7 @@ async function resetCorruptReplica(pool: SahPoolLike): Promise<SqliteReplicaCore
   const core = SqliteReplicaCore.open(new pool.OpfsSAHPoolDb(DB_FILE));
   const restored = await restoreQueue(core, rescued);
   console.warn(
-    `The replica file was corrupt and was reset; ${restored} queued write(s) were rescued`,
+    `The replica file was corrupt and was reset; ${restored} queued or draft item(s) were rescued`,
   );
   return core;
 }

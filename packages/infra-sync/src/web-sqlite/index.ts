@@ -50,7 +50,7 @@ export type { RemoteSqliteLocalStoreOptions } from "./remote-sqlite-local-store"
 export { RpcLocalStore, dispatchStoreCall } from "./rpc-local-store";
 export { WorkerSqliteLocalStore } from "./worker-sqlite-local-store";
 export type { WorkerSqliteLocalStoreOptions } from "./worker-sqlite-local-store";
-export type { WorkerEvent, WorkerRequest } from "./worker-protocol";
+export type { WorkerEvent, WorkerOnlyMethod, WorkerRequest } from "./worker-protocol";
 export {
   clearLegacyIdbOutbox,
   legacyOutboxLockName,

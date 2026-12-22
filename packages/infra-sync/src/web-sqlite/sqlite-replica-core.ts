@@ -13,6 +13,7 @@ import {
 } from "@rumik/domain/repositories";
 import { plainTextOf, titleWords } from "@rumik/domain/sync";
 import { BODY_LRU_SQL, migrate, readUserVersion, refuseNewer } from "./migrations";
+import { readRescuedQueue, type RescuedQueue } from "./rescue";
 import { isSqliteFull, SqlDb, type Oo1DatabaseLike, type SqlValue } from "./sql-db";
 
 const SEARCH_LIMIT = 50;
@@ -137,6 +138,21 @@ function toNoteDraft(record: NoteDraftRecord): OfflineNoteDraft {
   };
 }
 
+/** Validates and serializes the columns the doc and note draft tables share. */
+function prepareDraft(draft: OfflineDocDraft | OfflineNoteDraft): {
+  updatedAt: number;
+  baseBodyRev: number;
+  baseContent: string;
+  draftContent: string;
+} {
+  return {
+    updatedAt: requireInt(draft.updatedAt, "updatedAt"),
+    baseBodyRev: requireInt(draft.baseBodyRev, "baseBodyRev"),
+    baseContent: JSON.stringify(draft.baseContent),
+    draftContent: JSON.stringify(draft.draftContent),
+  };
+}
+
 const ROW_COLUMNS = "tbl, id, scope_key, rev, data";
 /** Keys per `getRows` statement, far under SQLite's bound-variable limit. */
 const GET_ROWS_CHUNK = 200;
@@ -228,6 +244,11 @@ export class SqliteReplicaCore implements ILocalStore {
   /** Closes the database. */
   close(): void {
     this.db.close();
+  }
+
+  /** Reads the outbox, rejected list and drafts without closing the open database. */
+  rescueQueue(): RescuedQueue {
+    return readRescuedQueue(this.db);
   }
 
   async getAccessState(): Promise<AccessState | null> {
@@ -388,6 +409,17 @@ export class SqliteReplicaCore implements ILocalStore {
         // layer retires its rows with the files under `note-audio/<profileKey>/`).
       ]) {
         this.db.run(sql, [scopeKey]);
+      }
+      const access = this.db.one<{ scopes: string }>(
+        "SELECT scopes FROM access_state WHERE singleton = 1",
+      );
+      if (access !== undefined) {
+        const scopes = (JSON.parse(access.scopes) as string[]).filter(
+          (scope) => scope !== scopeKey,
+        );
+        this.db.run("UPDATE access_state SET scopes = ? WHERE singleton = 1", [
+          JSON.stringify(scopes),
+        ]);
       }
     });
     this.rowVersion += 1;
@@ -615,8 +647,7 @@ export class SqliteReplicaCore implements ILocalStore {
   }
 
   async putOfflineDraft(draft: OfflineDocDraft): Promise<void> {
-    const updatedAt = requireInt(draft.updatedAt, "updatedAt");
-    const baseBodyRev = requireInt(draft.baseBodyRev, "baseBodyRev");
+    const { updatedAt, baseBodyRev, baseContent, draftContent } = prepareDraft(draft);
     // The first put fixes scope and base; a later one only replaces the draft and its time.
     this.writeWithBodyRelief(() => {
       this.db.run(
@@ -625,14 +656,23 @@ export class SqliteReplicaCore implements ILocalStore {
          VALUES (?, ?, ?, ?, ?, ?)
          ON CONFLICT (doc_id) DO UPDATE SET
            draft_content_json = excluded.draft_content_json, updated_at = excluded.updated_at`,
-        [
-          draft.docId,
-          draft.scopeKey,
-          baseBodyRev,
-          JSON.stringify(draft.baseContent),
-          JSON.stringify(draft.draftContent),
-          updatedAt,
-        ],
+        [draft.docId, draft.scopeKey, baseBodyRev, baseContent, draftContent, updatedAt],
+      );
+    });
+  }
+
+  /**
+   * Replaces every column of the persisted doc draft in one atomic statement. A failed insert
+   * rolls the replacement back, so the draft already stored is never deleted first.
+   */
+  async replaceOfflineDraft(draft: OfflineDocDraft): Promise<void> {
+    const { updatedAt, baseBodyRev, baseContent, draftContent } = prepareDraft(draft);
+    this.writeWithBodyRelief(() => {
+      this.db.run(
+        `INSERT OR REPLACE INTO offline_doc_drafts
+           (doc_id, scope_key, base_body_rev, base_content_json, draft_content_json, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        [draft.docId, draft.scopeKey, baseBodyRev, baseContent, draftContent, updatedAt],
       );
     });
   }
@@ -664,8 +704,7 @@ export class SqliteReplicaCore implements ILocalStore {
   }
 
   async putOfflineNoteDraft(draft: OfflineNoteDraft): Promise<void> {
-    const updatedAt = requireInt(draft.updatedAt, "updatedAt");
-    const baseBodyRev = requireInt(draft.baseBodyRev, "baseBodyRev");
+    const { updatedAt, baseBodyRev, baseContent, draftContent } = prepareDraft(draft);
     // The first put fixes scope and base; a later one only replaces the draft and its time.
     this.writeWithBodyRelief(() => {
       this.db.run(
@@ -674,14 +713,23 @@ export class SqliteReplicaCore implements ILocalStore {
          VALUES (?, ?, ?, ?, ?, ?)
          ON CONFLICT (note_id) DO UPDATE SET
            draft_content = excluded.draft_content, updated_at = excluded.updated_at`,
-        [
-          draft.noteId,
-          draft.scopeKey,
-          baseBodyRev,
-          JSON.stringify(draft.baseContent),
-          JSON.stringify(draft.draftContent),
-          updatedAt,
-        ],
+        [draft.noteId, draft.scopeKey, baseBodyRev, baseContent, draftContent, updatedAt],
+      );
+    });
+  }
+
+  /**
+   * Replaces every column of the persisted note draft in one atomic statement. A failed insert
+   * rolls the replacement back, so the draft already stored is never deleted first.
+   */
+  async replaceOfflineNoteDraft(draft: OfflineNoteDraft): Promise<void> {
+    const { updatedAt, baseBodyRev, baseContent, draftContent } = prepareDraft(draft);
+    this.writeWithBodyRelief(() => {
+      this.db.run(
+        `INSERT OR REPLACE INTO offline_note_drafts
+           (note_id, scope_key, base_body_rev, base_content, draft_content, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        [draft.noteId, draft.scopeKey, baseBodyRev, baseContent, draftContent, updatedAt],
       );
     });
   }
@@ -802,11 +850,11 @@ export class SqliteReplicaCore implements ILocalStore {
 
   private dropBodies(): void {
     this.db.transaction(() => {
+      const noteIds = this.db.all<{ id: string }>(
+        `SELECT id FROM note_search WHERE body != '' ORDER BY id`,
+      );
       this.db.exec("DELETE FROM rows WHERE tbl = 'bodies'");
       this.db.exec("DELETE FROM body_lru");
-      const noteIds = this.db.all<{ id: string }>(
-        "SELECT id FROM rows WHERE tbl = 'notes' ORDER BY id",
-      );
       for (const note of noteIds) this.clearNoteSearchBody(note.id);
     });
     this.touched.clear();
@@ -948,12 +996,14 @@ export class SqliteReplicaCore implements ILocalStore {
       title: string;
       excerpt: string;
       scope_key: string;
+      body: string;
     }>(
-      `SELECT s.rowid AS rowid, s.title AS title, s.excerpt AS excerpt, s.scope_key AS scope_key
+      `SELECT s.rowid AS rowid, s.title AS title, s.excerpt AS excerpt, s.scope_key AS scope_key,
+              s.body AS body
        FROM note_search_ids m JOIN note_search s ON s.rowid = m.rowid WHERE m.id = ?`,
       [id],
     );
-    if (existing === undefined) return;
+    if (existing === undefined || existing.body === "") return;
     this.db.run("DELETE FROM note_search WHERE rowid = ?", [existing.rowid]);
     this.db.run(
       `INSERT INTO note_search (rowid, id, scope_key, title, excerpt, body)

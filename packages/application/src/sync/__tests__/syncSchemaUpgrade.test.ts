@@ -252,6 +252,9 @@ describe.each(stores)("sync schema upgrade guard (%s)", (_name, makeStore) => {
     });
     await store.purgeScope("team:A", 1);
     expect(await recorded(store, "team:A")).toBeNull();
+    // Leaving the scope drops it from the warm access state too; the scope returns later.
+    expect((await store.getAccessState())?.scopes).toEqual(["ws"]);
+    await store.setAccessState({ accessVersion: 1, scopes: ["ws", "team:A"] });
     serve(transport, ["ws", "team:A"]);
     transport.onBootstrap = () => ({ startSeq: 11, rows: [], next: null });
     await engine.syncOnce();

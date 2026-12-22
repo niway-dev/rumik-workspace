@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { WorkerClosedError } from "../errors";
 import { NewerSchemaError } from "../errors";
-import { serializeError } from "../protocol";
+import { RPC_METHODS, isRpcMethod, serializeError } from "../protocol";
 import type { WorkerEvent, WorkerRequest } from "../worker-protocol";
 import { WorkerSqliteLocalStore } from "../worker-sqlite-local-store";
 
@@ -101,6 +101,46 @@ describe("WorkerSqliteLocalStore", () => {
     await expect(write).rejects.toThrow("boom");
     flushes.forEach((run) => run());
     expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("sends worker-only draft replacements and reports the draft table changed", async () => {
+    const { store, posted, flushes, onChange, answer } = setup();
+    const doc = {
+      docId: "doc-1",
+      scopeKey: "team:A",
+      baseBodyRev: 1,
+      baseContent: { type: "doc", content: [] },
+      draftContent: { type: "doc", content: [] },
+      updatedAt: 10,
+    };
+    const note = {
+      noteId: "note-1",
+      scopeKey: "user:m1",
+      baseBodyRev: 1,
+      baseContent: { type: "doc", content: [] },
+      draftContent: { type: "doc", content: [] },
+      updatedAt: 10,
+    };
+    const replaceDoc = store.replaceOfflineDraft(doc);
+    const replaceNote = store.replaceOfflineNoteDraft(note);
+    expect(posted).toEqual([
+      { type: "call", id: 1, method: "replaceOfflineDraft", args: [doc] },
+      { type: "call", id: 2, method: "replaceOfflineNoteDraft", args: [note] },
+    ]);
+    store.handleEvent(answer(1, undefined));
+    store.handleEvent(answer(2, undefined));
+    await Promise.all([replaceDoc, replaceNote]);
+    flushes[0]?.();
+    expect(new Set(onChange.mock.calls[0]?.[0])).toEqual(
+      new Set(["$offlineDrafts", "$offlineNoteDrafts"]),
+    );
+  });
+
+  it("keeps draft replacement worker-only, off the follower RPC surface", () => {
+    expect(RPC_METHODS).not.toContain("replaceOfflineDraft");
+    expect(RPC_METHODS).not.toContain("replaceOfflineNoteDraft");
+    expect(isRpcMethod("replaceOfflineDraft")).toBe(false);
+    expect(isRpcMethod("replaceOfflineNoteDraft")).toBe(false);
   });
 
   it("rebuilds NewerSchemaError from the worker", async () => {

@@ -61,6 +61,11 @@ describe("tablesChangedBy", () => {
     expect(tablesChangedBy("enqueue", [{}, { table: "issues" }])).toEqual(["$outbox", "issues"]);
   });
 
+  it("marks worker-only draft replacements as draft changes", () => {
+    expect(tablesChangedBy("replaceOfflineDraft", [{}])).toEqual(["$offlineDrafts"]);
+    expect(tablesChangedBy("replaceOfflineNoteDraft", [{}])).toEqual(["$offlineNoteDrafts"]);
+  });
+
   it("reports cursors named by `cursors` as well as `cursor`", () => {
     expect(
       tablesChangedBy("applyBatch", [
