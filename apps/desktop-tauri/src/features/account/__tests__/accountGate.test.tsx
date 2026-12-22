@@ -109,6 +109,7 @@ function setup(options: {
   serverProfile?: ServerProfile;
   deploymentUrl?: string;
   webUrl?: string;
+  servers?: ServersApi;
   children?: ReactNode;
 }) {
   const auth = createFakeAuth(options.session ?? SIGNED_IN, {
@@ -117,25 +118,32 @@ function setup(options: {
   const convex = options.convex ?? createFakeConvex();
   const store = fakeOpenStore();
   const openStore = options.openStore ?? store.openStore;
+  const gate = (
+    <AccountGate
+      authClient={auth.client}
+      convexClient={convex.client}
+      sessionStore={options.sessionStore}
+      onClearSession={options.onClearSession}
+      openStore={openStore}
+      webUrl={options.webUrl ?? "https://web.example"}
+      onGoogleSignIn={options.onGoogleSignIn}
+      externalSignInSignal={options.externalSignInSignal}
+      onRetry={options.onRetry}
+      serverProfile={options.serverProfile}
+      deploymentUrl={options.deploymentUrl}
+      workspaceName={options.serverName}
+      workspaceHost={options.serverHost}
+    >
+      {options.children ?? <WorkspaceArea />}
+    </AccountGate>
+  );
   const view = render(
     <Providers convex={convex} authenticated={options.authenticated}>
-      <AccountGate
-        authClient={auth.client}
-        convexClient={convex.client}
-        sessionStore={options.sessionStore}
-        onClearSession={options.onClearSession}
-        openStore={openStore}
-        webUrl={options.webUrl ?? "https://web.example"}
-        onGoogleSignIn={options.onGoogleSignIn}
-        externalSignInSignal={options.externalSignInSignal}
-        onRetry={options.onRetry}
-        serverProfile={options.serverProfile}
-        deploymentUrl={options.deploymentUrl}
-        workspaceName={options.serverName}
-        workspaceHost={options.serverHost}
-      >
-        {options.children ?? <WorkspaceArea />}
-      </AccountGate>
+      {options.servers ? (
+        <ServersContext.Provider value={options.servers}>{gate}</ServersContext.Provider>
+      ) : (
+        gate
+      )}
     </Providers>,
   );
   return { auth, convex, store, openStore, ...view };
@@ -290,6 +298,29 @@ describe("account gate routes each state", () => {
       ...PROFILE,
     });
     expect(JSON.parse(localStorage.getItem("rumik.lastProfile") ?? "null")).toEqual(PROFILE);
+  });
+
+  it("refreshes the active profile's session status after sign-in and sign-out", async () => {
+    const refreshSessionStatus = vi.fn();
+    const servers = {
+      preSession: { screen: "signin", hasWorkspace: false },
+      recordWorkspaces: vi.fn(),
+      clearGoogleFailure: vi.fn(),
+      refreshSessionStatus,
+    } as unknown as ServersApi;
+    const user = userEvent.setup();
+    const { auth } = setup({ session: SIGNED_OUT, servers });
+
+    await user.type(screen.getByLabelText("Email"), "a@x.io");
+    await user.type(screen.getByLabelText("Password"), "hunter2");
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    await screen.findByText("workspace area");
+    expect(refreshSessionStatus).toHaveBeenCalledWith("default");
+
+    refreshSessionStatus.mockClear();
+    await user.click(await menuItem(user, "Sign out"));
+    await waitFor(() => expect(auth.client.signOut).toHaveBeenCalled());
+    expect(refreshSessionStatus).toHaveBeenCalledWith("default");
   });
 
   describe("a launch that cannot open the account", () => {

@@ -386,6 +386,42 @@ describe("pre-session launch and chooser", () => {
         company1: true,
       }),
     );
+    await persistence.clear("company1");
+    await userEvent.click(screen.getByRole("button", { name: "refresh company session" }));
+    await waitFor(() =>
+      expect(JSON.parse(screen.getByTestId("session-status").textContent ?? "{}")).toMatchObject({
+        company1: false,
+      }),
+    );
+  });
+
+  it("refreshes the departing and selected deployments when the chooser switches away", async () => {
+    const persistence = createMemoryAuthSessionPersistence();
+    const { manager, registry } = setup({ profiles: [personal, company], persistence });
+    await screen.findByTestId("active");
+    const user = userEvent.setup();
+
+    await seedSession(persistence, "company1", "tok-company");
+    await user.click(screen.getByRole("button", { name: /^Company 1/ }));
+    await waitFor(() =>
+      expect(JSON.parse(screen.getByTestId("session-status").textContent ?? "{}")).toMatchObject({
+        company1: true,
+      }),
+    );
+    expect(registry.getSnapshot().activeServerId).toBe("company1");
+
+    await user.click(screen.getByRole("button", { name: "open chooser" }));
+    await screen.findByRole("heading", { name: "Choose a workspace" });
+    await manager.peek("company1")?.auth.sessionStore.clear();
+    await seedSession(persistence, "personal", "tok-personal");
+    await user.click(screen.getByRole("button", { name: /^Personal/ }));
+
+    await waitFor(() =>
+      expect(JSON.parse(screen.getByTestId("session-status").textContent ?? "{}")).toMatchObject({
+        company1: false,
+        personal: true,
+      }),
+    );
   });
 
   it("opens sign-in directly for a single stored Cloud workspace", async () => {
