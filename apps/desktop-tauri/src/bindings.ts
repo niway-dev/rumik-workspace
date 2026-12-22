@@ -43,6 +43,7 @@ export const commands = {
 	replicaListRows: (profileKey: string, table: string, filter: {
 	scopeKey: string | null,
 } | null) => __TAURI_INVOKE<LocalRowDto[]>("replica_list_rows", { profileKey, table, filter }),
+	replicaListBodiesToPrefetch: (profileKey: string, limit: number) => __TAURI_INVOKE<string[]>("replica_list_bodies_to_prefetch", { profileKey, limit }),
 	replicaSearchIssues: (profileKey: string, text: string) => __TAURI_INVOKE<LocalRowDto[]>("replica_search_issues", { profileKey, text }),
 	replicaSearchDocs: (profileKey: string, text: string) => __TAURI_INVOKE<LocalRowDto[]>("replica_search_docs", { profileKey, text }),
 	replicaSearchNotes: (profileKey: string, text: string) => __TAURI_INVOKE<LocalRowDto[]>("replica_search_notes", { profileKey, text }),
@@ -58,6 +59,7 @@ export const commands = {
 	replicaBumpAttempts: (profileKey: string, operationId: string) => __TAURI_INVOKE<number | null>("replica_bump_attempts", { profileKey, operationId }),
 	replicaReject: (profileKey: string, item: OutboxItemDto, code: string, messageText: string, rejectedAt: number | null) => __TAURI_INVOKE<null>("replica_reject", { profileKey, item, code, messageText, rejectedAt }),
 	replicaListRejected: (profileKey: string) => __TAURI_INVOKE<RejectedItemDto[]>("replica_list_rejected", { profileKey }),
+	replicaCountQueues: (profileKey: string) => __TAURI_INVOKE<QueueCountsDto>("replica_count_queues", { profileKey }),
 	replicaDismissRejected: (profileKey: string, operationId: string) => __TAURI_INVOKE<null>("replica_dismiss_rejected", { profileKey, operationId }),
 	replicaListPendingHydration: (profileKey: string) => __TAURI_INVOKE<RootKeyDto[]>("replica_list_pending_hydration", { profileKey }),
 	replicaGetChildHead: (profileKey: string, rootId: string, child: string) => __TAURI_INVOKE<number | null>("replica_get_child_head", { profileKey, rootId, child }),
@@ -579,6 +581,15 @@ export type ProviderView = {
 	host: string,
 	/**  True when the host is this machine (Ollama on loopback): the text never leaves the device. */
 	local: boolean,
+};
+
+/**
+ *  How many items the outbox and the rejected list hold (`countQueues`). Counts are `f64`
+ *  like every other number the webview reads.
+ */
+export type QueueCountsDto = {
+	outbox: number | null,
+	rejected: number | null,
 };
 
 /**

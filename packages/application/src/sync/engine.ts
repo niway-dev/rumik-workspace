@@ -217,8 +217,8 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
   }
 
   async function refreshCounts(): Promise<void> {
-    const [outbox, rejected] = await Promise.all([store.listOutbox(), store.listRejected()]);
-    setStatus({ pending: outbox.length, rejected: rejected.length });
+    const { outbox, rejected } = await store.countQueues();
+    setStatus({ pending: outbox, rejected });
   }
 
   // ---- one pass -----------------------------------------------------------------------------
@@ -544,15 +544,7 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
 
   /** At most `PREFETCH_BODIES_PER_PASS` bodies of issues that have one and are not stored, newest first. */
   async function prefetch(): Promise<void> {
-    const missing: { id: string; updatedAt: number }[] = [];
-    for (const issue of await store.listRows("issues")) {
-      if ((await store.getChildHead(issue.id, "body")) === null) continue;
-      if ((await store.getRow("bodies", issue.id)) !== null) continue;
-      const { updatedAt } = issue.data;
-      missing.push({ id: issue.id, updatedAt: typeof updatedAt === "number" ? updatedAt : 0 });
-    }
-    missing.sort((a, b) => b.updatedAt - a.updatedAt || (a.id < b.id ? -1 : 1));
-    for (const { id } of missing.slice(0, PREFETCH_BODIES_PER_PASS)) {
+    for (const id of await store.listBodiesToPrefetch(PREFETCH_BODIES_PER_PASS)) {
       try {
         await fetchBody(id);
       } catch (error) {
@@ -563,7 +555,7 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
 
   async function pass(): Promise<{ repeat: boolean; hasMore: boolean }> {
     if (!transport.isOnline()) throw new RoundEnd({ kind: "offline" });
-    const outboxAtStart = (await store.listOutbox()).length;
+    const outboxAtStart = (await store.countQueues()).outbox;
 
     // 1. Pull, reconciling the access set first when the server says it changed.
     let access = await store.getAccessState();
@@ -607,7 +599,7 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
     await hydrate();
     if (prefetchBodies) await prefetch();
 
-    const outboxAtEnd = (await store.listOutbox()).length;
+    const outboxAtEnd = (await store.countQueues()).outbox;
     const hasMore = result.scopes.some((scope) => scope.hasMore);
     return {
       hasMore,

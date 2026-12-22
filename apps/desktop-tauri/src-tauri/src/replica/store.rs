@@ -275,6 +275,23 @@ impl ReplicaStore {
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
+    /// The ids of at most `limit` issues (archived ones included) that have a `body` child head
+    /// and no stored body, ordered like the searches: `updatedAt` descending (a missing or
+    /// non-numeric one counts as 0), then `id` ascending. What the body prefetch fetches next.
+    pub fn list_bodies_to_prefetch(&self, limit: u32) -> Result<Vec<String>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT r.id FROM rows r
+             JOIN child_heads h ON h.root_id = r.id AND h.child = 'body'
+             WHERE r.tbl = 'issues'
+               AND NOT EXISTS (SELECT 1 FROM rows b WHERE b.tbl = 'bodies' AND b.id = r.id)
+             ORDER BY CASE WHEN json_type(r.data, '$.updatedAt') IN ('integer', 'real')
+                          THEN json_extract(r.data, '$.updatedAt') ELSE 0 END DESC,
+                      r.id ASC LIMIT ?1",
+        )?;
+        let ids = stmt.query_map(params![limit], |r| r.get(0))?;
+        Ok(ids.collect::<std::result::Result<_, _>>()?)
+    }
+
     /// Issues whose title has every query word as a prefix of one of its words, not
     /// archived, newest first, at most 50. The body column never matches.
     pub fn search_issues(&self, text: &str) -> Result<Vec<LocalRowDto>> {
@@ -454,6 +471,20 @@ impl ReplicaStore {
             })
         })?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// The lengths of `list_outbox` and `list_rejected`, counted in SQL.
+    pub fn count_queues(&self) -> Result<QueueCountsDto> {
+        Ok(self.conn.query_row(
+            "SELECT (SELECT count(*) FROM outbox), (SELECT count(*) FROM rejected_outbox)",
+            [],
+            |r| {
+                Ok(QueueCountsDto {
+                    outbox: r.get::<_, i64>(0)? as f64,
+                    rejected: r.get::<_, i64>(1)? as f64,
+                })
+            },
+        )?)
     }
 
     pub fn dismiss_rejected(&mut self, operation_id: &str) -> Result<()> {

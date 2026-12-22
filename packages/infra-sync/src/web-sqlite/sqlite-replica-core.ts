@@ -347,6 +347,25 @@ export class SqliteReplicaCore implements ILocalStore {
   }
 
   /**
+   * Issues with a `body` child head and no `bodies` row, in the order of {@link searchIssues}
+   * (archived ones included), for the body prefetch.
+   */
+  async listBodiesToPrefetch(limit: number): Promise<string[]> {
+    return this.db
+      .all<{ id: string }>(
+        `SELECT r.id FROM rows r
+         JOIN child_heads h ON h.root_id = r.id AND h.child = 'body'
+         WHERE r.tbl = 'issues'
+           AND NOT EXISTS (SELECT 1 FROM rows b WHERE b.tbl = 'bodies' AND b.id = r.id)
+         ORDER BY CASE WHEN json_type(r.data, '$.updatedAt') IN ('integer', 'real')
+                       THEN json_extract(r.data, '$.updatedAt') ELSE 0 END DESC,
+                  r.id ASC LIMIT ?`,
+        [limit],
+      )
+      .map((record) => record.id);
+  }
+
+  /**
    * A read. It never writes and never emits a change: a body hit only notes the time in memory
    * (see `touched`), because a hook that reads a body would otherwise loop on its own write.
    */
@@ -516,6 +535,14 @@ export class SqliteReplicaCore implements ILocalStore {
         message: record.message,
         rejectedAt: Number(record.rejected_at),
       }));
+  }
+
+  async countQueues(): Promise<{ outbox: number; rejected: number }> {
+    const record = this.db.one<{ outbox: number; rejected: number }>(
+      `SELECT (SELECT count(*) FROM outbox) AS outbox,
+              (SELECT count(*) FROM rejected_outbox) AS rejected`,
+    );
+    return { outbox: Number(record?.outbox ?? 0), rejected: Number(record?.rejected ?? 0) };
   }
 
   async dismissRejected(operationId: string): Promise<void> {

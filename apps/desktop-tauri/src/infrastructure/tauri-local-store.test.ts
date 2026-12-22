@@ -7,7 +7,11 @@ import type {
   OfflineNoteDraft,
   OutboxItem,
 } from "@rumik/domain/repositories";
+import { createSyncEngine, SYNC_SCHEMA_TABLE, syncedTables } from "@rumik/application/sync";
+import type { ISyncTransport } from "@rumik/domain/repositories";
+import { ReplicaReader } from "@rumik/sync-react";
 import { afterEach, describe, expect, it } from "vitest";
+import { readerEngineOf } from "@/features/sync/desktop-sync-provider";
 import type {
   AccessStateDto,
   LocalBatchDto,
@@ -240,6 +244,12 @@ function installFakeReplica(): { calls: Call[]; open: Map<string, MemoryLocalSto
       case "replica_dismiss_rejected":
         await store.dismissRejected(args.operationId as string);
         return null;
+      case "replica_count_queues": {
+        const counts = await store.countQueues();
+        return { outbox: counts.outbox, rejected: counts.rejected };
+      }
+      case "replica_list_bodies_to_prefetch":
+        return store.listBodiesToPrefetch(args.limit as number);
       case "replica_list_pending_hydration":
         return store.listPendingHydration();
       case "replica_get_child_head":
@@ -352,6 +362,237 @@ describe("TauriLocalStore", () => {
     await store.close();
     expect(core.open.size).toBe(0);
     await expect(store.getAccessState()).rejects.toThrow("Replica is not open");
+  });
+
+  describe("change reports", () => {
+    /** A scheduler the test fires by hand, standing in for the coalescer's timer. */
+    function manualSchedule() {
+      const queue = new Set<() => void>();
+      return {
+        schedule: (run: () => void) => {
+          queue.add(run);
+          return () => queue.delete(run);
+        },
+        pending: () => queue.size,
+        fire: () => {
+          for (const run of [...queue]) {
+            queue.delete(run);
+            run();
+          }
+        },
+      };
+    }
+    const row = (table: string, id: string): LocalRow => ({
+      table,
+      id,
+      scopeKey: "team:A",
+      rev: 1,
+      data: { id },
+    });
+    const queued = (operationId: string): OutboxItem => ({
+      operationId,
+      fn: "issues:update",
+      args: {},
+      scopeKey: "team:A",
+      createdAt: 1,
+      attempts: 0,
+    });
+
+    async function open() {
+      installFakeReplica();
+      const timer = manualSchedule();
+      const store = await TauriLocalStore.open(freshProfile(), undefined, {
+        schedule: timer.schedule,
+      });
+      const seen: string[][] = [];
+      const off = store.subscribeTables((tables) => seen.push([...tables].sort()));
+      return { store, timer, seen, off };
+    }
+
+    it("names the tables each successful write changed, once per flush", async () => {
+      const { store, timer, seen } = await open();
+      await store.applyBatch({
+        upserts: [row("issues", "i1"), row("statuses", "s1")],
+        deletes: [{ table: "labels", id: "l1" }],
+        cursor: { scopeKey: "team:A", seq: 2 },
+      });
+      await store.enqueue(queued("o1"), row("issues", "i2"));
+      await store.setAccessState({ accessVersion: 1, scopes: ["team:A"] });
+      expect(seen).toEqual([]);
+      timer.fire();
+      expect(seen).toEqual([["$access", "$cursors", "$outbox", "issues", "labels", "statuses"]]);
+    });
+
+    it("says nothing for a read, and nothing for a write that failed", async () => {
+      const { store, timer, seen } = await open();
+      await store.enqueue(queued("o1"));
+      timer.fire();
+      seen.length = 0;
+
+      await store.getAccessState();
+      await store.listRows("issues");
+      await store.countQueues();
+      await store.listBodiesToPrefetch(20);
+      await expect(store.enqueue(queued("o1"))).rejects.toThrow();
+      timer.fire();
+      expect(seen).toEqual([]);
+    });
+
+    it("reports a purge and a clear as any table", async () => {
+      const { store, timer, seen } = await open();
+      await store.purgeScope("team:A", 1);
+      timer.fire();
+      await store.clear();
+      timer.fire();
+      expect(seen).toEqual([["*"], ["*"]]);
+    });
+
+    it("stops reporting to a listener that unsubscribed", async () => {
+      const { store, timer, seen, off } = await open();
+      off();
+      await store.setAccessState({ accessVersion: 1, scopes: [] });
+      timer.fire();
+      expect(seen).toEqual([]);
+    });
+
+    it("closing the store cancels a pending notification", async () => {
+      const { store, timer, seen } = await open();
+      await store.setAccessState({ accessVersion: 1, scopes: [] });
+      expect(timer.pending()).toBe(1);
+      await store.close();
+      expect(timer.pending()).toBe(0);
+      timer.fire();
+      expect(seen).toEqual([]);
+    });
+  });
+
+  describe("a ReplicaReader over the desktop engine", () => {
+    const SCOPE = "team:A";
+    const transport: ISyncTransport = {
+      pull: async () => ({
+        kind: "ok",
+        accessVersion: 1,
+        scopes: [{ scopeKey: SCOPE, ops: [], hasMore: false }],
+      }),
+      bootstrap: async () => ({ startSeq: 0, rows: [], next: null }),
+      fetchRoot: async () => ({ kind: "gone" }),
+      query: async () => null,
+      call: async () => null,
+      isOnline: () => true,
+      watchHeads: () => () => undefined,
+    };
+    const entity = (table: string, id: string): LocalRow => ({
+      table,
+      id,
+      scopeKey: SCOPE,
+      rev: 1,
+      data: { id, scopeKey: SCOPE, title: id },
+    });
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+    // The reader's own key names (`rowsKey`, `rowKey`), which the package does not export.
+    const rowsKey = (table: string) => `rows|${table}|*`;
+    const rowKey = (table: string, id: string) => `row|${table}|${id}`;
+
+    /** A warm replica of one scope (no bootstrap, no backfill) and a reader that holds three keys. */
+    async function held(withTables: boolean) {
+      installFakeReplica();
+      const queue = new Set<() => void>();
+      const store = await TauriLocalStore.open(freshProfile(), undefined, {
+        schedule: (run) => {
+          queue.add(run);
+          return () => queue.delete(run);
+        },
+      });
+      await store.setAccessState({ accessVersion: 1, scopes: [SCOPE] });
+      await store.applyBatch({
+        upserts: [
+          entity("issues", "i1"),
+          entity("issues", "i2"),
+          entity("statuses", "s1"),
+          {
+            table: SYNC_SCHEMA_TABLE,
+            id: SCOPE,
+            scopeKey: SCOPE,
+            rev: 0,
+            data: { tables: syncedTables() },
+          },
+        ],
+        deletes: [],
+        cursor: { scopeKey: SCOPE, seq: 0 },
+      });
+      const flush = () => {
+        for (const run of [...queue]) {
+          queue.delete(run);
+          run();
+        }
+      };
+      // The reads of the held tables: the engine's own bookkeeping reads (`syncMeta`) are not the reader's.
+      const reads: string[] = [];
+      for (const method of ["listRows", "getRow"] as const) {
+        const original = store[method].bind(store) as (...args: unknown[]) => Promise<unknown>;
+        (store as unknown as Record<string, unknown>)[method] = (...args: unknown[]) => {
+          if (args[0] === "issues" || args[0] === "statuses") {
+            reads.push(`${method}:${String(args[0])}`);
+          }
+          return original(...args);
+        };
+      }
+      const engine = createSyncEngine({ store, transport, now: () => 1 });
+      const reader = new ReplicaReader(store, withTables ? readerEngineOf(engine, store) : engine);
+      const releases = [
+        reader.acquire(rowsKey("issues"), () => store.listRows("issues")),
+        reader.acquire(rowsKey("statuses"), () => store.listRows("statuses")),
+        reader.acquire(rowKey("issues", "i1"), () => store.getRow("issues", "i1")),
+      ];
+      flush();
+      await settle();
+      reads.length = 0;
+      return { store, engine, reader, reads, flush, release: () => releases.forEach((r) => r()) };
+    }
+
+    it("re-reads no list in a round with nothing new", async () => {
+      const x = await held(true);
+      await x.engine.syncOnce();
+      x.flush();
+      await settle();
+      expect(x.reads).toEqual([]);
+      x.release();
+    });
+
+    it("re-reads only the keys that depend on the table a write changed", async () => {
+      const x = await held(true);
+      await x.store.applyBatch({ upserts: [entity("issues", "i3")], deletes: [] });
+      x.flush();
+      await settle();
+      expect(x.reads.sort()).toEqual(["getRow:issues", "listRows:issues"]);
+      expect(x.reader.get(rowsKey("issues"))).toHaveLength(3);
+
+      x.reads.length = 0;
+      await x.store.applyBatch({ upserts: [entity("statuses", "s2")], deletes: [] });
+      x.flush();
+      await settle();
+      expect(x.reads).toEqual(["listRows:statuses"]);
+      x.release();
+    });
+
+    it("a purge, which names any table, re-reads every held key", async () => {
+      const x = await held(true);
+      await x.store.purgeScope(SCOPE, 1);
+      x.flush();
+      await settle();
+      expect(x.reads.sort()).toEqual(["getRow:issues", "listRows:issues", "listRows:statuses"]);
+      expect(x.reader.get(rowsKey("issues"))).toEqual([]);
+      x.release();
+    });
+
+    it("keeps the old behaviour for a store that reports nothing: every key after every event", async () => {
+      const x = await held(false);
+      await x.engine.syncOnce();
+      await settle();
+      expect(x.reads.filter((read) => read === "listRows:issues").length).toBeGreaterThan(0);
+      expect(x.reads.filter((read) => read === "listRows:statuses").length).toBeGreaterThan(0);
+      x.release();
+    });
   });
 
   it("rejects a response with a missing number", async () => {

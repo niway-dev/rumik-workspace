@@ -112,6 +112,18 @@ export class MemoryLocalStore implements ILocalStore {
     return this.childHeads.get(childHeadKey(rootId, child))?.headRev ?? null;
   }
 
+  async listBodiesToPrefetch(limit: number): Promise<string[]> {
+    const bodies = this.tables.get("bodies");
+    const missing: { id: string; updatedAt: number }[] = [];
+    for (const issue of this.tables.get("issues")?.values() ?? []) {
+      if (!this.childHeads.has(childHeadKey(issue.id, "body")) || bodies?.has(issue.id)) continue;
+      const { updatedAt } = issue.data;
+      missing.push({ id: issue.id, updatedAt: typeof updatedAt === "number" ? updatedAt : 0 });
+    }
+    missing.sort((a, b) => b.updatedAt - a.updatedAt || (a.id < b.id ? -1 : 1));
+    return missing.slice(0, limit).map((issue) => issue.id);
+  }
+
   async getRow(table: string, id: string): Promise<LocalRow | null> {
     const row = this.tables.get(table)?.get(id);
     return row === undefined ? null : copy(row);
@@ -208,6 +220,10 @@ export class MemoryLocalStore implements ILocalStore {
 
   async listRejected(): Promise<RejectedItem[]> {
     return this.rejected.map(copy);
+  }
+
+  async countQueues(): Promise<{ outbox: number; rejected: number }> {
+    return { outbox: this.outbox.length, rejected: this.rejected.length };
   }
 
   async dismissRejected(operationId: string): Promise<void> {

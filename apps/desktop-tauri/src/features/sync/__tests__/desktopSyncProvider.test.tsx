@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { SyncEngine, SyncStatus } from "@rumik/application/sync";
 import { MemoryLocalStore } from "@rumik/infra-sync";
 import { ReplicaIpcError } from "@/infrastructure/tauri-local-store";
-import { DesktopSyncProvider } from "../desktop-sync-provider";
+import { DesktopSyncProvider, readerEngineOf } from "../desktop-sync-provider";
 
 const created = vi.hoisted(() => ({ args: [] as Record<string, unknown>[] }));
 vi.mock("@rumik/application/sync", async (importOriginal) => {
@@ -75,6 +75,34 @@ function renderProvider(props: Partial<Parameters<typeof DesktopSyncProvider>[0]
     </DesktopSyncProvider>,
   );
 }
+
+describe("the engine the reader follows", () => {
+  it("names tables when the store reports them, and is the bare engine when it does not", () => {
+    const { engine } = fakeEngine();
+    expect(readerEngineOf(engine, fakeStore())).toBe(engine);
+
+    const heard: (readonly string[])[] = [];
+    let emit: (tables: readonly string[]) => void = () => {};
+    const off = vi.fn();
+    const store = Object.assign(fakeStore(), {
+      subscribeTables(listener: (tables: readonly string[]) => void) {
+        emit = listener;
+        return off;
+      },
+    });
+    const forReader = readerEngineOf(engine, store) as SyncEngine & {
+      subscribeTables(listener: (tables: readonly string[]) => void): () => void;
+    };
+    // Everything else is the engine's own: status, start, stop.
+    expect(forReader.getStatus).toBe(engine.getStatus);
+    expect(forReader.stop).toBe(engine.stop);
+    const unsubscribe = forReader.subscribeTables((tables) => heard.push(tables));
+    emit(["issues"]);
+    expect(heard).toEqual([["issues"]]);
+    unsubscribe();
+    expect(off).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe("desktop sync provider", () => {
   it("tells a newer-schema replica from the other open failures", async () => {

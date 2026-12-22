@@ -1572,6 +1572,67 @@ describe("syncEngine bodies on open", () => {
       ]);
     });
 
+    it("syncEngine prefetch makes one store call, not one per issue, and none when nothing is missing", async () => {
+      const { store, engine } = await seeded(true);
+      const issues = Array.from({ length: 50 }, (_, i) => issueRow(`i${i}`, i));
+      await store.applyBatch({
+        upserts: [
+          ...issues,
+          ...issues.map((row) => ({
+            ...row,
+            table: "bodies",
+            data: { rootId: row.id, rev: 1, headRev: 1, schemaVersion: 1, content: {} },
+          })),
+        ],
+        deletes: [],
+        childHeads: issues.map((row) => ({
+          rootId: row.id,
+          child: "body" as const,
+          headRev: 1,
+          scopeKey: "team:A",
+        })),
+      });
+      const calls: string[] = [];
+      for (const method of [
+        "listRows",
+        "getRow",
+        "getChildHead",
+        "listBodiesToPrefetch",
+      ] as const) {
+        const original = store[method].bind(store) as (...args: unknown[]) => Promise<unknown>;
+        (store as unknown as Record<string, unknown>)[method] = (...args: unknown[]) => {
+          calls.push(
+            method === "getRow" || method === "listRows" ? `${method}:${String(args[0])}` : method,
+          );
+          return original(...args);
+        };
+      }
+      await engine.syncOnce();
+      // Every body is stored: the idle round asks the store once and reads no issue.
+      expect(calls.filter((call) => call === "listBodiesToPrefetch")).toHaveLength(1);
+      expect(calls.filter((call) => call === "getChildHead")).toEqual([]);
+      // The round reads its own bookkeeping rows, never a body or an issue.
+      expect(calls.filter((call) => /^(getRow|listRows):(bodies|issues)$/.test(call))).toEqual([]);
+    });
+
+    it("syncEngine counts the queues without listing them", async () => {
+      const { store, engine } = await seeded(false);
+      const listed: string[] = [];
+      for (const method of ["listOutbox", "listRejected"] as const) {
+        const original = store[method].bind(store) as () => Promise<unknown>;
+        (store as unknown as Record<string, unknown>)[method] = () => {
+          listed.push(method);
+          return original();
+        };
+      }
+      await engine.write({ fn: "issues:update", args: {}, scopeKey: "team:A" });
+      await engine.write({ fn: "issues:update", args: {}, scopeKey: "team:A" });
+      await engine.syncOnce();
+      expect(listed.filter((method) => method === "listRejected")).toEqual([]);
+      // Only the push loop lists the outbox (it sends the items): once per pass, two passes here.
+      expect(listed.filter((method) => method === "listOutbox")).toHaveLength(2);
+    });
+
     it("syncEngine prefetch is off unless asked", async () => {
       const { store, transport, engine } = await seeded(false);
       await store.applyBatch({

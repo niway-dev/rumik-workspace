@@ -184,6 +184,39 @@ export function runLocalStoreContract(make: () => Promise<ILocalStore>): void {
       });
     });
 
+    it("countQueues counts the outbox and the rejected list without listing them", async () => {
+      const store = await make();
+      expect(await store.countQueues()).toEqual({ outbox: 0, rejected: 0 });
+      const first = item("o1", "team:A", 1);
+      await store.enqueue(first);
+      await store.enqueue(item("o2", "team:A", 2));
+      await store.enqueue(item("o3", "team:B", 3));
+      expect(await store.countQueues()).toEqual({ outbox: 3, rejected: 0 });
+      await store.reject(first, "VALIDATION", "No", 9);
+      expect(await store.countQueues()).toEqual({ outbox: 2, rejected: 1 });
+      await store.removeOutbox("o2");
+      expect(await store.countQueues()).toEqual({ outbox: 1, rejected: 1 });
+      await store.purgeScope("team:B", 10);
+      expect(await store.countQueues()).toEqual({ outbox: 0, rejected: 2 });
+      await store.dismissRejected("o1");
+      expect(await store.countQueues()).toEqual({ outbox: 0, rejected: 1 });
+      await store.clear();
+      expect(await store.countQueues()).toEqual({ outbox: 0, rejected: 0 });
+    });
+
+    it("countQueues always equals the lengths of the two lists", async () => {
+      const store = await make();
+      for (let n = 1; n <= 5; n += 1) await store.enqueue(item(`o${n}`, "ws", n));
+      await store.reject(item("o2", "ws", 2), "X", "x", 1);
+      await store.reject(item("o4", "ws", 4), "X", "x", 1);
+      const [outbox, rejected, counts] = await Promise.all([
+        store.listOutbox(),
+        store.listRejected(),
+        store.countQueues(),
+      ]);
+      expect(counts).toEqual({ outbox: outbox.length, rejected: rejected.length });
+    });
+
     describe("child heads", () => {
       const head = (
         rootId: string,
@@ -259,6 +292,66 @@ export function runLocalStoreContract(make: () => Promise<ILocalStore>): void {
         await store.purgeScope("team:A", 1);
         expect(await store.getChildHead("a", "body")).toBeNull();
         expect(await store.getChildHead("b", "body")).toBe(2);
+      });
+
+      it("listBodiesToPrefetch returns issues with a body head and no stored body, newest first", async () => {
+        const store = await make();
+        const body = (id: string) => row("bodies", id, "team:A", { headRev: 1, content: {} });
+        await store.applyBatch({
+          upserts: [
+            issue("a", "old", { updatedAt: 5 }),
+            issue("b", "newest", { updatedAt: 90 }),
+            issue("c", "tie one", { updatedAt: 50 }),
+            issue("d", "tie two", { updatedAt: 50 }),
+            issue("e", "stored body", { updatedAt: 100 }),
+            issue("f", "no head", { updatedAt: 99 }),
+            issue("g", "comments head only", { updatedAt: 98 }),
+            issue("h", "archived", { updatedAt: 70, archivedAt: 71 }),
+            issue("i", "text stamp", { updatedAt: "99" }),
+            row("issues", "j", "team:B", { title: "no stamp" }),
+            row("docs", "doc1", "team:A", { title: "a doc", updatedAt: 1000 }),
+            body("e"),
+          ],
+          deletes: [],
+          childHeads: [
+            head("a", "body", 1),
+            head("b", "body", 1),
+            head("c", "body", 1),
+            head("d", "body", 1),
+            head("e", "body", 1),
+            head("g", "comments", 1),
+            head("h", "body", 1),
+            head("i", "body", 1),
+            head("j", "body", 1, "team:B"),
+            head("doc1", "body", 1),
+            head("ghost", "body", 1),
+          ],
+        });
+        // Descending `updatedAt` (a missing or non-numeric one counts as 0), then ascending id.
+        expect(await store.listBodiesToPrefetch(20)).toEqual(["b", "h", "c", "d", "a", "i", "j"]);
+        expect(await store.listBodiesToPrefetch(3)).toEqual(["b", "h", "c"]);
+        expect(await store.listBodiesToPrefetch(0)).toEqual([]);
+      });
+
+      it("listBodiesToPrefetch follows the body as it is stored, the head as it moves and a purge", async () => {
+        const store = await make();
+        await store.applyBatch({
+          upserts: [issue("a", "A", { updatedAt: 2 }), issue("b", "B", { updatedAt: 1 })],
+          deletes: [],
+          childHeads: [head("a", "body", 1), head("b", "body", 1)],
+        });
+        expect(await store.listBodiesToPrefetch(20)).toEqual(["a", "b"]);
+        await store.applyBatch({
+          upserts: [row("bodies", "a", "team:A", { headRev: 1, content: {} })],
+          deletes: [],
+        });
+        expect(await store.listBodiesToPrefetch(20)).toEqual(["b"]);
+        await store.applyBatch({ upserts: [], deletes: [{ table: "bodies", id: "a" }] });
+        expect(await store.listBodiesToPrefetch(20)).toEqual(["a", "b"]);
+        await store.applyBatch({ upserts: [], deletes: [], childHeadDeletes: ["a"] });
+        expect(await store.listBodiesToPrefetch(20)).toEqual(["b"]);
+        await store.purgeScope("team:A", 1);
+        expect(await store.listBodiesToPrefetch(20)).toEqual([]);
       });
 
       it("clear drops every head", async () => {

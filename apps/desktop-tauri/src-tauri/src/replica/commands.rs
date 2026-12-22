@@ -188,6 +188,18 @@ pub async fn replica_list_rows(
 
 #[tauri::command]
 #[specta::specta]
+pub async fn replica_list_bodies_to_prefetch(
+    replicas: State<'_, Replicas>,
+    profile_key: String,
+    limit: u32,
+) -> CommandResult<Vec<String>> {
+    replicas
+        .with(&profile_key, |s| s.list_bodies_to_prefetch(limit))
+        .map_err(message)
+}
+
+#[tauri::command]
+#[specta::specta]
 pub async fn replica_search_issues(
     replicas: State<'_, Replicas>,
     profile_key: String,
@@ -301,6 +313,17 @@ pub async fn replica_list_rejected(
 ) -> CommandResult<Vec<RejectedItemDto>> {
     replicas
         .with(&profile_key, |s| s.list_rejected())
+        .map_err(message)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn replica_count_queues(
+    replicas: State<'_, Replicas>,
+    profile_key: String,
+) -> CommandResult<QueueCountsDto> {
+    replicas
+        .with(&profile_key, |s| s.count_queues())
         .map_err(message)
 }
 
