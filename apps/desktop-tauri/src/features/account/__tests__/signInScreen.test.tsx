@@ -139,6 +139,25 @@ describe("sign-in screen", () => {
     ).toBeInTheDocument();
   });
 
+  it("falls back to a generic message and passes through the server message", async () => {
+    const generic = { signIn: { email: vi.fn(async () => ({ data: null, error: {} })) } };
+    const first = renderScreen({ authClient: generic });
+    await submit();
+    expect(await screen.findByText("Something went wrong")).toBeInTheDocument();
+    first.unmount();
+    const passthrough = {
+      signIn: {
+        email: vi.fn(async () => ({
+          data: null,
+          error: { code: "TOO_MANY", message: "Try again in a minute" },
+        })),
+      },
+    };
+    renderScreen({ authClient: passthrough });
+    await submit();
+    expect(await screen.findByText("Try again in a minute")).toBeInTheDocument();
+  });
+
   it.each([
     [{ status: 429 }, "Too many attempts. Wait a minute and try again."],
     [{ status: 503 }, "The workspace had a problem. Try again in a moment."],
@@ -214,21 +233,21 @@ describe("sign-in screen", () => {
     expect(screen.getByRole("heading", { name: "Sign in to Rumik" })).toBeInTheDocument();
   });
 
-  it("shows inline password reset when the workspace has no web app", async () => {
+  it("shows the inline notice instead of requesting a reset email when the workspace has no web app", async () => {
     const user = userEvent.setup();
-    const requestPasswordReset = vi.fn(async () => ({ data: {}, error: null }));
+    const requestPasswordReset = vi.fn();
     renderScreen({
       webUrl: "",
-      authClient: { signIn: { email: vi.fn() }, requestPasswordReset },
+      authClient: { signIn: { email: vi.fn() }, requestPasswordReset } as never,
     });
     await user.click(screen.getByRole("button", { name: "Forgot?" }));
-    expect(screen.getByRole("heading", { name: "Reset your password" })).toBeInTheDocument();
-    await user.type(screen.getByLabelText("Email"), "ada@example.com");
-    await user.click(screen.getByRole("button", { name: "Send reset link" }));
-    await waitFor(() =>
-      expect(requestPasswordReset).toHaveBeenCalledWith({ email: "ada@example.com" }),
-    );
-    expect(await screen.findByText("Check your email for a reset link.")).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        "This workspace can't reset passwords by email. Ask its admin for help.",
+      ),
+    ).toBeInTheDocument();
+    expect(requestPasswordReset).not.toHaveBeenCalled();
+    expect(screen.getByRole("heading", { name: "Sign in to Rumik" })).toBeInTheDocument();
   });
 
   it("omits the invite and self-hosted links when no callbacks are given", () => {
@@ -317,6 +336,33 @@ describe("sign-in screen: Continue with Google", () => {
     await user.click(screen.getByRole("button", { name: "Finish sign-in" }));
     expect(completeSignInFromLink).toHaveBeenCalledWith(
       "rumik://auth/callback?profile=acme&state=s&ott=o",
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("textbox", { name: /Rumik did not open/ })).toHaveValue(""),
+    );
+  });
+
+  it("shows a visible fallback when copying the sign-in link fails", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(navigator.clipboard, "writeText").mockRejectedValueOnce(new Error("denied"));
+    const servers = serversApi({
+      googleHandoff: {
+        profileId: "acme",
+        authUrl: "https://accounts.google.com/o/oauth2/v2/auth?state=abc",
+        browserOpened: true,
+      },
+    });
+    render(
+      <ServersContext.Provider value={servers}>
+        <SignInScreen {...baseProps({ onGoogleSignIn: async () => {} })} />
+      </ServersContext.Provider>,
+    );
+    await user.click(screen.getByRole("button", { name: "Copy sign-in link" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Could not copy the link. Select it and copy it manually.",
+    );
+    expect(screen.getByRole("button", { name: "Copy sign-in link" })).toHaveTextContent(
+      "Copy failed",
     );
   });
 

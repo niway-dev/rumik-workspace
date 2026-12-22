@@ -359,6 +359,15 @@ export function WorkspaceInviteCard({
             )}
           </>
         )}
+        {onBack === undefined || preview.expired ? null : (
+          <button
+            type="button"
+            {...stylex.props(authStyles.quietBtn, authStyles.selfCenter)}
+            onClick={() => onBack()}
+          >
+            Back
+          </button>
+        )}
       </section>
       {provenance === null ? null : <p {...stylex.props(authStyles.hostMono)}>{provenance}</p>}
     </AuthScreenFrame>

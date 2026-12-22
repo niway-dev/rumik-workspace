@@ -289,6 +289,7 @@ export function ServerSessionProvider({
   const [openFailure, setOpenFailure] = useState<string | null>(null);
   const [openAttempt, setOpenAttempt] = useState(0);
   const requestSeq = useRef(0);
+  const inviteReturnProfileRef = useRef<string | null>(null);
 
   // A staged invite belongs to one profile; switching to another profile drops it.
   useEffect(() => {
@@ -387,28 +388,32 @@ export function ServerSessionProvider({
   }, [activeServerId, manager, registry, openAttempt]);
 
   const identityRefreshing = useRef(new Set<string>());
-  // Refresh the active workspace's `rumik.json` in the background when missing or stale.
+  const activeProfileId = activeProfile?.id ?? null;
+  const activeProfileOrigin = activeProfile?.convexSiteUrl ?? "";
+  const activeProfileFetchedAt = activeProfile?.identityFetchedAt;
+  // Refresh the active workspace's `rumik.json` in the background when missing or stale. Only
+  // identity fields re-run this effect: lastEmail or cachedWorkspaces changes must not cancel it.
   useEffect(() => {
-    if (activeProfile === null || preSession.screen !== "signin") return;
-    const origin = activeProfile.convexSiteUrl;
-    if (origin === "") return;
+    if (activeProfileId === null || activeProfileOrigin === "" || preSession.screen !== "signin") {
+      return;
+    }
+    const origin = activeProfileOrigin;
+    const fetchedAtBefore = activeProfileFetchedAt;
     const now = Date.now();
     const stale =
-      activeProfile.identityFetchedAt === undefined ||
-      now - activeProfile.identityFetchedAt > IDENTITY_CACHE_MAX_AGE_MS;
+      fetchedAtBefore === undefined || now - fetchedAtBefore > IDENTITY_CACHE_MAX_AGE_MS;
     if (!stale) return;
-    const refreshKey = `${activeProfile.id}:${activeProfile.identityFetchedAt ?? "never"}`;
+    const refreshKey = `${activeProfileId}:${fetchedAtBefore ?? "never"}`;
     if (identityRefreshing.current.has(refreshKey)) return;
     identityRefreshing.current.add(refreshKey);
     let cancelled = false;
     void fetchDeploymentIdentity(origin, { fetchImpl })
       .then((result) => {
-        identityRefreshing.current.delete(refreshKey);
         if (cancelled) return;
         const apply = (identity: DeploymentIdentity, fetchedAt: number): void => {
           const mode = resolveDisplayMode(identity, origin, [trustedCloudOrigin]);
-          if (registry.get(activeProfile.id) === null) return;
-          registry.update(activeProfile.id, {
+          if (registry.get(activeProfileId) === null) return;
+          registry.update(activeProfileId, {
             label: identity.name,
             mode,
             logoUrl: identity.logoUrl,
@@ -421,18 +426,28 @@ export function ServerSessionProvider({
         if (result.ok) {
           identityCache.write(origin, result.identity, result.fetchedAt);
           apply(result.identity, result.fetchedAt);
-        } else if (activeProfile.identityFetchedAt === undefined) {
+        } else if (fetchedAtBefore === undefined) {
           const cached = identityCache.read(origin);
           if (cached !== null) apply(cached.identity, cached.fetchedAt);
         }
       })
-      .catch(() => {
-        identityRefreshing.current.delete(refreshKey);
+      .catch((error) => {
+        console.warn(`[servers] could not refresh the identity of ${activeProfileId}`, error);
       });
     return () => {
       cancelled = true;
+      identityRefreshing.current.delete(refreshKey);
     };
-  }, [activeProfile, fetchImpl, identityCache, preSession.screen, registry, trustedCloudOrigin]);
+  }, [
+    activeProfileFetchedAt,
+    activeProfileId,
+    activeProfileOrigin,
+    fetchImpl,
+    identityCache,
+    preSession.screen,
+    registry,
+    trustedCloudOrigin,
+  ]);
 
   // When the app opens the chooser, hydrate session status and count unsynced changes one profile
   // at a time: the Rust replica keeps only one profile open.
@@ -465,12 +480,15 @@ export function ServerSessionProvider({
   }, [countUnsynced, manager, preSession.screen, registry, snapshot.profiles]);
 
   const current = runtime !== null && runtime.profile.id === activeServerId ? runtime : null;
-  const currentView: ServerRuntime | null =
-    current === null
-      ? null
-      : activeProfile === null
-        ? current
-        : { ...current, profile: activeProfile };
+  const currentView = useMemo<ServerRuntime | null>(
+    () =>
+      current === null
+        ? null
+        : activeProfile === null
+          ? current
+          : { ...current, profile: activeProfile },
+    [activeProfile, current],
+  );
 
   const startGoogleFor = useCallback(
     async (profile: ServerProfile, targetRuntime: ServerRuntime): Promise<string> => {
@@ -543,9 +561,10 @@ export function ServerSessionProvider({
         registry.add(profile);
       }
       registry.setActive(profile.id);
+      identityCache.write(input.deploymentOrigin, input.identity, fetchedAt);
       return profile;
     },
-    [registry],
+    [identityCache, registry],
   );
 
   const invitePreview = useCallback(
@@ -563,6 +582,7 @@ export function ServerSessionProvider({
   const startInvite = useCallback(
     async (request: InviteRequest, returnTo: PreSessionReturn): Promise<void> => {
       const seq = ++requestSeq.current;
+      inviteReturnProfileRef.current = registry.getSnapshot().activeServerId;
       setPendingInvite(null);
       setGoogleHandoff(null);
       setGoogleFailure(null);
@@ -579,7 +599,6 @@ export function ServerSessionProvider({
         dispatch({ type: "inviteUnreachable" });
         return;
       }
-      identityCache.write(request.serverOrigin, result.identity, result.fetchedAt);
       const displayMode = resolveDisplayMode(result.identity, request.serverOrigin, [
         trustedCloudOrigin,
       ]);
@@ -597,7 +616,7 @@ export function ServerSessionProvider({
         dispatch({ type: "inviteUnreachable" });
       }
     },
-    [fetchImpl, identityCache, invitePreview, registry, trustedCloudOrigin],
+    [fetchImpl, invitePreview, registry, trustedCloudOrigin],
   );
 
   const findJoin = useCallback(
@@ -630,7 +649,7 @@ export function ServerSessionProvider({
           return;
         }
         if (seq !== requestSeq.current || preSessionRef.current.screen !== "join") return;
-        identityCache.write(link.server.origin, result.identity, result.fetchedAt);
+        inviteReturnProfileRef.current = registry.getSnapshot().activeServerId;
         const displayMode = resolveDisplayMode(result.identity, link.server.origin, [
           trustedCloudOrigin,
         ]);
@@ -661,7 +680,6 @@ export function ServerSessionProvider({
         dispatch({ type: "joinNotFound" });
         return;
       }
-      identityCache.write(origin, result.identity, result.fetchedAt);
       const displayMode = resolveDisplayMode(result.identity, origin, [trustedCloudOrigin]);
       dispatch({
         type: "joinFound",
@@ -673,11 +691,12 @@ export function ServerSessionProvider({
         },
       });
     },
-    [fetchImpl, identityCache, invitePreview, registry, trustedCloudOrigin],
+    [fetchImpl, invitePreview, registry, trustedCloudOrigin],
   );
 
   const continueJoin = useCallback((): void => {
     requestSeq.current += 1;
+    inviteReturnProfileRef.current = null;
     const currentState = preSessionRef.current;
     if (currentState.screen !== "join" || currentState.lookup.status !== "found") return;
     const found = currentState.lookup;
@@ -793,6 +812,7 @@ export function ServerSessionProvider({
         await targetRuntime.auth.sessionStore.flush();
         if (seq !== requestSeq.current) return;
         if (targetRuntime.auth.sessionStore.hasSession()) {
+          inviteReturnProfileRef.current = null;
           setGoogleHandoff(null);
           dispatch({ type: "showSignin", hasWorkspace: true });
         } else {
@@ -865,6 +885,7 @@ export function ServerSessionProvider({
         kind: "invited",
         displayMode,
       });
+      inviteReturnProfileRef.current = null;
       setPendingInvite({ profileId: profile.id, token: request.inviteToken });
       setSessions((previous) => ({
         ...previous,
@@ -903,6 +924,7 @@ export function ServerSessionProvider({
         kind: existing.kind,
         displayMode,
       });
+      inviteReturnProfileRef.current = null;
       setPendingInvite({ profileId: profile.id, token: request.inviteToken });
       dispatch({ type: "showSignin", hasWorkspace: true });
     } catch (error) {
@@ -1036,6 +1058,7 @@ export function ServerSessionProvider({
         },
       });
       if (outcome.ok) {
+        inviteReturnProfileRef.current = null;
         setGoogleFailure(null);
         setGoogleHandoff(null);
         setSignInSignal((value) => value + 1);
@@ -1119,6 +1142,20 @@ export function ServerSessionProvider({
     }
   }, [registry, saveAndActivate, trustedCloudOrigin]);
 
+  const goToCloud = useCallback(() => {
+    inviteReturnProfileRef.current = null;
+    setPendingInvite(null);
+    setGoogleHandoff(null);
+    if (ensureCloudProfile() === null) {
+      dispatch({
+        type: "showJoin",
+        returnTo: { screen: "signin", hasWorkspace: false },
+      });
+      return;
+    }
+    dispatch({ type: "showSignin", hasWorkspace: false });
+  }, [ensureCloudProfile]);
+
   const api = useMemo<ServersApi>(
     () => ({
       profiles: snapshot.profiles,
@@ -1129,12 +1166,14 @@ export function ServerSessionProvider({
       unsyncedCounts,
       openChooser: () => {
         requestSeq.current += 1;
+        inviteReturnProfileRef.current = null;
         setPendingInvite(null);
         setGoogleHandoff(null);
         dispatch({ type: "showChoose" });
       },
       openJoin: () => {
         requestSeq.current += 1;
+        inviteReturnProfileRef.current = null;
         setPendingInvite(null);
         setGoogleHandoff(null);
         dispatch({
@@ -1144,6 +1183,17 @@ export function ServerSessionProvider({
       },
       backToPrevious: () => {
         requestSeq.current += 1;
+        if (preSessionRef.current.screen === "invite") {
+          const returnProfileId = inviteReturnProfileRef.current;
+          inviteReturnProfileRef.current = null;
+          if (
+            returnProfileId !== null &&
+            returnProfileId !== registry.getSnapshot().activeServerId &&
+            registry.get(returnProfileId) !== null
+          ) {
+            registry.setActive(returnProfileId);
+          }
+        }
         setPendingInvite(null);
         setGoogleHandoff(null);
         dispatch({ type: "back" });
@@ -1154,6 +1204,7 @@ export function ServerSessionProvider({
         const profile = registry.get(id);
         if (profile === null) return;
         requestSeq.current += 1;
+        inviteReturnProfileRef.current = null;
         setPendingInvite(null);
         setGoogleHandoff(null);
         registry.setActive(id);
@@ -1217,30 +1268,8 @@ export function ServerSessionProvider({
           })),
         });
       },
-      createCloudWorkspace: () => {
-        setPendingInvite(null);
-        setGoogleHandoff(null);
-        if (ensureCloudProfile() === null) {
-          dispatch({
-            type: "showJoin",
-            returnTo: { screen: "signin", hasWorkspace: false },
-          });
-          return;
-        }
-        dispatch({ type: "showSignin", hasWorkspace: false });
-      },
-      goToRumik: () => {
-        setPendingInvite(null);
-        setGoogleHandoff(null);
-        if (ensureCloudProfile() === null) {
-          dispatch({
-            type: "showJoin",
-            returnTo: { screen: "signin", hasWorkspace: false },
-          });
-          return;
-        }
-        dispatch({ type: "showSignin", hasWorkspace: false });
-      },
+      createCloudWorkspace: goToCloud,
+      goToRumik: goToCloud,
       inviteCreateAccount,
       inviteGoogleSignIn,
       inviteSignIn,
@@ -1274,8 +1303,8 @@ export function ServerSessionProvider({
       activeServerId,
       continueJoin,
       currentView,
-      ensureCloudProfile,
       findJoin,
+      goToCloud,
       googleFailure,
       googleHandoff,
       handleDeepLink,

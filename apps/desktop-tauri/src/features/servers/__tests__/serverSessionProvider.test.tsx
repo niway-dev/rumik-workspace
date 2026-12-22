@@ -162,6 +162,7 @@ function Probe({ runtime }: { runtime: ServerRuntime }) {
       <p data-testid="google-handoff">{servers?.googleHandoff?.profileId ?? "none"}</p>
       <p data-testid="invite">{servers?.pendingInvite?.profileId ?? "none"}</p>
       <p data-testid="session">{runtime.auth.sessionStore.hasSession() ? "yes" : "no"}</p>
+      <p data-testid="unsynced">{JSON.stringify(servers?.unsyncedCounts ?? {})}</p>
       <p data-testid="profiles">
         {servers?.profiles
           .map((profile) => `${profile.id}:${profile.label}:${profile.mode}`)
@@ -457,20 +458,16 @@ describe("pre-session launch and chooser", () => {
   });
 
   it("removing the last workspace leaves Join with no Back affordance or splash", async () => {
-    const { registry } = setup({ profiles: [cloud] });
+    const { readUnsyncedCount, registry } = setup({ profiles: [cloud] });
     await screen.findByTestId("active");
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "open chooser" }));
     await screen.findByRole("heading", { name: "Choose a workspace" });
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: /^Rumik Cloud/ })).toBeInTheDocument(),
-    );
+    await waitFor(() => expect(readUnsyncedCount).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByTestId("unsynced")).toHaveTextContent('{"default":0}'));
     await user.click(screen.getByRole("button", { name: "More for Rumik Cloud" }));
     await user.click(await screen.findByRole("menuitem", { name: "Sign out and remove" }));
-    const confirm = document.querySelector("[data-confirm-remove]") as HTMLElement | null;
-    if (confirm !== null) {
-      await user.click(within(confirm).getByRole("button", { name: "Sign out and remove" }));
-    }
+    expect(document.querySelector("[data-confirm-remove]")).toBeNull();
     expect(await screen.findByRole("heading", { name: "Join a workspace" })).toBeInTheDocument();
     expect(registry.getSnapshot().profiles).toHaveLength(0);
     expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
@@ -894,6 +891,43 @@ describe("Invite from a rumik://join deep link", () => {
     expect(registry.getSnapshot().profiles).toHaveLength(2);
   });
 
+  it("returns to the workspace that was active before a failed invite sign-up", async () => {
+    const persistence = createMemoryAuthSessionPersistence();
+    await seedSession(persistence, "default", "tok-cloud");
+    const storage = memoryStorage();
+    storage.setItem(
+      "rumik.servers.v1",
+      JSON.stringify({ profiles: [cloud], activeServerId: "default" }),
+    );
+    const { links, signUpEmail, registry } = setup({
+      profiles: [cloud],
+      storage,
+      persistence,
+      identities: {
+        [CLOUD_ORIGIN]: identity("Rumik Cloud", { mode: "cloud", signup: "invite-only" }),
+        "https://happy-otter-123.convex.site": identity("Happy Otter"),
+      },
+    });
+    signUpEmail.mockResolvedValueOnce({
+      data: null,
+      error: { code: "USER_ALREADY_EXISTS" },
+    });
+    await screen.findByTestId("active");
+    await links.emit(`rumik://join#happy-otter-123/${TOKEN}`);
+    await screen.findByRole("heading", { name: "Join Rumik Core on Rumik" });
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("Name"), "Ada Lovelace");
+    await user.type(screen.getByLabelText("Email"), "ada@example.com");
+    await user.type(screen.getByLabelText("Password"), "correct horse");
+    await user.click(screen.getByRole("button", { name: "Create account and join" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("already exists");
+    expect(registry.getSnapshot().activeServerId).toBe("happy-otter");
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    expect(await screen.findByTestId("screen")).toHaveTextContent("signin");
+    expect(registry.getSnapshot().activeServerId).toBe("default");
+    expect(registry.get("happy-otter")).not.toBeNull();
+  });
+
   it("clears a staged invite after a failed sign-up and after leaving the invite screen", async () => {
     const { links, signUpEmail } = setup({ profiles: [cloud] });
     signUpEmail.mockResolvedValueOnce({
@@ -921,6 +955,40 @@ describe("Invite from a rumik://join deep link", () => {
 });
 
 describe("identity refresh and legacy profiles", () => {
+  it("still applies a background identity refresh when the profile changes while it is in flight", async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const stale = createServerProfile({
+      id: "default",
+      label: "old",
+      kind: "trial",
+      mode: "cloud",
+      convexUrl: "https://placeholder.convex.cloud",
+      convexSiteUrl: CLOUD_ORIGIN,
+    });
+    const { registry, fetchCalls } = setup({
+      profiles: [stale],
+      delayIdentity: async () => {
+        await gate;
+      },
+      identities: { [CLOUD_ORIGIN]: identity("Rumik Cloud", { mode: "cloud" }) },
+    });
+    await screen.findByTestId("active");
+    await waitFor(() =>
+      expect(fetchCalls.some((call) => call.url.endsWith("/.well-known/rumik.json"))).toBe(true),
+    );
+    act(() => registry.update("default", { lastEmail: "ada@example.com" }));
+    release();
+    await waitFor(() =>
+      expect(registry.get("default")).toMatchObject({
+        label: "Rumik Cloud",
+        identityFetchedAt: expect.any(Number),
+      }),
+    );
+  });
+
   it("updates the stored profile from rumik.json and shows the trusted Cloud tag only for the Cloud origin", async () => {
     const stale = createServerProfile({
       id: "default",
@@ -1110,6 +1178,7 @@ describe("browser sign-in callback", () => {
     );
     expect(ctx.persistence.entries.size).toBe(0);
     expect(screen.getByTestId("signal")).toHaveTextContent("0");
+    expect(screen.getByTestId("google-handoff")).toHaveTextContent("none");
   });
 
   it("passes the same callback URL as errorCallbackURL and ignores a failure it did not start", async () => {

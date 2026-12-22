@@ -65,8 +65,8 @@ function AppBody({
   const servers = useServers();
   useChromeShortcuts();
   const preSessionScreen = servers?.preSession.screen ?? "signin";
-  const showsPreSession =
-    preSessionScreen === "choose" || preSessionScreen === "join" || preSessionScreen === "invite";
+  const showsChooser = preSessionScreen === "choose";
+  const showsPreSessionOverlay = preSessionScreen === "join" || preSessionScreen === "invite";
   return (
     <main className={settingsOpen ? styles.main : styles.mainFull}>
       {/*
@@ -76,30 +76,52 @@ function AppBody({
         mounts a screen.
       */}
       <div hidden={settingsOpen} className={styles.issues}>
-        {showsPreSession ? (
+        {showsChooser ? (
           <div className={styles.preSession}>
             <PreSessionScreens />
           </div>
         ) : (
-          <AccountGate
-            serverProfile={serverProfile}
-            serverProfileId={serverProfile.id}
-            deploymentUrl={serverProfile.convexUrl}
-            siteUrl={serverProfile.convexSiteUrl}
-            authClient={authClient}
-            convexClient={convexClient}
-            sessionStore={sessionStore}
-            onClearSession={onClearSession}
-            webUrl={serverProfile.webUrl ?? ""}
-            workspaceName={serverProfile.label}
-            workspaceHost={serverHost(serverProfile)}
-            onGoogleSignIn={servers?.startGoogleSignIn}
-            externalSignInSignal={servers?.signInSignal}
-          >
-            <DesktopTabsProvider>
-              <DesktopShell />
-            </DesktopTabsProvider>
-          </AccountGate>
+          <>
+            <div
+              className={styles.shellLayer}
+              inert={showsPreSessionOverlay ? true : undefined}
+              aria-hidden={showsPreSessionOverlay ? "true" : undefined}
+              data-shell-layer=""
+            >
+              <AccountGate
+                serverProfile={serverProfile}
+                serverProfileId={serverProfile.id}
+                deploymentUrl={serverProfile.convexUrl}
+                siteUrl={serverProfile.convexSiteUrl}
+                authClient={authClient}
+                convexClient={convexClient}
+                sessionStore={sessionStore}
+                onClearSession={onClearSession}
+                webUrl={serverProfile.webUrl ?? ""}
+                workspaceName={serverProfile.label}
+                workspaceHost={serverHost(serverProfile)}
+                onGoogleSignIn={servers?.startGoogleSignIn}
+                externalSignInSignal={servers?.signInSignal}
+              >
+                <DesktopTabsProvider>
+                  <DesktopShell />
+                </DesktopTabsProvider>
+              </AccountGate>
+            </div>
+            {showsPreSessionOverlay ? (
+              <div
+                className={styles.preSessionOverlay}
+                role="dialog"
+                aria-modal="true"
+                aria-label={
+                  preSessionScreen === "invite" ? "Workspace invitation" : "Join a workspace"
+                }
+                data-pre-session-overlay=""
+              >
+                <PreSessionScreens />
+              </div>
+            ) : null}
+          </>
         )}
       </div>
       {servers?.pendingInvite ? <InviteAcceptor /> : null}

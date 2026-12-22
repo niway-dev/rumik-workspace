@@ -5,6 +5,7 @@ import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 const styles = stylex.create({
   stack: { display: "flex", flexDirection: "column", gap: "8px" },
   hint: { color: v5.ink2, fontSize: "12.5px", lineHeight: 1.5, margin: 0 },
+  fail: { color: v5.danger, fontSize: "12.5px", lineHeight: 1.5, margin: 0 },
   muted: { color: v5.ink3, fontSize: "12px", lineHeight: 1.5, margin: 0 },
   row: { alignItems: "stretch", display: "flex", gap: "8px" },
   code: {
@@ -81,6 +82,17 @@ export function GoogleHandoffNotice({
   onFinishFromLink: (raw: string) => Promise<void> | void;
 }) {
   const [returnLink, setReturnLink] = useState("");
+  const [copyFailed, setCopyFailed] = useState(false);
+
+  const copyLink = async (url: string): Promise<void> => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopyFailed(false);
+    } catch (error) {
+      console.warn("[account] could not copy the sign-in link", error);
+      setCopyFailed(true);
+    }
+  };
 
   const submit = async (event: FormEvent): Promise<void> => {
     event.preventDefault();
@@ -109,11 +121,16 @@ export function GoogleHandoffNotice({
               type="button"
               aria-label="Copy sign-in link"
               {...stylex.props(styles.button)}
-              onClick={() => void navigator.clipboard.writeText(authUrl)}
+              onClick={() => void copyLink(authUrl)}
             >
-              Copy
+              {copyFailed ? "Copy failed" : "Copy"}
             </button>
           </div>
+          {copyFailed ? (
+            <p role="alert" {...stylex.props(styles.fail)}>
+              Could not copy the link. Select it and copy it manually.
+            </p>
+          ) : null}
         </>
       )}
       <form

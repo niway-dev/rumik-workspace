@@ -19,6 +19,20 @@
 
 .issues {
   height: 100%;
+  position: relative;
+}
+
+.shellLayer {
+  height: 100%;
+}
+
+/* Join and Invite cover the shell without unmounting it: Back returns to the same editor. */
+.preSessionOverlay {
+  background-color: var(--background);
+  inset: 0;
+  overflow-y: auto;
+  position: absolute;
+  z-index: 20;
 }
 
 .content {

@@ -144,6 +144,17 @@ describe("WorkspaceInviteCard", () => {
     expect(screen.queryByRole("button", { name: "Sign out and switch account" })).toBeNull();
   });
 
+  it("offers Back in the ready states when a callback is given", async () => {
+    const user = userEvent.setup();
+    const first = renderCard();
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    expect(first.props.onBack).toHaveBeenCalledTimes(1);
+    first.unmount();
+    const signedIn = renderCard({ signedInEmail: "ada@example.com" });
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    expect(signedIn.props.onBack).toHaveBeenCalledTimes(1);
+  });
+
   it("renders the signed-in accept state with the wrong-account error slot", async () => {
     const user = userEvent.setup();
     const { props } = renderCard({

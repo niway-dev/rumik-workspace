@@ -97,13 +97,6 @@ export type InlineSignUpClient = {
   };
 };
 
-export type InlineResetClient = {
-  requestPasswordReset?: (input: { email: string; redirectTo?: string }) => Promise<{
-    data: unknown;
-    error: { code?: string; status?: number; message?: string } | null;
-  }>;
-};
-
 /** Desktop-only email sign-up for a self-hosted workspace with no web app to open. */
 export function InlineSignUpScreen({
   authClient,
@@ -225,93 +218,6 @@ export function InlineSignUpScreen({
             )}
             <button type="submit" disabled={busy} {...stylex.props(styles.primary)}>
               Create account
-            </button>
-            <button type="button" {...stylex.props(styles.quiet)} onClick={() => onBack()}>
-              Back to sign in
-            </button>
-          </form>
-        )}
-      </section>
-    </AuthScreenFrame>
-  );
-}
-
-/** Desktop-only password reset request for a self-hosted workspace with no web app to open. */
-export function InlineForgotPasswordScreen({
-  authClient,
-  onBack,
-}: {
-  authClient: InlineResetClient;
-  onBack: () => void;
-}) {
-  const [email, setEmail] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [sent, setSent] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const headingId = useId();
-  const emailId = useId();
-
-  const submit = async (event: FormEvent): Promise<void> => {
-    event.preventDefault();
-    if (!authClient.requestPasswordReset) {
-      setError("This workspace does not support resetting a password here.");
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    try {
-      const result = await authClient.requestPasswordReset({ email });
-      if (result.error) setError(signInErrorMessage(result.error));
-      else setSent(true);
-    } catch (cause) {
-      setError(signInErrorMessage({ message: cause instanceof Error ? cause.message : undefined }));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <AuthScreenFrame>
-      <section {...stylex.props(styles.card)} aria-labelledby={headingId}>
-        <div {...stylex.props(styles.header)}>
-          <h2 id={headingId} {...stylex.props(styles.heading)}>
-            Reset your password
-          </h2>
-          {sent ? (
-            <p {...stylex.props(styles.note)}>Check your email for a reset link.</p>
-          ) : (
-            <p {...stylex.props(styles.note)}>We will email you a link to reset it.</p>
-          )}
-        </div>
-        {sent ? (
-          <button type="button" {...stylex.props(styles.quiet)} onClick={() => onBack()}>
-            Back to sign in
-          </button>
-        ) : (
-          <form {...stylex.props(styles.form)} onSubmit={(event) => void submit(event)}>
-            <div {...stylex.props(styles.field)}>
-              <label htmlFor={emailId} {...stylex.props(styles.label)}>
-                Email
-              </label>
-              <input
-                id={emailId}
-                type="email"
-                autoComplete="email"
-                placeholder="you@company.com"
-                required
-                disabled={busy}
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-                {...stylex.props(styles.input)}
-              />
-            </div>
-            {error === null ? null : (
-              <p role="alert" {...stylex.props(styles.error)}>
-                {error}
-              </p>
-            )}
-            <button type="submit" disabled={busy} {...stylex.props(styles.primary)}>
-              Send reset link
             </button>
             <button type="button" {...stylex.props(styles.quiet)} onClick={() => onBack()}>
               Back to sign in

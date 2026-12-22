@@ -9,12 +9,8 @@ import { signInErrorMessage } from "@/lib/oauth-errors";
 import { openExternalUrl } from "@/lib/open-external-url";
 import { useServers } from "@/features/servers/servers-context";
 import { GoogleHandoffNotice } from "./google-handoff";
-import {
-  InlineForgotPasswordScreen,
-  InlineSignUpScreen,
-  type InlineResetClient,
-  type InlineSignUpClient,
-} from "./inline-auth-screens";
+import { InlineSignUpScreen, type InlineSignUpClient } from "./inline-auth-screens";
+import styles from "./account.module.css";
 
 export type SignInClient = {
   signIn: {
@@ -24,10 +20,9 @@ export type SignInClient = {
     }>;
   };
   signUp?: InlineSignUpClient["signUp"];
-  requestPasswordReset?: InlineResetClient["requestPasswordReset"];
 };
 
-type Mode = "signin" | "signup" | "forgot";
+type Mode = "signin" | "signup";
 
 /**
  * The desktop sign-in screen: the shared `WorkspaceSignInCard` with the desktop-only browser
@@ -74,6 +69,7 @@ export function SignInScreen({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [mode, setMode] = useState<Mode>("signin");
+  const [resetNotice, setResetNotice] = useState<string | null>(null);
   const servers = useServers();
   const activeId = servers?.activeServerId ?? null;
   const googleFailure =
@@ -89,6 +85,7 @@ export function SignInScreen({
     if (!onGoogleSignIn) return;
     setBusy(true);
     setError(null);
+    setResetNotice(null);
     servers?.clearGoogleFailure();
     try {
       onBeforeSignIn?.();
@@ -103,6 +100,7 @@ export function SignInScreen({
   const submit = async ({ email, password }: SignInCredentials): Promise<void> => {
     setBusy(true);
     setError(null);
+    setResetNotice(null);
     servers?.clearGoogleFailure();
     try {
       onBeforeSignIn?.();
@@ -130,8 +128,7 @@ export function SignInScreen({
       openExternalUrl(`${webUrl}/auth/forgot-password`);
       return;
     }
-    setError(null);
-    setMode("forgot");
+    setResetNotice("This workspace can't reset passwords by email. Ask its admin for help.");
   };
 
   if (mode === "signup") {
@@ -142,9 +139,6 @@ export function SignInScreen({
         onBack={() => setMode("signin")}
       />
     );
-  }
-  if (mode === "forgot") {
-    return <InlineForgotPasswordScreen authClient={authClient} onBack={() => setMode("signin")} />;
   }
 
   const failureText =
@@ -158,7 +152,16 @@ export function SignInScreen({
       displayMode={displayMode}
       host={host}
       hasWorkspace={hasWorkspace}
-      notice={notice}
+      notice={
+        <>
+          {notice}
+          {resetNotice === null ? null : (
+            <p role="status" className={styles.inlineNotice}>
+              {resetNotice}
+            </p>
+          )}
+        </>
+      }
       googleHandoff={
         handoff === null ? null : (
           <GoogleHandoffNotice
