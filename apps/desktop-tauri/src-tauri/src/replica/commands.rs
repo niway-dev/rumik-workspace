@@ -236,12 +236,8 @@ pub async fn replica_list_rows(
 ) -> CommandResult<Vec<LocalRowDto>> {
     let scope_key = filter.and_then(|f| f.scope_key);
     let replicas = replicas.inner().clone();
-    blocking(move || {
-        replicas.with(&profile_key, |s| {
-            s.list_rows(&table, scope_key.as_deref())
-        })
-    })
-    .await
+    blocking(move || replicas.with(&profile_key, |s| s.list_rows(&table, scope_key.as_deref())))
+        .await
 }
 
 #[tauri::command]
@@ -297,10 +293,7 @@ pub async fn replica_enqueue(
     optimistic: Option<LocalRowDto>,
 ) -> CommandResult<()> {
     let replicas = replicas.inner().clone();
-    blocking(move || {
-        replicas.with(&profile_key, |s| s.enqueue(&item, optimistic.as_ref()))
-    })
-    .await
+    blocking(move || replicas.with(&profile_key, |s| s.enqueue(&item, optimistic.as_ref()))).await
 }
 
 #[tauri::command]

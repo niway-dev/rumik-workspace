@@ -2178,9 +2178,7 @@ fn migrate_waits_for_the_lock_and_skips_a_step_another_connection_already_ran() 
     writer
         .busy_timeout(std::time::Duration::from_secs(5))
         .unwrap();
-    writer
-        .pragma_update(None, "journal_mode", "WAL")
-        .unwrap();
+    writer.pragma_update(None, "journal_mode", "WAL").unwrap();
     writer.execute("BEGIN IMMEDIATE", []).unwrap();
 
     let reader_path = path.clone();

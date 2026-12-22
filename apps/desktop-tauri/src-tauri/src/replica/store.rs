@@ -177,7 +177,7 @@ impl ReplicaStore {
         f: impl FnOnce(&Transaction<'_>) -> Result<T>,
     ) -> Result<T> {
         self.conn.pragma_update(None, "synchronous", "FULL")?;
-        let mut guard = SyncFullGuard(&mut self.conn);
+        let guard = SyncFullGuard(&mut self.conn);
         let tx = guard
             .0
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
