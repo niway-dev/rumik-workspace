@@ -2,9 +2,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use rusqlite::{
-    params, types::Value, Connection, OptionalExtension, Transaction, TransactionBehavior,
-};
+use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
 
 use super::dto::*;
@@ -190,6 +188,9 @@ impl ReplicaStore {
     /// Opens or creates the file and brings it up to date. Needs no Tauri runtime.
     pub fn open(path: &Path) -> Result<Self> {
         let mut conn = Connection::open(path)?;
+        // The hot upsert, search and read statements exceed rusqlite's default 16-entry cache,
+        // so keep them prepared across rows and batches.
+        conn.set_prepared_statement_cache_capacity(64);
         // Another connection (a second window, a backup tool) may hold the write lock: wait for
         // it up to this long instead of failing with SQLITE_BUSY. This pins rusqlite's own 5 s
         // default explicitly, so the wait does not depend on the crate's default. Set first, so
@@ -387,36 +388,37 @@ impl ReplicaStore {
             delete_row(&tx, key)?;
         }
         for (scope_key, seq) in cursors {
-            tx.execute(
+            tx.prepare_cached(
                 "INSERT INTO sync_cursors (scope_key, last_seq) VALUES (?1, ?2)
                  ON CONFLICT(scope_key) DO UPDATE SET last_seq = excluded.last_seq",
-                params![scope_key, seq],
-            )?;
+            )?
+            .execute(params![scope_key, seq])?;
         }
         for root_id in &batch.child_head_deletes {
-            tx.execute("DELETE FROM child_heads WHERE root_id = ?1", [root_id])?;
+            tx.prepare_cached("DELETE FROM child_heads WHERE root_id = ?1")?
+                .execute([root_id])?;
         }
         for (head, head_rev) in heads {
-            tx.execute(
+            tx.prepare_cached(
                 "INSERT INTO child_heads (root_id, child, head_rev, scope_key)
                  VALUES (?1, ?2, ?3, ?4)
                  ON CONFLICT(root_id, child) DO UPDATE SET
                    head_rev = excluded.head_rev, scope_key = excluded.scope_key",
-                params![head.root_id, head.child, head_rev, head.scope_key],
-            )?;
+            )?
+            .execute(params![head.root_id, head.child, head_rev, head.scope_key])?;
         }
         for entry in &batch.hydrate {
-            tx.execute(
+            tx.prepare_cached(
                 "INSERT OR REPLACE INTO pending_hydration (root_kind, root_id, scope_key)
                  VALUES (?1, ?2, ?3)",
-                params![entry.root_kind, entry.root_id, entry.scope_key],
-            )?;
+            )?
+            .execute(params![entry.root_kind, entry.root_id, entry.scope_key])?;
         }
         for entry in &batch.hydrated {
-            tx.execute(
+            tx.prepare_cached(
                 "DELETE FROM pending_hydration WHERE root_kind = ?1 AND root_id = ?2",
-                params![entry.root_kind, entry.root_id],
-            )?;
+            )?
+            .execute(params![entry.root_kind, entry.root_id])?;
         }
         tx.commit()?;
         if !batch.upserts.is_empty() || !batch.deletes.is_empty() {
@@ -491,16 +493,15 @@ impl ReplicaStore {
     pub fn get_row(&self, table: &str, id: &str) -> Result<Option<LocalRowDto>> {
         Ok(self
             .conn
-            .query_row(
+            .prepare_cached(
                 "SELECT tbl, id, scope_key, rev, data FROM rows WHERE tbl = ?1 AND id = ?2",
-                params![table, id],
-                row_dto,
-            )
+            )?
+            .query_row(params![table, id], row_dto)
             .optional()?)
     }
 
     pub fn list_rows(&self, table: &str, scope_key: Option<&str>) -> Result<Vec<LocalRowDto>> {
-        let mut stmt = self.conn.prepare(
+        let mut stmt = self.conn.prepare_cached(
             "SELECT tbl, id, scope_key, rev, data FROM rows
              WHERE tbl = ?1 AND (?2 IS NULL OR scope_key = ?2) ORDER BY rowid",
         )?;
@@ -512,7 +513,7 @@ impl ReplicaStore {
     /// and no stored body, ordered like the searches: `updatedAt` descending (a missing or
     /// non-numeric one counts as 0), then `id` ascending. What the body prefetch fetches next.
     pub fn list_bodies_to_prefetch(&self, limit: u32) -> Result<Vec<String>> {
-        let mut stmt = self.conn.prepare(
+        let mut stmt = self.conn.prepare_cached(
             "SELECT r.id FROM rows r
              JOIN child_heads h ON h.root_id = r.id AND h.child = 'body'
              WHERE r.tbl = 'issues'
@@ -586,18 +587,18 @@ impl ReplicaStore {
         let created_at = to_int(item.created_at, "createdAt")?;
         let attempts = to_int(item.attempts, "attempts")?;
         self.with_durable_tx(|tx| {
-            tx.execute(
+            tx.prepare_cached(
                 "INSERT INTO outbox (operation_id, fn, args, scope_key, created_at, attempts)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                params![
-                    item.operation_id,
-                    item.fn_name,
-                    item.args_json,
-                    item.scope_key,
-                    created_at,
-                    attempts
-                ],
-            )?;
+            )?
+            .execute(params![
+                item.operation_id,
+                item.fn_name,
+                item.args_json,
+                item.scope_key,
+                created_at,
+                attempts
+            ])?;
             if let Some(row) = optimistic {
                 upsert_row(tx, row)?;
             }
@@ -610,7 +611,7 @@ impl ReplicaStore {
     }
 
     pub fn list_outbox(&self) -> Result<Vec<OutboxItemDto>> {
-        let mut stmt = self.conn.prepare(
+        let mut stmt = self.conn.prepare_cached(
             "SELECT operation_id, fn, args, scope_key, created_at, attempts
              FROM outbox ORDER BY created_at, rowid",
         )?;
@@ -629,7 +630,8 @@ impl ReplicaStore {
 
     pub fn remove_outbox(&mut self, operation_id: &str) -> Result<()> {
         self.conn
-            .execute("DELETE FROM outbox WHERE operation_id = ?1", [operation_id])?;
+            .prepare_cached("DELETE FROM outbox WHERE operation_id = ?1")?
+            .execute([operation_id])?;
         Ok(())
     }
 
@@ -712,16 +714,17 @@ impl ReplicaStore {
 
     /// The lengths of `list_outbox` and `list_rejected`, counted in SQL.
     pub fn count_queues(&self) -> Result<QueueCountsDto> {
-        Ok(self.conn.query_row(
-            "SELECT (SELECT count(*) FROM outbox), (SELECT count(*) FROM rejected_outbox)",
-            [],
-            |r| {
+        Ok(self
+            .conn
+            .prepare_cached(
+                "SELECT (SELECT count(*) FROM outbox), (SELECT count(*) FROM rejected_outbox)",
+            )?
+            .query_row([], |r| {
                 Ok(QueueCountsDto {
                     outbox: r.get::<_, i64>(0)? as f64,
                     rejected: r.get::<_, i64>(1)? as f64,
                 })
-            },
-        )?)
+            })?)
     }
 
     pub fn dismiss_rejected(&mut self, operation_id: &str) -> Result<()> {
@@ -748,11 +751,8 @@ impl ReplicaStore {
     pub fn get_child_head(&self, root_id: &str, child: &str) -> Result<Option<i64>> {
         Ok(self
             .conn
-            .query_row(
-                "SELECT head_rev FROM child_heads WHERE root_id = ?1 AND child = ?2",
-                params![root_id, child],
-                |r| r.get(0),
-            )
+            .prepare_cached("SELECT head_rev FROM child_heads WHERE root_id = ?1 AND child = ?2")?
+            .query_row(params![root_id, child], |r| r.get(0))
             .optional()?)
     }
 
@@ -934,6 +934,28 @@ fn row_dto(r: &rusqlite::Row<'_>) -> rusqlite::Result<LocalRowDto> {
     })
 }
 
+/// The fields a row's JSON contributes to the search index. Values stay as `Value` so a
+/// non-string title or excerpt indexes as empty, matching the old `json_type(...) = 'text'`
+/// filter without failing the batch.
+#[derive(Default, serde::Deserialize)]
+struct SearchFields {
+    title: Option<serde_json::Value>,
+    excerpt: Option<serde_json::Value>,
+}
+
+/// A valid JSON value that is not an object (array, scalar, null) has no search fields.
+fn search_fields(data_json: &str) -> SearchFields {
+    serde_json::from_str(data_json).unwrap_or_default()
+}
+
+fn folded_field(value: Option<serde_json::Value>) -> String {
+    value
+        .as_ref()
+        .and_then(serde_json::Value::as_str)
+        .map(|text| fold_title(text).join(" "))
+        .unwrap_or_default()
+}
+
 /// Writes one `rows` row and keeps the search index in step. The `json_valid` CHECK on
 /// `rows.data` rejects bad JSON inside SQL, before anything else reads it.
 fn upsert_row(tx: &Transaction<'_>, row: &LocalRowDto) -> Result<()> {
@@ -943,59 +965,37 @@ fn upsert_row(tx: &Transaction<'_>, row: &LocalRowDto) -> Result<()> {
         ));
     }
     let rev = to_int(row.rev, "rev")?;
-    tx.execute(
+    tx.prepare_cached(
         "INSERT INTO rows (tbl, id, scope_key, rev, data) VALUES (?1, ?2, ?3, ?4, ?5)
          ON CONFLICT(tbl, id) DO UPDATE SET
            scope_key = excluded.scope_key, rev = excluded.rev, data = excluded.data",
-        params![row.table, row.id, row.scope_key, rev, row.data_json],
-    )?;
+    )?
+    .execute(params![
+        row.table,
+        row.id,
+        row.scope_key,
+        rev,
+        row.data_json
+    ])?;
     match row.table.as_str() {
         "issues" => {
-            // Read the title back through SQL so Rust never parses an issue's JSON.
-            let title: Value = tx.query_row(
-                "SELECT CASE WHEN json_type(data, '$.title') = 'text' THEN json_extract(data, '$.title') END
-                 FROM rows WHERE tbl = 'issues' AND id = ?1",
-                [&row.id],
-                |r| r.get(0),
-            )?;
-            let words = match title {
-                Value::Text(text) => fold_title(&text).join(" "),
-                _ => String::new(),
-            };
-            put_title_search(tx, "issue_search", &row.id, &row.scope_key, &words)?;
+            let title = folded_field(search_fields(&row.data_json).title);
+            put_title_search(tx, "issue_search", &row.id, &row.scope_key, &title)?;
         }
         "docs" => {
-            let title: Value = tx.query_row(
-                "SELECT CASE WHEN json_type(data, '$.title') = 'text' THEN json_extract(data, '$.title') END
-                 FROM rows WHERE tbl = 'docs' AND id = ?1",
-                [&row.id],
-                |r| r.get(0),
-            )?;
-            let words = match title {
-                Value::Text(text) => fold_title(&text).join(" "),
-                _ => String::new(),
-            };
-            put_title_search(tx, "doc_search", &row.id, &row.scope_key, &words)?;
+            let title = folded_field(search_fields(&row.data_json).title);
+            put_title_search(tx, "doc_search", &row.id, &row.scope_key, &title)?;
         }
         "notes" => {
-            // Read the two fields back through SQL so Rust never parses a note's JSON.
-            let (title, excerpt): (Value, Value) = tx.query_row(
-                "SELECT CASE WHEN json_type(data, '$.title') = 'text' THEN json_extract(data, '$.title') END,
-                        CASE WHEN json_type(data, '$.excerpt') = 'text' THEN json_extract(data, '$.excerpt') END
-                 FROM rows WHERE tbl = 'notes' AND id = ?1",
-                [&row.id],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )?;
-            let fold = |value: Value| match value {
-                Value::Text(text) => fold_title(&text).join(" "),
-                _ => String::new(),
-            };
+            let fields = search_fields(&row.data_json);
+            let title = folded_field(fields.title);
+            let excerpt = folded_field(fields.excerpt);
             put_note_search(
                 tx,
                 &row.id,
                 &row.scope_key,
-                Some(&fold(title)),
-                Some(&fold(excerpt)),
+                Some(&title),
+                Some(&excerpt),
                 None,
             )?;
         }
@@ -1027,10 +1027,8 @@ fn upsert_row(tx: &Transaction<'_>, row: &LocalRowDto) -> Result<()> {
 }
 
 fn delete_row(tx: &Transaction<'_>, key: &RowKeyDto) -> Result<()> {
-    tx.execute(
-        "DELETE FROM rows WHERE tbl = ?1 AND id = ?2",
-        params![key.table, key.id],
-    )?;
+    tx.prepare_cached("DELETE FROM rows WHERE tbl = ?1 AND id = ?2")?
+        .execute(params![key.table, key.id])?;
     match key.table.as_str() {
         "issues" => {
             drop_search(tx, &key.id)?;
@@ -1089,16 +1087,15 @@ fn put_title_search(
 
 fn drop_doc_search(tx: &Transaction<'_>, id: &str) -> Result<()> {
     let rowid: Option<i64> = tx
-        .query_row(
-            "SELECT rowid FROM doc_search_ids WHERE id = ?1",
-            [id],
-            |r| r.get(0),
-        )
+        .prepare_cached("SELECT rowid FROM doc_search_ids WHERE id = ?1")?
+        .query_row([id], |r| r.get(0))
         .optional()?;
     if let Some(rowid) = rowid {
-        tx.execute("DELETE FROM doc_search WHERE rowid = ?1", [rowid])?;
+        tx.prepare_cached("DELETE FROM doc_search WHERE rowid = ?1")?
+            .execute([rowid])?;
     }
-    tx.execute("DELETE FROM doc_search_ids WHERE id = ?1", [id])?;
+    tx.prepare_cached("DELETE FROM doc_search_ids WHERE id = ?1")?
+        .execute([id])?;
     Ok(())
 }
 
@@ -1114,73 +1111,65 @@ fn put_note_search(
     excerpt: Option<&str>,
     body: Option<&str>,
 ) -> Result<()> {
-    tx.execute(
-        "INSERT OR IGNORE INTO note_search_ids (id) VALUES (?1)",
-        [id],
-    )?;
-    let rowid: i64 = tx.query_row(
-        "SELECT rowid FROM note_search_ids WHERE id = ?1",
-        [id],
-        |r| r.get(0),
-    )?;
+    tx.prepare_cached("INSERT OR IGNORE INTO note_search_ids (id) VALUES (?1)")?
+        .execute([id])?;
+    let rowid: i64 = tx
+        .prepare_cached("SELECT rowid FROM note_search_ids WHERE id = ?1")?
+        .query_row([id], |r| r.get(0))?;
     let existing = tx
-        .query_row(
-            "SELECT title, excerpt, body FROM note_search WHERE rowid = ?1",
-            [rowid],
-            |r| {
-                Ok((
-                    r.get::<_, String>(0)?,
-                    r.get::<_, String>(1)?,
-                    r.get::<_, String>(2)?,
-                ))
-            },
-        )
+        .prepare_cached("SELECT title, excerpt, body FROM note_search WHERE rowid = ?1")?
+        .query_row([rowid], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        })
         .optional()?;
     let (old_title, old_excerpt, old_body) = match existing {
         Some((title, excerpt, body)) => {
-            tx.execute("DELETE FROM note_search WHERE rowid = ?1", [rowid])?;
+            tx.prepare_cached("DELETE FROM note_search WHERE rowid = ?1")?
+                .execute([rowid])?;
             (title, excerpt, body)
         }
         None => (String::new(), String::new(), String::new()),
     };
-    tx.execute(
+    tx.prepare_cached(
         "INSERT INTO note_search (rowid, id, scope_key, title, excerpt, body)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-        params![
-            rowid,
-            id,
-            scope_key,
-            title.unwrap_or(&old_title),
-            excerpt.unwrap_or(&old_excerpt),
-            body.unwrap_or(&old_body)
-        ],
-    )?;
+    )?
+    .execute(params![
+        rowid,
+        id,
+        scope_key,
+        title.unwrap_or(&old_title),
+        excerpt.unwrap_or(&old_excerpt),
+        body.unwrap_or(&old_body)
+    ])?;
     Ok(())
 }
 
 fn find_note_search(tx: &Transaction<'_>, id: &str) -> Result<Option<(i64, String, String)>> {
     Ok(tx
-        .query_row(
+        .prepare_cached(
             "SELECT s.rowid, s.title, s.scope_key
              FROM note_search_ids m JOIN note_search s ON s.rowid = m.rowid WHERE m.id = ?1",
-            [id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-        )
+        )?
+        .query_row([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
         .optional()?)
 }
 
 fn drop_note_search(tx: &Transaction<'_>, id: &str) -> Result<()> {
     let rowid: Option<i64> = tx
-        .query_row(
-            "SELECT rowid FROM note_search_ids WHERE id = ?1",
-            [id],
-            |r| r.get(0),
-        )
+        .prepare_cached("SELECT rowid FROM note_search_ids WHERE id = ?1")?
+        .query_row([id], |r| r.get(0))
         .optional()?;
     if let Some(rowid) = rowid {
-        tx.execute("DELETE FROM note_search WHERE rowid = ?1", [rowid])?;
+        tx.prepare_cached("DELETE FROM note_search WHERE rowid = ?1")?
+            .execute([rowid])?;
     }
-    tx.execute("DELETE FROM note_search_ids WHERE id = ?1", [id])?;
+    tx.prepare_cached("DELETE FROM note_search_ids WHERE id = ?1")?
+        .execute([id])?;
     Ok(())
 }
 
