@@ -371,6 +371,10 @@ describe("parseJoinInput", () => {
       kind: "invite",
       link: { format: "v2", server: { origin: server } },
     });
+    expect(parseJoinInput(`rumik.dev/join#https://rumik.acme.com/${TOKEN}`)).toMatchObject({
+      kind: "invite",
+      link: { format: "v2", server: { origin: "https://rumik.acme.com" } },
+    });
     expect(
       parseJoinInput(`rumik.dev/join?server=${encodeURIComponent(server)}&token=${TOKEN}`),
     ).toMatchObject({ kind: "invite", link: { format: "v1" } });

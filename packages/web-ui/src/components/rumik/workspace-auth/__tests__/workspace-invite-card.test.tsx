@@ -166,13 +166,27 @@ describe("WorkspaceInviteCard", () => {
     expect(screen.getByRole("button", { name: "Go to Rumik" })).toBeInTheDocument();
   });
 
-  it("shows provenance for the target only and strips a forwarded invite token", () => {
+  it("shows provenance for the target only and never leaks a token in any shape", () => {
     const token = "A".repeat(43);
-    const withToken = renderCard({ openedFromTarget: `happy-otter-123/${token}` });
-    const provenance = screen.getByText("Opened from rumik.dev/join#happy-otter-123");
-    expect(provenance).toBeInTheDocument();
-    expect(provenance.textContent).not.toContain(token);
-    withToken.unmount();
+    for (const raw of [
+      `happy-otter-123/${token}`,
+      `happy-otter-123/${token}/`,
+      `happy-otter-123/${token}?x=1`,
+      `happy-otter-123/${token}#y`,
+      `happy-otter-123/${token}\n`,
+      `happy-otter-123/${"B".repeat(44)}`,
+      `https://rumik.dev/join#happy-otter-123/${token}`,
+      `https://rumik.dev/join?server=https%3A%2F%2Fhappy-otter-123.convex.site&token=${token}`,
+      `https%3A%2F%2Fx.example%2F${token}`,
+    ]) {
+      const view = renderCard({ openedFromTarget: raw });
+      const text = view.container.textContent ?? "";
+      expect(text, raw).not.toContain(token);
+      view.unmount();
+    }
+    const canonical = renderCard({ openedFromTarget: `happy-otter-123/${token}` });
+    expect(screen.getByText("Opened from rumik.dev/join#happy-otter-123")).toBeInTheDocument();
+    canonical.unmount();
 
     const longSlug = `${"a".repeat(20)}-${"b".repeat(22)}`;
     expect(longSlug).toHaveLength(43);

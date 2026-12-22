@@ -190,9 +190,9 @@ export function parseJoinInput(raw: string): ParsedJoinInput {
   if (trimmed === "") {
     throw new ByocError("INVALID_ORIGIN", "Enter a workspace address.", { field: "serverOrigin" });
   }
-  const hasScheme = trimmed.includes("://");
-  const inviteCandidate =
-    !hasScheme && /^rumik\.dev\/join(?:[?#]|$)/.test(trimmed) ? `https://${trimmed}` : trimmed;
+  const schemeLessInvite = /^rumik\.dev\/join(?:[?#]|$)/.test(trimmed);
+  const hasScheme = !schemeLessInvite && trimmed.includes("://");
+  const inviteCandidate = schemeLessInvite ? `https://${trimmed}` : trimmed;
   let parsed: URL | null = null;
   try {
     parsed = new URL(inviteCandidate);

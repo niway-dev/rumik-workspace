@@ -75,15 +75,20 @@ export type WorkspaceInviteCardProps = {
   onGoToRumik?: () => void;
 };
 
-const TOKEN_SEGMENT = /\/[A-Za-z0-9_-]{43}$/;
-const TOKEN_ONLY = /^[A-Za-z0-9_-]{43}$/;
+const TOKEN_SHAPE = /^[A-Za-z0-9_-]{43}$/;
+const TARGET_STOP = /[/?#\s\u0000-\u001f\u007f]|%2f/i;
+const BARE_SCHEMES = new Set(["https:", "http:", "rumik:"]);
 
 function provenanceTarget(raw: string): string {
   const trimmed = raw.trim();
-  if (isDeploymentSlug(trimmed)) return trimmed;
-  const withoutToken = trimmed.replace(TOKEN_SEGMENT, "");
-  if (withoutToken !== trimmed) return withoutToken;
-  return TOKEN_ONLY.test(trimmed) ? "" : trimmed;
+  if (trimmed === "") return "";
+  const fragment = trimmed.includes("#") ? trimmed.slice(trimmed.lastIndexOf("#") + 1) : trimmed;
+  const stop = fragment.search(TARGET_STOP);
+  const candidate = stop === -1 ? fragment : fragment.slice(0, stop);
+  if (candidate === "" || candidate.includes("%")) return "";
+  if (BARE_SCHEMES.has(candidate)) return "";
+  if (!isDeploymentSlug(candidate) && TOKEN_SHAPE.test(candidate)) return "";
+  return candidate;
 }
 
 function rolePhrase(role: string): string {
