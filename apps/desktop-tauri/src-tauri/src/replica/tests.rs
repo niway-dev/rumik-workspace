@@ -2085,3 +2085,56 @@ fn bodies_to_prefetch_follow_the_stored_body_the_head_and_a_purge() {
     store.purge_scope("team:A", 1).unwrap();
     assert!(store.list_bodies_to_prefetch(20).unwrap().is_empty());
 }
+
+// ---- WAL correctness, locking and durability (Module 2, Layer 2a) ---------------------------
+
+#[test]
+fn a_note_and_its_body_in_one_batch_index_the_body_without_orphan_search_rows() {
+    for checked in [false, true] {
+        let mut store = open();
+        let batch = upserts(vec![
+            body("n1", "user:m1", doc("xylophone")),
+            note_row("n1", "user:m1", "Standup", "", 1.0),
+        ]);
+        if checked {
+            let token = store.get_rows(&[]).unwrap().token;
+            assert!(store.apply_batch_checked(&batch, &token).unwrap().committed);
+        } else {
+            store.apply_batch(&batch).unwrap();
+        }
+        assert_eq!(note_ids(&store, "xylophone"), ["n1"]);
+        assert_eq!(count(&store, "note_search"), 1);
+        assert_eq!(count(&store, "note_search_ids"), 1);
+        assert_eq!(count(&store, "issue_search"), 0);
+        assert_eq!(count(&store, "issue_search_ids"), 0);
+
+        store
+            .apply_batch(&LocalBatchDto {
+                deletes: vec![RowKeyDto {
+                    table: "notes".into(),
+                    id: "n1".into(),
+                }],
+                ..Default::default()
+            })
+            .unwrap();
+        assert!(note_ids(&store, "xylophone").is_empty());
+        assert_eq!(count(&store, "note_search"), 0);
+        assert_eq!(count(&store, "note_search_ids"), 0);
+    }
+}
+
+#[test]
+fn an_orphan_issue_search_id_does_not_fail_re_upserting_the_issue() {
+    let mut store = open();
+    store
+        .conn
+        .execute("INSERT INTO issue_search_ids (id) VALUES ('i1')", [])
+        .unwrap();
+    store
+        .apply_batch(&upserts(vec![issue("i1", "team:A", "Recovered", 1.0)]))
+        .unwrap();
+    assert_eq!(count(&store, "issue_search_ids"), 1);
+    assert_eq!(count(&store, "issue_search"), 1);
+    assert_eq!(fts_row(&store, "i1").unwrap().0, "recovered");
+    assert_eq!(search_ids(&store, "recovered"), ["i1"]);
+}

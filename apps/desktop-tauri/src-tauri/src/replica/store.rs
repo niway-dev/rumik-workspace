@@ -248,7 +248,12 @@ impl ReplicaStore {
             .collect::<Result<Vec<_>>>()?;
 
         let tx = self.conn.transaction()?;
-        for row in &batch.upserts {
+        // Non-bodies first, then bodies, so a cached body in one batch finds its note or issue
+        // row (the web store keeps the same order).
+        for row in batch.upserts.iter().filter(|row| row.table != "bodies") {
+            upsert_row(&tx, row)?;
+        }
+        for row in batch.upserts.iter().filter(|row| row.table == "bodies") {
             upsert_row(&tx, row)?;
         }
         for key in &batch.deletes {
@@ -1081,13 +1086,17 @@ fn merge_search(
             (rowid, title, body, scope)
         }
         None => {
-            tx.execute("INSERT INTO issue_search_ids (id) VALUES (?1)", [id])?;
-            (
-                tx.last_insert_rowid(),
-                String::new(),
-                String::new(),
-                scope_key.to_string(),
-            )
+            // A row left in the id table without its search row is reused, never re-inserted.
+            tx.execute(
+                "INSERT OR IGNORE INTO issue_search_ids (id) VALUES (?1)",
+                [id],
+            )?;
+            let rowid: i64 = tx.query_row(
+                "SELECT rowid FROM issue_search_ids WHERE id = ?1",
+                [id],
+                |r| r.get(0),
+            )?;
+            (rowid, String::new(), String::new(), scope_key.to_string())
         }
     };
     tx.execute(
