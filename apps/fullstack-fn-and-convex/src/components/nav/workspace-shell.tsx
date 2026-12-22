@@ -484,7 +484,7 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
     }
   };
 
-  const cloudOrigin = env.VITE_CONVEX_SITE_URL || window.location.origin;
+  const cloudOrigin = env.VITE_CONVEX_SITE_URL;
   const cloudMode = resolveDisplayMode({ mode: "cloud" }, cloudOrigin, [cloudOrigin]);
   const workspaceRows: { id: string; name: string; current: boolean }[] = (workspaces ?? []).map(
     (workspace) => ({

@@ -162,6 +162,10 @@ function Probe({ runtime }: { runtime: ServerRuntime }) {
       <p data-testid="google-handoff">{servers?.googleHandoff?.profileId ?? "none"}</p>
       <p data-testid="invite">{servers?.pendingInvite?.profileId ?? "none"}</p>
       <p data-testid="session">{runtime.auth.sessionStore.hasSession() ? "yes" : "no"}</p>
+      <p data-testid="session-status">{JSON.stringify(servers?.sessionStatus ?? {})}</p>
+      <button type="button" onClick={() => servers?.refreshSessionStatus("company1")}>
+        refresh company session
+      </button>
       <p data-testid="unsynced">{JSON.stringify(servers?.unsyncedCounts ?? {})}</p>
       <p data-testid="profiles">
         {servers?.profiles
@@ -365,6 +369,25 @@ beforeEach(() => {
 });
 
 describe("pre-session launch and chooser", () => {
+  it("refreshes a profile's session status after its keychain slot changes", async () => {
+    const persistence = createMemoryAuthSessionPersistence();
+    setup({ profiles: [personal, company], persistence });
+    await screen.findByTestId("active");
+    await userEvent.click(screen.getByRole("button", { name: "refresh company session" }));
+    await waitFor(() =>
+      expect(JSON.parse(screen.getByTestId("session-status").textContent ?? "{}")).toMatchObject({
+        company1: false,
+      }),
+    );
+    await seedSession(persistence, "company1", "tok-company");
+    await userEvent.click(screen.getByRole("button", { name: "refresh company session" }));
+    await waitFor(() =>
+      expect(JSON.parse(screen.getByTestId("session-status").textContent ?? "{}")).toMatchObject({
+        company1: true,
+      }),
+    );
+  });
+
   it("opens sign-in directly for a single stored Cloud workspace", async () => {
     const { registry, persistence } = setup({ profiles: [cloud] });
     expect(await screen.findByTestId("active")).toHaveTextContent("default");
@@ -863,6 +886,9 @@ describe("Invite from a rumik://join deep link", () => {
     await user.click(screen.getByRole("button", { name: "Create account and join" }));
     await waitFor(() => expect(screen.getByTestId("screen")).toHaveTextContent("signin"));
     expect(screen.getByTestId("invite")).toHaveTextContent("acme");
+    expect(JSON.parse(screen.getByTestId("session-status").textContent ?? "{}")).toMatchObject({
+      acme: true,
+    });
     expect(store.entries.get("acme")).toContain("new-session");
   });
 

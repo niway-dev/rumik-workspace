@@ -47,6 +47,7 @@ function serversApi(overrides: Partial<ServersApi> = {}): ServersApi {
     copyWorkspaceAddress: vi.fn(async () => {}),
     removeProfile: vi.fn(async () => {}),
     recordWorkspaces: vi.fn(),
+    refreshSessionStatus: vi.fn(),
     createCloudWorkspace: vi.fn(),
     goToRumik: vi.fn(),
     inviteCreateAccount: vi.fn(async () => {}),

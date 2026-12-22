@@ -138,6 +138,8 @@ export function AccountGate({
 }) {
   const web = webUrl.replace(/\/+$/, "");
   const servers = useServers();
+  const refreshSessionStatusRef = useRef(servers?.refreshSessionStatus);
+  refreshSessionStatusRef.current = servers?.refreshSessionStatus;
   const trustedCloudOrigin = servers?.trustedCloudOrigin ?? import.meta.env.VITE_CONVEX_SITE_URL;
   const resolvedProfile: ServerProfile =
     serverProfile ??
@@ -394,6 +396,7 @@ export function AccountGate({
       signOut: () => authClient.signOut(),
       clearSession: hasClearSession ? effectiveClearSession : undefined,
     });
+    refreshSessionStatusRef.current?.(serverProfileId);
     if (result.clearSessionError !== null) {
       setClearSessionError(
         `Signed out of this window, but failed to clear your saved session from the OS keychain (${formatErrorMessage(result.clearSessionError)}). Your previous session may still exist on this device and return on the next launch.`,
@@ -401,7 +404,7 @@ export function AccountGate({
     } else {
       setClearSessionError(null);
     }
-  }, [authClient, effectiveClearSession, hasClearSession]);
+  }, [authClient, effectiveClearSession, hasClearSession, serverProfileId]);
   const closeProfile = useCallback(async (): Promise<void> => {
     clearLastProfile(serverProfileId);
     clearLastWorkspace(serverProfileId);
@@ -517,6 +520,7 @@ export function AccountGate({
         onSignedIn={() => {
           setClearSessionError(null);
           setExpired(false);
+          refreshSessionStatusRef.current?.(serverProfileId);
         }}
       />
     );

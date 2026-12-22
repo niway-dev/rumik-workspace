@@ -278,6 +278,19 @@ export function ServerSessionProvider({
   preSessionRef.current = preSession;
   const [bootstrapped, setBootstrapped] = useState(false);
   const [sessions, setSessions] = useState<Record<string, boolean>>({});
+  const refreshSessionStatus = useCallback(
+    (profileId: string): void => {
+      void manager
+        .hasStoredSession(profileId)
+        .then((has) =>
+          setSessions((previous) =>
+            previous[profileId] === has ? previous : { ...previous, [profileId]: has },
+          ),
+        )
+        .catch(() => undefined);
+    },
+    [manager],
+  );
   const [unsyncedCounts, setUnsyncedCounts] = useState<Record<string, number>>({});
   const [pendingInvite, setPendingInvite] = useState<PendingInvite | null>(null);
   const [signInSignal, setSignInSignal] = useState(0);
@@ -816,6 +829,7 @@ export function ServerSessionProvider({
         await targetRuntime.auth.sessionStore.flush();
         if (seq !== requestSeq.current) return;
         if (targetRuntime.auth.sessionStore.hasSession()) {
+          setSessions((previous) => ({ ...previous, [profile.id]: true }));
           inviteReturnProfileRef.current = null;
           setGoogleHandoff(null);
           dispatch({ type: "showSignin", hasWorkspace: true });
@@ -1207,16 +1221,15 @@ export function ServerSessionProvider({
       selectProfile: (id) => {
         const profile = registry.get(id);
         if (profile === null) return;
+        const previousId = registry.getSnapshot().activeServerId;
         requestSeq.current += 1;
         inviteReturnProfileRef.current = null;
         setPendingInvite(null);
         setGoogleHandoff(null);
         registry.setActive(id);
         dispatch({ type: "showSignin", hasWorkspace: true });
-        void manager
-          .hasStoredSession(id)
-          .then((has) => setSessions((previous) => ({ ...previous, [id]: has })))
-          .catch(() => undefined);
+        if (previousId !== null && previousId !== id) refreshSessionStatus(previousId);
+        refreshSessionStatus(id);
       },
       copyWorkspaceAddress: async (id) => {
         const profile = registry.get(id);
@@ -1272,6 +1285,7 @@ export function ServerSessionProvider({
           })),
         });
       },
+      refreshSessionStatus,
       createCloudWorkspace: goToCloud,
       goToRumik: goToCloud,
       inviteCreateAccount,
@@ -1320,6 +1334,7 @@ export function ServerSessionProvider({
       manager,
       preSession,
       pendingInvite,
+      refreshSessionStatus,
       registry,
       sessions,
       signInSignal,
