@@ -61,6 +61,7 @@ describe("the desktop workspace switcher adapter", () => {
         ...testServersApi(),
         profiles: [cloudProfile, personalProfile],
         activeServerId: "default",
+        trustedCloudOrigin: "https://x.convex.site",
         sessionStatus: { default: true, personal: false },
         selectProfile,
         openJoin,

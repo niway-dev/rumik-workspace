@@ -509,15 +509,15 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
       workspaces: workspaceRows,
     },
   ];
+  const selectWorkspace = (_deploymentId: string, targetId: string | null) => {
+    const target = (workspaces ?? []).find((workspace) => workspace.workspaceId === targetId);
+    if (target === undefined) return;
+    void navigate({ to: "/w/$slug", params: { slug: target.slug } });
+  };
   const switcher = (
     <WorkspaceSwitcher
       groups={switcherGroups}
-      onSelect={(_deploymentId, targetId) => {
-        const target = (workspaces ?? []).find((workspace) => workspace.workspaceId === targetId);
-        if (target !== undefined) {
-          void navigate({ to: "/w/$slug", params: { slug: target.slug } });
-        }
-      }}
+      onSelect={selectWorkspace}
       onAdd={() => void navigate({ to: "/onboarding" })}
       onSettings={() => void navigate({ to: "/w/$slug/settings/general", params: { slug } })}
       onSignOut={() => void onSignOut()}
