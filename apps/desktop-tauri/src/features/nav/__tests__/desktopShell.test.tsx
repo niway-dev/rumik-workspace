@@ -490,6 +490,18 @@ describe("the desktop rail account control (AC2)", () => {
   });
 });
 
+describe("the title bar before the tabs load", () => {
+  it("shows the switcher with the strip's own brand, and no second mark", async () => {
+    const store = await seedStore({ scopes: [], cursors: [], rows: [] });
+    const shell = await renderShell({ chrome: true, landing: "home", store });
+
+    expect(await screen.findByTestId("workspace-switcher-trigger")).toBeInTheDocument();
+    expect(shell.tabs().state).toBeNull();
+    expect(screen.getByRole("heading", { level: 1, name: "Rumik" })).toBeInTheDocument();
+    expect(screen.queryByTestId("chrome-brand-mark")).toBeNull();
+  });
+});
+
 describe("the no-team Issues destination (AC3)", () => {
   const noTeamStore = async () =>
     await seedStore({

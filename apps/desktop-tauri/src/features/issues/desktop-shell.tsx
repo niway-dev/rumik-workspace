@@ -500,9 +500,10 @@ function DesktopShellBody() {
   return (
     <MirrorSyncProvider>
       <ChromeTabBarSlot present={tabsState !== null}>
-        <ChromeBrandMark />
+        {/* Until the tab bar draws, the strip shows its own brand and there are no tabs to separate. */}
+        {tabsState === null ? null : <ChromeBrandMark />}
         <DesktopWorkspaceSwitcher onSettings={() => openPlace({ kind: "settings" })} />
-        <ChromeSeparator />
+        {tabsState === null ? null : <ChromeSeparator />}
         <DesktopTabBar />
       </ChromeTabBarSlot>
       <NavShell
