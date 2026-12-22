@@ -106,12 +106,12 @@ describe("the desktop workspace switcher adapter", () => {
     expect(closeProfile).toHaveBeenCalledTimes(1);
   });
 
-  it("drops a stale cached user when selecting another deployment's workspace", async () => {
+  it("keeps the cached profile of the deployment it switches to, so its replica opens offline", async () => {
     const user = userEvent.setup();
     const selectProfile = vi.fn();
     localStorage.setItem(
       "rumik.lastProfile:personal",
-      JSON.stringify({ userId: "old-user", workspaceId: "old-workspace" }),
+      JSON.stringify({ userId: "personal-user", workspaceId: "old-workspace" }),
     );
     await renderShell({
       servers: {
@@ -129,7 +129,11 @@ describe("the desktop workspace switcher adapter", () => {
 
     expect(selectProfile).toHaveBeenCalledWith("personal");
     expect(localStorage.getItem("rumik.lastWorkspace:personal")).toBe("w9");
-    expect(localStorage.getItem("rumik.lastProfile:personal")).toBeNull();
+    // The gate opens the remembered workspace for this user when there is no connection.
+    expect(JSON.parse(localStorage.getItem("rumik.lastProfile:personal") ?? "null")).toEqual({
+      userId: "personal-user",
+      workspaceId: "old-workspace",
+    });
   });
 
   it("asks before signing out while changes are still unsynced", async () => {

@@ -19,7 +19,7 @@ import {
   useCloseProfile,
   useWorkspaceActions,
 } from "@/features/account/account-actions";
-import { clearLastProfile, writeLastWorkspace } from "@/features/account/account-storage";
+import { writeLastWorkspace } from "@/features/account/account-storage";
 import { useDesktopProfile } from "@/features/sync/desktop-sync-provider";
 import { useServers } from "@/features/servers/servers-context";
 import { profileDisplayMode } from "@/features/servers/pre-session-state";
@@ -142,11 +142,6 @@ export function DesktopWorkspaceSwitcher({ onSettings }: { onSettings: () => voi
   const select = (deploymentId: string, workspaceId: string | null) => {
     if (workspaceId !== null) {
       writeLastWorkspace(workspaceId, deploymentId);
-      // Switching deployments can remember a workspace from a different account than the stale
-      // cached profile; drop that cached user so an offline launch never labels the replica wrongly.
-      if (servers !== null && deploymentId !== servers.activeServerId) {
-        clearLastProfile(deploymentId);
-      }
     }
     if (servers === null) {
       if (workspaceId !== null && workspaceId !== currentWorkspaceId) {

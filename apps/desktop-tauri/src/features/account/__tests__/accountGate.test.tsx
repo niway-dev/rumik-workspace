@@ -478,6 +478,25 @@ describe("account gate routes each state", () => {
     });
   });
 
+  it("opens the workspace the switcher remembered when offline, for the same account", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    localStorage.setItem("rumik.lastProfile", JSON.stringify(PROFILE));
+    localStorage.setItem("rumik.lastWorkspace", "remembered-workspace");
+    const convex = createFakeConvex();
+    convex.state.online = false;
+    const { openStore } = setup({ session: PENDING, convex });
+
+    act(() => {
+      vi.advanceTimersByTime(3100);
+    });
+    expect(await screen.findByText("workspace area")).toBeInTheDocument();
+    expect(openStore).toHaveBeenCalledWith({
+      deploymentUrl: "https://placeholder.convex.cloud",
+      userId: PROFILE.userId,
+      workspaceId: "remembered-workspace",
+    });
+  });
+
   it("waits out the connection check before asking an offline launch to sign in", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const convex = createFakeConvex();
