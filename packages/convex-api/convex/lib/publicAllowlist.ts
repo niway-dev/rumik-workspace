@@ -9,7 +9,7 @@ export const PUBLIC_ALLOWLIST: Record<string, string> = {
   "auth:getAuthProviders":
     "tells the login/signup screen whether Google OAuth is enabled and whether sign-up is invite-only on this deployment; returns only two booleans, no secrets, allowlist entries or PII",
   "invitations:previewInvitation":
-    "called by a user who is not yet a member, so it cannot use the workspace guard; the token holder sees the workspace name, the role, the inviter's display name, an email hint and an expired flag, never the full email or any id",
+    "called by a user who is not yet a member, so it cannot use the workspace guard; the token holder sees the workspace name, the role, the inviter's display name, an email hint, an expired flag and the live invited teamNames in this workspace, never the full email or any id",
   "invitations:acceptInvitation":
     "creates the membership, so no member row exists yet; identity binds to the invited email",
   "attachments:finalize":

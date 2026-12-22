@@ -202,8 +202,9 @@ async function findByToken(db: GenericDatabaseReader<DataModel>, token: string) 
 
 /**
  * Runs for a caller who is not a member yet, through the raw reader: the holder of the token sees
- * the workspace name, the role, the inviter's display name, an email hint and the expired flag.
- * An unknown, revoked or accepted token is `null`.
+ * the workspace name, the role, the inviter's display name, an email hint, the expired flag and
+ * the names of the live invited teams in this workspace. An unknown, revoked or accepted token is
+ * `null`.
  */
 export async function previewInvitation(
   ctx: { db: GenericDatabaseReader<DataModel> },
@@ -220,12 +221,24 @@ export async function previewInvitation(
     .withIndex("by_logical_id", (q) => q.eq("id", invitation.invitedBy))
     .first();
   if (workspace === null) return null;
+  const teamNames: string[] = [];
+  for (const teamId of invitation.teamIds) {
+    const team = await loadTeamById(ctx.db, teamId);
+    if (
+      team !== null &&
+      team.workspaceId === invitation.workspaceId &&
+      team.archivedAt === undefined
+    ) {
+      teamNames.push(team.name);
+    }
+  }
   return {
     workspaceName: workspace.name,
     role: invitation.role,
     invitedByName: inviter?.displayName ?? "",
     emailHint: emailHint(invitation.email),
     expired: invitation.expiresAt < Date.now(),
+    teamNames,
   };
 }
 

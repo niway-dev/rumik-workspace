@@ -164,6 +164,9 @@ describe("buildProdEnvPlan", () => {
       TRIAL_SANDBOX_MODE: "false",
       SIGNUP_INVITE_ONLY: "false",
       OPS_API_SECRET: OPS_SECRET,
+      RUMIK_INSTANCE_NAME: "Rumik Cloud",
+      RUMIK_INSTANCE_MODE: "cloud",
+      RUMIK_INSTANCE_LOGO_URL: "/logo.png",
     });
     expect("desired" in explicit && explicit.desired.get("EMAIL_PROVIDER")).toBe("none");
     expect("desired" in explicit && explicit.desired.has("MAIL_REPLY_TO")).toBe(false);
@@ -495,6 +498,110 @@ describe("buildProdEnvPlan: the attachment store", () => {
   it("refuses an unknown store", () => {
     const res = buildProdEnvPlan({ ...BASE_ENV, ATTACHMENT_STORE: "s3" });
     expect("error" in res && res.error).toContain("ATTACHMENT_STORE");
+  });
+});
+
+describe("buildProdEnvPlan: deployment identity variables", () => {
+  const SITE = "https://happy-otter-123.convex.site";
+
+  it("leaves RUMIK_INSTANCE_NAME, RUMIK_INSTANCE_MODE and RUMIK_INSTANCE_LOGO_URL untouched when unset, with a notice for each", () => {
+    const res = buildProdEnvPlan(BASE_ENV);
+    if (!("desired" in res)) throw new Error(res.error);
+    expect(res.desired.has("RUMIK_INSTANCE_NAME")).toBe(false);
+    expect(res.desired.has("RUMIK_INSTANCE_MODE")).toBe(false);
+    expect(res.desired.has("RUMIK_INSTANCE_LOGO_URL")).toBe(false);
+    const notices = res.notices.join("\n");
+    expect(notices).toContain("RUMIK_INSTANCE_NAME is not set");
+    expect(notices).toContain("RUMIK_INSTANCE_MODE is not set");
+    expect(notices).toContain("RUMIK_INSTANCE_LOGO_URL is not set");
+  });
+
+  it("writes trimmed valid identity variables, including a same-origin logo URL", () => {
+    const relative = buildProdEnvPlan({
+      ...BASE_ENV,
+      RUMIK_INSTANCE_NAME: "  Acme  ",
+      RUMIK_INSTANCE_MODE: " cloud ",
+      RUMIK_INSTANCE_LOGO_URL: " /brand/logo.png ",
+      CONVEX_SITE_URL: SITE,
+    });
+    if (!("desired" in relative)) throw new Error(relative.error);
+    expect(relative.desired.get("RUMIK_INSTANCE_NAME")).toBe("Acme");
+    expect(relative.desired.get("RUMIK_INSTANCE_MODE")).toBe("cloud");
+    expect(relative.desired.get("RUMIK_INSTANCE_LOGO_URL")).toBe("/brand/logo.png");
+
+    const absolute = buildProdEnvPlan({
+      ...BASE_ENV,
+      RUMIK_INSTANCE_MODE: "self-hosted",
+      RUMIK_INSTANCE_LOGO_URL: `${SITE}/brand/logo.png`,
+      VITE_CONVEX_SITE_URL: SITE,
+    });
+    if (!("desired" in absolute)) throw new Error(absolute.error);
+    expect(absolute.desired.get("RUMIK_INSTANCE_MODE")).toBe("self-hosted");
+    expect(absolute.desired.get("RUMIK_INSTANCE_LOGO_URL")).toBe(`${SITE}/brand/logo.png`);
+  });
+
+  it("accepts a relative logo path without a site origin, but refuses an absolute one it cannot check", () => {
+    const relative = buildProdEnvPlan({ ...BASE_ENV, RUMIK_INSTANCE_LOGO_URL: "/logo.png" });
+    expect("desired" in relative && relative.desired.get("RUMIK_INSTANCE_LOGO_URL")).toBe(
+      "/logo.png",
+    );
+    const absolute = buildProdEnvPlan({
+      ...BASE_ENV,
+      RUMIK_INSTANCE_LOGO_URL: `${SITE}/logo.png`,
+    });
+    expect("error" in absolute && absolute.error).toContain("RUMIK_INSTANCE_LOGO_URL");
+  });
+
+  it("treats blank values, as GitHub Actions passes for unset variables, like unset", () => {
+    for (const blank of ["", "   "]) {
+      const res = buildProdEnvPlan({
+        ...BASE_ENV,
+        RUMIK_INSTANCE_NAME: blank,
+        RUMIK_INSTANCE_MODE: blank,
+        RUMIK_INSTANCE_LOGO_URL: blank,
+      });
+      if (!("desired" in res)) throw new Error(res.error);
+      expect(res.desired.has("RUMIK_INSTANCE_NAME")).toBe(false);
+      expect(res.desired.has("RUMIK_INSTANCE_MODE")).toBe(false);
+      expect(res.desired.has("RUMIK_INSTANCE_LOGO_URL")).toBe(false);
+      const notices = res.notices.join("\n");
+      expect(notices).toContain("RUMIK_INSTANCE_NAME is not set");
+      expect(notices).toContain("RUMIK_INSTANCE_MODE is not set");
+      expect(notices).toContain("RUMIK_INSTANCE_LOGO_URL is not set");
+    }
+  });
+
+  it("refuses invalid instance names fail-closed without echoing them", () => {
+    for (const bad of ["x".repeat(81), "Ac\u0000me", "Ac\u001fme"]) {
+      const res = buildProdEnvPlan({ ...BASE_ENV, RUMIK_INSTANCE_NAME: bad });
+      expect("error" in res && res.error).toContain("RUMIK_INSTANCE_NAME");
+      expect("error" in res && res.error).not.toContain(bad);
+    }
+  });
+
+  it("refuses every instance mode that is not cloud or self-hosted", () => {
+    for (const bad of ["Cloud", "cloudy", "selfhosted", "true"]) {
+      const res = buildProdEnvPlan({ ...BASE_ENV, RUMIK_INSTANCE_MODE: bad });
+      expect("error" in res && res.error).toContain("RUMIK_INSTANCE_MODE");
+      expect("error" in res && res.error).not.toContain(bad);
+    }
+  });
+
+  it("refuses an invalid, cross-origin or credentialed logo URL", () => {
+    for (const bad of [
+      "https://tracker.example/pixel.png",
+      `https://user:pass@happy-otter-123.convex.site/logo.png`,
+      "http://happy-otter-123.convex.site/logo.png",
+      "/brand/\u0000logo.png",
+    ]) {
+      const res = buildProdEnvPlan({
+        ...BASE_ENV,
+        RUMIK_INSTANCE_LOGO_URL: bad,
+        CONVEX_SITE_URL: SITE,
+      });
+      expect("error" in res && res.error).toContain("RUMIK_INSTANCE_LOGO_URL");
+      expect("error" in res && res.error).not.toContain(bad);
+    }
   });
 });
 

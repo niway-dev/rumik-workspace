@@ -37,6 +37,9 @@ name: Deploy to Production
 #   GH_APP_MANIFEST_SETUP_ENABLED    optional — `true` lets an instance operator create the App
 #   INSTANCE_OPERATOR_EMAILS         optional — comma-separated emails of the instance operators
 #   SIGNUP_INVITE_ONLY               optional — `true` closes sign-up to the allowlist and invited emails; unset keeps the deployment value
+#   RUMIK_INSTANCE_NAME              optional — deployment display name, 1-80 characters, no control characters; unset keeps the deployment value
+#   RUMIK_INSTANCE_MODE              optional — `cloud` | `self-hosted`; unset keeps the deployment value
+#   RUMIK_INSTANCE_LOGO_URL          optional — relative path or same-origin URL on VITE_CONVEX_SITE_URL; unset keeps the deployment value
 #   VITE_WAITLIST_URL                optional https URL of the "Request access" link; read at build time, not synced to Convex
 #   SITE_URL                         optional override (defaults to repository var VITE_WEB_URL)
 #   TRIAL_SANDBOX_MODE               optional — `true` (Rumik Cloud caps on) | `false` (uncapped); unset keeps deployment value (required if any TRIAL_* override is set)
@@ -130,6 +133,10 @@ jobs:
           TRIAL_MAX_DOCS_PER_WORKSPACE: ${{ vars.TRIAL_MAX_DOCS_PER_WORKSPACE || secrets.TRIAL_MAX_DOCS_PER_WORKSPACE }}
           TRIAL_ALLOW_AGENT_KEYS: ${{ vars.TRIAL_ALLOW_AGENT_KEYS || secrets.TRIAL_ALLOW_AGENT_KEYS }}
           SIGNUP_INVITE_ONLY: ${{ vars.SIGNUP_INVITE_ONLY || secrets.SIGNUP_INVITE_ONLY }}
+          RUMIK_INSTANCE_NAME: ${{ vars.RUMIK_INSTANCE_NAME || secrets.RUMIK_INSTANCE_NAME }}
+          RUMIK_INSTANCE_MODE: ${{ vars.RUMIK_INSTANCE_MODE || secrets.RUMIK_INSTANCE_MODE }}
+          RUMIK_INSTANCE_LOGO_URL: ${{ vars.RUMIK_INSTANCE_LOGO_URL || secrets.RUMIK_INSTANCE_LOGO_URL }}
+          VITE_CONVEX_SITE_URL: ${{ vars.VITE_CONVEX_SITE_URL }}
           OPS_API_SECRET: ${{ secrets.OPS_API_SECRET }}
         run: bun run env:sync-convex:prod
 
