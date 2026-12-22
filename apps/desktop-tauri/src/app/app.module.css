@@ -26,7 +26,7 @@
   height: 100%;
 }
 
-/* Join and Invite cover the shell without unmounting it: Back returns to the same editor. */
+/* Join and Invite overlay the shell; why in docs/features/desktop-tauri.md. */
 .preSessionOverlay {
   background-color: var(--background);
   inset: 0;
