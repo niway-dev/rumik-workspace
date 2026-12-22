@@ -3,7 +3,7 @@
 This is **Rumik** (`rumik-workspace`): a local-first, keyboard-first workspace for docs, specs and
 issues, built for human and AI agent teams on Convex. The repository was generated from
 `niway-dev/monorepo-template` and customized to the **Fullstack serverFn + Convex** pattern
-(TanStack Start, StyleX) with the **Tauri v2** desktop app and the docs site (DDD + Hexagonal
+(TanStack Start, StyleX) with the **Tauri v2** desktop app (DDD + Hexagonal
 Architecture, TypeScript, Bun, Turborepo).
 
 Read `AGENTS.md` first. Repo-wide invariants live in `docs/architecture.md`; each feature's

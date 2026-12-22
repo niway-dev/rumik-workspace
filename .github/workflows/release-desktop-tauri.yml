@@ -12,8 +12,8 @@ name: Release Desktop (Tauri)
 # Why release-please and the build live in the same workflow (no `push: tags:`):
 # - Uses `separate-pull-requests: true` with `.github/release-please/desktop-config.json`
 #   so its branch (`release-please--branches--main--components--desktop-tauri`)
-#   never collides with the root web/Convex PR (`release.yml`), npm PRs
-#   (`publish-npm.yml`) or the public-site PR (`release-web.yml`).
+#   never collides with the root web/Convex PR (`release.yml`) or the npm
+#   PRs (`publish-npm.yml`).
 # - `draft: true` + `force-tag-creation: true` creates the Git tag immediately
 #   while keeping the release a draft so `publish-desktop-update-feed.yml` never
 #   fires before macOS finishes uploading `latest.json`.
