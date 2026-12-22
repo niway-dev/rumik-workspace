@@ -2,7 +2,9 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use rusqlite::{params, types::Value, Connection, OptionalExtension, Transaction};
+use rusqlite::{
+    params, types::Value, Connection, OptionalExtension, Transaction, TransactionBehavior,
+};
 use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
 
 use super::dto::*;
@@ -114,6 +116,13 @@ fn new_instance_id() -> String {
     )
 }
 
+/// Starts a write transaction that takes the lock before its first statement, so a concurrent
+/// writer waits on `busy_timeout` instead of failing with `SQLITE_BUSY_SNAPSHOT` on a read-then-
+/// write upgrade. Every replica write transaction goes through here (SC2).
+pub(crate) fn begin_immediate(conn: &mut Connection) -> Result<Transaction<'_>> {
+    Ok(conn.transaction_with_behavior(TransactionBehavior::Immediate)?)
+}
+
 /// One profile's replica file.
 pub struct ReplicaStore {
     pub(crate) conn: Connection,
@@ -123,6 +132,58 @@ pub struct ReplicaStore {
     /// token `get_rows` hands out and `apply_batch_checked` compares. In memory on purpose: the
     /// `Replicas` mutex and the single-instance plugin make this process the only writer.
     row_version: u64,
+    /// True whenever the connection may still be at `synchronous = FULL` after a durable write
+    /// and its restore to `NORMAL` was not confirmed. The next ordinary `immediate_tx` restores
+    /// `NORMAL` before it begins, so no ordinary write is served at `FULL`, even after an unwind.
+    pub(crate) needs_normal_sync: bool,
+    /// Test seam: makes the next restore to `synchronous = NORMAL` fail once.
+    #[cfg(test)]
+    pub(crate) fail_sync_restore: bool,
+}
+
+fn restore_normal_sync(conn: &Connection) -> rusqlite::Result<()> {
+    conn.pragma_update(None, "synchronous", "NORMAL")
+}
+
+/// Restores `synchronous = NORMAL` when a durable write ends, on every exit path (Ok, Err or
+/// unwind). The pending flag stays set when the restore fails, so the next write retries it.
+struct SyncFullGuard<'a> {
+    conn: &'a mut Connection,
+    needs_normal_sync: &'a mut bool,
+    #[cfg(test)]
+    fail_sync_restore: &'a mut bool,
+    armed: bool,
+}
+
+impl SyncFullGuard<'_> {
+    fn restore(&mut self) -> rusqlite::Result<()> {
+        #[cfg(test)]
+        if std::mem::take(&mut *self.fail_sync_restore) {
+            return Err(rusqlite::Error::InvalidQuery);
+        }
+        let result = restore_normal_sync(self.conn);
+        if result.is_ok() {
+            *self.needs_normal_sync = false;
+        }
+        result
+    }
+
+    fn disarm(&mut self) {
+        self.armed = false;
+    }
+}
+
+impl Drop for SyncFullGuard<'_> {
+    fn drop(&mut self) {
+        if !self.armed {
+            return;
+        }
+        if let Err(error) = self.restore() {
+            eprintln!(
+                "replica: could not restore synchronous = NORMAL after a durable write: {error}"
+            );
+        }
+    }
 }
 
 impl ReplicaStore {
@@ -138,12 +199,78 @@ impl ReplicaStore {
         // WAL keeps reads from blocking on writes; foreign_keys is off by default.
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
+        // An explicit downgrade from SQLite's FULL default: ordinary sync commits skip the full
+        // fsync, and vital offline writes raise it back (see `with_durable_tx`).
+        conn.pragma_update(None, "synchronous", "NORMAL")?;
         migrate(&mut conn)?;
         Ok(Self {
             conn,
             instance_id: new_instance_id(),
             row_version: 0,
+            needs_normal_sync: false,
+            #[cfg(test)]
+            fail_sync_restore: false,
         })
+    }
+
+    /// A write transaction that takes the lock before its first statement, so a concurrent writer
+    /// waits on `busy_timeout` instead of failing with `SQLITE_BUSY_SNAPSHOT`.
+    pub(crate) fn immediate_tx(&mut self) -> Result<Transaction<'_>> {
+        if self.needs_normal_sync {
+            #[cfg(test)]
+            if std::mem::take(&mut self.fail_sync_restore) {
+                return Err(rusqlite::Error::InvalidQuery.into());
+            }
+            restore_normal_sync(&self.conn)?;
+            self.needs_normal_sync = false;
+        }
+        begin_immediate(&mut self.conn)
+    }
+
+    /// Runs `f` in one `IMMEDIATE` transaction with `synchronous = FULL`, restoring `NORMAL`
+    /// on every exit path, including errors and unwinds, so only vital offline writes pay the
+    /// extra fsync. Once `tx.commit()` succeeds the write is durable and reported as `Ok` even
+    /// if restoring `NORMAL` failed: `needs_normal_sync` stays set so the next ordinary write
+    /// retries the restore before it begins.
+    pub(crate) fn with_durable_tx<T>(
+        &mut self,
+        f: impl FnOnce(&Transaction<'_>) -> Result<T>,
+    ) -> Result<T> {
+        self.needs_normal_sync = true;
+        self.conn.pragma_update(None, "synchronous", "FULL")?;
+        let mut guard = SyncFullGuard {
+            conn: &mut self.conn,
+            needs_normal_sync: &mut self.needs_normal_sync,
+            #[cfg(test)]
+            fail_sync_restore: &mut self.fail_sync_restore,
+            armed: true,
+        };
+        let outcome = (|| -> Result<T> {
+            let tx = begin_immediate(guard.conn)?;
+            let out = f(&tx)?;
+            tx.commit()?;
+            Ok(out)
+        })();
+        guard.disarm();
+        let restored = guard.restore();
+        match outcome {
+            Ok(out) => {
+                if let Err(error) = restored {
+                    eprintln!(
+                        "replica: failed to restore synchronous=NORMAL after durable commit: {error}"
+                    );
+                }
+                Ok(out)
+            }
+            Err(error) => {
+                if let Err(restore_error) = restored {
+                    eprintln!(
+                        "replica: failed to restore synchronous=NORMAL after a failed durable write: {restore_error}"
+                    );
+                }
+                Err(error)
+            }
+        }
     }
 
     pub fn get_access_state(&self) -> Result<Option<AccessStateDto>> {
@@ -247,8 +374,13 @@ impl ReplicaStore {
             .map(|h| Ok((h, to_int(h.head_rev, "A child head")?)))
             .collect::<Result<Vec<_>>>()?;
 
-        let tx = self.conn.transaction()?;
-        for row in &batch.upserts {
+        let tx = self.immediate_tx()?;
+        // Non-bodies first, then bodies, so a cached body in one batch finds its note or issue
+        // row (the web store keeps the same order).
+        for row in batch.upserts.iter().filter(|row| row.table != "bodies") {
+            upsert_row(&tx, row)?;
+        }
+        for row in batch.upserts.iter().filter(|row| row.table == "bodies") {
             upsert_row(&tx, row)?;
         }
         for key in &batch.deletes {
@@ -299,7 +431,7 @@ impl ReplicaStore {
     /// The scope's `mirror_manifest` rows go too; the files they name are retired by the caller
     /// (`crate::mirror`), which reads the rows first.
     pub fn purge_scope(&mut self, scope_key: &str, rejected_at: i64) -> Result<()> {
-        let tx = self.conn.transaction()?;
+        let tx = self.immediate_tx()?;
         tx.execute(
             "INSERT OR REPLACE INTO rejected_outbox
                (operation_id, fn, args, scope_key, created_at, attempts, code, message, rejected_at)
@@ -453,23 +585,24 @@ impl ReplicaStore {
     ) -> Result<()> {
         let created_at = to_int(item.created_at, "createdAt")?;
         let attempts = to_int(item.attempts, "attempts")?;
-        let tx = self.conn.transaction()?;
-        tx.execute(
-            "INSERT INTO outbox (operation_id, fn, args, scope_key, created_at, attempts)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![
-                item.operation_id,
-                item.fn_name,
-                item.args_json,
-                item.scope_key,
-                created_at,
-                attempts
-            ],
-        )?;
-        if let Some(row) = optimistic {
-            upsert_row(&tx, row)?;
-        }
-        tx.commit()?;
+        self.with_durable_tx(|tx| {
+            tx.execute(
+                "INSERT INTO outbox (operation_id, fn, args, scope_key, created_at, attempts)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    item.operation_id,
+                    item.fn_name,
+                    item.args_json,
+                    item.scope_key,
+                    created_at,
+                    attempts
+                ],
+            )?;
+            if let Some(row) = optimistic {
+                upsert_row(tx, row)?;
+            }
+            Ok(())
+        })?;
         if optimistic.is_some() {
             self.row_version += 1;
         }
@@ -502,7 +635,7 @@ impl ReplicaStore {
 
     /// Adds 1 to the item's `attempts` and returns the new count.
     pub fn bump_attempts(&mut self, operation_id: &str) -> Result<i64> {
-        let tx = self.conn.transaction()?;
+        let tx = self.immediate_tx()?;
         let changed = tx.execute(
             "UPDATE outbox SET attempts = attempts + 1 WHERE operation_id = ?1",
             [operation_id],
@@ -531,29 +664,29 @@ impl ReplicaStore {
     ) -> Result<()> {
         let created_at = to_int(item.created_at, "createdAt")?;
         let attempts = to_int(item.attempts, "attempts")?;
-        let tx = self.conn.transaction()?;
-        tx.execute(
-            "DELETE FROM outbox WHERE operation_id = ?1",
-            [&item.operation_id],
-        )?;
-        tx.execute(
-            "INSERT OR REPLACE INTO rejected_outbox
-               (operation_id, fn, args, scope_key, created_at, attempts, code, message, rejected_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-            params![
-                item.operation_id,
-                item.fn_name,
-                item.args_json,
-                item.scope_key,
-                created_at,
-                attempts,
-                code,
-                message,
-                rejected_at
-            ],
-        )?;
-        tx.commit()?;
-        Ok(())
+        self.with_durable_tx(|tx| {
+            tx.execute(
+                "DELETE FROM outbox WHERE operation_id = ?1",
+                [&item.operation_id],
+            )?;
+            tx.execute(
+                "INSERT OR REPLACE INTO rejected_outbox
+                   (operation_id, fn, args, scope_key, created_at, attempts, code, message, rejected_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                params![
+                    item.operation_id,
+                    item.fn_name,
+                    item.args_json,
+                    item.scope_key,
+                    created_at,
+                    attempts,
+                    code,
+                    message,
+                    rejected_at
+                ],
+            )?;
+            Ok(())
+        })
     }
 
     pub fn list_rejected(&self) -> Result<Vec<RejectedItemDto>> {
@@ -628,22 +761,24 @@ impl ReplicaStore {
     pub fn put_offline_draft(&mut self, draft: &OfflineDraftDto) -> Result<()> {
         let base_body_rev = to_int(draft.base_body_rev, "baseBodyRev")?;
         let updated_at = to_int(draft.updated_at, "updatedAt")?;
-        self.conn.execute(
-            "INSERT INTO offline_doc_drafts
-               (doc_id, scope_key, base_body_rev, base_content_json, draft_content_json, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-             ON CONFLICT (doc_id) DO UPDATE SET
-               draft_content_json = excluded.draft_content_json, updated_at = excluded.updated_at",
-            params![
-                draft.doc_id,
-                draft.scope_key,
-                base_body_rev,
-                draft.base_content_json,
-                draft.draft_content_json,
-                updated_at
-            ],
-        )?;
-        Ok(())
+        self.with_durable_tx(|tx| {
+            tx.execute(
+                "INSERT INTO offline_doc_drafts
+                   (doc_id, scope_key, base_body_rev, base_content_json, draft_content_json, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                 ON CONFLICT (doc_id) DO UPDATE SET
+                   draft_content_json = excluded.draft_content_json, updated_at = excluded.updated_at",
+                params![
+                    draft.doc_id,
+                    draft.scope_key,
+                    base_body_rev,
+                    draft.base_content_json,
+                    draft.draft_content_json,
+                    updated_at
+                ],
+            )?;
+            Ok(())
+        })
     }
 
     pub fn get_offline_draft(&self, doc_id: &str) -> Result<Option<OfflineDraftDto>> {
@@ -679,22 +814,24 @@ impl ReplicaStore {
     pub fn put_offline_note_draft(&mut self, draft: &OfflineNoteDraftDto) -> Result<()> {
         let base_body_rev = to_int(draft.base_body_rev, "baseBodyRev")?;
         let updated_at = to_int(draft.updated_at, "updatedAt")?;
-        self.conn.execute(
-            "INSERT INTO offline_note_drafts
-               (note_id, scope_key, base_body_rev, base_content, draft_content, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-             ON CONFLICT (note_id) DO UPDATE SET
-               draft_content = excluded.draft_content, updated_at = excluded.updated_at",
-            params![
-                draft.note_id,
-                draft.scope_key,
-                base_body_rev,
-                draft.base_content_json,
-                draft.draft_content_json,
-                updated_at
-            ],
-        )?;
-        Ok(())
+        self.with_durable_tx(|tx| {
+            tx.execute(
+                "INSERT INTO offline_note_drafts
+                   (note_id, scope_key, base_body_rev, base_content, draft_content, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                 ON CONFLICT (note_id) DO UPDATE SET
+                   draft_content = excluded.draft_content, updated_at = excluded.updated_at",
+                params![
+                    draft.note_id,
+                    draft.scope_key,
+                    base_body_rev,
+                    draft.base_content_json,
+                    draft.draft_content_json,
+                    updated_at
+                ],
+            )?;
+            Ok(())
+        })
     }
 
     pub fn get_offline_note_draft(&self, note_id: &str) -> Result<Option<OfflineNoteDraftDto>> {
@@ -731,7 +868,7 @@ impl ReplicaStore {
 
     /// Empties every table in one transaction and keeps the connection.
     pub fn clear(&mut self) -> Result<()> {
-        let tx = self.conn.transaction()?;
+        let tx = self.immediate_tx()?;
         for table in [
             "rows",
             "sync_cursors",
@@ -1081,13 +1218,17 @@ fn merge_search(
             (rowid, title, body, scope)
         }
         None => {
-            tx.execute("INSERT INTO issue_search_ids (id) VALUES (?1)", [id])?;
-            (
-                tx.last_insert_rowid(),
-                String::new(),
-                String::new(),
-                scope_key.to_string(),
-            )
+            // A row left in the id table without its search row is reused, never re-inserted.
+            tx.execute(
+                "INSERT OR IGNORE INTO issue_search_ids (id) VALUES (?1)",
+                [id],
+            )?;
+            let rowid: i64 = tx.query_row(
+                "SELECT rowid FROM issue_search_ids WHERE id = ?1",
+                [id],
+                |r| r.get(0),
+            )?;
+            (rowid, String::new(), String::new(), scope_key.to_string())
         }
     };
     tx.execute(

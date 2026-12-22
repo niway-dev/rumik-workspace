@@ -100,4 +100,17 @@ impl ReplicaStore {
             .execute("DELETE FROM mirror_manifest WHERE doc_id = ?1", [doc_id])?;
         Ok(())
     }
+
+    /// Empties `mirror_manifest` and persists the root in one transaction, so a failed commit
+    /// leaves the rows and the persisted root as they were before.
+    pub(crate) fn clear_mirror_manifest_then<T>(
+        &mut self,
+        persist_root: impl FnOnce() -> Result<T>,
+    ) -> Result<T> {
+        let tx = self.immediate_tx()?;
+        tx.execute("DELETE FROM mirror_manifest", [])?;
+        let out = persist_root()?;
+        tx.commit()?;
+        Ok(out)
+    }
 }

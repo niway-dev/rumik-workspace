@@ -1,5 +1,6 @@
 use rusqlite::Connection;
 
+use super::store::begin_immediate;
 use super::ReplicaError;
 
 /// Ordered schema steps of a replica file. Step `n` runs once, when `PRAGMA user_version`
@@ -40,7 +41,7 @@ pub(crate) fn refuse_newer(conn: &Connection) -> Result<(), ReplicaError> {
     Ok(())
 }
 
-/// Bring a replica file up to date, one transaction per step.
+/// Bring a replica file up to date, one `BEGIN IMMEDIATE` transaction per step.
 pub(crate) fn migrate(conn: &mut Connection) -> Result<(), ReplicaError> {
     refuse_newer(conn)?;
     let current: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
@@ -49,7 +50,14 @@ pub(crate) fn migrate(conn: &mut Connection) -> Result<(), ReplicaError> {
         if version <= current {
             continue;
         }
-        let tx = conn.transaction()?;
+        let tx = begin_immediate(conn)?;
+        // A concurrent writer may have advanced the file past this build while we waited.
+        refuse_newer(&tx)?;
+        // Another connection may have run the step between the check and the lock.
+        let current: i64 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        if version <= current {
+            continue;
+        }
         tx.execute_batch(sql)?;
         tx.pragma_update(None, "user_version", version)?;
         tx.commit()?;

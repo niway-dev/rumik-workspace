@@ -208,3 +208,21 @@ fn clearing_the_replica_still_drops_the_audio_rows() {
     store.clear().unwrap();
     assert!(store.list_all_note_audio().unwrap().is_empty());
 }
+
+#[test]
+fn audio_writes_restore_synchronous_normal_on_success_and_failure() {
+    let synchronous = |store: &ReplicaStore| -> i64 {
+        store
+            .conn
+            .pragma_query_value(None, "synchronous", |r| r.get(0))
+            .unwrap()
+    };
+    let mut store = open();
+    assert_eq!(synchronous(&store), 1);
+    store.insert_note_audio(&row("a1", "n1", 0)).unwrap();
+    assert_eq!(synchronous(&store), 1);
+    assert!(store.insert_note_audio(&row("a1", "n1", 0)).is_err());
+    assert_eq!(synchronous(&store), 1);
+    store.finish_note_audio("a1", 4_200, 9_999).unwrap();
+    assert_eq!(synchronous(&store), 1);
+}

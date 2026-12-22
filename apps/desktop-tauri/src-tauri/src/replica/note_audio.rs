@@ -101,25 +101,27 @@ impl ReplicaStore {
         }
         let duration_ms = to_db(row.duration_ms, "durationMs")?;
         let bytes = to_db(row.bytes, "bytes")?;
-        self.conn.execute(
-            &format!(
-                "INSERT INTO local_note_audio ({COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)"
-            ),
-            params![
-                row.audio_id,
-                row.note_id,
-                row.part_index,
-                row.rel_path,
-                row.channel_mode,
-                duration_ms,
-                bytes,
-                row.peaks_rel_path,
-                row.created_at,
-                row.expires_at,
-                row.deleted_at
-            ],
-        )?;
-        Ok(())
+        self.with_durable_tx(|tx| {
+            tx.execute(
+                &format!(
+                    "INSERT INTO local_note_audio ({COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)"
+                ),
+                params![
+                    row.audio_id,
+                    row.note_id,
+                    row.part_index,
+                    row.rel_path,
+                    row.channel_mode,
+                    duration_ms,
+                    bytes,
+                    row.peaks_rel_path,
+                    row.created_at,
+                    row.expires_at,
+                    row.deleted_at
+                ],
+            )?;
+            Ok(())
+        })
     }
 
     /// Records what the finished file really holds.
@@ -131,11 +133,13 @@ impl ReplicaStore {
     ) -> Result<()> {
         let duration_ms = to_db(duration_ms, "durationMs")?;
         let bytes = to_db(bytes, "bytes")?;
-        self.conn.execute(
-            "UPDATE local_note_audio SET duration_ms = ?2, bytes = ?3 WHERE audio_id = ?1",
-            params![audio_id, duration_ms, bytes],
-        )?;
-        Ok(())
+        self.with_durable_tx(|tx| {
+            tx.execute(
+                "UPDATE local_note_audio SET duration_ms = ?2, bytes = ?3 WHERE audio_id = ?1",
+                params![audio_id, duration_ms, bytes],
+            )?;
+            Ok(())
+        })
     }
 
     /// One more than the highest part number the note ever had, deleted parts included, so a file

@@ -53,10 +53,19 @@ impl Replicas {
     }
 
     /// Opens `path` under `key`. The same key again reuses the connection; another key
-    /// replaces it (the old file stays on disk).
-    pub fn open(&self, key: &str, path: &Path) -> Result<String, ReplicaError> {
+    /// replaces it (the old file stays on disk). `on_opened` runs while the replica lock is
+    /// still held, whenever `key` ends up as the open profile, so a caller keeping another
+    /// process-wide state (the maintenance scheduler) in step with the open profile cannot race
+    /// with a concurrent open or close.
+    pub fn open_with(
+        &self,
+        key: &str,
+        path: &Path,
+        on_opened: impl FnOnce(&str),
+    ) -> Result<String, ReplicaError> {
         let mut open = self.lock();
         if matches!(open.as_ref(), Some((current, _)) if current == key) {
+            on_opened(key);
             return Ok(key.to_string());
         }
         if let Some(dir) = path.parent() {
@@ -64,7 +73,14 @@ impl Replicas {
         }
         let store = ReplicaStore::open(path)?;
         *open = Some((key.to_string(), store));
+        on_opened(key);
         Ok(key.to_string())
+    }
+
+    /// Opens `path` under `key` without a state-change callback.
+    #[cfg(test)]
+    pub fn open(&self, key: &str, path: &Path) -> Result<String, ReplicaError> {
+        self.open_with(key, path, |_| {})
     }
 
     /// Runs `f` on the store opened under `key`, or `NotOpen`.
@@ -92,12 +108,20 @@ impl Replicas {
     }
 
     /// Drops the connection when `key` is the open one. Closing a profile that is not
-    /// open is a no-op, so sign-out can always call it.
-    pub fn close(&self, key: &str) {
+    /// open is a no-op, so sign-out can always call it. `on_closed` runs under the replica lock
+    /// only when `key` actually was the open profile.
+    pub fn close_with(&self, key: &str, on_closed: impl FnOnce(&str)) {
         let mut open = self.lock();
         if matches!(open.as_ref(), Some((current, _)) if current == key) {
             *open = None;
+            on_closed(key);
         }
+    }
+
+    /// Drops the connection when `key` is the open one.
+    #[cfg(test)]
+    pub fn close(&self, key: &str) {
+        self.close_with(key, |_| {})
     }
 }
 

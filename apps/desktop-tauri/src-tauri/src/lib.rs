@@ -202,14 +202,16 @@ pub fn run() {
                         .map(|info| info.note_id)
                 }),
             };
-            app.manage(dictation::audio::scheduler::MaintenanceScheduler::new(
-                Arc::new(move |profile_key| {
-                    let report = maintenance.run(profile_key);
-                    if report != dictation::audio::maintenance::SweepReport::default() {
-                        eprintln!("audio maintenance: {report:?}");
-                    }
-                }),
-                dictation::audio::scheduler::DAILY,
+            app.manage(Arc::new(
+                dictation::audio::scheduler::MaintenanceScheduler::new(
+                    Arc::new(move |profile_key| {
+                        let report = maintenance.run(profile_key);
+                        if report != dictation::audio::maintenance::SweepReport::default() {
+                            eprintln!("audio maintenance: {report:?}");
+                        }
+                    }),
+                    dictation::audio::scheduler::DAILY,
+                ),
             ));
 
             settings::apply_theme(app.handle(), initial.theme);
@@ -245,7 +247,7 @@ pub fn run() {
         if let RunEvent::Exit = event {
             // Dictation first: it feeds the sidecar, which goes next.
             if let Some(sweep) =
-                app.try_state::<dictation::audio::scheduler::MaintenanceScheduler>()
+                app.try_state::<Arc<dictation::audio::scheduler::MaintenanceScheduler>>()
             {
                 sweep.shutdown();
             }

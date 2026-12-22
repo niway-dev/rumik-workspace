@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::State;
 
-use super::{MirrorError, MirrorStore, Retired, Scan, WriteResult};
+use super::{Jail, MirrorError, MirrorStore, Retired, Scan, WriteResult};
 use crate::replica::manifest::MirrorEntryDto;
 use crate::replica::{profile_file_name, ReplicaError, Replicas};
 
@@ -53,6 +53,43 @@ pub async fn mirror_get_config(
     })
 }
 
+/// Switches a profile's root and clears its manifest in one replica transaction under the
+/// replica lock, so the two never disagree: a concurrent purge sees either the old root with the
+/// old rows or the new root with no rows, never the new root with the old manifest.
+pub(crate) fn set_config(
+    mirror: &MirrorStore,
+    replicas: &Replicas,
+    key: &str,
+    root: Option<&str>,
+) -> std::result::Result<Option<String>, String> {
+    let requested = MirrorStore::canonical_root(root).map_err(mirror_message)?;
+    if mirror.root_of(key) == requested {
+        return Ok(requested);
+    }
+    replicas
+        .with(key, |store| {
+            let previous = mirror.root_of(key);
+            if previous == requested {
+                return Ok(requested);
+            }
+            store
+                .clear_mirror_manifest_then(|| {
+                    mirror
+                        .set_root(key, root)
+                        .map_err(|error| ReplicaError::Invalid(error.to_string()))
+                })
+                .inspect_err(|_| {
+                    // `set_root` persists the new root before the transaction commits. If the
+                    // commit failed, put the previous root back so the persisted root and the
+                    // manifest, which rolled back intact, still agree.
+                    if mirror.root_of(key) != previous {
+                        let _ = mirror.set_root(key, previous.as_deref());
+                    }
+                })
+        })
+        .map_err(replica_message)
+}
+
 /// Sets or clears the folder. A changed folder starts the manifest over (the files of the old
 /// one stay where they are), so the new folder is filled from the server instead of being read
 /// as a folder full of deleted files.
@@ -64,22 +101,15 @@ pub async fn mirror_set_config(
     profile: MirrorProfileDto,
     root: Option<String>,
 ) -> CommandResult<MirrorConfigDto> {
-    let key = profile.key();
-    let previous = mirror.root_of(&key);
-    let root = mirror
-        .set_root(&key, root.as_deref())
-        .map_err(mirror_message)?;
-    if previous != root {
-        replicas
-            .with(&key, |store| {
-                for entry in store.list_mirror_entries(None)? {
-                    store.delete_mirror_entry(&entry.doc_id)?;
-                }
-                Ok(())
-            })
-            .map_err(replica_message)?;
-    }
-    Ok(MirrorConfigDto { root })
+    let mirror = mirror.inner().clone();
+    let replicas = replicas.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let key = profile.key();
+        let root = set_config(&mirror, &replicas, &key, root.as_deref())?;
+        Ok(MirrorConfigDto { root })
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -189,15 +219,9 @@ pub async fn mirror_delete_entry(
         .map_err(replica_message)
 }
 
-/// What a purge did to the files of the scope it removed, for the one place that calls it.
-pub(crate) fn retire_files(
-    mirror: &MirrorStore,
-    profile_key: &str,
-    entries: &[MirrorEntryDto],
-) -> Vec<Retired> {
-    let Ok(jail) = mirror.jail_for(profile_key) else {
-        return Vec::new();
-    };
+/// What a purge did to the files of the scope it removed, retired inside an already-resolved
+/// jail so the filesystem work can run on the blocking pool.
+pub(crate) fn retire_files(jail: &Jail, entries: &[MirrorEntryDto]) -> Vec<Retired> {
     entries
         .iter()
         .filter_map(|entry| match jail.retire(entry) {
@@ -210,4 +234,24 @@ pub(crate) fn retire_files(
             }
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn setting_the_same_root_again_is_a_no_op_without_an_open_replica() {
+        let dir =
+            std::env::temp_dir().join(format!("rumik-mirror-config-{}", uuid::Uuid::new_v4()));
+        let root = dir.join("mirror");
+        std::fs::create_dir_all(&root).unwrap();
+        let mirror = MirrorStore::load(dir.join("mirror.json"));
+        let key = "profile.db";
+        let seeded = mirror.set_root(key, root.to_str()).unwrap();
+        // No replica is open: an unchanged root still returns Ok and keeps the manifest as is.
+        let again = set_config(&mirror, &Replicas::default(), key, root.to_str()).unwrap();
+        assert_eq!(again, seeded);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

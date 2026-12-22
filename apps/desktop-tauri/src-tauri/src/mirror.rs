@@ -24,7 +24,7 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -560,9 +560,10 @@ pub struct Scan {
 /// Which mirror folder each profile uses, persisted as `mirror.json` in the config dir. One
 /// profile has at most one root, and two profiles never share one (their `workspace/` folders
 /// would collide).
+#[derive(Clone)]
 pub struct MirrorStore {
     path: PathBuf,
-    roots: Mutex<HashMap<String, String>>,
+    roots: Arc<Mutex<HashMap<String, String>>>,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -579,7 +580,7 @@ impl MirrorStore {
             .unwrap_or_default();
         Self {
             path,
-            roots: Mutex::new(file.roots),
+            roots: Arc::new(Mutex::new(file.roots)),
         }
     }
 
@@ -599,11 +600,11 @@ impl MirrorStore {
         Jail::new(Path::new(&root))
     }
 
-    /// Sets (or, with `None`, clears) the root. The folder must exist, be a directory, not be the
-    /// filesystem root and not overlap the root of another profile. Returns the canonical root.
-    pub fn set_root(&self, profile_key: &str, root: Option<&str>) -> Result<Option<String>> {
-        let canonical = match root {
-            None => None,
+    /// Canonicalizes and validates a proposed root without persisting it: absolute, an existing
+    /// directory, not the filesystem root.
+    pub(crate) fn canonical_root(root: Option<&str>) -> Result<Option<String>> {
+        match root {
+            None => Ok(None),
             Some(text) => {
                 let path = Path::new(text);
                 if !path.is_absolute() {
@@ -618,11 +619,18 @@ impl MirrorStore {
                         "The mirror folder cannot be the filesystem root.".into(),
                     ));
                 }
-                Some(root)
+                Ok(Some(root.to_string_lossy().into_owned()))
             }
-        };
+        }
+    }
+
+    /// Sets (or, with `None`, clears) the root. The folder must exist, be a directory, not be the
+    /// filesystem root and not overlap the root of another profile. Returns the canonical root.
+    pub fn set_root(&self, profile_key: &str, root: Option<&str>) -> Result<Option<String>> {
+        let canonical = Self::canonical_root(root)?;
         let mut roots = self.roots();
         if let Some(root) = &canonical {
+            let root = Path::new(root);
             for (other, other_root) in roots.iter() {
                 let other_root = Path::new(other_root);
                 if other != profile_key
@@ -636,12 +644,12 @@ impl MirrorStore {
         }
         let mut next = roots.clone();
         match &canonical {
-            Some(root) => next.insert(profile_key.to_string(), root.to_string_lossy().into_owned()),
+            Some(root) => next.insert(profile_key.to_string(), root.clone()),
             None => next.remove(profile_key),
         };
         write_roots(&self.path, &next).map_err(MirrorError::io)?;
         *roots = next;
-        Ok(canonical.map(|root| root.to_string_lossy().into_owned()))
+        Ok(canonical)
     }
 }
 
