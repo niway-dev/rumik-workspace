@@ -26,11 +26,11 @@ import { Route as AuthenticatedWSlugRouteImport } from './routes/_authenticated/
 import { Route as AuthenticatedWSlugIndexRouteImport } from './routes/_authenticated/w/$slug/index'
 import { Route as AuthenticatedWSlugWorkspaceRouteImport } from './routes/_authenticated/w/$slug/workspace'
 import { Route as AuthenticatedWSlugTodayRouteImport } from './routes/_authenticated/w/$slug/today'
+import { Route as AuthenticatedWSlugInboxRouteImport } from './routes/_authenticated/w/$slug/inbox'
 import { Route as AuthenticatedWSlugThisWeekRouteImport } from './routes/_authenticated/w/$slug/this-week'
 import { Route as AuthenticatedWSlugTeamsRouteImport } from './routes/_authenticated/w/$slug/teams'
 import { Route as AuthenticatedWSlugPreferencesRouteImport } from './routes/_authenticated/w/$slug/preferences'
 import { Route as AuthenticatedWSlugNotesRouteImport } from './routes/_authenticated/w/$slug/notes'
-import { Route as AuthenticatedWSlugInboxRouteImport } from './routes/_authenticated/w/$slug/inbox'
 import { Route as AuthenticatedWSlugDocsRouteImport } from './routes/_authenticated/w/$slug/docs'
 import { Route as AuthenticatedWSlugCalendarRouteImport } from './routes/_authenticated/w/$slug/calendar'
 import { Route as AuthenticatedWSlugSettingsUsageRouteImport } from './routes/_authenticated/w/$slug/settings/usage'
@@ -151,14 +151,14 @@ const AuthenticatedWSlugNotesRoute = AuthenticatedWSlugNotesRouteImport.update({
   path: '/notes',
   getParentRoute: () => AuthenticatedWSlugRoute,
 } as any)
-const AuthenticatedWSlugInboxRoute = AuthenticatedWSlugInboxRouteImport.update({
-  id: '/inbox',
-  path: '/inbox',
-  getParentRoute: () => AuthenticatedWSlugRoute,
-} as any)
 const AuthenticatedWSlugDocsRoute = AuthenticatedWSlugDocsRouteImport.update({
   id: '/docs',
   path: '/docs',
+  getParentRoute: () => AuthenticatedWSlugRoute,
+} as any)
+const AuthenticatedWSlugInboxRoute = AuthenticatedWSlugInboxRouteImport.update({
+  id: '/inbox',
+  path: '/inbox',
   getParentRoute: () => AuthenticatedWSlugRoute,
 } as any)
 const AuthenticatedWSlugCalendarRoute =
@@ -243,8 +243,8 @@ export interface FileRoutesByFullPath {
   '/w/$slug': typeof AuthenticatedWSlugRouteWithChildren
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/w/$slug/calendar': typeof AuthenticatedWSlugCalendarRoute
-  '/w/$slug/docs': typeof AuthenticatedWSlugDocsRoute
   '/w/$slug/inbox': typeof AuthenticatedWSlugInboxRoute
+  '/w/$slug/docs': typeof AuthenticatedWSlugDocsRoute
   '/w/$slug/notes': typeof AuthenticatedWSlugNotesRoute
   '/w/$slug/preferences': typeof AuthenticatedWSlugPreferencesRoute
   '/w/$slug/teams': typeof AuthenticatedWSlugTeamsRoute
@@ -277,8 +277,8 @@ export interface FileRoutesByTo {
   '/invite/$token': typeof InviteTokenRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/w/$slug/calendar': typeof AuthenticatedWSlugCalendarRoute
-  '/w/$slug/docs': typeof AuthenticatedWSlugDocsRoute
   '/w/$slug/inbox': typeof AuthenticatedWSlugInboxRoute
+  '/w/$slug/docs': typeof AuthenticatedWSlugDocsRoute
   '/w/$slug/notes': typeof AuthenticatedWSlugNotesRoute
   '/w/$slug/preferences': typeof AuthenticatedWSlugPreferencesRoute
   '/w/$slug/teams': typeof AuthenticatedWSlugTeamsRoute
@@ -314,8 +314,8 @@ export interface FileRoutesById {
   '/_authenticated/w/$slug': typeof AuthenticatedWSlugRouteWithChildren
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/_authenticated/w/$slug/calendar': typeof AuthenticatedWSlugCalendarRoute
-  '/_authenticated/w/$slug/docs': typeof AuthenticatedWSlugDocsRoute
   '/_authenticated/w/$slug/inbox': typeof AuthenticatedWSlugInboxRoute
+  '/_authenticated/w/$slug/docs': typeof AuthenticatedWSlugDocsRoute
   '/_authenticated/w/$slug/notes': typeof AuthenticatedWSlugNotesRoute
   '/_authenticated/w/$slug/preferences': typeof AuthenticatedWSlugPreferencesRoute
   '/_authenticated/w/$slug/teams': typeof AuthenticatedWSlugTeamsRoute
@@ -351,8 +351,8 @@ export interface FileRouteTypes {
     | '/w/$slug'
     | '/api/auth/$'
     | '/w/$slug/calendar'
-    | '/w/$slug/docs'
     | '/w/$slug/inbox'
+    | '/w/$slug/docs'
     | '/w/$slug/notes'
     | '/w/$slug/preferences'
     | '/w/$slug/teams'
@@ -385,8 +385,8 @@ export interface FileRouteTypes {
     | '/invite/$token'
     | '/api/auth/$'
     | '/w/$slug/calendar'
-    | '/w/$slug/docs'
     | '/w/$slug/inbox'
+    | '/w/$slug/docs'
     | '/w/$slug/notes'
     | '/w/$slug/preferences'
     | '/w/$slug/teams'
@@ -421,8 +421,8 @@ export interface FileRouteTypes {
     | '/_authenticated/w/$slug'
     | '/api/auth/$'
     | '/_authenticated/w/$slug/calendar'
-    | '/_authenticated/w/$slug/docs'
     | '/_authenticated/w/$slug/inbox'
+    | '/_authenticated/w/$slug/docs'
     | '/_authenticated/w/$slug/notes'
     | '/_authenticated/w/$slug/preferences'
     | '/_authenticated/w/$slug/teams'
@@ -606,13 +606,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedWSlugNotesRouteImport
       parentRoute: typeof AuthenticatedWSlugRoute
     }
-    '/_authenticated/w/$slug/inbox': {
-      id: '/_authenticated/w/$slug/inbox'
-      path: '/inbox'
-      fullPath: '/w/$slug/inbox'
-      preLoaderRoute: typeof AuthenticatedWSlugInboxRouteImport
-      parentRoute: typeof AuthenticatedWSlugRoute
-    }
     '/_authenticated/w/$slug/docs': {
       id: '/_authenticated/w/$slug/docs'
       path: '/docs'
@@ -625,6 +618,13 @@ declare module '@tanstack/react-router' {
       path: '/calendar'
       fullPath: '/w/$slug/calendar'
       preLoaderRoute: typeof AuthenticatedWSlugCalendarRouteImport
+      parentRoute: typeof AuthenticatedWSlugRoute
+    }
+    '/_authenticated/w/$slug/inbox': {
+      id: '/_authenticated/w/$slug/inbox'
+      path: '/inbox'
+      fullPath: '/w/$slug/inbox'
+      preLoaderRoute: typeof AuthenticatedWSlugInboxRouteImport
       parentRoute: typeof AuthenticatedWSlugRoute
     }
     '/_authenticated/w/$slug/settings/usage': {
@@ -702,8 +702,8 @@ declare module '@tanstack/react-router' {
 
 interface AuthenticatedWSlugRouteChildren {
   AuthenticatedWSlugCalendarRoute: typeof AuthenticatedWSlugCalendarRoute
-  AuthenticatedWSlugDocsRoute: typeof AuthenticatedWSlugDocsRoute
   AuthenticatedWSlugInboxRoute: typeof AuthenticatedWSlugInboxRoute
+  AuthenticatedWSlugDocsRoute: typeof AuthenticatedWSlugDocsRoute
   AuthenticatedWSlugNotesRoute: typeof AuthenticatedWSlugNotesRoute
   AuthenticatedWSlugPreferencesRoute: typeof AuthenticatedWSlugPreferencesRoute
   AuthenticatedWSlugTeamsRoute: typeof AuthenticatedWSlugTeamsRoute
@@ -725,8 +725,8 @@ interface AuthenticatedWSlugRouteChildren {
 
 const AuthenticatedWSlugRouteChildren: AuthenticatedWSlugRouteChildren = {
   AuthenticatedWSlugCalendarRoute: AuthenticatedWSlugCalendarRoute,
-  AuthenticatedWSlugDocsRoute: AuthenticatedWSlugDocsRoute,
   AuthenticatedWSlugInboxRoute: AuthenticatedWSlugInboxRoute,
+  AuthenticatedWSlugDocsRoute: AuthenticatedWSlugDocsRoute,
   AuthenticatedWSlugNotesRoute: AuthenticatedWSlugNotesRoute,
   AuthenticatedWSlugPreferencesRoute: AuthenticatedWSlugPreferencesRoute,
   AuthenticatedWSlugTeamsRoute: AuthenticatedWSlugTeamsRoute,
