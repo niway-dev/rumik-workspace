@@ -38,14 +38,13 @@ function healthy(): Inputs {
         dir: "apps/fullstack-fn-and-convex",
         pkg: { dependencies: { react: "catalog:", convex: "catalog:", zod: "catalog:" } },
       },
-      { dir: "apps/web", pkg: { dependencies: { zod: "3.25.76" } } },
     ],
     lock: {
       packages: {
         react: ["react@19.2.3", "", {}, "sha512-a"],
         convex: ["convex@1.51.0", "", {}, "sha512-b"],
         zod: ["zod@4.6.7", "", {}, "sha512-c"],
-        "astro/zod": ["zod@3.25.76", "", {}, "sha512-d"],
+        "legacy-tool/zod": ["zod@3.25.76", "", {}, "sha512-d"],
         "@rumik/domain": ["@rumik/domain@workspace:packages/domain"],
       },
     },
@@ -78,7 +77,7 @@ describe("check", () => {
 
   test("two React versions in bun.lock fail (the v0.1.0 regression)", () => {
     const inputs = healthy();
-    inputs.lock.packages["apps/web/react"] = ["react@19.2.4", "", {}, "sha512-e"];
+    inputs.lock.packages["apps/desktop-tauri/react"] = ["react@19.2.4", "", {}, "sha512-e"];
     expect(check(inputs)).toContain("bun.lock: react resolves to 19.2.3, 19.2.4");
   });
 

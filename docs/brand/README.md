@@ -21,7 +21,4 @@ Official Rumik logo marks and hero animations, inspired by Cusco's Twelve-Angled
 - **Web app (`apps/fullstack-fn-and-convex`, `app.rumik.dev`):**
   - Static copies in `public/brand/` and the black-stone + light-seam favicon in `public/favicon.svg`.
   - Tab icons, declared in `src/routes/__root.tsx` in this order: `favicon.svg` first, then `favicon-32.png`, `favicon.ico` (32 px) and `apple-touch-icon.png` (180 px), all rasterized once from `favicon.svg` and committed. Safari does not reliably render SVG favicons and asks for `/favicon.ico` on its own, so the raster files are its fallback; browsers that render SVG use the first link. `public/_headers` only sets caching for `/assets/*`, so the icons are served by extension with their own content type. Regenerate the PNG and ICO files whenever `favicon.svg` changes.
-- **Public site, docs & blog (`apps/web`, `rumik.dev`):**
-  - Matching favicon set in `public/` (`favicon.svg`, `favicon-32.png`, `favicon.ico`, `apple-touch-icon.png`).
-  - Hero animation embeds `src/assets/rumik-cusco-animado.svg` with theme adaptation (Obsidian & Paper), autoplay on mount, and a single `Replay` button.
 - **Desktop app (`apps/desktop-tauri`):** generated `icon.icns`, `icon.ico`, `icon.png`, and PNG sizes in `src-tauri/icons/` via `tauri icon`.

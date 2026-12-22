@@ -69,13 +69,6 @@ export const CATALOG_REQUIRED: readonly string[] = [
   "@tiptap/extension-table",
 ];
 
-/** `<workspace dir>:<package>` pairs allowed off the catalog, each with its reason. */
-export const CATALOG_EXCEPTIONS: Readonly<Record<string, string>> = {
-  // The public site (Astro/Starlight) is on zod 3, pinned to the version Astro resolves;
-  // the product is on zod 4 from the catalog.
-  "apps/web:zod": "Astro/Starlight site, zod major 3",
-};
-
 interface PackageJson {
   name?: string;
   packageManager?: string;
@@ -177,7 +170,6 @@ export function check(inputs: Inputs): string[] {
     for (const kind of ["dependencies", "devDependencies", "optionalDependencies"] as const) {
       for (const [name, spec] of Object.entries(pkg[kind] ?? {})) {
         if (!CATALOG_REQUIRED.includes(name) || spec === "catalog:") continue;
-        if (CATALOG_EXCEPTIONS[`${dir}:${name}`]) continue;
         problems.push(`${dir}/package.json: ${kind}.${name} is "${spec}", use "catalog:"`);
       }
     }
