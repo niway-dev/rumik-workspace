@@ -36,3 +36,41 @@ describe("SqliteReplicaCore input validation", () => {
     store.close();
   });
 });
+
+describe("SqliteReplicaCore query plans", () => {
+  it("listRows uses rows_scope when scoped and orders nothing with a temp B-tree", async () => {
+    const raw = await openMemoryDb();
+    const statements: string[] = [];
+    const recording = {
+      exec: (...args: unknown[]) => {
+        statements.push((args[0] as { sql: string }).sql);
+        return (raw.exec as unknown as (...a: unknown[]) => unknown)(args[0]);
+      },
+      close: () => raw.close(),
+    };
+    const store = SqliteReplicaCore.open(recording);
+    statements.length = 0;
+    await store.listRows("issues", { scopeKey: "team:A" });
+    await store.listRows("issues");
+    const rowQueries = statements.filter((sql) => sql.includes("FROM rows WHERE tbl ="));
+    expect(rowQueries).toHaveLength(2);
+    const scopedQuery = rowQueries.find((sql) => sql.includes("scope_key = ?"));
+    const unscopedQuery = rowQueries.find((sql) => !sql.includes("scope_key = ?"));
+    expect(scopedQuery).toBeDefined();
+    expect(unscopedQuery).toBeDefined();
+    const plan = (sql: string): string[] =>
+      (
+        raw.exec({
+          sql: `EXPLAIN QUERY PLAN ${sql}`,
+          rowMode: "object",
+          returnValue: "resultRows",
+        }) as unknown as { detail: string }[]
+      ).map((row) => row.detail);
+    const scoped = plan(scopedQuery ?? "");
+    expect(scoped.some((detail) => detail.includes("rows_scope"))).toBe(true);
+    expect(scoped.some((detail) => detail.includes("TEMP B-TREE"))).toBe(false);
+    const unscoped = plan(unscopedQuery ?? "");
+    expect(unscoped.some((detail) => detail.includes("TEMP B-TREE"))).toBe(false);
+    store.close();
+  });
+});

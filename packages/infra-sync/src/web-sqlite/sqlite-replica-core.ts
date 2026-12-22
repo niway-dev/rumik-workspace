@@ -470,11 +470,9 @@ export class SqliteReplicaCore implements ILocalStore {
     const scopeKey = filter?.scopeKey;
     const records =
       scopeKey === undefined
-        ? this.db.all<RowRecord>(`SELECT ${ROW_COLUMNS} FROM rows WHERE tbl = ? ORDER BY rowid`, [
-            table,
-          ])
+        ? this.db.all<RowRecord>(`SELECT ${ROW_COLUMNS} FROM rows WHERE tbl = ?`, [table])
         : this.db.all<RowRecord>(
-            `SELECT ${ROW_COLUMNS} FROM rows WHERE tbl = ? AND scope_key = ? ORDER BY rowid`,
+            `SELECT ${ROW_COLUMNS} FROM rows WHERE tbl = ? AND scope_key = ?`,
             [table, scopeKey],
           );
     return records.map(toRow);

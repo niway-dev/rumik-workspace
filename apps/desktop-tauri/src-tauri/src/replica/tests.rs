@@ -747,6 +747,43 @@ fn bump_attempts_counts() {
 }
 
 #[test]
+fn list_rows_plans_use_the_scope_index_without_a_temp_b_tree() {
+    let store = open();
+    let plan = |sql: &str, binds: &[&str]| -> Vec<String> {
+        let mut stmt = store
+            .conn
+            .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+            .unwrap();
+        let rows = stmt
+            .query_map(rusqlite::params_from_iter(binds.iter().copied()), |r| {
+                r.get::<_, String>(3)
+            })
+            .unwrap();
+        rows.map(|r| r.unwrap()).collect()
+    };
+    let scoped = plan(super::store::LIST_ROWS_SCOPED_SQL, &["issues", "team:A"]);
+    assert!(
+        scoped.iter().any(|detail| detail.contains("rows_scope")),
+        "scoped list_rows must use rows_scope: {scoped:?}"
+    );
+    assert!(
+        !scoped.iter().any(|detail| detail.contains("TEMP B-TREE")),
+        "scoped list_rows must not sort into a temp B-tree: {scoped:?}"
+    );
+    let unscoped = plan(super::store::LIST_ROWS_UNSCOPED_SQL, &["issues"]);
+    assert!(
+        unscoped
+            .iter()
+            .any(|detail| detail.contains("sqlite_autoindex_rows_1")),
+        "unscoped list_rows must use the rows primary key: {unscoped:?}"
+    );
+    assert!(
+        !unscoped.iter().any(|detail| detail.contains("TEMP B-TREE")),
+        "unscoped list_rows must not sort into a temp B-tree: {unscoped:?}"
+    );
+}
+
+#[test]
 fn issue_body_upserts_do_not_write_issue_search_and_title_updates_stay() {
     let mut store = open();
     // The body arrives before its issue: nothing is indexed and no search row is created.

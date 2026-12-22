@@ -121,6 +121,14 @@ pub(crate) fn begin_immediate(conn: &mut Connection) -> Result<Transaction<'_>> 
     Ok(conn.transaction_with_behavior(TransactionBehavior::Immediate)?)
 }
 
+/// Scoped `list_rows`: uses `rows_scope (scope_key, tbl)` and needs no ORDER BY, so SQLite
+/// never builds a temp B-tree.
+pub(super) const LIST_ROWS_SCOPED_SQL: &str =
+    "SELECT tbl, id, scope_key, rev, data FROM rows WHERE tbl = ?1 AND scope_key = ?2";
+/// Unscoped `list_rows`: uses the `(tbl, id)` primary key and needs no ORDER BY.
+pub(super) const LIST_ROWS_UNSCOPED_SQL: &str =
+    "SELECT tbl, id, scope_key, rev, data FROM rows WHERE tbl = ?1";
+
 /// One profile's replica file.
 pub struct ReplicaStore {
     pub(crate) conn: Connection,
@@ -501,12 +509,18 @@ impl ReplicaStore {
     }
 
     pub fn list_rows(&self, table: &str, scope_key: Option<&str>) -> Result<Vec<LocalRowDto>> {
-        let mut stmt = self.conn.prepare_cached(
-            "SELECT tbl, id, scope_key, rev, data FROM rows
-             WHERE tbl = ?1 AND (?2 IS NULL OR scope_key = ?2) ORDER BY rowid",
-        )?;
-        let rows = stmt.query_map(params![table, scope_key], row_dto)?;
-        Ok(rows.collect::<std::result::Result<_, _>>()?)
+        match scope_key {
+            Some(scope_key) => {
+                let mut stmt = self.conn.prepare_cached(LIST_ROWS_SCOPED_SQL)?;
+                let rows = stmt.query_map(params![table, scope_key], row_dto)?;
+                Ok(rows.collect::<std::result::Result<_, _>>()?)
+            }
+            None => {
+                let mut stmt = self.conn.prepare_cached(LIST_ROWS_UNSCOPED_SQL)?;
+                let rows = stmt.query_map(params![table], row_dto)?;
+                Ok(rows.collect::<std::result::Result<_, _>>()?)
+            }
+        }
     }
 
     /// The ids of at most `limit` issues (archived ones included) that have a `body` child head
