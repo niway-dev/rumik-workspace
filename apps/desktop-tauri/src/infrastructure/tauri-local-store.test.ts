@@ -375,7 +375,7 @@ describe("TauriLocalStore", () => {
         },
         pending: () => queue.size,
         fire: () => {
-          for (const run of [...queue]) {
+          for (const run of queue) {
             queue.delete(run);
             run();
           }
@@ -521,7 +521,7 @@ describe("TauriLocalStore", () => {
         cursor: { scopeKey: SCOPE, seq: 0 },
       });
       const flush = () => {
-        for (const run of [...queue]) {
+        for (const run of queue) {
           queue.delete(run);
           run();
         }

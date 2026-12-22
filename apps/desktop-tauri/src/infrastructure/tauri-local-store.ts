@@ -223,6 +223,7 @@ export class TauriLocalStore implements ILocalStore {
     this.native = native;
     this.coalescer = new ChangeCoalescer((tables) => {
       // The copy guards against a listener that unsubscribes while it runs.
+      // oxlint-disable-next-line unicorn/no-useless-spread
       for (const listener of [...this.listeners]) listener(tables);
     }, schedule);
   }
