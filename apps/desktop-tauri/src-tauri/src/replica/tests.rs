@@ -2138,3 +2138,82 @@ fn an_orphan_issue_search_id_does_not_fail_re_upserting_the_issue() {
     assert_eq!(fts_row(&store, "i1").unwrap().0, "recovered");
     assert_eq!(search_ids(&store, "recovered"), ["i1"]);
 }
+
+#[test]
+fn concurrent_writers_on_two_connections_wait_for_the_lock() {
+    let path = temp_dir().join("busy.db");
+    let first = ReplicaStore::open(&path).unwrap();
+    first.conn.execute("BEGIN IMMEDIATE", []).unwrap();
+    first
+        .conn
+        .execute(
+            "INSERT INTO rows (tbl, id, scope_key, rev, data)
+             VALUES ('issues', 'held', 'team:A', 1, '{}')",
+            [],
+        )
+        .unwrap();
+
+    let second_path = path.clone();
+    let second = std::thread::spawn(move || {
+        let mut second = ReplicaStore::open(&second_path).unwrap();
+        second
+            .apply_batch(&upserts(vec![issue("i1", "team:A", "Waited", 1.0)]))
+            .expect("apply_batch must wait instead of failing busy");
+        second
+            .enqueue(&item("o1", "team:A", 1.0), None)
+            .expect("enqueue must wait instead of failing busy");
+    });
+    std::thread::sleep(std::time::Duration::from_millis(150));
+    first.conn.execute("COMMIT", []).unwrap();
+    second.join().unwrap();
+
+    assert!(first.get_row("issues", "i1").unwrap().is_some());
+    assert_eq!(first.list_outbox().unwrap().len(), 1);
+}
+
+#[test]
+fn migrate_waits_for_the_lock_and_skips_a_step_another_connection_already_ran() {
+    let path = temp_dir().join("migrate-race.db");
+    let writer = rusqlite::Connection::open(&path).unwrap();
+    writer
+        .busy_timeout(std::time::Duration::from_secs(5))
+        .unwrap();
+    writer
+        .pragma_update(None, "journal_mode", "WAL")
+        .unwrap();
+    writer.execute("BEGIN IMMEDIATE", []).unwrap();
+
+    let reader_path = path.clone();
+    let migrant = std::thread::spawn(move || {
+        let mut conn = rusqlite::Connection::open(&reader_path).unwrap();
+        conn.busy_timeout(std::time::Duration::from_secs(5))
+            .unwrap();
+        super::schema::migrate(&mut conn).unwrap();
+        conn.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))
+            .unwrap()
+    });
+    std::thread::sleep(std::time::Duration::from_millis(150));
+    for sql in super::schema::REPLICA_MIGRATIONS {
+        writer.execute_batch(sql).unwrap();
+    }
+    writer
+        .pragma_update(
+            None,
+            "user_version",
+            super::schema::REPLICA_MIGRATIONS.len() as i64,
+        )
+        .unwrap();
+    writer.execute("COMMIT", []).unwrap();
+
+    assert_eq!(migrant.join().unwrap(), 6);
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    let tables: i64 = conn
+        .query_row(
+            "SELECT count(*) FROM sqlite_master
+             WHERE type = 'table' AND name IN ('rows', 'local_note_audio')",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(tables, 2);
+}

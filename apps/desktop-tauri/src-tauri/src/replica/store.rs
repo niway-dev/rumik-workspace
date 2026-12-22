@@ -2,7 +2,9 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use rusqlite::{params, types::Value, Connection, OptionalExtension, Transaction};
+use rusqlite::{
+    params, types::Value, Connection, OptionalExtension, Transaction, TransactionBehavior,
+};
 use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
 
 use super::dto::*;
@@ -146,6 +148,14 @@ impl ReplicaStore {
         })
     }
 
+    /// A write transaction that takes the lock before its first statement, so a concurrent writer
+    /// waits on `busy_timeout` instead of failing with `SQLITE_BUSY_SNAPSHOT`.
+    fn immediate_tx(&mut self) -> Result<Transaction<'_>> {
+        Ok(self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?)
+    }
+
     pub fn get_access_state(&self) -> Result<Option<AccessStateDto>> {
         let state = self
             .conn
@@ -247,7 +257,7 @@ impl ReplicaStore {
             .map(|h| Ok((h, to_int(h.head_rev, "A child head")?)))
             .collect::<Result<Vec<_>>>()?;
 
-        let tx = self.conn.transaction()?;
+        let tx = self.immediate_tx()?;
         // Non-bodies first, then bodies, so a cached body in one batch finds its note or issue
         // row (the web store keeps the same order).
         for row in batch.upserts.iter().filter(|row| row.table != "bodies") {
@@ -304,7 +314,7 @@ impl ReplicaStore {
     /// The scope's `mirror_manifest` rows go too; the files they name are retired by the caller
     /// (`crate::mirror`), which reads the rows first.
     pub fn purge_scope(&mut self, scope_key: &str, rejected_at: i64) -> Result<()> {
-        let tx = self.conn.transaction()?;
+        let tx = self.immediate_tx()?;
         tx.execute(
             "INSERT OR REPLACE INTO rejected_outbox
                (operation_id, fn, args, scope_key, created_at, attempts, code, message, rejected_at)
@@ -507,7 +517,7 @@ impl ReplicaStore {
 
     /// Adds 1 to the item's `attempts` and returns the new count.
     pub fn bump_attempts(&mut self, operation_id: &str) -> Result<i64> {
-        let tx = self.conn.transaction()?;
+        let tx = self.immediate_tx()?;
         let changed = tx.execute(
             "UPDATE outbox SET attempts = attempts + 1 WHERE operation_id = ?1",
             [operation_id],
@@ -736,7 +746,7 @@ impl ReplicaStore {
 
     /// Empties every table in one transaction and keeps the connection.
     pub fn clear(&mut self) -> Result<()> {
-        let tx = self.conn.transaction()?;
+        let tx = self.immediate_tx()?;
         for table in [
             "rows",
             "sync_cursors",
