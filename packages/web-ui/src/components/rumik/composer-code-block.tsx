@@ -5,7 +5,28 @@ import {
   type NodeViewProps,
 } from "@tiptap/react";
 import { useEffect, useRef, useState } from "react";
-import { CODE_LANGUAGES } from "@rumik/markdown";
+import { HIGHLIGHT_LANGUAGES } from "./docs/editor-code-highlight";
+
+const LANGUAGE_LABELS: Record<string, string> = {
+  bash: "Bash",
+  sh: "Shell",
+  ts: "TypeScript",
+  tsx: "TSX",
+  js: "JavaScript",
+  jsx: "JSX",
+  json: "JSON",
+  sql: "SQL",
+  md: "Markdown",
+  python: "Python",
+  rust: "Rust",
+  go: "Go",
+  css: "CSS",
+  html: "HTML",
+  yaml: "YAML",
+  diff: "Diff",
+  graphql: "GraphQL",
+  plain: "Plain text",
+};
 
 async function copyText(text: string): Promise<boolean> {
   try {
@@ -22,7 +43,8 @@ async function copyText(text: string): Promise<boolean> {
  * with its `language` attribute, so the body converts to Markdown exactly as before.
  */
 function ComposerCodeBlock({ node, updateAttributes, editor }: NodeViewProps) {
-  const language = (node.attrs.language as string | null) ?? "";
+  const stored = (node.attrs.language as string | null) ?? "";
+  const language = stored === "plain" ? "" : stored;
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
@@ -31,7 +53,7 @@ function ComposerCodeBlock({ node, updateAttributes, editor }: NodeViewProps) {
     },
     [],
   );
-  const known = CODE_LANGUAGES.some((entry) => entry.value === language);
+  const known = HIGHLIGHT_LANGUAGES.some((entry) => (entry === "plain" ? "" : entry) === language);
 
   return (
     <NodeViewWrapper className="rumik-md-code">
@@ -46,9 +68,9 @@ function ComposerCodeBlock({ node, updateAttributes, editor }: NodeViewProps) {
           }
         >
           <option value="">Plain text</option>
-          {CODE_LANGUAGES.map((entry) => (
-            <option key={entry.value} value={entry.value}>
-              {entry.label}
+          {HIGHLIGHT_LANGUAGES.filter((entry) => entry !== "plain").map((entry) => (
+            <option key={entry} value={entry}>
+              {LANGUAGE_LABELS[entry] ?? entry}
             </option>
           ))}
           {language === "" || known ? null : <option value={language}>{language}</option>}

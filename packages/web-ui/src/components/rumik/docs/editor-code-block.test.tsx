@@ -41,27 +41,64 @@ const copyButton = (root: ParentNode) =>
   root.querySelector<HTMLButtonElement>("button[aria-label]")!;
 
 describe("the code block header", () => {
-  it("lists bash and sh first and selects the block's language", () => {
+  it("lists the expanded language catalog with bash and sh first", () => {
     const { editor, element } = make(codeDoc("bash"));
     const options = [...select(element).options].map((option) => option.value);
     expect(options).toEqual([...CODE_LANGUAGES]);
+    expect(options).toHaveLength(18);
     expect(options.slice(0, 2)).toEqual(["bash", "sh"]);
+    expect(options).toEqual(
+      expect.arrayContaining([
+        "ts",
+        "tsx",
+        "js",
+        "jsx",
+        "json",
+        "sql",
+        "md",
+        "python",
+        "rust",
+        "go",
+        "css",
+        "html",
+        "yaml",
+        "diff",
+        "graphql",
+        "plain",
+      ]),
+    );
     expect(select(element).value).toBe("bash");
     expect(element.querySelector("code")?.className).toBe("language-bash");
     editor.destroy();
   });
 
-  it("shows plain for a fence with no language, and keeps a language it does not list", () => {
+  it("renders the v5 card: a header chrome bar over the editable code", () => {
+    const { editor, element } = make(codeDoc("bash", "ls -la"));
+    const block = element.querySelector<HTMLElement>("[data-code-block]")!;
+    expect(block).not.toBeNull();
+    const header = block.querySelector<HTMLElement>(":scope > div")!;
+    expect(header.contentEditable).toBe("false");
+    expect(header.contains(select(element))).toBe(true);
+    expect(header.contains(copyButton(element))).toBe(true);
+    const pre = block.querySelector("pre")!;
+    expect(header.compareDocumentPosition(pre) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(pre.querySelector("code")).not.toBeNull();
+    editor.destroy();
+  });
+
+  it("shows plain for a fence with no language, and keeps an unknown language selectable", () => {
     const plain = make(codeDoc(null));
     expect(select(plain.element).value).toBe("plain");
     plain.editor.destroy();
 
-    const other = make(codeDoc("python"));
-    expect(select(other.element).value).toBe("python");
-    expect([...select(other.element).options].map((option) => option.value)).toContain("python");
-    // Opening it rewrote nothing.
-    expect(other.editor.getJSON().content?.[0]?.attrs).toEqual({ language: "python" });
-    other.editor.destroy();
+    for (const language of ["zig", "ruby"]) {
+      const other = make(codeDoc(language));
+      expect(select(other.element).value).toBe(language);
+      expect([...select(other.element).options].map((option) => option.value)).toContain(language);
+      // Opening it rewrote nothing.
+      expect(other.editor.getJSON().content?.[0]?.attrs).toEqual({ language });
+      other.editor.destroy();
+    }
   });
 
   it("changes the node's language and nothing else, and plain clears it", () => {
