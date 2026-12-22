@@ -67,6 +67,25 @@ describe("WorkerSqliteLocalStore", () => {
     );
   });
 
+  it("reports a checked batch only when the worker committed it", async () => {
+    const { store, flushes, onChange, answer } = setup();
+    const batch = {
+      upserts: [{ table: "issues", id: "1", scopeKey: "team:A", rev: 1, data: {} }],
+      deletes: [],
+      cursors: [{ scopeKey: "team:A", seq: 3 }],
+    };
+    const refused = store.applyBatchChecked(batch, "t");
+    store.handleEvent(answer(1, { committed: false }));
+    expect(await refused).toEqual({ committed: false });
+    expect(flushes).toHaveLength(0);
+
+    const committed = store.applyBatchChecked(batch, "t");
+    store.handleEvent(answer(2, { committed: true }));
+    await committed;
+    flushes[0]?.();
+    expect(new Set(onChange.mock.calls[0]?.[0])).toEqual(new Set(["issues", "$cursors"]));
+  });
+
   it("reports nothing for reads or failed writes", async () => {
     const { store, flushes, onChange } = setup();
     const read = store.listOutbox();

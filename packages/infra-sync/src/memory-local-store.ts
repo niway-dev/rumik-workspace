@@ -8,6 +8,8 @@ import {
   type OfflineNoteDraft,
   type OutboxItem,
   type RejectedItem,
+  type RowKey,
+  type RowToken,
 } from "@rumik/domain/repositories";
 import { plainTextOf, titleWords } from "@rumik/domain/sync";
 
@@ -36,6 +38,14 @@ export class MemoryLocalStore implements ILocalStore {
   private childHeads = new Map<string, { headRev: number; scopeKey: string }>();
   private offlineDrafts = new Map<string, OfflineDocDraft>();
   private offlineNoteDrafts = new Map<string, OfflineNoteDraft>();
+  /** Names this store, so a token of another store (or an earlier session) never matches. */
+  private readonly instanceId = crypto.randomUUID();
+  /** Bumped after every write that changes `rows`; half of the token `getRows` hands out. */
+  private rowVersion = 0;
+
+  private currentToken(): RowToken {
+    return `${this.instanceId}:${this.rowVersion}`;
+  }
 
   async getAccessState(): Promise<AccessState | null> {
     return this.access === null ? null : copy(this.access);
@@ -50,9 +60,31 @@ export class MemoryLocalStore implements ILocalStore {
   }
 
   async applyBatch(batch: LocalBatch): Promise<void> {
-    // Validate everything first so a bad batch changes nothing.
-    if (batch.cursor !== undefined) {
-      if (!Number.isInteger(batch.cursor.seq) || batch.cursor.seq < 0) {
+    this.write(batch);
+  }
+
+  async applyBatchChecked(batch: LocalBatch, token: RowToken): Promise<{ committed: boolean }> {
+    if (token !== this.currentToken()) return { committed: false };
+    this.write(batch);
+    return { committed: true };
+  }
+
+  async getRows(keys: RowKey[]): Promise<{ rows: (LocalRow | null)[]; token: RowToken }> {
+    const rows = keys.map(({ table, id }) => {
+      const row = this.tables.get(table)?.get(id);
+      return row === undefined ? null : copy(row);
+    });
+    return { rows, token: this.currentToken() };
+  }
+
+  /** Synchronous, so a batch is atomic: it is validated whole before the first change. */
+  private write(batch: LocalBatch): void {
+    const cursors = [
+      ...(batch.cursors ?? []),
+      ...(batch.cursor === undefined ? [] : [batch.cursor]),
+    ];
+    for (const cursor of cursors) {
+      if (!Number.isInteger(cursor.seq) || cursor.seq < 0) {
         throw new Error("A cursor seq must be an integer of 0 or more");
       }
     }
@@ -66,7 +98,8 @@ export class MemoryLocalStore implements ILocalStore {
     }
     for (const row of batch.upserts) this.putRow(copy(row));
     for (const { table, id } of batch.deletes) this.tables.get(table)?.delete(id);
-    if (batch.cursor !== undefined) this.cursors.set(batch.cursor.scopeKey, batch.cursor.seq);
+    if (batch.upserts.length > 0 || batch.deletes.length > 0) this.rowVersion += 1;
+    for (const { scopeKey, seq } of cursors) this.cursors.set(scopeKey, seq);
     for (const rootId of batch.childHeadDeletes ?? []) {
       this.childHeads.delete(childHeadKey(rootId, "body"));
       this.childHeads.delete(childHeadKey(rootId, "comments"));
@@ -86,6 +119,7 @@ export class MemoryLocalStore implements ILocalStore {
   }
 
   async purgeScope(scopeKey: string, rejectedAt: number): Promise<void> {
+    this.rowVersion += 1;
     for (const rows of this.tables.values()) {
       for (const [id, row] of rows) if (row.scopeKey === scopeKey) rows.delete(id);
     }
@@ -194,7 +228,10 @@ export class MemoryLocalStore implements ILocalStore {
       throw new Error("A row needs a table and an id");
     }
     this.outbox.push(copy(item));
-    if (optimistic !== undefined) this.putRow(copy(optimistic));
+    if (optimistic !== undefined) {
+      this.putRow(copy(optimistic));
+      this.rowVersion += 1;
+    }
   }
 
   async listOutbox(): Promise<OutboxItem[]> {
@@ -289,6 +326,7 @@ export class MemoryLocalStore implements ILocalStore {
   }
 
   async clear(): Promise<void> {
+    this.rowVersion += 1;
     this.access = null;
     this.cursors.clear();
     this.tables.clear();

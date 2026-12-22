@@ -8,6 +8,8 @@ export type {
   OfflineNoteDraft,
   OutboxItem,
   RejectedItem,
+  RowKey,
+  RowToken,
 } from "./local-store.repository";
 export { TransportError } from "./sync-transport.repository";
 export type {

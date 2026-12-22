@@ -162,13 +162,13 @@ describe("a replica that fails for good while open (AC14, spec 5.2)", () => {
         .map((row) => `${row.id}:${String(row.data.title)}`)
         .sort();
 
-    /** Fails the next `applyBatch` that moves a cursor once `armed` is set. */
+    /** Fails the next batch that moves a cursor once `armed` is set (a delta pull applies as `applyBatchChecked`). */
     const failCursorBatch = (error: Error) => {
       const state = { armed: false };
       world.hook("A", {
         before: async (method, args) => {
-          if (method !== "applyBatch" || !state.armed) return;
-          if ((args[0] as LocalBatch).cursor === undefined) return;
+          if (method !== "applyBatchChecked" || !state.armed) return;
+          if ((args[0] as LocalBatch).cursors?.length === undefined) return;
           state.armed = false;
           throw error;
         },

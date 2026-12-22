@@ -8,6 +8,8 @@ import {
   type OfflineNoteDraft,
   type OutboxItem,
   type RejectedItem,
+  type RowKey,
+  type RowToken,
 } from "@rumik/domain/repositories";
 import { plainTextOf, titleWords } from "@rumik/domain/sync";
 import { BODY_LRU_SQL, migrate, readUserVersion, refuseNewer } from "./migrations";
@@ -136,6 +138,12 @@ function toNoteDraft(record: NoteDraftRecord): OfflineNoteDraft {
 }
 
 const ROW_COLUMNS = "tbl, id, scope_key, rev, data";
+/** Keys per `getRows` statement, far under SQLite's bound-variable limit. */
+const GET_ROWS_CHUNK = 200;
+
+function rowKey(table: string, id: string): string {
+  return `${table}\u0000${id}`;
+}
 const OUTBOX_COLUMNS = "operation_id, fn, args, scope_key, created_at, attempts";
 
 /**
@@ -156,6 +164,14 @@ export class SqliteReplicaCore implements ILocalStore {
    * times reach `body_lru` inside the next write transaction.
    */
   private readonly touched = new Map<string, number>();
+  /** Names this open store, so a token of an earlier session or another tab's store never matches. */
+  private readonly instanceId = crypto.randomUUID();
+  /**
+   * Bumped after every committed write that changes `rows`. `getRows` hands it out as a token and
+   * `applyBatchChecked` commits only while it is unchanged. In memory on purpose: one worker owns
+   * the connection, and a new one starts under a new `instanceId`.
+   */
+  private rowVersion = 0;
 
   private constructor(
     private readonly db: SqlDb,
@@ -246,9 +262,46 @@ export class SqliteReplicaCore implements ILocalStore {
   }
 
   async applyBatch(batch: LocalBatch): Promise<void> {
+    this.applyNow(batch);
+  }
+
+  async applyBatchChecked(batch: LocalBatch, token: RowToken): Promise<{ committed: boolean }> {
+    // Checked once, before the write: a `SQLITE_FULL` retry inside it drops bodies and moves the
+    // version, and must not fail the token of its own batch. Calls never interleave, so nothing
+    // can change `rows` between this check and the commit.
+    if (token !== this.currentToken()) return { committed: false };
+    this.applyNow(batch);
+    return { committed: true };
+  }
+
+  async getRows(keys: RowKey[]): Promise<{ rows: (LocalRow | null)[]; token: RowToken }> {
+    const found = new Map<string, LocalRow>();
+    for (let start = 0; start < keys.length; start += GET_ROWS_CHUNK) {
+      const chunk = keys.slice(start, start + GET_ROWS_CHUNK);
+      const records = this.db.all<RowRecord>(
+        `SELECT ${ROW_COLUMNS} FROM rows WHERE (tbl, id) IN (VALUES ${chunk.map(() => "(?, ?)").join(", ")})`,
+        chunk.flatMap(({ table, id }) => [table, id]),
+      );
+      for (const record of records) found.set(rowKey(record.tbl, record.id), toRow(record));
+    }
+    // A pure read: unlike `getRow` it does not note a body read, because the engine reads rows to
+    // fold feed operations, not because a person opened them.
+    return {
+      rows: keys.map(({ table, id }) => found.get(rowKey(table, id)) ?? null),
+      token: this.currentToken(),
+    };
+  }
+
+  private currentToken(): RowToken {
+    return `${this.instanceId}:${this.rowVersion}`;
+  }
+
+  private applyNow(batch: LocalBatch): void {
     // Validate everything first, so a bad batch never opens a transaction.
-    const cursor =
-      batch.cursor === undefined ? undefined : requireInt(batch.cursor.seq, "A cursor seq");
+    const cursors = [
+      ...(batch.cursors ?? []),
+      ...(batch.cursor === undefined ? [] : [batch.cursor]),
+    ].map((cursor) => ({ scopeKey: cursor.scopeKey, seq: requireInt(cursor.seq, "A cursor seq") }));
     for (const row of batch.upserts) this.validateRow(row);
     const heads = (batch.childHeads ?? []).map((head) => ({
       head,
@@ -268,11 +321,11 @@ export class SqliteReplicaCore implements ILocalStore {
         protectedBodies.add(row.id);
       }
       for (const { table, id } of batch.deletes) this.deleteRow(table, id);
-      if (batch.cursor !== undefined && cursor !== undefined) {
+      for (const { scopeKey, seq } of cursors) {
         this.db.run(
           `INSERT INTO sync_cursors (scope_key, last_seq) VALUES (?, ?)
            ON CONFLICT(scope_key) DO UPDATE SET last_seq = excluded.last_seq`,
-          [batch.cursor.scopeKey, cursor],
+          [scopeKey, seq],
         );
       }
       for (const rootId of batch.childHeadDeletes ?? []) {
@@ -300,6 +353,7 @@ export class SqliteReplicaCore implements ILocalStore {
       }
       if (protectedBodies.size > 0) this.evictBodies(protectedBodies);
     });
+    if (batch.upserts.length > 0 || batch.deletes.length > 0) this.rowVersion += 1;
   }
 
   async purgeScope(scopeKey: string, rejectedAt: number): Promise<void> {
@@ -336,6 +390,7 @@ export class SqliteReplicaCore implements ILocalStore {
         this.db.run(sql, [scopeKey]);
       }
     });
+    this.rowVersion += 1;
   }
 
   async getChildHead(rootId: string, child: "body" | "comments"): Promise<number | null> {
@@ -476,6 +531,7 @@ export class SqliteReplicaCore implements ILocalStore {
         if (optimistic.table === "bodies") this.evictBodies(new Set([optimistic.id]));
       }
     });
+    if (optimistic !== undefined) this.rowVersion += 1;
   }
 
   async listOutbox(): Promise<OutboxItem[]> {
@@ -682,6 +738,7 @@ export class SqliteReplicaCore implements ILocalStore {
       }
     });
     this.touched.clear();
+    this.rowVersion += 1;
   }
 
   /**
@@ -753,6 +810,7 @@ export class SqliteReplicaCore implements ILocalStore {
       for (const note of noteIds) this.clearNoteSearchBody(note.id);
     });
     this.touched.clear();
+    this.rowVersion += 1;
     // Gives the freed pages back to the file (`auto_vacuum = INCREMENTAL`). Not in a transaction.
     this.db.exec("PRAGMA incremental_vacuum");
   }

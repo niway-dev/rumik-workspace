@@ -32,6 +32,7 @@ export const commands = {
 	replicaSetAccessState: (profileKey: string, state: AccessStateDto) => __TAURI_INVOKE<null>("replica_set_access_state", { profileKey, state }),
 	replicaGetCursors: (profileKey: string) => __TAURI_INVOKE<CursorDto[]>("replica_get_cursors", { profileKey }),
 	replicaApplyBatch: (profileKey: string, batch: LocalBatchDto) => __TAURI_INVOKE<null>("replica_apply_batch", { profileKey, batch }),
+	replicaApplyBatchChecked: (profileKey: string, batch: LocalBatchDto, token: string) => __TAURI_INVOKE<ApplyCheckResultDto>("replica_apply_batch_checked", { profileKey, batch, token }),
 	replicaPurgeScope: (profileKey: string, scopeKey: string, rejectedAt: number | null) => __TAURI_INVOKE<null>("replica_purge_scope", { profileKey, scopeKey, rejectedAt }),
 	replicaGetRow: (profileKey: string, table: string, id: string) => __TAURI_INVOKE<{
 	table: string,
@@ -40,6 +41,7 @@ export const commands = {
 	rev: number | null,
 	dataJson: string,
 } | null>("replica_get_row", { profileKey, table, id }),
+	replicaGetRows: (profileKey: string, keys: RowKeyDto[]) => __TAURI_INVOKE<GetRowsResultDto>("replica_get_rows", { profileKey, keys }),
 	replicaListRows: (profileKey: string, table: string, filter: {
 	scopeKey: string | null,
 } | null) => __TAURI_INVOKE<LocalRowDto[]>("replica_list_rows", { profileKey, table, filter }),
@@ -292,6 +294,11 @@ export type AppSettings = {
 	theme: ThemePreference,
 };
 
+/**  Whether `replica_apply_batch_checked` wrote the batch (`false`: the token was stale). */
+export type ApplyCheckResultDto = {
+	committed: boolean,
+};
+
 export type ChildHeadDto = {
 	rootId: string,
 	child: string,
@@ -413,6 +420,12 @@ export type EngineState =
 /**  The process is alive and answered a decode. */
 { state: "ready" } | { state: "failed"; message: string };
 
+/**  The rows `replica_get_rows` read, in the order of the keys, and the token of that moment. */
+export type GetRowsResultDto = {
+	rows: (LocalRowDto | null)[],
+	token: string,
+};
+
 /**
  *  The latest (or last) install. While it runs `error` is `None` and `cancelled` is false; a
  *  finished install that succeeded leaves no status at all (the model reads `installed`).
@@ -430,6 +443,8 @@ export type LocalBatchDto = {
 	upserts?: LocalRowDto[],
 	deletes?: RowKeyDto[],
 	cursor?: CursorDto | null,
+	/**  Cursors of several scopes, committed with `cursor` in the same transaction. */
+	cursors?: CursorDto[],
 	hydrate?: RootRefDto[],
 	hydrated?: RootKeyDto[],
 	childHeads?: ChildHeadDto[],

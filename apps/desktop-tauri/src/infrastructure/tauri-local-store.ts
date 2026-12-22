@@ -7,6 +7,8 @@ import type {
   OfflineNoteDraft,
   OutboxItem,
   RejectedItem,
+  RowKey,
+  RowToken,
 } from "@rumik/domain/repositories";
 import { ChangeCoalescer, tablesChangedBy } from "@rumik/infra-sync/web-sqlite";
 import {
@@ -74,8 +76,10 @@ export type ReplicaCommands = Pick<
   | "replicaSetAccessState"
   | "replicaGetCursors"
   | "replicaApplyBatch"
+  | "replicaApplyBatchChecked"
   | "replicaPurgeScope"
   | "replicaGetRow"
+  | "replicaGetRows"
   | "replicaListRows"
   | "replicaSearchIssues"
   | "replicaSearchDocs"
@@ -190,6 +194,7 @@ function toBatchDto(batch: LocalBatch): LocalBatchDto {
     upserts: batch.upserts.map(toRowDto),
     deletes: batch.deletes,
     cursor: batch.cursor ?? null,
+    cursors: batch.cursors ?? [],
     hydrate: batch.hydrate ?? [],
     hydrated: batch.hydrated ?? [],
     childHeads: batch.childHeads ?? [],
@@ -249,8 +254,8 @@ export class TauriLocalStore implements ILocalStore {
     };
   }
 
-  private changed(method: string, args: readonly unknown[]): void {
-    if (!this.closed) this.coalescer.add(tablesChangedBy(method, args));
+  private changed(method: string, args: readonly unknown[], result?: unknown): void {
+    if (!this.closed) this.coalescer.add(tablesChangedBy(method, args, result));
   }
 
   /** Drops the connection (not the file) and any notification still waiting. Not part of `ILocalStore`. */
@@ -288,6 +293,17 @@ export class TauriLocalStore implements ILocalStore {
     this.changed("applyBatch", [batch]);
   }
 
+  async applyBatchChecked(batch: LocalBatch, token: RowToken): Promise<{ committed: boolean }> {
+    const { committed } = await this.native.replicaApplyBatchChecked(
+      this.key,
+      toBatchDto(batch),
+      token,
+    );
+    // A refused batch wrote nothing, so readers have nothing to re-read.
+    this.changed("applyBatchChecked", [batch, token], { committed });
+    return { committed };
+  }
+
   async purgeScope(scopeKey: string, rejectedAt: number): Promise<void> {
     await this.native.replicaPurgeScope(this.key, scopeKey, rejectedAt);
     this.changed("purgeScope", [scopeKey, rejectedAt]);
@@ -300,6 +316,11 @@ export class TauriLocalStore implements ILocalStore {
   async getRow(table: string, id: string): Promise<LocalRow | null> {
     const row = await this.native.replicaGetRow(this.key, table, id);
     return row === null ? null : toRow(row);
+  }
+
+  async getRows(keys: RowKey[]): Promise<{ rows: (LocalRow | null)[]; token: RowToken }> {
+    const { rows, token } = await this.native.replicaGetRows(this.key, keys);
+    return { rows: rows.map((row) => (row === null ? null : toRow(row))), token };
   }
 
   listBodiesToPrefetch(limit: number): Promise<string[]> {

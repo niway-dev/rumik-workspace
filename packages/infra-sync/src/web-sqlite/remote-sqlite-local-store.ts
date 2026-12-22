@@ -1,3 +1,4 @@
+import type { LocalBatch, LocalRow, RowKey, RowToken } from "@rumik/domain/repositories";
 import { LeaderChangedError } from "./errors";
 import type { BroadcastChannelLike } from "./ports";
 import {
@@ -119,6 +120,29 @@ export class RemoteSqliteLocalStore extends RpcLocalStore {
   clear(): Promise<void> {
     return Promise.reject(
       new Error("clear() is not available over RPC; sign-out wipes the OPFS folders"),
+    );
+  }
+
+  /**
+   * Only the engine reads rows for a checked write, and a follower never runs it. Refusing here
+   * keeps these two from ever reaching a leader of an older build that has no such method.
+   */
+  override getRows(_keys: RowKey[]): Promise<{ rows: (LocalRow | null)[]; token: RowToken }> {
+    return Promise.reject(
+      new Error(
+        "getRows is not available over RPC; only the leader's engine reads for a checked write",
+      ),
+    );
+  }
+
+  override applyBatchChecked(
+    _batch: LocalBatch,
+    _token: RowToken,
+  ): Promise<{ committed: boolean }> {
+    return Promise.reject(
+      new Error(
+        "applyBatchChecked is not available over RPC; only the leader's engine writes a checked batch",
+      ),
     );
   }
 

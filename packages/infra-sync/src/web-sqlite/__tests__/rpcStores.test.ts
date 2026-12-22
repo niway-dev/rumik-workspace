@@ -54,6 +54,20 @@ describe("leader endpoint and remote store", () => {
     });
   }
 
+  it("a follower never sends getRows or applyBatchChecked: an older leader would not know them", async () => {
+    const { endpoint } = leader("A");
+    endpoint.markReady();
+    const remote = follower("B");
+    await settle();
+    await expect(remote.getRows([{ table: "issues", id: "i1" }])).rejects.toThrow(/not available/);
+    await expect(remote.applyBatchChecked({ upserts: [], deletes: [] }, "t")).rejects.toThrow(
+      /not available/,
+    );
+    expect(network.sent(CHANNEL, "rpc")).toHaveLength(0);
+    remote.close();
+    endpoint.close();
+  });
+
   it("holds a call until the leader is ready, then answers it from the leader's store", async () => {
     const { endpoint, store } = leader("A");
     await store.enqueue(item("op-1"));
