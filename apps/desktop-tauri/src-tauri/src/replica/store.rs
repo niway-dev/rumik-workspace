@@ -127,6 +127,16 @@ pub struct ReplicaStore {
     row_version: u64,
 }
 
+/// Restores `synchronous = NORMAL` when a durable write ends, on every exit path (Ok, Err or
+/// unwind).
+struct SyncFullGuard<'a>(&'a mut Connection);
+
+impl Drop for SyncFullGuard<'_> {
+    fn drop(&mut self) {
+        let _ = self.0.pragma_update(None, "synchronous", "NORMAL");
+    }
+}
+
 impl ReplicaStore {
     /// Opens or creates the file and brings it up to date. Needs no Tauri runtime.
     pub fn open(path: &Path) -> Result<Self> {
@@ -140,6 +150,9 @@ impl ReplicaStore {
         // WAL keeps reads from blocking on writes; foreign_keys is off by default.
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
+        // Normal is the default: a commit survives a crash, and only vital offline writes pay
+        // the full fsync (see `with_durable_tx`).
+        conn.pragma_update(None, "synchronous", "NORMAL")?;
         migrate(&mut conn)?;
         Ok(Self {
             conn,
@@ -154,6 +167,23 @@ impl ReplicaStore {
         Ok(self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?)
+    }
+
+    /// Runs `f` in one `IMMEDIATE` transaction with `synchronous = FULL`, restoring `NORMAL`
+    /// on every exit path, including errors and unwinds, so only vital offline writes pay the
+    /// extra fsync.
+    pub(crate) fn with_durable_tx<T>(
+        &mut self,
+        f: impl FnOnce(&Transaction<'_>) -> Result<T>,
+    ) -> Result<T> {
+        self.conn.pragma_update(None, "synchronous", "FULL")?;
+        let mut guard = SyncFullGuard(&mut self.conn);
+        let tx = guard
+            .0
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let out = f(&tx)?;
+        tx.commit()?;
+        Ok(out)
     }
 
     pub fn get_access_state(&self) -> Result<Option<AccessStateDto>> {
@@ -468,23 +498,24 @@ impl ReplicaStore {
     ) -> Result<()> {
         let created_at = to_int(item.created_at, "createdAt")?;
         let attempts = to_int(item.attempts, "attempts")?;
-        let tx = self.conn.transaction()?;
-        tx.execute(
-            "INSERT INTO outbox (operation_id, fn, args, scope_key, created_at, attempts)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![
-                item.operation_id,
-                item.fn_name,
-                item.args_json,
-                item.scope_key,
-                created_at,
-                attempts
-            ],
-        )?;
-        if let Some(row) = optimistic {
-            upsert_row(&tx, row)?;
-        }
-        tx.commit()?;
+        self.with_durable_tx(|tx| {
+            tx.execute(
+                "INSERT INTO outbox (operation_id, fn, args, scope_key, created_at, attempts)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    item.operation_id,
+                    item.fn_name,
+                    item.args_json,
+                    item.scope_key,
+                    created_at,
+                    attempts
+                ],
+            )?;
+            if let Some(row) = optimistic {
+                upsert_row(tx, row)?;
+            }
+            Ok(())
+        })?;
         if optimistic.is_some() {
             self.row_version += 1;
         }
@@ -546,29 +577,29 @@ impl ReplicaStore {
     ) -> Result<()> {
         let created_at = to_int(item.created_at, "createdAt")?;
         let attempts = to_int(item.attempts, "attempts")?;
-        let tx = self.conn.transaction()?;
-        tx.execute(
-            "DELETE FROM outbox WHERE operation_id = ?1",
-            [&item.operation_id],
-        )?;
-        tx.execute(
-            "INSERT OR REPLACE INTO rejected_outbox
-               (operation_id, fn, args, scope_key, created_at, attempts, code, message, rejected_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-            params![
-                item.operation_id,
-                item.fn_name,
-                item.args_json,
-                item.scope_key,
-                created_at,
-                attempts,
-                code,
-                message,
-                rejected_at
-            ],
-        )?;
-        tx.commit()?;
-        Ok(())
+        self.with_durable_tx(|tx| {
+            tx.execute(
+                "DELETE FROM outbox WHERE operation_id = ?1",
+                [&item.operation_id],
+            )?;
+            tx.execute(
+                "INSERT OR REPLACE INTO rejected_outbox
+                   (operation_id, fn, args, scope_key, created_at, attempts, code, message, rejected_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                params![
+                    item.operation_id,
+                    item.fn_name,
+                    item.args_json,
+                    item.scope_key,
+                    created_at,
+                    attempts,
+                    code,
+                    message,
+                    rejected_at
+                ],
+            )?;
+            Ok(())
+        })
     }
 
     pub fn list_rejected(&self) -> Result<Vec<RejectedItemDto>> {
@@ -643,22 +674,24 @@ impl ReplicaStore {
     pub fn put_offline_draft(&mut self, draft: &OfflineDraftDto) -> Result<()> {
         let base_body_rev = to_int(draft.base_body_rev, "baseBodyRev")?;
         let updated_at = to_int(draft.updated_at, "updatedAt")?;
-        self.conn.execute(
-            "INSERT INTO offline_doc_drafts
-               (doc_id, scope_key, base_body_rev, base_content_json, draft_content_json, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-             ON CONFLICT (doc_id) DO UPDATE SET
-               draft_content_json = excluded.draft_content_json, updated_at = excluded.updated_at",
-            params![
-                draft.doc_id,
-                draft.scope_key,
-                base_body_rev,
-                draft.base_content_json,
-                draft.draft_content_json,
-                updated_at
-            ],
-        )?;
-        Ok(())
+        self.with_durable_tx(|tx| {
+            tx.execute(
+                "INSERT INTO offline_doc_drafts
+                   (doc_id, scope_key, base_body_rev, base_content_json, draft_content_json, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                 ON CONFLICT (doc_id) DO UPDATE SET
+                   draft_content_json = excluded.draft_content_json, updated_at = excluded.updated_at",
+                params![
+                    draft.doc_id,
+                    draft.scope_key,
+                    base_body_rev,
+                    draft.base_content_json,
+                    draft.draft_content_json,
+                    updated_at
+                ],
+            )?;
+            Ok(())
+        })
     }
 
     pub fn get_offline_draft(&self, doc_id: &str) -> Result<Option<OfflineDraftDto>> {
@@ -694,22 +727,24 @@ impl ReplicaStore {
     pub fn put_offline_note_draft(&mut self, draft: &OfflineNoteDraftDto) -> Result<()> {
         let base_body_rev = to_int(draft.base_body_rev, "baseBodyRev")?;
         let updated_at = to_int(draft.updated_at, "updatedAt")?;
-        self.conn.execute(
-            "INSERT INTO offline_note_drafts
-               (note_id, scope_key, base_body_rev, base_content, draft_content, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-             ON CONFLICT (note_id) DO UPDATE SET
-               draft_content = excluded.draft_content, updated_at = excluded.updated_at",
-            params![
-                draft.note_id,
-                draft.scope_key,
-                base_body_rev,
-                draft.base_content_json,
-                draft.draft_content_json,
-                updated_at
-            ],
-        )?;
-        Ok(())
+        self.with_durable_tx(|tx| {
+            tx.execute(
+                "INSERT INTO offline_note_drafts
+                   (note_id, scope_key, base_body_rev, base_content, draft_content, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                 ON CONFLICT (note_id) DO UPDATE SET
+                   draft_content = excluded.draft_content, updated_at = excluded.updated_at",
+                params![
+                    draft.note_id,
+                    draft.scope_key,
+                    base_body_rev,
+                    draft.base_content_json,
+                    draft.draft_content_json,
+                    updated_at
+                ],
+            )?;
+            Ok(())
+        })
     }
 
     pub fn get_offline_note_draft(&self, note_id: &str) -> Result<Option<OfflineNoteDraftDto>> {

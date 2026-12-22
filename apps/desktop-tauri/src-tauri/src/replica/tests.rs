@@ -2217,3 +2217,81 @@ fn migrate_waits_for_the_lock_and_skips_a_step_another_connection_already_ran() 
         .unwrap();
     assert_eq!(tables, 2);
 }
+
+fn synchronous(store: &ReplicaStore) -> i64 {
+    store
+        .conn
+        .pragma_query_value(None, "synchronous", |r| r.get(0))
+        .unwrap()
+}
+
+#[test]
+fn open_leaves_synchronous_normal_and_wal() {
+    let store = open();
+    assert_eq!(synchronous(&store), 1);
+    let mode: String = store
+        .conn
+        .pragma_query_value(None, "journal_mode", |r| r.get(0))
+        .unwrap();
+    assert_eq!(mode, "wal");
+}
+
+#[test]
+fn durable_tx_runs_at_full_and_restores_normal_on_success_error_and_unwind() {
+    let mut store = open();
+    assert_eq!(synchronous(&store), 1);
+
+    let inside = store
+        .with_durable_tx(|tx| {
+            let sync: i64 = tx.pragma_query_value(None, "synchronous", |r| r.get(0))?;
+            Ok(sync)
+        })
+        .unwrap();
+    assert_eq!(inside, 2, "durable writes run with synchronous = FULL");
+    assert_eq!(synchronous(&store), 1);
+
+    let failed: Result<(), ReplicaError> =
+        store.with_durable_tx(|_| Err(ReplicaError::Invalid("injected".into())));
+    assert!(failed.is_err());
+    assert_eq!(synchronous(&store), 1);
+
+    let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _: Result<(), ReplicaError> = store.with_durable_tx(|_| panic!("injected unwind"));
+    }));
+    assert!(panicked.is_err());
+    assert_eq!(synchronous(&store), 1);
+}
+
+#[test]
+fn vital_offline_writes_restore_synchronous_normal_on_success_and_failure() {
+    let mut store = open();
+    assert_eq!(synchronous(&store), 1);
+
+    store.enqueue(&item("o1", "user:m1", 1.0), None).unwrap();
+    assert_eq!(synchronous(&store), 1);
+    assert!(store.enqueue(&item("o1", "user:m1", 2.0), None).is_err());
+    assert_eq!(synchronous(&store), 1);
+
+    store
+        .reject(&item("o1", "user:m1", 1.0), "VALIDATION", "no", 2)
+        .unwrap();
+    assert_eq!(synchronous(&store), 1);
+
+    store
+        .put_offline_draft(&draft("d1", "user:m1", 1.0, 5.0))
+        .unwrap();
+    assert_eq!(synchronous(&store), 1);
+    let mut bad_draft = draft("d2", "user:m1", 1.0, 5.0);
+    bad_draft.draft_content_json = "{not json".into();
+    assert!(store.put_offline_draft(&bad_draft).is_err());
+    assert_eq!(synchronous(&store), 1);
+
+    store
+        .put_offline_note_draft(&note_draft("n1", "user:m1", 1.0, 5.0))
+        .unwrap();
+    assert_eq!(synchronous(&store), 1);
+    let mut bad_note = note_draft("n2", "user:m1", 1.0, 5.0);
+    bad_note.draft_content_json = "{not json".into();
+    assert!(store.put_offline_note_draft(&bad_note).is_err());
+    assert_eq!(synchronous(&store), 1);
+}
