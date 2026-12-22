@@ -356,6 +356,51 @@ fn decode_to_pcm16k_round_trips_stereo_and_keeps_channels_separate() {
 }
 
 #[test]
+fn decode_to_pcm16k_ignores_the_max_granule_sentinel() {
+    let input = tone(440.0, 3.0, 0.5);
+    let (bytes, _) = encode(&input, 23);
+    let mut repaged = Vec::new();
+    {
+        let mut reader = PacketReader::new(std::io::Cursor::new(bytes));
+        let mut writer = PacketWriter::new(&mut repaged);
+        let head = reader.read_packet_expected().unwrap();
+        writer
+            .write_packet(head.data, 23, PacketWriteEndInfo::EndPage, 0)
+            .unwrap();
+        let tags = reader.read_packet_expected().unwrap();
+        writer
+            .write_packet(tags.data, 23, PacketWriteEndInfo::EndPage, 0)
+            .unwrap();
+        let mut packets = Vec::new();
+        while let Some(packet) = reader.read_packet().unwrap() {
+            packets.push(packet);
+        }
+        let count = packets.len();
+        let last_page_granule = packets.last().unwrap().absgp_page();
+        for (index, packet) in packets.into_iter().enumerate() {
+            let last = index + 1 == count;
+            let granule = if packet.absgp_page() == last_page_granule {
+                u64::MAX
+            } else {
+                packet.absgp_page()
+            };
+            let info = if last {
+                PacketWriteEndInfo::EndStream
+            } else if packet.last_in_page() {
+                PacketWriteEndInfo::EndPage
+            } else {
+                PacketWriteEndInfo::NormalPacket
+            };
+            writer.write_packet(packet.data, 23, info, granule).unwrap();
+        }
+    }
+    let decoded = decode_ogg_opus_to_pcm16k(std::io::Cursor::new(repaged)).unwrap();
+    // The sentinel is not a real end position: the previous page's granule (3 s) bounds the
+    // output, not the full decoded buffer (one extra packet past that granule).
+    assert_eq!(decoded.samples.len(), 47_896);
+}
+
+#[test]
 fn decode_to_pcm16k_rejects_malformed_and_unknown_headers() {
     assert!(
         decode_ogg_opus_to_pcm16k(std::io::Cursor::new(b"not an ogg stream".to_vec())).is_err()

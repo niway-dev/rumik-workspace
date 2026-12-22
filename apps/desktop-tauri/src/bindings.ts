@@ -236,7 +236,6 @@ export const events = {
 	settingsChanged: makeEvent<SettingsChanged>("settings-changed"),
 	sttTranscriptPartial: makeEvent<SttTranscriptPartial>("stt-transcript-partial"),
 	sttTranscriptSegment: makeEvent<SttTranscriptSegment>("stt-transcript-segment"),
-	sttTranscriptPartial: makeEvent<SttTranscriptPartial>("stt-transcript-partial"),
 };
 
 /* Types */
@@ -766,12 +765,6 @@ export type SttTranscriptSegment = {
 	/**  Who said it: always set in a meeting, `None` in plain dictation. */
 	speaker: Speaker | null,
 };
-
-/**  The words being heard right now, before they are committed as a segment. */
-export type SttTranscriptPartial = { sessionId: string; noteId: string; text: string; speaker: Speaker | null };
-
-/**  One line of a transcript made again from audio saved on this device. */
-export type RetranscribedLine = { speaker: string; text: string; offsetMs: number };
 
 /**
  *  Whether this machine can capture system audio, and why not when it cannot. The reason is a

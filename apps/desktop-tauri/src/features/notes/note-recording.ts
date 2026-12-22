@@ -57,7 +57,7 @@ export function recordingAudioOf(
           lines.push({
             speaker: line.speaker,
             text: line.text,
-            offsetMs: offsetMs + line.offsetMs,
+            offsetMs: offsetMs + (line.offsetMs ?? 0),
           });
         }
         offsetMs += parts.find((part) => part.audioId === audioId)?.durationMs ?? 0;

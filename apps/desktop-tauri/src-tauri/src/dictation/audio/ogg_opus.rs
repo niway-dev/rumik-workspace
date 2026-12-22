@@ -123,6 +123,9 @@ pub struct OggOpusWriter<W: Write> {
 /// Opus packets decoded at [`SAMPLE_RATE`]: 120 ms is the longest legal frame, 1920 samples
 /// per channel at 16 kHz.
 const MAX_OPUS_FRAME_16K: usize = 1_920;
+/// Upper bound on decoded PCM length: four hours at [`SAMPLE_RATE`], so a crafted or corrupted
+/// file cannot grow memory without limit.
+const MAX_DECODED_FRAMES: usize = 4 * 3_600 * SAMPLE_RATE as usize;
 
 /// Decoded 16 kHz PCM from a saved Ogg Opus file, ready to segment and transcribe again.
 #[derive(Debug, Clone, PartialEq)]
@@ -172,6 +175,7 @@ pub fn decode_ogg_opus_to_pcm16k<R: std::io::Read + std::io::Seek>(
     let mut frame_buf = vec![0f32; MAX_OPUS_FRAME_16K * per_frame];
     let mut pcm: Vec<f32> = Vec::new();
     let mut last_granule: Option<u64> = None;
+    let mut decoded_frames: usize = 0;
     while let Some(packet) = reader
         .read_packet()
         .map_err(|error| malformed(format!("audio packet: {error}")))?
@@ -179,9 +183,13 @@ pub fn decode_ogg_opus_to_pcm16k<R: std::io::Read + std::io::Seek>(
         let frames = decoder
             .decode_float(&packet.data, &mut frame_buf, false)
             .map_err(opus_decode_error)?;
+        decoded_frames = decoded_frames.saturating_add(frames);
+        if decoded_frames > MAX_DECODED_FRAMES {
+            return Err(malformed("audio exceeds maximum decoded length"));
+        }
         pcm.extend_from_slice(&frame_buf[..frames * per_frame]);
         let granule = packet.absgp_page();
-        if granule != 0 {
+        if granule != 0 && granule != u64::MAX {
             last_granule = Some(granule);
         }
     }

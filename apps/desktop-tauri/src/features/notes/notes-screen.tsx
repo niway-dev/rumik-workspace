@@ -583,7 +583,7 @@ function NoteView({
         lines: heard.map((line) => ({
           speaker: line.speaker,
           text: line.text,
-          offsetMs: line.offsetMs,
+          offsetMs: line.offsetMs ?? 0,
         })),
       });
       if (inserted !== true) throw new Error("The note is not ready to take a recording yet.");
