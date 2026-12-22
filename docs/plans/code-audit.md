@@ -10,7 +10,7 @@ Audited commit: `fd0b8990` (`main`, 2026-12-21).
 
 | #   | Module                                                                                               | What to look at                                                                | Status                             |
 | --- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | ---------------------------------- |
-| 1   | Sync engine (`packages/application/src/sync`, `packages/sync-react`)                                 | Batching, re-reads, retries, lost or stale data                                | Audited, fixes waiting for a go    |
+| 1   | Sync engine (`packages/application/src/sync`, `packages/sync-react`)                                 | Batching, re-reads, retries, lost or stale data                                | 1a in progress, 1c and 1d designed |
 | 2   | Local SQLite and its migrations (`src-tauri/src/replica`, `infra-sync/web-sqlite`, `replica-v*.sql`) | Transactions, indexes, locks, web and desktop parity, an interrupted migration | Not started                        |
 | 3   | Convex reads and authorization (`convex/lib/guard.ts`, `policy.ts`, `model/`)                        | Unbounded reads, indexes, write conflicts                                      | Not started                        |
 | 4   | Convex schema, migrations and crons                                                                  | Existing data on deploy, retention, batched jobs                               | Not started                        |
@@ -150,12 +150,16 @@ _Fix:_ count in SQL, or keep the count in the engine.
 
 ### Proposed fixes, in order
 
-| PR  | Contents           | Why this order                                                                   |
-| --- | ------------------ | -------------------------------------------------------------------------------- |
-| 1a  | S2, S3, S4         | Small changes inside `engine.ts` that stop old data from staying on screen       |
-| 1b  | S8, S7, S9         | Largest gain on the desktop for the least risk                                   |
-| 1c  | S1                 | Needs a decision on how an outbox item names its root                            |
-| 1d  | S6 and S5 together | Changes the store contract in web and Rust, so it goes last and next to module 2 |
+| PR  | Contents           | Why this order                                                             |
+| --- | ------------------ | -------------------------------------------------------------------------- |
+| 1a  | S2, S3, S4         | Small changes inside `engine.ts` that stop old data from staying on screen |
+| 1b  | S8, S7, S9         | Largest gain on the desktop for the least risk                             |
+| 1c  | S6 and S5 together | Changes the store contract in web and Rust; 1d writes through it           |
+| 1d  | S1                 | TypeScript only once 1c is in                                              |
+
+1c and 1d are designed in
+[sync rejections and batched apply](../specs/2026-12-21-sync-rejections-and-batches-design.md). Neither
+needs a local database migration.
 
 ### Not verified
 
