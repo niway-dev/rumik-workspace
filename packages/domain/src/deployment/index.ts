@@ -79,7 +79,10 @@ export function isSameOriginLogoUrl(url: string | null, deploymentOrigin: string
 
 function normalizedOrigin(value: string): string | null {
   try {
-    return new URL(value).origin;
+    const url = new URL(value);
+    if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+    if (url.origin === "null") return null;
+    return url.origin;
   } catch {
     return null;
   }

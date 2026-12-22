@@ -79,6 +79,31 @@ describe("WorkspaceJoinCard", () => {
     expect(input).toBeInTheDocument();
   });
 
+  it("hides a stale Found result once the input is edited until a new result arrives", async () => {
+    const user = userEvent.setup();
+    const { props, rerender } = renderCard({
+      initialValue: "happy-otter-123",
+      result: found,
+    });
+    expect(screen.getByRole("button", { name: "Continue to Acme" })).toBeInTheDocument();
+    const input = screen.getByLabelText("Invite link or workspace address");
+    await user.type(input, "-other");
+    expect(screen.queryByText("Found")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Continue to Acme" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Find" }));
+    expect(props.onFind).toHaveBeenLastCalledWith("happy-otter-123-other");
+    expect(screen.queryByText("Found")).toBeNull();
+    rerender(
+      <WorkspaceJoinCard
+        initialValue="happy-otter-123"
+        onFind={props.onFind}
+        onContinue={props.onContinue}
+        result={{ ...found }}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Continue to Acme" })).toBeInTheDocument();
+  });
+
   it("disables Find while probing", async () => {
     const user = userEvent.setup();
     const { rerender, props } = renderCard();

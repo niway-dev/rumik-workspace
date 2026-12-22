@@ -1,5 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
-import { useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useState, type FormEvent } from "react";
 import type { DeploymentIdentity, DeploymentMode } from "@rumik/domain/deployment";
 import { v5 } from "@rumik/tokens/v5.stylex";
 
@@ -63,14 +63,21 @@ export function WorkspaceJoinCard({
   onOpenDocs,
 }: WorkspaceJoinCardProps) {
   const [raw, setRaw] = useState(initialValue);
+  const [submitted, setSubmitted] = useState(initialValue);
+  const [staleResult, setStaleResult] = useState(false);
   const headingId = useId();
   const inputId = useId();
   const probing = result.status === "probing";
   const canFind = raw.trim() !== "" && !probing;
 
+  useEffect(() => {
+    setStaleResult(false);
+  }, [result]);
+
   const submit = (event: FormEvent): void => {
     event.preventDefault();
     if (!canFind) return;
+    setSubmitted(raw);
     onFind(raw);
   };
 
@@ -98,7 +105,10 @@ export function WorkspaceJoinCard({
                 spellCheck={false}
                 placeholder="rumik.dev/join#…  or  https://…"
                 value={raw}
-                onChange={(event) => setRaw(event.target.value)}
+                onChange={(event) => {
+                  setRaw(event.target.value);
+                  setStaleResult(true);
+                }}
                 {...stylex.props(authStyles.input, authStyles.inputMono)}
               />
               <button type="submit" disabled={!canFind} {...stylex.props(authStyles.outlineBtn)}>
@@ -107,7 +117,7 @@ export function WorkspaceJoinCard({
             </div>
           </div>
         </form>
-        {result.status === "found" ? (
+        {result.status === "found" && !staleResult && raw === submitted ? (
           <>
             <WorkspaceIdentityCard
               identity={result.identity}

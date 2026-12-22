@@ -114,6 +114,18 @@ describe("WorkspaceInviteCard", () => {
     expect(screen.getByRole("button", { name: "Create account and join" })).toBeInTheDocument();
   });
 
+  it("shows only Google on a Google-only deployment and still shows an error", () => {
+    renderCard({
+      identity: identity({ authMethods: ["google"] }),
+      error: "Google sign-up failed",
+    });
+    expect(screen.getByRole("button", { name: "Continue with Google" })).toBeInTheDocument();
+    expect(screen.queryByText("or with email")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Create account and join" })).toBeNull();
+    expect(screen.queryByLabelText("Email")).toBeNull();
+    expect(screen.getByRole("alert")).toHaveTextContent("Google sign-up failed");
+  });
+
   it("renders the signed-in accept state with the wrong-account error slot", async () => {
     const user = userEvent.setup();
     const { props } = renderCard({
@@ -148,12 +160,24 @@ describe("WorkspaceInviteCard", () => {
     expect(screen.queryByRole("button", { name: "Continue with Google" })).toBeNull();
   });
 
+  it("omits null-state actions whose callbacks were not provided", () => {
+    renderCard({ preview: null, onBack: undefined });
+    expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Go to Rumik" })).toBeInTheDocument();
+  });
+
   it("shows provenance for the target only and strips a forwarded invite token", () => {
     const token = "A".repeat(43);
-    renderCard({ openedFromTarget: `happy-otter-123/${token}` });
+    const withToken = renderCard({ openedFromTarget: `happy-otter-123/${token}` });
     const provenance = screen.getByText("Opened from rumik.dev/join#happy-otter-123");
     expect(provenance).toBeInTheDocument();
     expect(provenance.textContent).not.toContain(token);
+    withToken.unmount();
+
+    const longSlug = `${"a".repeat(20)}-${"b".repeat(22)}`;
+    expect(longSlug).toHaveLength(43);
+    renderCard({ openedFromTarget: longSlug });
+    expect(screen.getByText(`Opened from rumik.dev/join#${longSlug}`)).toBeInTheDocument();
   });
 
   it("never renders an img for a cross-origin logo", () => {

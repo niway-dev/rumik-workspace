@@ -102,6 +102,9 @@ describe("resolveDisplayMode", () => {
     expect(resolveDisplayMode(identity("cloud"), `${SITE}/`, [SITE])).toBe("cloud");
     expect(resolveDisplayMode(identity("cloud"), "not a url", [SITE])).toBe("self-hosted");
     expect(resolveDisplayMode(identity("cloud"), SITE, ["not a url"])).toBe("self-hosted");
+    expect(resolveDisplayMode(identity("cloud"), "data:text/plain,x", ["about:blank"])).toBe(
+      "self-hosted",
+    );
   });
 });
 

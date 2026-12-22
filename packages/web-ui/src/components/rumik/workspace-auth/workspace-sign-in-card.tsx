@@ -1,11 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
 import { useId, useState, type FormEvent, type ReactNode } from "react";
-import type {
-  AuthMethod,
-  DeploymentIdentity,
-  DeploymentMode,
-  SignupPolicy,
-} from "@rumik/domain/deployment";
+import type { DeploymentIdentity, DeploymentMode } from "@rumik/domain/deployment";
 
 import { AuthScreenFrame, authStyles } from "./auth-screen-frame";
 import { WorkspaceIdentityCard } from "./workspace-identity-card";
@@ -13,10 +8,7 @@ import { WorkspaceIdentityCard } from "./workspace-identity-card";
 export type WorkspaceSignInIdentity = Pick<
   DeploymentIdentity,
   "name" | "logoUrl" | "authMethods" | "signup"
-> & {
-  readonly authMethods: readonly AuthMethod[];
-  readonly signup: SignupPolicy;
-};
+>;
 
 export type SignInCredentials = {
   email: string;

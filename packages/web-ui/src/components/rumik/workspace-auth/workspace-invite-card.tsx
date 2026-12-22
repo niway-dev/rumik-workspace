@@ -1,7 +1,11 @@
 import * as stylex from "@stylexjs/stylex";
 import { ShieldCheck } from "lucide-react";
 import { useId, useState, type FormEvent, type ReactNode } from "react";
-import type { AuthMethod, DeploymentIdentity, DeploymentMode } from "@rumik/domain/deployment";
+import {
+  isDeploymentSlug,
+  type DeploymentIdentity,
+  type DeploymentMode,
+} from "@rumik/domain/deployment";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 
@@ -48,9 +52,7 @@ export type InviteAccountInput = {
 };
 
 export type WorkspaceInviteCardProps = {
-  identity: Pick<DeploymentIdentity, "name" | "logoUrl" | "authMethods"> & {
-    readonly authMethods: readonly AuthMethod[];
-  };
+  identity: Pick<DeploymentIdentity, "name" | "logoUrl" | "authMethods">;
   deploymentOrigin: string;
   /** Resolved by the caller with `resolveDisplayMode`. */
   displayMode: DeploymentMode;
@@ -78,8 +80,10 @@ const TOKEN_ONLY = /^[A-Za-z0-9_-]{43}$/;
 
 function provenanceTarget(raw: string): string {
   const trimmed = raw.trim();
-  if (TOKEN_ONLY.test(trimmed)) return "";
-  return trimmed.replace(TOKEN_SEGMENT, "");
+  if (isDeploymentSlug(trimmed)) return trimmed;
+  const withoutToken = trimmed.replace(TOKEN_SEGMENT, "");
+  if (withoutToken !== trimmed) return withoutToken;
+  return TOKEN_ONLY.test(trimmed) ? "" : trimmed;
 }
 
 function rolePhrase(role: string): string {
@@ -126,6 +130,7 @@ export function WorkspaceInviteCard({
   const emailId = useId();
   const passwordId = useId();
   const hasGoogle = identity.authMethods.includes("google");
+  const hasPassword = identity.authMethods.includes("password");
   const cleanTarget =
     openedFromTarget === undefined || openedFromTarget === null
       ? ""
@@ -147,20 +152,24 @@ export function WorkspaceInviteCard({
             </h2>
           </div>
           <div {...stylex.props(styles.actions)}>
-            <button
-              type="button"
-              {...stylex.props(authStyles.outlineBtn, authStyles.buttonFull)}
-              onClick={() => onBack?.()}
-            >
-              Back
-            </button>
-            <button
-              type="button"
-              {...stylex.props(authStyles.primaryBtn, authStyles.buttonFull)}
-              onClick={() => onGoToRumik?.()}
-            >
-              Go to Rumik
-            </button>
+            {onBack === undefined ? null : (
+              <button
+                type="button"
+                {...stylex.props(authStyles.outlineBtn, authStyles.buttonFull)}
+                onClick={() => onBack()}
+              >
+                Back
+              </button>
+            )}
+            {onGoToRumik === undefined ? null : (
+              <button
+                type="button"
+                {...stylex.props(authStyles.primaryBtn, authStyles.buttonFull)}
+                onClick={() => onGoToRumik()}
+              >
+                Go to Rumik
+              </button>
+            )}
           </div>
         </section>
         {provenance === null ? null : <p {...stylex.props(authStyles.hostMono)}>{provenance}</p>}
@@ -208,13 +217,15 @@ export function WorkspaceInviteCard({
             <p {...stylex.props(authStyles.note)}>
               This invitation has expired. Ask a workspace admin for a new link.
             </p>
-            <button
-              type="button"
-              {...stylex.props(authStyles.quietBtn, authStyles.selfCenter)}
-              onClick={() => onBack?.()}
-            >
-              Back
-            </button>
+            {onBack === undefined ? null : (
+              <button
+                type="button"
+                {...stylex.props(authStyles.quietBtn, authStyles.selfCenter)}
+                onClick={() => onBack()}
+              >
+                Back
+              </button>
+            )}
           </>
         ) : signedInEmail ? (
           <div {...stylex.props(styles.actions)}>
@@ -248,90 +259,94 @@ export function WorkspaceInviteCard({
             {hasGoogle ? (
               <button
                 type="button"
-                disabled={busy}
+                disabled={busy || onGoogleSignIn === undefined}
                 {...stylex.props(authStyles.outlineBtn, authStyles.buttonFull)}
                 onClick={() => onGoogleSignIn?.()}
               >
                 Continue with Google
               </button>
             ) : null}
-            {hasGoogle ? (
+            {hasGoogle && hasPassword ? (
               <div {...stylex.props(authStyles.separator)} role="separator">
                 <span {...stylex.props(authStyles.separatorRule)} />
                 <span>or with email</span>
                 <span {...stylex.props(authStyles.separatorRule)} />
               </div>
             ) : null}
-            <form {...stylex.props(authStyles.form)} onSubmit={submit}>
-              <div {...stylex.props(authStyles.field)}>
-                <label htmlFor={nameId} {...stylex.props(authStyles.fieldLabel)}>
-                  Name
-                </label>
-                <input
-                  id={nameId}
-                  type="text"
-                  autoComplete="name"
-                  required
-                  minLength={2}
+            {hasPassword ? (
+              <form {...stylex.props(authStyles.form)} onSubmit={submit}>
+                <div {...stylex.props(authStyles.field)}>
+                  <label htmlFor={nameId} {...stylex.props(authStyles.fieldLabel)}>
+                    Name
+                  </label>
+                  <input
+                    id={nameId}
+                    type="text"
+                    autoComplete="name"
+                    required
+                    minLength={2}
+                    disabled={busy}
+                    value={name}
+                    onChange={(event) => setName(event.target.value)}
+                    {...stylex.props(authStyles.input)}
+                  />
+                </div>
+                <div {...stylex.props(authStyles.field)}>
+                  <label htmlFor={emailId} {...stylex.props(authStyles.fieldLabel)}>
+                    Email
+                  </label>
+                  <input
+                    id={emailId}
+                    type="email"
+                    autoComplete="email"
+                    placeholder="you@company.com"
+                    required
+                    disabled={busy}
+                    value={email}
+                    onChange={(event) => setEmail(event.target.value)}
+                    {...stylex.props(authStyles.input)}
+                  />
+                </div>
+                <div {...stylex.props(authStyles.field)}>
+                  <label htmlFor={passwordId} {...stylex.props(authStyles.fieldLabel)}>
+                    Password
+                  </label>
+                  <input
+                    id={passwordId}
+                    type="password"
+                    autoComplete="new-password"
+                    placeholder="At least 8 characters"
+                    required
+                    minLength={8}
+                    disabled={busy}
+                    value={password}
+                    onChange={(event) => setPassword(event.target.value)}
+                    {...stylex.props(authStyles.input)}
+                  />
+                </div>
+                <button
+                  type="submit"
                   disabled={busy}
-                  value={name}
-                  onChange={(event) => setName(event.target.value)}
-                  {...stylex.props(authStyles.input)}
-                />
-              </div>
-              <div {...stylex.props(authStyles.field)}>
-                <label htmlFor={emailId} {...stylex.props(authStyles.fieldLabel)}>
-                  Email
-                </label>
-                <input
-                  id={emailId}
-                  type="email"
-                  autoComplete="email"
-                  placeholder="you@company.com"
-                  required
-                  disabled={busy}
-                  value={email}
-                  onChange={(event) => setEmail(event.target.value)}
-                  {...stylex.props(authStyles.input)}
-                />
-              </div>
-              <div {...stylex.props(authStyles.field)}>
-                <label htmlFor={passwordId} {...stylex.props(authStyles.fieldLabel)}>
-                  Password
-                </label>
-                <input
-                  id={passwordId}
-                  type="password"
-                  autoComplete="new-password"
-                  placeholder="At least 8 characters"
-                  required
-                  minLength={8}
-                  disabled={busy}
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                  {...stylex.props(authStyles.input)}
-                />
-              </div>
-              {error === undefined || error === null ? null : (
-                <p role="alert" {...stylex.props(authStyles.errorText)}>
-                  {error}
-                </p>
-              )}
+                  {...stylex.props(authStyles.primaryBtn, authStyles.buttonFull)}
+                >
+                  Create account and join
+                </button>
+              </form>
+            ) : null}
+            {error === undefined || error === null ? null : (
+              <p role="alert" {...stylex.props(authStyles.errorText)}>
+                {error}
+              </p>
+            )}
+            {onSignIn === undefined ? null : (
               <button
-                type="submit"
-                disabled={busy}
-                {...stylex.props(authStyles.primaryBtn, authStyles.buttonFull)}
+                type="button"
+                {...stylex.props(authStyles.quietBtn, authStyles.selfCenter)}
+                onClick={() => onSignIn()}
               >
-                Create account and join
+                Already have an account in {preview.workspaceName}? Sign in
               </button>
-            </form>
-            <button
-              type="button"
-              {...stylex.props(authStyles.quietBtn, authStyles.selfCenter)}
-              onClick={() => onSignIn?.()}
-            >
-              Already have an account in {preview.workspaceName}? Sign in
-            </button>
+            )}
           </>
         )}
       </section>
