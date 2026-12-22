@@ -192,7 +192,8 @@ export function recordingText(raw: Record<string, unknown> | undefined): string 
 function jsonAttribute<T>(name: string, fallback: T) {
   return {
     default: fallback,
-    parseHTML: (element: HTMLElement) => {
+    // Typed by shape: this package also builds for runtimes with no DOM types.
+    parseHTML: (element: { getAttribute(name: string): string | null }) => {
       try {
         return JSON.parse(element.getAttribute(name) ?? "") as T;
       } catch {

@@ -143,7 +143,7 @@ const styles = stylex.create({
 });
 
 /** The time now, ticking every second while `running`. */
-export function useNow(running: boolean): number {
+function useNow(running: boolean): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!running) return;
@@ -637,5 +637,3 @@ function RecordingBlockView({ node, selected, updateAttributes, editor }: NodeVi
 }
 
 export const recordingBlockView = ReactNodeViewRenderer(RecordingBlockView);
-
-export type { ActiveRecording };
