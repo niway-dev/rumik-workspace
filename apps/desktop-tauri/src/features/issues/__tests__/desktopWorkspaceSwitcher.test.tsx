@@ -109,7 +109,6 @@ describe("the desktop workspace switcher adapter", () => {
   it("asks before signing out while changes are still unsynced", async () => {
     const user = userEvent.setup();
     const closeProfile = vi.fn(async () => {});
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     await renderShell({
       status: { pending: 2 },
       closeProfile,
@@ -117,13 +116,16 @@ describe("the desktop workspace switcher adapter", () => {
 
     await openSwitcher(user);
     await user.click(within(popover()).getByRole("button", { name: "Sign out of Acme" }));
-    expect(confirm).toHaveBeenCalledWith("2 unsynced changes. Sign out anyway?");
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent(
+      "2 unsynced changes stay on this device and will sync after you sign back in.",
+    );
+    expect(closeProfile).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(closeProfile).not.toHaveBeenCalled();
 
     await openSwitcher(user);
-    confirm.mockReturnValue(true);
     await user.click(within(popover()).getByRole("button", { name: "Sign out of Acme" }));
-    expect(closeProfile).toHaveBeenCalledTimes(1);
-    confirm.mockRestore();
+    await user.click(await screen.findByRole("button", { name: "Sign out anyway" }));
+    await waitFor(() => expect(closeProfile).toHaveBeenCalledTimes(1));
   });
 });

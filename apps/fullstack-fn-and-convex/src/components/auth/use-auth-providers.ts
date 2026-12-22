@@ -25,6 +25,9 @@ export function useAuthProviders(): AuthProviders {
     queryKey: ["authProviders"],
     queryFn: () => new ConvexHttpClient(env.VITE_CONVEX_URL).query(api.auth.getAuthProviders, {}),
     staleTime: 5 * 60_000,
+    // One probe per screen load: a failed probe must settle at once so the caller's loading state
+    // clears and the password fallback is usable, without react-query's multi-second retries.
+    retry: false,
   });
   return {
     google: providers.data?.google === true,

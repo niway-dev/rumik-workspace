@@ -127,6 +127,7 @@ export interface SwitcherCopy {
   readonly workspaceSettings: string;
   readonly signIn: string;
   readonly currentWorkspace: string;
+  readonly switchWorkspace: (name: string) => string;
   readonly signOut: (name: string) => string;
 }
 
@@ -136,6 +137,7 @@ export const DEFAULT_SWITCHER_COPY: SwitcherCopy = {
   workspaceSettings: "Workspace settings",
   signIn: "Sign in",
   currentWorkspace: "Current workspace",
+  switchWorkspace: (name) => `${name}, switch workspace`,
   signOut: (name) => `Sign out of ${name}`,
 };
 
@@ -184,7 +186,7 @@ export function WorkspaceSwitcher({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
-        aria-label={`${currentName}, switch workspace`}
+        aria-label={copy.switchWorkspace(currentName)}
         aria-expanded={open}
         data-testid="workspace-switcher-trigger"
         {...stylex.props(styles.trigger)}
@@ -200,7 +202,7 @@ export function WorkspaceSwitcher({
         side="right"
         align="start"
         sideOffset={8}
-        aria-label="Workspaces on this device"
+        aria-label={copy.caption}
         {...stylex.props(styles.popover)}
       >
         <p {...stylex.props(styles.caption)}>{copy.caption}</p>

@@ -311,10 +311,15 @@ describe("SignUpForm", () => {
     providersQuery.mockRejectedValue(new Error("providers unavailable"));
     mockFetch(() => Promise.reject(new Error("network unavailable")));
     signUpEmail.mockResolvedValue({ data: { user: { id: "u1" } }, error: null });
-    wrap(<SignUpForm redirect="/invite/tok" />);
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <SignUpForm redirect="/invite/tok" />
+      </QueryClientProvider>,
+    );
 
-    await vi.waitFor(() =>
-      expect(screen.getByRole("button", { name: "Create account" })).not.toBeDisabled(),
+    await vi.waitFor(
+      () => expect(screen.getByRole("button", { name: "Create account" })).not.toBeDisabled(),
+      { timeout: 500 },
     );
     expect(screen.queryByRole("button", { name: "Continue with Google" })).toBeNull();
     expect(screen.queryByRole("status")).toBeNull();

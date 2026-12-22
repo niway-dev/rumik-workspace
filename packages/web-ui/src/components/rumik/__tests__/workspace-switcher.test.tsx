@@ -131,6 +131,7 @@ describe("WorkspaceSwitcher", () => {
           workspaceSettings: "Ajustes del espacio",
           signIn: "Iniciar sesión",
           currentWorkspace: "Espacio actual",
+          switchWorkspace: (name) => `${name}, cambiar de espacio`,
           signOut: (name) => `Cerrar sesión en ${name}`,
         }}
       />,
@@ -138,6 +139,11 @@ describe("WorkspaceSwitcher", () => {
     trigger().focus();
     await user.keyboard("{Enter}");
     expect(screen.getByText("Espacios en este dispositivo")).toBeInTheDocument();
+    expect(trigger()).toHaveAccessibleName("Acme, cambiar de espacio");
+    expect(document.querySelector('[data-slot="popover-content"]')).toHaveAttribute(
+      "aria-label",
+      "Espacios en este dispositivo",
+    );
     expect(screen.getByRole("button", { name: "+ Añadir un espacio" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Cerrar sesión en Acme" })).toBeInTheDocument();
     await user.keyboard("{Escape}");

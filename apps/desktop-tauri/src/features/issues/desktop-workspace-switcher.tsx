@@ -1,6 +1,19 @@
+import { useState } from "react";
 import { useTranslations } from "@rumik/i18n";
 import { useReplicaRows, useSyncStatus } from "@rumik/sync-react";
-import { WorkspaceSwitcher, type SwitcherCopy, type SwitcherDeploymentGroup } from "@rumik/web-ui";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  WorkspaceSwitcher,
+  type SwitcherCopy,
+  type SwitcherDeploymentGroup,
+} from "@rumik/web-ui";
 import {
   useAccountIdentity,
   useCloseProfile,
@@ -78,6 +91,7 @@ export function DesktopWorkspaceSwitcher({ onSettings }: { onSettings: () => voi
   const workspaceActions = useWorkspaceActions();
   const closeProfile = useCloseProfile();
   const { pending } = useSyncStatus();
+  const [confirming, setConfirming] = useState(false);
   const t = useTranslations("workspaceSwitcher");
   const workspaceName =
     typeof workspaceRows?.[0]?.data.name === "string" ? workspaceRows[0].data.name : null;
@@ -89,6 +103,7 @@ export function DesktopWorkspaceSwitcher({ onSettings }: { onSettings: () => voi
     workspaceSettings: t("workspaceSettings"),
     signIn: t("signIn"),
     currentWorkspace: t("currentWorkspace"),
+    switchWorkspace: (name) => t("switchWorkspace", { name }),
     signOut: (name) => t("signOut", { name }),
   };
 
@@ -143,18 +158,39 @@ export function DesktopWorkspaceSwitcher({ onSettings }: { onSettings: () => voi
 
   const signOut = () => {
     if (closeProfile === null) return;
-    if (pending > 0 && !window.confirm(t("unsyncedSignOut", { count: pending }))) return;
+    if (pending > 0) {
+      setConfirming(true);
+      return;
+    }
     void closeProfile();
+  };
+  const confirmSignOut = () => {
+    setConfirming(false);
+    if (closeProfile !== null) void closeProfile();
   };
 
   return (
-    <WorkspaceSwitcher
-      groups={groups}
-      onSelect={select}
-      onAdd={() => servers?.openJoin()}
-      onSettings={onSettings}
-      onSignOut={signOut}
-      copy={copy}
-    />
+    <>
+      <WorkspaceSwitcher
+        groups={groups}
+        onSelect={select}
+        onAdd={() => servers?.openJoin()}
+        onSettings={onSettings}
+        onSignOut={signOut}
+        copy={copy}
+      />
+      <AlertDialog open={confirming} onOpenChange={setConfirming}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("unsyncedTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>{t("unsyncedBody", { count: pending })}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t("cancel")}</AlertDialogCancel>
+            <AlertDialogAction onClick={confirmSignOut}>{t("signOutAnyway")}</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
   );
 }

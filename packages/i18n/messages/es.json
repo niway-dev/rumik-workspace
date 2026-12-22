@@ -789,7 +789,11 @@
     "signIn": "Iniciar sesión",
     "currentWorkspace": "Espacio actual",
     "signOut": "Cerrar sesión en {name}",
-    "unsyncedSignOut": "{count} {count, plural, one {cambio sin sincronizar} other {cambios sin sincronizar}}. ¿Cerrar sesión igualmente?",
+    "switchWorkspace": "{name}, cambiar de espacio",
+    "unsyncedTitle": "¿Cerrar sesión igualmente?",
+    "unsyncedBody": "{count} {count, plural, one {cambio sin sincronizar permanece} other {cambios sin sincronizar permanecen}} en este dispositivo y se sincronizarán al volver a iniciar sesión.",
+    "signOutAnyway": "Cerrar sesión igualmente",
+    "cancel": "Cancelar",
     "hostedByRumik": "Alojado por Rumik"
   }
 }
