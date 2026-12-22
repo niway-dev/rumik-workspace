@@ -1,10 +1,13 @@
 export {
   createIdentityCache,
+  fetchDeploymentIdentity,
   IDENTITY_CACHE_MAX_AGE_MS,
   validateDeploymentIdentity,
 } from "./deploymentIdentity";
 export type {
   DeploymentIdentityCache,
+  FetchDeploymentIdentityOptions,
+  FetchIdentityResult,
   IdentityCacheEntry,
   IdentityCacheStorage,
 } from "./deploymentIdentity";
@@ -37,4 +40,5 @@ export type {
   ConvexTeam,
   DeploymentType,
   FetchPort,
+  FetchResponsePort,
 } from "./convexManagement";

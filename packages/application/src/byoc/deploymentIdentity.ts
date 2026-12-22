@@ -9,9 +9,22 @@ import {
 } from "@rumik/domain/deployment";
 
 import { ByocError } from "./errors";
+import type { FetchPort } from "./convexManagement";
 import { checkServerOrigin } from "./origin";
 
 const IDENTITY_CACHE_KEY_PREFIX = "rumik.deploymentIdentity.v1:";
+const DEFAULT_TIMEOUT_MS = 5_000;
+const DEFAULT_MAX_BYTES = 16_384;
+
+export type FetchIdentityResult =
+  | { ok: true; identity: DeploymentIdentity; fetchedAt: number }
+  | { ok: false; reason: "not-a-rumik-workspace" | "unreachable"; detail: string };
+
+export interface FetchDeploymentIdentityOptions {
+  fetchImpl?: FetchPort;
+  timeoutMs?: number;
+  maxBytes?: number;
+}
 
 /** Cached deployment identity metadata is refreshed after five minutes. */
 export const IDENTITY_CACHE_MAX_AGE_MS = 5 * 60 * 1000;
@@ -110,6 +123,133 @@ export function validateDeploymentIdentity(
     ...(webUrl === undefined ? {} : { webUrl }),
     ...(convexUrl === undefined ? {} : { convexUrl }),
   };
+}
+
+function notARumik(detail: string): FetchIdentityResult {
+  return { ok: false, reason: "not-a-rumik-workspace", detail };
+}
+
+function unreachable(detail: string): FetchIdentityResult {
+  return { ok: false, reason: "unreachable", detail };
+}
+
+function isAbortError(error: unknown): boolean {
+  return error instanceof Error && error.name === "AbortError";
+}
+
+function looksLikeRedirect(error: unknown): boolean {
+  return error instanceof Error && /redirect/i.test(error.message);
+}
+
+async function readBoundedBody(
+  response: Awaited<ReturnType<FetchPort>>,
+  maxBytes: number,
+): Promise<{ ok: true; text: string } | { ok: false; detail: string }> {
+  if (response.body === undefined || response.body === null) {
+    const text = await response.text();
+    if (new TextEncoder().encode(text).byteLength > maxBytes) {
+      return { ok: false, detail: "The workspace identity response is too large." };
+    }
+    return { ok: true, text };
+  }
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value === undefined) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        try {
+          await reader.cancel();
+        } catch {
+          // The byte cap already failed closed; a failed cancel changes nothing.
+        }
+        return { ok: false, detail: "The workspace identity response is too large." };
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return { ok: true, text: new TextDecoder().decode(bytes) };
+}
+
+const defaultFetchPort: FetchPort = (url, init) => fetch(url, init);
+
+/**
+ * Credential-less fetch and validation of a deployment's `GET /.well-known/rumik.json`.
+ * Enforces a 5 s timeout, a 16 KiB streaming byte cap and `redirect: "error"`; returns a typed
+ * result for every failure and never throws.
+ */
+export async function fetchDeploymentIdentity(
+  siteOrigin: string,
+  options: FetchDeploymentIdentityOptions = {},
+): Promise<FetchIdentityResult> {
+  const originCheck = checkServerOrigin(siteOrigin);
+  if (!originCheck.ok) return notARumik(originCheck.reason);
+  const origin = originCheck.origin;
+  const fetchImpl = options.fetchImpl ?? defaultFetchPort;
+  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const maxBytes = options.maxBytes ?? DEFAULT_MAX_BYTES;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetchImpl(`${origin}/.well-known/rumik.json`, {
+      method: "GET",
+      credentials: "omit",
+      redirect: "error",
+      headers: { accept: "application/json" },
+      signal: controller.signal,
+    });
+    if (response.status >= 300 && response.status < 400) {
+      return notARumik("The workspace redirected the identity request.");
+    }
+    if (!response.ok || response.status !== 200) {
+      return notARumik(`The workspace answered with HTTP ${response.status}.`);
+    }
+    const contentType = response.headers?.get("content-type")?.toLowerCase() ?? "";
+    if (!contentType.includes("application/json")) {
+      return notARumik("The workspace did not answer with JSON.");
+    }
+    const body = await readBoundedBody(response, maxBytes);
+    if (!body.ok) return notARumik(body.detail);
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(body.text);
+    } catch {
+      return notARumik("The workspace identity is not valid JSON.");
+    }
+    try {
+      return {
+        ok: true,
+        identity: validateDeploymentIdentity(parsed, origin),
+        fetchedAt: Date.now(),
+      };
+    } catch (error) {
+      return notARumik(
+        error instanceof ByocError ? error.message : "The workspace identity is not valid.",
+      );
+    }
+  } catch (error) {
+    if (controller.signal.aborted || isAbortError(error)) {
+      return unreachable("The workspace did not answer in time.");
+    }
+    if (looksLikeRedirect(error)) {
+      return notARumik("The workspace redirected the identity request.");
+    }
+    return unreachable("The workspace could not be reached.");
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function normalizeOrigin(siteOrigin: string): string | null {
