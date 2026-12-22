@@ -30,6 +30,7 @@ import {
   clearLastProfile,
   clearLastWorkspace,
   readLastProfile,
+  readLastWorkspace,
   writeLastProfile,
   writeLastWorkspace,
   type CachedProfile,
@@ -37,6 +38,7 @@ import {
 import {
   AccountActionsContext,
   AccountIdentityContext,
+  WorkspaceActionsContext,
   signOutServerSession,
 } from "./account-actions";
 import { sessionEmail, sessionName } from "./account-identity";
@@ -206,6 +208,20 @@ export function AccountGate({
   const [onboardingProgress, setOnboardingProgress] =
     useState<OnboardingProgress>(initialOnboardingProgress);
 
+  // Opens one workspace on this deployment: remembers it for the next launch and switches the
+  // replica/tabs provider to it. The active deployment's session stays untouched.
+  const openWorkspaceFor = useCallback(
+    (userId: string, workspaceId: string) => {
+      const next = { userId, workspaceId };
+      writeLastWorkspace(workspaceId, serverProfileId);
+      writeLastProfile(next, serverProfileId);
+      setFlow({ kind: "auto" });
+      setOnboardingProgress(initialOnboardingProgress());
+      setProfile(next);
+    },
+    [serverProfileId],
+  );
+
   // A browser sign-in stored a session: leave the sign-in screen the same way the form does.
   const lastSignal = useRef(externalSignInSignal);
   useEffect(() => {
@@ -226,7 +242,14 @@ export function AccountGate({
     return () => clearTimeout(id);
   }, []);
 
-  const cached = readLastProfile(serverProfileId);
+  const readCachedProfile = readLastProfile(serverProfileId);
+  const rememberedWorkspace = readLastWorkspace(serverProfileId);
+  const cached =
+    readCachedProfile !== null &&
+    rememberedWorkspace !== null &&
+    rememberedWorkspace !== readCachedProfile.workspaceId
+      ? { userId: readCachedProfile.userId, workspaceId: rememberedWorkspace }
+      : readCachedProfile;
   const launchedOffline = useRef(false);
   useEffect(() => {
     if (!offlineLaunch || launchedOffline.current || profile !== null || cached === null) return;
@@ -446,6 +469,9 @@ export function AccountGate({
       email: sessionEmail(session.data) ?? "",
       name: sessionName(session.data),
     };
+    const workspaceActions = {
+      switchWorkspace: (workspaceId: string) => openWorkspaceFor(profile.userId, workspaceId),
+    };
     const syncContent = (
       <DesktopSyncProvider
         key={`${serverProfileId}|${profile.userId}|${profile.workspaceId}`}
@@ -456,11 +482,13 @@ export function AccountGate({
         onSessionExpired={onSessionExpired}
         onSignOut={() => void closeProfile()}
       >
-        <AccountActionsContext.Provider value={closeProfile}>
-          <AccountIdentityContext.Provider value={identity}>
-            {children}
-          </AccountIdentityContext.Provider>
-        </AccountActionsContext.Provider>
+        <WorkspaceActionsContext.Provider value={workspaceActions}>
+          <AccountActionsContext.Provider value={closeProfile}>
+            <AccountIdentityContext.Provider value={identity}>
+              {children}
+            </AccountIdentityContext.Provider>
+          </AccountActionsContext.Provider>
+        </WorkspaceActionsContext.Provider>
       </DesktopSyncProvider>
     );
     return withKeychainBanner(syncContent);
@@ -535,14 +563,7 @@ export function AccountGate({
       <BootSplash status={status} />
     );
   }
-  const openWorkspace = (workspaceId: string) => {
-    const next = { userId: currentUser._id, workspaceId };
-    writeLastWorkspace(workspaceId, serverProfileId);
-    writeLastProfile(next, serverProfileId);
-    setFlow({ kind: "auto" });
-    setOnboardingProgress(initialOnboardingProgress());
-    setProfile(next);
-  };
+  const openWorkspace = (workspaceId: string) => openWorkspaceFor(currentUser._id, workspaceId);
   // A different account on the same gate never renders or queries the previous account's flow.
   const renderFlow = ownerChanged ? ({ kind: "auto" } as const) : flow;
   const renderProgress = ownerChanged

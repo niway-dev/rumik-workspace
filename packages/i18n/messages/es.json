@@ -781,5 +781,15 @@
     "privacyLocal": "El texto que elijas va a {host}, en este equipo, y no sale de él. No se aplica nada hasta que lo revises.",
     "liveHeading": "Respuesta hasta ahora (sin aplicar)",
     "liveLabel": "Respuesta en curso"
+  },
+  "workspaceSwitcher": {
+    "caption": "Espacios en este dispositivo",
+    "addWorkspace": "+ Añadir un espacio",
+    "workspaceSettings": "Ajustes del espacio",
+    "signIn": "Iniciar sesión",
+    "currentWorkspace": "Espacio actual",
+    "signOut": "Cerrar sesión en {name}",
+    "unsyncedSignOut": "{count} {count, plural, one {cambio sin sincronizar} other {cambios sin sincronizar}}. ¿Cerrar sesión igualmente?",
+    "hostedByRumik": "Alojado por Rumik"
   }
 }

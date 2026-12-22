@@ -781,5 +781,15 @@
     "privacyLocal": "The text you pick goes to {host}, on this computer, and does not leave it. Nothing is applied until you review it.",
     "liveHeading": "Answer so far (not applied)",
     "liveLabel": "Streamed answer"
+  },
+  "workspaceSwitcher": {
+    "caption": "Workspaces on this device",
+    "addWorkspace": "+ Add a workspace",
+    "workspaceSettings": "Workspace settings",
+    "signIn": "Sign in",
+    "currentWorkspace": "Current workspace",
+    "signOut": "Sign out of {name}",
+    "unsyncedSignOut": "{count} unsynced {count, plural, one {change} other {changes}}. Sign out anyway?",
+    "hostedByRumik": "Hosted by Rumik"
   }
 }

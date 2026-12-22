@@ -20,6 +20,7 @@ import {
   RumikMark,
   RumikSidebarFooter,
   RumikSidebarThemeToggle,
+  SidebarItem,
   Skeleton,
   SyncFooter,
   buildAreaPanel,
@@ -34,7 +35,8 @@ import {
   type PanelTarget,
 } from "@rumik/web-ui";
 import { openExternalUrl } from "@/lib/open-external-url";
-import { AccountMenu, WorkspaceAccountSwitcher } from "@/features/account/account-menu";
+import { AccountMenu } from "@/features/account/account-menu";
+import { DesktopWorkspaceSwitcher } from "./desktop-workspace-switcher";
 import { useServers } from "@/features/servers/servers-context";
 import { useSettings } from "@/app/settings-context";
 import { agentsUrlOf, preferencesUrlOf, teamSettingsUrlOf } from "@/features/settings/agents-url";
@@ -521,6 +523,9 @@ function DesktopShellBody() {
             settings: tSidebar("settings"),
           },
           newLabel: tNew("label"),
+          workspaceSwitcher: (
+            <DesktopWorkspaceSwitcher onSettings={() => openPlace({ kind: "settings" })} />
+          ),
           account: <AccountMenu preferencesUrl={preferencesUrlOf(webUrl, workspaceSlug)} />,
           newMenu: {
             open: newMenuOpen,
@@ -544,13 +549,11 @@ function DesktopShellBody() {
           onUnpinPin: (pinId) => prefs.removePin(pinId),
           header: (
             <div style={{ padding: "8px 8px 0" }}>
-              <WorkspaceAccountSwitcher
-                mark={<RumikMark size={18} />}
-                name={typeof workspace?.data.name === "string" ? workspace.data.name : "Workspace"}
-                nameLink={{
-                  ...at({ kind: "workspace" }),
-                  selected: location?.kind === "workspace",
-                }}
+              <SidebarItem
+                label={typeof workspace?.data.name === "string" ? workspace.data.name : "Workspace"}
+                icon={<RumikMark size={18} />}
+                {...at({ kind: "workspace" })}
+                selected={location?.kind === "workspace"}
               />
             </div>
           ),

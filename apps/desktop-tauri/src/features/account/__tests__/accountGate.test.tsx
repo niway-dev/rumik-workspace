@@ -1,5 +1,6 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
+import type { ReactNode } from "react";
 import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useSyncStatus } from "@rumik/sync-react";
@@ -9,13 +10,13 @@ import { AccountMenu } from "../account-menu";
 import { ServersContext, type ServersApi } from "@/features/servers/servers-context";
 import type { ServerProfile } from "@/lib/server-profile";
 import { ACCOUNT_LOAD_TIMEOUT_MS, AccountGate, type GateSessionStore } from "../account-gate";
-import { SIGN_OUT_REQUEST_TIMEOUT_MS } from "../account-actions";
+import { SIGN_OUT_REQUEST_TIMEOUT_MS, useWorkspaceActions } from "../account-actions";
 import {
   createAuthSessionStore,
   createMemoryAuthSessionPersistence,
   type AuthSessionPersistence,
 } from "@/lib/auth-session-store";
-import { openTabsProfile, saveTabs, tabsStorageKey } from "@/features/tabs/tabs-storage";
+import { openTabsProfile, loadTabs, saveTabs, tabsStorageKey } from "@/features/tabs/tabs-storage";
 import { createTabsState } from "@/features/tabs/tabs-reducer";
 const googleProbe = vi.hoisted(() => ({
   query: vi.fn(async () => ({ google: true })),
@@ -108,6 +109,7 @@ function setup(options: {
   serverProfile?: ServerProfile;
   deploymentUrl?: string;
   webUrl?: string;
+  children?: ReactNode;
 }) {
   const auth = createFakeAuth(options.session ?? SIGNED_IN, {
     signOutClearsSession: options.signOutClearsSession,
@@ -132,7 +134,7 @@ function setup(options: {
         workspaceName={options.serverName}
         workspaceHost={options.serverHost}
       >
-        <WorkspaceArea />
+        {options.children ?? <WorkspaceArea />}
       </AccountGate>
     </Providers>,
   );
@@ -672,6 +674,61 @@ describe("account gate forgets the profile on sign-out", () => {
     // The next session of the profile persists again.
     openTabsProfile(profile);
     expect(saveTabs(profile, tabs)).toBe(true);
+  });
+
+  it("keeps the session, replica and tabs while switching workspace inside the deployment", async () => {
+    const user = userEvent.setup();
+    const convex = createFakeConvex({
+      workspaces: [WORKSPACE_A, WORKSPACE_B],
+      currentUser: { _id: USER_DOC_ID },
+    });
+    localStorage.setItem("rumik.lastWorkspace", WORKSPACE_A.workspaceId);
+    const deploymentUrl = import.meta.env.VITE_CONVEX_URL as string;
+    const profileA = { deploymentUrl, ...PROFILE };
+    const profileB = { ...profileA, workspaceId: WORKSPACE_B.workspaceId };
+    const tabsA = createTabsState(
+      { kind: "team-issues", teamId: "t1", layout: "list", peekIssueId: null },
+      "a",
+    );
+    const tabsB = createTabsState({ kind: "docs", docId: "d1", tab: "editor" }, "b");
+    openTabsProfile(profileA);
+    saveTabs(profileA, tabsA);
+    openTabsProfile(profileB);
+    saveTabs(profileB, tabsB);
+    function SwitchProbe() {
+      const actions = useWorkspaceActions();
+      return (
+        <button type="button" onClick={() => actions?.switchWorkspace(WORKSPACE_B.workspaceId)}>
+          switch to beta
+        </button>
+      );
+    }
+    const { store, openStore, auth } = setup({ convex, deploymentUrl, children: <SwitchProbe /> });
+    await screen.findByRole("button", { name: "switch to beta" });
+    const replicaA = store.stores[0]!;
+    await replicaA.enqueue({
+      operationId: "op-1",
+      fn: "issues:update",
+      args: {},
+      scopeKey: "team:t1",
+      createdAt: 1,
+      attempts: 0,
+    });
+    const clear = vi.spyOn(replicaA, "clear");
+
+    await user.click(screen.getByRole("button", { name: "switch to beta" }));
+
+    await waitFor(() => expect(openStore).toHaveBeenCalledTimes(2));
+    expect(openStore).toHaveBeenLastCalledWith(
+      expect.objectContaining({ workspaceId: WORKSPACE_B.workspaceId, userId: USER_DOC_ID }),
+    );
+    expect(localStorage.getItem("rumik.lastWorkspace")).toBe(WORKSPACE_B.workspaceId);
+    expect(loadTabs(profileB).activeTabId).toBe("b");
+    expect(localStorage.getItem(tabsStorageKey(profileA))).not.toBeNull();
+    expect(clear).not.toHaveBeenCalled();
+    await waitFor(() => expect(replicaA.close).toHaveBeenCalled());
+    expect(await replicaA.listOutbox()).toHaveLength(1);
+    expect(auth.client.signOut).not.toHaveBeenCalled();
   });
 
   it("keeps the persisted tabs on a plain sign out, like the replica", async () => {

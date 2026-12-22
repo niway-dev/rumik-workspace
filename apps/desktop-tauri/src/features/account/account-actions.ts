@@ -9,6 +9,19 @@ export const AccountActionsContext = createContext<(() => Promise<void>) | null>
 
 export const useCloseProfile = () => useContext(AccountActionsContext);
 
+/** Switches the open workspace within the active deployment (same session and replica slot). */
+export interface WorkspaceActions {
+  switchWorkspace(workspaceId: string): void;
+}
+
+/**
+ * What the signed-in shell can do with workspaces inside the active deployment. `null` outside the
+ * gate (a shell test rendered alone has no workspace to switch to).
+ */
+export const WorkspaceActionsContext = createContext<WorkspaceActions | null>(null);
+
+export const useWorkspaceActions = () => useContext(WorkspaceActionsContext);
+
 /** Who is signed in, for the rail's account control; `null` outside the gate. */
 export type AccountIdentity = { email: string; name: string };
 
