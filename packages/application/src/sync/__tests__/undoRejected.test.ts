@@ -1,4 +1,4 @@
-import type { ILocalStore, OutboxItem } from "@rumik/domain/repositories";
+import type { ILocalStore } from "@rumik/domain/repositories";
 import { MemoryLocalStore } from "@rumik/infra-sync";
 import { SqliteReplicaCore } from "@rumik/infra-sync/web-sqlite";
 import sqlite3InitModule from "@sqlite.org/sqlite-wasm";
@@ -393,6 +393,36 @@ describe.each(stores)("undo rejected writes (%s)", (_name, open) => {
       expect((await store.listRejected()).map((item) => item.operationId)).toEqual(["o1"]);
     });
 
+    it("at the INTERNAL cap the roots already read are still repaired", async () => {
+      const { store, transport, engine, clock } = await ready({ "user:u1": 1 });
+      await store.applyBatch({
+        upserts: ["x1", "x2"].map((id) =>
+          localRow("notifications", id, "user:u1", 1, { readAt: 5 }),
+        ),
+        deletes: [],
+      });
+      await engine.write({
+        fn: "notifications:markAllRead",
+        args: { workspaceId: "w1", notificationIds: ["x1", "x2"] },
+        scopeKey: "user:u1",
+        operationId: "o1",
+      });
+      refuse(transport);
+      transport.onFetchRoot = (args) => {
+        if (args.rootId === "x2") throw new TransportError("INTERNAL", "unreadable");
+        return serveRow("x1", "user:u1", 1);
+      };
+      for (let round = 0; round < 6; round += 1) {
+        await engine.syncOnce();
+        clock.value += 30_000;
+      }
+      expect(await store.listOutbox()).toEqual([]);
+      expect((await store.listRejected()).map((item) => item.operationId)).toEqual(["o1"]);
+      expect((await store.getRow("notifications", "x1"))?.data.readAt).toBeUndefined();
+      // The root that could not be read keeps what it had.
+      expect((await store.getRow("notifications", "x2"))?.data.readAt).toBe(5);
+    });
+
     it("an item at its ACCESS_LOST cap is rejected even when the read fails the same way", async () => {
       const { store, transport, engine } = await refusedUpdate();
       transport.onCall = () => {
@@ -518,10 +548,10 @@ describe.each(stores)("undo rejected writes (%s)", (_name, open) => {
 
 describe("OutboxFn is closed", () => {
   it("rejects a function no caller queues at compile time", async () => {
-    const { engine } = setup();
+    const { engine, store } = setup();
     // @ts-expect-error `issues:update` is not an OutboxFn: a new queued mutation must be added to it.
     await engine.write({ fn: "issues:update", args: {}, scopeKey: "ws" });
-    const queued: OutboxItem[] = await setup().store.listOutbox();
-    expect(queued).toEqual([]);
+    // The runtime part is only that the call does not throw: the check is the line above.
+    expect(await store.listOutbox()).toHaveLength(1);
   });
 });

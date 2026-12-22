@@ -454,11 +454,12 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
       } catch (error) {
         const err = toTransportError(error);
         if (err.code === "INTERNAL") {
-          // At the cap the item is rejected as it is: an unreadable root must not hold the outbox.
-          if (await internalCapReached(item)) return;
+          // At the cap the item is rejected without reading more (an unreadable root must not hold
+          // the outbox); the roots already read are still written.
+          if (await internalCapReached(item)) break;
         } else if (err.code === "ACCESS_LOST" && code === "ACCESS_LOST") {
           // The push already failed this way until its own cap; reading cannot fare better.
-          return;
+          break;
         } else if (
           !["OFFLINE", "UNAUTHENTICATED", "MEMBER_REVOKED", "ACCESS_LOST"].includes(err.code) &&
           !RECOVERABLE_CODES.has(err.code)
