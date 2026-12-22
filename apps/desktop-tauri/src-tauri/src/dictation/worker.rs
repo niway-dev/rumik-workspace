@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 
 use super::audio::recorder::RecorderPusher;
 use super::audio::recording::RecordingCell;
-use super::events::{DictationNotice, SttTranscriptSegment};
+use super::events::{DictationNotice, SttTranscriptPartial, SttTranscriptSegment};
 use super::meeting::{Chunk, SessionMode, Speaker, StereoAligner};
 use super::segmenter::{Segment, Segmenter};
 use super::service::{lock, Shared, WorkerGuard};
@@ -53,6 +53,19 @@ pub(super) fn lock_slot(slot: &AudioSlot) -> std::sync::MutexGuard<'_, Option<Wo
     slot.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// Live preview bookkeeping for one speaker's open phrase.
+#[derive(Default)]
+struct PartialState {
+    /// Samples in the buffer the last preview decode saw.
+    last_samples: usize,
+    /// When the last preview decode ran (even a failed one).
+    last_at: Option<Instant>,
+    /// Text of the last preview sent, so an unchanged hypothesis is not resent.
+    last_text: String,
+    /// A non-empty preview is currently shown for this speaker.
+    active: bool,
+}
+
 pub(super) struct Worker {
     shared: Arc<Shared>,
     generation: u64,
@@ -73,6 +86,8 @@ pub(super) struct Worker {
     drain_until: Option<Instant>,
     seq: u64,
     decode_failing: bool,
+    /// Indexed by [`Speaker::index`]: live preview throttling per speaker.
+    partials: [PartialState; 2],
 }
 
 impl Worker {
@@ -104,6 +119,7 @@ impl Worker {
             drain_until: None,
             seq: 0,
             decode_failing: false,
+            partials: [PartialState::default(), PartialState::default()],
         }
     }
 
@@ -173,11 +189,16 @@ impl Worker {
                     self.shared.finish_session(self.generation);
                     return;
                 }
-                None => match self.input.rx.recv_timeout(POLL) {
-                    Ok(chunk) => self.feed(chunk),
-                    Err(RecvTimeoutError::Timeout) => {}
-                    Err(RecvTimeoutError::Disconnected) => self.closed = true,
-                },
+                None => {
+                    if self.partials() {
+                        continue;
+                    }
+                    match self.input.rx.recv_timeout(POLL) {
+                        Ok(chunk) => self.feed(chunk),
+                        Err(RecvTimeoutError::Timeout) => {}
+                        Err(RecvTimeoutError::Disconnected) => self.closed = true,
+                    }
+                }
             }
         }
     }
@@ -291,6 +312,81 @@ impl Worker {
         }
     }
 
+    /// Publishes a live preview for open phrases and clears previews for speakers that stopped.
+    /// Called only with no committed segment queued and the input still open: committed phrases
+    /// always win. Returns true when it decoded something, so the loop re-checks the queue first.
+    fn partials(&mut self) -> bool {
+        let mut decoded = false;
+        for speaker in [Speaker::Me, Speaker::Them] {
+            let Some(samples) = self.segmenters[speaker.index()].live_snapshot() else {
+                self.reset_partial_state(speaker);
+                continue;
+            };
+            if samples.is_empty() {
+                continue;
+            }
+            let idx = speaker.index();
+            let state = &self.partials[idx];
+            let enough = !state.active
+                || samples.len()
+                    >= state
+                        .last_samples
+                        .saturating_add(self.shared.config.partial_min_new_samples);
+            let due = state.last_at.map_or(true, |at| {
+                at.elapsed() >= self.shared.config.partial_interval
+            });
+            if !enough || !due {
+                continue;
+            }
+            let buf = samples.to_vec();
+            let result = self.shared.transcriber.transcribe(&self.model_id, &buf);
+            decoded = true;
+            let state = &mut self.partials[idx];
+            state.last_samples = buf.len();
+            state.last_at = Some(Instant::now());
+            match result {
+                Ok(out) => {
+                    if !out.dropped {
+                        let text = out.text.trim();
+                        if !text.is_empty() && text != state.last_text {
+                            let text = text.to_string();
+                            state.active = true;
+                            state.last_text = text.clone();
+                            self.emit_partial(speaker, text);
+                        }
+                    }
+                }
+                // An interim peek that cannot decode stays silent; committed phrases report errors.
+                Err(_) => {}
+            }
+        }
+        decoded
+    }
+
+    /// Forgets the speaker's preview bookkeeping and clears any shown preview.
+    fn reset_partial_state(&mut self, speaker: Speaker) {
+        let state = std::mem::take(&mut self.partials[speaker.index()]);
+        if state.active {
+            self.emit_partial(speaker, String::new());
+        }
+    }
+
+    fn emit_partial(&self, speaker: Speaker, text: String) {
+        let inner = lock(&self.shared.inner);
+        if inner.generation != self.generation {
+            return;
+        }
+        let Some(session) = inner.session.as_ref() else {
+            return;
+        };
+        self.shared.events.partial(&SttTranscriptPartial {
+            session_id: self.session_id.clone(),
+            note_id: session.note_id.clone(),
+            text,
+            speaker: (self.mode == SessionMode::Meeting).then_some(speaker),
+        });
+    }
+
     fn decode(&mut self, speaker: Speaker, segment: Segment) {
         let result = self
             .shared
@@ -315,27 +411,31 @@ impl Worker {
                 }
             }
         }
+        self.reset_partial_state(speaker);
     }
 
     /// Publishes a phrase unless the session was cancelled meanwhile. The note is read here, under
     /// the state lock, so a phrase delivered after a retarget goes to the new note, whenever it
     /// was spoken or queued.
     fn deliver(&mut self, speaker: Speaker, text: String) {
-        let inner = lock(&self.shared.inner);
-        if inner.generation != self.generation {
-            return;
+        {
+            let inner = lock(&self.shared.inner);
+            if inner.generation != self.generation {
+                return;
+            }
+            let Some(session) = inner.session.as_ref() else {
+                return;
+            };
+            self.shared.events.segment(&SttTranscriptSegment {
+                session_id: self.session_id.clone(),
+                note_id: session.note_id.clone(),
+                seq: self.seq as f64,
+                text,
+                speaker: (self.mode == SessionMode::Meeting).then_some(speaker),
+            });
+            self.seq += 1;
         }
-        let Some(session) = inner.session.as_ref() else {
-            return;
-        };
-        self.shared.events.segment(&SttTranscriptSegment {
-            session_id: self.session_id.clone(),
-            note_id: session.note_id.clone(),
-            seq: self.seq as f64,
-            text,
-            speaker: (self.mode == SessionMode::Meeting).then_some(speaker),
-        });
-        self.seq += 1;
+        self.reset_partial_state(speaker);
     }
 
     fn notice(&self, kind: &str, message: String) {

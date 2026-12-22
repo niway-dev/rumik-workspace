@@ -16,7 +16,8 @@ use tauri::{AppHandle, State};
 use tauri_specta::Event;
 
 use super::events::{
-    DictationEvents, DictationNotice, DictationStateChanged, SttTranscriptSegment,
+    DictationEvents, DictationNotice, DictationStateChanged, SttTranscriptPartial,
+    SttTranscriptSegment,
 };
 use super::meeting::SystemAudioSupport;
 use super::service::DictationService;
@@ -43,6 +44,12 @@ impl DictationEvents for TauriEvents {
     fn segment(&self, event: &SttTranscriptSegment) {
         if let Err(error) = event.emit(&self.app) {
             eprintln!("could not emit a dictation phrase: {error}");
+        }
+    }
+
+    fn partial(&self, event: &SttTranscriptPartial) {
+        if let Err(error) = event.emit(&self.app) {
+            eprintln!("could not emit a dictation preview: {error}");
         }
     }
 

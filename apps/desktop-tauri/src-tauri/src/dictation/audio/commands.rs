@@ -21,13 +21,30 @@ use tauri::State;
 use super::catalog::{replica_key, valid_note_id, AudioPaths};
 use super::files::{delete_part_files, peaks_file_name, resolve_existing};
 use super::fs::{AudioFileSystem, StdAudioFs};
+use super::ogg_opus::decode_ogg_opus_to_pcm16k;
 use super::recording::now_ms;
+use crate::dictation::events::Transcriber;
+use crate::dictation::segmenter::{Segmenter, SegmenterConfig};
 use crate::dictation::service::DictationService;
 use crate::replica::Replicas;
+use crate::stt::service::SttService;
 
 /// The most a peaks file may hold: ten hours of audio is 1.8 MB at 50 peaks a second, so this
 /// only stops a file somebody else put there.
 const MAX_PEAKS_BYTES: u64 = 1024 * 1024;
+
+/// The largest saved part re-transcription will read from disk.
+pub const MAX_RETRANSCRIBE_BYTES: u64 = 128 * 1024 * 1024;
+
+/// One phrase recovered from a saved part by re-transcription.
+#[derive(Debug, Clone, PartialEq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RetranscribedLine {
+    /// `"me"` or `"them"`.
+    pub speaker: String,
+    pub text: String,
+    pub offset_ms: f64,
+}
 
 /// One saved part, as the player lists it. Times are milliseconds since the Unix epoch.
 #[derive(Debug, Clone, PartialEq, Serialize, Type)]
@@ -140,6 +157,99 @@ pub fn audio_file_path(
         .map(|path| path.to_string_lossy().into_owned()))
 }
 
+/// Re-transcribes a saved Ogg Opus part with the current speech model. The decoded audio is cut
+/// into speech phrases and each phrase goes to `transcriber`; a stereo meeting part is split
+/// into its left (`Me`) and right (`Them`) channels. Lines are ordered by their offset in the
+/// part. Refused while a session is live, when the model is not installed, or when the row is
+/// missing or deleted; the file is reached only through the same path jail as playback.
+pub fn retranscribe_part(
+    replicas: &Replicas,
+    paths: &AudioPaths,
+    transcriber: &dyn Transcriber,
+    model_id: &str,
+    profile_key: &str,
+    audio_id: &str,
+    active_session: bool,
+) -> Result<Vec<RetranscribedLine>, String> {
+    if active_session {
+        return Err("Stop recording before regenerating a transcript.".to_string());
+    }
+    if !transcriber.model_installed(model_id) {
+        return Err("Install the speech model in Settings first.".to_string());
+    }
+    let key = store_key(profile_key)?;
+    let row = replicas
+        .with(&key, |s| s.get_note_audio(audio_id))
+        .map_err(|e| e.to_string())?
+        .filter(|row| row.deleted_at.is_none())
+        .ok_or_else(|| "That recording is not available.".to_string())?;
+    let path = resolve_existing(paths, profile_key, &row.rel_path)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "That recording is not available.".to_string())?;
+    let file = std::fs::File::open(&path).map_err(|e| e.to_string())?;
+    let size = file.metadata().map_err(|e| e.to_string())?.len();
+    if size > MAX_RETRANSCRIBE_BYTES {
+        return Err("The recording is too large to regenerate.".to_string());
+    }
+    let decoded = decode_ogg_opus_to_pcm16k(file).map_err(|e| e.to_string())?;
+    let mut lines = Vec::new();
+    match decoded.channels {
+        1 => transcribe_channel(transcriber, model_id, "me", &decoded.samples, &mut lines)?,
+        2 => {
+            let frames = decoded.samples.len() / 2;
+            let (mut left, mut right) = (Vec::with_capacity(frames), Vec::with_capacity(frames));
+            for pair in decoded.samples.chunks_exact(2) {
+                left.push(pair[0]);
+                right.push(pair[1]);
+            }
+            transcribe_channel(transcriber, model_id, "me", &left, &mut lines)?;
+            transcribe_channel(transcriber, model_id, "them", &right, &mut lines)?;
+        }
+        other => return Err(format!("Unsupported channel count {other}.")),
+    }
+    lines.sort_by(|a, b| {
+        a.offset_ms
+            .partial_cmp(&b.offset_ms)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    Ok(lines)
+}
+
+fn transcribe_channel(
+    transcriber: &dyn Transcriber,
+    model_id: &str,
+    speaker: &str,
+    samples: &[f32],
+    out: &mut Vec<RetranscribedLine>,
+) -> Result<(), String> {
+    let mut segmenter = Segmenter::new(SegmenterConfig::default());
+    let mut segments = Vec::new();
+    for chunk in samples.chunks(16_000) {
+        segments.extend(segmenter.push(chunk));
+    }
+    if let Some(last) = segmenter.flush() {
+        segments.push(last);
+    }
+    for segment in segments {
+        let outcome = transcriber
+            .transcribe(model_id, &segment.samples)
+            .map_err(|e| e.to_string())?;
+        if outcome.dropped {
+            continue;
+        }
+        let text = outcome.text.trim();
+        if text.is_empty() {
+            continue;
+        }
+        out.push(RetranscribedLine {
+            speaker: speaker.to_string(),
+            text: text.to_string(),
+            offset_ms: (segment.start_sample as f64 / 16.0).round(),
+        });
+    }
+    Ok(())
+}
+
 /// Deletes the files of every live part of the note and then marks each row deleted, so a part
 /// whose files could not be removed stays listed and the next attempt (or sweep) retries it.
 /// Returns how many parts went. `live_note` is the note a dictation session is running on.
@@ -242,11 +352,44 @@ pub async fn note_audio_delete(
     )
 }
 
+#[tauri::command]
+#[specta::specta]
+pub async fn note_audio_retranscribe(
+    replicas: State<'_, Replicas>,
+    paths: State<'_, AudioPaths>,
+    dictation: State<'_, Arc<DictationService>>,
+    stt: State<'_, Arc<SttService>>,
+    profile_key: String,
+    audio_id: String,
+) -> Result<Vec<RetranscribedLine>, String> {
+    let active_session = dictation.is_active();
+    let model_id = dictation.settings().model_id;
+    let replicas = replicas.inner().clone();
+    let paths = paths.inner().clone();
+    let stt = Arc::clone(&stt);
+    tauri::async_runtime::spawn_blocking(move || {
+        let transcriber: &dyn Transcriber = &*stt;
+        retranscribe_part(
+            &replicas,
+            &paths,
+            transcriber,
+            &model_id,
+            &profile_key,
+            &audio_id,
+            active_session,
+        )
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::dictation::audio::files::part_file_names;
-    use crate::dictation::audio::test_support::{part_row, temp_dir};
+    use crate::dictation::audio::ogg_opus::{AudioChannels, OggOpusWriter};
+    use crate::dictation::audio::test_support::{interleave, part_row, temp_dir, tone};
+    use crate::dictation::events::TranscriptOut;
     use crate::replica::note_audio::NoteAudioRow;
 
     const PROFILE: &str = "0123456789abcdef0123456789abcdef";
@@ -501,5 +644,220 @@ mod tests {
             .is_err());
         }
         assert!(delete_parts(&rig.replicas, &rig.paths, &StdAudioFs, "..", "n1", None, 1).is_err());
+    }
+
+    struct RetranscribeFake {
+        installed: bool,
+        replies: std::sync::Mutex<std::collections::VecDeque<Result<TranscriptOut, String>>>,
+        calls: std::sync::Mutex<Vec<usize>>,
+    }
+
+    impl RetranscribeFake {
+        fn new(installed: bool, texts: &[&str]) -> Self {
+            Self {
+                installed,
+                replies: std::sync::Mutex::new(
+                    texts
+                        .iter()
+                        .map(|text| {
+                            Ok(TranscriptOut {
+                                text: (*text).to_string(),
+                                dropped: false,
+                            })
+                        })
+                        .collect(),
+                ),
+                calls: std::sync::Mutex::new(Vec::new()),
+            }
+        }
+    }
+
+    impl Transcriber for RetranscribeFake {
+        fn transcribe(&self, _model_id: &str, samples: &[f32]) -> Result<TranscriptOut, String> {
+            self.calls.lock().unwrap().push(samples.len());
+            self.replies.lock().unwrap().pop_front().unwrap_or_else(|| {
+                Ok(TranscriptOut {
+                    text: "more".to_string(),
+                    dropped: false,
+                })
+            })
+        }
+
+        fn model_installed(&self, _model_id: &str) -> bool {
+            self.installed
+        }
+    }
+
+    fn write_ogg(rig: &Rig, row: &NoteAudioRow, channels: AudioChannels, samples: &[f32]) {
+        let mut bytes = Vec::new();
+        let mut writer = OggOpusWriter::with_channels(&mut bytes, 7, channels).unwrap();
+        writer.write(samples).unwrap();
+        writer.finish().unwrap();
+        std::fs::write(rig.file(&row.rel_path), bytes).unwrap();
+    }
+
+    fn mono_two_phrases() -> Vec<f32> {
+        let mut samples = tone(440.0, 0.6, 0.5);
+        samples.extend(vec![0.0; 16_000]);
+        samples.extend(tone(440.0, 0.6, 0.5));
+        samples.extend(vec![0.0; 16_000]);
+        samples
+    }
+
+    #[test]
+    fn mono_retranscribe_returns_phrases_with_offsets() {
+        let rig = Rig::new();
+        let row = rig.part("n1", 0, None);
+        write_ogg(&rig, &row, AudioChannels::Mono, &mono_two_phrases());
+        let fake = RetranscribeFake::new(true, &["first phrase", "second phrase"]);
+
+        let lines = retranscribe_part(
+            &rig.replicas,
+            &rig.paths,
+            &fake,
+            "model",
+            PROFILE,
+            &row.audio_id,
+            false,
+        )
+        .unwrap();
+
+        assert_eq!(
+            lines,
+            vec![
+                RetranscribedLine {
+                    speaker: "me".to_string(),
+                    text: "first phrase".to_string(),
+                    offset_ms: 0.0,
+                },
+                RetranscribedLine {
+                    speaker: "me".to_string(),
+                    text: "second phrase".to_string(),
+                    offset_ms: 1_400.0,
+                },
+            ]
+        );
+        assert_eq!(fake.calls.lock().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn stereo_retranscribe_splits_channels_and_sorts_by_offset() {
+        let rig = Rig::new();
+        let row = rig.part("n1", 0, None);
+        // The system side (`Them`, right) speaks first; the microphone (`Me`, left) speaks at 1 s.
+        let mut left = vec![0.0; 16_000];
+        left.extend(tone(440.0, 0.6, 0.5));
+        left.extend(vec![0.0; 6_400]);
+        let mut right = tone(880.0, 0.6, 0.5);
+        right.extend(vec![0.0; 22_400]);
+        assert_eq!(left.len(), right.len());
+        let interleaved = interleave(&left, &right);
+        write_ogg(&rig, &row, AudioChannels::Stereo, &interleaved);
+        let fake = RetranscribeFake::new(true, &["me late", "them early"]);
+
+        let lines = retranscribe_part(
+            &rig.replicas,
+            &rig.paths,
+            &fake,
+            "model",
+            PROFILE,
+            &row.audio_id,
+            false,
+        )
+        .unwrap();
+
+        assert_eq!(
+            lines,
+            vec![
+                RetranscribedLine {
+                    speaker: "them".to_string(),
+                    text: "them early".to_string(),
+                    offset_ms: 0.0,
+                },
+                RetranscribedLine {
+                    speaker: "me".to_string(),
+                    text: "me late".to_string(),
+                    offset_ms: 800.0,
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn retranscribe_refuses_while_recording_or_without_a_model() {
+        let rig = Rig::new();
+        let row = rig.part("n1", 0, None);
+        let fake = RetranscribeFake::new(true, &[]);
+        assert_eq!(
+            retranscribe_part(
+                &rig.replicas,
+                &rig.paths,
+                &fake,
+                "model",
+                PROFILE,
+                &row.audio_id,
+                true,
+            )
+            .unwrap_err(),
+            "Stop recording before regenerating a transcript."
+        );
+
+        let missing = RetranscribeFake::new(false, &[]);
+        assert_eq!(
+            retranscribe_part(
+                &rig.replicas,
+                &rig.paths,
+                &missing,
+                "model",
+                PROFILE,
+                &row.audio_id,
+                false,
+            )
+            .unwrap_err(),
+            "Install the speech model in Settings first."
+        );
+    }
+
+    #[test]
+    fn retranscribe_refuses_missing_deleted_or_foreign_parts() {
+        let rig = Rig::new();
+        let row = rig.part("n1", 0, None);
+        let fake = RetranscribeFake::new(true, &[]);
+        let call = |profile: &str, audio_id: &str| {
+            retranscribe_part(
+                &rig.replicas,
+                &rig.paths,
+                &fake,
+                "model",
+                profile,
+                audio_id,
+                false,
+            )
+        };
+
+        assert_eq!(
+            call(PROFILE, "nope").unwrap_err(),
+            "That recording is not available."
+        );
+        assert_eq!(
+            call("../escape", &row.audio_id).unwrap_err(),
+            "The profile key is not valid."
+        );
+        std::fs::remove_file(rig.file(&row.rel_path)).unwrap();
+        assert_eq!(
+            call(PROFILE, &row.audio_id).unwrap_err(),
+            "That recording is not available."
+        );
+
+        write_ogg(&rig, &row, AudioChannels::Mono, &mono_two_phrases());
+        rig.replicas
+            .with(&format!("{PROFILE}.db"), |s| {
+                s.mark_note_audio_deleted(&row.audio_id, 5)
+            })
+            .unwrap();
+        assert_eq!(
+            call(PROFILE, &row.audio_id).unwrap_err(),
+            "That recording is not available."
+        );
     }
 }

@@ -307,3 +307,89 @@ fn an_empty_stereo_recording_is_a_valid_file() {
     assert!(decoded.left.is_empty() && decoded.right.is_empty());
     assert_eq!(decoded.last_granule, u64::from(decoded.pre_skip));
 }
+
+// ---- decoding saved parts back to 16 kHz PCM ----
+
+#[test]
+fn decode_to_pcm16k_round_trips_mono_audio() {
+    let input = tone(440.0, 1.0, 0.5);
+    let (bytes, stats) = encode(&input, 21);
+    let decoded = decode_ogg_opus_to_pcm16k(std::io::Cursor::new(bytes)).unwrap();
+
+    assert_eq!(decoded.channels, 1);
+    assert_eq!(stats.samples, input.len() as u64);
+    assert!(
+        decoded.samples.len().abs_diff(input.len()) <= 320,
+        "decoded {} vs wrote {}",
+        decoded.samples.len(),
+        input.len()
+    );
+    assert!(decoded.samples.iter().any(|s| s.abs() > 0.1));
+    let at_tone = goertzel(&decoded.samples, 440.0);
+    let elsewhere = goertzel(&decoded.samples, 1_500.0);
+    assert!(
+        at_tone > 100.0 * elsewhere,
+        "tone {at_tone} vs other {elsewhere}"
+    );
+}
+
+#[test]
+fn decode_to_pcm16k_round_trips_stereo_and_keeps_channels_separate() {
+    let left = tone(440.0, 1.0, 0.5);
+    let right = tone(880.0, 1.0, 0.5);
+    let (bytes, stats) = encode_stereo(&interleave(&left, &right), 22);
+    let decoded = decode_ogg_opus_to_pcm16k(std::io::Cursor::new(bytes)).unwrap();
+
+    assert_eq!(decoded.channels, 2);
+    assert_eq!(stats.samples, 16_000);
+    assert_eq!(decoded.samples.len() % 2, 0, "whole interleaved frames");
+    let frames = decoded.samples.len() / 2;
+    assert!(
+        frames.abs_diff(left.len()) <= 320,
+        "decoded {frames} frames vs wrote {}",
+        left.len()
+    );
+    let left_out: Vec<f32> = decoded.samples.chunks_exact(2).map(|p| p[0]).collect();
+    let right_out: Vec<f32> = decoded.samples.chunks_exact(2).map(|p| p[1]).collect();
+    assert!(goertzel(&left_out, 440.0) > 100.0 * goertzel(&left_out, 880.0));
+    assert!(goertzel(&right_out, 880.0) > 100.0 * goertzel(&right_out, 440.0));
+}
+
+#[test]
+fn decode_to_pcm16k_rejects_malformed_and_unknown_headers() {
+    assert!(
+        decode_ogg_opus_to_pcm16k(std::io::Cursor::new(b"not an ogg stream".to_vec())).is_err()
+    );
+
+    // A valid Ogg container whose first packet is not `OpusHead`.
+    let mut wrong = Vec::new();
+    {
+        let mut writer = PacketWriter::new(&mut wrong);
+        writer
+            .write_packet(
+                b"NotOpusHead_____".to_vec(),
+                7,
+                PacketWriteEndInfo::EndPage,
+                0,
+            )
+            .unwrap();
+    }
+    assert!(decode_ogg_opus_to_pcm16k(std::io::Cursor::new(wrong)).is_err());
+
+    // `OpusHead` announcing a channel count we do not support.
+    let mut bad_channels = Vec::new();
+    {
+        let mut writer = PacketWriter::new(&mut bad_channels);
+        let mut head = b"OpusHead".to_vec();
+        head.push(1);
+        head.push(3);
+        head.extend_from_slice(&[0u8; 9]);
+        writer
+            .write_packet(head, 9, PacketWriteEndInfo::EndPage, 0)
+            .unwrap();
+        writer
+            .write_packet(b"OpusTags".to_vec(), 9, PacketWriteEndInfo::EndPage, 0)
+            .unwrap();
+    }
+    assert!(decode_ogg_opus_to_pcm16k(std::io::Cursor::new(bad_channels)).is_err());
+}

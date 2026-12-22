@@ -109,6 +109,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             note_audio::note_audio_peaks,
             note_audio::note_audio_path,
             note_audio::note_audio_delete,
+            note_audio::note_audio_retranscribe,
             window::hide_main_window,
             markdown_drop::markdown_drop_arm,
             deep_link::deep_link_take_pending,
@@ -122,6 +123,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             markdown_drop::MarkdownDrop,
             dictation_events::DictationStateChanged,
             dictation_events::SttTranscriptSegment,
+            dictation_events::SttTranscriptPartial,
             dictation_events::DictationNotice,
             ai_service::AiStreamChunk
         ])

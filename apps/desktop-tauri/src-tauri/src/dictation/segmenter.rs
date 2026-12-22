@@ -50,11 +50,11 @@ impl Default for SegmenterConfig {
     fn default() -> Self {
         Self {
             frame_ms: 20,
-            end_silence_ms: 700,
+            end_silence_ms: 500,
             min_speech_ms: 300,
             pre_roll_ms: 200,
             post_roll_ms: 200,
-            hard_cap_ms: 12_000,
+            hard_cap_ms: 8_000,
             start_threshold: 0.01,
             stop_threshold: 0.006,
             start_ratio: 3.0,
@@ -155,6 +155,23 @@ impl Segmenter {
     #[allow(dead_code)] // no caller yet: a level meter or a reuse of the segmenter
     pub fn is_speaking(&self) -> bool {
         self.speaking
+    }
+
+    /// The speech collected for the phrase still open, when there is enough of it to preview.
+    /// Read-only: the caller can decode a copy without disturbing segmentation.
+    pub fn live_snapshot(&self) -> Option<&[f32]> {
+        (self.speaking && self.speech_samples >= self.min_speech && !self.cur.is_empty())
+            .then_some(self.cur.as_slice())
+    }
+
+    /// Samples currently held for the open phrase; zero while not speaking.
+    #[allow(dead_code)] // covered by the segmenter tests; useful for a level meter later
+    pub fn live_len(&self) -> usize {
+        if self.speaking {
+            self.cur.len()
+        } else {
+            0
+        }
     }
 
     /// Current noise floor estimate.
@@ -373,10 +390,10 @@ mod tests {
     #[test]
     fn continuous_speech_splits_at_the_cap_without_loss() {
         let out = run(Default::default(), &signal(&[-1000, 30_000, -1000]));
-        assert_eq!(out.len(), 3);
-        assert!(out.iter().all(|s| s.samples.len() <= 12_000 * MS));
-        assert!(out[..2].iter().all(|s| s.forced_split));
-        assert!(!out[2].forced_split);
+        assert_eq!(out.len(), 4);
+        assert!(out.iter().all(|s| s.samples.len() <= 8_000 * MS));
+        assert!(out[..3].iter().all(|s| s.forced_split));
+        assert!(!out[3].forced_split);
         assert_eq!(out[0].start_sample as usize, 800 * MS); // pre-roll
         for pair in out.windows(2) {
             assert_eq!(
@@ -390,8 +407,8 @@ mod tests {
 
     #[test]
     fn the_end_of_a_forced_split_keeps_a_short_tail() {
-        // 12 s + 100 ms: the 100 ms continuation is a tail, not a click.
-        let out = run(Default::default(), &signal(&[-500, 12_100, -1000]));
+        // 8 s + 100 ms: the 100 ms continuation is a tail, not a click.
+        let out = run(Default::default(), &signal(&[-500, 8_100, -1000]));
         assert_eq!(out.len(), 2);
         assert!(out[1].samples.len() >= 100 * MS);
     }
@@ -452,6 +469,33 @@ mod tests {
         );
         assert!(out.len() >= 3, "{}", out.len());
         assert!(out.iter().all(|s| s.samples.len() <= 400 * MS));
+    }
+
+    #[test]
+    fn live_snapshot_appears_after_minimum_speech_and_clears_on_close() {
+        let mut seg = Segmenter::new(SegmenterConfig::fast_test());
+        assert!(seg.live_snapshot().is_none());
+        assert_eq!(seg.live_len(), 0);
+
+        // Below the minimum speech the preview stays empty.
+        seg.push(&signal(&[-200, 40]));
+        assert!(seg.live_snapshot().is_none());
+        assert!(seg.live_len() > 0, "the open burst is buffered");
+
+        // Enough speech: the preview exposes the open phrase without consuming it.
+        seg.push(&signal(&[200]));
+        let snap = seg.live_snapshot().expect("enough speech");
+        let len = snap.len();
+        assert!(len > 0);
+        assert_eq!(seg.live_len(), len);
+        assert!(seg.push(&signal(&[100])).is_empty());
+
+        // Closing the phrase clears the preview and returns the whole segment.
+        let closed = seg.push(&signal(&[-300]));
+        assert_eq!(closed.len(), 1);
+        assert!(closed[0].samples.len() > len);
+        assert!(seg.live_snapshot().is_none());
+        assert_eq!(seg.live_len(), 0);
     }
 
     #[test]

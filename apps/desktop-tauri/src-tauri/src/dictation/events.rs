@@ -70,6 +70,18 @@ pub struct SttTranscriptSegment {
     pub speaker: Option<Speaker>,
 }
 
+/// Live interim hypothesis for the phrase currently being spoken. Text only.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, Event)]
+#[serde(rename_all = "camelCase")]
+pub struct SttTranscriptPartial {
+    pub session_id: String,
+    pub note_id: String,
+    /// Empty string clears the active preview for this speaker.
+    pub text: String,
+    /// Who is speaking: always set in a meeting, `None` in plain dictation.
+    pub speaker: Option<Speaker>,
+}
+
 /// Something the member should see that is not a failure of the whole session.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, Event)]
 #[serde(rename_all = "camelCase")]
@@ -87,6 +99,7 @@ pub struct DictationNotice {
 pub trait DictationEvents: Send + Sync {
     fn state(&self, event: &DictationStateChanged);
     fn segment(&self, event: &SttTranscriptSegment);
+    fn partial(&self, event: &SttTranscriptPartial);
     fn notice(&self, event: &DictationNotice);
 }
 
@@ -114,6 +127,7 @@ pub mod fake {
     pub enum Recorded {
         State(DictationStateChanged),
         Segment(SttTranscriptSegment),
+        Partial(SttTranscriptPartial),
         Notice(DictationNotice),
     }
 
@@ -133,6 +147,16 @@ pub mod fake {
                 .into_iter()
                 .filter_map(|e| match e {
                     Recorded::Segment(s) => Some(s),
+                    _ => None,
+                })
+                .collect()
+        }
+
+        pub fn partials(&self) -> Vec<SttTranscriptPartial> {
+            self.all()
+                .into_iter()
+                .filter_map(|e| match e {
+                    Recorded::Partial(p) => Some(p),
                     _ => None,
                 })
                 .collect()
@@ -172,6 +196,9 @@ pub mod fake {
         }
         fn segment(&self, event: &SttTranscriptSegment) {
             self.push(Recorded::Segment(event.clone()));
+        }
+        fn partial(&self, event: &SttTranscriptPartial) {
+            self.push(Recorded::Partial(event.clone()));
         }
         fn notice(&self, event: &DictationNotice) {
             self.push(Recorded::Notice(event.clone()));
