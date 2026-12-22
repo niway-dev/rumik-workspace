@@ -1,7 +1,11 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { WorkspaceJoinCard, type JoinLookupResult } from "../workspace-join-card";
+import {
+  WorkspaceJoinCard,
+  WorkspaceJoinOutcomeCard,
+  type JoinLookupResult,
+} from "../workspace-join-card";
 
 const ORIGIN = "https://happy-otter-123.convex.site";
 
@@ -152,5 +156,55 @@ describe("WorkspaceJoinCard", () => {
       },
     });
     expect(container.querySelector("img")).toBeNull();
+  });
+
+  it("shows a secondary web host, custom continue label and found actions", async () => {
+    const user = userEvent.setup();
+    const { props } = renderCard({
+      result: { ...found, secondaryHost: "app.acme.example" },
+      continueLabel: "Continue to Acme in browser",
+      foundActions: <a href="rumik://join?server=x">Open in Rumik Desktop</a>,
+    });
+    expect(screen.getByText("app.acme.example")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Continue to Acme in browser" }));
+    expect(props.onContinue).toHaveBeenCalledWith(expect.objectContaining({ ...found }));
+    expect(screen.getByRole("link", { name: "Open in Rumik Desktop" })).toBeInTheDocument();
+  });
+});
+
+describe("WorkspaceJoinOutcomeCard", () => {
+  it("renders the found identity, both hosts and the primary and secondary links", () => {
+    render(
+      <WorkspaceJoinOutcomeCard
+        status="found"
+        identity={{ name: "Acme", logoUrl: null }}
+        deploymentOrigin={ORIGIN}
+        displayMode="self-hosted"
+        host="happy-otter-123.convex.site"
+        secondaryHost="app.acme.example"
+        primaryLabel="Continue to Acme in browser"
+        primaryHref="https://app.acme.example/invite/tok"
+        secondaryLabel="Open in Rumik Desktop"
+        secondaryHref="rumik://join?server=x&token=tok"
+      />,
+    );
+    expect(screen.getByRole("heading", { name: "Join a workspace" })).toBeInTheDocument();
+    expect(screen.getByText("Acme")).toBeInTheDocument();
+    expect(screen.getByText("happy-otter-123.convex.site")).toBeInTheDocument();
+    expect(screen.getByText("app.acme.example")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Continue to Acme in browser" })).toHaveAttribute(
+      "href",
+      "https://app.acme.example/invite/tok",
+    );
+    const desktop = screen.getByRole("link", { name: "Open in Rumik Desktop" });
+    expect(desktop).toHaveAttribute("href", "rumik://join?server=x&token=tok");
+    expect(desktop).not.toHaveAttribute("target");
+  });
+
+  it("renders the exact non-Rumik alert for a failed lookup", () => {
+    render(<WorkspaceJoinOutcomeCard status="not-found" />);
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "No Rumik workspace answers there. Check the link with whoever invited you. The invite may also have expired.",
+    );
   });
 });

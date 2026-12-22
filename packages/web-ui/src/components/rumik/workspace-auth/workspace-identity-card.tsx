@@ -25,6 +25,8 @@ export type WorkspaceIdentityCardProps = {
   displayMode: DeploymentMode;
   /** Exact normalized host, punycode preserved. */
   host: string;
+  /** Optional second host (the workspace's web app) shown only for self-hosted deployments. */
+  secondaryHost?: string | null;
   found?: boolean;
   action?: ReactNode;
 };
@@ -38,6 +40,7 @@ export function WorkspaceIdentityCard({
   deploymentOrigin,
   displayMode,
   host,
+  secondaryHost = null,
   found = false,
   action,
 }: WorkspaceIdentityCardProps) {
@@ -60,6 +63,9 @@ export function WorkspaceIdentityCard({
         <span {...stylex.props(authStyles.hostMono)}>
           {displayMode === "cloud" ? "Hosted by Rumik" : host}
         </span>
+        {displayMode === "self-hosted" && secondaryHost ? (
+          <span {...stylex.props(authStyles.hostMono)}>{secondaryHost}</span>
+        ) : null}
       </div>
       {action === undefined ? null : <div {...stylex.props(authStyles.wsAction)}>{action}</div>}
     </div>

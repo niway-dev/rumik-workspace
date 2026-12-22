@@ -695,11 +695,15 @@ export type {
   InvitePreview,
   WorkspaceInviteCardProps,
 } from "./components/rumik/workspace-auth/workspace-invite-card";
-export { WorkspaceJoinCard } from "./components/rumik/workspace-auth/workspace-join-card";
+export {
+  WorkspaceJoinCard,
+  WorkspaceJoinOutcomeCard,
+} from "./components/rumik/workspace-auth/workspace-join-card";
 export type {
   JoinFoundResult,
   JoinLookupResult,
   WorkspaceJoinCardProps,
+  WorkspaceJoinOutcomeCardProps,
 } from "./components/rumik/workspace-auth/workspace-join-card";
 export { WorkspaceChooserCard } from "./components/rumik/workspace-auth/workspace-chooser-card";
 export type {

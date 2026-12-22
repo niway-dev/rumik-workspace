@@ -47,7 +47,31 @@ describe("WorkspaceIdentityCard", () => {
     expect(screen.queryByText("cloud-otter-123.convex.site")).toBeNull();
   });
 
-  it("never shows Cloud or Hosted by Rumik for an untrusted host claiming cloud", () => {
+  it("shows a secondary self-hosted web host, never for a resolved cloud deployment", () => {
+    const { unmount } = render(
+      <WorkspaceIdentityCard
+        identity={identity()}
+        deploymentOrigin={ORIGIN}
+        displayMode="self-hosted"
+        host="happy-otter-123.convex.site"
+        secondaryHost="app.acme.example"
+      />,
+    );
+    expect(screen.getByText("app.acme.example")).toBeInTheDocument();
+    unmount();
+    render(
+      <WorkspaceIdentityCard
+        identity={identity({ name: "Rumik Cloud", mode: "cloud" })}
+        deploymentOrigin={CLOUD_ORIGIN}
+        displayMode="cloud"
+        host="cloud-otter-123.convex.site"
+        secondaryHost="app.rumik.dev"
+      />,
+    );
+    expect(screen.queryByText("app.rumik.dev")).toBeNull();
+  });
+
+  it("never shows Cloud or Hosted by Rumik for an untrusted host claiming Cloud", () => {
     const { container } = render(
       <WorkspaceIdentityCard
         identity={identity({ name: "Rumik Cloud", mode: "cloud" })}
