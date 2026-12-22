@@ -1,4 +1,17 @@
 export {
+  hasControlCharacters,
+  isSameOriginLogoUrl,
+  MAX_DEPLOYMENT_NAME_LENGTH,
+  resolveDisplayMode,
+  sanitizeLogoUrl,
+} from "@rumik/domain/deployment";
+export type {
+  AuthMethod,
+  DeploymentIdentity,
+  DeploymentMode,
+  SignupPolicy,
+} from "@rumik/domain/deployment";
+export {
   createIdentityCache,
   fetchDeploymentIdentity,
   IDENTITY_CACHE_MAX_AGE_MS,

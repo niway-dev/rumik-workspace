@@ -26,7 +26,7 @@ const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1"]);
 // oxlint-disable-next-line no-control-regex
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/;
 const DEPLOYMENT_SLUG_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])$/;
-const CONVEX_SITE_HOST = /^([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\.convex\.site$/;
+const CONVEX_SITE_HOST = /^([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9]))\.convex\.site$/;
 
 /** Longest deployment display name accepted in `DeploymentIdentity.name`. */
 export const MAX_DEPLOYMENT_NAME_LENGTH = 80;
