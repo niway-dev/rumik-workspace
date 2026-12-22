@@ -77,12 +77,13 @@ describe("WorkspaceSignInCard", () => {
     expect(screen.getByLabelText("Email")).toBeInTheDocument();
   });
 
-  it("hides the email form when only Google is offered", () => {
-    renderCard({ identity: identity({ authMethods: ["google"] }) });
+  it("hides the email form when only Google is offered, still showing an error", () => {
+    renderCard({ identity: identity({ authMethods: ["google"] }), error: "Google failed" });
     expect(screen.getByRole("button", { name: "Continue with Google" })).toBeInTheDocument();
     expect(screen.queryByText("or with email")).toBeNull();
     expect(screen.queryByLabelText("Email")).toBeNull();
     expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
+    expect(screen.getByRole("alert")).toHaveTextContent("Google failed");
   });
 
   it("hides account creation when signup is invite-only", () => {

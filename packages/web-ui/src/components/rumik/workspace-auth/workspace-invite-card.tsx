@@ -73,6 +73,15 @@ export type WorkspaceInviteCardProps = {
   onGoToRumik?: () => void;
 };
 
+const TOKEN_SEGMENT = /\/[A-Za-z0-9_-]{43}$/;
+const TOKEN_ONLY = /^[A-Za-z0-9_-]{43}$/;
+
+function provenanceTarget(raw: string): string {
+  const trimmed = raw.trim();
+  if (TOKEN_ONLY.test(trimmed)) return "";
+  return trimmed.replace(TOKEN_SEGMENT, "");
+}
+
 function rolePhrase(role: string): string {
   if (role === "admin") return "an admin";
   if (role === "member") return "a member";
@@ -117,10 +126,11 @@ export function WorkspaceInviteCard({
   const emailId = useId();
   const passwordId = useId();
   const hasGoogle = identity.authMethods.includes("google");
-  const provenance =
-    openedFromTarget === undefined || openedFromTarget === null || openedFromTarget === ""
-      ? null
-      : `Opened from rumik.dev/join#${openedFromTarget}`;
+  const cleanTarget =
+    openedFromTarget === undefined || openedFromTarget === null
+      ? ""
+      : provenanceTarget(openedFromTarget);
+  const provenance = cleanTarget === "" ? null : `Opened from rumik.dev/join#${cleanTarget}`;
 
   const submit = (event: FormEvent): void => {
     event.preventDefault();

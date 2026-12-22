@@ -242,13 +242,19 @@ describe("fetchDeploymentIdentity", () => {
   });
 
   it("classifies a redirect rejection as not-a-rumik-workspace", async () => {
-    const { fetchImpl } = fakeFetch(() => {
+    const direct = fakeFetch(() => {
       throw new TypeError("unexpected redirect");
     });
-    await expect(fetchDeploymentIdentity(SITE, { fetchImpl })).resolves.toMatchObject({
-      ok: false,
-      reason: "not-a-rumik-workspace",
+    await expect(
+      fetchDeploymentIdentity(SITE, { fetchImpl: direct.fetchImpl }),
+    ).resolves.toMatchObject({ ok: false, reason: "not-a-rumik-workspace" });
+
+    const nested = fakeFetch(() => {
+      throw new TypeError("fetch failed", { cause: new Error("unexpected redirect") });
     });
+    await expect(
+      fetchDeploymentIdentity(SITE, { fetchImpl: nested.fetchImpl }),
+    ).resolves.toMatchObject({ ok: false, reason: "not-a-rumik-workspace" });
   });
 
   it("classifies a network failure or aborted read as unreachable without throwing", async () => {
@@ -338,13 +344,15 @@ describe("createIdentityCache", () => {
     expect(cache.read(SITE)?.identity.logoUrl).toBeNull();
   });
 
-  it("reports staleness after five minutes and clears entries", () => {
+  it("reports staleness after five minutes, treats future timestamps as stale and clears", () => {
     const storage = memoryStorage();
     const cache = createIdentityCache(storage);
-    expect(cache.isStale(SITE, 1_000)).toBe(true);
+    const { isStale } = cache;
+    expect(isStale(SITE, 1_000)).toBe(true);
     cache.write(SITE, identity, 1_000);
-    expect(cache.isStale(SITE, 1_000 + IDENTITY_CACHE_MAX_AGE_MS)).toBe(false);
-    expect(cache.isStale(SITE, 1_000 + IDENTITY_CACHE_MAX_AGE_MS + 1)).toBe(true);
+    expect(isStale(SITE, 1_000 + IDENTITY_CACHE_MAX_AGE_MS)).toBe(false);
+    expect(isStale(SITE, 1_000 + IDENTITY_CACHE_MAX_AGE_MS + 1)).toBe(true);
+    expect(isStale(SITE, 500)).toBe(true);
     cache.clear(SITE);
     expect(cache.read(SITE)).toBeNull();
   });

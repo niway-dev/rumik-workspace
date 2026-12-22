@@ -148,11 +148,12 @@ describe("WorkspaceInviteCard", () => {
     expect(screen.queryByRole("button", { name: "Continue with Google" })).toBeNull();
   });
 
-  it("shows provenance for the target only and never an invite token", () => {
-    renderCard({ openedFromTarget: "happy-otter-123" });
+  it("shows provenance for the target only and strips a forwarded invite token", () => {
+    const token = "A".repeat(43);
+    renderCard({ openedFromTarget: `happy-otter-123/${token}` });
     const provenance = screen.getByText("Opened from rumik.dev/join#happy-otter-123");
     expect(provenance).toBeInTheDocument();
-    expect(provenance.textContent).not.toContain("A".repeat(43));
+    expect(provenance.textContent).not.toContain(token);
   });
 
   it("never renders an img for a cross-origin logo", () => {

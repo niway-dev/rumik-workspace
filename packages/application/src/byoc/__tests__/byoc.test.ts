@@ -366,6 +366,29 @@ describe("parseJoinInput", () => {
     }
   });
 
+  it("accepts a scheme-less rumik.dev/join link from the Join input", () => {
+    expect(parseJoinInput(`rumik.dev/join#acme-eng/${TOKEN}`)).toMatchObject({
+      kind: "invite",
+      link: { format: "v2", server: { origin: server } },
+    });
+    expect(
+      parseJoinInput(`rumik.dev/join?server=${encodeURIComponent(server)}&token=${TOKEN}`),
+    ).toMatchObject({ kind: "invite", link: { format: "v1" } });
+  });
+
+  it("does not turn a single dotless word into a convex.site deployment", () => {
+    for (const bad of ["localhost", "intranet", "123", "nas"]) {
+      expect(
+        codeOf(() => parseJoinInput(bad)),
+        bad,
+      ).toBe("INVALID_ORIGIN");
+      expect(
+        codeOf(() => parseJoinLink(`https://rumik.dev/join#${bad}/${TOKEN}`)),
+        bad,
+      ).toBe("INVALID_JOIN_LINK");
+    }
+  });
+
   it("returns a deployment for a bare slug, an origin and a bare hostname", () => {
     expect(parseJoinInput("happy-otter-123")).toEqual({
       kind: "deployment",

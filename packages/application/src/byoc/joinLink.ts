@@ -190,21 +190,23 @@ export function parseJoinInput(raw: string): ParsedJoinInput {
   if (trimmed === "") {
     throw new ByocError("INVALID_ORIGIN", "Enter a workspace address.", { field: "serverOrigin" });
   }
+  const hasScheme = trimmed.includes("://");
+  const inviteCandidate =
+    !hasScheme && /^rumik\.dev\/join(?:[?#]|$)/.test(trimmed) ? `https://${trimmed}` : trimmed;
   let parsed: URL | null = null;
   try {
-    parsed = new URL(trimmed);
+    parsed = new URL(inviteCandidate);
   } catch {
     parsed = null;
   }
   if (parsed !== null && isInviteLink(parsed)) {
-    return { kind: "invite", link: parseJoinLink(trimmed) };
+    return { kind: "invite", link: parseJoinLink(inviteCandidate) };
   }
-  if (!trimmed.includes("://") && isDeploymentSlug(trimmed)) {
+  if (!hasScheme && isDeploymentSlug(trimmed)) {
     const server = convexSiteOrigin(trimmed);
     return { kind: "deployment", server, derivedConvexUrl: deriveConvexCloudUrl(server.origin) };
   }
-  const candidate =
-    !trimmed.includes("://") && trimmed.includes(".") ? `https://${trimmed}` : trimmed;
+  const candidate = !hasScheme && trimmed.includes(".") ? `https://${trimmed}` : inviteCandidate;
   const server = validateServerOrigin(candidate);
   return { kind: "deployment", server, derivedConvexUrl: deriveConvexCloudUrl(server.origin) };
 }

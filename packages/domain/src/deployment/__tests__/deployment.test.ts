@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   formatJoinLink,
+  isDeploymentSlug,
   isSameOriginLogoUrl,
   resolveDisplayMode,
   sanitizeLogoUrl,
@@ -101,6 +102,16 @@ describe("resolveDisplayMode", () => {
     expect(resolveDisplayMode(identity("cloud"), `${SITE}/`, [SITE])).toBe("cloud");
     expect(resolveDisplayMode(identity("cloud"), "not a url", [SITE])).toBe("self-hosted");
     expect(resolveDisplayMode(identity("cloud"), SITE, ["not a url"])).toBe("self-hosted");
+  });
+});
+
+describe("isDeploymentSlug", () => {
+  it("accepts hyphenated deployment slugs and rejects single dotless words", () => {
+    expect(isDeploymentSlug("happy-otter-123")).toBe(true);
+    expect(isDeploymentSlug("acme-eng")).toBe(true);
+    for (const bad of ["localhost", "intranet", "123", "nas", "-acme", "acme-", "ACME-ENG", ""]) {
+      expect(isDeploymentSlug(bad), bad).toBe(false);
+    }
   });
 });
 

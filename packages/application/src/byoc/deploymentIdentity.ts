@@ -137,8 +137,11 @@ function isAbortError(error: unknown): boolean {
   return error instanceof Error && error.name === "AbortError";
 }
 
-function looksLikeRedirect(error: unknown): boolean {
-  return error instanceof Error && /redirect/i.test(error.message);
+function looksLikeRedirect(error: unknown, depth = 0): boolean {
+  if (depth > 3 || !(error instanceof Error)) return false;
+  if (/redirect/i.test(error.message)) return true;
+  const cause = (error as { cause?: unknown }).cause;
+  return cause === undefined ? false : looksLikeRedirect(cause, depth + 1);
 }
 
 async function readBoundedBody(
@@ -283,42 +286,55 @@ function removeCacheEntry(storage: IdentityCacheStorage, key: string): void {
   }
 }
 
+function readCacheEntry(
+  storage: IdentityCacheStorage,
+  siteOrigin: string,
+): IdentityCacheEntry | null {
+  const origin = normalizeOrigin(siteOrigin);
+  const key = cacheKey(siteOrigin);
+  if (origin === null || key === null) return null;
+  try {
+    const raw = storage.getItem(key);
+    if (raw === null) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!isPlainRecord(parsed) || typeof parsed.fetchedAt !== "number") return null;
+    if (!Number.isFinite(parsed.fetchedAt)) return null;
+    return {
+      identity: validateDeploymentIdentity(parsed.identity, origin),
+      fetchedAt: parsed.fetchedAt,
+    };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Per-device deployment identity cache over an injected storage (window.localStorage on clients).
  * Keys are normalized site origins; corrupt or schema-invalid entries read as absent.
  */
 export function createIdentityCache(storage: IdentityCacheStorage): DeploymentIdentityCache {
-  return {
-    read(siteOrigin) {
-      const origin = normalizeOrigin(siteOrigin);
-      const key = cacheKey(siteOrigin);
-      if (origin === null || key === null) return null;
-      try {
-        const raw = storage.getItem(key);
-        if (raw === null) return null;
-        const parsed: unknown = JSON.parse(raw);
-        if (!isPlainRecord(parsed) || typeof parsed.fetchedAt !== "number") return null;
-        if (!Number.isFinite(parsed.fetchedAt)) return null;
-        return {
-          identity: validateDeploymentIdentity(parsed.identity, origin),
-          fetchedAt: parsed.fetchedAt,
-        };
-      } catch {
-        return null;
-      }
-    },
-    write(siteOrigin, identity, fetchedAt = Date.now()) {
-      const key = cacheKey(siteOrigin);
-      if (key !== null) writeCacheEntry(storage, key, { identity, fetchedAt });
-      return { identity, fetchedAt };
-    },
-    clear(siteOrigin) {
-      const key = cacheKey(siteOrigin);
-      if (key !== null) removeCacheEntry(storage, key);
-    },
-    isStale(siteOrigin, now = Date.now(), maxAgeMs = IDENTITY_CACHE_MAX_AGE_MS) {
-      const entry = this.read(siteOrigin);
-      return entry === null || now - entry.fetchedAt > maxAgeMs;
-    },
+  const read = (siteOrigin: string): IdentityCacheEntry | null =>
+    readCacheEntry(storage, siteOrigin);
+  const write = (
+    siteOrigin: string,
+    identity: DeploymentIdentity,
+    fetchedAt = Date.now(),
+  ): IdentityCacheEntry => {
+    const key = cacheKey(siteOrigin);
+    if (key !== null) writeCacheEntry(storage, key, { identity, fetchedAt });
+    return { identity, fetchedAt };
   };
+  const clear = (siteOrigin: string): void => {
+    const key = cacheKey(siteOrigin);
+    if (key !== null) removeCacheEntry(storage, key);
+  };
+  const isStale = (
+    siteOrigin: string,
+    now = Date.now(),
+    maxAgeMs = IDENTITY_CACHE_MAX_AGE_MS,
+  ): boolean => {
+    const entry = read(siteOrigin);
+    return entry === null || entry.fetchedAt > now || now - entry.fetchedAt > maxAgeMs;
+  };
+  return { read, write, clear, isStale };
 }

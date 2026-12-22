@@ -25,15 +25,14 @@ export interface DeploymentIdentity {
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1"]);
 // oxlint-disable-next-line no-control-regex
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/;
-const DEPLOYMENT_SLUG_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])$/;
-const CONVEX_SITE_HOST = /^([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9]))\.convex\.site$/;
+const DEPLOYMENT_SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{0,61}[a-z0-9]$/;
 
 /** Longest deployment display name accepted in `DeploymentIdentity.name`. */
 export const MAX_DEPLOYMENT_NAME_LENGTH = 80;
 
-/** True when `value` is a bare Convex deployment slug (`happy-otter-123`). */
+/** True when `value` is a hyphenated bare Convex deployment slug (`happy-otter-123`). */
 export function isDeploymentSlug(value: string): boolean {
-  return DEPLOYMENT_SLUG_PATTERN.test(value);
+  return value.includes("-") && DEPLOYMENT_SLUG_PATTERN.test(value);
 }
 
 /** True when `value` contains an ASCII control character. */
@@ -113,9 +112,14 @@ export function formatJoinLink(serverOrigin: string, token: string): string {
   let target = serverOrigin;
   try {
     const url = new URL(serverOrigin);
-    if (url.protocol === "https:" && url.port === "" && url.origin === serverOrigin) {
-      const match = CONVEX_SITE_HOST.exec(url.hostname);
-      if (match !== null) target = match[1]!;
+    if (
+      url.protocol === "https:" &&
+      url.port === "" &&
+      url.origin === serverOrigin &&
+      url.hostname.endsWith(".convex.site")
+    ) {
+      const slug = url.hostname.slice(0, -".convex.site".length);
+      if (isDeploymentSlug(slug)) target = slug;
     }
   } catch {
     target = serverOrigin;

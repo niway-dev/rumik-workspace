@@ -1,5 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { DeploymentMode } from "@rumik/domain/deployment";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
@@ -145,6 +145,7 @@ export function WorkspaceChooserCard({
 }: WorkspaceChooserCardProps) {
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  const headingId = useId();
 
   const requestRemove = (entry: ChooserWorkspaceEntry): void => {
     if ((entry.unsyncedCount ?? 0) > 0) setConfirmingId(entry.id);
@@ -153,9 +154,9 @@ export function WorkspaceChooserCard({
 
   return (
     <AuthScreenFrame layout="chooser">
-      <section {...stylex.props(authStyles.card)} aria-labelledby="workspace-chooser-heading">
+      <section {...stylex.props(authStyles.card)} aria-labelledby={headingId}>
         <div {...stylex.props(authStyles.headerStack)}>
-          <h2 id="workspace-chooser-heading" {...stylex.props(authStyles.heading)}>
+          <h2 id={headingId} {...stylex.props(authStyles.heading)}>
             Choose a workspace
           </h2>
           <p {...stylex.props(authStyles.note)}>

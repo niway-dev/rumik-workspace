@@ -167,11 +167,6 @@ export function WorkspaceSignInCard({
                 {...stylex.props(authStyles.input)}
               />
             </div>
-            {error === undefined || error === null ? null : (
-              <p role="alert" {...stylex.props(authStyles.errorText)}>
-                {error}
-              </p>
-            )}
             <button
               type="submit"
               disabled={busy}
@@ -181,6 +176,11 @@ export function WorkspaceSignInCard({
             </button>
           </form>
         ) : null}
+        {error === undefined || error === null ? null : (
+          <p role="alert" {...stylex.props(authStyles.errorText)}>
+            {error}
+          </p>
+        )}
         {identity.signup === "open" ? (
           <button
             type="button"
