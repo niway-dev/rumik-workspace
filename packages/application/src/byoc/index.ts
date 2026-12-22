@@ -1,3 +1,13 @@
+export {
+  createIdentityCache,
+  IDENTITY_CACHE_MAX_AGE_MS,
+  validateDeploymentIdentity,
+} from "./deploymentIdentity";
+export type {
+  DeploymentIdentityCache,
+  IdentityCacheEntry,
+  IdentityCacheStorage,
+} from "./deploymentIdentity";
 export { ByocError, redactSecrets } from "./errors";
 export type { ByocErrorCode } from "./errors";
 export { AUTH_SECRET_BYTES, AUTH_SECRET_PATTERN, base64url, generateAuthSecret } from "./secret";
