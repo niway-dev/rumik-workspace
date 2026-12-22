@@ -174,7 +174,7 @@ export default function SignUpForm({ redirect }: { redirect?: string }) {
                 <form.Field name="name">
                   {(field) => (
                     <Field>
-                      <FieldLabel htmlFor={field.name} {...stylex.props(styles.label)}>
+                      <FieldLabel htmlFor={field.name} style={styles.label}>
                         Name
                       </FieldLabel>
                       <Input
@@ -195,7 +195,7 @@ export default function SignUpForm({ redirect }: { redirect?: string }) {
                 <form.Field name="email">
                   {(field) => (
                     <Field>
-                      <FieldLabel htmlFor={field.name} {...stylex.props(styles.label)}>
+                      <FieldLabel htmlFor={field.name} style={styles.label}>
                         Email
                       </FieldLabel>
                       <Input
@@ -217,7 +217,7 @@ export default function SignUpForm({ redirect }: { redirect?: string }) {
                 <form.Field name="password">
                   {(field) => (
                     <Field>
-                      <FieldLabel htmlFor={field.name} {...stylex.props(styles.label)}>
+                      <FieldLabel htmlFor={field.name} style={styles.label}>
                         Password
                       </FieldLabel>
                       <Input
