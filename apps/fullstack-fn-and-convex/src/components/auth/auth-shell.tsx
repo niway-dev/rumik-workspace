@@ -366,7 +366,6 @@ export function AuthShell({
         </div>
 
         <div {...stylex.props(styles.leftFooter)}>
-          <span>Auth runs inside your Convex deployment</span>
           <span>MIT Core</span>
         </div>
       </section>

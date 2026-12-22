@@ -1,5 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useState, type FormEvent } from "react";
 import type { DeploymentIdentity, DeploymentMode } from "@rumik/domain/deployment";
 import { v5 } from "@rumik/tokens/v5.stylex";
 
@@ -56,8 +56,12 @@ export type WorkspaceJoinCardProps = {
   onContinue: (found: JoinFoundResult) => void;
   /** Overrides the default `Continue to {name}` primary CTA label. */
   continueLabel?: string;
-  /** Extra actions rendered under the primary CTA in the Found state (desktop handoff, download). */
-  foundActions?: ReactNode;
+  /** Renders the primary CTA as a link to this URL instead of a button. */
+  continueHref?: string;
+  /** Optional secondary link under the primary CTA in the Found state (desktop handoff, download). */
+  secondaryLabel?: string;
+  secondaryHref?: string;
+  secondaryNewTab?: boolean;
   onBack?: () => void;
   /** Desktop passes `openExternalUrl`; web keeps the anchor's own new-tab behavior. */
   onOpenDocs?: () => void;
@@ -148,7 +152,10 @@ export function WorkspaceJoinCard({
   onFind,
   onContinue,
   continueLabel,
-  foundActions,
+  continueHref,
+  secondaryLabel,
+  secondaryHref,
+  secondaryNewTab = false,
   onBack,
   onOpenDocs,
 }: WorkspaceJoinCardProps) {
@@ -219,14 +226,28 @@ export function WorkspaceJoinCard({
               action={<span {...stylex.props(authStyles.foundTag)}>Found</span>}
             />
             <div {...stylex.props(styles.actions)}>
-              <button
-                type="button"
-                {...stylex.props(authStyles.primaryBtn, authStyles.buttonFull)}
-                onClick={() => onContinue(result)}
-              >
-                {continueLabel ?? `Continue to ${result.identity.name}`}
-              </button>
-              {foundActions}
+              {continueHref !== undefined ? (
+                <a href={continueHref} {...stylex.props(authStyles.primaryBtn, styles.linkButton)}>
+                  {continueLabel ?? `Continue to ${result.identity.name}`}
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  {...stylex.props(authStyles.primaryBtn, authStyles.buttonFull)}
+                  onClick={() => onContinue(result)}
+                >
+                  {continueLabel ?? `Continue to ${result.identity.name}`}
+                </button>
+              )}
+              {secondaryLabel !== undefined && secondaryHref !== undefined ? (
+                <a
+                  href={secondaryHref}
+                  {...(secondaryNewTab ? { target: "_blank", rel: "noopener noreferrer" } : {})}
+                  {...stylex.props(authStyles.outlineBtn, styles.linkButton)}
+                >
+                  {secondaryLabel}
+                </a>
+              ) : null}
             </div>
           </>
         ) : null}

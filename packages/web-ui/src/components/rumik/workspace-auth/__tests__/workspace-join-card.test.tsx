@@ -158,17 +158,21 @@ describe("WorkspaceJoinCard", () => {
     expect(container.querySelector("img")).toBeNull();
   });
 
-  it("shows a secondary web host, custom continue label and found actions", async () => {
+  it("shows a secondary web host, custom continue label and secondary link", async () => {
     const user = userEvent.setup();
     const { props } = renderCard({
       result: { ...found, secondaryHost: "app.acme.example" },
       continueLabel: "Continue to Acme in browser",
-      foundActions: <a href="rumik://join?server=x">Open in Rumik Desktop</a>,
+      secondaryLabel: "Open in Rumik Desktop",
+      secondaryHref: "rumik://join?server=x",
     });
     expect(screen.getByText("app.acme.example")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Continue to Acme in browser" }));
     expect(props.onContinue).toHaveBeenCalledWith(expect.objectContaining({ ...found }));
-    expect(screen.getByRole("link", { name: "Open in Rumik Desktop" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open in Rumik Desktop" })).toHaveAttribute(
+      "href",
+      "rumik://join?server=x",
+    );
   });
 });
 

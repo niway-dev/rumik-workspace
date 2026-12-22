@@ -1,21 +1,108 @@
 import { useForm } from "@tanstack/react-form";
-import { useRouter } from "@tanstack/react-router";
-import { useState } from "react";
+import { Link, useRouter } from "@tanstack/react-router";
+import { useId, useState } from "react";
 import * as stylex from "@stylexjs/stylex";
 import { toast } from "sonner";
 import z from "zod";
-import { Button, Field, FieldError, FieldLabel, Input } from "@rumik/web-ui";
+import { Field, FieldError, FieldLabel, Input } from "@rumik/web-ui";
+import { radii } from "@rumik/tokens/radii.stylex";
+import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
+import { AuthScreenFrame } from "@rumik/web-ui";
 import { authClient } from "@/lib/auth/auth-client";
 import { safeRedirect } from "@/lib/redirect";
-import { controlStyles } from "@/components/auth-shell";
 import { CheckEmail } from "@/components/auth/check-email";
 import { authErrorMessage } from "@/lib/auth/auth-errors";
 import { GoogleAuthButton } from "@/components/auth/google-auth-button";
 import { InviteOnlyNotice } from "@/components/auth/invite-only-notice";
+import { PublicThemeFrame } from "@/components/auth/public-theme-frame";
+
+const styles = stylex.create({
+  card: {
+    backgroundColor: v5.surf,
+    borderColor: v5.line,
+    borderRadius: radii.dialog,
+    borderStyle: "solid",
+    borderWidth: "1px",
+    boxShadow: v5.sheen,
+    boxSizing: "border-box",
+    display: "flex",
+    flexDirection: "column",
+    gap: "18px",
+    maxWidth: "520px",
+    padding: "28px",
+    width: "100%",
+  },
+  headerStack: { display: "flex", flexDirection: "column", gap: "6px" },
+  heading: {
+    color: v5.ink,
+    fontSize: "20px",
+    fontWeight: 600,
+    letterSpacing: "-0.015em",
+    lineHeight: 1.25,
+    margin: 0,
+  },
+  note: { color: v5.ink2, fontSize: "13px", lineHeight: 1.55, margin: 0 },
+  form: { display: "flex", flexDirection: "column", gap: "12px" },
+  field: { display: "flex", flexDirection: "column", gap: "6px", minWidth: 0 },
+  label: { color: v5.ink, fontSize: "12.5px", fontWeight: 500 },
+  input: {
+    backgroundColor: v5.bg,
+    borderColor: v5.line2,
+    borderRadius: radii.control,
+    borderStyle: "solid",
+    borderWidth: "1px",
+    boxSizing: "border-box",
+    color: v5.ink,
+    fontFamily: "inherit",
+    fontSize: "13px",
+    height: "38px",
+    outlineColor: v5Accent.acc,
+    outlineOffset: "1px",
+    outlineStyle: { default: "none", ":focus-visible": "solid" },
+    outlineWidth: "2px",
+    paddingInline: "12px",
+    width: "100%",
+    "::placeholder": { color: v5.ink3, opacity: 1 },
+  },
+  submit: {
+    alignItems: "center",
+    backgroundColor: { default: v5.cta, ":hover": v5.cta, ":disabled": v5.cta },
+    borderStyle: "none",
+    borderWidth: 0,
+    borderRadius: radii.control,
+    color: v5.ctaInk,
+    cursor: { default: "pointer", ":disabled": "not-allowed" },
+    display: "inline-flex",
+    fontFamily: "inherit",
+    fontSize: "13px",
+    fontWeight: 600,
+    height: "38px",
+    justifyContent: "center",
+    opacity: { default: 1, ":hover": 0.9, ":disabled": 0.55 },
+    outlineColor: v5Accent.acc,
+    outlineOffset: "1px",
+    outlineStyle: { default: "none", ":focus-visible": "solid" },
+    outlineWidth: "2px",
+    paddingInline: "14px",
+    width: "100%",
+  },
+  footer: {
+    color: v5.ink2,
+    fontSize: "12.5px",
+    lineHeight: 1.5,
+    margin: 0,
+    textAlign: "center",
+  },
+  footerLink: {
+    color: { default: v5.ink2, ":hover": v5.ink },
+    textDecorationLine: { default: "none", ":hover": "underline" },
+  },
+});
 
 export default function SignUpForm({ redirect }: { redirect?: string }) {
   const router = useRouter();
   const [sentTo, setSentTo] = useState<string | null>(null);
+  const headingId = useId();
 
   const form = useForm({
     defaultValues: {
@@ -52,94 +139,121 @@ export default function SignUpForm({ redirect }: { redirect?: string }) {
     },
   });
 
-  if (sentTo !== null) {
-    return <CheckEmail email={sentTo} redirect={redirect} onChangeEmail={() => setSentTo(null)} />;
-  }
-
   return (
-    <div {...stylex.props(controlStyles.form)}>
-      <InviteOnlyNotice />
-      <GoogleAuthButton redirect={redirect} />
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          form.handleSubmit();
-        }}
-        {...stylex.props(controlStyles.form)}
-      >
-        <form.Field name="name">
-          {(field) => (
-            <Field>
-              <FieldLabel htmlFor={field.name}>Name</FieldLabel>
-              <Input
-                id={field.name}
-                name={field.name}
-                autoComplete="name"
-                placeholder="Ada Lovelace"
-                style={controlStyles.input}
-                value={field.state.value}
-                onBlur={field.handleBlur}
-                onChange={(e) => field.handleChange(e.target.value)}
-              />
-              <FieldError errors={field.state.meta.errors} />
-            </Field>
-          )}
-        </form.Field>
+    <PublicThemeFrame>
+      <AuthScreenFrame>
+        <section {...stylex.props(styles.card)} aria-labelledby={headingId}>
+          <div {...stylex.props(styles.headerStack)}>
+            <h2 id={headingId} {...stylex.props(styles.heading)}>
+              Create your account
+            </h2>
+            <p {...stylex.props(styles.note)}>Start a new workspace or accept a team invitation.</p>
+          </div>
+          {sentTo !== null ? (
+            <CheckEmail email={sentTo} redirect={redirect} onChangeEmail={() => setSentTo(null)} />
+          ) : (
+            <>
+              <InviteOnlyNotice />
+              <GoogleAuthButton redirect={redirect} />
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  form.handleSubmit();
+                }}
+                {...stylex.props(styles.form)}
+              >
+                <form.Field name="name">
+                  {(field) => (
+                    <Field>
+                      <FieldLabel htmlFor={field.name} {...stylex.props(styles.label)}>
+                        Name
+                      </FieldLabel>
+                      <Input
+                        id={field.name}
+                        name={field.name}
+                        autoComplete="name"
+                        placeholder="Ada Lovelace"
+                        style={styles.input}
+                        value={field.state.value}
+                        onBlur={field.handleBlur}
+                        onChange={(e) => field.handleChange(e.target.value)}
+                      />
+                      <FieldError errors={field.state.meta.errors} />
+                    </Field>
+                  )}
+                </form.Field>
 
-        <form.Field name="email">
-          {(field) => (
-            <Field>
-              <FieldLabel htmlFor={field.name}>Email</FieldLabel>
-              <Input
-                id={field.name}
-                name={field.name}
-                type="email"
-                autoComplete="email"
-                placeholder="you@company.com"
-                style={controlStyles.input}
-                value={field.state.value}
-                onBlur={field.handleBlur}
-                onChange={(e) => field.handleChange(e.target.value)}
-              />
-              <FieldError errors={field.state.meta.errors} />
-            </Field>
-          )}
-        </form.Field>
+                <form.Field name="email">
+                  {(field) => (
+                    <Field>
+                      <FieldLabel htmlFor={field.name} {...stylex.props(styles.label)}>
+                        Email
+                      </FieldLabel>
+                      <Input
+                        id={field.name}
+                        name={field.name}
+                        type="email"
+                        autoComplete="email"
+                        placeholder="you@company.com"
+                        style={styles.input}
+                        value={field.state.value}
+                        onBlur={field.handleBlur}
+                        onChange={(e) => field.handleChange(e.target.value)}
+                      />
+                      <FieldError errors={field.state.meta.errors} />
+                    </Field>
+                  )}
+                </form.Field>
 
-        <form.Field name="password">
-          {(field) => (
-            <Field>
-              <FieldLabel htmlFor={field.name}>Password</FieldLabel>
-              <Input
-                id={field.name}
-                name={field.name}
-                type="password"
-                autoComplete="new-password"
-                placeholder="At least 8 characters"
-                style={controlStyles.input}
-                value={field.state.value}
-                onBlur={field.handleBlur}
-                onChange={(e) => field.handleChange(e.target.value)}
-              />
-              <FieldError errors={field.state.meta.errors} />
-            </Field>
-          )}
-        </form.Field>
+                <form.Field name="password">
+                  {(field) => (
+                    <Field>
+                      <FieldLabel htmlFor={field.name} {...stylex.props(styles.label)}>
+                        Password
+                      </FieldLabel>
+                      <Input
+                        id={field.name}
+                        name={field.name}
+                        type="password"
+                        autoComplete="new-password"
+                        placeholder="At least 8 characters"
+                        style={styles.input}
+                        value={field.state.value}
+                        onBlur={field.handleBlur}
+                        onChange={(e) => field.handleChange(e.target.value)}
+                      />
+                      <FieldError errors={field.state.meta.errors} />
+                    </Field>
+                  )}
+                </form.Field>
 
-        <form.Subscribe>
-          {(state) => (
-            <Button
-              type="submit"
-              size="lg"
-              style={controlStyles.submit}
-              disabled={!state.canSubmit || state.isSubmitting}
+                <form.Subscribe>
+                  {(state) => (
+                    <button
+                      type="submit"
+                      {...stylex.props(styles.submit)}
+                      disabled={!state.canSubmit || state.isSubmitting}
+                    >
+                      {state.isSubmitting ? "Submitting..." : "Create account"}
+                    </button>
+                  )}
+                </form.Subscribe>
+              </form>
+            </>
+          )}
+          <p {...stylex.props(styles.footer)}>
+            Already have an account?{" "}
+            <Link
+              to="/auth/login"
+              {...(redirect === undefined ? {} : { search: { redirect } })}
+              {...stylex.props(styles.footerLink)}
             >
-              {state.isSubmitting ? "Submitting..." : "Create account"}
-            </Button>
-          )}
-        </form.Subscribe>
-      </form>
-    </div>
+              Sign In
+            </Link>
+          </p>
+        </section>
+      </AuthScreenFrame>
+    </PublicThemeFrame>
   );
 }
