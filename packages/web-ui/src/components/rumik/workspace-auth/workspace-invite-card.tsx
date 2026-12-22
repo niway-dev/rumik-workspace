@@ -76,6 +76,7 @@ export type WorkspaceInviteCardProps = {
 };
 
 const TOKEN_SHAPE = /^[A-Za-z0-9_-]{43}$/;
+// oxlint-disable-next-line no-control-regex
 const TARGET_STOP = /[/?#\s\u0000-\u001f\u007f]|%2f/i;
 const BARE_SCHEMES = new Set(["https:", "http:", "rumik:"]);
 
