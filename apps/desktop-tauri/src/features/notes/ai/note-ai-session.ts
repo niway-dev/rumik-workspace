@@ -112,7 +112,11 @@ export async function runNoteAiRequest(input: {
 
 /** What Apply would leave in the note, and the compare of the covered text against the proposal. */
 export function previewOf(result: NoteAiResult): { lines: DiffLine[]; mode: "replace" | "after" } {
-  const mode = result.task === "askAi" ? "after" : "replace";
+  // A recording is never rewritten: what is made from it goes after it.
+  const coversRecording = pickBlocks(result.snapshot, result.targets).some(
+    (block) => block.type === "recordingBlock",
+  );
+  const mode = result.task === "askAi" || coversRecording ? "after" : "replace";
   const lines =
     mode === "replace"
       ? diffLines(result.before, result.proposal.markdown)
@@ -129,7 +133,7 @@ export type ApplyOutcome = { ok: true } | { ok: false; reason: "changed" | "refu
  * Writes a proposal into the note. It refuses when the covered blocks are no longer what the
  * prompt was built from (typed or dictated into meanwhile), so a stale proposal never overwrites
  * newer text; the member retries on the current text. Summary replaces the covered blocks; an
- * Ask-AI answer goes right after them.
+ * Ask-AI answer, or a summary of blocks that hold a recording, goes right after them.
  */
 export function applyResult(result: NoteAiResult, editor: NoteAiEditor): ApplyOutcome {
   const current = noteBlocks(editor.getContent());

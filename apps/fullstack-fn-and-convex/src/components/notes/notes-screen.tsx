@@ -22,6 +22,7 @@ import {
   useSyncStatus,
   type NoteBodySize,
   type NoteRow,
+  createNoteBlockMovePlanner,
 } from "@rumik/sync-react";
 import {
   OfflineConflictView,
@@ -29,7 +30,13 @@ import {
   Skeleton,
   type DescriptionEditorHandle,
 } from "@rumik/web-ui";
-import { DescriptionEditorView } from "@rumik/web-ui";
+import {
+  DescriptionEditorView,
+  EmptyNoteStart,
+  NoteToolbar,
+  type NoteContentSummary,
+  type RecordingBlockHost,
+} from "@rumik/web-ui";
 import { errorData, errorMessage } from "@/lib/convex-errors";
 import { formatNoteDate } from "./note-format";
 import { NotesPanelPortal, useNotesPanelHost } from "./notes-panel-host";
@@ -197,10 +204,15 @@ const styles = stylex.create({
   },
   skeletonShort: { height: "120px" },
   skeletonBody: { height: "160px" },
+  toolbar: { margin: "0 0 12px" },
   spacer: { flex: "1 1 auto" },
 });
 
+/** Recordings made on the desktop show their text here; playing and recording stay there. */
+const RECORDING_HOST: RecordingBlockHost = {};
+
 const COPY = {
+  recordingCount: (count: number) => `${count} recordings`,
   title: "Notes",
   searchLabel: "Search notes",
   searchPlaceholder: "Search notes",
@@ -421,6 +433,10 @@ function WebNoteView({
   const actions = useNoteActions(workspaceId, server);
   const note = notes?.find((entry) => entry.id === noteId);
   const handle = useRef<DescriptionEditorHandle>(null);
+  // What the editor holds; `null` until the body is in it.
+  const [content, setContent] = useState<NoteContentSummary | null>(null);
+  const mergePendingRef = useRef(false);
+  const planner = useMemo(() => createNoteBlockMovePlanner(() => mergePendingRef.current), []);
   const isOnline = useSyncStatus().state !== "offline";
   const online = useSettledOnline(isOnline, handle);
   const body = useNoteBody(noteId, server, online);
@@ -490,6 +506,8 @@ function WebNoteView({
   const placeholder = COPY.titlePlaceholder(formatNoteDate(note.createdAt));
   const size: NoteBodySize | null = typed ?? (body.status === "ready" ? body : null);
   const mergePending = merge.hasDraft && online;
+  mergePendingRef.current = mergePending;
+  const recordings = content?.recordings.length ?? 0;
 
   if (conflictsOpen && merge.reviewing) {
     return (
@@ -530,7 +548,11 @@ function WebNoteView({
         {...stylex.props(styles.title)}
       />
       <div {...stylex.props(styles.meta)}>
-        <span {...stylex.props(styles.pill)}>{COPY.modes[note.mode]}</span>
+        <span {...stylex.props(styles.pill)}>
+          {recordings > 1
+            ? COPY.recordingCount(recordings)
+            : COPY.modes[content?.kind === "meeting" ? "meeting" : note.mode]}
+        </span>
         <span {...stylex.props(styles.badge)}>{COPY.private}</span>
         <span {...stylex.props(styles.spacer)} />
         <button
@@ -544,6 +566,13 @@ function WebNoteView({
         >
           {COPY.archive}
         </button>
+      </div>
+      {/* The web records nothing: the toolbar only writes. */}
+      <div {...stylex.props(styles.toolbar)}>
+        <NoteToolbar
+          onCommand={(command, options) => void handle.current?.runCommand(command, options)}
+          disabled={content === null || mergePending}
+        />
       </div>
       {size?.overLimit === true ? (
         <p role="alert" {...stylex.props(styles.error)}>
@@ -604,6 +633,10 @@ function WebNoteView({
           noun="note"
           body={{ rev: body.baseRev, content: body.content }}
           readOnly={online && mergePending}
+          blockMovePlanner={planner}
+          recordingBlock={RECORDING_HOST}
+          onContentSummaryChange={setContent}
+          emptyState={<EmptyNoteStart onWrite={() => void handle.current?.focus()} />}
           onNotify={(text) => setMessage(text)}
           onSave={async ({ content, baseRev }) => {
             setTyped(noteBodySize(content));

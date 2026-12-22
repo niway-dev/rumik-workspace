@@ -46,9 +46,31 @@ pub(crate) fn fold_title(text: &str) -> Vec<String> {
         .collect()
 }
 
+/// The title and each spoken line of a `recordingBlock`, with the speaker's name unless it is
+/// `me` or `them`.
+fn recording_words(node: &serde_json::Value, out: &mut String) {
+    let mut push = |text: Option<&str>| {
+        if let Some(text) = text {
+            out.push_str(text);
+            out.push(' ');
+        }
+    };
+    let Some(attrs) = node.get("attrs") else {
+        return;
+    };
+    push(attrs.get("title").and_then(serde_json::Value::as_str));
+    let lines = attrs.get("lines").and_then(serde_json::Value::as_array);
+    for line in lines.into_iter().flatten() {
+        let speaker = line.get("speaker").and_then(serde_json::Value::as_str);
+        push(speaker.filter(|name| !matches!(*name, "me" | "them")));
+        push(line.get("text").and_then(serde_json::Value::as_str));
+    }
+}
+
 /// The plain text of a ProseMirror document, for the search index: a depth-first walk
 /// that concatenates every `text` node and adds a space after each block and each
-/// `hardBreak`, then collapses whitespace.
+/// `hardBreak`, then collapses whitespace. A `recordingBlock` keeps its words in its
+/// attributes: see `recording_words`.
 pub(crate) fn plain_text(node: &serde_json::Value) -> String {
     fn walk(node: &serde_json::Value, out: &mut String) {
         let kind = node.get("type").and_then(serde_json::Value::as_str);
@@ -56,6 +78,10 @@ pub(crate) fn plain_text(node: &serde_json::Value) -> String {
             if let Some(text) = node.get("text").and_then(serde_json::Value::as_str) {
                 out.push_str(text);
             }
+            return;
+        }
+        if kind == Some("recordingBlock") {
+            recording_words(node, out);
             return;
         }
         if let Some(children) = node.get("content").and_then(serde_json::Value::as_array) {

@@ -4,9 +4,12 @@ import type {
   DictationStateChanged,
   SttTranscriptSegment,
 } from "@/bindings";
+import type { RecordingLine } from "@rumik/markdown";
 import { NOTE_BODY_LIMIT_BYTES } from "@rumik/sync-react";
+import type { RecordingSessionTarget } from "@rumik/web-ui";
 import { describe, expect, it, vi } from "vitest";
 import {
+  DEFAULT_STOP_GRACE_MS,
   DictationController,
   SINK_RETRY_LIMIT,
   SINK_RETRY_MS,
@@ -658,5 +661,105 @@ describe("DictationController host helpers", () => {
     t.api.status.mockRejectedValueOnce(new Error("no runtime"));
     await t.controller.sync();
     expect(t.controller.getSnapshot()).toMatchObject({ phase: "idle", error: null });
+  });
+});
+
+describe("DictationController recording blocks", () => {
+  class BlockSink extends FakeSink {
+    opened: RecordingSessionTarget[] = [];
+    lines: { recordingId: string; line: RecordingLine }[] = [];
+    durations: [string, number][] = [];
+    openRecording(session: RecordingSessionTarget) {
+      if (!this.accepting) return false;
+      this.opened.push(session);
+      return true;
+    }
+    appendRecordingLine(line: RecordingLine, session: RecordingSessionTarget) {
+      if (!this.accepting) return false;
+      this.lines.push({ recordingId: session.recordingId, line });
+      return true;
+    }
+    updateRecording(recordingId: string, patch: { durationMs: number }) {
+      this.durations.push([recordingId, patch.durationMs]);
+      return true;
+    }
+  }
+  const blocks = (t: ReturnType<typeof setup>) => {
+    const sink = new BlockSink();
+    const unregister = t.controller.registerSink("n1", sink);
+    return { sink, unregister };
+  };
+
+  it("opens one block once listening, times lines into it and records its length", async () => {
+    const t = setup();
+    const { sink } = blocks(t);
+    t.setClock(10_000);
+    await t.controller.start("n1", "meeting", { recordingId: "rec-1", baseMs: 60_000 });
+    t.emitState("starting", { mode: "meeting" });
+    await t.controller.settled();
+    expect(sink.opened).toEqual([]);
+    expect(t.controller.getSnapshot()).toMatchObject({ recordingId: "rec-1", baseMs: 60_000 });
+    t.emitState("listening", { mode: "meeting" });
+    t.emitState("listening", { mode: "meeting", savingAudio: true });
+    t.setClock(12_500);
+    t.emitSegment("hello", "s1", "n1", "them");
+    t.setClock(20_000);
+    t.emitState("idle");
+    await t.controller.settled();
+    expect(sink.opened).toEqual([
+      { recordingId: "rec-1", kind: "meeting", title: "", startedAt: 10_000 },
+    ]);
+    expect(sink.lines).toEqual([
+      { recordingId: "rec-1", line: { speaker: "them", text: "hello", offsetMs: 62_000 } },
+    ]);
+    expect(sink.durations).toEqual([["rec-1", 70_000]]);
+    expect(sink.texts).toEqual([]);
+    expect(t.controller.getSnapshot().recordingId).toBeNull();
+  });
+
+  it("writes a paragraph into a note that cannot hold a block", async () => {
+    const t = setup();
+    const { sink } = t.sink("n1");
+    await t.controller.start("n1");
+    t.emitState("listening");
+    t.emitSegment("plain words");
+    t.emitState("idle");
+    await t.controller.settled();
+    expect(sink.texts).toEqual(["plain words"]);
+  });
+
+  it("keeps the block and length of a note left mid-session, without opening it for no speech", async () => {
+    const t = setup();
+    t.setClock(0);
+    await t.controller.start("n1", "dictation", { recordingId: "rec-1" });
+    t.emitState("listening");
+    t.setClock(4_000);
+    t.emitState("idle");
+    await t.controller.settled();
+    t.fire(DEFAULT_STOP_GRACE_MS);
+    expect(t.openNote).not.toHaveBeenCalled();
+    const { sink } = blocks(t);
+    await t.controller.settled();
+    expect(sink.opened).toHaveLength(1);
+    expect(sink.durations).toEqual([["rec-1", 4_000]]);
+  });
+
+  it("keeps one recording when the start is pressed twice", async () => {
+    const t = setup();
+    const first = t.controller.start("n1", "dictation", { recordingId: "rec-1" });
+    await t.controller.start("n1", "dictation", { recordingId: "rec-2" });
+    await first;
+    expect(t.api.start).toHaveBeenCalledTimes(1);
+    expect(t.controller.getSnapshot().recordingId).toBe("rec-1");
+  });
+
+  it("claims no recording when the session cannot start", async () => {
+    const t = setup();
+    const { sink } = blocks(t);
+    t.api.start.mockRejectedValueOnce(new Error("dictation is off"));
+    await t.controller.start("n1");
+    await t.controller.settled();
+    expect(sink.opened).toEqual([]);
+    expect(t.controller.getSnapshot().recordingId).toBeNull();
   });
 });

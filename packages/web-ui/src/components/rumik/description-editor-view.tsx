@@ -12,11 +12,17 @@ import {
   useSyncExternalStore,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent,
+  type ReactNode,
   type Ref,
 } from "react";
 import { closeHistory } from "@tiptap/pm/history";
-import { NodeSelection } from "@tiptap/pm/state";
-import { createEditorExtensions } from "@rumik/markdown";
+import { NodeSelection, Selection } from "@tiptap/pm/state";
+import {
+  createEditorExtensions,
+  type RecordingBlockAttrs,
+  type RecordingKind,
+  type RecordingLine,
+} from "@rumik/markdown";
 import type { MentionDirectory } from "@rumik/markdown/mentions";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { Button } from "../ui/button";
@@ -32,7 +38,13 @@ import {
   liveOutline,
   type DocOutlineEntry,
 } from "./docs/doc-outline";
-import type { EditorCommandActions, EditorCommandLabels } from "./docs/editor-commands";
+import {
+  runEditorCommand,
+  type CommandActionContext,
+  type EditorCommandActions,
+  type EditorCommandId,
+  type EditorCommandLabels,
+} from "./docs/editor-commands";
 import type { DocumentCreateResult, DocumentLinksPort } from "./docs/editor-document-links";
 import { nodeAnchor, trackRange } from "./docs/editor-link-anchor";
 import { MemberMentionView, setMentionViewDirectory } from "./docs/editor-member-mention-view";
@@ -60,6 +72,18 @@ import {
 import { defaultTriggers, type TriggerDefinition } from "./docs/editor-triggers";
 import type { DocumentCreationFlow } from "./docs/use-document-links";
 import { fileBlockView } from "./file-block-view";
+import { RecordingBlockContext, type RecordingBlockHost } from "./notes/recording-block-context";
+import { recordingBlockView } from "./notes/recording-block-view";
+import {
+  appendRecordingLine,
+  insertRecordingBlock,
+  openRecordingSession,
+  RecordingIdGuard,
+  updateRecordingBlock,
+  type RecordingPatch,
+  type RecordingSessionTarget,
+} from "./notes/recording-editor";
+import { noteContentSummary, type NoteContentSummary } from "./notes/recording-model";
 import {
   attachmentImageView,
   createImageUploadExtension,
@@ -282,6 +306,27 @@ export type DescriptionEditorHandle = {
    */
   replaceContent(content: unknown): boolean;
   flush(): Promise<DescriptionFlushResult>;
+  /**
+   * Adds a recording block at the boundary of the current block (at the end when no caret was
+   * placed). The recording methods never take the focus or move the caret, are not undo steps,
+   * and answer `false`, doing nothing, while the editor does not exist yet or is read-only.
+   */
+  insertRecordingBlock(attrs: Partial<RecordingBlockAttrs>): boolean;
+  /** Makes the block of a session, or notes on it that the session continues it. */
+  openRecordingSession(session: RecordingSessionTarget): boolean;
+  /** Adds a spoken line to a recording. `session` recreates a block deleted while recording. */
+  appendRecordingLine(
+    recordingId: string,
+    line: RecordingLine,
+    session?: RecordingSessionTarget,
+  ): boolean;
+  /** `true` with nothing done when the note no longer holds the recording. */
+  updateRecordingBlock(recordingId: string, patch: RecordingPatch): boolean;
+  /**
+   * Runs a `/` command at the caret and focuses the editor. `newBlock` runs it on a new line after
+   * the current block unless that line is already empty.
+   */
+  runCommand(command: EditorCommandId, options?: { newBlock: boolean }): boolean;
 };
 
 /**
@@ -409,6 +454,16 @@ export type DescriptionEditorViewProps = {
    * extensions.
    */
   images?: DescriptionImages;
+  /**
+   * Optional, `page` only. What recording blocks can do on this host: start and stop capture,
+   * play audio, summarize. With `onRecord`, `/voice` and `/meeting` appear. Whether it is given
+   * is fixed for the editor's life; what it holds may change.
+   */
+  recordingBlock?: RecordingBlockHost;
+  /** Optional, `page` only. Shown in place of the empty-page hint while an editable page is blank. */
+  emptyState?: ReactNode;
+  /** Optional. What the document holds, told after the body loads and when it changes. */
+  onContentSummaryChange?: (summary: NoteContentSummary) => void;
 };
 
 /**
@@ -418,9 +473,41 @@ export type DescriptionEditorViewProps = {
 const linkImageExtensions = createEditorExtensions({
   imageView: attachmentImageView,
   fileBlockView,
+  recordingBlockView,
 });
 /** A Docs page: the page's own image view (web images stay pictures), with or without uploads. */
-const pageImageExtensions = createEditorExtensions({ imageView: docImageView, fileBlockView });
+const pageImageExtensions = createEditorExtensions({
+  imageView: docImageView,
+  fileBlockView,
+  recordingBlockView,
+});
+
+/** Runs a block command at the caret, for a host control outside the editor. */
+function runBlockCommand(
+  editor: Editor,
+  command: EditorCommandId,
+  options: { newBlock: boolean } | undefined,
+): boolean {
+  // A caret the writer never placed sits at the start: the command belongs at the end.
+  if (!editor.isFocused && editor.state.selection.from <= 1) {
+    editor.view.dispatch(editor.state.tr.setSelection(Selection.atEnd(editor.state.doc)));
+  }
+  const { selection } = editor.state;
+  const atNode = selection instanceof NodeSelection;
+  const emptyLine = !atNode && selection.$from.parent.content.size === 0;
+  if (atNode || (options?.newBlock === true && !emptyLine)) {
+    const at = atNode || selection.$from.depth === 0 ? selection.to : selection.$from.after(1);
+    editor
+      .chain()
+      .insertContentAt(at, { type: "paragraph" })
+      .setTextSelection(at + 1)
+      .run();
+  }
+  const { from } = editor.state.selection;
+  const ran = runEditorCommand(editor, command, { from, to: from });
+  editor.commands.focus();
+  return ran;
+}
 
 /**
  * The issue description: a Tiptap editor over one body. It saves on blur with the revision it
@@ -453,6 +540,9 @@ export function DescriptionEditorView({
   mentionDirectory,
   blockMovePlanner,
   images,
+  recordingBlock,
+  emptyState,
+  onContentSummaryChange,
 }: DescriptionEditorViewProps) {
   const readingAttributes = useReadingAttributes();
   const page = presentation === "page";
@@ -545,7 +635,11 @@ export function DescriptionEditorView({
       images === undefined
         ? [...linkImageExtensions, CodeBlockSnippet, CodeBlockHighlight]
         : [
-            ...createEditorExtensions({ imageView: attachmentImageView, fileBlockView }),
+            ...createEditorExtensions({
+              imageView: attachmentImageView,
+              fileBlockView,
+              recordingBlockView,
+            }),
             CodeBlockSnippet,
             CodeBlockHighlight,
             createImageUploadExtension(() => controllerRef.current),
@@ -559,7 +653,11 @@ export function DescriptionEditorView({
       images === undefined
         ? pageImageExtensions
         : [
-            ...createEditorExtensions({ imageView: docImageView, fileBlockView }),
+            ...createEditorExtensions({
+              imageView: docImageView,
+              fileBlockView,
+              recordingBlockView,
+            }),
             createImageUploadExtension(() => controllerRef.current),
           ],
     // `useEditor` keeps the extensions of its first render, so later changes could not apply.
@@ -581,6 +679,7 @@ export function DescriptionEditorView({
           mentionDirectory === undefined
             ? MemberMentionView
             : MemberMentionView.configure({ directory: mentionDirectory }),
+          ...(recordingBlock === undefined ? [] : [RecordingIdGuard]),
           // History never undoes a block move over text another writer changed since.
           BlockMoveUndoGuard.configure({
             onRefused: (kind) =>
@@ -884,6 +983,17 @@ export function DescriptionEditorView({
     if (!target.isFocused) saveSoon.current();
     return true;
   };
+  // A change made from outside the keyboard: dirty like typed text, and saved right away when
+  // no blur will come.
+  const editFromOutside = (run: (target: Editor) => boolean): boolean => {
+    const target = editorRef.current;
+    if (!target || target.isDestroyed || !target.isEditable || readOnlyRef.current) return false;
+    const done = run(target);
+    if (done && !target.isFocused) saveSoon.current();
+    return done;
+  };
+  const editFromOutsideRef = useRef(editFromOutside);
+  editFromOutsideRef.current = editFromOutside;
   useImperativeHandle(
     editorHandleRef,
     () => ({
@@ -900,6 +1010,18 @@ export function DescriptionEditorView({
       replaceContent: (content) => replaceContentRef.current(content),
       flush: () => flushRef.current(),
       revealHeading: (index) => revealRef.current(index),
+      insertRecordingBlock: (attrs) =>
+        editFromOutsideRef.current((target) => insertRecordingBlock(target, attrs)),
+      openRecordingSession: (session) =>
+        editFromOutsideRef.current((target) => openRecordingSession(target, session)),
+      appendRecordingLine: (recordingId, line, session) =>
+        editFromOutsideRef.current((target) =>
+          appendRecordingLine(target, recordingId, line, session),
+        ),
+      updateRecordingBlock: (recordingId, patch) =>
+        editFromOutsideRef.current((target) => updateRecordingBlock(target, recordingId, patch)),
+      runCommand: (command, options) =>
+        editFromOutsideRef.current((target) => runBlockCommand(target, command, options)),
     }),
     [],
   );
@@ -1209,11 +1331,25 @@ export function DescriptionEditorView({
     [reference, composeMentions],
   );
   const referenceActions = reference?.commandActions;
-  const mergedActions = useMemo(
-    () =>
-      referenceActions === undefined ? commandActions : { ...referenceActions, ...commandActions },
-    [referenceActions, commandActions],
-  );
+  const recordingHost = useRef(recordingBlock);
+  recordingHost.current = recordingBlock;
+  const canRecord = recordingBlock?.onRecord !== undefined;
+  const mergedActions = useMemo(() => {
+    const actions =
+      referenceActions === undefined ? commandActions : { ...referenceActions, ...commandActions };
+    if (!canRecord) return actions;
+    const record =
+      (kind: RecordingKind) =>
+      ({ editor: target, range }: CommandActionContext) => {
+        target.chain().focus().deleteRange(range).run();
+        recordingHost.current?.onRecord?.(kind);
+      };
+    return {
+      ...actions,
+      "voice-recording": record("voice"),
+      "meeting-recording": record("meeting"),
+    };
+  }, [referenceActions, commandActions, canRecord]);
   const providers = useMemo(() => {
     const merged: SuggestionProvider[] = [
       withPasteMarkdownCommand(
@@ -1391,7 +1527,34 @@ export function DescriptionEditorView({
       dom.removeEventListener("compositionend", onCompositionEnd);
     };
   }, [editor, page]);
-  const hintVisible = page && ready && !readOnly && empty && !composing;
+  const blank = page && ready && !readOnly && empty && !composing;
+  const startVisible = blank && emptyState !== undefined;
+  const hintVisible = blank && emptyState === undefined;
+
+  const summaryListener = useRef(onContentSummaryChange);
+  summaryListener.current = onContentSummaryChange;
+  useEffect(() => {
+    if (editor === null || !ready) return;
+    const target: Editor = editor;
+    let reported = "";
+    const report = () => {
+      if (summaryListener.current === undefined) return;
+      const summary = noteContentSummary(target.state.doc);
+      const next = JSON.stringify(summary);
+      if (next === reported) return;
+      reported = next;
+      summaryListener.current(summary);
+    };
+    report();
+    target.on("transaction", report);
+    return () => {
+      target.off("transaction", report);
+    };
+  }, [editor, ready]);
+  const recordingContext = useMemo(
+    () => ({ host: recordingBlock ?? {}, readOnly: readOnly || !ready }),
+    [recordingBlock, readOnly, ready],
+  );
   useEffect(() => {
     if (editor === null || !hintVisible) return;
     const dom = editor.view.dom;
@@ -1565,18 +1728,21 @@ export function DescriptionEditorView({
           (event.target as HTMLElement).blur();
         }}
       >
-        <ImageUrlsProvider value={resolver}>
-          {page && blockMovePlanner !== undefined ? (
-            // Mounted for as long as the host gives a planner (it is created once per editor), so
-            // the editor's DOM never moves when the page turns read-only: the controls draw nothing
-            // for a read-only editor. A host with no planner gets no controls at all (fail closed).
-            <BlockControls editor={editor} planner={blockMovePlanner} gutter={gutter}>
+        <RecordingBlockContext.Provider value={recordingContext}>
+          <ImageUrlsProvider value={resolver}>
+            {page && blockMovePlanner !== undefined ? (
+              // Mounted for as long as the host gives a planner (it is created once per editor), so
+              // the editor's DOM never moves when the page turns read-only: the controls draw nothing
+              // for a read-only editor. A host with no planner gets no controls at all (fail closed).
+              <BlockControls editor={editor} planner={blockMovePlanner} gutter={gutter}>
+                <EditorContent editor={editor} />
+              </BlockControls>
+            ) : (
               <EditorContent editor={editor} />
-            </BlockControls>
-          ) : (
-            <EditorContent editor={editor} />
-          )}
-        </ImageUrlsProvider>
+            )}
+          </ImageUrlsProvider>
+        </RecordingBlockContext.Provider>
+        {startVisible ? emptyState : null}
         {hintVisible ? (
           <p id={hintId} data-testid="empty-page-hint" {...stylex.props(styles.hint)}>
             {images === undefined

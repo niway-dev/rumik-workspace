@@ -1,13 +1,20 @@
+import { recordingWords } from "@rumik/domain/sync";
+
 /** The sidebar preview of a note: at most this many characters of plain text. */
 export const MAX_NOTE_EXCERPT = 240;
 
 /**
  * The text of a ProseMirror node tree in reading order. A text node is taken as is; any other node
- * (a block, a hard break, a mention) ends with one space, which the collapse below folds.
+ * (a block, a hard break, a mention) ends with one space, which the collapse below folds. A
+ * recording's words are in its attributes.
  */
 function collectText(node: unknown, out: string[]): void {
   if (typeof node !== "object" || node === null) return;
-  const { text, content } = node as { text?: unknown; content?: unknown };
+  const { type, text, content } = node as { type?: unknown; text?: unknown; content?: unknown };
+  if (type === "recordingBlock") {
+    for (const word of recordingWords(node)) out.push(word, " ");
+    return;
+  }
   if (typeof text === "string") {
     out.push(text);
     return;

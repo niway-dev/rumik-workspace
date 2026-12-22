@@ -784,6 +784,7 @@ function DesktopShellBody() {
                     id: createTabId(),
                   })
                 }
+                onOpenSettings={() => openPlace({ kind: "settings" })}
               />
             )
           ) : location?.kind === "sprints" ? (

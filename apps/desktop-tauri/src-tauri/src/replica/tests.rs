@@ -1037,6 +1037,18 @@ fn clear_empties_every_table_and_keeps_the_store_usable() {
 }
 
 #[test]
+fn plain_text_reads_a_recording_block_title_and_lines() {
+    let document = json!({ "type": "doc", "content": [
+        { "type": "recordingBlock", "attrs": { "title": "Standup", "lines": [
+            { "speaker": "me", "text": "ship it", "offsetMs": 0 },
+            { "speaker": "Lucia", "text": "agreed", "offsetMs": 1000 },
+        ] } },
+        { "type": "paragraph", "content": [{ "type": "text", "text": "after" }] },
+    ] });
+    assert_eq!(plain_text(&document), "Standup ship it Lucia agreed after");
+}
+
+#[test]
 fn plain_text_walks_blocks_and_hard_breaks() {
     let document = json!({
         "type": "doc",

@@ -31,12 +31,15 @@ export type EditorCommandId =
   | "mention-person"
   | "tag"
   | "link"
-  | "image-url";
+  | "image-url"
+  | "voice-recording"
+  | "meeting-recording";
 
-export type EditorCommandGroup = "text" | "lists" | "blocks" | "insert" | "link";
+export type EditorCommandGroup = "capture" | "text" | "lists" | "blocks" | "insert" | "link";
 
 /** Order the groups appear in. */
 export const COMMAND_GROUP_ORDER: readonly EditorCommandGroup[] = [
+  "capture",
   "text",
   "lists",
   "blocks",
@@ -74,6 +77,24 @@ const heading = (level: number, aliases: string[] = []): EditorCommandItem => ({
 });
 
 const CATALOG: readonly EditorCommandItem[] = [
+  {
+    id: "voice-recording",
+    group: "capture",
+    label: "Voice recording",
+    description: "Record your voice and transcribe it",
+    aliases: ["voice", "record", "dictate", "mic", "audio"],
+    syntax: "/voice",
+    kind: "action",
+  },
+  {
+    id: "meeting-recording",
+    group: "capture",
+    label: "Meeting recording",
+    description: "Record your mic and the call audio",
+    aliases: ["meeting", "record", "call", "transcribe"],
+    syntax: "/meeting",
+    kind: "action",
+  },
   {
     id: "text",
     group: "text",
@@ -233,7 +254,14 @@ export type CommandActionContext = { editor: Editor; range: DocRange };
 /** Handlers for commands that need another surface. A missing one hides that entry. */
 export type EditorCommandActions = Partial<
   Record<
-    "link-document" | "new-document" | "mention-person" | "tag" | "link" | "image-url",
+    | "link-document"
+    | "new-document"
+    | "mention-person"
+    | "tag"
+    | "link"
+    | "image-url"
+    | "voice-recording"
+    | "meeting-recording",
     (context: CommandActionContext) => void
   >
 >;

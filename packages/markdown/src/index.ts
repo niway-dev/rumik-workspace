@@ -12,6 +12,17 @@ export {
   type AttachmentReference,
 } from "./attachments";
 export { FILE_BLOCK_NAME } from "./file-block";
+export {
+  parseRecordingBlock,
+  RECORDING_BLOCK_NAME,
+  RECORDING_FENCE_LANGUAGE,
+  recordingAttrs,
+  recordingText,
+  serializeRecordingBlock,
+  type RecordingBlockAttrs,
+  type RecordingKind,
+  type RecordingLine,
+} from "./recording-block";
 export { CODE_LANGUAGES, createComposerExtensions } from "./composer";
 export {
   classifyMirrorScan,

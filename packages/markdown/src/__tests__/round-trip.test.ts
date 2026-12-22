@@ -33,6 +33,7 @@ const covers: Record<string, readonly string[]> = {
   "table.md": ["table", "tableRow", "tableHeader", "tableCell"],
   "image.md": ["image"],
   "file-block.md": ["fileBlock", "paragraph", "link"],
+  "recording-block.md": ["recordingBlock", "heading", "taskList"],
   "wiki-link.md": ["wikiLink", "table"],
   "marks.md": ["bold", "italic", "strike", "code", "link"],
   "frontmatter.md": ["paragraph"],
@@ -113,6 +114,11 @@ describe("markdown round trip", () => {
     ],
     ["a strike-through that closes after punctuation before a letter", "~~a)~~&#x61;\n", "strike"],
     ["a leading rule with no closing frontmatter fence", "---\n\n- a\n", "horizontalRule"],
+    [
+      "a leading rule before a recording, whose separator is also `---`",
+      "---\n\n```rumik-recording\nid: r1\nkind: voice\n---\n```\n",
+      "recordingBlock",
+    ],
   ])("keeps %s", (_name, md, type) => {
     const first = markdownToProsemirror(md);
     expect(typesIn(first.content)).toContain(type);

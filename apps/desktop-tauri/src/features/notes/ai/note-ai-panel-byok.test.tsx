@@ -203,3 +203,52 @@ describe("NoteAiPanel with a bring-your-own-key provider", () => {
     expect(await screen.findByLabelText("Run with")).toBeTruthy();
   });
 });
+
+describe("NoteAiPanel asked to summarize one recording", () => {
+  beforeEach(() => window.localStorage.clear());
+
+  it("waits for the chosen provider and sends only that recording", async () => {
+    installFakeApi();
+    window.localStorage.setItem("rumik.noteAi.runner", "anthropic-1");
+    const content = {
+      type: "doc",
+      content: [
+        para("Typed by hand"),
+        {
+          type: "recordingBlock",
+          attrs: {
+            recordingId: "rec-1",
+            title: "Standup",
+            lines: [{ speaker: "me", text: "Said aloud", offsetMs: 0 }],
+          },
+        },
+      ],
+    };
+    const run = vi.fn();
+    const s = streams();
+    renderWithProviders(
+      <NoteAiPanel
+        noteId="n1"
+        profileKey="abc.db"
+        online
+        readOnly={false}
+        teams={[]}
+        getEditor={() => ({ getContent: () => content, replaceContent: () => true })}
+        createDoc={vi.fn()}
+        onOpenTeam={vi.fn()}
+        run={run}
+        configured
+        providersApi={{ list: async () => [view({})] }}
+        streamApi={s.api}
+        open
+        onOpenChange={() => {}}
+        request={{ recordingId: "rec-1", nonce: 1 }}
+      />,
+    );
+    await waitFor(() => expect(s.started).toHaveLength(1));
+    expect(s.started[0]!.providerId).toBe("anthropic-1");
+    expect(s.started[0]!.prompt).toContain("Said aloud");
+    expect(s.started[0]!.prompt).not.toContain("Typed by hand");
+    expect(run).not.toHaveBeenCalled();
+  });
+});
