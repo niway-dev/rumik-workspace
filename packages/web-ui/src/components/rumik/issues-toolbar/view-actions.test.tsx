@@ -39,7 +39,7 @@ describe("ViewActions", () => {
     fireEvent.change(screen.getByLabelText("View name"), { target: { value: " Mine " } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(props.onSave).toHaveBeenCalledWith("Mine"));
-    expect(screen.queryByLabelText("View name")).toBeNull();
+    await waitFor(() => expect(screen.queryByLabelText("View name")).toBeNull());
   });
 
   it("hides Save as view when there is nothing to save", () => {
