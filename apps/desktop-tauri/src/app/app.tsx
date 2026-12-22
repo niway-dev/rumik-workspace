@@ -4,9 +4,8 @@ import {
   type GateConvexClient,
   type GateSessionStore,
 } from "@/features/account/account-gate";
-import { useGoogleEnabled } from "@/features/account/use-google-enabled";
 import { InviteAcceptor } from "@/features/servers/invite-acceptor";
-import { ServerSwitcherButton, shortHost } from "@/features/servers/server-switcher";
+import { PreSessionScreens } from "@/features/servers/pre-session-screens";
 import { useServers } from "@/features/servers/servers-context";
 import { DesktopShell } from "@/features/issues/desktop-shell";
 import { DesktopTabsProvider } from "@/features/tabs/desktop-tabs-provider";
@@ -14,7 +13,7 @@ import { useChromeShortcuts } from "@/features/tabs/use-desktop-shortcuts";
 import { WindowChrome, WindowChromeProvider, useWindowChrome } from "@/features/tabs/window-chrome";
 import { defaultServerAuth, defaultServerProfile } from "@/lib/auth-client";
 import { getDefaultConvexClient } from "@/lib/convex";
-import type { ServerProfile } from "@/lib/server-profile";
+import { serverHost, type ServerProfile } from "@/lib/server-profile";
 import { SettingsPage } from "@/features/settings/settings-page";
 import styles from "./app.module.css";
 
@@ -29,8 +28,8 @@ export interface AppProps {
 /**
  * The window: an always-on chrome strip over the account gate. Signed in, the gate shows the
  * desktop shell, which puts its tab bar in the strip and opens Settings as a tab. Signed out (or
- * on the splash, the picker or a failure card) the strip carries a Settings button instead, so
- * Settings stays reachable without an account.
+ * on the splash, the chooser, Join, Invite or a failure card) the strip carries a Settings button
+ * instead, so Settings stays reachable without an account.
  */
 export function App({
   serverProfile = defaultServerProfile,
@@ -64,8 +63,10 @@ function AppBody({
 }: Required<AppProps>) {
   const settingsOpen = useWindowChrome()?.settingsOpen ?? false;
   const servers = useServers();
-  const googleEnabled = useGoogleEnabled(serverProfile.convexUrl);
   useChromeShortcuts();
+  const preSessionScreen = servers?.preSession.screen ?? "signin";
+  const showsPreSession =
+    preSessionScreen === "choose" || preSessionScreen === "join" || preSessionScreen === "invite";
   return (
     <main className={settingsOpen ? styles.main : styles.mainFull}>
       {/*
@@ -75,24 +76,31 @@ function AppBody({
         mounts a screen.
       */}
       <div hidden={settingsOpen} className={styles.issues}>
-        <AccountGate
-          serverProfileId={serverProfile.id}
-          deploymentUrl={serverProfile.convexUrl}
-          siteUrl={serverProfile.convexSiteUrl}
-          authClient={authClient}
-          convexClient={convexClient}
-          sessionStore={sessionStore}
-          onClearSession={onClearSession}
-          webUrl={serverProfile.webUrl ?? ""}
-          serverName={shortHost(serverProfile)}
-          onGoogleSignIn={googleEnabled ? servers?.startGoogleSignIn : undefined}
-          externalSignInSignal={servers?.signInSignal}
-          serverLabel={servers === null ? undefined : <ServerSwitcherButton />}
-        >
-          <DesktopTabsProvider>
-            <DesktopShell />
-          </DesktopTabsProvider>
-        </AccountGate>
+        {showsPreSession ? (
+          <div className={styles.preSession}>
+            <PreSessionScreens />
+          </div>
+        ) : (
+          <AccountGate
+            serverProfile={serverProfile}
+            serverProfileId={serverProfile.id}
+            deploymentUrl={serverProfile.convexUrl}
+            siteUrl={serverProfile.convexSiteUrl}
+            authClient={authClient}
+            convexClient={convexClient}
+            sessionStore={sessionStore}
+            onClearSession={onClearSession}
+            webUrl={serverProfile.webUrl ?? ""}
+            workspaceName={serverProfile.label}
+            workspaceHost={serverHost(serverProfile)}
+            onGoogleSignIn={servers?.startGoogleSignIn}
+            externalSignInSignal={servers?.signInSignal}
+          >
+            <DesktopTabsProvider>
+              <DesktopShell />
+            </DesktopTabsProvider>
+          </AccountGate>
+        )}
       </div>
       {servers?.pendingInvite ? <InviteAcceptor /> : null}
       {settingsOpen ? (

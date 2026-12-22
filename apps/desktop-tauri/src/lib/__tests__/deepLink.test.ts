@@ -5,7 +5,6 @@ import {
   completeAuthCallback,
   createPendingOAuthStore,
   parseDeepLink,
-  parseServerOrigin,
   startGoogleSignIn,
   type DeepLink,
 } from "../deep-link";
@@ -156,12 +155,6 @@ describe("parseDeepLink: join", () => {
         derivedConvexUrl: null,
       },
     });
-  });
-
-  it("shows look-alike international hosts in punycode", () => {
-    const result = parseServerOrigin("https://аcme.convex.site");
-    expect(result).toMatchObject({ ok: true });
-    expect(result.ok && result.host).toMatch(/^xn--/);
   });
 });
 

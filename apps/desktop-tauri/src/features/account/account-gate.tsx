@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { api } from "@rumik/convex-api/convex/_generated/api";
+import { resolveDisplayMode } from "@rumik/domain/deployment";
 import type { ConvexSyncClient } from "@rumik/infra-sync";
 import { DesktopSyncProvider, type OpenStore } from "@/features/sync/desktop-sync-provider";
 import {
@@ -17,7 +18,12 @@ import {
 } from "@/lib/auth-session-store";
 import { AppShellSkeleton, BootSplash } from "@/features/boot/boot-splash";
 import { useServers } from "@/features/servers/servers-context";
-import { DEFAULT_SERVER_PROFILE_ID } from "@/lib/server-profile";
+import {
+  DEFAULT_SERVER_PROFILE_ID,
+  legacyProfileMode,
+  serverHost,
+  type ServerProfile,
+} from "@/lib/server-profile";
 import { useOnline } from "@/lib/use-online";
 import { Button } from "@/ui/button";
 import {
@@ -42,6 +48,7 @@ import {
 import { GateProblem } from "./gate-problem";
 import { SignInScreen, type SignInClient } from "./sign-in-screen";
 import { WorkspacePicker } from "./workspace-picker";
+import { useGoogleEnabled } from "./use-google-enabled";
 import styles from "./account.module.css";
 
 /** How long a launch waits for a connection before it trusts the cached profile. */
@@ -49,13 +56,13 @@ const OFFLINE_WAIT_MS = 3000;
 
 /**
  * How long a launch with a stored session waits for the account to open (session, token exchange,
- * workspaces) before it says the server is unreachable and offers Try again, Change server and,
- * with a local replica, Work offline. A card that appears too early heals itself: when the account
+ * workspaces) before it says the workspace is unreachable and offers Try again, Switch workspace
+ * and, with a local replica, Work offline. A card that appears too early heals itself: when the account
  * opens afterwards the card gives way to the workspace.
  */
 export const ACCOUNT_LOAD_TIMEOUT_MS = 3000;
 
-/** How long the splash waits before it names the server it is waiting for. */
+/** How long the splash waits before it names the workspace it is waiting for. */
 export const REACHING_NOTICE_MS = 600;
 
 /** The part of the Better Auth client the gate uses. The session hook is the real one's shape. */
@@ -97,8 +104,9 @@ export function AccountGate({
   webUrl = import.meta.env.VITE_WEB_URL,
   onGoogleSignIn,
   externalSignInSignal = 0,
-  serverLabel,
-  serverName,
+  serverProfile,
+  workspaceName,
+  workspaceHost,
   onRetry = () => window.location.reload(),
   children,
 }: {
@@ -116,16 +124,64 @@ export function AccountGate({
   onGoogleSignIn?: () => Promise<string | void>;
   /** Changes whenever a sign-in finished outside the form (the browser callback stored a session). */
   externalSignInSignal?: number;
-  /** The active server and its switcher, shown on the sign-in screen. */
-  serverLabel?: ReactNode;
-  /** The host of the active server, named while the gate waits for it ("Reaching host…"). */
-  serverName?: string;
+  /** The active workspace profile: its cached identity metadata and resolved display mode. */
+  serverProfile?: ServerProfile;
+  /** The workspace name shown on unreachable screens and while waiting. */
+  workspaceName?: string;
+  /** The exact normalized host, shown as secondary monospace text. */
+  workspaceHost?: string;
   /** Retries a launch that stopped waiting; defaults to reloading the window, which restarts the sign-in. */
   onRetry?: () => void;
   children: ReactNode;
 }) {
   const web = webUrl.replace(/\/+$/, "");
   const servers = useServers();
+  const trustedCloudOrigin = servers?.trustedCloudOrigin ?? import.meta.env.VITE_CONVEX_SITE_URL;
+  const resolvedProfile: ServerProfile =
+    serverProfile ??
+    ({
+      id: serverProfileId,
+      label: workspaceName ?? "Rumik Cloud",
+      kind: "trial",
+      mode: "cloud",
+      convexUrl: deploymentUrl,
+      convexSiteUrl: siteUrl ?? deploymentUrl,
+      ...(web === "" ? {} : { webUrl: web }),
+    } satisfies ServerProfile);
+  const legacyProbe = serverProfile !== undefined && serverProfile.authMethods === undefined;
+  const legacyGoogle = useGoogleEnabled(deploymentUrl, legacyProbe);
+  const authMethods =
+    serverProfile?.authMethods ??
+    (serverProfile === undefined
+      ? onGoogleSignIn === undefined
+        ? (["password"] as const)
+        : (["password", "google"] as const)
+      : legacyGoogle
+        ? (["password", "google"] as const)
+        : (["password"] as const));
+  const signInIdentity = {
+    name: resolvedProfile.label,
+    logoUrl: resolvedProfile.logoUrl ?? null,
+    authMethods,
+    signup: resolvedProfile.signup ?? "open",
+  } as const;
+  const deploymentOrigin = resolvedProfile.convexSiteUrl;
+  const displayMode = resolveDisplayMode(
+    { mode: resolvedProfile.mode ?? legacyProfileMode(resolvedProfile) },
+    deploymentOrigin,
+    [trustedCloudOrigin],
+  );
+  const signInHost = serverHost(resolvedProfile);
+  const hasWorkspace =
+    servers?.preSession.screen === "signin" ? servers.preSession.hasWorkspace : false;
+  const hasWorkspaceIdentity = workspaceName !== undefined || serverProfile !== undefined;
+  const effectiveWorkspaceName = workspaceName ?? serverProfile?.label ?? "";
+  const effectiveWorkspaceHost = workspaceHost ?? (serverProfile === undefined ? "" : signInHost);
+  const hostLabel = hasWorkspaceIdentity
+    ? displayMode === "cloud"
+      ? "Hosted by Rumik"
+      : effectiveWorkspaceHost
+    : undefined;
   const session = authClient.useSession();
   const signedIn = session.data !== null && session.data !== undefined;
   const online = useOnline(convexClient);
@@ -190,6 +246,18 @@ export function AccountGate({
   const query = signedIn && isAuthenticated && profile === null && !expired ? {} : "skip";
   const workspaces = useQuery(api.workspaces.listMyWorkspaces, query);
   const currentUser = useQuery(api.auth.getCurrentUser, query);
+
+  useEffect(() => {
+    if (servers === null || workspaces === undefined || workspaces === null) return;
+    servers.recordWorkspaces(
+      serverProfileId,
+      workspaces.map((workspace) => ({
+        workspaceId: workspace.workspaceId,
+        name: workspace.name,
+        slug: workspace.slug,
+      })),
+    );
+  }, [servers, serverProfileId, workspaces]);
 
   const activeUserId = currentUser?._id;
   const zeroWorkspaces = workspaces !== undefined && workspaces !== null && workspaces.length === 0;
@@ -410,7 +478,14 @@ export function AccountGate({
         notice={signInNotices}
         onBeforeSignIn={() => sessionStore?.allowWrites()}
         onGoogleSignIn={onGoogleSignIn}
-        serverLabel={serverLabel}
+        identity={signInIdentity}
+        deploymentOrigin={deploymentOrigin}
+        displayMode={displayMode}
+        host={signInHost}
+        hasWorkspace={hasWorkspace}
+        onSwitchWorkspace={servers?.openChooser}
+        onJoinWorkspace={servers?.openJoin}
+        onSelfHostedSignIn={servers?.openJoin}
         onSignedIn={() => {
           setClearSessionError(null);
           setExpired(false);
@@ -426,10 +501,11 @@ export function AccountGate({
       <GateProblem
         kind={noAccount ? "no-account" : "timeout"}
         email={sessionEmail(session.data)}
-        serverName={serverName}
+        workspaceName={effectiveWorkspaceName}
+        hostLabel={hostLabel}
         onRetry={onRetry}
         onSignOut={() => void endSession()}
-        onChangeServer={servers?.openSwitcher}
+        onSwitchWorkspace={servers?.openChooser}
         onWorkOffline={cached === null ? undefined : workOffline}
       />
     );
@@ -442,7 +518,15 @@ export function AccountGate({
     currentUser === null
   ) {
     const status =
-      slow && serverName !== undefined && serverName !== "" ? `Reaching ${serverName}…` : undefined;
+      slow && effectiveWorkspaceName !== "" ? (
+        <>
+          Reaching {effectiveWorkspaceName}
+          {effectiveWorkspaceHost === "" ? null : (
+            <span className={styles.hostMono}> {effectiveWorkspaceHost}</span>
+          )}
+          …
+        </>
+      ) : undefined;
     // A session is known (a remembered profile and a stored session): draw the shell's own
     // geometry. Otherwise there may be nothing to show, and a skeleton would promise a workspace.
     return cached !== null && !noStoredSession ? (

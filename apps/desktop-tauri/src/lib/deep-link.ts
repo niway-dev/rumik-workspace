@@ -42,44 +42,6 @@ export type DeepLinkParseResult = { ok: true; link: DeepLink } | { ok: false; re
 
 const fail = (reason: string): DeepLinkParseResult => ({ ok: false, reason });
 
-const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
-
-export type ServerOriginResult =
-  | { ok: true; origin: string; host: string }
-  | { ok: false; reason: string };
-
-/**
- * Validates the address of a server the member is about to trust: `https://` only (plain `http://`
- * just for loopback development), a bare origin with no credentials, path, query or fragment.
- * Returns the normalized origin and its host in the form the browser will actually connect to
- * (internationalized names come back as punycode, so a look-alike domain is visible).
- */
-export function parseServerOrigin(input: string): ServerOriginResult {
-  const trimmed = input.trim();
-  if (trimmed.length === 0 || trimmed.length > 2048) {
-    return { ok: false, reason: "Enter a server address." };
-  }
-  let url: URL;
-  try {
-    url = new URL(trimmed);
-  } catch {
-    return { ok: false, reason: "That is not a valid address." };
-  }
-  if (url.username !== "" || url.password !== "") {
-    return { ok: false, reason: "The address must not contain a username or password." };
-  }
-  const loopback = LOOPBACK_HOSTS.has(url.hostname);
-  if (url.protocol === "http:") {
-    if (!loopback) return { ok: false, reason: "Only https:// servers are accepted." };
-  } else if (url.protocol !== "https:") {
-    return { ok: false, reason: "Only https:// servers are accepted." };
-  }
-  if (url.pathname !== "/" || url.search !== "" || url.hash !== "") {
-    return { ok: false, reason: "Use the server address only, without a path or query." };
-  }
-  return { ok: true, origin: url.origin, host: url.host };
-}
-
 function single(params: URLSearchParams, name: string): string | null {
   const values = params.getAll(name);
   return values.length === 1 ? values[0]! : null;
@@ -113,7 +75,7 @@ export function parseDeepLink(raw: string): DeepLinkParseResult {
     try {
       assertValidServerProfileId(profileId);
     } catch {
-      return fail("The sign-in link names an invalid server.");
+      return fail("The sign-in link names an invalid workspace.");
     }
     if (errorCode !== null) {
       if (!OAUTH_ERROR_CODE_PATTERN.test(errorCode) || !TOKEN_PATTERN.test(state)) {
@@ -303,7 +265,7 @@ export async function startGoogleSignIn({
     throw new Error(
       result.error
         ? signInErrorMessage(result.error)
-        : "The server did not return a Google sign-in address.",
+        : "The workspace did not return a Google sign-in address.",
     );
   }
   await openExternal(url);
@@ -354,7 +316,11 @@ export async function completeAuthCallback({
   onSessionStored?: () => void;
 }): Promise<AuthCallbackOutcome> {
   if (profile === null || session === null) {
-    return { ok: false, reason: "unknown-profile", message: "That server is not on this device." };
+    return {
+      ok: false,
+      reason: "unknown-profile",
+      message: "That workspace is not on this device.",
+    };
   }
   if (!pending.consume(profile.id, link.state)) {
     return {
@@ -383,7 +349,7 @@ export async function completeAuthCallback({
     });
     if (!response.ok) throw new Error(`The server refused the sign-in (${response.status}).`);
     const setCookie = response.headers.get("set-better-auth-cookie");
-    if (!setCookie) throw new Error("The server did not return a session.");
+    if (!setCookie) throw new Error("The workspace did not return a session.");
 
     await session.storage.setItem(
       cookieKey,

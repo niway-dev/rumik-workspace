@@ -27,6 +27,11 @@ export interface ServerRuntimeManager {
   acquire(profile: ServerProfile): Promise<ServerRuntime>;
   /** The cached runtime, if one was acquired and not released. */
   peek(profileId: string): ServerRuntime | null;
+  /**
+   * Reads the profile's keychain slot without opening a Convex client and reports whether it
+   * holds a session cookie that has not expired. Used at boot to pick the chooser screen.
+   */
+  hasStoredSession(profileId: string): Promise<boolean>;
   /** Closes the profile's Convex client and forgets its in-memory runtime. Keychain is untouched. */
   release(profileId: string): Promise<void>;
   /**
@@ -115,6 +120,22 @@ export function createServerRuntimeManager(
       return task;
     },
     peek: (profileId) => runtimes.get(profileId) ?? null,
+    async hasStoredSession(profileId) {
+      const pending = acquiring.get(profileId);
+      if (pending) {
+        const runtime = await pending.catch(() => null);
+        return runtime?.auth.sessionStore.hasSession() ?? false;
+      }
+      const live = runtimes.get(profileId);
+      if (live) return live.auth.sessionStore.hasSession();
+      const store = createAuthSessionStore(profileId, { persistence });
+      try {
+        await store.hydrate();
+      } catch {
+        return false;
+      }
+      return store.hasSession();
+    },
     release,
     async remove(profileId) {
       const profile = registry.get(profileId);

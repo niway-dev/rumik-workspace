@@ -278,3 +278,10 @@
   font-size: 12.5px;
   transform: translateX(-50%);
 }
+
+.hostMono {
+  color: var(--muted-foreground);
+  font-family: "JetBrains Mono Variable", ui-monospace, monospace;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}

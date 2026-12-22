@@ -7,48 +7,59 @@ export type GateProblemKind = "no-account" | "timeout";
 
 function copyOf(
   kind: GateProblemKind,
-  serverName: string | undefined,
+  workspaceName: string | undefined,
 ): { title: string; body: string } {
   if (kind === "no-account") {
     return {
       title: "Could not open your account",
-      body: "You are signed in, but the server has no account for this session. The account may have been removed, or the session belongs to another server.",
+      body: "You are signed in, but this workspace has no account for this session. The account may have been removed, or the session belongs to another workspace.",
     };
   }
-  const named = serverName !== undefined && serverName !== "";
+  const named = workspaceName !== undefined && workspaceName.trim() !== "";
+  const name = named ? workspaceName.trim() : "this workspace";
   return {
-    title: named ? `Can't reach ${serverName}` : "Can't reach your server",
-    body: `${named ? serverName : "The server"} did not answer in time. Check your connection, or try again. If your saved session expired, sign out and sign in again.`,
+    title: `Can't reach ${name}`,
+    body: `${named ? name : "This workspace"} did not answer in time. Check your connection, or try again. If your saved session expired, sign out and sign in again.`,
   };
 }
 
 /**
  * The way out of a launch that would otherwise wait forever: what failed, which account is signed
- * in when known, **Try again**, **Change server** (when the app holds several), **Work offline**
- * (only when a local replica exists) and **Sign out** (clears the stored session so the sign-in
- * screen appears).
+ * in when known, **Try again**, **Switch workspace** (opens the chooser), **Work offline** (only
+ * when a local replica exists) and **Sign out** (clears the stored session so the sign-in screen
+ * appears).
  */
 export function GateProblem({
   kind,
   email,
-  serverName,
+  workspaceName,
+  hostLabel,
   onRetry,
   onSignOut,
-  onChangeServer,
+  onSwitchWorkspace,
   onWorkOffline,
 }: {
   kind: GateProblemKind;
   email: string | null;
-  serverName?: string;
+  workspaceName?: string;
+  /** Mono host for self-hosted workspaces; "Hosted by Rumik" for Cloud. */
+  hostLabel?: string;
   onRetry: () => void;
   onSignOut: () => void;
-  onChangeServer?: () => void;
+  onSwitchWorkspace?: () => void;
   onWorkOffline?: () => void;
 }) {
-  const { title, body } = copyOf(kind, serverName);
+  const { title, body } = copyOf(kind, workspaceName);
   return (
     <div className={styles.center}>
-      <Card title={title}>
+      <Card
+        title={title}
+        description={
+          hostLabel === undefined || hostLabel === "" ? undefined : (
+            <span className={styles.hostMono}>{hostLabel}</span>
+          )
+        }
+      >
         <p role="alert">{body}</p>
         {email === null ? null : (
           <p className={styles.identityEmail}>
@@ -64,9 +75,9 @@ export function GateProblem({
               Work offline
             </Button>
           )}
-          {onChangeServer === undefined ? null : (
-            <Button type="button" variant="secondary" onClick={onChangeServer}>
-              Change server
+          {onSwitchWorkspace === undefined ? null : (
+            <Button type="button" variant="secondary" onClick={onSwitchWorkspace}>
+              Switch workspace
             </Button>
           )}
           <Button type="button" variant="ghost" onClick={onSignOut}>

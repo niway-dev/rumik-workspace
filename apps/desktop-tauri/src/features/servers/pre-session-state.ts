@@ -99,6 +99,9 @@ export const INITIAL_PRE_SESSION_STATE: PreSessionState = {
   hasWorkspace: false,
 };
 
+/** The Cloud site origin compiled into this build; only this origin can show the Cloud tag. */
+export const TRUSTED_CLOUD_ORIGIN: string = import.meta.env.VITE_CONVEX_SITE_URL ?? "";
+
 /**
  * The launch screen from the stored deployments and their keychain session status:
  * more than one stored and none signed in opens the chooser; otherwise the window opens on the
@@ -138,7 +141,8 @@ export function preSessionReturnTarget(state: PreSessionState): PreSessionReturn
   if (state.screen === "signin") {
     return { screen: "signin", hasWorkspace: state.hasWorkspace };
   }
-  return { screen: "signin", hasWorkspace: true };
+  if (state.screen === "join") return state.returnTo;
+  return state.invite.returnTo;
 }
 
 /**
@@ -206,19 +210,19 @@ export function preSessionReducer(
         ? { screen: "invite", invite: { ...state.invite, preview: action.preview } }
         : state;
     case "inviteSignedInEmail":
-      return state.screen === "invite"
+      return state.screen === "invite" && state.invite.signedInEmail !== action.email
         ? { screen: "invite", invite: { ...state.invite, signedInEmail: action.email } }
         : state;
     case "inviteBusy":
-      return state.screen === "invite"
+      return state.screen === "invite" && state.invite.busy !== action.busy
         ? { screen: "invite", invite: { ...state.invite, busy: action.busy } }
         : state;
     case "inviteError":
-      return state.screen === "invite"
+      return state.screen === "invite" && state.invite.error !== action.message
         ? { screen: "invite", invite: { ...state.invite, error: action.message } }
         : state;
     case "inviteNotice":
-      return state.screen === "invite"
+      return state.screen === "invite" && state.invite.notice !== action.message
         ? { screen: "invite", invite: { ...state.invite, notice: action.message } }
         : state;
     case "inviteTargetProfile":
