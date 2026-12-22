@@ -177,6 +177,29 @@ describe("a backlog is caught up by one syncOnce", () => {
       expect((await h.store.getCursors())["team:A"]).toBe(5 * PAGE);
     },
   );
+
+  it("catches up in full when stop() and start() follow each other during a round", async () => {
+    const h = setup();
+    await warmCurrent(h.store, 1, { "team:A": 0 });
+    // Enough for the new session to need more than one round of its own.
+    const total = 2_500;
+    serveBacklog(h.transport, total);
+    const serve = h.transport.onPull;
+    h.transport.onPull = (args) => {
+      if (h.transport.pulls.length === 1) {
+        h.engine.stop();
+        h.engine.start();
+        // The heads watch of the new session answers while the old round is still in flight.
+        h.transport.fireHeads();
+      }
+      return serve(args);
+    };
+    h.engine.start();
+    await h.engine.syncOnce();
+    expect((await h.store.getCursors())["team:A"]).toBe(total);
+    expect(h.engine.getStatus()).toMatchObject({ state: "idle" });
+    h.engine.stop();
+  });
 });
 
 describe("INTERNAL is retried", () => {

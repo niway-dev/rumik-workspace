@@ -166,7 +166,7 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
   let started = false;
   let current: Promise<void> | null = null;
   let dirty = false;
-  /** Counts `stop()` calls: a catch-up that began before one must not continue after it. */
+  /** Counts `stop()` calls: a round that was interrupted by one must not be followed by a catch-up round. */
   let stops = 0;
   let accessRetries = 0;
   /** Consecutive rounds that ended in a recoverable failure; sets how long the next retry waits. */
@@ -697,13 +697,14 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
 
   async function drain(): Promise<void> {
     accessRetries = 0;
-    const stopsAtStart = stops;
     let more: boolean;
     do {
       dirty = false;
-      more = await runRound();
-      // `stop()` clears `dirty` while a round may still be running, so it is counted, not read here.
-    } while (dirty || (more && stops === stopsAtStart));
+      // `stop()` clears `dirty` while a round may still be running, so it is counted instead. It is
+      // read per round: a `stop()` ends the catch-up it interrupts, not the one of a later `start()`.
+      const stopsBefore = stops;
+      more = (await runRound()) && stops === stopsBefore;
+    } while (dirty || more);
   }
 
   // ---- public API ---------------------------------------------------------------------------
