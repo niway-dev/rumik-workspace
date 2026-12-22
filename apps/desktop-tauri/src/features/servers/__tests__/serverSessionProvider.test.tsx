@@ -230,7 +230,12 @@ function setup(
     error: null,
   }));
   const signInEmail = vi.fn(async () => ({ data: {}, error: null }));
-  const signUpEmail = vi.fn(async () => ({ data: {}, error: null }));
+  const signUpEmail = vi.fn(
+    async (): Promise<{
+      data: unknown;
+      error: { code?: string; status?: number; message?: string } | null;
+    }> => ({ data: {}, error: null }),
+  );
   const requestPasswordReset = vi.fn(async () => ({ data: {}, error: null }));
   const signOuts = new Map<string, ReturnType<typeof vi.fn>>();
   const manager = createServerRuntimeManager({
