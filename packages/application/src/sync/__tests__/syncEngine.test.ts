@@ -493,29 +493,29 @@ describe("syncEngine", () => {
   it("syncEngine tells subscribers when a round ends with more to pull", async () => {
     const { store, transport, engine } = setup();
     await warm(store, 1, { "team:A": 1 });
-    let seq = 1;
-    transport.onPull = () => {
-      seq += 1;
-      return {
-        kind: "ok",
-        accessVersion: 1,
-        scopes: [
-          {
-            scopeKey: "team:A",
-            // Finite: a round that moved a cursor is followed by another until nothing is left.
-            hasMore: seq < 8,
-            ops: [op({ seq, operationId: `op-${seq}`, kind: "update", rootRev: seq, patch: {} })],
-          },
-        ],
-      };
-    };
+    // The server says "more" for ever but has one operation: the catch-up ends once no cursor moves.
+    transport.onPull = ({ cursors }) => ({
+      kind: "ok",
+      accessVersion: 1,
+      scopes: [
+        {
+          scopeKey: "team:A",
+          hasMore: true,
+          ops:
+            cursors["team:A"] === 1 ? [op({ seq: 2, kind: "update", rootRev: 2, patch: {} })] : [],
+        },
+      ],
+    });
     await store.applyBatch({ upserts: [localRow("issues", "i1", "team:A", 1)], deletes: [] });
     await engine.syncOnce();
+    expect(engine.getStatus().state).toBe("syncing");
     let events = 0;
     engine.subscribe(() => {
       events += 1;
     });
+    // The status stays `syncing`: only the notification at the end of the round can reach readers.
     await engine.syncOnce();
+    expect(engine.getStatus().state).toBe("syncing");
     expect(events).toBeGreaterThan(0);
   });
 

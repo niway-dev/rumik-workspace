@@ -47,7 +47,8 @@ const MAX_ROUNDS = 5;
 const PREFETCH_BODIES_PER_PASS = 20;
 /**
  * `INTERNAL` push failures after which an item is rejected, so one poison item cannot block the
- * outbox. Six attempts span about 31 s of retry backoff, so a short outage rejects no good write.
+ * outbox. Six attempts span about 31 s of retry backoff when the retry timer is the only trigger;
+ * a new write or a head change starts a round too and counts an attempt sooner.
  */
 const MAX_INTERNAL_ATTEMPTS = 6;
 /** `ACCESS_LOST` push failures after which an item is rejected. */
