@@ -185,6 +185,23 @@ describe("lowlight syntax highlighting", () => {
     expect(element.querySelectorAll(".hljs-keyword")).toHaveLength(1);
   });
 
+  it("re-highlights a block when its text is replaced with identical text", () => {
+    const { editor, element } = make(codeDoc("ts", "const value = 42;"));
+    expect(element.querySelector(".hljs-keyword")?.textContent).toBe("const");
+
+    lowlightCalls.length = 0;
+    const codeBlock = editor.state.doc.firstChild!;
+    const from = 1;
+    const to = 1 + codeBlock.content.size;
+    editor.view.dispatch(
+      editor.state.tr.replaceWith(from, to, editor.state.schema.text("const value = 42;")),
+    );
+    expect(lowlightCalls).toEqual(["ts"]);
+    expect(element.querySelector(".hljs-keyword")?.textContent).toBe("const");
+    expect(element.querySelector(".hljs-number")?.textContent).toBe("42");
+    expect(element.querySelectorAll(".hljs-keyword")).toHaveLength(1);
+  });
+
   it("updates the decorations when the language changes", () => {
     const { editor, element } = make(codeDoc("bash", "const value = 42;"));
     expect(element.querySelector(".hljs-keyword")).toBeNull();
@@ -253,7 +270,7 @@ describe("Tab and Shift+Tab in a code block", () => {
     expect(editor.state.doc.textContent).toBe("a\nb");
   });
 
-  it("outdents at most two leading spaces and consumes the key at column zero", () => {
+  it("outdents at most two leading spaces and lets Shift+Tab leave an unindented line", () => {
     const { editor } = make(codeDoc("ts", "    one\nnoindent"));
     selectCode(editor, 3);
     expect(press(editor, "Tab", { shift: true })).toBe(true);
@@ -261,7 +278,7 @@ describe("Tab and Shift+Tab in a code block", () => {
 
     const secondLine = editor.state.doc.textContent.indexOf("noindent") + 2;
     selectCode(editor, secondLine);
-    expect(press(editor, "Tab", { shift: true })).toBe(true);
+    expect(press(editor, "Tab", { shift: true })).toBe(false);
     expect(editor.state.doc.textContent).toBe("  one\nnoindent");
   });
 
@@ -275,6 +292,22 @@ describe("Tab and Shift+Tab in a code block", () => {
     selectCode(editor, codeEnd - 1);
     expect(press(editor, "Tab")).toBe(true);
     expect(editor.state.doc.textContent).toBe("const a = 1;\n  let b = 2;");
+  });
+
+  it("indents an empty last line and lets Shift+Tab leave when nothing can be outdented", () => {
+    const { editor } = make(codeDoc("ts", "if (x) {\n"));
+    const codeEnd = () => 1 + editor.state.doc.firstChild!.content.size;
+    selectCode(editor, codeEnd());
+    expect(press(editor, "Tab")).toBe(true);
+    expect(editor.state.doc.textContent).toBe("if (x) {\n  ");
+
+    selectCode(editor, codeEnd());
+    expect(press(editor, "Tab", { shift: true })).toBe(true);
+    expect(editor.state.doc.textContent).toBe("if (x) {\n");
+
+    selectCode(editor, codeEnd());
+    expect(press(editor, "Tab", { shift: true })).toBe(false);
+    expect(editor.state.doc.textContent).toBe("if (x) {\n");
   });
 
   it("keeps a backward selection backward after indent and outdent", () => {

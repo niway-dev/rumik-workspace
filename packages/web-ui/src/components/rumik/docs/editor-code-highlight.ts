@@ -140,7 +140,7 @@ function unchangedCodeBlocks(tr: Transaction): UnchangedCodeBlock[] {
     if (mapped.deleted) return false;
     const current = tr.doc.nodeAt(mapped.pos);
     if (
-      current !== null &&
+      current === node &&
       current.type.name === "codeBlock" &&
       current.attrs.language === node.attrs.language &&
       current.textContent === node.textContent
@@ -230,11 +230,12 @@ function indentCodeBlock(state: EditorState, dispatch: (tr: Transaction) => void
   const lines = linesOf(text);
   const { first, last } = selectedLineRange(lines, from - range.start, to - range.start);
   const lastLine = lines[last];
-  // Tab leaves the block from the end of its last line, so keyboard focus is never trapped inside.
+  // Tab leaves the block from the end of a non-empty last line, so a new empty last line can indent.
   if (
     empty &&
     last === lines.length - 1 &&
     lastLine !== undefined &&
+    lastLine.end > lastLine.start &&
     to - range.start === lastLine.end
   ) {
     return false;
@@ -266,7 +267,7 @@ function outdentCodeBlock(state: EditorState, dispatch: (tr: Transaction) => voi
     const pos = range.start + line.start;
     tr.delete(pos, pos + match[0].length);
   }
-  if (!tr.docChanged) return true;
+  if (!tr.docChanged) return false;
   applySelection(tr, anchor, head);
   dispatch(tr);
   return true;

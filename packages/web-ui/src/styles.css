@@ -342,8 +342,7 @@
 
   /* Syntax token colors for the lowlight decorations. Light (Paper) is the default; `.dark`
      re-declares them for Obsidian and Pitch. */
-  :root,
-  .t-paper {
+  :root {
     --code-hl-keyword: #a626a4;
     --code-hl-string: #3f8f46;
     --code-hl-number: #986801;
