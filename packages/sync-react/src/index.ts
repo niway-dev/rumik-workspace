@@ -194,6 +194,7 @@ export type {
   MoveRefusal,
 } from "./ot/block-move";
 export { createSoloBlockMovePlanner, hasCollabPlugin, soloMoveGate } from "./ot/block-move-solo";
+export { createNoteBlockMovePlanner } from "./ot/block-move-note";
 export type {
   SoloBlockMovePlanner,
   SoloMoveContext,

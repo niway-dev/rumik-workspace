@@ -1,5 +1,6 @@
 import type { JSONContent } from "@tiptap/core";
 import type {
+  Code,
   ListItem,
   List,
   Paragraph,
@@ -16,6 +17,7 @@ import { unified } from "unified";
 import { attachmentIdOf } from "./attachments";
 import { CALLOUT_KINDS } from "./callout";
 import { UnsupportedMarkdownError } from "./errors";
+import { parseRecordingBlock, RECORDING_FENCE_LANGUAGE } from "./recording-block";
 import type { Callout } from "./mdast";
 import { remarkCallout } from "./remark-callout";
 import { remarkEmptyTask } from "./remark-empty-task";
@@ -49,7 +51,9 @@ const bodyProcessor = unified()
   .use(remarkEmptyTask)
   .use(remarkCallout)
   .use(remarkWikiLink);
-const HAS_FRONTMATTER = /^---[ \t]*\n(?:[^\n]*\n)*?---[ \t]*(?:\n|$)/;
+// No line of a YAML block starts with a code fence, so a `---` inside one (a recording block has
+// one) never closes a frontmatter block that was only a leading rule.
+const HAS_FRONTMATTER = /^---[ \t]*\n(?:(?!```|~~~)[^\n]*\n)*?---[ \t]*(?:\n|$)/;
 
 const emptyParagraph = (): JSONContent => ({ type: "paragraph" });
 
@@ -265,6 +269,18 @@ function callout(node: Callout): JSONContent {
   };
 }
 
+/** A `rumik-recording` fence. A callout's content list holds no recording block. */
+function recordingBlock(node: Code, place: Place): JSONContent {
+  if (node.meta || place === "callout") fail("recordingBlock", node);
+  const parsed = parseRecordingBlock(node.value);
+  if (!parsed.ok) {
+    // The fence line, then the content line that does not read.
+    const fence = node.position?.start.line ?? 1;
+    throw new UnsupportedMarkdownError("recordingBlock", fence + 1 + parsed.line);
+  }
+  return { type: "recordingBlock", attrs: parsed.attrs };
+}
+
 function block(node: RootContent, place: Place = "body"): JSONContent {
   switch (node.type) {
     case "paragraph":
@@ -284,6 +300,7 @@ function block(node: RootContent, place: Place = "body"): JSONContent {
     case "callout":
       return callout(node);
     case "code": {
+      if (node.lang === RECORDING_FENCE_LANGUAGE) return recordingBlock(node, place);
       // The info string after the language would be dropped.
       if (node.meta) fail("codeMeta", node);
       const code: JSONContent = { type: "codeBlock", attrs: { language: node.lang ?? null } };

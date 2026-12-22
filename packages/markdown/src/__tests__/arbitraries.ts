@@ -322,9 +322,39 @@ const fileBlock: fc.Arbitrary<JSONContent> = fc
   )
   .map(([name, id]) => ({ type: "fileBlock", attrs: { src: `attachment:${id}`, name } }));
 
+/** Any characters a title, a speaker or a spoken line may hold, escapes and line breaks included. */
+const spoken = fc
+  .array(fc.constantFrom(...TEXT_ALPHABET, "\\", "\n", "\r", "\t", "@", "é", "会"), {
+    maxLength: 24,
+  })
+  .map((chars) => chars.join(""));
+const epoch = fc.integer({ min: 0, max: 2_000_000_000_000 });
+
+/** A recording with any attributes the schema holds. */
+const recordingBlock: fc.Arbitrary<JSONContent> = fc
+  .record({
+    recordingId: word,
+    kind: fc.constantFrom("voice", "meeting"),
+    title: spoken,
+    startedAt: fc.option(epoch, { nil: null }),
+    durationMs: fc.integer({ min: 0, max: 36_000_000 }),
+    segments: fc.integer({ min: 1, max: 9 }),
+    resumedAt: fc.array(epoch, { maxLength: 3 }),
+    lines: fc.array(
+      fc.record({
+        speaker: fc.oneof(fc.constantFrom("me", "them", "ME", "THEM", "Lucía: QA", ""), spoken),
+        text: spoken,
+        offsetMs: fc.integer({ min: 0, max: 36_000_000 }),
+      }),
+      { maxLength: 4 },
+    ),
+  })
+  .map((attrs) => ({ type: "recordingBlock", attrs }));
+
 const block: fc.Arbitrary<JSONContent> = fc.oneof(
   paragraph,
   fileBlock,
+  recordingBlock,
   heading,
   bulletList(1),
   orderedList(1),

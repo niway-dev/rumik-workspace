@@ -6,6 +6,7 @@ import { TableCell, TableHeader, TableKit } from "@tiptap/extension-table";
 import StarterKit from "@tiptap/starter-kit";
 import { Callout } from "./callout";
 import { createFileBlock } from "./file-block";
+import { createRecordingBlock } from "./recording-block";
 import { WikiLink } from "./wiki-link";
 
 /**
@@ -19,13 +20,15 @@ const OneParagraphHeader = TableHeader.extend({ content: "paragraph" });
  * The editor's extensions. `codeBlock` swaps the code block for one that renders a node view (the
  * issue composer's header with a language picker and a Copy button); `imageView` gives images a
  * node view (an uploaded image resolved to a signed URL, a remote one as a link); `fileBlockView`
- * does the same for the video player and PDF card. None changes the schema.
+ * does the same for the video player and PDF card, and `recordingBlockView` for a recording's
+ * transcript card. None changes the schema.
  */
 export function createEditorExtensions(
   options: {
     codeBlock?: Node;
     imageView?: NodeViewRenderer;
     fileBlockView?: NodeViewRenderer;
+    recordingBlockView?: NodeViewRenderer;
   } = {},
 ): Extensions {
   const image =
@@ -53,6 +56,7 @@ export function createEditorExtensions(
     OneParagraphHeader,
     image,
     createFileBlock(options.fileBlockView),
+    createRecordingBlock(options.recordingBlockView),
     Callout,
     WikiLink,
   ];

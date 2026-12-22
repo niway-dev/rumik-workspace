@@ -4,6 +4,7 @@
 // into a prompt, and model text coming back. Nothing is applied from here.
 import { z } from "zod";
 import type { MarkdownCodec } from "./conflict-resolver";
+import { recordingWords } from "../sync/plain-text";
 import type { Block } from "./merge";
 
 /** What the member asked for. `summary`, `doc` and `ticket` formalize; `askAi` answers a question. */
@@ -248,7 +249,8 @@ export function blockText(block: Block): string {
   const parts: string[] = [];
   const walk = (node: unknown): void => {
     if (typeof node !== "object" || node === null) return;
-    const record = node as { text?: unknown; content?: unknown };
+    const record = node as { type?: unknown; text?: unknown; content?: unknown };
+    if (record.type === "recordingBlock") parts.push(recordingWords(record).join(" "), " ");
     if (typeof record.text === "string") parts.push(record.text);
     if (Array.isArray(record.content)) {
       for (const child of record.content) {

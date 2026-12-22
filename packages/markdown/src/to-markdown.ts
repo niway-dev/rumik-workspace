@@ -20,6 +20,7 @@ import { unified } from "unified";
 import type { MarkdownDocument } from "./from-markdown";
 import type { Callout, WikiLink } from "./mdast";
 import { isGhostTitle } from "./links";
+import { RECORDING_FENCE_LANGUAGE, serializeRecordingBlock } from "./recording-block";
 import { markRank } from "./schema";
 
 type Mark = { type: string; attrs?: Record<string, unknown> };
@@ -358,6 +359,12 @@ function block(node: JSONContent): RootContent {
       };
       return code;
     }
+    case "recordingBlock":
+      return {
+        type: "code",
+        lang: RECORDING_FENCE_LANGUAGE,
+        value: serializeRecordingBlock(node.attrs),
+      };
     case "horizontalRule":
       return { type: "thematicBreak" };
     case "table":
