@@ -126,6 +126,24 @@ describe("WorkspaceInviteCard", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("Google sign-up failed");
   });
 
+  it("omits Google and its separator when Google has no callback", () => {
+    renderCard({ onGoogleSignIn: undefined });
+    expect(screen.queryByRole("button", { name: "Continue with Google" })).toBeNull();
+    expect(screen.queryByText("or with email")).toBeNull();
+    expect(screen.getByRole("button", { name: "Create account and join" })).toBeInTheDocument();
+  });
+
+  it("omits accept and sign-out buttons when they have no callbacks", () => {
+    renderCard({
+      signedInEmail: "ada@example.com",
+      onAccept: undefined,
+      onSignOutAndSwitch: undefined,
+    });
+    expect(screen.getByText(/Signed in as/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Accept invitation" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Sign out and switch account" })).toBeNull();
+  });
+
   it("renders the signed-in accept state with the wrong-account error slot", async () => {
     const user = userEvent.setup();
     const { props } = renderCard({

@@ -63,6 +63,7 @@ export function WorkspaceSignInCard({
   const passwordId = useId();
   const hasGoogle = identity.authMethods.includes("google");
   const hasPassword = identity.authMethods.includes("password");
+  const showGoogle = hasGoogle && onGoogleSignIn !== undefined;
 
   const submit = (event: FormEvent): void => {
     event.preventDefault();
@@ -79,13 +80,15 @@ export function WorkspaceSignInCard({
             displayMode={displayMode}
             host={host}
             action={
-              <button
-                type="button"
-                {...stylex.props(authStyles.ghostBtn)}
-                onClick={() => onSwitchWorkspace?.()}
-              >
-                Switch
-              </button>
+              onSwitchWorkspace === undefined ? undefined : (
+                <button
+                  type="button"
+                  {...stylex.props(authStyles.ghostBtn)}
+                  onClick={() => onSwitchWorkspace()}
+                >
+                  Switch
+                </button>
+              )
             }
           />
         ) : null}
@@ -98,7 +101,7 @@ export function WorkspaceSignInCard({
           </p>
         </div>
         {notice}
-        {hasGoogle ? (
+        {showGoogle ? (
           <button
             type="button"
             disabled={busy}
@@ -109,7 +112,7 @@ export function WorkspaceSignInCard({
           </button>
         ) : null}
         {googleHandoff}
-        {hasGoogle && hasPassword ? (
+        {showGoogle && hasPassword ? (
           <div {...stylex.props(authStyles.separator)} role="separator">
             <span {...stylex.props(authStyles.separatorRule)} />
             <span>or with email</span>
@@ -139,13 +142,15 @@ export function WorkspaceSignInCard({
                 <label htmlFor={passwordId} {...stylex.props(authStyles.fieldLabel)}>
                   Password
                 </label>
-                <button
-                  type="button"
-                  {...stylex.props(authStyles.quietBtn)}
-                  onClick={() => onForgotPassword?.()}
-                >
-                  Forgot?
-                </button>
+                {onForgotPassword === undefined ? null : (
+                  <button
+                    type="button"
+                    {...stylex.props(authStyles.quietBtn)}
+                    onClick={() => onForgotPassword()}
+                  >
+                    Forgot?
+                  </button>
+                )}
               </div>
               <input
                 id={passwordId}
@@ -173,29 +178,31 @@ export function WorkspaceSignInCard({
             {error}
           </p>
         )}
-        {identity.signup === "open" ? (
+        {identity.signup === "open" && onCreateAccount !== undefined ? (
           <button
             type="button"
             {...stylex.props(authStyles.quietBtn, authStyles.selfCenter)}
-            onClick={() => onCreateAccount?.()}
+            onClick={() => onCreateAccount()}
           >
             New here? Create an account
           </button>
         ) : null}
       </section>
       <div {...stylex.props(authStyles.footerLines)}>
-        <button
-          type="button"
-          {...stylex.props(authStyles.quietBtn, authStyles.quietCenter)}
-          onClick={() => onJoinWorkspace?.()}
-        >
-          Got an invite? Join a workspace
-        </button>
-        {hasWorkspace ? null : (
+        {onJoinWorkspace === undefined ? null : (
           <button
             type="button"
             {...stylex.props(authStyles.quietBtn, authStyles.quietCenter)}
-            onClick={() => onSelfHostedSignIn?.()}
+            onClick={() => onJoinWorkspace()}
+          >
+            Got an invite? Join a workspace
+          </button>
+        )}
+        {hasWorkspace || onSelfHostedSignIn === undefined ? null : (
+          <button
+            type="button"
+            {...stylex.props(authStyles.quietBtn, authStyles.quietCenter)}
+            onClick={() => onSelfHostedSignIn()}
           >
             Your team hosts its own Rumik? Sign in to a self-hosted workspace
           </button>

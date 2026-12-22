@@ -70,6 +70,47 @@ describe("WorkspaceSignInCard", () => {
     expect(screen.queryByText(/Your team hosts its own Rumik/)).toBeNull();
   });
 
+  it("omits controls whose callbacks were not provided, including Google and its separator", () => {
+    const { unmount } = renderCard({
+      hasWorkspace: true,
+      onSwitchWorkspace: undefined,
+      onForgotPassword: undefined,
+      onCreateAccount: undefined,
+      onJoinWorkspace: undefined,
+      onSelfHostedSignIn: undefined,
+      onGoogleSignIn: undefined,
+    });
+    expect(screen.getByText("Acme")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Switch" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Forgot?" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "New here? Create an account" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Got an invite? Join a workspace" })).toBeNull();
+    expect(
+      screen.queryByRole("button", {
+        name: "Your team hosts its own Rumik? Sign in to a self-hosted workspace",
+      }),
+    ).toBeNull();
+    expect(screen.queryByRole("button", { name: "Continue with Google" })).toBeNull();
+    expect(screen.queryByText("or with email")).toBeNull();
+    unmount();
+
+    renderCard({
+      onSwitchWorkspace: undefined,
+      onJoinWorkspace: undefined,
+      onSelfHostedSignIn: undefined,
+      onGoogleSignIn: undefined,
+    });
+    expect(screen.queryByRole("button", { name: "Switch" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Got an invite? Join a workspace" })).toBeNull();
+    expect(
+      screen.queryByRole("button", {
+        name: "Your team hosts its own Rumik? Sign in to a self-hosted workspace",
+      }),
+    ).toBeNull();
+    expect(screen.queryByRole("button", { name: "Continue with Google" })).toBeNull();
+    expect(screen.queryByText("or with email")).toBeNull();
+  });
+
   it("hides Google and the separator when only password sign-in is offered", () => {
     renderCard({ identity: identity({ authMethods: ["password"] }) });
     expect(screen.queryByRole("button", { name: "Continue with Google" })).toBeNull();
