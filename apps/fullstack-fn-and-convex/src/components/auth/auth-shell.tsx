@@ -9,7 +9,7 @@ import { HeroTerrain } from "./hero-terrain";
 /** Fixed reference clock so `LeaseChip` renders deterministically in SSR and client. */
 const DEMO_NOW = Date.UTC(2026, 11, 14, 12, 0, 0);
 const DEMO_LEASE_EXPIRES = DEMO_NOW + 14 * 60_000;
-const PUBLIC_SITE_URL = import.meta.env.DEV ? "http://localhost:4321" : "https://rumik.dev";
+const PUBLIC_SITE_URL = "https://rumik.dev";
 
 const styles = stylex.create({
   page: {

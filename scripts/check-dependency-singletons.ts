@@ -17,7 +17,7 @@ import { join } from "node:path";
 
 /**
  * `all`: exactly one version in bun.lock. `major`: at most one version per major (a
- * tool may genuinely need another major, e.g. Astro's zod 3 and vite 6).
+ * tool may genuinely need another major, e.g. TanStack Router's generator on zod 3).
  */
 export type Scope = "all" | "major";
 
