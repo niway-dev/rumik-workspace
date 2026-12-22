@@ -16,6 +16,30 @@ const item = (operationId: string, createdAt = 1) => ({
   attempts: 2,
 });
 
+const docDraft = (docId: string, text: string, updatedAt = 100) => ({
+  docId,
+  scopeKey: "team:A",
+  baseBodyRev: 3,
+  baseContent: { type: "doc", content: [] },
+  draftContent: {
+    type: "doc",
+    content: [{ type: "paragraph", content: [{ type: "text", text }] }],
+  },
+  updatedAt,
+});
+
+const noteDraft = (noteId: string, text: string, updatedAt = 100) => ({
+  noteId,
+  scopeKey: "user:m1",
+  baseBodyRev: 0,
+  baseContent: { type: "doc", content: [] },
+  draftContent: {
+    type: "doc",
+    content: [{ type: "paragraph", content: [{ type: "text", text }] }],
+  },
+  updatedAt,
+});
+
 describe("rescueQueue", () => {
   it("reads the outbox and the rejected list of a database, oldest first", async () => {
     const db = await openMemoryDb();
@@ -33,6 +57,43 @@ describe("rescueQueue", () => {
     ]);
   });
 
+  it("reads offline doc and note drafts alongside the outbox and rejected list", async () => {
+    const db = await openMemoryDb();
+    const core = SqliteReplicaCore.open(db);
+    await core.enqueue(item("a"));
+    await core.reject(item("r"), "CONFLICT", "stale", 9);
+    await core.putOfflineDraft(docDraft("d1", "mine"));
+    await core.putOfflineNoteDraft(noteDraft("n1", "notes"));
+
+    const rescued = rescueQueue(db);
+
+    expect(rescued.outbox.map((entry) => entry.operationId)).toEqual(["a"]);
+    expect(rescued.rejected.map((entry) => entry.operationId)).toEqual(["r"]);
+    expect(rescued.docDrafts).toEqual([docDraft("d1", "mine")]);
+    expect(rescued.noteDrafts).toEqual([noteDraft("n1", "notes")]);
+  });
+
+  it("keeps outbox, rejected and readable drafts when a draft table is missing or corrupt", async () => {
+    const db = await openMemoryDb();
+    const core = SqliteReplicaCore.open(db);
+    await core.enqueue(item("a"));
+    await core.reject(item("r"), "CONFLICT", "stale", 9);
+    await core.putOfflineDraft(docDraft("d1", "mine"));
+    await core.putOfflineNoteDraft(noteDraft("n1", "note"));
+    await core.putOfflineNoteDraft(noteDraft("n2", "broken"));
+    db.exec("PRAGMA ignore_check_constraints = ON");
+    db.exec("UPDATE offline_note_drafts SET draft_content = '{not json' WHERE note_id = 'n2'");
+    db.exec("PRAGMA ignore_check_constraints = OFF");
+    db.exec("DROP TABLE offline_doc_drafts");
+
+    const rescued = rescueQueue(db);
+
+    expect(rescued.outbox.map((entry) => entry.operationId)).toEqual(["a"]);
+    expect(rescued.rejected.map((entry) => entry.operationId)).toEqual(["r"]);
+    expect(rescued.docDrafts).toEqual([]);
+    expect(rescued.noteDrafts).toEqual([noteDraft("n1", "note")]);
+  });
+
   it("returns what it can read when one table is gone", async () => {
     const db = await openMemoryDb();
     const core = SqliteReplicaCore.open(db);
@@ -43,6 +104,8 @@ describe("rescueQueue", () => {
 
     expect(rescued.outbox).toHaveLength(1);
     expect(rescued.rejected).toEqual([]);
+    expect(rescued.docDrafts).toEqual([]);
+    expect(rescued.noteDrafts).toEqual([]);
   });
 
   it("skips a record whose arguments are not JSON and never throws", async () => {
@@ -56,7 +119,12 @@ describe("rescueQueue", () => {
 
   it("returns nothing from a database that is not a replica", async () => {
     const db = await openMemoryDb();
-    expect(rescueQueue(db)).toEqual({ outbox: [], rejected: [] });
+    expect(rescueQueue(db)).toEqual({
+      outbox: [],
+      rejected: [],
+      docDrafts: [],
+      noteDrafts: [],
+    });
   });
 });
 
@@ -73,6 +141,77 @@ describe("restoreQueue", () => {
     expect(restored).toBe(2);
     expect((await fresh.listOutbox()).map((entry) => entry.operationId)).toEqual(["a", "b"]);
     expect((await fresh.listRejected()).map((entry) => entry.operationId)).toEqual(["r"]);
+    expect(await fresh.listOfflineDrafts()).toEqual([]);
+    expect(await fresh.listOfflineNoteDrafts()).toEqual([]);
+  });
+
+  it("restores doc and note drafts without overwriting drafts the store already holds", async () => {
+    const fresh = SqliteReplicaCore.open(await openMemoryDb());
+    await fresh.putOfflineDraft(docDraft("d1", "existing", 999));
+    await fresh.putOfflineNoteDraft(noteDraft("n1", "existing", 999));
+
+    const restored = await restoreQueue(fresh, {
+      outbox: [item("a")],
+      rejected: [],
+      docDrafts: [docDraft("d1", "rescued", 100), docDraft("d2", "fresh", 100)],
+      noteDrafts: [noteDraft("n1", "rescued", 100), noteDraft("n2", "fresh", 100)],
+    });
+
+    expect(restored).toBe(3);
+    expect(await fresh.getOfflineDraft("d1")).toEqual(docDraft("d1", "existing", 999));
+    expect(await fresh.getOfflineDraft("d2")).toEqual(docDraft("d2", "fresh", 100));
+    expect(await fresh.getOfflineNoteDraft("n1")).toEqual(noteDraft("n1", "existing", 999));
+    expect(await fresh.getOfflineNoteDraft("n2")).toEqual(noteDraft("n2", "fresh", 100));
+  });
+
+  it("skips a draft that fails to write and restores the rest", async () => {
+    const fresh = SqliteReplicaCore.open(await openMemoryDb());
+
+    const restored = await restoreQueue(fresh, {
+      outbox: [],
+      rejected: [],
+      docDrafts: [docDraft("bad", "x", Number.NaN), docDraft("good", "y")],
+      noteDrafts: [],
+    });
+
+    expect(restored).toBe(1);
+    expect(await fresh.getOfflineDraft("bad")).toBeNull();
+    expect(await fresh.getOfflineDraft("good")).toEqual(docDraft("good", "y"));
+  });
+
+  it("restores a legacy rescued queue that carries no drafts", async () => {
+    const fresh = new MemoryLocalStore();
+
+    const restored = await restoreQueue(fresh, { outbox: [item("a")], rejected: [] });
+
+    expect(restored).toBe(1);
+    expect((await fresh.listOutbox()).map((entry) => entry.operationId)).toEqual(["a"]);
+    expect(await fresh.listOfflineDrafts()).toEqual([]);
+    expect(await fresh.listOfflineNoteDrafts()).toEqual([]);
+  });
+
+  it("restores 100 outbox items with at most one listOutbox call", async () => {
+    const fresh = SqliteReplicaCore.open(await openMemoryDb());
+    const held = item("op-000", 1);
+    const outbox = [
+      held,
+      ...Array.from({ length: 99 }, (_, index) =>
+        item(`op-${String(index + 1).padStart(3, "0")}`, index + 2),
+      ),
+    ];
+    await fresh.enqueue(held);
+    let listed = 0;
+    const list = fresh.listOutbox.bind(fresh);
+    fresh.listOutbox = async () => {
+      listed += 1;
+      return list();
+    };
+
+    const restored = await restoreQueue(fresh, { outbox, rejected: [] });
+
+    expect(restored).toBe(99);
+    expect(listed).toBeLessThanOrEqual(1);
+    expect(await fresh.listOutbox()).toHaveLength(100);
   });
 });
 

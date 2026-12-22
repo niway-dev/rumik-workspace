@@ -100,7 +100,7 @@ async function resetCorruptReplica(pool: SahPoolLike): Promise<SqliteReplicaCore
   const core = SqliteReplicaCore.open(new pool.OpfsSAHPoolDb(DB_FILE));
   const restored = await restoreQueue(core, rescued);
   console.warn(
-    `The replica file was corrupt and was reset; ${restored} queued write(s) were rescued`,
+    `The replica file was corrupt and was reset; ${restored} queued or draft item(s) were rescued`,
   );
   return core;
 }
