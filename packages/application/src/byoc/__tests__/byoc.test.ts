@@ -8,7 +8,6 @@ import {
   buildJoinLink,
   checkServerOrigin,
   deployKeyAuthHeader,
-  deriveConvexCloudUrl,
   generateAuthSecret,
   parseJoinInput,
   parseJoinLink,
