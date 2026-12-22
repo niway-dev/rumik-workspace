@@ -24,7 +24,14 @@ const SCOPE = "team:A";
 const ISSUES = Number(process.env.BENCH_ISSUES ?? 5000);
 /** `PAGE_SIZE` of `convex/sync.ts`. */
 const PAGE = 200;
-const WRITES = new Set(["applyBatch", "removeOutbox", "enqueue", "setAccessState", "purgeScope"]);
+const WRITES = new Set([
+  "applyBatch",
+  "applyBatchChecked",
+  "removeOutbox",
+  "enqueue",
+  "setAccessState",
+  "purgeScope",
+]);
 
 type Pragmas = "desktop" | "web";
 
