@@ -414,7 +414,7 @@ export function DesktopNotesScreen({
   );
 }
 
-/** Offline note text of scopes the member lost: kept until exported or discarded by hand. */
+/** Offline note text whose scope or note is gone: kept until exported or discarded by hand. */
 function OrphanedNotes() {
   const t = useTranslations("notes");
   const orphans = useOrphanedNoteDrafts();

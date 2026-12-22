@@ -192,13 +192,64 @@ describe.each(stores)("undo rejected writes (%s)", (_name, open) => {
         args: { workspaceId: "w1", changesetId: "c1", op: { kind: "update" } },
         scopeKey: "user:u1",
         operationId: "o1",
-        optimistic: localRow("changesetOps", "o1", "user:u1", 0, { changesetId: "c1" }),
+        optimistic: localRow("changesetOps", "o1", "user:u1", 0, {
+          changesetId: "c1",
+          pendingOperationId: "o1",
+        }),
       });
       refuse(transport);
       await engine.syncOnce();
       expect(await store.getRow("changesetOps", "o1")).toBeNull();
       expect(transport.log.filter((entry) => entry.startsWith("fetchRoot"))).toEqual([]);
       expect((await store.listRejected()).map((item) => item.operationId)).toEqual(["o1"]);
+    });
+
+    it("keeps a changeset op the server confirmed although its answer was lost", async () => {
+      const { store, transport, engine } = await ready({ "user:u1": 1 });
+      await engine.write({
+        fn: "changesets:appendChangesetOp",
+        args: { workspaceId: "w1", changesetId: "c1", op: { kind: "update" } },
+        scopeKey: "user:u1",
+        operationId: "o1",
+        optimistic: localRow("changesetOps", "o1", "user:u1", 0, {
+          changesetId: "c1",
+          pendingOperationId: "o1",
+        }),
+      });
+      // The pulled row replaced the optimistic one: it carries no `pendingOperationId`.
+      await store.applyBatch({
+        upserts: [localRow("changesetOps", "o1", "user:u1", 0, { changesetId: "c1" })],
+        deletes: [],
+      });
+      refuse(transport);
+      await engine.syncOnce();
+      expect(await store.getRow("changesetOps", "o1")).not.toBeNull();
+      expect((await store.listRejected()).map((item) => item.operationId)).toEqual(["o1"]);
+    });
+
+    it("lists the text typed in a refused note as orphaned, so it can still be exported", async () => {
+      const { store, transport, engine } = await ready({ "user:u1": 1 });
+      await engine.write({
+        fn: "notes:createNote",
+        args: { workspaceId: "w1", noteId: "n1", title: "", mode: "quick", tags: [] },
+        scopeKey: "user:u1",
+        operationId: "o1",
+        optimistic: localRow("notes", "n1", "user:u1", 0),
+      });
+      await store.putOfflineNoteDraft({
+        noteId: "n1",
+        scopeKey: "user:u1",
+        baseBodyRev: 0,
+        baseContent: "",
+        draftContent: { type: "doc", content: [] },
+        updatedAt: 1,
+      });
+      expect(await engine.listOrphanedNoteDrafts()).toEqual([]);
+      refuse(transport);
+      transport.onFetchRoot = () => ({ kind: "gone" });
+      await engine.syncOnce();
+      expect(await store.getRow("notes", "n1")).toBeNull();
+      expect((await engine.listOrphanedNoteDrafts()).map((d) => d.noteId)).toEqual(["n1"]);
     });
 
     it("restores the member's preferences, read from the member id of the user scope", async () => {
@@ -279,13 +330,31 @@ describe.each(stores)("undo rejected writes (%s)", (_name, open) => {
         return null;
       };
       transport.onFetchRoot = () => serveRow("i1", "team:A", 3, { title: "Old", priority: 0 });
+      // Once the second edit is accepted, the server answers with its partial patch at rev 4: it is
+      // merged over the local row, so a refused title still there would stay for good.
+      transport.onPull = ({ cursors }) => ({
+        kind: "ok",
+        accessVersion: 1,
+        scopes: [
+          {
+            scopeKey: "team:A",
+            hasMore: false,
+            ops:
+              (cursors["team:A"] ?? 0) < 2 &&
+              transport.calls.some((call) => call.args.operationId === "o2")
+                ? [op({ seq: 2, rootId: "i1", entityId: "i1", rootRev: 4, patch: { priority: 4 } })]
+                : [],
+          },
+        ],
+      });
 
       await engine.syncOnce();
 
       const sent = transport.calls.filter((call) => call.args.operationId === "o2");
       expect(sent).toHaveLength(1);
       expect(sent[0]?.args.patch).toEqual({ priority: 4 });
-      expect((await store.getRow("issues", "i1"))?.data.title).toBe("Old");
+      const row = await store.getRow("issues", "i1");
+      expect(row).toMatchObject({ rev: 4, data: { title: "Old", priority: 4 } });
       expect((await store.listRejected()).map((item) => item.operationId)).toEqual(["o1"]);
       expect(await store.listOutbox()).toEqual([]);
     });
@@ -312,7 +381,7 @@ describe.each(stores)("undo rejected writes (%s)", (_name, open) => {
       };
     };
 
-    it.each(["OFFLINE", "UNAUTHENTICATED", "MEMBER_REVOKED", "ACCESS_LOST", "RATE_LIMITED"])(
+    it.each(["OFFLINE", "UNAUTHENTICATED", "MEMBER_REVOKED", "RATE_LIMITED"])(
       "%s leaves the item queued, its row as it was, and ends the round",
       async (code) => {
         const { store, transport, engine } = await refusedUpdate();
@@ -421,6 +490,28 @@ describe.each(stores)("undo rejected writes (%s)", (_name, open) => {
       expect((await store.getRow("notifications", "x1"))?.data.readAt).toBeUndefined();
       // The root that could not be read keeps what it had.
       expect((await store.getRow("notifications", "x2"))?.data.readAt).toBe(5);
+    });
+
+    it("a read that loses access once is repeated after the reconcile, and repairs the row", async () => {
+      const { store, transport, engine } = await refusedUpdate();
+      let reads = 0;
+      transport.onFetchRoot = () => {
+        reads += 1;
+        if (reads === 1) throw new TransportError("ACCESS_LOST", "stale");
+        return serveRow("i1", "team:A", 3, { title: "Old" });
+      };
+      await engine.syncOnce();
+      expect(reads).toBe(2);
+      expect((await store.getRow("issues", "i1"))?.data.title).toBe("Old");
+      expect((await store.listRejected()).map((item) => item.operationId)).toEqual(["o1"]);
+    });
+
+    it("a read that keeps losing access counts attempts, so the refused item does not stay for good", async () => {
+      const { store, transport, engine } = await refusedUpdate();
+      failRead(transport, "ACCESS_LOST");
+      await engine.syncOnce();
+      expect(await store.listOutbox()).toEqual([]);
+      expect((await store.listRejected())[0]).toMatchObject({ code: "FORBIDDEN" });
     });
 
     it("an item at its ACCESS_LOST cap is rejected even when the read fails the same way", async () => {

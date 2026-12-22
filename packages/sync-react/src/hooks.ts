@@ -132,8 +132,8 @@ export function useRejected(): {
     items: items ?? NO_ITEMS,
     dismiss: async (operationId) => {
       // The engine undoes a refused write's optimistic rows before it rejects it, so this is a
-      // guard for the ones it could not undo (a root it could not read, an item rejected by a
-      // scope purge, one rejected before that repair existed). Those rows are hidden only while
+      // guard for the ones it could not undo (a root it could not read, an item
+      // rejected before that repair existed). Those rows are hidden only while
       // the item sits in the rejected list (`openChangesetOf`), and dismissing it ends that, so
       // they go first: else a draft whose `createChangeset` was refused would come back as a
       // changeset that does not exist, and every later edit would append to it.

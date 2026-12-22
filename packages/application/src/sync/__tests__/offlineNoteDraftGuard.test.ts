@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { OfflineNoteDraft, SyncPullResult } from "@rumik/domain/repositories";
-import { emptyPull, setup, warm, type FakeTransport } from "./helpers";
+import { emptyPull, localRow, setup, warm, type FakeTransport } from "./helpers";
 
 const draft = (noteId: string, scopeKey: string): OfflineNoteDraft => ({
   noteId,
@@ -45,6 +45,7 @@ describe("export-before-purge guard for offline note drafts", () => {
     });
     await warm(store, 1, { ws: 5, "user:me": 4 });
     await store.putOfflineNoteDraft(draft("n1", "user:me"));
+    await store.applyBatch({ upserts: [localRow("notes", "n2", "ws", 1)], deletes: [] });
     await store.putOfflineNoteDraft(draft("n2", "ws"));
     loseUserScope(transport);
 

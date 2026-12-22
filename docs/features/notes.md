@@ -258,6 +258,8 @@ continuation note and `rumik-audio:` are Layer 4 (above).
   again.
 - The desktop sync provider passes no `exportNoteDraft` to the engine, so drafts surface in the
   orphaned-drafts notice instead of exporting during a purge; nothing is deleted without an export.
+  The notice also lists the text of a note that is gone from a held scope, such as one whose create
+  the server refused.
 - Adding `notes` to `BOOTSTRAP_TABLES.user` triggers the one-time sync-schema backfill described in
   [scoped-sync](scoped-sync.md).
 - Replaying a `saveNoteBody` whose revision is no longer the head answers `CONFLICT`, because the

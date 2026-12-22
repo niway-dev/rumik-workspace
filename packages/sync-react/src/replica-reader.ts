@@ -40,7 +40,7 @@ function tablesOfKey(key: string): readonly string[] | undefined {
     case "noteDrafts":
       return [OFFLINE_NOTE_DRAFTS_TABLE];
     case "noteOrphans":
-      return [ACCESS_TABLE, OFFLINE_NOTE_DRAFTS_TABLE];
+      return [ACCESS_TABLE, CURSORS_TABLE, OFFLINE_NOTE_DRAFTS_TABLE, "notes"];
     default:
       return undefined;
   }

@@ -60,7 +60,7 @@ export type RootTarget = { kind: "root"; rootKind: string; table: string; id: st
 /** What a refused write leaves behind, and how to undo it. */
 export type RepairTarget =
   | RootTarget
-  /** A row only this device has (no root to read): delete it. */
+  /** A child row with no root to read: delete it while it is still the optimistic one. */
   | { kind: "deleteLocal"; table: string; id: string };
 
 function root(rootKind: string, id: unknown): RepairTarget[] {
