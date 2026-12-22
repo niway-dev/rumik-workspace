@@ -928,6 +928,46 @@ describe("Invite from a rumik://join deep link", () => {
     expect(registry.get("happy-otter")).not.toBeNull();
   });
 
+  it("keeps the original Back target when a second invite link arrives on the Invite screen", async () => {
+    const persistence = createMemoryAuthSessionPersistence();
+    await seedSession(persistence, "default", "tok-cloud");
+    const storage = memoryStorage();
+    storage.setItem(
+      "rumik.servers.v1",
+      JSON.stringify({ profiles: [cloud], activeServerId: "default" }),
+    );
+    const { links, signUpEmail, registry } = setup({
+      profiles: [cloud],
+      storage,
+      persistence,
+      identities: {
+        [CLOUD_ORIGIN]: identity("Rumik Cloud", { mode: "cloud", signup: "invite-only" }),
+        "https://happy-otter-123.convex.site": identity("Happy Otter"),
+        "https://acme-eng.convex.site": identity("Company 1"),
+      },
+    });
+    signUpEmail.mockResolvedValueOnce({
+      data: null,
+      error: { code: "USER_ALREADY_EXISTS" },
+    });
+    await screen.findByTestId("active");
+    await links.emit(`rumik://join#happy-otter-123/${TOKEN}`);
+    await screen.findByRole("heading", { name: "Join Rumik Core on Rumik" });
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("Name"), "Ada Lovelace");
+    await user.type(screen.getByLabelText("Email"), "ada@example.com");
+    await user.type(screen.getByLabelText("Password"), "correct horse");
+    await user.click(screen.getByRole("button", { name: "Create account and join" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("already exists");
+    expect(registry.getSnapshot().activeServerId).toBe("happy-otter");
+
+    await links.emit(`rumik://join#acme-eng/${TOKEN}`);
+    expect(await screen.findByText("Self-hosted by Company 1")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    expect(await screen.findByTestId("screen")).toHaveTextContent("signin");
+    expect(registry.getSnapshot().activeServerId).toBe("default");
+  });
+
   it("clears a staged invite after a failed sign-up and after leaving the invite screen", async () => {
     const { links, signUpEmail } = setup({ profiles: [cloud] });
     signUpEmail.mockResolvedValueOnce({

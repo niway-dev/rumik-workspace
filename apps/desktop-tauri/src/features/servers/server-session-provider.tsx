@@ -582,7 +582,11 @@ export function ServerSessionProvider({
   const startInvite = useCallback(
     async (request: InviteRequest, returnTo: PreSessionReturn): Promise<void> => {
       const seq = ++requestSeq.current;
-      inviteReturnProfileRef.current = registry.getSnapshot().activeServerId;
+      // Keep the workspace that was active before the Invite screen opened: a second link while
+      // that screen is still open must not replace the Back target with the invited workspace.
+      if (preSessionRef.current.screen !== "invite") {
+        inviteReturnProfileRef.current = registry.getSnapshot().activeServerId;
+      }
       setPendingInvite(null);
       setGoogleHandoff(null);
       setGoogleFailure(null);
