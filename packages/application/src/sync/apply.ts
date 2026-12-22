@@ -1,4 +1,4 @@
-import type { FeedOp, LocalBatch, LocalRow } from "@rumik/domain/repositories";
+import type { FeedOp, LocalBatch, LocalRow, RowKey } from "@rumik/domain/repositories";
 import { ENTITY_TABLES } from "./entity-tables";
 
 /** What applying one feed operation does to the local replica. */
@@ -141,4 +141,112 @@ export function applyOp(op: FeedOp, existing: LocalRow | null): ApplyResult {
   }
   const merged: LocalRow = { ...existing, data, rev: root ? op.rootRev : existing.rev };
   return { batch: { upserts: [merged], deletes: [], cursor }, unknown: false };
+}
+
+/** The operations of one scope of a pull reply. */
+export type PageScope = { scopeKey: string; ops: readonly FeedOp[] };
+
+/** The key of a row in the map {@link applyPage} reads from. */
+export function rowMapKey(table: string, id: string): string {
+  return `${table}\u0000${id}`;
+}
+
+/** The operations a reply applies, in order: scope by scope, each by `seq`, bootstrapped scopes left out. */
+function orderedOps(scopes: readonly PageScope[], skipScopes: ReadonlySet<string>): FeedOp[] {
+  const ordered: FeedOp[] = [];
+  for (const scope of scopes) {
+    // A bootstrapped scope already holds the effect of these ops, and its cursor is `startSeq`.
+    if (skipScopes.has(scope.scopeKey)) continue;
+    ordered.push(...[...scope.ops].sort((a, b) => a.seq - b.seq));
+  }
+  return ordered;
+}
+
+/** The rows {@link applyPage} needs, each once: the entity of every operation that has a table. */
+export function pageRowKeys(
+  scopes: readonly PageScope[],
+  skipScopes: ReadonlySet<string>,
+): RowKey[] {
+  const keys = new Map<string, RowKey>();
+  for (const feedOp of orderedOps(scopes, skipScopes)) {
+    const table = ENTITY_TABLES[feedOp.entityKind];
+    if (table !== undefined)
+      keys.set(rowMapKey(table, feedOp.entityId), { table, id: feedOp.entityId });
+  }
+  return [...keys.values()];
+}
+
+type HeadEntry = NonNullable<LocalBatch["childHeads"]>[number];
+
+/**
+ * A whole pull reply as one batch. It is a fold over {@link applyOp}, the only copy of the feed
+ * rules: each operation sees the rows the ones before it left (`working`), and its batch is merged
+ * into one so that the store ends as it would after applying them one by one.
+ *
+ * `rows` holds the local row of every key {@link pageRowKeys} named (`null` for a missing one).
+ * What the merge keeps, per kind of effect:
+ * - rows: the last effect on a row wins, so an upsert and a delete of it never meet in one batch
+ *   (a store applies upserts before deletes);
+ * - cursors: the last operation of each scope;
+ * - child heads: stores run `childHeadDeletes` before `childHeads`, so a head set before a delete
+ *   of its root is dropped here and one set after it is kept;
+ * - hydration: once per root, the last scope wins (`INSERT OR REPLACE`).
+ */
+export function applyPage(
+  scopes: readonly PageScope[],
+  skipScopes: ReadonlySet<string>,
+  rows: ReadonlyMap<string, LocalRow | null>,
+): { batch: LocalBatch; unknown: number } {
+  const working = new Map(rows);
+  const effects = new Map<string, { table: string; id: string; row: LocalRow | null }>();
+  const cursors = new Map<string, number>();
+  const heads = new Map<string, HeadEntry>();
+  const headDeletes = new Set<string>();
+  const hydrate = new Map<string, NonNullable<LocalBatch["hydrate"]>[number]>();
+  let unknown = 0;
+
+  const put = (table: string, id: string, row: LocalRow | null) => {
+    const key = rowMapKey(table, id);
+    working.set(key, row);
+    effects.set(key, { table, id, row });
+  };
+
+  for (const feedOp of orderedOps(scopes, skipScopes)) {
+    const table = ENTITY_TABLES[feedOp.entityKind];
+    const existing =
+      table === undefined ? null : (working.get(rowMapKey(table, feedOp.entityId)) ?? null);
+    const result = applyOp(feedOp, existing);
+    const { batch } = result;
+    // A store applies a batch's upserts before its deletes.
+    for (const row of batch.upserts) put(row.table, row.id, row);
+    for (const { table: deleted, id } of batch.deletes) put(deleted, id, null);
+    for (const id of batch.childHeadDeletes ?? []) {
+      headDeletes.add(id);
+      heads.delete(`${id}:body`);
+      heads.delete(`${id}:comments`);
+    }
+    for (const head of batch.childHeads ?? []) heads.set(`${head.rootId}:${head.child}`, head);
+    for (const entry of batch.hydrate ?? [])
+      hydrate.set(`${entry.rootKind}:${entry.rootId}`, entry);
+    if (batch.cursor !== undefined) cursors.set(batch.cursor.scopeKey, batch.cursor.seq);
+    if (result.unknown) unknown += 1;
+  }
+
+  const upserts: LocalRow[] = [];
+  const deletes: { table: string; id: string }[] = [];
+  for (const { table, id, row } of effects.values()) {
+    if (row === null) deletes.push({ table, id });
+    else upserts.push(row);
+  }
+  return {
+    batch: {
+      upserts,
+      deletes,
+      cursors: [...cursors].map(([scopeKey, seq]) => ({ scopeKey, seq })),
+      ...(hydrate.size > 0 ? { hydrate: [...hydrate.values()] } : {}),
+      ...(headDeletes.size > 0 ? { childHeadDeletes: [...headDeletes] } : {}),
+      ...(heads.size > 0 ? { childHeads: [...heads.values()] } : {}),
+    },
+    unknown,
+  };
 }

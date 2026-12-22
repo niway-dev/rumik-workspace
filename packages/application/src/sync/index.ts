@@ -8,7 +8,7 @@ export type {
   SyncPullResult,
 } from "@rumik/domain/repositories";
 export { TransportError } from "@rumik/domain/repositories";
-export { applyOp } from "./apply";
+export { applyOp, applyPage, pageRowKeys } from "./apply";
 export type { ApplyResult } from "./apply";
 export { createSyncEngine } from "./engine";
 export type { SyncEngine, SyncStatus } from "./engine";

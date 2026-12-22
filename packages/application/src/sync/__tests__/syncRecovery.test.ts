@@ -78,10 +78,11 @@ describe("a push failure keeps what the pass pulled", () => {
     h.transport.onCall = () => {
       throw new TransportError("RATE_LIMITED", "slow down");
     };
-    const applyBatch = h.store.applyBatch.bind(h.store);
-    h.store.applyBatch = async (batch) => {
-      if (batch.cursor !== undefined) throw new Error("disk is full");
-      return applyBatch(batch);
+    // A pulled reply is written by `applyBatchChecked`, with its cursors.
+    const applyBatchChecked = h.store.applyBatchChecked.bind(h.store);
+    h.store.applyBatchChecked = async (batch, token) => {
+      if (batch.cursors !== undefined) throw new Error("disk is full");
+      return applyBatchChecked(batch, token);
     };
     await h.engine.syncOnce();
     expect(h.engine.getStatus()).toMatchObject({ state: "error", errorCode: "INTERNAL" });
@@ -92,10 +93,10 @@ describe("a push failure keeps what the pass pulled", () => {
     await warmCurrent(h.store, 1, { "team:A": 1 });
     await h.store.enqueue(pending("w1", "team:A"));
     h.transport.onPull = () => okPull([create(2)]);
-    const applyBatch = h.store.applyBatch.bind(h.store);
-    h.store.applyBatch = async (batch) => {
-      if (batch.cursor !== undefined) h.transport.log.push("apply");
-      return applyBatch(batch);
+    const applyBatchChecked = h.store.applyBatchChecked.bind(h.store);
+    h.store.applyBatchChecked = async (batch, token) => {
+      if (batch.cursors !== undefined) h.transport.log.push("apply");
+      return applyBatchChecked(batch, token);
     };
     await h.engine.syncOnce();
     // The push emptied the outbox, so a second pass follows; the first two events tell the order.

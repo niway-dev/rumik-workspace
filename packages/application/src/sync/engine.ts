@@ -4,13 +4,15 @@ import {
   type AccessState,
   type ILocalStore,
   type ISyncTransport,
+  type LocalBatch,
   type LocalRow,
   type OfflineDocDraft,
   type OfflineNoteDraft,
   type OutboxItem,
+  type RowKey,
   type SyncPullResult,
 } from "@rumik/domain/repositories";
-import { applyOp } from "./apply";
+import { applyPage, pageRowKeys, rowMapKey, type PageScope } from "./apply";
 import {
   createColdRuntime,
   type BodyValue,
@@ -52,6 +54,12 @@ const PREFETCH_BODIES_PER_PASS = 20;
  * least 31 s however many rounds a burst of writes or head changes starts.
  */
 const MAX_INTERNAL_ATTEMPTS = 6;
+/**
+ * Times a checked write is read and tried again after another write changed a row in between,
+ * before the engine gives up on the batch. The read-to-write gap is a few milliseconds, so a
+ * second refusal already means a busy writer.
+ */
+const MAX_CHECKED_ATTEMPTS = 5;
 /** `ACCESS_LOST` push failures after which an item is rejected. */
 const MAX_ACCESS_LOST_ATTEMPTS = 3;
 /** Immediate retries after `ACCESS_LOST` in one drain; past it the engine reports the error. */
@@ -440,23 +448,72 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
     return reason.kind === "accessLost" || (reason.kind === "error" && reason.stop === true);
   }
 
+  /**
+   * Reads `keys`, lets `build` turn the rows into a batch, and writes it only while no other write
+   * changed a row since the read (`applyBatchChecked`); on a refusal it reads again. A decision made
+   * from a stale row (a pulled update merged over it, a hydration that finds none) would otherwise
+   * overwrite an optimistic edit a caller enqueued in between. False when `MAX_CHECKED_ATTEMPTS`
+   * reads were all refused.
+   */
+  async function writeChecked(
+    keys: RowKey[],
+    build: (rows: ReadonlyMap<string, LocalRow | null>) => LocalBatch,
+  ): Promise<boolean> {
+    for (let attempt = 0; attempt < MAX_CHECKED_ATTEMPTS; attempt += 1) {
+      const { rows, token } = await store.getRows(keys);
+      const byKey = new Map(
+        keys.map((key, index) => [rowMapKey(key.table, key.id), rows[index] ?? null]),
+      );
+      if ((await store.applyBatchChecked(build(byKey), token)).committed) return true;
+    }
+    return false;
+  }
+
+  /** A write that a busy writer kept refusing: the round ends and the next one retries from the stored cursors. */
+  function busyWriter(): RoundEnd {
+    return new RoundEnd({ kind: "error", code: "INTERNAL", retry: { retryAfterMs: undefined } });
+  }
+
   async function applyPulled(
     result: Extract<SyncPullResult, { kind: "ok" }>,
     skipScopes: Set<string>,
   ): Promise<void> {
+    if (!result.scopes.some((scope) => !skipScopes.has(scope.scopeKey) && scope.ops.length > 0)) {
+      return;
+    }
+    // One read and one transaction for the whole reply: rows, cursors and hydration land together.
     let skipped = 0;
-    for (const scope of result.scopes) {
-      // A bootstrapped scope already holds the effect of these ops, and its cursor is `startSeq`.
+    const applied = await writeChecked(pageRowKeys(result.scopes, skipScopes), (rows) => {
+      const page = applyPage(result.scopes, skipScopes, rows);
+      skipped = page.unknown;
+      return page.batch;
+    });
+    if (!applied) skipped = await applyPulledOneByOne(result.scopes, skipScopes);
+    if (skipped > 0) setStatus({ skippedOps: status.skippedOps + skipped });
+  }
+
+  /**
+   * The fallback of {@link applyPulled}: each operation is its own checked write (the same fold,
+   * over a page of one), so a writer that keeps refusing the big batch still lets the feed move.
+   */
+  async function applyPulledOneByOne(
+    scopes: readonly PageScope[],
+    skipScopes: ReadonlySet<string>,
+  ): Promise<number> {
+    let unknown = 0;
+    for (const scope of scopes) {
       if (skipScopes.has(scope.scopeKey)) continue;
-      for (const op of [...scope.ops].sort((a, b) => a.seq - b.seq)) {
-        const table = ENTITY_TABLES[op.entityKind];
-        const existing = table === undefined ? null : await store.getRow(table, op.entityId);
-        const { batch, unknown } = applyOp(op, existing);
-        await store.applyBatch(batch);
-        if (unknown) skipped += 1;
+      for (const feedOp of [...scope.ops].sort((a, b) => a.seq - b.seq)) {
+        const single = [{ scopeKey: scope.scopeKey, ops: [feedOp] }];
+        const applied = await writeChecked(pageRowKeys(single, skipScopes), (rows) => {
+          const page = applyPage(single, skipScopes, rows);
+          unknown += page.unknown;
+          return page.batch;
+        });
+        if (!applied) throw busyWriter();
       }
     }
-    if (skipped > 0) setStatus({ skippedOps: status.skippedOps + skipped });
+    return unknown;
   }
 
   async function hydrate(): Promise<void> {
@@ -477,23 +534,18 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
       } else {
         const { row } = result;
         const rev = typeof row.rev === "number" ? row.rev : 0;
-        const existing = await store.getRow(table, rootId);
-        // A later operation may already have brought the row in at a newer rev.
         // An admin's `fetchRoot` can read a root in a scope this client does not hold.
         const scopeKey = typeof row.scopeKey === "string" ? row.scopeKey : "";
-        const upserts =
-          (existing !== null && existing.rev >= rev) || !warm.has(scopeKey)
-            ? []
-            : [
-                {
-                  table,
-                  id: rootId,
-                  scopeKey,
-                  rev,
-                  data: row,
-                },
-              ];
-        await store.applyBatch({ upserts, deletes: [], hydrated });
+        const applied = await writeChecked([{ table, id: rootId }], (rows) => {
+          const existing = rows.get(rowMapKey(table, rootId)) ?? null;
+          // A later operation may already have brought the row in at a newer rev.
+          const upserts =
+            (existing !== null && existing.rev >= rev) || !warm.has(scopeKey)
+              ? []
+              : [{ table, id: rootId, scopeKey, rev, data: row }];
+          return { upserts, deletes: [], hydrated };
+        });
+        if (!applied) throw busyWriter();
       }
     }
   }
