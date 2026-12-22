@@ -228,6 +228,39 @@ describe("InvitePage", () => {
     expect(await screen.findByRole("button", { name: "Continue with Google" })).toBeInTheDocument();
   });
 
+  it("starts Google sign-in with the invite callback URL", async () => {
+    const user = userEvent.setup();
+    useSessionMock.mockReturnValue({ session: null, isPending: false });
+    signInSocial.mockResolvedValue({ data: { url: "https://accounts.google.com/o/oauth2" } });
+    renderInvite();
+
+    await user.click(await screen.findByRole("button", { name: "Continue with Google" }));
+    expect(signInSocial).toHaveBeenCalledWith({
+      provider: "google",
+      callbackURL: "/auth/callback?redirect=%2Finvite%2Ftok-123",
+      errorCallbackURL: "/auth/login?redirect=%2Finvite%2Ftok-123",
+    });
+  });
+
+  it("shows a sign-up error and unlocks the invite card", async () => {
+    const user = userEvent.setup();
+    useSessionMock.mockReturnValue({ session: null, isPending: false });
+    signUpEmail.mockResolvedValue({
+      data: null,
+      error: { code: "USER_ALREADY_EXISTS", message: "User already exists" },
+    });
+    renderInvite();
+
+    await user.type(await screen.findByLabelText("Name"), "Ada Lovelace");
+    await user.type(screen.getByLabelText("Email"), "ada@example.com");
+    await user.type(screen.getByLabelText("Password"), "correct horse");
+    const submit = screen.getByRole("button", { name: "Create account and join" });
+    await user.click(submit);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("already exists");
+    expect(submit).not.toBeDisabled();
+  });
+
   it("creates an account for the invited email and explains the verification email", async () => {
     const user = userEvent.setup();
     useSessionMock.mockReturnValue({ session: null, isPending: false });
