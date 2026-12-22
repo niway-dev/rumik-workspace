@@ -673,7 +673,7 @@ Section 7 holds the structural contract of each layer. Where it names a differen
   - `server-profile.ts` and `server-registry.ts`: the stored shape and its backward-compatible read.
 - **Seams:** `initialScreen(profiles, hasSession): PreSessionScreen`; saving and activating a profile happens in one function, called only from a sign-in, sign-up or accept action.
 - **Helpers to reuse:** `parseJoinLink`, `fetchDeploymentIdentity`, `createIdentityCache`, `resolveDisplayMode`, the existing `createServerRegistry`, `startGoogleSignIn` and `InviteAcceptor`.
-- **Structural criteria:** **SC7** nothing is written to the registry or the keychain before the person presses a sign-in, sign-up or accept button. **SC8** the launch-screen choice is a pure function with its own tests. **SC9** the retired files are deleted, with no unused export left behind.
+- **Structural criteria:** **SC7** nothing is written to the registry or the keychain before the person presses a confirming button: `Continue to {name}` on the Join screen, or a Google, sign-in, sign-up or accept button on the Invite screen. Opening a deep link, pasting a link or pressing `Find` never writes. `Continue to {name}` saves the profile but sends no credentials. **SC8** the launch-screen choice is a pure function with its own tests. **SC9** the retired files are deleted, with no unused export left behind.
 - **Tests:** reducer and launch-screen unit tests; provider tests that assert no credentialed request and no registry write before the button; reading a stored `rumik.servers.v1` value from before this change. Mock the network and the Tauri command boundary, not the registry.
 
 ### Layer 4
