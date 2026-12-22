@@ -34,7 +34,7 @@ export function TermsOfServiceContent() {
           >
             MIT License
           </a>
-          . If you self-host Rumik or deploy it into your own Convex account (BYOC), your use of the
+          . If you self-host Rumik or deploy it into your own Convex account, your use of the
           software is governed solely by the MIT License and your own infrastructure providers&apos;
           terms.
         </p>

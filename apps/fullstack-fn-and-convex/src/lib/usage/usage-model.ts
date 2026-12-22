@@ -176,7 +176,7 @@ export type QuotaBanner = {
 
 /**
  * Pure. The status banner of the quota tier: none below 75% of the budget, or on a deployment that
- * does not enforce degradation (BYOC, self-hosted). At 100% the tier decides the copy.
+ * does not enforce degradation (self-hosted). At 100% the tier decides the copy.
  */
 export function quotaBanner(quota: QuotaSummary): QuotaBanner | null {
   if (!quota.enforced || quota.alertLevel === 0) return null;
@@ -222,7 +222,7 @@ export function quotaBanner(quota: QuotaSummary): QuotaBanner | null {
 
 /**
  * Pure. The metering API is reachable only with both a valid http(s) base URL and a token. Unset
- * on a BYOC or self-hosted deployment, which hides the screen.
+ * on a self-hosted deployment, which hides the screen.
  */
 export function meteringConfigured(env: {
   METERING_API_URL?: string | undefined;

@@ -29,7 +29,7 @@ export type CoercedEnvSchema = {
   /**
    * **METERING_API_URL** 🔐 _sensitive_  
    * Base URL of the metering API (`ee/metering-worker`), for Settings -> Usage & Quotas. Optional:  
-   * a BYOC or self-hosted deployment leaves it unset, and the Usage screen and its menu entry hide.  
+   * a self-hosted deployment leaves it unset, and the Usage screen and its menu entry hide.  
    * Set it together with METERING_USAGE_READ_TOKEN.  
    */
   METERING_API_URL?: string;

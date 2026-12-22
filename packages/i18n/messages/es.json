@@ -117,7 +117,7 @@
     "summary": "Última sincronización: {exported} añadidos, {updated} actualizados, {imported} ediciones enviadas a tu borrador, {restored} restaurados, {retired} retirados.",
     "attentionTitle": "Requiere tu atención",
     "reason": {
-      "conflict": "Editado desde una versión anterior a la del servidor. Está en tu borrador; revísalo antes de publicar.",
+      "conflict": "Editado desde una versión anterior a la copia sincronizada. Está en tu borrador; revísalo antes de publicar.",
       "draftReadOnly": "Un borrador privado aún no se puede editar desde un archivo. El archivo se dejó como estaba.",
       "newDocument": "Este archivo no tiene doc. Crear un doc desde un archivo aún no está disponible.",
       "unknownBase": "Este archivo pertenece a un doc que no está en tu espejo.",
