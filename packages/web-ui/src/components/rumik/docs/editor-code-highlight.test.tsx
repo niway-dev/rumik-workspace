@@ -2,10 +2,37 @@ import { editorExtensions, prosemirrorToMarkdown } from "@rumik/markdown";
 import { fireEvent } from "@testing-library/react";
 import { Editor } from "@tiptap/react";
 import { TextSelection } from "@tiptap/pm/state";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { CODE_LANGUAGES, CodeBlockSnippet } from "./editor-code-block";
-import { CodeBlockHighlight, HIGHLIGHT_LANGUAGES } from "./editor-code-highlight";
+import {
+  CODE_LANGUAGE_CATALOG,
+  CodeBlockHighlight,
+  HIGHLIGHT_LANGUAGES,
+} from "./editor-code-highlight";
 import { mockLayout, press } from "./editor-test-helpers";
+
+const lowlightCalls = vi.hoisted(() => [] as string[]);
+
+vi.mock("lowlight", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("lowlight")>();
+  return {
+    ...actual,
+    createLowlight: (grammars?: Parameters<typeof actual.createLowlight>[0]) => {
+      const instance = actual.createLowlight(grammars);
+      return {
+        ...instance,
+        highlight: (
+          language: string,
+          value: string,
+          options?: Parameters<typeof instance.highlight>[2],
+        ) => {
+          lowlightCalls.push(language);
+          return instance.highlight(language, value, options);
+        },
+      };
+    },
+  };
+});
 
 beforeAll(mockLayout);
 
@@ -45,6 +72,26 @@ function selectCode(editor: Editor, from: number, to = from): void {
   editor.view.dispatch(tr);
 }
 
+const HIGHLIGHT_SAMPLES: Record<string, string> = {
+  bash: 'if [ -f foo ]; then echo "hi"; fi',
+  sh: 'if [ -f foo ]; then echo "hi"; fi',
+  ts: "const value: number = 42;",
+  tsx: "const element = <div>{42}</div>;",
+  js: "const value = 42;",
+  jsx: "const element = <div>{42}</div>;",
+  json: '{"key": 42}',
+  sql: "SELECT * FROM users WHERE id = 42;",
+  md: "# Heading\n\n**bold**",
+  python: "def greet(name):\n    return name",
+  rust: "fn main() { let value = 42; }",
+  go: "package main\nfunc main() { value := 42 }",
+  css: "body { color: red; }",
+  html: '<div class="x">hi</div>',
+  yaml: "key: value\ncount: 42",
+  diff: "+ added\n- removed",
+  graphql: "query { user { id } }",
+};
+
 describe("lowlight syntax highlighting", () => {
   it("paints hljs decorations over the code block text without changing the document", () => {
     const withHighlight = make(codeDoc("ts", "const value = 42;"));
@@ -68,17 +115,73 @@ describe("lowlight syntax highlighting", () => {
     );
   });
 
-  it("leaves an unknown or plain language unhighlighted and keeps its attribute", () => {
+  it("leaves an unknown or plain language unhighlighted and keeps it selectable and unchanged", () => {
     for (const language of ["zig", "ruby"]) {
       const { editor, element } = make(codeDoc(language, "const value = 42;"));
       expect(element.querySelector('[class*="hljs-"]')).toBeNull();
       expect(element.querySelector("code")?.textContent).toBe("const value = 42;");
+      expect(selectLanguage(element).value).toBe(language);
+      expect([...selectLanguage(element).options].map((option) => option.value)).toContain(
+        language,
+      );
       expect(editor.getJSON().content?.[0]?.attrs).toEqual({ language });
     }
 
     const { editor, element } = make(codeDoc(null, "const value = 42;"));
     expect(element.querySelector('[class*="hljs-"]')).toBeNull();
     expect(editor.getJSON().content?.[0]?.attrs).toEqual({ language: null });
+  });
+
+  it("resolves every non-plain catalog language to a grammar that produces decorations", () => {
+    for (const entry of CODE_LANGUAGE_CATALOG) {
+      if (entry.id === "plain") continue;
+      lowlightCalls.length = 0;
+      const sample = HIGHLIGHT_SAMPLES[entry.id];
+      expect(sample, `missing sample for ${entry.id}`).toBeDefined();
+      const { element } = make(codeDoc(entry.id, sample!));
+      expect(lowlightCalls, entry.id).toContain(entry.id);
+      expect(element.querySelector('[class*="hljs-"]'), entry.id).not.toBeNull();
+    }
+  });
+
+  it("highlights an ordinary sh script without requiring a shell prompt", () => {
+    const { editor, element } = make(codeDoc("sh", 'if [ -f foo ]; then echo "hi"; fi'));
+    expect(element.querySelector(".hljs-keyword")?.textContent).toBe("if");
+    expect(element.querySelectorAll('[class*="hljs-"]').length).toBeGreaterThan(1);
+    expect(editor.getJSON().content?.[0]?.attrs).toEqual({ language: "sh" });
+  });
+
+  it("only re-highlights code blocks whose content or language changed", () => {
+    const { editor, element } = make({
+      type: "doc",
+      content: [
+        { type: "paragraph", content: [{ type: "text", text: "hello" }] },
+        {
+          type: "codeBlock",
+          attrs: { language: "ts" },
+          content: [{ type: "text", text: "const value = 42;" }],
+        },
+      ],
+    });
+    const initialKeywords = [...element.querySelectorAll(".hljs-keyword")];
+    expect(initialKeywords.map((node) => node.textContent)).toEqual(["const"]);
+
+    lowlightCalls.length = 0;
+    // Editing an unrelated paragraph shifts the code block; its decorations map without lowlight.
+    editor.view.dispatch(editor.state.tr.insertText("!", 6));
+    expect(lowlightCalls).toEqual([]);
+    expect(element.querySelector(".hljs-keyword")?.textContent).toBe("const");
+
+    const codeContentStart = editor.state.doc.child(0).nodeSize + 1;
+    editor.view.dispatch(editor.state.tr.insertText(" ", codeContentStart));
+    expect(lowlightCalls).toEqual(["ts"]);
+    expect(element.querySelectorAll(".hljs-keyword")).toHaveLength(1);
+
+    lowlightCalls.length = 0;
+    fireEvent.change(selectLanguage(element), { target: { value: "js" } });
+    expect(lowlightCalls).toEqual(["js"]);
+    expect(element.querySelector(".hljs-keyword")?.textContent).toBe("const");
+    expect(element.querySelectorAll(".hljs-keyword")).toHaveLength(1);
   });
 
   it("updates the decorations when the language changes", () => {
@@ -96,6 +199,7 @@ describe("lowlight syntax highlighting", () => {
 
   it("uses the same single language catalog for highlighting and the selector", () => {
     expect(CODE_LANGUAGES).toBe(HIGHLIGHT_LANGUAGES);
+    expect(HIGHLIGHT_LANGUAGES).toEqual(CODE_LANGUAGE_CATALOG.map((entry) => entry.id));
     expect(HIGHLIGHT_LANGUAGES).toHaveLength(18);
     expect(HIGHLIGHT_LANGUAGES).toEqual(
       expect.arrayContaining([

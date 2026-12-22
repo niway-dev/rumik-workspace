@@ -24,29 +24,38 @@ import type { Node as ProseNode } from "@tiptap/pm/model";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { common, createLowlight, type LanguageFn } from "lowlight";
 
-/** The languages offered by the code block selector; terminal shells come first. */
-export const HIGHLIGHT_LANGUAGES = [
-  "bash",
-  "sh",
-  "ts",
-  "tsx",
-  "js",
-  "jsx",
-  "json",
-  "sql",
-  "md",
-  "python",
-  "rust",
-  "go",
-  "css",
-  "html",
-  "yaml",
-  "diff",
-  "graphql",
-  "plain",
+/**
+ * The one language catalog: it defines the selector order, the labels and which lowlight grammar
+ * highlights each language. `sh` shares `bash` so ordinary shell scripts highlight without needing
+ * a `$ ` transcript prompt. `plain` is a fence with no language.
+ */
+export const CODE_LANGUAGE_CATALOG = [
+  { id: "bash", label: "Bash", grammar: "bash" },
+  { id: "sh", label: "Shell", grammar: "bash" },
+  { id: "ts", label: "TypeScript", grammar: "typescript" },
+  { id: "tsx", label: "TSX", grammar: "typescript" },
+  { id: "js", label: "JavaScript", grammar: "javascript" },
+  { id: "jsx", label: "JSX", grammar: "javascript" },
+  { id: "json", label: "JSON", grammar: "json" },
+  { id: "sql", label: "SQL", grammar: "sql" },
+  { id: "md", label: "Markdown", grammar: "markdown" },
+  { id: "python", label: "Python", grammar: "python" },
+  { id: "rust", label: "Rust", grammar: "rust" },
+  { id: "go", label: "Go", grammar: "go" },
+  { id: "css", label: "CSS", grammar: "css" },
+  { id: "html", label: "HTML", grammar: "xml" },
+  { id: "yaml", label: "YAML", grammar: "yaml" },
+  { id: "diff", label: "Diff", grammar: "diff" },
+  { id: "graphql", label: "GraphQL", grammar: "graphql" },
+  { id: "plain", label: "Plain text", grammar: null },
 ] as const;
 
-type HighlightLanguage = Exclude<(typeof HIGHLIGHT_LANGUAGES)[number], "plain">;
+export type CodeLanguageId = (typeof CODE_LANGUAGE_CATALOG)[number]["id"];
+
+/** The languages offered by the code block selector; terminal shells come first. */
+export const HIGHLIGHT_LANGUAGES: readonly CodeLanguageId[] = CODE_LANGUAGE_CATALOG.map(
+  (entry) => entry.id,
+);
 
 const grammar = (name: string): LanguageFn => {
   const value = common[name];
@@ -54,25 +63,10 @@ const grammar = (name: string): LanguageFn => {
   return value;
 };
 
-const LANGUAGE_GRAMMARS = {
-  bash: grammar("bash"),
-  sh: grammar("shell"),
-  ts: grammar("typescript"),
-  tsx: grammar("typescript"),
-  js: grammar("javascript"),
-  jsx: grammar("javascript"),
-  json: grammar("json"),
-  sql: grammar("sql"),
-  md: grammar("markdown"),
-  python: grammar("python"),
-  rust: grammar("rust"),
-  go: grammar("go"),
-  css: grammar("css"),
-  html: grammar("xml"),
-  yaml: grammar("yaml"),
-  diff: grammar("diff"),
-  graphql: grammar("graphql"),
-} satisfies Record<HighlightLanguage, LanguageFn>;
+const LANGUAGE_GRAMMARS: Record<string, LanguageFn> = {};
+for (const entry of CODE_LANGUAGE_CATALOG) {
+  if (entry.grammar !== null) LANGUAGE_GRAMMARS[entry.id] = grammar(entry.grammar);
+}
 
 const lowlight = createLowlight(LANGUAGE_GRAMMARS);
 
@@ -115,19 +109,71 @@ function collectDecorations(
   return cursor;
 }
 
+function highlightCodeBlock(node: ProseNode, pos: number, decorations: Decoration[]): void {
+  const language = node.attrs.language;
+  if (typeof language !== "string" || !HIGHLIGHTED.has(language)) return;
+  const text = node.textContent;
+  if (text === "") return;
+  const tree = lowlight.highlight(language, text) as unknown as HastNode;
+  collectDecorations(tree, pos + 1, [], decorations);
+}
+
 function buildDecorations(doc: ProseNode): DecorationSet {
   const decorations: Decoration[] = [];
   doc.descendants((node, pos) => {
     if (node.type.name !== "codeBlock") return true;
-    const language = node.attrs.language;
-    if (typeof language !== "string" || !HIGHLIGHTED.has(language)) return false;
-    const text = node.textContent;
-    if (text === "") return false;
-    const tree = lowlight.highlight(language, text) as unknown as HastNode;
-    collectDecorations(tree, pos + 1, [], decorations);
+    highlightCodeBlock(node, pos, decorations);
     return false;
   });
   return DecorationSet.create(doc, decorations);
+}
+
+type UnchangedCodeBlock = { pos: number; from: number; to: number };
+
+/** Code blocks whose text and language survived the transaction untouched. */
+function unchangedCodeBlocks(tr: Transaction): UnchangedCodeBlock[] {
+  const blocks: UnchangedCodeBlock[] = [];
+  tr.before.descendants((node, pos) => {
+    if (node.type.name !== "codeBlock") return true;
+    const mapped = tr.mapping.mapResult(pos, 1);
+    if (mapped.deleted) return false;
+    const current = tr.doc.nodeAt(mapped.pos);
+    if (
+      current !== null &&
+      current.type.name === "codeBlock" &&
+      current.attrs.language === node.attrs.language &&
+      current.textContent === node.textContent
+    ) {
+      blocks.push({
+        pos: mapped.pos,
+        from: mapped.pos + 1,
+        to: mapped.pos + 1 + current.content.size,
+      });
+    }
+    return false;
+  });
+  return blocks;
+}
+
+function updateDecorations(tr: Transaction, previous: DecorationSet): DecorationSet {
+  const mapped = previous.map(tr.mapping, tr.doc);
+  if (!tr.docChanged) return mapped;
+  const unchanged = unchangedCodeBlocks(tr);
+  const unchangedPositions = new Set(unchanged.map((block) => block.pos));
+  const stale = mapped
+    .find()
+    .filter(
+      (decoration) =>
+        !unchanged.some((block) => decoration.from >= block.from && decoration.to <= block.to),
+    );
+  const base = mapped.remove(stale);
+  const fresh: Decoration[] = [];
+  tr.doc.descendants((node, pos) => {
+    if (node.type.name !== "codeBlock") return true;
+    if (!unchangedPositions.has(pos)) highlightCodeBlock(node, pos, fresh);
+    return false;
+  });
+  return base.add(tr.doc, fresh);
 }
 
 const highlightKey = new PluginKey<DecorationSet>("rumikCodeBlockHighlight");
@@ -224,8 +270,7 @@ export const CodeBlockHighlight = Extension.create({
         key: highlightKey,
         state: {
           init: (_config, state) => buildDecorations(state.doc),
-          apply: (tr, set) =>
-            tr.docChanged ? buildDecorations(tr.doc) : set.map(tr.mapping, tr.doc),
+          apply: (tr, set) => updateDecorations(tr, set),
         },
         props: {
           decorations: (state) => highlightKey.getState(state) ?? null,

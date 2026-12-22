@@ -132,8 +132,9 @@
   }
 }
 
-/* The issue composer's Markdown editor (`ComposerDescriptionEditor`). Its code block reads the
-   v5 surface and line variables, and the syntax tokens are theme-aware for light and dark. */
+/* The issue composer's Markdown editor (`ComposerDescriptionEditor`). Its code block wrapper and
+   header use the same v5 StyleX tokens as the page editor's `[data-code-block]`, so Paper, Obsidian
+   and Pitch stay consistent; the syntax tokens are theme-aware for light and dark. */
 @layer reset {
   /* `EditorContent` wraps the editor in a plain div, and `min-height` is not inherited past it. */
   [data-slot="new-issue-description"] > div,
@@ -310,48 +311,6 @@
     display: flex;
     flex: none;
     gap: 4px;
-  }
-  .rumik-md-code {
-    background: var(--card);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--foreground) 4%, transparent);
-    overflow: hidden;
-  }
-  .rumik-md-code__bar {
-    align-items: center;
-    border-bottom: 1px solid var(--border);
-    display: flex;
-    font-size: 13px;
-    height: 34px;
-    justify-content: space-between;
-    padding: 0 6px 0 14px;
-  }
-  .rumik-md-code__language,
-  .rumik-md-code__copy {
-    background: transparent;
-    border: none;
-    border-radius: 4px;
-    color: var(--muted-foreground);
-    cursor: pointer;
-    font: inherit;
-    padding: 2px 6px;
-  }
-  .rumik-md-code__language {
-    font-family: var(--reading-code-family);
-    font-size: 11px;
-  }
-  .rumik-md-code__copy {
-    font-size: 12px;
-    height: 24px;
-    padding-inline: 8px;
-  }
-  .rumik-md-code__language:hover,
-  .rumik-md-code__copy:hover,
-  .rumik-md-code__language:focus-visible,
-  .rumik-md-code__copy:focus-visible {
-    background: var(--accent);
-    color: var(--foreground);
   }
   .rumik-md-code__copy {
     opacity: 0;
