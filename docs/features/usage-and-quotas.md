@@ -1,7 +1,7 @@
 ---
 title: Usage and quotas
 description: The opt-in graceful degradation ladder for agent writes, the workspaceQuotas table and the Settings → Usage & Quotas screen
-lastVerified: 2026-12-17
+lastVerified: 2026-12-22
 paths:
   - packages/convex-api/convex/lib/usagePolicy.ts
   - packages/convex-api/convex/workspaceQuotas.ts
@@ -23,7 +23,7 @@ At the soft cap an agent key may write 10 times a minute instead of 60, and gets
 write is refused with `403 QUOTA_EXCEEDED` and copy that says how to resume. Humans, every read, the
 sync feed, exports and governance (revoking a key, raising the cap) are never degraded.
 
-A BYOC, self-hosted or local deployment sets nothing and has none of this: no cap, no extra database
+A self-hosted or local deployment sets nothing and has none of this: no cap, no extra database
 read, no menu entry.
 
 ## How it works

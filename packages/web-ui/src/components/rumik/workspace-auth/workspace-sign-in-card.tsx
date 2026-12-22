@@ -3,6 +3,7 @@ import { useId, useState, type FormEvent, type ReactNode } from "react";
 import type { DeploymentIdentity, DeploymentMode } from "@rumik/domain/deployment";
 
 import { AuthScreenFrame, authStyles } from "./auth-screen-frame";
+import { GoogleButton } from "./google-button";
 import { WorkspaceIdentityCard } from "./workspace-identity-card";
 
 export type WorkspaceSignInIdentity = Pick<
@@ -24,6 +25,7 @@ export type WorkspaceSignInCardProps = {
   host: string;
   /** State B: a workspace is selected and its identity card is shown. */
   hasWorkspace?: boolean;
+  identityLoading?: boolean;
   notice?: ReactNode;
   googleHandoff?: ReactNode;
   error?: ReactNode;
@@ -43,6 +45,7 @@ export function WorkspaceSignInCard({
   deploymentOrigin,
   displayMode,
   host,
+  identityLoading = false,
   hasWorkspace = false,
   notice,
   googleHandoff,
@@ -63,7 +66,7 @@ export function WorkspaceSignInCard({
   const passwordId = useId();
   const hasGoogle = identity.authMethods.includes("google");
   const hasPassword = identity.authMethods.includes("password");
-  const showGoogle = hasGoogle && onGoogleSignIn !== undefined;
+  const showGoogle = !identityLoading && hasGoogle && onGoogleSignIn !== undefined;
 
   const submit = (event: FormEvent): void => {
     event.preventDefault();
@@ -101,16 +104,7 @@ export function WorkspaceSignInCard({
           </p>
         </div>
         {notice}
-        {showGoogle ? (
-          <button
-            type="button"
-            disabled={busy}
-            {...stylex.props(authStyles.outlineBtn, authStyles.buttonFull)}
-            onClick={() => onGoogleSignIn?.()}
-          >
-            Continue with Google
-          </button>
-        ) : null}
+        {showGoogle ? <GoogleButton disabled={busy} onClick={() => onGoogleSignIn?.()} /> : null}
         {googleHandoff}
         {showGoogle && hasPassword ? (
           <div {...stylex.props(authStyles.separator)} role="separator">
@@ -178,7 +172,7 @@ export function WorkspaceSignInCard({
             {error}
           </p>
         )}
-        {identity.signup === "open" && onCreateAccount !== undefined ? (
+        {!identityLoading && identity.signup === "open" && onCreateAccount !== undefined ? (
           <button
             type="button"
             {...stylex.props(authStyles.quietBtn, authStyles.selfCenter)}

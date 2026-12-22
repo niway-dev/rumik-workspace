@@ -1,15 +1,14 @@
 import { convexQuery } from "@convex-dev/react-query";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate, useRouter, useSearch } from "@tanstack/react-router";
-import { Plus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type MouseEvent, type ReactNode } from "react";
+import { resolveDisplayMode } from "@rumik/domain/deployment";
 import {
   CommandRegistryProvider,
-  DropdownMenuItem,
-  DropdownMenuLabel,
   NavShell,
   RumikMark,
-  RumikSidebarSwitcher,
+  SidebarItem,
+  WorkspaceSwitcher,
   areaOfWebPath,
   buildAreaPanel,
   currentOs,
@@ -19,8 +18,10 @@ import {
   type AreaResolver,
   type PanelResolver,
   type PanelTarget,
+  type SwitcherDeploymentGroup,
 } from "@rumik/web-ui";
 import { api } from "@rumik/convex-api/convex/_generated/api";
+import { env } from "@/env/client";
 import {
   useCalendar,
   useHomePanel,
@@ -483,29 +484,53 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
     }
   };
 
+  const cloudOrigin = env.VITE_CONVEX_SITE_URL;
+  const cloudMode = resolveDisplayMode({ mode: "cloud" }, cloudOrigin, [cloudOrigin]);
+  const workspaceRows: { id: string; name: string; current: boolean }[] = (workspaces ?? []).map(
+    (workspace) => ({
+      id: workspace.workspaceId,
+      name: workspace.name,
+      current: workspace.workspaceId === workspaceId,
+    }),
+  );
+  if (!workspaceRows.some((workspace) => workspace.id === workspaceId)) {
+    workspaceRows.unshift({ id: workspaceId, name: workspaceName, current: true });
+  }
+  const switcherGroups: SwitcherDeploymentGroup[] = [
+    {
+      id: "cloud",
+      name: "Rumik Cloud",
+      mode: cloudMode,
+      hostLabel: cloudMode === "cloud" ? "Hosted by Rumik" : cloudOrigin,
+      logoUrl: null,
+      deploymentOrigin: cloudOrigin,
+      email: user?.email ?? null,
+      hasSession: true,
+      workspaces: workspaceRows,
+    },
+  ];
+  const selectWorkspace = (_deploymentId: string, targetId: string | null) => {
+    const target = (workspaces ?? []).find((workspace) => workspace.workspaceId === targetId);
+    if (target === undefined) return;
+    void navigate({ to: "/w/$slug", params: { slug: target.slug } });
+  };
   const switcher = (
+    <WorkspaceSwitcher
+      groups={switcherGroups}
+      onSelect={selectWorkspace}
+      onAdd={() => void navigate({ to: "/onboarding" })}
+      onSettings={() => void navigate({ to: "/w/$slug/settings/general", params: { slug } })}
+      onSignOut={() => void onSignOut()}
+    />
+  );
+  const workspaceHeader = (
     <div style={{ padding: "8px 8px 0" }}>
-      <RumikSidebarSwitcher
-        name={workspaceName}
-        mark={<RumikMark size={18} />}
-        nameLink={{
-          render: <Link to="/w/$slug/workspace" params={{ slug }} />,
-          selected: pathname === `${base}/workspace`,
-        }}
-      >
-        <DropdownMenuLabel>{user?.email ?? ""}</DropdownMenuLabel>
-        {(workspaces ?? []).map((workspace) => (
-          <DropdownMenuItem
-            key={workspace.workspaceId}
-            onClick={() => navigate({ to: "/w/$slug", params: { slug: workspace.slug } })}
-          >
-            {workspace.name}
-          </DropdownMenuItem>
-        ))}
-        <DropdownMenuItem onClick={() => navigate({ to: "/onboarding" })}>
-          <Plus size={14} aria-hidden /> Create workspace
-        </DropdownMenuItem>
-      </RumikSidebarSwitcher>
+      <SidebarItem
+        label={workspaceName}
+        icon={<RumikMark size={18} />}
+        selected={pathname === `${base}/workspace`}
+        render={<Link to="/w/$slug/workspace" params={{ slug }} />}
+      />
     </div>
   );
 
@@ -519,6 +544,7 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
           areas: WEB_RAIL_AREAS,
           badges: { inbox: inbox.unreadCount },
           resolve: resolveArea,
+          workspaceSwitcher: switcher,
           newMenu: {
             open: newMenuOpen,
             onOpenChange: setNewMenuOpen,
@@ -541,7 +567,7 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
         panel={{
           model,
           resolve: resolvePanel,
-          header: switcher,
+          header: workspaceHeader,
           onUnpinPin: (pinId) => prefs.removePin(pinId),
           footer: (
             <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: 8 }}>

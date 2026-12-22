@@ -54,6 +54,7 @@ const styles = stylex.create({
     width: "36px",
   },
   selected: { backgroundColor: v5.hov, color: v5.ink },
+  workspaceDivider: { backgroundColor: v5.line2, flexShrink: 0, height: "1px", width: "20px" },
   // The selected area's mark: a thin bar on the rail's leading edge, the accent of the app.
   mark: {
     backgroundColor: v5Accent.acc,
@@ -130,6 +131,8 @@ export type RailProps = {
   onSearch?: () => void;
   /** The account control, last in the foot (an avatar menu). */
   account?: ReactNode;
+  /** The workspace switcher at the very top of the rail, above the area icons. */
+  workspaceSwitcher?: ReactNode;
 };
 
 function RailItem({
@@ -212,6 +215,7 @@ export function Rail({
   newMenu,
   onSearch,
   account,
+  workspaceSwitcher,
 }: RailProps) {
   const labelOf = (id: AreaId) =>
     areaLabels?.[id] ?? AREAS.find((candidate) => candidate.id === id)?.label ?? id;
@@ -232,6 +236,12 @@ export function Rail({
   );
   return (
     <nav aria-label={label} {...stylex.props(styles.rail)}>
+      {workspaceSwitcher === undefined ? null : (
+        <>
+          {workspaceSwitcher}
+          <span aria-hidden="true" {...stylex.props(styles.workspaceDivider)} />
+        </>
+      )}
       <div {...stylex.props(styles.group)}>
         {areasForApp(app)
           .filter((entry) => areas === undefined || areas.includes(entry.id))

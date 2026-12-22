@@ -672,7 +672,7 @@ function InviteForm({
       </div>
       <span {...stylex.props(ui.help)}>
         Each link is bound to one email, works once, and expires in 7 days. Rumik also emails it
-        when this server has email set up.
+        when this workspace has email set up.
       </span>
     </>
   );
@@ -802,7 +802,7 @@ function WorkForm({ draft, set, created, siteUrl, app, webUrl }: StepFormProps) 
             <>
               <span {...stylex.props(ui.help)}>
                 {webUrl === ""
-                  ? "Agent keys are managed on the server's web app, which has no address configured on this server profile."
+                  ? "Agent keys are managed on the workspace's web app, which has no address configured for this workspace."
                   : "Agent keys are managed on the web. Open this link in a browser and create one."}
               </span>
               {webUrl === "" ? null : (
@@ -920,7 +920,7 @@ function AgentsForm({ draft, set, created, siteUrl, app, webUrl }: StepFormProps
         <>
           <span {...stylex.props(ui.help)}>
             {webUrl === ""
-              ? "Agent keys are managed on the server's web app, which has no address configured on this server profile."
+              ? "Agent keys are managed on the workspace's web app, which has no address configured for this workspace."
               : "Agent keys are managed on the web. Open this link in a browser to create one, then paste it into one tool:"}
           </span>
           {webUrl === "" ? null : <CopyField url={agentsUrl} label="Copy Agents link" />}
@@ -1027,7 +1027,7 @@ function GithubForm({ draft, created, githubSetup, app, webUrl }: StepFormProps)
           {webUrl !== "" && <CopyField url={integrationsUrl} label="Copy Integrations link" />}
           <span {...stylex.props(ui.help)}>
             {webUrl === ""
-              ? "The server's web app address is not configured on this server profile, so the GitHub App settings cannot be opened from here."
+              ? "The workspace's web app address is not configured for this workspace, so the GitHub App settings cannot be opened from here."
               : unavailable
                 ? "Open this link in a browser to see the setup instructions."
                 : "Open this link in a browser to connect the GitHub App. The App only reads: Rumik never writes to your repositories."}

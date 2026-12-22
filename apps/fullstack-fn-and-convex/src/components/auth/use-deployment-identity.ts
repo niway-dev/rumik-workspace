@@ -42,27 +42,35 @@ export type CloudIdentity = {
   cloudOrigin: string;
   /** True while `rumik.json` is unavailable and the auth-provider probe is the source. */
   isFallback: boolean;
+  /**
+   * True while neither `rumik.json` nor the auth-provider probe has answered yet. Controls that
+   * depend on the answer (Google, Create an account, the invite-only notice, sign-up submission)
+   * wait for this to clear instead of rendering the unanswered defaults.
+   */
+  isLoading: boolean;
 };
 
 /**
  * The web sign-in/sign-up identity: `rumik.json` when it answers, otherwise the older
  * `auth:getAuthProviders` probe so a server predating the identity route still signs people in.
+ * Whichever source answers first wins until the other one reports; if both fail, the fallback is a
+ * password-only, open-signup deployment so the email form still works.
  */
 export function useCloudIdentity(): CloudIdentity {
   const origin = env.VITE_CONVEX_SITE_URL;
-  const { result } = useIdentityDocument(origin);
+  const { result, isPending: identityPending } = useIdentityDocument(origin);
   const providers = useAuthProviders();
-  const isFallback = result === undefined || !result.ok;
-  const identity: DeploymentIdentity =
-    result !== undefined && result.ok
-      ? result.identity
-      : {
-          name: "Rumik",
-          logoUrl: null,
-          mode: "cloud",
-          authMethods: providers.google ? ["password", "google"] : ["password"],
-          signup: providers.inviteOnly ? "invite-only" : "open",
-        };
+  const identityAnswer = result !== undefined && result.ok ? result.identity : null;
+  const isLoading =
+    identityAnswer === null && !providers.isAnswered && (identityPending || providers.isPending);
+  const isFallback = identityAnswer === null;
+  const identity: DeploymentIdentity = identityAnswer ?? {
+    name: "Rumik",
+    logoUrl: null,
+    mode: "cloud",
+    authMethods: providers.google ? ["password", "google"] : ["password"],
+    signup: providers.inviteOnly ? "invite-only" : "open",
+  };
   return {
     identity,
     deploymentOrigin: origin,
@@ -70,5 +78,6 @@ export function useCloudIdentity(): CloudIdentity {
     displayMode: resolveDisplayMode(identity, origin, origin ? [origin] : []),
     cloudOrigin: origin,
     isFallback,
+    isLoading,
   };
 }

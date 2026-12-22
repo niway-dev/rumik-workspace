@@ -117,7 +117,7 @@
     "summary": "Last sync: {exported} added, {updated} updated, {imported} edits sent to your draft, {restored} restored, {retired} removed.",
     "attentionTitle": "Needs your attention",
     "reason": {
-      "conflict": "Edited from an older version than the server's. It is in your draft; review it before publishing.",
+      "conflict": "Edited from an older version than the synced copy. It is in your draft; review it before publishing.",
       "draftReadOnly": "A private draft cannot be edited from a file yet. The file was left as it is.",
       "newDocument": "This file has no doc. Creating a doc from a file is not available yet.",
       "unknownBase": "This file belongs to a doc that is not in your mirror.",
@@ -847,5 +847,19 @@
     "privacyLocal": "The text you pick goes to {host}, on this computer, and does not leave it. Nothing is applied until you review it.",
     "liveHeading": "Answer so far (not applied)",
     "liveLabel": "Streamed answer"
+  },
+  "workspaceSwitcher": {
+    "caption": "Workspaces on this device",
+    "addWorkspace": "+ Add a workspace",
+    "workspaceSettings": "Workspace settings",
+    "signIn": "Sign in",
+    "currentWorkspace": "Current workspace",
+    "signOut": "Sign out of {name}",
+    "switchWorkspace": "{name}, switch workspace",
+    "unsyncedTitle": "Sign out anyway?",
+    "unsyncedBody": "{count} unsynced {count, plural, one {change stays} other {changes stay}} on this device and will sync after you sign back in.",
+    "signOutAnyway": "Sign out anyway",
+    "cancel": "Cancel",
+    "hostedByRumik": "Hosted by Rumik"
   }
 }

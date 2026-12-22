@@ -43,6 +43,8 @@ export interface ServersApi {
     profileId: string,
     workspaces: readonly { workspaceId: string; name: string; slug: string }[],
   ): void;
+  /** Re-reads one profile's keychain session status into `sessionStatus` (no network call). */
+  refreshSessionStatus(profileId: string): void;
   createCloudWorkspace(): void;
   goToRumik(): void;
   inviteCreateAccount(input: InviteAccountInput): Promise<void>;

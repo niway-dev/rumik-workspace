@@ -15,6 +15,7 @@ import { authErrorMessage } from "@/lib/auth/auth-errors";
 import { GoogleAuthButton } from "@/components/auth/google-auth-button";
 import { InviteOnlyNotice } from "@/components/auth/invite-only-notice";
 import { PublicThemeFrame } from "@/components/auth/public-theme-frame";
+import { useCloudIdentity } from "@/components/auth/use-deployment-identity";
 
 const styles = stylex.create({
   card: {
@@ -101,6 +102,7 @@ const styles = stylex.create({
 
 export default function SignUpForm({ redirect }: { redirect?: string }) {
   const router = useRouter();
+  const { isLoading: identityLoading } = useCloudIdentity();
   const [sentTo, setSentTo] = useState<string | null>(null);
   const headingId = useId();
 
@@ -111,6 +113,7 @@ export default function SignUpForm({ redirect }: { redirect?: string }) {
       name: "",
     },
     onSubmit: async ({ value }) => {
+      if (identityLoading) return;
       await authClient.signUp.email(
         {
           email: value.email,
@@ -163,6 +166,7 @@ export default function SignUpForm({ redirect }: { redirect?: string }) {
                 onSubmit={(e) => {
                   e.preventDefault();
                   e.stopPropagation();
+                  if (identityLoading) return;
                   form.handleSubmit();
                 }}
                 {...stylex.props(styles.form)}
@@ -170,7 +174,7 @@ export default function SignUpForm({ redirect }: { redirect?: string }) {
                 <form.Field name="name">
                   {(field) => (
                     <Field>
-                      <FieldLabel htmlFor={field.name} {...stylex.props(styles.label)}>
+                      <FieldLabel htmlFor={field.name} style={styles.label}>
                         Name
                       </FieldLabel>
                       <Input
@@ -191,7 +195,7 @@ export default function SignUpForm({ redirect }: { redirect?: string }) {
                 <form.Field name="email">
                   {(field) => (
                     <Field>
-                      <FieldLabel htmlFor={field.name} {...stylex.props(styles.label)}>
+                      <FieldLabel htmlFor={field.name} style={styles.label}>
                         Email
                       </FieldLabel>
                       <Input
@@ -213,7 +217,7 @@ export default function SignUpForm({ redirect }: { redirect?: string }) {
                 <form.Field name="password">
                   {(field) => (
                     <Field>
-                      <FieldLabel htmlFor={field.name} {...stylex.props(styles.label)}>
+                      <FieldLabel htmlFor={field.name} style={styles.label}>
                         Password
                       </FieldLabel>
                       <Input
@@ -237,7 +241,7 @@ export default function SignUpForm({ redirect }: { redirect?: string }) {
                     <button
                       type="submit"
                       {...stylex.props(styles.submit)}
-                      disabled={!state.canSubmit || state.isSubmitting}
+                      disabled={identityLoading || !state.canSubmit || state.isSubmitting}
                     >
                       {state.isSubmitting ? "Submitting..." : "Create account"}
                     </button>

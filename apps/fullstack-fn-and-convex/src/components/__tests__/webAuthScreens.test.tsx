@@ -128,6 +128,14 @@ function mockFetch(handler: (url: string) => Response | Promise<Response>) {
   return fetchMock;
 }
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((settle) => {
+    resolve = settle;
+  });
+  return { promise, resolve };
+}
+
 beforeEach(() => {
   navigate.mockReset();
   signInEmail.mockReset();
@@ -199,6 +207,23 @@ describe("SignInForm", () => {
     expect(navigate).toHaveBeenCalledWith({ to: "/auth/join" });
   });
 
+  it("hides answer-dependent controls while both identity sources load, then follows invite-only", async () => {
+    const providers = deferred<{ google: boolean; inviteOnly: boolean }>();
+    const identity = deferred<Response>();
+    providersQuery.mockReturnValue(providers.promise);
+    mockFetch(() => identity.promise);
+    wrap(<SignInForm />);
+
+    expect(await screen.findByRole("heading", { name: "Sign in to Rumik" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Continue with Google" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "New here? Create an account" })).toBeNull();
+    expect(screen.getByLabelText("Email")).toBeInTheDocument();
+
+    providers.resolve({ google: true, inviteOnly: true });
+    expect(await screen.findByRole("button", { name: "Continue with Google" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "New here? Create an account" })).toBeNull();
+  });
+
   it("starts Google sign-in with the callback route and redirect", async () => {
     const user = userEvent.setup();
     signInSocial.mockResolvedValue({ data: { url: "https://accounts.google.com/o/oauth2" } });
@@ -261,6 +286,49 @@ describe("SignUpForm", () => {
       callbackURL: "/auth/callback?redirect=%2Finvite%2Ftok",
       errorCallbackURL: "/auth/login?redirect=%2Finvite%2Ftok",
     });
+  });
+
+  it("waits for the identity answer before showing invite-only, Google or enabling sign-up", async () => {
+    const providers = deferred<{ google: boolean; inviteOnly: boolean }>();
+    const identity = deferred<Response>();
+    providersQuery.mockReturnValue(providers.promise);
+    mockFetch(() => identity.promise);
+    wrap(<SignUpForm />);
+
+    expect(await screen.findByRole("heading", { name: "Create your account" })).toBeInTheDocument();
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Continue with Google" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Create account" })).toBeDisabled();
+
+    providers.resolve({ google: true, inviteOnly: true });
+    expect(await screen.findByRole("status")).toHaveTextContent(/invite-only/i);
+    expect(screen.getByRole("button", { name: "Continue with Google" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Create account" })).not.toBeDisabled();
+  });
+
+  it("keeps email/password sign-up working when both identity sources fail", async () => {
+    const user = userEvent.setup();
+    providersQuery.mockRejectedValue(new Error("providers unavailable"));
+    mockFetch(() => Promise.reject(new Error("network unavailable")));
+    signUpEmail.mockResolvedValue({ data: { user: { id: "u1" } }, error: null });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <SignUpForm redirect="/invite/tok" />
+      </QueryClientProvider>,
+    );
+
+    await vi.waitFor(
+      () => expect(screen.getByRole("button", { name: "Create account" })).not.toBeDisabled(),
+      { timeout: 500 },
+    );
+    expect(screen.queryByRole("button", { name: "Continue with Google" })).toBeNull();
+    expect(screen.queryByRole("status")).toBeNull();
+
+    await user.type(screen.getByLabelText("Name"), "Ada Lovelace");
+    await user.type(screen.getByLabelText("Email"), "ada@example.com");
+    await user.type(screen.getByLabelText("Password"), "correct horse");
+    await user.click(screen.getByRole("button", { name: "Create account" }));
+    await waitFor(() => expect(signUpEmail).toHaveBeenCalled());
   });
 
   it("creates an account with the redirect and shows the verification email step", async () => {

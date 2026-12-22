@@ -8,6 +8,7 @@ import {
 } from "@rumik/domain/deployment";
 
 import { AuthScreenFrame, authStyles } from "./auth-screen-frame";
+import { GoogleButton } from "./google-button";
 import { WorkspaceMark } from "./workspace-mark";
 
 const styles = stylex.create({
@@ -36,6 +37,7 @@ export type WorkspaceInviteCardProps = {
   displayMode: DeploymentMode;
   /** Exact normalized host, punycode preserved. */
   host: string;
+  identityLoading?: boolean;
   preview: InvitePreview | null;
   /** Present when a session already exists on this deployment. */
   signedInEmail?: string | null;
@@ -113,6 +115,7 @@ export function WorkspaceInviteCard({
   deploymentOrigin,
   displayMode,
   host,
+  identityLoading = false,
   preview,
   signedInEmail,
   openedFromTarget,
@@ -136,7 +139,7 @@ export function WorkspaceInviteCard({
   const passwordId = useId();
   const hasGoogle = identity.authMethods.includes("google");
   const hasPassword = identity.authMethods.includes("password");
-  const showGoogle = hasGoogle && onGoogleSignIn !== undefined;
+  const showGoogle = !identityLoading && hasGoogle && onGoogleSignIn !== undefined;
   const cleanTarget =
     openedFromTarget === undefined || openedFromTarget === null
       ? ""
@@ -267,14 +270,7 @@ export function WorkspaceInviteCard({
         ) : (
           <>
             {showGoogle ? (
-              <button
-                type="button"
-                disabled={busy}
-                {...stylex.props(authStyles.outlineBtn, authStyles.buttonFull)}
-                onClick={() => onGoogleSignIn?.()}
-              >
-                Continue with Google
-              </button>
+              <GoogleButton disabled={busy} onClick={() => onGoogleSignIn?.()} />
             ) : null}
             {showGoogle && hasPassword ? (
               <div {...stylex.props(authStyles.separator)} role="separator">

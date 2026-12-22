@@ -481,7 +481,7 @@ export function OnboardingFlowView({
     }
     if (siteUrl === "") {
       onNotify(
-        "This server has no site address configured, so invitation links cannot be created. Invite people later from the server's web app.",
+        "This workspace has no site address configured, so invitation links cannot be created. Invite people later from the workspace's web app.",
       );
       return false;
     }

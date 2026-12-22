@@ -149,7 +149,7 @@ export function UsageScreen({ slug, quota, usage }: UsageViewProps) {
         <div {...stylex.props(styles.stack)}>
           <Muted>
             Reading, syncing and exporting never pause, whatever the usage tier. You can also move
-            to your own deployment (BYOC) and take every doc and issue with you.
+            to your own self-hosted deployment and take every doc and issue with you.
           </Muted>
           <Link to="/w/$slug/docs" params={{ slug }} search={{ doc: undefined, tab: "editor" }}>
             Open the docs bank to export Markdown

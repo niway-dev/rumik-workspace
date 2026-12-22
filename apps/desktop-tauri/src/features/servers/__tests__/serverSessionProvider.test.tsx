@@ -162,6 +162,10 @@ function Probe({ runtime }: { runtime: ServerRuntime }) {
       <p data-testid="google-handoff">{servers?.googleHandoff?.profileId ?? "none"}</p>
       <p data-testid="invite">{servers?.pendingInvite?.profileId ?? "none"}</p>
       <p data-testid="session">{runtime.auth.sessionStore.hasSession() ? "yes" : "no"}</p>
+      <p data-testid="session-status">{JSON.stringify(servers?.sessionStatus ?? {})}</p>
+      <button type="button" onClick={() => servers?.refreshSessionStatus("company1")}>
+        refresh company session
+      </button>
       <p data-testid="unsynced">{JSON.stringify(servers?.unsyncedCounts ?? {})}</p>
       <p data-testid="profiles">
         {servers?.profiles
@@ -365,6 +369,61 @@ beforeEach(() => {
 });
 
 describe("pre-session launch and chooser", () => {
+  it("refreshes a profile's session status after its keychain slot changes", async () => {
+    const persistence = createMemoryAuthSessionPersistence();
+    setup({ profiles: [personal, company], persistence });
+    await screen.findByTestId("active");
+    await userEvent.click(screen.getByRole("button", { name: "refresh company session" }));
+    await waitFor(() =>
+      expect(JSON.parse(screen.getByTestId("session-status").textContent ?? "{}")).toMatchObject({
+        company1: false,
+      }),
+    );
+    await seedSession(persistence, "company1", "tok-company");
+    await userEvent.click(screen.getByRole("button", { name: "refresh company session" }));
+    await waitFor(() =>
+      expect(JSON.parse(screen.getByTestId("session-status").textContent ?? "{}")).toMatchObject({
+        company1: true,
+      }),
+    );
+    await persistence.clear("company1");
+    await userEvent.click(screen.getByRole("button", { name: "refresh company session" }));
+    await waitFor(() =>
+      expect(JSON.parse(screen.getByTestId("session-status").textContent ?? "{}")).toMatchObject({
+        company1: false,
+      }),
+    );
+  });
+
+  it("refreshes the departing and selected deployments when the chooser switches away", async () => {
+    const persistence = createMemoryAuthSessionPersistence();
+    const { manager, registry } = setup({ profiles: [personal, company], persistence });
+    await screen.findByTestId("active");
+    const user = userEvent.setup();
+
+    await seedSession(persistence, "company1", "tok-company");
+    await user.click(screen.getByRole("button", { name: /^Company 1/ }));
+    await waitFor(() =>
+      expect(JSON.parse(screen.getByTestId("session-status").textContent ?? "{}")).toMatchObject({
+        company1: true,
+      }),
+    );
+    expect(registry.getSnapshot().activeServerId).toBe("company1");
+
+    await user.click(screen.getByRole("button", { name: "open chooser" }));
+    await screen.findByRole("heading", { name: "Choose a workspace" });
+    await manager.peek("company1")?.auth.sessionStore.clear();
+    await seedSession(persistence, "personal", "tok-personal");
+    await user.click(screen.getByRole("button", { name: /^Personal/ }));
+
+    await waitFor(() =>
+      expect(JSON.parse(screen.getByTestId("session-status").textContent ?? "{}")).toMatchObject({
+        company1: false,
+        personal: true,
+      }),
+    );
+  });
+
   it("opens sign-in directly for a single stored Cloud workspace", async () => {
     const { registry, persistence } = setup({ profiles: [cloud] });
     expect(await screen.findByTestId("active")).toHaveTextContent("default");
@@ -863,6 +922,9 @@ describe("Invite from a rumik://join deep link", () => {
     await user.click(screen.getByRole("button", { name: "Create account and join" }));
     await waitFor(() => expect(screen.getByTestId("screen")).toHaveTextContent("signin"));
     expect(screen.getByTestId("invite")).toHaveTextContent("acme");
+    expect(JSON.parse(screen.getByTestId("session-status").textContent ?? "{}")).toMatchObject({
+      acme: true,
+    });
     expect(store.entries.get("acme")).toContain("new-session");
   });
 
@@ -926,6 +988,46 @@ describe("Invite from a rumik://join deep link", () => {
     expect(await screen.findByTestId("screen")).toHaveTextContent("signin");
     expect(registry.getSnapshot().activeServerId).toBe("default");
     expect(registry.get("happy-otter")).not.toBeNull();
+  });
+
+  it("keeps the original Back target when a second invite link arrives on the Invite screen", async () => {
+    const persistence = createMemoryAuthSessionPersistence();
+    await seedSession(persistence, "default", "tok-cloud");
+    const storage = memoryStorage();
+    storage.setItem(
+      "rumik.servers.v1",
+      JSON.stringify({ profiles: [cloud], activeServerId: "default" }),
+    );
+    const { links, signUpEmail, registry } = setup({
+      profiles: [cloud],
+      storage,
+      persistence,
+      identities: {
+        [CLOUD_ORIGIN]: identity("Rumik Cloud", { mode: "cloud", signup: "invite-only" }),
+        "https://happy-otter-123.convex.site": identity("Happy Otter"),
+        "https://acme-eng.convex.site": identity("Company 1"),
+      },
+    });
+    signUpEmail.mockResolvedValueOnce({
+      data: null,
+      error: { code: "USER_ALREADY_EXISTS" },
+    });
+    await screen.findByTestId("active");
+    await links.emit(`rumik://join#happy-otter-123/${TOKEN}`);
+    await screen.findByRole("heading", { name: "Join Rumik Core on Rumik" });
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("Name"), "Ada Lovelace");
+    await user.type(screen.getByLabelText("Email"), "ada@example.com");
+    await user.type(screen.getByLabelText("Password"), "correct horse");
+    await user.click(screen.getByRole("button", { name: "Create account and join" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("already exists");
+    expect(registry.getSnapshot().activeServerId).toBe("happy-otter");
+
+    await links.emit(`rumik://join#acme-eng/${TOKEN}`);
+    expect(await screen.findByText("Self-hosted by Company 1")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    expect(await screen.findByTestId("screen")).toHaveTextContent("signin");
+    expect(registry.getSnapshot().activeServerId).toBe("default");
   });
 
   it("clears a staged invite after a failed sign-up and after leaving the invite screen", async () => {

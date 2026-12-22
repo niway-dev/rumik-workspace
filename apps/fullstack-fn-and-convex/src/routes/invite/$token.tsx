@@ -87,7 +87,7 @@ export function InvitePage() {
   const queryClient = useQueryClient();
   const { session, isPending } = useSession();
   const signOut = useSignOut(undefined, { stay: true });
-  const { identity, deploymentOrigin, host, displayMode } = useCloudIdentity();
+  const { identity, deploymentOrigin, host, displayMode, isLoading } = useCloudIdentity();
   // One HTTP call, not the live socket: the router client runs with `expectAuth`, which keeps the
   // socket paused until a user signs in, and this page is for people who have not.
   const previewQuery = useQuery({
@@ -221,6 +221,7 @@ export function InvitePage() {
         deploymentOrigin={deploymentOrigin}
         displayMode={displayMode}
         host={host}
+        identityLoading={isLoading}
         preview={preview}
         signedInEmail={session?.user.email ?? null}
         notice={

@@ -9,8 +9,13 @@ import type { LocalRow } from "@rumik/domain/repositories";
 import { MemoryLocalStore } from "@rumik/infra-sync";
 import { I18nRoot } from "@/app/i18n-root";
 import { SettingsProvider } from "@/app/settings-context";
-import { AccountActionsContext, AccountIdentityContext } from "@/features/account/account-actions";
+import {
+  AccountActionsContext,
+  AccountIdentityContext,
+  WorkspaceActionsContext,
+} from "@/features/account/account-actions";
 import { DesktopSyncProvider } from "@/features/sync/desktop-sync-provider";
+import { ServersContext, type ServersApi } from "@/features/servers/servers-context";
 import { DesktopTabsProvider, useDesktopTabs } from "@/features/tabs/desktop-tabs-provider";
 import type { DesktopLocation } from "@/features/tabs/desktop-location";
 import { createTabsState } from "@/features/tabs/tabs-reducer";
@@ -42,6 +47,60 @@ export const PROFILE = {
   userId: "u1",
   workspaceId: WORKSPACE_ID,
 };
+
+/** The default ServersContext for shell tests: one Cloud profile with the current workspace. */
+export function testServersApi(overrides: Partial<ServersApi> = {}): ServersApi {
+  return {
+    profiles: [
+      {
+        id: "default",
+        label: "Rumik Cloud",
+        kind: "trial",
+        mode: "cloud",
+        convexUrl: PROFILE.deploymentUrl,
+        convexSiteUrl: import.meta.env.VITE_CONVEX_SITE_URL ?? "https://x.convex.site",
+        lastEmail: "ada@acme.test",
+        logoUrl: null,
+        authMethods: ["password", "google"],
+        signup: "open",
+        identityFetchedAt: 1,
+        cachedWorkspaces: [{ workspaceId: WORKSPACE_ID, name: "Acme", slug: "acme" }],
+      },
+    ],
+    activeServerId: "default",
+    trustedCloudOrigin: import.meta.env.VITE_CONVEX_SITE_URL ?? "https://x.convex.site",
+    preSession: { screen: "signin", hasWorkspace: true },
+    sessionStatus: { default: true },
+    unsyncedCounts: {},
+    openChooser: vi.fn(),
+    openJoin: vi.fn(),
+    backToPrevious: vi.fn(),
+    findJoin: vi.fn(async () => {}),
+    continueJoin: vi.fn(),
+    selectProfile: vi.fn(),
+    copyWorkspaceAddress: vi.fn(async () => {}),
+    removeProfile: vi.fn(async () => {}),
+    recordWorkspaces: vi.fn(),
+    refreshSessionStatus: vi.fn(),
+    createCloudWorkspace: vi.fn(),
+    goToRumik: vi.fn(),
+    inviteCreateAccount: vi.fn(async () => {}),
+    inviteGoogleSignIn: vi.fn(async () => {}),
+    inviteSignIn: vi.fn(),
+    inviteAccept: vi.fn(async () => {}),
+    inviteSignOutAndSwitch: vi.fn(async () => {}),
+    startGoogleSignIn: vi.fn(async () => ""),
+    completeSignInFromLink: vi.fn(async () => {}),
+    signInSignal: 0,
+    googleHandoff: null,
+    googleFailure: null,
+    clearGoogleFailure: vi.fn(),
+    pendingInvite: null,
+    clearPendingInvite: vi.fn(),
+    reportError: vi.fn(),
+    ...overrides,
+  };
+}
 
 /** Two teams the member is in. `statuses` and `issues` live in the team scopes, the rest in `ws`. */
 export const ROWS: LocalRow[] = [
@@ -291,6 +350,12 @@ export async function renderShell(
      * most screens under test live in a team, so the default is that team's issues (`t1`).
      */
     landing?: "home" | { teamId: string } | { location: DesktopLocation };
+    /** The ServersContext values; defaults to one Cloud profile with the current workspace. */
+    servers?: Partial<ServersApi>;
+    /** The workspace switch action the shell calls for a same-deployment switch. */
+    switchWorkspace?: (workspaceId: string) => void;
+    /** The gate's close action the account menu and switcher call to sign out. */
+    closeProfile?: () => Promise<void>;
   } = {},
 ) {
   if (options.landing !== "home" && localStorage.getItem(tabsStorageKey(PROFILE)) === null) {
@@ -338,7 +403,9 @@ export async function renderShell(
       results.set(getFunctionName(api.comments.listComments), comments);
       listeners.forEach((listener) => listener());
     });
-  const closeProfile = async () => {};
+  const closeProfile = options.closeProfile ?? vi.fn(async () => {});
+  const servers = testServersApi(options.servers);
+  const switchWorkspace = options.switchWorkspace ?? vi.fn();
   const tree = (
     <ConvexProvider client={convexClient}>
       <DesktopSyncProvider
@@ -350,14 +417,20 @@ export async function renderShell(
         onSessionExpired={() => {}}
         onSignOut={() => {}}
       >
-        <AccountActionsContext.Provider value={closeProfile}>
-          <AccountIdentityContext.Provider value={{ email: "ada@acme.test", name: "Ada Lovelace" }}>
-            <DesktopTabsProvider>
-              <DesktopShell />
-              <CaptureTabs onTabs={(api) => (tabsApi = api)} />
-            </DesktopTabsProvider>
-          </AccountIdentityContext.Provider>
-        </AccountActionsContext.Provider>
+        <ServersContext.Provider value={servers}>
+          <WorkspaceActionsContext.Provider value={{ switchWorkspace }}>
+            <AccountActionsContext.Provider value={closeProfile}>
+              <AccountIdentityContext.Provider
+                value={{ email: "ada@acme.test", name: "Ada Lovelace" }}
+              >
+                <DesktopTabsProvider>
+                  <DesktopShell />
+                  <CaptureTabs onTabs={(api) => (tabsApi = api)} />
+                </DesktopTabsProvider>
+              </AccountIdentityContext.Provider>
+            </AccountActionsContext.Provider>
+          </WorkspaceActionsContext.Provider>
+        </ServersContext.Provider>
       </DesktopSyncProvider>
     </ConvexProvider>
   );

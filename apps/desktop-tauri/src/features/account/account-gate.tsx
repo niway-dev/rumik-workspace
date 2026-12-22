@@ -30,6 +30,7 @@ import {
   clearLastProfile,
   clearLastWorkspace,
   readLastProfile,
+  readLastWorkspace,
   writeLastProfile,
   writeLastWorkspace,
   type CachedProfile,
@@ -37,6 +38,7 @@ import {
 import {
   AccountActionsContext,
   AccountIdentityContext,
+  WorkspaceActionsContext,
   signOutServerSession,
 } from "./account-actions";
 import { sessionEmail, sessionName } from "./account-identity";
@@ -136,6 +138,8 @@ export function AccountGate({
 }) {
   const web = webUrl.replace(/\/+$/, "");
   const servers = useServers();
+  const refreshSessionStatusRef = useRef(servers?.refreshSessionStatus);
+  refreshSessionStatusRef.current = servers?.refreshSessionStatus;
   const trustedCloudOrigin = servers?.trustedCloudOrigin ?? import.meta.env.VITE_CONVEX_SITE_URL;
   const resolvedProfile: ServerProfile =
     serverProfile ??
@@ -206,6 +210,20 @@ export function AccountGate({
   const [onboardingProgress, setOnboardingProgress] =
     useState<OnboardingProgress>(initialOnboardingProgress);
 
+  // Opens one workspace on this deployment: remembers it for the next launch and switches the
+  // replica/tabs provider to it. The active deployment's session stays untouched.
+  const openWorkspaceFor = useCallback(
+    (userId: string, workspaceId: string) => {
+      const next = { userId, workspaceId };
+      writeLastWorkspace(workspaceId, serverProfileId);
+      writeLastProfile(next, serverProfileId);
+      setFlow({ kind: "auto" });
+      setOnboardingProgress(initialOnboardingProgress());
+      setProfile(next);
+    },
+    [serverProfileId],
+  );
+
   // A browser sign-in stored a session: leave the sign-in screen the same way the form does.
   const lastSignal = useRef(externalSignInSignal);
   useEffect(() => {
@@ -226,7 +244,14 @@ export function AccountGate({
     return () => clearTimeout(id);
   }, []);
 
-  const cached = readLastProfile(serverProfileId);
+  const readCachedProfile = readLastProfile(serverProfileId);
+  const rememberedWorkspace = readLastWorkspace(serverProfileId);
+  const cached =
+    readCachedProfile !== null &&
+    rememberedWorkspace !== null &&
+    rememberedWorkspace !== readCachedProfile.workspaceId
+      ? { userId: readCachedProfile.userId, workspaceId: rememberedWorkspace }
+      : readCachedProfile;
   const launchedOffline = useRef(false);
   useEffect(() => {
     if (!offlineLaunch || launchedOffline.current || profile !== null || cached === null) return;
@@ -260,6 +285,15 @@ export function AccountGate({
   }, [servers, serverProfileId, workspaces]);
 
   const activeUserId = currentUser?._id;
+  // A different account on the same deployment must not reuse the previous account's cached
+  // profile for offline launches; the next workspace open writes the new account's profile.
+  useEffect(() => {
+    if (activeUserId === undefined) return;
+    const cachedProfile = readLastProfile(serverProfileId);
+    if (cachedProfile !== null && cachedProfile.userId !== activeUserId) {
+      clearLastProfile(serverProfileId);
+    }
+  }, [activeUserId, serverProfileId]);
   const zeroWorkspaces = workspaces !== undefined && workspaces !== null && workspaces.length === 0;
   const startOnboarding = (hadWorkspaces: boolean) => {
     setOnboardingProgress(initialOnboardingProgress(activeUserId));
@@ -371,6 +405,7 @@ export function AccountGate({
       signOut: () => authClient.signOut(),
       clearSession: hasClearSession ? effectiveClearSession : undefined,
     });
+    refreshSessionStatusRef.current?.(serverProfileId);
     if (result.clearSessionError !== null) {
       setClearSessionError(
         `Signed out of this window, but failed to clear your saved session from the OS keychain (${formatErrorMessage(result.clearSessionError)}). Your previous session may still exist on this device and return on the next launch.`,
@@ -378,7 +413,7 @@ export function AccountGate({
     } else {
       setClearSessionError(null);
     }
-  }, [authClient, effectiveClearSession, hasClearSession]);
+  }, [authClient, effectiveClearSession, hasClearSession, serverProfileId]);
   const closeProfile = useCallback(async (): Promise<void> => {
     clearLastProfile(serverProfileId);
     clearLastWorkspace(serverProfileId);
@@ -446,6 +481,9 @@ export function AccountGate({
       email: sessionEmail(session.data) ?? "",
       name: sessionName(session.data),
     };
+    const workspaceActions = {
+      switchWorkspace: (workspaceId: string) => openWorkspaceFor(profile.userId, workspaceId),
+    };
     const syncContent = (
       <DesktopSyncProvider
         key={`${serverProfileId}|${profile.userId}|${profile.workspaceId}`}
@@ -456,11 +494,13 @@ export function AccountGate({
         onSessionExpired={onSessionExpired}
         onSignOut={() => void closeProfile()}
       >
-        <AccountActionsContext.Provider value={closeProfile}>
-          <AccountIdentityContext.Provider value={identity}>
-            {children}
-          </AccountIdentityContext.Provider>
-        </AccountActionsContext.Provider>
+        <WorkspaceActionsContext.Provider value={workspaceActions}>
+          <AccountActionsContext.Provider value={closeProfile}>
+            <AccountIdentityContext.Provider value={identity}>
+              {children}
+            </AccountIdentityContext.Provider>
+          </AccountActionsContext.Provider>
+        </WorkspaceActionsContext.Provider>
       </DesktopSyncProvider>
     );
     return withKeychainBanner(syncContent);
@@ -489,6 +529,7 @@ export function AccountGate({
         onSignedIn={() => {
           setClearSessionError(null);
           setExpired(false);
+          refreshSessionStatusRef.current?.(serverProfileId);
         }}
       />
     );
@@ -535,14 +576,7 @@ export function AccountGate({
       <BootSplash status={status} />
     );
   }
-  const openWorkspace = (workspaceId: string) => {
-    const next = { userId: currentUser._id, workspaceId };
-    writeLastWorkspace(workspaceId, serverProfileId);
-    writeLastProfile(next, serverProfileId);
-    setFlow({ kind: "auto" });
-    setOnboardingProgress(initialOnboardingProgress());
-    setProfile(next);
-  };
+  const openWorkspace = (workspaceId: string) => openWorkspaceFor(currentUser._id, workspaceId);
   // A different account on the same gate never renders or queries the previous account's flow.
   const renderFlow = ownerChanged ? ({ kind: "auto" } as const) : flow;
   const renderProgress = ownerChanged

@@ -6,7 +6,7 @@ import { env } from "@/env/server";
 import { loadWorkspaceUsage, type UsageConfig, type UsageResult } from "./usage-load";
 import { meteringConfigured } from "./usage-model";
 
-/** The metering API settings, or `null` on a deployment that does not run one (BYOC, self-hosted). */
+/** The metering API settings, or `null` on a deployment that does not run one (self-hosted). */
 function usageConfig(): UsageConfig | null {
   if (!meteringConfigured(env)) return null;
   return { baseUrl: env.METERING_API_URL!.trim(), token: env.METERING_USAGE_READ_TOKEN!.trim() };

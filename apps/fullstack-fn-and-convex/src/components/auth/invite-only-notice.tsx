@@ -28,8 +28,8 @@ const styles = stylex.create({
  * allowlist entry; the optional "Request access" link comes from `VITE_WAITLIST_URL`.
  */
 export function InviteOnlyNotice() {
-  const { identity } = useCloudIdentity();
-  if (identity.signup !== "invite-only") return null;
+  const { identity, isLoading } = useCloudIdentity();
+  if (isLoading || identity.signup !== "invite-only") return null;
   const waitlistUrl = safeWaitlistUrl(env.VITE_WAITLIST_URL);
   return (
     <p role="status" {...stylex.props(controlStyles.notice)}>

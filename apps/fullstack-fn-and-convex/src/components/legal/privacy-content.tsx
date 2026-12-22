@@ -28,9 +28,9 @@ export function PrivacyPolicyContent() {
           >
             github.com/niway-dev/rumik-workspace
           </a>
-          . If you self-host Rumik or deploy it into your own Convex account (BYOC), your
-          organization controls that deployment and its data directly, and this policy does not
-          govern your self-hosted instance.
+          . If you self-host Rumik or deploy it into your own Convex account, your organization
+          controls that deployment and its data directly, and this policy does not govern your
+          self-hosted instance.
         </p>
       </section>
 

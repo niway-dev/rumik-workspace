@@ -448,7 +448,7 @@ describe("the Notes area (AC9)", () => {
 describe("the desktop rail account control (AC2)", () => {
   it("mounts the avatar AccountMenu in the rail foot and keeps the panel footer free of a duplicate", async () => {
     const user = userEvent.setup();
-    await open();
+    const shell = await open();
 
     const rail = screen.getByRole("navigation", { name: "Areas" });
     const account = within(rail).getByRole("button", { name: "Account" });
@@ -458,12 +458,20 @@ describe("the desktop rail account control (AC2)", () => {
     expect(within(panel).queryByRole("button", { name: "Account" })).toBeNull();
     expect(await within(panel).findByRole("status")).toHaveTextContent("Synced");
 
-    await user.click(screen.getByRole("button", { name: "Workspace menu" }));
-    expect(await screen.findByRole("menu")).toBeInTheDocument();
-    expect(screen.queryByRole("menuitem", { name: "Sign out" })).toBeNull();
-    expect(screen.queryByRole("menuitem", { name: "Preferences" })).toBeNull();
+    expect(within(panel).getByRole("button", { name: "Acme" })).toBeInTheDocument();
+    await user.click(within(panel).getByRole("button", { name: "Acme" }));
+    await waitFor(() => expect(activeLocation(shell)).toMatchObject({ kind: "workspace" }));
+
+    const trigger = within(rail).getByTestId("workspace-switcher-trigger");
+    expect(trigger).toHaveAccessibleName("Acme, switch workspace");
+    await user.click(trigger);
+    expect(await screen.findByText("Workspaces on this device")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "+ Add a workspace" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Workspace settings" })).toBeInTheDocument();
     await user.keyboard("{Escape}");
-    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    await waitFor(() =>
+      expect(screen.queryByText("Workspaces on this device")).not.toBeInTheDocument(),
+    );
 
     await user.click(account);
     expect(await screen.findByRole("menuitem", { name: "Sign out" })).toBeInTheDocument();

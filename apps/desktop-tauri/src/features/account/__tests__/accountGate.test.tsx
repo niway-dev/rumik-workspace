@@ -1,5 +1,6 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
+import type { ReactNode } from "react";
 import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useSyncStatus } from "@rumik/sync-react";
@@ -9,13 +10,13 @@ import { AccountMenu } from "../account-menu";
 import { ServersContext, type ServersApi } from "@/features/servers/servers-context";
 import type { ServerProfile } from "@/lib/server-profile";
 import { ACCOUNT_LOAD_TIMEOUT_MS, AccountGate, type GateSessionStore } from "../account-gate";
-import { SIGN_OUT_REQUEST_TIMEOUT_MS } from "../account-actions";
+import { SIGN_OUT_REQUEST_TIMEOUT_MS, useWorkspaceActions } from "../account-actions";
 import {
   createAuthSessionStore,
   createMemoryAuthSessionPersistence,
   type AuthSessionPersistence,
 } from "@/lib/auth-session-store";
-import { openTabsProfile, saveTabs, tabsStorageKey } from "@/features/tabs/tabs-storage";
+import { openTabsProfile, loadTabs, saveTabs, tabsStorageKey } from "@/features/tabs/tabs-storage";
 import { createTabsState } from "@/features/tabs/tabs-reducer";
 const googleProbe = vi.hoisted(() => ({
   query: vi.fn(async () => ({ google: true })),
@@ -108,6 +109,8 @@ function setup(options: {
   serverProfile?: ServerProfile;
   deploymentUrl?: string;
   webUrl?: string;
+  servers?: ServersApi;
+  children?: ReactNode;
 }) {
   const auth = createFakeAuth(options.session ?? SIGNED_IN, {
     signOutClearsSession: options.signOutClearsSession,
@@ -115,25 +118,32 @@ function setup(options: {
   const convex = options.convex ?? createFakeConvex();
   const store = fakeOpenStore();
   const openStore = options.openStore ?? store.openStore;
+  const gate = (
+    <AccountGate
+      authClient={auth.client}
+      convexClient={convex.client}
+      sessionStore={options.sessionStore}
+      onClearSession={options.onClearSession}
+      openStore={openStore}
+      webUrl={options.webUrl ?? "https://web.example"}
+      onGoogleSignIn={options.onGoogleSignIn}
+      externalSignInSignal={options.externalSignInSignal}
+      onRetry={options.onRetry}
+      serverProfile={options.serverProfile}
+      deploymentUrl={options.deploymentUrl}
+      workspaceName={options.serverName}
+      workspaceHost={options.serverHost}
+    >
+      {options.children ?? <WorkspaceArea />}
+    </AccountGate>
+  );
   const view = render(
     <Providers convex={convex} authenticated={options.authenticated}>
-      <AccountGate
-        authClient={auth.client}
-        convexClient={convex.client}
-        sessionStore={options.sessionStore}
-        onClearSession={options.onClearSession}
-        openStore={openStore}
-        webUrl={options.webUrl ?? "https://web.example"}
-        onGoogleSignIn={options.onGoogleSignIn}
-        externalSignInSignal={options.externalSignInSignal}
-        onRetry={options.onRetry}
-        serverProfile={options.serverProfile}
-        deploymentUrl={options.deploymentUrl}
-        workspaceName={options.serverName}
-        workspaceHost={options.serverHost}
-      >
-        <WorkspaceArea />
-      </AccountGate>
+      {options.servers ? (
+        <ServersContext.Provider value={options.servers}>{gate}</ServersContext.Provider>
+      ) : (
+        gate
+      )}
     </Providers>,
   );
   return { auth, convex, store, openStore, ...view };
@@ -267,6 +277,18 @@ describe("account gate routes each state", () => {
     expect(screen.getByText(/Set up your workspace/)).toBeInTheDocument();
   });
 
+  it("drops a cached profile from another account when a new account signs in", async () => {
+    localStorage.setItem(
+      "rumik.lastProfile",
+      JSON.stringify({ userId: "previous-account", workspaceId: "previous-workspace" }),
+    );
+    setup({
+      convex: createFakeConvex({ workspaces: [], currentUser: { _id: USER_DOC_ID } }),
+    });
+    expect(await screen.findByRole("heading", { name: "Welcome to Rumik" })).toBeInTheDocument();
+    await waitFor(() => expect(localStorage.getItem("rumik.lastProfile")).toBeNull());
+  });
+
   it("shows who is signed in, with Sign out, on onboarding with no workspace", async () => {
     const { auth } = setup({
       convex: createFakeConvex({ workspaces: [], currentUser: { _id: USER_DOC_ID } }),
@@ -288,6 +310,29 @@ describe("account gate routes each state", () => {
       ...PROFILE,
     });
     expect(JSON.parse(localStorage.getItem("rumik.lastProfile") ?? "null")).toEqual(PROFILE);
+  });
+
+  it("refreshes the active profile's session status after sign-in and sign-out", async () => {
+    const refreshSessionStatus = vi.fn();
+    const servers = {
+      preSession: { screen: "signin", hasWorkspace: false },
+      recordWorkspaces: vi.fn(),
+      clearGoogleFailure: vi.fn(),
+      refreshSessionStatus,
+    } as unknown as ServersApi;
+    const user = userEvent.setup();
+    const { auth } = setup({ session: SIGNED_OUT, servers });
+
+    await user.type(screen.getByLabelText("Email"), "a@x.io");
+    await user.type(screen.getByLabelText("Password"), "hunter2");
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    await screen.findByText("workspace area");
+    expect(refreshSessionStatus).toHaveBeenCalledWith("default");
+
+    refreshSessionStatus.mockClear();
+    await user.click(await menuItem(user, "Sign out"));
+    await waitFor(() => expect(auth.client.signOut).toHaveBeenCalled());
+    expect(refreshSessionStatus).toHaveBeenCalledWith("default");
   });
 
   describe("a launch that cannot open the account", () => {
@@ -430,6 +475,25 @@ describe("account gate routes each state", () => {
     expect(openStore).toHaveBeenCalledWith({
       deploymentUrl: "https://placeholder.convex.cloud",
       ...PROFILE,
+    });
+  });
+
+  it("opens the workspace the switcher remembered when offline, for the same account", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    localStorage.setItem("rumik.lastProfile", JSON.stringify(PROFILE));
+    localStorage.setItem("rumik.lastWorkspace", "remembered-workspace");
+    const convex = createFakeConvex();
+    convex.state.online = false;
+    const { openStore } = setup({ session: PENDING, convex });
+
+    act(() => {
+      vi.advanceTimersByTime(3100);
+    });
+    expect(await screen.findByText("workspace area")).toBeInTheDocument();
+    expect(openStore).toHaveBeenCalledWith({
+      deploymentUrl: "https://placeholder.convex.cloud",
+      userId: PROFILE.userId,
+      workspaceId: "remembered-workspace",
     });
   });
 
@@ -672,6 +736,61 @@ describe("account gate forgets the profile on sign-out", () => {
     // The next session of the profile persists again.
     openTabsProfile(profile);
     expect(saveTabs(profile, tabs)).toBe(true);
+  });
+
+  it("keeps the session, replica and tabs while switching workspace inside the deployment", async () => {
+    const user = userEvent.setup();
+    const convex = createFakeConvex({
+      workspaces: [WORKSPACE_A, WORKSPACE_B],
+      currentUser: { _id: USER_DOC_ID },
+    });
+    localStorage.setItem("rumik.lastWorkspace", WORKSPACE_A.workspaceId);
+    const deploymentUrl = import.meta.env.VITE_CONVEX_URL as string;
+    const profileA = { deploymentUrl, ...PROFILE };
+    const profileB = { ...profileA, workspaceId: WORKSPACE_B.workspaceId };
+    const tabsA = createTabsState(
+      { kind: "team-issues", teamId: "t1", layout: "list", peekIssueId: null },
+      "a",
+    );
+    const tabsB = createTabsState({ kind: "docs", docId: "d1", tab: "editor" }, "b");
+    openTabsProfile(profileA);
+    saveTabs(profileA, tabsA);
+    openTabsProfile(profileB);
+    saveTabs(profileB, tabsB);
+    function SwitchProbe() {
+      const actions = useWorkspaceActions();
+      return (
+        <button type="button" onClick={() => actions?.switchWorkspace(WORKSPACE_B.workspaceId)}>
+          switch to beta
+        </button>
+      );
+    }
+    const { store, openStore, auth } = setup({ convex, deploymentUrl, children: <SwitchProbe /> });
+    await screen.findByRole("button", { name: "switch to beta" });
+    const replicaA = store.stores[0]!;
+    await replicaA.enqueue({
+      operationId: "op-1",
+      fn: "issues:update",
+      args: {},
+      scopeKey: "team:t1",
+      createdAt: 1,
+      attempts: 0,
+    });
+    const clear = vi.spyOn(replicaA, "clear");
+
+    await user.click(screen.getByRole("button", { name: "switch to beta" }));
+
+    await waitFor(() => expect(openStore).toHaveBeenCalledTimes(2));
+    expect(openStore).toHaveBeenLastCalledWith(
+      expect.objectContaining({ workspaceId: WORKSPACE_B.workspaceId, userId: USER_DOC_ID }),
+    );
+    expect(localStorage.getItem("rumik.lastWorkspace")).toBe(WORKSPACE_B.workspaceId);
+    expect(loadTabs(profileB).activeTabId).toBe("b");
+    expect(localStorage.getItem(tabsStorageKey(profileA))).not.toBeNull();
+    expect(clear).not.toHaveBeenCalled();
+    await waitFor(() => expect(replicaA.close).toHaveBeenCalled());
+    expect(await replicaA.listOutbox()).toHaveLength(1);
+    expect(auth.client.signOut).not.toHaveBeenCalled();
   });
 
   it("keeps the persisted tabs on a plain sign out, like the replica", async () => {

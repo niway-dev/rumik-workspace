@@ -31,9 +31,9 @@ responsibility, and this guide shows how to make that cheap.
 
 - **Available now:** forking, deploying to your own Convex and Cloudflare account, customizing the
   safe zones below, and pulling upstream with `bun run verify` as the gate.
-- **Not available yet:** the `rumik` CLI and the MCP server (Layer 8b), and the BYOC CLI
-  (`@rumik/server`, Phase 2). A fork cannot yet be upgraded with a one-line command; you merge
-  upstream as described below.
+- **Not available yet:** the `rumik` CLI and the MCP server (Layer 8b), and the self-hosted
+  workspace setup command (`@rumik/server`, Phase 2). A fork cannot yet be upgraded with a
+  one-line command; you merge upstream as described below.
 
 ## What you deploy
 
