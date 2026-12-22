@@ -158,6 +158,18 @@ describe("WorkspaceJoinCard", () => {
     expect(container.querySelector("img")).toBeNull();
   });
 
+  it("renders a continue link instead of the button when continueHref is given", () => {
+    const { props } = renderCard({
+      result: found,
+      continueHref: "https://app.acme.example/invite/tok",
+      continueLabel: "Continue to Acme in browser",
+    });
+    const link = screen.getByRole("link", { name: "Continue to Acme in browser" });
+    expect(link).toHaveAttribute("href", "https://app.acme.example/invite/tok");
+    expect(screen.queryByRole("button", { name: "Continue to Acme in browser" })).toBeNull();
+    expect(props.onContinue).not.toHaveBeenCalled();
+  });
+
   it("shows a secondary web host, custom continue label and secondary link", async () => {
     const user = userEvent.setup();
     const { props } = renderCard({
