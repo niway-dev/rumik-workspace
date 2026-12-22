@@ -11,6 +11,7 @@ import {
 import { createPortal } from "react-dom";
 import { isMac, onFullscreenChange } from "./native-window";
 import { useTranslations } from "@rumik/i18n";
+import { RumikMark } from "@rumik/web-ui";
 import { v5 } from "@rumik/tokens/v5.stylex";
 
 /**
@@ -43,6 +44,14 @@ const styles = stylex.create({
   slot: { alignItems: "center", display: "flex", flex: "1 1 0", height: "100%", minWidth: 0 },
   brand: { fontSize: "13px", fontWeight: 600, letterSpacing: "-0.01em", margin: 0 },
   spacer: { flex: "1 1 auto" },
+  mark: { display: "inline-flex", flexShrink: 0, marginInline: "4px" },
+  separator: {
+    backgroundColor: v5.line2,
+    flexShrink: 0,
+    height: "16px",
+    marginInline: "6px",
+    width: "1px",
+  },
   settingsOn: { borderColor: v5.line2, color: v5.ink },
   settings: {
     backgroundColor: { ":hover": v5.hov, default: "transparent" },
@@ -62,6 +71,20 @@ const styles = stylex.create({
     paddingInline: "10px",
   },
 });
+
+/** The Rumik mark beside the workspace switcher: the app's brand, never part of the button. */
+export function ChromeBrandMark() {
+  return (
+    <span data-testid="chrome-brand-mark" {...stylex.props(styles.mark)}>
+      <RumikMark size={18} />
+    </span>
+  );
+}
+
+/** The hairline between the strip's groups: workspace, history, tabs. */
+export function ChromeSeparator() {
+  return <span aria-hidden="true" {...stylex.props(styles.separator)} />;
+}
 
 function useTitleBarInset(): number {
   const mac = isMac();
@@ -160,7 +183,7 @@ export function WindowChrome() {
 }
 
 /**
- * Puts `children` (the tab bar) in the strip. `present` says the bar really draws tabs: until
+ * Puts `children` (the workspace switcher and the tab bar) in the strip. `present` says the bar really draws tabs: until
  * then (no tab state yet, for a member with no saved tabs and no warm team) the strip keeps its own
  * Settings button, so Settings stays reachable. Renders nothing outside a strip, so a shell
  * rendered alone keeps its own layout.

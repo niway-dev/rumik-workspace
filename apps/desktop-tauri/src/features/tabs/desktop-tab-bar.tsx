@@ -25,6 +25,7 @@ import {
   type TabEntry,
 } from "./tabs-reducer";
 import { createTabId } from "./tabs-storage";
+import { ChromeSeparator } from "./window-chrome";
 
 export { TAB_PANEL_ID, tabDomId };
 
@@ -390,6 +391,7 @@ export function DesktopTabBar() {
     <div {...stylex.props(styles.bar)}>
       {history("back", canGoBack(activeEntry), t("back"), "M8.5 3 4.5 7l4 4")}
       {history("forward", canGoForward(activeEntry), t("forward"), "M5.5 3l4 4-4 4")}
+      <ChromeSeparator />
       <div
         role="tablist"
         aria-label={t("list")}

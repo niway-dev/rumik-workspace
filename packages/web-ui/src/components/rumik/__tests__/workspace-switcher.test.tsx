@@ -90,6 +90,26 @@ describe("WorkspaceSwitcher", () => {
     expect(props.onSignOut).toHaveBeenCalledTimes(1);
   });
 
+  it("names the workspace in the title bar and opens the same switcher", async () => {
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
+    render(
+      <WorkspaceSwitcher
+        placement="title-bar"
+        groups={[cloudGroup]}
+        onSelect={onSelect}
+        onAdd={vi.fn()}
+        onSettings={vi.fn()}
+        onSignOut={vi.fn()}
+      />,
+    );
+    expect(trigger()).toHaveTextContent("Acme");
+    expect(trigger()).toHaveAccessibleName("Acme, switch workspace");
+    await user.click(trigger());
+    await user.click(within(popover()).getByRole("button", { name: /^Beta/ }));
+    expect(onSelect).toHaveBeenCalledWith("default", "w2");
+  });
+
   it("shows a deployment with no cached workspaces as one row that selects the deployment", async () => {
     const user = userEvent.setup();
     const props = setup([{ ...selfHostedGroup, workspaces: [] }]);
