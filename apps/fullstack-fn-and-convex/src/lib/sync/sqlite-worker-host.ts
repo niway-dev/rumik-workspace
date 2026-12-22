@@ -114,10 +114,12 @@ export function runSqliteWorker(
     let queue: Extract<WorkerEvent, { type: "failed" }>["queue"];
     try {
       if (replica !== null) {
-        // Each list on its own: a damaged `rejected_outbox` must not hide a readable outbox.
+        // Each list on its own: a damaged table must not hide the others.
         const outbox = await replica.store.listOutbox().catch(() => []);
         const rejected = await replica.store.listRejected().catch(() => []);
-        queue = { outbox, rejected };
+        const docDrafts = await replica.store.listOfflineDrafts().catch(() => []);
+        const noteDrafts = await replica.store.listOfflineNoteDrafts().catch(() => []);
+        queue = { outbox, rejected, docDrafts, noteDrafts };
       }
     } catch {
       // A corrupt file may not even list its outbox; the next open tries to rescue it.

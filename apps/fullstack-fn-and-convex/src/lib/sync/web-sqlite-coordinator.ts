@@ -604,13 +604,20 @@ export class WebSqliteCoordinator {
     // The followers queue for the lock this worker is about to release: tell them the file is
     // unusable before they take it, so no tab reopens it or queues the rescued outbox twice.
     if (reason === "storage-full" || reason === "corrupt") this.endpoint?.broadcastFallback(reason);
-    if (queue === undefined || (queue.outbox.length === 0 && queue.rejected.length === 0)) {
+    const nothingToRescue =
+      queue === undefined ||
+      (queue.outbox.length === 0 &&
+        queue.rejected.length === 0 &&
+        (queue.docDrafts?.length ?? 0) === 0 &&
+        (queue.noteDrafts?.length ?? 0) === 0);
+    if (nothingToRescue) {
       // The worker returned from its lock callback, so the lock is already free for another tab.
       this.degrade(reason, error);
       return;
     }
-    // A replica that failed while open hands over what it still owed the server: it moves into
-    // memory before the engine runs there, so a write the user made is pushed, not stranded.
+    // A replica that failed while open hands over what it still owed the server and its offline
+    // drafts: it moves into memory before the engine runs there, so a write or draft the user made
+    // is kept, not stranded.
     // The worker already refuses calls and let go of the lock: stop answering followers (they
     // would get `WorkerClosedError` for a call that only the next leader can serve) and park this
     // tab's own calls until the fallback is in place, before the queue moves over.
@@ -826,7 +833,8 @@ export class WebSqliteCoordinator {
 
 /**
  * Moves what a degraded tab queued in memory into the replica it was just granted: the outbox,
- * each item's optimistic row and the rejected list. Items the replica already holds are skipped.
+ * each item's optimistic row, the rejected list and the offline drafts. Items the replica already
+ * holds are skipped, and a draft is kept only when the replica has no newer copy of it.
  */
 async function migrateFallback(from: FallbackStore, to: ILocalStore): Promise<void> {
   for (const item of await from.listOutbox()) {
@@ -838,5 +846,33 @@ async function migrateFallback(from: FallbackStore, to: ILocalStore): Promise<vo
     // A rejected write has no optimistic row to bring: the engine already reverted it.
     const { code, message, rejectedAt, ...item } = rejected as RejectedItem;
     await to.reject(item, code, message, rejectedAt);
+  }
+  await migrateDrafts(
+    await from.listOfflineDrafts(),
+    await to.listOfflineDrafts(),
+    (draft) => draft.docId,
+    (draft) => to.putOfflineDraft(draft),
+  );
+  await migrateDrafts(
+    await from.listOfflineNoteDrafts(),
+    await to.listOfflineNoteDrafts(),
+    (draft) => draft.noteId,
+    (draft) => to.putOfflineNoteDraft(draft),
+  );
+}
+
+/** Copies drafts the target has no copy of, or only an older one of; never clobbers newer work. */
+async function migrateDrafts<T extends { updatedAt: number }>(
+  from: T[],
+  to: T[],
+  keyOf: (draft: T) => string,
+  put: (draft: T) => Promise<void>,
+): Promise<void> {
+  const held = new Map(to.map((draft) => [keyOf(draft), draft.updatedAt]));
+  for (const draft of from) {
+    const updatedAt = held.get(keyOf(draft));
+    if (updatedAt !== undefined && updatedAt >= draft.updatedAt) continue;
+    await put(draft);
+    held.set(keyOf(draft), draft.updatedAt);
   }
 }

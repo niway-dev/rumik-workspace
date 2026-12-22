@@ -29,6 +29,30 @@ const write = (tab: Tab, id: string) =>
 const outboxIds = async (tab: Tab) =>
   (await tab.coordinator.store.listOutbox()).map((item) => item.operationId);
 
+const docDraft = (docId: string, text: string, updatedAt = 100) => ({
+  docId,
+  scopeKey: "team:A",
+  baseBodyRev: 1,
+  baseContent: { type: "doc", content: [] },
+  draftContent: {
+    type: "doc",
+    content: [{ type: "paragraph", content: [{ type: "text", text }] }],
+  },
+  updatedAt,
+});
+
+const noteDraft = (noteId: string, text: string, updatedAt = 100) => ({
+  noteId,
+  scopeKey: "user:m1",
+  baseBodyRev: 0,
+  baseContent: { type: "doc", content: [] },
+  draftContent: {
+    type: "doc",
+    content: [{ type: "paragraph", content: [{ type: "text", text }] }],
+  },
+  updatedAt,
+});
+
 describe("a replica that fails for good while open (AC14, spec 5.2)", () => {
   let world: World;
   beforeEach(async () => {
@@ -132,6 +156,47 @@ describe("a replica that fails for good while open (AC14, spec 5.2)", () => {
     expect((await outboxIds(a)).sort()).toEqual(["op-1", "op-2", "op-3"]);
     expect(a.coordinator.role).toBe("degraded");
   });
+
+  it.each([
+    ["SQLITE_FULL", () => Object.assign(new Error("full"), { resultCode: 13 }), "storage-full"],
+    [
+      "CorruptReplicaError",
+      () => new CorruptReplicaError(new Error("database disk image is malformed")),
+      "corrupt",
+    ],
+  ] as const)(
+    "%s while open with an empty queue still moves offline drafts into memory",
+    async (_name, makeError, reason) => {
+      const a = await world.tab("A");
+      await a.coordinator.store.putOfflineDraft(docDraft("d1", "doc words"));
+      await a.coordinator.store.putOfflineNoteDraft(noteDraft("n1", "note words"));
+      await settle();
+      expect(await a.coordinator.store.listOutbox()).toEqual([]);
+      expect(await a.coordinator.store.listRejected()).toEqual([]);
+      expect(await world.disk().listOfflineDrafts()).toHaveLength(1);
+
+      let armed = true;
+      world.hook("A", {
+        before: async (method) => {
+          if (method === "getRow" && armed) {
+            armed = false;
+            throw makeError();
+          }
+        },
+      });
+      await expect(a.coordinator.store.getRow("issues", "missing")).rejects.toBeInstanceOf(
+        WorkerClosedError,
+      );
+      await settle(60);
+
+      expect(a.coordinator.role).toBe("degraded");
+      expect(a.degraded.map((entry) => entry.reason)).toEqual([reason]);
+      expect(await a.coordinator.store.getOfflineDraft("d1")).toEqual(docDraft("d1", "doc words"));
+      expect(await a.coordinator.store.getOfflineNoteDraft("n1")).toEqual(
+        noteDraft("n1", "note words"),
+      );
+    },
+  );
 
   it("a follower's write made while the leader fails lands in the follower's own memory store", async () => {
     const a = await world.tab("A");

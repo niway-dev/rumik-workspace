@@ -1,5 +1,5 @@
-import type { OutboxItem, RejectedItem } from "@rumik/domain/repositories";
 import type { RpcMethod, SerializedError } from "./protocol";
+import type { RescuedQueue } from "./rescue";
 
 /** Tab -> worker. */
 export type WorkerRequest =
@@ -18,12 +18,13 @@ export type WorkerEvent =
   /**
    * The replica did not open (`NewerSchemaError`, no OPFS...), or failed for good while open (a
    * full disk the cached bodies could not relieve, a corrupt file). The worker releases the lock.
-   * `queue` is what the replica still owed the server, read before it gave up.
+   * `queue` is what the replica still owed the server and its offline drafts, read before it gave
+   * up.
    */
   | {
       type: "failed";
       error: SerializedError;
-      queue?: { outbox: OutboxItem[]; rejected: RejectedItem[] };
+      queue?: RescuedQueue;
     }
   | { type: "result"; id: number; ok: true; value: unknown }
   | { type: "result"; id: number; ok: false; error: SerializedError }
