@@ -257,24 +257,17 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
     }
     const queued = await store.listOutbox();
     for (const item of queued) known.add(item.scopeKey);
-    const moved: string[] = [];
-    for (const scopeKey of known) {
-      if (reply.scopes.includes(scopeKey)) continue;
-      await exportDraftsOf(scopeKey);
-      // A queued move names its destination as its scope, so the purge rejects it without a push
-      // and deletes the view, which the server still holds in the scope it came from.
-      for (const item of queued) {
-        const { viewId } = item.args;
-        if (
-          item.fn === "views:moveView" &&
-          item.scopeKey === scopeKey &&
-          typeof viewId === "string"
-        ) {
-          moved.push(viewId);
-        }
-      }
-      await store.purgeScope(scopeKey, now());
-    }
+    const lost = [...known].filter((scopeKey) => !reply.scopes.includes(scopeKey));
+    // A queued move names its destination as its scope, so the purge rejects it without a push and
+    // deletes the view, which the server still holds in the scope it came from. The hydration is
+    // written first: once the purge has run, nothing names the view again.
+    const moved = queued.flatMap((item) =>
+      item.fn === "views:moveView" &&
+      lost.includes(item.scopeKey) &&
+      typeof item.args.viewId === "string"
+        ? [item.args.viewId]
+        : [],
+    );
     // Any scope still held will do: the hydration only needs one that outlives it, and `hydrate`
     // writes the row where the server says it is, or nowhere when that scope is gone too.
     const anchor = reply.scopes.includes("ws") ? "ws" : reply.scopes[0];
@@ -284,6 +277,10 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
         deletes: [],
         hydrate: moved.map((rootId) => ({ rootKind: "view", rootId, scopeKey: anchor })),
       });
+    }
+    for (const scopeKey of lost) {
+      await exportDraftsOf(scopeKey);
+      await store.purgeScope(scopeKey, now());
     }
     const next = { accessVersion: reply.accessVersion, scopes: reply.scopes };
     await store.setAccessState(next);

@@ -525,6 +525,40 @@ describe.each(stores)("undo rejected writes (%s)", (_name, open) => {
       expect((await store.listRejected()).map((item) => item.operationId)).toEqual(["o1"]);
     });
 
+    it("keeps the hydration owed when the purge is interrupted", async () => {
+      const inner = open();
+      let failPurge = false;
+      const store = new Proxy(inner, {
+        get(target, key) {
+          const value: unknown = Reflect.get(target, key);
+          if (typeof value !== "function") return value;
+          return async (...args: unknown[]) => {
+            if (key === "purgeScope" && failPurge) throw new Error("interrupted");
+            return (await value.apply(target, args)) as unknown;
+          };
+        },
+      });
+      const { transport, engine } = setup(1000, { store });
+      await warmCurrent(store, 1, { "team:A": 1, "team:B": 1 });
+      await store.applyBatch({
+        upserts: [localRow("views", "v1", "team:A", 2)],
+        deletes: [],
+      });
+      await engine.write({
+        fn: "views:moveView",
+        args: { workspaceId: "w1", viewId: "v1", toScopeKey: "team:B" },
+        scopeKey: "team:B",
+        operationId: "o1",
+        optimistic: localRow("views", "v1", "team:B", 2),
+      });
+      transport.onPull = () => ({ kind: "reconcile", accessVersion: 2, scopes: ["team:A"] });
+      failPurge = true;
+      await engine.syncOnce();
+      // The purge never ran, so the item is still queued; once the move item is gone from the
+      // queue nothing could name the view again, so the hydration is already owed.
+      expect(await store.listPendingHydration()).toEqual([{ rootKind: "view", rootId: "v1" }]);
+    });
+
     it("leaves the view out when its own scope is lost too", async () => {
       const { store, transport, engine } = await ready({ "team:A": 1, "team:B": 1, ws: 1 });
       await engine.write({
