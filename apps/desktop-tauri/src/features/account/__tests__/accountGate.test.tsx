@@ -277,6 +277,18 @@ describe("account gate routes each state", () => {
     expect(screen.getByText(/Set up your workspace/)).toBeInTheDocument();
   });
 
+  it("drops a cached profile from another account when a new account signs in", async () => {
+    localStorage.setItem(
+      "rumik.lastProfile",
+      JSON.stringify({ userId: "previous-account", workspaceId: "previous-workspace" }),
+    );
+    setup({
+      convex: createFakeConvex({ workspaces: [], currentUser: { _id: USER_DOC_ID } }),
+    });
+    expect(await screen.findByRole("heading", { name: "Welcome to Rumik" })).toBeInTheDocument();
+    await waitFor(() => expect(localStorage.getItem("rumik.lastProfile")).toBeNull());
+  });
+
   it("shows who is signed in, with Sign out, on onboarding with no workspace", async () => {
     const { auth } = setup({
       convex: createFakeConvex({ workspaces: [], currentUser: { _id: USER_DOC_ID } }),

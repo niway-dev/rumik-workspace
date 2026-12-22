@@ -106,6 +106,32 @@ describe("the desktop workspace switcher adapter", () => {
     expect(closeProfile).toHaveBeenCalledTimes(1);
   });
 
+  it("drops a stale cached user when selecting another deployment's workspace", async () => {
+    const user = userEvent.setup();
+    const selectProfile = vi.fn();
+    localStorage.setItem(
+      "rumik.lastProfile:personal",
+      JSON.stringify({ userId: "old-user", workspaceId: "old-workspace" }),
+    );
+    await renderShell({
+      servers: {
+        ...testServersApi(),
+        profiles: [cloudProfile, personalProfile],
+        activeServerId: "default",
+        trustedCloudOrigin: "https://x.convex.site",
+        sessionStatus: { default: true, personal: true },
+        selectProfile,
+      },
+    });
+
+    await openSwitcher(user);
+    await user.click(within(popover()).getByRole("button", { name: /^Personal Space/ }));
+
+    expect(selectProfile).toHaveBeenCalledWith("personal");
+    expect(localStorage.getItem("rumik.lastWorkspace:personal")).toBe("w9");
+    expect(localStorage.getItem("rumik.lastProfile:personal")).toBeNull();
+  });
+
   it("asks before signing out while changes are still unsynced", async () => {
     const user = userEvent.setup();
     const closeProfile = vi.fn(async () => {});

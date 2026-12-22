@@ -285,6 +285,15 @@ export function AccountGate({
   }, [servers, serverProfileId, workspaces]);
 
   const activeUserId = currentUser?._id;
+  // A different account on the same deployment must not reuse the previous account's cached
+  // profile for offline launches; the next workspace open writes the new account's profile.
+  useEffect(() => {
+    if (activeUserId === undefined) return;
+    const cachedProfile = readLastProfile(serverProfileId);
+    if (cachedProfile !== null && cachedProfile.userId !== activeUserId) {
+      clearLastProfile(serverProfileId);
+    }
+  }, [activeUserId, serverProfileId]);
   const zeroWorkspaces = workspaces !== undefined && workspaces !== null && workspaces.length === 0;
   const startOnboarding = (hadWorkspaces: boolean) => {
     setOnboardingProgress(initialOnboardingProgress(activeUserId));
