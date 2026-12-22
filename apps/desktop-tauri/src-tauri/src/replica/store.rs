@@ -962,7 +962,7 @@ fn upsert_row(tx: &Transaction<'_>, row: &LocalRowDto) -> Result<()> {
                 Value::Text(text) => fold_title(&text).join(" "),
                 _ => String::new(),
             };
-            merge_search(tx, &row.id, &row.scope_key, true, Some(&words), None)?;
+            put_title_search(tx, "issue_search", &row.id, &row.scope_key, &words)?;
         }
         "docs" => {
             let title: Value = tx.query_row(
@@ -975,7 +975,7 @@ fn upsert_row(tx: &Transaction<'_>, row: &LocalRowDto) -> Result<()> {
                 Value::Text(text) => fold_title(&text).join(" "),
                 _ => String::new(),
             };
-            put_doc_search(tx, &row.id, &row.scope_key, &words)?;
+            put_title_search(tx, "doc_search", &row.id, &row.scope_key, &words)?;
         }
         "notes" => {
             // Read the two fields back through SQL so Rust never parses a note's JSON.
@@ -1000,30 +1000,26 @@ fn upsert_row(tx: &Transaction<'_>, row: &LocalRowDto) -> Result<()> {
             )?;
         }
         "bodies" => {
-            // The one place Rust parses a synced row: the body's text feeds the index.
-            let data: serde_json::Value = serde_json::from_str(&row.data_json)?;
-            let root_id = data
-                .get("rootId")
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or(&row.id);
-            let text = plain_text(data.get("content").unwrap_or(&serde_json::Value::Null));
-            let is_note: bool = tx.query_row(
-                "SELECT EXISTS(SELECT 1 FROM rows WHERE tbl = 'notes' AND id = ?1)",
-                [root_id],
-                |r| r.get(0),
-            )?;
-            if is_note {
-                put_note_search(
-                    tx,
-                    root_id,
-                    &row.scope_key,
-                    None,
-                    None,
-                    Some(&fold_title(&text).join(" ")),
-                )?;
-            } else {
-                merge_search(tx, root_id, &row.scope_key, false, None, Some(&text))?;
+            // Only a cached note body feeds FTS. Check before parsing the JSON: issue and doc
+            // bodies have never been indexed on the web and keep `issue_search.body` empty.
+            let is_note: bool = tx
+                .prepare_cached(
+                    "SELECT EXISTS(SELECT 1 FROM rows WHERE tbl = 'notes' AND id = ?1)",
+                )?
+                .query_row([&row.id], |r| r.get(0))?;
+            if !is_note {
+                return Ok(());
             }
+            let data: serde_json::Value = serde_json::from_str(&row.data_json)?;
+            let text = plain_text(data.get("content").unwrap_or(&serde_json::Value::Null));
+            put_note_search(
+                tx,
+                &row.id,
+                &row.scope_key,
+                None,
+                None,
+                Some(&fold_title(&text).join(" ")),
+            )?;
         }
         _ => {}
     }
@@ -1049,14 +1045,6 @@ fn delete_row(tx: &Transaction<'_>, key: &RowKeyDto) -> Result<()> {
             // A note body clears only the note's search body, keeping its title and excerpt.
             if let Some((_, _, scope_key)) = find_note_search(tx, &key.id)? {
                 put_note_search(tx, &key.id, &scope_key, None, None, Some(""))?;
-            } else if let Some((_, title, _, scope_key)) = find_search(tx, &key.id)? {
-                // Only an existing search row is touched; one left with no title and no body
-                // (a body that arrived before its issue) goes away.
-                if title.is_empty() {
-                    drop_search(tx, &key.id)?;
-                } else {
-                    merge_search(tx, &key.id, &scope_key, false, None, Some(""))?;
-                }
             }
         }
         _ => {}
@@ -1064,23 +1052,38 @@ fn delete_row(tx: &Transaction<'_>, key: &RowKeyDto) -> Result<()> {
     Ok(())
 }
 
-/// A doc's search row is its folded title and its scope; the body column stays empty. Stored
-/// under the rowid `doc_search_ids` gives the doc, since FTS5 has no update in place.
-fn put_doc_search(tx: &Transaction<'_>, id: &str, scope_key: &str, title: &str) -> Result<()> {
-    tx.execute(
-        "INSERT OR IGNORE INTO doc_search_ids (id) VALUES (?1)",
-        [id],
-    )?;
-    let rowid: i64 = tx.query_row(
-        "SELECT rowid FROM doc_search_ids WHERE id = ?1",
-        [id],
-        |r| r.get(0),
-    )?;
-    tx.execute("DELETE FROM doc_search WHERE rowid = ?1", [rowid])?;
-    tx.execute(
-        "INSERT INTO doc_search (rowid, id, scope_key, title, body) VALUES (?1, ?2, ?3, ?4, '')",
-        params![rowid, id, scope_key, title],
-    )?;
+/// A title-only search row (issues and docs): its folded title and scope, with an empty body.
+/// Stored under the rowid the matching `*_search_ids` table gives the row, since FTS5 has no
+/// update in place.
+fn put_title_search(
+    tx: &Transaction<'_>,
+    search_table: &str,
+    id: &str,
+    scope_key: &str,
+    title: &str,
+) -> Result<()> {
+    let (insert_id, select_id, delete_row, insert_row) = match search_table {
+        "issue_search" => (
+            "INSERT OR IGNORE INTO issue_search_ids (id) VALUES (?1)",
+            "SELECT rowid FROM issue_search_ids WHERE id = ?1",
+            "DELETE FROM issue_search WHERE rowid = ?1",
+            "INSERT INTO issue_search (rowid, id, scope_key, title, body) VALUES (?1, ?2, ?3, ?4, '')",
+        ),
+        "doc_search" => (
+            "INSERT OR IGNORE INTO doc_search_ids (id) VALUES (?1)",
+            "SELECT rowid FROM doc_search_ids WHERE id = ?1",
+            "DELETE FROM doc_search WHERE rowid = ?1",
+            "INSERT INTO doc_search (rowid, id, scope_key, title, body) VALUES (?1, ?2, ?3, ?4, '')",
+        ),
+        _ => unreachable!("search_table is one of the two static search tables"),
+    };
+    tx.prepare_cached(insert_id)?.execute([id])?;
+    let rowid: i64 = tx
+        .prepare_cached(select_id)?
+        .query_row([id], |r| r.get(0))?;
+    tx.prepare_cached(delete_row)?.execute([rowid])?;
+    tx.prepare_cached(insert_row)?
+        .execute(params![rowid, id, scope_key, title])?;
     Ok(())
 }
 
@@ -1181,65 +1184,16 @@ fn drop_note_search(tx: &Transaction<'_>, id: &str) -> Result<()> {
     Ok(())
 }
 
-fn find_search(tx: &Transaction<'_>, id: &str) -> Result<Option<(i64, String, String, String)>> {
-    Ok(tx
-        .query_row(
-            "SELECT s.rowid, s.title, s.body, s.scope_key
-             FROM issue_search_ids m JOIN issue_search s ON s.rowid = m.rowid WHERE m.id = ?1",
-            [id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
-        )
-        .optional()?)
-}
-
 fn drop_search(tx: &Transaction<'_>, id: &str) -> Result<()> {
-    if let Some((rowid, ..)) = find_search(tx, id)? {
-        tx.execute("DELETE FROM issue_search WHERE rowid = ?1", [rowid])?;
+    let rowid: Option<i64> = tx
+        .prepare_cached("SELECT rowid FROM issue_search_ids WHERE id = ?1")?
+        .query_row([id], |r| r.get(0))
+        .optional()?;
+    if let Some(rowid) = rowid {
+        tx.prepare_cached("DELETE FROM issue_search WHERE rowid = ?1")?
+            .execute([rowid])?;
     }
-    tx.execute("DELETE FROM issue_search_ids WHERE id = ?1", [id])?;
-    Ok(())
-}
-
-/// FTS5 has no update in place: read the old search row, delete it by rowid and insert the
-/// merged one under the same rowid. `title` and `body` replace the stored column when
-/// given; `scope_key` replaces the stored one only when `set_scope` (an issue's scope is the
-/// truth, a body's is only a placeholder for a body that arrived first).
-fn merge_search(
-    tx: &Transaction<'_>,
-    id: &str,
-    scope_key: &str,
-    set_scope: bool,
-    title: Option<&str>,
-    body: Option<&str>,
-) -> Result<()> {
-    let (rowid, old_title, old_body, old_scope) = match find_search(tx, id)? {
-        Some((rowid, title, body, scope)) => {
-            tx.execute("DELETE FROM issue_search WHERE rowid = ?1", [rowid])?;
-            (rowid, title, body, scope)
-        }
-        None => {
-            // A row left in the id table without its search row is reused, never re-inserted.
-            tx.execute(
-                "INSERT OR IGNORE INTO issue_search_ids (id) VALUES (?1)",
-                [id],
-            )?;
-            let rowid: i64 = tx.query_row(
-                "SELECT rowid FROM issue_search_ids WHERE id = ?1",
-                [id],
-                |r| r.get(0),
-            )?;
-            (rowid, String::new(), String::new(), scope_key.to_string())
-        }
-    };
-    tx.execute(
-        "INSERT INTO issue_search (rowid, id, scope_key, title, body) VALUES (?1, ?2, ?3, ?4, ?5)",
-        params![
-            rowid,
-            id,
-            if set_scope { scope_key } else { &old_scope },
-            title.unwrap_or(&old_title),
-            body.unwrap_or(&old_body)
-        ],
-    )?;
+    tx.prepare_cached("DELETE FROM issue_search_ids WHERE id = ?1")?
+        .execute([id])?;
     Ok(())
 }

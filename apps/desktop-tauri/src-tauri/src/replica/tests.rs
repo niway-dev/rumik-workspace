@@ -747,36 +747,42 @@ fn bump_attempts_counts() {
 }
 
 #[test]
-fn body_and_title_updates_merge_in_search() {
+fn issue_body_upserts_do_not_write_issue_search_and_title_updates_stay() {
     let mut store = open();
-    // The body arrives before its issue: an empty title, so search does not return it.
+    // The body arrives before its issue: nothing is indexed and no search row is created.
     store
-        .apply_batch(&upserts(vec![body("i1", "team:A", doc("hello   world"))]))
+        .apply_batch(&upserts(vec![
+            body("i1", "team:A", doc("hello   world")),
+            body("i2", "team:A", doc("other body")),
+        ]))
         .unwrap();
-    assert_eq!(
-        fts_row(&store, "i1").unwrap(),
-        ("".into(), "hello world".into(), "team:A".into())
-    );
+    assert!(fts_row(&store, "i1").is_none());
+    assert_eq!(count(&store, "issue_search"), 0);
+    assert_eq!(count(&store, "issue_search_ids"), 0);
     assert!(search_ids(&store, "hello").is_empty());
 
-    // The issue fills the title and keeps the body.
+    // The issue fills the title; the body stays out of `issue_search.body`, matching the web.
     store
         .apply_batch(&upserts(vec![issue("i1", "team:B", "Alpha Café", 1.0)]))
         .unwrap();
     assert_eq!(
         fts_row(&store, "i1").unwrap(),
-        ("alpha cafe".into(), "hello world".into(), "team:B".into())
+        ("alpha cafe".into(), "".into(), "team:B".into())
     );
     assert_eq!(search_ids(&store, "alpha"), ["i1"]);
+    assert!(search_ids(&store, "hello").is_empty());
 
-    // A new title keeps the body.
+    // A new title replaces the title and keeps the body column empty.
     store
         .apply_batch(&upserts(vec![issue("i1", "team:B", "Beta", 2.0)]))
         .unwrap();
-    assert_eq!(fts_row(&store, "i1").unwrap().1, "hello world");
+    assert_eq!(
+        fts_row(&store, "i1").unwrap(),
+        ("beta".into(), "".into(), "team:B".into())
+    );
     assert!(search_ids(&store, "alpha").is_empty());
 
-    // Deleting the body clears only the body: the issue stays findable by title.
+    // Deleting the body leaves the issue findable by title.
     store
         .apply_batch(&LocalBatchDto {
             deletes: vec![RowKeyDto {
@@ -805,6 +811,66 @@ fn body_and_title_updates_merge_in_search() {
     assert!(fts_row(&store, "i1").is_none());
     assert_eq!(count(&store, "issue_search"), 0);
     assert_eq!(count(&store, "issue_search_ids"), 0);
+}
+
+#[test]
+fn note_body_upserts_still_feed_search_notes_while_issue_bodies_stay_out() {
+    let mut store = open();
+    store
+        .apply_batch(&LocalBatchDto {
+            upserts: vec![
+                note_row("n1", "user:m1", "Note one", "short", 1.0),
+                note_row("n2", "user:m1", "Note two", "short", 1.0),
+                issue("i1", "team:A", "Issue one", 1.0),
+            ],
+            ..Default::default()
+        })
+        .unwrap();
+    store
+        .apply_batch(&upserts(vec![
+            body("n1", "user:m1", doc("notewordneedle")),
+            body("i1", "team:A", doc("issuewordneedle")),
+        ]))
+        .unwrap();
+    assert_eq!(note_ids(&store, "notewordneedle"), ["n1"]);
+    assert!(search_ids(&store, "issuewordneedle").is_empty());
+    let issue_body: String = store
+        .conn
+        .query_row("SELECT body FROM issue_search WHERE id = 'i1'", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(issue_body, "");
+    let note_body: String = store
+        .conn
+        .query_row("SELECT body FROM note_search WHERE id = 'n1'", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(note_body, "notewordneedle");
+
+    // Deleting the note body clears only its search body; deleting the issue body touches nothing.
+    store
+        .apply_batch(&LocalBatchDto {
+            deletes: vec![
+                RowKeyDto {
+                    table: "bodies".into(),
+                    id: "n1".into(),
+                },
+                RowKeyDto {
+                    table: "bodies".into(),
+                    id: "i1".into(),
+                },
+            ],
+            ..Default::default()
+        })
+        .unwrap();
+    assert!(note_ids(&store, "notewordneedle").is_empty());
+    assert_eq!(note_ids(&store, "note one"), ["n1"]);
+    assert_eq!(fts_row(&store, "i1").unwrap().1, "");
+    assert_eq!(search_ids(&store, "issue one"), ["i1"]);
+    assert_eq!(count(&store, "note_search"), 2);
+    assert_eq!(count(&store, "issue_search"), 1);
 }
 
 #[test]
@@ -1108,6 +1174,90 @@ fn a_title_that_is_an_object_or_array_is_not_searchable() {
     }
     assert!(search_ids(&store, "alpha").is_empty());
     assert!(search_ids(&store, "true").is_empty());
+}
+
+#[test]
+fn non_text_titles_and_excerpts_fold_to_empty_for_docs_and_notes() {
+    let mut store = open();
+    for (n, title) in [
+        json!(42),
+        json!(true),
+        json!(["alpha"]),
+        json!({ "x": "alpha" }),
+        json!(null),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let doc_id = format!("d{n}");
+        let note_id = format!("n{n}");
+        store
+            .apply_batch(&upserts(vec![
+                row(
+                    "docs",
+                    &doc_id,
+                    "team:A",
+                    json!({ "title": title, "updatedAt": 1 }),
+                ),
+                row(
+                    "notes",
+                    &note_id,
+                    "user:m1",
+                    json!({ "title": title, "excerpt": title, "updatedAt": 1 }),
+                ),
+            ]))
+            .unwrap();
+        let doc_title: String = store
+            .conn
+            .query_row(
+                "SELECT title FROM doc_search WHERE id = ?1",
+                [&doc_id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(doc_title, "", "{doc_id} must index no title");
+        let (note_title, note_excerpt): (String, String) = store
+            .conn
+            .query_row(
+                "SELECT title, excerpt FROM note_search WHERE id = ?1",
+                [&note_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(
+            (note_title.as_str(), note_excerpt.as_str()),
+            ("", ""),
+            "{note_id} must index no title or excerpt"
+        );
+    }
+    // Missing fields index empty too.
+    store
+        .apply_batch(&upserts(vec![
+            row("docs", "d-missing", "team:A", json!({ "updatedAt": 1 })),
+            row("notes", "n-missing", "user:m1", json!({ "updatedAt": 1 })),
+        ]))
+        .unwrap();
+    let doc_title: String = store
+        .conn
+        .query_row(
+            "SELECT title FROM doc_search WHERE id = 'd-missing'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(doc_title, "");
+    let (note_title, note_excerpt): (String, String) = store
+        .conn
+        .query_row(
+            "SELECT title, excerpt FROM note_search WHERE id = 'n-missing'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!((note_title.as_str(), note_excerpt.as_str()), ("", ""));
+    assert!(doc_ids(&store, "alpha").is_empty());
+    assert!(note_ids(&store, "alpha").is_empty());
+    assert!(search_ids(&store, "42").is_empty());
 }
 
 #[test]
