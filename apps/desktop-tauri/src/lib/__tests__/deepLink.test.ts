@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
+import { deriveConvexCloudUrl } from "@rumik/application/byoc";
 import {
   buildAuthCallbackUrl,
   completeAuthCallback,
   createPendingOAuthStore,
-  deriveConvexCloudUrl,
   parseDeepLink,
   parseServerOrigin,
   startGoogleSignIn,

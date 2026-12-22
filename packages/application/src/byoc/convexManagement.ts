@@ -2,6 +2,15 @@ import { ByocError, redactSecrets } from "./errors";
 import { validateServerOrigin } from "./origin";
 import { hasControlChars } from "./text";
 
+/** The slice of a `fetch` response the clients need; the platform `Response` satisfies it. */
+export type FetchResponsePort = {
+  ok: boolean;
+  status: number;
+  headers?: { get(name: string): string | null };
+  body?: ReadableStream<Uint8Array> | null;
+  text(): Promise<string>;
+};
+
 /** The slice of `fetch` the client needs; the platform `fetch` satisfies it (Bun, browser, Tauri). */
 export type FetchPort = (
   url: string,
@@ -10,8 +19,10 @@ export type FetchPort = (
     headers: Record<string, string>;
     body?: string;
     signal?: AbortSignal;
+    credentials?: "omit" | "include" | "same-origin";
+    redirect?: "error" | "follow" | "manual";
   },
-) => Promise<{ ok: boolean; status: number; text(): Promise<string> }>;
+) => Promise<FetchResponsePort>;
 
 export const CONVEX_MANAGEMENT_API = "https://api.convex.dev/v1";
 

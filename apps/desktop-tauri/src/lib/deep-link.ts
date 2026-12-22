@@ -147,22 +147,6 @@ export function parseDeepLink(raw: string): DeepLinkParseResult {
   return fail("Unsupported link.");
 }
 
-/**
- * The Convex deployment URL that pairs with a `*.convex.site` address, or `null` when it cannot be
- * derived (self-hosted servers, loopback): the member then enters it by hand.
- */
-export function deriveConvexCloudUrl(siteOrigin: string): string | null {
-  try {
-    const url = new URL(siteOrigin);
-    if (url.protocol === "https:" && url.hostname.endsWith(".convex.site")) {
-      return `https://${url.hostname.slice(0, -".convex.site".length)}.convex.cloud`;
-    }
-  } catch {
-    // Falls through to null.
-  }
-  return null;
-}
-
 // --- OAuth state nonces -------------------------------------------------------------------------
 
 /** How long a started browser sign-in may take to come back. */

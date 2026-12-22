@@ -25,9 +25,15 @@ export interface DeploymentIdentity {
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1"]);
 // oxlint-disable-next-line no-control-regex
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/;
+const DEPLOYMENT_SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{0,61}[a-z0-9]$/;
 
 /** Longest deployment display name accepted in `DeploymentIdentity.name`. */
 export const MAX_DEPLOYMENT_NAME_LENGTH = 80;
+
+/** True when `value` is a hyphenated bare Convex deployment slug (`happy-otter-123`). */
+export function isDeploymentSlug(value: string): boolean {
+  return value.includes("-") && DEPLOYMENT_SLUG_PATTERN.test(value);
+}
 
 /** True when `value` contains an ASCII control character. */
 export function hasControlCharacters(value: string): boolean {
@@ -69,4 +75,58 @@ export function sanitizeLogoUrl(raw: string, deploymentOrigin: string): string |
 /** Boolean form of `sanitizeLogoUrl`; `null` is never a valid logo. */
 export function isSameOriginLogoUrl(url: string | null, deploymentOrigin: string): boolean {
   return url !== null && sanitizeLogoUrl(url, deploymentOrigin) !== null;
+}
+
+function normalizedOrigin(value: string): string | null {
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+    if (url.origin === "null") return null;
+    return url.origin;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Decides how a deployment is shown. Only a deployment whose JSON says `"cloud"` AND whose origin
+ * is one the client build trusts as Rumik Cloud gets the Cloud tag and "Hosted by Rumik"; every
+ * other deployment renders as self-hosted with its exact host.
+ */
+export function resolveDisplayMode(
+  identity: Pick<DeploymentIdentity, "mode">,
+  deploymentOrigin: string,
+  trustedCloudOrigins: readonly string[],
+): DeploymentMode {
+  if (identity.mode !== "cloud") return "self-hosted";
+  const origin = normalizedOrigin(deploymentOrigin);
+  if (origin === null) return "self-hosted";
+  return trustedCloudOrigins.some((trusted) => normalizedOrigin(trusted) === origin)
+    ? "cloud"
+    : "self-hosted";
+}
+
+/**
+ * Builds the canonical v2 web join-link text: `https://rumik.dev/join#<slug>/<token>` for a
+ * `*.convex.site` origin and `https://rumik.dev/join#<encoded-origin>/<token>` otherwise.
+ * Callers validate the origin and token first.
+ */
+export function formatJoinLink(serverOrigin: string, token: string): string {
+  let target = serverOrigin;
+  try {
+    const url = new URL(serverOrigin);
+    if (
+      url.protocol === "https:" &&
+      url.port === "" &&
+      url.origin === serverOrigin &&
+      url.hostname.endsWith(".convex.site")
+    ) {
+      const slug = url.hostname.slice(0, -".convex.site".length);
+      if (isDeploymentSlug(slug)) target = slug;
+    }
+  } catch {
+    target = serverOrigin;
+  }
+  const encodedTarget = target === serverOrigin ? encodeURIComponent(serverOrigin) : target;
+  return `https://rumik.dev/join#${encodedTarget}/${token}`;
 }

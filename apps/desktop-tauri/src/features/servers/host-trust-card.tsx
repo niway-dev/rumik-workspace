@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
-import { deriveConvexCloudUrl, parseServerOrigin } from "@/lib/deep-link";
+import { deriveConvexCloudUrl } from "@rumik/application/byoc";
+import { parseServerOrigin } from "@/lib/deep-link";
 import { Button } from "@/ui/button";
 import { Card } from "@/ui/card";
 import { TextField } from "@/ui/text-field";

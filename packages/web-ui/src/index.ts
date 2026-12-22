@@ -706,3 +706,37 @@ export type {
   OnboardingTeam,
   OnboardingWorkspace,
 } from "./components/rumik/onboarding/onboarding-flow-view";
+
+// Shared workspace pre-session screens (Sign-in, Invite, Join, Chooser).
+export { AuthScreenFrame } from "./components/rumik/workspace-auth/auth-screen-frame";
+export type { AuthScreenFrameProps } from "./components/rumik/workspace-auth/auth-screen-frame";
+export { WorkspaceMark } from "./components/rumik/workspace-auth/workspace-mark";
+export type {
+  WorkspaceMarkProps,
+  WorkspaceMarkSize,
+} from "./components/rumik/workspace-auth/workspace-mark";
+export { WorkspaceIdentityCard } from "./components/rumik/workspace-auth/workspace-identity-card";
+export type { WorkspaceIdentityCardProps } from "./components/rumik/workspace-auth/workspace-identity-card";
+export { WorkspaceSignInCard } from "./components/rumik/workspace-auth/workspace-sign-in-card";
+export type {
+  SignInCredentials,
+  WorkspaceSignInCardProps,
+  WorkspaceSignInIdentity,
+} from "./components/rumik/workspace-auth/workspace-sign-in-card";
+export { WorkspaceInviteCard } from "./components/rumik/workspace-auth/workspace-invite-card";
+export type {
+  InviteAccountInput,
+  InvitePreview,
+  WorkspaceInviteCardProps,
+} from "./components/rumik/workspace-auth/workspace-invite-card";
+export { WorkspaceJoinCard } from "./components/rumik/workspace-auth/workspace-join-card";
+export type {
+  JoinFoundResult,
+  JoinLookupResult,
+  WorkspaceJoinCardProps,
+} from "./components/rumik/workspace-auth/workspace-join-card";
+export { WorkspaceChooserCard } from "./components/rumik/workspace-auth/workspace-chooser-card";
+export type {
+  ChooserWorkspaceEntry,
+  WorkspaceChooserCardProps,
+} from "./components/rumik/workspace-auth/workspace-chooser-card";
