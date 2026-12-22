@@ -72,7 +72,7 @@ flowchart LR
 - **Revoked `docGrants` and source-folder leak:** revoked grants vanish immediately from search, and `folderId` is stripped on granted docs in search results, `docs.list`, and `docs.get`.
 - **Live OT + `sectionOp` race & replay ordering:** solo `sectionOp` runs through `saveBodyWith` (`findChildReplay` before staleness check); live OT `sectionOp` splices against materialized body `R` (requiring `path`/`heading` or `index + expectedPath`) and passes `baseContent: R.content` to `hooks.merge`.
 - **Empty or schema-invalid spliced doc:** deleting the last section falls back to one empty paragraph, and every spliced doc is validated with `editorSchema.nodeFromJSON(nextDoc).check()`.
-- **Spoofed heading markers & ambiguous heading selectors:** body sentinels use non-printable `\u001eH<index>:\n` (stripped from snippets), and duplicate heading text returns `VALIDATION` with candidate paths.
+- **Spoofed heading markers & ambiguous heading selectors:** body sentinels use ASCII record separator `U+001E` + `H<index>:\n` (stripped from snippets), and duplicate heading text returns `VALIDATION` with candidate paths.
 - **Attachment orphaning on untouched sections:** `sectionOp` splices into the full body before `claimAttachments`/`orphanUnreferenced`, preserving images and files in other sections.
 - **Sync feed bloat & contract drift:** search tables stay absent from `ROOT_KINDS`/`BOOTSTRAP_TABLES`/`operations`; `guardCoverage`, `functionClasses`, `agentRoutes`, `agentContextCatalog`, `agentSdkContract`, MCP tool count, and `SKILL.md <= 150` lines stay green.
 
@@ -82,7 +82,7 @@ flowchart LR
 - [ ] **AC2** All 10 doc/issue write and OT paths atomically update search projections with post-write rows; unchanged `contentHash` skips body writes.
 - [ ] **AC3** Idempotent `backfillSearchIndex` populates projections in byte-budgeted batches (`<= 4 MiB` or `<= 8` rows) with resumable cursor.
 - [ ] **AC4** `search:searchWorkspace` isolates workspaces, scopes, `user:` drafts (`readKey`), and live `docGrants`; revoked grants vanish immediately and strip `folderId` across search/list/get.
-- [ ] **AC5** Search ranks exact keys above headers above bodies globally across skewed scopes, caps at 16 scopes + 64 body reads with typed `notices`, and returns snippets with matched section.
+- [ ] **AC5** Search ranks exact keys above headers above bodies globally across scopes, caps at 16 scopes + 64 body reads with `notices`, and returns snippets with matched section.
 - [ ] **AC6** Pure `@rumik/domain/docs` helpers extract top-level sections, slice sections, apply `SectionOp`, validate non-empty output, and score/tokenize search matches.
 - [ ] **AC7** `POST /agent/v1/search` searches docs and issues with filters (`types`, `teamKey`/`scopeKey`, `status`, `tag`, `folderId`, `projectId`, `updatedAfter`, `limit`) and returns typed `notices`.
 - [ ] **AC8** `docs.list` supports `text`, `status`, `tag`, `folderId`, `updatedAfter`, and `sort`, returning `excerpt` and `outlineCount` without reading full bodies.
