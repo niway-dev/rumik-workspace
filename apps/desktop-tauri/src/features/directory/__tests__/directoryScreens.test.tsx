@@ -104,13 +104,15 @@ async function teamEntry(team: RegExp, entry: RegExp): Promise<HTMLElement> {
 }
 
 async function openWorkspacePage() {
-  // The sidebar reads "Workspace" until the replica has the workspace row.
-  await userEvent.click(await within(await panelOf("home")).findByRole("button", { name: /Acme/ }));
+  await userEvent.click(await railButton("settings"));
+  await userEvent.click(
+    await within(await panelOf("settings")).findByRole("button", { name: "Workspace" }),
+  );
   await screen.findByText("Where Acme builds.");
 }
 
 describe("the Workspace page tab", () => {
-  it("opens from the workspace name in the sidebar and reads the replica", async () => {
+  it("opens from the Settings panel and reads the replica", async () => {
     const view = await open({ role: "member" });
     await openWorkspacePage();
     expect(view.tabs().active?.location).toEqual({ kind: "workspace" });

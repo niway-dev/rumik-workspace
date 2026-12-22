@@ -1,8 +1,8 @@
 import * as stylex from "@stylexjs/stylex";
-import { Check } from "lucide-react";
+import { Check, ChevronDown } from "lucide-react";
 import { useState } from "react";
 import { radii } from "@rumik/tokens/radii.stylex";
-import { v5 } from "@rumik/tokens/v5.stylex";
+import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import { ModePill } from "./workspace-auth/workspace-identity-card";
@@ -21,6 +21,36 @@ const styles = stylex.create({
     padding: 0,
     width: "36px",
   },
+  titleBarTrigger: {
+    alignItems: "center",
+    backgroundColor: { default: "transparent", ":hover": v5.hov },
+    borderRadius: "6px",
+    borderStyle: "none",
+    color: v5.ink,
+    cursor: "default",
+    display: "inline-flex",
+    flexShrink: 0,
+    fontFamily: "inherit",
+    fontSize: "13px",
+    fontWeight: 600,
+    gap: "7px",
+    height: "28px",
+    letterSpacing: "-0.01em",
+    maxWidth: "190px",
+    outlineColor: { ":focus-visible": v5Accent.acc, default: "transparent" },
+    outlineOffset: "1px",
+    outlineStyle: "solid",
+    outlineWidth: "2px",
+    paddingBlock: 0,
+    paddingInline: "8px",
+  },
+  titleBarName: {
+    minWidth: 0,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+  titleBarChevron: { color: v5.ink3, flexShrink: 0 },
   popover: {
     backgroundColor: v5.chrome,
     borderColor: v5.line2,
@@ -105,7 +135,7 @@ export interface SwitcherWorkspace {
 }
 
 /**
- * One deployment's group in the rail switcher: its cached workspaces (or none before a first
+ * One deployment's group in the switcher: its cached workspaces (or none before a first
  * sign-in), the resolved mode, and the session state that decides `Sign in` on its rows.
  */
 export interface SwitcherDeploymentGroup {
@@ -118,6 +148,8 @@ export interface SwitcherDeploymentGroup {
   readonly deploymentOrigin: string;
   readonly email: string | null;
   readonly hasSession: boolean;
+  /** The deployment on screen: names the trigger while no workspace is known to be current. */
+  readonly active?: boolean;
   readonly workspaces: readonly SwitcherWorkspace[];
 }
 
@@ -150,11 +182,16 @@ export type WorkspaceSwitcherProps = {
   onSignOut: () => void;
   /** Localized strings for the desktop; English defaults for the web. */
   copy?: SwitcherCopy;
+  /**
+   * Where the trigger sits. `rail` (the web): the 36 px workspace mark. `title-bar` (the desktop's
+   * window strip): the workspace name and a chevron, opening downwards.
+   */
+  placement?: "rail" | "title-bar";
 };
 
 /**
- * The rail's workspace switcher: a 36 px workspace-mark trigger opening a 340 px popover grouped
- * by deployment. It is presentational: callbacks carry every action and the caller decides how a
+ * The workspace switcher: a trigger in the web's rail or the desktop's title bar, opening a 340 px
+ * popover grouped by deployment. It is presentational: callbacks carry every action and the caller decides how a
  * workspace is reached.
  */
 export function WorkspaceSwitcher({
@@ -164,14 +201,18 @@ export function WorkspaceSwitcher({
   onSettings,
   onSignOut,
   copy = DEFAULT_SWITCHER_COPY,
+  placement = "rail",
 }: WorkspaceSwitcherProps) {
   const [open, setOpen] = useState(false);
   const currentGroup =
-    groups.find((group) => group.workspaces.some((workspace) => workspace.current)) ?? groups[0];
+    groups.find((group) => group.workspaces.some((workspace) => workspace.current)) ??
+    groups.find((group) => group.active === true) ??
+    groups[0];
   const currentWorkspace = currentGroup?.workspaces.find((workspace) => workspace.current);
   const currentName = currentWorkspace?.name ?? currentGroup?.name ?? "Workspace";
   const currentLogo = currentGroup?.logoUrl ?? null;
   const currentOrigin = currentGroup?.deploymentOrigin ?? "";
+  const inTitleBar = placement === "title-bar";
   const showGroupHeaders = groups.length > 1;
 
   const choose = (deploymentId: string, workspaceId: string | null) => {
@@ -189,17 +230,25 @@ export function WorkspaceSwitcher({
         aria-label={copy.switchWorkspace(currentName)}
         aria-expanded={open}
         data-testid="workspace-switcher-trigger"
-        {...stylex.props(styles.trigger)}
+        title={inTitleBar ? currentName : undefined}
+        {...stylex.props(inTitleBar ? styles.titleBarTrigger : styles.trigger)}
       >
-        <WorkspaceMark
-          name={currentName}
-          logoUrl={currentLogo}
-          deploymentOrigin={currentOrigin}
-          size={24}
-        />
+        {inTitleBar ? (
+          <>
+            <span {...stylex.props(styles.titleBarName)}>{currentName}</span>
+            <ChevronDown size={12} aria-hidden {...stylex.props(styles.titleBarChevron)} />
+          </>
+        ) : (
+          <WorkspaceMark
+            name={currentName}
+            logoUrl={currentLogo}
+            deploymentOrigin={currentOrigin}
+            size={24}
+          />
+        )}
       </PopoverTrigger>
       <PopoverContent
-        side="right"
+        side={inTitleBar ? "bottom" : "right"}
         align="start"
         sideOffset={8}
         aria-label={copy.caption}

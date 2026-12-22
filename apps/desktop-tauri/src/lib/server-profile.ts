@@ -11,7 +11,7 @@ import type { AuthMethod, DeploymentMode, SignupPolicy } from "@rumik/domain/dep
 
 export const DEFAULT_SERVER_PROFILE_ID = "default";
 
-/** A workspace cached from `listMyWorkspaces` for the chooser and the rail switcher. */
+/** A workspace cached from `listMyWorkspaces` for the chooser and the workspace switcher. */
 export interface CachedWorkspaceSummary {
   readonly workspaceId: string;
   readonly name: string;

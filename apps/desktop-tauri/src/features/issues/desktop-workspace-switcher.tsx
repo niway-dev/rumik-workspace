@@ -72,6 +72,7 @@ export function buildDesktopSwitcherGroups(input: DesktopSwitcherInput): Switche
       email: active
         ? (input.activeEmail ?? profile.lastEmail ?? null)
         : (profile.lastEmail ?? null),
+      active,
       hasSession: active ? true : input.sessionStatus[profile.id] === true,
       workspaces,
     };
@@ -79,7 +80,7 @@ export function buildDesktopSwitcherGroups(input: DesktopSwitcherInput): Switche
 }
 
 /**
- * The desktop adapter for the rail switcher: reads the registry, session status and active replica,
+ * The desktop adapter for the title bar switcher: reads the registry, session status and active replica,
  * and turns a selection into a same-deployment workspace switch or a profile switch. It owns no
  * copy beyond the translated strings passed to the shared component.
  */
@@ -174,6 +175,7 @@ export function DesktopWorkspaceSwitcher({ onSettings }: { onSettings: () => voi
   return (
     <>
       <WorkspaceSwitcher
+        placement="title-bar"
         groups={groups}
         onSelect={select}
         onAdd={() => servers?.openJoin()}

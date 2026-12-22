@@ -161,7 +161,7 @@ describe("the sidebar and the team", () => {
     await renderShell();
 
     const nav = await panelOf("issues");
-    expect(await within(nav).findByText("Acme")).toBeInTheDocument();
+    await within(nav).findByRole("button", { name: /Engineering/ });
     const eng = teamIssuesEntry(nav, /Engineering/);
     const ops = teamIssuesEntry(nav, /Operations/);
     // Open: unstarted or started, not archived. Engineering has 3, Operations 1.

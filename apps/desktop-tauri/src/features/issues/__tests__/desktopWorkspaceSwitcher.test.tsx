@@ -57,6 +57,7 @@ describe("the desktop workspace switcher adapter", () => {
     const switchWorkspace = vi.fn();
     const closeProfile = vi.fn(async () => {});
     const shell = await renderShell({
+      chrome: true,
       servers: {
         ...testServersApi(),
         profiles: [cloudProfile, personalProfile],
@@ -114,6 +115,7 @@ describe("the desktop workspace switcher adapter", () => {
       JSON.stringify({ userId: "personal-user", workspaceId: "old-workspace" }),
     );
     await renderShell({
+      chrome: true,
       servers: {
         ...testServersApi(),
         profiles: [cloudProfile, personalProfile],
@@ -139,6 +141,7 @@ describe("the desktop workspace switcher adapter", () => {
     const user = userEvent.setup();
     const closeProfile = vi.fn(async () => {});
     await renderShell({
+      chrome: true,
       status: { pending: 2 },
       closeProfile,
     });

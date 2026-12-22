@@ -17,10 +17,8 @@ import {
   CommandMenu,
   CommandRegistryProvider,
   NavShell,
-  RumikMark,
   RumikSidebarFooter,
   RumikSidebarThemeToggle,
-  SidebarItem,
   Skeleton,
   SyncFooter,
   buildAreaPanel,
@@ -58,7 +56,12 @@ import { LeaveBar } from "@/features/tabs/leave-bar";
 import { isMac } from "@/features/tabs/native-window";
 import { useDesktopShortcuts } from "@/features/tabs/use-desktop-shortcuts";
 import { createTabId } from "@/features/tabs/tabs-storage";
-import { ChromeTabBarSlot } from "@/features/tabs/window-chrome";
+import {
+  ChromeBrandMark,
+  ChromeSeparator,
+  ChromeTabBarSlot,
+  useWindowChrome,
+} from "@/features/tabs/window-chrome";
 import { DesktopDocsScreen } from "@/features/docs/docs-screen";
 import { useNoteActionRequests } from "@/features/notes/note-action-bus";
 import { DesktopDictationProvider } from "@/features/notes/dictation/desktop-dictation-provider";
@@ -145,6 +148,7 @@ function ShellLoading() {
  * whole workspace shares (draft mode) lives here.
  */
 function DesktopShellBody() {
+  const chrome = useWindowChrome();
   const servers = useServers();
   const activeServer = servers?.profiles.find((profile) => profile.id === servers.activeServerId);
   const scopes = useReplicaScopes();
@@ -502,6 +506,14 @@ function DesktopShellBody() {
   return (
     <MirrorSyncProvider>
       <ChromeTabBarSlot present={tabsState !== null}>
+        {tabsState === null ? null : <ChromeBrandMark />}
+        <DesktopWorkspaceSwitcher
+          onSettings={() => {
+            if (tabsState !== null) openPlace({ kind: "settings" });
+            else if (chrome?.settingsOpen === false) chrome.toggleSettings();
+          }}
+        />
+        {tabsState === null ? null : <ChromeSeparator />}
         <DesktopTabBar />
       </ChromeTabBarSlot>
       <NavShell
@@ -523,9 +535,6 @@ function DesktopShellBody() {
             settings: tSidebar("settings"),
           },
           newLabel: tNew("label"),
-          workspaceSwitcher: (
-            <DesktopWorkspaceSwitcher onSettings={() => openPlace({ kind: "settings" })} />
-          ),
           account: <AccountMenu preferencesUrl={preferencesUrlOf(webUrl, workspaceSlug)} />,
           newMenu: {
             open: newMenuOpen,
@@ -547,16 +556,6 @@ function DesktopShellBody() {
           model,
           resolve: resolvePanel,
           onUnpinPin: (pinId) => prefs.removePin(pinId),
-          header: (
-            <div style={{ padding: "8px 8px 0" }}>
-              <SidebarItem
-                label={typeof workspace?.data.name === "string" ? workspace.data.name : "Workspace"}
-                icon={<RumikMark size={18} />}
-                {...at({ kind: "workspace" })}
-                selected={location?.kind === "workspace"}
-              />
-            </div>
-          ),
           footer: (
             <>
               <DesktopPrivateDraftEntry

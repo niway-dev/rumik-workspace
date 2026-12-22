@@ -446,9 +446,9 @@ describe("the Notes area (AC9)", () => {
 });
 
 describe("the desktop rail account control (AC2)", () => {
-  it("mounts the avatar AccountMenu in the rail foot and keeps the panel footer free of a duplicate", async () => {
+  it("keeps the avatar AccountMenu in the rail foot and the workspace switcher in the title bar", async () => {
     const user = userEvent.setup();
-    const shell = await open();
+    await open();
 
     const rail = screen.getByRole("navigation", { name: "Areas" });
     const account = within(rail).getByRole("button", { name: "Account" });
@@ -458,11 +458,17 @@ describe("the desktop rail account control (AC2)", () => {
     expect(within(panel).queryByRole("button", { name: "Account" })).toBeNull();
     expect(await within(panel).findByRole("status")).toHaveTextContent("Synced");
 
-    expect(within(panel).getByRole("button", { name: "Acme" })).toBeInTheDocument();
-    await user.click(within(panel).getByRole("button", { name: "Acme" }));
-    await waitFor(() => expect(activeLocation(shell)).toMatchObject({ kind: "workspace" }));
-
-    const trigger = within(rail).getByTestId("workspace-switcher-trigger");
+    expect(within(panel).queryByRole("button", { name: "Acme" })).toBeNull();
+    expect(within(rail).queryByTestId("workspace-switcher-trigger")).toBeNull();
+    const strip = screen.getByRole("tablist", { name: "Workspace tabs" }).closest("header")!;
+    const trigger = within(strip).getByTestId("workspace-switcher-trigger");
+    expect(trigger).toHaveTextContent("Acme");
+    const mark = within(strip).getByTestId("chrome-brand-mark");
+    expect(trigger.contains(mark)).toBe(false);
+    expect(mark.nextElementSibling).toBe(trigger);
+    expect(
+      trigger.compareDocumentPosition(within(strip).getByRole("button", { name: /back/i })),
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(trigger).toHaveAccessibleName("Acme, switch workspace");
     await user.click(trigger);
     expect(await screen.findByText("Workspaces on this device")).toBeInTheDocument();
@@ -482,6 +488,24 @@ describe("the desktop rail account control (AC2)", () => {
   });
 });
 
+describe("the title bar before the tabs load", () => {
+  it("shows the switcher with the strip's own brand, and no second mark", async () => {
+    const store = await seedStore({ scopes: [], cursors: [], rows: [] });
+    // The first download has not brought the access state, so the tabs cannot open yet.
+    store.getAccessState = async () => null;
+    const shell = await renderShell({ chrome: true, landing: "home", store });
+
+    expect(await screen.findByTestId("workspace-switcher-trigger")).toBeInTheDocument();
+    expect(shell.tabs().state).toBeNull();
+    expect(screen.getByRole("heading", { level: 1, name: "Rumik" })).toBeInTheDocument();
+    expect(screen.queryByTestId("chrome-brand-mark")).toBeNull();
+
+    await userEvent.click(screen.getByTestId("workspace-switcher-trigger"));
+    await userEvent.click(await screen.findByRole("button", { name: "Workspace settings" }));
+    expect(screen.getByRole("button", { name: "Settings", pressed: true })).toBeInTheDocument();
+  });
+});
+
 describe("the no-team Issues destination (AC3)", () => {
   const noTeamStore = async () =>
     await seedStore({
@@ -498,7 +522,7 @@ describe("the no-team Issues destination (AC3)", () => {
 
   async function openNoTeam() {
     const store = await noTeamStore();
-    const shell = await renderShell({ landing: "home", store });
+    const shell = await renderShell({ chrome: true, landing: "home", store });
     await screen.findByText("Acme");
     await waitFor(() => expect(shell.tabs().active).not.toBeNull());
     return shell;
