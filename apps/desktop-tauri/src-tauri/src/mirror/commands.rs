@@ -53,9 +53,9 @@ pub async fn mirror_get_config(
     })
 }
 
-/// Switches a profile's root and clears its manifest under the replica lock, so the two never
-/// disagree: a concurrent purge sees either the old root with the old rows or the new root with
-/// no rows, never the new root with the old manifest.
+/// Switches a profile's root and clears its manifest in one replica transaction under the
+/// replica lock, so the two never disagree: a concurrent purge sees either the old root with the
+/// old rows or the new root with no rows, never the new root with the old manifest.
 pub(crate) fn set_config(
     mirror: &MirrorStore,
     replicas: &Replicas,
@@ -69,15 +69,23 @@ pub(crate) fn set_config(
     replicas
         .with(key, |store| {
             let previous = mirror.root_of(key);
-            let root = mirror
-                .set_root(key, root)
-                .map_err(|error| ReplicaError::Invalid(error.to_string()))?;
-            if previous != root {
-                for entry in store.list_mirror_entries(None)? {
-                    store.delete_mirror_entry(&entry.doc_id)?;
-                }
+            if previous == requested {
+                return Ok(requested);
             }
-            Ok(root)
+            store
+                .clear_mirror_manifest_then(|| {
+                    mirror
+                        .set_root(key, root)
+                        .map_err(|error| ReplicaError::Invalid(error.to_string()))
+                })
+                .inspect_err(|_| {
+                    // `set_root` persists the new root before the transaction commits. If the
+                    // commit failed, put the previous root back so the persisted root and the
+                    // manifest, which rolled back intact, still agree.
+                    if mirror.root_of(key) != previous {
+                        let _ = mirror.set_root(key, previous.as_deref());
+                    }
+                })
         })
         .map_err(replica_message)
 }
@@ -93,9 +101,15 @@ pub async fn mirror_set_config(
     profile: MirrorProfileDto,
     root: Option<String>,
 ) -> CommandResult<MirrorConfigDto> {
-    let key = profile.key();
-    let root = set_config(mirror.inner(), replicas.inner(), &key, root.as_deref())?;
-    Ok(MirrorConfigDto { root })
+    let mirror = mirror.inner().clone();
+    let replicas = replicas.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let key = profile.key();
+        let root = set_config(&mirror, &replicas, &key, root.as_deref())?;
+        Ok(MirrorConfigDto { root })
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]

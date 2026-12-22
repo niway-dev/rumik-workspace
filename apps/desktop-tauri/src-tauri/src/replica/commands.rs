@@ -688,6 +688,68 @@ mod tests {
     }
 
     #[test]
+    fn a_root_switch_that_fails_to_clear_the_manifest_keeps_both_unchanged() {
+        let rig = PurgeMirrorRig::new("config-rollback");
+        let old_root = rig.mirror.root_of(&rig.profile_key).unwrap();
+        rig.replicas
+            .with(&rig.profile_key, |s| {
+                s.conn.execute_batch(
+                    "CREATE TRIGGER fail_manifest_delete BEFORE DELETE ON mirror_manifest
+                     BEGIN
+                       SELECT RAISE(ABORT, 'injected');
+                     END;",
+                )?;
+                Ok(())
+            })
+            .unwrap();
+        let failed = crate::mirror::commands::set_config(
+            &rig.mirror,
+            &rig.replicas,
+            &rig.profile_key,
+            rig.new_root.to_str(),
+        );
+        assert!(
+            failed.is_err(),
+            "the failed manifest delete fails the switch"
+        );
+        assert_eq!(
+            rig.mirror.root_of(&rig.profile_key).as_deref(),
+            Some(old_root.as_str()),
+            "the root stays on the old folder when the manifest delete fails"
+        );
+        let entries = rig
+            .replicas
+            .with(&rig.profile_key, |s| s.list_mirror_entries(None))
+            .unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].doc_id, "d1");
+
+        rig.replicas
+            .with(&rig.profile_key, |s| {
+                s.conn.execute_batch("DROP TRIGGER fail_manifest_delete;")?;
+                Ok(())
+            })
+            .unwrap();
+        let switched = crate::mirror::commands::set_config(
+            &rig.mirror,
+            &rig.replicas,
+            &rig.profile_key,
+            rig.new_root.to_str(),
+        )
+        .unwrap();
+        assert_eq!(switched.as_deref(), rig.new_root.to_str());
+        assert_eq!(
+            rig.mirror.root_of(&rig.profile_key).as_deref(),
+            rig.new_root.to_str()
+        );
+        assert!(rig
+            .replicas
+            .with(&rig.profile_key, |s| s.list_mirror_entries(None))
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
     fn a_purge_retires_the_scope_files_when_the_root_stays_the_same() {
         let rig = PurgeMirrorRig::new("stable");
         let paths = AudioPaths::new(rig.root.join("note-audio"));

@@ -215,7 +215,7 @@ impl ReplicaStore {
 
     /// A write transaction that takes the lock before its first statement, so a concurrent writer
     /// waits on `busy_timeout` instead of failing with `SQLITE_BUSY_SNAPSHOT`.
-    fn immediate_tx(&mut self) -> Result<Transaction<'_>> {
+    pub(crate) fn immediate_tx(&mut self) -> Result<Transaction<'_>> {
         if self.needs_normal_sync {
             #[cfg(test)]
             if std::mem::take(&mut self.fail_sync_restore) {
