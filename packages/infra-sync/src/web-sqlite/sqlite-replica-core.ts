@@ -389,6 +389,17 @@ export class SqliteReplicaCore implements ILocalStore {
       ]) {
         this.db.run(sql, [scopeKey]);
       }
+      const access = this.db.one<{ scopes: string }>(
+        "SELECT scopes FROM access_state WHERE singleton = 1",
+      );
+      if (access !== undefined) {
+        const scopes = (JSON.parse(access.scopes) as string[]).filter(
+          (scope) => scope !== scopeKey,
+        );
+        this.db.run("UPDATE access_state SET scopes = ? WHERE singleton = 1", [
+          JSON.stringify(scopes),
+        ]);
+      }
     });
     this.rowVersion += 1;
   }

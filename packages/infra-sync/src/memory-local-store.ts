@@ -140,6 +140,9 @@ export class MemoryLocalStore implements ILocalStore {
       } else keep.push(item);
     }
     this.outbox = keep;
+    if (this.access !== null) {
+      this.access.scopes = this.access.scopes.filter((scope) => scope !== scopeKey);
+    }
   }
 
   async getChildHead(rootId: string, child: "body" | "comments"): Promise<number | null> {

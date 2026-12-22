@@ -42,6 +42,25 @@ export function runLocalStoreContract(make: () => Promise<ILocalStore>): void {
       expect(await store.getAccessState()).toEqual({ accessVersion: 3, scopes: ["ws", "team:A"] });
     });
 
+    it("purgeScope removes the departed scope from the access state and leaves the rest", async () => {
+      const store = await make();
+      await store.purgeScope("team:A", 1);
+      expect(await store.getAccessState()).toBeNull();
+
+      await store.setAccessState({ accessVersion: 4, scopes: ["ws", "team:A", "team:B"] });
+      await store.purgeScope("team:A", 1);
+      expect(await store.getAccessState()).toEqual({
+        accessVersion: 4,
+        scopes: ["ws", "team:B"],
+      });
+
+      await store.purgeScope("missing", 1);
+      expect(await store.getAccessState()).toEqual({
+        accessVersion: 4,
+        scopes: ["ws", "team:B"],
+      });
+    });
+
     it("applies upserts, deletes, cursor and hydration in one batch", async () => {
       const store = await make();
       await store.applyBatch({
