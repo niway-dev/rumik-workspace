@@ -7,6 +7,7 @@ import {
   type LocalRow,
   type OfflineDocDraft,
   type OfflineNoteDraft,
+  type OutboxItem,
   type SyncPullResult,
 } from "@rumik/domain/repositories";
 import { applyOp } from "./apply";
@@ -47,8 +48,8 @@ const MAX_ROUNDS = 5;
 const PREFETCH_BODIES_PER_PASS = 20;
 /**
  * `INTERNAL` push failures after which an item is rejected, so one poison item cannot block the
- * outbox. Six attempts span about 31 s of retry backoff when the retry timer is the only trigger;
- * a new write or a head change starts a round too and counts an attempt sooner.
+ * outbox. Attempts count only when spaced by the backoff (`countsAttempt`), so six of them span at
+ * least 31 s however many rounds a burst of writes or head changes starts.
  */
 const MAX_INTERNAL_ATTEMPTS = 6;
 /** `ACCESS_LOST` push failures after which an item is rejected. */
@@ -172,6 +173,16 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
   /** Consecutive rounds that ended in a recoverable failure; sets how long the next retry waits. */
   let retryAttempt = 0;
   let cancelRetry: (() => void) | null = null;
+  /** The last `INTERNAL` push failure that counted an attempt. Only the head of the outbox can fail this way. */
+  let lastCounted: { operationId: string; at: number } | null = null;
+
+  /** False when the item's previous counted `INTERNAL` failure is more recent than its backoff step. */
+  function countsAttempt(item: OutboxItem): boolean {
+    if (lastCounted === null || lastCounted.operationId !== item.operationId) return true;
+    const elapsed = now() - lastCounted.at;
+    // A clock set back must not keep a poison item at the head of the outbox.
+    return elapsed < 0 || elapsed >= retryDelay(item.attempts - 1, undefined);
+  }
 
   function clearRetryTimer(): void {
     cancelRetry?.();
@@ -386,6 +397,13 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
       } catch (error) {
         const err = toTransportError(error);
         if (err.code === "INTERNAL" || err.code === "ACCESS_LOST") {
+          if (err.code === "INTERNAL") {
+            if (!countsAttempt(item)) {
+              await refreshCounts();
+              throw endFor(err, "push");
+            }
+            lastCounted = { operationId: item.operationId, at: now() };
+          }
           // An item that keeps failing the same way must not hold the outbox for good.
           const attempts = await store.bumpAttempts(item.operationId);
           const cap = err.code === "INTERNAL" ? MAX_INTERNAL_ATTEMPTS : MAX_ACCESS_LOST_ATTEMPTS;

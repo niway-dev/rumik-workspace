@@ -1012,7 +1012,7 @@ describe("syncEngine", () => {
   });
 
   it("syncEngine poison item rejects after six INTERNAL failures", async () => {
-    const { store, transport, engine } = setup();
+    const { store, transport, engine, clock } = setup();
     await warm(store, 1, { ws: 1 });
     await store.enqueue(pending("w1", "ws", 1));
     await store.enqueue(pending("w2", "ws", 2));
@@ -1030,12 +1030,15 @@ describe("syncEngine", () => {
     expect(engine.getStatus()).toMatchObject({ state: "error", errorCode: "INTERNAL" });
     expect(transport.calls).toHaveLength(1);
 
+    // Past the longest backoff step, so every failure counts.
     for (let attempt = 2; attempt <= 5; attempt += 1) {
+      clock.value += 30_000;
       await engine.syncOnce();
       expect((await store.listOutbox())[0]?.attempts).toBe(attempt);
       expect(await store.listRejected()).toEqual([]);
     }
 
+    clock.value += 30_000;
     await engine.syncOnce();
     expect(await store.listRejected()).toHaveLength(1);
     expect((await store.listRejected())[0]).toMatchObject({ operationId: "w1", code: "INTERNAL" });

@@ -402,6 +402,43 @@ describe("INTERNAL is retried", () => {
     expect(await h.store.listOutbox()).toEqual([]);
   });
 
+  it("keeps a queued write through a burst of rounds during a short INTERNAL outage", async () => {
+    const h = await ready();
+    await h.store.enqueue(pending("w1", "team:A"));
+    let down = true;
+    h.transport.onCall = () => {
+      if (down) throw new TransportError("INTERNAL", "server crashed");
+      return null;
+    };
+    // Ten edits or head changes at once: every round pushes, one attempt counts.
+    for (let round = 0; round < 10; round += 1) await h.engine.syncOnce();
+    expect(h.transport.calls).toHaveLength(10);
+    expect((await h.store.listOutbox()).map((i) => [i.operationId, i.attempts])).toEqual([
+      ["w1", 1],
+    ]);
+
+    down = false;
+    await h.engine.syncOnce();
+    expect(await h.store.listOutbox()).toEqual([]);
+    expect(await h.store.listRejected()).toEqual([]);
+  });
+
+  it("still rejects a poison item under a constant stream of rounds, not before 31 s", async () => {
+    const h = await ready();
+    await h.store.enqueue(pending("w1", "team:A"));
+    h.transport.onCall = () => {
+      throw new TransportError("INTERNAL", "server crashed");
+    };
+    let elapsed = 0;
+    await h.engine.syncOnce();
+    while ((await h.store.listRejected()).length === 0 && elapsed < 120_000) {
+      await h.advance(500);
+      elapsed += 500;
+      await h.engine.syncOnce();
+    }
+    expect(elapsed).toBe(31_000);
+  });
+
   it("keeps the cap of three attempts for ACCESS_LOST", async () => {
     const h = setup();
     await warm(h.store, 3, { ws: 1 });
