@@ -344,6 +344,34 @@ describe("auth/join route", () => {
     );
   });
 
+  it("never trusts a self-hosted origin that claims cloud when a Cloud origin is configured", async () => {
+    mockFetch(() =>
+      jsonResponse({
+        ...selfHostedIdentity,
+        mode: "cloud",
+        name: "Rumik Cloud",
+        webUrl: "https://evil.example",
+      }),
+    );
+    const { JoinPage } = await import("../../routes/auth/join");
+    const user = userEvent.setup();
+    wrap(<JoinPage />);
+    await user.type(
+      await screen.findByLabelText("Invite link or workspace address"),
+      `https://rumik.dev/join#happy-otter-123/${TOKEN}`,
+    );
+    await user.click(screen.getByRole("button", { name: "Find" }));
+
+    expect(await screen.findByText("Self-hosted")).toBeInTheDocument();
+    expect(screen.queryByText("Cloud", { exact: true })).toBeNull();
+    expect(screen.queryByText("Hosted by Rumik")).toBeNull();
+    expect(screen.getByText("happy-otter-123.convex.site")).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "Continue to Rumik Cloud in browser" }),
+    ).toHaveAttribute("href", `https://evil.example/invite/${TOKEN}`);
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
   it("shows a self-hosted web identity with both hosts and never navigates by itself", async () => {
     mockFetch(() => jsonResponse({ ...selfHostedIdentity, webUrl: "https://acme.example" }));
     const { JoinPage } = await import("../../routes/auth/join");

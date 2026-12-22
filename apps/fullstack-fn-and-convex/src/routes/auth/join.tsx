@@ -1,5 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   buildJoinLink,
   fetchDeploymentIdentity,
@@ -34,9 +34,19 @@ export function JoinPage() {
   const navigate = useNavigate();
   const [result, setResult] = useState<JoinLookupResult>({ status: "idle" });
   const [config, setConfig] = useState<FoundConfig>({});
+  const requestSeq = useRef(0);
   const cloudOrigin = env.VITE_CONVEX_SITE_URL;
 
+  useEffect(
+    () => () => {
+      // A Find still in flight finishes after leaving /auth/join and must not navigate.
+      requestSeq.current += 1;
+    },
+    [],
+  );
+
   const find = async (raw: string): Promise<void> => {
+    const seq = ++requestSeq.current;
     setResult({ status: "probing" });
     let parsed: ReturnType<typeof parseJoinInput>;
     try {
@@ -48,6 +58,7 @@ export function JoinPage() {
     const server = parsed.kind === "invite" ? parsed.link.server : parsed.server;
     const token = parsed.kind === "invite" ? parsed.link.token : null;
     const identityResult = await fetchDeploymentIdentity(server.origin);
+    if (seq !== requestSeq.current) return;
     if (!identityResult.ok) {
       setResult({ status: "not-found" });
       return;
