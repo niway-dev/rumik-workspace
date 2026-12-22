@@ -2086,7 +2086,7 @@ fn bodies_to_prefetch_follow_the_stored_body_the_head_and_a_purge() {
     assert!(store.list_bodies_to_prefetch(20).unwrap().is_empty());
 }
 
-// ---- WAL correctness, locking and durability (Module 2, Layer 2a) ---------------------------
+// ---- WAL locking, durability and search-index parity ----------------------------------------
 
 #[test]
 fn a_note_and_its_body_in_one_batch_index_the_body_without_orphan_search_rows() {
@@ -2203,7 +2203,10 @@ fn migrate_waits_for_the_lock_and_skips_a_step_another_connection_already_ran() 
         .unwrap();
     writer.execute("COMMIT", []).unwrap();
 
-    assert_eq!(migrant.join().unwrap(), 6);
+    assert_eq!(
+        migrant.join().unwrap(),
+        super::schema::REPLICA_MIGRATIONS.len() as i64
+    );
     let conn = rusqlite::Connection::open(&path).unwrap();
     let tables: i64 = conn
         .query_row(
