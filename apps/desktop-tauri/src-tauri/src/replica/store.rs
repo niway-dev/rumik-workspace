@@ -2,9 +2,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use rusqlite::{
-    params, types::Value, Connection, OptionalExtension, Transaction, TransactionBehavior,
-};
+use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
 
 use super::dto::*;
@@ -123,6 +121,14 @@ pub(crate) fn begin_immediate(conn: &mut Connection) -> Result<Transaction<'_>> 
     Ok(conn.transaction_with_behavior(TransactionBehavior::Immediate)?)
 }
 
+/// Scoped `list_rows`: uses `rows_scope (scope_key, tbl)` and needs no ORDER BY, so SQLite
+/// never builds a temp B-tree.
+pub(super) const LIST_ROWS_SCOPED_SQL: &str =
+    "SELECT tbl, id, scope_key, rev, data FROM rows WHERE tbl = ?1 AND scope_key = ?2";
+/// Unscoped `list_rows`: uses the `(tbl, id)` primary key and needs no ORDER BY.
+pub(super) const LIST_ROWS_UNSCOPED_SQL: &str =
+    "SELECT tbl, id, scope_key, rev, data FROM rows WHERE tbl = ?1";
+
 /// One profile's replica file.
 pub struct ReplicaStore {
     pub(crate) conn: Connection,
@@ -190,6 +196,9 @@ impl ReplicaStore {
     /// Opens or creates the file and brings it up to date. Needs no Tauri runtime.
     pub fn open(path: &Path) -> Result<Self> {
         let mut conn = Connection::open(path)?;
+        // The hot upsert, search and read statements exceed rusqlite's default 16-entry cache,
+        // so keep them prepared across rows and batches.
+        conn.set_prepared_statement_cache_capacity(64);
         // Another connection (a second window, a backup tool) may hold the write lock: wait for
         // it up to this long instead of failing with SQLITE_BUSY. This pins rusqlite's own 5 s
         // default explicitly, so the wait does not depend on the crate's default. Set first, so
@@ -387,36 +396,37 @@ impl ReplicaStore {
             delete_row(&tx, key)?;
         }
         for (scope_key, seq) in cursors {
-            tx.execute(
+            tx.prepare_cached(
                 "INSERT INTO sync_cursors (scope_key, last_seq) VALUES (?1, ?2)
                  ON CONFLICT(scope_key) DO UPDATE SET last_seq = excluded.last_seq",
-                params![scope_key, seq],
-            )?;
+            )?
+            .execute(params![scope_key, seq])?;
         }
         for root_id in &batch.child_head_deletes {
-            tx.execute("DELETE FROM child_heads WHERE root_id = ?1", [root_id])?;
+            tx.prepare_cached("DELETE FROM child_heads WHERE root_id = ?1")?
+                .execute([root_id])?;
         }
         for (head, head_rev) in heads {
-            tx.execute(
+            tx.prepare_cached(
                 "INSERT INTO child_heads (root_id, child, head_rev, scope_key)
                  VALUES (?1, ?2, ?3, ?4)
                  ON CONFLICT(root_id, child) DO UPDATE SET
                    head_rev = excluded.head_rev, scope_key = excluded.scope_key",
-                params![head.root_id, head.child, head_rev, head.scope_key],
-            )?;
+            )?
+            .execute(params![head.root_id, head.child, head_rev, head.scope_key])?;
         }
         for entry in &batch.hydrate {
-            tx.execute(
+            tx.prepare_cached(
                 "INSERT OR REPLACE INTO pending_hydration (root_kind, root_id, scope_key)
                  VALUES (?1, ?2, ?3)",
-                params![entry.root_kind, entry.root_id, entry.scope_key],
-            )?;
+            )?
+            .execute(params![entry.root_kind, entry.root_id, entry.scope_key])?;
         }
         for entry in &batch.hydrated {
-            tx.execute(
+            tx.prepare_cached(
                 "DELETE FROM pending_hydration WHERE root_kind = ?1 AND root_id = ?2",
-                params![entry.root_kind, entry.root_id],
-            )?;
+            )?
+            .execute(params![entry.root_kind, entry.root_id])?;
         }
         tx.commit()?;
         if !batch.upserts.is_empty() || !batch.deletes.is_empty() {
@@ -491,28 +501,33 @@ impl ReplicaStore {
     pub fn get_row(&self, table: &str, id: &str) -> Result<Option<LocalRowDto>> {
         Ok(self
             .conn
-            .query_row(
+            .prepare_cached(
                 "SELECT tbl, id, scope_key, rev, data FROM rows WHERE tbl = ?1 AND id = ?2",
-                params![table, id],
-                row_dto,
-            )
+            )?
+            .query_row(params![table, id], row_dto)
             .optional()?)
     }
 
     pub fn list_rows(&self, table: &str, scope_key: Option<&str>) -> Result<Vec<LocalRowDto>> {
-        let mut stmt = self.conn.prepare(
-            "SELECT tbl, id, scope_key, rev, data FROM rows
-             WHERE tbl = ?1 AND (?2 IS NULL OR scope_key = ?2) ORDER BY rowid",
-        )?;
-        let rows = stmt.query_map(params![table, scope_key], row_dto)?;
-        Ok(rows.collect::<std::result::Result<_, _>>()?)
+        match scope_key {
+            Some(scope_key) => {
+                let mut stmt = self.conn.prepare_cached(LIST_ROWS_SCOPED_SQL)?;
+                let rows = stmt.query_map(params![table, scope_key], row_dto)?;
+                Ok(rows.collect::<std::result::Result<_, _>>()?)
+            }
+            None => {
+                let mut stmt = self.conn.prepare_cached(LIST_ROWS_UNSCOPED_SQL)?;
+                let rows = stmt.query_map(params![table], row_dto)?;
+                Ok(rows.collect::<std::result::Result<_, _>>()?)
+            }
+        }
     }
 
     /// The ids of at most `limit` issues (archived ones included) that have a `body` child head
     /// and no stored body, ordered like the searches: `updatedAt` descending (a missing or
     /// non-numeric one counts as 0), then `id` ascending. What the body prefetch fetches next.
     pub fn list_bodies_to_prefetch(&self, limit: u32) -> Result<Vec<String>> {
-        let mut stmt = self.conn.prepare(
+        let mut stmt = self.conn.prepare_cached(
             "SELECT r.id FROM rows r
              JOIN child_heads h ON h.root_id = r.id AND h.child = 'body'
              WHERE r.tbl = 'issues'
@@ -586,18 +601,18 @@ impl ReplicaStore {
         let created_at = to_int(item.created_at, "createdAt")?;
         let attempts = to_int(item.attempts, "attempts")?;
         self.with_durable_tx(|tx| {
-            tx.execute(
+            tx.prepare_cached(
                 "INSERT INTO outbox (operation_id, fn, args, scope_key, created_at, attempts)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                params![
-                    item.operation_id,
-                    item.fn_name,
-                    item.args_json,
-                    item.scope_key,
-                    created_at,
-                    attempts
-                ],
-            )?;
+            )?
+            .execute(params![
+                item.operation_id,
+                item.fn_name,
+                item.args_json,
+                item.scope_key,
+                created_at,
+                attempts
+            ])?;
             if let Some(row) = optimistic {
                 upsert_row(tx, row)?;
             }
@@ -610,7 +625,7 @@ impl ReplicaStore {
     }
 
     pub fn list_outbox(&self) -> Result<Vec<OutboxItemDto>> {
-        let mut stmt = self.conn.prepare(
+        let mut stmt = self.conn.prepare_cached(
             "SELECT operation_id, fn, args, scope_key, created_at, attempts
              FROM outbox ORDER BY created_at, rowid",
         )?;
@@ -629,7 +644,8 @@ impl ReplicaStore {
 
     pub fn remove_outbox(&mut self, operation_id: &str) -> Result<()> {
         self.conn
-            .execute("DELETE FROM outbox WHERE operation_id = ?1", [operation_id])?;
+            .prepare_cached("DELETE FROM outbox WHERE operation_id = ?1")?
+            .execute([operation_id])?;
         Ok(())
     }
 
@@ -712,16 +728,17 @@ impl ReplicaStore {
 
     /// The lengths of `list_outbox` and `list_rejected`, counted in SQL.
     pub fn count_queues(&self) -> Result<QueueCountsDto> {
-        Ok(self.conn.query_row(
-            "SELECT (SELECT count(*) FROM outbox), (SELECT count(*) FROM rejected_outbox)",
-            [],
-            |r| {
+        Ok(self
+            .conn
+            .prepare_cached(
+                "SELECT (SELECT count(*) FROM outbox), (SELECT count(*) FROM rejected_outbox)",
+            )?
+            .query_row([], |r| {
                 Ok(QueueCountsDto {
                     outbox: r.get::<_, i64>(0)? as f64,
                     rejected: r.get::<_, i64>(1)? as f64,
                 })
-            },
-        )?)
+            })?)
     }
 
     pub fn dismiss_rejected(&mut self, operation_id: &str) -> Result<()> {
@@ -748,11 +765,8 @@ impl ReplicaStore {
     pub fn get_child_head(&self, root_id: &str, child: &str) -> Result<Option<i64>> {
         Ok(self
             .conn
-            .query_row(
-                "SELECT head_rev FROM child_heads WHERE root_id = ?1 AND child = ?2",
-                params![root_id, child],
-                |r| r.get(0),
-            )
+            .prepare_cached("SELECT head_rev FROM child_heads WHERE root_id = ?1 AND child = ?2")?
+            .query_row(params![root_id, child], |r| r.get(0))
             .optional()?)
     }
 
@@ -934,6 +948,219 @@ fn row_dto(r: &rusqlite::Row<'_>) -> rusqlite::Result<LocalRowDto> {
     })
 }
 
+/// The fields a row's JSON contributes to the search index. Non-string values stay absent, so
+/// a non-string title or excerpt indexes as empty, matching the old `json_type(...) = 'text'`
+/// filter without failing the batch.
+#[derive(Default)]
+struct SearchFields {
+    title: Option<String>,
+    excerpt: Option<String>,
+}
+
+impl<'de> serde::Deserialize<'de> for SearchFields {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        deserializer.deserialize_map(SearchFieldsVisitor)
+    }
+}
+
+struct SearchFieldsVisitor;
+
+impl<'de> serde::de::Visitor<'de> for SearchFieldsVisitor {
+    type Value = SearchFields;
+
+    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("a JSON object")
+    }
+
+    fn visit_map<M>(self, mut map: M) -> std::result::Result<SearchFields, M::Error>
+    where
+        M: serde::de::MapAccess<'de>,
+    {
+        let mut fields = SearchFields::default();
+        let mut title_seen = false;
+        let mut excerpt_seen = false;
+        while let Some(key) = map.next_key::<String>()? {
+            match key.as_str() {
+                "title" if !title_seen => {
+                    title_seen = true;
+                    fields.title = string_field(map.next_value::<serde_json::Value>()?);
+                }
+                "excerpt" if !excerpt_seen => {
+                    excerpt_seen = true;
+                    fields.excerpt = string_field(map.next_value::<serde_json::Value>()?);
+                }
+                _ => {
+                    map.next_value::<serde::de::IgnoredAny>()?;
+                }
+            }
+        }
+        Ok(fields)
+    }
+}
+
+fn string_field(value: serde_json::Value) -> Option<String> {
+    match value {
+        serde_json::Value::String(text) => Some(text),
+        _ => None,
+    }
+}
+
+/// Reads the search fields from a row's top-level JSON object. Non-object JSON (an array,
+/// string, number, bool or null) has no search fields; the map visitor keeps the first
+/// occurrence of each field like SQLite's `json_extract`, ignoring duplicates.
+fn search_fields(data_json: &str) -> SearchFields {
+    if !data_json.trim_start().starts_with('{') {
+        return SearchFields::default();
+    }
+    serde_json::from_str(data_json).unwrap_or_default()
+}
+
+fn folded_field(value: Option<String>) -> String {
+    value
+        .as_deref()
+        .map(|text| fold_title(text).join(" "))
+        .unwrap_or_default()
+}
+
+/// Whether a body row's top-level JSON `rootId` is a string different from its row id.
+/// Streams the object without building a `Value` tree: `content` and other keys are skipped
+/// with `IgnoredAny`, and only the first `rootId` is compared like SQLite's `json_extract`.
+fn body_root_id_mismatch(data_json: &str, id: &str) -> bool {
+    use serde::de::{DeserializeSeed, IgnoredAny, MapAccess, Visitor};
+    use serde::{Deserialize, Deserializer};
+    use std::borrow::Cow;
+    use std::fmt;
+
+    struct RootIdSeed<'a>(&'a str);
+    struct RootIdVisitor<'a>(&'a str);
+    struct BodyVisitor<'a>(&'a str);
+
+    impl<'de> DeserializeSeed<'de> for RootIdSeed<'_> {
+        type Value = bool;
+
+        fn deserialize<D>(self, deserializer: D) -> std::result::Result<bool, D::Error>
+        where
+            D: Deserializer<'de>,
+        {
+            deserializer.deserialize_any(RootIdVisitor(self.0))
+        }
+    }
+
+    impl<'de> Visitor<'de> for RootIdVisitor<'_> {
+        type Value = bool;
+
+        fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+            formatter.write_str("any JSON value")
+        }
+
+        fn visit_str<E>(self, value: &str) -> std::result::Result<bool, E>
+        where
+            E: serde::de::Error,
+        {
+            Ok(value != self.0)
+        }
+
+        fn visit_bool<E>(self, _: bool) -> std::result::Result<bool, E>
+        where
+            E: serde::de::Error,
+        {
+            Ok(false)
+        }
+
+        fn visit_i64<E>(self, _: i64) -> std::result::Result<bool, E>
+        where
+            E: serde::de::Error,
+        {
+            Ok(false)
+        }
+
+        fn visit_u64<E>(self, _: u64) -> std::result::Result<bool, E>
+        where
+            E: serde::de::Error,
+        {
+            Ok(false)
+        }
+
+        fn visit_f64<E>(self, _: f64) -> std::result::Result<bool, E>
+        where
+            E: serde::de::Error,
+        {
+            Ok(false)
+        }
+
+        fn visit_unit<E>(self) -> std::result::Result<bool, E>
+        where
+            E: serde::de::Error,
+        {
+            Ok(false)
+        }
+
+        fn visit_none<E>(self) -> std::result::Result<bool, E>
+        where
+            E: serde::de::Error,
+        {
+            Ok(false)
+        }
+
+        fn visit_some<D>(self, deserializer: D) -> std::result::Result<bool, D::Error>
+        where
+            D: Deserializer<'de>,
+        {
+            IgnoredAny::deserialize(deserializer)?;
+            Ok(false)
+        }
+
+        fn visit_seq<A>(self, mut seq: A) -> std::result::Result<bool, A::Error>
+        where
+            A: serde::de::SeqAccess<'de>,
+        {
+            while seq.next_element::<IgnoredAny>()?.is_some() {}
+            Ok(false)
+        }
+
+        fn visit_map<A>(self, mut map: A) -> std::result::Result<bool, A::Error>
+        where
+            A: MapAccess<'de>,
+        {
+            while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+            Ok(false)
+        }
+    }
+
+    impl<'de> Visitor<'de> for BodyVisitor<'_> {
+        type Value = bool;
+
+        fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+            formatter.write_str("a JSON object")
+        }
+
+        fn visit_map<M>(self, mut map: M) -> std::result::Result<bool, M::Error>
+        where
+            M: MapAccess<'de>,
+        {
+            let mut root_id_seen = false;
+            let mut mismatch = false;
+            while let Some(key) = map.next_key::<Cow<'de, str>>()? {
+                if key == "rootId" && !root_id_seen {
+                    root_id_seen = true;
+                    mismatch = map.next_value_seed(RootIdSeed(self.0))?;
+                } else {
+                    map.next_value::<IgnoredAny>()?;
+                }
+            }
+            Ok(mismatch)
+        }
+    }
+
+    let mut deserializer = serde_json::Deserializer::from_str(data_json);
+    deserializer
+        .deserialize_map(BodyVisitor(id))
+        .unwrap_or(false)
+}
+
 /// Writes one `rows` row and keeps the search index in step. The `json_valid` CHECK on
 /// `rows.data` rejects bad JSON inside SQL, before anything else reads it.
 fn upsert_row(tx: &Transaction<'_>, row: &LocalRowDto) -> Result<()> {
@@ -943,87 +1170,66 @@ fn upsert_row(tx: &Transaction<'_>, row: &LocalRowDto) -> Result<()> {
         ));
     }
     let rev = to_int(row.rev, "rev")?;
-    tx.execute(
+    if row.table == "bodies" && body_root_id_mismatch(&row.data_json, &row.id) {
+        return Err(ReplicaError::Invalid(
+            "A body row's rootId must match its id".to_string(),
+        ));
+    }
+    tx.prepare_cached(
         "INSERT INTO rows (tbl, id, scope_key, rev, data) VALUES (?1, ?2, ?3, ?4, ?5)
          ON CONFLICT(tbl, id) DO UPDATE SET
            scope_key = excluded.scope_key, rev = excluded.rev, data = excluded.data",
-        params![row.table, row.id, row.scope_key, rev, row.data_json],
-    )?;
+    )?
+    .execute(params![
+        row.table,
+        row.id,
+        row.scope_key,
+        rev,
+        row.data_json
+    ])?;
     match row.table.as_str() {
         "issues" => {
-            // Read the title back through SQL so Rust never parses an issue's JSON.
-            let title: Value = tx.query_row(
-                "SELECT CASE WHEN json_type(data, '$.title') = 'text' THEN json_extract(data, '$.title') END
-                 FROM rows WHERE tbl = 'issues' AND id = ?1",
-                [&row.id],
-                |r| r.get(0),
-            )?;
-            let words = match title {
-                Value::Text(text) => fold_title(&text).join(" "),
-                _ => String::new(),
-            };
-            merge_search(tx, &row.id, &row.scope_key, true, Some(&words), None)?;
+            let title = folded_field(search_fields(&row.data_json).title);
+            put_title_search(tx, "issue_search", &row.id, &row.scope_key, &title)?;
         }
         "docs" => {
-            let title: Value = tx.query_row(
-                "SELECT CASE WHEN json_type(data, '$.title') = 'text' THEN json_extract(data, '$.title') END
-                 FROM rows WHERE tbl = 'docs' AND id = ?1",
-                [&row.id],
-                |r| r.get(0),
-            )?;
-            let words = match title {
-                Value::Text(text) => fold_title(&text).join(" "),
-                _ => String::new(),
-            };
-            put_doc_search(tx, &row.id, &row.scope_key, &words)?;
+            let title = folded_field(search_fields(&row.data_json).title);
+            put_title_search(tx, "doc_search", &row.id, &row.scope_key, &title)?;
         }
         "notes" => {
-            // Read the two fields back through SQL so Rust never parses a note's JSON.
-            let (title, excerpt): (Value, Value) = tx.query_row(
-                "SELECT CASE WHEN json_type(data, '$.title') = 'text' THEN json_extract(data, '$.title') END,
-                        CASE WHEN json_type(data, '$.excerpt') = 'text' THEN json_extract(data, '$.excerpt') END
-                 FROM rows WHERE tbl = 'notes' AND id = ?1",
-                [&row.id],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )?;
-            let fold = |value: Value| match value {
-                Value::Text(text) => fold_title(&text).join(" "),
-                _ => String::new(),
-            };
+            let fields = search_fields(&row.data_json);
+            let title = folded_field(fields.title);
+            let excerpt = folded_field(fields.excerpt);
             put_note_search(
                 tx,
                 &row.id,
                 &row.scope_key,
-                Some(&fold(title)),
-                Some(&fold(excerpt)),
+                Some(&title),
+                Some(&excerpt),
                 None,
             )?;
         }
         "bodies" => {
-            // The one place Rust parses a synced row: the body's text feeds the index.
-            let data: serde_json::Value = serde_json::from_str(&row.data_json)?;
-            let root_id = data
-                .get("rootId")
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or(&row.id);
-            let text = plain_text(data.get("content").unwrap_or(&serde_json::Value::Null));
-            let is_note: bool = tx.query_row(
-                "SELECT EXISTS(SELECT 1 FROM rows WHERE tbl = 'notes' AND id = ?1)",
-                [root_id],
-                |r| r.get(0),
-            )?;
-            if is_note {
-                put_note_search(
-                    tx,
-                    root_id,
-                    &row.scope_key,
-                    None,
-                    None,
-                    Some(&fold_title(&text).join(" ")),
-                )?;
-            } else {
-                merge_search(tx, root_id, &row.scope_key, false, None, Some(&text))?;
+            // Only a cached note body feeds FTS. Check before parsing the JSON: issue and doc
+            // bodies have never been indexed on the web and keep `issue_search.body` empty.
+            let is_note: bool = tx
+                .prepare_cached(
+                    "SELECT EXISTS(SELECT 1 FROM rows WHERE tbl = 'notes' AND id = ?1)",
+                )?
+                .query_row([&row.id], |r| r.get(0))?;
+            if !is_note {
+                return Ok(());
             }
+            let data: serde_json::Value = serde_json::from_str(&row.data_json)?;
+            let text = plain_text(data.get("content").unwrap_or(&serde_json::Value::Null));
+            put_note_search(
+                tx,
+                &row.id,
+                &row.scope_key,
+                None,
+                None,
+                Some(&fold_title(&text).join(" ")),
+            )?;
         }
         _ => {}
     }
@@ -1031,16 +1237,14 @@ fn upsert_row(tx: &Transaction<'_>, row: &LocalRowDto) -> Result<()> {
 }
 
 fn delete_row(tx: &Transaction<'_>, key: &RowKeyDto) -> Result<()> {
-    tx.execute(
-        "DELETE FROM rows WHERE tbl = ?1 AND id = ?2",
-        params![key.table, key.id],
-    )?;
+    tx.prepare_cached("DELETE FROM rows WHERE tbl = ?1 AND id = ?2")?
+        .execute(params![key.table, key.id])?;
     match key.table.as_str() {
         "issues" => {
-            drop_search(tx, &key.id)?;
+            drop_title_search(tx, "issue_search", &key.id)?;
         }
         "docs" => {
-            drop_doc_search(tx, &key.id)?;
+            drop_title_search(tx, "doc_search", &key.id)?;
         }
         "notes" => {
             drop_note_search(tx, &key.id)?;
@@ -1049,13 +1253,28 @@ fn delete_row(tx: &Transaction<'_>, key: &RowKeyDto) -> Result<()> {
             // A note body clears only the note's search body, keeping its title and excerpt.
             if let Some((_, _, scope_key)) = find_note_search(tx, &key.id)? {
                 put_note_search(tx, &key.id, &scope_key, None, None, Some(""))?;
-            } else if let Some((_, title, _, scope_key)) = find_search(tx, &key.id)? {
-                // Only an existing search row is touched; one left with no title and no body
-                // (a body that arrived before its issue) goes away.
-                if title.is_empty() {
-                    drop_search(tx, &key.id)?;
-                } else {
-                    merge_search(tx, &key.id, &scope_key, false, None, Some(""))?;
+            } else {
+                // An upgraded v6 file may still carry legacy `issue_search.body` text written
+                // by an earlier build whose body deletes could leave it behind. Clear it: keep
+                // a titled row's title and drop an empty-title orphan from both tables.
+                let legacy: Option<(i64, String, String, String)> = tx
+                    .prepare_cached(
+                        "SELECT s.rowid, s.title, s.body, s.scope_key
+                         FROM issue_search_ids m JOIN issue_search s ON s.rowid = m.rowid
+                         WHERE m.id = ?1",
+                    )?
+                    .query_row([&key.id], |r| {
+                        Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+                    })
+                    .optional()?;
+                if let Some((_, title, body, scope_key)) = legacy {
+                    if !body.is_empty() {
+                        if title.is_empty() {
+                            drop_title_search(tx, "issue_search", &key.id)?;
+                        } else {
+                            put_title_search(tx, "issue_search", &key.id, &scope_key, &title)?;
+                        }
+                    }
                 }
             }
         }
@@ -1064,38 +1283,60 @@ fn delete_row(tx: &Transaction<'_>, key: &RowKeyDto) -> Result<()> {
     Ok(())
 }
 
-/// A doc's search row is its folded title and its scope; the body column stays empty. Stored
-/// under the rowid `doc_search_ids` gives the doc, since FTS5 has no update in place.
-fn put_doc_search(tx: &Transaction<'_>, id: &str, scope_key: &str, title: &str) -> Result<()> {
-    tx.execute(
-        "INSERT OR IGNORE INTO doc_search_ids (id) VALUES (?1)",
-        [id],
-    )?;
-    let rowid: i64 = tx.query_row(
-        "SELECT rowid FROM doc_search_ids WHERE id = ?1",
-        [id],
-        |r| r.get(0),
-    )?;
-    tx.execute("DELETE FROM doc_search WHERE rowid = ?1", [rowid])?;
-    tx.execute(
-        "INSERT INTO doc_search (rowid, id, scope_key, title, body) VALUES (?1, ?2, ?3, ?4, '')",
-        params![rowid, id, scope_key, title],
-    )?;
+/// A title-only search row (issues and docs): its folded title and scope, with an empty body.
+/// Stored under the rowid the matching `*_search_ids` table gives the row, since FTS5 has no
+/// update in place.
+fn put_title_search(
+    tx: &Transaction<'_>,
+    search_table: &str,
+    id: &str,
+    scope_key: &str,
+    title: &str,
+) -> Result<()> {
+    let (insert_id, select_id, delete_row, insert_row) = match search_table {
+        "issue_search" => (
+            "INSERT OR IGNORE INTO issue_search_ids (id) VALUES (?1)",
+            "SELECT rowid FROM issue_search_ids WHERE id = ?1",
+            "DELETE FROM issue_search WHERE rowid = ?1",
+            "INSERT INTO issue_search (rowid, id, scope_key, title, body) VALUES (?1, ?2, ?3, ?4, '')",
+        ),
+        "doc_search" => (
+            "INSERT OR IGNORE INTO doc_search_ids (id) VALUES (?1)",
+            "SELECT rowid FROM doc_search_ids WHERE id = ?1",
+            "DELETE FROM doc_search WHERE rowid = ?1",
+            "INSERT INTO doc_search (rowid, id, scope_key, title, body) VALUES (?1, ?2, ?3, ?4, '')",
+        ),
+        _ => unreachable!("search_table is one of the two static search tables"),
+    };
+    tx.prepare_cached(insert_id)?.execute([id])?;
+    let rowid: i64 = tx
+        .prepare_cached(select_id)?
+        .query_row([id], |r| r.get(0))?;
+    tx.prepare_cached(delete_row)?.execute([rowid])?;
+    tx.prepare_cached(insert_row)?
+        .execute(params![rowid, id, scope_key, title])?;
     Ok(())
+}
+
+fn drop_title_search(tx: &Transaction<'_>, search_table: &str, id: &str) -> Result<()> {
+    match search_table {
+        "issue_search" => drop_search(tx, id),
+        "doc_search" => drop_doc_search(tx, id),
+        _ => unreachable!("search_table is one of the two static search tables"),
+    }
 }
 
 fn drop_doc_search(tx: &Transaction<'_>, id: &str) -> Result<()> {
     let rowid: Option<i64> = tx
-        .query_row(
-            "SELECT rowid FROM doc_search_ids WHERE id = ?1",
-            [id],
-            |r| r.get(0),
-        )
+        .prepare_cached("SELECT rowid FROM doc_search_ids WHERE id = ?1")?
+        .query_row([id], |r| r.get(0))
         .optional()?;
     if let Some(rowid) = rowid {
-        tx.execute("DELETE FROM doc_search WHERE rowid = ?1", [rowid])?;
+        tx.prepare_cached("DELETE FROM doc_search WHERE rowid = ?1")?
+            .execute([rowid])?;
     }
-    tx.execute("DELETE FROM doc_search_ids WHERE id = ?1", [id])?;
+    tx.prepare_cached("DELETE FROM doc_search_ids WHERE id = ?1")?
+        .execute([id])?;
     Ok(())
 }
 
@@ -1111,135 +1352,78 @@ fn put_note_search(
     excerpt: Option<&str>,
     body: Option<&str>,
 ) -> Result<()> {
-    tx.execute(
-        "INSERT OR IGNORE INTO note_search_ids (id) VALUES (?1)",
-        [id],
-    )?;
-    let rowid: i64 = tx.query_row(
-        "SELECT rowid FROM note_search_ids WHERE id = ?1",
-        [id],
-        |r| r.get(0),
-    )?;
+    tx.prepare_cached("INSERT OR IGNORE INTO note_search_ids (id) VALUES (?1)")?
+        .execute([id])?;
+    let rowid: i64 = tx
+        .prepare_cached("SELECT rowid FROM note_search_ids WHERE id = ?1")?
+        .query_row([id], |r| r.get(0))?;
     let existing = tx
-        .query_row(
-            "SELECT title, excerpt, body FROM note_search WHERE rowid = ?1",
-            [rowid],
-            |r| {
-                Ok((
-                    r.get::<_, String>(0)?,
-                    r.get::<_, String>(1)?,
-                    r.get::<_, String>(2)?,
-                ))
-            },
-        )
+        .prepare_cached("SELECT title, excerpt, body FROM note_search WHERE rowid = ?1")?
+        .query_row([rowid], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        })
         .optional()?;
     let (old_title, old_excerpt, old_body) = match existing {
         Some((title, excerpt, body)) => {
-            tx.execute("DELETE FROM note_search WHERE rowid = ?1", [rowid])?;
+            tx.prepare_cached("DELETE FROM note_search WHERE rowid = ?1")?
+                .execute([rowid])?;
             (title, excerpt, body)
         }
         None => (String::new(), String::new(), String::new()),
     };
-    tx.execute(
+    tx.prepare_cached(
         "INSERT INTO note_search (rowid, id, scope_key, title, excerpt, body)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-        params![
-            rowid,
-            id,
-            scope_key,
-            title.unwrap_or(&old_title),
-            excerpt.unwrap_or(&old_excerpt),
-            body.unwrap_or(&old_body)
-        ],
-    )?;
+    )?
+    .execute(params![
+        rowid,
+        id,
+        scope_key,
+        title.unwrap_or(&old_title),
+        excerpt.unwrap_or(&old_excerpt),
+        body.unwrap_or(&old_body)
+    ])?;
     Ok(())
 }
 
 fn find_note_search(tx: &Transaction<'_>, id: &str) -> Result<Option<(i64, String, String)>> {
     Ok(tx
-        .query_row(
+        .prepare_cached(
             "SELECT s.rowid, s.title, s.scope_key
              FROM note_search_ids m JOIN note_search s ON s.rowid = m.rowid WHERE m.id = ?1",
-            [id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-        )
+        )?
+        .query_row([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
         .optional()?)
 }
 
 fn drop_note_search(tx: &Transaction<'_>, id: &str) -> Result<()> {
     let rowid: Option<i64> = tx
-        .query_row(
-            "SELECT rowid FROM note_search_ids WHERE id = ?1",
-            [id],
-            |r| r.get(0),
-        )
+        .prepare_cached("SELECT rowid FROM note_search_ids WHERE id = ?1")?
+        .query_row([id], |r| r.get(0))
         .optional()?;
     if let Some(rowid) = rowid {
-        tx.execute("DELETE FROM note_search WHERE rowid = ?1", [rowid])?;
+        tx.prepare_cached("DELETE FROM note_search WHERE rowid = ?1")?
+            .execute([rowid])?;
     }
-    tx.execute("DELETE FROM note_search_ids WHERE id = ?1", [id])?;
+    tx.prepare_cached("DELETE FROM note_search_ids WHERE id = ?1")?
+        .execute([id])?;
     Ok(())
-}
-
-fn find_search(tx: &Transaction<'_>, id: &str) -> Result<Option<(i64, String, String, String)>> {
-    Ok(tx
-        .query_row(
-            "SELECT s.rowid, s.title, s.body, s.scope_key
-             FROM issue_search_ids m JOIN issue_search s ON s.rowid = m.rowid WHERE m.id = ?1",
-            [id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
-        )
-        .optional()?)
 }
 
 fn drop_search(tx: &Transaction<'_>, id: &str) -> Result<()> {
-    if let Some((rowid, ..)) = find_search(tx, id)? {
-        tx.execute("DELETE FROM issue_search WHERE rowid = ?1", [rowid])?;
+    let rowid: Option<i64> = tx
+        .prepare_cached("SELECT rowid FROM issue_search_ids WHERE id = ?1")?
+        .query_row([id], |r| r.get(0))
+        .optional()?;
+    if let Some(rowid) = rowid {
+        tx.prepare_cached("DELETE FROM issue_search WHERE rowid = ?1")?
+            .execute([rowid])?;
     }
-    tx.execute("DELETE FROM issue_search_ids WHERE id = ?1", [id])?;
-    Ok(())
-}
-
-/// FTS5 has no update in place: read the old search row, delete it by rowid and insert the
-/// merged one under the same rowid. `title` and `body` replace the stored column when
-/// given; `scope_key` replaces the stored one only when `set_scope` (an issue's scope is the
-/// truth, a body's is only a placeholder for a body that arrived first).
-fn merge_search(
-    tx: &Transaction<'_>,
-    id: &str,
-    scope_key: &str,
-    set_scope: bool,
-    title: Option<&str>,
-    body: Option<&str>,
-) -> Result<()> {
-    let (rowid, old_title, old_body, old_scope) = match find_search(tx, id)? {
-        Some((rowid, title, body, scope)) => {
-            tx.execute("DELETE FROM issue_search WHERE rowid = ?1", [rowid])?;
-            (rowid, title, body, scope)
-        }
-        None => {
-            // A row left in the id table without its search row is reused, never re-inserted.
-            tx.execute(
-                "INSERT OR IGNORE INTO issue_search_ids (id) VALUES (?1)",
-                [id],
-            )?;
-            let rowid: i64 = tx.query_row(
-                "SELECT rowid FROM issue_search_ids WHERE id = ?1",
-                [id],
-                |r| r.get(0),
-            )?;
-            (rowid, String::new(), String::new(), scope_key.to_string())
-        }
-    };
-    tx.execute(
-        "INSERT INTO issue_search (rowid, id, scope_key, title, body) VALUES (?1, ?2, ?3, ?4, ?5)",
-        params![
-            rowid,
-            id,
-            if set_scope { scope_key } else { &old_scope },
-            title.unwrap_or(&old_title),
-            body.unwrap_or(&old_body)
-        ],
-    )?;
+    tx.prepare_cached("DELETE FROM issue_search_ids WHERE id = ?1")?
+        .execute([id])?;
     Ok(())
 }

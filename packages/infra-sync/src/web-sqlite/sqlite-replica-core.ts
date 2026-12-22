@@ -470,11 +470,9 @@ export class SqliteReplicaCore implements ILocalStore {
     const scopeKey = filter?.scopeKey;
     const records =
       scopeKey === undefined
-        ? this.db.all<RowRecord>(`SELECT ${ROW_COLUMNS} FROM rows WHERE tbl = ? ORDER BY rowid`, [
-            table,
-          ])
+        ? this.db.all<RowRecord>(`SELECT ${ROW_COLUMNS} FROM rows WHERE tbl = ?`, [table])
         : this.db.all<RowRecord>(
-            `SELECT ${ROW_COLUMNS} FROM rows WHERE tbl = ? AND scope_key = ? ORDER BY rowid`,
+            `SELECT ${ROW_COLUMNS} FROM rows WHERE tbl = ? AND scope_key = ?`,
             [table, scopeKey],
           );
     return records.map(toRow);
@@ -813,6 +811,13 @@ export class SqliteReplicaCore implements ILocalStore {
   private validateRow(row: LocalRow): void {
     if (!row.table || !row.id) throw new Error("A row needs a table and an id");
     requireInt(row.rev, "rev");
+    if (
+      row.table === "bodies" &&
+      typeof row.data.rootId === "string" &&
+      row.data.rootId !== row.id
+    ) {
+      throw new Error("A body row's rootId must match its id");
+    }
   }
 
   /** One write transaction; the cached read times join it first. */
