@@ -53,6 +53,35 @@ pub async fn mirror_get_config(
     })
 }
 
+/// Switches a profile's root and clears its manifest under the replica lock, so the two never
+/// disagree: a concurrent purge sees either the old root with the old rows or the new root with
+/// no rows, never the new root with the old manifest.
+pub(crate) fn set_config(
+    mirror: &MirrorStore,
+    replicas: &Replicas,
+    key: &str,
+    root: Option<&str>,
+) -> std::result::Result<Option<String>, String> {
+    let requested = MirrorStore::canonical_root(root).map_err(mirror_message)?;
+    if mirror.root_of(key) == requested {
+        return Ok(requested);
+    }
+    replicas
+        .with(key, |store| {
+            let previous = mirror.root_of(key);
+            let root = mirror
+                .set_root(key, root)
+                .map_err(|error| ReplicaError::Invalid(error.to_string()))?;
+            if previous != root {
+                for entry in store.list_mirror_entries(None)? {
+                    store.delete_mirror_entry(&entry.doc_id)?;
+                }
+            }
+            Ok(root)
+        })
+        .map_err(replica_message)
+}
+
 /// Sets or clears the folder. A changed folder starts the manifest over (the files of the old
 /// one stay where they are), so the new folder is filled from the server instead of being read
 /// as a folder full of deleted files.
@@ -65,20 +94,7 @@ pub async fn mirror_set_config(
     root: Option<String>,
 ) -> CommandResult<MirrorConfigDto> {
     let key = profile.key();
-    let previous = mirror.root_of(&key);
-    let root = mirror
-        .set_root(&key, root.as_deref())
-        .map_err(mirror_message)?;
-    if previous != root {
-        replicas
-            .with(&key, |store| {
-                for entry in store.list_mirror_entries(None)? {
-                    store.delete_mirror_entry(&entry.doc_id)?;
-                }
-                Ok(())
-            })
-            .map_err(replica_message)?;
-    }
+    let root = set_config(mirror.inner(), replicas.inner(), &key, root.as_deref())?;
     Ok(MirrorConfigDto { root })
 }
 
@@ -204,4 +220,24 @@ pub(crate) fn retire_files(jail: &Jail, entries: &[MirrorEntryDto]) -> Vec<Retir
             }
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn setting_the_same_root_again_is_a_no_op_without_an_open_replica() {
+        let dir =
+            std::env::temp_dir().join(format!("rumik-mirror-config-{}", uuid::Uuid::new_v4()));
+        let root = dir.join("mirror");
+        std::fs::create_dir_all(&root).unwrap();
+        let mirror = MirrorStore::load(dir.join("mirror.json"));
+        let key = "profile.db";
+        let seeded = mirror.set_root(key, root.to_str()).unwrap();
+        // No replica is open: an unchanged root still returns Ok and keeps the manifest as is.
+        let again = set_config(&mirror, &Replicas::default(), key, root.to_str()).unwrap();
+        assert_eq!(again, seeded);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

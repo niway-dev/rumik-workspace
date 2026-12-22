@@ -1,8 +1,9 @@
 //! Tests of the per-profile replica. They call `ReplicaStore` directly on a temp
 //! file, so they need no Tauri runtime.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{mpsc, Arc, Mutex, OnceLock};
 
 use serde_json::json;
 
@@ -2141,38 +2142,80 @@ fn an_orphan_issue_search_id_does_not_fail_re_upserting_the_issue() {
     assert_eq!(search_ids(&store, "recovered"), ["i1"]);
 }
 
-fn spawn_blocked_contender<T: Send + 'static>(
-    what: &str,
+fn busy_senders() -> &'static Mutex<HashMap<std::thread::ThreadId, mpsc::Sender<()>>> {
+    static SENDERS: OnceLock<Mutex<HashMap<std::thread::ThreadId, mpsc::Sender<()>>>> =
+        OnceLock::new();
+    SENDERS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// SQLite's busy handler on the contender connection: on the first retry it signals that the
+/// operation really hit `SQLITE_BUSY` on the held lock, then backs off briefly and keeps waiting.
+/// Returns `false` only after a bounded wait so a broken test fails instead of hanging.
+fn busy_probe(retries: i32) -> bool {
+    if retries == 0 {
+        let thread = std::thread::current().id();
+        let senders = busy_senders().lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(sender) = senders.get(&thread) {
+            let _ = sender.send(());
+        }
+    }
+    if retries >= 400 {
+        return false;
+    }
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    true
+}
+
+/// Registers the current thread's `SQLITE_BUSY` channel until the thread finishes.
+struct BusyProbe {
+    thread: std::thread::ThreadId,
+}
+
+impl BusyProbe {
+    fn register(sender: mpsc::Sender<()>) -> Self {
+        let thread = std::thread::current().id();
+        busy_senders()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(thread, sender);
+        Self { thread }
+    }
+}
+
+impl Drop for BusyProbe {
+    fn drop(&mut self) {
+        busy_senders()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&self.thread);
+    }
+}
+
+fn spawn_contender_waiting_for_busy<T: Send + 'static>(
     work: impl FnOnce() -> T + Send + 'static,
-) -> (std::sync::mpsc::Receiver<T>, std::thread::JoinHandle<()>) {
-    let barrier = Arc::new(std::sync::Barrier::new(2));
-    let (entered_tx, entered_rx) = std::sync::mpsc::channel();
-    let (done_tx, done_rx) = std::sync::mpsc::channel();
-    let thread_barrier = Arc::clone(&barrier);
+) -> (
+    mpsc::Receiver<()>,
+    mpsc::Receiver<T>,
+    std::thread::JoinHandle<()>,
+) {
+    let (hit_tx, hit_rx) = mpsc::channel();
+    let (done_tx, done_rx) = mpsc::channel();
     let handle = std::thread::spawn(move || {
-        thread_barrier.wait();
-        entered_tx.send(()).unwrap();
+        let _probe = BusyProbe::register(hit_tx);
         let outcome = work();
         done_tx.send(outcome).unwrap();
     });
-    barrier.wait();
-    entered_rx
-        .recv_timeout(std::time::Duration::from_secs(5))
-        .expect("the contender entered its operation");
-    match done_rx.recv_timeout(std::time::Duration::from_millis(80)) {
-        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
-        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
-            panic!("{what}: the contender panicked while the writer held the lock")
-        }
-        Ok(_) => panic!("{what}: the contender finished while the writer held the lock"),
-    }
-    (done_rx, handle)
+    (hit_rx, done_rx, handle)
 }
 
-fn finish_contender<T>(
-    done: std::sync::mpsc::Receiver<T>,
-    handle: std::thread::JoinHandle<()>,
-) -> T {
+fn wait_for_busy(hit: mpsc::Receiver<()>, what: &str) {
+    hit.recv_timeout(std::time::Duration::from_secs(5))
+        .unwrap_or_else(|_| {
+            panic!("{what}: the contender must actually hit SQLITE_BUSY on the held write lock")
+        });
+}
+
+fn finish_contender<T>(done: mpsc::Receiver<T>, handle: std::thread::JoinHandle<()>) -> T {
     let outcome = done
         .recv_timeout(std::time::Duration::from_secs(5))
         .expect("the contender finishes after the lock is released");
@@ -2195,6 +2238,7 @@ fn apply_batch_waits_for_a_held_writer_lock_and_writes() {
     let path = temp_dir().join("apply-batch-contention.db");
     let holder = ReplicaStore::open(&path).unwrap();
     let mut contender = ReplicaStore::open(&path).unwrap();
+    contender.conn.busy_handler(Some(busy_probe)).unwrap();
     holder.conn.execute("BEGIN IMMEDIATE", []).unwrap();
     holder
         .conn
@@ -2204,11 +2248,12 @@ fn apply_batch_waits_for_a_held_writer_lock_and_writes() {
         )
         .unwrap();
 
-    let (done, handle) = spawn_blocked_contender("apply_batch", move || {
+    let (hit, done, handle) = spawn_contender_waiting_for_busy(move || {
         contender.apply_batch(&upserts(vec![issue("i1", "team:A", "Waited", 1.0)]))
     });
+    wait_for_busy(hit, "apply_batch");
     holder.conn.execute("COMMIT", []).unwrap();
-    finish_contender(done, handle).expect("apply_batch must wait instead of failing busy");
+    finish_contender(done, handle).expect("apply_batch waits for the lock and writes");
     assert!(holder.get_row("issues", "i1").unwrap().is_some());
 }
 
@@ -2217,6 +2262,7 @@ fn enqueue_waits_for_a_held_writer_lock_and_writes() {
     let path = temp_dir().join("enqueue-contention.db");
     let holder = ReplicaStore::open(&path).unwrap();
     let mut contender = ReplicaStore::open(&path).unwrap();
+    contender.conn.busy_handler(Some(busy_probe)).unwrap();
     holder.conn.execute("BEGIN IMMEDIATE", []).unwrap();
     holder
         .conn
@@ -2226,14 +2272,15 @@ fn enqueue_waits_for_a_held_writer_lock_and_writes() {
         )
         .unwrap();
 
-    let (done, handle) = spawn_blocked_contender("enqueue", move || {
+    let (hit, done, handle) = spawn_contender_waiting_for_busy(move || {
         contender.enqueue(
             &item("o1", "team:A", 1.0),
             Some(&issue("i1", "team:A", "Queued", 1.0)),
         )
     });
+    wait_for_busy(hit, "enqueue");
     holder.conn.execute("COMMIT", []).unwrap();
-    finish_contender(done, handle).expect("enqueue must wait instead of failing busy");
+    finish_contender(done, handle).expect("enqueue waits for the lock and writes");
     assert_eq!(holder.list_outbox().unwrap().len(), 1);
     assert!(holder.get_row("issues", "i1").unwrap().is_some());
 }
@@ -2243,16 +2290,16 @@ fn migrate_waits_for_the_lock_and_skips_steps_another_connection_already_ran() {
     let path = temp_dir().join("migrate-race.db");
     let writer = held_empty_wal_writer(&path);
     let mut conn = rusqlite::Connection::open(&path).unwrap();
-    conn.busy_timeout(std::time::Duration::from_secs(5))
-        .unwrap();
+    conn.busy_handler(Some(busy_probe)).unwrap();
 
-    let (done, handle) = spawn_blocked_contender("migrate", move || {
+    let (hit, done, handle) = spawn_contender_waiting_for_busy(move || {
         let result = super::schema::migrate(&mut conn);
         let version: i64 = conn
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .unwrap();
         (result, version)
     });
+    wait_for_busy(hit, "migrate");
     for sql in super::schema::REPLICA_MIGRATIONS {
         writer.execute_batch(sql).unwrap();
     }
@@ -2285,16 +2332,16 @@ fn migrate_refuses_a_newer_schema_written_while_it_waits_for_the_lock() {
     let path = temp_dir().join("migrate-newer.db");
     let writer = held_empty_wal_writer(&path);
     let mut conn = rusqlite::Connection::open(&path).unwrap();
-    conn.busy_timeout(std::time::Duration::from_secs(5))
-        .unwrap();
+    conn.busy_handler(Some(busy_probe)).unwrap();
 
-    let (done, handle) = spawn_blocked_contender("migrate", move || {
+    let (hit, done, handle) = spawn_contender_waiting_for_busy(move || {
         let result = super::schema::migrate(&mut conn);
         let version: i64 = conn
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .unwrap();
         (result, version)
     });
+    wait_for_busy(hit, "migrate");
     let newer = super::schema::REPLICA_MIGRATIONS.len() as i64 + 1;
     writer.pragma_update(None, "user_version", newer).unwrap();
     writer.execute("COMMIT", []).unwrap();
@@ -2389,13 +2436,49 @@ fn a_pending_normal_sync_restore_is_completed_before_an_ordinary_write() {
 }
 
 #[test]
-fn a_failed_sync_restore_is_not_reported_as_success() {
-    let failed =
-        super::store::finish_durable_tx::<()>(Ok(()), Err(rusqlite::Error::QueryReturnedNoRows));
-    assert!(matches!(failed, Err(ReplicaError::Db(_))));
-    let failed = super::store::finish_durable_tx::<()>(Err(ReplicaError::NewerSchema), Ok(()));
+fn a_failed_sync_restore_after_a_durable_commit_keeps_the_write_and_retries_on_the_next_write() {
+    let mut store = open();
+    assert_eq!(synchronous(&store), 1);
+    store.fail_sync_restore = true;
+    let committed: std::result::Result<i64, ReplicaError> = store.with_durable_tx(|_| Ok(7));
+    assert_eq!(
+        committed.unwrap(),
+        7,
+        "a committed durable write is reported as success even if the restore fails"
+    );
+    assert!(store.needs_normal_sync);
+    assert_eq!(
+        synchronous(&store),
+        2,
+        "the connection is still at FULL until the next write restores NORMAL"
+    );
+    // The next restore also fails: the ordinary write fails before beginning a transaction and
+    // the pending restore stays observable.
+    store.fail_sync_restore = true;
+    assert!(store
+        .apply_batch(&upserts(vec![issue("i1", "team:A", "Never written", 1.0)]))
+        .is_err());
+    assert!(store.needs_normal_sync);
+    assert_eq!(synchronous(&store), 2);
+    assert!(store.get_row("issues", "i1").unwrap().is_none());
+    // The next restore succeeds before any write transaction starts.
+    store
+        .apply_batch(&upserts(vec![issue("i2", "team:A", "Written normal", 1.0)]))
+        .unwrap();
+    assert!(!store.needs_normal_sync);
+    assert_eq!(synchronous(&store), 1);
+    assert!(store.get_row("issues", "i2").unwrap().is_some());
+}
+
+#[test]
+fn a_failed_sync_restore_after_a_failed_durable_write_returns_the_transaction_error() {
+    let mut store = open();
+    store.fail_sync_restore = true;
+    let failed: std::result::Result<(), ReplicaError> =
+        store.with_durable_tx(|_| Err(ReplicaError::NewerSchema));
     assert!(matches!(failed, Err(ReplicaError::NewerSchema)));
-    assert_eq!(super::store::finish_durable_tx(Ok(5), Ok(())).unwrap(), 5);
+    assert!(store.needs_normal_sync);
+    assert_eq!(synchronous(&store), 2);
 }
 
 #[test]

@@ -136,6 +136,9 @@ pub struct ReplicaStore {
     /// and its restore to `NORMAL` was not confirmed. The next ordinary `immediate_tx` restores
     /// `NORMAL` before it begins, so no ordinary write is served at `FULL`, even after an unwind.
     pub(crate) needs_normal_sync: bool,
+    /// Test seam: makes the next restore to `synchronous = NORMAL` fail once.
+    #[cfg(test)]
+    pub(crate) fail_sync_restore: bool,
 }
 
 fn restore_normal_sync(conn: &Connection) -> rusqlite::Result<()> {
@@ -147,11 +150,17 @@ fn restore_normal_sync(conn: &Connection) -> rusqlite::Result<()> {
 struct SyncFullGuard<'a> {
     conn: &'a mut Connection,
     needs_normal_sync: &'a mut bool,
+    #[cfg(test)]
+    fail_sync_restore: &'a mut bool,
     armed: bool,
 }
 
 impl SyncFullGuard<'_> {
     fn restore(&mut self) -> rusqlite::Result<()> {
+        #[cfg(test)]
+        if std::mem::take(&mut *self.fail_sync_restore) {
+            return Err(rusqlite::Error::InvalidQuery);
+        }
         let result = restore_normal_sync(self.conn);
         if result.is_ok() {
             *self.needs_normal_sync = false;
@@ -177,16 +186,6 @@ impl Drop for SyncFullGuard<'_> {
     }
 }
 
-/// Keeps a restore failure observable: a transaction that succeeded does not report `Ok` when
-/// restoring `NORMAL` failed, while a transaction failure keeps its own error.
-pub(crate) fn finish_durable_tx<T>(outcome: Result<T>, restore: rusqlite::Result<()>) -> Result<T> {
-    match (outcome, restore) {
-        (Ok(out), Ok(())) => Ok(out),
-        (Ok(_), Err(error)) => Err(error.into()),
-        (Err(error), _) => Err(error),
-    }
-}
-
 impl ReplicaStore {
     /// Opens or creates the file and brings it up to date. Needs no Tauri runtime.
     pub fn open(path: &Path) -> Result<Self> {
@@ -209,6 +208,8 @@ impl ReplicaStore {
             instance_id: new_instance_id(),
             row_version: 0,
             needs_normal_sync: false,
+            #[cfg(test)]
+            fail_sync_restore: false,
         })
     }
 
@@ -216,6 +217,10 @@ impl ReplicaStore {
     /// waits on `busy_timeout` instead of failing with `SQLITE_BUSY_SNAPSHOT`.
     fn immediate_tx(&mut self) -> Result<Transaction<'_>> {
         if self.needs_normal_sync {
+            #[cfg(test)]
+            if std::mem::take(&mut self.fail_sync_restore) {
+                return Err(rusqlite::Error::InvalidQuery.into());
+            }
             restore_normal_sync(&self.conn)?;
             self.needs_normal_sync = false;
         }
@@ -224,7 +229,9 @@ impl ReplicaStore {
 
     /// Runs `f` in one `IMMEDIATE` transaction with `synchronous = FULL`, restoring `NORMAL`
     /// on every exit path, including errors and unwinds, so only vital offline writes pay the
-    /// extra fsync.
+    /// extra fsync. Once `tx.commit()` succeeds the write is durable and reported as `Ok` even
+    /// if restoring `NORMAL` failed: `needs_normal_sync` stays set so the next ordinary write
+    /// retries the restore before it begins.
     pub(crate) fn with_durable_tx<T>(
         &mut self,
         f: impl FnOnce(&Transaction<'_>) -> Result<T>,
@@ -234,6 +241,8 @@ impl ReplicaStore {
         let mut guard = SyncFullGuard {
             conn: &mut self.conn,
             needs_normal_sync: &mut self.needs_normal_sync,
+            #[cfg(test)]
+            fail_sync_restore: &mut self.fail_sync_restore,
             armed: true,
         };
         let outcome = (|| -> Result<T> {
@@ -244,7 +253,24 @@ impl ReplicaStore {
         })();
         guard.disarm();
         let restored = guard.restore();
-        finish_durable_tx(outcome, restored)
+        match outcome {
+            Ok(out) => {
+                if let Err(error) = restored {
+                    eprintln!(
+                        "replica: failed to restore synchronous=NORMAL after durable commit: {error}"
+                    );
+                }
+                Ok(out)
+            }
+            Err(error) => {
+                if let Err(restore_error) = restored {
+                    eprintln!(
+                        "replica: failed to restore synchronous=NORMAL after a failed durable write: {restore_error}"
+                    );
+                }
+                Err(error)
+            }
+        }
     }
 
     pub fn get_access_state(&self) -> Result<Option<AccessStateDto>> {

@@ -173,11 +173,10 @@ struct PurgeScopeRequest<'a> {
 
 /// Purges `scope_key` and retires the manifest files it listed, all on the blocking pool.
 ///
-/// The mirror root can be switched concurrently by `mirror_set_config`, which also clears the
-/// profile's manifest; a root read before this window could otherwise retire files against the
-/// previous folder. The root is snapshotted before the purge, during the replica lock that reads
-/// the entries and purges the rows, and after the purge; retirement runs only when all three
-/// agree.
+/// The mirror root and manifest only change together under the replica lock (`mirror_set_config`),
+/// so the root, entries and purge read in one replica-locked callback belong to the same folder.
+/// A root switch after that callback skips retirement, so old entries never retire files of the
+/// new folder.
 fn purge_scope_blocking(
     replicas: &Replicas,
     mirror: &MirrorStore,
@@ -191,8 +190,7 @@ fn purge_scope_blocking(
         rejected_at,
         remove,
     } = *request;
-    let root_before = mirror.root_of(profile_key);
-    let mut root_during = None;
+    let mut purged_root = None;
     let entries = cleanup::purge_scope(
         replicas,
         control,
@@ -201,17 +199,19 @@ fn purge_scope_blocking(
         scope_key,
         remove,
         |s| {
-            root_during = mirror.root_of(profile_key);
+            let root = mirror.root_of(profile_key);
             let entries = s.list_mirror_entries(Some(scope_key))?;
             s.purge_scope(scope_key, to_int(rejected_at, "rejectedAt")?)?;
+            purged_root = root;
             Ok(entries)
         },
     )?;
-    let root_after = mirror.root_of(profile_key);
-    let root = match (root_before, root_during, root_after) {
-        (Some(before), Some(during), Some(after)) if before == during && during == after => before,
-        _ => return Ok(()),
+    let Some(root) = purged_root else {
+        return Ok(());
     };
+    if mirror.root_of(profile_key).as_deref() != Some(root.as_str()) {
+        return Ok(());
+    }
     if !entries.is_empty() {
         if let Ok(jail) = Jail::new(Path::new(&root)) {
             let _ = retire_files(&jail, &entries);
@@ -707,16 +707,55 @@ mod tests {
     }
 
     #[test]
+    fn a_purge_never_retires_the_old_roots_entries_after_a_root_switch_before_it() {
+        let rig = PurgeMirrorRig::new("switch-before");
+        let paths = AudioPaths::new(rig.root.join("note-audio"));
+        // The root switch completes before the purge starts: the atomic config change clears
+        // the manifest, so the purge sees the new root and no entries and retires nothing.
+        let root = crate::mirror::commands::set_config(
+            &rig.mirror,
+            &rig.replicas,
+            &rig.profile_key,
+            rig.new_root.to_str(),
+        )
+        .unwrap();
+        assert_eq!(root.as_deref(), rig.new_root.to_str());
+        assert!(rig
+            .replicas
+            .with(&rig.profile_key, |s| s.list_mirror_entries(None))
+            .unwrap()
+            .is_empty());
+        let remove = |_: &Path| Ok(());
+        let request = rig.request(&paths, &remove);
+        purge_scope_blocking(&rig.replicas, &rig.mirror, &request).unwrap();
+        assert!(
+            rig.old_file.exists(),
+            "the old root's file must not be retired against the new root"
+        );
+        assert!(
+            rig.new_file.exists(),
+            "the new root's file must not be retired either"
+        );
+    }
+
+    #[test]
     fn a_purge_skips_retirement_when_the_mirror_root_switches_mid_purge() {
         let rig = PurgeMirrorRig::new("switch");
         let paths = AudioPaths::new(rig.root.join("note-audio"));
         let switched = std::sync::Once::new();
         let mirror = rig.mirror.clone();
+        let replicas = rig.replicas.clone();
         let profile_key = rig.profile_key.clone();
         let new_root = rig.new_root.clone();
         let remove = |_: &Path| {
             switched.call_once(|| {
-                mirror.set_root(&profile_key, new_root.to_str()).unwrap();
+                crate::mirror::commands::set_config(
+                    &mirror,
+                    &replicas,
+                    &profile_key,
+                    new_root.to_str(),
+                )
+                .unwrap();
             });
             Ok(())
         };
