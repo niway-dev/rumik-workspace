@@ -1,0 +1,164 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+import type { DeploymentIdentity } from "@rumik/domain/deployment";
+import { WorkspaceInviteCard, type InvitePreview } from "../workspace-invite-card";
+
+const ORIGIN = "https://happy-otter-123.convex.site";
+
+const identity = (overrides: Partial<DeploymentIdentity> = {}): DeploymentIdentity => ({
+  name: "Acme",
+  logoUrl: null,
+  mode: "self-hosted",
+  authMethods: ["password", "google"],
+  signup: "invite-only",
+  ...overrides,
+});
+
+const preview = (overrides: Partial<InvitePreview> = {}): InvitePreview => ({
+  workspaceName: "Rumik Core",
+  role: "member",
+  invitedByName: "Cristian",
+  emailHint: "a***@example.com",
+  expired: false,
+  teamNames: ["Engineering"],
+  ...overrides,
+});
+
+function renderCard(overrides: Partial<Parameters<typeof WorkspaceInviteCard>[0]> = {}) {
+  const props: Parameters<typeof WorkspaceInviteCard>[0] = {
+    identity: identity(),
+    deploymentOrigin: ORIGIN,
+    displayMode: "self-hosted",
+    host: "happy-otter-123.convex.site",
+    preview: preview(),
+    onCreateAccount: vi.fn(),
+    onGoogleSignIn: vi.fn(),
+    onSignIn: vi.fn(),
+    onAccept: vi.fn(),
+    onSignOutAndSwitch: vi.fn(),
+    onBack: vi.fn(),
+    onGoToRumik: vi.fn(),
+    ...overrides,
+  };
+  return { ...render(<WorkspaceInviteCard {...props} />), props };
+}
+
+describe("WorkspaceInviteCard", () => {
+  it("renders the exact header, inviter subtitle, email hint and self-hosted notice", () => {
+    const { container } = renderCard();
+    expect(screen.getByRole("heading", { name: "Join Rumik Core on Rumik" })).toBeInTheDocument();
+    expect(
+      screen.getByText("Cristian invited you as a member of the Engineering team."),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Invitation for a***@example.com")).toBeInTheDocument();
+    expect(screen.getByText("Self-hosted by Acme")).toBeInTheDocument();
+    expect(
+      screen.getByText("This workspace runs on Acme's own Convex account, not on Rumik Cloud."),
+    ).toBeInTheDocument();
+    expect(screen.getByText("happy-otter-123.convex.site")).toBeInTheDocument();
+    expect(screen.queryByText("Hosted by Rumik")).toBeNull();
+    expect(container.querySelector("[data-workspace-mark]")).not.toBeNull();
+  });
+
+  it("formats inviter, role and team variants exactly", () => {
+    const caseA = renderCard({
+      preview: preview({ invitedByName: "", role: "admin", teamNames: ["Design", "Sales"] }),
+    });
+    expect(
+      screen.getByText("A workspace admin invited you as an admin of Design, Sales."),
+    ).toBeInTheDocument();
+    caseA.unmount();
+    renderCard({ preview: preview({ invitedByName: "Ada", teamNames: [] }) });
+    expect(screen.getByText("Ada invited you as a member.")).toBeInTheDocument();
+  });
+
+  it("shows Hosted by Rumik for a resolved cloud deployment and no self-hosted notice", () => {
+    renderCard({
+      displayMode: "cloud",
+      identity: identity({ name: "Rumik Cloud", mode: "cloud" }),
+      host: "cloud-otter-123.convex.site",
+    });
+    expect(screen.getByText("Hosted by Rumik")).toBeInTheDocument();
+    expect(screen.queryByText(/Self-hosted by/)).toBeNull();
+    expect(screen.queryByText("cloud-otter-123.convex.site")).toBeNull();
+  });
+
+  it("offers account creation even on an invite-only deployment and reports the typed values", async () => {
+    const user = userEvent.setup();
+    const { props } = renderCard();
+    expect(screen.getByRole("button", { name: "Continue with Google" })).toBeInTheDocument();
+    expect(screen.getByText("or with email")).toBeInTheDocument();
+    expect(screen.getByLabelText("Name")).toBeRequired();
+    await user.type(screen.getByLabelText("Name"), "Ada Lovelace");
+    await user.type(screen.getByLabelText("Email"), "ada@example.com");
+    await user.type(screen.getByLabelText("Password"), "correct horse");
+    await user.click(screen.getByRole("button", { name: "Create account and join" }));
+    expect(props.onCreateAccount).toHaveBeenCalledWith({
+      name: "Ada Lovelace",
+      email: "ada@example.com",
+      password: "correct horse",
+    });
+    await user.click(screen.getByRole("button", { name: "Continue with Google" }));
+    expect(props.onGoogleSignIn).toHaveBeenCalledTimes(1);
+    await user.click(
+      screen.getByRole("button", { name: "Already have an account in Rumik Core? Sign in" }),
+    );
+    expect(props.onSignIn).toHaveBeenCalledTimes(1);
+  });
+
+  it("hides Google when it is not an auth method but keeps the email form", () => {
+    renderCard({ identity: identity({ authMethods: ["password"] }) });
+    expect(screen.queryByRole("button", { name: "Continue with Google" })).toBeNull();
+    expect(screen.queryByText("or with email")).toBeNull();
+    expect(screen.getByRole("button", { name: "Create account and join" })).toBeInTheDocument();
+  });
+
+  it("renders the signed-in accept state with the wrong-account error slot", async () => {
+    const user = userEvent.setup();
+    const { props } = renderCard({
+      signedInEmail: "ada@example.com",
+      error: "This invitation was issued to a different email address.",
+    });
+    expect(screen.getByText(/Signed in as/)).toHaveTextContent("Signed in as ada@example.com");
+    expect(screen.getByRole("alert")).toHaveTextContent("different email address");
+    expect(screen.queryByLabelText("Name")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Accept invitation" }));
+    expect(props.onAccept).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole("button", { name: "Sign out and switch account" }));
+    expect(props.onSignOutAndSwitch).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders the null and expired states without sign-in calls to action", async () => {
+    const user = userEvent.setup();
+    const invalid = renderCard({ preview: null });
+    expect(screen.getByText("This invitation is no longer valid.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    expect(invalid.props.onBack).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole("button", { name: "Go to Rumik" }));
+    expect(invalid.props.onGoToRumik).toHaveBeenCalledTimes(1);
+    invalid.unmount();
+
+    renderCard({ preview: preview({ expired: true }) });
+    expect(
+      screen.getByText("This invitation has expired. Ask a workspace admin for a new link."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Create account and join" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Accept invitation" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Continue with Google" })).toBeNull();
+  });
+
+  it("shows provenance for the target only and never an invite token", () => {
+    renderCard({ openedFromTarget: "happy-otter-123" });
+    const provenance = screen.getByText("Opened from rumik.dev/join#happy-otter-123");
+    expect(provenance).toBeInTheDocument();
+    expect(provenance.textContent).not.toContain("A".repeat(43));
+  });
+
+  it("never renders an img for a cross-origin logo", () => {
+    const { container } = renderCard({
+      identity: identity({ logoUrl: "https://tracker.example/pixel.png" }),
+    });
+    expect(container.querySelector("img")).toBeNull();
+  });
+});
