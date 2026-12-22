@@ -272,6 +272,43 @@ describe("leader endpoint and remote store", () => {
     expect(results.at(-1)).toMatchObject({ ok: false });
   });
 
+  it("counts the queues through the leader, and by listing them when the leader is an older build", async () => {
+    const { endpoint, store } = leader("A");
+    endpoint.markReady();
+    await store.enqueue(item("op-1"));
+    await store.enqueue(item("op-2", 2));
+    await store.reject(item("op-3"), "X", "x", 1);
+    const remote = follower("B");
+    await settle();
+    expect(await remote.countQueues()).toEqual({ outbox: 2, rejected: 1 });
+
+    // A leader tab of the previous build lists "countQueues" nowhere: its answer is this error.
+    const old = new MemoryLocalStore();
+    await old.enqueue(item("op-9"));
+    old.countQueues = () => Promise.reject(new Error("Unknown store method: countQueues"));
+    network = new FakeBroadcastNetwork();
+    leader("OLD", old).endpoint.markReady();
+    const behind = follower("C");
+    await settle();
+    const calls = () =>
+      (network.sent(CHANNEL, "rpc") as { method: string }[]).filter(
+        (rpc) => rpc.method === "countQueues",
+      );
+    expect(await behind.countQueues()).toEqual({ outbox: 1, rejected: 0 });
+    expect(await behind.countQueues()).toEqual({ outbox: 1, rejected: 0 });
+    // It asked once, learned that this leader lacks the method and listed from then on.
+    expect(calls()).toHaveLength(1);
+
+    // Only that one error is answered by listing: any other failure still reaches the caller.
+    network = new FakeBroadcastNetwork();
+    const failing = new MemoryLocalStore();
+    failing.countQueues = () => Promise.reject(new Error("disk I/O error"));
+    leader("FAIL", failing).endpoint.markReady();
+    const other = follower("D");
+    await settle();
+    await expect(other.countQueues()).rejects.toThrow("disk I/O error");
+  });
+
   it("a follower of an older build degrades when it hears a newer leader", async () => {
     const onProtocolMismatch = vi.fn();
     follower("B", { onProtocolMismatch });

@@ -27,6 +27,8 @@ export type ReplicaStore = ILocalStore & {
   close(): Promise<void>;
   /** The Rust core's key of the open replica; a test store has none. */
   readonly key?: string;
+  /** The tables its writes changed, coalesced; a test store reports none. */
+  subscribeTables?(listener: (tables: readonly string[]) => void): () => void;
 };
 export type OpenStore = (profile: ReplicaProfile) => Promise<ReplicaStore>;
 
@@ -45,6 +47,22 @@ function inOrder<T>(task: () => Promise<T>): Promise<T> {
 }
 
 type Live = { store: ReplicaStore; engine: SyncEngine };
+
+/**
+ * The engine `ReplicaReader` follows. When the store reports the tables its writes changed, the
+ * reader re-reads only the keys that depend on them; the bare engine makes it re-read every held
+ * key after every engine event, an issue list of thousands of rows included.
+ */
+export function readerEngineOf(engine: SyncEngine, store: ReplicaStore): SyncEngine {
+  const { subscribeTables } = store;
+  if (subscribeTables === undefined) return engine;
+  const withTables = {
+    ...engine,
+    subscribeTables: (listener: (tables: readonly string[]) => void) =>
+      subscribeTables.call(store, listener),
+  };
+  return withTables;
+}
 
 /** What the person can do about a replica that would not open, by the code Rust reported. */
 function failureGuidance(failure: Error): string {
@@ -179,6 +197,10 @@ export function DesktopSyncProvider({
   useEffect(() => {
     if (live !== null && authenticated) live.engine.start();
   }, [live, authenticated]);
+  const readerEngine = useMemo(
+    () => (live === null ? null : readerEngineOf(live.engine, live.store)),
+    [live],
+  );
 
   // A reconnect with nothing new on the server changes no feed head, so nothing else would flush
   // the changes queued while offline. The window events can fire before the socket is back, so the
@@ -220,7 +242,7 @@ export function DesktopSyncProvider({
     <DesktopProfileContext.Provider value={profileValue}>
       <ConvexClientContext.Provider value={convexClient}>
         <ReplicaKeyContext.Provider value={live.store.key ?? null}>
-          <SyncContextProvider engine={live.engine} store={live.store}>
+          <SyncContextProvider engine={readerEngine ?? live.engine} store={live.store}>
             <SessionWatcher onSessionExpired={onSessionExpired} />
             {children}
           </SyncContextProvider>

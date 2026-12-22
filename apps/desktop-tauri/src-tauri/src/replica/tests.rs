@@ -1691,3 +1691,144 @@ fn clear_empties_the_note_tables() {
     assert!(store.list_offline_note_drafts(None).unwrap().is_empty());
     assert_eq!(count(&store, "note_search_ids"), 0);
 }
+
+fn head(root: &str, child: &str, scope: &str) -> ChildHeadDto {
+    ChildHeadDto {
+        root_id: root.into(),
+        child: child.into(),
+        head_rev: 1.0,
+        scope_key: scope.into(),
+    }
+}
+
+#[test]
+fn count_queues_counts_both_lists_without_reading_them() {
+    let mut store = open();
+    let counts = |store: &ReplicaStore| {
+        let c = store.count_queues().unwrap();
+        (c.outbox, c.rejected)
+    };
+    assert_eq!(counts(&store), (0.0, 0.0));
+    let first = item("o1", "team:A", 1.0);
+    store.enqueue(&first, None).unwrap();
+    store.enqueue(&item("o2", "team:A", 2.0), None).unwrap();
+    store.enqueue(&item("o3", "team:B", 3.0), None).unwrap();
+    assert_eq!(counts(&store), (3.0, 0.0));
+    store.reject(&first, "VALIDATION", "No", 9).unwrap();
+    assert_eq!(counts(&store), (2.0, 1.0));
+    store.remove_outbox("o2").unwrap();
+    assert_eq!(counts(&store), (1.0, 1.0));
+    store.purge_scope("team:B", 10).unwrap();
+    assert_eq!(counts(&store), (0.0, 2.0));
+    store.dismiss_rejected("o1").unwrap();
+    assert_eq!(counts(&store), (0.0, 1.0));
+    // Always the lengths of the two lists.
+    assert_eq!(store.list_outbox().unwrap().len(), 0);
+    assert_eq!(store.list_rejected().unwrap().len(), 1);
+    store.clear().unwrap();
+    assert_eq!(counts(&store), (0.0, 0.0));
+}
+
+#[test]
+fn bodies_to_prefetch_are_issues_with_a_head_and_no_body_newest_first() {
+    let mut store = open();
+    let issue_without_stamp = row(
+        "issues",
+        "j",
+        "team:B",
+        json!({ "id": "j", "scopeKey": "team:B", "title": "no stamp" }),
+    );
+    let issue_with_text_stamp = row(
+        "issues",
+        "i",
+        "team:A",
+        json!({ "id": "i", "scopeKey": "team:A", "title": "text stamp", "updatedAt": "99" }),
+    );
+    let archived = row(
+        "issues",
+        "h",
+        "team:A",
+        json!({ "id": "h", "scopeKey": "team:A", "title": "archived", "updatedAt": 70, "archivedAt": 71 }),
+    );
+    store
+        .apply_batch(&LocalBatchDto {
+            upserts: vec![
+                issue("a", "team:A", "old", 5.0),
+                issue("b", "team:A", "newest", 90.0),
+                issue("c", "team:A", "tie one", 50.0),
+                issue("d", "team:A", "tie two", 50.0),
+                issue("e", "team:A", "stored body", 100.0),
+                issue("f", "team:A", "no head", 99.0),
+                issue("g", "team:A", "comments head only", 98.0),
+                archived,
+                issue_with_text_stamp,
+                issue_without_stamp,
+                doc_row("doc1", "team:A", "a doc", 1000.0),
+                body("e", "team:A", json!({})),
+            ],
+            child_heads: vec![
+                head("a", "body", "team:A"),
+                head("b", "body", "team:A"),
+                head("c", "body", "team:A"),
+                head("d", "body", "team:A"),
+                head("e", "body", "team:A"),
+                head("g", "comments", "team:A"),
+                head("h", "body", "team:A"),
+                head("i", "body", "team:A"),
+                head("j", "body", "team:B"),
+                head("doc1", "body", "team:A"),
+                head("ghost", "body", "team:A"),
+            ],
+            ..Default::default()
+        })
+        .unwrap();
+    // `updatedAt` descending (a missing or non-numeric one counts as 0), then `id` ascending.
+    assert_eq!(
+        store.list_bodies_to_prefetch(20).unwrap(),
+        ["b", "h", "c", "d", "a", "i", "j"]
+    );
+    assert_eq!(store.list_bodies_to_prefetch(3).unwrap(), ["b", "h", "c"]);
+    assert!(store.list_bodies_to_prefetch(0).unwrap().is_empty());
+}
+
+#[test]
+fn bodies_to_prefetch_follow_the_stored_body_the_head_and_a_purge() {
+    let mut store = open();
+    store
+        .apply_batch(&LocalBatchDto {
+            upserts: vec![
+                issue("a", "team:A", "A", 2.0),
+                issue("b", "team:A", "B", 1.0),
+            ],
+            child_heads: vec![head("a", "body", "team:A"), head("b", "body", "team:A")],
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(store.list_bodies_to_prefetch(20).unwrap(), ["a", "b"]);
+    store
+        .apply_batch(&LocalBatchDto {
+            upserts: vec![body("a", "team:A", json!({}))],
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(store.list_bodies_to_prefetch(20).unwrap(), ["b"]);
+    store
+        .apply_batch(&LocalBatchDto {
+            deletes: vec![RowKeyDto {
+                table: "bodies".into(),
+                id: "a".into(),
+            }],
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(store.list_bodies_to_prefetch(20).unwrap(), ["a", "b"]);
+    store
+        .apply_batch(&LocalBatchDto {
+            child_head_deletes: vec!["a".into()],
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(store.list_bodies_to_prefetch(20).unwrap(), ["b"]);
+    store.purge_scope("team:A", 1).unwrap();
+    assert!(store.list_bodies_to_prefetch(20).unwrap().is_empty());
+}

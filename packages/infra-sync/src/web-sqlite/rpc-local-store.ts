@@ -42,6 +42,9 @@ export abstract class RpcLocalStore implements ILocalStore {
   listRows(table: string, filter?: { scopeKey?: string }): Promise<LocalRow[]> {
     return this.call("listRows", filter === undefined ? [table] : [table, filter]);
   }
+  listBodiesToPrefetch(limit: number): Promise<string[]> {
+    return this.call("listBodiesToPrefetch", [limit]);
+  }
   searchIssues(text: string): Promise<LocalRow[]> {
     return this.call("searchIssues", [text]);
   }
@@ -68,6 +71,9 @@ export abstract class RpcLocalStore implements ILocalStore {
   }
   listRejected(): Promise<RejectedItem[]> {
     return this.call("listRejected", []);
+  }
+  countQueues(): Promise<{ outbox: number; rejected: number }> {
+    return this.call("countQueues", []);
   }
   dismissRejected(operationId: string): Promise<void> {
     return this.call("dismissRejected", [operationId]);

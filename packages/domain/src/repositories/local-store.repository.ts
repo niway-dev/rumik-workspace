@@ -89,6 +89,12 @@ export interface ILocalStore {
   purgeScope(scopeKey: string, rejectedAt: number): Promise<void>;
   /** The newest head seen for a root's child (`"body"` or `"comments"`), `null` when none. */
   getChildHead(rootId: string, child: "body" | "comments"): Promise<number | null>;
+  /**
+   * The ids of at most `limit` issues (archived ones included) that have a `body` child head and
+   * no stored body, newest first: `updatedAt` DESC (a missing or non-numeric one counts as 0),
+   * then `id` ASC. It is what the desktop's body prefetch fetches next.
+   */
+  listBodiesToPrefetch(limit: number): Promise<string[]>;
   /** `null` for a missing row. */
   getRow(table: string, id: string): Promise<LocalRow | null>;
   /** No filter: every row of the table. */
@@ -115,6 +121,11 @@ export interface ILocalStore {
   /** Moves the item from the outbox to the rejected list. */
   reject(item: OutboxItem, code: string, message: string, rejectedAt: number): Promise<void>;
   listRejected(): Promise<RejectedItem[]>;
+  /**
+   * How many items {@link listOutbox} and {@link listRejected} would return, counted without
+   * reading them: the engine needs only the lengths, after every pushed item.
+   */
+  countQueues(): Promise<{ outbox: number; rejected: number }>;
   dismissRejected(operationId: string): Promise<void>;
   listPendingHydration(): Promise<{ rootKind: string; rootId: string }[]>;
   /**

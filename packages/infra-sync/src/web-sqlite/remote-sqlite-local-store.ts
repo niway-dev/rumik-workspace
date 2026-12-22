@@ -81,6 +81,7 @@ export class RemoteSqliteLocalStore extends RpcLocalStore {
   private readonly newRequestId: () => string;
   private leaderId: string | null = null;
   private leaderReady = false;
+  private countsUnknownTo: string | null = null;
   private lastHeardAt: number;
   private heardSincePing = true;
   private pingTimer: ReturnType<typeof setTimeout> | null = null;
@@ -119,6 +120,22 @@ export class RemoteSqliteLocalStore extends RpcLocalStore {
     return Promise.reject(
       new Error("clear() is not available over RPC; sign-out wipes the OPFS folders"),
     );
+  }
+
+  /** Falls back to listing when an older leader lacks the method (see the `countQueues` decision in scoped-sync.md). */
+  override async countQueues(): Promise<{ outbox: number; rejected: number }> {
+    if (this.countsUnknownTo === null || this.countsUnknownTo !== this.leaderId) {
+      try {
+        return await super.countQueues();
+      } catch (error) {
+        if (!(error instanceof Error) || !error.message.startsWith("Unknown store method")) {
+          throw error;
+        }
+        this.countsUnknownTo = this.leaderId;
+      }
+    }
+    const [outbox, rejected] = await Promise.all([this.listOutbox(), this.listRejected()]);
+    return { outbox: outbox.length, rejected: rejected.length };
   }
 
   /** Stops following: calls in flight fail with `error` so the caller replays them elsewhere. */

@@ -90,6 +90,15 @@ pub struct OutboxItemDto {
     pub attempts: f64,
 }
 
+/// How many items the outbox and the rejected list hold (`countQueues`). Counts are `f64`
+/// like every other number the webview reads.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct QueueCountsDto {
+    pub outbox: f64,
+    pub rejected: f64,
+}
+
 /// An outbox item the server refused or a purge removed. The fields are written out
 /// instead of flattened so the generated TypeScript stays a plain object type.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]

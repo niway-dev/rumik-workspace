@@ -8,6 +8,7 @@ import type {
   OutboxItem,
   RejectedItem,
 } from "@rumik/domain/repositories";
+import { ChangeCoalescer, tablesChangedBy } from "@rumik/infra-sync/web-sqlite";
 import {
   commands,
   type LocalBatchDto,
@@ -85,6 +86,8 @@ export type ReplicaCommands = Pick<
   | "replicaBumpAttempts"
   | "replicaReject"
   | "replicaListRejected"
+  | "replicaCountQueues"
+  | "replicaListBodiesToPrefetch"
   | "replicaDismissRejected"
   | "replicaListPendingHydration"
   | "replicaGetChildHead"
@@ -199,35 +202,68 @@ function toBatchDto(batch: LocalBatch): LocalBatchDto {
  * every call to the Rust replica (`src-tauri/src/replica`), which owns one SQLite file per
  * profile. It owns no SQL: each method is one typed command, and the profile key the Rust
  * side returned from `replicaOpen` travels with every call.
+ *
+ * Every write that succeeded reports the tables it changed (`subscribeTables`), coalesced like
+ * the web's leader store does, so `ReplicaReader` re-reads only the keys that depend on them.
+ * The replica has one writer, this webview: the Rust commands of the mirror and the note audio
+ * touch only their own tables, which no store method reads.
  */
 export class TauriLocalStore implements ILocalStore {
   private readonly native: ReplicaCommands;
+  private readonly listeners = new Set<(tables: readonly string[]) => void>();
+  private readonly coalescer: ChangeCoalescer;
+  private closed = false;
 
   private constructor(
     native: ReplicaCommands,
     /** The profile key the Rust core returned from `replicaOpen`; dictation names its audio by it. */
     readonly key: string,
+    schedule?: (run: () => void) => () => void,
   ) {
     this.native = native;
+    this.coalescer = new ChangeCoalescer((tables) => {
+      // oxlint-disable-next-line unicorn/no-useless-spread -- the copy guards against a listener that unsubscribes while it runs
+      for (const listener of [...this.listeners]) listener(tables);
+    }, schedule);
   }
 
   /** Opens (creating if needed) the replica of one profile and returns its store. */
   static async open(
     profile: ReplicaProfile,
     native: ReplicaCommands = commands,
+    options: { schedule?: (run: () => void) => () => void } = {},
   ): Promise<TauriLocalStore> {
     const typed = withTypedErrors(native);
     const key = await typed.replicaOpen(profile.deploymentUrl, profile.userId, profile.workspaceId);
-    return new TauriLocalStore(typed, key);
+    return new TauriLocalStore(typed, key, options.schedule);
   }
 
-  /** Drops the connection (not the file). Not part of `ILocalStore`. */
+  /**
+   * The tables the writes of this store changed, once per coalescing window (`"*"`: any table).
+   * What `ReplicaReader` follows (`ReaderEngine.subscribeTables`). Not part of `ILocalStore`.
+   */
+  subscribeTables(listener: (tables: readonly string[]) => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  private changed(method: string, args: readonly unknown[]): void {
+    if (!this.closed) this.coalescer.add(tablesChangedBy(method, args));
+  }
+
+  /** Drops the connection (not the file) and any notification still waiting. Not part of `ILocalStore`. */
   async close(): Promise<void> {
+    this.closed = true;
+    this.coalescer.dispose();
+    this.listeners.clear();
     await this.native.replicaClose(this.key);
   }
 
   async clear(): Promise<void> {
     await this.native.replicaClear(this.key);
+    this.changed("clear", []);
   }
 
   async getAccessState(): Promise<AccessState | null> {
@@ -239,6 +275,7 @@ export class TauriLocalStore implements ILocalStore {
 
   async setAccessState(state: AccessState): Promise<void> {
     await this.native.replicaSetAccessState(this.key, state);
+    this.changed("setAccessState", [state]);
   }
 
   async getCursors(): Promise<Record<string, number>> {
@@ -248,10 +285,12 @@ export class TauriLocalStore implements ILocalStore {
 
   async applyBatch(batch: LocalBatch): Promise<void> {
     await this.native.replicaApplyBatch(this.key, toBatchDto(batch));
+    this.changed("applyBatch", [batch]);
   }
 
   async purgeScope(scopeKey: string, rejectedAt: number): Promise<void> {
     await this.native.replicaPurgeScope(this.key, scopeKey, rejectedAt);
+    this.changed("purgeScope", [scopeKey, rejectedAt]);
   }
 
   getChildHead(rootId: string, child: "body" | "comments"): Promise<number | null> {
@@ -261,6 +300,10 @@ export class TauriLocalStore implements ILocalStore {
   async getRow(table: string, id: string): Promise<LocalRow | null> {
     const row = await this.native.replicaGetRow(this.key, table, id);
     return row === null ? null : toRow(row);
+  }
+
+  listBodiesToPrefetch(limit: number): Promise<string[]> {
+    return this.native.replicaListBodiesToPrefetch(this.key, limit);
   }
 
   async listRows(table: string, filter?: { scopeKey?: string }): Promise<LocalRow[]> {
@@ -290,6 +333,7 @@ export class TauriLocalStore implements ILocalStore {
       toItemDto(item),
       optimistic === undefined ? null : toRowDto(optimistic),
     );
+    this.changed("enqueue", [item, optimistic]);
   }
 
   async listOutbox(): Promise<OutboxItem[]> {
@@ -298,22 +342,32 @@ export class TauriLocalStore implements ILocalStore {
 
   async removeOutbox(operationId: string): Promise<void> {
     await this.native.replicaRemoveOutbox(this.key, operationId);
+    this.changed("removeOutbox", [operationId]);
   }
 
   async bumpAttempts(operationId: string): Promise<number> {
-    return num(await this.native.replicaBumpAttempts(this.key, operationId), "attempts");
+    const attempts = num(await this.native.replicaBumpAttempts(this.key, operationId), "attempts");
+    this.changed("bumpAttempts", [operationId]);
+    return attempts;
   }
 
   async reject(item: OutboxItem, code: string, message: string, rejectedAt: number): Promise<void> {
     await this.native.replicaReject(this.key, toItemDto(item), code, message, rejectedAt);
+    this.changed("reject", [item, code, message, rejectedAt]);
   }
 
   async listRejected(): Promise<RejectedItem[]> {
     return (await this.native.replicaListRejected(this.key)).map(toRejected);
   }
 
+  async countQueues(): Promise<{ outbox: number; rejected: number }> {
+    const counts = await this.native.replicaCountQueues(this.key);
+    return { outbox: num(counts.outbox, "outbox"), rejected: num(counts.rejected, "rejected") };
+  }
+
   async dismissRejected(operationId: string): Promise<void> {
     await this.native.replicaDismissRejected(this.key, operationId);
+    this.changed("dismissRejected", [operationId]);
   }
 
   async putOfflineDraft(draft: OfflineDocDraft): Promise<void> {
@@ -325,6 +379,7 @@ export class TauriLocalStore implements ILocalStore {
       draftContentJson: JSON.stringify(draft.draftContent),
       updatedAt: draft.updatedAt,
     });
+    this.changed("putOfflineDraft", [draft]);
   }
 
   async getOfflineDraft(docId: string): Promise<OfflineDocDraft | null> {
@@ -342,6 +397,7 @@ export class TauriLocalStore implements ILocalStore {
 
   async deleteOfflineDraft(docId: string): Promise<void> {
     await this.native.replicaDeleteOfflineDraft(this.key, docId);
+    this.changed("deleteOfflineDraft", [docId]);
   }
 
   async putOfflineNoteDraft(draft: OfflineNoteDraft): Promise<void> {
@@ -353,6 +409,7 @@ export class TauriLocalStore implements ILocalStore {
       draftContentJson: JSON.stringify(draft.draftContent),
       updatedAt: draft.updatedAt,
     });
+    this.changed("putOfflineNoteDraft", [draft]);
   }
 
   async getOfflineNoteDraft(noteId: string): Promise<OfflineNoteDraft | null> {
@@ -370,6 +427,7 @@ export class TauriLocalStore implements ILocalStore {
 
   async deleteOfflineNoteDraft(noteId: string): Promise<void> {
     await this.native.replicaDeleteOfflineNoteDraft(this.key, noteId);
+    this.changed("deleteOfflineNoteDraft", [noteId]);
   }
 
   async listPendingHydration(): Promise<{ rootKind: string; rootId: string }[]> {
