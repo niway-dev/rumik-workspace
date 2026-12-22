@@ -203,7 +203,7 @@ export function WorkspaceSwitcher({
         align="start"
         sideOffset={8}
         aria-label={copy.caption}
-        {...stylex.props(styles.popover)}
+        style={styles.popover}
       >
         <p {...stylex.props(styles.caption)}>{copy.caption}</p>
         <div {...stylex.props(styles.group)}>
