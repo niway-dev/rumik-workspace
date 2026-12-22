@@ -95,6 +95,11 @@ impl MaintenanceScheduler {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn tracked_profile(&self) -> Option<String> {
+        lock(&self.shared.state).profile.clone()
+    }
+
     /// Stops the thread and waits for it, at most two seconds (a sweep in the middle of a slow
     /// disk is left to die with the process).
     pub fn shutdown(&self) {

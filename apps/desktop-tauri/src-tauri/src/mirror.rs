@@ -24,7 +24,7 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -560,9 +560,10 @@ pub struct Scan {
 /// Which mirror folder each profile uses, persisted as `mirror.json` in the config dir. One
 /// profile has at most one root, and two profiles never share one (their `workspace/` folders
 /// would collide).
+#[derive(Clone)]
 pub struct MirrorStore {
     path: PathBuf,
-    roots: Mutex<HashMap<String, String>>,
+    roots: Arc<Mutex<HashMap<String, String>>>,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -579,7 +580,7 @@ impl MirrorStore {
             .unwrap_or_default();
         Self {
             path,
-            roots: Mutex::new(file.roots),
+            roots: Arc::new(Mutex::new(file.roots)),
         }
     }
 

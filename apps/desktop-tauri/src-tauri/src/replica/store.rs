@@ -116,6 +116,13 @@ fn new_instance_id() -> String {
     )
 }
 
+/// Starts a write transaction that takes the lock before its first statement, so a concurrent
+/// writer waits on `busy_timeout` instead of failing with `SQLITE_BUSY_SNAPSHOT` on a read-then-
+/// write upgrade. Every replica write transaction goes through here (SC2).
+pub(crate) fn begin_immediate(conn: &mut Connection) -> Result<Transaction<'_>> {
+    Ok(conn.transaction_with_behavior(TransactionBehavior::Immediate)?)
+}
+
 /// One profile's replica file.
 pub struct ReplicaStore {
     pub(crate) conn: Connection,
@@ -125,15 +132,58 @@ pub struct ReplicaStore {
     /// token `get_rows` hands out and `apply_batch_checked` compares. In memory on purpose: the
     /// `Replicas` mutex and the single-instance plugin make this process the only writer.
     row_version: u64,
+    /// True whenever the connection may still be at `synchronous = FULL` after a durable write
+    /// and its restore to `NORMAL` was not confirmed. The next ordinary `immediate_tx` restores
+    /// `NORMAL` before it begins, so no ordinary write is served at `FULL`, even after an unwind.
+    pub(crate) needs_normal_sync: bool,
+}
+
+fn restore_normal_sync(conn: &Connection) -> rusqlite::Result<()> {
+    conn.pragma_update(None, "synchronous", "NORMAL")
 }
 
 /// Restores `synchronous = NORMAL` when a durable write ends, on every exit path (Ok, Err or
-/// unwind).
-struct SyncFullGuard<'a>(&'a mut Connection);
+/// unwind). The pending flag stays set when the restore fails, so the next write retries it.
+struct SyncFullGuard<'a> {
+    conn: &'a mut Connection,
+    needs_normal_sync: &'a mut bool,
+    armed: bool,
+}
+
+impl SyncFullGuard<'_> {
+    fn restore(&mut self) -> rusqlite::Result<()> {
+        let result = restore_normal_sync(self.conn);
+        if result.is_ok() {
+            *self.needs_normal_sync = false;
+        }
+        result
+    }
+
+    fn disarm(&mut self) {
+        self.armed = false;
+    }
+}
 
 impl Drop for SyncFullGuard<'_> {
     fn drop(&mut self) {
-        let _ = self.0.pragma_update(None, "synchronous", "NORMAL");
+        if !self.armed {
+            return;
+        }
+        if let Err(error) = self.restore() {
+            eprintln!(
+                "replica: could not restore synchronous = NORMAL after a durable write: {error}"
+            );
+        }
+    }
+}
+
+/// Keeps a restore failure observable: a transaction that succeeded does not report `Ok` when
+/// restoring `NORMAL` failed, while a transaction failure keeps its own error.
+pub(crate) fn finish_durable_tx<T>(outcome: Result<T>, restore: rusqlite::Result<()>) -> Result<T> {
+    match (outcome, restore) {
+        (Ok(out), Ok(())) => Ok(out),
+        (Ok(_), Err(error)) => Err(error.into()),
+        (Err(error), _) => Err(error),
     }
 }
 
@@ -158,15 +208,18 @@ impl ReplicaStore {
             conn,
             instance_id: new_instance_id(),
             row_version: 0,
+            needs_normal_sync: false,
         })
     }
 
     /// A write transaction that takes the lock before its first statement, so a concurrent writer
     /// waits on `busy_timeout` instead of failing with `SQLITE_BUSY_SNAPSHOT`.
     fn immediate_tx(&mut self) -> Result<Transaction<'_>> {
-        Ok(self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?)
+        if self.needs_normal_sync {
+            restore_normal_sync(&self.conn)?;
+            self.needs_normal_sync = false;
+        }
+        begin_immediate(&mut self.conn)
     }
 
     /// Runs `f` in one `IMMEDIATE` transaction with `synchronous = FULL`, restoring `NORMAL`
@@ -176,14 +229,22 @@ impl ReplicaStore {
         &mut self,
         f: impl FnOnce(&Transaction<'_>) -> Result<T>,
     ) -> Result<T> {
+        self.needs_normal_sync = true;
         self.conn.pragma_update(None, "synchronous", "FULL")?;
-        let guard = SyncFullGuard(&mut self.conn);
-        let tx = guard
-            .0
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let out = f(&tx)?;
-        tx.commit()?;
-        Ok(out)
+        let mut guard = SyncFullGuard {
+            conn: &mut self.conn,
+            needs_normal_sync: &mut self.needs_normal_sync,
+            armed: true,
+        };
+        let outcome = (|| -> Result<T> {
+            let tx = begin_immediate(guard.conn)?;
+            let out = f(&tx)?;
+            tx.commit()?;
+            Ok(out)
+        })();
+        guard.disarm();
+        let restored = guard.restore();
+        finish_durable_tx(outcome, restored)
     }
 
     pub fn get_access_state(&self) -> Result<Option<AccessStateDto>> {

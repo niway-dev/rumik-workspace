@@ -48,7 +48,7 @@ where
 pub async fn replica_open(
     app: AppHandle,
     replicas: State<'_, Replicas>,
-    maintenance: State<'_, MaintenanceScheduler>,
+    maintenance: State<'_, Arc<MaintenanceScheduler>>,
     deployment_url: String,
     user_id: String,
     workspace_id: String,
@@ -63,23 +63,26 @@ pub async fn replica_open(
         .join("replicas")
         .join(&key);
     let replicas = replicas.inner().clone();
-    let key = blocking(move || replicas.open(&key, &path)).await?;
-    // The audio sweep runs on its own thread; this only tells it a profile is open.
-    maintenance.profile_opened(&key);
-    Ok(key)
+    let maintenance = Arc::clone(maintenance.inner());
+    blocking(move || {
+        // The audio sweep runs on its own thread; notify it under the replica lock so the
+        // scheduler always tracks the same profile the replica has open.
+        replicas.open_with(&key, &path, |opened| maintenance.profile_opened(opened))
+    })
+    .await
 }
 
 #[tauri::command]
 #[specta::specta]
 pub async fn replica_close(
     replicas: State<'_, Replicas>,
-    maintenance: State<'_, MaintenanceScheduler>,
+    maintenance: State<'_, Arc<MaintenanceScheduler>>,
     profile_key: String,
 ) -> CommandResult<()> {
-    maintenance.profile_closed(&profile_key);
     let replicas = replicas.inner().clone();
+    let maintenance = Arc::clone(maintenance.inner());
     blocking(move || {
-        replicas.close(&profile_key);
+        replicas.close_with(&profile_key, |closed| maintenance.profile_closed(closed));
         Ok(())
     })
     .await
@@ -159,6 +162,64 @@ pub async fn replica_apply_batch_checked(
     blocking(move || replicas.with(&profile_key, |s| s.apply_batch_checked(&batch, &token))).await
 }
 
+struct PurgeScopeRequest<'a> {
+    control: &'a dyn cleanup::SessionControl,
+    paths: &'a AudioPaths,
+    profile_key: &'a str,
+    scope_key: &'a str,
+    rejected_at: f64,
+    remove: &'a dyn Fn(&Path) -> std::io::Result<()>,
+}
+
+/// Purges `scope_key` and retires the manifest files it listed, all on the blocking pool.
+///
+/// The mirror root can be switched concurrently by `mirror_set_config`, which also clears the
+/// profile's manifest; a root read before this window could otherwise retire files against the
+/// previous folder. The root is snapshotted before the purge, during the replica lock that reads
+/// the entries and purges the rows, and after the purge; retirement runs only when all three
+/// agree.
+fn purge_scope_blocking(
+    replicas: &Replicas,
+    mirror: &MirrorStore,
+    request: &PurgeScopeRequest<'_>,
+) -> std::result::Result<(), ReplicaError> {
+    let PurgeScopeRequest {
+        control,
+        paths,
+        profile_key,
+        scope_key,
+        rejected_at,
+        remove,
+    } = *request;
+    let root_before = mirror.root_of(profile_key);
+    let mut root_during = None;
+    let entries = cleanup::purge_scope(
+        replicas,
+        control,
+        paths,
+        profile_key,
+        scope_key,
+        remove,
+        |s| {
+            root_during = mirror.root_of(profile_key);
+            let entries = s.list_mirror_entries(Some(scope_key))?;
+            s.purge_scope(scope_key, to_int(rejected_at, "rejectedAt")?)?;
+            Ok(entries)
+        },
+    )?;
+    let root_after = mirror.root_of(profile_key);
+    let root = match (root_before, root_during, root_after) {
+        (Some(before), Some(during), Some(after)) if before == during && during == after => before,
+        _ => return Ok(()),
+    };
+    if !entries.is_empty() {
+        if let Ok(jail) = Jail::new(Path::new(&root)) {
+            let _ = retire_files(&jail, &entries);
+        }
+    }
+    Ok(())
+}
+
 #[tauri::command]
 #[specta::specta]
 pub async fn replica_purge_scope(
@@ -176,33 +237,23 @@ pub async fn replica_purge_scope(
     // retired otherwise.
     // Purging the private (`user:`) scope also ends dictation and removes the recorded audio of
     // the profile; any other scope leaves audio alone.
-    let mirror_root = mirror.root_of(&profile_key);
     let replicas = replicas.inner().clone();
+    let mirror = mirror.inner().clone();
     let service = Arc::clone(&service);
     let paths = paths.inner().clone();
     blocking(move || {
-        let entries = cleanup::purge_scope(
+        purge_scope_blocking(
             &replicas,
-            &*service,
-            &paths,
-            &profile_key,
-            &scope_key,
-            &|dir| std::fs::remove_dir_all(dir),
-            |s| {
-                let entries = s.list_mirror_entries(Some(&scope_key))?;
-                s.purge_scope(&scope_key, to_int(rejected_at, "rejectedAt")?)?;
-                Ok(entries)
+            &mirror,
+            &PurgeScopeRequest {
+                control: &*service,
+                paths: &paths,
+                profile_key: &profile_key,
+                scope_key: &scope_key,
+                rejected_at,
+                remove: &|dir| std::fs::remove_dir_all(dir),
             },
-        )?;
-        if !entries.is_empty() {
-            if let Some(jail) = mirror_root
-                .as_deref()
-                .and_then(|root| Jail::new(Path::new(root)).ok())
-            {
-                let _ = retire_files(&jail, &entries);
-            }
-        }
-        Ok(())
+        )
     })
     .await
 }
@@ -524,6 +575,99 @@ mod tests {
     use std::sync::mpsc;
 
     use super::*;
+    use crate::mirror::{content_hash, hash_hex};
+    use crate::replica::manifest::MirrorEntryDto;
+
+    struct NoSession;
+
+    impl cleanup::SessionControl for NoSession {
+        fn session_profile(&self) -> Option<String> {
+            None
+        }
+
+        fn cancel(&self) {}
+    }
+
+    struct PurgeMirrorRig {
+        root: std::path::PathBuf,
+        profile_key: String,
+        replicas: Replicas,
+        mirror: MirrorStore,
+        old_file: std::path::PathBuf,
+        new_file: std::path::PathBuf,
+        new_root: std::path::PathBuf,
+    }
+
+    impl PurgeMirrorRig {
+        fn new(label: &str) -> Self {
+            let root =
+                std::env::temp_dir().join(format!("rumik-purge-{label}-{}", uuid::Uuid::new_v4()));
+            let old_root = root.join("old-mirror");
+            let new_root = root.join("new-mirror");
+            for dir in [&old_root, &new_root] {
+                std::fs::create_dir_all(dir.join("workspace")).unwrap();
+            }
+            let old_root = std::fs::canonicalize(old_root).unwrap();
+            let new_root = std::fs::canonicalize(new_root).unwrap();
+            let old_file = old_root.join("workspace/Doc.md");
+            let new_file = new_root.join("workspace/Doc.md");
+            std::fs::write(&old_file, "clean old\n").unwrap();
+            std::fs::write(&new_file, "clean new\n").unwrap();
+
+            let profile_key = format!("{}.db", "a".repeat(32));
+            // Presence of the profile audio folder makes the private-scope purge run its
+            // removal callback, where the test switches the mirror root.
+            std::fs::create_dir_all(root.join("note-audio").join("a".repeat(32))).unwrap();
+            let replicas = Replicas::default();
+            replicas
+                .open(&profile_key, &root.join("replicas").join(&profile_key))
+                .unwrap();
+            let mirror = MirrorStore::load(root.join("mirror.json"));
+            mirror.set_root(&profile_key, old_root.to_str()).unwrap();
+            let entry = MirrorEntryDto {
+                doc_id: "d1".into(),
+                scope_key: "user:m1".into(),
+                rel_path: "workspace/Doc.md".into(),
+                synced_body_rev: 1.0,
+                synced_content_hash: content_hash("clean old\n"),
+                last_file_hash: hash_hex(b"clean old\n"),
+                last_synced_at: 1.0,
+            };
+            replicas
+                .with(&profile_key, |s| s.put_mirror_entry(&entry))
+                .unwrap();
+            Self {
+                root,
+                profile_key,
+                replicas,
+                mirror,
+                old_file,
+                new_file,
+                new_root,
+            }
+        }
+
+        fn request<'a>(
+            &'a self,
+            paths: &'a AudioPaths,
+            remove: &'a dyn Fn(&Path) -> std::io::Result<()>,
+        ) -> PurgeScopeRequest<'a> {
+            PurgeScopeRequest {
+                control: &NoSession,
+                paths,
+                profile_key: &self.profile_key,
+                scope_key: "user:m1",
+                rejected_at: 0.0,
+                remove,
+            }
+        }
+    }
+
+    impl Drop for PurgeMirrorRig {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.root);
+        }
+    }
 
     #[test]
     fn blocking_runs_work_off_the_calling_thread_and_maps_errors() {
@@ -541,5 +685,59 @@ mod tests {
             assert!(matches!(failed, Err(ReplicaErrorDto::Invalid { .. })));
         });
         assert_ne!(rx.recv().unwrap(), caller);
+    }
+
+    #[test]
+    fn a_purge_retires_the_scope_files_when_the_root_stays_the_same() {
+        let rig = PurgeMirrorRig::new("stable");
+        let paths = AudioPaths::new(rig.root.join("note-audio"));
+        let remove = |_: &Path| Ok(());
+        let request = rig.request(&paths, &remove);
+        purge_scope_blocking(&rig.replicas, &rig.mirror, &request).unwrap();
+        assert!(
+            !rig.old_file.exists(),
+            "a clean file of the purged scope goes"
+        );
+        assert!(rig.new_file.exists(), "the other root is untouched");
+        assert!(rig
+            .replicas
+            .with(&rig.profile_key, |s| s.list_mirror_entries(None))
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
+    fn a_purge_skips_retirement_when_the_mirror_root_switches_mid_purge() {
+        let rig = PurgeMirrorRig::new("switch");
+        let paths = AudioPaths::new(rig.root.join("note-audio"));
+        let switched = std::sync::Once::new();
+        let mirror = rig.mirror.clone();
+        let profile_key = rig.profile_key.clone();
+        let new_root = rig.new_root.clone();
+        let remove = |_: &Path| {
+            switched.call_once(|| {
+                mirror.set_root(&profile_key, new_root.to_str()).unwrap();
+            });
+            Ok(())
+        };
+        let request = rig.request(&paths, &remove);
+        purge_scope_blocking(&rig.replicas, &rig.mirror, &request).unwrap();
+        assert!(
+            rig.old_file.exists(),
+            "the old root's file must not be retired"
+        );
+        assert!(
+            rig.new_file.exists(),
+            "the new root's file must not be retired"
+        );
+        assert_eq!(
+            rig.mirror.root_of(&rig.profile_key).as_deref(),
+            rig.new_root.to_str()
+        );
+        assert!(rig
+            .replicas
+            .with(&rig.profile_key, |s| s.list_mirror_entries(None))
+            .unwrap()
+            .is_empty());
     }
 }
