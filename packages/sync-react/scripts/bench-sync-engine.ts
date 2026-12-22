@@ -13,7 +13,7 @@ import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { createSyncEngine } from "@rumik/application/sync";
 import type { FeedOp, ILocalStore, ISyncTransport, LocalRow } from "@rumik/domain/repositories";
-import { SqliteReplicaCore } from "@rumik/infra-sync/web-sqlite";
+import { SqliteReplicaCore, ChangeCoalescer, tablesChangedBy } from "@rumik/infra-sync/web-sqlite";
 import { SYNC_SCHEMA_TABLE, syncedTables } from "../../application/src/sync/entity-tables";
 import { ReplicaReader, rowsKey } from "../src/replica-reader";
 
@@ -52,6 +52,45 @@ function counting(store: ILocalStore) {
     },
   });
   return { store: proxy, counts };
+}
+
+/**
+ * Emulates the table reports of a desktop or web-leader store (`TauriLocalStore.subscribeTables`):
+ * each successful write reports the tables `tablesChangedBy` names, coalesced like the apps do.
+ */
+function reporting(store: ILocalStore) {
+  const listeners = new Set<(tables: readonly string[]) => void>();
+  const coalescer = new ChangeCoalescer((tables) => {
+    // oxlint-disable-next-line unicorn/no-useless-spread -- the copy guards against unsubscribing while it runs
+    for (const listener of [...listeners]) listener(tables);
+  });
+  const proxy = new Proxy(store, {
+    get(target, key) {
+      const value: unknown = Reflect.get(target, key);
+      if (typeof value !== "function") return value;
+      return (...args: unknown[]) => {
+        const result = value.apply(target, args) as unknown;
+        if (result instanceof Promise) {
+          return result.then((resolved: unknown) => {
+            coalescer.add(tablesChangedBy(String(key), args, resolved));
+            return resolved;
+          });
+        }
+        coalescer.add(tablesChangedBy(String(key), args, result));
+        return result;
+      };
+    },
+  });
+  return {
+    store: proxy as ILocalStore,
+    subscribeTables: (listener: (tables: readonly string[]) => void) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    dispose: () => coalescer.dispose(),
+  };
 }
 
 function issue(n: number): LocalRow {
@@ -123,7 +162,7 @@ function server(log: FeedOp[]) {
 async function world(
   pragmas: Pragmas,
   log: FeedOp[],
-  options: { prefetchBodies?: boolean; bodies?: boolean } = {},
+  options: { prefetchBodies?: boolean; bodies?: boolean; reportTables?: boolean } = {},
 ) {
   const { db, facade } = openFile(join(mkdtempSync(join(benchDir!, "sync-")), "replica.db"));
   const core = SqliteReplicaCore.open(facade as never, { maxBodies: 1e9, maxBodyBytes: 1e12 });
@@ -159,7 +198,9 @@ async function world(
       scopeKey: SCOPE,
     })),
   });
-  const { store, counts } = counting(core);
+  const { store: counted, counts } = counting(core);
+  const report = options.reportTables === true ? reporting(counted) : null;
+  const store = report?.store ?? counted;
   const { transport, seen } = server(log);
   const engine = createSyncEngine({
     store,
@@ -167,7 +208,15 @@ async function world(
     now: () => 1,
     prefetchBodies: options.prefetchBodies ?? false,
   });
-  return { core, store, counts, engine, seen };
+  return {
+    core,
+    store,
+    counts,
+    engine,
+    seen,
+    subscribeTables: report?.subscribeTables,
+    dispose: report?.dispose,
+  };
 }
 
 type World = Awaited<ReturnType<typeof world>>;
@@ -204,7 +253,11 @@ for (const pragmas of ["desktop", "web"] as const) {
 
   const queued = await world(pragmas, []);
   for (let n = 1; n <= 100; n += 1) {
-    await queued.engine.write({ fn: "issues:updateIssue", args: { n }, scopeKey: SCOPE });
+    await queued.engine.write({
+      fn: "issues:updateIssue",
+      args: { issueId: `issue-${n}` },
+      scopeKey: SCOPE,
+    });
   }
   await measure("B push 100 queued writes", pragmas, queued, () => queued.engine.syncOnce());
   queued.core.close();
@@ -218,9 +271,14 @@ for (const prefetchBodies of [true, false]) {
   idle.core.close();
 }
 
-// One screen holds the issue list, over an engine that names no tables, as the desktop's does.
-const open = await world("desktop", []);
-const reader = new ReplicaReader(open.store, open.engine);
+// One screen holds the issue list. The store reports changed tables as the desktop's does now
+// (`readerEngineOf(engine, store)`), so the reader only re-reads the keys a table event names.
+const open = await world("desktop", [], { reportTables: true });
+const readerEngine =
+  open.subscribeTables === undefined
+    ? open.engine
+    : { ...open.engine, subscribeTables: open.subscribeTables };
+const reader = new ReplicaReader(open.store, readerEngine);
 const release = reader.acquire(rowsKey("issues"), () => open.store.listRows("issues"));
 const settle = () => new Promise((resolve) => setTimeout(resolve, 300));
 await settle();
@@ -230,6 +288,7 @@ await measure("D idle round, issue list held", "desktop", open, async () => {
   await settle();
 });
 release();
+open.dispose?.();
 open.core.close();
 
 // Further behind than one `syncOnce` pulls (5 passes of 200).
