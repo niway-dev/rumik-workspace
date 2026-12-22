@@ -95,6 +95,33 @@ describe("openReplicaOnSqlite", () => {
     expect(pauseVfs).toHaveBeenCalledTimes(1);
     await expect(opened.store.listOutbox()).rejects.toThrow();
   });
+
+  it("wires the atomic draft replacements to the replica core", async () => {
+    const { api } = fakeSqlite();
+    const opened = await openReplicaOnSqlite(api, { poolDirectory: "/d" });
+    const doc = {
+      docId: "d1",
+      scopeKey: "team:A",
+      baseBodyRev: 1,
+      baseContent: { type: "doc", content: [] },
+      draftContent: { type: "doc", content: [] },
+      updatedAt: 1,
+    };
+    const note = {
+      noteId: "n1",
+      scopeKey: "user:m1",
+      baseBodyRev: 1,
+      baseContent: { type: "doc", content: [] },
+      draftContent: { type: "doc", content: [] },
+      updatedAt: 1,
+    };
+
+    await opened.replaceOfflineDraft?.(doc);
+    await opened.replaceOfflineNoteDraft?.(note);
+
+    expect(await opened.store.getOfflineDraft("d1")).toEqual(doc);
+    expect(await opened.store.getOfflineNoteDraft("n1")).toEqual(note);
+  });
 });
 
 const notADatabase = () =>

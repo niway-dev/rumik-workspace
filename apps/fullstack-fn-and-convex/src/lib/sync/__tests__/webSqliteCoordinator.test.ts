@@ -461,6 +461,100 @@ describe("web SQLite coordinator", () => {
       expect(await disk.getOfflineNoteDraft("note-memory")).toEqual(memoryNoteNew);
     });
 
+    it("keeps an older durable doc draft when replacing it during fallback migration fails", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const draft = (text: string, updatedAt: number) => ({
+        docId: "doc-1",
+        scopeKey: "team:fallback",
+        baseBodyRev: 3,
+        baseContent: { type: "doc", content: [] },
+        draftContent: {
+          type: "doc",
+          content: [{ type: "paragraph", content: [{ type: "text", text }] }],
+        },
+        updatedAt,
+      });
+      const a = await world.tab("A");
+      const b = await world.tab("B");
+      const held = draft("older in SQLite", 50);
+      await a.coordinator.store.putOfflineDraft(held);
+      await settle();
+
+      world.freeze("A");
+      await vi.advanceTimersByTimeAsync(8_000);
+      expect(b.coordinator.role).toBe("degraded");
+      const newer = draft("newer in memory", 100);
+      await b.coordinator.store.putOfflineDraft(newer);
+      await settle();
+
+      const methods: string[] = [];
+      world.hook("B", {
+        before: (method) => {
+          methods.push(method);
+          return method === "replaceOfflineDraft"
+            ? Promise.reject(new Error("replacement rejected"))
+            : Promise.resolve();
+        },
+      });
+      world.crash("A");
+      await settle();
+      warn.mockRestore();
+
+      expect(b.coordinator.role).toBe("degraded");
+      expect(b.degraded.map((entry) => entry.reason)).toEqual(["leader-lost", "open-failed"]);
+      expect(methods).toContain("replaceOfflineDraft");
+      expect(methods).not.toContain("deleteOfflineDraft");
+      expect(await world.disk().getOfflineDraft("doc-1")).toEqual(held);
+      expect(await b.coordinator.store.getOfflineDraft("doc-1")).toEqual(newer);
+    });
+
+    it("keeps an older durable note draft when replacing it during fallback migration fails", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const draft = (text: string, updatedAt: number) => ({
+        noteId: "note-1",
+        scopeKey: "user:fallback",
+        baseBodyRev: 5,
+        baseContent: { type: "doc", content: [] },
+        draftContent: {
+          type: "doc",
+          content: [{ type: "paragraph", content: [{ type: "text", text }] }],
+        },
+        updatedAt,
+      });
+      const a = await world.tab("A");
+      const b = await world.tab("B");
+      const held = draft("older in SQLite", 50);
+      await a.coordinator.store.putOfflineNoteDraft(held);
+      await settle();
+
+      world.freeze("A");
+      await vi.advanceTimersByTimeAsync(8_000);
+      expect(b.coordinator.role).toBe("degraded");
+      const newer = draft("newer in memory", 100);
+      await b.coordinator.store.putOfflineNoteDraft(newer);
+      await settle();
+
+      const methods: string[] = [];
+      world.hook("B", {
+        before: (method) => {
+          methods.push(method);
+          return method === "replaceOfflineNoteDraft"
+            ? Promise.reject(new Error("replacement rejected"))
+            : Promise.resolve();
+        },
+      });
+      world.crash("A");
+      await settle();
+      warn.mockRestore();
+
+      expect(b.coordinator.role).toBe("degraded");
+      expect(b.degraded.map((entry) => entry.reason)).toEqual(["leader-lost", "open-failed"]);
+      expect(methods).toContain("replaceOfflineNoteDraft");
+      expect(methods).not.toContain("deleteOfflineNoteDraft");
+      expect(await world.disk().getOfflineNoteDraft("note-1")).toEqual(held);
+      expect(await b.coordinator.store.getOfflineNoteDraft("note-1")).toEqual(newer);
+    });
+
     it("keeps a degraded tab's engine off while the replica opens, then restarts it on SQLite", async () => {
       await world.tab("A");
       const b = await world.tab("B");

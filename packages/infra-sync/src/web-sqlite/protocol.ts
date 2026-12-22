@@ -130,9 +130,11 @@ export function tablesChangedBy(
     case "dismissRejected":
       return [META_TABLES.rejected];
     case "putOfflineDraft":
+    case "replaceOfflineDraft":
     case "deleteOfflineDraft":
       return [META_TABLES.offlineDrafts];
     case "putOfflineNoteDraft":
+    case "replaceOfflineNoteDraft":
     case "deleteOfflineNoteDraft":
       return [META_TABLES.offlineNoteDrafts];
     default:

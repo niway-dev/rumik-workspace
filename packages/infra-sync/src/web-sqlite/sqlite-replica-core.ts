@@ -138,6 +138,21 @@ function toNoteDraft(record: NoteDraftRecord): OfflineNoteDraft {
   };
 }
 
+/** Validates and serializes the columns the doc and note draft tables share. */
+function prepareDraft(draft: OfflineDocDraft | OfflineNoteDraft): {
+  updatedAt: number;
+  baseBodyRev: number;
+  baseContent: string;
+  draftContent: string;
+} {
+  return {
+    updatedAt: requireInt(draft.updatedAt, "updatedAt"),
+    baseBodyRev: requireInt(draft.baseBodyRev, "baseBodyRev"),
+    baseContent: JSON.stringify(draft.baseContent),
+    draftContent: JSON.stringify(draft.draftContent),
+  };
+}
+
 const ROW_COLUMNS = "tbl, id, scope_key, rev, data";
 /** Keys per `getRows` statement, far under SQLite's bound-variable limit. */
 const GET_ROWS_CHUNK = 200;
@@ -632,8 +647,7 @@ export class SqliteReplicaCore implements ILocalStore {
   }
 
   async putOfflineDraft(draft: OfflineDocDraft): Promise<void> {
-    const updatedAt = requireInt(draft.updatedAt, "updatedAt");
-    const baseBodyRev = requireInt(draft.baseBodyRev, "baseBodyRev");
+    const { updatedAt, baseBodyRev, baseContent, draftContent } = prepareDraft(draft);
     // The first put fixes scope and base; a later one only replaces the draft and its time.
     this.writeWithBodyRelief(() => {
       this.db.run(
@@ -642,14 +656,23 @@ export class SqliteReplicaCore implements ILocalStore {
          VALUES (?, ?, ?, ?, ?, ?)
          ON CONFLICT (doc_id) DO UPDATE SET
            draft_content_json = excluded.draft_content_json, updated_at = excluded.updated_at`,
-        [
-          draft.docId,
-          draft.scopeKey,
-          baseBodyRev,
-          JSON.stringify(draft.baseContent),
-          JSON.stringify(draft.draftContent),
-          updatedAt,
-        ],
+        [draft.docId, draft.scopeKey, baseBodyRev, baseContent, draftContent, updatedAt],
+      );
+    });
+  }
+
+  /**
+   * Replaces every column of the persisted doc draft in one atomic statement. A failed insert
+   * rolls the replacement back, so the draft already stored is never deleted first.
+   */
+  async replaceOfflineDraft(draft: OfflineDocDraft): Promise<void> {
+    const { updatedAt, baseBodyRev, baseContent, draftContent } = prepareDraft(draft);
+    this.writeWithBodyRelief(() => {
+      this.db.run(
+        `INSERT OR REPLACE INTO offline_doc_drafts
+           (doc_id, scope_key, base_body_rev, base_content_json, draft_content_json, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        [draft.docId, draft.scopeKey, baseBodyRev, baseContent, draftContent, updatedAt],
       );
     });
   }
@@ -681,8 +704,7 @@ export class SqliteReplicaCore implements ILocalStore {
   }
 
   async putOfflineNoteDraft(draft: OfflineNoteDraft): Promise<void> {
-    const updatedAt = requireInt(draft.updatedAt, "updatedAt");
-    const baseBodyRev = requireInt(draft.baseBodyRev, "baseBodyRev");
+    const { updatedAt, baseBodyRev, baseContent, draftContent } = prepareDraft(draft);
     // The first put fixes scope and base; a later one only replaces the draft and its time.
     this.writeWithBodyRelief(() => {
       this.db.run(
@@ -691,14 +713,23 @@ export class SqliteReplicaCore implements ILocalStore {
          VALUES (?, ?, ?, ?, ?, ?)
          ON CONFLICT (note_id) DO UPDATE SET
            draft_content = excluded.draft_content, updated_at = excluded.updated_at`,
-        [
-          draft.noteId,
-          draft.scopeKey,
-          baseBodyRev,
-          JSON.stringify(draft.baseContent),
-          JSON.stringify(draft.draftContent),
-          updatedAt,
-        ],
+        [draft.noteId, draft.scopeKey, baseBodyRev, baseContent, draftContent, updatedAt],
+      );
+    });
+  }
+
+  /**
+   * Replaces every column of the persisted note draft in one atomic statement. A failed insert
+   * rolls the replacement back, so the draft already stored is never deleted first.
+   */
+  async replaceOfflineNoteDraft(draft: OfflineNoteDraft): Promise<void> {
+    const { updatedAt, baseBodyRev, baseContent, draftContent } = prepareDraft(draft);
+    this.writeWithBodyRelief(() => {
+      this.db.run(
+        `INSERT OR REPLACE INTO offline_note_drafts
+           (note_id, scope_key, base_body_rev, base_content, draft_content, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        [draft.noteId, draft.scopeKey, baseBodyRev, baseContent, draftContent, updatedAt],
       );
     });
   }

@@ -5,9 +5,15 @@ import type { RescuedQueue } from "./rescue";
 export type WorkerRequest =
   /** Take the Web Lock `lockName`, then open the replica in `poolDirectory`. */
   | { type: "start"; lockName: string; poolDirectory: string }
-  | { type: "call"; id: number; method: RpcMethod | "flushBodyAccess"; args: unknown[] }
+  | { type: "call"; id: number; method: RpcMethod | WorkerOnlyMethod; args: unknown[] }
   /** Close the database, pause the VFS, release the lock. */
   | { type: "close" };
+
+/** Calls only the leader's own tab sends to its worker, never a follower's RPC channel. */
+export type WorkerOnlyMethod =
+  | "flushBodyAccess"
+  | "replaceOfflineDraft"
+  | "replaceOfflineNoteDraft";
 
 /** Worker -> tab. */
 export type WorkerEvent =

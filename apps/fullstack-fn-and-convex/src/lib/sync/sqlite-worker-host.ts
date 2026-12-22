@@ -1,6 +1,6 @@
 // The Dedicated Worker's logic, kept apart from `sqlite.worker.ts` so a test can run it in-process
 // with a fake lock manager. It imports no WASM: `openReplica` is handed in and loads it lazily.
-import type { ILocalStore } from "@rumik/domain/repositories";
+import type { ILocalStore, OfflineDocDraft, OfflineNoteDraft } from "@rumik/domain/repositories";
 import type { LockManagerLike } from "@rumik/infra-sync";
 import {
   CorruptReplicaError,
@@ -21,6 +21,10 @@ export type OpenedReplica = {
   rescueQueue?: () => RescuedQueue;
   /** Persists the body read times kept in memory. */
   flushBodyAccess(): Promise<void>;
+  /** Replaces a stored doc draft atomically; absent only on test fakes. */
+  replaceOfflineDraft?(draft: OfflineDocDraft): Promise<void>;
+  /** Replaces a stored note draft atomically; absent only on test fakes. */
+  replaceOfflineNoteDraft?(draft: OfflineNoteDraft): Promise<void>;
   /** Closes the database and pauses the VFS, so the lock can be released with nothing open. */
   shutdown(): Promise<void>;
 };
@@ -139,6 +143,29 @@ export function runSqliteWorker(
     await shutdownOnce();
   }
 
+  /**
+   * Applies a worker-only draft replacement, refusing on a fake replica that does not expose it
+   * rather than silently skipping the write.
+   */
+  function replaceDraft(
+    opened: OpenedReplica,
+    method: "replaceOfflineDraft" | "replaceOfflineNoteDraft",
+    args: unknown[],
+  ): Promise<void> {
+    if (method === "replaceOfflineDraft") {
+      if (opened.replaceOfflineDraft === undefined) {
+        throw new Error("The replica cannot replace a doc draft");
+      }
+      const [draft] = args as [OfflineDocDraft];
+      return opened.replaceOfflineDraft(draft);
+    }
+    if (opened.replaceOfflineNoteDraft === undefined) {
+      throw new Error("The replica cannot replace a note draft");
+    }
+    const [draft] = args as [OfflineNoteDraft];
+    return opened.replaceOfflineNoteDraft(draft);
+  }
+
   function handleCall(request: Extract<WorkerRequest, { type: "call" }>): void {
     if (closing) {
       post({
@@ -165,6 +192,11 @@ export function runSqliteWorker(
         let value: unknown;
         if (request.method === "flushBodyAccess") {
           await replica.flushBodyAccess();
+        } else if (
+          request.method === "replaceOfflineDraft" ||
+          request.method === "replaceOfflineNoteDraft"
+        ) {
+          await replaceDraft(replica, request.method, request.args);
         } else if (isRpcMethod(request.method)) {
           value = await dispatchStoreCall(replica.store, request.method, request.args);
         } else {

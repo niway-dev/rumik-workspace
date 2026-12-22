@@ -77,6 +77,8 @@ export async function openReplicaOnSqlite(
     store: core,
     rescueQueue: () => core.rescueQueue(),
     flushBodyAccess: () => core.flushBodyAccess(),
+    replaceOfflineDraft: (draft) => core.replaceOfflineDraft(draft),
+    replaceOfflineNoteDraft: (draft) => core.replaceOfflineNoteDraft(draft),
     shutdown: async () => {
       await core.flushBodyAccess().catch(() => undefined);
       core.close();

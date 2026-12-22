@@ -836,7 +836,7 @@ export class WebSqliteCoordinator {
  * each item's optimistic row, the rejected list and the offline drafts. Items the replica already
  * holds are skipped, and a draft is kept only when the replica has no newer copy of it.
  */
-async function migrateFallback(from: FallbackStore, to: ILocalStore): Promise<void> {
+async function migrateFallback(from: FallbackStore, to: WorkerSqliteLocalStore): Promise<void> {
   for (const item of await from.listOutbox()) {
     await enqueueOnce(to, item, from.optimistic.get(item.operationId));
   }
@@ -851,37 +851,38 @@ async function migrateFallback(from: FallbackStore, to: ILocalStore): Promise<vo
     await from.listOfflineDrafts(),
     await to.listOfflineDrafts(),
     (draft) => draft.docId,
-    (docId) => to.deleteOfflineDraft(docId),
     (draft) => to.putOfflineDraft(draft),
+    (draft) => to.replaceOfflineDraft(draft),
   );
   await migrateDrafts(
     await from.listOfflineNoteDrafts(),
     await to.listOfflineNoteDrafts(),
     (draft) => draft.noteId,
-    (noteId) => to.deleteOfflineNoteDraft(noteId),
     (draft) => to.putOfflineNoteDraft(draft),
+    (draft) => to.replaceOfflineNoteDraft(draft),
   );
 }
 
 /**
- * Copies drafts the target has no copy of, or only an older one of; never clobbers newer work.
- * An older draft is deleted before the winning one is inserted: `putOfflineDraft` keeps the
- * existing scope and merge base, which belong to the older draft.
+ * Copies drafts the target has no copy of, or atomically replaces one it has only an older copy
+ * of; never clobbers newer work. Replacing in one statement keeps the older durable draft intact
+ * if the write fails: `putOfflineDraft` keeps the stored scope and merge base, which belong to the
+ * older draft, so moving those columns needs the whole row rewritten together.
  */
 async function migrateDrafts<T extends { updatedAt: number }>(
   from: T[],
   to: T[],
   keyOf: (draft: T) => string,
-  remove: (key: string) => Promise<void>,
   put: (draft: T) => Promise<void>,
+  replace: (draft: T) => Promise<void>,
 ): Promise<void> {
   const held = new Map(to.map((draft) => [keyOf(draft), draft.updatedAt]));
   for (const draft of from) {
     const key = keyOf(draft);
     const updatedAt = held.get(key);
-    if (updatedAt !== undefined && updatedAt >= draft.updatedAt) continue;
-    if (updatedAt !== undefined) await remove(key);
-    await put(draft);
+    if (updatedAt === undefined) await put(draft);
+    else if (draft.updatedAt > updatedAt) await replace(draft);
+    else continue;
     held.set(key, draft.updatedAt);
   }
 }

@@ -1,9 +1,10 @@
+import type { OfflineDocDraft, OfflineNoteDraft } from "@rumik/domain/repositories";
 import { ChangeCoalescer } from "./change-coalescer";
 import { WorkerClosedError } from "./errors";
 import { deserializeError, tablesChangedBy, type RpcMethod } from "./protocol";
 import type { WorkerPortLike } from "./ports";
 import { RpcLocalStore } from "./rpc-local-store";
-import type { WorkerEvent, WorkerRequest } from "./worker-protocol";
+import type { WorkerEvent, WorkerOnlyMethod, WorkerRequest } from "./worker-protocol";
 
 type Pending = {
   method: string;
@@ -58,6 +59,16 @@ export class WorkerSqliteLocalStore extends RpcLocalStore {
     return this.send("flushBodyAccess", []) as Promise<void>;
   }
 
+  /** Replaces a stored doc draft in one statement on the worker; a leader-only write. */
+  replaceOfflineDraft(draft: OfflineDocDraft): Promise<void> {
+    return this.send("replaceOfflineDraft", [draft]) as Promise<void>;
+  }
+
+  /** Replaces a stored note draft in one statement on the worker; a leader-only write. */
+  replaceOfflineNoteDraft(draft: OfflineNoteDraft): Promise<void> {
+    return this.send("replaceOfflineNoteDraft", [draft]) as Promise<void>;
+  }
+
   protected call<T>(method: RpcMethod, args: unknown[]): Promise<T> {
     return this.send(method, args) as Promise<T>;
   }
@@ -78,7 +89,7 @@ export class WorkerSqliteLocalStore extends RpcLocalStore {
     }
   }
 
-  private send(method: RpcMethod | "flushBodyAccess", args: unknown[]): Promise<unknown> {
+  private send(method: RpcMethod | WorkerOnlyMethod, args: unknown[]): Promise<unknown> {
     if (this.closed !== null) return Promise.reject(this.closed);
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
