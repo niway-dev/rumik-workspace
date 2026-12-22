@@ -493,12 +493,19 @@ describe("the desktop rail account control (AC2)", () => {
 describe("the title bar before the tabs load", () => {
   it("shows the switcher with the strip's own brand, and no second mark", async () => {
     const store = await seedStore({ scopes: [], cursors: [], rows: [] });
+    // The first download has not brought the access state, so the tabs cannot open yet.
+    store.getAccessState = async () => null;
     const shell = await renderShell({ chrome: true, landing: "home", store });
 
     expect(await screen.findByTestId("workspace-switcher-trigger")).toBeInTheDocument();
     expect(shell.tabs().state).toBeNull();
     expect(screen.getByRole("heading", { level: 1, name: "Rumik" })).toBeInTheDocument();
     expect(screen.queryByTestId("chrome-brand-mark")).toBeNull();
+
+    // No tab can open yet, so Workspace settings opens the strip's own Settings.
+    await userEvent.click(screen.getByTestId("workspace-switcher-trigger"));
+    await userEvent.click(await screen.findByRole("button", { name: "Workspace settings" }));
+    expect(screen.getByRole("button", { name: "Settings", pressed: true })).toBeInTheDocument();
   });
 });
 

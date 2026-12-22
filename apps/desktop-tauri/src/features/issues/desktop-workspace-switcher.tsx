@@ -72,6 +72,7 @@ export function buildDesktopSwitcherGroups(input: DesktopSwitcherInput): Switche
       email: active
         ? (input.activeEmail ?? profile.lastEmail ?? null)
         : (profile.lastEmail ?? null),
+      active,
       hasSession: active ? true : input.sessionStatus[profile.id] === true,
       workspaces,
     };

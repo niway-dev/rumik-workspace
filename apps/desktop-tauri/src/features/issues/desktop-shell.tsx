@@ -56,7 +56,12 @@ import { LeaveBar } from "@/features/tabs/leave-bar";
 import { isMac } from "@/features/tabs/native-window";
 import { useDesktopShortcuts } from "@/features/tabs/use-desktop-shortcuts";
 import { createTabId } from "@/features/tabs/tabs-storage";
-import { ChromeBrandMark, ChromeSeparator, ChromeTabBarSlot } from "@/features/tabs/window-chrome";
+import {
+  ChromeBrandMark,
+  ChromeSeparator,
+  ChromeTabBarSlot,
+  useWindowChrome,
+} from "@/features/tabs/window-chrome";
 import { DesktopDocsScreen } from "@/features/docs/docs-screen";
 import { useNoteActionRequests } from "@/features/notes/note-action-bus";
 import { DesktopDictationProvider } from "@/features/notes/dictation/desktop-dictation-provider";
@@ -143,6 +148,7 @@ function ShellLoading() {
  * whole workspace shares (draft mode) lives here.
  */
 function DesktopShellBody() {
+  const chrome = useWindowChrome();
   const servers = useServers();
   const activeServer = servers?.profiles.find((profile) => profile.id === servers.activeServerId);
   const scopes = useReplicaScopes();
@@ -502,7 +508,13 @@ function DesktopShellBody() {
       <ChromeTabBarSlot present={tabsState !== null}>
         {/* Until the tab bar draws, the strip shows its own brand and there are no tabs to separate. */}
         {tabsState === null ? null : <ChromeBrandMark />}
-        <DesktopWorkspaceSwitcher onSettings={() => openPlace({ kind: "settings" })} />
+        <DesktopWorkspaceSwitcher
+          onSettings={() => {
+            // With no tab state there is no tab to open: use the strip's own Settings.
+            if (tabsState !== null) openPlace({ kind: "settings" });
+            else if (chrome?.settingsOpen === false) chrome.toggleSettings();
+          }}
+        />
         {tabsState === null ? null : <ChromeSeparator />}
         <DesktopTabBar />
       </ChromeTabBarSlot>

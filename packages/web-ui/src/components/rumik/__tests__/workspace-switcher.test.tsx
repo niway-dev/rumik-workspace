@@ -110,6 +110,14 @@ describe("WorkspaceSwitcher", () => {
     expect(onSelect).toHaveBeenCalledWith("default", "w2");
   });
 
+  it("names the active deployment, not the first, while no workspace is current", () => {
+    setup([
+      { ...cloudGroup, workspaces: [] },
+      { ...selfHostedGroup, active: true, workspaces: [] },
+    ]);
+    expect(trigger()).toHaveAccessibleName("Personal, switch workspace");
+  });
+
   it("shows a deployment with no cached workspaces as one row that selects the deployment", async () => {
     const user = userEvent.setup();
     const props = setup([{ ...selfHostedGroup, workspaces: [] }]);

@@ -4,6 +4,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useState,
   type ReactNode,
@@ -41,15 +42,22 @@ const styles = stylex.create({
   /** The strip's start padding: the resting 12 px, or the room the macOS traffic lights take. */
   start: { paddingInlineStart: "12px" },
   startForTrafficLights: { paddingInlineStart: `${MAC_TRAFFIC_LIGHT_INSET}px` },
-  slot: { alignItems: "center", display: "flex", flex: "1 1 0", height: "100%", minWidth: 0 },
+  slot: {
+    alignItems: "center",
+    display: "flex",
+    flex: "1 1 0",
+    gap: "4px",
+    height: "100%",
+    minWidth: 0,
+  },
   brand: { fontSize: "13px", fontWeight: 600, letterSpacing: "-0.01em", margin: 0 },
   spacer: { flex: "1 1 auto" },
-  mark: { display: "inline-flex", flexShrink: 0, marginInline: "4px" },
+  mark: { display: "inline-flex", flexShrink: 0, marginInlineStart: "4px" },
   separator: {
     backgroundColor: v5.line2,
     flexShrink: 0,
     height: "16px",
-    marginInline: "6px",
+    marginInline: "2px",
     width: "1px",
   },
   settingsOn: { borderColor: v5.line2, color: v5.ink },
@@ -197,7 +205,8 @@ export function ChromeTabBarSlot({
 }) {
   const chrome = useWindowChrome();
   const setTabBarPresent = chrome?.setTabBarPresent;
-  useEffect(() => {
+  // Before paint, so the strip's own brand never shows beside the shell's mark.
+  useLayoutEffect(() => {
     if (!present) return;
     setTabBarPresent?.(true);
     return () => setTabBarPresent?.(false);

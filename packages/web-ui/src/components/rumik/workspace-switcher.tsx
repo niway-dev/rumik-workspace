@@ -148,6 +148,8 @@ export interface SwitcherDeploymentGroup {
   readonly deploymentOrigin: string;
   readonly email: string | null;
   readonly hasSession: boolean;
+  /** The deployment on screen: names the trigger while no workspace is known to be current. */
+  readonly active?: boolean;
   readonly workspaces: readonly SwitcherWorkspace[];
 }
 
@@ -203,7 +205,9 @@ export function WorkspaceSwitcher({
 }: WorkspaceSwitcherProps) {
   const [open, setOpen] = useState(false);
   const currentGroup =
-    groups.find((group) => group.workspaces.some((workspace) => workspace.current)) ?? groups[0];
+    groups.find((group) => group.workspaces.some((workspace) => workspace.current)) ??
+    groups.find((group) => group.active === true) ??
+    groups[0];
   const currentWorkspace = currentGroup?.workspaces.find((workspace) => workspace.current);
   const currentName = currentWorkspace?.name ?? currentGroup?.name ?? "Workspace";
   const currentLogo = currentGroup?.logoUrl ?? null;
