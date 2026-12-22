@@ -1,3 +1,4 @@
+import * as stylex from "@stylexjs/stylex";
 import {
   NodeViewContent,
   NodeViewWrapper,
@@ -5,7 +6,13 @@ import {
   type NodeViewProps,
 } from "@tiptap/react";
 import { useEffect, useRef, useState } from "react";
-import { CODE_LANGUAGES } from "@rumik/markdown";
+import { codeBlockStyles } from "./docs/code-block-styles";
+import { CODE_LANGUAGE_CATALOG, HIGHLIGHT_LANGUAGES } from "./docs/editor-code-highlight";
+
+const withClass = (name: string, style: stylex.StyleXStyles): string => {
+  const className = stylex.props(style).className;
+  return className === undefined ? name : `${name} ${className}`;
+};
 
 async function copyText(text: string): Promise<boolean> {
   try {
@@ -22,7 +29,8 @@ async function copyText(text: string): Promise<boolean> {
  * with its `language` attribute, so the body converts to Markdown exactly as before.
  */
 function ComposerCodeBlock({ node, updateAttributes, editor }: NodeViewProps) {
-  const language = (node.attrs.language as string | null) ?? "";
+  const stored = (node.attrs.language as string | null) ?? "";
+  const language = stored === "plain" ? "" : stored;
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
@@ -31,14 +39,17 @@ function ComposerCodeBlock({ node, updateAttributes, editor }: NodeViewProps) {
     },
     [],
   );
-  const known = CODE_LANGUAGES.some((entry) => entry.value === language);
+  const known = HIGHLIGHT_LANGUAGES.some((entry) => (entry === "plain" ? "" : entry) === language);
 
   return (
-    <NodeViewWrapper className="rumik-md-code">
-      <div className="rumik-md-code__bar" contentEditable={false}>
+    <NodeViewWrapper className={withClass("rumik-md-code", codeBlockStyles.block)}>
+      <div
+        className={withClass("rumik-md-code__bar", codeBlockStyles.header)}
+        contentEditable={false}
+      >
         <select
           aria-label="Code language"
-          className="rumik-md-code__language"
+          className={withClass("rumik-md-code__language", codeBlockStyles.language)}
           value={language}
           disabled={!editor.isEditable}
           onChange={(event) =>
@@ -46,8 +57,8 @@ function ComposerCodeBlock({ node, updateAttributes, editor }: NodeViewProps) {
           }
         >
           <option value="">Plain text</option>
-          {CODE_LANGUAGES.map((entry) => (
-            <option key={entry.value} value={entry.value}>
+          {CODE_LANGUAGE_CATALOG.filter((entry) => entry.id !== "plain").map((entry) => (
+            <option key={entry.id} value={entry.id}>
               {entry.label}
             </option>
           ))}
@@ -55,7 +66,7 @@ function ComposerCodeBlock({ node, updateAttributes, editor }: NodeViewProps) {
         </select>
         <button
           type="button"
-          className="rumik-md-code__copy"
+          className={withClass("rumik-md-code__copy", codeBlockStyles.copy)}
           aria-label={copied ? "Copied" : "Copy code"}
           onClick={() => {
             void copyText(node.textContent).then((ok) => {

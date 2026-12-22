@@ -3,6 +3,7 @@ import { EditorContent, useEditor } from "@tiptap/react";
 import { useImperativeHandle, useMemo, useRef, type Ref } from "react";
 import { containsAttachment, createComposerExtensions } from "@rumik/markdown";
 import { composerCodeBlockView } from "./composer-code-block";
+import { CodeBlockHighlight } from "./docs/editor-code-highlight";
 import { fileBlockView } from "./file-block-view";
 import { readingRootStyle, useReadingAttributes } from "./reading-root";
 import {
@@ -91,9 +92,12 @@ export function ComposerDescriptionEditor({
         // Always the node view: a remote image in a pasted description is a link, never fetched.
         imageView: attachmentImageView,
         fileBlockView,
-        ...(images === undefined
-          ? {}
-          : { extra: [createImageUploadExtension(() => controllerRef.current)] }),
+        extra: [
+          CodeBlockHighlight,
+          ...(images === undefined
+            ? []
+            : [createImageUploadExtension(() => controllerRef.current)]),
+        ],
       }),
     // `useEditor` keeps the extensions of its first render, so later changes could not apply.
     // oxlint-disable-next-line react-hooks/exhaustive-deps

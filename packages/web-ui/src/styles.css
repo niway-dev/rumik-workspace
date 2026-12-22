@@ -132,8 +132,9 @@
   }
 }
 
-/* The issue composer's Markdown editor (`ComposerDescriptionEditor`). Colors come from the page's
-   own `currentColor`, so the light and dark themes need no variables here. */
+/* The issue composer's Markdown editor (`ComposerDescriptionEditor`). Its code block wrapper and
+   header use the same v5 StyleX tokens as the page editor's `[data-code-block]`, so Paper, Obsidian
+   and Pitch stay consistent; the syntax tokens are theme-aware for light and dark. */
 @layer reset {
   /* `EditorContent` wraps the editor in a plain div, and `min-height` is not inherited past it. */
   [data-slot="new-issue-description"] > div,
@@ -311,36 +312,6 @@
     flex: none;
     gap: 4px;
   }
-  .rumik-md-code {
-    background: color-mix(in srgb, currentColor 6%, transparent);
-    border: 1px solid color-mix(in srgb, currentColor 12%, transparent);
-    border-radius: 6px;
-    overflow: hidden;
-  }
-  .rumik-md-code__bar {
-    align-items: center;
-    display: flex;
-    font-size: 11px;
-    justify-content: space-between;
-    padding: 2px 6px 0 2px;
-  }
-  .rumik-md-code__language,
-  .rumik-md-code__copy {
-    background: transparent;
-    border: none;
-    border-radius: 4px;
-    color: color-mix(in srgb, currentColor 65%, transparent);
-    cursor: pointer;
-    font: inherit;
-    padding: 2px 6px;
-  }
-  .rumik-md-code__language:hover,
-  .rumik-md-code__copy:hover,
-  .rumik-md-code__language:focus-visible,
-  .rumik-md-code__copy:focus-visible {
-    background: color-mix(in srgb, currentColor 10%, transparent);
-    color: inherit;
-  }
   .rumik-md-code__copy {
     opacity: 0;
   }
@@ -349,18 +320,114 @@
   .rumik-md-code__copy:focus-visible {
     opacity: 1;
   }
-  .rumik-md-code pre {
+  .rumik-md-code pre,
+  [data-code-block] pre {
     font-family: var(--reading-code-family);
     font-size: calc(var(--reading-size) * 0.85);
-    line-height: 1.6;
+    line-height: 1.65;
     margin: 0;
     overflow-x: auto;
-    padding: 2px 10px 8px;
+    padding: 12px 14px;
     white-space: pre;
   }
   /* Tiptap's node view sets `white-space: pre-wrap` inline on the code element. */
-  .rumik-md-code pre code {
+  .rumik-md-code pre code,
+  [data-code-block] pre code {
+    background: none;
+    font-family: inherit;
+    font-size: inherit;
+    padding: 0;
     white-space: pre !important;
+  }
+
+  /* Syntax token colors for the lowlight decorations. Light (Paper) is the default; `.dark`
+     re-declares them for Obsidian and Pitch. */
+  :root {
+    --code-hl-keyword: #a626a4;
+    --code-hl-string: #3f8f46;
+    --code-hl-number: #986801;
+    --code-hl-comment: #8b8d94;
+    --code-hl-title: #4078f2;
+    --code-hl-type: #b76b01;
+    --code-hl-attr: #986801;
+    --code-hl-tag: #d1383d;
+    --code-hl-meta: #4078f2;
+    --code-hl-addition: #3f8f46;
+    --code-hl-deletion: #d1383d;
+  }
+  .dark {
+    --code-hl-keyword: #c678dd;
+    --code-hl-string: #98c379;
+    --code-hl-number: #d19a66;
+    --code-hl-comment: #7f848e;
+    --code-hl-title: #61afef;
+    --code-hl-type: #e5c07b;
+    --code-hl-attr: #e06c75;
+    --code-hl-tag: #e06c75;
+    --code-hl-meta: #61afef;
+    --code-hl-addition: #98c379;
+    --code-hl-deletion: #e06c75;
+  }
+  .hljs-comment,
+  .hljs-quote {
+    color: var(--code-hl-comment);
+    font-style: italic;
+  }
+  .hljs-keyword,
+  .hljs-selector-tag,
+  .hljs-literal,
+  .hljs-doctag,
+  .hljs-section {
+    color: var(--code-hl-keyword);
+  }
+  .hljs-string,
+  .hljs-regexp,
+  .hljs-symbol,
+  .hljs-bullet {
+    color: var(--code-hl-string);
+  }
+  .hljs-number {
+    color: var(--code-hl-number);
+  }
+  .hljs-title,
+  .hljs-name,
+  .hljs-selector-id,
+  .hljs-selector-class {
+    color: var(--code-hl-title);
+  }
+  .hljs-type,
+  .hljs-built_in,
+  .hljs-title.class_ {
+    color: var(--code-hl-type);
+  }
+  .hljs-attr,
+  .hljs-attribute,
+  .hljs-property,
+  .hljs-variable,
+  .hljs-template-variable,
+  .hljs-params {
+    color: var(--code-hl-attr);
+  }
+  .hljs-tag,
+  .hljs-selector-attr,
+  .hljs-selector-pseudo {
+    color: var(--code-hl-tag);
+  }
+  .hljs-meta,
+  .hljs-link {
+    color: var(--code-hl-meta);
+  }
+  .hljs-addition {
+    color: var(--code-hl-addition);
+  }
+  .hljs-deletion {
+    color: var(--code-hl-deletion);
+  }
+  .hljs-emphasis {
+    font-style: italic;
+  }
+  .hljs-strong {
+    font-weight: 600;
   }
 }
 

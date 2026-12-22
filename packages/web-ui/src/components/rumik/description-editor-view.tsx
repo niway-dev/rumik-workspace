@@ -25,6 +25,7 @@ import { BlockControls } from "./docs/block-controls";
 import { DEFAULT_BLOCK_CONTROLS_LABELS } from "./docs/block-controls-model";
 import { BlockMoveUndoGuard, type BlockMovePlanner } from "./docs/block-move-port";
 import { CodeBlockSnippet } from "./docs/editor-code-block";
+import { CodeBlockHighlight } from "./docs/editor-code-highlight";
 import {
   activeOutlineIndex,
   headingPosition,
@@ -542,10 +543,11 @@ export function DescriptionEditorView({
   const fieldExtensions = useMemo(
     () =>
       images === undefined
-        ? [...linkImageExtensions, CodeBlockSnippet]
+        ? [...linkImageExtensions, CodeBlockSnippet, CodeBlockHighlight]
         : [
             ...createEditorExtensions({ imageView: attachmentImageView, fileBlockView }),
             CodeBlockSnippet,
+            CodeBlockHighlight,
             createImageUploadExtension(() => controllerRef.current),
           ],
     // `useEditor` keeps the extensions of its first render, so later changes could not apply.
@@ -572,6 +574,7 @@ export function DescriptionEditorView({
       ? [
           ...pageExtensions,
           CodeBlockSnippet,
+          CodeBlockHighlight,
           DocsInteractions.configure({ triggers: pageTriggers }),
           // Painted `#tag`s and `@mention`s are decorations: the saved body is untouched.
           DocTagHighlights,

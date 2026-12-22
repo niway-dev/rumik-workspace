@@ -15,49 +15,11 @@ import { Extension } from "@tiptap/react";
 import { Plugin } from "@tiptap/pm/state";
 import type { Node as ProseNode } from "@tiptap/pm/model";
 import type { EditorView, NodeView } from "@tiptap/pm/view";
-import { v5 } from "@rumik/tokens/v5.stylex";
-
-const styles = stylex.create({
-  block: {
-    borderRadius: "6px",
-    position: "relative",
-  },
-  header: {
-    alignItems: "center",
-    display: "flex",
-    gap: "6px",
-    justifyContent: "space-between",
-    marginBottom: "4px",
-    userSelect: "none",
-  },
-  language: {
-    backgroundColor: "transparent",
-    borderRadius: "4px",
-    borderWidth: 0,
-    color: v5.ink3,
-    cursor: "pointer",
-    fontFamily: "inherit",
-    fontSize: "11.5px",
-    height: "22px",
-    paddingInline: "4px",
-  },
-  copy: {
-    backgroundColor: "transparent",
-    borderRadius: "4px",
-    borderWidth: 0,
-    color: v5.ink2,
-    cursor: "pointer",
-    fontFamily: "inherit",
-    fontSize: "11.5px",
-    height: "22px",
-    paddingInline: "8px",
-    transitionDuration: "120ms",
-    transitionProperty: "opacity",
-  },
-});
+import { codeBlockStyles as styles } from "./code-block-styles";
+import { HIGHLIGHT_LANGUAGES } from "./editor-code-highlight";
 
 /** The languages offered, terminal shells first. `plain` is a fence with no language. */
-export const CODE_LANGUAGES = ["bash", "sh", "ts", "tsx", "json", "sql", "md", "plain"] as const;
+export const CODE_LANGUAGES = HIGHLIGHT_LANGUAGES;
 
 export type CodeBlockLabels = {
   language: string;
