@@ -3,6 +3,7 @@ import { useId, useState, type FormEvent, type ReactNode } from "react";
 import type { DeploymentIdentity, DeploymentMode } from "@rumik/domain/deployment";
 
 import { AuthScreenFrame, authStyles } from "./auth-screen-frame";
+import { GoogleButton } from "./google-button";
 import { WorkspaceIdentityCard } from "./workspace-identity-card";
 
 export type WorkspaceSignInIdentity = Pick<
@@ -101,16 +102,7 @@ export function WorkspaceSignInCard({
           </p>
         </div>
         {notice}
-        {showGoogle ? (
-          <button
-            type="button"
-            disabled={busy}
-            {...stylex.props(authStyles.outlineBtn, authStyles.buttonFull)}
-            onClick={() => onGoogleSignIn?.()}
-          >
-            Continue with Google
-          </button>
-        ) : null}
+        {showGoogle ? <GoogleButton disabled={busy} onClick={() => onGoogleSignIn?.()} /> : null}
         {googleHandoff}
         {showGoogle && hasPassword ? (
           <div {...stylex.props(authStyles.separator)} role="separator">

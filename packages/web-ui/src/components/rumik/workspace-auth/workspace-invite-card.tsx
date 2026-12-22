@@ -8,6 +8,7 @@ import {
 } from "@rumik/domain/deployment";
 
 import { AuthScreenFrame, authStyles } from "./auth-screen-frame";
+import { GoogleButton } from "./google-button";
 import { WorkspaceMark } from "./workspace-mark";
 
 const styles = stylex.create({
@@ -267,14 +268,7 @@ export function WorkspaceInviteCard({
         ) : (
           <>
             {showGoogle ? (
-              <button
-                type="button"
-                disabled={busy}
-                {...stylex.props(authStyles.outlineBtn, authStyles.buttonFull)}
-                onClick={() => onGoogleSignIn?.()}
-              >
-                Continue with Google
-              </button>
+              <GoogleButton disabled={busy} onClick={() => onGoogleSignIn?.()} />
             ) : null}
             {showGoogle && hasPassword ? (
               <div {...stylex.props(authStyles.separator)} role="separator">

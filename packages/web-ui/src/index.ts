@@ -676,6 +676,8 @@ export type {
 // Shared workspace pre-session screens (Sign-in, Invite, Join, Chooser).
 export { AuthScreenFrame } from "./components/rumik/workspace-auth/auth-screen-frame";
 export type { AuthScreenFrameProps } from "./components/rumik/workspace-auth/auth-screen-frame";
+export { GOOGLE_BUTTON_LABEL, GoogleButton } from "./components/rumik/workspace-auth/google-button";
+export type { GoogleButtonProps } from "./components/rumik/workspace-auth/google-button";
 export { WorkspaceMark } from "./components/rumik/workspace-auth/workspace-mark";
 export type {
   WorkspaceMarkProps,
