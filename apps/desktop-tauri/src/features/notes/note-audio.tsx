@@ -2,8 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import * as stylex from "@stylexjs/stylex";
 import { useLocale, useTranslations } from "@rumik/i18n";
 import { v5 } from "@rumik/tokens/v5.stylex";
-import { useChannelMix } from "@rumik/web-ui";
-import { commands, type NoteAudioDto } from "@/bindings";
+import { Button, useChannelMix } from "@rumik/web-ui";
+import { commands, type NoteAudioDto, type RetranscribedLine } from "@/bindings";
 import { useDictation } from "./dictation/dictation-provider";
 import {
   CHANNEL_MIXES,
@@ -19,12 +19,15 @@ export type NoteAudioApi = {
   list(profileKey: string, noteId: string): Promise<NoteAudioDto[]>;
   peaks(profileKey: string, audioId: string): Promise<number[]>;
   remove(profileKey: string, noteId: string): Promise<unknown>;
+  /** Transcribes one saved part again on this device. */
+  retranscribe(profileKey: string, audioId: string): Promise<RetranscribedLine[]>;
 };
 
 const tauriNoteAudioApi: NoteAudioApi = {
   list: (profileKey, noteId) => commands.noteAudioList(profileKey, noteId),
   peaks: (profileKey, audioId) => commands.noteAudioPeaks(profileKey, audioId),
   remove: (profileKey, noteId) => commands.noteAudioDelete(profileKey, noteId),
+  retranscribe: (profileKey, audioId) => commands.noteAudioRetranscribe(profileKey, audioId),
 };
 
 const styles = stylex.create({
@@ -58,7 +61,9 @@ const styles = stylex.create({
   },
   channelSelected: { backgroundColor: v5.dbadge, color: v5.dink },
   error: { color: v5.danger, fontSize: "13px", margin: 0 },
+  header: { color: v5.ink3, fontSize: "12px", margin: 0 },
   actions: { alignItems: "center", display: "flex", flexWrap: "wrap", gap: "8px" },
+  partActions: { alignItems: "center", display: "flex", flexWrap: "wrap", gap: "8px" },
 });
 
 const reasonOf = (error: unknown): string =>
@@ -97,16 +102,21 @@ function AudioPart({
   part,
   profileKey,
   api,
+  onTranscribe,
 }: {
   part: NoteAudioDto;
   profileKey: string;
   api: NoteAudioApi;
+  /** Turns this part into a recording block of the note; without it no such button shows. */
+  onTranscribe?(part: NoteAudioDto): Promise<void>;
 }) {
   const t = useTranslations("noteAudio");
   const locale = useLocale();
   const [peaks, setPeaks] = useState<number[]>([]);
   const [broken, setBroken] = useState(false);
   const [channel, setChannel] = useState<ChannelMix>("both");
+  const [transcribing, setTranscribing] = useState(false);
+  const [transcribeFailed, setTranscribeFailed] = useState(false);
   const audioRef = useRef<HTMLAudioElement>(null);
   const stereo = part.channelMode === "stereo";
   const canChannel = stereo && hasAudioContext();
@@ -163,7 +173,7 @@ function AudioPart({
         ref={audioRef}
         controls
         crossOrigin="anonymous"
-        preload="none"
+        preload="metadata"
         aria-label={t("audioLabel", { number })}
         src={noteAudioUrl(part.audioId)}
         onError={() => setBroken(true)}
@@ -171,6 +181,30 @@ function AudioPart({
         onPlay={resume}
         {...stylex.props(styles.audio)}
       />
+      {onTranscribe === undefined ? null : (
+        <div {...stylex.props(styles.partActions)}>
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            disabled={transcribing}
+            onClick={() => {
+              setTranscribeFailed(false);
+              setTranscribing(true);
+              void onTranscribe(part)
+                .catch(() => setTranscribeFailed(true))
+                .finally(() => setTranscribing(false));
+            }}
+          >
+            {transcribing ? t("transcribing") : t("transcribe")}
+          </Button>
+          {transcribeFailed ? (
+            <p role="alert" {...stylex.props(styles.error)}>
+              {t("transcribeFailed")}
+            </p>
+          ) : null}
+        </div>
+      )}
       {broken ? (
         <p role="status" {...stylex.props(styles.error)}>
           {t("unavailable")}
@@ -225,7 +259,12 @@ export function useNoteAudio(
     [api, profileKey],
   );
 
-  return { parts, dictating, removeAll, peaks, profileKey, api };
+  const retranscribe = useCallback(
+    async (audioId: string) => (profileKey === null ? [] : api.retranscribe(profileKey, audioId)),
+    [api, profileKey],
+  );
+
+  return { parts, dictating, removeAll, peaks, retranscribe, profileKey, api };
 }
 
 export type NoteAudioState = ReturnType<typeof useNoteAudio>;
@@ -239,9 +278,12 @@ export type NoteAudioState = ReturnType<typeof useNoteAudio>;
 export function NoteAudioParts({
   audio,
   exclude,
+  onTranscribePart,
 }: {
   audio: NoteAudioState;
   exclude?: ReadonlySet<string>;
+  /** Turns a part no recording block claims into one; without it no such button shows. */
+  onTranscribePart?(part: NoteAudioDto): Promise<void>;
 }) {
   const t = useTranslations("noteAudio");
   const { dictating, profileKey, api, removeAll } = audio;
@@ -267,9 +309,16 @@ export function NoteAudioParts({
 
   return (
     <section aria-label={t("region")} {...stylex.props(styles.region)}>
+      <p {...stylex.props(styles.header)}>{t("unlinked")}</p>
       <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 12 }}>
         {parts.map((part) => (
-          <AudioPart key={part.audioId} part={part} profileKey={profileKey} api={api} />
+          <AudioPart
+            key={part.audioId}
+            part={part}
+            profileKey={profileKey}
+            api={api}
+            {...(onTranscribePart === undefined ? {} : { onTranscribe: onTranscribePart })}
+          />
         ))}
       </ul>
       <div {...stylex.props(styles.actions)}>
@@ -282,22 +331,30 @@ export function NoteAudioParts({
             >
               {t("confirmText")}
             </span>
-            <button type="button" disabled={dictating} onClick={() => void remove()}>
+            <Button
+              type="button"
+              size="xs"
+              variant="destructive"
+              disabled={dictating}
+              onClick={() => void remove()}
+            >
               {t("confirm")}
-            </button>
-            <button type="button" onClick={() => setConfirming(false)}>
+            </Button>
+            <Button type="button" size="xs" variant="ghost" onClick={() => setConfirming(false)}>
               {t("keep")}
-            </button>
+            </Button>
           </>
         ) : (
-          <button
+          <Button
             type="button"
+            size="xs"
+            variant="outline"
             disabled={dictating}
             title={dictating ? t("deleteBusy") : undefined}
             onClick={() => setConfirming(true)}
           >
             {t("delete")}
-          </button>
+          </Button>
         )}
       </div>
       {failure === null ? null : (

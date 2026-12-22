@@ -3,6 +3,7 @@ import type {
   DictationNotice,
   DictationPhase,
   DictationStateChanged,
+  SttTranscriptPartial,
   SttTranscriptSegment,
 } from "@/bindings";
 import type { DictationHostApi } from "./dictation-api";
@@ -16,6 +17,7 @@ export function fakeDictationApi(
 ) {
   const states = new Set<(state: DictationStateChanged) => void>();
   const segments = new Set<(segment: SttTranscriptSegment) => void>();
+  const partials = new Set<(partial: SttTranscriptPartial) => void>();
   const notices = new Set<(notice: DictationNotice) => void>();
   const idle = (): DictationStateChanged => ({
     phase: "idle",
@@ -45,6 +47,10 @@ export function fakeDictationApi(
       segments.add(listener);
       return () => segments.delete(listener);
     },
+    onPartial: (listener: (partial: SttTranscriptPartial) => void) => {
+      partials.add(listener);
+      return () => partials.delete(listener);
+    },
     onNotice: (listener: (notice: DictationNotice) => void) => {
       notices.add(listener);
       return () => notices.delete(listener);
@@ -64,9 +70,12 @@ export function fakeDictationApi(
     emitSegment(text: string, noteId = "n1", speaker: SttTranscriptSegment["speaker"] = null) {
       for (const listener of segments) listener({ sessionId: "s1", noteId, seq: 0, text, speaker });
     },
+    emitPartial(text: string, noteId = "n1", speaker: SttTranscriptPartial["speaker"] = null) {
+      for (const listener of partials) listener({ sessionId: "s1", noteId, text, speaker });
+    },
     emitNotice(kind: string, message: string) {
       for (const listener of notices) listener({ sessionId: "s1", kind, message });
     },
-    listenerCount: () => states.size + segments.size + notices.size,
+    listenerCount: () => states.size + segments.size + partials.size + notices.size,
   };
 }

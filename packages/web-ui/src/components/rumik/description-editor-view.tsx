@@ -75,10 +75,13 @@ import { fileBlockView } from "./file-block-view";
 import { RecordingBlockContext, type RecordingBlockHost } from "./notes/recording-block-context";
 import { recordingBlockView } from "./notes/recording-block-view";
 import {
+  ALLOW_LIVE_RECORDING_REPLACE,
   appendRecordingLine,
   insertRecordingBlock,
+  LiveRecordingGuard,
   openRecordingSession,
   RecordingIdGuard,
+  replaceRecordingLines,
   updateRecordingBlock,
   type RecordingPatch,
   type RecordingSessionTarget,
@@ -323,6 +326,11 @@ export type DescriptionEditorHandle = {
   /** `true` with nothing done when the note no longer holds the recording. */
   updateRecordingBlock(recordingId: string, patch: RecordingPatch): boolean;
   /**
+   * Replaces every line of a recording in one step (a regenerated transcript), and its length when
+   * `durationMs` is given. `true` with nothing done when the note no longer holds the recording.
+   */
+  replaceRecordingLines(recordingId: string, lines: RecordingLine[], durationMs?: number): boolean;
+  /**
    * Runs a `/` command at the caret and focuses the editor. `newBlock` runs it on a new line after
    * the current block unless that line is already empty.
    */
@@ -546,6 +554,10 @@ export function DescriptionEditorView({
 }: DescriptionEditorViewProps) {
   const readingAttributes = useReadingAttributes();
   const page = presentation === "page";
+  // The recording a session writes into now. `useEditor` keeps the extensions of its first render,
+  // so the live guard reads this ref instead of the prop it was configured with.
+  const liveRecordingId = useRef<string | null>(null);
+  liveRecordingId.current = recordingBlock?.active?.recordingId ?? null;
   // The revision and content the editor started from; a save is skipped when nothing changed.
   const loaded = useRef<{ rev: number; json: string } | null>(null);
   const [ready, setReady] = useState(false);
@@ -679,7 +691,13 @@ export function DescriptionEditorView({
           mentionDirectory === undefined
             ? MemberMentionView
             : MemberMentionView.configure({ directory: mentionDirectory }),
-          ...(recordingBlock === undefined ? [] : [RecordingIdGuard]),
+          ...(recordingBlock === undefined
+            ? []
+            : [
+                RecordingIdGuard,
+                // A block being recorded into is never dropped by a key, a paste or a transaction.
+                LiveRecordingGuard.configure({ activeId: () => liveRecordingId.current }),
+              ]),
           // History never undoes a block move over text another writer changed since.
           BlockMoveUndoGuard.configure({
             onRefused: (kind) =>
@@ -816,6 +834,8 @@ export function DescriptionEditorView({
     editor
       .chain()
       .setMeta("addToHistory", false)
+      // Loading a stored body may not hold the block a running session writes into yet.
+      .setMeta(ALLOW_LIVE_RECORDING_REPLACE, true)
       .setContent(content as Parameters<typeof editor.commands.setContent>[0], {
         emitUpdate: false,
       })
@@ -1020,6 +1040,10 @@ export function DescriptionEditorView({
         ),
       updateRecordingBlock: (recordingId, patch) =>
         editFromOutsideRef.current((target) => updateRecordingBlock(target, recordingId, patch)),
+      replaceRecordingLines: (recordingId, lines, durationMs) =>
+        editFromOutsideRef.current((target) =>
+          replaceRecordingLines(target, recordingId, lines, durationMs),
+        ),
       runCommand: (command, options) =>
         editFromOutsideRef.current((target) => runBlockCommand(target, command, options)),
     }),

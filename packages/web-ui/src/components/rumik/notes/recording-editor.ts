@@ -10,8 +10,15 @@ import {
   type RecordingLine,
 } from "@rumik/markdown";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { Plugin } from "@tiptap/pm/state";
+import {
+  NodeSelection,
+  Plugin,
+  TextSelection,
+  type EditorState,
+  type Transaction,
+} from "@tiptap/pm/state";
 import { Extension, type Editor } from "@tiptap/react";
+import type { EditorView } from "@tiptap/pm/view";
 
 /** A capture session as the block it writes into knows it. */
 export type RecordingSessionTarget = {
@@ -162,6 +169,29 @@ export function updateRecordingBlock(
 }
 
 /**
+ * Replaces every line of a recording in one step, as regenerating a transcript does. `durationMs`
+ * is written as given when it is a number; left out, the length stays. `false` only when the editor
+ * cannot take a change yet; a recording the note no longer holds answers `true` with nothing done.
+ */
+export function replaceRecordingLines(
+  editor: Editor | null,
+  recordingId: string,
+  lines: RecordingLine[],
+  durationMs?: number,
+): boolean {
+  if (!writable(editor)) return false;
+  const found = findRecording(editor.state.doc, recordingId);
+  if (found === null) return true;
+  const { tr } = editor.state;
+  tr.setNodeAttribute(found.pos, "lines", lines);
+  if (typeof durationMs === "number" && Number.isFinite(durationMs)) {
+    tr.setNodeAttribute(found.pos, "durationMs", Math.max(0, Math.round(durationMs)));
+  }
+  editor.view.dispatch(tr.setMeta("addToHistory", false));
+  return true;
+}
+
+/**
  * Keeps each recording id on one block: a duplicated or pasted copy gets its own, so a later
  * session cannot write into two blocks. Only for the editor of a note.
  */
@@ -185,6 +215,108 @@ export const RecordingIdGuard = Extension.create({
           const { tr } = state;
           for (const pos of copies) tr.setNodeAttribute(pos, "recordingId", newLogicalId());
           return tr.setMeta("addToHistory", false);
+        },
+      }),
+    ];
+  },
+});
+
+/** The meta a host sets on a transaction that may drop the live block (a reload, a rebase). */
+export const ALLOW_LIVE_RECORDING_REPLACE = "allowLiveRecordingReplace";
+
+export type LiveRecordingGuardOptions = {
+  /** The recording id of the session that writes into this editor now; `null` without one. */
+  activeId(): string | null;
+};
+
+const isLiveBlock = (node: ProseMirrorNode | null | undefined, activeId: string): boolean =>
+  node !== null &&
+  node !== undefined &&
+  node.type.name === RECORDING_BLOCK_NAME &&
+  String(node.attrs.recordingId) === activeId;
+
+/** Whether the selection would take the live block with it: it is the node, or a range over it. */
+function selectionTouchesLive(state: EditorState, activeId: string): boolean {
+  const found = findRecording(state.doc, activeId);
+  if (found === null) return false;
+  const { selection } = state;
+  if (selection instanceof NodeSelection) return isLiveBlock(selection.node, activeId);
+  return selection.from < found.pos + found.node.nodeSize && selection.to > found.pos;
+}
+
+/**
+ * A caret at the start of the paragraph right after the live block, which is made when the block
+ * is the last one. `null` when the block is gone or the schema has no paragraph.
+ */
+function caretBelowLive(state: EditorState, activeId: string): Transaction | null {
+  const found = findRecording(state.doc, activeId);
+  const paragraph = state.schema.nodes.paragraph;
+  if (found === null || paragraph === undefined) return null;
+  const after = found.pos + found.node.nodeSize;
+  const next = state.doc.nodeAt(after);
+  const tr = state.tr;
+  if (next !== null && next.type.name === "paragraph") {
+    tr.setSelection(TextSelection.create(state.doc, after + 1));
+    return tr;
+  }
+  tr.insert(after, paragraph.create());
+  tr.setSelection(TextSelection.create(tr.doc, after + 1));
+  return tr;
+}
+
+/**
+ * Protects the block a session is recording into while that session runs. A live block is an atom
+ * the writer can select without seeing it: Backspace, Delete, a paste or typed text used to take
+ * the whole block (and every line heard so far) with them. While a recording is live this refuses
+ * those, moves a paste or typed text below the block instead, and as a last resort refuses any
+ * transaction that would drop the block, unless it carries {@link ALLOW_LIVE_RECORDING_REPLACE}.
+ */
+export const LiveRecordingGuard = Extension.create<LiveRecordingGuardOptions>({
+  name: "liveRecordingGuard",
+  // Ahead of the key map: Backspace on a selected block is handled there, and must not be.
+  priority: 1000,
+  addOptions() {
+    return { activeId: () => null };
+  },
+  addProseMirrorPlugins() {
+    const { activeId } = this.options;
+    return [
+      new Plugin({
+        filterTransaction(tr, state) {
+          const id = activeId();
+          if (id === null || !tr.docChanged) return true;
+          if (tr.getMeta(ALLOW_LIVE_RECORDING_REPLACE) === true) return true;
+          // A block the note never held (it is still being opened) is none of this guard's business.
+          if (findRecording(state.doc, id) === null) return true;
+          return findRecording(tr.doc, id) !== null;
+        },
+        props: {
+          handleKeyDown(view: EditorView, event: KeyboardEvent) {
+            const id = activeId();
+            if (id === null) return false;
+            const { selection } = view.state;
+            if (!(selection instanceof NodeSelection) || !isLiveBlock(selection.node, id)) {
+              return false;
+            }
+            return event.key === "Backspace" || event.key === "Delete";
+          },
+          handleTextInput(view: EditorView, _from: number, _to: number, text: string) {
+            const id = activeId();
+            if (id === null || !selectionTouchesLive(view.state, id)) return false;
+            const tr = caretBelowLive(view.state, id);
+            if (tr === null) return false;
+            view.dispatch(tr.insertText(text));
+            return true;
+          },
+          handlePaste(view: EditorView) {
+            const id = activeId();
+            if (id === null || !selectionTouchesLive(view.state, id)) return false;
+            const tr = caretBelowLive(view.state, id);
+            if (tr === null) return false;
+            // The paste itself goes on with the selection this left behind.
+            view.dispatch(tr);
+            return false;
+          },
         },
       }),
     ];

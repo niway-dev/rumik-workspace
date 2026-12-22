@@ -508,7 +508,11 @@
       "deleteConfirm": "Delete all audio saved for this note on this device? The text is kept.",
       "keepAudio": "Keep audio",
       "deleteFailed": "The audio could not be deleted.",
-      "audioUnavailable": "This audio is no longer available."
+      "audioUnavailable": "This audio is no longer available.",
+      "regenerate": "Regenerate transcript",
+      "regenerating": "Regenerating transcript…",
+      "regenerateFailed": "The transcript could not be regenerated.",
+      "seekAudio": "Seek in the audio"
     },
     "toolbar": {
       "toolbar": "Note tools",
@@ -768,6 +772,7 @@
   },
   "noteAudio": {
     "region": "Saved audio",
+    "unlinked": "Saved audio on this device (not linked to a recording block)",
     "part": "Part {number}",
     "expires": "expires on {date}",
     "kept": "kept",
@@ -778,6 +783,9 @@
     "confirm": "Delete audio",
     "keep": "Keep audio",
     "deleteFailed": "Could not delete the audio: {reason}",
+    "transcribe": "Transcribe to block",
+    "transcribing": "Transcribing…",
+    "transcribeFailed": "This audio could not be transcribed into a recording block.",
     "audioLabel": "Audio of part {number}",
     "channelLabel": "Playback channels",
     "channelBoth": "Both",

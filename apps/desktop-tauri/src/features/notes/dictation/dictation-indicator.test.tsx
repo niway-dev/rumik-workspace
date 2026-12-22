@@ -1,7 +1,7 @@
 import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { installFakeApi } from "@/test/fake-api";
 import { renderWithProviders } from "@/test/render";
 import { DictationIndicator } from "./dictation-indicator";
@@ -10,12 +10,24 @@ import { NOTE_BODY_LIMIT_BYTES } from "@rumik/sync-react";
 import { DictationProvider, useDictation } from "./dictation-provider";
 import { fakeDictationApi } from "./fake-dictation-api";
 
-vi.mock("@rumik/sync-react", async (original) => ({
-  ...(await original<typeof import("@rumik/sync-react")>()),
-  useNotes: () => [{ id: "n1", title: "Standup", mode: "quick", tags: [] }],
+const notes = vi.hoisted(() => ({
+  rows: [
+    {
+      id: "n1",
+      title: "Standup",
+      mode: "quick",
+      tags: [],
+      createdAt: new Date(2026, 11, 22, 15, 13).getTime(),
+    },
+  ],
 }));
 
-function setup(children: ReactNode) {
+vi.mock("@rumik/sync-react", async (original) => ({
+  ...(await original<typeof import("@rumik/sync-react")>()),
+  useNotes: () => notes.rows,
+}));
+
+function setup(children: ReactNode, pillShown = false) {
   installFakeApi();
   const fake = fakeDictationApi();
   const onOpenNote = vi.fn();
@@ -30,7 +42,7 @@ function setup(children: ReactNode) {
       teardownMs={10}
       stopTimeoutMs={10}
     >
-      <DictationIndicator onOpenNote={onOpenNote} />
+      <DictationIndicator onOpenNote={onOpenNote} pillShown={pillShown} />
       {children}
     </DictationProvider>,
   );
@@ -38,6 +50,10 @@ function setup(children: ReactNode) {
 }
 
 describe("DictationIndicator", () => {
+  beforeEach(() => {
+    notes.rows = [{ id: "n1", title: "Standup", mode: "quick", tags: [], createdAt: 0 }];
+  });
+
   it("shows nothing while idle", async () => {
     const t = setup(null);
     await waitFor(() => expect(t.api.status).toHaveBeenCalled());
@@ -47,7 +63,7 @@ describe("DictationIndicator", () => {
   it("shows words, the note title and a stop button while listening, without the badge", async () => {
     const user = userEvent.setup();
     const t = setup(null);
-    await waitFor(() => expect(t.listenerCount()).toBe(3));
+    await waitFor(() => expect(t.listenerCount()).toBe(4));
     act(() => t.emitState("listening"));
     const region = await screen.findByRole("status", { name: "Dictation" });
     expect(region).toHaveAttribute("aria-live", "polite");
@@ -62,7 +78,7 @@ describe("DictationIndicator", () => {
 
   it("shows the Saving audio badge only while a recorder runs", async () => {
     const t = setup(null);
-    await waitFor(() => expect(t.listenerCount()).toBe(3));
+    await waitFor(() => expect(t.listenerCount()).toBe(4));
     act(() => t.emitState("listening", { savingAudio: true }));
     expect(await screen.findByText("Saving audio")).toBeInTheDocument();
     act(() => t.emitState("listening", { savingAudio: false }));
@@ -72,7 +88,7 @@ describe("DictationIndicator", () => {
   it("shows an error as text and lets it be dismissed", async () => {
     const user = userEvent.setup();
     const t = setup(null);
-    await waitFor(() => expect(t.listenerCount()).toBe(3));
+    await waitFor(() => expect(t.listenerCount()).toBe(4));
     act(() => t.emitState("error", { error: "no microphone" }));
     expect(await screen.findByText("Dictation stopped: no microphone")).toBeInTheDocument();
     expect(screen.queryByText("Dictating")).toBeNull();
@@ -83,7 +99,7 @@ describe("DictationIndicator", () => {
   it("lists notices from the Rust core and dismisses them one by one", async () => {
     const user = userEvent.setup();
     const t = setup(null);
-    await waitFor(() => expect(t.listenerCount()).toBe(3));
+    await waitFor(() => expect(t.listenerCount()).toBe(4));
     act(() => {
       t.emitState("listening");
       t.emitNotice("device", "The microphone changed.");
@@ -93,6 +109,49 @@ describe("DictationIndicator", () => {
     await user.click(screen.getByRole("button", { name: "Dismiss: The microphone changed." }));
     expect(screen.queryByText("The microphone changed.")).toBeNull();
     expect(screen.getByText("A stretch of audio is silent.")).toBeInTheDocument();
+  });
+
+  it("names an untitled note by the date it was made", async () => {
+    notes.rows = [
+      {
+        id: "n1",
+        title: "",
+        mode: "quick",
+        tags: [],
+        createdAt: new Date(2026, 11, 22, 15, 13).getTime(),
+      },
+    ];
+    const t = setup(null);
+    await waitFor(() => expect(t.listenerCount()).toBe(4));
+    act(() => t.emitState("listening"));
+    expect(
+      await screen.findByRole("button", { name: "Open note: Note · Dec 22, 15:13" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Untitled note")).toBeNull();
+  });
+
+  it("leaves a healthy session to the pill when the shell shows it", async () => {
+    const t = setup(null, true);
+    await waitFor(() => expect(t.listenerCount()).toBe(4));
+    act(() => t.emitState("listening"));
+    await waitFor(() => expect(t.api.status).toHaveBeenCalled());
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("still shows an error and notices when the pill shows the session", async () => {
+    const user = userEvent.setup();
+    const t = setup(null, true);
+    await waitFor(() => expect(t.listenerCount()).toBe(4));
+    act(() => {
+      t.emitState("listening");
+      t.emitNotice("device", "The microphone changed.");
+    });
+    expect(await screen.findByText("The microphone changed.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Dismiss: The microphone changed." }));
+    expect(screen.queryByRole("status")).toBeNull();
+
+    act(() => t.emitState("error", { error: "no microphone" }));
+    expect(await screen.findByText("Dictation stopped: no microphone")).toBeInTheDocument();
   });
 });
 
@@ -104,7 +163,7 @@ describe("DictationNoteStatus", () => {
         <DictationNoteStatus noteId="other" onOpenNote={() => {}} />
       </>,
     );
-    await waitFor(() => expect(t.listenerCount()).toBe(3));
+    await waitFor(() => expect(t.listenerCount()).toBe(4));
     act(() => {
       t.emitState("listening");
       t.emitNotice("nearLimit", "x");
@@ -144,7 +203,7 @@ describe("DictationNoteStatus", () => {
         <DictationNoteStatus noteId="cont-1" onOpenNote={onOpenNote} />
       </DictationProvider>,
     );
-    await waitFor(() => expect(fake.listenerCount()).toBe(3));
+    await waitFor(() => expect(fake.listenerCount()).toBe(4));
     act(() => {
       // A full note: the sink reports a body at the cap, so the next phrase rolls over.
       dictation.registerSink("n1", {

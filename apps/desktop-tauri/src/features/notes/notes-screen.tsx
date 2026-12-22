@@ -43,6 +43,7 @@ import {
   type RecordingBlockHost,
 } from "@rumik/web-ui";
 import { createNoteBlockMovePlanner, mergeReviewCopy } from "@rumik/sync-react";
+import type { NoteAudioDto } from "@/bindings";
 import { useConvexClient, useReplicaKey } from "@/features/sync/desktop-sync-provider";
 import { useTabDirtyRegistry } from "@/features/tabs/desktop-tabs-provider";
 import { isMac } from "@/features/tabs/native-window";
@@ -550,7 +551,13 @@ function NoteView({
   const [content, setContent] = useState<NoteContentSummary | null>(null);
   const audio = useNoteAudio(noteId, replicaKey);
   // A block reads the document again when the parts change identity, so they change only with them.
-  const { profileKey: audioKey, parts: audioParts, peaks, removeAll: removeAudio } = audio;
+  const {
+    profileKey: audioKey,
+    parts: audioParts,
+    peaks,
+    removeAll: removeAudio,
+    retranscribe,
+  } = audio;
   const recordingAudio = useMemo(
     () =>
       recordingAudioOf({
@@ -558,10 +565,31 @@ function NoteView({
         parts: audioParts,
         peaks,
         removeAll: removeAudio,
+        retranscribe,
       }),
-    [audioKey, audioParts, peaks, removeAudio],
+    [audioKey, audioParts, peaks, removeAudio, retranscribe],
   );
   const { record, refusal, dismissRefusal } = useNoteRecording(noteId, handle);
+  // Audio no recording block claims can still become one: its transcript is made on this device,
+  // and the block takes the part's own start, so the part is claimed by it at once.
+  const transcribePart = useCallback(
+    async (part: NoteAudioDto) => {
+      const heard = await retranscribe(part.audioId);
+      const inserted = handle.current?.insertRecordingBlock({
+        kind: part.channelMode === "stereo" ? "meeting" : "voice",
+        title: "",
+        startedAt: part.createdAt ?? Date.now(),
+        durationMs: part.durationMs ?? 0,
+        lines: heard.map((line) => ({
+          speaker: line.speaker,
+          text: line.text,
+          offsetMs: line.offsetMs,
+        })),
+      });
+      if (inserted !== true) throw new Error("The note is not ready to take a recording yet.");
+    },
+    [retranscribe],
+  );
   const [aiOpen, setAiOpen] = useState(false);
   const [summaryRequest, setSummaryRequest] = useState<{ recordingId: string; nonce: number }>();
   const mergePendingRef = useRef(false);
@@ -653,6 +681,7 @@ function NoteView({
           kind: snapshot.mode === "meeting" ? ("meeting" as const) : ("voice" as const),
           startedAt: snapshot.startedAt,
           baseMs: snapshot.baseMs,
+          partial: snapshot.partial,
         }
       : null;
   const recordingBlock: RecordingBlockHost = {
@@ -803,7 +832,9 @@ function NoteView({
           content?.recordings.some((entry) => entry.recordingId === active?.recordingId) ?? false
         }
       />
-      {content === null ? null : <NoteAudioParts audio={audio} exclude={claimed} />}
+      {content === null ? null : (
+        <NoteAudioParts audio={audio} exclude={claimed} onTranscribePart={transcribePart} />
+      )}
       <NoteAiPanel
         noteId={noteId}
         profileKey={replicaKey}

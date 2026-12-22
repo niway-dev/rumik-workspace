@@ -6,7 +6,7 @@ import { installFakeApi } from "@/test/fake-api";
 import { renderWithProviders } from "@/test/render";
 import { DictationProvider } from "./dictation/dictation-provider";
 import { fakeDictationApi } from "./dictation/fake-dictation-api";
-import { NoteAudio, type NoteAudioApi } from "./note-audio";
+import { NoteAudioParts, useNoteAudio, type NoteAudioApi, type NoteAudioState } from "./note-audio";
 
 function part(over: Partial<NoteAudioDto> = {}): NoteAudioDto {
   return {
@@ -103,11 +103,35 @@ function fakeAudio(initial: NoteAudioDto[]) {
       parts = [];
       return 1;
     }),
+    retranscribe: vi.fn(async (_profileKey: string, audioId: string) => [
+      { speaker: "me", text: `heard ${audioId}`, offsetMs: 1000 },
+    ]),
   } satisfies NoteAudioApi;
   return { api, set: (next: NoteAudioDto[]) => (parts = next) };
 }
 
-function setup(audio: ReturnType<typeof fakeAudio>, profileKey: string | null = "abc.db") {
+function Harness({
+  audio,
+  profileKey,
+  onTranscribePart,
+}: {
+  audio: ReturnType<typeof fakeAudio>;
+  profileKey: string | null;
+  onTranscribePart?: (part: NoteAudioDto) => Promise<void>;
+}) {
+  return (
+    <NoteAudioParts
+      audio={useNoteAudio("n1", profileKey, audio.api)}
+      {...(onTranscribePart === undefined ? {} : { onTranscribePart })}
+    />
+  );
+}
+
+function setup(
+  audio: ReturnType<typeof fakeAudio>,
+  profileKey: string | null = "abc.db",
+  onTranscribePart?: (part: NoteAudioDto) => Promise<void>,
+) {
   const dictation = fakeDictationApi();
   installFakeApi();
   const view = renderWithProviders(
@@ -119,7 +143,11 @@ function setup(audio: ReturnType<typeof fakeAudio>, profileKey: string | null = 
       noteTitle={() => ""}
       isViewing={() => true}
     >
-      <NoteAudio noteId="n1" profileKey={profileKey} api={audio.api} />
+      <Harness
+        audio={audio}
+        profileKey={profileKey}
+        {...(onTranscribePart === undefined ? {} : { onTranscribePart })}
+      />
     </DictationProvider>,
   );
   return { ...dictation, view };
@@ -149,12 +177,82 @@ describe("NoteAudio", () => {
     expect(screen.getByText("Part 2 · 1:05 · 1.2 MB · kept")).toBeInTheDocument();
     const players = [...t.view.container.querySelectorAll("audio")];
     expect(players).toHaveLength(2);
-    expect(players[0]?.getAttribute("preload")).toBe("none");
+    expect(players[0]?.getAttribute("preload")).toBe("metadata");
     expect(players[0]?.getAttribute("crossorigin")).toBe("anonymous");
     expect(players[0]?.getAttribute("src")).toMatch(
       /^(rumik-audio:\/\/localhost|http:\/\/rumik-audio\.localhost)\/a1$/,
     );
     expect(t.view.container.innerHTML).not.toMatch(/\.ogg|\/home\/|[A-Z]:\\/);
+  });
+
+  it("says the audio is not linked to a recording block", async () => {
+    setup(fakeAudio([part()]));
+    expect(
+      await screen.findByText("Saved audio on this device (not linked to a recording block)"),
+    ).toBeInTheDocument();
+  });
+
+  it("offers no transcribe button unless the host can make a block of a part", async () => {
+    setup(fakeAudio([part()]));
+    await screen.findByText(/^Part 1/);
+    expect(screen.queryByRole("button", { name: "Transcribe to block" })).toBeNull();
+  });
+
+  it("transcribes a part into a block, and says so while it waits", async () => {
+    const user = userEvent.setup();
+    let release = () => {};
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const onTranscribePart = vi.fn(async (_part: NoteAudioDto) => pending);
+    setup(fakeAudio([part()]), "abc.db", onTranscribePart);
+    await user.click(await screen.findByRole("button", { name: "Transcribe to block" }));
+    expect(onTranscribePart).toHaveBeenCalledTimes(1);
+    expect(onTranscribePart.mock.calls[0]?.[0]).toMatchObject({ audioId: "a1" });
+    expect(await screen.findByRole("button", { name: "Transcribing…" })).toBeDisabled();
+    release();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Transcribe to block" })).toBeEnabled(),
+    );
+  });
+
+  it("keeps the audio and says so when a part cannot be transcribed", async () => {
+    const user = userEvent.setup();
+    const failing = vi.fn(async (_part: NoteAudioDto) => {
+      throw new Error("no model");
+    });
+    setup(fakeAudio([part()]), "abc.db", failing);
+    await user.click(await screen.findByRole("button", { name: "Transcribe to block" }));
+    expect(
+      await screen.findByText("This audio could not be transcribed into a recording block."),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/^Part 1/)).toBeInTheDocument();
+  });
+
+  it("hands the host a way to transcribe one saved part again", async () => {
+    const audio = fakeAudio([part()]);
+    let state: NoteAudioState | null = null;
+    function Probe() {
+      state = useNoteAudio("n1", "abc.db", audio.api);
+      return null;
+    }
+    renderWithProviders(
+      <DictationProvider
+        api={fakeDictationApi().api}
+        profileKey={() => "abc.db"}
+        createContinuationNote={async () => "c"}
+        openNote={() => {}}
+        noteTitle={() => ""}
+        isViewing={() => true}
+      >
+        <Probe />
+      </DictationProvider>,
+    );
+    await waitFor(() => expect(state).not.toBeNull());
+    expect(await state!.retranscribe("a1")).toEqual([
+      { speaker: "me", text: "heard a1", offsetMs: 1000 },
+    ]);
+    expect(audio.api.retranscribe).toHaveBeenCalledWith("abc.db", "a1");
   });
 
   it("draws a hidden waveform from the peaks", async () => {

@@ -3,6 +3,7 @@ import type {
   DictationPhase,
   DictationStateChanged,
   SessionMode,
+  SttTranscriptPartial,
   SttTranscriptSegment,
 } from "@/bindings";
 import { newLogicalId } from "@rumik/domain/scope";
@@ -58,6 +59,8 @@ export type DictationApi = {
   status(): Promise<DictationStateChanged>;
   onStateChanged(listener: (state: DictationStateChanged) => void): () => void;
   onSegment(listener: (segment: SttTranscriptSegment) => void): () => void;
+  /** The words being heard right now, before they are committed as a segment. Optional. */
+  onPartial?(listener: (partial: SttTranscriptPartial) => void): () => void;
   onNotice(listener: (notice: DictationNotice) => void): () => void;
 };
 
@@ -113,6 +116,8 @@ export type DictationSnapshot = {
   startedAt: number | null;
   /** What the recording held before the running session. */
   baseMs: number;
+  /** The words being heard right now, shown before they are committed as a line. */
+  partial: { speaker: "me" | "them"; text: string } | null;
 };
 
 /** No recording: the part of the snapshot that describes one, at rest. */
@@ -121,6 +126,7 @@ export const NO_RECORDING = {
   recordingTitle: null,
   startedAt: null,
   baseMs: 0,
+  partial: null,
 } satisfies Partial<DictationSnapshot>;
 
 type Continuation = { noteId: string; title: string };
@@ -218,6 +224,9 @@ export class DictationController {
       ports.api.onStateChanged((state) => this.onState(state)),
       ports.api.onSegment((segment) => this.onSegment(segment)),
       ports.api.onNotice((notice) => this.onNotice(notice)),
+      ...(ports.api.onPartial === undefined
+        ? []
+        : [ports.api.onPartial((partial) => this.onPartial(partial))]),
     ];
   }
 
@@ -306,6 +315,7 @@ export class DictationController {
       recordingTitle: session.title,
       startedAt,
       baseMs,
+      partial: null,
     });
     try {
       const profileKey = this.ports.profileKey();
@@ -386,6 +396,7 @@ export class DictationController {
       this.session = state.sessionId;
       this.target = state.noteId ?? this.target;
     }
+    const ended = state.phase === "idle" || state.phase === "error";
     this.update({
       phase: state.phase,
       mode: state.mode,
@@ -393,8 +404,8 @@ export class DictationController {
       savingAudio: state.savingAudio,
       error: state.error ?? (state.phase === "starting" ? null : this.snapshot.error),
       targetNoteId: this.target,
+      ...(ended ? { partial: null } : {}),
     });
-    const ended = state.phase === "idle" || state.phase === "error";
     this.followCapture(state.phase, ended);
     if (ended) {
       for (const wake of this.idleWaiters) wake();
@@ -443,6 +454,8 @@ export class DictationController {
   private onSegment(segment: SttTranscriptSegment): void {
     if (this.disposed || this.isStale(segment.sessionId)) return;
     if (this.session === null) this.session = segment.sessionId;
+    // The words just heard are now a line: nothing is left to preview.
+    if (this.snapshot.partial !== null) this.update({ partial: null });
     const noteId = this.target ?? segment.noteId;
     this.target = noteId;
     const elapsedMs =
@@ -464,6 +477,21 @@ export class DictationController {
   /** A session id that is not the current one belongs to a session that was replaced. */
   private isStale(sessionId: string): boolean {
     return this.session !== null && sessionId !== this.session;
+  }
+
+  /**
+   * What is being heard right now, shown on the recording block while the words are still being
+   * recognized. Only while the session listens or drains; empty text clears the preview.
+   */
+  private onPartial(partial: SttTranscriptPartial): void {
+    if (this.disposed || this.isStale(partial.sessionId)) return;
+    if (this.session === null) this.session = partial.sessionId;
+    const { phase } = this.snapshot;
+    if (phase !== "listening" && phase !== "draining") return;
+    const text = partial.text.trim();
+    this.update({
+      partial: text === "" ? null : { speaker: partial.speaker === "them" ? "them" : "me", text },
+    });
   }
 
   // --- delivery ---

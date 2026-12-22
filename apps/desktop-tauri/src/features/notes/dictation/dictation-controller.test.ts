@@ -2,6 +2,7 @@ import type {
   DictationNotice,
   DictationPhase,
   DictationStateChanged,
+  SttTranscriptPartial,
   SttTranscriptSegment,
 } from "@/bindings";
 import type { RecordingLine } from "@rumik/markdown";
@@ -47,6 +48,7 @@ function setup(
 ) {
   const stateListeners = new Set<(state: DictationStateChanged) => void>();
   const segmentListeners = new Set<(segment: SttTranscriptSegment) => void>();
+  const partialListeners = new Set<(partial: SttTranscriptPartial) => void>();
   const noticeListeners = new Set<(notice: DictationNotice) => void>();
   const api = {
     start: vi.fn(async () => {}),
@@ -66,6 +68,10 @@ function setup(
     onSegment: (listener) => {
       segmentListeners.add(listener);
       return () => segmentListeners.delete(listener);
+    },
+    onPartial: (listener) => {
+      partialListeners.add(listener);
+      return () => partialListeners.delete(listener);
     },
     onNotice: (listener) => {
       noticeListeners.add(listener);
@@ -150,6 +156,14 @@ function setup(
   const emitNotice = (kind: string, message: string, sessionId = "s1") => {
     for (const listener of noticeListeners) listener({ sessionId, kind, message });
   };
+  const emitPartial = (
+    text: string,
+    sessionId = "s1",
+    noteId = "n1",
+    speaker: SttTranscriptPartial["speaker"] = null,
+  ) => {
+    for (const listener of partialListeners) listener({ sessionId, noteId, text, speaker });
+  };
   const sink = (noteId: string, bytes?: number) => {
     const entry = new FakeSink(bytes);
     sinks.set(noteId, entry);
@@ -166,6 +180,7 @@ function setup(
     fire,
     emitState,
     emitSegment,
+    emitPartial,
     emitNotice,
     sink,
     setClock: (ms: number) => {
@@ -761,5 +776,55 @@ describe("DictationController recording blocks", () => {
     await t.controller.settled();
     expect(sink.opened).toEqual([]);
     expect(t.controller.getSnapshot().recordingId).toBeNull();
+  });
+});
+
+describe("DictationController live partial", () => {
+  it("previews the words being heard while the session listens", () => {
+    const t = setup();
+    t.emitState("listening");
+    t.emitPartial("hello ther");
+    expect(t.controller.getSnapshot().partial).toEqual({ speaker: "me", text: "hello ther" });
+    t.emitPartial("  ", undefined, undefined, "them");
+    expect(t.controller.getSnapshot().partial).toBeNull();
+  });
+
+  it("keeps the speaker of a meeting partial", () => {
+    const t = setup();
+    t.emitState("listening", { mode: "meeting" });
+    t.emitPartial(" good morning ", "s1", "n1", "them");
+    expect(t.controller.getSnapshot().partial).toEqual({ speaker: "them", text: "good morning" });
+  });
+
+  it("drops the preview when the words are committed as a line", async () => {
+    const t = setup();
+    t.sink("n1");
+    t.emitState("listening");
+    t.emitPartial("hello there");
+    t.emitSegment("hello there");
+    await t.controller.settled();
+    expect(t.controller.getSnapshot().partial).toBeNull();
+  });
+
+  it("shows no preview before the session listens, for another session, or once it ended", () => {
+    const t = setup();
+    t.emitPartial("too early");
+    expect(t.controller.getSnapshot().partial).toBeNull();
+    t.emitState("listening");
+    t.emitPartial("mine", "other-session");
+    expect(t.controller.getSnapshot().partial).toBeNull();
+    t.emitPartial("mine");
+    expect(t.controller.getSnapshot().partial).not.toBeNull();
+    t.emitState("idle");
+    expect(t.controller.getSnapshot().partial).toBeNull();
+  });
+
+  it("starts a new session with nothing to preview", async () => {
+    const t = setup();
+    t.emitState("listening");
+    t.emitPartial("stale words");
+    t.emitState("idle");
+    await t.controller.start("n1");
+    expect(t.controller.getSnapshot().partial).toBeNull();
   });
 });
