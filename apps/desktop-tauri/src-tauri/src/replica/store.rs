@@ -1,5 +1,6 @@
 use std::path::Path;
-use std::time::Duration;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rusqlite::{params, types::Value, Connection, OptionalExtension, Transaction};
 use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
@@ -72,9 +73,30 @@ pub(crate) fn plain_text(node: &serde_json::Value) -> String {
     out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// Makes each opened store distinct from any other, in this process or an earlier one, with no
+/// new dependency: the process id, a counter and the clock.
+fn new_instance_id() -> String {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    format!(
+        "{}-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed),
+        nanos
+    )
+}
+
 /// One profile's replica file.
 pub struct ReplicaStore {
     pub(crate) conn: Connection,
+    /// Names this open store, so a token from an earlier session never matches.
+    instance_id: String,
+    /// Bumped after every committed write that changes `rows`; with `instance_id` it is the
+    /// token `get_rows` hands out and `apply_batch_checked` compares. In memory on purpose: the
+    /// `Replicas` mutex and the single-instance plugin make this process the only writer.
+    row_version: u64,
 }
 
 impl ReplicaStore {
@@ -91,7 +113,11 @@ impl ReplicaStore {
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
         migrate(&mut conn)?;
-        Ok(Self { conn })
+        Ok(Self {
+            conn,
+            instance_id: new_instance_id(),
+            row_version: 0,
+        })
     }
 
     pub fn get_access_state(&self) -> Result<Option<AccessStateDto>> {
@@ -136,14 +162,59 @@ impl ReplicaStore {
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
+    /// The token of the rows as they are now.
+    fn token(&self) -> String {
+        format!("{}:{}", self.instance_id, self.row_version)
+    }
+
+    /// The rows for `keys`, in input order (`None` for a missing one), and the token of the
+    /// moment they were read.
+    pub fn get_rows(&self, keys: &[RowKeyDto]) -> Result<GetRowsResultDto> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT tbl, id, scope_key, rev, data FROM rows WHERE tbl = ?1 AND id = ?2",
+        )?;
+        let rows = keys
+            .iter()
+            .map(|key| {
+                stmt.query_row(params![key.table, key.id], row_dto)
+                    .optional()
+                    .map_err(ReplicaError::from)
+            })
+            .collect::<Result<Vec<_>>>()?;
+        Ok(GetRowsResultDto {
+            rows,
+            token: self.token(),
+        })
+    }
+
     /// One transaction: every upsert, delete, cursor, hydration entry and child head
     /// lands, or none does.
     pub fn apply_batch(&mut self, batch: &LocalBatchDto) -> Result<()> {
+        self.apply_now(batch)
+    }
+
+    /// {@link apply_batch}, but only while `token` (from `get_rows`) is still current: a stale
+    /// token writes nothing and answers `committed: false`.
+    pub fn apply_batch_checked(
+        &mut self,
+        batch: &LocalBatchDto,
+        token: &str,
+    ) -> Result<ApplyCheckResultDto> {
+        if token != self.token() {
+            return Ok(ApplyCheckResultDto { committed: false });
+        }
+        self.apply_now(batch)?;
+        Ok(ApplyCheckResultDto { committed: true })
+    }
+
+    fn apply_now(&mut self, batch: &LocalBatchDto) -> Result<()> {
         // Numbers first, so a bad one never opens a transaction.
-        let cursor = match &batch.cursor {
-            Some(c) => Some((c.scope_key.as_str(), to_int(c.seq, "A cursor seq")?)),
-            None => None,
-        };
+        let cursors = batch
+            .cursors
+            .iter()
+            .chain(batch.cursor.iter())
+            .map(|c| Ok((c.scope_key.as_str(), to_int(c.seq, "A cursor seq")?)))
+            .collect::<Result<Vec<_>>>()?;
         let heads = batch
             .child_heads
             .iter()
@@ -157,7 +228,7 @@ impl ReplicaStore {
         for key in &batch.deletes {
             delete_row(&tx, key)?;
         }
-        if let Some((scope_key, seq)) = cursor {
+        for (scope_key, seq) in cursors {
             tx.execute(
                 "INSERT INTO sync_cursors (scope_key, last_seq) VALUES (?1, ?2)
                  ON CONFLICT(scope_key) DO UPDATE SET last_seq = excluded.last_seq",
@@ -190,6 +261,9 @@ impl ReplicaStore {
             )?;
         }
         tx.commit()?;
+        if !batch.upserts.is_empty() || !batch.deletes.is_empty() {
+            self.row_version += 1;
+        }
         Ok(())
     }
 
@@ -252,6 +326,7 @@ impl ReplicaStore {
             )?;
         }
         tx.commit()?;
+        self.row_version += 1;
         Ok(())
     }
 
@@ -369,6 +444,9 @@ impl ReplicaStore {
             upsert_row(&tx, row)?;
         }
         tx.commit()?;
+        if optimistic.is_some() {
+            self.row_version += 1;
+        }
         Ok(())
     }
 
@@ -650,6 +728,7 @@ impl ReplicaStore {
             tx.execute(&format!("DELETE FROM {table}"), [])?;
         }
         tx.commit()?;
+        self.row_version += 1;
         Ok(())
     }
 }

@@ -68,6 +68,9 @@ pub struct LocalBatchDto {
     pub deletes: Vec<RowKeyDto>,
     #[serde(default)]
     pub cursor: Option<CursorDto>,
+    /// Cursors of several scopes, committed with `cursor` in the same transaction.
+    #[serde(default)]
+    pub cursors: Vec<CursorDto>,
     #[serde(default)]
     pub hydrate: Vec<RootRefDto>,
     #[serde(default)]
@@ -76,6 +79,21 @@ pub struct LocalBatchDto {
     pub child_heads: Vec<ChildHeadDto>,
     #[serde(default)]
     pub child_head_deletes: Vec<String>,
+}
+
+/// The rows `replica_get_rows` read, in the order of the keys, and the token of that moment.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct GetRowsResultDto {
+    pub rows: Vec<Option<LocalRowDto>>,
+    pub token: String,
+}
+
+/// Whether `replica_apply_batch_checked` wrote the batch (`false`: the token was stale).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ApplyCheckResultDto {
+    pub committed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]

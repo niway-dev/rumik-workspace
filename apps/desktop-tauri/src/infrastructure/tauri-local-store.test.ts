@@ -2,6 +2,7 @@ import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { MemoryLocalStore } from "@rumik/infra-sync";
 import { runLocalStoreContract } from "@rumik/infra-sync/testing";
 import type {
+  LocalBatch,
   LocalRow,
   OfflineDocDraft,
   OfflineNoteDraft,
@@ -95,6 +96,24 @@ const noteDraftToDto = (draft: OfflineNoteDraft): OfflineNoteDraftDto => ({
   updatedAt: draft.updatedAt,
 });
 
+const batchFromDto = (batch: LocalBatchDto): LocalBatch => ({
+  upserts: (batch.upserts ?? []).map(rowFromDto),
+  deletes: batch.deletes ?? [],
+  ...(batch.cursor
+    ? { cursor: { scopeKey: batch.cursor.scopeKey, seq: batch.cursor.seq as number } }
+    : {}),
+  cursors: (batch.cursors ?? []).map((c) => ({ scopeKey: c.scopeKey, seq: c.seq as number })),
+  hydrate: batch.hydrate ?? [],
+  hydrated: batch.hydrated ?? [],
+  childHeads: (batch.childHeads ?? []).map((h) => ({
+    rootId: h.rootId,
+    child: h.child as "body" | "comments",
+    headRev: h.headRev as number,
+    scopeKey: h.scopeKey,
+  })),
+  childHeadDeletes: batch.childHeadDeletes ?? [],
+});
+
 /**
  * A stand-in for the Rust replica at the IPC layer: it parses each command's DTOs the way
  * the Rust side does and applies them to a `MemoryLocalStore`. Going through Tauri's own
@@ -134,25 +153,17 @@ function installFakeReplica(): { calls: Call[]; open: Map<string, MemoryLocalSto
         const cursors = await store.getCursors();
         return Object.entries(cursors).map(([scopeKey, seq]) => ({ scopeKey, seq }));
       }
-      case "replica_apply_batch": {
-        const batch = args.batch as LocalBatchDto;
-        await store.applyBatch({
-          upserts: (batch.upserts ?? []).map(rowFromDto),
-          deletes: batch.deletes ?? [],
-          ...(batch.cursor
-            ? { cursor: { scopeKey: batch.cursor.scopeKey, seq: batch.cursor.seq as number } }
-            : {}),
-          hydrate: batch.hydrate ?? [],
-          hydrated: batch.hydrated ?? [],
-          childHeads: (batch.childHeads ?? []).map((h) => ({
-            rootId: h.rootId,
-            child: h.child as "body" | "comments",
-            headRev: h.headRev as number,
-            scopeKey: h.scopeKey,
-          })),
-          childHeadDeletes: batch.childHeadDeletes ?? [],
-        });
+      case "replica_apply_batch":
+        await store.applyBatch(batchFromDto(args.batch as LocalBatchDto));
         return null;
+      case "replica_apply_batch_checked":
+        return store.applyBatchChecked(
+          batchFromDto(args.batch as LocalBatchDto),
+          args.token as string,
+        );
+      case "replica_get_rows": {
+        const { rows, token } = await store.getRows(args.keys as { table: string; id: string }[]);
+        return { rows: rows.map((row) => (row === null ? null : rowToDto(row))), token };
       }
       case "replica_purge_scope":
         await store.purgeScope(args.scopeKey as string, args.rejectedAt as number);
@@ -269,12 +280,18 @@ const freshProfile = () => ({
   workspaceId: "ws-1",
 });
 
-afterEach(() => clearMocks());
+let contractFake: ReturnType<typeof installFakeReplica> | null = null;
+
+afterEach(() => {
+  clearMocks();
+  contractFake = null;
+});
 
 describe("TauriLocalStore", () => {
-  // Every `make()` installs a fresh fake over a new profile, so cases never share state.
+  // One fake per case, a new profile per `make()`: cases never share state, and a case that
+  // opens two stores (a token of one against the other) keeps both reachable.
   runLocalStoreContract(async () => {
-    installFakeReplica();
+    contractFake ??= installFakeReplica();
     return TauriLocalStore.open(freshProfile());
   });
 
@@ -423,6 +440,26 @@ describe("TauriLocalStore", () => {
       expect(seen).toEqual([["$access", "$cursors", "$outbox", "issues", "labels", "statuses"]]);
     });
 
+    it("reports a checked batch only when it committed, with the tables of cursors", async () => {
+      const { store, timer, seen } = await open();
+      const { token } = await store.getRows([]);
+      const batch = {
+        upserts: [row("issues", "i1")],
+        deletes: [],
+        cursors: [{ scopeKey: "team:A", seq: 2 }],
+      };
+      expect(await store.applyBatchChecked(batch, token)).toEqual({ committed: true });
+      timer.fire();
+      expect(seen).toEqual([["$cursors", "issues"]]);
+      seen.length = 0;
+
+      // The same token is stale now: nothing was written, so nothing is reported.
+      expect(await store.applyBatchChecked(batch, token)).toEqual({ committed: false });
+      timer.fire();
+      expect(seen).toEqual([]);
+      expect(timer.pending()).toBe(0);
+    });
+
     it("says nothing for a read, and nothing for a write that failed", async () => {
       const { store, timer, seen } = await open();
       await store.enqueue(queued("o1"));
@@ -433,6 +470,7 @@ describe("TauriLocalStore", () => {
       await store.listRows("issues");
       await store.countQueues();
       await store.listBodiesToPrefetch(20);
+      await store.getRows([{ table: "issues", id: "i1" }]);
       await expect(store.enqueue(queued("o1"))).rejects.toThrow();
       timer.fire();
       expect(seen).toEqual([]);

@@ -126,6 +126,19 @@ pub async fn replica_apply_batch(
 
 #[tauri::command]
 #[specta::specta]
+pub async fn replica_apply_batch_checked(
+    replicas: State<'_, Replicas>,
+    profile_key: String,
+    batch: LocalBatchDto,
+    token: String,
+) -> CommandResult<ApplyCheckResultDto> {
+    replicas
+        .with(&profile_key, |s| s.apply_batch_checked(&batch, &token))
+        .map_err(message)
+}
+
+#[tauri::command]
+#[specta::specta]
 pub async fn replica_purge_scope(
     replicas: State<'_, Replicas>,
     mirror: State<'_, MirrorStore>,
@@ -169,6 +182,18 @@ pub async fn replica_get_row(
 ) -> CommandResult<Option<LocalRowDto>> {
     replicas
         .with(&profile_key, |s| s.get_row(&table, &id))
+        .map_err(message)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn replica_get_rows(
+    replicas: State<'_, Replicas>,
+    profile_key: String,
+    keys: Vec<RowKeyDto>,
+) -> CommandResult<GetRowsResultDto> {
+    replicas
+        .with(&profile_key, |s| s.get_rows(&keys))
         .map_err(message)
 }
 

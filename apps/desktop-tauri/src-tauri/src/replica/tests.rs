@@ -288,6 +288,247 @@ fn apply_batch_rejects_a_cursor_that_is_not_a_whole_number() {
     assert!(store.get_row("issues", "i1").unwrap().is_none());
 }
 
+fn key(table: &str, id: &str) -> RowKeyDto {
+    RowKeyDto {
+        table: table.into(),
+        id: id.into(),
+    }
+}
+
+/// The token of the replica right now, read with no keys.
+fn token(store: &ReplicaStore) -> String {
+    store.get_rows(&[]).unwrap().token
+}
+
+fn is_stale(store: &mut ReplicaStore, token: &str) -> bool {
+    !store
+        .apply_batch_checked(&LocalBatchDto::default(), token)
+        .unwrap()
+        .committed
+}
+
+#[test]
+fn get_rows_answers_in_input_order_with_null_for_a_missing_key() {
+    let mut store = open();
+    store
+        .apply_batch(&upserts(vec![
+            issue("i1", "team:A", "One", 1.0),
+            doc_row("d1", "team:A", "Doc", 1.0),
+        ]))
+        .unwrap();
+    let result = store
+        .get_rows(&[
+            key("docs", "d1"),
+            key("issues", "missing"),
+            key("issues", "i1"),
+        ])
+        .unwrap();
+    let found: Vec<Option<String>> = result
+        .rows
+        .iter()
+        .map(|r| r.as_ref().map(|r| format!("{}:{}", r.table, r.id)))
+        .collect();
+    assert_eq!(
+        found,
+        vec![
+            Some("docs:d1".to_string()),
+            None,
+            Some("issues:i1".to_string())
+        ]
+    );
+    assert!(store.get_rows(&[]).unwrap().rows.is_empty());
+}
+
+#[test]
+fn a_write_that_changes_rows_moves_the_token_and_others_do_not() {
+    let mut store = open();
+    let moved = |store: &mut ReplicaStore, before: &str| is_stale(store, before);
+
+    let t = token(&store);
+    store
+        .apply_batch(&upserts(vec![issue("i1", "team:A", "One", 1.0)]))
+        .unwrap();
+    assert!(moved(&mut store, &t), "an upsert moves the token");
+
+    let t = token(&store);
+    store
+        .apply_batch(&LocalBatchDto {
+            deletes: vec![key("issues", "i1")],
+            ..Default::default()
+        })
+        .unwrap();
+    assert!(moved(&mut store, &t), "a delete moves the token");
+
+    let t = token(&store);
+    store
+        .enqueue(
+            &item("o1", "team:A", 1.0),
+            Some(&issue("i2", "team:A", "Two", 1.0)),
+        )
+        .unwrap();
+    assert!(
+        moved(&mut store, &t),
+        "an optimistic enqueue moves the token"
+    );
+
+    let t = token(&store);
+    store.purge_scope("team:A", 1).unwrap();
+    assert!(moved(&mut store, &t), "a purge moves the token");
+
+    let t = token(&store);
+    store.clear().unwrap();
+    assert!(moved(&mut store, &t), "clear moves the token");
+
+    // None of these changes a row.
+    let t = token(&store);
+    store
+        .apply_batch(&LocalBatchDto {
+            cursor: cursor("team:A", 1.0),
+            hydrate: vec![RootRefDto {
+                root_kind: "issue".into(),
+                root_id: "i7".into(),
+                scope_key: "team:A".into(),
+            }],
+            ..Default::default()
+        })
+        .unwrap();
+    store.enqueue(&item("o2", "team:A", 2.0), None).unwrap();
+    store.bump_attempts("o2").unwrap();
+    store.remove_outbox("o2").unwrap();
+    store
+        .set_access_state(&AccessStateDto {
+            access_version: 1.0,
+            scopes: vec!["team:A".into()],
+        })
+        .unwrap();
+    store.get_rows(&[key("issues", "i1")]).unwrap();
+    assert_eq!(token(&store), t);
+}
+
+#[test]
+fn apply_batch_checked_commits_only_while_the_token_is_current() {
+    let mut store = open();
+    let t = token(&store);
+    let batch = upserts(vec![issue("i1", "team:A", "One", 1.0)]);
+    assert!(store.apply_batch_checked(&batch, &t).unwrap().committed);
+    assert!(store.get_row("issues", "i1").unwrap().is_some());
+
+    // The commit changed a row, so the same token is stale now: nothing of this batch lands.
+    let stale = LocalBatchDto {
+        upserts: vec![issue("i2", "team:A", "Two", 1.0)],
+        cursor: cursor("team:A", 9.0),
+        hydrate: vec![RootRefDto {
+            root_kind: "issue".into(),
+            root_id: "x".into(),
+            scope_key: "team:A".into(),
+        }],
+        ..Default::default()
+    };
+    assert!(!store.apply_batch_checked(&stale, &t).unwrap().committed);
+    assert!(store.get_row("issues", "i2").unwrap().is_none());
+    assert!(store.get_cursors().unwrap().is_empty());
+    assert!(store.list_pending_hydration().unwrap().is_empty());
+}
+
+#[test]
+fn an_empty_checked_batch_commits_without_moving_the_token() {
+    let mut store = open();
+    let t = token(&store);
+    assert!(
+        store
+            .apply_batch_checked(&LocalBatchDto::default(), &t)
+            .unwrap()
+            .committed
+    );
+    assert_eq!(token(&store), t);
+}
+
+#[test]
+fn cursors_commit_every_scope_with_the_rows_or_none() {
+    let mut store = open();
+    let t = token(&store);
+    let batch = LocalBatchDto {
+        upserts: vec![issue("i1", "team:A", "One", 1.0)],
+        cursor: cursor("team:C", 7.0),
+        cursors: vec![
+            CursorDto {
+                scope_key: "team:A".into(),
+                seq: 3.0,
+            },
+            CursorDto {
+                scope_key: "team:B".into(),
+                seq: 5.0,
+            },
+        ],
+        ..Default::default()
+    };
+    assert!(store.apply_batch_checked(&batch, &t).unwrap().committed);
+    let stored: Vec<(String, f64)> = store
+        .get_cursors()
+        .unwrap()
+        .into_iter()
+        .map(|c| (c.scope_key, c.seq))
+        .collect();
+    assert_eq!(
+        stored,
+        vec![
+            ("team:A".to_string(), 3.0),
+            ("team:B".to_string(), 5.0),
+            ("team:C".to_string(), 7.0)
+        ]
+    );
+
+    // A bad seq in any scope refuses the whole batch and keeps the token.
+    let t = token(&store);
+    let bad = LocalBatchDto {
+        upserts: vec![issue("i2", "team:A", "Two", 1.0)],
+        cursors: vec![
+            CursorDto {
+                scope_key: "team:A".into(),
+                seq: 4.0,
+            },
+            CursorDto {
+                scope_key: "team:B".into(),
+                seq: f64::NAN,
+            },
+        ],
+        ..Default::default()
+    };
+    assert!(store.apply_batch_checked(&bad, &t).is_err());
+    assert!(store.get_row("issues", "i2").unwrap().is_none());
+    assert_eq!(store.get_cursors().unwrap()[0].seq, 3.0);
+    assert_eq!(token(&store), t);
+}
+
+#[test]
+fn a_failed_batch_does_not_move_the_token() {
+    let mut store = open();
+    let t = token(&store);
+    let result = store.apply_batch(&LocalBatchDto {
+        upserts: vec![
+            issue("i1", "team:A", "Valid", 1.0),
+            LocalRowDto {
+                data_json: "{".into(),
+                ..issue("i2", "team:A", "Broken", 1.0)
+            },
+        ],
+        ..Default::default()
+    });
+    assert!(result.is_err());
+    assert_eq!(token(&store), t);
+}
+
+#[test]
+fn a_reopened_store_rejects_the_token_of_the_earlier_one() {
+    let dir = temp_dir().join("t.db");
+    let first = ReplicaStore::open(&dir).unwrap();
+    let t = token(&first);
+    drop(first);
+    let mut second = ReplicaStore::open(&dir).unwrap();
+    assert_ne!(token(&second), t);
+    assert!(is_stale(&mut second, &t));
+}
+
 #[test]
 fn search_quotes_user_text() {
     let mut store = open();
