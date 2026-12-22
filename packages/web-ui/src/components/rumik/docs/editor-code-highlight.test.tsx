@@ -265,6 +265,34 @@ describe("Tab and Shift+Tab in a code block", () => {
     expect(editor.state.doc.textContent).toBe("  one\nnoindent");
   });
 
+  it("lets Tab leave the block from the end of its last line", () => {
+    const { editor } = make(codeDoc("ts", "const a = 1;\nlet b = 2;"));
+    const codeEnd = 1 + editor.state.doc.firstChild!.content.size;
+    selectCode(editor, codeEnd);
+    expect(press(editor, "Tab")).toBe(false);
+    expect(editor.state.doc.textContent).toBe("const a = 1;\nlet b = 2;");
+
+    selectCode(editor, codeEnd - 1);
+    expect(press(editor, "Tab")).toBe(true);
+    expect(editor.state.doc.textContent).toBe("const a = 1;\n  let b = 2;");
+  });
+
+  it("keeps a backward selection backward after indent and outdent", () => {
+    const { editor } = make(codeDoc("ts", "a\nb"));
+    const { tr } = editor.state;
+    tr.setSelection(TextSelection.create(tr.doc, 4, 1));
+    editor.view.dispatch(tr);
+    expect(editor.state.selection.anchor).toBeGreaterThan(editor.state.selection.head);
+
+    expect(press(editor, "Tab")).toBe(true);
+    expect(editor.state.doc.textContent).toBe("  a\n  b");
+    expect(editor.state.selection.anchor).toBeGreaterThan(editor.state.selection.head);
+
+    expect(press(editor, "Tab", { shift: true })).toBe(true);
+    expect(editor.state.doc.textContent).toBe("a\nb");
+    expect(editor.state.selection.anchor).toBeGreaterThan(editor.state.selection.head);
+  });
+
   it("does not take Tab outside a code block", () => {
     const { editor } = make({
       type: "doc",

@@ -218,23 +218,33 @@ function codeBlockRange(state: EditorState): CodeBlockRange | null {
   return { start: $from.start(), end: $from.end() };
 }
 
-function applySelection(tr: Transaction, from: number, to: number): void {
-  tr.setSelection(TextSelection.create(tr.doc, tr.mapping.map(from, 1), tr.mapping.map(to, 1)));
+function applySelection(tr: Transaction, anchor: number, head: number): void {
+  tr.setSelection(TextSelection.create(tr.doc, tr.mapping.map(anchor, 1), tr.mapping.map(head, 1)));
 }
 
 function indentCodeBlock(state: EditorState, dispatch: (tr: Transaction) => void): boolean {
   const range = codeBlockRange(state);
   if (range === null) return false;
-  const { from, to } = state.selection;
+  const { from, to, empty, anchor, head } = state.selection;
   const text = state.doc.textBetween(range.start, range.end, "\n", "\n");
   const lines = linesOf(text);
   const { first, last } = selectedLineRange(lines, from - range.start, to - range.start);
+  const lastLine = lines[last];
+  // Tab leaves the block from the end of its last line, so keyboard focus is never trapped inside.
+  if (
+    empty &&
+    last === lines.length - 1 &&
+    lastLine !== undefined &&
+    to - range.start === lastLine.end
+  ) {
+    return false;
+  }
   const tr = state.tr;
   for (let index = last; index >= first; index -= 1) {
     const pos = range.start + (lines[index]?.start ?? 0);
     tr.insertText(INDENT, pos, pos);
   }
-  applySelection(tr, from, to);
+  applySelection(tr, anchor, head);
   dispatch(tr);
   return true;
 }
@@ -242,7 +252,7 @@ function indentCodeBlock(state: EditorState, dispatch: (tr: Transaction) => void
 function outdentCodeBlock(state: EditorState, dispatch: (tr: Transaction) => void): boolean {
   const range = codeBlockRange(state);
   if (range === null) return false;
-  const { from, to } = state.selection;
+  const { from, to, anchor, head } = state.selection;
   const text = state.doc.textBetween(range.start, range.end, "\n", "\n");
   const lines = linesOf(text);
   const { first, last } = selectedLineRange(lines, from - range.start, to - range.start);
@@ -257,7 +267,7 @@ function outdentCodeBlock(state: EditorState, dispatch: (tr: Transaction) => voi
     tr.delete(pos, pos + match[0].length);
   }
   if (!tr.docChanged) return true;
-  applySelection(tr, from, to);
+  applySelection(tr, anchor, head);
   dispatch(tr);
   return true;
 }
