@@ -37,9 +37,12 @@ const styles = stylex.create({
 export function DictationNoteStatus({
   noteId,
   onOpenNote,
+  cardShown = false,
 }: {
   noteId: string;
   onOpenNote(noteId: string): void;
+  /** The note shows the live recording card, which says itself that it listens. */
+  cardShown?: boolean;
 }) {
   const t = useTranslations("notes");
   const { snapshot } = useDictation();
@@ -49,9 +52,11 @@ export function DictationNoteStatus({
   const previous = snapshot.links.find((link) => link.to === noteId)?.from ?? null;
   const status =
     snapshot.phase === "listening"
-      ? meeting
-        ? t("meetingListening")
-        : t("dictationListening")
+      ? cardShown
+        ? null
+        : meeting
+          ? t("meetingListening")
+          : t("dictationListening")
       : snapshot.phase === "starting"
         ? meeting
           ? t("meetingStarting")

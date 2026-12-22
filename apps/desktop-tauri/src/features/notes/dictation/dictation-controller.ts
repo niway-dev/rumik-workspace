@@ -5,6 +5,9 @@ import type {
   SessionMode,
   SttTranscriptSegment,
 } from "@/bindings";
+import { newLogicalId } from "@rumik/domain/scope";
+import type { RecordingKind, RecordingLine } from "@rumik/markdown";
+import type { RecordingSessionTarget } from "@rumik/web-ui";
 import {
   continuationTitle,
   continuedFromParagraph,
@@ -29,6 +32,20 @@ export type DictationSink = {
   appendParagraph(text: string): boolean;
   /** The JSON body size of the note as the editor holds it now. */
   bodyBytes(): number;
+  // A sink with these takes a session as a recording block; without them it gets paragraphs.
+  // Each answers false when the editor cannot take the change right now.
+  openRecording?(session: RecordingSessionTarget): boolean;
+  appendRecordingLine?(line: RecordingLine, session: RecordingSessionTarget): boolean;
+  updateRecording?(recordingId: string, patch: { durationMs: number }): boolean;
+};
+
+/** Which recording a new session writes into; all of it is optional. */
+export type RecordingStart = {
+  /** Continue this recording. Left out, the session makes a new one. */
+  recordingId?: string;
+  title?: string;
+  /** What the recording already holds, so new lines are timed after it. */
+  baseMs?: number;
 };
 
 /** The generated commands and events, as the controller uses them. */
@@ -89,9 +106,44 @@ export type DictationSnapshot = {
   targetNoteId: string | null;
   /** Each rollover so far: `from` is the full note, `to` the note the text continued in. */
   links: ReadonlyArray<{ from: string; to: string }>;
+  /** The recording the running session writes into; `null` without a session started here. */
+  recordingId: string | null;
+  recordingTitle: string | null;
+  /** Epoch ms the running session started. */
+  startedAt: number | null;
+  /** What the recording held before the running session. */
+  baseMs: number;
 };
 
+/** No recording: the part of the snapshot that describes one, at rest. */
+export const NO_RECORDING = {
+  recordingId: null,
+  recordingTitle: null,
+  startedAt: null,
+  baseMs: 0,
+} satisfies Partial<DictationSnapshot>;
+
 type Continuation = { noteId: string; title: string };
+
+/** One thing waiting for its note: the block of a session, a spoken phrase or a plain line. */
+type Pending =
+  | { kind: "open"; session: RecordingSessionTarget }
+  | {
+      kind: "phrase";
+      /** The paragraph written where a recording block cannot be. */
+      text: string;
+      recording?: { line: RecordingLine; session: RecordingSessionTarget };
+    };
+
+/** The session this controller started, until the Rust core is idle again. */
+type Capture = {
+  session: RecordingSessionTarget;
+  baseMs: number;
+  /** The Rust core reported the session, so a later `idle` is its end. */
+  seen: boolean;
+  /** It reached `listening`: it has a block and a duration. */
+  listened: boolean;
+};
 
 const defaultTimers: DictationTimers = {
   setTimeout: (callback, ms) => setTimeout(callback, ms),
@@ -100,6 +152,9 @@ const defaultTimers: DictationTimers = {
 
 const messageOf = (error: unknown): string =>
   error instanceof Error && error.message !== "" ? error.message : String(error);
+
+/** A block waiting to be opened is not worth opening its note for; spoken text is. */
+const hasText = (queue: readonly Pending[]) => queue.some((item) => item.kind === "phrase");
 
 /**
  * Carries dictated text from the Rust core to the notes. It holds no React: a screen registers a
@@ -120,11 +175,15 @@ export class DictationController {
     notices: [],
     targetNoteId: null,
     links: [],
+    ...NO_RECORDING,
   };
   private readonly listeners = new Set<() => void>();
   private readonly sinks = new Map<string, DictationSink>();
-  /** Text per note that no sink has taken yet, in arrival order. */
-  private readonly buffers = new Map<string, string[]>();
+  /** What no sink has taken yet, per note, in arrival order. */
+  private readonly buffers = new Map<string, Pending[]>();
+  /** Recording durations a closed note could not take yet. */
+  private readonly pendingDurations = new Map<string, Map<string, number>>();
+  private capture: Capture | null = null;
   /** A `Continued in:` line a closed note could not take yet. */
   private readonly pendingLinks = new Map<string, string>();
   /** A continuation note created whose retarget failed: reused, never created twice. */
@@ -192,7 +251,7 @@ export class DictationController {
 
   /** The notes that still hold dictated text no screen has taken. */
   bufferedNoteIds(): string[] {
-    return [...this.buffers].filter(([, queue]) => queue.length > 0).map(([noteId]) => noteId);
+    return [...this.buffers].filter(([, queue]) => hasText(queue)).map(([noteId]) => noteId);
   }
 
   private addNotice(kind: string, message: string): void {
@@ -215,13 +274,36 @@ export class DictationController {
     }
   }
 
-  async start(noteId: string, mode: SessionMode = "dictation"): Promise<void> {
+  async start(
+    noteId: string,
+    mode: SessionMode = "dictation",
+    recording: RecordingStart = {},
+  ): Promise<void> {
     if (this.disposed || !this.isStartable()) return;
     this.target = noteId;
     // The next state event names the new session; until then no old id may reject its segments.
     this.session = null;
-    this.sessionStartedAt = this.now();
-    this.update({ error: null, noteId, targetNoteId: noteId, mode });
+    const startedAt = this.now();
+    this.sessionStartedAt = startedAt;
+    const kind: RecordingKind = mode === "meeting" ? "meeting" : "voice";
+    const session: RecordingSessionTarget = {
+      recordingId: recording.recordingId ?? newLogicalId(),
+      kind,
+      title: recording.title ?? "",
+      startedAt,
+    };
+    const baseMs = recording.baseMs ?? 0;
+    this.capture = { session, baseMs, seen: false, listened: false };
+    this.update({
+      error: null,
+      noteId,
+      targetNoteId: noteId,
+      mode,
+      recordingId: session.recordingId,
+      recordingTitle: session.title,
+      startedAt,
+      baseMs,
+    });
     try {
       const profileKey = this.ports.profileKey();
       await (mode === "meeting"
@@ -229,7 +311,14 @@ export class DictationController {
         : this.ports.api.start(noteId, profileKey));
     } catch (error) {
       this.sessionStartedAt = null;
-      this.update({ error: messageOf(error), phase: "idle", noteId: null, mode: "dictation" });
+      this.capture = null;
+      this.update({
+        error: messageOf(error),
+        phase: "idle",
+        noteId: null,
+        mode: "dictation",
+        ...NO_RECORDING,
+      });
     }
   }
 
@@ -275,6 +364,7 @@ export class DictationController {
 
   registerSink(noteId: string, sink: DictationSink): () => void {
     this.sinks.set(noteId, sink);
+    this.retries.delete(noteId);
     const link = this.pendingLinks.get(noteId);
     if (link !== undefined && sink.appendParagraph(link)) this.pendingLinks.delete(noteId);
     this.schedule(noteId);
@@ -299,10 +389,45 @@ export class DictationController {
       error: state.error ?? (state.phase === "starting" ? null : this.snapshot.error),
       targetNoteId: this.target,
     });
-    if (state.phase === "idle" || state.phase === "error") {
+    const ended = state.phase === "idle" || state.phase === "error";
+    this.followCapture(state.phase, ended);
+    if (ended) {
       for (const wake of this.idleWaiters) wake();
       this.armGrace();
     }
+  }
+
+  /** Opens the block once the session listens, and records its length once it ends. */
+  private followCapture(phase: DictationPhase, ended: boolean): void {
+    const capture = this.capture;
+    if (capture === null) return;
+    const noteId = this.target;
+    if (!ended) {
+      capture.seen = true;
+      if (phase !== "listening" || capture.listened || noteId === null) return;
+      capture.listened = true;
+      this.enqueue(noteId, [{ kind: "open", session: capture.session }]);
+      return;
+    }
+    // An `idle` told before the session was ever reported is the previous state, not its end.
+    if (!capture.seen && phase !== "error") return;
+    this.capture = null;
+    this.update(NO_RECORDING);
+    if (!capture.listened || noteId === null) return;
+    const durations = this.pendingDurations.get(noteId) ?? new Map<string, number>();
+    durations.set(
+      capture.session.recordingId,
+      capture.baseMs + Math.max(0, this.now() - capture.session.startedAt),
+    );
+    this.pendingDurations.set(noteId, durations);
+    this.schedule(noteId);
+  }
+
+  private enqueue(noteId: string, items: Pending[]): void {
+    const queue = this.buffers.get(noteId) ?? [];
+    queue.push(...items);
+    this.buffers.set(noteId, queue);
+    this.schedule(noteId);
   }
 
   private onNotice(notice: DictationNotice): void {
@@ -317,12 +442,18 @@ export class DictationController {
     this.target = noteId;
     const elapsedMs =
       this.sessionStartedAt === null ? 0 : Math.max(0, this.now() - this.sessionStartedAt);
-    const pieces = splitDictationText(meetingPhrase(segment.text, segment.speaker, elapsedMs));
-    if (pieces.length === 0) return;
-    const queue = this.buffers.get(noteId) ?? [];
-    queue.push(...pieces);
-    this.buffers.set(noteId, queue);
-    this.schedule(noteId);
+    const capture = this.capture;
+    const items = splitDictationText(segment.text).map((piece, index): Pending => {
+      const text = index === 0 ? meetingPhrase(piece, segment.speaker, elapsedMs) : piece;
+      if (capture === null) return { kind: "phrase", text };
+      const line: RecordingLine = {
+        speaker: segment.speaker ?? "me",
+        text: piece,
+        offsetMs: Math.floor((capture.baseMs + elapsedMs) / 1000) * 1000,
+      };
+      return { kind: "phrase", text, recording: { line, session: capture.session } };
+    });
+    if (items.length > 0) this.enqueue(noteId, items);
   }
 
   /** A session id that is not the current one belongs to a session that was replaced. */
@@ -348,53 +479,84 @@ export class DictationController {
       });
   }
 
-  /** Delivers the buffered text of `noteId` in order, rolling over to a continuation when it fills. */
+  /** Delivers what waits for `noteId` in order, rolling over to a continuation when it fills. */
   private async pump(start: string): Promise<void> {
     let noteId = start;
     let rolledOver = false;
     for (;;) {
       const queue = this.buffers.get(noteId);
       const sink = this.sinks.get(noteId);
-      if (this.disposed || queue === undefined || queue.length === 0 || sink === undefined) return;
-      const text = queue[0]!;
-      const plan = planDictationAppend({ bodyBytes: sink.bodyBytes(), text });
-      if (plan.warn && !this.warned.has(noteId)) {
-        this.warned.add(noteId);
-        this.addNotice(
-          "nearLimit",
-          "This note is nearly full; dictation will continue in a new note.",
-        );
+      if (this.disposed || sink === undefined) return;
+      if (queue === undefined || queue.length === 0) {
+        this.deliverDurations(noteId, sink);
+        return;
       }
-      let append = plan.action === "append";
-      if (!append) {
-        if (rolledOver) {
-          this.addNotice(
-            "rollover",
-            "The continuation note is already full; the text stays queued.",
-          );
+      const item = queue[0]!;
+      if (item.kind === "open") {
+        if (sink.openRecording !== undefined && !sink.openRecording(item.session)) {
+          this.retryLater(noteId);
           return;
         }
-        const next = await this.rollover(noteId, sink);
-        if (next !== null) {
-          noteId = next;
-          rolledOver = true;
-          continue;
+      } else {
+        const { text, recording } = item;
+        const plan = planDictationAppend({ bodyBytes: sink.bodyBytes(), text });
+        if (plan.warn && !this.warned.has(noteId)) {
+          this.warned.add(noteId);
+          this.addNotice(
+            "nearLimit",
+            "This note is nearly full; dictation will continue in a new note.",
+          );
         }
-        // The switch failed: the old note takes the text while it still fits under the hard cap.
-        append = fitsHardLimit(sink.bodyBytes(), text);
-      }
-      if (!append) return;
-      if (!sink.appendParagraph(text)) {
-        // The editor is not ready yet (a note opened with buffered text): try again shortly,
-        // so the text shows without waiting for the next phrase.
-        this.retryLater(noteId);
-        return;
+        let append = plan.action === "append";
+        if (!append) {
+          if (rolledOver) {
+            this.addNotice(
+              "rollover",
+              "The continuation note is already full; the text stays queued.",
+            );
+            return;
+          }
+          const next = await this.rollover(noteId, sink);
+          if (next !== null) {
+            noteId = next;
+            rolledOver = true;
+            continue;
+          }
+          // The switch failed: the old note takes the text while it still fits under the hard cap.
+          append = fitsHardLimit(sink.bodyBytes(), text);
+        }
+        if (!append) return;
+        const taken =
+          recording !== undefined && sink.appendRecordingLine !== undefined
+            ? sink.appendRecordingLine(recording.line, recording.session)
+            : sink.appendParagraph(text);
+        if (!taken) {
+          // The editor is not ready yet (a note opened with buffered text): try again shortly,
+          // so the text shows without waiting for the next phrase.
+          this.retryLater(noteId);
+          return;
+        }
       }
       this.retries.delete(noteId);
       rolledOver = false;
       queue.shift();
       if (queue.length === 0) this.buffers.delete(noteId);
     }
+  }
+
+  private deliverDurations(noteId: string, sink: DictationSink): void {
+    const durations = this.pendingDurations.get(noteId);
+    if (durations === undefined) return;
+    if (sink.updateRecording !== undefined) {
+      for (const [recordingId, durationMs] of durations) {
+        if (!sink.updateRecording(recordingId, { durationMs })) {
+          this.retryLater(noteId);
+          return;
+        }
+        durations.delete(recordingId);
+      }
+    }
+    this.pendingDurations.delete(noteId);
   }
 
   private retryLater(noteId: string): void {
@@ -456,12 +618,12 @@ export class DictationController {
   // --- grace: text that no screen took ---
 
   private armGrace(): void {
-    if (this.graceTimer !== null || ![...this.buffers.values()].some((q) => q.length > 0)) return;
+    if (this.graceTimer !== null || ![...this.buffers.values()].some(hasText)) return;
     this.graceTimer = this.timers.setTimeout(() => {
       this.graceTimer = null;
       if (this.disposed) return;
       for (const [noteId, queue] of this.buffers) {
-        if (queue.length === 0) continue;
+        if (!hasText(queue)) continue;
         if (this.sinks.has(noteId)) this.schedule(noteId);
         else this.ports.openNote(noteId);
       }

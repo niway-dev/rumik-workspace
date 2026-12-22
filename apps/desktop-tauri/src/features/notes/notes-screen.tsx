@@ -29,23 +29,30 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
+  assignAudioParts,
+  EmptyNoteStart,
   Keys,
+  NoteToolbar,
   OfflineConflictView,
   OrphanedDraftsNotice,
   Skeleton,
   shortcutKeys,
   useCommandHandler,
   type DescriptionEditorHandle,
+  type NoteContentSummary,
+  type RecordingBlockHost,
 } from "@rumik/web-ui";
-import { mergeReviewCopy } from "@rumik/sync-react";
+import { createNoteBlockMovePlanner, mergeReviewCopy } from "@rumik/sync-react";
 import { useConvexClient, useReplicaKey } from "@/features/sync/desktop-sync-provider";
 import { useTabDirtyRegistry } from "@/features/tabs/desktop-tabs-provider";
 import { isMac } from "@/features/tabs/native-window";
 import { PanelPortal, type PanelHost } from "@/features/nav/panel-portal";
 import { formatNoteDate } from "./note-format";
 import { DictationNoteStatus } from "./dictation/dictation-note-status";
-import { MeetingControls } from "./dictation/meeting-controls";
-import { NoteAudio } from "./note-audio";
+import { useActiveRecording } from "./dictation/use-active-recording";
+import { NoteAudioParts, useNoteAudio } from "./note-audio";
+import { recordingAudioOf, recordingLabels } from "./note-recording";
+import { useNoteRecording } from "./use-note-recording";
 import { NoteAiPanel, type NoteAiTeam } from "./ai/note-ai-panel";
 import { createDocFromNote } from "./ai/spawn-doc";
 import { createNoteAndDictate } from "./dictation/create-and-dictate";
@@ -217,7 +224,16 @@ const styles = stylex.create({
   skeletonShort: { height: "120px" },
   skeletonBody: { height: "160px" },
   spacer: { flex: "1 1 auto" },
-  menuButton: { fontSize: "16px", lineHeight: 1 },
+  toolbar: { margin: "0 0 12px" },
+  refusal: { alignItems: "center", display: "flex", flexWrap: "wrap", gap: "8px" },
+  rowRecording: {
+    alignItems: "center",
+    color: v5.danger,
+    display: "flex",
+    fontSize: "12px",
+    gap: "6px",
+  },
+  dot: { backgroundColor: v5.danger, borderRadius: "999px", height: "7px", width: "7px" },
 });
 
 type Props = {
@@ -228,6 +244,8 @@ type Props = {
   teams: readonly NoteAiTeam[];
   /** Opens a team's issues, where a proposed ticket waits in the New issue dialog. */
   onOpenTeam(teamId: string): void;
+  /** Where the member turns dictation or meeting mode on. */
+  onOpenSettings?(): void;
   /** The shared panel's slot: the notes list is drawn there, not beside the note. */
   panelHost?: PanelHost;
 };
@@ -248,6 +266,7 @@ export function DesktopNotesScreen({
   onNavigate,
   teams,
   onOpenTeam,
+  onOpenSettings,
   panelHost,
 }: Props) {
   const t = useTranslations("notes");
@@ -262,6 +281,7 @@ export function DesktopNotesScreen({
   const creating = useRef(false);
   const dictation = useDictation();
   const toggleInNote = dictation.toggleInNote;
+  const recording = useActiveRecording();
 
   const create = useCallback(
     async (record = false) => {
@@ -360,7 +380,14 @@ export function DesktopNotesScreen({
                   <span {...stylex.props(styles.rowTitle)}>{titleOf(note, fallback)}</span>
                   <span {...stylex.props(styles.pill)}>{t(`modes.${note.mode}`)}</span>
                 </span>
-                <span {...stylex.props(styles.excerpt)}>{note.excerpt ?? t("emptyExcerpt")}</span>
+                {recording?.noteId === note.id ? (
+                  <span {...stylex.props(styles.rowRecording)}>
+                    <span aria-hidden="true" {...stylex.props(styles.dot)} />
+                    {t("recordingRow", { time: recording.clock })}
+                  </span>
+                ) : (
+                  <span {...stylex.props(styles.excerpt)}>{note.excerpt ?? t("emptyExcerpt")}</span>
+                )}
               </button>
             </li>
           ))}
@@ -406,6 +433,7 @@ export function DesktopNotesScreen({
               onOpenNote={onNavigate}
               teams={teams}
               onOpenTeam={onOpenTeam}
+              {...(onOpenSettings === undefined ? {} : { onOpenSettings })}
             />
           )}
         </div>
@@ -458,6 +486,7 @@ function NoteView({
   onOpenNote,
   teams,
   onOpenTeam,
+  onOpenSettings,
 }: {
   workspaceId: string;
   noteId: string;
@@ -467,6 +496,7 @@ function NoteView({
   onOpenNote(noteId: string): void;
   teams: readonly NoteAiTeam[];
   onOpenTeam(teamId: string): void;
+  onOpenSettings?(): void;
 }) {
   const t = useTranslations("notes");
   const client = useConvexClient();
@@ -515,6 +545,15 @@ function NoteView({
       ),
     [registerSink, noteId],
   );
+
+  // What the editor holds; `null` until the body is in it.
+  const [content, setContent] = useState<NoteContentSummary | null>(null);
+  const audio = useNoteAudio(noteId, replicaKey);
+  const { record, refusal, dismissRefusal } = useNoteRecording(noteId, handle);
+  const [aiOpen, setAiOpen] = useState(false);
+  const [summaryRequest, setSummaryRequest] = useState<{ recordingId: string; nonce: number }>();
+  const mergePendingRef = useRef(false);
+  const planner = useMemo(() => createNoteBlockMovePlanner(() => mergePendingRef.current), []);
 
   const registry = useTabDirtyRegistry();
   useEffect(
@@ -587,6 +626,41 @@ function NoteView({
 
   const size: NoteBodySize | null = typed ?? (body.status === "ready" ? body : null);
   const mergePending = merge.hasDraft && online;
+  mergePendingRef.current = mergePending;
+  const { snapshot } = dictation;
+  const active =
+    snapshot.targetNoteId === noteId &&
+    snapshot.recordingId !== null &&
+    snapshot.startedAt !== null &&
+    (snapshot.phase === "starting" ||
+      snapshot.phase === "listening" ||
+      snapshot.phase === "draining")
+      ? {
+          recordingId: snapshot.recordingId,
+          phase: snapshot.phase,
+          kind: snapshot.mode === "meeting" ? ("meeting" as const) : ("voice" as const),
+          startedAt: snapshot.startedAt,
+          baseMs: snapshot.baseMs,
+        }
+      : null;
+  const recordingBlock: RecordingBlockHost = {
+    active,
+    onRecord: (kind, recordingId) => void record(kind, recordingId),
+    onStop: () => void dictation.stop(),
+    onSummarize: (recordingId) => {
+      setAiOpen(true);
+      setSummaryRequest((last) => ({ recordingId, nonce: (last?.nonce ?? 0) + 1 }));
+    },
+    audio: recordingAudioOf(audio),
+    labels: recordingLabels(t),
+  };
+  const capture = {
+    onVoice: () => void record("voice"),
+    onMeeting: () => void record("meeting"),
+  };
+  const recordings = content?.recordings.length ?? 0;
+  // The blocks play their own part of the audio; what no block claims keeps the note's player.
+  const claimed = new Set(assignAudioParts(content?.recordings ?? [], audio.parts).keys());
 
   if (conflictsOpen && merge.reviewing) {
     return (
@@ -627,12 +701,19 @@ function NoteView({
         {...stylex.props(styles.title)}
       />
       <div {...stylex.props(styles.meta)}>
-        <span {...stylex.props(styles.pill)}>{t(`modes.${note.mode}`)}</span>
+        <span {...stylex.props(styles.pill)}>
+          {recordings > 1
+            ? t("recordingCount", { count: recordings })
+            : t(`modes.${content?.kind === "meeting" ? "meeting" : note.mode}`)}
+        </span>
         <span {...stylex.props(styles.badge)}>{t("private")}</span>
         <span {...stylex.props(styles.spacer)} />
         <DropdownMenu>
-          <DropdownMenuTrigger aria-label={t("moreActions")} {...stylex.props(styles.menuButton)}>
-            …
+          <DropdownMenuTrigger
+            aria-label={t("moreActions")}
+            render={<Button type="button" variant="ghost" size="icon-xs" />}
+          >
+            <span aria-hidden="true">⋯</span>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             <DropdownMenuItem
@@ -647,6 +728,50 @@ function NoteView({
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
+      <div {...stylex.props(styles.toolbar)}>
+        <NoteToolbar
+          capture={capture}
+          onCommand={(command, options) => void handle.current?.runCommand(command, options)}
+          formalize={{
+            onClick: () => setAiOpen((open) => !open),
+            disabled: !aiOpen && content?.hasText !== true,
+            active: aiOpen,
+          }}
+          disabled={content === null || mergePending}
+          labels={{
+            toolbar: t("toolbar.toolbar"),
+            voice: t("toolbar.voice"),
+            meeting: t("toolbar.meeting"),
+            block: t("toolbar.block"),
+            capture: t("toolbar.capture"),
+            write: t("toolbar.write"),
+            voiceRecording: t("toolbar.voiceRecording"),
+            meetingRecording: t("toolbar.meetingRecording"),
+            text: t("toolbar.text"),
+            heading: t("toolbar.heading"),
+            todo: t("toolbar.todo"),
+            list: t("toolbar.list"),
+            quote: t("toolbar.quote"),
+            code: t("toolbar.code"),
+            justType: t("toolbar.justType"),
+            hint: t("toolbar.hint"),
+            formalize: t("toolbar.formalize"),
+          }}
+        />
+      </div>
+      {refusal === null ? null : (
+        <div role="status" {...stylex.props(styles.warning, styles.refusal)}>
+          <span>{refusal.message}</span>
+          {refusal.settings && onOpenSettings !== undefined ? (
+            <Button type="button" size="xs" variant="outline" onClick={onOpenSettings}>
+              {t("openSettings")}
+            </Button>
+          ) : null}
+          <Button type="button" size="xs" variant="ghost" onClick={dismissRefusal}>
+            {t("dismiss")}
+          </Button>
+        </div>
+      )}
       {size?.overLimit === true ? (
         <p role="alert" {...stylex.props(styles.error)}>
           {t("overLimit")}
@@ -659,9 +784,14 @@ function NoteView({
           })}
         </p>
       ) : null}
-      <DictationNoteStatus noteId={noteId} onOpenNote={onOpenNote} />
-      <MeetingControls noteId={noteId} />
-      <NoteAudio noteId={noteId} profileKey={replicaKey} />
+      <DictationNoteStatus
+        noteId={noteId}
+        onOpenNote={onOpenNote}
+        cardShown={
+          content?.recordings.some((entry) => entry.recordingId === active?.recordingId) ?? false
+        }
+      />
+      {content === null ? null : <NoteAudioParts audio={audio} exclude={claimed} />}
       <NoteAiPanel
         noteId={noteId}
         profileKey={replicaKey}
@@ -671,6 +801,9 @@ function NoteView({
         getEditor={() => handle.current}
         createDoc={(input) => createDocFromNote(client, { workspaceId, ...input })}
         onOpenTeam={onOpenTeam}
+        open={aiOpen}
+        onOpenChange={setAiOpen}
+        request={summaryRequest}
       />
       {online ? null : <p {...stylex.props(styles.note)}>{t("offlineNotice")}</p>}
       {online && review !== null ? (
@@ -712,6 +845,23 @@ function NoteView({
           body={{ rev: body.baseRev, content: body.content }}
           readOnly={online && mergePending}
           onDirtyChange={() => registry?.notify()}
+          blockMovePlanner={planner}
+          recordingBlock={recordingBlock}
+          onContentSummaryChange={setContent}
+          emptyState={
+            <EmptyNoteStart
+              capture={capture}
+              onWrite={() => void handle.current?.focus()}
+              labels={{
+                voiceTitle: t("emptyStart.voiceTitle"),
+                voiceBody: t("emptyStart.voiceBody"),
+                meetingTitle: t("emptyStart.meetingTitle"),
+                meetingBody: t("emptyStart.meetingBody"),
+                write: t("emptyStart.write"),
+                writeHint: t("emptyStart.writeHint"),
+              }}
+            />
+          }
           onNotify={(text) => setMessage(text)}
           onSave={async ({ content, baseRev }) => {
             setTyped(noteBodySize(content));

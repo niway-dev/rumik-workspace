@@ -12,9 +12,11 @@ import {
 import type { DictationHostApi } from "./dictation-api";
 import {
   DictationController,
+  NO_RECORDING,
   type DictationSink,
   type DictationSnapshot,
   type DictationTimers,
+  type RecordingStart,
 } from "./dictation-controller";
 
 /** How long a sign-out or a server switch waits for the last phrases before it cancels. */
@@ -29,6 +31,7 @@ const IDLE: DictationSnapshot = {
   notices: [],
   targetNoteId: null,
   links: [],
+  ...NO_RECORDING,
 };
 
 export type Dictation = {
@@ -37,6 +40,15 @@ export type Dictation = {
   toggleInNote(noteId: string): Promise<void>;
   /** Starts a meeting (microphone as `Me`, system audio as `Them`) into the note. */
   startMeetingInNote(noteId: string): Promise<void>;
+  /**
+   * Starts a voice or meeting recording into a block of the note. The Rust core still refuses one
+   * the member did not turn on.
+   */
+  recordInNote(
+    noteId: string,
+    kind: "voice" | "meeting",
+    recording?: RecordingStart,
+  ): Promise<void>;
   /** Whether meeting mode is on and this machine can capture system audio; reads state only. */
   meetingAvailability(): Promise<MeetingAvailability>;
   /** Ends capture and resolves once the last phrases are delivered (or after the timeout). */
@@ -68,6 +80,7 @@ const INERT: Dictation = {
   snapshot: IDLE,
   toggleInNote: async () => {},
   startMeetingInNote: async () => {},
+  recordInNote: async () => {},
   meetingAvailability: async () => UNAVAILABLE,
   stop: async () => {},
   registerSink: () => noop,
@@ -162,6 +175,8 @@ export function DictationProvider({
       snapshot,
       toggleInNote: async (noteId) => controller?.toggle(noteId),
       startMeetingInNote: async (noteId) => controller?.start(noteId, "meeting"),
+      recordInNote: async (noteId, kind, recording) =>
+        controller?.start(noteId, kind === "meeting" ? "meeting" : "dictation", recording),
       meetingAvailability: async () => {
         try {
           return await api.meetingAvailability();

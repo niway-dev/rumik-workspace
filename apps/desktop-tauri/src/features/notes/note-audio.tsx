@@ -2,12 +2,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import * as stylex from "@stylexjs/stylex";
 import { useLocale, useTranslations } from "@rumik/i18n";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { useChannelMix } from "@rumik/web-ui";
 import { commands, type NoteAudioDto } from "@/bindings";
 import { useDictation } from "./dictation/dictation-provider";
 import {
   CHANNEL_MIXES,
   bucketPeaks,
-  channelRouting,
   formatBytes,
   formatDuration,
   hasAudioContext,
@@ -61,15 +61,6 @@ const styles = stylex.create({
   actions: { alignItems: "center", display: "flex", flexWrap: "wrap", gap: "8px" },
 });
 
-type ChannelGraph = {
-  context: AudioContext;
-  source: MediaElementAudioSourceNode;
-  splitter: ChannelSplitterNode;
-  left: GainNode;
-  right: GainNode;
-  merger: ChannelMergerNode;
-};
-
 const reasonOf = (error: unknown): string =>
   typeof error === "string" ? error : error instanceof Error ? error.message : String(error);
 
@@ -117,10 +108,9 @@ function AudioPart({
   const [broken, setBroken] = useState(false);
   const [channel, setChannel] = useState<ChannelMix>("both");
   const audioRef = useRef<HTMLAudioElement>(null);
-  const graphRef = useRef<ChannelGraph | null>(null);
-  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const stereo = part.channelMode === "stereo";
   const canChannel = stereo && hasAudioContext();
+  const resume = useChannelMix(audioRef, canChannel, channel);
 
   useEffect(() => {
     if (!part.hasPeaks) return;
@@ -136,87 +126,6 @@ function AudioPart({
       live = false;
     };
   }, [api, profileKey, part.audioId, part.hasPeaks]);
-
-  useEffect(() => {
-    if (!canChannel) return;
-    if (closeTimerRef.current !== null) {
-      clearTimeout(closeTimerRef.current);
-      closeTimerRef.current = null;
-    }
-    const audio = audioRef.current;
-    if (audio === null) return;
-    let graph = graphRef.current;
-    if (graph === null) {
-      const Ctor = globalThis.AudioContext;
-      if (typeof Ctor !== "function") return;
-      try {
-        const context = new Ctor();
-        const source = context.createMediaElementSource(audio);
-        const splitter = context.createChannelSplitter(2);
-        const left = context.createGain();
-        const right = context.createGain();
-        const merger = context.createChannelMerger(2);
-        graph = { context, source, splitter, left, right, merger };
-        graphRef.current = graph;
-      } catch {
-        // Web Audio refused the graph: keep the plain player, never break playback.
-        return;
-      }
-    }
-    const { source, splitter, left, right, merger } = graph;
-    try {
-      source.disconnect();
-      splitter.disconnect();
-      left.disconnect();
-      right.disconnect();
-      merger.disconnect();
-    } catch {
-      // A partially built graph can still be re-wired below.
-    }
-    source.connect(splitter);
-    splitter.connect(left, 0);
-    splitter.connect(right, 1);
-    const routing = channelRouting(channel);
-    left.gain.value = routing.leftGain;
-    right.gain.value = routing.rightGain;
-    for (const output of routing.leftTo) left.connect(merger, 0, output);
-    for (const output of routing.rightTo) right.connect(merger, 0, output);
-    merger.connect(graph.context.destination);
-    if (graph.context.state === "suspended") {
-      void graph.context.resume?.().catch?.(() => {});
-    }
-  }, [canChannel, channel, part.audioId]);
-
-  useEffect(
-    () => () => {
-      const graph = graphRef.current;
-      if (graph === null) return;
-      try {
-        graph.source.disconnect();
-        graph.splitter.disconnect();
-        graph.left.disconnect();
-        graph.right.disconnect();
-        graph.merger.disconnect();
-      } catch {
-        // Already disconnected.
-      }
-      // React StrictMode remounts effects: close only if this graph is still the active one.
-      closeTimerRef.current = setTimeout(() => {
-        closeTimerRef.current = null;
-        if (graphRef.current !== graph) return;
-        graphRef.current = null;
-        void graph.context.close?.().catch?.(() => {});
-      }, 0);
-    },
-    [],
-  );
-
-  const resume = () => {
-    const graph = graphRef.current;
-    if (graph?.context.state === "suspended") {
-      void graph.context.resume?.().catch?.(() => {});
-    }
-  };
 
   const number = part.partIndex + 1;
   const details = [
@@ -272,26 +181,18 @@ function AudioPart({
 }
 
 /**
- * The saved audio of a note: one player per live part, a waveform from the stored peaks, and a
- * delete that keeps the text. It renders nothing for a note without audio. Only audio ids reach the
- * DOM (the player URL is `rumik-audio:`); the Rust core resolves the file.
+ * The audio this device keeps for a note, read again when dictation on it starts or stops (a stop
+ * saves a part). `removeAll` deletes every part of the note; the text stays.
  */
-export function NoteAudio({
-  noteId,
-  profileKey,
-  api = tauriNoteAudioApi,
-}: {
-  noteId: string;
-  profileKey: string | null;
-  api?: NoteAudioApi;
-}) {
-  const t = useTranslations("noteAudio");
+export function useNoteAudio(
+  noteId: string,
+  profileKey: string | null,
+  api: NoteAudioApi = tauriNoteAudioApi,
+) {
   const { snapshot } = useDictation();
   const dictating =
     snapshot.phase !== "idle" && (snapshot.noteId === noteId || snapshot.targetNoteId === noteId);
   const [parts, setParts] = useState<NoteAudioDto[]>([]);
-  const [confirming, setConfirming] = useState(false);
-  const [failure, setFailure] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     if (profileKey === null) return [];
@@ -303,7 +204,6 @@ export function NoteAudio({
     }
   }, [api, profileKey, noteId]);
 
-  // Loads on open, and again when dictation on this note starts or stops: a stop saves a part.
   useEffect(() => {
     let live = true;
     void refresh().then((next) => {
@@ -314,6 +214,41 @@ export function NoteAudio({
     };
   }, [refresh, dictating]);
 
+  const removeAll = useCallback(async () => {
+    if (profileKey === null) return;
+    await api.remove(profileKey, noteId);
+    setParts(await refresh());
+  }, [api, profileKey, noteId, refresh]);
+
+  const peaks = useCallback(
+    async (audioId: string) => (profileKey === null ? [] : api.peaks(profileKey, audioId)),
+    [api, profileKey],
+  );
+
+  return { parts, dictating, removeAll, peaks, profileKey, api };
+}
+
+export type NoteAudioState = ReturnType<typeof useNoteAudio>;
+
+/**
+ * The saved audio of a note: one player per live part, a waveform from the stored peaks, and a
+ * delete that keeps the text. It renders nothing for a note without audio. Only audio ids reach the
+ * DOM (the player URL is `rumik-audio:`); the Rust core resolves the file. `exclude` leaves out the
+ * parts a recording block already plays; the delete is note-wide either way.
+ */
+export function NoteAudioParts({
+  audio,
+  exclude,
+}: {
+  audio: NoteAudioState;
+  exclude?: ReadonlySet<string>;
+}) {
+  const t = useTranslations("noteAudio");
+  const { dictating, profileKey, api, removeAll } = audio;
+  const parts = audio.parts.filter((part) => !exclude?.has(part.audioId));
+  const [confirming, setConfirming] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+
   useEffect(() => {
     if (dictating) setConfirming(false);
   }, [dictating]);
@@ -323,9 +258,8 @@ export function NoteAudio({
   const remove = async () => {
     setFailure(null);
     try {
-      await api.remove(profileKey, noteId);
+      await removeAll();
       setConfirming(false);
-      setParts(await refresh());
     } catch (error) {
       setFailure(t("deleteFailed", { reason: reasonOf(error) }));
     }
@@ -373,4 +307,16 @@ export function NoteAudio({
       )}
     </section>
   );
+}
+
+export function NoteAudio({
+  noteId,
+  profileKey,
+  api,
+}: {
+  noteId: string;
+  profileKey: string | null;
+  api?: NoteAudioApi;
+}) {
+  return <NoteAudioParts audio={useNoteAudio(noteId, profileKey, api)} />;
 }

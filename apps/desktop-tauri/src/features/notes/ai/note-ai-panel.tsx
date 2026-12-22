@@ -5,6 +5,7 @@ import {
   buildHandoffText,
   diffLines,
   isArtifactKey,
+  noteBlocks,
   type FeatureTicket,
   type FormalDoc,
 } from "@rumik/domain/docs";
@@ -115,6 +116,11 @@ export type NoteAiPanelProps = {
   createDoc(input: { title: string; content: unknown; ids: SpawnIds }): Promise<SpawnedDoc>;
   /** Opens a team's issue screen, where the prefilled New issue dialog waits. */
   onOpenTeam(teamId: string): void;
+  /** With `onOpenChange`, the host owns whether the panel shows and draws its own trigger. */
+  open?: boolean;
+  onOpenChange?(open: boolean): void;
+  /** Summarizes one recording of the note; a new `nonce` asks again. */
+  request?: { recordingId: string; nonce: number } | undefined;
   /** Test seams; the app uses the sandboxed CLI run and its cancel command. */
   run?: NoteAiRun;
   cancelRun?: () => Promise<void>;
@@ -150,10 +156,16 @@ export function NoteAiPanel({
   configured,
   providersApi,
   streamApi,
+  open: openProp,
+  onOpenChange,
+  request,
 }: NoteAiPanelProps) {
   const t = useTranslations("noteAi");
   const adeConfigured = useAdeConfigured();
-  const [open, setOpen] = useState(false);
+  const [openState, setOpenState] = useState(false);
+  const controlled = onOpenChange !== undefined;
+  const open = controlled ? (openProp ?? false) : openState;
+  const setOpen = (next: boolean) => (controlled ? onOpenChange(next) : setOpenState(next));
   const [providers, setProviders] = useState<ProviderView[]>([]);
   const [runner, setRunner] = useState<string>(readStoredRunner);
   // The streamed text so far, shown read-only while the request runs. It is never applied: only
@@ -246,7 +258,7 @@ export function NoteAiPanel({
   }, [teams, teamId]);
 
   const start = useCallback(
-    async (task: "summary" | "doc" | "ticket" | "askAi") => {
+    async (task: "summary" | "doc" | "ticket" | "askAi", covered = selected) => {
       const editor = editorOf.current();
       if (editor === null) return;
       generation.current += 1;
@@ -264,7 +276,7 @@ export function NoteAiPanel({
           task,
           ...(task === "askAi" ? { question } : {}),
           content: editor.getContent(),
-          selected,
+          selected: covered,
           run: activeRun,
           codec: NOTE_AI_CODEC,
           signal: controller.signal,
@@ -283,6 +295,25 @@ export function NoteAiPanel({
     },
     [question, activeRun, provider, selected],
   );
+
+  // Declared after the rows effect above, so opening the panel does not clear this selection.
+  const asked = useRef(0);
+  useEffect(() => {
+    if (request === undefined || request.nonce === asked.current) return;
+    asked.current = request.nonce;
+    const content = editorOf.current()?.getContent();
+    if (content === undefined) return;
+    const index = noteBlocks(content).findIndex(
+      (block) =>
+        block.type === "recordingBlock" &&
+        (block.attrs as { recordingId?: unknown } | undefined)?.recordingId === request.recordingId,
+    );
+    if (index < 0) return;
+    refresh();
+    const covered = new Set([index]);
+    setSelected(covered);
+    if (!readOnly && isConfigured) void start("summary", covered);
+  }, [request, readOnly, isConfigured, refresh, start]);
 
   const cancel = () => {
     generation.current += 1;
@@ -318,7 +349,7 @@ export function NoteAiPanel({
   // mounted, so reopening never offers a second create for a document that may already exist.
   return (
     <>
-      {open ? null : (
+      {open || controlled ? null : (
         <div {...stylex.props(styles.row)}>
           <Button size="sm" variant="ghost" onClick={() => setOpen(true)}>
             {t("toggleOpen")}

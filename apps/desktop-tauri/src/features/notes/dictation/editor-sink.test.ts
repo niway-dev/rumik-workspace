@@ -11,6 +11,9 @@ describe("editorSink", () => {
   it("appends to the editor behind the handle and measures its content", () => {
     const paragraphs: string[] = [];
     const editor: DictationEditor = {
+      openRecordingSession: () => true,
+      appendRecordingLine: () => true,
+      updateRecordingBlock: () => true,
       appendParagraph: (text) => (paragraphs.push(text), true),
       getContent: () => ({
         type: "doc",
