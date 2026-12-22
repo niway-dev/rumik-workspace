@@ -202,13 +202,15 @@ export function setupWithTestClock(now = 1000, options: { prefetchBodies?: boole
   const transport = new FakeTransport();
   const managed = ManagedRuntime.make(TestClock.layer());
   const cold = createColdRuntime({ managed });
-  const engine = buildSyncEngine({ store, transport, now: () => now, ...options }, cold);
+  let time = now;
+  const engine = buildSyncEngine({ store, transport, now: () => time, ...options }, cold);
   return {
     store,
     transport,
     engine,
     /** Moves the test clock forward, then lets what that woke run. */
     async advance(ms: number) {
+      time += ms;
       await managed.runPromise(TestClock.adjust(ms));
       await settle();
     },

@@ -7,6 +7,7 @@ import {
   type LocalRow,
   type OfflineDocDraft,
   type OfflineNoteDraft,
+  type OutboxItem,
   type SyncPullResult,
 } from "@rumik/domain/repositories";
 import { applyOp } from "./apply";
@@ -41,12 +42,18 @@ export type SyncStatus = {
   errorCode?: string;
 };
 
-/** Most passes one `syncOnce` makes before it hands over to the next trigger. */
+/** Most passes one round makes; a round that left work behind and moved a cursor is followed by another. */
 const MAX_ROUNDS = 5;
 /** Most bodies one pass prefetches. */
 const PREFETCH_BODIES_PER_PASS = 20;
-/** `INTERNAL` push failures after which an item is rejected, so one poison item cannot block the outbox. */
-const MAX_INTERNAL_ATTEMPTS = 3;
+/**
+ * `INTERNAL` push failures after which an item is rejected, so one poison item cannot block the
+ * outbox. Attempts count only when spaced by the backoff (`countsAttempt`), so six of them span at
+ * least 31 s however many rounds a burst of writes or head changes starts.
+ */
+const MAX_INTERNAL_ATTEMPTS = 6;
+/** `ACCESS_LOST` push failures after which an item is rejected. */
+const MAX_ACCESS_LOST_ATTEMPTS = 3;
 /** Immediate retries after `ACCESS_LOST` in one drain; past it the engine reports the error. */
 const MAX_ACCESS_RETRIES = 2;
 
@@ -110,6 +117,9 @@ function endFor(error: unknown, during: "read" | "push"): RoundEnd {
       return new RoundEnd({ kind: "accessLost" });
     case "MEMBER_REVOKED":
       return new RoundEnd({ kind: "error", code, stop: during === "push" });
+    case "INTERNAL":
+      // The transport turns any failure that is not a server code into `INTERNAL`, a transient one included.
+      return new RoundEnd({ kind: "error", code, retry: { retryAfterMs } });
     default:
       return new RoundEnd({ kind: "error", code });
   }
@@ -157,10 +167,22 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
   let started = false;
   let current: Promise<void> | null = null;
   let dirty = false;
+  /** Counts `stop()` calls: a round that was interrupted by one must not be followed by a catch-up round. */
+  let stops = 0;
   let accessRetries = 0;
   /** Consecutive rounds that ended in a recoverable failure; sets how long the next retry waits. */
   let retryAttempt = 0;
   let cancelRetry: (() => void) | null = null;
+  /** The last `INTERNAL` push failure that counted an attempt. Only the head of the outbox can fail this way. */
+  let lastCounted: { operationId: string; at: number } | null = null;
+
+  /** False when the item's previous counted `INTERNAL` failure is more recent than its backoff step. */
+  function countsAttempt(item: OutboxItem): boolean {
+    if (lastCounted === null || lastCounted.operationId !== item.operationId) return true;
+    const elapsed = now() - lastCounted.at;
+    // A clock set back must not keep a poison item at the head of the outbox.
+    return elapsed < 0 || elapsed >= retryDelay(item.attempts - 1, undefined);
+  }
 
   function clearRetryTimer(): void {
     cancelRetry?.();
@@ -375,9 +397,17 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
       } catch (error) {
         const err = toTransportError(error);
         if (err.code === "INTERNAL" || err.code === "ACCESS_LOST") {
+          if (err.code === "INTERNAL") {
+            if (!countsAttempt(item)) {
+              await refreshCounts();
+              throw endFor(err, "push");
+            }
+            lastCounted = { operationId: item.operationId, at: now() };
+          }
           // An item that keeps failing the same way must not hold the outbox for good.
           const attempts = await store.bumpAttempts(item.operationId);
-          if (attempts >= MAX_INTERNAL_ATTEMPTS) {
+          const cap = err.code === "INTERNAL" ? MAX_INTERNAL_ATTEMPTS : MAX_ACCESS_LOST_ATTEMPTS;
+          if (attempts >= cap) {
             await store.reject(
               { ...item, attempts },
               err.code === "INTERNAL" ? "INTERNAL" : "ACCESS_LOST",
@@ -403,6 +433,11 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
       await store.removeOutbox(item.operationId);
       await refreshCounts();
     }
+  }
+
+  /** Access is in doubt: the next pull reconciles, so nothing pulled alongside may be applied. */
+  function accessInDoubt(reason: RoundEndReason): boolean {
+    return reason.kind === "accessLost" || (reason.kind === "error" && reason.stop === true);
   }
 
   async function applyPulled(
@@ -538,7 +573,9 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
       access = await reconcile(access, cursors, result);
       cursors = await store.getCursors();
       result = await pull(access, cursors);
-      if (result.kind === "reconcile") throw new RoundEnd({ kind: "error", code: "INTERNAL" });
+      if (result.kind === "reconcile") {
+        throw new RoundEnd({ kind: "error", code: "INTERNAL", retry: { retryAfterMs: undefined } });
+      }
     }
 
     // 2. Bootstrap every scope that has no cursor yet, then backfill the ones a new build outgrew.
@@ -555,8 +592,17 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
       await bootstrap(scopeKey, added);
     }
 
-    // 3. Push the outbox, 4. apply what was pulled, 5. hydrate unknown roots.
-    await push();
+    // 3. Push the outbox, 4. apply what was pulled, 5. hydrate unknown roots. A push that ends the
+    // round for a reason of the server's (not of the member's access) still applies what was pulled,
+    // so a queued write that keeps failing does not freeze the teammates' changes.
+    try {
+      await push();
+    } catch (error) {
+      if (error instanceof RoundEnd && !accessInDoubt(error.reason)) {
+        await applyPulled(result, bootstrapped);
+      }
+      throw error;
+    }
     await applyPulled(result, bootstrapped);
     await hydrate();
     if (prefetchBodies) await prefetch();
@@ -596,7 +642,14 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
     }
   }
 
-  async function runRound(): Promise<void> {
+  /** Whether a stored cursor is further along (or new) than it was in `before`. */
+  async function cursorsAdvancedSince(before: Record<string, number>): Promise<boolean> {
+    const after = await store.getCursors();
+    return Object.entries(after).some(([scopeKey, seq]) => seq > (before[scopeKey] ?? -1));
+  }
+
+  /** Runs one round; resolves true when it left operations behind but moved a cursor, so another should follow. */
+  async function runRound(): Promise<boolean> {
     // A round starting now (a retry, a head change, a manual sync) replaces any scheduled retry.
     clearRetryTimer();
     setStatus({ state: "syncing" });
@@ -604,6 +657,7 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
       await load();
       // The queue may hold changes restored from a previous load: count them before the first pull.
       await refreshCounts();
+      const cursorsBefore = await store.getCursors();
       let last = { repeat: false, hasMore: false };
       for (let round = 0; round < MAX_ROUNDS; round += 1) {
         last = await pass();
@@ -611,12 +665,13 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
       }
       await refreshCounts();
       if (last.hasMore) {
-        // The next trigger continues from the stored cursors. The status may not change, but the
-        // rows applied by these passes did: readers re-read on every event.
+        // The rows applied by these passes changed although the status may not have: readers
+        // re-read on every event. `drain` starts the next round from the stored cursors when this
+        // one moved them; a server that keeps answering "more" with no progress ends here.
         retryAttempt = 0;
         setStatus({ errorCode: undefined });
         notify();
-        return;
+        return await cursorsAdvancedSince(cursorsBefore);
       }
       retryAttempt = 0;
       const at = now();
@@ -625,6 +680,7 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
     } catch (error) {
       await endRound(error);
     }
+    return false;
   }
 
   async function endRound(error: unknown): Promise<void> {
@@ -659,10 +715,14 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
 
   async function drain(): Promise<void> {
     accessRetries = 0;
+    let more: boolean;
     do {
       dirty = false;
-      await runRound();
-    } while (dirty);
+      // `stop()` clears `dirty` while a round may still be running, so it is counted instead. It is
+      // read per round: a `stop()` ends the catch-up it interrupts, not the one of a later `start()`.
+      const stopsBefore = stops;
+      more = (await runRound()) && stops === stopsBefore;
+    } while (dirty || more);
   }
 
   // ---- public API ---------------------------------------------------------------------------
@@ -699,6 +759,7 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
   function stop(): void {
     started = false;
     dirty = false;
+    stops += 1;
     unwatch?.();
     unwatch = null;
     retryAttempt = 0;
