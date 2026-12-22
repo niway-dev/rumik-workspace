@@ -43,8 +43,7 @@ for (const route of DESKTOP_AUTH_ROUTES) desktopAuthRoute(http, route);
 // shared secret (`OPS_API_SECRET`, compared in constant time; 404 while it is unset). No CORS.
 for (const route of OPS_ROUTES) opsRoute(http, route);
 
-// The public deployment metadata: `GET /.well-known/rumik.json` (and its `OPTIONS` preflight).
-// Env-derived identity only, no database, no session, no secrets, CORS `*` before sign-in.
+// Public deployment metadata for clients before sign-in (docs/features/auth.md).
 for (const route of PUBLIC_META_ROUTES) publicMetaRoute(http, route);
 
 export default http;

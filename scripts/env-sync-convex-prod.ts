@@ -19,7 +19,11 @@
  */
 import { join } from "node:path";
 
-import { sanitizeLogoUrl } from "../packages/domain/src/deployment";
+import {
+  MAX_DEPLOYMENT_NAME_LENGTH,
+  hasControlCharacters,
+  sanitizeLogoUrl,
+} from "../packages/domain/src/deployment";
 import { spawnRunner, type Runner } from "./infisical";
 
 export const CONVEX_PACKAGE = "packages/convex-api";
@@ -52,10 +56,6 @@ export const R2_VARIABLES = [
 const SUPPORTED_ATTACHMENT_STORES = ["convex", "r2"] as const;
 /** Must match `MIN_OPS_SECRET_LENGTH` in `packages/convex-api/convex/lib/opsRoutes.ts`. */
 export const MIN_OPS_API_SECRET_LENGTH = 32;
-/** Must match `MAX_NAME_LENGTH` in `packages/convex-api/convex/lib/wellKnownRoutes.ts`. */
-const MAX_INSTANCE_NAME_LENGTH = 80;
-// oxlint-disable-next-line no-control-regex
-const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/;
 
 export type ProdSyncOptions = {
   convex: Runner;
@@ -327,19 +327,17 @@ function planInstanceIdentity(
   desired: Map<string, string>,
   notices: string[],
 ): string | null {
-  // GitHub Actions maps an unset `vars.X || secrets.X` to "", so a blank value is unset too (the
-  // same `trimmed` behavior `SIGNUP_INVITE_ONLY` uses through `parseStrictBool`).
   const name = env.RUMIK_INSTANCE_NAME?.trim();
   if (name === undefined || name === "") {
     notices.push(
-      "RUMIK_INSTANCE_NAME is not set in GitHub Environment production: keeping the existing Convex deployment setting. Set the deployment display name (1-80 characters) explicitly.",
+      `RUMIK_INSTANCE_NAME is not set in GitHub Environment production: keeping the existing Convex deployment setting. Set the deployment display name (1-${MAX_DEPLOYMENT_NAME_LENGTH} characters) explicitly.`,
     );
   } else {
-    if (CONTROL_CHARACTERS.test(name)) {
+    if (hasControlCharacters(name)) {
       return "RUMIK_INSTANCE_NAME must not contain control characters.";
     }
-    if (name.length > MAX_INSTANCE_NAME_LENGTH) {
-      return `RUMIK_INSTANCE_NAME must be 1..${MAX_INSTANCE_NAME_LENGTH} characters after trimming when set.`;
+    if (name.length > MAX_DEPLOYMENT_NAME_LENGTH) {
+      return `RUMIK_INSTANCE_NAME must be 1..${MAX_DEPLOYMENT_NAME_LENGTH} characters after trimming when set.`;
     }
     desired.set("RUMIK_INSTANCE_NAME", name);
   }

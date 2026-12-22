@@ -26,6 +26,14 @@ const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1"]);
 // oxlint-disable-next-line no-control-regex
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/;
 
+/** Longest deployment display name accepted in `DeploymentIdentity.name`. */
+export const MAX_DEPLOYMENT_NAME_LENGTH = 80;
+
+/** True when `value` contains an ASCII control character. */
+export function hasControlCharacters(value: string): boolean {
+  return CONTROL_CHARACTERS.test(value);
+}
+
 function isAllowedOriginProtocol(url: URL): boolean {
   if (url.protocol === "https:") return true;
   return url.protocol === "http:" && LOOPBACK_HOSTS.has(url.hostname);
@@ -38,7 +46,7 @@ function isAllowedOriginProtocol(url: URL): boolean {
  */
 export function sanitizeLogoUrl(raw: string, deploymentOrigin: string): string | null {
   const value = raw.trim();
-  if (value === "" || CONTROL_CHARACTERS.test(value)) return null;
+  if (value === "" || hasControlCharacters(value)) return null;
   let base: URL;
   try {
     base = new URL(deploymentOrigin);

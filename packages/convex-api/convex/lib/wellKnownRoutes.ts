@@ -4,6 +4,8 @@ declare const process: { env: Record<string, string | undefined> };
 
 import type { HttpRouter } from "convex/server";
 import {
+  MAX_DEPLOYMENT_NAME_LENGTH,
+  hasControlCharacters,
   sanitizeLogoUrl,
   type AuthMethod,
   type DeploymentIdentity,
@@ -30,16 +32,19 @@ export const PUBLIC_META_ROUTES: readonly PublicMetaRouteDef[] = [
   { method: "OPTIONS", path: "/.well-known/rumik.json" },
 ];
 
-const MAX_NAME_LENGTH = 80;
-// oxlint-disable-next-line no-control-regex
-const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/g;
+function withoutControlCharacters(value: string): string {
+  let cleaned = "";
+  for (const char of value) {
+    if (!hasControlCharacters(char)) cleaned += char;
+  }
+  return cleaned;
+}
 
 /** Trimmed, control-character-free, at most 80 chars; blank falls back by mode. */
 function instanceName(raw: string | undefined, mode: DeploymentMode): string {
-  const cleaned = (raw ?? "")
-    .replace(CONTROL_CHARACTERS, "")
+  const cleaned = withoutControlCharacters(raw ?? "")
     .trim()
-    .slice(0, MAX_NAME_LENGTH)
+    .slice(0, MAX_DEPLOYMENT_NAME_LENGTH)
     .trim();
   if (cleaned !== "") return cleaned;
   return mode === "cloud" ? "Rumik Cloud" : "Rumik";
