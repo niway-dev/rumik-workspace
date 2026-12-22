@@ -150,8 +150,8 @@ impl ReplicaStore {
         // WAL keeps reads from blocking on writes; foreign_keys is off by default.
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
-        // Normal is the default: a commit survives a crash, and only vital offline writes pay
-        // the full fsync (see `with_durable_tx`).
+        // An explicit downgrade from SQLite's FULL default: ordinary sync commits skip the full
+        // fsync, and vital offline writes raise it back (see `with_durable_tx`).
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         migrate(&mut conn)?;
         Ok(Self {

@@ -6,6 +6,7 @@
 //! The commands are `async` and run their SQLite, filesystem and audio-cleanup work on Tauri's
 //! blocking pool, so a bootstrap batch or a purge never stalls a Tokio worker thread.
 
+use std::path::Path;
 use std::sync::Arc;
 
 use tauri::{AppHandle, Manager, State};
@@ -15,7 +16,7 @@ use crate::dictation::audio::cleanup;
 use crate::dictation::audio::scheduler::MaintenanceScheduler;
 use crate::dictation::service::DictationService;
 use crate::mirror::commands::retire_files;
-use crate::mirror::MirrorStore;
+use crate::mirror::{Jail, MirrorStore};
 
 use super::dto::*;
 use super::store::to_int;
@@ -175,7 +176,7 @@ pub async fn replica_purge_scope(
     // retired otherwise.
     // Purging the private (`user:`) scope also ends dictation and removes the recorded audio of
     // the profile; any other scope leaves audio alone.
-    let jail = mirror.jail_for(&profile_key).ok();
+    let mirror_root = mirror.root_of(&profile_key);
     let replicas = replicas.inner().clone();
     let service = Arc::clone(&service);
     let paths = paths.inner().clone();
@@ -193,9 +194,12 @@ pub async fn replica_purge_scope(
                 Ok(entries)
             },
         )?;
-        if let Some(jail) = &jail {
-            if !entries.is_empty() {
-                let _ = retire_files(jail, &entries);
+        if !entries.is_empty() {
+            if let Some(jail) = mirror_root
+                .as_deref()
+                .and_then(|root| Jail::new(Path::new(root)).ok())
+            {
+                let _ = retire_files(&jail, &entries);
             }
         }
         Ok(())
