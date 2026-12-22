@@ -45,8 +45,8 @@ describe("the code block header", () => {
     const { editor, element } = make(codeDoc("bash"));
     const options = [...select(element).options].map((option) => option.value);
     expect(options).toEqual([...CODE_LANGUAGES]);
-    expect(options).toHaveLength(18);
-    expect(options.slice(0, 2)).toEqual(["bash", "sh"]);
+    expect(options).toHaveLength(19);
+    expect(options.slice(0, 3)).toEqual(["bash", "sh", "zsh"]);
     expect(options).toEqual(
       expect.arrayContaining([
         "ts",

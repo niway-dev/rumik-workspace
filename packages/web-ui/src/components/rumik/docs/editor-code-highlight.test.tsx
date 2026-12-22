@@ -75,6 +75,7 @@ function selectCode(editor: Editor, from: number, to = from): void {
 const HIGHLIGHT_SAMPLES: Record<string, string> = {
   bash: 'if [ -f foo ]; then echo "hi"; fi',
   sh: 'if [ -f foo ]; then echo "hi"; fi',
+  zsh: 'if [ -f foo ]; then echo "hi"; fi',
   ts: "const value: number = 42;",
   tsx: "const element = <div>{42}</div>;",
   js: "const value = 42;",
@@ -200,11 +201,12 @@ describe("lowlight syntax highlighting", () => {
   it("uses the same single language catalog for highlighting and the selector", () => {
     expect(CODE_LANGUAGES).toBe(HIGHLIGHT_LANGUAGES);
     expect(HIGHLIGHT_LANGUAGES).toEqual(CODE_LANGUAGE_CATALOG.map((entry) => entry.id));
-    expect(HIGHLIGHT_LANGUAGES).toHaveLength(18);
+    expect(HIGHLIGHT_LANGUAGES).toHaveLength(19);
     expect(HIGHLIGHT_LANGUAGES).toEqual(
       expect.arrayContaining([
         "bash",
         "sh",
+        "zsh",
         "ts",
         "tsx",
         "js",

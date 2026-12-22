@@ -32,6 +32,7 @@ import { common, createLowlight, type LanguageFn } from "lowlight";
 export const CODE_LANGUAGE_CATALOG = [
   { id: "bash", label: "Bash", grammar: "bash" },
   { id: "sh", label: "Shell", grammar: "bash" },
+  { id: "zsh", label: "Zsh", grammar: "bash" },
   { id: "ts", label: "TypeScript", grammar: "typescript" },
   { id: "tsx", label: "TSX", grammar: "typescript" },
   { id: "js", label: "JavaScript", grammar: "javascript" },
