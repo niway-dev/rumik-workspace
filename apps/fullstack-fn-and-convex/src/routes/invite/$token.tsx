@@ -2,18 +2,12 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, useNavigate, useRouter } from "@tanstack/react-router";
 import { useMutation } from "convex/react";
 import { ConvexHttpClient } from "convex/browser";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import * as stylex from "@stylexjs/stylex";
 import { toast } from "sonner";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
-import {
-  AuthScreenFrame,
-  WorkspaceInviteCard,
-  WorkspaceJoinOutcomeCard,
-  type InvitePreview,
-} from "@rumik/web-ui";
-import { resolveDisplayMode } from "@rumik/application/byoc";
+import { AuthScreenFrame, WorkspaceInviteCard, type InvitePreview } from "@rumik/web-ui";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 
 import Loader from "@/components/loader";
@@ -24,7 +18,7 @@ import { authClient } from "@/lib/auth/auth-client";
 import { authErrorMessage } from "@/lib/auth/auth-errors";
 import { buildGoogleCallbackUrls } from "@/components/auth/google-auth-button";
 import { PublicThemeFrame } from "@/components/auth/public-theme-frame";
-import { useIdentityDocument } from "@/components/auth/use-deployment-identity";
+import { useCloudIdentity } from "@/components/auth/use-deployment-identity";
 
 const styles = stylex.create({
   messageCard: {
@@ -86,14 +80,6 @@ function normalizePreview(raw: unknown): InvitePreview | null {
   };
 }
 
-function hostOf(origin: string): string {
-  try {
-    return new URL(origin).host;
-  } catch {
-    return origin;
-  }
-}
-
 export function InvitePage() {
   const { token } = Route.useParams();
   const navigate = useNavigate();
@@ -101,8 +87,7 @@ export function InvitePage() {
   const queryClient = useQueryClient();
   const { session, isPending } = useSession();
   const signOut = useSignOut(undefined, { stay: true });
-  const cloudOrigin = env.VITE_CONVEX_SITE_URL;
-  const { result: identityResult, isPending: identityPending } = useIdentityDocument(cloudOrigin);
+  const { identity, deploymentOrigin, host, displayMode } = useCloudIdentity();
   // One HTTP call, not the live socket: the router client runs with `expectAuth`, which keeps the
   // socket paused until a user signs in, and this page is for people who have not.
   const previewQuery = useQuery({
@@ -117,8 +102,15 @@ export function InvitePage() {
   const [notice, setNotice] = useState<string | null>(null);
 
   const preview = previewQuery.data === undefined ? undefined : normalizePreview(previewQuery.data);
-  const identity = identityResult?.ok ? identityResult.identity : null;
   const redirect = `/invite/${token}`;
+
+  useEffect(() => {
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) setBusy(false);
+    };
+    window.addEventListener("pageshow", onPageShow);
+    return () => window.removeEventListener("pageshow", onPageShow);
+  }, []);
 
   if (previewQuery.isError) {
     return (
@@ -132,24 +124,13 @@ export function InvitePage() {
     );
   }
 
-  if (identityPending || isPending || preview === undefined) {
+  if (isPending || preview === undefined) {
     return (
       <PublicThemeFrame>
         <Loader />
       </PublicThemeFrame>
     );
   }
-
-  if (identity === null) {
-    return (
-      <PublicThemeFrame>
-        <WorkspaceJoinOutcomeCard status="not-found" />
-      </PublicThemeFrame>
-    );
-  }
-
-  const displayMode = resolveDisplayMode(identity, cloudOrigin, cloudOrigin ? [cloudOrigin] : []);
-  const host = hostOf(cloudOrigin);
 
   const onAccept = async () => {
     setBusy(true);
@@ -209,6 +190,7 @@ export function InvitePage() {
     setBusy(true);
     setError(null);
     setNotice(null);
+    let failed = false;
     try {
       const { callbackURL, errorCallbackURL } = buildGoogleCallbackUrls(redirect);
       const result = await authClient.signIn.social({
@@ -217,24 +199,26 @@ export function InvitePage() {
         errorCallbackURL,
       });
       if (result?.error) {
+        failed = true;
         const message = authErrorMessage(result.error, "Google sign-in failed");
         setError(message);
         toast.error(message);
       }
     } catch (failure) {
+      failed = true;
       const message = failure instanceof Error ? failure.message : "Could not start Google sign-in";
       setError(message);
       toast.error(message);
-    } finally {
-      setBusy(false);
     }
+    // Keep the card locked while the browser leaves for Google; `pageshow` resets it on return.
+    if (failed) setBusy(false);
   };
 
   return (
     <PublicThemeFrame>
       <WorkspaceInviteCard
         identity={identity}
-        deploymentOrigin={cloudOrigin}
+        deploymentOrigin={deploymentOrigin}
         displayMode={displayMode}
         host={host}
         preview={preview}

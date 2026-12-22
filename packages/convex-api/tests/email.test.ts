@@ -709,6 +709,31 @@ describe("invitation email dispatch", () => {
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
+  it("sendInvitationEmail fails closed without CONVEX_SITE_URL", async () => {
+    vi.useFakeTimers();
+    const fetchImpl = mockFetch(200, {});
+    vi.stubGlobal("fetch", fetchImpl);
+    vi.stubEnv("EMAIL_PROVIDER", "cloudflare");
+    vi.stubEnv("CF_ACCOUNT_ID", "acct-1");
+    vi.stubEnv("CF_EMAIL_API_TOKEN", CF_TOKEN);
+    vi.stubEnv("MAIL_FROM", "Rumik <no-reply@rumik.dev>");
+    vi.stubEnv("SITE_URL", "https://rumik.dev");
+    vi.stubEnv("CONVEX_SITE_URL", "");
+    const x = await setup();
+    const { invitationId } = await invite(x);
+    await expect(
+      x.t.action(internal.emailActions.sendInvitationEmail, {
+        recipientEmail: "ana@example.com",
+        workspaceName: "Acme",
+        inviterName: "Olivia",
+        role: "member",
+        invitationId,
+        token: "tok_1",
+      }),
+    ).rejects.toThrow(/CONVEX_SITE_URL/);
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
   describe("sendInvitationEmail re-checks the invitation before sending", () => {
     async function armed() {
       // Fake timers hold the job `createInvitation` schedules, so the test sends by hand.

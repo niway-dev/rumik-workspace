@@ -1,6 +1,8 @@
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { paperTheme, slatePaper, v5 } from "@rumik/tokens/v5.stylex";
+
+import { usePublicTheme } from "@/lib/public-theme";
 
 const styles = stylex.create({
   page: {
@@ -48,18 +50,7 @@ const styles = stylex.create({
 
 /** Applies the public Obsidian/Paper theme outside the shared pre-session cards. */
 export function PublicThemeFrame({ children }: { children: ReactNode }) {
-  const [theme, setTheme] = useState<"obsidian" | "paper">("obsidian");
-  const isPaper = theme === "paper";
-
-  useEffect(() => {
-    const saved = window.localStorage.getItem("rumik-public-theme");
-    if (saved === "paper" || saved === "obsidian") setTheme(saved);
-  }, []);
-
-  useEffect(() => {
-    document.documentElement.classList.toggle("dark", !isPaper);
-    window.localStorage.setItem("rumik-public-theme", theme);
-  }, [isPaper, theme]);
+  const { isPaper, setTheme } = usePublicTheme();
 
   return (
     <div {...stylex.props(isPaper && paperTheme, isPaper && slatePaper, styles.page)}>

@@ -1,9 +1,10 @@
 import { Link } from "@tanstack/react-router";
 import * as stylex from "@stylexjs/stylex";
 import { ArrowLeft, Lock, ShieldCheck } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { paperTheme, slatePaper, v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { IssueCard, LeaseChip, RumikMark, SyncStatus } from "@rumik/web-ui";
+import { usePublicTheme } from "@/lib/public-theme";
 import { HeroTerrain } from "./hero-terrain";
 
 /** Fixed reference clock so `LeaseChip` renders deterministically in SSR and client. */
@@ -301,20 +302,7 @@ export function AuthShell({
   redirect,
   children,
 }: AuthShellProps) {
-  const [theme, setTheme] = useState<"obsidian" | "paper">("obsidian");
-  const isPaper = theme === "paper";
-
-  useEffect(() => {
-    const saved = window.localStorage.getItem("rumik-public-theme");
-    if (saved === "paper" || saved === "obsidian") {
-      setTheme(saved);
-    }
-  }, []);
-
-  useEffect(() => {
-    document.documentElement.classList.toggle("dark", !isPaper);
-    window.localStorage.setItem("rumik-public-theme", theme);
-  }, [isPaper, theme]);
+  const { isPaper, setTheme } = usePublicTheme();
 
   return (
     <main {...stylex.props(isPaper && paperTheme, isPaper && slatePaper, styles.page)}>

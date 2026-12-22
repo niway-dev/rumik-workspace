@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { MembersSettings, type InviteInput, type MemberRoleValue } from "@rumik/web-ui";
-import { buildJoinLink } from "@rumik/application/byoc";
+import { buildJoinLink, ByocError, validateServerOrigin } from "@rumik/application/byoc";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { useWorkspaceDirectory } from "@rumik/sync-react";
 import { errorMessage } from "@rumik/convex-api/convex/lib/errors";
@@ -85,13 +85,16 @@ export function DesktopMembersSettings({
       onInvite={async (input: InviteInput) => {
         if (!online) throw new Error("This needs a connection.");
         try {
+          // Validate the deployment origin before creating anything, so an invalid link target
+          // cannot leave an invitation committed with no copyable link.
+          const serverOrigin = validateServerOrigin(siteUrl).origin;
           const { token } = await client.mutation(api.invitations.createInvitation, {
             workspaceId,
             ...input,
           });
-          setCreatedLink(buildJoinLink({ serverOrigin: siteUrl, token }));
+          setCreatedLink(buildJoinLink({ serverOrigin, token }));
         } catch (failure) {
-          throw new Error(errorMessage(failure));
+          throw new Error(failure instanceof ByocError ? failure.message : errorMessage(failure));
         }
       }}
       onChangeRole={(memberId, role) =>

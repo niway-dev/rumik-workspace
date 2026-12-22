@@ -10,6 +10,7 @@ const {
   invalidate,
   navigate,
   previewQuery,
+  providersQuery,
   signInSocial,
   signOutMutateAsync,
   signUpEmail,
@@ -20,6 +21,7 @@ const {
   invalidate: vi.fn(),
   navigate: vi.fn(),
   previewQuery: vi.fn(),
+  providersQuery: vi.fn(),
   signInSocial: vi.fn(),
   signOutMutateAsync: vi.fn(),
   signUpEmail: vi.fn(),
@@ -27,11 +29,17 @@ const {
   useSessionMock: vi.fn(),
 }));
 
-vi.mock("convex/browser", () => ({
-  ConvexHttpClient: class {
-    query = previewQuery;
-  },
-}));
+vi.mock("convex/browser", async () => {
+  const { getFunctionName } = await import("convex/server");
+  return {
+    ConvexHttpClient: class {
+      query = (fn: unknown, args: unknown) =>
+        getFunctionName(fn as never) === "invitations:previewInvitation"
+          ? previewQuery(args)
+          : providersQuery(args);
+    },
+  };
+});
 vi.mock("convex/react", () => ({ useMutation: () => acceptInvitation }));
 vi.mock("@tanstack/react-router", () => ({
   createFileRoute: () => (options: Record<string, unknown>) => ({
@@ -119,6 +127,8 @@ beforeEach(() => {
   navigate.mockReset();
   previewQuery.mockReset();
   previewQuery.mockResolvedValue(validPreview);
+  providersQuery.mockReset();
+  providersQuery.mockResolvedValue({ google: true, inviteOnly: false });
   signInSocial.mockReset();
   signOutMutateAsync.mockReset();
   signOutMutateAsync.mockResolvedValue(undefined);
@@ -215,7 +225,7 @@ describe("InvitePage", () => {
     expect(invalidate).toHaveBeenCalled();
   });
 
-  it("shows the exact non-Rumik error when rumik.json fails", async () => {
+  it("still renders the invitation from the auth-provider fallback when rumik.json fails", async () => {
     useSessionMock.mockReturnValue({ session: null, isPending: false });
     vi.stubGlobal(
       "fetch",
@@ -224,8 +234,10 @@ describe("InvitePage", () => {
 
     renderInvite();
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "No Rumik workspace answers there. Check the link with whoever invited you. The invite may also have expired.",
-    );
+    expect(
+      await screen.findByRole("heading", { name: "Join Acme Corp on Rumik" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Continue with Google" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });

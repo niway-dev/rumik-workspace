@@ -116,6 +116,7 @@ export default function SignInForm({
     setBusy(true);
     setUnverifiedEmail(null);
     setOauthNotice(null);
+    let failed = false;
     try {
       const { callbackURL, errorCallbackURL } = buildGoogleCallbackUrls(redirect);
       const result = await authClient.signIn.social({
@@ -124,13 +125,16 @@ export default function SignInForm({
         errorCallbackURL,
       });
       if (result?.error) {
+        failed = true;
         toast.error(authErrorMessage(result.error, "Google sign-in failed"));
       }
     } catch (error) {
+      failed = true;
       toast.error(error instanceof Error ? error.message : "Could not start Google sign-in");
-    } finally {
-      setBusy(false);
     }
+    // On success the browser is leaving for Google; keep the form locked until the
+    // back/forward cache restores the page (the `pageshow` listener resets busy).
+    if (failed) setBusy(false);
   };
 
   const notice =

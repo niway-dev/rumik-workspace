@@ -1128,8 +1128,17 @@ describe("desktop onboarding for a signed-in account", () => {
     );
     await user.click(await screen.findByRole("button", { name: /^Create link/ }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(/no web app address configured/i);
-    expect(createInvitation).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(createInvitation).toHaveBeenCalledWith({
+        workspaceId: "ws-new",
+        email: "ana@example.com",
+        role: "member",
+        teamIds: ["t1"],
+      }),
+    );
+    expect(
+      await screen.findByRole("button", { name: "Copy the link for ana@example.com" }),
+    ).toBeInTheDocument();
   });
 
   it("resumes the created workspace on the same step after a transient auth drop", async () => {

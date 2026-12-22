@@ -479,9 +479,9 @@ export function OnboardingFlowView({
       onNotify("Your teams are still loading. Try again in a moment.");
       return false;
     }
-    if (webUrl === "" || siteUrl === "") {
+    if (siteUrl === "") {
       onNotify(
-        "This server has no web app address configured, so invitation links cannot be created. Invite people later from the server's web app.",
+        "This server has no site address configured, so invitation links cannot be created. Invite people later from the server's web app.",
       );
       return false;
     }
@@ -492,6 +492,13 @@ export function OnboardingFlowView({
     }
     const pending = draft.invites.filter((row) => hasEmail(row) && row.link === undefined);
     if (pending.length === 0) return true;
+    try {
+      // Fail before creating any invitation if the deployment origin cannot build a v2 link.
+      inviteLinkForToken("0".repeat(43));
+    } catch (error) {
+      onNotify(describeError(error).message);
+      return false;
+    }
     setLinksBusy(true);
     let ok = true;
     for (const row of pending) {

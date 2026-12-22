@@ -4,7 +4,7 @@ import { useMutation } from "convex/react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { MembersSettings, type InviteInput, type MemberRoleValue } from "@rumik/web-ui";
-import { buildJoinLink } from "@rumik/application/byoc";
+import { buildJoinLink, ByocError, validateServerOrigin } from "@rumik/application/byoc";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { useWorkspaceDirectory } from "@rumik/sync-react";
 
@@ -48,7 +48,7 @@ export function MembersSettingsPage({
       await action();
       return true;
     } catch (failure) {
-      setError(errorMessage(failure));
+      setError(failure instanceof ByocError ? failure.message : errorMessage(failure));
       return false;
     }
   };
@@ -101,8 +101,11 @@ export function MembersSettingsPage({
       capabilities={CAPABILITIES}
       onInvite={(input: InviteInput) =>
         run(async () => {
+          // Validate the deployment origin before creating anything, so an invalid link target
+          // cannot leave an invitation committed with no copyable link.
+          const serverOrigin = validateServerOrigin(env.VITE_CONVEX_SITE_URL).origin;
           const { token } = await create({ workspaceId, ...input });
-          const link = buildJoinLink({ serverOrigin: env.VITE_CONVEX_SITE_URL, token });
+          const link = buildJoinLink({ serverOrigin, token });
           setCreatedInvite({ email: input.email, link });
           toast.success(
             `Invitation created for ${input.email}. An email is sent if email delivery is enabled; you can also copy the invite link on this page.`,

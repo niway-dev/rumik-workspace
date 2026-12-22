@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -204,12 +204,19 @@ describe("SignInForm", () => {
     signInSocial.mockResolvedValue({ data: { url: "https://accounts.google.com/o/oauth2" } });
     wrap(<SignInForm redirect="/invite/tok" />);
 
-    await user.click(await screen.findByRole("button", { name: "Continue with Google" }));
+    const button = await screen.findByRole("button", { name: "Continue with Google" });
+    await user.click(button);
     expect(signInSocial).toHaveBeenCalledWith({
       provider: "google",
       callbackURL: "/auth/callback?redirect=%2Finvite%2Ftok",
       errorCallbackURL: "/auth/login?redirect=%2Finvite%2Ftok",
     });
+    // The browser is leaving for Google; the form stays locked until a persisted pageshow.
+    expect(button).toBeDisabled();
+    act(() => {
+      window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+    });
+    expect(button).not.toBeDisabled();
   });
 
   it("shows the unverified-email resend control when sign-in refuses an unverified address", async () => {

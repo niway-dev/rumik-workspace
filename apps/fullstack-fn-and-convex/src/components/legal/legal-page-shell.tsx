@@ -1,9 +1,10 @@
 import { Link } from "@tanstack/react-router";
 import * as stylex from "@stylexjs/stylex";
 import { ArrowLeft } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { paperTheme, slatePaper, v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { RumikMark } from "@rumik/web-ui";
+import { usePublicTheme } from "@/lib/public-theme";
 
 const GITHUB_URL = "https://github.com/niway-dev/rumik-workspace";
 
@@ -252,20 +253,7 @@ export function LegalPageShell({
   current,
   children,
 }: LegalPageShellProps) {
-  const [theme, setTheme] = useState<"obsidian" | "paper">("obsidian");
-  const isPaper = theme === "paper";
-
-  useEffect(() => {
-    const saved = window.localStorage.getItem("rumik-public-theme");
-    if (saved === "paper" || saved === "obsidian") {
-      setTheme(saved);
-    }
-  }, []);
-
-  useEffect(() => {
-    document.documentElement.classList.toggle("dark", !isPaper);
-    window.localStorage.setItem("rumik-public-theme", theme);
-  }, [isPaper, theme]);
+  const { isPaper, setTheme } = usePublicTheme();
 
   return (
     <div {...stylex.props(isPaper && paperTheme, isPaper && slatePaper, legalStyles.page)}>
