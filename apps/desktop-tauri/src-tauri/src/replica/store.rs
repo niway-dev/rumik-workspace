@@ -957,8 +957,13 @@ struct SearchFields {
     excerpt: Option<serde_json::Value>,
 }
 
-/// A valid JSON value that is not an object (array, scalar, null) has no search fields.
+/// Reads the search fields from a row's top-level JSON object. Non-object JSON (an array,
+/// string, number, bool or null) has no search fields; serde's derived struct would otherwise
+/// accept a two-element array by position.
 fn search_fields(data_json: &str) -> SearchFields {
+    if !data_json.trim_start().starts_with('{') {
+        return SearchFields::default();
+    }
     serde_json::from_str(data_json).unwrap_or_default()
 }
 

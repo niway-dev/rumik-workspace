@@ -1298,6 +1298,54 @@ fn non_text_titles_and_excerpts_fold_to_empty_for_docs_and_notes() {
 }
 
 #[test]
+fn non_object_row_json_indexes_no_search_fields() {
+    let mut store = open();
+    store
+        .apply_batch(&upserts(vec![
+            LocalRowDto {
+                data_json: json!(["alpha", "beta"]).to_string(),
+                ..issue("i-array", "team:A", "unused", 1.0)
+            },
+            LocalRowDto {
+                data_json: json!(["alpha"]).to_string(),
+                ..doc_row("d-array", "team:A", "unused", 1.0)
+            },
+            LocalRowDto {
+                data_json: json!(["alpha", "beta"]).to_string(),
+                ..note_row("n-array", "user:m1", "unused", "unused", 1.0)
+            },
+            LocalRowDto {
+                data_json: "null".to_string(),
+                ..issue("i-null", "team:A", "unused", 1.0)
+            },
+        ]))
+        .unwrap();
+    assert_eq!(fts_row(&store, "i-array").unwrap().0, "");
+    assert_eq!(fts_row(&store, "i-null").unwrap().0, "");
+    let doc_title: String = store
+        .conn
+        .query_row(
+            "SELECT title FROM doc_search WHERE id = 'd-array'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(doc_title, "");
+    let (note_title, note_excerpt): (String, String) = store
+        .conn
+        .query_row(
+            "SELECT title, excerpt FROM note_search WHERE id = 'n-array'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!((note_title.as_str(), note_excerpt.as_str()), ("", ""));
+    assert!(search_ids(&store, "alpha").is_empty());
+    assert!(doc_ids(&store, "alpha").is_empty());
+    assert!(note_ids(&store, "alpha").is_empty());
+}
+
+#[test]
 fn search_orders_a_missing_or_non_numeric_updated_at_as_zero() {
     let mut store = open();
     let data = |extra: serde_json::Value| {
