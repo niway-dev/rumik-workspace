@@ -4,9 +4,11 @@ import { useMutation } from "convex/react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { MembersSettings, type InviteInput, type MemberRoleValue } from "@rumik/web-ui";
+import { buildJoinLink } from "@rumik/application/byoc";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { useWorkspaceDirectory } from "@rumik/sync-react";
 
+import { env } from "@/env/client";
 import { errorMessage } from "@/lib/convex-errors";
 import { CAPABILITIES, useWorkspaceAgents } from "./directory-support";
 
@@ -100,7 +102,7 @@ export function MembersSettingsPage({
       onInvite={(input: InviteInput) =>
         run(async () => {
           const { token } = await create({ workspaceId, ...input });
-          const link = `${window.location.origin}/invite/${token}`;
+          const link = buildJoinLink({ serverOrigin: env.VITE_CONVEX_SITE_URL, token });
           setCreatedInvite({ email: input.email, link });
           toast.success(
             `Invitation created for ${input.email}. An email is sent if email delivery is enabled; you can also copy the invite link on this page.`,

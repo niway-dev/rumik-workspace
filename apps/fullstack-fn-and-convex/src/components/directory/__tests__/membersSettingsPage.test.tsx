@@ -56,6 +56,9 @@ vi.mock("../directory-support", async (importOriginal) => ({
   useWorkspaceAgents: () => [],
 }));
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
+vi.mock("@/env/client", () => ({
+  env: { VITE_CONVEX_SITE_URL: "https://rumik-cloud.convex.site" },
+}));
 
 import { MembersSettingsPage } from "../members-settings-page";
 

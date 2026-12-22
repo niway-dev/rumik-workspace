@@ -634,7 +634,10 @@ function DesktopShellBody() {
               <DictationSettingsCard />
               <MirrorSettingsCard />
               {workspace === null ? null : (
-                <DesktopMembersSettings workspaceId={workspace.id} webUrl={webUrl} />
+                <DesktopMembersSettings
+                  workspaceId={workspace.id}
+                  siteUrl={activeServer?.convexSiteUrl ?? import.meta.env.VITE_CONVEX_SITE_URL}
+                />
               )}
             </div>
           ) : location?.kind === "home" ? (

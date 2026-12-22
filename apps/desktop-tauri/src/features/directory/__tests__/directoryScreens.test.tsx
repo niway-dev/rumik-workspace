@@ -26,6 +26,7 @@ beforeAll(() => {
 beforeEach(() => {
   localStorage.clear();
   external.open.mockClear();
+  vi.stubEnv("VITE_CONVEX_SITE_URL", "https://acme-eng.convex.site");
 });
 
 const SCOPES = ["ws", "team:t1", "team:t2", "user:m1"];
@@ -332,8 +333,9 @@ describe("Members in Settings", () => {
     );
   });
 
-  it("invites by email and shows the link of the server's web address", async () => {
-    const mutation = vi.fn(async () => ({ token: "tok123" }));
+  it("invites by email and shows the v2 link on Rumik's public join page", async () => {
+    const token = "A".repeat(43);
+    const mutation = vi.fn(async () => ({ token }));
     await open({ role: "owner", mutation });
     await openSettings();
     await userEvent.click(screen.getByRole("button", { name: "Invite" }));
@@ -347,7 +349,7 @@ describe("Members in Settings", () => {
         teamIds: [],
       }),
     );
-    expect(await screen.findByText(/\/invite\/tok123$/)).toBeInTheDocument();
+    expect(await screen.findByText(`https://rumik.dev/join#acme-eng/${token}`)).toBeInTheDocument();
   });
 
   it("keeps the invite dialog open with what was typed when the server refuses", async () => {

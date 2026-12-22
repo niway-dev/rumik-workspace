@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { MembersSettings, type InviteInput, type MemberRoleValue } from "@rumik/web-ui";
+import { buildJoinLink } from "@rumik/application/byoc";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { useWorkspaceDirectory } from "@rumik/sync-react";
 import { errorMessage } from "@rumik/convex-api/convex/lib/errors";
@@ -16,11 +17,11 @@ import { CAPABILITIES, useAction, useIsOnline, useWorkspaceAgents } from "./dire
  */
 export function DesktopMembersSettings({
   workspaceId,
-  webUrl,
+  siteUrl,
 }: {
   workspaceId: string;
-  /** The server's web address: an invitation link is `<webUrl>/invite/<token>`. */
-  webUrl: string;
+  /** The active deployment's Convex site origin, the validated target of a v2 invite link. */
+  siteUrl: string;
 }) {
   const client = useConvexClient();
   const online = useIsOnline();
@@ -88,7 +89,7 @@ export function DesktopMembersSettings({
             workspaceId,
             ...input,
           });
-          setCreatedLink(`${webUrl.replace(/\/+$/, "")}/invite/${token}`);
+          setCreatedLink(buildJoinLink({ serverOrigin: siteUrl, token }));
         } catch (failure) {
           throw new Error(errorMessage(failure));
         }

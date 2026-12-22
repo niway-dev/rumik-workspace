@@ -44,6 +44,11 @@ vi.mock("../directory/directory-support", async (importOriginal) => ({
 vi.mock("sonner", () => ({
   toast: { success: toastSuccess, error: toastError },
 }));
+vi.mock("@/env/client", () => ({
+  env: { VITE_CONVEX_SITE_URL: "https://rumik-cloud.convex.site" },
+}));
+
+const TOKEN = "A".repeat(43);
 
 import { MembersSettingsPage } from "../directory/members-settings-page";
 
@@ -57,7 +62,7 @@ beforeEach(() => {
 describe("Members Invitations section", () => {
   it("submits with 'Send invite', shows email dispatch feedback, and keeps the copyable invite link", async () => {
     const user = userEvent.setup();
-    createInvitation.mockResolvedValue({ invitationId: "inv1", token: "tok-xyz" });
+    createInvitation.mockResolvedValue({ invitationId: "inv1", token: TOKEN });
 
     render(<MembersSettingsPage workspaceId="w1" role="owner" />);
 
@@ -80,7 +85,7 @@ describe("Members Invitations section", () => {
     expect(
       screen.getByText(/Invitation created for teammate@acme\.dev\. An email is sent/i),
     ).toBeInTheDocument();
-    expect(screen.getByText(`${window.location.origin}/invite/tok-xyz`)).toBeInTheDocument();
+    expect(screen.getByText(`https://rumik.dev/join#rumik-cloud/${TOKEN}`)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Copy link" })).toBeInTheDocument();
   });
 });

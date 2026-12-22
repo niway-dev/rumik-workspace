@@ -2,6 +2,7 @@ import { useMutation, useQueries, useQuery, type RequestForQueries } from "conve
 import { useMemo, useState, type Dispatch, type SetStateAction } from "react";
 import type { FunctionReturnType } from "convex/server";
 import { OnboardingFlowView, type StepId } from "@rumik/web-ui";
+import { buildJoinLink } from "@rumik/application/byoc";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { errorData, errorMessage } from "@rumik/convex-api/convex/lib/errors";
 
@@ -122,7 +123,7 @@ export function DesktopOnboarding({
         host={hostOf(web)}
         webUrl={web}
         siteUrl={siteUrl}
-        inviteOrigin={web}
+        inviteLinkForToken={(token) => buildJoinLink({ serverOrigin: siteUrl, token })}
         resumeWorkspace={resumed}
         teams={teams}
         githubSetup={githubSetup}

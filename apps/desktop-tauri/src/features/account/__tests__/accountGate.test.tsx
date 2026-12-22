@@ -928,7 +928,10 @@ describe("desktop onboarding for a signed-in account", () => {
       return { workspaceId: "ws-new", slug: args.slug };
     });
     const createTeam = vi.fn(async () => ({ teamId: "t2" }));
-    const createInvitation = vi.fn(async () => ({ invitationId: "i1", token: "tok" }));
+    const createInvitation = vi.fn(async () => ({
+      invitationId: "i1",
+      token: "A".repeat(43),
+    }));
     const updatePrefs = vi.fn(async () => null);
     convex.state.mutations.set("workspaces:createWorkspace", createWorkspace);
     convex.state.mutations.set("teams:createTeam", createTeam);
@@ -1042,7 +1045,10 @@ describe("desktop onboarding for a signed-in account", () => {
         myRole: "lead",
       },
     ]);
-    const createInvitation = vi.fn(async () => ({ invitationId: "i1", token: "tok" }));
+    const createInvitation = vi.fn(async () => ({
+      invitationId: "i1",
+      token: "A".repeat(43),
+    }));
     convex.state.mutations.set("workspaces:createWorkspace", async (args: { slug: string }) => ({
       workspaceId: "ws-new",
       slug: args.slug,
@@ -1099,7 +1105,10 @@ describe("desktop onboarding for a signed-in account", () => {
         myRole: "lead",
       },
     ]);
-    const createInvitation = vi.fn(async () => ({ invitationId: "i1", token: "tok" }));
+    const createInvitation = vi.fn(async () => ({
+      invitationId: "i1",
+      token: "A".repeat(43),
+    }));
     convex.state.mutations.set("workspaces:createWorkspace", async (args: { slug: string }) => ({
       workspaceId: "ws-new",
       slug: args.slug,

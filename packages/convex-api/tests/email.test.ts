@@ -535,29 +535,28 @@ describe("templates", () => {
     expect(email.html).toContain("callbackURL=%2Fauth%2Freset-password");
   });
 
-  it("builds a single-origin invite link, with no tracking parameters", () => {
-    const url = buildInviteUrl({ siteUrl: "https://rumik.dev/", token: "tok_1" });
-    expect(url).toBe("https://rumik.dev/invite/tok_1");
-    expect(
-      buildInviteUrl({
-        siteUrl: "https://rumik.dev",
-        convexSiteUrl: "https://rumik.dev/",
-        token: "tok_1",
-      }),
-    ).toBe("https://rumik.dev/invite/tok_1");
+  it("builds the v2 fragment link with the deployment slug, never a query token", () => {
+    const url = buildInviteUrl({ convexSiteUrl: "https://acme-eng.convex.site/", token: "tok_1" });
+    expect(url).toBe("https://rumik.dev/join#acme-eng/tok_1");
+    expect(new URL(url).search).toBe("");
+    expect(new URL(url).hash).toBe("#acme-eng/tok_1");
   });
 
-  it("names the server in the link when it differs from the web origin", () => {
+  it("percent-encodes a custom origin as the v2 target", () => {
     const url = buildInviteUrl({
-      siteUrl: "https://rumik.dev",
-      convexSiteUrl: "https://acme-eng.convex.site",
+      convexSiteUrl: "https://rumik.acme.example",
       token: "tok_1",
     });
     expect(url).toBe(
-      "https://rumik.dev/join?server=https%3A%2F%2Facme-eng.convex.site&token=tok_1",
+      `https://rumik.dev/join#${encodeURIComponent("https://rumik.acme.example")}/tok_1`,
     );
-    expect(new URL(url).searchParams.get("server")).toBe("https://acme-eng.convex.site");
-    expect([...new URL(url).searchParams.keys()]).toEqual(["server", "token"]);
+    expect(new URL(url).hash).toBe(`#${encodeURIComponent("https://rumik.acme.example")}/tok_1`);
+  });
+
+  it("fails closed without CONVEX_SITE_URL", () => {
+    expect(() => buildInviteUrl({ convexSiteUrl: "  ", token: "tok_1" })).toThrow(
+      /CONVEX_SITE_URL/,
+    );
   });
 
   it("builds the invitation email with workspace, inviter, role and link, escaping html", () => {
@@ -665,6 +664,7 @@ describe("invitation email dispatch", () => {
     vi.stubEnv("CF_EMAIL_API_TOKEN", CF_TOKEN);
     vi.stubEnv("MAIL_FROM", "Rumik <no-reply@rumik.dev>");
     vi.stubEnv("SITE_URL", "https://rumik.dev");
+    vi.stubEnv("CONVEX_SITE_URL", "https://happy-otter-123.convex.site");
     const x = await setup();
     const { t } = x;
     const { invitationId } = await invite(x);
@@ -680,7 +680,8 @@ describe("invitation email dispatch", () => {
     const body = JSON.parse(String(fetchImpl.mock.calls[0]![1]?.body));
     expect(body.from).toEqual({ address: "no-reply@rumik.dev", name: "Rumik" });
     expect(body.to).toBe("ana@example.com");
-    expect(body.text).toContain("https://rumik.dev/invite/tok_1");
+    expect(body.text).toContain("https://rumik.dev/join#happy-otter-123/tok_1");
+    expect(body.text).not.toContain("token=tok_1");
   });
 
   it("sendInvitationEmail fails closed on a misconfigured provider without sending", async () => {
@@ -691,6 +692,7 @@ describe("invitation email dispatch", () => {
     vi.stubEnv("EMAIL_PROVIDER", "resend");
     vi.stubEnv("MAIL_FROM", "Rumik <no-reply@rumik.dev>");
     vi.stubEnv("SITE_URL", "https://rumik.dev");
+    vi.stubEnv("CONVEX_SITE_URL", "https://happy-otter-123.convex.site");
     const x = await setup();
     const { t } = x;
     const { invitationId } = await invite(x);
@@ -717,6 +719,7 @@ describe("invitation email dispatch", () => {
       vi.stubEnv("RESEND_API_KEY", RESEND_KEY);
       vi.stubEnv("MAIL_FROM", "Rumik <no-reply@rumik.dev>");
       vi.stubEnv("SITE_URL", "https://rumik.dev");
+      vi.stubEnv("CONVEX_SITE_URL", "https://happy-otter-123.convex.site");
       const x = await setup();
       const created = await invite(x);
       const send = (invitationId: string) =>

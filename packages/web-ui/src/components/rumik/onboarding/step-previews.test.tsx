@@ -177,7 +177,7 @@ describe("onboarding shortcuts per app", () => {
         host="app.rumik.dev"
         webUrl="https://app.rumik.dev"
         siteUrl="https://x.convex.site"
-        inviteOrigin="https://app.rumik.dev"
+        inviteLinkForToken={(token) => `https://rumik.dev/join#x/${token}`}
         actions={{
           createWorkspace: async () => ({ workspaceId: "ws", slug: "rumik-core" }),
           createTeam: async () => null,
