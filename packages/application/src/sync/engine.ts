@@ -481,39 +481,30 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
     if (!result.scopes.some((scope) => !skipScopes.has(scope.scopeKey) && scope.ops.length > 0)) {
       return;
     }
-    // One read and one transaction for the whole reply: rows, cursors and hydration land together.
+    if (await applyScopes(result.scopes, skipScopes)) return;
+    // Each operation as its own checked write, so a writer that keeps refusing the big batch still
+    // lets the feed move.
+    for (const { scopeKey, ops } of result.scopes) {
+      if (skipScopes.has(scopeKey)) continue;
+      for (const feedOp of [...ops].sort((a, b) => a.seq - b.seq)) {
+        if (!(await applyScopes([{ scopeKey, ops: [feedOp] }], skipScopes))) throw busyWriter();
+      }
+    }
+  }
+
+  /** One read and one transaction for `scopes`: rows, cursors and hydration land together, or false. */
+  async function applyScopes(
+    scopes: readonly PageScope[],
+    skipScopes: ReadonlySet<string>,
+  ): Promise<boolean> {
     let skipped = 0;
-    const applied = await writeChecked(pageRowKeys(result.scopes, skipScopes), (rows) => {
-      const page = applyPage(result.scopes, skipScopes, rows);
+    const applied = await writeChecked(pageRowKeys(scopes, skipScopes), (rows) => {
+      const page = applyPage(scopes, skipScopes, rows);
       skipped = page.unknown;
       return page.batch;
     });
-    if (!applied) skipped = await applyPulledOneByOne(result.scopes, skipScopes);
-    if (skipped > 0) setStatus({ skippedOps: status.skippedOps + skipped });
-  }
-
-  /**
-   * The fallback of {@link applyPulled}: each operation is its own checked write (the same fold,
-   * over a page of one), so a writer that keeps refusing the big batch still lets the feed move.
-   */
-  async function applyPulledOneByOne(
-    scopes: readonly PageScope[],
-    skipScopes: ReadonlySet<string>,
-  ): Promise<number> {
-    let unknown = 0;
-    for (const scope of scopes) {
-      if (skipScopes.has(scope.scopeKey)) continue;
-      for (const feedOp of [...scope.ops].sort((a, b) => a.seq - b.seq)) {
-        const single = [{ scopeKey: scope.scopeKey, ops: [feedOp] }];
-        const applied = await writeChecked(pageRowKeys(single, skipScopes), (rows) => {
-          const page = applyPage(single, skipScopes, rows);
-          unknown += page.unknown;
-          return page.batch;
-        });
-        if (!applied) throw busyWriter();
-      }
-    }
-    return unknown;
+    if (applied && skipped > 0) setStatus({ skippedOps: status.skippedOps + skipped });
+    return applied;
   }
 
   async function hydrate(): Promise<void> {

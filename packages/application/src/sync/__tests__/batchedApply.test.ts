@@ -193,6 +193,31 @@ describe("applyPulled writes a reply as one checked batch", () => {
     expect((await w.store.getCursors())["team:A"]).toBe(3);
   });
 
+  it("counts an unknown operation once however many of its writes were refused", async () => {
+    const { engine, transport, store } = setup();
+    await warm(store, 1, { "team:A": 0 });
+    transport.onPull = feed([op({ seq: 1, entityKind: "mystery" })]);
+    const getRows = store.getRows.bind(store);
+    let reads = 0;
+    // Refuses the batch five times, then the first single write of the fallback.
+    store.getRows = async (keys) => {
+      const read = await getRows(keys);
+      reads += 1;
+      if (reads <= 6) {
+        await store.enqueue(
+          queued(`busy-${reads}`),
+          localRow("issues", `busy-${reads}`, "team:A", 1),
+        );
+      }
+      return read;
+    };
+
+    await engine.syncOnce();
+
+    expect(reads).toBe(7);
+    expect(engine.getStatus().skippedOps).toBe(1);
+  });
+
   it("ends the round, with nothing half applied, when a writer never lets an operation through", async () => {
     const w = watched(new MemoryLocalStore());
     const { engine, transport } = setup(1000, { store: w.store });
