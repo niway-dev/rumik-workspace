@@ -89,7 +89,7 @@ const styles = stylex.create({
   },
   clock: { color: v5.ink2, fontFamily: v5.fontMono, fontSize: "12px" },
   meta: { color: v5.ink3, fontSize: "12px" },
-  spacer: { flex: "1 1 auto" },
+  spacer: { alignSelf: "stretch", flex: "1 1 auto" },
   levels: { alignItems: "center", display: "inline-flex", gap: "2px", height: "14px" },
   level: {
     animationDuration: "0.9s",
@@ -434,6 +434,10 @@ function Lines({
   );
 }
 
+// The head is grabbed by what is only shown. The title and the buttons stay outside, so selecting
+// or dragging there never drags the block.
+const DRAG_HANDLE = { "data-drag-handle": "" };
+
 function LiveHeader({
   active,
   labels,
@@ -454,7 +458,7 @@ function LiveHeader({
           : labels.liveVoice;
   return (
     <>
-      <span {...stylex.props(styles.clock)}>
+      <span {...DRAG_HANDLE} {...stylex.props(styles.clock)}>
         {formatClock(active.baseMs + Math.max(0, now - active.startedAt))}
       </span>
       {active.phase === "listening" ? (
@@ -468,8 +472,10 @@ function LiveHeader({
           ))}
         </span>
       ) : null}
-      <span {...stylex.props(styles.meta)}>{status}</span>
-      <span {...stylex.props(styles.spacer)} />
+      <span {...DRAG_HANDLE} {...stylex.props(styles.meta)}>
+        {status}
+      </span>
+      <span {...DRAG_HANDLE} {...stylex.props(styles.spacer)} />
       {onStop === undefined || active.phase === "draining" ? null : (
         <Button type="button" variant="outline" size="xs" style={styles.stop} onClick={onStop}>
           <Square size={11} />
@@ -524,6 +530,9 @@ function RecordingBlockView({ node, selected, updateAttributes, editor }: NodeVi
     />
   );
   const record = editable ? host.onRecord : undefined;
+  const expandable = attrs.lines.length > PREVIEW_LINES;
+  const summarize = attrs.lines.length > 0 ? host.onSummarize : undefined;
+  const actions = expandable || summarize !== undefined || record !== undefined;
 
   return (
     <NodeViewWrapper data-recording-block="" data-recording-id={attrs.recordingId}>
@@ -532,9 +541,9 @@ function RecordingBlockView({ node, selected, updateAttributes, editor }: NodeVi
         data-state={active !== null ? "live" : ready ? "ready" : "finished"}
         {...stylex.props(styles.card, selected && styles.selected, active !== null && styles.live)}
       >
-        <div data-drag-handle="" {...stylex.props(styles.head)}>
+        <div {...stylex.props(styles.head)}>
           {active === null ? null : <span aria-hidden="true" {...stylex.props(styles.dot)} />}
-          <span aria-hidden="true" {...stylex.props(styles.icon)}>
+          <span aria-hidden="true" {...DRAG_HANDLE} {...stylex.props(styles.icon)}>
             <Icon size={14} />
           </span>
           {title}
@@ -542,7 +551,7 @@ function RecordingBlockView({ node, selected, updateAttributes, editor }: NodeVi
             <LiveHeader active={active} labels={labels} onStop={host.onStop} />
           ) : ready ? (
             <>
-              <span {...stylex.props(styles.spacer)} />
+              <span {...DRAG_HANDLE} {...stylex.props(styles.spacer)} />
               {record === undefined ? null : (
                 <>
                   {(["voice", "meeting"] as const).map((kind) => (
@@ -570,10 +579,14 @@ function RecordingBlockView({ node, selected, updateAttributes, editor }: NodeVi
           ) : (
             <>
               {attrs.startedAt === null ? null : (
-                <span {...stylex.props(styles.clock)}>{timeOfDay(attrs.startedAt)}</span>
+                <span {...DRAG_HANDLE} {...stylex.props(styles.clock)}>
+                  {timeOfDay(attrs.startedAt)}
+                </span>
               )}
-              <span {...stylex.props(styles.meta)}>{summary}</span>
-              <span {...stylex.props(styles.spacer)} />
+              <span {...DRAG_HANDLE} {...stylex.props(styles.meta)}>
+                {summary}
+              </span>
+              <span {...DRAG_HANDLE} {...stylex.props(styles.spacer)} />
               {audio === null || parts.length === 0 ? null : (
                 <RecordingPlayer
                   parts={parts}
@@ -595,9 +608,9 @@ function RecordingBlockView({ node, selected, updateAttributes, editor }: NodeVi
             ) : null}
           </div>
         )}
-        {active !== null || ready ? null : (
-          <div {...stylex.props(styles.foot)}>
-            {attrs.lines.length > PREVIEW_LINES ? (
+        {active !== null || ready || !actions ? null : (
+          <div data-recording-actions="" {...stylex.props(styles.foot)}>
+            {expandable ? (
               <Button
                 type="button"
                 variant="ghost"
@@ -609,12 +622,12 @@ function RecordingBlockView({ node, selected, updateAttributes, editor }: NodeVi
               </Button>
             ) : null}
             <span {...stylex.props(styles.spacer)} />
-            {host.onSummarize === undefined || attrs.lines.length === 0 ? null : (
+            {summarize === undefined ? null : (
               <Button
                 type="button"
                 variant="outline"
                 size="xs"
-                onClick={() => host.onSummarize?.(attrs.recordingId)}
+                onClick={() => summarize(attrs.recordingId)}
               >
                 {labels.summarize}
               </Button>

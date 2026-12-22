@@ -29,7 +29,9 @@ export function recordingIn(
   return null;
 }
 
-export function recordingAudioOf(audio: NoteAudioState): RecordingAudio | null {
+export function recordingAudioOf(
+  audio: Pick<NoteAudioState, "profileKey" | "parts" | "peaks" | "removeAll">,
+): RecordingAudio | null {
   if (audio.profileKey === null) return null;
   return {
     parts: audio.parts.map((part) => ({

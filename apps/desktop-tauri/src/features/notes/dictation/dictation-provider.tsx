@@ -38,11 +38,9 @@ export type Dictation = {
   snapshot: DictationSnapshot;
   /** Starts dictating into the note, or stops when it is already listening. */
   toggleInNote(noteId: string): Promise<void>;
-  /** Starts a meeting (microphone as `Me`, system audio as `Them`) into the note. */
-  startMeetingInNote(noteId: string): Promise<void>;
   /**
-   * Starts a voice or meeting recording into a block of the note. The Rust core still refuses one
-   * the member did not turn on.
+   * Starts a voice or meeting recording (microphone as `Me`, system audio as `Them`) into a block
+   * of the note. The Rust core still refuses one the member did not turn on.
    */
   recordInNote(
     noteId: string,
@@ -79,7 +77,6 @@ const noop = () => {};
 const INERT: Dictation = {
   snapshot: IDLE,
   toggleInNote: async () => {},
-  startMeetingInNote: async () => {},
   recordInNote: async () => {},
   meetingAvailability: async () => UNAVAILABLE,
   stop: async () => {},
@@ -174,7 +171,6 @@ export function DictationProvider({
     () => ({
       snapshot,
       toggleInNote: async (noteId) => controller?.toggle(noteId),
-      startMeetingInNote: async (noteId) => controller?.start(noteId, "meeting"),
       recordInNote: async (noteId, kind, recording) =>
         controller?.start(noteId, kind === "meeting" ? "meeting" : "dictation", recording),
       meetingAvailability: async () => {

@@ -319,6 +319,7 @@ export type DescriptionEditorHandle = {
     line: RecordingLine,
     session?: RecordingSessionTarget,
   ): boolean;
+  /** `true` with nothing done when the note no longer holds the recording. */
   updateRecordingBlock(recordingId: string, patch: RecordingPatch): boolean;
   /**
    * Runs a `/` command at the caret and focuses the editor. `newBlock` runs it on a new line after

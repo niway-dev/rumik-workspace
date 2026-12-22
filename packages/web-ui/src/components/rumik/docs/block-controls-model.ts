@@ -153,6 +153,7 @@ export const DEFAULT_BLOCK_CONTROLS_LABELS: BlockControlsLabels = {
     callout: "callout",
     image: "image",
     fileBlock: "file",
+    recordingBlock: "recording",
   },
 };
 

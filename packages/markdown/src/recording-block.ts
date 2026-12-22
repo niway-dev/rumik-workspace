@@ -66,11 +66,24 @@ function timestamp(offsetMs: number): string {
 
 const SPEAKER_TOKENS: Readonly<Record<string, string>> = { me: "ME", them: "THEM" };
 
+// The characters that end a line for the patterns that read the fence back, so none is written raw.
 const escapeValue = (value: string): string =>
-  value.replace(/\\/g, "\\\\").replace(/\n/g, "\\n").replace(/\r/g, "\\r");
+  value
+    .replace(/\\/g, "\\\\")
+    .replace(/\n/g, "\\n")
+    .replace(/\r/g, "\\r")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
+
+const UNESCAPED: Readonly<Record<string, string>> = {
+  n: "\n",
+  r: "\r",
+  u2028: "\u2028",
+  u2029: "\u2029",
+};
 
 const unescapeValue = (value: string): string =>
-  value.replace(/\\(.)/g, (_, char: string) => (char === "n" ? "\n" : char === "r" ? "\r" : char));
+  value.replace(/\\(u202[89]|.)/g, (_, code: string) => UNESCAPED[code] ?? code);
 
 function escapeSpeaker(speaker: string): string {
   const token = SPEAKER_TOKENS[speaker];

@@ -28,6 +28,28 @@ describe("recording block", () => {
     expect(markdownToBlocks(blocksToMarkdown(blocks))).toEqual(blocks);
   });
 
+  it("writes line and paragraph separators escaped and reads them back", () => {
+    const value = "one\u2028two\u2029three \\u2028";
+    const block = {
+      type: "recordingBlock",
+      attrs: {
+        recordingId: "r1",
+        kind: "meeting",
+        title: value,
+        startedAt: null,
+        durationMs: 1000,
+        segments: 1,
+        resumedAt: [],
+        lines: [{ speaker: value, text: value, offsetMs: 1000 }],
+      },
+    };
+
+    const markdown = blocksToMarkdown([block]);
+
+    expect(markdown).not.toMatch(/[\u2028\u2029]/);
+    expect(markdownToBlocks(markdown)).toEqual([block]);
+  });
+
   it.each([
     ["a line without a timestamp", fence("id: r1", "kind: voice", "---", "hello"), 5],
     ["a kind outside the two", fence("id: r1", "kind: video", "---"), 3],

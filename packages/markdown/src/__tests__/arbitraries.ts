@@ -324,9 +324,12 @@ const fileBlock: fc.Arbitrary<JSONContent> = fc
 
 /** Any characters a title, a speaker or a spoken line may hold, escapes and line breaks included. */
 const spoken = fc
-  .array(fc.constantFrom(...TEXT_ALPHABET, "\\", "\n", "\r", "\t", "@", "é", "会"), {
-    maxLength: 24,
-  })
+  .array(
+    fc.constantFrom(...TEXT_ALPHABET, "\\", "\n", "\r", "\u2028", "\u2029", "\t", "@", "é", "会"),
+    {
+      maxLength: 24,
+    },
+  )
   .map((chars) => chars.join(""));
 const epoch = fc.integer({ min: 0, max: 2_000_000_000_000 });
 

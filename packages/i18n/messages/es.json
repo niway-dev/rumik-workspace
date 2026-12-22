@@ -470,7 +470,7 @@
     "meetingListening": "Capturando la reunión: tu micrófono es Yo, el audio del sistema es Ellos",
     "meetingOff": "El modo reunión está desactivado. Actívalo en Ajustes.",
     "recordingCount": "{count} grabaciones",
-    "recordingBusy": "Ya hay una grabación en curso. Deténla antes de empezar otra.",
+    "recordingBusy": "Ya hay una grabación en curso. Detenla antes de empezar otra.",
     "meetingUnsupported": "Este equipo no puede capturar el audio de la llamada.",
     "openSettings": "Abrir Ajustes",
     "dismiss": "Cerrar",

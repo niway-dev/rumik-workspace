@@ -137,7 +137,11 @@ export function appendRecordingLine(
   return true;
 }
 
-/** `durationMs` only grows: a late patch never shortens what the lines already show. */
+/**
+ * `false` only when the editor cannot take a change yet, so the caller tries again. A recording the
+ * note no longer holds has nothing to patch and answers `true`. `durationMs` only grows: a late
+ * patch never shortens what the lines already show. An `undefined` value leaves its attribute.
+ */
 export function updateRecordingBlock(
   editor: Editor | null,
   recordingId: string,
@@ -145,10 +149,11 @@ export function updateRecordingBlock(
 ): boolean {
   if (!writable(editor)) return false;
   const found = findRecording(editor.state.doc, recordingId);
-  if (found === null) return false;
+  if (found === null) return true;
   const attrs = recordingAttrs(found.node.attrs);
   const { tr } = editor.state;
   for (const [key, value] of Object.entries(patch)) {
+    if (value === undefined) continue;
     const next = key === "durationMs" ? Math.max(attrs.durationMs, Number(value)) : value;
     tr.setNodeAttribute(found.pos, key, next);
   }

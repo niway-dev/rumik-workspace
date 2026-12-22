@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createRef } from "react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
@@ -104,6 +104,26 @@ describe("recording methods of the editor", () => {
     expect(note.doc()[0]?.attrs?.durationMs).toBe(5000);
   });
 
+  it("asks for no retry for a deleted recording, so the next one still gets its length", async () => {
+    const note = setup([recording({ recordingId: "rec-2", startedAt: 1000, durationMs: 5000 })]);
+    await editable();
+    act(() => {
+      expect(note.handle.current!.updateRecordingBlock("deleted", { durationMs: 8000 })).toBe(true);
+      expect(note.handle.current!.updateRecordingBlock("rec-2", { durationMs: 9000 })).toBe(true);
+    });
+    expect(note.doc()[0]?.attrs?.durationMs).toBe(9000);
+    act(() => {
+      note.handle.current!.updateRecordingBlock("rec-2", { durationMs: undefined });
+    });
+    expect(note.doc()[0]?.attrs?.durationMs).toBe(9000);
+  });
+
+  it("asks for a retry while the note is read-only", async () => {
+    const note = setup([recording({ startedAt: 1000 })], { readOnly: true });
+    await screen.findByRole("textbox", { name: "Note body" });
+    expect(note.handle.current!.updateRecordingBlock("rec-1", { durationMs: 8000 })).toBe(false);
+  });
+
   it("recreates a block that was deleted while its session still runs", async () => {
     const note = setup([paragraph("Kept")]);
     await editable();
@@ -187,6 +207,28 @@ describe("recording card", () => {
     for (const name of ["Summarize", "Continue recording", "Play audio", "Stop"]) {
       expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
     }
+  });
+
+  it("has no action row under a short recording the host can do nothing with", async () => {
+    const { container } = setup([
+      recording({ startedAt: 1000, durationMs: 1000, lines: [line("me", "Short", 0)] }),
+    ]);
+    await editable();
+    expect(screen.getByText("Short")).toBeInTheDocument();
+    expect(container.querySelector("[data-recording-actions]")).toBeNull();
+  });
+
+  it("is dragged by what it only shows, never by its title or buttons", async () => {
+    setup([long, recording({ recordingId: "rec-2" })], { recordingBlock: { onRecord: () => {} } });
+    await editable();
+    const setDragImage = vi.fn();
+    const drag = (target: Element) =>
+      fireEvent.dragStart(target, { dataTransfer: { setDragImage } });
+    drag(screen.getByDisplayValue("Standup"));
+    drag(screen.getByRole("button", { name: "Start recording" }));
+    expect(setDragImage).not.toHaveBeenCalled();
+    drag(screen.getByText("Meeting · Me + Them · 01:05 · 2 segments"));
+    expect(setDragImage).toHaveBeenCalledTimes(1);
   });
 
   it("shows the running session with its Stop button", async () => {

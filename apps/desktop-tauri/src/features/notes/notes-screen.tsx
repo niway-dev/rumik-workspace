@@ -549,6 +549,18 @@ function NoteView({
   // What the editor holds; `null` until the body is in it.
   const [content, setContent] = useState<NoteContentSummary | null>(null);
   const audio = useNoteAudio(noteId, replicaKey);
+  // A block reads the document again when the parts change identity, so they change only with them.
+  const { profileKey: audioKey, parts: audioParts, peaks, removeAll: removeAudio } = audio;
+  const recordingAudio = useMemo(
+    () =>
+      recordingAudioOf({
+        profileKey: audioKey,
+        parts: audioParts,
+        peaks,
+        removeAll: removeAudio,
+      }),
+    [audioKey, audioParts, peaks, removeAudio],
+  );
   const { record, refusal, dismissRefusal } = useNoteRecording(noteId, handle);
   const [aiOpen, setAiOpen] = useState(false);
   const [summaryRequest, setSummaryRequest] = useState<{ recordingId: string; nonce: number }>();
@@ -651,7 +663,7 @@ function NoteView({
       setAiOpen(true);
       setSummaryRequest((last) => ({ recordingId, nonce: (last?.nonce ?? 0) + 1 }));
     },
-    audio: recordingAudioOf(audio),
+    audio: recordingAudio,
     labels: recordingLabels(t),
   };
   const capture = {
