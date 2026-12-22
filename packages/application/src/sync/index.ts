@@ -12,6 +12,7 @@ export { applyOp, applyPage, pageRowKeys } from "./apply";
 export type { ApplyResult } from "./apply";
 export { createSyncEngine } from "./engine";
 export type { SyncEngine, SyncStatus } from "./engine";
+export type { OutboxFn } from "./outbox-targets";
 export type { BodyEvent, BodyValue, OpenBodySessionHandlers } from "./cold-body-runtime";
 export {
   CHILD_TABLES,

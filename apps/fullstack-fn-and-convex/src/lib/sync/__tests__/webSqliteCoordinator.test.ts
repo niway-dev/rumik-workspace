@@ -23,7 +23,7 @@ const rowsKey = (table: string) => `rows|${table}|*`;
 
 const write = (tab: Tab, id: string, operationId = `op-${id}`) =>
   tab.engine.write({
-    fn: "issues:create",
+    fn: "issues:createIssue",
     args: { id },
     scopeKey: "team:A",
     optimistic: issueRow(id),

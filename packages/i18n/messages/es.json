@@ -455,7 +455,7 @@
     "workspaceMissing": "El espacio de trabajo no está disponible ahora. Las notas lo necesitan.",
     "saveFailed": "No se pudo guardar la nota: {reason}",
     "orphanedItem": "Texto sin conexión de la nota {id}",
-    "orphanedIntro": "Perdiste acceso al lugar donde escribiste notas sin conexión. El texto se conserva en este dispositivo hasta que lo exportes o lo descartes.",
+    "orphanedIntro": "Algunas notas que escribiste en este dispositivo ya no están en tu lista, porque perdiste el acceso o el servidor las rechazó. El texto se conserva en este dispositivo hasta que lo exportes o lo descartes.",
     "orphanedRegion": "Notas sin conexión que ya no puedes sincronizar",
     "export": "Exportar",
     "discard": "Descartar",

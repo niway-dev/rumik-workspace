@@ -234,7 +234,7 @@ const COPY = {
     `${count} offline ${count === 1 ? "edit is" : "edits are"} waiting to merge.`,
   orphanedItem: (id: string) => `Offline text of note ${id}`,
   orphanedIntro:
-    "You lost access to the place where you wrote offline notes. The text is kept on this device until you export or discard it.",
+    "Some notes you wrote on this device are no longer in your list, because you lost access or the server refused them. The text is kept on this device until you export or discard it.",
   orphanedRegion: "Offline notes you can no longer sync",
   export: "Export",
   discard: "Discard",

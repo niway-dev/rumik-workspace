@@ -31,7 +31,7 @@ export function useOfflineNoteDrafts(): OfflineNoteDraft[] | undefined {
   return useReaderKey(noteDraftsKey(), () => store.listOfflineNoteDrafts());
 }
 
-/** Note drafts of scopes the member lost: their text exists nowhere else, so the UI warns about them. */
+/** Note drafts whose scope or note is gone: their text exists nowhere else, so the UI warns about them. */
 export function useOrphanedNoteDrafts(): OfflineNoteDraft[] | undefined {
   const { engine } = useSyncEngine();
   return useReaderKey(noteOrphansKey(), () => engine.listOrphanedNoteDrafts());

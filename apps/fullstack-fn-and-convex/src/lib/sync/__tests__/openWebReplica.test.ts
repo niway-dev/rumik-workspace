@@ -133,7 +133,7 @@ describe("openWebReplica", () => {
         createSyncEngine({ store: replica.store, transport, now: Date.now }),
       );
       await engine.write({
-        fn: "issues:create",
+        fn: "issues:createIssue",
         args: { id: "i1" },
         scopeKey: "team:A",
         optimistic: issue("i1", 1, "first title"),
@@ -141,7 +141,7 @@ describe("openWebReplica", () => {
       });
       expect((await replica.store.getRow("issues", "i1"))?.data.title).toBe("first title");
       await engine.write({
-        fn: "issues:update",
+        fn: "issues:updateIssue",
         args: { id: "i1", title: "second title" },
         scopeKey: "team:A",
         optimistic: issue("i1", 2, "second title"),
@@ -149,7 +149,7 @@ describe("openWebReplica", () => {
       });
       expect((await replica.store.getRow("issues", "i1"))?.data.title).toBe("second title");
       await engine.write({
-        fn: "issues:editBody",
+        fn: "issues:archiveIssue",
         args: { rootId: "i1", content: "hello" },
         scopeKey: "team:A",
         optimistic: {

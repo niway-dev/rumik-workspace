@@ -455,7 +455,7 @@
     "workspaceMissing": "The workspace is not available right now. Notes need it.",
     "saveFailed": "The note could not be saved: {reason}",
     "orphanedItem": "Offline text of note {id}",
-    "orphanedIntro": "You lost access to the place where you wrote offline notes. The text is kept on this device until you export or discard it.",
+    "orphanedIntro": "Some notes you wrote on this device are no longer in your list, because you lost access or the server refused them. The text is kept on this device until you export or discard it.",
     "orphanedRegion": "Offline notes you can no longer sync",
     "export": "Export",
     "discard": "Discard",

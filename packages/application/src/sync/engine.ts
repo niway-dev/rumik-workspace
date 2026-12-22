@@ -13,6 +13,7 @@ import {
   type SyncPullResult,
 } from "@rumik/domain/repositories";
 import { applyPage, pageRowKeys, rowMapKey, type PageScope } from "./apply";
+import { deriveTargets, type OutboxFn, type RootTarget } from "./outbox-targets";
 import {
   createColdRuntime,
   type BodyValue,
@@ -254,9 +255,30 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
     for (const table of [...Object.values(ENTITY_TABLES), ...CHILD_TABLES, SYNC_SCHEMA_TABLE]) {
       for (const row of await store.listRows(table)) known.add(row.scopeKey);
     }
-    for (const item of await store.listOutbox()) known.add(item.scopeKey);
-    for (const scopeKey of known) {
-      if (reply.scopes.includes(scopeKey)) continue;
+    const queued = await store.listOutbox();
+    for (const item of queued) known.add(item.scopeKey);
+    const lost = [...known].filter((scopeKey) => !reply.scopes.includes(scopeKey));
+    // A queued move names its destination as its scope, so the purge rejects it without a push and
+    // deletes the view, which the server still holds in the scope it came from. The hydration is
+    // written first: once the purge has run, nothing names the view again.
+    const moved = queued.flatMap((item) =>
+      item.fn === "views:moveView" &&
+      lost.includes(item.scopeKey) &&
+      typeof item.args.viewId === "string"
+        ? [item.args.viewId]
+        : [],
+    );
+    // Any scope still held will do: the hydration only needs one that outlives it, and `hydrate`
+    // writes the row where the server says it is, or nowhere when that scope is gone too.
+    const anchor = reply.scopes.includes("ws") ? "ws" : reply.scopes[0];
+    if (moved.length > 0 && anchor !== undefined) {
+      await store.applyBatch({
+        upserts: [],
+        deletes: [],
+        hydrate: moved.map((rootId) => ({ rootKind: "view", rootId, scopeKey: anchor })),
+      });
+    }
+    for (const scopeKey of lost) {
       await exportDraftsOf(scopeKey);
       await store.purgeScope(scopeKey, now());
     }
@@ -298,12 +320,25 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
     return (await store.listOfflineDrafts()).filter((draft) => !held.has(draft.scopeKey));
   }
 
-  /** Note drafts of scopes the member no longer holds, for the same warning as the doc ones. */
+  /**
+   * Note drafts with no note to open them from, for the same warning as the doc ones: the member
+   * lost the scope, or the note itself is gone (the server refused its `createNote`).
+   */
   async function listOrphanedNoteDrafts(): Promise<OfflineNoteDraft[]> {
     const access = await store.getAccessState();
     if (access === null) return [];
     const held = new Set(access.scopes);
-    return (await store.listOfflineNoteDrafts()).filter((draft) => !held.has(draft.scopeKey));
+    const cursors = await store.getCursors();
+    const orphans: OfflineNoteDraft[] = [];
+    for (const draft of await store.listOfflineNoteDrafts()) {
+      const lost = !held.has(draft.scopeKey);
+      // Until its first snapshot lands, a scope's missing note proves nothing.
+      const loaded = cursors[draft.scopeKey] !== undefined;
+      if (lost || (loaded && (await store.getRow("notes", draft.noteId)) === null)) {
+        orphans.push(draft);
+      }
+    }
+    return orphans;
   }
 
   /** The synced table set a scope is known to hold: written when a snapshot completes, or adopted or shrunk by `reconcileSchema`. */
@@ -398,6 +433,104 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
     return stale;
   }
 
+  /**
+   * Counts a failed read of an item's root like a failed push (`countsAttempt`, same cap), so a
+   * root that can never be read does not hold the outbox. True once the item is at the cap.
+   */
+  async function internalCapReached(item: OutboxItem): Promise<boolean> {
+    if (item.attempts >= MAX_INTERNAL_ATTEMPTS) return true;
+    if (!countsAttempt(item)) return false;
+    lastCounted = { operationId: item.operationId, at: now() };
+    return (await store.bumpAttempts(item.operationId)) >= MAX_INTERNAL_ATTEMPTS;
+  }
+
+  /**
+   * Undoes the optimistic rows of a refused item. A refusal moves the item out of the outbox but
+   * leaves its rows, and nothing else repairs them: the server row did not change, so no pulled
+   * operation or hydration brings it back. The item stays queued until this resolves, so a crash or
+   * a lost connection in between makes the next round refuse it again and redo the whole step.
+   * Throws `RoundEnd` when the item must stay queued; resolves when it may be rejected, repaired or
+   * not.
+   */
+  async function undoWrite(item: OutboxItem): Promise<void> {
+    const targets = deriveTargets(item);
+    const local = targets.filter((target) => target.kind === "deleteLocal");
+    const fetched: { target: RootTarget; row: Record<string, unknown> | null }[] = [];
+    for (const target of targets) {
+      if (target.kind !== "root") continue;
+      try {
+        const result = await transport.fetchRoot({ rootKind: target.rootKind, rootId: target.id });
+        fetched.push({ target, row: result.kind === "gone" ? null : result.row });
+      } catch (error) {
+        const err = toTransportError(error);
+        if (err.code === "INTERNAL") {
+          // At the cap the item is rejected without reading more (an unreadable root must not hold
+          // the outbox); the roots already read are still written.
+          if (await internalCapReached(item)) break;
+        } else if (err.code === "ACCESS_LOST") {
+          // The same cap as a push that loses access, already reached when that is the refusal.
+          const capped =
+            item.attempts >= MAX_ACCESS_LOST_ATTEMPTS ||
+            (await store.bumpAttempts(item.operationId)) >= MAX_ACCESS_LOST_ATTEMPTS;
+          if (capped) break;
+        } else if (
+          !["OFFLINE", "UNAUTHENTICATED", "MEMBER_REVOKED"].includes(err.code) &&
+          !RECOVERABLE_CODES.has(err.code)
+        ) {
+          // A code that is about this read and not about the member or the server (`VALIDATION`):
+          // this root is skipped and the item is rejected, so the queue never blocks.
+          continue;
+        }
+        await refreshCounts();
+        // The repair is part of the push: a revoked member stops the engine, as a push would.
+        throw endFor(err, "push");
+      }
+    }
+    if (fetched.length === 0 && local.length === 0) return;
+    const warm = new Set((await store.getAccessState())?.scopes ?? []);
+    const keys = new Map<string, RowKey>();
+    for (const { table, id } of [...fetched.map(({ target }) => target), ...local]) {
+      keys.set(rowMapKey(table, id), { table, id });
+    }
+    const applied = await writeChecked([...keys.values()], (rows) => {
+      const upserts: LocalRow[] = [];
+      const deletes: { table: string; id: string }[] = [];
+      const childHeadDeletes: string[] = [];
+      for (const { target, row } of fetched) {
+        const { table, id } = target;
+        const scopeKey = typeof row?.scopeKey === "string" ? row.scopeKey : "";
+        if (row !== null && warm.has(scopeKey)) {
+          const existing = rows.get(rowMapKey(table, id)) ?? null;
+          const rev = typeof row.rev === "number" ? row.rev : 0;
+          // Equal revs are overwritten: no caller bumps `rev` on an optimistic write, so the row
+          // the server holds at the same `rev` is the refused-free one. A newer local row stays.
+          if (existing === null || existing.rev <= rev) {
+            upserts.push({ table, id, scopeKey, rev, data: row });
+          }
+          continue;
+        }
+        // Gone, or in a scope this client does not hold: the optimistic row is a ghost.
+        deletes.push({ table, id });
+        if (table === "issues" || table === "docs") {
+          deletes.push({ table: "bodies", id });
+          childHeadDeletes.push(id);
+        }
+      }
+      for (const { table, id } of local) {
+        // Without the mark it is the server's own row: the write landed and only its answer was lost.
+        const existing = rows.get(rowMapKey(table, id));
+        if (existing?.data.pendingOperationId === item.operationId) deletes.push({ table, id });
+      }
+      return { upserts, deletes, ...(childHeadDeletes.length > 0 ? { childHeadDeletes } : {}) };
+    });
+    if (!applied) throw busyWriter();
+  }
+
+  async function rejectAfterUndo(item: OutboxItem, code: string, message: string): Promise<void> {
+    await undoWrite(item);
+    await store.reject(item, code, message, now());
+  }
+
   async function push(): Promise<void> {
     for (const item of await store.listOutbox()) {
       try {
@@ -416,11 +549,10 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
           const attempts = await store.bumpAttempts(item.operationId);
           const cap = err.code === "INTERNAL" ? MAX_INTERNAL_ATTEMPTS : MAX_ACCESS_LOST_ATTEMPTS;
           if (attempts >= cap) {
-            await store.reject(
+            await rejectAfterUndo(
               { ...item, attempts },
               err.code === "INTERNAL" ? "INTERNAL" : "ACCESS_LOST",
               err.message,
-              now(),
             );
           }
           await refreshCounts();
@@ -434,7 +566,7 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
           await refreshCounts();
           throw endFor(err, "push");
         }
-        await store.reject(item, err.code, err.message, now());
+        await rejectAfterUndo(item, err.code, err.message);
         await refreshCounts();
         continue;
       }
@@ -805,7 +937,7 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
   }
 
   async function write(input: {
-    fn: string;
+    fn: OutboxFn;
     args: Record<string, unknown>;
     scopeKey: string;
     optimistic?: LocalRow;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { OfflineNoteDraft, SyncPullResult } from "@rumik/domain/repositories";
-import { emptyPull, setup, warm, type FakeTransport } from "./helpers";
+import { emptyPull, localRow, setup, warm, type FakeTransport } from "./helpers";
 
 const draft = (noteId: string, scopeKey: string): OfflineNoteDraft => ({
   noteId,
@@ -45,6 +45,7 @@ describe("export-before-purge guard for offline note drafts", () => {
     });
     await warm(store, 1, { ws: 5, "user:me": 4 });
     await store.putOfflineNoteDraft(draft("n1", "user:me"));
+    await store.applyBatch({ upserts: [localRow("notes", "n2", "ws", 1)], deletes: [] });
     await store.putOfflineNoteDraft(draft("n2", "ws"));
     loseUserScope(transport);
 
@@ -103,8 +104,8 @@ describe("export-before-purge guard for offline note drafts", () => {
       },
     });
     await engine.write({
-      fn: "notes:saveNoteBody",
-      args: { noteId: "n1", baseRev: 0, content: { type: "doc", content: [] } },
+      fn: "notes:updateNote",
+      args: { noteId: "n1", patch: { title: "Renamed" } },
       scopeKey: "user:me",
       operationId: "op-save",
     });
@@ -112,7 +113,7 @@ describe("export-before-purge guard for offline note drafts", () => {
     const queued = await store.listOutbox();
     expect(queued.map((item) => [item.fn, item.operationId])).toEqual([
       ["notes:createNote", "op-create"],
-      ["notes:saveNoteBody", "op-save"],
+      ["notes:updateNote", "op-save"],
     ]);
     expect(await store.getRow("notes", "n1")).not.toBeNull();
   });
