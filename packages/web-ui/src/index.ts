@@ -156,6 +156,40 @@ export type {
 } from "./components/rumik/issue-board/board-model";
 export { sortKeyForSlot } from "./components/rumik/issue-board/rank";
 export { DescriptionEditorView } from "./components/rumik/description-editor-view";
+export { NoteToolbar } from "./components/rumik/notes/note-toolbar";
+export type {
+  NoteToolbarCommand,
+  NoteToolbarLabels,
+  NoteToolbarProps,
+} from "./components/rumik/notes/note-toolbar";
+export { EmptyNoteStart } from "./components/rumik/notes/empty-note-start";
+export type {
+  EmptyNoteStartLabels,
+  EmptyNoteStartProps,
+} from "./components/rumik/notes/empty-note-start";
+export type {
+  ActiveRecording,
+  RecordingAudio,
+  RecordingAudioPart,
+  RecordingBlockHost,
+  RecordingBlockLabels,
+} from "./components/rumik/notes/recording-block-context";
+export { assignAudioParts, formatClock } from "./components/rumik/notes/recording-model";
+export type { NoteContentSummary } from "./components/rumik/notes/recording-model";
+export type {
+  RecordingPatch,
+  RecordingSessionTarget,
+} from "./components/rumik/notes/recording-editor";
+export {
+  bucketPeaks,
+  CHANNEL_MIXES,
+  channelRouting,
+  hasAudioContext,
+  MAX_BARS,
+  PEAK_MAX,
+  useChannelMix,
+} from "./components/rumik/notes/audio-mix";
+export type { ChannelMix, ChannelRouting } from "./components/rumik/notes/audio-mix";
 export type {
   DescriptionBody,
   DescriptionCollab,

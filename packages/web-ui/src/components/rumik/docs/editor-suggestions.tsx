@@ -31,11 +31,13 @@ import {
   List,
   ListChecks,
   ListOrdered,
+  Mic,
   Minus,
   Quote,
   Table,
   Type,
   Terminal,
+  Users,
 } from "lucide-react";
 import {
   createElement,
@@ -389,6 +391,8 @@ const COMMAND_ICONS: Record<EditorCommandId, ComponentType<{ size?: number }>> =
   tag: Hash,
   link: Link2,
   "image-url": Image,
+  "voice-recording": Mic,
+  "meeting-recording": Users,
 };
 
 export type CommandProviderOptions = {
@@ -403,6 +407,7 @@ export type CommandProviderOptions = {
 };
 
 const DEFAULT_GROUP_LABELS: Record<EditorCommandGroup, string> = {
+  capture: "Capture",
   text: "Text",
   lists: "Lists",
   blocks: "Blocks",

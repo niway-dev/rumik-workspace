@@ -37,6 +37,7 @@ export default defineConfig({
         "react-markdown",
         "remark-gfm",
         "@rumik/domain/views/calendar",
+        "@rumik/domain/scope",
         "@rumik/markdown",
         /^@tiptap\//,
       ],
