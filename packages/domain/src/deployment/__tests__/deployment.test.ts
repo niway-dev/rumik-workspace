@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { isSameOriginLogoUrl, sanitizeLogoUrl } from "..";
+import {
+  formatJoinLink,
+  isSameOriginLogoUrl,
+  resolveDisplayMode,
+  sanitizeLogoUrl,
+  type DeploymentIdentity,
+} from "..";
 
 const SITE = "https://happy-otter-123.convex.site";
+const TOKEN = "A".repeat(20) + "b".repeat(20) + "_-9";
 
 describe("sanitizeLogoUrl", () => {
   it("resolves a relative path against the deployment origin", () => {
@@ -63,5 +70,64 @@ describe("isSameOriginLogoUrl", () => {
       false,
     );
     expect(isSameOriginLogoUrl(null, SITE)).toBe(false);
+  });
+});
+
+describe("resolveDisplayMode", () => {
+  const identity = (mode: DeploymentIdentity["mode"], name = "Acme"): DeploymentIdentity => ({
+    name,
+    logoUrl: null,
+    mode,
+    authMethods: ["password"],
+    signup: "open",
+  });
+
+  it("shows cloud only for a cloud identity on a trusted cloud origin", () => {
+    expect(resolveDisplayMode(identity("cloud"), SITE, [SITE])).toBe("cloud");
+    expect(resolveDisplayMode(identity("cloud"), SITE, ["https://cloud.example"])).toBe(
+      "self-hosted",
+    );
+    expect(resolveDisplayMode(identity("cloud"), SITE, [])).toBe("self-hosted");
+    expect(resolveDisplayMode(identity("self-hosted"), SITE, [SITE])).toBe("self-hosted");
+  });
+
+  it("never trusts a self-hosted host that claims to be Rumik Cloud", () => {
+    expect(
+      resolveDisplayMode(identity("cloud", "Rumik Cloud"), "https://evil.example", [SITE]),
+    ).toBe("self-hosted");
+  });
+
+  it("compares normalized origins and fails closed on invalid origins", () => {
+    expect(resolveDisplayMode(identity("cloud"), `${SITE}/`, [SITE])).toBe("cloud");
+    expect(resolveDisplayMode(identity("cloud"), "not a url", [SITE])).toBe("self-hosted");
+    expect(resolveDisplayMode(identity("cloud"), SITE, ["not a url"])).toBe("self-hosted");
+  });
+});
+
+describe("formatJoinLink", () => {
+  it("uses a bare deployment slug for a *.convex.site origin", () => {
+    expect(formatJoinLink(SITE, TOKEN)).toBe(`https://rumik.dev/join#happy-otter-123/${TOKEN}`);
+  });
+
+  it("percent-encodes a custom or loopback origin", () => {
+    const custom = "https://rumik.acme.com";
+    expect(formatJoinLink(custom, TOKEN)).toBe(
+      `https://rumik.dev/join#${encodeURIComponent(custom)}/${TOKEN}`,
+    );
+    const loopback = "http://localhost:3211";
+    expect(formatJoinLink(loopback, TOKEN)).toBe(
+      `https://rumik.dev/join#${encodeURIComponent(loopback)}/${TOKEN}`,
+    );
+    const withPort = `${SITE}:8443`;
+    expect(formatJoinLink(withPort, TOKEN)).toBe(
+      `https://rumik.dev/join#${encodeURIComponent(withPort)}/${TOKEN}`,
+    );
+  });
+
+  it("keeps a punycode host intact", () => {
+    const idn = "https://xn--bcher-kva.example";
+    expect(formatJoinLink(idn, TOKEN)).toBe(
+      `https://rumik.dev/join#${encodeURIComponent(idn)}/${TOKEN}`,
+    );
   });
 });
