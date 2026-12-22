@@ -802,11 +802,14 @@ export class SqliteReplicaCore implements ILocalStore {
 
   private dropBodies(): void {
     this.db.transaction(() => {
+      const noteIds = this.db.all<{ id: string }>(
+        `SELECT n.id AS id FROM rows n
+         JOIN rows b ON b.tbl = 'bodies' AND b.id = n.id
+         WHERE n.tbl = 'notes'
+         ORDER BY n.id`,
+      );
       this.db.exec("DELETE FROM rows WHERE tbl = 'bodies'");
       this.db.exec("DELETE FROM body_lru");
-      const noteIds = this.db.all<{ id: string }>(
-        "SELECT id FROM rows WHERE tbl = 'notes' ORDER BY id",
-      );
       for (const note of noteIds) this.clearNoteSearchBody(note.id);
     });
     this.touched.clear();
@@ -948,12 +951,14 @@ export class SqliteReplicaCore implements ILocalStore {
       title: string;
       excerpt: string;
       scope_key: string;
+      body: string;
     }>(
-      `SELECT s.rowid AS rowid, s.title AS title, s.excerpt AS excerpt, s.scope_key AS scope_key
+      `SELECT s.rowid AS rowid, s.title AS title, s.excerpt AS excerpt, s.scope_key AS scope_key,
+              s.body AS body
        FROM note_search_ids m JOIN note_search s ON s.rowid = m.rowid WHERE m.id = ?`,
       [id],
     );
-    if (existing === undefined) return;
+    if (existing === undefined || existing.body === "") return;
     this.db.run("DELETE FROM note_search WHERE rowid = ?", [existing.rowid]);
     this.db.run(
       `INSERT INTO note_search (rowid, id, scope_key, title, excerpt, body)
