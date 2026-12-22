@@ -24,7 +24,7 @@ import {
 import { openExternalUrl } from "@/lib/open-external-url";
 import { useDesktopProfileOrNull } from "@/features/sync/desktop-sync-provider";
 import { clearTabsForProfile } from "@/features/tabs/tabs-storage";
-import { ServerSwitcherMenuItem } from "@/features/servers/server-switcher";
+import { useServers } from "@/features/servers/servers-context";
 import { useAccountIdentity, useCloseProfile } from "./account-actions";
 
 const styles = stylex.create({
@@ -128,8 +128,8 @@ export function AccountMenu({ preferencesUrl }: { preferencesUrl?: string }) {
 }
 
 /**
- * The workspace switcher at the top of the panel: server selection stays here, while the person's
- * Preferences and sign-out actions live in the rail's AccountMenu.
+ * The workspace switcher at the top of the panel: switching workspaces opens the chooser, while the
+ * person's Preferences and sign-out actions live in the rail's AccountMenu.
  */
 export function WorkspaceAccountSwitcher({
   name,
@@ -142,9 +142,12 @@ export function WorkspaceAccountSwitcher({
   /** When given, the name opens the Workspace page and only the chevron opens this menu. */
   nameLink?: ComponentProps<typeof RumikSidebarSwitcher>["nameLink"];
 }) {
+  const servers = useServers();
   return (
     <RumikSidebarSwitcher name={name} mark={mark} {...(nameLink === undefined ? {} : { nameLink })}>
-      <ServerSwitcherMenuItem />
+      {servers === null ? null : (
+        <DropdownMenuItem onClick={servers.openChooser}>Switch workspace</DropdownMenuItem>
+      )}
     </RumikSidebarSwitcher>
   );
 }

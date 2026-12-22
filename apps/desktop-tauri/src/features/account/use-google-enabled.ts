@@ -22,10 +22,11 @@ export const GOOGLE_PROBE_MIN_GAP_MS = 30_000;
  * the whole session, and a server that lacks the query is not polled forever. A definite answer
  * (true or false) is final for that server.
  */
-export function useGoogleEnabled(deploymentUrl: string): boolean {
+export function useGoogleEnabled(deploymentUrl: string, enabled = true): boolean {
   const [state, setState] = useState<{ url: string; enabled: boolean } | null>(null);
 
   useEffect(() => {
+    if (!enabled) return;
     let cancelled = false;
     let settled = false;
     let inFlight = false;
@@ -72,7 +73,7 @@ export function useGoogleEnabled(deploymentUrl: string): boolean {
       window.removeEventListener("online", onEvent);
       window.removeEventListener("focus", onEvent);
     };
-  }, [deploymentUrl]);
+  }, [deploymentUrl, enabled]);
 
-  return state?.url === deploymentUrl && state.enabled;
+  return enabled && state?.url === deploymentUrl && state.enabled;
 }

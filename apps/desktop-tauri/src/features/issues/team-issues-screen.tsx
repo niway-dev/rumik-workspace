@@ -54,6 +54,7 @@ import {
   NewIssueDialog,
   ScopeChip,
   useCommandHandler,
+  isDialogOpen,
   Skeleton,
   useSheetPresence,
   ViewActions,
@@ -308,7 +309,14 @@ export function TeamIssuesScreen({
   const stepPeekRef = useRef<(offset: -1 | 1) => boolean>(() => false);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || isTyping(event.target) || inOverlay(event.target)) return;
+      if (
+        event.defaultPrevented ||
+        isTyping(event.target) ||
+        inOverlay(event.target) ||
+        isDialogOpen(document)
+      ) {
+        return;
+      }
       const id = matchSingleKeyShortcut(event, {
         app: "desktop",
         os: isMac() ? "mac" : "other",
@@ -666,7 +674,9 @@ export function TeamIssuesScreen({
   peekKeyRef.current = peekItem?.issueKey ?? null;
   useEffect(() => {
     const onShortcut = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || !isCopyBranchShortcut(event)) return;
+      if (event.defaultPrevented || isDialogOpen(document) || !isCopyBranchShortcut(event)) {
+        return;
+      }
       if (peekKeyRef.current === null) return;
       event.preventDefault();
       void copyBranchRef.current();

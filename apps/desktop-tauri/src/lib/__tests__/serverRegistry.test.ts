@@ -2,7 +2,7 @@ import type { ConvexReactClient } from "convex/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { writeLastProfile, readLastProfile } from "@/features/account/account-storage";
 import { createMemoryAuthSessionPersistence } from "../auth-session-store";
-import { createServerProfile } from "../server-profile";
+import { createDefaultServerProfile, createServerProfile } from "../server-profile";
 import { SERVER_REGISTRY_KEY, createServerRegistry } from "../server-registry";
 import { createServerRuntimeManager } from "../server-runtime";
 
@@ -70,16 +70,111 @@ beforeEach(() => {
 });
 
 describe("server registry", () => {
-  it("seeds the configured default server so single-server installs are unchanged", () => {
-    const seed = createServerProfile({
-      id: "default",
+  it("seeds the build default as Rumik Cloud so single-server installs are unchanged", () => {
+    const seed = createDefaultServerProfile({
       convexUrl: "https://placeholder.convex.cloud",
       convexSiteUrl: "https://placeholder.convex.site",
     });
+    expect(seed).toMatchObject({ label: "Rumik Cloud", kind: "trial", mode: "cloud" });
     const registry = createServerRegistry({ storage: memoryStorage(), defaultProfile: seed });
     expect(registry.getSnapshot()).toEqual({ profiles: [seed], activeServerId: "default" });
-    expect(seed.label).toBe("placeholder.convex.site");
-    expect(seed.kind).toBe("byoc");
+  });
+
+  it("reads a stored rumik.servers.v1 from before this change, mapping legacy kinds to modes", () => {
+    const storage = memoryStorage();
+    storage.setItem(
+      SERVER_REGISTRY_KEY,
+      JSON.stringify({
+        profiles: [
+          {
+            id: "cloud",
+            label: "Cloud",
+            kind: "trial",
+            convexUrl: "https://c.convex.cloud",
+            convexSiteUrl: "https://c.convex.site",
+            lastEmail: "me@example.com",
+          },
+          {
+            id: "invited",
+            label: "Acme",
+            kind: "invited",
+            convexUrl: "https://a.convex.cloud",
+            convexSiteUrl: "https://a.convex.site",
+          },
+          {
+            id: "byoc",
+            label: "Mine",
+            kind: "byoc",
+            convexUrl: "https://b.convex.cloud",
+            convexSiteUrl: "https://b.convex.site",
+          },
+        ],
+        activeServerId: "invited",
+      }),
+    );
+    const registry = createServerRegistry({ storage, defaultProfile: null });
+    expect(registry.getSnapshot().activeServerId).toBe("invited");
+    expect(registry.get("cloud")).toMatchObject({
+      mode: "cloud",
+      lastEmail: "me@example.com",
+    });
+    expect(registry.get("invited")?.mode).toBe("self-hosted");
+    expect(registry.get("byoc")?.mode).toBe("self-hosted");
+    expect(registry.get("cloud")?.authMethods).toBeUndefined();
+    expect(registry.get("cloud")?.cachedWorkspaces).toBeUndefined();
+  });
+
+  it("persists and reads the cached identity metadata and workspaces", () => {
+    const storage = memoryStorage();
+    const registry = createServerRegistry({ storage, defaultProfile: null });
+    registry.add(personal);
+    registry.update("personal", {
+      mode: "self-hosted",
+      logoUrl: "https://personal.convex.site/logo.png",
+      authMethods: ["password", "google"],
+      signup: "invite-only",
+      identityFetchedAt: 1234,
+      cachedWorkspaces: [{ workspaceId: "w1", name: "Acme", slug: "acme" }],
+      webUrl: "https://rumik.acme.example",
+    });
+    const reloaded = createServerRegistry({ storage, defaultProfile: null });
+    expect(reloaded.get("personal")).toMatchObject({
+      mode: "self-hosted",
+      logoUrl: "https://personal.convex.site/logo.png",
+      authMethods: ["password", "google"],
+      signup: "invite-only",
+      identityFetchedAt: 1234,
+      cachedWorkspaces: [{ workspaceId: "w1", name: "Acme", slug: "acme" }],
+      webUrl: "https://rumik.acme.example",
+    });
+    reloaded.update("personal", { webUrl: null });
+    expect(reloaded.get("personal")?.webUrl).toBeUndefined();
+  });
+
+  it("keeps fetched metadata and cached workspaces when the default server is re-seeded", () => {
+    const storage = memoryStorage();
+    const seed = createDefaultServerProfile({
+      convexUrl: "https://placeholder.convex.cloud",
+      convexSiteUrl: "https://placeholder.convex.site",
+    });
+    const first = createServerRegistry({ storage, defaultProfile: seed });
+    first.update("default", {
+      logoUrl: "https://placeholder.convex.site/logo.png",
+      authMethods: ["password", "google"],
+      signup: "open",
+      identityFetchedAt: 99,
+      cachedWorkspaces: [{ workspaceId: "w1", name: "Acme", slug: "acme" }],
+      lastEmail: "me@example.com",
+    });
+    const reloaded = createServerRegistry({ storage, defaultProfile: seed });
+    expect(reloaded.get("default")).toMatchObject({
+      label: "Rumik Cloud",
+      mode: "cloud",
+      authMethods: ["password", "google"],
+      identityFetchedAt: 99,
+      cachedWorkspaces: [{ workspaceId: "w1", name: "Acme", slug: "acme" }],
+      lastEmail: "me@example.com",
+    });
   });
 
   it("starts empty without a configured server, and keeps every added server", () => {

@@ -45,7 +45,7 @@ export type WorkspaceJoinCardProps = {
   result?: JoinLookupResult;
   initialValue?: string;
   onFind: (input: string) => void;
-  onContinue?: (found: JoinFoundResult) => void;
+  onContinue: (found: JoinFoundResult) => void;
   onBack?: () => void;
   /** Desktop passes `openExternalUrl`; web keeps the anchor's own new-tab behavior. */
   onOpenDocs?: () => void;
@@ -130,7 +130,7 @@ export function WorkspaceJoinCard({
             <button
               type="button"
               {...stylex.props(authStyles.primaryBtn, authStyles.buttonFull)}
-              onClick={() => onContinue?.(result)}
+              onClick={() => onContinue(result)}
             >
               Continue to {result.identity.name}
             </button>
@@ -146,9 +146,11 @@ export function WorkspaceJoinCard({
           </div>
         ) : null}
         <div {...stylex.props(authStyles.cardFooter)}>
-          <button type="button" {...stylex.props(authStyles.quietBtn)} onClick={() => onBack?.()}>
-            Back
-          </button>
+          {onBack === undefined ? null : (
+            <button type="button" {...stylex.props(authStyles.quietBtn)} onClick={() => onBack()}>
+              Back
+            </button>
+          )}
           <a
             href={DOCS_URL}
             target="_blank"

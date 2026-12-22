@@ -123,6 +123,11 @@ describe("WorkspaceJoinCard", () => {
     expect(screen.getByRole("button", { name: "Find" })).toBeDisabled();
   });
 
+  it("omits Back when no callback was provided", () => {
+    renderCard({ onBack: undefined });
+    expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
+  });
+
   it("shows Back and the external deployment docs link", async () => {
     const user = userEvent.setup();
     const onOpenDocs = vi.fn();

@@ -66,10 +66,25 @@ export function signInErrorMessage(error: {
   }
   if (error.status === 429) return "Too many attempts. Wait a minute and try again.";
   if (typeof error.status === "number" && error.status >= 500) {
-    return "The server had a problem. Try again in a moment.";
+    return "The workspace had a problem. Try again in a moment.";
   }
   if (error.status === 0 || (error.message && NETWORK_FAILURE.test(error.message))) {
-    return "Can't reach the server. Check your connection and try again.";
+    return "Can't reach your workspace. Check your connection and try again.";
   }
   return error.message || "Something went wrong";
+}
+
+/** A sentence for a failed inline email sign-up on a workspace with no web app. */
+export function signUpErrorMessage(error: {
+  code?: string;
+  status?: number;
+  message?: string;
+}): string {
+  const code = typeof error.code === "string" ? error.code.toUpperCase() : "";
+  if (code === "USER_ALREADY_EXISTS" || code === "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL") {
+    return "An account with this email already exists. Sign in instead.";
+  }
+  if (code === "PASSWORD_TOO_SHORT") return "That password is too short.";
+  if (code === "PASSWORD_TOO_LONG") return "That password is too long.";
+  return signInErrorMessage(error);
 }

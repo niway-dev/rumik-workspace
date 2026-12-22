@@ -6,6 +6,8 @@ import { useSyncStatus } from "@rumik/sync-react";
 import { installFakeApi } from "@/test/fake-api";
 import { ReplicaIpcError } from "@/infrastructure/tauri-local-store";
 import { AccountMenu } from "../account-menu";
+import { ServersContext, type ServersApi } from "@/features/servers/servers-context";
+import type { ServerProfile } from "@/lib/server-profile";
 import { ACCOUNT_LOAD_TIMEOUT_MS, AccountGate, type GateSessionStore } from "../account-gate";
 import { SIGN_OUT_REQUEST_TIMEOUT_MS } from "../account-actions";
 import {
@@ -15,6 +17,19 @@ import {
 } from "@/lib/auth-session-store";
 import { openTabsProfile, saveTabs, tabsStorageKey } from "@/features/tabs/tabs-storage";
 import { createTabsState } from "@/features/tabs/tabs-reducer";
+const googleProbe = vi.hoisted(() => ({
+  query: vi.fn(async () => ({ google: true })),
+  urls: [] as string[],
+}));
+vi.mock("convex/browser", () => ({
+  ConvexHttpClient: class {
+    query = googleProbe.query;
+    constructor(url: string) {
+      googleProbe.urls.push(url);
+    }
+  },
+}));
+
 import {
   PENDING,
   Providers,
@@ -89,6 +104,9 @@ function setup(options: {
   externalSignInSignal?: number;
   onRetry?: () => void;
   serverName?: string;
+  serverHost?: string;
+  serverProfile?: ServerProfile;
+  deploymentUrl?: string;
   webUrl?: string;
 }) {
   const auth = createFakeAuth(options.session ?? SIGNED_IN, {
@@ -109,7 +127,10 @@ function setup(options: {
         onGoogleSignIn={options.onGoogleSignIn}
         externalSignInSignal={options.externalSignInSignal}
         onRetry={options.onRetry}
-        serverName={options.serverName}
+        serverProfile={options.serverProfile}
+        deploymentUrl={options.deploymentUrl}
+        workspaceName={options.serverName}
+        workspaceHost={options.serverHost}
       >
         <WorkspaceArea />
       </AccountGate>
@@ -137,7 +158,7 @@ describe("account gate routes each state", () => {
   it("shows the sign-in screen when there is no session", () => {
     setup({ session: SIGNED_OUT });
     expect(screen.getByRole("button", { name: "Sign in" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Create an account" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "New here? Create an account" })).toBeInTheDocument();
     expect(screen.queryByText("https://web.example/auth/signup")).not.toBeInTheDocument();
   });
 
@@ -195,6 +216,30 @@ describe("account gate routes each state", () => {
         vi.advanceTimersByTime(700);
       });
       expect(screen.getByText("Reaching swordfish-552…")).toBeInTheDocument();
+    });
+
+    it("shows Hosted by Rumik instead of the Convex host while reaching a Cloud workspace", () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const profile = {
+        id: "default",
+        label: "Rumik Cloud",
+        kind: "trial" as const,
+        mode: "cloud" as const,
+        convexUrl: "https://placeholder.convex.cloud",
+        convexSiteUrl: import.meta.env.VITE_CONVEX_SITE_URL as string,
+        authMethods: ["password" as const],
+      };
+      const { container } = setup({
+        session: PENDING,
+        serverProfile: profile,
+        serverName: "Rumik Cloud",
+        serverHost: new URL(profile.convexSiteUrl).host,
+      });
+      act(() => {
+        vi.advanceTimersByTime(700);
+      });
+      expect(screen.getByText("Hosted by Rumik")).toBeInTheDocument();
+      expect(container.textContent ?? "").not.toContain(".convex.site");
     });
 
     it("names the server on the skeleton too", () => {
@@ -266,7 +311,7 @@ describe("account gate routes each state", () => {
       expect(screen.getByText("a@x.io")).toBeInTheDocument();
       // No remembered profile, so there is no replica to work from; no switcher outside the provider.
       expect(screen.queryByRole("button", { name: "Work offline" })).not.toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: "Change server" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Switch workspace" })).not.toBeInTheDocument();
 
       const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
       await user.click(screen.getByRole("button", { name: "Try again" }));
@@ -299,7 +344,7 @@ describe("account gate routes each state", () => {
       act(() => {
         vi.advanceTimersByTime(ACCOUNT_LOAD_TIMEOUT_MS + 100);
       });
-      expect(screen.getByText("Can't reach your server")).toBeInTheDocument();
+      expect(screen.getByText("Can't reach this workspace")).toBeInTheDocument();
 
       convex.state.results.set("workspaces:listMyWorkspaces", [WORKSPACE_A]);
       convex.state.results.set("auth:getCurrentUser", { _id: USER_DOC_ID });
@@ -1422,6 +1467,77 @@ describe("workspace picker selects one or lists several", () => {
   });
 });
 
+describe("account gate: workspace identity and cached workspaces", () => {
+  it("records cachedWorkspaces into the registry when listMyWorkspaces resolves", async () => {
+    const recordWorkspaces = vi.fn();
+    const servers = {
+      profiles: [],
+      activeServerId: "default",
+      trustedCloudOrigin: import.meta.env.VITE_CONVEX_SITE_URL,
+      preSession: { screen: "signin", hasWorkspace: false },
+      sessionStatus: {},
+      unsyncedCounts: {},
+      openChooser: vi.fn(),
+      openJoin: vi.fn(),
+      recordWorkspaces,
+    } as unknown as ServersApi;
+    const auth = createFakeAuth(SIGNED_IN);
+    const convex = createFakeConvex();
+    render(
+      <Providers convex={convex}>
+        <ServersContext.Provider value={servers}>
+          <AccountGate
+            authClient={auth.client}
+            convexClient={convex.client}
+            openStore={fakeOpenStore().openStore}
+            webUrl="https://web.example"
+            serverProfile={{
+              id: "default",
+              label: "Rumik Cloud",
+              kind: "trial",
+              mode: "cloud",
+              convexUrl: "https://placeholder.convex.cloud",
+              convexSiteUrl: import.meta.env.VITE_CONVEX_SITE_URL as string,
+              authMethods: ["password"],
+              signup: "open",
+            }}
+          >
+            <WorkspaceArea />
+          </AccountGate>
+        </ServersContext.Provider>
+      </Providers>,
+    );
+    await waitFor(() =>
+      expect(recordWorkspaces).toHaveBeenCalledWith("default", [
+        { workspaceId: WORKSPACE_A.workspaceId, name: WORKSPACE_A.name, slug: WORKSPACE_A.slug },
+      ]),
+    );
+  });
+
+  it("keeps the legacy Google probe fallback for a stored profile without rumik.json", async () => {
+    googleProbe.query.mockClear();
+    googleProbe.urls.length = 0;
+    googleProbe.query.mockResolvedValue({ google: true });
+    const legacy = {
+      id: "legacy",
+      label: "Legacy",
+      kind: "byoc" as const,
+      mode: "self-hosted" as const,
+      convexUrl: "https://legacy.convex.cloud",
+      convexSiteUrl: "https://legacy.convex.site",
+    };
+    setup({
+      session: SIGNED_OUT,
+      onGoogleSignIn: async () => {},
+      serverProfile: legacy,
+      deploymentUrl: legacy.convexUrl,
+    });
+    expect(await screen.findByRole("button", { name: "Continue with Google" })).toBeInTheDocument();
+    expect(googleProbe.query).toHaveBeenCalledTimes(1);
+    expect(googleProbe.urls).toEqual(["https://legacy.convex.cloud"]);
+  });
+});
+
 describe("account gate: browser sign-in", () => {
   it("unseals the session store, then starts the Google flow from the sign-in screen", async () => {
     const calls: string[] = [];
@@ -1450,7 +1566,7 @@ describe("account gate: browser sign-in", () => {
 
   it("offers no Google button when the app provides no browser flow", async () => {
     setup({ session: SIGNED_OUT });
-    expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Sign in to Rumik" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Continue with Google" })).not.toBeInTheDocument();
   });
 
@@ -1472,14 +1588,14 @@ describe("account gate: browser sign-in", () => {
       </Providers>
     );
     const { rerender } = render(gate(0));
-    expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Sign in to Rumik" })).toBeInTheDocument();
 
     // The deep link stored a session: the Better Auth atom now reports the user and the signal moves.
     act(() => auth.setSession(SIGNED_IN));
     rerender(gate(1));
 
     await waitFor(() =>
-      expect(screen.queryByRole("heading", { name: "Sign in" })).not.toBeInTheDocument(),
+      expect(screen.queryByRole("heading", { name: "Sign in to Rumik" })).not.toBeInTheDocument(),
     );
   });
 });

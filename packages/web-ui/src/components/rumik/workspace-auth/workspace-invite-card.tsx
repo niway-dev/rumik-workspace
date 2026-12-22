@@ -136,6 +136,7 @@ export function WorkspaceInviteCard({
   const passwordId = useId();
   const hasGoogle = identity.authMethods.includes("google");
   const hasPassword = identity.authMethods.includes("password");
+  const showGoogle = hasGoogle && onGoogleSignIn !== undefined;
   const cleanTarget =
     openedFromTarget === undefined || openedFromTarget === null
       ? ""
@@ -242,36 +243,40 @@ export function WorkspaceInviteCard({
                 {error}
               </p>
             )}
-            <button
-              type="button"
-              disabled={busy}
-              {...stylex.props(authStyles.primaryBtn, authStyles.buttonFull)}
-              onClick={() => onAccept?.()}
-            >
-              Accept invitation
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              {...stylex.props(authStyles.outlineBtn, authStyles.buttonFull)}
-              onClick={() => onSignOutAndSwitch?.()}
-            >
-              Sign out and switch account
-            </button>
+            {onAccept === undefined ? null : (
+              <button
+                type="button"
+                disabled={busy}
+                {...stylex.props(authStyles.primaryBtn, authStyles.buttonFull)}
+                onClick={() => onAccept()}
+              >
+                Accept invitation
+              </button>
+            )}
+            {onSignOutAndSwitch === undefined ? null : (
+              <button
+                type="button"
+                disabled={busy}
+                {...stylex.props(authStyles.outlineBtn, authStyles.buttonFull)}
+                onClick={() => onSignOutAndSwitch()}
+              >
+                Sign out and switch account
+              </button>
+            )}
           </div>
         ) : (
           <>
-            {hasGoogle ? (
+            {showGoogle ? (
               <button
                 type="button"
-                disabled={busy || onGoogleSignIn === undefined}
+                disabled={busy}
                 {...stylex.props(authStyles.outlineBtn, authStyles.buttonFull)}
                 onClick={() => onGoogleSignIn?.()}
               >
                 Continue with Google
               </button>
             ) : null}
-            {hasGoogle && hasPassword ? (
+            {showGoogle && hasPassword ? (
               <div {...stylex.props(authStyles.separator)} role="separator">
                 <span {...stylex.props(authStyles.separatorRule)} />
                 <span>or with email</span>
@@ -353,6 +358,15 @@ export function WorkspaceInviteCard({
               </button>
             )}
           </>
+        )}
+        {onBack === undefined || preview.expired ? null : (
+          <button
+            type="button"
+            {...stylex.props(authStyles.quietBtn, authStyles.selfCenter)}
+            onClick={() => onBack()}
+          >
+            Back
+          </button>
         )}
       </section>
       {provenance === null ? null : <p {...stylex.props(authStyles.hostMono)}>{provenance}</p>}

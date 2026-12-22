@@ -1,9 +1,11 @@
+import type { AuthMethod, DeploymentMode, SignupPolicy } from "@rumik/domain/deployment";
 import {
   DEFAULT_SERVER_PROFILE_ID,
   assertValidServerProfileId,
   createDefaultServerProfile,
   createServerProfile,
   isServerKind,
+  legacyProfileMode,
   type ServerProfile,
 } from "./server-profile";
 
@@ -19,14 +21,31 @@ export interface ServerRegistrySnapshot {
 /** The part of `Storage` the registry uses, so tests can inject a throwaway one. */
 export type RegistryStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
+/** Non-secret profile fields the registry can merge. `webUrl: null` clears the stored address. */
+export type ServerProfilePatch = Partial<
+  Pick<
+    ServerProfile,
+    | "label"
+    | "lastEmail"
+    | "mode"
+    | "logoUrl"
+    | "authMethods"
+    | "signup"
+    | "identityFetchedAt"
+    | "cachedWorkspaces"
+  >
+> & {
+  readonly webUrl?: string | null;
+};
+
 export interface ServerRegistry {
   getSnapshot(): ServerRegistrySnapshot;
   subscribe(listener: () => void): () => void;
   get(id: string): ServerProfile | null;
   /** Adds a profile; throws when its id is taken. Does not change the active server. */
   add(profile: ServerProfile): void;
-  /** Merges non-secret metadata (label, last email, web URL) into an existing profile. */
-  update(id: string, patch: Partial<Pick<ServerProfile, "label" | "lastEmail" | "webUrl">>): void;
+  /** Merges non-secret metadata (label, identity fields, last email, web URL) into a profile. */
+  update(id: string, patch: ServerProfilePatch): void;
   setActive(id: string): void;
   /**
    * Drops the profile from the list only. Wiping its keychain slot and local caches is the
@@ -37,10 +56,67 @@ export interface ServerRegistry {
   uniqueId(base: string): string;
 }
 
+function readMode(value: unknown, kind: ServerProfile["kind"] | undefined): DeploymentMode {
+  if (value === "cloud" || value === "self-hosted") return value;
+  return legacyProfileMode({ kind: kind ?? "byoc" });
+}
+
+function readLogoUrl(value: unknown): string | null | undefined {
+  if (value === null || typeof value === "string") return value;
+  return undefined;
+}
+
+function readAuthMethods(value: unknown): readonly AuthMethod[] | undefined {
+  if (!Array.isArray(value) || value.length === 0) return undefined;
+  const methods: AuthMethod[] = [];
+  for (const method of value) {
+    if (method !== "password" && method !== "google") return undefined;
+    if (!methods.includes(method)) methods.push(method);
+  }
+  return methods;
+}
+
+function readSignup(value: unknown): SignupPolicy | undefined {
+  return value === "open" || value === "invite-only" ? value : undefined;
+}
+
+function readCachedWorkspaces(
+  value: unknown,
+): readonly { workspaceId: string; name: string; slug: string }[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const workspaces: { workspaceId: string; name: string; slug: string }[] = [];
+  for (const entry of value) {
+    if (typeof entry !== "object" || entry === null) continue;
+    const { workspaceId, name, slug } = entry as Record<string, unknown>;
+    if (typeof workspaceId === "string" && typeof name === "string" && typeof slug === "string") {
+      workspaces.push({ workspaceId, name, slug });
+    }
+  }
+  return workspaces;
+}
+
+function readIdentityFetchedAt(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
+}
+
 function readProfile(value: unknown): ServerProfile | null {
   if (typeof value !== "object" || value === null) return null;
   const raw = value as Record<string, unknown>;
-  const { id, label, kind, convexUrl, convexSiteUrl, webUrl, lastEmail } = raw;
+  const {
+    id,
+    label,
+    kind,
+    convexUrl,
+    convexSiteUrl,
+    webUrl,
+    lastEmail,
+    mode,
+    logoUrl,
+    authMethods,
+    signup,
+    identityFetchedAt,
+    cachedWorkspaces,
+  } = raw;
   if (
     typeof id !== "string" ||
     typeof convexUrl !== "string" ||
@@ -48,6 +124,7 @@ function readProfile(value: unknown): ServerProfile | null {
   ) {
     return null;
   }
+  const readableKind = isServerKind(kind) ? kind : undefined;
   try {
     assertValidServerProfileId(id);
     return createServerProfile({
@@ -55,9 +132,15 @@ function readProfile(value: unknown): ServerProfile | null {
       convexUrl,
       convexSiteUrl,
       label: typeof label === "string" ? label : undefined,
-      kind: isServerKind(kind) ? kind : undefined,
+      kind: readableKind,
       webUrl: typeof webUrl === "string" ? webUrl : undefined,
       lastEmail: typeof lastEmail === "string" ? lastEmail : undefined,
+      mode: readMode(mode, readableKind),
+      logoUrl: readLogoUrl(logoUrl),
+      authMethods: readAuthMethods(authMethods),
+      signup: readSignup(signup),
+      identityFetchedAt: readIdentityFetchedAt(identityFetchedAt),
+      cachedWorkspaces: readCachedWorkspaces(cachedWorkspaces),
     });
   } catch {
     return null;
@@ -119,14 +202,32 @@ export function createServerRegistry(
       activeServerId: snapshot.activeServerId ?? seed.id,
     };
   } else if (seed !== null && hasConnection(seed)) {
-    // The build's own configuration wins over a stale stored copy of the default server.
+    // The build's own configuration wins over a stale stored copy of the default server, while
+    // identity metadata fetched for that same origin and the cached workspaces survive a reload.
     snapshot = {
       ...snapshot,
-      profiles: snapshot.profiles.map((profile) =>
-        profile.id === seed.id
-          ? { ...seed, ...(profile.lastEmail ? { lastEmail: profile.lastEmail } : {}) }
-          : profile,
-      ),
+      profiles: snapshot.profiles.map((profile) => {
+        if (profile.id !== seed.id) return profile;
+        const sameOrigin = profile.convexSiteUrl === seed.convexSiteUrl;
+        const fetched = sameOrigin && profile.identityFetchedAt !== undefined;
+        const cachedWorkspaces = sameOrigin ? profile.cachedWorkspaces : undefined;
+        return {
+          ...seed,
+          ...(fetched
+            ? {
+                label: profile.label,
+                mode: profile.mode,
+                logoUrl: profile.logoUrl,
+                authMethods: profile.authMethods,
+                signup: profile.signup,
+                identityFetchedAt: profile.identityFetchedAt,
+                ...(profile.webUrl ? { webUrl: profile.webUrl } : {}),
+              }
+            : {}),
+          ...(cachedWorkspaces !== undefined ? { cachedWorkspaces } : {}),
+          ...(profile.lastEmail ? { lastEmail: profile.lastEmail } : {}),
+        };
+      }),
     };
   }
 
@@ -174,11 +275,23 @@ export function createServerRegistry(
     },
     update(id, patch) {
       const current = requireProfile(id);
+      const { webUrl: _oldWebUrl, ...withoutWebUrl } = current;
+      const nextWebUrl = patch.webUrl === null ? undefined : (patch.webUrl ?? current.webUrl);
       const next: ServerProfile = {
-        ...current,
+        ...withoutWebUrl,
         ...(patch.label?.trim() ? { label: patch.label.trim() } : {}),
         ...(patch.lastEmail ? { lastEmail: patch.lastEmail } : {}),
-        ...(patch.webUrl ? { webUrl: patch.webUrl } : {}),
+        ...(patch.mode !== undefined ? { mode: patch.mode } : {}),
+        ...(patch.logoUrl !== undefined ? { logoUrl: patch.logoUrl } : {}),
+        ...(patch.authMethods !== undefined ? { authMethods: [...patch.authMethods] } : {}),
+        ...(patch.signup !== undefined ? { signup: patch.signup } : {}),
+        ...(patch.identityFetchedAt !== undefined
+          ? { identityFetchedAt: patch.identityFetchedAt }
+          : {}),
+        ...(patch.cachedWorkspaces !== undefined
+          ? { cachedWorkspaces: patch.cachedWorkspaces.map((workspace) => ({ ...workspace })) }
+          : {}),
+        ...(nextWebUrl ? { webUrl: nextWebUrl } : {}),
       };
       commit({
         ...snapshot,
