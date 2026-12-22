@@ -710,3 +710,11 @@ export type {
   ChooserWorkspaceEntry,
   WorkspaceChooserCardProps,
 } from "./components/rumik/workspace-auth/workspace-chooser-card";
+export { DEFAULT_SWITCHER_COPY, WorkspaceSwitcher } from "./components/rumik/workspace-switcher";
+export type {
+  SwitcherCopy,
+  SwitcherDeploymentGroup,
+  SwitcherDeploymentMode,
+  SwitcherWorkspace,
+  WorkspaceSwitcherProps,
+} from "./components/rumik/workspace-switcher";
