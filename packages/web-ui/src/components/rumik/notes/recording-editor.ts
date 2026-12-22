@@ -100,8 +100,8 @@ export function openRecordingSession(
     return true;
   }
   const { tr } = editor.state;
-  const used = attrs.startedAt !== null && (attrs.lines.length > 0 || attrs.durationMs > 0);
-  if (used) {
+  // A start is kept even with no lines or length: that session may have saved audio.
+  if (attrs.startedAt !== null) {
     tr.setNodeAttribute(found.pos, "resumedAt", [...attrs.resumedAt, session.startedAt]);
     tr.setNodeAttribute(found.pos, "segments", attrs.segments + 1);
   } else {

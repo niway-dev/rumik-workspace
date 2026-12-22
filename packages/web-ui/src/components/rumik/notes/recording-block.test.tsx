@@ -104,6 +104,19 @@ describe("recording methods of the editor", () => {
     expect(note.doc()[0]?.attrs?.durationMs).toBe(5000);
   });
 
+  it("keeps the start of a session that left no lines and no length, for its audio", async () => {
+    const note = setup([recording({ startedAt: 1000 })]);
+    await editable();
+    act(() => {
+      note.handle.current!.openRecordingSession(session("rec-1", 9000));
+    });
+    expect(note.doc()[0]?.attrs).toMatchObject({
+      startedAt: 1000,
+      resumedAt: [9000],
+      segments: 2,
+    });
+  });
+
   it("asks for no retry for a deleted recording, so the next one still gets its length", async () => {
     const note = setup([recording({ recordingId: "rec-2", startedAt: 1000, durationMs: 5000 })]);
     await editable();

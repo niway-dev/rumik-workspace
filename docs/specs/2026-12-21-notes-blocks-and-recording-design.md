@@ -132,11 +132,8 @@ Rumik Notes today lacks block controls (`+` and six-dot drag handle), renders co
     ---
     [00:12] LUCÍA: Rail is on desktop since Friday. Web follows this week.
     [00:31] ME: Then notes is the next thing. An empty note gives me nothing to press.
+    ```
     ````
-
-    ```
-
-    ```
 
   - Single-line transcript entries escape embedded newlines as `\n` (or split into separate lines on insert); `from-markdown.ts` parses `code` nodes with `lang === "rumik-recording"` back into `recordingBlock` (throwing `UnsupportedMarkdownError("recordingBlock", line)` if malformed so strict import guarantees hold).
   - Add `recording-block.md` fixture to `packages/markdown/src/__tests__/fixtures/` and include `recordingBlock` in `round-trip.test.ts` + `arbitraries.ts`.
