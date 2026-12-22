@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::State;
 
-use super::{MirrorError, MirrorStore, Retired, Scan, WriteResult};
+use super::{Jail, MirrorError, MirrorStore, Retired, Scan, WriteResult};
 use crate::replica::manifest::MirrorEntryDto;
 use crate::replica::{profile_file_name, ReplicaError, Replicas};
 
@@ -189,15 +189,9 @@ pub async fn mirror_delete_entry(
         .map_err(replica_message)
 }
 
-/// What a purge did to the files of the scope it removed, for the one place that calls it.
-pub(crate) fn retire_files(
-    mirror: &MirrorStore,
-    profile_key: &str,
-    entries: &[MirrorEntryDto],
-) -> Vec<Retired> {
-    let Ok(jail) = mirror.jail_for(profile_key) else {
-        return Vec::new();
-    };
+/// What a purge did to the files of the scope it removed, retired inside an already-resolved
+/// jail so the filesystem work can run on the blocking pool.
+pub(crate) fn retire_files(jail: &Jail, entries: &[MirrorEntryDto]) -> Vec<Retired> {
     entries
         .iter()
         .filter_map(|entry| match jail.retire(entry) {

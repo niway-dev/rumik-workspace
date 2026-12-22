@@ -3,8 +3,8 @@
 //! "Replica is not open". A failure is a typed `ReplicaErrorDto` (a `code` and a `message`), so the webview can
 //! tell a newer-schema file from a locked or full disk; other commands still throw a message.
 //!
-//! The commands are `async` so SQLite work runs on Tauri's async runtime instead of
-//! the main thread: a bootstrap batch holds thousands of rows.
+//! The commands are `async` and run their SQLite, filesystem and audio-cleanup work on Tauri's
+//! blocking pool, so a bootstrap batch or a purge never stalls a Tokio worker thread.
 
 use std::sync::Arc;
 
@@ -27,6 +27,21 @@ fn message(error: ReplicaError) -> ReplicaErrorDto {
     error.into()
 }
 
+/// SQLite, filesystem and audio-cleanup calls can block, so each command runs on the blocking
+/// pool instead of a Tokio worker thread.
+async fn blocking<T, F>(work: F) -> CommandResult<T>
+where
+    T: Send + 'static,
+    F: FnOnce() -> std::result::Result<T, ReplicaError> + Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .map_err(|error| ReplicaErrorDto::Io {
+            message: error.to_string(),
+        })?
+        .map_err(message)
+}
+
 #[tauri::command]
 #[specta::specta]
 pub async fn replica_open(
@@ -38,14 +53,16 @@ pub async fn replica_open(
     workspace_id: String,
 ) -> CommandResult<String> {
     let key = profile_file_name(&deployment_url, &user_id, &workspace_id);
-    let dir = app
+    let path = app
         .path()
         .app_data_dir()
         .map_err(|e| ReplicaErrorDto::Io {
             message: e.to_string(),
         })?
-        .join("replicas");
-    let key = replicas.open(&key, &dir.join(&key)).map_err(message)?;
+        .join("replicas")
+        .join(&key);
+    let replicas = replicas.inner().clone();
+    let key = blocking(move || replicas.open(&key, &path)).await?;
     // The audio sweep runs on its own thread; this only tells it a profile is open.
     maintenance.profile_opened(&key);
     Ok(key)
@@ -59,8 +76,12 @@ pub async fn replica_close(
     profile_key: String,
 ) -> CommandResult<()> {
     maintenance.profile_closed(&profile_key);
-    replicas.close(&profile_key);
-    Ok(())
+    let replicas = replicas.inner().clone();
+    blocking(move || {
+        replicas.close(&profile_key);
+        Ok(())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -72,10 +93,15 @@ pub async fn replica_clear(
     profile_key: String,
 ) -> CommandResult<()> {
     // Sign-out and server removal: the recordings of this profile go with its rows.
-    cleanup::clear_profile(&replicas, &**service, &paths, &profile_key, &|dir| {
-        std::fs::remove_dir_all(dir)
+    let replicas = replicas.inner().clone();
+    let service = Arc::clone(&service);
+    let paths = paths.inner().clone();
+    blocking(move || {
+        cleanup::clear_profile(&replicas, &*service, &paths, &profile_key, &|dir| {
+            std::fs::remove_dir_all(dir)
+        })
     })
-    .map_err(message)
+    .await
 }
 
 #[tauri::command]
@@ -84,9 +110,8 @@ pub async fn replica_get_access_state(
     replicas: State<'_, Replicas>,
     profile_key: String,
 ) -> CommandResult<Option<AccessStateDto>> {
-    replicas
-        .with(&profile_key, |s| s.get_access_state())
-        .map_err(message)
+    let replicas = replicas.inner().clone();
+    blocking(move || replicas.with(&profile_key, |s| s.get_access_state())).await
 }
 
 #[tauri::command]
@@ -96,9 +121,8 @@ pub async fn replica_set_access_state(
     profile_key: String,
     state: AccessStateDto,
 ) -> CommandResult<()> {
-    replicas
-        .with(&profile_key, |s| s.set_access_state(&state))
-        .map_err(message)
+    let replicas = replicas.inner().clone();
+    blocking(move || replicas.with(&profile_key, |s| s.set_access_state(&state))).await
 }
 
 #[tauri::command]
@@ -107,9 +131,8 @@ pub async fn replica_get_cursors(
     replicas: State<'_, Replicas>,
     profile_key: String,
 ) -> CommandResult<Vec<CursorDto>> {
-    replicas
-        .with(&profile_key, |s| s.get_cursors())
-        .map_err(message)
+    let replicas = replicas.inner().clone();
+    blocking(move || replicas.with(&profile_key, |s| s.get_cursors())).await
 }
 
 #[tauri::command]
@@ -119,9 +142,8 @@ pub async fn replica_apply_batch(
     profile_key: String,
     batch: LocalBatchDto,
 ) -> CommandResult<()> {
-    replicas
-        .with(&profile_key, |s| s.apply_batch(&batch))
-        .map_err(message)
+    let replicas = replicas.inner().clone();
+    blocking(move || replicas.with(&profile_key, |s| s.apply_batch(&batch))).await
 }
 
 #[tauri::command]
@@ -132,9 +154,8 @@ pub async fn replica_apply_batch_checked(
     batch: LocalBatchDto,
     token: String,
 ) -> CommandResult<ApplyCheckResultDto> {
-    replicas
-        .with(&profile_key, |s| s.apply_batch_checked(&batch, &token))
-        .map_err(message)
+    let replicas = replicas.inner().clone();
+    blocking(move || replicas.with(&profile_key, |s| s.apply_batch_checked(&batch, &token))).await
 }
 
 #[tauri::command]
@@ -154,22 +175,32 @@ pub async fn replica_purge_scope(
     // retired otherwise.
     // Purging the private (`user:`) scope also ends dictation and removes the recorded audio of
     // the profile; any other scope leaves audio alone.
-    let entries = cleanup::purge_scope(
-        &replicas,
-        &**service,
-        &paths,
-        &profile_key,
-        &scope_key,
-        &|dir| std::fs::remove_dir_all(dir),
-        |s| {
-            let entries = s.list_mirror_entries(Some(&scope_key))?;
-            s.purge_scope(&scope_key, to_int(rejected_at, "rejectedAt")?)?;
-            Ok(entries)
-        },
-    )
-    .map_err(message)?;
-    retire_files(&mirror, &profile_key, &entries);
-    Ok(())
+    let jail = mirror.jail_for(&profile_key).ok();
+    let replicas = replicas.inner().clone();
+    let service = Arc::clone(&service);
+    let paths = paths.inner().clone();
+    blocking(move || {
+        let entries = cleanup::purge_scope(
+            &replicas,
+            &*service,
+            &paths,
+            &profile_key,
+            &scope_key,
+            &|dir| std::fs::remove_dir_all(dir),
+            |s| {
+                let entries = s.list_mirror_entries(Some(&scope_key))?;
+                s.purge_scope(&scope_key, to_int(rejected_at, "rejectedAt")?)?;
+                Ok(entries)
+            },
+        )?;
+        if let Some(jail) = &jail {
+            if !entries.is_empty() {
+                let _ = retire_files(jail, &entries);
+            }
+        }
+        Ok(())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -180,9 +211,8 @@ pub async fn replica_get_row(
     table: String,
     id: String,
 ) -> CommandResult<Option<LocalRowDto>> {
-    replicas
-        .with(&profile_key, |s| s.get_row(&table, &id))
-        .map_err(message)
+    let replicas = replicas.inner().clone();
+    blocking(move || replicas.with(&profile_key, |s| s.get_row(&table, &id))).await
 }
 
 #[tauri::command]
@@ -192,9 +222,8 @@ pub async fn replica_get_rows(
     profile_key: String,
     keys: Vec<RowKeyDto>,
 ) -> CommandResult<GetRowsResultDto> {
-    replicas
-        .with(&profile_key, |s| s.get_rows(&keys))
-        .map_err(message)
+    let replicas = replicas.inner().clone();
+    blocking(move || replicas.with(&profile_key, |s| s.get_rows(&keys))).await
 }
 
 #[tauri::command]
@@ -206,9 +235,13 @@ pub async fn replica_list_rows(
     filter: Option<RowFilterDto>,
 ) -> CommandResult<Vec<LocalRowDto>> {
     let scope_key = filter.and_then(|f| f.scope_key);
-    replicas
-        .with(&profile_key, |s| s.list_rows(&table, scope_key.as_deref()))
-        .map_err(message)
+    let replicas = replicas.inner().clone();
+    blocking(move || {
+        replicas.with(&profile_key, |s| {
+            s.list_rows(&table, scope_key.as_deref())
+        })
+    })
+    .await
 }
 
 #[tauri::command]
@@ -218,9 +251,8 @@ pub async fn replica_list_bodies_to_prefetch(
     profile_key: String,
     limit: u32,
 ) -> CommandResult<Vec<String>> {
-    replicas
-        .with(&profile_key, |s| s.list_bodies_to_prefetch(limit))
-        .map_err(message)
+    let replicas = replicas.inner().clone();
+    blocking(move || replicas.with(&profile_key, |s| s.list_bodies_to_prefetch(limit))).await
 }
 
 #[tauri::command]
@@ -230,9 +262,8 @@ pub async fn replica_search_issues(
     profile_key: String,
     text: String,
 ) -> CommandResult<Vec<LocalRowDto>> {
-    replicas
-        .with(&profile_key, |s| s.search_issues(&text))
-        .map_err(message)
+    let replicas = replicas.inner().clone();
+    blocking(move || replicas.with(&profile_key, |s| s.search_issues(&text))).await
 }
 
 #[tauri::command]
@@ -242,9 +273,8 @@ pub async fn replica_search_docs(
     profile_key: String,
     text: String,
 ) -> CommandResult<Vec<LocalRowDto>> {
-    replicas
-        .with(&profile_key, |s| s.search_docs(&text))
-        .map_err(message)
+    let replicas = replicas.inner().clone();
+    blocking(move || replicas.with(&profile_key, |s| s.search_docs(&text))).await
 }
 
 #[tauri::command]
@@ -254,9 +284,8 @@ pub async fn replica_search_notes(
     profile_key: String,
     text: String,
 ) -> CommandResult<Vec<LocalRowDto>> {
-    replicas
-        .with(&profile_key, |s| s.search_notes(&text))
-        .map_err(message)
+    let replicas = replicas.inner().clone();
+    blocking(move || replicas.with(&profile_key, |s| s.search_notes(&text))).await
 }
 
 #[tauri::command]
@@ -267,9 +296,11 @@ pub async fn replica_enqueue(
     item: OutboxItemDto,
     optimistic: Option<LocalRowDto>,
 ) -> CommandResult<()> {
-    replicas
-        .with(&profile_key, |s| s.enqueue(&item, optimistic.as_ref()))
-        .map_err(message)
+    let replicas = replicas.inner().clone();
+    blocking(move || {
+        replicas.with(&profile_key, |s| s.enqueue(&item, optimistic.as_ref()))
+    })
+    .await
 }
 
 #[tauri::command]
@@ -278,9 +309,8 @@ pub async fn replica_list_outbox(
     replicas: State<'_, Replicas>,
     profile_key: String,
 ) -> CommandResult<Vec<OutboxItemDto>> {
-    replicas
-        .with(&profile_key, |s| s.list_outbox())
-        .map_err(message)
+    let replicas = replicas.inner().clone();
+    blocking(move || replicas.with(&profile_key, |s| s.list_outbox())).await
 }
 
 #[tauri::command]
@@ -290,9 +320,8 @@ pub async fn replica_remove_outbox(
     profile_key: String,
     operation_id: String,
 ) -> CommandResult<()> {
-    replicas
-        .with(&profile_key, |s| s.remove_outbox(&operation_id))
-        .map_err(message)
+    let replicas = replicas.inner().clone();
+    blocking(move || replicas.with(&profile_key, |s| s.remove_outbox(&operation_id))).await
 }
 
 #[tauri::command]
@@ -302,10 +331,13 @@ pub async fn replica_bump_attempts(
     profile_key: String,
     operation_id: String,
 ) -> CommandResult<f64> {
-    replicas
-        .with(&profile_key, |s| s.bump_attempts(&operation_id))
-        .map(|attempts| attempts as f64)
-        .map_err(message)
+    let replicas = replicas.inner().clone();
+    blocking(move || {
+        replicas
+            .with(&profile_key, |s| s.bump_attempts(&operation_id))
+            .map(|attempts| attempts as f64)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -318,8 +350,9 @@ pub async fn replica_reject(
     message_text: String,
     rejected_at: f64,
 ) -> CommandResult<()> {
-    replicas
-        .with(&profile_key, |s| {
+    let replicas = replicas.inner().clone();
+    blocking(move || {
+        replicas.with(&profile_key, |s| {
             s.reject(
                 &item,
                 &code,
@@ -327,7 +360,8 @@ pub async fn replica_reject(
                 to_int(rejected_at, "rejectedAt")?,
             )
         })
-        .map_err(message)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -336,9 +370,8 @@ pub async fn replica_list_rejected(
     replicas: State<'_, Replicas>,
     profile_key: String,
 ) -> CommandResult<Vec<RejectedItemDto>> {
-    replicas
-        .with(&profile_key, |s| s.list_rejected())
-        .map_err(message)
+    let replicas = replicas.inner().clone();
+    blocking(move || replicas.with(&profile_key, |s| s.list_rejected())).await
 }
 
 #[tauri::command]
@@ -347,9 +380,8 @@ pub async fn replica_count_queues(
     replicas: State<'_, Replicas>,
     profile_key: String,
 ) -> CommandResult<QueueCountsDto> {
-    replicas
-        .with(&profile_key, |s| s.count_queues())
-        .map_err(message)
+    let replicas = replicas.inner().clone();
+    blocking(move || replicas.with(&profile_key, |s| s.count_queues())).await
 }
 
 #[tauri::command]
@@ -359,9 +391,8 @@ pub async fn replica_dismiss_rejected(
     profile_key: String,
     operation_id: String,
 ) -> CommandResult<()> {
-    replicas
-        .with(&profile_key, |s| s.dismiss_rejected(&operation_id))
-        .map_err(message)
+    let replicas = replicas.inner().clone();
+    blocking(move || replicas.with(&profile_key, |s| s.dismiss_rejected(&operation_id))).await
 }
 
 #[tauri::command]
@@ -370,9 +401,8 @@ pub async fn replica_list_pending_hydration(
     replicas: State<'_, Replicas>,
     profile_key: String,
 ) -> CommandResult<Vec<RootKeyDto>> {
-    replicas
-        .with(&profile_key, |s| s.list_pending_hydration())
-        .map_err(message)
+    let replicas = replicas.inner().clone();
+    blocking(move || replicas.with(&profile_key, |s| s.list_pending_hydration())).await
 }
 
 #[tauri::command]
@@ -383,10 +413,13 @@ pub async fn replica_get_child_head(
     root_id: String,
     child: String,
 ) -> CommandResult<Option<f64>> {
-    replicas
-        .with(&profile_key, |s| s.get_child_head(&root_id, &child))
-        .map(|head| head.map(|rev| rev as f64))
-        .map_err(message)
+    let replicas = replicas.inner().clone();
+    blocking(move || {
+        replicas
+            .with(&profile_key, |s| s.get_child_head(&root_id, &child))
+            .map(|head| head.map(|rev| rev as f64))
+    })
+    .await
 }
 
 #[tauri::command]
@@ -396,9 +429,8 @@ pub async fn replica_put_offline_draft(
     profile_key: String,
     draft: OfflineDraftDto,
 ) -> CommandResult<()> {
-    replicas
-        .with(&profile_key, |s| s.put_offline_draft(&draft))
-        .map_err(message)
+    let replicas = replicas.inner().clone();
+    blocking(move || replicas.with(&profile_key, |s| s.put_offline_draft(&draft))).await
 }
 
 #[tauri::command]
@@ -408,9 +440,8 @@ pub async fn replica_get_offline_draft(
     profile_key: String,
     doc_id: String,
 ) -> CommandResult<Option<OfflineDraftDto>> {
-    replicas
-        .with(&profile_key, |s| s.get_offline_draft(&doc_id))
-        .map_err(message)
+    let replicas = replicas.inner().clone();
+    blocking(move || replicas.with(&profile_key, |s| s.get_offline_draft(&doc_id))).await
 }
 
 #[tauri::command]
@@ -421,11 +452,13 @@ pub async fn replica_list_offline_drafts(
     filter: Option<RowFilterDto>,
 ) -> CommandResult<Vec<OfflineDraftDto>> {
     let scope_key = filter.and_then(|f| f.scope_key);
-    replicas
-        .with(&profile_key, |s| {
+    let replicas = replicas.inner().clone();
+    blocking(move || {
+        replicas.with(&profile_key, |s| {
             s.list_offline_drafts(scope_key.as_deref())
         })
-        .map_err(message)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -435,9 +468,8 @@ pub async fn replica_delete_offline_draft(
     profile_key: String,
     doc_id: String,
 ) -> CommandResult<()> {
-    replicas
-        .with(&profile_key, |s| s.delete_offline_draft(&doc_id))
-        .map_err(message)
+    let replicas = replicas.inner().clone();
+    blocking(move || replicas.with(&profile_key, |s| s.delete_offline_draft(&doc_id))).await
 }
 
 #[tauri::command]
@@ -447,9 +479,8 @@ pub async fn replica_put_offline_note_draft(
     profile_key: String,
     draft: OfflineNoteDraftDto,
 ) -> CommandResult<()> {
-    replicas
-        .with(&profile_key, |s| s.put_offline_note_draft(&draft))
-        .map_err(message)
+    let replicas = replicas.inner().clone();
+    blocking(move || replicas.with(&profile_key, |s| s.put_offline_note_draft(&draft))).await
 }
 
 #[tauri::command]
@@ -459,9 +490,8 @@ pub async fn replica_get_offline_note_draft(
     profile_key: String,
     note_id: String,
 ) -> CommandResult<Option<OfflineNoteDraftDto>> {
-    replicas
-        .with(&profile_key, |s| s.get_offline_note_draft(&note_id))
-        .map_err(message)
+    let replicas = replicas.inner().clone();
+    blocking(move || replicas.with(&profile_key, |s| s.get_offline_note_draft(&note_id))).await
 }
 
 #[tauri::command]
@@ -472,11 +502,13 @@ pub async fn replica_list_offline_note_drafts(
     filter: Option<RowFilterDto>,
 ) -> CommandResult<Vec<OfflineNoteDraftDto>> {
     let scope_key = filter.and_then(|f| f.scope_key);
-    replicas
-        .with(&profile_key, |s| {
+    let replicas = replicas.inner().clone();
+    blocking(move || {
+        replicas.with(&profile_key, |s| {
             s.list_offline_note_drafts(scope_key.as_deref())
         })
-        .map_err(message)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -486,7 +518,31 @@ pub async fn replica_delete_offline_note_draft(
     profile_key: String,
     note_id: String,
 ) -> CommandResult<()> {
-    replicas
-        .with(&profile_key, |s| s.delete_offline_note_draft(&note_id))
-        .map_err(message)
+    let replicas = replicas.inner().clone();
+    blocking(move || replicas.with(&profile_key, |s| s.delete_offline_note_draft(&note_id))).await
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc;
+
+    use super::*;
+
+    #[test]
+    fn blocking_runs_work_off_the_calling_thread_and_maps_errors() {
+        let caller = std::thread::current().id();
+        let (tx, rx) = mpsc::channel();
+        tauri::async_runtime::block_on(async move {
+            let answer = blocking(move || {
+                tx.send(std::thread::current().id()).unwrap();
+                Ok(42)
+            })
+            .await
+            .unwrap();
+            assert_eq!(answer, 42);
+            let failed = blocking(|| Err::<(), _>(ReplicaError::Invalid("bad".into()))).await;
+            assert!(matches!(failed, Err(ReplicaErrorDto::Invalid { .. })));
+        });
+        assert_ne!(rx.recv().unwrap(), caller);
+    }
 }
