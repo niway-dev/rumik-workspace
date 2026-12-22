@@ -131,10 +131,12 @@ export function useRejected(): {
   return {
     items: items ?? NO_ITEMS,
     dismiss: async (operationId) => {
-      // A rejected write leaves its optimistic rows behind, hidden only while it sits in the
-      // rejected list (`openChangesetOf`). Dismissing it ends that, so the rows go first: else a
-      // draft whose `createChangeset` was refused would come back as a changeset that does not
-      // exist, and every later edit would append to it.
+      // The engine undoes a refused write's optimistic rows before it rejects it, so this is a
+      // guard for the ones it could not undo (a root it could not read, an item rejected by a
+      // scope purge, one rejected before that repair existed). Those rows are hidden only while
+      // the item sits in the rejected list (`openChangesetOf`), and dismissing it ends that, so
+      // they go first: else a draft whose `createChangeset` was refused would come back as a
+      // changeset that does not exist, and every later edit would append to it.
       const item = (await store.listRejected()).find((entry) => entry.operationId === operationId);
       if (item !== undefined) {
         const deletes: { table: string; id: string }[] = [];

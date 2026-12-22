@@ -200,7 +200,7 @@ describe("SyncProvider over the SQLite replica", () => {
           type="button"
           onClick={() =>
             void engine.write({
-              fn: "issues:create",
+              fn: "issues:createIssue",
               args: { id: "i1" },
               scopeKey: "team:A",
               optimistic: issue("i1", "typed offline"),

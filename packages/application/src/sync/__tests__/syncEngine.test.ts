@@ -1139,14 +1139,14 @@ describe("syncEngine", () => {
       const { store, engine, clock, transport } = setup();
       clock.value = 4242;
       await engine.write({
-        fn: "issues:create",
+        fn: "issues:createIssue",
         args: { title: "Hello" },
         scopeKey: "team:A",
         optimistic: localRow("issues", "i1", "team:A", 0, { title: "Hello" }),
       });
       const [item] = await store.listOutbox();
       expect(item).toMatchObject({
-        fn: "issues:create",
+        fn: "issues:createIssue",
         scopeKey: "team:A",
         createdAt: 4242,
         attempts: 0,
@@ -1161,7 +1161,12 @@ describe("syncEngine", () => {
 
     it("uses the operationId a caller passes, so a retry of one write keeps its id", async () => {
       const { store, engine } = setup();
-      await engine.write({ fn: "a", args: { n: 1 }, scopeKey: "ws", operationId: "op-fixed" });
+      await engine.write({
+        fn: "issues:updateIssue",
+        args: { n: 1 },
+        scopeKey: "ws",
+        operationId: "op-fixed",
+      });
       const [item] = await store.listOutbox();
       expect(item?.operationId).toBe("op-fixed");
       expect(item?.args).toEqual({ n: 1, operationId: "op-fixed" });
@@ -1169,8 +1174,8 @@ describe("syncEngine", () => {
 
     it("two writes get different operation ids", async () => {
       const { store, engine } = setup();
-      await engine.write({ fn: "a", args: {}, scopeKey: "ws" });
-      await engine.write({ fn: "a", args: {}, scopeKey: "ws" });
+      await engine.write({ fn: "issues:updateIssue", args: {}, scopeKey: "ws" });
+      await engine.write({ fn: "issues:updateIssue", args: {}, scopeKey: "ws" });
       const ids = (await store.listOutbox()).map((i) => i.operationId);
       expect(new Set(ids).size).toBe(2);
     });
@@ -1180,7 +1185,7 @@ describe("syncEngine", () => {
       await warm(store, 1, { ws: 1 });
       transport.onPull = () => emptyPull(1, ["ws"]);
       engine.start();
-      await engine.write({ fn: "issues:create", args: {}, scopeKey: "ws" });
+      await engine.write({ fn: "issues:createIssue", args: {}, scopeKey: "ws" });
       await flush();
       expect(transport.calls).toHaveLength(1);
       expect(await store.listOutbox()).toEqual([]);
@@ -1255,14 +1260,14 @@ describe("syncEngine", () => {
       transport.onPull = () => emptyPull(1, ["ws"]);
       let fired = 0;
       const off = engine.subscribe(() => (fired += 1));
-      await engine.write({ fn: "a", args: {}, scopeKey: "ws" });
+      await engine.write({ fn: "issues:updateIssue", args: {}, scopeKey: "ws" });
       expect(fired).toBeGreaterThan(0);
       const afterWrite = fired;
       await engine.syncOnce();
       expect(fired).toBeGreaterThan(afterWrite);
       off();
       const settled = fired;
-      await engine.write({ fn: "a", args: {}, scopeKey: "ws" });
+      await engine.write({ fn: "issues:updateIssue", args: {}, scopeKey: "ws" });
       expect(fired).toBe(settled);
     });
 
@@ -1283,7 +1288,7 @@ describe("syncEngine", () => {
       const { engine } = setup();
       const first = engine.getStatus();
       expect(engine.getStatus()).toBe(first);
-      await engine.write({ fn: "a", args: {}, scopeKey: "ws" });
+      await engine.write({ fn: "issues:updateIssue", args: {}, scopeKey: "ws" });
       expect(engine.getStatus()).not.toBe(first);
       expect(first.pending).toBe(0);
     });
@@ -1625,8 +1630,8 @@ describe("syncEngine bodies on open", () => {
           return original();
         };
       }
-      await engine.write({ fn: "issues:update", args: {}, scopeKey: "team:A" });
-      await engine.write({ fn: "issues:update", args: {}, scopeKey: "team:A" });
+      await engine.write({ fn: "issues:updateIssue", args: {}, scopeKey: "team:A" });
+      await engine.write({ fn: "issues:updateIssue", args: {}, scopeKey: "team:A" });
       await engine.syncOnce();
       expect(listed.filter((method) => method === "listRejected")).toEqual([]);
       // Only the push loop lists the outbox (it sends the items): once per pass, two passes here.

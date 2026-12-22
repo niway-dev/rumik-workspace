@@ -19,7 +19,7 @@ const issueRow = (id: string): LocalRow => ({
 
 const write = (tab: Tab, id: string) =>
   tab.engine.write({
-    fn: "issues:create",
+    fn: "issues:createIssue",
     args: { id },
     scopeKey: "team:A",
     optimistic: issueRow(id),

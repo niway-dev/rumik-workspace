@@ -103,8 +103,8 @@ describe("export-before-purge guard for offline note drafts", () => {
       },
     });
     await engine.write({
-      fn: "notes:saveNoteBody",
-      args: { noteId: "n1", baseRev: 0, content: { type: "doc", content: [] } },
+      fn: "notes:updateNote",
+      args: { noteId: "n1", patch: { title: "Renamed" } },
       scopeKey: "user:me",
       operationId: "op-save",
     });
@@ -112,7 +112,7 @@ describe("export-before-purge guard for offline note drafts", () => {
     const queued = await store.listOutbox();
     expect(queued.map((item) => [item.fn, item.operationId])).toEqual([
       ["notes:createNote", "op-create"],
-      ["notes:saveNoteBody", "op-save"],
+      ["notes:updateNote", "op-save"],
     ]);
     expect(await store.getRow("notes", "n1")).not.toBeNull();
   });
