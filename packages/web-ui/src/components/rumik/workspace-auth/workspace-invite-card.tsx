@@ -6,33 +6,11 @@ import {
   type DeploymentIdentity,
   type DeploymentMode,
 } from "@rumik/domain/deployment";
-import { radii } from "@rumik/tokens/radii.stylex";
-import { v5 } from "@rumik/tokens/v5.stylex";
 
 import { AuthScreenFrame, authStyles } from "./auth-screen-frame";
 import { WorkspaceMark } from "./workspace-mark";
 
 const styles = stylex.create({
-  shieldCard: {
-    alignItems: "flex-start",
-    backgroundColor: v5.col,
-    borderColor: v5.line,
-    borderRadius: radii.card,
-    borderStyle: "solid",
-    borderWidth: "1px",
-    display: "flex",
-    gap: "10px",
-    padding: "12px",
-  },
-  shieldIcon: { color: v5.ink2, flexShrink: 0, marginTop: "2px" },
-  shieldContent: { display: "flex", flexDirection: "column", gap: "4px", minWidth: 0 },
-  shieldTitle: { color: v5.ink, fontSize: "12.5px", fontWeight: 600 },
-  shieldBody: {
-    color: v5.ink2,
-    fontSize: "12px",
-    lineHeight: 1.5,
-    margin: 0,
-  },
   actions: { display: "flex", flexDirection: "column", gap: "10px" },
 });
 
@@ -223,13 +201,13 @@ export function WorkspaceInviteCard({
           )}
         </div>
         {displayMode === "self-hosted" ? (
-          <div {...stylex.props(styles.shieldCard)}>
-            <span {...stylex.props(styles.shieldIcon)} aria-hidden="true">
+          <div {...stylex.props(authStyles.shieldCard)}>
+            <span {...stylex.props(authStyles.shieldIcon)} aria-hidden="true">
               <ShieldCheck size={16} aria-hidden />
             </span>
-            <div {...stylex.props(styles.shieldContent)}>
-              <span {...stylex.props(styles.shieldTitle)}>Self-hosted by {identity.name}</span>
-              <p {...stylex.props(styles.shieldBody)}>
+            <div {...stylex.props(authStyles.shieldContent)}>
+              <span {...stylex.props(authStyles.shieldTitle)}>Self-hosted by {identity.name}</span>
+              <p {...stylex.props(authStyles.shieldBody)}>
                 This workspace runs on {identity.name}'s own Convex account, not on Rumik Cloud.
               </p>
               <span {...stylex.props(authStyles.hostMono)}>{host}</span>
