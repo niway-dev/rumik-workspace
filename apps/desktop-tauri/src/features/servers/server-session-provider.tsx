@@ -97,7 +97,11 @@ const defaultOpenExternal = async (url: string): Promise<void> => {
 
 const defaultStartLoopback = (state: string): Promise<number> => commands.oauthLoopbackStart(state);
 
-/** Opens the profile's last replica, counts its outbox and closes it, best-effort. */
+/**
+ * Opens the profile's last replica, counts its outbox and closes it. A read failure counts as one
+ * unknown unsynced change so removal still asks before wiping data; the Rust replica holds one
+ * open profile at a time, so callers run this one profile after another, never in parallel.
+ */
 async function defaultReadUnsyncedCount(profile: ServerProfile): Promise<number> {
   const last = readLastProfile(profile.id);
   if (last === null) return 0;
@@ -106,8 +110,9 @@ async function defaultReadUnsyncedCount(profile: ServerProfile): Promise<number>
     key = await commands.replicaOpen(profile.convexUrl, last.userId, last.workspaceId);
     const items = await commands.replicaListOutbox(key);
     return items.length;
-  } catch {
-    return 0;
+  } catch (error) {
+    console.warn(`[servers] could not count unsynced changes for ${profile.id}`, error);
+    return 1;
   } finally {
     if (key !== null) await commands.replicaClose(key).catch(() => undefined);
   }
@@ -280,10 +285,25 @@ export function ServerSessionProvider({
   const [openAttempt, setOpenAttempt] = useState(0);
   const requestSeq = useRef(0);
 
+  // A staged invite belongs to one profile; switching to another profile drops it.
+  useEffect(() => {
+    if (pendingInvite !== null && pendingInvite.profileId !== activeServerId) {
+      setPendingInvite(null);
+    }
+  }, [activeServerId, pendingInvite]);
+
   // Pick the launch screen once from the stored profiles and their hydrated keychain status.
   useEffect(() => {
     let cancelled = false;
     const profiles = registry.getSnapshot().profiles;
+    if (profiles.length === 0) {
+      dispatch({
+        type: "showJoin",
+        returnTo: { screen: "signin", hasWorkspace: false },
+      });
+      setBootstrapped(true);
+      return;
+    }
     void Promise.all(
       profiles.map(async (profile) => {
         const has = await manager.hasStoredSession(profile.id).catch(() => false);
@@ -295,7 +315,9 @@ export function ServerSessionProvider({
       setSessions(status);
       const screen = initialScreen(profiles, (id) => status[id] === true);
       const alreadyNavigated =
-        preSessionRef.current.screen === "invite" || preSessionRef.current.screen === "join";
+        preSessionRef.current.screen === "invite" ||
+        preSessionRef.current.screen === "join" ||
+        preSessionRef.current.screen === "choose";
       if (!alreadyNavigated) {
         if (screen === "choose") {
           dispatch({ type: "showChoose" });
@@ -391,30 +413,31 @@ export function ServerSessionProvider({
     };
   }, [activeProfile, fetchImpl, identityCache, preSession.screen, registry, trustedCloudOrigin]);
 
-  // When the app opens the chooser, hydrate session status and count unsynced changes per profile.
+  // When the app opens the chooser, hydrate session status and count unsynced changes one profile
+  // at a time: the Rust replica keeps only one profile open.
   useEffect(() => {
     if (preSession.screen !== "choose") return;
     let cancelled = false;
     const profiles = registry.getSnapshot().profiles;
-    void Promise.all(
-      profiles.map(async (profile) => {
-        const [has, unsynced] = await Promise.all([
-          manager.hasStoredSession(profile.id).catch(() => false),
-          countUnsynced(profile).catch(() => 0),
-        ]);
-        return [profile.id, has, unsynced] as const;
-      }),
-    ).then((rows) => {
-      if (cancelled) return;
+    void (async () => {
       const nextSessions: Record<string, boolean> = {};
       const nextUnsynced: Record<string, number> = {};
-      for (const [id, has, unsynced] of rows) {
-        nextSessions[id] = has;
-        nextUnsynced[id] = unsynced;
+      for (const profile of profiles) {
+        const has = await manager.hasStoredSession(profile.id).catch(() => false);
+        if (cancelled) return;
+        let unsynced = 1;
+        try {
+          unsynced = await countUnsynced(profile);
+        } catch (error) {
+          console.warn(`[servers] could not count unsynced changes for ${profile.id}`, error);
+        }
+        if (cancelled) return;
+        nextSessions[profile.id] = has;
+        nextUnsynced[profile.id] = unsynced;
       }
       setSessions((previous) => ({ ...previous, ...nextSessions }));
       setUnsyncedCounts(nextUnsynced);
-    });
+    })();
     return () => {
       cancelled = true;
     };
@@ -519,6 +542,9 @@ export function ServerSessionProvider({
   const startInvite = useCallback(
     async (request: InviteRequest, returnTo: PreSessionReturn): Promise<void> => {
       const seq = ++requestSeq.current;
+      setPendingInvite(null);
+      setGoogleHandoff(null);
+      setGoogleFailure(null);
       const existing = profileForOrigin(registry.getSnapshot().profiles, request.serverOrigin);
       dispatch({
         type: "inviteStarted",
@@ -527,7 +553,7 @@ export function ServerSessionProvider({
         targetProfileId: existing?.id ?? null,
       });
       const result = await fetchDeploymentIdentity(request.serverOrigin, { fetchImpl });
-      if (seq !== requestSeq.current) return;
+      if (seq !== requestSeq.current || preSessionRef.current.screen !== "invite") return;
       if (!result.ok) {
         dispatch({ type: "inviteUnreachable" });
         return;
@@ -543,10 +569,10 @@ export function ServerSessionProvider({
       });
       try {
         const loadedPreview = await invitePreview(request, result.identity);
-        if (seq !== requestSeq.current) return;
+        if (seq !== requestSeq.current || preSessionRef.current.screen !== "invite") return;
         dispatch({ type: "invitePreviewLoaded", preview: loadedPreview });
       } catch {
-        if (seq !== requestSeq.current) return;
+        if (seq !== requestSeq.current || preSessionRef.current.screen !== "invite") return;
         dispatch({ type: "inviteUnreachable" });
       }
     },
@@ -567,7 +593,7 @@ export function ServerSessionProvider({
       if (parsed.kind === "invite") {
         const link = parsed.link;
         const result = await fetchDeploymentIdentity(link.server.origin, { fetchImpl });
-        if (seq !== requestSeq.current) return;
+        if (seq !== requestSeq.current || preSessionRef.current.screen !== "join") return;
         if (!result.ok) {
           dispatch({ type: "joinNotFound" });
           return;
@@ -577,10 +603,12 @@ export function ServerSessionProvider({
         try {
           loadedPreview = await invitePreview(request, result.identity);
         } catch {
-          if (seq === requestSeq.current) dispatch({ type: "joinNotFound" });
+          if (seq === requestSeq.current && preSessionRef.current.screen === "join") {
+            dispatch({ type: "joinNotFound" });
+          }
           return;
         }
-        if (seq !== requestSeq.current) return;
+        if (seq !== requestSeq.current || preSessionRef.current.screen !== "join") return;
         identityCache.write(link.server.origin, result.identity, result.fetchedAt);
         const displayMode = resolveDisplayMode(result.identity, link.server.origin, [
           trustedCloudOrigin,
@@ -607,7 +635,7 @@ export function ServerSessionProvider({
       }
       const origin = parsed.server.origin;
       const result = await fetchDeploymentIdentity(origin, { fetchImpl });
-      if (seq !== requestSeq.current) return;
+      if (seq !== requestSeq.current || preSessionRef.current.screen !== "join") return;
       if (!result.ok) {
         dispatch({ type: "joinNotFound" });
         return;
@@ -628,6 +656,7 @@ export function ServerSessionProvider({
   );
 
   const continueJoin = useCallback((): void => {
+    requestSeq.current += 1;
     const currentState = preSessionRef.current;
     if (currentState.screen !== "join" || currentState.lookup.status !== "found") return;
     const found = currentState.lookup;
@@ -703,7 +732,6 @@ export function ServerSessionProvider({
         const target = await ensureInviteProfile();
         if (target === null) return;
         const { profile, runtime: targetRuntime } = target;
-        setPendingInvite({ profileId: profile.id, token });
         registry.update(profile.id, { lastEmail: input.email });
         const client = targetRuntime.auth.authClient as unknown as {
           signUp: {
@@ -725,9 +753,11 @@ export function ServerSessionProvider({
           callbackURL: "/",
         });
         if (result.error) {
+          setPendingInvite(null);
           dispatch({ type: "inviteError", message: signUpErrorMessage(result.error) });
           return;
         }
+        setPendingInvite({ profileId: profile.id, token });
         await targetRuntime.auth.sessionStore.flush();
         if (targetRuntime.auth.sessionStore.hasSession()) {
           setGoogleHandoff(null);
@@ -739,6 +769,7 @@ export function ServerSessionProvider({
           });
         }
       } catch (error) {
+        setPendingInvite(null);
         dispatch({
           type: "inviteError",
           message: signInErrorMessage({ message: formatErrorMessage(error) }),
@@ -760,9 +791,10 @@ export function ServerSessionProvider({
       const token = currentState.invite.request.inviteToken;
       const target = await ensureInviteProfile();
       if (target === null) return;
-      setPendingInvite({ profileId: target.profile.id, token });
       await startGoogleFor(target.profile, target.runtime);
+      setPendingInvite({ profileId: target.profile.id, token });
     } catch (error) {
+      setPendingInvite(null);
       dispatch({
         type: "inviteError",
         message: signInErrorMessage({ message: formatErrorMessage(error) }),
@@ -800,6 +832,7 @@ export function ServerSessionProvider({
       }));
       dispatch({ type: "showSignin", hasWorkspace: true });
     } catch (error) {
+      setPendingInvite(null);
       dispatch({ type: "inviteError", message: formatErrorMessage(error) });
     }
   }, [registry, saveAndActivate]);
@@ -833,6 +866,7 @@ export function ServerSessionProvider({
       setPendingInvite({ profileId: profile.id, token: request.inviteToken });
       dispatch({ type: "showSignin", hasWorkspace: true });
     } catch (error) {
+      setPendingInvite(null);
       dispatch({ type: "inviteError", message: formatErrorMessage(error) });
     } finally {
       dispatch({ type: "inviteBusy", busy: false });
@@ -850,27 +884,36 @@ export function ServerSessionProvider({
         currentState.invite.request.serverOrigin,
       );
       if (target === null) {
+        setPendingInvite(null);
         dispatch({ type: "inviteSignedInEmail", email: null });
         return;
       }
       const targetRuntime = await manager.acquire(target);
-      const result = await signOutServerSession({
-        signOut: () =>
-          (targetRuntime.auth.authClient as unknown as { signOut(): Promise<unknown> }).signOut(),
-        clearSession: () => targetRuntime.auth.clearSession(),
-      });
-      setSessions((previous) => ({ ...previous, [target.id]: false }));
-      setGoogleFailure(null);
-      if (result.clearSessionError !== null) {
-        dispatch({
-          type: "inviteError",
-          message: `Failed to clear this workspace's saved session from the OS keychain (${formatErrorMessage(result.clearSessionError)}).`,
+      try {
+        const result = await signOutServerSession({
+          signOut: () =>
+            (targetRuntime.auth.authClient as unknown as { signOut(): Promise<unknown> }).signOut(),
+          clearSession: () => targetRuntime.auth.clearSession(),
         });
-      } else {
-        dispatch({ type: "inviteError", message: null });
+        setPendingInvite(null);
+        setSessions((previous) => ({ ...previous, [target.id]: false }));
+        setGoogleFailure(null);
+        if (result.clearSessionError !== null) {
+          dispatch({
+            type: "inviteError",
+            message: `Failed to clear this workspace's saved session from the OS keychain (${formatErrorMessage(result.clearSessionError)}).`,
+          });
+        } else {
+          dispatch({ type: "inviteError", message: null });
+        }
+        dispatch({ type: "inviteSignedInEmail", email: null });
+      } finally {
+        if (registry.getSnapshot().activeServerId !== target.id) {
+          void manager.release(target.id);
+        }
       }
-      dispatch({ type: "inviteSignedInEmail", email: null });
     } catch (error) {
+      setPendingInvite(null);
       dispatch({ type: "inviteError", message: formatErrorMessage(error) });
     } finally {
       dispatch({ type: "inviteBusy", busy: false });
@@ -905,6 +948,7 @@ export function ServerSessionProvider({
         }
         failureCount.current += 1;
         setGoogleHandoff(null);
+        setPendingInvite(null);
         setGoogleFailure({
           id: failureCount.current,
           profileId: link.profileId,
@@ -954,6 +998,7 @@ export function ServerSessionProvider({
           dispatch({ type: "showSignin", hasWorkspace: true });
         }
       } else {
+        setPendingInvite(null);
         setNotice(outcome.message);
         if (profile !== null && registry.getSnapshot().activeServerId !== profile.id) {
           void manager.release(profile.id);
@@ -986,8 +1031,10 @@ export function ServerSessionProvider({
         return;
       }
       let email = target.lastEmail ?? "your account";
+      let acquired = false;
       try {
         const targetRuntime = await manager.acquire(target);
+        acquired = true;
         if (cancelled) return;
         const client = targetRuntime.auth.authClient as unknown as {
           getSession?: () => Promise<{ data?: unknown }>;
@@ -999,6 +1046,10 @@ export function ServerSessionProvider({
         }
       } catch (error) {
         console.warn("[servers] could not read the invite workspace's session email", error);
+      } finally {
+        if (acquired && registry.getSnapshot().activeServerId !== target.id) {
+          void manager.release(target.id);
+        }
       }
       if (cancelled) return;
       dispatch({ type: "inviteSignedInEmail", email });
@@ -1049,18 +1100,35 @@ export function ServerSessionProvider({
       preSession,
       sessionStatus: sessions,
       unsyncedCounts,
-      openChooser: () => dispatch({ type: "showChoose" }),
-      openJoin: () =>
+      openChooser: () => {
+        requestSeq.current += 1;
+        setPendingInvite(null);
+        setGoogleHandoff(null);
+        dispatch({ type: "showChoose" });
+      },
+      openJoin: () => {
+        requestSeq.current += 1;
+        setPendingInvite(null);
+        setGoogleHandoff(null);
         dispatch({
           type: "showJoin",
           returnTo: preSessionReturnTarget(preSessionRef.current),
-        }),
-      backToPrevious: () => dispatch({ type: "back" }),
+        });
+      },
+      backToPrevious: () => {
+        requestSeq.current += 1;
+        setPendingInvite(null);
+        setGoogleHandoff(null);
+        dispatch({ type: "back" });
+      },
       findJoin,
       continueJoin,
       selectProfile: (id) => {
         const profile = registry.get(id);
         if (profile === null) return;
+        requestSeq.current += 1;
+        setPendingInvite(null);
+        setGoogleHandoff(null);
         registry.setActive(id);
         dispatch({ type: "showSignin", hasWorkspace: true });
         void manager
@@ -1080,6 +1148,7 @@ export function ServerSessionProvider({
       removeProfile: async (id) => {
         try {
           await manager.remove(id);
+          setPendingInvite((current) => (current?.profileId === id ? null : current));
           setSessions((previous) => {
             const next = { ...previous };
             delete next[id];
@@ -1090,6 +1159,12 @@ export function ServerSessionProvider({
             delete next[id];
             return next;
           });
+          if (registry.getSnapshot().profiles.length === 0) {
+            dispatch({
+              type: "showJoin",
+              returnTo: { screen: "signin", hasWorkspace: false },
+            });
+          }
         } catch (error) {
           setNotice(`Could not remove this workspace: ${formatErrorMessage(error)}`);
         }
@@ -1116,11 +1191,27 @@ export function ServerSessionProvider({
         });
       },
       createCloudWorkspace: () => {
-        ensureCloudProfile();
+        setPendingInvite(null);
+        setGoogleHandoff(null);
+        if (ensureCloudProfile() === null) {
+          dispatch({
+            type: "showJoin",
+            returnTo: { screen: "signin", hasWorkspace: false },
+          });
+          return;
+        }
         dispatch({ type: "showSignin", hasWorkspace: false });
       },
       goToRumik: () => {
-        ensureCloudProfile();
+        setPendingInvite(null);
+        setGoogleHandoff(null);
+        if (ensureCloudProfile() === null) {
+          dispatch({
+            type: "showJoin",
+            returnTo: { screen: "signin", hasWorkspace: false },
+          });
+          return;
+        }
         dispatch({ type: "showSignin", hasWorkspace: false });
       },
       inviteCreateAccount,

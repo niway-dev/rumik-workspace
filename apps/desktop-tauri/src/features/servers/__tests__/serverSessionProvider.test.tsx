@@ -103,12 +103,16 @@ function fakeDeepLinks() {
   return { source, emit: (url: string) => act(() => handler?.(url)) };
 }
 
-function makeFetch(identities: Record<string, unknown | "fail" | "html" | "404">) {
+function makeFetch(
+  identities: Record<string, unknown | "fail" | "html" | "404">,
+  delayIdentity?: (url: string) => Promise<void>,
+) {
   const calls: { url: string; init?: RequestInit }[] = [];
   const fetchImpl = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input);
     calls.push({ url, init });
     if (url.endsWith("/.well-known/rumik.json")) {
+      if (delayIdentity) await delayIdentity(url);
       const origin = new URL(url).origin;
       const spec = identities[origin];
       if (spec === undefined || spec === "fail") throw new TypeError("Failed to fetch");
@@ -209,6 +213,7 @@ function setup(
     identities?: Record<string, unknown | "fail" | "html" | "404">;
     preview?: (convexUrl: string, token: string) => Promise<typeof PREVIEW | null>;
     unsynced?: Record<string, number>;
+    delayIdentity?: (url: string) => Promise<void>;
   } = {},
 ) {
   const storage = options.storage ?? memoryStorage();
@@ -274,6 +279,7 @@ function setup(
       "https://happy-otter-123.convex.site": identity("Happy Otter"),
       [CLOUD_ORIGIN]: identity("Rumik Cloud", { mode: "cloud", signup: "invite-only" }),
     },
+    options.delayIdentity,
   );
   const previewInvitation = vi.fn(
     options.preview ??
@@ -533,6 +539,31 @@ describe("Join a workspace", () => {
     expect(container.querySelector("img")).toBeNull();
   });
 
+  it("ignores a Join lookup that finishes after the member pressed Back", async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { registry } = setup({
+      profiles: [cloud],
+      delayIdentity: async () => {
+        await gate;
+      },
+    });
+    await screen.findByTestId("active");
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "open chooser" }));
+    await user.click(await screen.findByRole("button", { name: "+ Add a workspace" }));
+    await user.type(screen.getByLabelText("Invite link or workspace address"), "happy-otter-123");
+    await user.click(screen.getByRole("button", { name: "Find" }));
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    expect(await screen.findByTestId("screen")).toHaveTextContent("choose");
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(screen.getByTestId("screen")).toHaveTextContent("choose");
+    expect(registry.getSnapshot().profiles).toHaveLength(1);
+  });
+
   it("sends an invite link from Find to the Invite screen without writing first", async () => {
     const { storage, persistence, previewInvitation } = setup({ profiles: [cloud] });
     await screen.findByTestId("active");
@@ -693,10 +724,12 @@ describe("Invite from a rumik://join deep link", () => {
     await screen.findByTestId("active");
     await links.emit(joinLink("https://acme.convex.site"));
     expect(await screen.findByText(/Signed in as/)).toHaveTextContent("Signed in as");
+    expect(screen.getByTestId("screen")).toHaveTextContent("invite");
+    expect(screen.getByTestId("invite")).toHaveTextContent("none");
     await userEvent.setup().click(screen.getByRole("button", { name: "Accept invitation" }));
-    await waitFor(() => expect(registry.getSnapshot().activeServerId).toBe("acme"));
+    await waitFor(() => expect(screen.getByTestId("screen")).toHaveTextContent("signin"));
+    expect(registry.getSnapshot().activeServerId).toBe("acme");
     expect(screen.getByTestId("invite")).toHaveTextContent("acme");
-    expect(await screen.findByTestId("screen")).toHaveTextContent("signin");
   });
 
   it("shows the Join error state when rumik.json is missing on a deep link", async () => {
@@ -723,6 +756,33 @@ describe("Invite from a rumik://join deep link", () => {
       await screen.findByRole("heading", { name: "This invitation is no longer valid." }),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Go to Rumik" })).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Back" }));
+    expect(await screen.findByTestId("screen")).toHaveTextContent("signin");
+  });
+
+  it("clears a staged invite after a failed sign-up and after leaving the invite screen", async () => {
+    const { links, signUpEmail } = setup({ profiles: [cloud] });
+    signUpEmail.mockResolvedValueOnce({
+      data: null,
+      error: { code: "USER_ALREADY_EXISTS" },
+    });
+    await screen.findByTestId("active");
+    await links.emit(joinLink("https://happy-otter-123.convex.site"));
+    await screen.findByRole("heading", { name: "Join Rumik Core on Rumik" });
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("Name"), "Ada Lovelace");
+    await user.type(screen.getByLabelText("Email"), "ada@example.com");
+    await user.type(screen.getByLabelText("Password"), "correct horse");
+    await user.click(screen.getByRole("button", { name: "Create account and join" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("already exists");
+    expect(screen.getByTestId("invite")).toHaveTextContent("none");
+
+    await user.click(screen.getByRole("button", { name: /Already have an account in Rumik Core/ }));
+    expect(await screen.findByTestId("screen")).toHaveTextContent("signin");
+    expect(screen.getByTestId("invite")).toHaveTextContent("happy-otter");
+    await user.click(screen.getByRole("button", { name: "open chooser" }));
+    expect(await screen.findByTestId("screen")).toHaveTextContent("choose");
+    expect(screen.getByTestId("invite")).toHaveTextContent("none");
   });
 });
 
@@ -916,6 +976,44 @@ describe("browser sign-in callback", () => {
     );
     expect(ctx.persistence.entries.size).toBe(0);
     expect(screen.getByTestId("signal")).toHaveTextContent("0");
+  });
+
+  it("passes the same callback URL as errorCallbackURL and ignores a failure it did not start", async () => {
+    const { links } = setup({ profiles: [personal, company] });
+    await screen.findByTestId("active");
+    await links.emit("rumik://auth/callback?profile=personal&state=attacker&error=access_denied");
+    expect(await screen.findByRole("alert")).toHaveTextContent(/not started from this window/);
+    expect(screen.getByTestId("google-failure")).toHaveTextContent("none");
+    expect(screen.queryByText("Google sign-in was cancelled")).toBeNull();
+  });
+
+  it("consumes a failure nonce once and forgets the failure after a later sign-in completes", async () => {
+    const user = userEvent.setup();
+    const ctx = setup({ profiles: [personal, company] });
+    await screen.findByTestId("active");
+    await user.click(screen.getByRole("button", { name: "start google" }));
+    await waitFor(() => expect(ctx.social).toHaveBeenCalled());
+    const input = ctx.social.mock.calls[0]![0] as { callbackURL: string; errorCallbackURL: string };
+    expect(input.errorCallbackURL).toBe(input.callbackURL);
+    const state = new URL(input.callbackURL).searchParams.get("state")!;
+    const link = `rumik://auth/callback?profile=personal&state=${state}&error=access_denied`;
+    await ctx.links.emit(link);
+    await waitFor(() =>
+      expect(screen.getByTestId("google-failure")).toHaveTextContent(
+        "Google sign-in was cancelled",
+      ),
+    );
+    await ctx.links.emit(`${link}&error_description=again`);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/not started from this window/);
+
+    await user.click(screen.getByRole("button", { name: "start google" }));
+    await waitFor(() => expect(ctx.social).toHaveBeenCalledTimes(2));
+    const nextState = new URL(
+      (ctx.social.mock.calls[1]![0] as { callbackURL: string }).callbackURL,
+    ).searchParams.get("state")!;
+    await ctx.links.emit(`rumik://auth/callback?profile=personal&ott=good-ott&state=${nextState}`);
+    await waitFor(() => expect(screen.getByTestId("signal")).toHaveTextContent("1"));
+    expect(screen.getByTestId("google-failure")).toHaveTextContent("none");
   });
 });
 

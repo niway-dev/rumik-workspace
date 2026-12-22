@@ -17,10 +17,16 @@ import {
 } from "@/lib/auth-session-store";
 import { openTabsProfile, saveTabs, tabsStorageKey } from "@/features/tabs/tabs-storage";
 import { createTabsState } from "@/features/tabs/tabs-reducer";
-const googleProbe = vi.hoisted(() => ({ query: vi.fn(async () => ({ google: true })) }));
+const googleProbe = vi.hoisted(() => ({
+  query: vi.fn(async () => ({ google: true })),
+  urls: [] as string[],
+}));
 vi.mock("convex/browser", () => ({
   ConvexHttpClient: class {
     query = googleProbe.query;
+    constructor(url: string) {
+      googleProbe.urls.push(url);
+    }
   },
 }));
 
@@ -100,6 +106,7 @@ function setup(options: {
   serverName?: string;
   serverHost?: string;
   serverProfile?: ServerProfile;
+  deploymentUrl?: string;
   webUrl?: string;
 }) {
   const auth = createFakeAuth(options.session ?? SIGNED_IN, {
@@ -121,6 +128,7 @@ function setup(options: {
         externalSignInSignal={options.externalSignInSignal}
         onRetry={options.onRetry}
         serverProfile={options.serverProfile}
+        deploymentUrl={options.deploymentUrl}
         workspaceName={options.serverName}
         workspaceHost={options.serverHost}
       >
@@ -1484,21 +1492,25 @@ describe("account gate: workspace identity and cached workspaces", () => {
 
   it("keeps the legacy Google probe fallback for a stored profile without rumik.json", async () => {
     googleProbe.query.mockClear();
+    googleProbe.urls.length = 0;
     googleProbe.query.mockResolvedValue({ google: true });
+    const legacy = {
+      id: "legacy",
+      label: "Legacy",
+      kind: "byoc" as const,
+      mode: "self-hosted" as const,
+      convexUrl: "https://legacy.convex.cloud",
+      convexSiteUrl: "https://legacy.convex.site",
+    };
     setup({
       session: SIGNED_OUT,
       onGoogleSignIn: async () => {},
-      serverProfile: {
-        id: "legacy",
-        label: "Legacy",
-        kind: "byoc",
-        mode: "self-hosted",
-        convexUrl: "https://legacy.convex.cloud",
-        convexSiteUrl: "https://legacy.convex.site",
-      },
+      serverProfile: legacy,
+      deploymentUrl: legacy.convexUrl,
     });
     expect(await screen.findByRole("button", { name: "Continue with Google" })).toBeInTheDocument();
     expect(googleProbe.query).toHaveBeenCalledTimes(1);
+    expect(googleProbe.urls).toEqual(["https://legacy.convex.cloud"]);
   });
 });
 

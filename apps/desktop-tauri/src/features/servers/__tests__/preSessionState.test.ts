@@ -169,9 +169,12 @@ describe("preSessionReducer", () => {
   });
 
   it("ignores actions for another screen and for an unknown action", () => {
-    expect(
-      !preSessionReducer({ screen: "choose" }, { type: "inviteBusy", busy: true }) === false,
-    ).toBe(true);
+    expect(preSessionReducer({ screen: "choose" }, { type: "inviteBusy", busy: true })).toEqual({
+      screen: "choose",
+    });
+    expect(preSessionReducer(INITIAL_PRE_SESSION_STATE, { type: "unknown" } as never)).toEqual(
+      INITIAL_PRE_SESSION_STATE,
+    );
     expect(
       preSessionReducer(
         { screen: "choose" },

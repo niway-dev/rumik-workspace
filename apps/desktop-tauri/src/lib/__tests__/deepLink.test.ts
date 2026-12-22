@@ -89,6 +89,10 @@ describe("parseDeepLink: auth failure", () => {
 });
 
 describe("parseDeepLink: join", () => {
+  it("rejects a legacy server value with a trailing slash as not normalized", () => {
+    expect(parseDeepLink(join("https://acme.convex.site/")).ok).toBe(false);
+  });
+
   it("accepts a https convex.site server and normalizes it to its origin", () => {
     expect(parseDeepLink(join("https://acme.convex.site"))).toEqual({
       ok: true,

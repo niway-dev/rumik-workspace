@@ -85,8 +85,12 @@ export function GoogleHandoffNotice({
   const submit = async (event: FormEvent): Promise<void> => {
     event.preventDefault();
     if (returnLink.trim() === "") return;
-    await onFinishFromLink(returnLink);
-    setReturnLink("");
+    try {
+      await onFinishFromLink(returnLink);
+      setReturnLink("");
+    } catch (error) {
+      console.warn("[account] could not finish the browser sign-in from the pasted link", error);
+    }
   };
 
   return (

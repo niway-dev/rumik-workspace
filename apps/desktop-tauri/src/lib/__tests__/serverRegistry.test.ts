@@ -70,28 +70,14 @@ beforeEach(() => {
 });
 
 describe("server registry", () => {
-  it("seeds the configured default server as Rumik Cloud so single-server installs are unchanged", () => {
-    const seed = createServerProfile({
-      id: "default",
-      label: "Rumik Cloud",
-      kind: "trial",
-      mode: "cloud",
-      convexUrl: "https://placeholder.convex.cloud",
-      convexSiteUrl: "https://placeholder.convex.site",
-    });
-    const registry = createServerRegistry({ storage: memoryStorage(), defaultProfile: seed });
-    expect(registry.getSnapshot()).toEqual({ profiles: [seed], activeServerId: "default" });
-    expect(seed.label).toBe("Rumik Cloud");
-    expect(seed.kind).toBe("trial");
-    expect(seed.mode).toBe("cloud");
-  });
-
-  it("seeds the build default with the Rumik Cloud label and cloud mode", () => {
+  it("seeds the build default as Rumik Cloud so single-server installs are unchanged", () => {
     const seed = createDefaultServerProfile({
       convexUrl: "https://placeholder.convex.cloud",
       convexSiteUrl: "https://placeholder.convex.site",
     });
     expect(seed).toMatchObject({ label: "Rumik Cloud", kind: "trial", mode: "cloud" });
+    const registry = createServerRegistry({ storage: memoryStorage(), defaultProfile: seed });
+    expect(registry.getSnapshot()).toEqual({ profiles: [seed], activeServerId: "default" });
   });
 
   it("reads a stored rumik.servers.v1 from before this change, mapping legacy kinds to modes", () => {
