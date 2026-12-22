@@ -218,6 +218,30 @@ describe("account gate routes each state", () => {
       expect(screen.getByText("Reaching swordfish-552…")).toBeInTheDocument();
     });
 
+    it("shows Hosted by Rumik instead of the Convex host while reaching a Cloud workspace", () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const profile = {
+        id: "default",
+        label: "Rumik Cloud",
+        kind: "trial" as const,
+        mode: "cloud" as const,
+        convexUrl: "https://placeholder.convex.cloud",
+        convexSiteUrl: import.meta.env.VITE_CONVEX_SITE_URL as string,
+        authMethods: ["password" as const],
+      };
+      const { container } = setup({
+        session: PENDING,
+        serverProfile: profile,
+        serverName: "Rumik Cloud",
+        serverHost: new URL(profile.convexSiteUrl).host,
+      });
+      act(() => {
+        vi.advanceTimersByTime(700);
+      });
+      expect(screen.getByText("Hosted by Rumik")).toBeInTheDocument();
+      expect(container.textContent ?? "").not.toContain(".convex.site");
+    });
+
     it("names the server on the skeleton too", () => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
       localStorage.setItem("rumik.lastProfile", JSON.stringify(PROFILE));

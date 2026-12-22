@@ -18,6 +18,7 @@ import {
   type ReplicaProfile,
 } from "@/infrastructure/tauri-local-store";
 import { openTabsProfile, type DesktopProfile } from "@/features/tabs/tabs-storage";
+import { inReplicaOrder } from "@/lib/replica-lifecycle";
 import { useOnline } from "@/lib/use-online";
 import { Button } from "@/ui/button";
 import { Card } from "@/ui/card";
@@ -33,18 +34,6 @@ export type ReplicaStore = ILocalStore & {
 export type OpenStore = (profile: ReplicaProfile) => Promise<ReplicaStore>;
 
 const defaultOpenStore: OpenStore = (profile) => TauriLocalStore.open(profile);
-
-/**
- * Opening and closing a replica never overlap. The Rust connection is keyed by the profile's file
- * name, so a close that lands after the next open of the same profile would drop the new
- * connection: React StrictMode (start, stop, start) and a quick sign-out then sign-in both do it.
- */
-let lifecycle: Promise<unknown> = Promise.resolve();
-function inOrder<T>(task: () => Promise<T>): Promise<T> {
-  const run = lifecycle.then(task, task);
-  lifecycle = run.catch(() => {});
-  return run;
-}
 
 type Live = { store: ReplicaStore; engine: SyncEngine };
 
@@ -157,7 +146,7 @@ export function DesktopSyncProvider({
 
   useEffect(() => {
     let active = true;
-    const opened = inOrder(async (): Promise<Live | null> => {
+    const opened = inReplicaOrder(async (): Promise<Live | null> => {
       // Cleanup ran before this task did (StrictMode's first pass): open nothing.
       if (!active) return null;
       try {
@@ -184,7 +173,7 @@ export function DesktopSyncProvider({
     });
     return () => {
       active = false;
-      void inOrder(async () => {
+      void inReplicaOrder(async () => {
         const current = await opened;
         if (current === null) return;
         current.engine.stop();

@@ -59,6 +59,7 @@ const acme = createServerProfile({
   mode: "self-hosted",
   convexUrl: "https://acme.convex.cloud",
   convexSiteUrl: "https://acme.convex.site",
+  lastEmail: "cristian@acme.dev",
 });
 
 const identity = (name: string, overrides: Record<string, unknown> = {}) => ({
@@ -214,6 +215,8 @@ function setup(
     preview?: (convexUrl: string, token: string) => Promise<typeof PREVIEW | null>;
     unsynced?: Record<string, number>;
     delayIdentity?: (url: string) => Promise<void>;
+    delayUnsynced?: Promise<void>;
+    signUpWritesSession?: boolean;
   } = {},
 ) {
   const storage = options.storage ?? memoryStorage();
@@ -259,7 +262,20 @@ function setup(
         authClient: {
           useSession: () => ({ data: null, isPending: false }),
           signIn: { social, email: signInEmail },
-          signUp: { email: signUpEmail },
+          signUp: {
+            email: async (input: { name: string; email: string; password: string }) => {
+              const result = await signUpEmail(input);
+              if (result.error === null && options.signUpWritesSession === true) {
+                await sessionStore.storage.setItem(
+                  `${sessionStore.storagePrefix}_cookie`,
+                  JSON.stringify({
+                    "better-auth.session_token": { value: "new-session", expires: null },
+                  }),
+                );
+              }
+              return result;
+            },
+          },
           signOut,
           requestPasswordReset,
           getSession: async () => ({ data: null }),
@@ -290,9 +306,10 @@ function setup(
     options.preview ??
       (async (_convexUrl: string, token: string) => (token === TOKEN ? PREVIEW : null)),
   );
-  const readUnsyncedCount = vi.fn(
-    async (profile: ServerProfile) => options.unsynced?.[profile.id] ?? 0,
-  );
+  const readUnsyncedCount = vi.fn(async (profile: ServerProfile) => {
+    if (options.delayUnsynced) await options.delayUnsynced;
+    return options.unsynced?.[profile.id] ?? 0;
+  });
   const view = render(
     <ServerSessionProvider
       registry={registry}
@@ -409,6 +426,50 @@ describe("pre-session launch and chooser", () => {
     await user.click(screen.getByRole("button", { name: /^Personal/ }));
     await waitFor(() => expect(registry.getSnapshot().activeServerId).toBe("personal"));
     expect(screen.getByTestId("screen")).toHaveTextContent("signin");
+  });
+
+  it("opens Join without a dead-end when no workspace is stored", async () => {
+    setup({ profiles: [] });
+    expect(await screen.findByRole("heading", { name: "Join a workspace" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
+    expect(document.querySelector('[data-boot="splash"]')).toBeNull();
+  });
+
+  it("asks before removing before the chooser's unsynced scan resolves", async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { registry } = setup({ profiles: [personal, company], delayUnsynced: gate });
+    expect(await screen.findByRole("heading", { name: "Choose a workspace" })).toBeInTheDocument();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "More for Personal" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Sign out and remove" }));
+    expect(document.querySelector("[data-confirm-remove]")).not.toBeNull();
+    expect(registry.get("personal")).not.toBeNull();
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+
+  it("removing the last workspace leaves Join with no Back affordance or splash", async () => {
+    const { registry } = setup({ profiles: [cloud] });
+    await screen.findByTestId("active");
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "open chooser" }));
+    await screen.findByRole("heading", { name: "Choose a workspace" });
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /^Rumik Cloud/ })).toBeInTheDocument(),
+    );
+    await user.click(screen.getByRole("button", { name: "More for Rumik Cloud" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Sign out and remove" }));
+    const confirm = document.querySelector("[data-confirm-remove]") as HTMLElement | null;
+    if (confirm !== null) {
+      await user.click(within(confirm).getByRole("button", { name: "Sign out and remove" }));
+    }
+    expect(await screen.findByRole("heading", { name: "Join a workspace" })).toBeInTheDocument();
+    expect(registry.getSnapshot().profiles).toHaveLength(0);
+    expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
+    expect(document.querySelector('[data-boot="splash"]')).toBeNull();
   });
 
   it("signs out and removes only the chosen workspace, asking first with unsynced changes", async () => {
@@ -701,7 +762,9 @@ describe("Invite from a rumik://join deep link", () => {
     });
     await screen.findByTestId("active");
     await links.emit(joinLink("https://acme.convex.site"));
-    expect(await screen.findByText(/Signed in as/)).toHaveTextContent("Signed in as");
+    expect(await screen.findByText(/Signed in as/)).toHaveTextContent(
+      "Signed in as cristian@acme.dev",
+    );
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "Sign out and switch account" }));
     await waitFor(() => expect(signOuts.get("acme")).toHaveBeenCalled());
@@ -728,7 +791,9 @@ describe("Invite from a rumik://join deep link", () => {
     });
     await screen.findByTestId("active");
     await links.emit(joinLink("https://acme.convex.site"));
-    expect(await screen.findByText(/Signed in as/)).toHaveTextContent("Signed in as");
+    expect(await screen.findByText(/Signed in as/)).toHaveTextContent(
+      "Signed in as cristian@acme.dev",
+    );
     expect(screen.getByTestId("screen")).toHaveTextContent("invite");
     expect(screen.getByTestId("invite")).toHaveTextContent("none");
     await userEvent.setup().click(screen.getByRole("button", { name: "Accept invitation" }));
@@ -763,6 +828,65 @@ describe("Invite from a rumik://join deep link", () => {
     expect(screen.getByRole("button", { name: "Go to Rumik" })).toBeInTheDocument();
     await userEvent.setup().click(screen.getByRole("button", { name: "Back" }));
     expect(await screen.findByTestId("screen")).toHaveTextContent("signin");
+  });
+
+  it("unseals a signed-out invite workspace before creating its account and keeps the session", async () => {
+    const persistence = createMemoryAuthSessionPersistence();
+    await seedSession(persistence, "acme", "tok-acme");
+    const storage = memoryStorage();
+    storage.setItem(
+      "rumik.servers.v1",
+      JSON.stringify({ profiles: [acme], activeServerId: "acme" }),
+    );
+    const { links, persistence: store } = setup({
+      profiles: [acme],
+      storage,
+      persistence,
+      identities: { "https://acme.convex.site": identity("Acme") },
+      signUpWritesSession: true,
+    });
+    await screen.findByTestId("active");
+    await links.emit(joinLink("https://acme.convex.site"));
+    expect(await screen.findByText(/Signed in as/)).toHaveTextContent(
+      "Signed in as cristian@acme.dev",
+    );
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Sign out and switch account" }));
+    expect(
+      await screen.findByRole("button", { name: "Create account and join" }),
+    ).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Name"), "Ada Lovelace");
+    await user.type(screen.getByLabelText("Email"), "ada@acme.dev");
+    await user.type(screen.getByLabelText("Password"), "correct horse");
+    await user.click(screen.getByRole("button", { name: "Create account and join" }));
+    await waitFor(() => expect(screen.getByTestId("screen")).toHaveTextContent("signin"));
+    expect(screen.getByTestId("invite")).toHaveTextContent("acme");
+    expect(store.entries.get("acme")).toContain("new-session");
+  });
+
+  it("ignores a late create-account result after the member left the invite screen", async () => {
+    let finish: (value: { data: unknown; error: null }) => void = () => {};
+    const pending = new Promise<{ data: unknown; error: null }>((resolve) => {
+      finish = resolve;
+    });
+    const { links, signUpEmail, registry } = setup({ profiles: [cloud] });
+    signUpEmail.mockImplementationOnce(() => pending);
+    await screen.findByTestId("active");
+    await links.emit(joinLink("https://happy-otter-123.convex.site"));
+    await screen.findByRole("heading", { name: "Join Rumik Core on Rumik" });
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("Name"), "Ada Lovelace");
+    await user.type(screen.getByLabelText("Email"), "ada@example.com");
+    await user.type(screen.getByLabelText("Password"), "correct horse");
+    await user.click(screen.getByRole("button", { name: "Create account and join" }));
+    await waitFor(() => expect(signUpEmail).toHaveBeenCalled());
+    await user.click(screen.getByRole("button", { name: "open chooser" }));
+    expect(await screen.findByTestId("screen")).toHaveTextContent("choose");
+    finish({ data: {}, error: null });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(screen.getByTestId("screen")).toHaveTextContent("choose");
+    expect(screen.getByTestId("invite")).toHaveTextContent("none");
+    expect(registry.getSnapshot().profiles).toHaveLength(2);
   });
 
   it("clears a staged invite after a failed sign-up and after leaving the invite screen", async () => {
@@ -1067,5 +1191,130 @@ describe("a workspace that cannot be opened", () => {
     await userEvent.setup().click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("workspace open")).toBeInTheDocument();
     expect(acquire).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("runtime lifecycle and Cloud copy", () => {
+  it("shows Hosted by Rumik instead of the Convex host when a Cloud workspace cannot open", async () => {
+    const storage = memoryStorage();
+    const registry = createServerRegistry({ storage, defaultProfile: null });
+    registry.add(cloud);
+    const acquire = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("boom"))
+      .mockResolvedValue({} as ServerRuntime);
+    const manager = {
+      acquire,
+      peek: () => null,
+      hasStoredSession: async () => false,
+      release: async () => {},
+      remove: async () => {},
+    };
+    const { fetchImpl } = makeFetch({ [CLOUD_ORIGIN]: identity("Rumik Cloud", { mode: "cloud" }) });
+    const view = render(
+      <ServerSessionProvider
+        registry={registry}
+        manager={manager}
+        deepLinkSource={fakeDeepLinks().source}
+        fetchImpl={fetchImpl}
+        previewInvitation={async () => null}
+        readUnsyncedCount={async () => 0}
+        trustedCloudOrigin={CLOUD_ORIGIN}
+      >
+        {() => <p>workspace open</p>}
+      </ServerSessionProvider>,
+    );
+    expect(await screen.findByText("Can't reach Rumik Cloud")).toBeInTheDocument();
+    expect(screen.getByText("Hosted by Rumik")).toBeInTheDocument();
+    expect(view.container.textContent ?? "").not.toContain(".convex.site");
+  });
+
+  it("releases a runtime that resolves after the active workspace already moved on", async () => {
+    const a = createServerProfile({
+      id: "a",
+      label: "A",
+      kind: "self-hosted",
+      mode: "self-hosted",
+      convexUrl: "https://a.convex.cloud",
+      convexSiteUrl: "https://a.convex.site",
+    });
+    const b = createServerProfile({
+      id: "b",
+      label: "B",
+      kind: "self-hosted",
+      mode: "self-hosted",
+      convexUrl: "https://b.convex.cloud",
+      convexSiteUrl: "https://b.convex.site",
+    });
+    const c = createServerProfile({
+      id: "c",
+      label: "C",
+      kind: "self-hosted",
+      mode: "self-hosted",
+      convexUrl: "https://c.convex.cloud",
+      convexSiteUrl: "https://c.convex.site",
+    });
+    const storage = memoryStorage();
+    storage.setItem(
+      "rumik.servers.v1",
+      JSON.stringify({ profiles: [a, b, c], activeServerId: "a" }),
+    );
+    const registry = createServerRegistry({ storage, defaultProfile: null });
+    const makeRuntime = (profile: ServerProfile): ServerRuntime =>
+      ({
+        profile,
+        auth: {
+          authClient: { useSession: () => ({ data: null, isPending: false }) },
+          sessionStore: { hasSession: () => false },
+        },
+      }) as unknown as ServerRuntime;
+    let resolveB: (runtime: ServerRuntime) => void = () => {};
+    let resolveC: (runtime: ServerRuntime) => void = () => {};
+    const release = vi.fn(async () => {});
+    const acquire = vi.fn((profile: ServerProfile) => {
+      if (profile.id === "a") return Promise.resolve(makeRuntime(a));
+      if (profile.id === "b") {
+        return new Promise<ServerRuntime>((resolve) => {
+          resolveB = resolve;
+        });
+      }
+      return new Promise<ServerRuntime>((resolve) => {
+        resolveC = resolve;
+      });
+    });
+    const manager = {
+      acquire,
+      peek: () => null,
+      hasStoredSession: async () => false,
+      release,
+      remove: async () => {},
+    };
+    const { fetchImpl } = makeFetch({});
+    render(
+      <ServerSessionProvider
+        registry={registry}
+        manager={manager}
+        deepLinkSource={fakeDeepLinks().source}
+        fetchImpl={fetchImpl}
+        previewInvitation={async () => null}
+        readUnsyncedCount={async () => 0}
+        trustedCloudOrigin={CLOUD_ORIGIN}
+      >
+        {(runtime) => <Probe runtime={runtime} />}
+      </ServerSessionProvider>,
+    );
+    await screen.findByTestId("active");
+    act(() => registry.setActive("b"));
+    act(() => registry.setActive("c"));
+    await act(async () => {
+      resolveB(makeRuntime(b));
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(release).toHaveBeenCalledWith("b"));
+    await act(async () => {
+      resolveC(makeRuntime(c));
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(release).toHaveBeenCalledWith("a"));
   });
 });

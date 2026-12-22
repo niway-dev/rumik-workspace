@@ -12,6 +12,7 @@ import {
 } from "./auth-client";
 import { createAuthSessionStore, type AuthSessionPersistence } from "./auth-session-store";
 import { createConvexClientForServer } from "./convex";
+import { inReplicaOrder } from "./replica-lifecycle";
 import type { ServerProfile } from "./server-profile";
 import type { ServerRegistry } from "./server-registry";
 
@@ -58,12 +59,14 @@ export interface ServerRuntimeManagerOptions {
 async function wipeLastReplica(profile: ServerProfile): Promise<void> {
   const last = readLastProfile(profile.id);
   if (last === null) return;
-  const key = await commands.replicaOpen(profile.convexUrl, last.userId, last.workspaceId);
-  try {
-    await commands.replicaClear(key);
-  } finally {
-    await commands.replicaClose(key);
-  }
+  await inReplicaOrder(async () => {
+    const key = await commands.replicaOpen(profile.convexUrl, last.userId, last.workspaceId);
+    try {
+      await commands.replicaClear(key);
+    } finally {
+      await commands.replicaClose(key);
+    }
+  });
 }
 
 export function createServerRuntimeManager(

@@ -30,7 +30,7 @@ function chooserEntries(servers: ServersApi): ChooserWorkspaceEntry[] {
     host: serverHost(profile),
     lastEmail: profile.lastEmail ?? null,
     signedIn: servers.sessionStatus[profile.id] === true,
-    unsyncedCount: servers.unsyncedCounts[profile.id] ?? 0,
+    unsyncedCount: servers.unsyncedCounts[profile.id] ?? 1,
   }));
 }
 
@@ -57,6 +57,21 @@ export function PreSessionScreens() {
     );
   }
 
+  const canGoBack = servers.profiles.length > 0;
+  const onBack = canGoBack ? () => servers.backToPrevious() : undefined;
+
+  if (state.screen === "signin") {
+    if (canGoBack) return null;
+    return (
+      <WorkspaceJoinCard
+        result={{ status: "idle" }}
+        onFind={(raw) => void servers.findJoin(raw)}
+        onContinue={() => servers.continueJoin()}
+        onOpenDocs={() => openExternalUrl(DOCS_URL)}
+      />
+    );
+  }
+
   if (state.screen === "join") {
     const result: JoinLookupResult = state.lookup;
     return (
@@ -64,7 +79,7 @@ export function PreSessionScreens() {
         result={result}
         onFind={(raw) => void servers.findJoin(raw)}
         onContinue={() => servers.continueJoin()}
-        onBack={() => servers.backToPrevious()}
+        onBack={onBack}
         onOpenDocs={() => openExternalUrl(DOCS_URL)}
       />
     );
@@ -80,7 +95,7 @@ export function PreSessionScreens() {
           result={{ status: "not-found" }}
           onFind={(raw) => void servers.findJoin(raw)}
           onContinue={() => servers.continueJoin()}
-          onBack={() => servers.backToPrevious()}
+          onBack={onBack}
           onOpenDocs={() => openExternalUrl(DOCS_URL)}
         />
       );
@@ -125,7 +140,7 @@ export function PreSessionScreens() {
         onAccept={() => void servers.inviteAccept()}
         onSignOutAndSwitch={() => void servers.inviteSignOutAndSwitch()}
         onSignIn={() => servers.inviteSignIn()}
-        onBack={() => servers.backToPrevious()}
+        onBack={onBack}
         onGoToRumik={() => servers.goToRumik()}
       />
     );

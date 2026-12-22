@@ -107,9 +107,11 @@ export type InlineResetClient = {
 /** Desktop-only email sign-up for a self-hosted workspace with no web app to open. */
 export function InlineSignUpScreen({
   authClient,
+  onBeforeSignIn,
   onBack,
 }: {
   authClient: InlineSignUpClient;
+  onBeforeSignIn?: () => void;
   onBack: () => void;
 }) {
   const [name, setName] = useState("");
@@ -132,6 +134,7 @@ export function InlineSignUpScreen({
     setBusy(true);
     setError(null);
     try {
+      onBeforeSignIn?.();
       const result = await authClient.signUp.email({
         name,
         email,

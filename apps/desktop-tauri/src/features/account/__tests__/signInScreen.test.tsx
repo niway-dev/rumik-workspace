@@ -180,12 +180,17 @@ describe("sign-in screen", () => {
 
   it("shows inline email sign-up when the workspace has no web app", async () => {
     const user = userEvent.setup();
+    const order: string[] = [];
     const signUp = {
-      email: vi.fn(async () => ({ data: {}, error: null })),
+      email: vi.fn(async () => {
+        order.push("signUp");
+        return { data: {}, error: null };
+      }),
     };
     renderScreen({
       webUrl: "",
       authClient: { signIn: { email: vi.fn() }, signUp },
+      onBeforeSignIn: () => void order.push("allowWrites"),
     });
     await user.click(screen.getByRole("button", { name: "New here? Create an account" }));
     expect(screen.getByRole("heading", { name: "Create an account" })).toBeInTheDocument();

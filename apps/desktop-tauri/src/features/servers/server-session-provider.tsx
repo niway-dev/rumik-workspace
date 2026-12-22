@@ -49,7 +49,7 @@ import { Card } from "@/ui/card";
 import styles from "./servers.module.css";
 import { BootSplash } from "@/features/boot/boot-splash";
 import { readLastProfile } from "@/features/account/account-storage";
-import { sessionEmail } from "@/features/account/account-identity";
+import { inReplicaOrder } from "@/lib/replica-lifecycle";
 import { signOutServerSession } from "@/features/account/account-actions";
 import { noteActionBus } from "@/features/notes/note-action-bus";
 import {
@@ -57,6 +57,7 @@ import {
   initialScreen,
   preSessionReducer,
   preSessionReturnTarget,
+  profileDisplayMode,
   signInHasWorkspace,
   TRUSTED_CLOUD_ORIGIN,
   type InviteRequest,
@@ -105,16 +106,20 @@ const defaultStartLoopback = (state: string): Promise<number> => commands.oauthL
 async function defaultReadUnsyncedCount(profile: ServerProfile): Promise<number> {
   const last = readLastProfile(profile.id);
   if (last === null) return 0;
-  let key: string | null = null;
   try {
-    key = await commands.replicaOpen(profile.convexUrl, last.userId, last.workspaceId);
-    const items = await commands.replicaListOutbox(key);
-    return items.length;
+    return await inReplicaOrder(async () => {
+      let key: string | null = null;
+      try {
+        key = await commands.replicaOpen(profile.convexUrl, last.userId, last.workspaceId);
+        const items = await commands.replicaListOutbox(key);
+        return items.length;
+      } finally {
+        if (key !== null) await commands.replicaClose(key).catch(() => undefined);
+      }
+    });
   } catch (error) {
     console.warn(`[servers] could not count unsynced changes for ${profile.id}`, error);
     return 1;
-  } finally {
-    if (key !== null) await commands.replicaClose(key).catch(() => undefined);
   }
 }
 
@@ -292,6 +297,16 @@ export function ServerSessionProvider({
     }
   }, [activeServerId, pendingInvite]);
 
+  // With no stored workspace there is no sign-in to show; offer Join instead of a splash.
+  useEffect(() => {
+    if (bootstrapped && activeServerId === null && preSession.screen === "signin") {
+      dispatch({
+        type: "showJoin",
+        returnTo: { screen: "signin", hasWorkspace: false },
+      });
+    }
+  }, [activeServerId, bootstrapped, preSession.screen]);
+
   // Pick the launch screen once from the stored profiles and their hydrated keychain status.
   useEffect(() => {
     let cancelled = false;
@@ -341,6 +356,7 @@ export function ServerSessionProvider({
   // so the old Convex client closes exactly once and never under a re-acquire.
   useEffect(() => {
     if (activeServerId === null) {
+      previousServerId.current = null;
       setRuntime(null);
       return;
     }
@@ -350,7 +366,12 @@ export function ServerSessionProvider({
     setOpenFailure(null);
     manager.acquire(profile).then(
       (next) => {
-        if (cancelled) return;
+        if (cancelled) {
+          if (registry.getSnapshot().activeServerId !== next.profile.id) {
+            void manager.release(next.profile.id);
+          }
+          return;
+        }
         setRuntime(next);
         const previous = previousServerId.current;
         previousServerId.current = next.profile.id;
@@ -681,47 +702,56 @@ export function ServerSessionProvider({
     }
   }, [registry, saveAndActivate]);
 
-  const ensureInviteProfile = useCallback(async (): Promise<{
-    profile: ServerProfile;
-    runtime: ServerRuntime;
-  } | null> => {
-    const currentState = preSessionRef.current;
-    if (
-      currentState.screen !== "invite" ||
-      currentState.invite.phase !== "ready" ||
-      currentState.invite.identity === null
-    ) {
-      return null;
-    }
-    const { request, identity, displayMode } = currentState.invite;
-    const existing = profileForOrigin(registry.getSnapshot().profiles, request.serverOrigin);
-    try {
-      const profile = saveAndActivate({
-        existing,
-        identity,
-        deploymentOrigin: request.serverOrigin,
-        host: request.host,
-        derivedConvexUrl: request.derivedConvexUrl,
-        kind: "invited",
-        displayMode,
-      });
-      if (profile.id !== currentState.invite.targetProfileId) {
-        dispatch({ type: "inviteTargetProfile", profileId: profile.id });
+  const ensureInviteProfile = useCallback(
+    async (
+      seq: number,
+    ): Promise<{
+      profile: ServerProfile;
+      runtime: ServerRuntime;
+    } | null> => {
+      const currentState = preSessionRef.current;
+      if (
+        currentState.screen !== "invite" ||
+        currentState.invite.phase !== "ready" ||
+        currentState.invite.identity === null
+      ) {
+        return null;
       }
-      setSessions((previous) => ({
-        ...previous,
-        [profile.id]: previous[profile.id] ?? false,
-      }));
-      const targetRuntime = await manager.acquire(profile);
-      return { profile, runtime: targetRuntime };
-    } catch (error) {
-      dispatch({ type: "inviteError", message: formatErrorMessage(error) });
-      return null;
-    }
-  }, [manager, registry, saveAndActivate]);
+      const { request, identity, displayMode } = currentState.invite;
+      const existing = profileForOrigin(registry.getSnapshot().profiles, request.serverOrigin);
+      try {
+        const profile = saveAndActivate({
+          existing,
+          identity,
+          deploymentOrigin: request.serverOrigin,
+          host: request.host,
+          derivedConvexUrl: request.derivedConvexUrl,
+          kind: "invited",
+          displayMode,
+        });
+        if (profile.id !== currentState.invite.targetProfileId) {
+          dispatch({ type: "inviteTargetProfile", profileId: profile.id });
+        }
+        setSessions((previous) => ({
+          ...previous,
+          [profile.id]: previous[profile.id] ?? false,
+        }));
+        const targetRuntime = await manager.acquire(profile);
+        if (seq !== requestSeq.current) return null;
+        return { profile, runtime: targetRuntime };
+      } catch (error) {
+        if (seq === requestSeq.current) {
+          dispatch({ type: "inviteError", message: formatErrorMessage(error) });
+        }
+        return null;
+      }
+    },
+    [manager, registry, saveAndActivate],
+  );
 
   const inviteCreateAccount = useCallback(
     async (input: InviteAccountInput): Promise<void> => {
+      const seq = ++requestSeq.current;
       dispatch({ type: "inviteBusy", busy: true });
       dispatch({ type: "inviteError", message: null });
       dispatch({ type: "inviteNotice", message: null });
@@ -729,8 +759,8 @@ export function ServerSessionProvider({
         const currentState = preSessionRef.current;
         if (currentState.screen !== "invite") return;
         const token = currentState.invite.request.inviteToken;
-        const target = await ensureInviteProfile();
-        if (target === null) return;
+        const target = await ensureInviteProfile(seq);
+        if (target === null || seq !== requestSeq.current) return;
         const { profile, runtime: targetRuntime } = target;
         registry.update(profile.id, { lastEmail: input.email });
         const client = targetRuntime.auth.authClient as unknown as {
@@ -746,12 +776,14 @@ export function ServerSessionProvider({
             }>;
           };
         };
+        targetRuntime.auth.allowWrites();
         const result = await client.signUp.email({
           name: input.name,
           email: input.email,
           password: input.password,
           callbackURL: "/",
         });
+        if (seq !== requestSeq.current) return;
         if (result.error) {
           setPendingInvite(null);
           dispatch({ type: "inviteError", message: signUpErrorMessage(result.error) });
@@ -759,6 +791,7 @@ export function ServerSessionProvider({
         }
         setPendingInvite({ profileId: profile.id, token });
         await targetRuntime.auth.sessionStore.flush();
+        if (seq !== requestSeq.current) return;
         if (targetRuntime.auth.sessionStore.hasSession()) {
           setGoogleHandoff(null);
           dispatch({ type: "showSignin", hasWorkspace: true });
@@ -769,19 +802,21 @@ export function ServerSessionProvider({
           });
         }
       } catch (error) {
+        if (seq !== requestSeq.current) return;
         setPendingInvite(null);
         dispatch({
           type: "inviteError",
           message: signInErrorMessage({ message: formatErrorMessage(error) }),
         });
       } finally {
-        dispatch({ type: "inviteBusy", busy: false });
+        if (seq === requestSeq.current) dispatch({ type: "inviteBusy", busy: false });
       }
     },
     [ensureInviteProfile, registry],
   );
 
   const inviteGoogleSignIn = useCallback(async (): Promise<void> => {
+    const seq = ++requestSeq.current;
     dispatch({ type: "inviteBusy", busy: true });
     dispatch({ type: "inviteError", message: null });
     dispatch({ type: "inviteNotice", message: null });
@@ -789,18 +824,23 @@ export function ServerSessionProvider({
       const currentState = preSessionRef.current;
       if (currentState.screen !== "invite") return;
       const token = currentState.invite.request.inviteToken;
-      const target = await ensureInviteProfile();
-      if (target === null) return;
+      const target = await ensureInviteProfile(seq);
+      if (target === null || seq !== requestSeq.current) return;
       await startGoogleFor(target.profile, target.runtime);
+      if (seq !== requestSeq.current) {
+        setGoogleHandoff((current) => (current?.profileId === target.profile.id ? null : current));
+        return;
+      }
       setPendingInvite({ profileId: target.profile.id, token });
     } catch (error) {
+      if (seq !== requestSeq.current) return;
       setPendingInvite(null);
       dispatch({
         type: "inviteError",
         message: signInErrorMessage({ message: formatErrorMessage(error) }),
       });
     } finally {
-      dispatch({ type: "inviteBusy", busy: false });
+      if (seq === requestSeq.current) dispatch({ type: "inviteBusy", busy: false });
     }
   }, [ensureInviteProfile, startGoogleFor]);
 
@@ -874,6 +914,7 @@ export function ServerSessionProvider({
   }, [registry, saveAndActivate]);
 
   const inviteSignOutAndSwitch = useCallback(async (): Promise<void> => {
+    const seq = ++requestSeq.current;
     dispatch({ type: "inviteBusy", busy: true });
     dispatch({ type: "inviteError", message: null });
     try {
@@ -889,12 +930,17 @@ export function ServerSessionProvider({
         return;
       }
       const targetRuntime = await manager.acquire(target);
+      if (seq !== requestSeq.current) {
+        if (registry.getSnapshot().activeServerId !== target.id) void manager.release(target.id);
+        return;
+      }
       try {
         const result = await signOutServerSession({
           signOut: () =>
             (targetRuntime.auth.authClient as unknown as { signOut(): Promise<unknown> }).signOut(),
           clearSession: () => targetRuntime.auth.clearSession(),
         });
+        if (seq !== requestSeq.current) return;
         setPendingInvite(null);
         setSessions((previous) => ({ ...previous, [target.id]: false }));
         setGoogleFailure(null);
@@ -913,10 +959,11 @@ export function ServerSessionProvider({
         }
       }
     } catch (error) {
+      if (seq !== requestSeq.current) return;
       setPendingInvite(null);
       dispatch({ type: "inviteError", message: formatErrorMessage(error) });
     } finally {
-      dispatch({ type: "inviteBusy", busy: false });
+      if (seq === requestSeq.current) dispatch({ type: "inviteBusy", busy: false });
     }
   }, [manager, registry]);
 
@@ -1030,29 +1077,9 @@ export function ServerSessionProvider({
         dispatch({ type: "inviteSignedInEmail", email: null });
         return;
       }
-      let email = target.lastEmail ?? "your account";
-      let acquired = false;
-      try {
-        const targetRuntime = await manager.acquire(target);
-        acquired = true;
-        if (cancelled) return;
-        const client = targetRuntime.auth.authClient as unknown as {
-          getSession?: () => Promise<{ data?: unknown }>;
-        };
-        if (typeof client.getSession === "function") {
-          const session = await client.getSession();
-          const found = sessionEmail(session?.data);
-          if (found !== null) email = found;
-        }
-      } catch (error) {
-        console.warn("[servers] could not read the invite workspace's session email", error);
-      } finally {
-        if (acquired && registry.getSnapshot().activeServerId !== target.id) {
-          void manager.release(target.id);
-        }
-      }
-      if (cancelled) return;
-      dispatch({ type: "inviteSignedInEmail", email });
+      // Local state only: inviting another deployment must not open its client or send its session
+      // over the network before the member presses a confirming button (AC9).
+      dispatch({ type: "inviteSignedInEmail", email: target.lastEmail ?? "your account" });
     })();
     return () => {
       cancelled = true;
@@ -1270,47 +1297,51 @@ export function ServerSessionProvider({
     ],
   );
 
+  const failedMode =
+    activeProfile === null ? null : profileDisplayMode(activeProfile, trustedCloudOrigin);
+  const failedHostLabel =
+    activeProfile === null
+      ? ""
+      : failedMode === "cloud"
+        ? "Hosted by Rumik"
+        : serverHost(activeProfile);
+  const showsPreSession =
+    preSession.screen === "choose" ||
+    preSession.screen === "join" ||
+    preSession.screen === "invite" ||
+    (activeServerId === null && preSession.screen === "signin" && snapshot.profiles.length === 0);
+
   let body: ReactNode;
   if (!bootstrapped) {
     body = <BootSplash />;
   } else if (currentView === null && openFailure !== null) {
-    const failed = activeProfile;
-    body =
-      preSession.screen === "choose" ||
-      preSession.screen === "join" ||
-      preSession.screen === "invite" ? (
-        <PreSessionScreens />
-      ) : (
-        <div className={styles.entry}>
-          <Card title={`Can't reach ${failed?.label ?? "this workspace"}`}>
-            {failed === null ? null : <p className={styles.hostMono}>{serverHost(failed)}</p>}
-            <p role="alert">
-              {failed === null ? "This workspace" : failed.label} did not open: {openFailure}
-            </p>
-            <div className={styles.stack}>
-              <Button type="button" onClick={() => setOpenAttempt((attempt) => attempt + 1)}>
-                Try again
-              </Button>
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={() => dispatch({ type: "showChoose" })}
-              >
-                Switch workspace
-              </Button>
-            </div>
-          </Card>
-        </div>
-      );
+    body = showsPreSession ? (
+      <PreSessionScreens />
+    ) : (
+      <div className={styles.entry}>
+        <Card title={`Can't reach ${activeProfile?.label ?? "this workspace"}`}>
+          {failedHostLabel === "" ? null : <p className={styles.hostMono}>{failedHostLabel}</p>}
+          <p role="alert">
+            {activeProfile === null ? "This workspace" : activeProfile.label} did not open:{" "}
+            {openFailure}
+          </p>
+          <div className={styles.stack}>
+            <Button type="button" onClick={() => setOpenAttempt((attempt) => attempt + 1)}>
+              Try again
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => dispatch({ type: "showChoose" })}
+            >
+              Switch workspace
+            </Button>
+          </div>
+        </Card>
+      </div>
+    );
   } else if (currentView === null) {
-    body =
-      preSession.screen === "choose" ||
-      preSession.screen === "join" ||
-      preSession.screen === "invite" ? (
-        <PreSessionScreens />
-      ) : (
-        <BootSplash />
-      );
+    body = showsPreSession ? <PreSessionScreens /> : <BootSplash />;
   } else {
     body = (
       <Fragment key={currentView.profile.id}>

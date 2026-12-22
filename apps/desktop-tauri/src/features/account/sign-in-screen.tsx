@@ -135,7 +135,13 @@ export function SignInScreen({
   };
 
   if (mode === "signup") {
-    return <InlineSignUpScreen authClient={authClient} onBack={() => setMode("signin")} />;
+    return (
+      <InlineSignUpScreen
+        authClient={authClient}
+        onBeforeSignIn={onBeforeSignIn}
+        onBack={() => setMode("signin")}
+      />
+    );
   }
   if (mode === "forgot") {
     return <InlineForgotPasswordScreen authClient={authClient} onBack={() => setMode("signin")} />;

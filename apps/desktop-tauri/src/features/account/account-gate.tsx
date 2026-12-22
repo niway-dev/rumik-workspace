@@ -521,8 +521,8 @@ export function AccountGate({
       slow && effectiveWorkspaceName !== "" ? (
         <>
           Reaching {effectiveWorkspaceName}
-          {effectiveWorkspaceHost === "" ? null : (
-            <span className={styles.hostMono}> {effectiveWorkspaceHost}</span>
+          {hostLabel === undefined || hostLabel === "" ? null : (
+            <span className={styles.hostMono}> {hostLabel}</span>
           )}
           …
         </>
