@@ -458,13 +458,11 @@ describe("the desktop rail account control (AC2)", () => {
     expect(within(panel).queryByRole("button", { name: "Account" })).toBeNull();
     expect(await within(panel).findByRole("status")).toHaveTextContent("Synced");
 
-    // The workspace lives in the title bar, before Back and the tabs, and nowhere else.
     expect(within(panel).queryByRole("button", { name: "Acme" })).toBeNull();
     expect(within(rail).queryByTestId("workspace-switcher-trigger")).toBeNull();
     const strip = screen.getByRole("tablist", { name: "Workspace tabs" }).closest("header")!;
     const trigger = within(strip).getByTestId("workspace-switcher-trigger");
     expect(trigger).toHaveTextContent("Acme");
-    // The Rumik mark is beside the switcher, not inside its button.
     const mark = within(strip).getByTestId("chrome-brand-mark");
     expect(trigger.contains(mark)).toBe(false);
     expect(mark.nextElementSibling).toBe(trigger);
@@ -502,7 +500,6 @@ describe("the title bar before the tabs load", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Rumik" })).toBeInTheDocument();
     expect(screen.queryByTestId("chrome-brand-mark")).toBeNull();
 
-    // No tab can open yet, so Workspace settings opens the strip's own Settings.
     await userEvent.click(screen.getByTestId("workspace-switcher-trigger"));
     await userEvent.click(await screen.findByRole("button", { name: "Workspace settings" }));
     expect(screen.getByRole("button", { name: "Settings", pressed: true })).toBeInTheDocument();

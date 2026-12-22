@@ -506,11 +506,9 @@ function DesktopShellBody() {
   return (
     <MirrorSyncProvider>
       <ChromeTabBarSlot present={tabsState !== null}>
-        {/* Until the tab bar draws, the strip shows its own brand and there are no tabs to separate. */}
         {tabsState === null ? null : <ChromeBrandMark />}
         <DesktopWorkspaceSwitcher
           onSettings={() => {
-            // With no tab state there is no tab to open: use the strip's own Settings.
             if (tabsState !== null) openPlace({ kind: "settings" });
             else if (chrome?.settingsOpen === false) chrome.toggleSettings();
           }}
