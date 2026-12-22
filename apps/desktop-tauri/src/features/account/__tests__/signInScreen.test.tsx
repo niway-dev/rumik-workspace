@@ -206,6 +206,7 @@ describe("sign-in screen", () => {
         callbackURL: "/",
       }),
     );
+    expect(order).toEqual(["allowWrites", "signUp"]);
     expect(
       await screen.findByText("Check your email for a verification link."),
     ).toBeInTheDocument();

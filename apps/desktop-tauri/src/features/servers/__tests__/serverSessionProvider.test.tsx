@@ -234,7 +234,12 @@ function setup(
   }));
   const signInEmail = vi.fn(async () => ({ data: {}, error: null }));
   const signUpEmail = vi.fn(
-    async (): Promise<{
+    async (_input?: {
+      name: string;
+      email: string;
+      password: string;
+      callbackURL?: string;
+    }): Promise<{
       data: unknown;
       error: { code?: string; status?: number; message?: string } | null;
     }> => ({ data: {}, error: null }),
