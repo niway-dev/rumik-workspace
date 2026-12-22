@@ -20,6 +20,7 @@ let usageConfigured = false;
 let trialEnforced = false;
 /** The member's teams `listTeams` answers; a test with several sets more. */
 let liveTeams: { teamId: string; key: string; name: string; isMember: boolean }[] = [];
+let liveWorkspaces = [{ workspaceId: "w1", slug: "acme", name: "Acme" }];
 vi.mock("@tanstack/react-query", () => ({
   useQuery: (options: { queryKey: unknown[]; enabled?: boolean }) => {
     if (options.queryKey[0] === "usage-availability") {
@@ -29,7 +30,7 @@ vi.mock("@tanstack/react-query", () => ({
     const data: Record<string, unknown> = {
       "teams:listTeams": liveTeams,
       "auth:getCurrentUser": { email: "ada@example.com", name: "Ada Lovelace" },
-      "workspaces:listMyWorkspaces": [{ workspaceId: "w1", slug: "acme", name: "Acme" }],
+      "workspaces:listMyWorkspaces": liveWorkspaces,
       "workspaces:getTrialQuotaUsage":
         options.enabled === false || !trialEnforced ? undefined : { enforced: true },
     };
@@ -216,6 +217,16 @@ async function mount(
     }),
     createRoute({
       getParentRoute: () => root,
+      path: "/onboarding",
+      component: page("Onboarding screen"),
+    }),
+    createRoute({
+      getParentRoute: () => root,
+      path: "/w/$slug/settings/general",
+      component: page("General settings screen"),
+    }),
+    createRoute({
+      getParentRoute: () => root,
       path: "/w/$slug/settings/members",
       component: page("Members screen"),
     }),
@@ -249,17 +260,19 @@ beforeEach(() => {
   vi.clearAllMocks();
   usageConfigured = false;
   liveTeams = [{ teamId: TEAM_ID, key: "CORE", name: "Core", isMember: true }];
+  liveWorkspaces = [{ workspaceId: "w1", slug: "acme", name: "Acme" }];
   calendarLanes = null;
   window.localStorage.clear();
 });
 
 describe("the web rail shell (AC2)", () => {
-  it("shows Home, Inbox, Issues, Docs, Notes and Calendar, then New, Search, Settings and the account", async () => {
+  it("shows the workspace switcher, then Home, Inbox, Issues, Docs, Notes and Calendar, then New, Search, Settings and the account", async () => {
     await mount("/w/acme");
     const names = Array.from(rail().querySelectorAll("a, button")).map((el) =>
       el.getAttribute("aria-label"),
     );
     expect(names).toEqual([
+      "Acme, switch workspace",
       "Home",
       "Inbox",
       "Issues",
@@ -271,6 +284,38 @@ describe("the web rail shell (AC2)", () => {
       "Settings",
       "Account",
     ]);
+  });
+
+  it("opens the workspace switcher from the rail and switches workspaces and footer routes", async () => {
+    const user = userEvent.setup();
+    liveWorkspaces = [
+      { workspaceId: "w1", slug: "acme", name: "Acme" },
+      { workspaceId: "w2", slug: "beta", name: "Beta" },
+    ];
+    const { router } = await mount("/w/acme");
+
+    const trigger = within(rail()).getByTestId("workspace-switcher-trigger");
+    expect(trigger).toHaveAccessibleName("Acme, switch workspace");
+    await user.click(trigger);
+    expect(await screen.findByText("Workspaces on this device")).toBeInTheDocument();
+    const switcher = document.querySelector<HTMLElement>('[data-slot="popover-content"]')!;
+    expect(within(switcher).getByRole("button", { name: /^Acme/ })).toHaveAttribute(
+      "aria-current",
+      "true",
+    );
+    expect(within(switcher).getByRole("button", { name: /^Beta/ })).toBeInTheDocument();
+
+    await user.click(within(switcher).getByRole("button", { name: "Workspace settings" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/w/acme/settings/general"));
+
+    await user.click(within(rail()).getByTestId("workspace-switcher-trigger"));
+    await user.click(await screen.findByRole("button", { name: "+ Add a workspace" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/onboarding"));
+
+    await user.click(within(rail()).getByTestId("workspace-switcher-trigger"));
+    const popover = document.querySelector<HTMLElement>('[data-slot="popover-content"]')!;
+    await user.click(within(popover).getByRole("button", { name: /^Beta/ }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/w/beta"));
   });
 
   it("puts every route in its area: the rail marks it and the panel is that area's", async () => {
@@ -759,10 +804,11 @@ describe("the rail's New, Search and account", () => {
     await waitFor(() => expect(router.state.location.pathname).toBe("/w/acme/docs"));
   });
 
-  it("keeps the workspace switcher in the panel and the sync state in its foot", async () => {
+  it("keeps the workspace overview link in the panel and the sync state in its foot", async () => {
     await mount("/w/acme");
     const panel = await screen.findByRole("complementary", { name: "Home" });
-    expect(within(panel).getByRole("button", { name: "Workspace menu" })).toBeInTheDocument();
+    const overview = within(panel).getByRole("link", { name: "Acme" });
+    expect(overview).toHaveAttribute("href", "/w/acme/workspace");
     expect(within(panel).getByText("Sync footer")).toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "Workspace" })).not.toBeInTheDocument();
   });
