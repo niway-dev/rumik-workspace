@@ -129,7 +129,6 @@ describe("the desktop workspace switcher adapter", () => {
 
     expect(selectProfile).toHaveBeenCalledWith("personal");
     expect(localStorage.getItem("rumik.lastWorkspace:personal")).toBe("w9");
-    // The gate opens the remembered workspace for this user when there is no connection.
     expect(JSON.parse(localStorage.getItem("rumik.lastProfile:personal") ?? "null")).toEqual({
       userId: "personal-user",
       workspaceId: "old-workspace",
