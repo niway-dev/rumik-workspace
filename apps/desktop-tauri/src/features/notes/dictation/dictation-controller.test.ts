@@ -744,6 +744,15 @@ describe("DictationController recording blocks", () => {
     expect(sink.durations).toEqual([["rec-1", 4_000]]);
   });
 
+  it("keeps one recording when the start is pressed twice", async () => {
+    const t = setup();
+    const first = t.controller.start("n1", "dictation", { recordingId: "rec-1" });
+    await t.controller.start("n1", "dictation", { recordingId: "rec-2" });
+    await first;
+    expect(t.api.start).toHaveBeenCalledTimes(1);
+    expect(t.controller.getSnapshot().recordingId).toBe("rec-1");
+  });
+
   it("claims no recording when the session cannot start", async () => {
     const t = setup();
     const { sink } = blocks(t);

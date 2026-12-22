@@ -167,6 +167,8 @@ export function NoteAiPanel({
   const open = controlled ? (openProp ?? false) : openState;
   const setOpen = (next: boolean) => (controlled ? onOpenChange(next) : setOpenState(next));
   const [providers, setProviders] = useState<ProviderView[]>([]);
+  // Whether the list was read since the panel opened: until then the chosen runner is unknown.
+  const [providersRead, setProvidersRead] = useState(false);
   const [runner, setRunner] = useState<string>(readStoredRunner);
   // The streamed text so far, shown read-only while the request runs. It is never applied: only
   // the validated proposal is.
@@ -219,6 +221,7 @@ export function NoteAiPanel({
     } catch {
       setProviders([]);
     }
+    setProvidersRead(true);
   }, []);
 
   // Providers are read when the panel opens and again when Settings changes one.
@@ -226,7 +229,10 @@ export function NoteAiPanel({
     if (!open) return;
     void loadProviders();
     window.addEventListener(AI_PROVIDERS_CHANGED, loadProviders);
-    return () => window.removeEventListener(AI_PROVIDERS_CHANGED, loadProviders);
+    return () => {
+      window.removeEventListener(AI_PROVIDERS_CHANGED, loadProviders);
+      setProvidersRead(false);
+    };
   }, [open, loadProviders]);
 
   const chooseRunner = (next: string) => {
@@ -299,7 +305,9 @@ export function NoteAiPanel({
   // Declared after the rows effect above, so opening the panel does not clear this selection.
   const asked = useRef(0);
   useEffect(() => {
-    if (request === undefined || request.nonce === asked.current) return;
+    // Waiting for the providers: running early would send the text to the CLI instead of the
+    // provider the member chose.
+    if (request === undefined || request.nonce === asked.current || !providersRead) return;
     asked.current = request.nonce;
     const content = editorOf.current()?.getContent();
     if (content === undefined) return;
@@ -313,7 +321,7 @@ export function NoteAiPanel({
     const covered = new Set([index]);
     setSelected(covered);
     if (!readOnly && isConfigured) void start("summary", covered);
-  }, [request, readOnly, isConfigured, refresh, start]);
+  }, [request, providersRead, readOnly, isConfigured, refresh, start]);
 
   const cancel = () => {
     generation.current += 1;

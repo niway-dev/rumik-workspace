@@ -31,10 +31,12 @@ export function useNoteRecording(
       }
       if (kind === "meeting") {
         const { enabled, supported, reason } = await latest.current.meetingAvailability();
-        if (!enabled) return setRefusal({ message: t("meetingOff"), settings: true });
-        if (!supported) {
-          return setRefusal({ message: reason ?? t("meetingUnsupported"), settings: false });
+        // A machine with a known reason says it first: turning the mode on would not help.
+        if (!supported && reason !== null) {
+          return setRefusal({ message: reason, settings: false });
         }
+        if (!enabled) return setRefusal({ message: t("meetingOff"), settings: true });
+        if (!supported) return setRefusal({ message: t("meetingUnsupported"), settings: false });
       } else if (!(await latest.current.isEnabled())) {
         return setRefusal({ message: tDictation("offNotice"), settings: true });
       }

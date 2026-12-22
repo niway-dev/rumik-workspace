@@ -184,6 +184,8 @@ export class DictationController {
   /** Recording durations a closed note could not take yet. */
   private readonly pendingDurations = new Map<string, Map<string, number>>();
   private capture: Capture | null = null;
+  /** A start command is running: a second press must not replace its recording. */
+  private opening = false;
   /** A `Continued in:` line a closed note could not take yet. */
   private readonly pendingLinks = new Map<string, string>();
   /** A continuation note created whose retarget failed: reused, never created twice. */
@@ -279,7 +281,8 @@ export class DictationController {
     mode: SessionMode = "dictation",
     recording: RecordingStart = {},
   ): Promise<void> {
-    if (this.disposed || !this.isStartable()) return;
+    if (this.disposed || this.opening || !this.isStartable()) return;
+    this.opening = true;
     this.target = noteId;
     // The next state event names the new session; until then no old id may reject its segments.
     this.session = null;
@@ -319,6 +322,8 @@ export class DictationController {
         mode: "dictation",
         ...NO_RECORDING,
       });
+    } finally {
+      this.opening = false;
     }
   }
 
