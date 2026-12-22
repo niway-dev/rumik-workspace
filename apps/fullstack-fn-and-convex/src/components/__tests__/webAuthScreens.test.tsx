@@ -285,6 +285,8 @@ describe("SignUpForm", () => {
     const callbacks = signUpEmail.mock.calls[0]![1];
     await callbacks.onSuccess();
     expect(await screen.findByText(/Verify your email to continue/i)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Check your email" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Sign In" })).toBeNull();
   });
 });
 

@@ -145,9 +145,13 @@ export default function SignUpForm({ redirect }: { redirect?: string }) {
         <section {...stylex.props(styles.card)} aria-labelledby={headingId}>
           <div {...stylex.props(styles.headerStack)}>
             <h2 id={headingId} {...stylex.props(styles.heading)}>
-              Create your account
+              {sentTo === null ? "Create your account" : "Check your email"}
             </h2>
-            <p {...stylex.props(styles.note)}>Start a new workspace or accept a team invitation.</p>
+            <p {...stylex.props(styles.note)}>
+              {sentTo === null
+                ? "Start a new workspace or accept a team invitation."
+                : "Confirm your address to finish creating your account."}
+            </p>
           </div>
           {sentTo !== null ? (
             <CheckEmail email={sentTo} redirect={redirect} onChangeEmail={() => setSentTo(null)} />
@@ -242,16 +246,18 @@ export default function SignUpForm({ redirect }: { redirect?: string }) {
               </form>
             </>
           )}
-          <p {...stylex.props(styles.footer)}>
-            Already have an account?{" "}
-            <Link
-              to="/auth/login"
-              {...(redirect === undefined ? {} : { search: { redirect } })}
-              {...stylex.props(styles.footerLink)}
-            >
-              Sign In
-            </Link>
-          </p>
+          {sentTo === null ? (
+            <p {...stylex.props(styles.footer)}>
+              Already have an account?{" "}
+              <Link
+                to="/auth/login"
+                {...(redirect === undefined ? {} : { search: { redirect } })}
+                {...stylex.props(styles.footerLink)}
+              >
+                Sign In
+              </Link>
+            </p>
+          ) : null}
         </section>
       </AuthScreenFrame>
     </PublicThemeFrame>

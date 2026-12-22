@@ -1080,7 +1080,7 @@ describe("desktop onboarding for a signed-in account", () => {
     );
   });
 
-  it("does not create invites or links when the server profile has no web URL", async () => {
+  it("creates invite links from the Convex site origin even when the profile has no web URL", async () => {
     const user = userEvent.setup();
     const convex = createFakeConvex({
       workspaces: [],
