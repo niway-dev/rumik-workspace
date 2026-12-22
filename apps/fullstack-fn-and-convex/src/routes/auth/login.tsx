@@ -1,5 +1,4 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
-import { AuthShell } from "@/components/auth/auth-shell";
 import SignInForm from "@/components/sign-in-form";
 import { parseOAuthErrorCode } from "@/lib/auth/auth-errors";
 import { safeRedirect } from "@/lib/redirect";
@@ -7,19 +6,7 @@ import { safeRedirect } from "@/lib/redirect";
 function LoginPage() {
   const { redirect: redirectTo, error } = Route.useSearch();
 
-  return (
-    <AuthShell
-      eyebrow="Workspace access"
-      title="Welcome back"
-      subtitle="Sign in to your local-first workspace."
-      footerPrompt="Need an account?"
-      footerLinkLabel="Create one"
-      footerTo="/auth/signup"
-      redirect={redirectTo}
-    >
-      <SignInForm redirect={redirectTo} oauthError={error} />
-    </AuthShell>
-  );
+  return <SignInForm redirect={redirectTo} oauthError={error} />;
 }
 
 export const Route = createFileRoute("/auth/login")({

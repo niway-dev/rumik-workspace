@@ -6,6 +6,8 @@
  * `docs/features/auth.md`.
  */
 
+import { formatJoinLink } from "@rumik/domain/deployment";
+
 export const EMAIL_PROVIDERS = ["none", "cloudflare", "resend"] as const;
 export type EmailProvider = (typeof EMAIL_PROVIDERS)[number];
 
@@ -539,21 +541,16 @@ export function buildPasswordResetEmail(input: {
 }
 
 /**
- * The link in an invitation. With `convexSiteUrl` set and different from `siteUrl`, the link names
- * the server it belongs to (`/join?server=...&token=...`, for a web app that serves several
- * servers); otherwise it is the web app's own `/invite/<token>` page. Pure; no trailing slashes.
+ * The link in an invitation: the v2 fragment on Rumik's public `/join` page, which never sends the
+ * token to Rumik's servers. The deployment's own Convex site origin names the target (a bare slug
+ * for `*.convex.site`, a percent-encoded origin otherwise). Pure; no trailing slashes.
  */
-export function buildInviteUrl(input: {
-  siteUrl: string;
-  convexSiteUrl?: string;
-  token: string;
-}): string {
-  const siteUrl = input.siteUrl.replace(/\/+$/, "");
-  const convexSiteUrl = input.convexSiteUrl?.replace(/\/+$/, "");
-  if (convexSiteUrl !== undefined && convexSiteUrl !== "" && convexSiteUrl !== siteUrl) {
-    return `${siteUrl}/join?server=${encodeURIComponent(convexSiteUrl)}&token=${input.token}`;
+export function buildInviteUrl(input: { convexSiteUrl: string; token: string }): string {
+  const convexSiteUrl = input.convexSiteUrl.trim().replace(/\/+$/, "");
+  if (convexSiteUrl === "") {
+    throw new Error("CONVEX_SITE_URL is not set on this Convex deployment.");
   }
-  return `${siteUrl}/invite/${input.token}`;
+  return formatJoinLink(convexSiteUrl, input.token);
 }
 
 /** Member-chosen names go into a plain-text body and a subject: one line each, never a spoofed extra line. */

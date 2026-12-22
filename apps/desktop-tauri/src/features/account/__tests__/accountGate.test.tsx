@@ -928,7 +928,10 @@ describe("desktop onboarding for a signed-in account", () => {
       return { workspaceId: "ws-new", slug: args.slug };
     });
     const createTeam = vi.fn(async () => ({ teamId: "t2" }));
-    const createInvitation = vi.fn(async () => ({ invitationId: "i1", token: "tok" }));
+    const createInvitation = vi.fn(async () => ({
+      invitationId: "i1",
+      token: "A".repeat(43),
+    }));
     const updatePrefs = vi.fn(async () => null);
     convex.state.mutations.set("workspaces:createWorkspace", createWorkspace);
     convex.state.mutations.set("teams:createTeam", createTeam);
@@ -1042,7 +1045,10 @@ describe("desktop onboarding for a signed-in account", () => {
         myRole: "lead",
       },
     ]);
-    const createInvitation = vi.fn(async () => ({ invitationId: "i1", token: "tok" }));
+    const createInvitation = vi.fn(async () => ({
+      invitationId: "i1",
+      token: "A".repeat(43),
+    }));
     convex.state.mutations.set("workspaces:createWorkspace", async (args: { slug: string }) => ({
       workspaceId: "ws-new",
       slug: args.slug,
@@ -1074,7 +1080,7 @@ describe("desktop onboarding for a signed-in account", () => {
     );
   });
 
-  it("does not create invites or links when the server profile has no web URL", async () => {
+  it("creates invite links from the Convex site origin even when the profile has no web URL", async () => {
     const user = userEvent.setup();
     const convex = createFakeConvex({
       workspaces: [],
@@ -1099,7 +1105,10 @@ describe("desktop onboarding for a signed-in account", () => {
         myRole: "lead",
       },
     ]);
-    const createInvitation = vi.fn(async () => ({ invitationId: "i1", token: "tok" }));
+    const createInvitation = vi.fn(async () => ({
+      invitationId: "i1",
+      token: "A".repeat(43),
+    }));
     convex.state.mutations.set("workspaces:createWorkspace", async (args: { slug: string }) => ({
       workspaceId: "ws-new",
       slug: args.slug,
@@ -1119,8 +1128,17 @@ describe("desktop onboarding for a signed-in account", () => {
     );
     await user.click(await screen.findByRole("button", { name: /^Create link/ }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(/no web app address configured/i);
-    expect(createInvitation).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(createInvitation).toHaveBeenCalledWith({
+        workspaceId: "ws-new",
+        email: "ana@example.com",
+        role: "member",
+        teamIds: ["t1"],
+      }),
+    );
+    expect(
+      await screen.findByRole("button", { name: "Copy the link for ana@example.com" }),
+    ).toBeInTheDocument();
   });
 
   it("resumes the created workspace on the same step after a transient auth drop", async () => {

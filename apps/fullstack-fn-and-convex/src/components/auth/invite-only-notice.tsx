@@ -1,7 +1,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { env } from "@/env/client";
 import { controlStyles } from "@/components/auth-shell";
-import { useAuthProviders } from "@/components/auth/use-auth-providers";
+import { useCloudIdentity } from "@/components/auth/use-deployment-identity";
 
 /** An https link only: the value comes from a build-time variable, but a bad one must not render. */
 export function safeWaitlistUrl(value: string | undefined): string | undefined {
@@ -28,8 +28,8 @@ const styles = stylex.create({
  * allowlist entry; the optional "Request access" link comes from `VITE_WAITLIST_URL`.
  */
 export function InviteOnlyNotice() {
-  const { inviteOnly } = useAuthProviders();
-  if (!inviteOnly) return null;
+  const { identity } = useCloudIdentity();
+  if (identity.signup !== "invite-only") return null;
   const waitlistUrl = safeWaitlistUrl(env.VITE_WAITLIST_URL);
   return (
     <p role="status" {...stylex.props(controlStyles.notice)}>

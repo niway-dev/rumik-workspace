@@ -44,6 +44,8 @@ const TEAMS = [
   { teamId: "t1", name: "Core", key: "CORE", defaultStatusId: "s", isMember: true, myRole: "lead" },
 ];
 
+const INVITE_TOKEN = "A".repeat(43);
+
 function cta(name: RegExp) {
   return screen.getByRole("button", { name });
 }
@@ -63,7 +65,7 @@ describe("OnboardingFlow", () => {
     mutations["teams:createTeam"] = vi.fn().mockResolvedValue({ teamId: "t2" });
     mutations["invitations:createInvitation"] = vi
       .fn()
-      .mockResolvedValue({ invitationId: "i1", token: "tok" });
+      .mockResolvedValue({ invitationId: "i1", token: INVITE_TOKEN });
     mutations["memberPrefs:updateMemberPrefs"] = vi.fn().mockResolvedValue(null);
     navigate.mockReset();
     toastError.mockReset();

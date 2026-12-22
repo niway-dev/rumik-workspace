@@ -1,5 +1,4 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
-import { AuthShell } from "@/components/auth/auth-shell";
 import SignUpForm from "@/components/sign-up-form";
 import { safeRedirect } from "@/lib/redirect";
 
@@ -23,17 +22,5 @@ export const Route = createFileRoute("/auth/signup")({
 function SignUpPage() {
   const { redirect: redirectTo } = Route.useSearch();
 
-  return (
-    <AuthShell
-      eyebrow="Get started"
-      title="Create your account"
-      subtitle="Start a new workspace or accept a team invitation."
-      footerPrompt="Already have an account?"
-      footerLinkLabel="Sign In"
-      footerTo="/auth/login"
-      redirect={redirectTo}
-    >
-      <SignUpForm redirect={redirectTo} />
-    </AuthShell>
-  );
+  return <SignUpForm redirect={redirectTo} />;
 }

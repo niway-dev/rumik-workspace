@@ -235,8 +235,8 @@ export type OnboardingFlowViewProps = {
   webUrl: string;
   /** The Convex site URL the CLI and MCP snippets point at. */
   siteUrl: string;
-  /** The origin invitation links point at (the web app on both platforms). */
-  inviteOrigin: string;
+  /** Builds the v2 invite link for a token from the active deployment's validated origin. */
+  inviteLinkForToken: (token: string) => string;
   /** The workspace the URL names, once loaded; `undefined` while loading or not resuming. */
   resumeWorkspace?: OnboardingWorkspace | null;
   /** The teams of the current workspace, once loaded. */
@@ -302,7 +302,7 @@ export function OnboardingFlowView({
   host,
   webUrl,
   siteUrl,
-  inviteOrigin,
+  inviteLinkForToken,
   resumeWorkspace,
   teams,
   githubSetup,
@@ -479,9 +479,9 @@ export function OnboardingFlowView({
       onNotify("Your teams are still loading. Try again in a moment.");
       return false;
     }
-    if (inviteOrigin === "") {
+    if (siteUrl === "") {
       onNotify(
-        "This server has no web app address configured, so invitation links cannot be created. Invite people later from the server's web app.",
+        "This server has no site address configured, so invitation links cannot be created. Invite people later from the server's web app.",
       );
       return false;
     }
@@ -492,6 +492,13 @@ export function OnboardingFlowView({
     }
     const pending = draft.invites.filter((row) => hasEmail(row) && row.link === undefined);
     if (pending.length === 0) return true;
+    try {
+      // Fail before creating any invitation if the deployment origin cannot build a v2 link.
+      inviteLinkForToken("0".repeat(43));
+    } catch (error) {
+      onNotify(describeError(error).message);
+      return false;
+    }
     setLinksBusy(true);
     let ok = true;
     for (const row of pending) {
@@ -502,7 +509,7 @@ export function OnboardingFlowView({
           role: row.role,
           teamIds: [teamId],
         });
-        onInvite(row.id, { link: `${inviteOrigin}/invite/${result.token}` });
+        onInvite(row.id, { link: inviteLinkForToken(result.token) });
       } catch (error) {
         ok = false;
         onNotify(`${row.email}: ${describeError(error).message}`);

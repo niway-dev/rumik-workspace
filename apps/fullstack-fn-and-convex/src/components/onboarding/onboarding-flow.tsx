@@ -3,6 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { toast } from "sonner";
 import { OnboardingFlowView, type OnboardingFlowViewProps } from "@rumik/web-ui";
+import { buildJoinLink, ByocError } from "@rumik/application/byoc";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 
 import { env } from "@/env/client";
@@ -71,13 +72,16 @@ export function OnboardingFlow({
       host={host}
       webUrl={origin}
       siteUrl={env.VITE_CONVEX_SITE_URL}
-      inviteOrigin={origin}
+      inviteLinkForToken={(token) =>
+        buildJoinLink({ serverOrigin: env.VITE_CONVEX_SITE_URL, token })
+      }
       resumeWorkspace={resumed}
       teams={teams}
       githubSetup={githubSetup}
       actions={{ createWorkspace, createTeam, createInvitation, updateGettingStarted: updatePrefs }}
       onNotify={(message) => toast.error(message)}
       describeError={(error) => {
+        if (error instanceof ByocError) return { message: error.message };
         const data = errorData(error);
         return data?.field === undefined
           ? { message: errorMessage(error) }

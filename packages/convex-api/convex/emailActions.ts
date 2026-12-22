@@ -43,11 +43,16 @@ export const sendInvitationEmail = internalAction({
         "SITE_URL is not set on this Convex deployment; an invitation email needs it to build the link.",
       );
     }
+    const convexSiteUrl = process.env.CONVEX_SITE_URL?.trim();
+    if (!convexSiteUrl) {
+      throw new Error(
+        "CONVEX_SITE_URL is not set on this Convex deployment; an invitation email needs it to build the link.",
+      );
+    }
     const deliverable = await ctx.runQuery(internal.invitations.isInvitationDeliverable, {
       invitationId: args.invitationId,
     });
     if (!deliverable) return;
-    // Until the multi-server `/join` page exists, every invitation is the web app's own page.
     try {
       const result = await createEmailService(config).sendEmail(
         EMAIL_TEMPLATE_VALUES.INVITATION,
@@ -56,7 +61,7 @@ export const sendInvitationEmail = internalAction({
           workspaceName: args.workspaceName,
           inviterName: args.inviterName,
           role: args.role,
-          inviteUrl: buildInviteUrl({ siteUrl, token: args.token }),
+          inviteUrl: buildInviteUrl({ convexSiteUrl, token: args.token }),
           siteUrl,
         },
       );

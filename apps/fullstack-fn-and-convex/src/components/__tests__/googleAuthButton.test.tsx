@@ -152,6 +152,6 @@ describe("GoogleAuthButton", () => {
   it("shows the button and the divider when Google is enabled", async () => {
     renderButton();
     expect(await googleButton()).toBeInTheDocument();
-    expect(screen.getByRole("separator", { name: /or continue with email/i })).toBeInTheDocument();
+    expect(screen.getByRole("separator", { name: /or with email/i })).toBeInTheDocument();
   });
 });

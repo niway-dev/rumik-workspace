@@ -16,7 +16,7 @@ paths:
 
 Turns commits on `main` into a versioned production release. release-please keeps a release pull request open as a draft; merging it creates the `v<version>` tag, the GitHub Release and `CHANGELOG.md`. The same workflow then runs the production deploy: `bun run verify`, then Convex functions, then the authenticated web app on Cloudflare at `https://app.rumik.dev`. The deploy can also be started by hand to redeploy any ref.
 
-The public site at `https://rumik.dev` (landing, `/docs/*` and `/blog/*`) is maintained and deployed outside this repository. Nothing here builds or deploys it.
+The public site at `https://rumik.dev` (landing, `/docs/*`, `/blog/*` and the static invitation landing `/join`) is maintained and deployed outside this repository. Nothing here builds or deploys it. `/join` must be live there before a product release emits v2 invite links.
 
 Scope of `release.yml` is the root product (web app and Convex). The desktop app has its own independent `release-please` PR and macOS build/sign/notarize pipeline in `release-desktop-tauri.yml` (`desktop-tauri-v*` tags; see [ci-and-release](ci-and-release.md)).
 
@@ -41,6 +41,7 @@ The `/ops/v1/*` operator HTTP routes are served directly from the Convex deploym
 - **`simple` release type:** see How it works. _Rejected:_ `node` (edits a version field no one reads). _Reopen when:_ the root `package.json` version becomes meaningful.
 - **Start at `0.1.0` and stay pre-1.0 (`initial-version: "0.1.0"`, `bump-minor-pre-major: true`):** the first production release should be `0.1.0` (matching desktop's `0.1.0`) and breaking changes during early iteration should not jump straight to `1.0.0`. _Rejected:_ leaving release-please's default initial version (`1.0.0` when `.release-please-manifest.json` is `0.0.0` with no prior `v*` tag). _Reopen when:_ Rumik is ready to cut a stable `1.0.0` via `Release-As: 1.0.0`.
 - **The public site (`rumik.dev`) is separate from the authenticated app (`app.rumik.dev`, `apps/fullstack-fn-and-convex`) and lives outside this repository:** a separate host keeps Better Auth `HttpOnly` cookies scoped to `app.rumik.dev` and lets signed-in users read the landing page, docs and blog without session redirects. A separate codebase keeps this repository to what someone runs or self-hosts, and leaves one pipeline able to deploy `rumik.dev`. _Rejected:_ serving the landing page from `/` of `apps/fullstack-fn-and-convex` (signed-in users were redirected into their workspace and self-hosters inherited marketing copy); keeping the site as an app here (two pipelines could overwrite each other's deploy, and self-hosters cloned a site they never run). _Reopen when:_ the public site needs server-rendered per-user content.
+- **`/join` is live on `rumik.dev` before a product release that emits v2 invite links:** the deploy here ships Convex and the authenticated web app only, and invite emails point at `https://rumik.dev/join#...`. Before merging a product release PR whose commits emit those links, confirm `https://rumik.dev/join` answers. _Rejected:_ deploying the public site from `release.yml` (couples unrelated permissions and release cadence). _Reopen when:_ invite links stop pointing at `rumik.dev`.
 
 ## Variables and secrets
 
