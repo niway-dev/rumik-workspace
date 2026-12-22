@@ -62,7 +62,7 @@ export default function SignInForm({
   const router = useRouter();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { identity, deploymentOrigin, host, displayMode } = useCloudIdentity();
+  const { identity, deploymentOrigin, host, displayMode, isLoading } = useCloudIdentity();
   const [unverifiedEmail, setUnverifiedEmail] = useState<string | null>(null);
   const [oauthNotice, setOauthNotice] = useState<ReturnType<typeof oauthErrorNotice> | null>(() =>
     oauthError === undefined ? null : oauthErrorNotice(oauthError),
@@ -178,6 +178,7 @@ export default function SignInForm({
         deploymentOrigin={deploymentOrigin}
         displayMode={displayMode}
         host={host}
+        identityLoading={isLoading}
         notice={notice}
         busy={busy}
         onGoogleSignIn={() => void google()}

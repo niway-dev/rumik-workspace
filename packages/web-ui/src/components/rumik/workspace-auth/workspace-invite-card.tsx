@@ -37,6 +37,7 @@ export type WorkspaceInviteCardProps = {
   displayMode: DeploymentMode;
   /** Exact normalized host, punycode preserved. */
   host: string;
+  identityLoading?: boolean;
   preview: InvitePreview | null;
   /** Present when a session already exists on this deployment. */
   signedInEmail?: string | null;
@@ -114,6 +115,7 @@ export function WorkspaceInviteCard({
   deploymentOrigin,
   displayMode,
   host,
+  identityLoading = false,
   preview,
   signedInEmail,
   openedFromTarget,
@@ -137,7 +139,7 @@ export function WorkspaceInviteCard({
   const passwordId = useId();
   const hasGoogle = identity.authMethods.includes("google");
   const hasPassword = identity.authMethods.includes("password");
-  const showGoogle = hasGoogle && onGoogleSignIn !== undefined;
+  const showGoogle = !identityLoading && hasGoogle && onGoogleSignIn !== undefined;
   const cleanTarget =
     openedFromTarget === undefined || openedFromTarget === null
       ? ""

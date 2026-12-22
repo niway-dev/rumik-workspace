@@ -44,7 +44,7 @@ export function buildGoogleCallbackUrls(redirect?: string): {
 }
 
 export function GoogleAuthButton({ redirect }: { redirect?: string }) {
-  const { identity } = useCloudIdentity();
+  const { identity, isLoading } = useCloudIdentity();
   const googleEnabled = identity.authMethods.includes("google");
   const [pending, setPending] = useState(false);
 
@@ -78,8 +78,9 @@ export function GoogleAuthButton({ redirect }: { redirect?: string }) {
   };
 
   // Hidden (with its divider) until the deployment says Google works: a button that always fails
-  // is worse than none, and the email form below stays the whole screen.
-  if (!googleEnabled) return null;
+  // is worse than none, and the email form below stays the whole screen. While the identity is
+  // still loading the answer is unknown, so render nothing until either source reports.
+  if (isLoading || !googleEnabled) return null;
 
   return (
     <div {...stylex.props(styles.stack)}>

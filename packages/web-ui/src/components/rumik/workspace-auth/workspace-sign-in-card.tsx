@@ -25,6 +25,7 @@ export type WorkspaceSignInCardProps = {
   host: string;
   /** State B: a workspace is selected and its identity card is shown. */
   hasWorkspace?: boolean;
+  identityLoading?: boolean;
   notice?: ReactNode;
   googleHandoff?: ReactNode;
   error?: ReactNode;
@@ -44,6 +45,7 @@ export function WorkspaceSignInCard({
   deploymentOrigin,
   displayMode,
   host,
+  identityLoading = false,
   hasWorkspace = false,
   notice,
   googleHandoff,
@@ -64,7 +66,7 @@ export function WorkspaceSignInCard({
   const passwordId = useId();
   const hasGoogle = identity.authMethods.includes("google");
   const hasPassword = identity.authMethods.includes("password");
-  const showGoogle = hasGoogle && onGoogleSignIn !== undefined;
+  const showGoogle = !identityLoading && hasGoogle && onGoogleSignIn !== undefined;
 
   const submit = (event: FormEvent): void => {
     event.preventDefault();
@@ -170,7 +172,7 @@ export function WorkspaceSignInCard({
             {error}
           </p>
         )}
-        {identity.signup === "open" && onCreateAccount !== undefined ? (
+        {!identityLoading && identity.signup === "open" && onCreateAccount !== undefined ? (
           <button
             type="button"
             {...stylex.props(authStyles.quietBtn, authStyles.selfCenter)}

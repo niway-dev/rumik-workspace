@@ -121,6 +121,14 @@ function renderInvite() {
   );
 }
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((settle) => {
+    resolve = settle;
+  });
+  return { promise, resolve };
+}
+
 beforeEach(() => {
   acceptInvitation.mockReset();
   invalidate.mockReset();
@@ -201,6 +209,23 @@ describe("InvitePage", () => {
       to: "/auth/login",
       search: { redirect: "/invite/tok-123" },
     });
+  });
+
+  it("hides Google until an identity source answers", async () => {
+    const providers = deferred<{ google: boolean; inviteOnly: boolean }>();
+    providersQuery.mockReturnValue(providers.promise);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => new Promise<Response>(() => {})),
+    );
+    useSessionMock.mockReturnValue({ session: null, isPending: false });
+    renderInvite();
+
+    expect(await screen.findByText("Join Acme Corp on Rumik")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Continue with Google" })).toBeNull();
+
+    providers.resolve({ google: true, inviteOnly: false });
+    expect(await screen.findByRole("button", { name: "Continue with Google" })).toBeInTheDocument();
   });
 
   it("creates an account for the invited email and explains the verification email", async () => {
