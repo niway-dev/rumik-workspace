@@ -12,6 +12,25 @@ export type AuthProviders = {
   isAnswered: boolean;
 };
 
+const AUTH_PROVIDERS_TIMEOUT_MS = 5_000;
+
+async function probeAuthProviders(): Promise<{ google: boolean; inviteOnly: boolean }> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      new ConvexHttpClient(env.VITE_CONVEX_URL).query(api.auth.getAuthProviders, {}),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error("The auth provider probe timed out")),
+          AUTH_PROVIDERS_TIMEOUT_MS,
+        );
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
 /**
  * What the deployment says about sign-in, read while signed out: whether Google can complete
  * (`GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` set on Convex) and whether sign-up is invite-only
@@ -23,10 +42,11 @@ export type AuthProviders = {
 export function useAuthProviders(): AuthProviders {
   const providers = useQuery({
     queryKey: ["authProviders"],
-    queryFn: () => new ConvexHttpClient(env.VITE_CONVEX_URL).query(api.auth.getAuthProviders, {}),
+    queryFn: probeAuthProviders,
     staleTime: 5 * 60_000,
     // One probe per screen load: a failed probe must settle at once so the caller's loading state
-    // clears and the password fallback is usable, without react-query's multi-second retries.
+    // clears and the password fallback is usable, without react-query's multi-second retries, and
+    // a stalled request gives up after five seconds instead of holding the loading state forever.
     retry: false,
   });
   return {
