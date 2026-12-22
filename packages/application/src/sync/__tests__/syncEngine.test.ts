@@ -502,7 +502,8 @@ describe("syncEngine", () => {
         scopes: [
           {
             scopeKey: "team:A",
-            hasMore: true,
+            // Finite: a round that moved a cursor is followed by another until nothing is left.
+            hasMore: seq < 8,
             ops: [op({ seq, operationId: `op-${seq}`, kind: "update", rootRev: seq, patch: {} })],
           },
         ],
@@ -1010,7 +1011,7 @@ describe("syncEngine", () => {
     });
   });
 
-  it("syncEngine poison item rejects after three INTERNAL failures", async () => {
+  it("syncEngine poison item rejects after six INTERNAL failures", async () => {
     const { store, transport, engine } = setup();
     await warm(store, 1, { ws: 1 });
     await store.enqueue(pending("w1", "ws", 1));
@@ -1029,9 +1030,11 @@ describe("syncEngine", () => {
     expect(engine.getStatus()).toMatchObject({ state: "error", errorCode: "INTERNAL" });
     expect(transport.calls).toHaveLength(1);
 
-    await engine.syncOnce();
-    expect((await store.listOutbox())[0]?.attempts).toBe(2);
-    expect(await store.listRejected()).toEqual([]);
+    for (let attempt = 2; attempt <= 5; attempt += 1) {
+      await engine.syncOnce();
+      expect((await store.listOutbox())[0]?.attempts).toBe(attempt);
+      expect(await store.listRejected()).toEqual([]);
+    }
 
     await engine.syncOnce();
     expect(await store.listRejected()).toHaveLength(1);
@@ -1074,34 +1077,20 @@ describe("syncEngine", () => {
     it("syncEngine stops after five rounds with state syncing", async () => {
       const { store, transport, engine } = setup();
       await warm(store, 1, { "team:A": 0 });
-      let seq = 0;
-      transport.onPull = ({ cursors }) => ({
+      // The server always says "more" but sends nothing: no cursor moves, so nothing is caught up.
+      transport.onPull = () => ({
         kind: "ok",
         accessVersion: 1,
-        scopes: [
-          {
-            scopeKey: "team:A",
-            hasMore: true,
-            ops: [
-              op({
-                seq: (seq = (cursors["team:A"] ?? 0) + 1),
-                kind: "create",
-                entityId: `i${seq}`,
-                rootId: `i${seq}`,
-                patch: {},
-              }),
-            ],
-          },
-        ],
+        scopes: [{ scopeKey: "team:A", hasMore: true, ops: [] }],
       });
       await engine.syncOnce();
       expect(transport.pulls).toHaveLength(5);
       expect(engine.getStatus()).toMatchObject({ state: "syncing", lastSyncedAt: null });
-      expect((await store.getCursors())["team:A"]).toBe(5);
+      expect((await store.getCursors())["team:A"]).toBe(0);
 
-      // The next trigger continues from the stored cursors.
+      // The next trigger asks again from the stored cursors.
       await engine.syncOnce();
-      expect(transport.pulls.at(-1)?.cursors["team:A"]).toBe(9);
+      expect(transport.pulls).toHaveLength(10);
     });
 
     it("syncEngine repeats while there is more and finishes idle", async () => {
