@@ -81,7 +81,6 @@ export class RemoteSqliteLocalStore extends RpcLocalStore {
   private readonly newRequestId: () => string;
   private leaderId: string | null = null;
   private leaderReady = false;
-  /** The leader that answered `countQueues` with "Unknown store method". */
   private countsUnknownTo: string | null = null;
   private lastHeardAt: number;
   private heardSincePing = true;
@@ -123,11 +122,7 @@ export class RemoteSqliteLocalStore extends RpcLocalStore {
     );
   }
 
-  /**
-   * A leader tab of the previous build answers "Unknown store method" (the protocol version did
-   * not change, so the handshake lets it through). `refreshCounts` runs after every `engine.write`,
-   * so this tab falls back to the lengths of the two lists, and remembers it for that leader.
-   */
+  /** Falls back to listing when an older leader lacks the method (see the `countQueues` decision in scoped-sync.md). */
   override async countQueues(): Promise<{ outbox: number; rejected: number }> {
     if (this.countsUnknownTo === null || this.countsUnknownTo !== this.leaderId) {
       try {
