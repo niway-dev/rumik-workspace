@@ -254,8 +254,20 @@ export function deserializeError(serialized: SerializedError): Error {
 // ---- idempotent enqueue -----------------------------------------------------------------------
 
 const SQLITE_CONSTRAINT_PRIMARYKEY = 1555;
-const DUPLICATE_OUTBOX_SQLITE = "UNIQUE constraint failed: outbox.operation_id";
-const DUPLICATE_OUTBOX_MEMORY = "Outbox already holds operation";
+const OUTBOX_OPERATION_ID = /(?:^|[^a-zA-Z0-9_])outbox\.operation_id(?![a-zA-Z0-9_])/;
+const UNIQUE_OUTBOX_OPERATION_ID =
+  /(?:^|[^a-zA-Z0-9_])UNIQUE constraint failed: outbox\.operation_id(?![a-zA-Z0-9_])/;
+const DUPLICATE_OUTBOX_MEMORY_PREFIX = "Outbox already holds operation ";
+
+type ErrorLike = { name: string; message: string; resultCode?: unknown };
+
+function asErrorLike(error: unknown): ErrorLike | null {
+  if (error instanceof Error) return error as ErrorLike;
+  if (typeof error !== "object" || error === null) return null;
+  const candidate = error as { name?: unknown; message?: unknown; resultCode?: unknown };
+  if (typeof candidate.name !== "string" || typeof candidate.message !== "string") return null;
+  return candidate as ErrorLike;
+}
 
 /**
  * Whether `error` is only the outbox refusing a second row for one `operationId`: SQLite's
@@ -264,11 +276,14 @@ const DUPLICATE_OUTBOX_MEMORY = "Outbox already holds operation";
  */
 export function isDuplicateOutboxError(error: unknown): boolean {
   if (error instanceof CorruptReplicaError || isSqliteFull(error)) return false;
-  const message = error instanceof Error ? error.message : String(error);
-  if (message.includes(DUPLICATE_OUTBOX_MEMORY)) return true;
-  if (!message.includes("outbox.operation_id")) return false;
-  const resultCode = (error as { resultCode?: unknown } | null)?.resultCode;
-  return message.includes(DUPLICATE_OUTBOX_SQLITE) || resultCode === SQLITE_CONSTRAINT_PRIMARYKEY;
+  const like = asErrorLike(error);
+  if (like === null) return false;
+  if (like.name === "Error" && like.message.startsWith(DUPLICATE_OUTBOX_MEMORY_PREFIX)) return true;
+  if (!OUTBOX_OPERATION_ID.test(like.message)) return false;
+  return (
+    like.resultCode === SQLITE_CONSTRAINT_PRIMARYKEY ||
+    UNIQUE_OUTBOX_OPERATION_ID.test(like.message)
+  );
 }
 
 /**

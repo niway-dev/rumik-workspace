@@ -9,6 +9,7 @@ import {
   isSqliteFull,
   serializeError,
   WorkerClosedError,
+  type RescuedQueue,
   type WorkerEvent,
   type WorkerRequest,
 } from "@rumik/infra-sync/web-sqlite";
@@ -16,6 +17,8 @@ import {
 /** An open replica as the host drives it. */
 export type OpenedReplica = {
   store: ILocalStore;
+  /** Reads what the replica still holds without closing it; absent only on test fakes. */
+  rescueQueue?: () => RescuedQueue;
   /** Persists the body read times kept in memory. */
   flushBodyAccess(): Promise<void>;
   /** Closes the database and pauses the VFS, so the lock can be released with nothing open. */
@@ -108,19 +111,22 @@ export function runSqliteWorker(
    * No result is posted for the failing call: the tab fails it with `WorkerClosedError`, which it
    * only replays when it is the user's own write.
    */
+  async function rescuedQueue(opened: OpenedReplica): Promise<RescuedQueue> {
+    if (opened.rescueQueue !== undefined) return opened.rescueQueue();
+    // Test fakes without `rescueQueue`: each list on its own so one damaged table hides nothing.
+    const outbox = await opened.store.listOutbox().catch(() => []);
+    const rejected = await opened.store.listRejected().catch(() => []);
+    const docDrafts = await opened.store.listOfflineDrafts().catch(() => []);
+    const noteDrafts = await opened.store.listOfflineNoteDrafts().catch(() => []);
+    return { outbox, rejected, docDrafts, noteDrafts };
+  }
+
   async function giveUp(error: unknown): Promise<void> {
     abandoned = true;
     closing = true;
     let queue: Extract<WorkerEvent, { type: "failed" }>["queue"];
     try {
-      if (replica !== null) {
-        // Each list on its own: a damaged table must not hide the others.
-        const outbox = await replica.store.listOutbox().catch(() => []);
-        const rejected = await replica.store.listRejected().catch(() => []);
-        const docDrafts = await replica.store.listOfflineDrafts().catch(() => []);
-        const noteDrafts = await replica.store.listOfflineNoteDrafts().catch(() => []);
-        queue = { outbox, rejected, docDrafts, noteDrafts };
-      }
+      if (replica !== null) queue = await rescuedQueue(replica);
     } catch {
       // A corrupt file may not even list its outbox; the next open tries to rescue it.
     }

@@ -389,6 +389,7 @@ export class World {
     }) as ILocalStore;
     return {
       store,
+      rescueQueue: () => file.rescueQueue(),
       flushBodyAccess: () => file.flushBodyAccess(),
       // The file stays: it is what the next leader opens.
       shutdown: async () => {},

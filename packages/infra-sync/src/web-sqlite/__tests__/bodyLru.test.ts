@@ -492,6 +492,49 @@ describe("dropping cached bodies", () => {
     expect((await store.searchNotes("cafe")).map((row) => row.id)).toEqual(["n1"]);
   });
 
+  it("clears stale note_search.body when the note's bodies row is already gone", async () => {
+    const { db, store } = await open();
+    await store.applyBatch({
+      upserts: [
+        {
+          table: "notes",
+          id: "n1",
+          scopeKey: "user:m1",
+          rev: 1,
+          data: { id: "n1", title: "Café notes", excerpt: "short" },
+        },
+        {
+          table: "bodies",
+          id: "n1",
+          scopeKey: "user:m1",
+          rev: 1,
+          data: {
+            content: {
+              type: "doc",
+              content: [
+                {
+                  type: "paragraph",
+                  content: [{ type: "text", text: "needletoken inside body" }],
+                },
+              ],
+            },
+          },
+        },
+      ],
+      deletes: [],
+    });
+    expect((await store.searchNotes("needletoken")).map((row) => row.id)).toEqual(["n1"]);
+
+    db.exec("DELETE FROM rows WHERE tbl = 'bodies' AND id = 'n1'");
+    expect((await store.searchNotes("needletoken")).map((row) => row.id)).toEqual(["n1"]);
+
+    await store.dropCachedBodies();
+
+    expect(await store.searchNotes("needletoken")).toEqual([]);
+    expect((await store.searchNotes("cafe")).map((row) => row.id)).toEqual(["n1"]);
+    expect(db.selectValue("SELECT count(*) FROM note_search WHERE body <> ''")).toBe(0);
+  });
+
   it("deleting a body whose note search text is already empty writes no note_search row", async () => {
     const { db, spied, statements, record } = await observed();
     const store = SqliteReplicaCore.open(spied);

@@ -75,6 +75,7 @@ export async function openReplicaOnSqlite(
   }
   return {
     store: core,
+    rescueQueue: () => core.rescueQueue(),
     flushBodyAccess: () => core.flushBodyAccess(),
     shutdown: async () => {
       await core.flushBodyAccess().catch(() => undefined);

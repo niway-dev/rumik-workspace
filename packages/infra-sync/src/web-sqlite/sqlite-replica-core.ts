@@ -13,6 +13,7 @@ import {
 } from "@rumik/domain/repositories";
 import { plainTextOf, titleWords } from "@rumik/domain/sync";
 import { BODY_LRU_SQL, migrate, readUserVersion, refuseNewer } from "./migrations";
+import { readRescuedQueue, type RescuedQueue } from "./rescue";
 import { isSqliteFull, SqlDb, type Oo1DatabaseLike, type SqlValue } from "./sql-db";
 
 const SEARCH_LIMIT = 50;
@@ -228,6 +229,11 @@ export class SqliteReplicaCore implements ILocalStore {
   /** Closes the database. */
   close(): void {
     this.db.close();
+  }
+
+  /** Reads the outbox, rejected list and drafts without closing the open database. */
+  rescueQueue(): RescuedQueue {
+    return readRescuedQueue(this.db);
   }
 
   async getAccessState(): Promise<AccessState | null> {
@@ -814,10 +820,7 @@ export class SqliteReplicaCore implements ILocalStore {
   private dropBodies(): void {
     this.db.transaction(() => {
       const noteIds = this.db.all<{ id: string }>(
-        `SELECT n.id AS id FROM rows n
-         JOIN rows b ON b.tbl = 'bodies' AND b.id = n.id
-         WHERE n.tbl = 'notes'
-         ORDER BY n.id`,
+        `SELECT id FROM note_search WHERE body != '' ORDER BY id`,
       );
       this.db.exec("DELETE FROM rows WHERE tbl = 'bodies'");
       this.db.exec("DELETE FROM body_lru");

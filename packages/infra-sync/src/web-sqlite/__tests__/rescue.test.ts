@@ -259,6 +259,7 @@ describe("isDuplicateOutboxError", () => {
       .then(() => new Error("expected the duplicate enqueue to fail"))
       .catch((error: unknown) => error);
     expect(isDuplicateOutboxError(sqliteError)).toBe(true);
+    expect(isDuplicateOutboxError(deserializeError(serializeError(sqliteError)))).toBe(true);
 
     const memory = new MemoryLocalStore();
     await memory.enqueue(item("op-1"));
@@ -267,6 +268,7 @@ describe("isDuplicateOutboxError", () => {
       .then(() => new Error("expected the duplicate enqueue to fail"))
       .catch((error: unknown) => error);
     expect(isDuplicateOutboxError(memoryError)).toBe(true);
+    expect(isDuplicateOutboxError(deserializeError(serializeError(memoryError)))).toBe(true);
 
     expect(isDuplicateOutboxError(new Error("duplicate-ish"))).toBe(false);
     expect(isDuplicateOutboxError(Object.assign(new Error("full"), { resultCode: 13 }))).toBe(
@@ -278,6 +280,41 @@ describe("isDuplicateOutboxError", () => {
         Object.assign(new Error("UNIQUE constraint failed: issues.id"), { resultCode: 1555 }),
       ),
     ).toBe(false);
+  });
+
+  it("rejects embedded phrases and other tables, also after the error crosses the worker boundary", () => {
+    const circular: Record<string, unknown> = {};
+    circular["Outbox already holds operation"] = circular;
+    let circularError: unknown;
+    try {
+      JSON.stringify(circular);
+    } catch (error) {
+      circularError = error;
+    }
+    expect(circularError).toBeInstanceOf(TypeError);
+
+    const rejectedWithoutCode = new Error("UNIQUE constraint failed: rejected_outbox.operation_id");
+    const rejectedWithCode = Object.assign(
+      new Error("UNIQUE constraint failed: rejected_outbox.operation_id"),
+      { resultCode: 1555 },
+    );
+    const falsePositives = [circularError, rejectedWithoutCode, rejectedWithCode];
+    for (const error of falsePositives) {
+      expect(isDuplicateOutboxError(error)).toBe(false);
+      expect(isDuplicateOutboxError(deserializeError(serializeError(error)))).toBe(false);
+    }
+
+    const realSqliteWithCode = Object.assign(
+      new Error("UNIQUE constraint failed: outbox.operation_id"),
+      { resultCode: 1555 },
+    );
+    const realSqliteMessage = new Error("UNIQUE constraint failed: outbox.operation_id");
+    const realMemory = new Error("Outbox already holds operation op-1");
+    const real = [realSqliteWithCode, realSqliteMessage, realMemory];
+    for (const error of real) {
+      expect(isDuplicateOutboxError(error)).toBe(true);
+      expect(isDuplicateOutboxError(deserializeError(serializeError(error)))).toBe(true);
+    }
   });
 });
 

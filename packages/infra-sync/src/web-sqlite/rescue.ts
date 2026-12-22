@@ -114,6 +114,37 @@ function readQueue<T extends Record<string, unknown>, R>(
   return readAll(() => db.all<T>(sql), map);
 }
 
+/** Reads every rescued table from an open replica or rescue database; never closes `db`. */
+export function readRescuedQueue(db: SqlDb): RescuedQueue {
+  return {
+    outbox: readQueue(
+      db,
+      `SELECT ${COLUMNS} FROM outbox ORDER BY created_at, rowid`,
+      (record: QueueRecord) => itemOf(record),
+    ),
+    rejected: readQueue(
+      db,
+      `SELECT ${COLUMNS}, code, message, rejected_at FROM rejected_outbox ORDER BY rowid`,
+      (record: RejectedRecord) => ({
+        ...itemOf(record),
+        code: record.code,
+        message: record.message,
+        rejectedAt: Number(record.rejected_at),
+      }),
+    ),
+    docDrafts: readQueue(
+      db,
+      `SELECT ${DOC_DRAFT_COLUMNS} FROM offline_doc_drafts ORDER BY updated_at, doc_id`,
+      docDraftOf,
+    ),
+    noteDrafts: readQueue(
+      db,
+      `SELECT ${NOTE_DRAFT_COLUMNS} FROM offline_note_drafts ORDER BY updated_at, note_id`,
+      noteDraftOf,
+    ),
+  };
+}
+
 /**
  * Best effort: reads the outbox, the rejected list and the offline doc and note drafts out of a
  * database that failed to open as a replica (spec 5.2, `SQLITE_CORRUPT` / `SQLITE_NOTADB`), so a
@@ -123,33 +154,7 @@ function readQueue<T extends Record<string, unknown>, R>(
 export function rescueQueue(database: Oo1DatabaseLike): RescuedQueue {
   const db = new SqlDb(database);
   try {
-    return {
-      outbox: readQueue(
-        db,
-        `SELECT ${COLUMNS} FROM outbox ORDER BY created_at, rowid`,
-        (record: QueueRecord) => itemOf(record),
-      ),
-      rejected: readQueue(
-        db,
-        `SELECT ${COLUMNS}, code, message, rejected_at FROM rejected_outbox ORDER BY rowid`,
-        (record: RejectedRecord) => ({
-          ...itemOf(record),
-          code: record.code,
-          message: record.message,
-          rejectedAt: Number(record.rejected_at),
-        }),
-      ),
-      docDrafts: readQueue(
-        db,
-        `SELECT ${DOC_DRAFT_COLUMNS} FROM offline_doc_drafts ORDER BY updated_at, doc_id`,
-        docDraftOf,
-      ),
-      noteDrafts: readQueue(
-        db,
-        `SELECT ${NOTE_DRAFT_COLUMNS} FROM offline_note_drafts ORDER BY updated_at, note_id`,
-        noteDraftOf,
-      ),
-    };
+    return readRescuedQueue(db);
   } finally {
     try {
       db.close();

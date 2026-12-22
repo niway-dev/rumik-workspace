@@ -107,6 +107,36 @@ describe("a replica that fails for good while open (AC14, spec 5.2)", () => {
     expect((await outboxIds(a)).sort()).toEqual(["op-1", "op-2"]);
   });
 
+  it("mid-session giveUp keeps valid sibling drafts and the other draft type when one draft is malformed JSON", async () => {
+    const a = await world.tab("A");
+    await a.coordinator.store.putOfflineDraft(docDraft("doc-good", "good doc"));
+    await a.coordinator.store.putOfflineDraft(docDraft("doc-bad", "corrupt doc"));
+    await a.coordinator.store.putOfflineNoteDraft(noteDraft("note-good", "good note"));
+    await settle();
+
+    const disk = world.disk() as unknown as { db: { exec(sql: string): void } };
+    disk.db.exec("PRAGMA ignore_check_constraints = ON");
+    disk.db.exec(
+      "UPDATE offline_doc_drafts SET draft_content_json = '{not json' WHERE doc_id = 'doc-bad'",
+    );
+    disk.db.exec("PRAGMA ignore_check_constraints = OFF");
+    await expect(a.coordinator.store.listOfflineDrafts()).rejects.toThrow();
+
+    failNextEnqueueWith(Object.assign(new Error("full"), { resultCode: 13 }));
+    await write(a, "1");
+    await settle(60);
+
+    expect(a.coordinator.role).toBe("degraded");
+    expect(a.degraded.map((entry) => entry.reason)).toEqual(["storage-full"]);
+    expect(await a.coordinator.store.getOfflineDraft("doc-good")).toEqual(
+      docDraft("doc-good", "good doc"),
+    );
+    expect(await a.coordinator.store.getOfflineDraft("doc-bad")).toBeNull();
+    expect(await a.coordinator.store.getOfflineNoteDraft("note-good")).toEqual(
+      noteDraft("note-good", "good note"),
+    );
+  });
+
   it("the followers degrade with the leader: no tab reopens the failed file (no split-brain)", async () => {
     const a = await world.tab("A");
     const b = await world.tab("B");

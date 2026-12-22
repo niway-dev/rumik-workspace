@@ -30,30 +30,6 @@ const write = (tab: Tab, id: string, operationId = `op-${id}`) =>
     operationId,
   });
 
-const docDraft = (docId: string, text: string, updatedAt = 100) => ({
-  docId,
-  scopeKey: "team:A",
-  baseBodyRev: 1,
-  baseContent: { type: "doc", content: [] },
-  draftContent: {
-    type: "doc",
-    content: [{ type: "paragraph", content: [{ type: "text", text }] }],
-  },
-  updatedAt,
-});
-
-const noteDraft = (noteId: string, text: string, updatedAt = 100) => ({
-  noteId,
-  scopeKey: "user:m1",
-  baseBodyRev: 0,
-  baseContent: { type: "doc", content: [] },
-  draftContent: {
-    type: "doc",
-    content: [{ type: "paragraph", content: [{ type: "text", text }] }],
-  },
-  updatedAt,
-});
-
 async function channels() {
   const keys = await profileKeysOf(PROFILE);
   return {
@@ -397,23 +373,79 @@ describe("web SQLite coordinator", () => {
     it("moves a degraded tab's offline drafts into SQLite without clobbering newer ones", async () => {
       const a = await world.tab("A");
       const b = await world.tab("B");
-      await a.coordinator.store.putOfflineDraft(docDraft("doc-newer", "sqlite wins", 300));
-      await a.coordinator.store.putOfflineDraft(docDraft("doc-older", "sqlite older", 50));
-      await a.coordinator.store.putOfflineNoteDraft(noteDraft("note-newer", "sqlite wins", 300));
-      await a.coordinator.store.putOfflineNoteDraft(noteDraft("note-older", "sqlite older", 50));
+      const doc = (
+        docId: string,
+        text: string,
+        updatedAt: number,
+        variant: "sqlite" | "fallback",
+      ) => ({
+        docId,
+        scopeKey: variant === "sqlite" ? "team:sqlite" : "team:fallback",
+        baseBodyRev: variant === "sqlite" ? 1 : 11,
+        baseContent: {
+          type: "doc",
+          content: [
+            {
+              type: "paragraph",
+              content: [{ type: "text", text: `${variant} base for ${docId}` }],
+            },
+          ],
+        },
+        draftContent: {
+          type: "doc",
+          content: [{ type: "paragraph", content: [{ type: "text", text }] }],
+        },
+        updatedAt,
+      });
+      const note = (
+        noteId: string,
+        text: string,
+        updatedAt: number,
+        variant: "sqlite" | "fallback",
+      ) => ({
+        noteId,
+        scopeKey: variant === "sqlite" ? "user:sqlite" : "user:fallback",
+        baseBodyRev: variant === "sqlite" ? 2 : 13,
+        baseContent: {
+          type: "doc",
+          content: [
+            {
+              type: "paragraph",
+              content: [{ type: "text", text: `${variant} base for ${noteId}` }],
+            },
+          ],
+        },
+        draftContent: {
+          type: "doc",
+          content: [{ type: "paragraph", content: [{ type: "text", text }] }],
+        },
+        updatedAt,
+      });
+      const sqliteDocNewer = doc("doc-newer", "sqlite wins", 300, "sqlite");
+      const sqliteDocOlder = doc("doc-older", "sqlite older", 50, "sqlite");
+      const sqliteNoteNewer = note("note-newer", "sqlite wins", 300, "sqlite");
+      const sqliteNoteOlder = note("note-older", "sqlite older", 50, "sqlite");
+      await a.coordinator.store.putOfflineDraft(sqliteDocNewer);
+      await a.coordinator.store.putOfflineDraft(sqliteDocOlder);
+      await a.coordinator.store.putOfflineNoteDraft(sqliteNoteNewer);
+      await a.coordinator.store.putOfflineNoteDraft(sqliteNoteOlder);
       await settle();
 
       world.freeze("A");
       await vi.advanceTimersByTimeAsync(8_000);
       expect(b.coordinator.role).toBe("degraded");
-      await b.coordinator.store.putOfflineDraft(docDraft("doc-newer", "memory loses", 100));
-      await b.coordinator.store.putOfflineDraft(docDraft("doc-older", "memory wins", 100));
-      await b.coordinator.store.putOfflineDraft(docDraft("doc-memory", "new from memory", 100));
-      await b.coordinator.store.putOfflineNoteDraft(noteDraft("note-newer", "memory loses", 100));
-      await b.coordinator.store.putOfflineNoteDraft(noteDraft("note-older", "memory wins", 100));
-      await b.coordinator.store.putOfflineNoteDraft(
-        noteDraft("note-memory", "new from memory", 100),
-      );
+      const memoryDocNewer = doc("doc-newer", "memory loses", 100, "fallback");
+      const memoryDocOlder = doc("doc-older", "memory wins", 100, "fallback");
+      const memoryDocNew = doc("doc-memory", "new from memory", 100, "fallback");
+      const memoryNoteNewer = note("note-newer", "memory loses", 100, "fallback");
+      const memoryNoteOlder = note("note-older", "memory wins", 100, "fallback");
+      const memoryNoteNew = note("note-memory", "new from memory", 100, "fallback");
+      await b.coordinator.store.putOfflineDraft(memoryDocNewer);
+      await b.coordinator.store.putOfflineDraft(memoryDocOlder);
+      await b.coordinator.store.putOfflineDraft(memoryDocNew);
+      await b.coordinator.store.putOfflineNoteDraft(memoryNoteNewer);
+      await b.coordinator.store.putOfflineNoteDraft(memoryNoteOlder);
+      await b.coordinator.store.putOfflineNoteDraft(memoryNoteNew);
       await settle();
 
       world.crash("A");
@@ -421,24 +453,12 @@ describe("web SQLite coordinator", () => {
 
       expect(b.coordinator.role).toBe("leader");
       const disk = world.disk();
-      expect(await disk.getOfflineDraft("doc-newer")).toEqual(
-        docDraft("doc-newer", "sqlite wins", 300),
-      );
-      expect(await disk.getOfflineDraft("doc-older")).toEqual(
-        docDraft("doc-older", "memory wins", 100),
-      );
-      expect(await disk.getOfflineDraft("doc-memory")).toEqual(
-        docDraft("doc-memory", "new from memory", 100),
-      );
-      expect(await disk.getOfflineNoteDraft("note-newer")).toEqual(
-        noteDraft("note-newer", "sqlite wins", 300),
-      );
-      expect(await disk.getOfflineNoteDraft("note-older")).toEqual(
-        noteDraft("note-older", "memory wins", 100),
-      );
-      expect(await disk.getOfflineNoteDraft("note-memory")).toEqual(
-        noteDraft("note-memory", "new from memory", 100),
-      );
+      expect(await disk.getOfflineDraft("doc-newer")).toEqual(sqliteDocNewer);
+      expect(await disk.getOfflineDraft("doc-older")).toEqual(memoryDocOlder);
+      expect(await disk.getOfflineDraft("doc-memory")).toEqual(memoryDocNew);
+      expect(await disk.getOfflineNoteDraft("note-newer")).toEqual(sqliteNoteNewer);
+      expect(await disk.getOfflineNoteDraft("note-older")).toEqual(memoryNoteOlder);
+      expect(await disk.getOfflineNoteDraft("note-memory")).toEqual(memoryNoteNew);
     });
 
     it("keeps a degraded tab's engine off while the replica opens, then restarts it on SQLite", async () => {
