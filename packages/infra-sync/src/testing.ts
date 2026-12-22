@@ -101,6 +101,36 @@ export function runLocalStoreContract(make: () => Promise<ILocalStore>): void {
       expect(await store.getCursors()).toEqual({});
     });
 
+    it("rejects a body row whose rootId does not match its id, atomically", async () => {
+      const store = await make();
+      const mismatched = row("bodies", "b-bad", "team:A", {
+        rootId: "other",
+        content: {},
+      });
+      await expect(
+        store.applyBatch({
+          upserts: [row("issues", "i1", "team:A"), mismatched],
+          deletes: [],
+        }),
+      ).rejects.toThrow(/rootId/);
+      expect(await store.getRow("issues", "i1")).toBeNull();
+      expect(await store.getRow("bodies", "b-bad")).toBeNull();
+
+      await expect(store.enqueue(item("o-bad", "team:A"), mismatched)).rejects.toThrow(/rootId/);
+      expect(await store.listOutbox()).toEqual([]);
+      expect(await store.getRow("bodies", "b-bad")).toBeNull();
+
+      await store.applyBatch({
+        upserts: [
+          row("bodies", "b-match", "team:A", { rootId: "b-match", content: {} }),
+          row("bodies", "b-omitted", "team:A", { content: {} }),
+        ],
+        deletes: [],
+      });
+      expect(await store.getRow("bodies", "b-match")).not.toBeNull();
+      expect(await store.getRow("bodies", "b-omitted")).not.toBeNull();
+    });
+
     it("returns copies, so a caller cannot edit the store by mutating a result", async () => {
       const store = await make();
       await store.applyBatch({

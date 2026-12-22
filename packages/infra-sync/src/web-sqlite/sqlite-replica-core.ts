@@ -811,6 +811,13 @@ export class SqliteReplicaCore implements ILocalStore {
   private validateRow(row: LocalRow): void {
     if (!row.table || !row.id) throw new Error("A row needs a table and an id");
     requireInt(row.rev, "rev");
+    if (
+      row.table === "bodies" &&
+      typeof row.data.rootId === "string" &&
+      row.data.rootId !== row.id
+    ) {
+      throw new Error("A body row's rootId must match its id");
+    }
   }
 
   /** One write transaction; the cached read times join it first. */

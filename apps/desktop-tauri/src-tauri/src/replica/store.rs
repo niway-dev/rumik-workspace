@@ -948,18 +948,69 @@ fn row_dto(r: &rusqlite::Row<'_>) -> rusqlite::Result<LocalRowDto> {
     })
 }
 
-/// The fields a row's JSON contributes to the search index. Values stay as `Value` so a
-/// non-string title or excerpt indexes as empty, matching the old `json_type(...) = 'text'`
+/// The fields a row's JSON contributes to the search index. Non-string values stay absent, so
+/// a non-string title or excerpt indexes as empty, matching the old `json_type(...) = 'text'`
 /// filter without failing the batch.
-#[derive(Default, serde::Deserialize)]
+#[derive(Default)]
 struct SearchFields {
-    title: Option<serde_json::Value>,
-    excerpt: Option<serde_json::Value>,
+    title: Option<String>,
+    excerpt: Option<String>,
+}
+
+impl<'de> serde::Deserialize<'de> for SearchFields {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        deserializer.deserialize_map(SearchFieldsVisitor)
+    }
+}
+
+struct SearchFieldsVisitor;
+
+impl<'de> serde::de::Visitor<'de> for SearchFieldsVisitor {
+    type Value = SearchFields;
+
+    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("a JSON object")
+    }
+
+    fn visit_map<M>(self, mut map: M) -> std::result::Result<SearchFields, M::Error>
+    where
+        M: serde::de::MapAccess<'de>,
+    {
+        let mut fields = SearchFields::default();
+        let mut title_seen = false;
+        let mut excerpt_seen = false;
+        while let Some(key) = map.next_key::<String>()? {
+            match key.as_str() {
+                "title" if !title_seen => {
+                    title_seen = true;
+                    fields.title = string_field(map.next_value::<serde_json::Value>()?);
+                }
+                "excerpt" if !excerpt_seen => {
+                    excerpt_seen = true;
+                    fields.excerpt = string_field(map.next_value::<serde_json::Value>()?);
+                }
+                _ => {
+                    map.next_value::<serde::de::IgnoredAny>()?;
+                }
+            }
+        }
+        Ok(fields)
+    }
+}
+
+fn string_field(value: serde_json::Value) -> Option<String> {
+    match value {
+        serde_json::Value::String(text) => Some(text),
+        _ => None,
+    }
 }
 
 /// Reads the search fields from a row's top-level JSON object. Non-object JSON (an array,
-/// string, number, bool or null) has no search fields; serde's derived struct would otherwise
-/// accept a two-element array by position.
+/// string, number, bool or null) has no search fields; the map visitor keeps the first
+/// occurrence of each field like SQLite's `json_extract`, ignoring duplicates.
 fn search_fields(data_json: &str) -> SearchFields {
     if !data_json.trim_start().starts_with('{') {
         return SearchFields::default();
@@ -967,12 +1018,147 @@ fn search_fields(data_json: &str) -> SearchFields {
     serde_json::from_str(data_json).unwrap_or_default()
 }
 
-fn folded_field(value: Option<serde_json::Value>) -> String {
+fn folded_field(value: Option<String>) -> String {
     value
-        .as_ref()
-        .and_then(serde_json::Value::as_str)
+        .as_deref()
         .map(|text| fold_title(text).join(" "))
         .unwrap_or_default()
+}
+
+/// Whether a body row's top-level JSON `rootId` is a string different from its row id.
+/// Streams the object without building a `Value` tree: `content` and other keys are skipped
+/// with `IgnoredAny`, and only the first `rootId` is compared like SQLite's `json_extract`.
+fn body_root_id_mismatch(data_json: &str, id: &str) -> bool {
+    use serde::de::{DeserializeSeed, IgnoredAny, MapAccess, Visitor};
+    use serde::{Deserialize, Deserializer};
+    use std::borrow::Cow;
+    use std::fmt;
+
+    struct RootIdSeed<'a>(&'a str);
+    struct RootIdVisitor<'a>(&'a str);
+    struct BodyVisitor<'a>(&'a str);
+
+    impl<'de> DeserializeSeed<'de> for RootIdSeed<'_> {
+        type Value = bool;
+
+        fn deserialize<D>(self, deserializer: D) -> std::result::Result<bool, D::Error>
+        where
+            D: Deserializer<'de>,
+        {
+            deserializer.deserialize_any(RootIdVisitor(self.0))
+        }
+    }
+
+    impl<'de> Visitor<'de> for RootIdVisitor<'_> {
+        type Value = bool;
+
+        fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+            formatter.write_str("any JSON value")
+        }
+
+        fn visit_str<E>(self, value: &str) -> std::result::Result<bool, E>
+        where
+            E: serde::de::Error,
+        {
+            Ok(value != self.0)
+        }
+
+        fn visit_bool<E>(self, _: bool) -> std::result::Result<bool, E>
+        where
+            E: serde::de::Error,
+        {
+            Ok(false)
+        }
+
+        fn visit_i64<E>(self, _: i64) -> std::result::Result<bool, E>
+        where
+            E: serde::de::Error,
+        {
+            Ok(false)
+        }
+
+        fn visit_u64<E>(self, _: u64) -> std::result::Result<bool, E>
+        where
+            E: serde::de::Error,
+        {
+            Ok(false)
+        }
+
+        fn visit_f64<E>(self, _: f64) -> std::result::Result<bool, E>
+        where
+            E: serde::de::Error,
+        {
+            Ok(false)
+        }
+
+        fn visit_unit<E>(self) -> std::result::Result<bool, E>
+        where
+            E: serde::de::Error,
+        {
+            Ok(false)
+        }
+
+        fn visit_none<E>(self) -> std::result::Result<bool, E>
+        where
+            E: serde::de::Error,
+        {
+            Ok(false)
+        }
+
+        fn visit_some<D>(self, deserializer: D) -> std::result::Result<bool, D::Error>
+        where
+            D: Deserializer<'de>,
+        {
+            IgnoredAny::deserialize(deserializer)?;
+            Ok(false)
+        }
+
+        fn visit_seq<A>(self, mut seq: A) -> std::result::Result<bool, A::Error>
+        where
+            A: serde::de::SeqAccess<'de>,
+        {
+            while seq.next_element::<IgnoredAny>()?.is_some() {}
+            Ok(false)
+        }
+
+        fn visit_map<A>(self, mut map: A) -> std::result::Result<bool, A::Error>
+        where
+            A: MapAccess<'de>,
+        {
+            while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+            Ok(false)
+        }
+    }
+
+    impl<'de> Visitor<'de> for BodyVisitor<'_> {
+        type Value = bool;
+
+        fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+            formatter.write_str("a JSON object")
+        }
+
+        fn visit_map<M>(self, mut map: M) -> std::result::Result<bool, M::Error>
+        where
+            M: MapAccess<'de>,
+        {
+            let mut root_id_seen = false;
+            let mut mismatch = false;
+            while let Some(key) = map.next_key::<Cow<'de, str>>()? {
+                if key == "rootId" && !root_id_seen {
+                    root_id_seen = true;
+                    mismatch = map.next_value_seed(RootIdSeed(self.0))?;
+                } else {
+                    map.next_value::<IgnoredAny>()?;
+                }
+            }
+            Ok(mismatch)
+        }
+    }
+
+    let mut deserializer = serde_json::Deserializer::from_str(data_json);
+    deserializer
+        .deserialize_map(BodyVisitor(id))
+        .unwrap_or(false)
 }
 
 /// Writes one `rows` row and keeps the search index in step. The `json_valid` CHECK on
@@ -984,6 +1170,11 @@ fn upsert_row(tx: &Transaction<'_>, row: &LocalRowDto) -> Result<()> {
         ));
     }
     let rev = to_int(row.rev, "rev")?;
+    if row.table == "bodies" && body_root_id_mismatch(&row.data_json, &row.id) {
+        return Err(ReplicaError::Invalid(
+            "A body row's rootId must match its id".to_string(),
+        ));
+    }
     tx.prepare_cached(
         "INSERT INTO rows (tbl, id, scope_key, rev, data) VALUES (?1, ?2, ?3, ?4, ?5)
          ON CONFLICT(tbl, id) DO UPDATE SET
@@ -1050,10 +1241,10 @@ fn delete_row(tx: &Transaction<'_>, key: &RowKeyDto) -> Result<()> {
         .execute(params![key.table, key.id])?;
     match key.table.as_str() {
         "issues" => {
-            drop_search(tx, &key.id)?;
+            drop_title_search(tx, "issue_search", &key.id)?;
         }
         "docs" => {
-            drop_doc_search(tx, &key.id)?;
+            drop_title_search(tx, "doc_search", &key.id)?;
         }
         "notes" => {
             drop_note_search(tx, &key.id)?;
@@ -1062,6 +1253,29 @@ fn delete_row(tx: &Transaction<'_>, key: &RowKeyDto) -> Result<()> {
             // A note body clears only the note's search body, keeping its title and excerpt.
             if let Some((_, _, scope_key)) = find_note_search(tx, &key.id)? {
                 put_note_search(tx, &key.id, &scope_key, None, None, Some(""))?;
+            } else {
+                // An upgraded v6 file may still carry legacy `issue_search.body` text written
+                // by an earlier build whose body deletes could leave it behind. Clear it: keep
+                // a titled row's title and drop an empty-title orphan from both tables.
+                let legacy: Option<(i64, String, String, String)> = tx
+                    .prepare_cached(
+                        "SELECT s.rowid, s.title, s.body, s.scope_key
+                         FROM issue_search_ids m JOIN issue_search s ON s.rowid = m.rowid
+                         WHERE m.id = ?1",
+                    )?
+                    .query_row([&key.id], |r| {
+                        Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+                    })
+                    .optional()?;
+                if let Some((_, title, body, scope_key)) = legacy {
+                    if !body.is_empty() {
+                        if title.is_empty() {
+                            drop_title_search(tx, "issue_search", &key.id)?;
+                        } else {
+                            put_title_search(tx, "issue_search", &key.id, &scope_key, &title)?;
+                        }
+                    }
+                }
             }
         }
         _ => {}
@@ -1102,6 +1316,14 @@ fn put_title_search(
     tx.prepare_cached(insert_row)?
         .execute(params![rowid, id, scope_key, title])?;
     Ok(())
+}
+
+fn drop_title_search(tx: &Transaction<'_>, search_table: &str, id: &str) -> Result<()> {
+    match search_table {
+        "issue_search" => drop_search(tx, id),
+        "doc_search" => drop_doc_search(tx, id),
+        _ => unreachable!("search_table is one of the two static search tables"),
+    }
 }
 
 fn drop_doc_search(tx: &Transaction<'_>, id: &str) -> Result<()> {

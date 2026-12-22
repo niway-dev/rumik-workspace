@@ -851,6 +851,77 @@ fn issue_body_upserts_do_not_write_issue_search_and_title_updates_stay() {
 }
 
 #[test]
+fn deleting_a_body_clears_legacy_issue_search_text_on_upgraded_files() {
+    let mut store = open();
+    store
+        .apply_batch(&upserts(vec![
+            issue("titled", "team:A", "Legacy title", 1.0),
+            body("titled", "team:A", doc("detail")),
+            body("orphan", "team:A", doc("detail")),
+        ]))
+        .unwrap();
+    // Simulate a v6 file upgraded from a build that indexed issue bodies: a titled row and an
+    // empty-title orphan, both carrying legacy `issue_search.body` text.
+    store
+        .conn
+        .execute_batch(
+            "UPDATE issue_search SET body = 'legacy needle' WHERE id = 'titled';
+             INSERT INTO issue_search_ids (id) VALUES ('orphan');
+             INSERT INTO issue_search (rowid, id, scope_key, title, body)
+             SELECT rowid, 'orphan', 'team:A', '', 'orphan needle'
+             FROM issue_search_ids WHERE id = 'orphan';",
+        )
+        .unwrap();
+    assert_eq!(
+        fts_row(&store, "titled"),
+        Some((
+            "legacy title".into(),
+            "legacy needle".into(),
+            "team:A".into()
+        ))
+    );
+    assert_eq!(
+        fts_row(&store, "orphan"),
+        Some(("".into(), "orphan needle".into(), "team:A".into()))
+    );
+
+    store
+        .apply_batch(&LocalBatchDto {
+            deletes: vec![
+                RowKeyDto {
+                    table: "bodies".into(),
+                    id: "titled".into(),
+                },
+                RowKeyDto {
+                    table: "bodies".into(),
+                    id: "orphan".into(),
+                },
+            ],
+            ..Default::default()
+        })
+        .unwrap();
+
+    // The titled issue keeps its title with an empty body; the orphan is gone from both tables.
+    assert_eq!(
+        fts_row(&store, "titled"),
+        Some(("legacy title".into(), "".into(), "team:A".into()))
+    );
+    assert_eq!(search_ids(&store, "legacy"), ["titled"]);
+    assert!(fts_row(&store, "orphan").is_none());
+    assert_eq!(count(&store, "issue_search"), 1);
+    assert_eq!(count(&store, "issue_search_ids"), 1);
+    let orphan_ids: i64 = store
+        .conn
+        .query_row(
+            "SELECT COUNT(*) FROM issue_search_ids WHERE id = 'orphan'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(orphan_ids, 0);
+}
+
+#[test]
 fn note_body_upserts_still_feed_search_notes_while_issue_bodies_stay_out() {
     let mut store = open();
     store
@@ -1214,7 +1285,7 @@ fn a_title_that_is_an_object_or_array_is_not_searchable() {
 }
 
 #[test]
-fn non_text_titles_and_excerpts_fold_to_empty_for_docs_and_notes() {
+fn non_text_titles_and_excerpts_fold_to_empty_for_docs_notes_and_issues() {
     let mut store = open();
     for (n, title) in [
         json!(42),
@@ -1228,6 +1299,7 @@ fn non_text_titles_and_excerpts_fold_to_empty_for_docs_and_notes() {
     {
         let doc_id = format!("d{n}");
         let note_id = format!("n{n}");
+        let issue_id = format!("i{n}");
         store
             .apply_batch(&upserts(vec![
                 row(
@@ -1241,6 +1313,12 @@ fn non_text_titles_and_excerpts_fold_to_empty_for_docs_and_notes() {
                     &note_id,
                     "user:m1",
                     json!({ "title": title, "excerpt": title, "updatedAt": 1 }),
+                ),
+                row(
+                    "issues",
+                    &issue_id,
+                    "team:A",
+                    json!({ "title": title, "updatedAt": 1 }),
                 ),
             ]))
             .unwrap();
@@ -1265,6 +1343,11 @@ fn non_text_titles_and_excerpts_fold_to_empty_for_docs_and_notes() {
             (note_title.as_str(), note_excerpt.as_str()),
             ("", ""),
             "{note_id} must index no title or excerpt"
+        );
+        assert_eq!(
+            fts_row(&store, &issue_id).unwrap().0,
+            "",
+            "{issue_id} must index no title"
         );
     }
     // Missing fields index empty too.
@@ -1295,6 +1378,101 @@ fn non_text_titles_and_excerpts_fold_to_empty_for_docs_and_notes() {
     assert!(doc_ids(&store, "alpha").is_empty());
     assert!(note_ids(&store, "alpha").is_empty());
     assert!(search_ids(&store, "42").is_empty());
+    assert!(doc_ids(&store, "42").is_empty());
+    assert!(note_ids(&store, "42").is_empty());
+}
+
+#[test]
+fn duplicate_json_fields_keep_the_first_title_and_excerpt() {
+    let mut store = open();
+    store
+        .apply_batch(&upserts(vec![
+            LocalRowDto {
+                data_json: r#"{"title":"alpha","title":"beta","updatedAt":1}"#.to_string(),
+                ..issue("i-dup", "team:A", "unused", 1.0)
+            },
+            LocalRowDto {
+                data_json: r#"{"title":"good","excerpt":"first","excerpt":"second","updatedAt":1}"#
+                    .to_string(),
+                ..note_row("n-dup", "user:m1", "unused", "unused", 1.0)
+            },
+            LocalRowDto {
+                data_json: r#"{"title":42,"title":"alpha","updatedAt":1}"#.to_string(),
+                ..issue("i-first-non-string", "team:A", "unused", 1.0)
+            },
+        ]))
+        .unwrap();
+    assert_eq!(
+        fts_row(&store, "i-dup").unwrap().0,
+        "alpha",
+        "a duplicate title keeps the first value, as SQLite's json_extract does"
+    );
+    assert_eq!(search_ids(&store, "alpha"), ["i-dup"]);
+    assert!(search_ids(&store, "beta").is_empty());
+    let (title, excerpt): (String, String) = store
+        .conn
+        .query_row(
+            "SELECT title, excerpt FROM note_search WHERE id = 'n-dup'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!((title.as_str(), excerpt.as_str()), ("good", "first"));
+    assert_eq!(note_ids(&store, "first"), ["n-dup"]);
+    assert!(note_ids(&store, "second").is_empty());
+    assert_eq!(fts_row(&store, "i-first-non-string").unwrap().0, "");
+}
+
+#[test]
+fn body_upserts_reject_a_root_id_that_differs_from_the_row_id() {
+    let mut store = open();
+    let mismatched = |id: &str| LocalRowDto {
+        data_json: json!({
+            "rootId": "other",
+            "rev": 1,
+            "headRev": 1,
+            "schemaVersion": 1,
+            "content": doc("hidden legacy body"),
+        })
+        .to_string(),
+        ..body(id, "team:A", json!({}))
+    };
+    let err = store
+        .apply_batch(&upserts(vec![
+            issue("i1", "team:A", "Alpha", 1.0),
+            mismatched("b-bad"),
+        ]))
+        .expect_err("a mismatched body rootId must be rejected");
+    assert!(
+        matches!(err, ReplicaError::Invalid(message) if message == "A body row's rootId must match its id")
+    );
+    assert!(store.get_row("issues", "i1").unwrap().is_none());
+    assert!(store.get_row("bodies", "b-bad").unwrap().is_none());
+    assert_eq!(count(&store, "issue_search"), 0);
+
+    let err = store
+        .enqueue(
+            &item("o-bad", "team:A", 1.0),
+            Some(&mismatched("b-enqueue")),
+        )
+        .expect_err("enqueue must reject a mismatched body rootId");
+    assert!(
+        matches!(err, ReplicaError::Invalid(message) if message == "A body row's rootId must match its id")
+    );
+    assert!(store.list_outbox().unwrap().is_empty());
+    assert!(store.get_row("bodies", "b-enqueue").unwrap().is_none());
+
+    store
+        .apply_batch(&upserts(vec![
+            body("b-match", "team:A", doc("matching")),
+            LocalRowDto {
+                data_json: json!({ "content": doc("omitted") }).to_string(),
+                ..body("b-omitted", "team:A", json!({}))
+            },
+        ]))
+        .unwrap();
+    assert!(store.get_row("bodies", "b-match").unwrap().is_some());
+    assert!(store.get_row("bodies", "b-omitted").unwrap().is_some());
 }
 
 #[test]

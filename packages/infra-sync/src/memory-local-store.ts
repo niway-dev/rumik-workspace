@@ -27,6 +27,13 @@ function hydrationKey(rootKind: string, rootId: string): string {
   return `${rootKind}:${rootId}`;
 }
 
+function assertRow(row: LocalRow): void {
+  if (!row.table || !row.id) throw new Error("A row needs a table and an id");
+  if (row.table === "bodies" && typeof row.data.rootId === "string" && row.data.rootId !== row.id) {
+    throw new Error("A body row's rootId must match its id");
+  }
+}
+
 /** An in-memory `ILocalStore`: the test double and the web's fallback when OPFS is unavailable. */
 export class MemoryLocalStore implements ILocalStore {
   private access: AccessState | null = null;
@@ -88,9 +95,7 @@ export class MemoryLocalStore implements ILocalStore {
         throw new Error("A cursor seq must be an integer of 0 or more");
       }
     }
-    for (const row of batch.upserts) {
-      if (!row.table || !row.id) throw new Error("A row needs a table and an id");
-    }
+    for (const row of batch.upserts) assertRow(row);
     for (const head of batch.childHeads ?? []) {
       if (!Number.isInteger(head.headRev) || head.headRev < 0) {
         throw new Error("A child head must be an integer of 0 or more");
@@ -227,9 +232,7 @@ export class MemoryLocalStore implements ILocalStore {
     if (this.outbox.some((queued) => queued.operationId === item.operationId)) {
       throw new Error(`Outbox already holds operation ${item.operationId}`);
     }
-    if (optimistic !== undefined && (!optimistic.table || !optimistic.id)) {
-      throw new Error("A row needs a table and an id");
-    }
+    if (optimistic !== undefined) assertRow(optimistic);
     this.outbox.push(copy(item));
     if (optimistic !== undefined) {
       this.putRow(copy(optimistic));
