@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { RumikClient } from "../src/client";
 import { RumikApiError } from "../src/errors";
 import { newLeaseToken, newUuidV7 } from "../src/ids";
@@ -66,6 +66,21 @@ describe("generated ids", () => {
     expect(token.length).toBeGreaterThanOrEqual(32);
     expect(token).toMatch(/^[A-Za-z0-9_-]+$/);
     expect(newLeaseToken()).not.toBe(token);
+  });
+
+  it("never starts a lease token with a dash, which a command line reads as another flag", () => {
+    // 0xf8 is the byte whose first six bits encode "-".
+    const draws = [0xf8, 0xf8, 0x00];
+    const random = vi.spyOn(crypto, "getRandomValues").mockImplementation((array) => {
+      (array as Uint8Array).fill(draws.shift() ?? 0);
+      return array;
+    });
+    try {
+      expect(newLeaseToken()).toBe("A".repeat(43));
+      expect(draws).toHaveLength(0);
+    } finally {
+      random.mockRestore();
+    }
   });
 
   it("generates operationId, issueId and the body operationId when the caller sends none", async () => {

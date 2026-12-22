@@ -7,10 +7,13 @@ const BASE64URL = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz012345678
 /**
  * A lease token: 32 random bytes as 43 URL-safe characters (the server needs at least 32). The
  * caller keeps it; only its hash is stored, and `leases.renew` and `leases.release` need the same one.
+ * It never starts with "-": `--lease-token -abc` reads as another flag, so such a draw is thrown away.
  */
 export function newLeaseToken(): string {
   const bytes = new Uint8Array(32);
-  crypto.getRandomValues(bytes);
+  do {
+    crypto.getRandomValues(bytes);
+  } while (BASE64URL[bytes[0]! >> 2] === "-");
   let out = "";
   let bits = 0;
   let acc = 0;
