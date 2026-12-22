@@ -78,14 +78,15 @@ export type WorkspaceInviteCardProps = {
 const TOKEN_SHAPE = /^[A-Za-z0-9_-]{43}$/;
 // oxlint-disable-next-line no-control-regex
 const TARGET_STOP = /[/?#\s\u0000-\u001f\u007f]|%2f/i;
+const JOIN_LINK_PREFIX = /^(?:(?:https?:\/\/)?rumik\.dev\/join#|rumik:\/\/join#)/i;
 const BARE_SCHEMES = new Set(["https:", "http:", "rumik:"]);
 
 function provenanceTarget(raw: string): string {
   const trimmed = raw.trim();
   if (trimmed === "") return "";
-  const fragment = trimmed.includes("#") ? trimmed.slice(trimmed.lastIndexOf("#") + 1) : trimmed;
-  const stop = fragment.search(TARGET_STOP);
-  const candidate = stop === -1 ? fragment : fragment.slice(0, stop);
+  const afterPrefix = trimmed.replace(JOIN_LINK_PREFIX, "");
+  const stop = afterPrefix.search(TARGET_STOP);
+  const candidate = stop === -1 ? afterPrefix : afterPrefix.slice(0, stop);
   if (candidate === "" || candidate.includes("%")) return "";
   if (BARE_SCHEMES.has(candidate)) return "";
   if (!isDeploymentSlug(candidate) && TOKEN_SHAPE.test(candidate)) return "";
