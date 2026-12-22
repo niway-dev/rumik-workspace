@@ -1,4 +1,5 @@
 import { getCookie, getSetCookie } from "@convex-dev/better-auth/client/plugins";
+import { parseJoinLink } from "@rumik/application/byoc";
 import { OAUTH_ERROR_CODE_PATTERN, signInErrorMessage } from "./oauth-errors";
 import { assertValidServerProfileId, type ServerProfile } from "./server-profile";
 
@@ -34,7 +35,7 @@ export const isNoteAction = (value: string): value is NoteAction =>
 export type DeepLink =
   | { kind: "auth-callback"; profileId: string; ott: string; state: string }
   | { kind: "auth-error"; profileId: string; state: string; code: string }
-  | { kind: "join"; serverOrigin: string; inviteToken: string }
+  | { kind: "join"; serverOrigin: string; inviteToken: string; derivedConvexUrl: string | null }
   | { kind: "notes"; action: NoteAction };
 
 export type DeepLinkParseResult = { ok: true; link: DeepLink } | { ok: false; reason: string };
@@ -93,11 +94,12 @@ export function parseDeepLink(raw: string): DeepLinkParseResult {
     return fail("Unsupported link.");
   }
   if (url.protocol !== DEEP_LINK_SCHEME) return fail("Unsupported link.");
-  if (url.username !== "" || url.password !== "" || url.port !== "" || url.hash !== "") {
+  if (url.username !== "" || url.password !== "" || url.port !== "") {
     return fail("Unsupported link.");
   }
 
   if (url.hostname === "auth" && url.pathname === "/callback") {
+    if (url.hash !== "") return fail("Unsupported link.");
     const profileId = single(url.searchParams, "profile");
     const ott = single(url.searchParams, "ott");
     const state = single(url.searchParams, "state");
@@ -130,16 +132,23 @@ export function parseDeepLink(raw: string): DeepLinkParseResult {
   }
 
   if (url.hostname === "join" && (url.pathname === "" || url.pathname === "/")) {
-    const server = single(url.searchParams, "server");
-    const token = single(url.searchParams, "token");
-    if (server === null || token === null) return fail("The invite link is incomplete.");
-    if (!TOKEN_PATTERN.test(token)) return fail("The invite link is malformed.");
-    const origin = parseServerOrigin(server);
-    if (!origin.ok) return fail(origin.reason);
-    return { ok: true, link: { kind: "join", serverOrigin: origin.origin, inviteToken: token } };
+    try {
+      const link = parseJoinLink(raw.trim());
+      return {
+        ok: true,
+        link: {
+          kind: "join",
+          serverOrigin: link.server.origin,
+          inviteToken: link.token,
+          derivedConvexUrl: link.derivedConvexUrl,
+        },
+      };
+    } catch (error: unknown) {
+      return fail(error instanceof Error ? error.message : "The invite link is malformed.");
+    }
   }
 
-  if (url.hostname === "notes" && url.search === "") {
+  if (url.hostname === "notes" && url.search === "" && url.hash === "") {
     const action = url.pathname.startsWith("/") ? url.pathname.slice(1) : url.pathname;
     if (isNoteAction(action)) return { ok: true, link: { kind: "notes", action } };
   }

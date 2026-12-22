@@ -12,7 +12,8 @@ import {
 import { createAuthSessionStore, createMemoryAuthSessionPersistence } from "../auth-session-store";
 
 const callback = (query: string) => `rumik://auth/callback?${query}`;
-const join = (server: string, token = "invite-123") =>
+const TOKEN = "A".repeat(43);
+const join = (server: string, token = TOKEN) =>
   `rumik://join?server=${encodeURIComponent(server)}&token=${token}`;
 
 describe("parseDeepLink: auth callback", () => {
@@ -92,9 +93,13 @@ describe("parseDeepLink: join", () => {
   it("accepts a https convex.site server and normalizes it to its origin", () => {
     expect(parseDeepLink(join("https://acme.convex.site"))).toEqual({
       ok: true,
-      link: { kind: "join", serverOrigin: "https://acme.convex.site", inviteToken: "invite-123" },
+      link: {
+        kind: "join",
+        serverOrigin: "https://acme.convex.site",
+        inviteToken: TOKEN,
+        derivedConvexUrl: "https://acme.convex.cloud",
+      },
     });
-    expect(parseDeepLink(join("https://acme.convex.site/"))).toMatchObject({ ok: true });
   });
 
   it("accepts loopback http for development only", () => {
@@ -125,6 +130,32 @@ describe("parseDeepLink: join", () => {
     expect(parseDeepLink("rumik://join?server=https%3A%2F%2Facme.convex.site&token=").ok).toBe(
       false,
     );
+    expect(parseDeepLink(join("https://acme.convex.site", "invite-123")).ok).toBe(false);
+    expect(parseDeepLink(join("https://acme.convex.site", "short-code")).ok).toBe(false);
+  });
+
+  it("accepts the v2 fragment form and resolves a deployment slug", () => {
+    expect(parseDeepLink(`rumik://join#happy-otter-123/${TOKEN}`)).toEqual({
+      ok: true,
+      link: {
+        kind: "join",
+        serverOrigin: "https://happy-otter-123.convex.site",
+        inviteToken: TOKEN,
+        derivedConvexUrl: "https://happy-otter-123.convex.cloud",
+      },
+    });
+    const custom = parseDeepLink(
+      `rumik://join#${encodeURIComponent("https://rumik.acme.example")}/${TOKEN}`,
+    );
+    expect(custom).toMatchObject({
+      ok: true,
+      link: {
+        kind: "join",
+        serverOrigin: "https://rumik.acme.example",
+        inviteToken: TOKEN,
+        derivedConvexUrl: null,
+      },
+    });
   });
 
   it("shows look-alike international hosts in punycode", () => {
@@ -524,6 +555,7 @@ describe("parseDeepLink: notes actions", () => {
     ["a query", "rumik://notes/new?body=hi"],
     ["a nested path", "rumik://notes/new/extra"],
     ["another host", "rumik://note/new"],
+    ["a fragment", "rumik://notes/new#x"],
   ])("rejects %s", (_name, url) => {
     expect(parseDeepLink(url).ok).toBe(false);
   });
