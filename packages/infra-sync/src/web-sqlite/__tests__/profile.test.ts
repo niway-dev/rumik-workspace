@@ -60,4 +60,26 @@ describe("tablesChangedBy", () => {
     expect(tablesChangedBy("purgeScope", ["s", 1])).toEqual(["*"]);
     expect(tablesChangedBy("enqueue", [{}, { table: "issues" }])).toEqual(["$outbox", "issues"]);
   });
+
+  it("reports cursors named by `cursors` as well as `cursor`", () => {
+    expect(
+      tablesChangedBy("applyBatch", [
+        { upserts: [], deletes: [], cursors: [{ scopeKey: "s", seq: 1 }] },
+      ]),
+    ).toEqual(["$cursors"]);
+  });
+
+  it("reports a checked batch only when it committed", () => {
+    const batch = {
+      upserts: [{ table: "issues", id: "1", scopeKey: "s", rev: 1, data: {} }],
+      deletes: [],
+      cursors: [{ scopeKey: "s", seq: 1 }],
+    };
+    expect(tablesChangedBy("applyBatchChecked", [batch, "t"], { committed: false })).toEqual([]);
+    expect(tablesChangedBy("applyBatchChecked", [batch, "t"])).toEqual([]);
+    expect(
+      tablesChangedBy("applyBatchChecked", [batch, "t"], { committed: true }).toSorted(),
+    ).toEqual(["$cursors", "issues"]);
+    expect(tablesChangedBy("getRows", [[{ table: "issues", id: "1" }]], { rows: [] })).toEqual([]);
+  });
 });

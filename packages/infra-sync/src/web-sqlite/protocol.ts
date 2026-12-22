@@ -20,9 +20,11 @@ export const RPC_METHODS = [
   "setAccessState",
   "getCursors",
   "applyBatch",
+  "applyBatchChecked",
   "purgeScope",
   "getChildHead",
   "getRow",
+  "getRows",
   "listRows",
   "listBodiesToPrefetch",
   "searchIssues",
@@ -74,15 +76,32 @@ export const META_TABLES = {
   all: "*",
 } as const;
 
-/** The tables a successful call to `method` may have changed. Reads change nothing. */
-export function tablesChangedBy(method: string, args: readonly unknown[]): string[] {
+/**
+ * The tables a successful call to `method` may have changed. Reads change nothing. `result` is
+ * what the call answered: a checked batch that was not committed changed nothing.
+ */
+export function tablesChangedBy(
+  method: string,
+  args: readonly unknown[],
+  result?: unknown,
+): string[] {
   switch (method) {
+    case "applyBatchChecked":
     case "applyBatch": {
+      // A checked batch that was not committed changed nothing.
+      if (
+        method === "applyBatchChecked" &&
+        !(result as { committed?: boolean } | undefined)?.committed
+      ) {
+        return [];
+      }
       const batch = args[0] as LocalBatch;
       const tables = new Set<string>();
       for (const row of batch.upserts) tables.add(row.table);
       for (const row of batch.deletes) tables.add(row.table);
-      if (batch.cursor !== undefined) tables.add(META_TABLES.cursors);
+      if (batch.cursor !== undefined || (batch.cursors?.length ?? 0) > 0) {
+        tables.add(META_TABLES.cursors);
+      }
       if (batch.hydrate !== undefined || batch.hydrated !== undefined) {
         tables.add(META_TABLES.hydration);
       }

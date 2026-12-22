@@ -679,6 +679,226 @@ export function runLocalStoreContract(make: () => Promise<ILocalStore>): void {
       });
     });
 
+    describe("getRows and applyBatchChecked", () => {
+      it("getRows answers in input order, null for a missing key, and a token", async () => {
+        const store = await make();
+        await store.applyBatch({
+          upserts: [row("issues", "i1", "team:A"), row("docs", "d1", "team:A")],
+          deletes: [],
+        });
+        const { rows, token } = await store.getRows([
+          { table: "docs", id: "d1" },
+          { table: "issues", id: "missing" },
+          { table: "issues", id: "i1" },
+        ]);
+        expect(rows.map((r) => r && `${r.table}:${r.id}`)).toEqual(["docs:d1", null, "issues:i1"]);
+        expect(typeof token).toBe("string");
+        expect((await store.getRows([])).rows).toEqual([]);
+      });
+
+      it("a token commits once, then goes stale when rows change", async () => {
+        const store = await make();
+        const { token } = await store.getRows([{ table: "issues", id: "i1" }]);
+        expect(
+          await store.applyBatchChecked(
+            { upserts: [row("issues", "i1", "team:A")], deletes: [] },
+            token,
+          ),
+        ).toEqual({ committed: true });
+        expect(await store.getRow("issues", "i1")).not.toBeNull();
+        // The commit changed rows, so the same token is now stale.
+        expect(
+          await store.applyBatchChecked(
+            { upserts: [row("issues", "i2", "team:A")], deletes: [] },
+            token,
+          ),
+        ).toEqual({ committed: false });
+        expect(await store.getRow("issues", "i2")).toBeNull();
+      });
+
+      it("a stale token changes nothing, cursors and hydration included", async () => {
+        const store = await make();
+        const { token } = await store.getRows([]);
+        await store.applyBatch({ upserts: [row("issues", "i1", "team:A")], deletes: [] });
+        const result = await store.applyBatchChecked(
+          {
+            upserts: [row("issues", "i9", "team:A")],
+            deletes: [{ table: "issues", id: "i1" }],
+            cursor: { scopeKey: "team:A", seq: 9 },
+            hydrate: [{ rootKind: "issue", rootId: "x", scopeKey: "team:A" }],
+          },
+          token,
+        );
+        expect(result).toEqual({ committed: false });
+        expect(await store.getRow("issues", "i9")).toBeNull();
+        expect(await store.getRow("issues", "i1")).not.toBeNull();
+        expect(await store.getCursors()).toEqual({});
+        expect(await store.listPendingHydration()).toEqual([]);
+      });
+
+      it("every write that changes rows moves the token", async () => {
+        const store = await make();
+        const stale = async (token: string) =>
+          (
+            await store.applyBatchChecked(
+              { upserts: [], deletes: [{ table: "t", id: "x" }] },
+              token,
+            )
+          ).committed === false;
+        const fresh = async () => (await store.getRows([])).token;
+
+        let token = await fresh();
+        await store.applyBatch({ upserts: [row("issues", "i1", "team:A")], deletes: [] });
+        expect(await stale(token)).toBe(true);
+
+        token = await fresh();
+        await store.applyBatch({ upserts: [], deletes: [{ table: "issues", id: "i1" }] });
+        expect(await stale(token)).toBe(true);
+
+        token = await fresh();
+        await store.enqueue(item("o1", "team:A"), row("issues", "i2", "team:A"));
+        expect(await stale(token)).toBe(true);
+
+        token = await fresh();
+        await store.purgeScope("team:A", 1);
+        expect(await stale(token)).toBe(true);
+
+        token = await fresh();
+        await store.clear();
+        expect(await stale(token)).toBe(true);
+      });
+
+      it("a write that leaves rows alone keeps the token", async () => {
+        const store = await make();
+        await store.applyBatch({ upserts: [row("issues", "i1", "team:A")], deletes: [] });
+        const { token } = await store.getRows([{ table: "issues", id: "i1" }]);
+
+        await store.applyBatch({
+          upserts: [],
+          deletes: [],
+          cursor: { scopeKey: "team:A", seq: 1 },
+        });
+        await store.applyBatch({
+          upserts: [],
+          deletes: [],
+          hydrate: [{ rootKind: "issue", rootId: "i7", scopeKey: "team:A" }],
+          childHeads: [{ rootId: "i1", child: "body", headRev: 2, scopeKey: "team:A" }],
+        });
+        await store.setAccessState({ accessVersion: 1, scopes: ["team:A"] });
+        await store.enqueue(item("o1", "team:A"));
+        await store.bumpAttempts("o1");
+        await store.removeOutbox("o1");
+        await store.putOfflineDraft({
+          docId: "d1",
+          scopeKey: "team:A",
+          baseBodyRev: 0,
+          baseContent: {},
+          draftContent: {},
+          updatedAt: 1,
+        });
+        await store.getRow("issues", "i1");
+        await store.getRows([{ table: "issues", id: "i1" }]);
+
+        expect((await store.getRows([])).token).toBe(token);
+        expect(
+          await store.applyBatchChecked(
+            { upserts: [row("issues", "i2", "team:A")], deletes: [] },
+            token,
+          ),
+        ).toEqual({ committed: true });
+      });
+
+      it("a batch that fails keeps the token and changes nothing", async () => {
+        const store = await make();
+        const { token } = await store.getRows([]);
+        await expect(
+          store.applyBatchChecked(
+            {
+              upserts: [row("issues", "i1", "team:A")],
+              deletes: [],
+              cursors: [
+                { scopeKey: "team:A", seq: 3 },
+                { scopeKey: "team:B", seq: Number.NaN },
+              ],
+            },
+            token,
+          ),
+        ).rejects.toThrow();
+        expect(await store.getRow("issues", "i1")).toBeNull();
+        expect(await store.getCursors()).toEqual({});
+        expect((await store.getRows([])).token).toBe(token);
+      });
+
+      it("cursors commit every scope with the rows, and cursor is still applied", async () => {
+        const store = await make();
+        const { token } = await store.getRows([]);
+        expect(
+          await store.applyBatchChecked(
+            {
+              upserts: [row("issues", "i1", "team:A")],
+              deletes: [],
+              cursor: { scopeKey: "team:C", seq: 7 },
+              cursors: [
+                { scopeKey: "team:A", seq: 3 },
+                { scopeKey: "team:B", seq: 5 },
+              ],
+            },
+            token,
+          ),
+        ).toEqual({ committed: true });
+        expect(await store.getCursors()).toEqual({ "team:A": 3, "team:B": 5, "team:C": 7 });
+      });
+
+      it("applyBatch honors cursors too", async () => {
+        const store = await make();
+        await store.applyBatch({
+          upserts: [],
+          deletes: [],
+          cursors: [
+            { scopeKey: "team:A", seq: 1 },
+            { scopeKey: "team:B", seq: 2 },
+          ],
+        });
+        expect(await store.getCursors()).toEqual({ "team:A": 1, "team:B": 2 });
+      });
+
+      it("an empty batch commits against a current token without moving it", async () => {
+        const store = await make();
+        const { token } = await store.getRows([]);
+        expect(await store.applyBatchChecked({ upserts: [], deletes: [] }, token)).toEqual({
+          committed: true,
+        });
+        expect((await store.getRows([])).token).toBe(token);
+      });
+
+      it("a token from another store never commits", async () => {
+        const first = await make();
+        const second = await make();
+        const { token } = await first.getRows([]);
+        expect(
+          await second.applyBatchChecked(
+            { upserts: [row("issues", "i1", "team:A")], deletes: [] },
+            token,
+          ),
+        ).toEqual({ committed: false });
+        expect(await second.getRow("issues", "i1")).toBeNull();
+      });
+
+      it("a body write in a checked batch indexes like applyBatch", async () => {
+        const store = await make();
+        const { token } = await store.getRows([]);
+        await store.applyBatchChecked(
+          {
+            upserts: [issue("i1", "Alpha"), row("bodies", "i1", "team:A", { content: {} })],
+            deletes: [],
+          },
+          token,
+        );
+        expect((await store.searchIssues("alp")).map((r) => r.id)).toEqual(["i1"]);
+        expect(await store.getRow("bodies", "i1")).not.toBeNull();
+      });
+    });
+
     it("clear empties everything, outbox and rejected included", async () => {
       const store = await make();
       await store.setAccessState({ accessVersion: 1, scopes: ["ws"] });

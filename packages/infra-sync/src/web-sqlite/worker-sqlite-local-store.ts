@@ -45,7 +45,7 @@ export class WorkerSqliteLocalStore extends RpcLocalStore {
     if (pending === undefined) return true;
     this.pending.delete(event.id);
     if (event.ok) {
-      this.coalescer.add(tablesChangedBy(pending.method, pending.args));
+      this.coalescer.add(tablesChangedBy(pending.method, pending.args, event.value));
       pending.resolve(event.value);
     } else {
       pending.reject(deserializeError(event.error));

@@ -319,3 +319,69 @@ describe("SQLITE_FULL relief", () => {
     expect(await store.listRows("teams")).toEqual([]);
   });
 });
+
+describe("checked apply and SQLITE_FULL relief", () => {
+  it("commits when body relief runs inside the batch, and the dropped bodies move the token", async () => {
+    const { db, store } = await open({ maxBodies: 1000, maxBodyBytes: 1 << 30 });
+    await store.applyBatch({
+      upserts: Array.from({ length: 40 }, (_, index) => body(`b${index}`, "z".repeat(3000))),
+      deletes: [],
+    });
+    const pages = db.selectValue("PRAGMA page_count") as number;
+    db.exec(`PRAGMA max_page_count = ${pages}`);
+    const { token } = await store.getRows([]);
+
+    const result = await store.applyBatchChecked(
+      {
+        upserts: Array.from({ length: 6 }, (_, index) => ({
+          table: "teams",
+          id: `t${index}`,
+          scopeKey: "team:A",
+          rev: 1,
+          data: { id: `t${index}`, name: "n".repeat(3000) },
+        })),
+        deletes: [],
+      },
+      token,
+    );
+
+    // The relief dropped the bodies inside the write; the token was checked before it.
+    expect(result).toEqual({ committed: true });
+    expect(await bodyIds(store)).toEqual([]);
+    expect(await store.listRows("teams")).toHaveLength(6);
+    // Dropped bodies are rows that changed, so the old token is stale now.
+    expect((await store.applyBatchChecked({ upserts: [], deletes: [] }, token)).committed).toBe(
+      false,
+    );
+  });
+
+  it("answers a key list past one statement's chunk in input order", async () => {
+    const { store } = await open();
+    const ids = Array.from({ length: 450 }, (_, index) => `i${index}`);
+    await store.applyBatch({
+      upserts: ids
+        .filter((_, index) => index % 2 === 0)
+        .map((id) => ({
+          table: "issues",
+          id,
+          scopeKey: "team:A",
+          rev: 1,
+          data: { id, title: id },
+        })),
+      deletes: [],
+    });
+    const { rows } = await store.getRows(ids.map((id) => ({ table: "issues", id })));
+    expect(rows.map((row) => row?.id ?? null)).toEqual(
+      ids.map((id, index) => (index % 2 === 0 ? id : null)),
+    );
+  });
+
+  it("getRows is a pure read: it leaves the body cache order alone", async () => {
+    const { db, store } = await open({ maxBodies: 3 });
+    for (const id of ["a", "b", "c"]) await store.applyBatch({ upserts: [body(id)], deletes: [] });
+    const before = db.selectValue("SELECT last_accessed_at FROM body_lru WHERE id = 'a'");
+    await store.getRows([{ table: "bodies", id: "a" }]);
+    await store.flushBodyAccess();
+    expect(db.selectValue("SELECT last_accessed_at FROM body_lru WHERE id = 'a'")).toBe(before);
+  });
+});

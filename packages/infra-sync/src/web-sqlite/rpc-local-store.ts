@@ -7,6 +7,8 @@ import type {
   OfflineNoteDraft,
   OutboxItem,
   RejectedItem,
+  RowKey,
+  RowToken,
 } from "@rumik/domain/repositories";
 import type { RpcMethod } from "./protocol";
 
@@ -30,6 +32,9 @@ export abstract class RpcLocalStore implements ILocalStore {
   applyBatch(batch: LocalBatch): Promise<void> {
     return this.call("applyBatch", [batch]);
   }
+  applyBatchChecked(batch: LocalBatch, token: RowToken): Promise<{ committed: boolean }> {
+    return this.call("applyBatchChecked", [batch, token]);
+  }
   purgeScope(scopeKey: string, rejectedAt: number): Promise<void> {
     return this.call("purgeScope", [scopeKey, rejectedAt]);
   }
@@ -38,6 +43,9 @@ export abstract class RpcLocalStore implements ILocalStore {
   }
   getRow(table: string, id: string): Promise<LocalRow | null> {
     return this.call("getRow", [table, id]);
+  }
+  getRows(keys: RowKey[]): Promise<{ rows: (LocalRow | null)[]; token: RowToken }> {
+    return this.call("getRows", [keys]);
   }
   listRows(table: string, filter?: { scopeKey?: string }): Promise<LocalRow[]> {
     return this.call("listRows", filter === undefined ? [table] : [table, filter]);

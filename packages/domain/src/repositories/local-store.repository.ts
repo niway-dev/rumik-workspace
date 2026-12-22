@@ -21,10 +21,22 @@ export type RejectedItem = OutboxItem & { code: string; message: string; rejecte
 
 export type AccessState = { accessVersion: number; scopes: string[] };
 
+/** One row to read by `getRows`. */
+export type RowKey = { table: string; id: string };
+
+/**
+ * Opaque proof of what `rows` looked like at a read: `getRows` returns it and
+ * `applyBatchChecked` commits only while it is still current. Never parse or compare tokens of
+ * different stores.
+ */
+export type RowToken = string;
+
 export type LocalBatch = {
   upserts: LocalRow[];
   deletes: { table: string; id: string }[];
   cursor?: { scopeKey: string; seq: number };
+  /** Cursors of several scopes, committed with `cursor` (if any) in the same transaction. */
+  cursors?: { scopeKey: string; seq: number }[];
   /** Roots to fetch later, because an update arrived for a row this client does not hold. */
   hydrate?: { rootKind: string; rootId: string; scopeKey: string }[];
   /** Roots whose pending hydration is done (fetched, or gone). */
@@ -95,8 +107,19 @@ export interface ILocalStore {
    * then `id` ASC. It is what the desktop's body prefetch fetches next.
    */
   listBodiesToPrefetch(limit: number): Promise<string[]>;
+  /**
+   * Atomic like {@link applyBatch}, but only while `token` (from {@link getRows}) is still
+   * current: `{ committed: false }` means a write changed `rows` since that read and nothing was
+   * written. A batch that changes no row never moves the token.
+   */
+  applyBatchChecked(batch: LocalBatch, token: RowToken): Promise<{ committed: boolean }>;
   /** `null` for a missing row. */
   getRow(table: string, id: string): Promise<LocalRow | null>;
+  /**
+   * The rows for `keys`, in input order (`null` for a missing one), and the token of the moment
+   * they were read. A pure read: it never touches the body cache order.
+   */
+  getRows(keys: RowKey[]): Promise<{ rows: (LocalRow | null)[]; token: RowToken }>;
   /** No filter: every row of the table. */
   listRows(table: string, filter?: { scopeKey?: string }): Promise<LocalRow[]>;
   /**
