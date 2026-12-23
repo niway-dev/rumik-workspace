@@ -17,6 +17,7 @@ import {
   type DictationSink,
   type DictationSnapshot,
   type DictationTimers,
+  type LineRun,
   type RecordingStart,
 } from "./dictation-controller";
 import { LevelStore } from "./level-store";
@@ -63,6 +64,8 @@ export type DictationActions = {
   pause(): Promise<void>;
   /** Reopens capture for a paused recording. */
   resume(): Promise<void>;
+  /** Adds a line the member typed after what the note holds; it lands even before its editor mounts. */
+  appendUserLine(noteId: string, runs: readonly LineRun[]): void;
   /** Closes or reopens the microphone of the meeting that runs; the call audio keeps recording. */
   setMicMuted(muted: boolean): Promise<void>;
   /** The member renamed the block that records: the title bar segment shows the new title. */
@@ -110,6 +113,7 @@ const INERT: DictationActions = {
   stop: async () => {},
   pause: async () => {},
   resume: async () => {},
+  appendUserLine: noop,
   setMicMuted: async () => {},
   renameRecording: noop,
   keepRecording: async () => {},
@@ -235,6 +239,7 @@ export function DictationProvider({
       stop: async () => controller?.stop(),
       pause: async () => controller?.pause(),
       resume: async () => controller?.resume(),
+      appendUserLine: (noteId, runs) => controller?.appendUserLine(noteId, runs),
       setMicMuted: async (muted) => controller?.setMicMuted(muted),
       renameRecording: (recordingId, title) => controller?.renameRecording(recordingId, title),
       keepRecording: async () => controller?.keepRecording(),

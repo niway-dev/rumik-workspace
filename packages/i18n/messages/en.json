@@ -131,7 +131,18 @@
   },
   "tray": {
     "show": "Show window",
-    "quit": "Quit"
+    "quit": "Quit",
+    "recordingVoice": "Voice",
+    "recordingMeeting": "Meeting",
+    "paused": "Paused",
+    "silenceWarning": "Silence",
+    "openRecorder": "Open recorder",
+    "openRecordingNote": "Open recording note",
+    "pauseRecording": "Pause recording",
+    "resumeRecording": "Resume recording",
+    "stopRecording": "Stop recording",
+    "tooltipRecording": "Rumik — Recording {mode} ({clock})",
+    "tooltipPaused": "Rumik — Paused ({clock})"
   },
   "issuePeek": {
     "unavailableBanner": "This issue is no longer available: it was archived, deleted, or you lost access. Copy your text before closing.",
@@ -905,6 +916,7 @@
       "micOff": "Microphone off",
       "callOff": "Call audio off",
       "callPlays": "What this computer plays",
+      "callPlaysMac": "What this Mac plays",
       "mutedHint": "Off. The call still hears you",
       "pausedHint": "Off while paused",
       "off": "Off"
@@ -964,7 +976,17 @@
       "settings": "Settings",
       "quit": "Quit",
       "saving": "Saving",
-      "submit": "Add"
+      "submit": "Add",
+      "label": "Rumik menu bar panel",
+      "me": "Me",
+      "them": "Them",
+      "voiceOff": "Dictation is off. Turn it on in Settings.",
+      "meetingOff": "Meeting capture is off. Turn it on in Settings.",
+      "meetingUnavailable": "This computer cannot capture call audio.",
+      "failed": "That did not work. Your text is still here.",
+      "noRecents": "No notes yet",
+      "working": "Working on it",
+      "notReady": "Open Rumik to start recording."
     }
   }
 }

@@ -4,6 +4,7 @@ import { getFunctionName } from "convex/server";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { commands, type DictationSettings } from "@/bindings";
+import { noteActionBus, type OpenNoteRequest } from "@/features/notes/note-action-bus";
 import { ROWS, chooseNew, renderShell, row, seedStore } from "./harness";
 
 vi.mock("@/features/settings/settings-page", () => ({
@@ -402,5 +403,91 @@ describe("Notes on the desktop (Layer 1)", () => {
     await user.click(within(notice).getByRole("button", { name: "Discard" }));
     await act(async () => {});
     await waitFor(async () => expect(await store.getOfflineNoteDraft("gone1")).toBeNull());
+  });
+});
+
+const TRAY_PROFILE = "0123456789abcdef0123456789abcdef";
+const seedNotesWithProfile = async (extra: ReturnType<typeof note>[] = []) => {
+  const store = await seedNotes(extra);
+  Object.assign(store, { key: TRAY_PROFILE });
+  return store;
+};
+const openNote = (
+  noteId: string,
+  overrides: Partial<Omit<OpenNoteRequest, "kind" | "noteId">> = {},
+): OpenNoteRequest => ({
+  kind: "openNote",
+  noteId,
+  profileKey: TRAY_PROFILE,
+  expiresAtMs: Date.now() + 30_000,
+  ...overrides,
+});
+
+describe("opening a note by id from the tray", () => {
+  it("switches from another screen to Notes on the exact note", async () => {
+    const store = await seedNotesWithProfile([note("tray-open", "Tray target")]);
+    const view = await renderShell({ store, live, landing: "home" });
+    await waitFor(() => expect(view.tabs().state).not.toBeNull());
+    expect(view.tabs().active?.location.kind).toBe("home");
+
+    act(() => noteActionBus.request(openNote("tray-open")));
+    expect(await screen.findByRole("navigation", { name: "Notes" })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole("textbox", { name: "Note title" })).toHaveValue("Tray target"),
+    );
+  });
+
+  it("focuses the tab that already shows the note instead of opening a second one", async () => {
+    const store = await seedNotesWithProfile([note("already-open", "Already open")]);
+    const view = await renderShell({ store, live });
+    await waitFor(() => expect(view.tabs().state).not.toBeNull());
+    act(() => {
+      view.tabs().dispatch({
+        type: "new-tab",
+        location: { kind: "notes", noteId: "already-open" },
+        id: "note-tab",
+      });
+      view.tabs().dispatch({ type: "activate", tabId: "seed-tab" });
+    });
+    expect(view.tabs().active?.tab.id).toBe("seed-tab");
+
+    act(() => noteActionBus.request(openNote("already-open")));
+    await waitFor(() => expect(view.tabs().active?.tab.id).toBe("note-tab"));
+    expect(view.tabs().state?.tabs).toHaveLength(2);
+    await waitFor(() =>
+      expect(screen.getByRole("textbox", { name: "Note title" })).toHaveValue("Already open"),
+    );
+  });
+
+  it("shows the not-found message when the note no longer exists", async () => {
+    await renderShell({ store: await seedNotesWithProfile(), live });
+    act(() => noteActionBus.request(openNote("gone-tray")));
+    expect(
+      await screen.findByText("Note not found, or it is not available on this device."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: "Notes" })).toBeInTheDocument();
+  });
+
+  it("delivers a request parked before the shell subscribed", async () => {
+    const store = await seedNotesWithProfile([note("parked-note", "Parked target")]);
+    noteActionBus.request(openNote("parked-note"));
+    await renderShell({ store, live });
+    await waitFor(() =>
+      expect(screen.getByRole("textbox", { name: "Note title" })).toHaveValue("Parked target"),
+    );
+  });
+
+  it("drops a request for another profile or one past its original expiry", async () => {
+    const store = await seedNotesWithProfile([note("guarded-note", "Guarded target")]);
+    const view = await renderShell({ store, live });
+    await waitFor(() => expect(view.tabs().state).not.toBeNull());
+
+    act(() => {
+      noteActionBus.request(openNote("guarded-note", { profileKey: "other-profile" }));
+      noteActionBus.request(openNote("guarded-note", { expiresAtMs: Date.now() - 1 }));
+    });
+    await act(async () => {});
+    expect(view.tabs().active?.location.kind).toBe("team-issues");
+    expect(screen.queryByRole("navigation", { name: "Notes" })).not.toBeInTheDocument();
   });
 });

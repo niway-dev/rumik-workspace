@@ -221,6 +221,25 @@ export const commands = {
 	 *  button does too; the renderer calls it when the last tab is closed.
 	 */
 	hideMainWindow: () => __TAURI_INVOKE<null>("hide_main_window"),
+	/**
+	 *  Returns the parked open-note request, if any, without consuming it. The renderer
+	 *  acknowledges the exact request id after delivering it.
+	 */
+	openNotePeekPending: () => __TAURI_INVOKE<{
+	requestId: number | null,
+	noteId: string,
+	profileKey: string,
+	expiresAtMs: number | null,
+} | null>("open_note_peek_pending"),
+	/**  Clears the parked open-note request only when its id is still the current one. */
+	openNoteAckPending: (requestId: number | null) => __TAURI_INVOKE<boolean>("open_note_ack_pending", { requestId }),
+	/**
+	 *  The panel reports its content height after rendering a snapshot. The first report while the
+	 *  window is waiting shows it; later ones resize it in place.
+	 */
+	recorderPanelFit: (height: number | null) => __TAURI_INVOKE<void>("recorder_panel_fit", { height }),
+	recorderPanelHide: () => __TAURI_INVOKE<void>("recorder_panel_hide"),
+	recorderPanelAction: (action: PanelAction) => __TAURI_INVOKE<void>("recorder_panel_action", { action }),
 	/**  Arms or disarms the file drop. Takes no path: it only says whether a drop is wanted. */
 	markdownDropArm: (armed: boolean) => __TAURI_INVOKE<void>("markdown_drop_arm", { armed }),
 	/**
@@ -251,6 +270,8 @@ export const events = {
 	dictationNotice: makeEvent<DictationNotice>("dictation-notice"),
 	dictationStateChanged: makeEvent<DictationStateChanged>("dictation-state-changed"),
 	markdownDrop: makeEvent<MarkdownDrop>("markdown-drop"),
+	openNoteRequested: makeEvent<OpenNoteRequested>("open-note-requested"),
+	recorderPanelVisibility: makeEvent<RecorderPanelVisibility>("recorder-panel-visibility"),
 	settingsChanged: makeEvent<SettingsChanged>("settings-changed"),
 	sttTranscriptPartial: makeEvent<SttTranscriptPartial>("stt-transcript-partial"),
 	sttTranscriptSegment: makeEvent<SttTranscriptSegment>("stt-transcript-segment"),
@@ -619,6 +640,18 @@ export type OfflineNoteDraftDto = {
 	updatedAt: number | null,
 };
 
+/**
+ *  Ask the renderer to show the main window and open this note. `request_id` identifies
+ *  one request across its event and its parked inbox copy; `expires_at_ms` is fixed at
+ *  creation so the Rust inbox and the renderer bus share one deadline.
+ */
+export type OpenNoteRequested = {
+	requestId: number | null,
+	noteId: string,
+	profileKey: string,
+	expiresAtMs: number | null,
+};
+
 export type OutboxItemDto = {
 	operationId: string,
 	fn: string,
@@ -627,6 +660,9 @@ export type OutboxItemDto = {
 	createdAt: number | null,
 	attempts: number | null,
 };
+
+/**  The app-level entries of the panel's footer, which only Rust can perform. */
+export type PanelAction = "showWindow" | "quit";
 
 /**  The non-secret configuration of one provider, as `ai-providers.json` stores it. */
 export type ProviderConfig = {
@@ -666,6 +702,14 @@ export type ProviderView = {
 export type QueueCountsDto = {
 	outbox: number | null,
 	rejected: number | null,
+};
+
+/**
+ *  Emitted whenever the panel starts opening or is hidden. The main window sends its snapshots
+ *  only while the panel is open, and sends one at once when it opens.
+ */
+export type RecorderPanelVisibility = {
+	visible: boolean,
 };
 
 /**

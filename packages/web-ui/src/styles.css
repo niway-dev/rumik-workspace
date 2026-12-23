@@ -164,6 +164,13 @@
     font-size: var(--reading-code-size);
     padding: var(--reading-code-padding);
   }
+  /* A stamped line's time (`editor-stamped-line.tsx`) draws its own chip: the generic code look
+     steps aside under it. */
+  :is(.rumik-md, [data-presentation="page"] .ProseMirror) :not(pre) > code:has(> [data-stamp]) {
+    background: none;
+    border-radius: 0;
+    padding: 0;
+  }
   /* The Docs page keeps its line length; wide code and tables scroll inside it. */
   [data-presentation="page"] .ProseMirror {
     max-width: var(--reading-measure);

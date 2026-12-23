@@ -131,7 +131,18 @@
   },
   "tray": {
     "show": "Mostrar ventana",
-    "quit": "Salir"
+    "quit": "Salir",
+    "recordingVoice": "Voz",
+    "recordingMeeting": "Reunión",
+    "paused": "En pausa",
+    "silenceWarning": "Silencio",
+    "openRecorder": "Abrir grabadora",
+    "openRecordingNote": "Abrir nota grabada",
+    "pauseRecording": "Pausar grabación",
+    "resumeRecording": "Reanudar grabación",
+    "stopRecording": "Detener grabación",
+    "tooltipRecording": "Rumik — Grabando {mode} ({clock})",
+    "tooltipPaused": "Rumik — En pausa ({clock})"
   },
   "issuePeek": {
     "unavailableBanner": "Esta incidencia ya no está disponible: fue archivada, eliminada o perdiste el acceso. Copia tu texto antes de cerrar.",
@@ -905,7 +916,8 @@
       "micOff": "Micrófono apagado",
       "callOff": "Llamada apagada",
       "callPlays": "Lo que suena en este equipo",
-      "mutedHint": "Apagado. La llamada te sigue oyendo",
+      "callPlaysMac": "Lo que suena en este Mac",
+      "mutedHint": "Apagado. Aún te oyen",
       "pausedHint": "Apagado durante la pausa",
       "off": "Apagado"
     },
@@ -964,7 +976,17 @@
       "settings": "Ajustes",
       "quit": "Salir",
       "saving": "Guardando",
-      "submit": "Añadir"
+      "submit": "Añadir",
+      "label": "Panel de la barra de menús de Rumik",
+      "me": "Yo",
+      "them": "Ellos",
+      "voiceOff": "El dictado está desactivado. Actívalo en Ajustes.",
+      "meetingOff": "La captura de reuniones está desactivada. Actívala en Ajustes.",
+      "meetingUnavailable": "Este equipo no puede capturar el audio de la llamada.",
+      "failed": "No funcionó. Tu texto sigue aquí.",
+      "noRecents": "Aún no hay notas",
+      "working": "En ello",
+      "notReady": "Abre Rumik para empezar a grabar."
     }
   }
 }

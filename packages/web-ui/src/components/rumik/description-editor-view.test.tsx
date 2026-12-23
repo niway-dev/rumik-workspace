@@ -436,6 +436,25 @@ describe("DescriptionEditorView append", () => {
     expect(onSave.mock.calls[0]![0].baseRev).toBe(7);
   });
 
+  it("appends a paragraph of runs with a time chip as inline code", async () => {
+    const { handle } = withHandle();
+    await editable();
+    act(() => {
+      expect(
+        handle.current!.appendParagraphParts([
+          { text: "00:52", code: true },
+          { text: " call back" },
+        ]),
+      ).toBe(true);
+    });
+    const content = handle.current!.getContent() as { content: { content: object[] }[] };
+    expect(paragraphs(content)).toEqual(["Loaded", "00:52 call back"]);
+    expect(content.content[1]!.content).toEqual([
+      { type: "text", text: "00:52", marks: [{ type: "code" }] },
+      { type: "text", text: " call back" },
+    ]);
+  });
+
   it("keeps the order of several appends and stores plain text without marks", async () => {
     const { handle } = withHandle();
     await editable();

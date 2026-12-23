@@ -27,6 +27,7 @@ class FakeSink implements DictationSink {
   texts: string[] = [];
   accepting = true;
   constructor(public bytes = 100) {}
+  appendParagraphParts?(parts: readonly { text: string; code?: boolean }[]): boolean;
   appendParagraph(text: string): boolean {
     if (!this.accepting) return false;
     this.texts.push(text);
@@ -280,6 +281,29 @@ describe("DictationController delivery", () => {
     t.emitSegment("three");
     await t.controller.settled();
     expect(sink.texts).toEqual(["one", "two", "three"]);
+  });
+
+  it("queues a typed line until the note's editor mounts and keeps it after earlier phrases", async () => {
+    const t = setup();
+    t.emitState("listening");
+    t.emitSegment("spoken");
+    t.controller.appendUserLine("n1", [{ text: "00:52", code: true }, { text: " call back" }]);
+    await t.controller.settled();
+    const lines: unknown[] = [];
+    const sink = new FakeSink();
+    sink.appendParagraphParts = (parts) => (lines.push(parts), true);
+    t.controller.registerSink("n1", sink);
+    await t.controller.settled();
+    expect(sink.texts).toEqual(["spoken"]);
+    expect(lines).toEqual([[{ text: "00:52", code: true }, { text: " call back" }]]);
+  });
+
+  it("writes a typed line as plain text into a sink that cannot take runs", async () => {
+    const t = setup();
+    const { sink } = t.sink("n1");
+    t.controller.appendUserLine("n1", [{ text: "01:26", code: true }, { text: " note" }]);
+    await t.controller.settled();
+    expect(sink.texts).toEqual(["01:26 note"]);
   });
 
   it("retries a refusing sink on its own, so text shows without another phrase", async () => {

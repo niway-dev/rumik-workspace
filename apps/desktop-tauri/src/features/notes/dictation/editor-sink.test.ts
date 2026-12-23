@@ -15,6 +15,9 @@ describe("editorSink", () => {
       appendRecordingLine: () => true,
       updateRecordingBlock: () => true,
       appendParagraph: (text) => (paragraphs.push(text), true),
+      appendParagraphParts: (parts) => (
+        paragraphs.push(parts.map((part) => part.text).join("")), true
+      ),
       getContent: () => ({
         type: "doc",
         content: paragraphs.map((text) => ({
@@ -28,5 +31,21 @@ describe("editorSink", () => {
     expect(sink.appendParagraph("dictated words")).toBe(true);
     expect(paragraphs).toEqual(["dictated words"]);
     expect(sink.bodyBytes()).toBeGreaterThan(empty);
+  });
+
+  it("refuses a line of runs while the editor is not mounted, and hands it over when it is", () => {
+    expect(editorSink(() => null).appendParagraphParts?.([{ text: "00:52", code: true }])).toBe(
+      false,
+    );
+    const seen: unknown[] = [];
+    const sink = editorSink(
+      () =>
+        ({
+          appendParagraphParts: (parts: unknown) => (seen.push(parts), true),
+        }) as unknown as DictationEditor,
+    );
+    const runs = [{ text: "00:52", code: true }, { text: " call back" }];
+    expect(sink.appendParagraphParts?.(runs)).toBe(true);
+    expect(seen).toEqual([runs]);
   });
 });
