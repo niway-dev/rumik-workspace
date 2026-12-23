@@ -154,6 +154,31 @@ describe("the command menu and the new issue shortcuts (desktop)", () => {
     expect(result).toHaveTextContent("RUM-7");
   });
 
+  it("finds an untitled doc by its key and names it Untitled", async () => {
+    const user = userEvent.setup();
+    const store = await seedStore({
+      rows: [
+        ...ROWS,
+        {
+          table: "docs",
+          id: "d3",
+          scopeKey: "ws",
+          rev: 1,
+          data: { id: "d3", number: 3, title: "", status: "draft", tags: [] },
+        },
+      ],
+    });
+    await renderShell({ store });
+    await screen.findByRole("button", { name: "Fix login redirect" });
+
+    await user.keyboard("{Control>}k{/Control}");
+    await screen.findByRole("combobox", { name: "Command" });
+    await user.keyboard("doc-3");
+
+    const result = await screen.findByRole("option", { name: /DOC-3/ });
+    expect(result).toHaveTextContent("Untitled");
+  });
+
   it("never lists an earlier query's issue while the new search is pending", async () => {
     const user = userEvent.setup();
     await renderShell();

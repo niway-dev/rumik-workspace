@@ -53,7 +53,7 @@ export function useMenuResults(query: string): MenuResultGroup[] {
         label: "Docs",
         rows: docs.slice(0, MENU_GROUP_LIMIT).map((doc) => ({
           id: doc.id,
-          label: doc.title,
+          label: doc.title || "Untitled",
           code: doc.key,
           icon: <FileText size={14} />,
           run: () =>

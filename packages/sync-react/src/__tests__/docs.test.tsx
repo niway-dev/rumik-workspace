@@ -81,7 +81,16 @@ function harness(opts: { ready?: string[] } = {}) {
     }
     listeners.forEach((listener) => listener());
   };
-  return { wrapper, seed };
+  const put = async (
+    table: string,
+    id: string,
+    scopeKey: string,
+    data: Record<string, unknown>,
+  ) => {
+    await store.applyBatch({ upserts: [row(table, id, scopeKey, data)], deletes: [] });
+    listeners.forEach((listener) => listener());
+  };
+  return { wrapper, seed, put };
 }
 
 describe("useDocsExplorer", () => {
@@ -141,5 +150,53 @@ describe("useDocSearch", () => {
     const { result } = renderHook(() => useDocSearch("  "), { wrapper });
     await act(seed);
     expect(result.current).toEqual([]);
+  });
+
+  it.each(["DOC-3", "doc-3", "doc 3", "doc3", "#3", "3"])(
+    "finds a doc by its key written as %s",
+    async (query) => {
+      const { wrapper, seed } = harness();
+      const { result } = renderHook(() => useDocSearch(query), { wrapper });
+      await act(seed);
+      await waitFor(() => expect(result.current.map((hit) => hit.key)).toEqual(["DOC-3"]));
+    },
+  );
+
+  it("finds a doc shared with the member's team by its key", async () => {
+    const { wrapper, seed } = harness();
+    const { result } = renderHook(() => useDocSearch("doc-9"), { wrapper });
+    await act(seed);
+    await waitFor(() =>
+      expect(result.current).toEqual([
+        { id: "d9", number: 9, key: "DOC-9", title: "Ops policy", scopeKey: "team:X" },
+      ]),
+    );
+  });
+
+  it("puts the exact key first and keeps the title matches of bare digits", async () => {
+    const { wrapper, seed, put } = harness();
+    const { result } = renderHook(() => useDocSearch("2"), { wrapper });
+    await act(seed);
+    await act(() => put("docs", "d7", "ws", { number: 7, title: "2 year plan", updatedAt: 99 }));
+    await waitFor(() => expect(result.current.map((hit) => hit.key)).toEqual(["DOC-2", "DOC-7"]));
+  });
+
+  it("lists a doc once when its key and its title both match", async () => {
+    const { wrapper, seed, put } = harness();
+    const { result } = renderHook(() => useDocSearch("7"), { wrapper });
+    await act(seed);
+    await act(() => put("docs", "d7", "ws", { number: 7, title: "7 wonders" }));
+    await waitFor(() => expect(result.current.map((hit) => hit.key)).toEqual(["DOC-7"]));
+  });
+
+  it("skips an archived doc and follows a doc that appears later", async () => {
+    const { wrapper, seed, put } = harness();
+    const { result } = renderHook(() => useDocSearch("doc-7"), { wrapper });
+    await act(seed);
+    await act(() => put("docs", "d7", "ws", { number: 7, title: "Gone", archivedAt: 5 }));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(result.current).toEqual([]);
+    await act(() => put("docs", "d8", "ws", { number: 7, title: "Back" }));
+    await waitFor(() => expect(result.current.map((hit) => hit.title)).toEqual(["Back"]));
   });
 });
