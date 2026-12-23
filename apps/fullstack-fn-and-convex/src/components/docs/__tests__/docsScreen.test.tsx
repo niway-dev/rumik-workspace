@@ -1,5 +1,6 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { Profiler, useState } from "react";
+import type { Editor } from "@tiptap/react";
 import userEvent from "@testing-library/user-event";
 import { getFunctionName } from "convex/server";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -40,7 +41,13 @@ const h = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("@tanstack/react-router", () => ({ useNavigate: () => vi.fn() }));
+vi.mock("@tanstack/react-router", () => ({
+  useNavigate: () => vi.fn(),
+  // Read by the command menu, for the test that renders it beside the screen.
+  useLocation: () => ({ pathname: "/w/acme/team/CORE/docs" }),
+  useParams: () => ({ slug: "acme" }),
+  useSearch: () => ({}),
+}));
 // Navigation is steered by the test: a click on a tag asks the screen to open the Knowledge bank.
 const nav = vi.hoisted(() => {
   const state = {
@@ -119,6 +126,7 @@ vi.mock("@rumik/sync-react", async (importOriginal) => ({
   },
 }));
 
+import { WorkspaceCommandMenu } from "@/components/command-menu/workspace-commands";
 import { DocsScreen } from "../docs-screen";
 
 // The client's own methods read the hoisted test state.
@@ -1380,5 +1388,55 @@ describe("DocsScreen: render isolation", () => {
     await pull({ specDocId: "d1" }, 3);
     expect(commits).toBeGreaterThan(0);
     expect(screen.getAllByText(/NIW-3/).length).toBeGreaterThan(0);
+  });
+});
+
+describe("DocsScreen: Ctrl+K in the body beside the command menu", () => {
+  const bodyWithText = {
+    type: "doc",
+    content: [{ type: "paragraph", content: [{ type: "text", text: "Welcome" }] }],
+  };
+
+  async function openWithFocus(selection: { from: number; to: number }) {
+    h.queries["bodies:getBody"] = { rev: 3, content: bodyWithText };
+    renderInSync(
+      <>
+        <WorkspaceCommandMenu
+          slug="acme"
+          workspaceId="w1"
+          onCreateIssue={vi.fn()}
+          onNewMenu={vi.fn()}
+        />
+        <DocsScreen
+          slug="acme"
+          workspaceId="w1"
+          teamKey="CORE"
+          teamId={TEAM_ID}
+          search={{ doc: "d1", tab: "editor" }}
+        />
+      </>,
+      await seeded(),
+    );
+    const element = await editableBody();
+    await waitFor(() => expect(element).toHaveTextContent("Welcome"));
+    // The editor's own instance, as TipTap hangs it on its element: jsdom has no real selection.
+    const { editor } = element as unknown as { editor: Editor };
+    act(() => {
+      element.focus();
+      editor.commands.setTextSelection(selection);
+    });
+    expect(element).toHaveFocus();
+    await userEvent.setup().keyboard("{Control>}k{/Control}");
+  }
+
+  it("opens the editor's link dialog over selected text, not the command menu", async () => {
+    await openWithFocus({ from: 1, to: 8 });
+    expect(await screen.findByRole("dialog", { name: /link/i })).toBeInTheDocument();
+    expect(document.querySelector("[data-command-menu]")).toBeNull();
+  });
+
+  it("opens the command menu from a caret in plain text", async () => {
+    await openWithFocus({ from: 3, to: 3 });
+    expect(await screen.findByRole("dialog")).toHaveAttribute("data-command-menu");
   });
 });

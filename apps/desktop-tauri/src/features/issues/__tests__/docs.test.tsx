@@ -1,5 +1,6 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { Editor } from "@tiptap/react";
 import { getFunctionName } from "convex/server";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@rumik/convex-api/convex/_generated/api";
@@ -211,6 +212,43 @@ describe("Docs on the desktop (AC9, AC10)", () => {
 
     expect(await screen.findByRole("textbox", { name: "Doc title" })).toHaveValue("Onboarding");
     expect(await screen.findByRole("textbox", { name: "Doc body" })).toHaveTextContent("Welcome");
+  });
+
+  it("leaves Ctrl+K to the editor's link dialog while text is selected", async () => {
+    const user = userEvent.setup();
+    await renderShell({ store: await seedDocs(), live });
+    await user.click(await railButton("docs"));
+    await user.click(await (await explorer()).findByRole("button", { name: /Onboarding/ }));
+    const body = await screen.findByRole("textbox", { name: "Doc body" });
+    await waitFor(() => expect(body).toHaveTextContent("Welcome"));
+
+    // The editor's own instance, as TipTap hangs it on its element: jsdom has no real selection.
+    const { editor } = body as unknown as { editor: Editor };
+    // `editor.commands.focus` waits a frame, so the element is focused directly.
+    act(() => {
+      body.focus();
+      editor.commands.setTextSelection({ from: 1, to: 8 });
+    });
+    expect(body).toHaveFocus();
+    await user.keyboard("{Control>}k{/Control}");
+
+    expect(await screen.findByRole("dialog", { name: /link/i })).toBeInTheDocument();
+    expect(document.querySelector("[data-command-menu]")).toBeNull();
+  });
+
+  it("opens the command menu on Ctrl+K from a caret in plain text", async () => {
+    const user = userEvent.setup();
+    await renderShell({ store: await seedDocs(), live });
+    await user.click(await railButton("docs"));
+    await user.click(await (await explorer()).findByRole("button", { name: /Onboarding/ }));
+    const body = await screen.findByRole("textbox", { name: "Doc body" });
+    await waitFor(() => expect(body).toHaveTextContent("Welcome"));
+
+    act(() => body.focus());
+    expect(body).toHaveFocus();
+    await user.keyboard("{Control>}k{/Control}");
+
+    expect(await screen.findByRole("dialog")).toHaveAttribute("data-command-menu");
   });
 
   it("shows the revision of the doc that is open, not the previous doc's", async () => {
