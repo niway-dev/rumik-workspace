@@ -862,4 +862,27 @@ describe("the web shell's render isolation", () => {
     await pull({ statusId: "s2" });
     expect(shell.renders).toBeGreaterThan(0);
   });
+
+  it("does not render again when an assigned issue is renamed", async () => {
+    const { store, emit } = await mount("/w/acme");
+    const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 150)));
+    const pull = async (data: Record<string, unknown>) => {
+      await store.applyBatch({
+        upserts: [issueRow("i1", 3, { assigneeMemberId: "m1", ...data })],
+        deletes: [],
+      });
+      await emit();
+      await settle();
+    };
+    await pull({});
+    await settle();
+
+    shell.renders = 0;
+    await pull({ title: "Renamed" });
+    expect(shell.renders).toBe(0);
+
+    // Unassigning it moves a count, so the shell hears it.
+    await pull({ title: "Renamed", assigneeMemberId: null });
+    expect(shell.renders).toBeGreaterThan(0);
+  });
 });

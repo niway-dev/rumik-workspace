@@ -188,6 +188,24 @@ describe("render isolation of the desktop shell", () => {
     expect(await screen.findAllByText(/RUM-8/)).not.toHaveLength(0);
   });
 
+  it.each([
+    { screenName: "notes", location: { kind: "notes", noteId: "n1" } },
+    { screenName: "docs", location: { kind: "docs", docId: "d1", tab: "editor" } },
+  ] as const)(
+    "commits nothing under $screenName when an assigned issue is renamed",
+    async ({ screenName, location }) => {
+      const shell = await open({ location });
+      reset();
+      // `i1` is assigned to the viewer and in progress: Home's panel counts it.
+      await pull(shell, edited({ title: "Fix the sign-in redirect" }, "i1"));
+      expect({ screen: commits[screenName], tabs: commits.tabs }).toEqual({ screen: 0, tabs: 0 });
+
+      // A change that moves a count still reaches the shell.
+      await pull(shell, edited({ assigneeMemberId: "m1" }));
+      expect(commits[screenName]).toBeGreaterThan(0);
+    },
+  );
+
   it("follows the peeked issue and drops the title when its team is revoked", async () => {
     const shell = await open({
       location: { kind: "team-issues", teamId: "t1", layout: "list", peekIssueId: "i1" },

@@ -7,7 +7,6 @@ import {
   useRejected,
   useReplicaRows,
   useCalendar,
-  useHomePanel,
   useInbox,
   useMemberPrefs,
   useReplicaScopes,
@@ -71,6 +70,7 @@ import { DesktopNotesScreen } from "@/features/notes/notes-screen";
 import { DesktopHomeScreen } from "@/features/home/desktop-home-screen";
 import { DesktopInboxScreen } from "@/features/inbox/desktop-inbox-screen";
 import { DesktopCalendarScreen } from "@/features/calendar/desktop-calendar-screen";
+import { HomePanelSource, NO_HOME_PANEL } from "@/features/nav/home-panel-source";
 import { DesktopSprintsScreen } from "@/features/sprints/desktop-sprints-screen";
 import {
   DESKTOP_RAIL_AREAS,
@@ -355,7 +355,7 @@ function DesktopShellBody() {
     : null;
   const area = areaOfLocation(location);
   // The panel's Home filters (with their counts), the Inbox badge and the member's pins.
-  const homePanel = useHomePanel();
+  const [homePanel, setHomePanel] = useState(NO_HOME_PANEL);
   const inbox = useInbox();
   const prefs = useMemberPrefs();
   const calendar = useCalendar({ enabled: area === "calendar" });
@@ -491,6 +491,7 @@ function DesktopShellBody() {
 
   return (
     <MirrorSyncProvider>
+      <HomePanelSource onChange={setHomePanel} />
       <ChromeTabBarSlot present={tabsState !== null}>
         {tabsState === null ? null : <ChromeBrandMark />}
         <DesktopWorkspaceSwitcher

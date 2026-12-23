@@ -24,7 +24,6 @@ import { api } from "@rumik/convex-api/convex/_generated/api";
 import { env } from "@/env/client";
 import {
   useCalendar,
-  useHomePanel,
   useInbox,
   useMemberPrefs,
   useNoteActions,
@@ -46,6 +45,7 @@ import { useWebNoteServer } from "@/components/notes/use-web-note-server";
 import { PrivateDraftEntry } from "@/components/nav/private-draft-entry";
 import { useAreaChords } from "@/components/nav/use-area-chords";
 import { SIGN_OUT_FAILED, unsyncedWarning } from "@/components/sync/account-footer";
+import { HomePanelSource, NO_HOME_PANEL } from "@/components/nav/home-panel-source";
 import { KeepReplicaWarm } from "@/components/sync/keep-replica-warm";
 import { SyncFooter } from "@/components/sync/sync-footer";
 import { useSignOut } from "@/hooks/use-session";
@@ -234,7 +234,7 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
     };
   };
 
-  const homePanel = useHomePanel({ isAdminOnWeb: isAdmin });
+  const [homePanel, setHomePanel] = useState(NO_HOME_PANEL);
   const inbox = useInbox();
   const prefs = useMemberPrefs();
   const calendar = useCalendar({ enabled: area === "calendar" });
@@ -529,6 +529,7 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
 
   return (
     <NotesPanelHostContext.Provider value={notesHost}>
+      <HomePanelSource isAdminOnWeb={isAdmin} onChange={setHomePanel} />
       <NavShell
         panelHidden={area === "docs" && docsPanelHidden}
         rail={{

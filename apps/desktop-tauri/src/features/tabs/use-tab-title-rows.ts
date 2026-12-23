@@ -48,12 +48,12 @@ function titleRow(row: LocalRow): LocalRow {
 }
 
 async function readTitleRows(store: ILocalStore, ids: OpenIds) {
-  const read = async (table: TitleTable) => {
-    const rows = await Promise.all(ids[table].map((id) => store.getRow(table, id)));
-    return rows.flatMap((row) => (row === null ? [] : [titleRow(row)]));
-  };
-  const [issues, docs, notes] = await Promise.all(TABLES.map(read));
-  return { issues: issues!, docs: docs!, notes: notes! };
+  // One batched read for all three tables: a call per tab would cost one IPC round trip each.
+  const keys = TABLES.flatMap((table) => ids[table].map((id) => ({ table, id })));
+  const found = keys.length === 0 ? [] : (await store.getRows(keys)).rows;
+  const rows = found.flatMap((row) => (row === null ? [] : [titleRow(row)]));
+  const of = (table: TitleTable) => rows.filter((row) => row.table === table);
+  return { issues: of("issues"), docs: of("docs"), notes: of("notes") };
 }
 
 const NONE: Awaited<ReturnType<typeof readTitleRows>> = { issues: [], docs: [], notes: [] };
