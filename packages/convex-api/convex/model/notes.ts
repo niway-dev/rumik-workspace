@@ -209,33 +209,16 @@ export async function archiveNote(
 export async function listNotes(ctx: ReadCtx, access: Access): Promise<NoteView[]> {
   requireMemberActor(access);
   const scope = scopeKey.user(access.member.id);
-  const notes = () => ctx.db.query("notes");
-  const newest = await notes()
-    .withIndex("by_ws_scope_archived_updated", (q) =>
+  // The index order is the list's order (`updatedAt`, then `id`, both descending, as the replicas
+  // sort), so the cap reads exactly the rows it returns, however many notes tie.
+  const rows = await ctx.db
+    .query("notes")
+    .withIndex("by_ws_scope_archived_updated_id", (q) =>
       q.eq("workspaceId", access.workspaceId).eq("scopeKey", scope).eq("archivedAt", undefined),
     )
     .order("desc")
     .take(MAX_LISTED_NOTES);
-  let rows = newest;
-  if (newest.length === MAX_LISTED_NOTES) {
-    // The index breaks an `updatedAt` tie by creation time, the list by id: at the cap, read the
-    // whole tie so the same notes make the cut.
-    const oldest = newest[newest.length - 1]!.updatedAt;
-    const tied = await notes()
-      .withIndex("by_ws_scope_archived_updated", (q) =>
-        q
-          .eq("workspaceId", access.workspaceId)
-          .eq("scopeKey", scope)
-          .eq("archivedAt", undefined)
-          .eq("updatedAt", oldest),
-      )
-      .collect();
-    rows = [...newest.filter((row) => row.updatedAt > oldest), ...tied];
-  }
-  return rows
-    .sort((a, b) => b.updatedAt - a.updatedAt || (a.id < b.id ? 1 : -1))
-    .slice(0, MAX_LISTED_NOTES)
-    .map(stripSystem);
+  return rows.map(stripSystem);
 }
 
 export async function getNote(

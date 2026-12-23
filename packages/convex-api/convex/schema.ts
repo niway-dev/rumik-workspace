@@ -291,6 +291,14 @@ export default defineSchema({
     .index("by_ws_scope", ["workspaceId", "scopeKey"])
     .index("by_ws_scope_folder", ["workspaceId", "scopeKey", "folderId"])
     .index("by_ws_scope_archived_number", ["workspaceId", "scopeKey", "archivedAt", "number"])
+    // The drafts one actor created: all an agent key without `personalScope` may read there.
+    .index("by_ws_scope_creator_archived_number", [
+      "workspaceId",
+      "scopeKey",
+      "createdBy.id",
+      "archivedAt",
+      "number",
+    ])
     .index("by_ws_scope_folder_archived_number", [
       "workspaceId",
       "scopeKey",
@@ -372,9 +380,11 @@ export default defineSchema({
     .index("by_ws_scope", ["workspaceId", "scopeKey"])
     .index("by_ws_doc_grantee", ["workspaceId", "docId", "granteeTeamId"])
     .index("by_ws_doc", ["workspaceId", "docId"])
-    .index("by_ws_scope_archived_docNumber", [
+    .index("by_ws_scope_archived_docNumber", ["workspaceId", "scopeKey", "archivedAt", "docNumber"])
+    .index("by_ws_scope_source_archived_docNumber", [
       "workspaceId",
       "scopeKey",
+      "sourceScopeKey",
       "archivedAt",
       "docNumber",
     ]),
@@ -540,7 +550,13 @@ export default defineSchema({
   })
     .index("by_logical_id", ["id"])
     .index("by_ws_scope", ["workspaceId", "scopeKey"])
-    .index("by_ws_scope_archived_updated", ["workspaceId", "scopeKey", "archivedAt", "updatedAt"]),
+    .index("by_ws_scope_archived_updated_id", [
+      "workspaceId",
+      "scopeKey",
+      "archivedAt",
+      "updatedAt",
+      "id",
+    ]),
 
   /**
    * One Inbox notification for a member, always in `user:<recipientMemberId>`. Written only by

@@ -296,6 +296,22 @@ async function docPages(
 
 const range = (from: number, count: number) => Array.from({ length: count }, (_, i) => from + i);
 
+/** A third team, `TMC`, that neither Alice nor Bob belongs to. */
+async function createTeamC(h: Seeded): Promise<string> {
+  await h.t.withIdentity(h.s.olivia.identity).mutation(api.teams.createTeam, {
+    ...h.w,
+    name: "Team C",
+    key: "TMC",
+  });
+  return await h.t.run(
+    async (ctx) =>
+      (await ctx.db
+        .query("teams")
+        .withIndex("by_ws_key", (q) => q.eq("workspaceId", h.s.workspaceId).eq("key", "TMC"))
+        .first())!.id,
+  );
+}
+
 describe("docs.list reads one bounded window per source", () => {
   it("returns every live doc past the 1,000th and reads no archived doc", async () => {
     const h = await setup();
@@ -342,18 +358,7 @@ describe("docs.list reads one bounded window per source", () => {
 
   it("merges direct and granted docs once each, and filters by scope and team", async () => {
     const h = await setup();
-    await h.t.withIdentity(h.s.olivia.identity).mutation(api.teams.createTeam, {
-      ...h.w,
-      name: "Team C",
-      key: "TMC",
-    });
-    const teamC = await h.t.run(
-      async (ctx) =>
-        (await ctx.db
-          .query("teams")
-          .withIndex("by_ws_key", (q) => q.eq("workspaceId", h.s.workspaceId).eq("key", "TMC"))
-          .first())!.id,
-    );
+    const teamC = await createTeamC(h);
     await h.t.run(async (ctx) => {
       const owner = h.s.olivia.memberId;
       const insert = (scope: string, from: number, count: number) =>
@@ -381,30 +386,139 @@ describe("docs.list reads one bounded window per source", () => {
     expect(fromWs.numbers).toEqual(range(1, 3));
   });
 
-  it("drafts the key may not read do not take places in the page", async () => {
+  it("a team the key reads directly is listed without reading a single grant", async () => {
     const h = await setup();
-    const agent = await agentOf(h, h.s.alice.memberId);
+    const teamC = await createTeamC(h);
+    await h.t.run(async (ctx) => {
+      const owner = h.s.olivia.memberId;
+      const ofC = await insertDocs(ctx, h.s.workspaceId, {
+        scope: scopeKey.team(teamC),
+        from: 1,
+        count: 300,
+        ownerMemberId: owner,
+      });
+      await insertGrants(ctx, h, ofC, { sourceTeamId: teamC, granteeTeamId: h.s.teamB });
+      await insertDocs(ctx, h.s.workspaceId, {
+        scope: scopeKey.team(h.s.teamA),
+        from: 301,
+        count: 3,
+        ownerMemberId: owner,
+      });
+    });
+    const agent = await agentOf(h, h.s.bob.memberId);
+
+    const walk = await docPages(h, agent.keyHash, { teamKey: "TMA" });
+    report("docs.list(teamKey read directly, 300 unrelated grants)", {
+      maxReadsPerPage: walk.maxReads,
+    });
+    expect(walk.numbers).toEqual(range(301, 3));
+    expect(walk.maxReads).toBeLessThan(20);
+  });
+
+  it("a scope reached through grants reads only that source's grants", async () => {
+    const h = await setup();
+    const teamC = await createTeamC(h);
+    await h.t.run(async (ctx) => {
+      const owner = h.s.olivia.memberId;
+      const ofA = await insertDocs(ctx, h.s.workspaceId, {
+        scope: scopeKey.team(h.s.teamA),
+        from: 1,
+        count: 300,
+        ownerMemberId: owner,
+      });
+      await insertGrants(ctx, h, ofA, { sourceTeamId: h.s.teamA, granteeTeamId: h.s.teamB });
+      const ofC = await insertDocs(ctx, h.s.workspaceId, {
+        scope: scopeKey.team(teamC),
+        from: 301,
+        count: 3,
+        ownerMemberId: owner,
+      });
+      await insertGrants(ctx, h, ofC, { sourceTeamId: teamC, granteeTeamId: h.s.teamB });
+    });
+    const agent = await agentOf(h, h.s.bob.memberId, [h.s.teamB]);
+
+    const walk = await docPages(h, agent.keyHash, { limit: 2, scopeKey: scopeKey.team(teamC) });
+    report("docs.list(granted source, 300 grants from another team)", {
+      maxReadsPerPage: walk.maxReads,
+    });
+    expect(walk.numbers).toEqual(range(301, 3));
+    expect(walk.pages).toBe(2);
+    expect(walk.maxReads).toBeLessThan(30);
+  });
+
+  it("archiving a granted doc revokes its grant, so no page ever scans it", async () => {
+    const h = await setup();
+    const docs = await h.t.run(async (ctx) => {
+      const rows = await insertDocs(ctx, h.s.workspaceId, {
+        scope: scopeKey.team(h.s.teamA),
+        from: 1,
+        count: 43,
+        ownerMemberId: h.s.alice.memberId,
+      });
+      await insertGrants(ctx, h, rows, { sourceTeamId: h.s.teamA, granteeTeamId: h.s.teamB });
+      return rows;
+    });
+    const alice = h.t.withIdentity(h.s.alice.identity);
+    for (const doc of docs.slice(0, 40)) {
+      await alice.mutation(api.docs.archiveDoc, {
+        ...h.w,
+        operationId: newLogicalId(),
+        docId: doc.id,
+      });
+    }
+    const agent = await agentOf(h, h.s.bob.memberId, [h.s.teamB]);
+
+    const walk = await docPages(h, agent.keyHash);
+    report("docs.list(40 archived granted docs, 3 live)", { maxReadsPerPage: walk.maxReads });
+    expect(walk.numbers).toEqual(range(41, 3));
+    expect(walk.maxReads).toBeLessThan(30);
+  });
+
+  async function seedDrafts(h: Seeded, agentId: string) {
     await h.t.run(async (ctx) => {
       const base = {
         scope: scopeKey.user(h.s.alice.memberId),
         ownerMemberId: h.s.alice.memberId,
       };
+      const by = (kind: "member" | "agent", id: string, from: number, count: number) =>
+        insertDocs(ctx, h.s.workspaceId, { ...base, from, count, createdBy: { kind, id } });
+      await by("member", h.s.alice.memberId, 1, 600);
+      await by("agent", newLogicalId(), 601, 50);
+      await by("agent", agentId, 651, 3);
       await insertDocs(ctx, h.s.workspaceId, {
         ...base,
-        from: 1,
-        count: 150,
-        createdBy: { kind: "member", id: h.s.alice.memberId },
-      });
-      await insertDocs(ctx, h.s.workspaceId, {
-        ...base,
-        from: 151,
-        count: 3,
-        createdBy: { kind: "agent", id: agent.agentId },
+        from: 654,
+        count: 2,
+        archived: true,
+        createdBy: { kind: "agent", id: agentId },
       });
     });
+  }
+
+  it("a key without personalScope reads only the drafts its agent created", async () => {
+    const h = await setup();
+    const agent = await agentOf(h, h.s.alice.memberId);
+    await seedDrafts(h, agent.agentId);
+
     const walk = await docPages(h, agent.keyHash, { limit: 2 });
-    expect(walk.numbers).toEqual([151, 152, 153]);
+    report("docs.list(3 own drafts, 650 hidden ones)", { maxReadsPerPage: walk.maxReads });
+    expect(walk.numbers).toEqual(range(651, 3));
     expect(walk.pages).toBe(2);
+    expect(walk.maxReads).toBeLessThan(20);
+  });
+
+  it("a key with personalScope still lists every live draft of the delegator", async () => {
+    const h = await setup();
+    const agent = await seedAgent(h.t, {
+      workspaceId: h.s.workspaceId,
+      memberId: h.s.alice.memberId,
+      personalScope: true,
+    });
+    await seedDrafts(h, agent.agentId);
+
+    const walk = await docPages(h, agent.keyHash);
+    expect(walk.numbers).toEqual(range(1, 653));
+    expect(walk.maxReads).toBeLessThan(120);
   });
 });
 
@@ -541,6 +655,35 @@ describe("issue activity reads only the four history kinds", () => {
     expect(cost.result.activity[0]!.patch).toEqual({ teamId: expect.any(String) });
     expect(cost.kinds.filter((kind) => kind === "pointer" || kind === "exit")).toEqual([]);
     expect(cost.kinds).toHaveLength(27);
+  });
+
+  it("orders entries that tie on revision and time newest first, so a limit keeps a prefix", async () => {
+    const { h, issue, activity } = await seedActivity();
+    await h.t.run(async (ctx) => {
+      for (let n = 1; n <= 5; n++) {
+        await ctx.db.insert("operations", {
+          workspaceId: h.s.workspaceId,
+          operationId: newLogicalId(),
+          scopeKey: scopeKey.team(h.s.teamA),
+          seq: 2000 + n,
+          kind: "update",
+          rootKind: "issue",
+          rootId: issue.issueId,
+          rootRev: 30,
+          entityKind: "issue",
+          entityId: issue.issueId,
+          patch: { title: `t${n}` },
+          actor: { kind: "member", id: h.s.olivia.memberId },
+          source: "app",
+          createdAt: 30,
+        });
+      }
+    });
+    const titles = async (input: { limit?: number }) =>
+      (await activity(input)).result.activity.map((entry) => (entry.patch as any).title);
+
+    expect((await titles({})).slice(0, 5)).toEqual(["t5", "t4", "t3", "t2", "t1"]);
+    expect(await titles({ limit: 2 })).toEqual(["t5", "t4"]);
   });
 
   it("keeps sinceRev, limit and truncated", async () => {
@@ -838,18 +981,25 @@ describe("secondary lists read only the rows they return", () => {
     expect(cost.reads).toBeLessThan(20);
   });
 
-  it("listNotes picks the same notes among a tie at the 500th place", async () => {
+  it("listNotes reads 500 rows however many notes tie at the 500th place", async () => {
     const h = await setup();
-    const tied = range(1, 5).map((n) => `tie-${n}`);
+    const tied = range(100, 600).map((n) => `tie-${n}`);
     await seedNotes(h, [
       ...range(1, 498).map((i) => ({ id: newLogicalId(), updatedAt: 100 + i })),
       // Highest id first, so creation order and id order disagree.
       ...[...tied].reverse().map((id) => ({ id, updatedAt: 50 })),
       { id: "older", updatedAt: 1 },
     ]);
-    const notes = await h.t.withIdentity(h.s.alice.identity).query(api.notes.listNotes, h.w);
-    expect(notes).toHaveLength(500);
-    expect(notes.slice(498).map((note) => note.id)).toEqual(["tie-5", "tie-4"]);
+    const cost = await h.t
+      .withIdentity(h.s.alice.identity)
+      .run(async (ctx) => measured(ctx, () => ctx.runQuery(api.notes.listNotes, h.w)));
+    report("listNotes(498 newer, 600 tied)", {
+      reads: cost.reads,
+      returned: cost.result.length,
+    });
+    expect(cost.result).toHaveLength(500);
+    expect(cost.result.slice(498).map((note) => note.id)).toEqual(["tie-699", "tie-698"]);
+    expect(cost.reads).toBeLessThan(510);
   });
 
   it("listInvitations reads only pending invitations and each team once", async () => {

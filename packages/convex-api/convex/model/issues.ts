@@ -890,7 +890,8 @@ export async function listIssueActivity(
       (a, b) =>
         (b.rootRev ?? 0) - (a.rootRev ?? 0) ||
         b.createdAt - a.createdAt ||
-        a._creationTime - b._creationTime,
+        // The index's own last key, so the cut per kind and the merged order agree.
+        b._creationTime - a._creationTime,
     )
     .slice(0, limit);
 

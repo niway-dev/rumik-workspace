@@ -89,35 +89,80 @@ type Candidate = Doc<"docs"> | DocView;
 
 /**
  * Adds up to `max` of the docs active grants open to one of the key's teams, numbered past `after`,
- * in `DOC-<number>` order (read through the policy db). A grant whose doc is archived or unreadable
- * takes no place.
+ * in `DOC-<number>` order (read through the policy db). With `sourceScopeKey`, only that scope's
+ * grants are read. Archiving or moving a doc revokes its grants in the same mutation, so every row
+ * in the range names a live doc and the loop stops after `max` of them.
  */
 async function addGrantedDocs(
   ctx: ReadCtx,
   access: Access,
-  input: { teamId: string; after: number; max: number; only: string | undefined },
+  input: { teamId: string; after: number; max: number; sourceScopeKey: string | undefined },
   candidates: Map<string, Candidate>,
 ): Promise<void> {
+  const { sourceScopeKey, after } = input;
+  const grantee = scopeKey.team(input.teamId);
+  const grants = () => ctx.db.query("docGrants");
+  const range =
+    sourceScopeKey === undefined
+      ? grants().withIndex("by_ws_scope_archived_docNumber", (q) =>
+          q
+            .eq("workspaceId", access.workspaceId)
+            .eq("scopeKey", grantee)
+            .eq("archivedAt", undefined)
+            .gt("docNumber", after),
+        )
+      : grants().withIndex("by_ws_scope_source_archived_docNumber", (q) =>
+          q
+            .eq("workspaceId", access.workspaceId)
+            .eq("scopeKey", grantee)
+            .eq("sourceScopeKey", sourceScopeKey)
+            .eq("archivedAt", undefined)
+            .gt("docNumber", after),
+        );
+
   let found = 0;
-  for await (const grant of ctx.db
-    .query("docGrants")
-    .withIndex("by_ws_scope_archived_docNumber", (q) =>
-      q
-        .eq("workspaceId", access.workspaceId)
-        .eq("scopeKey", scopeKey.team(input.teamId))
-        .eq("archivedAt", undefined)
-        .gt("docNumber", input.after),
-    )) {
-    if (input.only !== undefined && grant.sourceScopeKey !== input.only) continue;
+  for await (const grant of range) {
     if (!candidates.has(grant.docId)) {
       const view = await getDoc(ctx, access, { docId: grant.docId });
       if (view === null || view.archivedAt !== undefined) continue;
-      if (input.only !== undefined && view.scopeKey !== input.only) continue;
       candidates.set(view.id, view);
     }
     found += 1;
     if (found >= input.max) break;
   }
+}
+
+/**
+ * The live docs of one readable scope numbered past `after`, at most `max`, in `DOC-<number>` order.
+ * A `user:` scope is the delegator's drafts, of which a key without `personalScope` reads only those
+ * its agent created (`agentMayRead` in `lib/policy.ts`): the range holds just those, so the drafts
+ * it may not read are never scanned. The policy db checks every row either way.
+ */
+async function liveDocsOfScope(
+  ctx: ReadCtx,
+  access: Access,
+  input: { scope: string; after: number; max: number },
+): Promise<Doc<"docs">[]> {
+  const { scope, after, max } = input;
+  const docs = () => ctx.db.query("docs");
+  const ownOnly = scope.startsWith("user:") && access.agentKey?.personalScope !== true;
+  const range = ownOnly
+    ? docs().withIndex("by_ws_scope_creator_archived_number", (q) =>
+        q
+          .eq("workspaceId", access.workspaceId)
+          .eq("scopeKey", scope)
+          .eq("createdBy.id", access.actor.id)
+          .eq("archivedAt", undefined)
+          .gt("number", after),
+      )
+    : docs().withIndex("by_ws_scope_archived_number", (q) =>
+        q
+          .eq("workspaceId", access.workspaceId)
+          .eq("scopeKey", scope)
+          .eq("archivedAt", undefined)
+          .gt("number", after),
+      );
+  return await range.take(max);
 }
 
 /**
@@ -167,23 +212,14 @@ export async function listDocsForAgent(
 
   const candidates = new Map<string, Candidate>();
   for (const scope of scopes) {
-    // The policy db already hides what the key cannot read, so only visible rows count to `max`.
-    const rows = await ctx.db
-      .query("docs")
-      .withIndex("by_ws_scope_archived_number", (q) =>
-        q
-          .eq("workspaceId", access.workspaceId)
-          .eq("scopeKey", scope)
-          .eq("archivedAt", undefined)
-          .gt("number", after),
-      )
-      .take(max);
-    for (const row of rows) candidates.set(row.id, row);
+    for (const row of await liveDocsOfScope(ctx, access, { scope, after, max })) {
+      candidates.set(row.id, row);
+    }
   }
-  // Only a team's docs are ever granted.
-  if (only === undefined || only.startsWith("team:")) {
+  // A scope the key reads directly is already complete; a grant can add nothing to it.
+  if (only === undefined || !access.readableScopes.has(only)) {
     for (const teamId of access.teamIds) {
-      await addGrantedDocs(ctx, access, { teamId, after, max, only }, candidates);
+      await addGrantedDocs(ctx, access, { teamId, after, max, sourceScopeKey: only }, candidates);
     }
   }
 
