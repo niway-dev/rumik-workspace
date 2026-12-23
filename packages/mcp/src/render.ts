@@ -90,7 +90,11 @@ export function issueListMarkdown(
   nextCursor: string | null,
   names: Names,
 ): string {
-  if (issues.length === 0) return "No issues match.";
+  if (issues.length === 0) {
+    return nextCursor === null
+      ? "No issues match."
+      : `No issues matched on this page.\n\nMore issues follow: pass cursor \`${nextCursor}\`.`;
+  }
   const rows = issues.map(
     (issue) =>
       `- **${issue.key}** ${issue.title} (${names.status(issue.statusId)}, priority ${PRIORITY[issue.priority] ?? issue.priority})`,

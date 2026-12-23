@@ -34,7 +34,7 @@ const projects = [
     startDate: null,
     targetDate: null,
     lead: null,
-    teams: { nodes: [{ id: "t-eng" }] },
+    teams: { nodes: [{ id: "t-eng" }], pageInfo: { hasNextPage: false, endCursor: null } },
   },
   {
     id: "p-gone",
@@ -43,7 +43,7 @@ const projects = [
     startDate: null,
     targetDate: null,
     lead: null,
-    teams: { nodes: [{ id: "t-eng" }] },
+    teams: { nodes: [{ id: "t-eng" }], pageInfo: { hasNextPage: false, endCursor: null } },
   },
 ];
 
@@ -74,7 +74,10 @@ export const PARENT = {
   assignee: { email: "marta@example.com" },
   project: { id: "p-importer" },
   parent: null,
-  labels: { nodes: [{ id: "l-bug" }, { id: "l-api" }, { id: "l-mystery" }] },
+  labels: {
+    nodes: [{ id: "l-bug" }, { id: "l-api" }, { id: "l-mystery" }],
+    pageInfo: { hasNextPage: false, endCursor: null },
+  },
   comments: {
     nodes: [
       comment("c-1", "2026-01-11T09:05:00.000Z"),
@@ -104,7 +107,7 @@ export const CHILD = {
   assignee: null,
   project: { id: "p-gone" },
   parent: { id: "i-parent" },
-  labels: { nodes: [] },
+  labels: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } },
   comments: noComments,
 };
 

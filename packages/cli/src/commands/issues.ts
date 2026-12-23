@@ -64,7 +64,7 @@ function parsePriorityFlag(ctx: Ctx): number | undefined {
 
 const list: Command = {
   path: ["issues", "list"],
-  summary: "List a team's issues, newest numbers first as the server orders them.",
+  summary: "List a team's issues in sort-key order.",
   usage:
     "issues list --team <KEY> [--status-category <c>] [--text <t>] [--limit N] [--cursor c | --all] [--json]",
   example: "rumik issues list --team CORE --status-category started",
@@ -79,7 +79,11 @@ const list: Command = {
       placeholder: "category",
       description: `One of ${STATUS_CATEGORIES.join(", ")}.`,
     },
-    text: { type: "string", placeholder: "text", description: "Match title text." },
+    text: {
+      type: "string",
+      placeholder: "text",
+      description: "Match title text or exact issue key.",
+    },
     limit: { type: "string", placeholder: "N", description: "Page size, 1 to 100 (default 50)." },
     cursor: {
       type: "string",
@@ -122,7 +126,13 @@ const list: Command = {
       priorityName(issue.priority),
       truncate(issue.title, 80),
     ]);
-    const lines = [rows.length === 0 ? "No issues match." : table(rows)];
+    const lines = [
+      rows.length > 0
+        ? table(rows)
+        : next === null
+          ? "No issues match."
+          : "No issues match on this page.",
+    ];
     if (next !== null) lines.push(`More: rerun with --cursor ${next} (or --all).`);
     ctx.print({ issues, nextCursor: next }, lines.join("\n"));
   },
@@ -491,27 +501,37 @@ const update: Command = {
     });
 
     if (snapshot !== null) {
-      const fresh = await client.issues.get(key);
-      const patched: TrackedField[] = [];
-      if (title !== undefined) patched.push("title");
-      if (status !== undefined) patched.push("statusId");
-      if (priority !== undefined) patched.push("priority");
-      if (labels !== undefined) patched.push("labelIds");
-      if (project !== undefined) patched.push("projectId");
-      if (spec !== undefined || clearSpec) patched.push("specDocId");
-      writeSnapshot(
-        ctx.rt,
-        rebaseAfterWrite(snapshot, {
-          rev: result.rev,
-          bodyRev: result.bodyRev,
-          ...(description === undefined
-            ? {}
-            : { descriptionMd: fresh.descriptionMarkdown ?? description }),
-          patched,
-          issue: fresh.issue,
-          now: ctx.rt.now(),
-        }),
-      );
+      try {
+        const fresh = await client.issues.get(key);
+        const patched: TrackedField[] = [];
+        if (title !== undefined) patched.push("title");
+        if (status !== undefined) patched.push("statusId");
+        if (priority !== undefined) patched.push("priority");
+        if (labels !== undefined) patched.push("labelIds");
+        if (project !== undefined) patched.push("projectId");
+        if (spec !== undefined || clearSpec) patched.push("specDocId");
+        writeSnapshot(
+          ctx.rt,
+          rebaseAfterWrite(snapshot, {
+            rev: result.rev,
+            bodyRev: result.bodyRev,
+            ...(description === undefined
+              ? {}
+              : { descriptionMd: fresh.descriptionMarkdown ?? description }),
+            patched,
+            issue: fresh.issue,
+            now: ctx.rt.now(),
+          }),
+        );
+      } catch (error) {
+        const reason = (error instanceof Error ? error.message : String(error)).replace(
+          /[.\s]+$/,
+          "",
+        );
+        ctx.note(
+          `Updated ${key} at rev ${result.rev}, but refreshing its snapshot failed: ${reason}. Run \`rumik issues diff ${key} --accept\` to complete it.`,
+        );
+      }
     }
     ctx.print(
       {
@@ -773,7 +793,10 @@ const history: Command = {
       throw usageError("Use --since-rev or --since-snapshot, not both.", { field: "since-rev" });
     }
     let sinceRev = ctx.opts.int("since-rev", { min: 0 });
-    if (ctx.opts.bool("since-snapshot")) sinceRev = requireSnapshot(ctx.rt, key).synced.rev;
+    if (ctx.opts.bool("since-snapshot")) {
+      const snapshot = requireSnapshot(ctx.rt, key);
+      sinceRev = snapshot.synced.activityFrom ?? snapshot.synced.rev;
+    }
     const limit = ctx.opts.int("limit", { min: 1, max: 200 }) ?? 20;
     const result = await client.issues.activity(key, {
       ...(sinceRev === undefined ? {} : { sinceRev }),

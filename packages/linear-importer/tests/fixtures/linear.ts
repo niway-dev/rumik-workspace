@@ -38,7 +38,10 @@ const projects = [
     startDate: "2026-01-05",
     targetDate: "2026-03-01",
     lead: { email: "owner@example.com" },
-    teams: { nodes: [{ id: "t-eng" }] },
+    teams: {
+      nodes: [{ id: "t-eng" }],
+      pageInfo: { hasNextPage: false, endCursor: null },
+    },
   },
   {
     id: "p-shared",
@@ -47,7 +50,10 @@ const projects = [
     startDate: null,
     targetDate: null,
     lead: { email: "stranger@elsewhere.test" },
-    teams: { nodes: [{ id: "t-eng" }, { id: "t-ops" }] },
+    teams: {
+      nodes: [{ id: "t-eng" }, { id: "t-ops" }],
+      pageInfo: { hasNextPage: false, endCursor: null },
+    },
   },
   {
     id: "p-ops",
@@ -56,7 +62,10 @@ const projects = [
     startDate: null,
     targetDate: null,
     lead: null,
-    teams: { nodes: [{ id: "t-ops" }] },
+    teams: {
+      nodes: [{ id: "t-ops" }],
+      pageInfo: { hasNextPage: false, endCursor: null },
+    },
   },
 ];
 
@@ -85,7 +94,10 @@ export const ISSUE_PARENT = {
   assignee: { email: "owner@example.com" },
   project: { id: "p-launch" },
   parent: null,
-  labels: { nodes: [{ id: "l-bug" }, { id: "l-api" }] },
+  labels: {
+    nodes: [{ id: "l-bug" }, { id: "l-api" }],
+    pageInfo: { hasNextPage: false, endCursor: null },
+  },
   comments: {
     nodes: [
       comment("c-1", "2026-01-11T09:00:00.000Z"),
@@ -111,7 +123,7 @@ export const ISSUE_CHILD = {
   assignee: { email: "nobody@elsewhere.test" },
   project: null,
   parent: { id: "i-parent" },
-  labels: { nodes: [] },
+  labels: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } },
   comments: {
     nodes: [comment("c-3", "2026-01-13T09:00:00.000Z", { body: "   ", user: null })],
     pageInfo: { hasNextPage: false, endCursor: null },

@@ -87,6 +87,50 @@ export class Opts {
 
 export type ParsedCommandLine = { opts: Opts; positionals: string[] };
 
+/** Rewrites string option values that start with a dash, so `parseArgs` sees them as attached. */
+function normalizeDashValues(argv: string[], merged: OptionSpecs): string[] {
+  const longNames = new Set(Object.keys(merged));
+  const shortNames = new Set(
+    Object.values(merged).flatMap((spec) => (spec.short === undefined ? [] : [`-${spec.short}`])),
+  );
+  const isKnownOption = (token: string): boolean => {
+    if (!token.startsWith("--")) return shortNames.has(token);
+    const equals = token.indexOf("=");
+    return longNames.has(equals === -1 ? token.slice(2) : token.slice(2, equals));
+  };
+  const out: string[] = [];
+  for (let i = 0; i < argv.length; ) {
+    const token = argv[i]!;
+    if (token === "--") {
+      out.push(...argv.slice(i));
+      break;
+    }
+    const name = token.startsWith("--") && !token.includes("=") ? token.slice(2) : undefined;
+    const spec = name === undefined ? undefined : merged[name];
+    if (spec?.type === "string" && i + 1 < argv.length) {
+      const next = argv[i + 1]!;
+      if (!next.startsWith("-")) {
+        out.push(token, next);
+        i += 2;
+        continue;
+      }
+      if (
+        next !== "-" &&
+        next !== "--" &&
+        !isKnownOption(next) &&
+        !/^--[A-Za-z][\w-]*(=|$)/.test(next)
+      ) {
+        out.push(`${token}=${next}`);
+        i += 2;
+        continue;
+      }
+    }
+    out.push(token);
+    i += 1;
+  }
+  return out;
+}
+
 /** Parses `argv` against a command's options plus the global ones. Unknown flags are usage errors. */
 export function parseCommandLine(argv: string[], specs: OptionSpecs): ParsedCommandLine {
   const merged = { ...GLOBAL_OPTIONS, ...specs };
@@ -96,7 +140,12 @@ export function parseCommandLine(argv: string[], specs: OptionSpecs): ParsedComm
       spec.short === undefined ? { type: spec.type } : { type: spec.type, short: spec.short };
   }
   try {
-    const parsed = parseArgs({ args: argv, options, allowPositionals: true, strict: true });
+    const parsed = parseArgs({
+      args: normalizeDashValues(argv, merged),
+      options,
+      allowPositionals: true,
+      strict: true,
+    });
     return {
       opts: new Opts(parsed.values as Record<string, string | boolean | undefined>),
       positionals: parsed.positionals,
@@ -109,9 +158,14 @@ export function parseCommandLine(argv: string[], specs: OptionSpecs): ParsedComm
       );
     }
     if (code === "ERR_PARSE_ARGS_INVALID_OPTION_VALUE") {
-      const field = /'--([\w-]+)/.exec((error as Error).message)?.[1];
+      const message = (error as Error).message;
+      const field = /'--([\w-]+)/.exec(message)?.[1];
+      const hint =
+        message.includes("is ambiguous") && field !== undefined
+          ? ` Use --${field}=<value> if the value starts with a dash.`
+          : "";
       throw usageError(
-        `${(error as Error).message.split(".")[0]}. A flag that takes a value needs one.`,
+        `${message.split(".")[0]}. A flag that takes a value needs one.${hint}`,
         field === undefined ? {} : { field, reason: "missing_value" },
       );
     }

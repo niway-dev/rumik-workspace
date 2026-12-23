@@ -31,6 +31,18 @@ describe("the tool list", () => {
     );
   });
 
+  it("explains the ordering and the text filter accurately", async () => {
+    const { client } = await connect();
+    const { tools } = await client.listTools();
+    const list = tools.find((tool) => tool.name === "rumik_issues_list")!;
+    expect(list.description).toContain("sort-key order");
+    expect(list.description).not.toContain("newest first");
+    const text = (list.inputSchema.properties as Record<string, { description?: string }>).text;
+    expect(text?.description).toContain("title");
+    expect(text?.description).toContain("key");
+    expect(text?.description).not.toContain("description");
+  });
+
   it("sends Rumik-Client: mcp on every call", async () => {
     const m = await connect();
     await m.call("rumik_context");
@@ -79,6 +91,22 @@ describe("reading", () => {
     expect(r.text).toContain("Body revision: 4");
     expect(r.text).toContain("Use OAuth.");
     expect(r.text).not.toContain('"type":"doc"');
+  });
+
+  it("keeps the next cursor when an empty page has more issues after it", async () => {
+    const m = await connect({
+      "issues.list": () => ok({ issues: [], nextCursor: "c2" }),
+    });
+    const r = await m.call("rumik_issues_list", { teamKey: "CORE" });
+    expect(r.text).toContain("cursor `c2`");
+    expect(r.text).not.toBe("No issues match.");
+
+    const last = await connect({
+      "issues.list": () => ok({ issues: [], nextCursor: null }),
+    });
+    expect((await last.call("rumik_issues_list", { teamKey: "CORE" })).text).toBe(
+      "No issues match.",
+    );
   });
 
   it("prints the activity of an issue", async () => {
