@@ -145,8 +145,9 @@ describe("table edge controls", () => {
 
   it("draws nothing in a read-only editor", () => {
     const editor = setup([table(["a"], ["1"])], { editable: false });
+    move(editor.view.dom, 40, TABLE_TOP + 2 * ROW + 6);
+    expect(document.querySelector("[data-table-controls]")).toBeNull();
     enterTable(editor);
-    fireEvent.mouseMove(editor.view.dom, { clientX: 100, clientY: TABLE_TOP + 2 * ROW });
     expect(document.querySelector("[data-table-controls]")).toBeNull();
   });
 
