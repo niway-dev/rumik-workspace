@@ -151,6 +151,9 @@ const ICONS: Record<PanelIcon, ReactNode> = {
   usage: <Gauge size={14} />,
 };
 
+/** Screens that draw their own header row: the panel puts no title over them. */
+const SLOT_OWNS_HEADER: ReadonlySet<PanelModel["slot"]> = new Set(["docs-explorer"]);
+
 /** How a row reaches its place in one app: a route link, a tab, or a plain click. */
 export type PanelResolver = (
   target: PanelTarget,
@@ -258,7 +261,10 @@ function PanelGroupRow({ group, resolve }: { group: PanelGroup; resolve: PanelRe
 export type AreaPanelProps = {
   model: PanelModel;
   resolve: PanelResolver;
-  /** What an area with a `slot` shows (the docs explorer, the notes list). */
+  /**
+   * What an area with a `slot` shows (the docs explorer, the notes list). The docs explorer
+   * draws its own header row, so the panel adds no title over it.
+   */
   slots?: Partial<Record<NonNullable<PanelModel["slot"]>, ReactNode>>;
   /** Above the body: the workspace switcher, when the app has one. */
   header?: ReactNode;
@@ -292,7 +298,9 @@ export function AreaPanel({
       {...stylex.props(styles.panel)}
     >
       {header}
-      <h2 {...stylex.props(styles.title)}>{model.title}</h2>
+      {SLOT_OWNS_HEADER.has(model.slot) ? null : (
+        <h2 {...stylex.props(styles.title)}>{model.title}</h2>
+      )}
       {model.slot === null ? (
         <div {...stylex.props(styles.body)}>
           {model.sections.map((section) => (
