@@ -1270,39 +1270,45 @@ describe("DocsScreen: the landing view with no doc open", () => {
     useCommandHandler("open-command-menu", () => asked.push("open-command-menu"));
     return null;
   }
-  const renderLanding = (store: MemoryLocalStore) =>
+  const screenWith = (teamScope: boolean) => (
+    <DocsScreen
+      slug="acme"
+      workspaceId="w1"
+      {...(teamScope ? { teamKey: "CORE", teamId: TEAM_ID } : {})}
+      search={{ doc: undefined, tab: "editor" }}
+    />
+  );
+  const renderLanding = (store: MemoryLocalStore, teamScope = true) =>
     renderInSync(
       <CommandRegistryProvider>
         <Panel />
-        <DocsScreen
-          slug="acme"
-          workspaceId="w1"
-          teamKey="CORE"
-          teamId={TEAM_ID}
-          search={{ doc: undefined, tab: "editor" }}
-        />
+        {screenWith(teamScope)}
       </CommandRegistryProvider>,
       store,
     );
+  const recentList = () => screen.getByRole("list", { name: "Pick up where you left off" });
 
   beforeEach(() => {
     asked.length = 0;
   });
 
-  it("runs the explorer's own commands and opens a recent doc", async () => {
+  it("runs the explorer's own commands, opens a recent doc and the table", async () => {
     const go = vi.fn();
     nav.state.go = go;
     const user = userEvent.setup();
     renderLanding(await seeded());
 
     await user.click(await screen.findByRole("button", { name: "New doc" }));
-    await user.click(screen.getByRole("button", { name: "Import .md" }));
+    await user.click(screen.getByRole("button", { name: "Import Markdown" }));
     await user.click(screen.getByRole("button", { name: "Search docs" }));
     expect(asked).toEqual(["new-doc", "import-doc", "open-command-menu"]);
 
-    const recent = screen.getByRole("list", { name: "Recently updated" });
-    await user.click(within(recent).getByRole("button", { name: /Runbook/ }));
-    expect(go).toHaveBeenCalledWith({ doc: "d1", tab: "editor" });
+    const card = within(recentList()).getByRole("button", { name: /Runbook/ });
+    expect(card).toHaveTextContent("Core");
+    await user.click(card);
+    expect(go).toHaveBeenLastCalledWith({ doc: "d1", tab: "editor" });
+    await user.click(screen.getByRole("button", { name: "All docs" }));
+    expect(go).toHaveBeenLastCalledWith({ tab: "table" });
     nav.state.go = null;
   });
 
@@ -1310,13 +1316,7 @@ describe("DocsScreen: the landing view with no doc open", () => {
     const tree = (withPanel: boolean) => (
       <CommandRegistryProvider>
         {withPanel ? <Panel /> : null}
-        <DocsScreen
-          slug="acme"
-          workspaceId="w1"
-          teamKey="CORE"
-          teamId={TEAM_ID}
-          search={{ doc: undefined, tab: "editor" }}
-        />
+        {screenWith(true)}
       </CommandRegistryProvider>
     );
     let mountPanel = () => {};
@@ -1329,11 +1329,84 @@ describe("DocsScreen: the landing view with no doc open", () => {
     renderInSync(<Harness />, await seeded());
 
     await user.click(await screen.findByRole("button", { name: "New doc" }));
-    await user.click(screen.getByRole("button", { name: "Import .md" }));
+    await user.click(screen.getByRole("button", { name: "Import Markdown" }));
     await user.click(screen.getByRole("button", { name: "Search docs" }));
     act(() => mountPanel());
 
     expect(asked).toEqual([]);
+  });
+
+  it("says where the new doc is filed: the team on team docs, private otherwise", async () => {
+    const { unmount } = renderLanding(await seeded());
+    expect(await screen.findByRole("button", { name: "New doc" })).toHaveAccessibleDescription(
+      "starts in Core",
+    );
+    unmount();
+
+    renderLanding(await seeded(), false);
+    expect(await screen.findByRole("button", { name: "New doc" })).toHaveAccessibleDescription(
+      "starts private",
+    );
+  });
+
+  it("lists what others published, with their name", async () => {
+    const store = await seeded();
+    await store.applyBatch({
+      upserts: [
+        row("members", "m2", "ws", { displayName: "Lina Mora" }),
+        ...["d2", "d3", "d4"].map((id, index) =>
+          row("docs", id, TEAM_SCOPE, {
+            number: index + 2,
+            title: `Mine ${id}`,
+            status: "draft",
+            ownerMemberId: "m1",
+            tags: [],
+            updatedAt: Date.now(),
+          }),
+        ),
+        row("docs", "d9", "ws", {
+          number: 9,
+          title: "Launch checklist",
+          status: "published",
+          ownerMemberId: "m2",
+          tags: [],
+          updatedAt: 1,
+          publishedAt: Date.now(),
+        }),
+      ],
+      deletes: [],
+    });
+    renderLanding(store);
+
+    const theirs = await screen.findByRole("list", { name: "New from your team" });
+    expect(within(theirs).getByRole("button", { name: /Launch checklist/ })).toBeInTheDocument();
+    expect(await within(theirs).findByTitle("Lina Mora")).toHaveTextContent("LM");
+  });
+
+  it("invites the first doc only once every scope answered", async () => {
+    const store = new MemoryLocalStore();
+    await seedWarmTeam(store, []);
+    await store.setAccessState({
+      accessVersion: 2,
+      scopes: ["ws", TEAM_SCOPE, "user:m1"],
+    });
+    await store.applyBatch({
+      upserts: [row("teams", TEAM_ID, "ws", { key: team.key, name: team.name })],
+      deletes: [],
+    });
+    const { emit } = renderLanding(store);
+
+    expect(await screen.findByText("Loading docs…")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Write the first one." })).toBeNull();
+
+    await store.applyBatch({ upserts: [], deletes: [], cursor: { scopeKey: "user:m1", seq: 0 } });
+    await emit();
+    expect(
+      await screen.findByRole("heading", { name: "Write the first one." }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/New docs here are filed in Core\./)).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("button", { name: /^Blank page/ }));
+    expect(asked).toEqual(["new-doc"]);
   });
 
   it("disables New doc and Import offline", async () => {
@@ -1341,7 +1414,7 @@ describe("DocsScreen: the landing view with no doc open", () => {
     await screen.findByRole("button", { name: "New doc" });
     await setOnline(false);
     expect(screen.getByRole("button", { name: "New doc" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Import .md" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Import Markdown" })).toBeDisabled();
     expect(screen.getByText(/You are offline/)).toBeInTheDocument();
   });
 });

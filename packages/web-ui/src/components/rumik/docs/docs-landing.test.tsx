@@ -5,16 +5,24 @@ import type { DocRow, ExplorerSection } from "@rumik/domain/docs";
 import { DocsLanding, type DocsLandingExplorer, type DocsLandingProps } from "./docs-landing";
 
 const NOW = 1_000_000_000_000;
+const ago = (minutes: number) => NOW - minutes * 60_000;
 
-const doc = (number: number, scopeKey: string, title: string, minutesAgo: number): DocRow => ({
+const doc = (
+  number: number,
+  scopeKey: string,
+  title: string,
+  minutesAgo: number,
+  extra: Partial<DocRow> = {},
+): DocRow => ({
   id: `d${number}`,
   number,
   scopeKey,
   title,
   status: "draft",
-  ownerMemberId: "m1",
+  ownerMemberId: "me",
   tags: [],
-  updatedAt: NOW - minutesAgo * 60_000,
+  updatedAt: ago(minutesAgo),
+  ...extra,
 });
 
 const node = (number: number) => ({
@@ -25,28 +33,48 @@ const node = (number: number) => ({
   status: "draft",
 });
 
-const section = (scopeKey: string, numbers: number[]): ExplorerSection => ({
-  kind: scopeKey === "ws" ? "workspace" : "team",
+const KINDS = { ws: "workspace", "team:T": "team", "user:me": "drafts" } as const;
+
+const section = (scopeKey: keyof typeof KINDS, numbers: number[] = []): ExplorerSection => ({
+  kind: KINDS[scopeKey],
   title: scopeKey,
   scopeKey,
+  ...(scopeKey === "team:T" ? { teamName: "Web" } : {}),
   nodes: numbers.map(node),
 });
 
-const ready = (docs: DocRow[], sections: ExplorerSection[]): DocsLandingExplorer => ({
+const ready = (
+  docs: DocRow[],
+  sections: ExplorerSection[],
+  extra: { complete?: boolean } = {},
+): DocsLandingExplorer => ({
   state: "ready",
+  complete: true,
+  memberId: "me",
   docs,
   sections,
+  folders: [{ id: "f1", scopeKey: "ws", name: "Handbook", sortKey: "a" }],
   teams: [{ id: "T", name: "Web" }],
+  ...extra,
 });
 
-const withDocs = ready(
-  [
-    doc(1, "ws", "Onboarding guide", 180),
-    doc(2, "team:T", "", 5),
-    doc(3, "user:M", "Private notes", 60 * 48),
-  ],
-  [section("ws", [1]), section("team:T", [2]), section("user:M", [3])],
-);
+const sections = [section("ws", [1]), section("team:T", [2]), section("user:me", [3])];
+const myDocs = [
+  doc(1, "ws", "Onboarding guide", 180, { folderId: "f1" }),
+  doc(2, "team:T", "", 5),
+  doc(3, "user:me", "Private notes", 60 * 48),
+];
+const withDocs = ready(myDocs, sections);
+const empty = ready([], [section("ws"), section("team:T"), section("user:me")]);
+
+const theirs = (number: number, title: string, minutesAgo: number, scopeKey = "ws") =>
+  doc(number, scopeKey, title, 60 * 24 * 30, {
+    ownerMemberId: "o",
+    publishedAt: ago(minutesAgo),
+  });
+
+const TEAM_TARGET = { kind: "team", title: "WEB", teamName: "Web" } as const;
+const DRAFTS_TARGET = { kind: "drafts", title: "PRIVATE" } as const;
 
 function landing(props: Partial<DocsLandingProps> = {}) {
   const handlers = {
@@ -54,11 +82,14 @@ function landing(props: Partial<DocsLandingProps> = {}) {
     onImport: vi.fn(),
     onSearch: vi.fn(),
     onOpen: vi.fn(),
+    onOpenTable: vi.fn(),
   };
-  render(
+  const view = render(
     <DocsLanding
       explorer={withDocs}
       offline={false}
+      createTarget={DRAFTS_TARGET}
+      memberNames={{ o: "Lina Mora" }}
       newMenuKeys="N"
       commandMenuKeys="Ctrl K"
       now={NOW}
@@ -66,13 +97,18 @@ function landing(props: Partial<DocsLandingProps> = {}) {
       {...props}
     />,
   );
-  return { ...handlers, user: userEvent.setup() };
+  return { ...handlers, ...view, user: userEvent.setup() };
 }
 
-const recentRows = () =>
-  within(screen.getByRole("list", { name: "Recently updated" })).getAllByRole("button");
+const list = (name: string) =>
+  within(screen.getByRole("list", { name }))
+    .getAllByRole("button")
+    .map((row) => row.textContent);
 
-describe("DocsLanding", () => {
+const PICK_UP = "Pick up where you left off";
+const FROM_TEAM = "New from your team";
+
+describe("DocsLanding: loading", () => {
   it("shows a quiet placeholder while the explorer is syncing, and nothing to click", () => {
     landing({ explorer: { state: "syncing" } });
     expect(screen.getByRole("status")).toHaveTextContent("Loading docs");
@@ -80,98 +116,216 @@ describe("DocsLanding", () => {
     expect(screen.queryByRole("heading")).toBeNull();
   });
 
-  it("offers New doc, Import and Search, and lists the latest updated docs", async () => {
-    const { user, onNewDoc, onImport, onSearch, onOpen } = landing();
-    expect(screen.getByRole("heading", { level: 1, name: "Docs" })).toBeInTheDocument();
-    expect(recentRows().map((row) => row.textContent)).toEqual([
-      "UntitledDOC-2Web5 min ago",
-      "Onboarding guideDOC-1Workspace3 h ago",
-      "Private notesDOC-3Private2 d ago",
-    ]);
-    await user.click(screen.getByRole("button", { name: "New doc" }));
-    await user.click(screen.getByRole("button", { name: "Import .md" }));
-    await user.click(screen.getByRole("button", { name: "Search docs" }));
-    await user.click(recentRows()[1]!);
-    expect(onNewDoc).toHaveBeenCalledTimes(1);
-    expect(onImport).toHaveBeenCalledTimes(1);
-    expect(onSearch).toHaveBeenCalledTimes(1);
-    expect(onOpen).toHaveBeenCalledExactlyOnceWith("d1");
+  it("does not call Docs empty while a team is still downloading", () => {
+    landing({ explorer: ready([], [section("ws"), section("user:me")], { complete: false }) });
+    expect(screen.getByRole("status")).toHaveTextContent("Loading docs");
+    expect(screen.queryByRole("heading")).toBeNull();
   });
 
-  it("names the shortcuts that exist", () => {
-    landing();
+  it("shows the home as soon as there is a doc to show, whatever is still downloading", () => {
+    landing({ explorer: ready(myDocs, sections, { complete: false }) });
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+      "What are you writing today?",
+    );
+  });
+});
+
+describe("DocsLanding: home", () => {
+  it("starts a doc, imports, searches and opens the table", async () => {
+    const { user, onNewDoc, onImport, onSearch, onOpenTable } = landing();
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+    const create = screen.getByRole("button", { name: "New doc" });
+    expect(create).toHaveTextContent("Untitledstarts privateNew doc");
+    expect(create).toHaveAccessibleDescription("starts private");
+    await user.click(create);
+    await user.click(screen.getByRole("button", { name: "Import Markdown" }));
+    await user.click(screen.getByRole("button", { name: "Search docs" }));
+    await user.click(screen.getByRole("button", { name: "All docs" }));
+    for (const handler of [onNewDoc, onImport, onSearch, onOpenTable]) {
+      expect(handler).toHaveBeenCalledTimes(1);
+    }
     expect(screen.getByText(/opens the New menu/)).toHaveTextContent(
       "N opens the New menu · Ctrl K finds any doc",
     );
   });
 
-  it("lists at most eight docs, and only those the explorer shows", () => {
-    const docs = Array.from({ length: 10 }, (_, i) => doc(i + 1, "ws", `Doc ${i + 1}`, i));
-    landing({
-      explorer: ready(
-        [...docs, doc(11, "team:other", "Elsewhere", 0)],
-        [
-          section(
-            "ws",
-            docs.map((entry) => entry.number),
-          ),
-        ],
-      ),
-    });
-    expect(recentRows()).toHaveLength(8);
-    expect(screen.queryByText("Elsewhere")).toBeNull();
+  it("offers no table link when the host has none", () => {
+    landing({ onOpenTable: undefined });
+    expect(screen.queryByRole("button", { name: "All docs" })).toBeNull();
   });
 
-  it("explains what Docs is for when there is no doc at all", async () => {
-    const { user, onNewDoc, onImport } = landing({ explorer: ready([], [section("ws", [])]) });
-    expect(screen.getByRole("heading", { name: "Write your first doc" })).toBeInTheDocument();
-    expect(screen.getByText(/specs, decisions and notes/i)).toBeInTheDocument();
-    expect(screen.queryByRole("list", { name: "Recently updated" })).toBeNull();
-    await user.click(screen.getByRole("button", { name: "Create your first doc" }));
-    await user.click(screen.getByRole("button", { name: "Import .md" }));
+  it("names the team when the new doc is filed there, and never says it starts private", () => {
+    landing({ createTarget: TEAM_TARGET });
+    expect(screen.getByRole("button", { name: "New doc" })).toHaveAccessibleDescription(
+      "starts in Web",
+    );
+    expect(document.body).not.toHaveTextContent(/starts private/i);
+  });
+
+  it("says nothing about where a doc starts while there is no target", () => {
+    landing({ createTarget: undefined });
+    expect(screen.getByRole("button", { name: "New doc" })).not.toHaveAccessibleDescription();
+    expect(document.body).not.toHaveTextContent(/starts/i);
+  });
+
+  it("shows the three latest docs with where they live and when they were edited", async () => {
+    const { user, onOpen } = landing({
+      explorer: ready(
+        [...myDocs, doc(4, "ws", "Fourth", 60 * 24 * 9), doc(5, "team:other", "Elsewhere", 0)],
+        sections,
+      ),
+    });
+    expect(list(PICK_UP)).toEqual([
+      "WebUntitledEdited 5 min ago",
+      "Workspace / HandbookOnboarding guideEdited 3 h ago",
+      "PrivatePrivate notesEdited 2 d ago",
+    ]);
+    await user.click(
+      within(screen.getByRole("list", { name: PICK_UP })).getAllByRole("button")[1]!,
+    );
+    expect(onOpen).toHaveBeenCalledExactlyOnceWith("d1");
+  });
+
+  it("lists up to four docs others published, with their owner and a short time", async () => {
+    const { user, onOpen } = landing({
+      explorer: ready(
+        [
+          ...myDocs,
+          theirs(11, "Launch checklist", 60 * 24 * 4),
+          theirs(12, "Onboarding a new dev", 60 * 3, "team:T"),
+          theirs(13, "Runbook", 20),
+          theirs(14, "", 0),
+          theirs(15, "Too old", 60 * 24 * 90),
+        ],
+        sections,
+      ),
+    });
+    expect(list(FROM_TEAM)).toEqual([
+      "LMUntitledWorkspacenow",
+      "LMRunbookWorkspace20m",
+      "LMOnboarding a new devWeb3h",
+      "LMLaunch checklistWorkspace4d",
+    ]);
+    await user.click(screen.getByRole("button", { name: /Runbook/ }));
+    expect(onOpen).toHaveBeenCalledExactlyOnceWith("d13");
+  });
+
+  it("hides the team block when nothing of theirs was published", () => {
+    landing();
+    expect(screen.queryByRole("list", { name: FROM_TEAM })).toBeNull();
+    expect(screen.queryByText(FROM_TEAM)).toBeNull();
+  });
+
+  it.each([
+    [
+      "only docs shared with a team",
+      [
+        {
+          kind: "shared",
+          title: "SHARED WITH WEB",
+          scopeKey: "team:T",
+          nodes: [
+            {
+              kind: "shared",
+              id: "d9",
+              label: "Ops policy",
+              key: "DOC-9",
+              status: "published",
+              number: 9,
+              role: "view",
+              sourceLabel: "Ops (shared)",
+            },
+          ],
+        },
+      ] satisfies ExplorerSection[],
+    ],
+    [
+      "only empty folders",
+      [
+        {
+          ...section("ws"),
+          nodes: [{ kind: "folder", id: "f1", label: "Handbook", children: [] }],
+        },
+      ] satisfies ExplorerSection[],
+    ],
+  ])("shows the home without an empty block for a member with %s", (_, only) => {
+    landing({ explorer: ready([], only) });
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+      "What are you writing today?",
+    );
+    expect(screen.queryByText(PICK_UP)).toBeNull();
+    expect(screen.queryByRole("list")).toBeNull();
+  });
+
+  it("disables New doc and Import offline, and says why", async () => {
+    const { user, onNewDoc, onSearch, onOpenTable } = landing({ offline: true });
+    const create = screen.getByRole("button", { name: "New doc" });
+    expect(create).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Import Markdown" })).toBeDisabled();
+    const reason = screen.getByText(/You are offline/);
+    expect(create).toHaveAccessibleDescription(`starts private ${reason.textContent}`);
+    await user.click(create);
+    await user.click(screen.getByRole("button", { name: "Search docs" }));
+    await user.click(screen.getByRole("button", { name: "All docs" }));
+    expect(onSearch).toHaveBeenCalledTimes(1);
+    expect(onOpenTable).toHaveBeenCalledTimes(1);
+    expect(onNewDoc).not.toHaveBeenCalled();
+  });
+});
+
+describe("DocsLanding: no doc at all", () => {
+  it("invites the first doc, from a blank page or from Markdown files", async () => {
+    const { user, onNewDoc, onImport } = landing({ explorer: empty });
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Write the first one.");
+    expect(
+      screen.getByText(
+        "Specs, decisions, the things worth keeping. Every doc starts private, so there is no wrong first draft.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: PICK_UP })).toBeNull();
+    const blank = screen.getByRole("button", { name: /^Blank page/ });
+    expect(blank).toHaveTextContent("Just a title and a cursor.");
+    const imports = screen.getByRole("button", { name: /^Import Markdown/ });
+    expect(imports).toHaveTextContent("Bring your .md files.");
+    expect(imports).not.toHaveTextContent(/folders/);
+    await user.click(blank);
+    await user.click(imports);
     expect(onNewDoc).toHaveBeenCalledTimes(1);
     expect(onImport).toHaveBeenCalledTimes(1);
   });
 
-  it("does not call a workspace empty when its only doc is shared with the team", () => {
-    const shared: ExplorerSection = {
-      kind: "shared",
-      title: "SHARED WITH WEB",
-      scopeKey: "team:T",
-      nodes: [
-        {
-          kind: "shared",
-          id: "d9",
-          label: "Ops policy",
-          key: "DOC-9",
-          status: "published",
-          number: 9,
-          role: "view",
-          sourceLabel: "Ops (shared)",
-        },
-      ],
-    };
-    landing({ explorer: ready([], [shared]) });
-    expect(screen.getByRole("heading", { level: 1, name: "Docs" })).toBeInTheDocument();
-    expect(screen.queryByRole("list", { name: "Recently updated" })).toBeNull();
+  it("states the three facts as the product does them today", () => {
+    landing({ explorer: empty });
+    for (const text of [
+      "Private until you publish",
+      "Drafts are yours alone. Publishing is one deliberate step.",
+      "Linked to the work",
+      "A doc can be the spec of an issue, and the issue links back.",
+      "Yours as Markdown",
+      "The desktop app can keep your docs as .md files on your disk.",
+    ]) {
+      expect(screen.getByText(text)).toBeInTheDocument();
+    }
   });
 
-  it("disables New doc and Import offline, and says why", async () => {
-    const { user, onNewDoc, onSearch } = landing({ offline: true });
-    const create = screen.getByRole("button", { name: "New doc" });
-    expect(create).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Import .md" })).toBeDisabled();
+  it("never says a new doc starts private when it is filed in a team", () => {
+    landing({ explorer: empty, createTarget: TEAM_TARGET });
+    expect(
+      screen.getByText(
+        "Specs, decisions, the things worth keeping. New docs here are filed in Web.",
+      ),
+    ).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/starts private|private until/i);
+    expect(screen.getByText("Private drafts")).toBeInTheDocument();
+  });
+
+  it("disables both cards offline, and says why", () => {
+    landing({ explorer: empty, offline: true });
     const reason = screen.getByText(/You are offline/);
-    expect(create).toHaveAccessibleDescription(reason.textContent!);
-    await user.click(screen.getByRole("button", { name: "Search docs" }));
-    expect(onSearch).toHaveBeenCalledTimes(1);
-    expect(onNewDoc).not.toHaveBeenCalled();
-  });
-
-  it("disables the first doc's actions offline too", () => {
-    landing({ explorer: ready([], [section("ws", [])]), offline: true });
-    expect(screen.getByRole("button", { name: "Create your first doc" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Import .md" })).toBeDisabled();
-    expect(screen.getByText(/You are offline/)).toBeInTheDocument();
+    for (const name of [/^Blank page/, /^Import Markdown/]) {
+      const card = screen.getByRole("button", { name });
+      expect(card).toBeDisabled();
+      expect(card).toHaveAccessibleDescription(reason.textContent!);
+    }
   });
 });

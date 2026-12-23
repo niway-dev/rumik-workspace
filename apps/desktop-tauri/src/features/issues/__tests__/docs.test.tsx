@@ -377,10 +377,13 @@ describe("Docs on the desktop (AC9, AC10)", () => {
     const view = await renderShell({ store: await seedDocs(), live, mutation });
     await user.click(await railButton("docs"));
 
-    const recent = await screen.findByRole("list", { name: "Recently updated" });
+    const recent = await screen.findByRole("list", { name: "Pick up where you left off" });
     expect(within(recent).getAllByRole("button")).toHaveLength(3);
+    expect(screen.getByRole("button", { name: "New doc" })).toHaveAccessibleDescription(
+      "starts private",
+    );
 
-    await user.click(screen.getByRole("button", { name: "Import .md" }));
+    await user.click(screen.getByRole("button", { name: "Import Markdown" }));
     expect(await screen.findByLabelText("Choose Markdown files")).toBeInTheDocument();
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -395,6 +398,73 @@ describe("Docs on the desktop (AC9, AC10)", () => {
     const [ref, args] = mutation.mock.calls[0] as unknown as [unknown, Record<string, unknown>];
     expect(getFunctionName(ref as never)).toBe(getFunctionName(api.docs.createDoc));
     expect(args).toMatchObject({ scopeKey: USER_SCOPE, untitled: true });
+  });
+
+  it("says the new doc starts in the team when the home is scoped to one", async () => {
+    const user = userEvent.setup();
+    const mutation = vi.fn(async () => ({}));
+    const shell = await renderShell({ store: await seedDocs(), live, mutation });
+    await screen.findByRole("heading", { name: "Engineering" });
+    act(() =>
+      shell.tabs().dispatch({
+        type: "go",
+        id: "docs-eng",
+        location: { kind: "docs", docId: null, tab: "editor", teamId: "t1" },
+      }),
+    );
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "New doc" })).toHaveAccessibleDescription(
+        "starts in Engineering",
+      ),
+    );
+    await user.click(screen.getByRole("button", { name: "New doc" }));
+    await waitFor(() => expect(mutation).toHaveBeenCalledTimes(1));
+    const [, args] = mutation.mock.calls[0] as unknown as [unknown, Record<string, unknown>];
+    expect(args).toMatchObject({ scopeKey: "team:t1" });
+  });
+
+  it("lists what others published with their name, and opens the table from All docs", async () => {
+    const user = userEvent.setup();
+    const store = await seedDocs();
+    await store.applyBatch({
+      upserts: [
+        doc("d1", 1, "ws", "Onboarding", { folderId: "f1", updatedAt: 3 }),
+        doc("d2", 2, "team:t1", "Engineering runbook", { updatedAt: 2 }),
+        doc("d3", 3, USER_SCOPE, "Private notes", { status: "draft", updatedAt: 1 }),
+        doc("d9", 9, "ws", "Launch checklist", { ownerMemberId: "m2", publishedAt: Date.now() }),
+      ],
+      deletes: [],
+    });
+    await renderShell({ store, live });
+    await user.click(await railButton("docs"));
+
+    const theirs = await screen.findByRole("list", { name: "New from your team" });
+    expect(within(theirs).getByRole("button", { name: /Launch checklist/ })).toBeInTheDocument();
+    expect(await within(theirs).findByTitle("Grace Hopper")).toHaveTextContent("GH");
+
+    await user.click(screen.getByRole("button", { name: "All docs" }));
+    expect(await screen.findByRole("table")).toBeInTheDocument();
+  });
+
+  it("invites the first doc only once every scope answered", async () => {
+    const store = await seedStore({
+      scopes: SCOPES,
+      cursors: ["ws", "team:t1", "team:t2"],
+      rows: [...ROWS, row("memberPrefs", "m1", USER_SCOPE, { memberId: "m1" })],
+    });
+    const shell = await renderShell({ store, live });
+    await userEvent.setup().click(await railButton("docs"));
+
+    expect(await screen.findByText("Loading docs…")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Write the first one." })).toBeNull();
+
+    await store.applyBatch({ upserts: [], deletes: [], cursor: { scopeKey: USER_SCOPE, seq: 1 } });
+    await shell.refresh();
+    expect(
+      await screen.findByRole("heading", { name: "Write the first one." }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Blank page/ })).toBeEnabled();
   });
 
   it("imports a .md file picked in the dialog as a private draft with its body", async () => {
@@ -450,7 +520,9 @@ describe("Docs on the desktop (AC9, AC10)", () => {
     expect(await screen.findByRole("textbox", { name: "Doc title" })).toHaveValue("Onboarding");
 
     await user.click((await explorer()).getByRole("button", { name: "Docs" }));
-    expect(await screen.findByRole("list", { name: "Recently updated" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("list", { name: "Pick up where you left off" }),
+    ).toBeInTheDocument();
 
     await user.click((await explorer()).getByRole("button", { name: "All docs as a table" }));
     expect(await screen.findByRole("table")).toBeInTheDocument();

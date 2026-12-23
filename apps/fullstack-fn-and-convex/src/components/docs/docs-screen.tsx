@@ -7,7 +7,13 @@ import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } fro
 import { toast } from "sonner";
 import * as stylex from "@stylexjs/stylex";
 import { api } from "@rumik/convex-api/convex/_generated/api";
-import { blocksOfDoc, docKey, extractOutline, type DocRow } from "@rumik/domain/docs";
+import {
+  blocksOfDoc,
+  defaultNewDocSection,
+  docKey,
+  extractOutline,
+  type DocRow,
+} from "@rumik/domain/docs";
 import { newLogicalId } from "@rumik/domain/scope";
 import {
   DocsPageEditor,
@@ -44,7 +50,6 @@ import {
   useCommandRegistry,
   useOptimisticStatus,
   useOptimisticTags,
-  type DocsLandingExplorer,
 } from "@rumik/web-ui";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { blocksToMarkdown, markdownToBlocks } from "@rumik/markdown";
@@ -57,6 +62,7 @@ import {
   useDocCollab,
   useDocSearch,
   useDocAudience,
+  useDocOwnerNames,
   useDocsExplorer,
   useLoadedBodies,
   mergeReviewCopy,
@@ -351,8 +357,10 @@ export function DocsScreen({ slug, workspaceId, teamKey, teamId, search }: Props
       ) : search.doc === undefined ? (
         <Landing
           explorer={explorer}
+          inTeam={teamKey !== undefined}
           offline={!isOnline}
           onOpen={(docId) => void goDocs({ doc: docId, tab: "editor" })}
+          onOpenTable={() => void goDocs({ tab: "table" })}
         />
       ) : doc === undefined ? (
         <p {...stylex.props(styles.note)} style={{ padding: "20px 32px" }}>
@@ -394,16 +402,28 @@ export function DocsScreen({ slug, workspaceId, teamKey, teamId, search }: Props
 }
 
 /** The view with no doc open. Its actions are commands the Docs panel beside the screen runs. */
-function Landing(props: {
-  explorer: DocsLandingExplorer;
+function Landing({
+  inTeam,
+  ...props
+}: {
+  explorer: ReturnType<typeof useDocsExplorer>;
+  inTeam: boolean;
   offline: boolean;
   onOpen(docId: string): void;
+  onOpenTable(): void;
 }) {
   const registry = useCommandRegistry();
   const os = currentOs();
+  const memberNames = useDocOwnerNames(props.explorer);
+  const createTarget =
+    props.explorer.state === "ready"
+      ? defaultNewDocSection(props.explorer.sections, { inTeam })
+      : undefined;
   return (
     <DocsLanding
       {...props}
+      {...(createTarget === undefined ? {} : { createTarget })}
+      {...(memberNames === undefined ? {} : { memberNames })}
       onNewDoc={() => void registry?.request("new-doc", { wait: false })}
       onImport={() => void registry?.request("import-doc", { wait: false })}
       onSearch={() => void registry?.request("open-command-menu", { wait: false })}
