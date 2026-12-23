@@ -20,11 +20,7 @@ import {
   shortDate,
   useNow,
 } from "./recording-card-model";
-import {
-  PausedClosing,
-  SavedFooter,
-  SilenceWarning,
-} from "./recording-card-notices";
+import { PausedClosing, SavedFooter, SilenceWarning } from "./recording-card-notices";
 import { LiveControls, RecordingButton } from "./recording-controls";
 import { MoreMenu } from "./recording-more-menu";
 import { PlayerRow, useRecordingPlayback } from "./recording-player";
@@ -63,7 +59,13 @@ const styles = stylex.create({
     outlineWidth: "2px",
   },
   controls: { display: "flex", gap: "6px" },
-  error: { color: v5.danger, fontSize: "12px", margin: 0, paddingBlock: "4px", paddingInline: "14px" },
+  error: {
+    color: v5.danger,
+    fontSize: "12px",
+    margin: 0,
+    paddingBlock: "4px",
+    paddingInline: "14px",
+  },
 });
 
 /** The earliest day this device drops a part by itself, or null when every part is kept. */
@@ -108,8 +110,7 @@ function RecordingBlockView({ node, selected, updateAttributes, editor }: NodeVi
   const now = useNow(recording || pauseStopAt !== null);
 
   const player = useRecordingPlayback(parts);
-  const hidden =
-    active !== null || expanded ? 0 : Math.max(0, attrs.lines.length - PREVIEW_LINES);
+  const hidden = active !== null || expanded ? 0 : Math.max(0, attrs.lines.length - PREVIEW_LINES);
   const record = editable ? host.onRecord : undefined;
   const summarize = attrs.lines.length > 0 ? host.onSummarize : undefined;
 
@@ -283,7 +284,12 @@ function RecordingBlockView({ node, selected, updateAttributes, editor }: NodeVi
           controls={controls}
         />
         {silence === null ? null : (
-          <SilenceWarning silence={silence} now={now} labels={labels} onKeep={host.onKeepRecording} />
+          <SilenceWarning
+            silence={silence}
+            now={now}
+            labels={labels}
+            onKeep={host.onKeepRecording}
+          />
         )}
         {playing ? <PlayerRow player={player} labels={labels} /> : null}
         {player.element}

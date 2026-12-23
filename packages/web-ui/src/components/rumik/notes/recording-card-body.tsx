@@ -185,7 +185,11 @@ export function CardBody({
     <div data-recording-transcript="" {...stylex.props(styles.body)}>
       {transcriptRows(lines, pauses).map((row) =>
         row.kind === "pause" ? (
-          <div key={`p${row.pause.offsetMs}`} data-recording-pause="" {...stylex.props(styles.divider)}>
+          <div
+            key={`p${row.pause.offsetMs}`}
+            data-recording-pause=""
+            {...stylex.props(styles.divider)}
+          >
             {labels.pausedFor(spanText(row.pause.durationMs, labels))}
           </div>
         ) : (
@@ -249,7 +253,12 @@ export function ExpandLines({
   onToggle(): void;
 }) {
   return (
-    <button type="button" aria-expanded={expanded} onClick={onToggle} {...stylex.props(styles.more)}>
+    <button
+      type="button"
+      aria-expanded={expanded}
+      onClick={onToggle}
+      {...stylex.props(styles.more)}
+    >
       {label}
     </button>
   );

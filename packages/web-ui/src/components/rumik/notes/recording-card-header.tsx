@@ -217,46 +217,48 @@ export function CardHeader({
       <div {...stylex.props(styles.main)}>
         {title}
         {phase === "ready" ? null : (
-        <div {...DRAG_HANDLE} {...stylex.props(styles.status)}>
-          <span
-            {...stylex.props(
-              styles.state,
-              phase === "recording" && styles.stateRecording,
-              phase === "paused" && styles.statePaused,
-            )}
-          >
-            <StateMark phase={phase} silent={silent} saved={saved} />
-            {word}
-          </span>
-          <span
-            data-recording-clock=""
-            {...stylex.props(styles.clock, phase === "recording" && styles.clockLive)}
-          >
-            {clock}
-          </span>
-          {/* Drawn even when empty: its gap is part of the board's spacing, and for a meeting it breaks the line. */}
-          {(
-            <span {...stylex.props(styles.sources, meeting && styles.ownLine)}>
-              {sources.map((source) => (
-                <span
-                  key={source.icon}
-                  {...stylex.props(styles.source, source.level === null && styles.sourceOff)}
-                >
-                  <RecordingIcon name={source.icon} size={13} />
-                  {source.label}
-                  {source.level === null ? null : (
-                    <RecordingLevelBars
-                      source={source.level}
-                      silent={silent}
-                      {...(active?.levels === undefined ? {} : { levels: active.levels })}
-                    />
-                  )}
-                </span>
-              ))}
+          <div {...DRAG_HANDLE} {...stylex.props(styles.status)}>
+            <span
+              {...stylex.props(
+                styles.state,
+                phase === "recording" && styles.stateRecording,
+                phase === "paused" && styles.statePaused,
+              )}
+            >
+              <StateMark phase={phase} silent={silent} saved={saved} />
+              {word}
             </span>
-          )}
-          {detail === "" ? null : <span {...stylex.props(meeting && styles.ownLine)}>{detail}</span>}
-        </div>
+            <span
+              data-recording-clock=""
+              {...stylex.props(styles.clock, phase === "recording" && styles.clockLive)}
+            >
+              {clock}
+            </span>
+            {/* Drawn even when empty: its gap is part of the board's spacing, and for a meeting it breaks the line. */}
+            {
+              <span {...stylex.props(styles.sources, meeting && styles.ownLine)}>
+                {sources.map((source) => (
+                  <span
+                    key={source.icon}
+                    {...stylex.props(styles.source, source.level === null && styles.sourceOff)}
+                  >
+                    <RecordingIcon name={source.icon} size={13} />
+                    {source.label}
+                    {source.level === null ? null : (
+                      <RecordingLevelBars
+                        source={source.level}
+                        silent={silent}
+                        {...(active?.levels === undefined ? {} : { levels: active.levels })}
+                      />
+                    )}
+                  </span>
+                ))}
+              </span>
+            }
+            {detail === "" ? null : (
+              <span {...stylex.props(meeting && styles.ownLine)}>{detail}</span>
+            )}
+          </div>
         )}
       </div>
       <div {...stylex.props(styles.controls)}>{controls}</div>

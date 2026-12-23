@@ -50,7 +50,13 @@ const styles = stylex.create({
   chosen: { backgroundColor: v5.hov },
   group: { display: "flex", gap: "1px" },
   note: { color: v5.ink2, fontSize: "12px", margin: 0, paddingBlock: "4px", paddingInline: "8px" },
-  error: { color: v5.danger, fontSize: "12px", margin: 0, paddingBlock: "4px", paddingInline: "8px" },
+  error: {
+    color: v5.danger,
+    fontSize: "12px",
+    margin: 0,
+    paddingBlock: "4px",
+    paddingInline: "8px",
+  },
 });
 
 function Option({
@@ -101,7 +107,8 @@ export type MoreMenuProps = {
 export const hasMoreMenu = ({ channels, summarize, regenerate, audio }: MoreMenuProps): boolean =>
   channels !== undefined ||
   summarize !== undefined ||
-  regenerate !== undefined || (audio != null && audio.parts.length > 0);
+  regenerate !== undefined ||
+  (audio != null && audio.parts.length > 0);
 
 export function MoreMenu(props: MoreMenuProps) {
   const { labels, channels, summarize, regenerate, audio, recordingNow } = props;

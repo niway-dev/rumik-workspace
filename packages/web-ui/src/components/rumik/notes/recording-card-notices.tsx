@@ -65,7 +65,9 @@ export function SilenceWarning({
         <b {...stylex.props(styles.warnLead)}>
           {labels.noSpeechFor(spanText(Math.max(0, now - silence.since), labels, "floor"))}
         </b>{" "}
-        {silence.stopAt === null ? labels.autoStopOff : labels.stopsIn(countdown(silence.stopAt, now))}
+        {silence.stopAt === null
+          ? labels.autoStopOff
+          : labels.stopsIn(countdown(silence.stopAt, now))}
       </span>
       {auto && onKeep !== undefined ? (
         <RecordingButton
@@ -116,4 +118,3 @@ export function SavedFooter({ note }: { note: string }) {
     </div>
   );
 }
-
