@@ -355,6 +355,10 @@ export function buildCommandItems(
   }).map((item) => localized(item, labels));
 }
 
+/** What the catalog calls a command, for another surface that offers it (the block menu). */
+export const commandLabel = (id: EditorCommandId): string =>
+  CATALOG.find((item) => item.id === id)?.label ?? id;
+
 /** Lower-case, accents removed, so `título` matches `titulo`. */
 export function normalizeSearch(value: string): string {
   return value

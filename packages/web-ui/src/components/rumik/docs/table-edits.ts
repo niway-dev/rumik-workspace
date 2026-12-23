@@ -245,6 +245,13 @@ function caretAfter(
   }
 }
 
+/** Why the edit cannot be made on this table, or null when it can. */
+export function tableEditRefusal(table: ProseMirrorNode, edit: TableEdit): TableRefusal | null {
+  if (!isGridTable(table)) return "merged-cells";
+  const planned = plan(table, edit);
+  return typeof planned === "string" ? planned : null;
+}
+
 /** Makes one edit to the table at `pos`: one undo step. */
 export function editTable(editor: Editor, pos: number, edit: TableEdit): TableEditResult {
   if (!editor.isEditable) return { ok: false, reason: "read-only" };
