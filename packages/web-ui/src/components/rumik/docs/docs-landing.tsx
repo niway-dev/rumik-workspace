@@ -72,8 +72,11 @@ const styles = stylex.create({
     whiteSpace: "nowrap",
   },
   untitled: { color: v5.ink3 },
+  // One group, so a narrow row moves the key, scope and time to the next line together.
   meta: {
     color: v5.ink3,
+    columnGap: "10px",
+    display: "flex",
     flexShrink: 0,
     fontFamily: v5.fontMono,
     fontSize: "11px",
@@ -211,15 +214,13 @@ export function DocsLanding(props: DocsLandingProps) {
                     <span {...stylex.props(styles.label, doc.title === "" && styles.untitled)}>
                       {doc.title || "Untitled"}
                     </span>
-                    <span {...stylex.props(styles.meta)}>{docKey(doc.number)}</span>
                     <span {...stylex.props(styles.meta)}>
-                      {scopeLabel(doc.scopeKey, explorer.teams)}
+                      <span>{docKey(doc.number)}</span>
+                      <span>{scopeLabel(doc.scopeKey, explorer.teams)}</span>
+                      {doc.updatedAt === undefined ? null : (
+                        <span>{formatLastSynced(doc.updatedAt, now)}</span>
+                      )}
                     </span>
-                    {doc.updatedAt === undefined ? null : (
-                      <span {...stylex.props(styles.meta)}>
-                        {formatLastSynced(doc.updatedAt, now)}
-                      </span>
-                    )}
                   </button>
                 </li>
               ))}
