@@ -44,6 +44,7 @@ type Child = {
 };
 type Block = {
   isTextblock: boolean;
+  type: { name: string };
   forEach(callback: (child: Child, offset: number) => void): void;
 };
 type Doc = {
@@ -60,7 +61,7 @@ const isCode = (child: Child): boolean => child.marks.some((mark) => mark.type.n
 
 /** The `[from, to)` of the time chip of a text block, or `null` when it is not a stamped line. */
 export function stampRange(block: Block, blockPos: number): { from: number; to: number } | null {
-  if (!block.isTextblock) return null;
+  if (!block.isTextblock || block.type.name !== "paragraph") return null;
   const children: Array<{ child: Child; offset: number }> = [];
   block.forEach((child, offset) => children.push({ child, offset }));
   const [first, second] = children;

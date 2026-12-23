@@ -45,6 +45,18 @@ describe("a stamped line", () => {
     expect(stamps(container)[0]?.parentElement?.tagName).toBe("CODE");
   });
 
+  it("leaves a heading that opens with a time alone", () => {
+    const { container } = render(
+      <Harness
+        content={{
+          type: "doc",
+          content: [{ type: "heading", attrs: { level: 2 }, content: [code("09:30"), plain(" Standup")] }],
+        }}
+      />,
+    );
+    expect(stamps(container)).toHaveLength(0);
+  });
+
   it("follows an edit of the line", () => {
     const { container } = render(
       <Harness content={{ type: "doc", content: [paragraph(plain("note"))] }} />,

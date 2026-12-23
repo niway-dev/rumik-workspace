@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { I18nProvider, messages } from "@rumik/i18n";
 import { FIXTURES, FIXTURE_NOW, type FixtureName } from "./fixtures";
@@ -14,7 +14,11 @@ import {
   type PanelSnapshot,
 } from "./protocol";
 import { RecorderPanelView } from "./recorder-panel-view";
-import { REPLY_TIMEOUT_MS, RecorderPanelWindow } from "./recorder-panel-window";
+import {
+  NOT_READY_AFTER_MS,
+  REPLY_TIMEOUT_MS,
+  RecorderPanelWindow,
+} from "./recorder-panel-window";
 import { SegmentLines } from "./segment-lines";
 import { buildSession, buildSnapshot, formatRecentAt, recentsOf } from "./snapshot-builder";
 import { NO_RECORDING, type DictationSnapshot } from "../notes/dictation/dictation-controller";
@@ -532,5 +536,82 @@ describe("panel window", () => {
     await screen.findByRole("dialog");
     fireEvent.keyDown(window, { key: "Escape" });
     expect(fake.transport.hide).toHaveBeenCalledOnce();
+  });
+
+  it("shows the way out when no snapshot ever comes (signed out)", () => {
+    vi.useFakeTimers();
+    try {
+      const fake = fakeTransport();
+      mountWindow(fake);
+      expect(screen.queryByRole("dialog")).toBeNull();
+      act(() => void vi.advanceTimersByTime(NOT_READY_AFTER_MS + 10));
+      expect(screen.getByText("Open Rumik to start recording.")).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Show window" }));
+      expect(fake.transport.action).toHaveBeenCalledWith("showWindow");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("follows the window's own colour scheme while it is open", () => {
+    const listeners = new Set<() => void>();
+    let dark = false;
+    const query = {
+      get matches() {
+        return dark;
+      },
+      addEventListener: (_: string, fn: () => void) => listeners.add(fn),
+      removeEventListener: (_: string, fn: () => void) => listeners.delete(fn),
+    };
+    const spy = vi.spyOn(window, "matchMedia").mockReturnValue(query as unknown as MediaQueryList);
+    try {
+      mountWindow(fakeTransport());
+      expect(document.documentElement.classList.contains("dark")).toBe(false);
+      dark = true;
+      act(() => listeners.forEach((fn) => fn()));
+      expect(document.documentElement.classList.contains("dark")).toBe(true);
+      dark = false;
+      act(() => listeners.forEach((fn) => fn()));
+      expect(document.documentElement.classList.contains("dark")).toBe(false);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
+describe("call audio subtitle", () => {
+  const withPlatform = (platform: string, run: () => void) => {
+    const spy = vi.spyOn(navigator, "platform", "get").mockReturnValue(platform);
+    try {
+      run();
+    } finally {
+      spy.mockRestore();
+    }
+  };
+
+  it("names this Mac on macOS", () => {
+    withPlatform("MacIntel", () => {
+      renderView("recording");
+      expect(screen.getByText("What this Mac plays")).toBeTruthy();
+    });
+  });
+
+  it("names this computer elsewhere", () => {
+    withPlatform("Win32", () => {
+      renderView("recording");
+      expect(screen.getByText("What this computer plays")).toBeTruthy();
+    });
+  });
+
+  it("is translated", () => {
+    withPlatform("MacIntel", () => {
+      renderView("recording", "es");
+      expect(screen.getByText("Lo que suena en este Mac")).toBeTruthy();
+    });
+    cleanup();
+    withPlatform("Linux x86_64", () => {
+      renderView("recording", "es");
+      expect(screen.getByText("Lo que suena en este equipo")).toBeTruthy();
+    });
   });
 });
