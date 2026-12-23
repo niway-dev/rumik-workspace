@@ -8,6 +8,7 @@ import {
   Folder,
   FolderOpen,
   FolderPlus,
+  ListCollapse,
   Lock,
   Search,
   CircleHelp,
@@ -123,19 +124,6 @@ const styles = stylex.create({
   pillOn: { backgroundColor: v5.hov, color: v5.ink, fontWeight: 500 },
   pillCount: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "10px", marginLeft: "5px" },
   tools: { alignItems: "center", display: "flex", gap: "4px" },
-  toggle: {
-    backgroundColor: "transparent",
-    borderColor: v5.line,
-    borderRadius: "6px",
-    borderStyle: "solid",
-    borderWidth: "1px",
-    color: v5.ink2,
-    cursor: "pointer",
-    fontFamily: v5.fontMono,
-    fontSize: "11px",
-    minHeight: "30px",
-    paddingInline: "7px",
-  },
   toggleOn: { backgroundColor: v5.hov, color: v5.ink },
   body: {
     display: "flex",
@@ -247,8 +235,10 @@ export type DocsExplorerSidebarProps = {
   headline?: { title?: string; detail?: string };
   filter: string;
   onFilterChange(value: string): void;
-  /** `a/b`: folders with one folder child shown as one row. */
+  /** Folders whose only child is a folder shown as one `a/b` row. */
   compact: boolean;
+  /** The tree has such a chain to join; without one the toggle is not drawn. */
+  canCompact: boolean;
   onCompactChange(value: boolean): void;
   /**
    * The explorer is the content of the shared navigation panel: it fills the panel instead of
@@ -474,7 +464,7 @@ function Tree(props: TreeProps) {
 
 /**
  * The single 256 px Docs Explorer that replaces the global sidebar inside Docs: `← Workspace`,
- * Inbox and Agents badges, a search field, the `a/b` toggle, `Folder` and `Doc` buttons, scope
+ * Inbox and Agents badges, a search field, the toggle that joins single-folder paths, `Folder` and `Doc` buttons, scope
  * pills and the trees (`WORKSPACE`, one per team, `SHARED WITH <TEAM>`, `PRIVATE`), each with its
  * scope tag. It does no I/O: the host passes the trees and handles every action. A new folder is
  * named in an in-app dialog.
@@ -486,6 +476,7 @@ export function DocsExplorerSidebar({
   filter,
   onFilterChange,
   compact,
+  canCompact,
   onCompactChange,
   inPanel = false,
   backHref,
@@ -629,16 +620,18 @@ export function DocsExplorerSidebar({
             <Search size={13} aria-hidden />
           </button>
         )}
-        <button
-          type="button"
-          aria-pressed={compact}
-          aria-label="Compact single-child folders"
-          title="Compact single-child folders (a/b)"
-          {...stylex.props(styles.toggle, compact && styles.toggleOn)}
-          onClick={() => onCompactChange(!compact)}
-        >
-          a/b
-        </button>
+        {canCompact ? (
+          <button
+            type="button"
+            aria-pressed={compact}
+            aria-label={compact ? "Show every folder" : "Join single-folder paths"}
+            title={compact ? "Show every folder" : "Join single-folder paths"}
+            {...stylex.props(styles.iconButton, compact && styles.toggleOn)}
+            onClick={() => onCompactChange(!compact)}
+          >
+            <ListCollapse size={13} aria-hidden />
+          </button>
+        ) : null}
       </div>
       <div {...stylex.props(styles.tools)}>
         <Button

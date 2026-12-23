@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildExplorerSections,
+  canCompactTree,
   compactTree,
   defaultNewDocSection,
   docKey,
@@ -176,6 +177,14 @@ describe("compactTree (a/b)", () => {
 
   it("keeps a folder that holds a doc or several children as it is", () => {
     expect(compactTree(nodes())[1]).toMatchObject({ id: "c", label: "c" });
+  });
+
+  it("says whether there is a chain to join, at any depth", () => {
+    expect(canCompactTree(nodes())).toBe(true);
+    expect(canCompactTree(nodes().slice(1))).toBe(false);
+    expect(canCompactTree([{ kind: "folder", id: "top", label: "top", children: nodes() }])).toBe(
+      true,
+    );
   });
 });
 

@@ -14,6 +14,7 @@ import { errorData, errorMessage } from "@rumik/convex-api/convex/lib/errors";
 import {
   blocksOfDoc,
   buildImportDestinations,
+  canCompactTree,
   compactTree,
   defaultNewDocSection,
   docKey,
@@ -253,6 +254,13 @@ export function DesktopDocsScreen({
       return { ...section, nodes: compact ? compactTree(filtered) : filtered };
     });
   }, [explorer, filter, compact]);
+  // The toggle is drawn only when the tree, or what the filter leaves of it, has a chain to join.
+  const canCompact =
+    explorer.state === "ready" &&
+    explorer.sections.some(
+      (section) =>
+        canCompactTree(section.nodes) || canCompactTree(filterTree(section.nodes, filter)),
+    );
   const inboxCount =
     explorer.state === "ready"
       ? explorer.docs.filter((doc) => doc.status === "in_review").length
@@ -409,6 +417,7 @@ export function DesktopDocsScreen({
       filter={filter}
       onFilterChange={setFilter}
       compact={compact}
+      canCompact={canCompact}
       onCompactChange={(value) => {
         setCompact(value);
         localStorage.setItem(COMPACT_KEY, value ? "1" : "0");

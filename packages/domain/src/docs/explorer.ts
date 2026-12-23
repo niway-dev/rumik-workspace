@@ -223,6 +223,16 @@ export function compactTree(nodes: TreeNode[]): TreeNode[] {
   });
 }
 
+/** Whether `compactTree` would change anything: some folder's only child is a folder. */
+export function canCompactTree(nodes: TreeNode[]): boolean {
+  return nodes.some(
+    (node) =>
+      node.kind === "folder" &&
+      ((node.children.length === 1 && node.children[0]?.kind === "folder") ||
+        canCompactTree(node.children)),
+  );
+}
+
 /**
  * Where a doc made with no explicit target goes. On a team's Docs it is that team's section; on
  * Workspace Docs (every joined team has a section) it is the member's own drafts, so nothing is

@@ -61,6 +61,7 @@ function sidebar(overrides: Partial<Parameters<typeof DocsExplorerSidebar>[0]> =
     filter: "",
     onFilterChange: vi.fn(),
     compact: false,
+    canCompact: true,
     onCompactChange: vi.fn(),
     backHref: "/w/acme",
     onSelectDoc: vi.fn(),
@@ -127,6 +128,7 @@ describe("DocsExplorerSidebar", () => {
         filter=""
         onFilterChange={vi.fn()}
         compact={false}
+        canCompact={false}
         onCompactChange={vi.fn()}
         backHref="/w/acme"
         onSelectDoc={vi.fn()}
@@ -143,6 +145,7 @@ describe("DocsExplorerSidebar", () => {
         filter=""
         onFilterChange={vi.fn()}
         compact={false}
+        canCompact={false}
         onCompactChange={vi.fn()}
         backHref="/w/acme"
         onSelectDoc={vi.fn()}
@@ -154,15 +157,31 @@ describe("DocsExplorerSidebar", () => {
     expect(screen.getByRole("button", { name: /Onboarding/ })).toBeInTheDocument();
   });
 
-  it("shows the four sections, ← Workspace, Search docs and the a/b toggle", () => {
+  it("shows the four sections, ← Workspace, Search docs and the folder path toggle", () => {
     const props = sidebar({ onOpenSearch: vi.fn() });
     expect(screen.getByRole("link", { name: "Workspace" })).toHaveAttribute("href", "/w/acme");
     expect(screen.getByRole("button", { name: "Search docs" })).not.toHaveTextContent("⌘K");
     expect(screen.getByRole("region", { name: "WORKSPACE" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "SHARED WITH WEB" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "PRIVATE" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Compact single-child folders" }));
+    const toggle = screen.getByRole("button", { name: "Join single-folder paths" });
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(toggle).not.toHaveTextContent("a/b");
+    fireEvent.click(toggle);
     expect(props.onCompactChange).toHaveBeenCalledWith(true);
+  });
+
+  it("names the toggle by what it will do when the paths are joined", () => {
+    const props = sidebar({ compact: true });
+    const toggle = screen.getByRole("button", { name: "Show every folder" });
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(toggle);
+    expect(props.onCompactChange).toHaveBeenCalledWith(false);
+  });
+
+  it("draws no path toggle when the tree has nothing to join", () => {
+    sidebar({ canCompact: false });
+    expect(screen.queryByRole("button", { name: /folder path|every folder/i })).toBeNull();
   });
 
   it("draws the Import button only when the host handles it", () => {
