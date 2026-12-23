@@ -30,10 +30,14 @@ export function initialsOf(name: string): string {
   return words.map((word) => word.charAt(0).toUpperCase()).join("");
 }
 
-export type AvatarProps = { name: string | null };
+export type AvatarProps = {
+  name: string | null;
+  /** What a blank name shows. */
+  blank?: string;
+};
 
 /** An 18px circle with initials; a dashed circle with a `+` when `name` is `null` (unassigned). */
-export function Avatar({ name }: AvatarProps) {
+export function Avatar({ name, blank }: AvatarProps) {
   if (name === null) {
     return (
       <span role="img" aria-label="Unassigned" {...stylex.props(styles.avatar, styles.unassigned)}>
@@ -50,7 +54,7 @@ export function Avatar({ name }: AvatarProps) {
   }
   return (
     <span title={name.trim() === "" ? undefined : name} {...stylex.props(styles.avatar)}>
-      {initialsOf(name)}
+      {name.trim() === "" && blank !== undefined ? blank : initialsOf(name)}
     </span>
   );
 }

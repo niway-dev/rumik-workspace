@@ -7,7 +7,13 @@ import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } fro
 import { toast } from "sonner";
 import * as stylex from "@stylexjs/stylex";
 import { api } from "@rumik/convex-api/convex/_generated/api";
-import { blocksOfDoc, docKey, extractOutline, type DocRow } from "@rumik/domain/docs";
+import {
+  blocksOfDoc,
+  defaultNewDocSection,
+  docKey,
+  extractOutline,
+  type DocRow,
+} from "@rumik/domain/docs";
 import { newLogicalId } from "@rumik/domain/scope";
 import {
   DocsPageEditor,
@@ -44,7 +50,6 @@ import {
   useCommandRegistry,
   useOptimisticStatus,
   useOptimisticTags,
-  type DocsLandingExplorer,
 } from "@rumik/web-ui";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { blocksToMarkdown, markdownToBlocks } from "@rumik/markdown";
@@ -57,8 +62,10 @@ import {
   useDocCollab,
   useDocSearch,
   useDocAudience,
+  useDocOwnerNames,
   useDocsExplorer,
   useLoadedBodies,
+  useMinuteNow,
   mergeReviewCopy,
   type MergeReviewCopy,
   useDocProposals,
@@ -351,8 +358,11 @@ export function DocsScreen({ slug, workspaceId, teamKey, teamId, search }: Props
       ) : search.doc === undefined ? (
         <Landing
           explorer={explorer}
+          {...(teamKey === undefined ? {} : { teamKey })}
+          {...(teamId === undefined ? {} : { teamId })}
           offline={!isOnline}
           onOpen={(docId) => void goDocs({ doc: docId, tab: "editor" })}
+          onOpenTable={() => void goDocs({ tab: "table" })}
         />
       ) : doc === undefined ? (
         <p {...stylex.props(styles.note)} style={{ padding: "20px 32px" }}>
@@ -394,16 +404,33 @@ export function DocsScreen({ slug, workspaceId, teamKey, teamId, search }: Props
 }
 
 /** The view with no doc open. Its actions are commands the Docs panel beside the screen runs. */
-function Landing(props: {
-  explorer: DocsLandingExplorer;
+function Landing({
+  teamKey,
+  teamId,
+  ...props
+}: {
+  explorer: ReturnType<typeof useDocsExplorer>;
+  teamKey?: string;
+  teamId?: string;
   offline: boolean;
   onOpen(docId: string): void;
+  onOpenTable(): void;
 }) {
   const registry = useCommandRegistry();
   const os = currentOs();
+  const memberNames = useDocOwnerNames(props.explorer);
+  const now = useMinuteNow();
+  // The panel's own guard: a team key without its id would name the first joined team.
+  const createTarget =
+    props.explorer.state === "ready" && (teamKey === undefined || teamId !== undefined)
+      ? defaultNewDocSection(props.explorer.sections, { inTeam: teamKey !== undefined })
+      : undefined;
   return (
     <DocsLanding
       {...props}
+      now={now}
+      {...(createTarget === undefined ? {} : { createTarget })}
+      {...(memberNames === undefined ? {} : { memberNames })}
       onNewDoc={() => void registry?.request("new-doc", { wait: false })}
       onImport={() => void registry?.request("import-doc", { wait: false })}
       onSearch={() => void registry?.request("open-command-menu", { wait: false })}

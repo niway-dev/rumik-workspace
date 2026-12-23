@@ -32,7 +32,9 @@ import {
   saveBodyOverOt,
   useDocCollab,
   useDocSearch,
+  useDocOwnerNames,
   useDocsExplorer,
+  useMinuteNow,
   useLoadedBodies,
   mergeReviewCopy,
   type MergeReviewCopy,
@@ -55,6 +57,7 @@ import {
   DocSharePopover,
   DocsExplorerSidebar,
   DocsLanding,
+  type DocsLandingProps,
   DocTitleField,
   DocsScreenLayout,
   docsBreadcrumb,
@@ -577,15 +580,15 @@ export function DesktopDocsScreen({
           onOpen={(id) => onNavigate({ docId: id, tab: "editor" })}
         />
       ) : docId === null ? (
-        <DocsLanding
+        <Landing
           explorer={explorer}
           offline={!isOnline}
+          {...(newDocSection === undefined ? {} : { createTarget: newDocSection })}
           onNewDoc={newDocHere}
           onImport={() => setImporting(true)}
           onSearch={openCommandMenu}
           onOpen={(id) => onNavigate({ docId: id, tab: "editor" })}
-          newMenuKeys={shortcutCrossOsLabel("newMenu", "desktop")}
-          commandMenuKeys={shortcutCrossOsLabel("commandMenu", "desktop")}
+          onOpenTable={() => onNavigate({ docId, tab: "table" })}
         />
       ) : doc === undefined ? (
         <p {...stylex.props(styles.note)} style={{ padding: "20px 32px" }}>
@@ -623,6 +626,25 @@ export function DesktopDocsScreen({
         />
       )}
     </DocsScreenLayout>
+  );
+}
+
+/** The view with no doc open. Its own component, so owner names are read only while it shows. */
+function Landing(
+  props: Omit<DocsLandingProps, "explorer" | "memberNames"> & {
+    explorer: ReturnType<typeof useDocsExplorer>;
+  },
+) {
+  const memberNames = useDocOwnerNames(props.explorer);
+  const now = useMinuteNow();
+  return (
+    <DocsLanding
+      {...props}
+      now={now}
+      {...(memberNames === undefined ? {} : { memberNames })}
+      newMenuKeys={shortcutCrossOsLabel("newMenu", "desktop")}
+      commandMenuKeys={shortcutCrossOsLabel("commandMenu", "desktop")}
+    />
   );
 }
 

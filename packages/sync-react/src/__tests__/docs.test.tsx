@@ -6,6 +6,7 @@ import type { SyncEngine } from "@rumik/application/sync";
 import type { LocalRow } from "@rumik/domain/repositories";
 import {
   SyncContextProvider,
+  useDocOwnerNames,
   useDocSearch,
   useDocsExplorer,
   useRecentDocs,
@@ -169,6 +170,125 @@ describe("useDocsExplorer", () => {
       "SHARED WITH WEB",
       "PRIVATE",
     ]);
+  });
+});
+
+describe("what the Docs home reads", () => {
+  it("is not complete until every warm scope has a cursor", async () => {
+    const { wrapper, seed, store } = harness({ ready: ["ws", "user:M", "team:T"] });
+    const { result } = renderHook(() => useDocsExplorer(), { wrapper });
+    await act(seed);
+    await waitFor(() => expect(result.current.state).toBe("ready"));
+    expect(result.current).toMatchObject({ complete: false });
+    await act(async () => {
+      await store.applyBatch({ upserts: [], deletes: [], cursor: { scopeKey: "team:U", seq: 1 } });
+      await seed();
+    });
+    await waitFor(() => expect(result.current).toMatchObject({ complete: true }));
+  });
+
+  it.each([
+    ["an unrelated team is still downloading", ["ws", "user:M", "team:T"], true],
+    ["its own team is still downloading", ["ws", "user:M", "team:U"], false],
+  ])("on a team's Docs, when %s, complete says so", async (_, ready, complete) => {
+    const { wrapper, seed } = harness({ ready });
+    const { result } = renderHook(() => useDocsExplorer({ teamId: "T" }), { wrapper });
+    await act(seed);
+    await waitFor(() => expect(result.current).toMatchObject({ state: "ready", complete }));
+  });
+
+  it("tells a replica not read yet from one that has not downloaded the docs", async () => {
+    const { wrapper, seed } = harness({ ready: ["team:T"] });
+    const { result } = renderHook(() => useDocsExplorer(), { wrapper });
+    expect(result.current).toEqual({ state: "syncing", unread: true });
+    await act(seed);
+    await waitFor(() => expect(result.current).toEqual({ state: "syncing" }));
+  });
+
+  it("reads no member while nothing is listed under the team", async () => {
+    const context = harness();
+    const getRows = vi.spyOn(context.store, "getRows");
+    const { result } = renderHook(
+      () => {
+        const explorer = useDocsExplorer();
+        return { explorer, names: useDocOwnerNames(explorer) };
+      },
+      { wrapper: context.wrapper },
+    );
+    await act(context.seed);
+    await waitFor(() => expect(result.current.explorer.state).toBe("ready"));
+    expect(result.current.names).toBeUndefined();
+    expect(getRows).not.toHaveBeenCalled();
+  });
+
+  it("keeps the names it has while it reads a new owner", async () => {
+    const context = harness();
+    const seen: (Record<string, string> | undefined)[] = [];
+    const { result } = renderHook(
+      () => {
+        const names = useDocOwnerNames(useDocsExplorer());
+        seen.push(names);
+        return names;
+      },
+      { wrapper: context.wrapper },
+    );
+    await act(context.seed);
+    const publish = (number: number, ownerMemberId: string) =>
+      context.put("docs", `d${number}`, "ws", {
+        number,
+        title: `Theirs ${number}`,
+        ownerMemberId,
+        publishedAt: number,
+      });
+    await act(async () => {
+      await context.put("members", "O", "ws", { displayName: "Lina Mora" });
+      await context.put("members", "P", "ws", { displayName: "Grace Hopper" });
+      await publish(7, "O");
+      for (const number of [10, 11, 12]) {
+        await context.put("docs", `d${number}`, "ws", {
+          number,
+          title: `Mine ${number}`,
+          ownerMemberId: "M",
+          updatedAt: number,
+        });
+      }
+    });
+    await waitFor(() => expect(result.current).toEqual({ O: "Lina Mora" }));
+
+    const before = seen.length;
+    await act(() => publish(8, "P"));
+    await waitFor(() => expect(result.current).toEqual({ O: "Lina Mora", P: "Grace Hopper" }));
+    expect(seen.slice(before)).not.toContain(undefined);
+  });
+
+  it("names only the owners of the docs listed under the team, without reading the members table", async () => {
+    const context = harness();
+    const listRows = vi.spyOn(context.store, "listRows");
+    const { result } = renderHook(() => useDocOwnerNames(useDocsExplorer()), {
+      wrapper: context.wrapper,
+    });
+    await act(context.seed);
+    await act(async () => {
+      await context.put("members", "O", "ws", { displayName: "Lina Mora" });
+      await context.put("members", "Z", "ws", { displayName: "Not Listed" });
+      await context.put("docs", "d7", "ws", {
+        number: 7,
+        title: "Launch",
+        ownerMemberId: "O",
+        publishedAt: 5,
+      });
+      // Three newer edits take the cards, so the published doc is listed under the team.
+      for (const number of [10, 11, 12]) {
+        await context.put("docs", `d${number}`, "ws", {
+          number,
+          title: `Mine ${number}`,
+          ownerMemberId: "M",
+          updatedAt: number,
+        });
+      }
+    });
+    await waitFor(() => expect(result.current).toEqual({ O: "Lina Mora" }));
+    expect(listRows.mock.calls.map(([table]) => table)).not.toContain("members");
   });
 });
 
