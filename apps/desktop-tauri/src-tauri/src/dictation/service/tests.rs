@@ -257,6 +257,7 @@ mod consent;
 mod meeting;
 mod partial;
 mod pause;
+mod recording_controls;
 mod retarget;
 mod silence;
 

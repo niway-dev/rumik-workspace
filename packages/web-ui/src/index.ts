@@ -175,7 +175,15 @@ export type {
   RecordingAudioPart,
   RecordingBlockHost,
   RecordingBlockLabels,
+  RecordingLevels,
+  RecordingLevelStore,
 } from "./components/rumik/notes/recording-block-context";
+export {
+  RecordingDot,
+  RecordingIcon,
+  RecordingLevelBars,
+} from "./components/rumik/notes/recording-glyphs";
+export type { RecordingIconName } from "./components/rumik/notes/recording-glyphs";
 export { assignAudioParts, formatClock } from "./components/rumik/notes/recording-model";
 export type { NoteContentSummary } from "./components/rumik/notes/recording-model";
 export type {

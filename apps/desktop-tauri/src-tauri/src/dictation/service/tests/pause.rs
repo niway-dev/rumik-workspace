@@ -59,6 +59,10 @@ impl DictationEvents for HookEvents {
     fn notice(&self, event: &DictationNotice) {
         self.inner.notice(event);
     }
+
+    fn levels(&self, event: &crate::dictation::events::DictationLevels) {
+        self.inner.levels(event);
+    }
 }
 
 fn allow_meetings(rig: &Rig) {

@@ -40,7 +40,9 @@ use super::audio::catalog::{profile_stem, valid_note_id};
 use super::audio::recording::{self, AudioSaving, RecordingCell};
 use super::audio_hooks::Teardown;
 use super::capture::{CaptureBackend, CaptureHandle, ErrorSink, FrameSink};
-use super::events::{DictationEvents, DictationPhase, DictationStateChanged, Transcriber};
+use super::events::{
+    DictationEvents, DictationPhase, DictationStateChanged, SilenceGuard, Transcriber,
+};
 use super::meeting::{Chunk, MeetingBackends, SessionMode, Speaker, SystemAudioSupport};
 use super::segmenter::SegmenterConfig;
 use super::settings::{
@@ -57,6 +59,12 @@ const MSG_NOT_LISTENING: &str = "Dictation is not listening, so it cannot move t
 const MSG_NOT_PAUSABLE: &str = "Dictation is not listening, so it cannot be paused.";
 const MSG_NOT_PAUSED: &str = "Dictation is not paused, so it cannot resume.";
 const MSG_PAUSED: &str = "Dictation is paused. Resume it or stop it first.";
+const MSG_MUTE_MEETING_ONLY: &str =
+    "Only a meeting has a microphone to mute apart from the call audio.";
+const MSG_NOT_MUTABLE: &str =
+    "Dictation is not listening, so the microphone cannot be muted or unmuted.";
+const MSG_NOT_KEEPABLE: &str =
+    "Dictation is not listening, so there is no silence warning to keep.";
 const MSG_BAD_IDS: &str = "Dictation could not start for this note.";
 const MSG_MEETING_OFF: &str = "Meeting mode is off. Turn it on in Settings.";
 const MSG_NO_MEETING: &str = "Meeting mode is not available in this build.";
@@ -141,6 +149,20 @@ pub(super) struct Session {
     system_handle: Option<Box<dyn CaptureHandle>>,
     worker: Option<JoinHandle<()>>,
     finish: Arc<AtomicBool>,
+    /// The member closed the microphone of this meeting. It survives a pause: a resume does not
+    /// open the microphone while this is set.
+    pub mic_muted: bool,
+    /// The microphone's name, kept while it is closed so the status keeps naming it.
+    mic_name: Option<String>,
+    /// Bumped every time the microphone capture is closed on purpose, so an error reported by a
+    /// handle that was already dropped cannot end the session.
+    mic_epoch: u64,
+    /// When speech was last heard, or the member chose to keep recording.
+    pub last_activity: Instant,
+    /// The prolonged-silence warning was published and no speech was heard since.
+    pub silence_warned: bool,
+    /// When the session entered `Paused`.
+    paused_since: Option<Instant>,
 }
 
 impl Session {
@@ -196,14 +218,112 @@ impl Shared {
         self.settings.get().silence_auto_stop
     }
 
-    /// Refreshes the live elapsed offset from the session for every non-error status, so stored
-    /// updates, reads and publishes all report the same non-stale clock.
-    fn refresh_elapsed(inner: &Inner, status: &mut DictationStateChanged) {
-        if status.phase != DictationPhase::Error {
-            if let Some(session) = inner.session.as_ref() {
-                status.elapsed_ms = session.elapsed_now();
-            }
+    /// The silence a meeting or a dictation may last before it stops and saves.
+    pub(super) fn silence_limits(&self, mode: SessionMode) -> (Duration, Duration) {
+        match mode {
+            SessionMode::Dictation => (
+                self.config.voice_silence_warn,
+                self.config.voice_silence_stop,
+            ),
+            SessionMode::Meeting => (
+                self.config.meeting_silence_warn,
+                self.config.meeting_silence_stop,
+            ),
         }
+    }
+
+    /// Refreshes everything that depends on the clock from the session for every non-error
+    /// status, so stored updates, reads and publishes all report the same non-stale values: the
+    /// elapsed offset, the muted flag and the remaining times of the silence and paused-timeout
+    /// countdowns, as of now.
+    pub(super) fn refresh_live(&self, inner: &Inner, status: &mut DictationStateChanged) {
+        if status.phase == DictationPhase::Error {
+            return;
+        }
+        let Some(session) = inner.session.as_ref() else {
+            return;
+        };
+        status.elapsed_ms = session.elapsed_now();
+        status.mic_muted = session.mic_muted;
+        let auto_stop = self.silence_auto_stop();
+        status.silence = None;
+        status.pause_stop_in_ms = None;
+        match status.phase {
+            DictationPhase::Listening if session.silence_warned => {
+                let (_, stop) = self.silence_limits(session.mode);
+                let silent = session.last_activity.elapsed();
+                status.silence = Some(SilenceGuard {
+                    silent_ms: silent.as_millis().min(u128::from(u32::MAX)) as u32,
+                    stop_in_ms: auto_stop.then(|| {
+                        stop.saturating_sub(silent)
+                            .as_millis()
+                            .min(u128::from(u32::MAX)) as u32
+                    }),
+                });
+            }
+            DictationPhase::Paused if auto_stop => {
+                if let Some(since) = session.paused_since {
+                    status.pause_stop_in_ms = Some(
+                        self.config
+                            .paused_auto_stop
+                            .saturating_sub(since.elapsed())
+                            .as_secs_f64()
+                            * 1000.0,
+                    );
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Publishes the current status again so its countdowns are measured from now.
+    pub(super) fn republish_locked(&self, inner: &mut Inner) {
+        let status = inner.status.clone();
+        self.publish_locked(inner, status);
+    }
+
+    /// The silence warning, when `warn` has passed, is published once. Returns how long no speech
+    /// was heard, or `None` when this generation is gone or not listening.
+    pub fn silence_check(&self, generation: u64, warn: Duration) -> Option<Duration> {
+        let mut inner = lock(&self.inner);
+        if inner.generation != generation || inner.status.phase != DictationPhase::Listening {
+            return None;
+        }
+        let session = inner.session.as_mut()?;
+        let silent = session.last_activity.elapsed();
+        if silent >= warn && !session.silence_warned {
+            session.silence_warned = true;
+            let session_id = session.session_id.clone();
+            self.republish_locked(&mut inner);
+            self.notice_locked(
+                &inner,
+                generation,
+                &session_id,
+                "silenceWarning",
+                "No speech has been heard for a while. Check that the microphone is still \
+                 picking up speech.",
+            );
+        }
+        Some(silent)
+    }
+
+    /// Speech was heard (or the member chose to keep recording): the silence count restarts and
+    /// a standing warning is cleared with `message`.
+    pub fn silence_reset(&self, generation: u64, message: &str) {
+        let mut inner = lock(&self.inner);
+        if inner.generation != generation {
+            return;
+        }
+        let Some(session) = inner.session.as_mut() else {
+            return;
+        };
+        session.last_activity = Instant::now();
+        if !std::mem::take(&mut session.silence_warned) {
+            return;
+        }
+        let session_id = session.session_id.clone();
+        self.republish_locked(&mut inner);
+        self.notice_locked(&inner, generation, &session_id, "silenceCleared", message);
     }
 
     /// Stores and publishes a status. Callers hold the state lock. The elapsed clock is always
@@ -211,7 +331,7 @@ impl Shared {
     /// previous status (recorder failure, turning saving off, retarget) never resets the UI clock,
     /// phrase offsets or final duration to an older offset.
     pub fn publish_locked(&self, inner: &mut Inner, mut status: DictationStateChanged) {
-        Self::refresh_elapsed(inner, &mut status);
+        self.refresh_live(inner, &mut status);
         inner.status = status;
         self.events.state(&inner.status);
     }
@@ -231,6 +351,9 @@ impl Shared {
             saving_audio: false,
             error: Some(message),
             elapsed_ms: 0.0,
+            mic_muted: false,
+            silence: None,
+            pause_stop_in_ms: None,
         }
     }
 
@@ -255,9 +378,26 @@ impl Shared {
     /// Ends the session `generation` with an `Error` status, unless it already ended.
     /// Returns what to release outside the lock.
     pub fn fail_session(&self, generation: u64, message: String) -> Option<Teardown> {
+        self.fail_session_for(generation, None, message)
+    }
+
+    /// [`Self::fail_session`] for an error reported by the microphone capture opened at
+    /// `mic_epoch`: when that capture was closed on purpose since, the error is stale and the
+    /// session goes on.
+    fn fail_session_for(
+        &self,
+        generation: u64,
+        mic_epoch: Option<u64>,
+        message: String,
+    ) -> Option<Teardown> {
         let mut inner = lock(&self.inner);
         if inner.generation != generation {
             return None;
+        }
+        if let (Some(epoch), Some(session)) = (mic_epoch, inner.session.as_ref()) {
+            if session.mic_epoch != epoch {
+                return None;
+            }
         }
         let ids = inner.session.as_ref().map(|s| {
             (
@@ -306,6 +446,11 @@ impl Shared {
             .session
             .as_ref()
             .map_or(inner.status.elapsed_ms, |session| session.elapsed_ms);
+        if let Some(session) = inner.session.as_mut() {
+            // A standing silence warning ends with the listening stretch; resuming starts clean.
+            session.silence_warned = false;
+            session.paused_since = Some(Instant::now());
+        }
         let mut status = inner.status.clone();
         status.phase = DictationPhase::Paused;
         status.device = None;
@@ -423,10 +568,19 @@ fn frame_sink(tx: &SyncSender<Chunk>, speaker: Speaker, overflowed: &Arc<AtomicB
 
 /// Builds the capture error sink of one session generation.
 fn error_sink(shared: &Arc<Shared>, generation: u64) -> ErrorSink {
+    capture_error_sink(shared, generation, None)
+}
+
+/// The error sink of a microphone opened at `mic_epoch`.
+fn mic_error_sink(shared: &Arc<Shared>, generation: u64, mic_epoch: u64) -> ErrorSink {
+    capture_error_sink(shared, generation, Some(mic_epoch))
+}
+
+fn capture_error_sink(shared: &Arc<Shared>, generation: u64, mic_epoch: Option<u64>) -> ErrorSink {
     let weak: Weak<Shared> = Arc::downgrade(shared);
     Box::new(move |message: String| {
         let Some(shared) = weak.upgrade() else { return };
-        if let Some(teardown) = shared.fail_session(generation, message) {
+        if let Some(teardown) = shared.fail_session_for(generation, mic_epoch, message) {
             // This runs on a capture's own thread: the handle joins that thread when dropped (and
             // the recording waits for its encoder), so another thread must release them.
             let _ = std::thread::Builder::new()
@@ -534,7 +688,7 @@ impl DictationService {
     pub fn status(&self) -> DictationStateChanged {
         let inner = lock(&self.shared.inner);
         let mut status = inner.status.clone();
-        Shared::refresh_elapsed(&inner, &mut status);
+        self.shared.refresh_live(&inner, &mut status);
         status
     }
 
@@ -583,6 +737,16 @@ impl DictationService {
             self.cancel();
         } else if before.save_audio && !after.save_audio {
             self.stop_saving_audio();
+        }
+        if before.silence_auto_stop != after.silence_auto_stop {
+            // The countdowns a standing warning or a pause show depend on this switch.
+            let mut inner = lock(&self.shared.inner);
+            let counting = inner.status.phase == DictationPhase::Paused
+                || (inner.status.phase == DictationPhase::Listening
+                    && inner.session.as_ref().is_some_and(|s| s.silence_warned));
+            if counting {
+                self.shared.republish_locked(&mut inner);
+            }
         }
         Ok(after)
     }
@@ -744,6 +908,12 @@ impl DictationService {
                 system_handle: None,
                 worker: None,
                 finish: Arc::clone(&finish),
+                mic_muted: false,
+                mic_name: None,
+                mic_epoch: 0,
+                last_activity: Instant::now(),
+                silence_warned: false,
+                paused_since: None,
             });
             let status = DictationStateChanged {
                 phase: DictationPhase::Starting,
@@ -754,6 +924,9 @@ impl DictationService {
                 saving_audio: false,
                 error: None,
                 elapsed_ms: 0.0,
+                mic_muted: false,
+                silence: None,
+                pause_stop_in_ms: None,
             };
             shared.publish_locked(&mut inner, status);
             (generation, session_id, finish)
@@ -822,7 +995,7 @@ impl DictationService {
 
         let mic_name = match shared
             .backend
-            .start(mic_sink, error_sink(shared, generation))
+            .start(mic_sink, mic_error_sink(shared, generation, 0))
         {
             Ok(handle) => register(handle, false)?,
             Err(error) => return Err(fail_start(device_message(&error))),
@@ -837,14 +1010,14 @@ impl DictationService {
                 }
                 match meeting.system.start(sink, error_sink(shared, generation)) {
                     Ok(system_handle) => {
-                        let system_name = register(system_handle, true)?;
-                        format!("{mic_name} + {system_name}")
+                        register(system_handle, true)?;
+                        mic_name.clone()
                     }
                     Err(error) => return Err(fail_start(device_message(&error))),
                 }
             }
             (Some(_), None) => return Err(fail_start(MSG_NO_MEETING.to_string())),
-            (None, _) => mic_name,
+            (None, _) => mic_name.clone(),
         };
 
         // The microphone is open and its audio waits in the channel, so the part's file and row
@@ -937,6 +1110,8 @@ impl DictationService {
             session.audio = audio;
             session.elapsed_ms = 0.0;
             session.resumed_at = Some(Instant::now());
+            session.mic_name = Some(mic_name);
+            session.last_activity = Instant::now();
         }
         // `saving_audio` is true only now that the recorder runs. The live clock starts at this
         // `Listening` event; `publish_locked` refreshes the offset from the live session.
@@ -949,6 +1124,9 @@ impl DictationService {
             saving_audio: started.is_some(),
             error: None,
             elapsed_ms: 0.0,
+            mic_muted: false,
+            silence: None,
+            pause_stop_in_ms: None,
         };
         shared.publish_locked(&mut inner, status);
         if let Some(message) = audio_error {
@@ -1079,6 +1257,7 @@ impl DictationService {
                 return Err(MSG_NOT_PAUSABLE.to_string());
             };
             session.freeze_elapsed();
+            session.mic_epoch += 1;
             let handles = (session.handle.take(), session.system_handle.take());
             (generation, handles, Arc::clone(&session.control))
         };
@@ -1101,7 +1280,7 @@ impl DictationService {
     pub fn resume(&self) -> Result<(), String> {
         let shared = &self.shared;
         let _serial = lock(&shared.retarget_serial);
-        let (generation, mode, tx, overflowed, control) = {
+        let (generation, mode, tx, overflowed, control, muted, mic_epoch) = {
             let inner = lock(&shared.inner);
             if inner.status.phase != DictationPhase::Paused {
                 return Err(MSG_NOT_PAUSED.to_string());
@@ -1115,6 +1294,8 @@ impl DictationService {
                 session.tx.clone(),
                 Arc::clone(&session.overflowed),
                 Arc::clone(&session.control),
+                session.mic_muted,
+                session.mic_epoch,
             )
         };
         let fail_resume = |message: String| -> Result<(), String> {
@@ -1153,12 +1334,17 @@ impl DictationService {
         if let Err(message) = check_open() {
             return fail_resume(message);
         }
-        let mic = match shared.backend.start(
-            frame_sink(&tx, Speaker::Me, &overflowed),
-            error_sink(shared, generation),
-        ) {
-            Ok(handle) => handle,
-            Err(error) => return fail_resume(device_message(&error)),
+        // A muted meeting resumes with the microphone still closed: the member's choice holds.
+        let mic = if muted {
+            None
+        } else {
+            match shared.backend.start(
+                frame_sink(&tx, Speaker::Me, &overflowed),
+                mic_error_sink(shared, generation, mic_epoch),
+            ) {
+                Ok(handle) => Some(handle),
+                Err(error) => return fail_resume(device_message(&error)),
+            }
         };
         if let Err(message) = check_open() {
             drop(mic);
@@ -1187,10 +1373,6 @@ impl DictationService {
             drop(system);
             return fail_resume(message);
         }
-        let device = match &system {
-            Some(system) => format!("{} + {}", mic.device_name(), system.device_name()),
-            None => mic.device_name(),
-        };
         let mut inner = lock(&shared.inner);
         if inner.generation != generation || inner.status.phase != DictationPhase::Paused {
             let message = inner
@@ -1209,15 +1391,132 @@ impl DictationService {
             drop(system);
             return Err(MSG_NOT_PAUSED.to_string());
         };
-        session.handle = Some(mic);
+        if let Some(name) = mic.as_ref().map(|mic| mic.device_name()) {
+            session.mic_name = Some(name);
+        }
+        let device = session.mic_name.clone();
+        session.handle = mic;
         session.system_handle = system;
         session.resumed_at = Some(Instant::now());
+        session.paused_since = None;
+        session.last_activity = Instant::now();
         let mut status = inner.status.clone();
         status.phase = DictationPhase::Listening;
-        status.device = Some(device);
+        status.device = device;
         status.error = None;
         shared.publish_locked(&mut inner, status);
         control.request_resume();
+        Ok(())
+    }
+
+    /// Closes (`muted`) or reopens the microphone of a meeting while the system audio, the clock
+    /// and the recording keep going: the `Me` side is silence on the shared clock for as long as
+    /// it is closed. Meeting only, and only while `Listening`; idempotent. Muting delivers the
+    /// microphone's last audio, then the worker flushes the open `Me` phrase. Unmuting reopens the
+    /// microphone into the same session; when that fails the session stays muted and the error
+    /// is returned. Serialized with `pause`, `resume`, `stop` and `retarget`.
+    pub fn set_mic_muted(&self, muted: bool) -> Result<(), String> {
+        let shared = &self.shared;
+        let _serial = lock(&shared.retarget_serial);
+        let (generation, tx, overflowed, epoch) = {
+            let mut inner = lock(&shared.inner);
+            let listening = inner.status.phase == DictationPhase::Listening;
+            let generation = inner.generation;
+            let Some(session) = inner.session.as_mut() else {
+                return Err(MSG_NOT_MUTABLE.to_string());
+            };
+            if session.mode != SessionMode::Meeting {
+                return Err(MSG_MUTE_MEETING_ONLY.to_string());
+            }
+            if !listening {
+                return Err(MSG_NOT_MUTABLE.to_string());
+            }
+            if session.mic_muted == muted {
+                return Ok(());
+            }
+            if muted {
+                // Only a closed microphone may read as muted: the handle is dropped (which takes a
+                // moment on a real device) before the state says so. `retarget_serial` keeps a
+                // pause, a stop or an unmute from acting on the half-muted session meanwhile.
+                session.mic_epoch += 1;
+                let handle = session.handle.take();
+                let control = Arc::clone(&session.control);
+                drop(inner);
+                // Dropping the handle stops the microphone and delivers its resampler tail to the
+                // worker's channel; only then is the worker told to close the `Me` side.
+                drop(handle);
+                let mut inner = lock(&shared.inner);
+                if inner.generation != generation || inner.status.phase != DictationPhase::Listening
+                {
+                    // Cancelled or failed while the device closed: that session is over.
+                    return Err(MSG_NOT_MUTABLE.to_string());
+                }
+                let Some(session) = inner.session.as_mut() else {
+                    return Err(MSG_NOT_MUTABLE.to_string());
+                };
+                session.mic_muted = true;
+                shared.republish_locked(&mut inner);
+                drop(inner);
+                control.request_mic_close();
+                return Ok(());
+            }
+            (
+                generation,
+                session.tx.clone(),
+                Arc::clone(&session.overflowed),
+                session.mic_epoch,
+            )
+        };
+        let consented = || {
+            let current = shared.settings.get();
+            current.enabled && current.meeting_enabled && current.meeting_consent_accepted
+        };
+        if !consented() {
+            return Err(MSG_CONSENT_FIRST.to_string());
+        }
+        let handle = shared
+            .backend
+            .start(
+                frame_sink(&tx, Speaker::Me, &overflowed),
+                mic_error_sink(shared, generation, epoch),
+            )
+            .map_err(|error| device_message(&error))?;
+        let mut inner = lock(&shared.inner);
+        let still_current = inner.generation == generation
+            && inner.status.phase == DictationPhase::Listening
+            && inner
+                .session
+                .as_ref()
+                .is_some_and(|s| s.mic_muted && s.mic_epoch == epoch);
+        if !still_current || !consented() {
+            drop(inner);
+            drop(handle);
+            return Err(MSG_NOT_MUTABLE.to_string());
+        }
+        if let Some(session) = inner.session.as_mut() {
+            session.mic_name = Some(handle.device_name());
+            session.mic_muted = false;
+            session.handle = Some(handle);
+        }
+        let device = inner.session.as_ref().and_then(|s| s.mic_name.clone());
+        let mut status = inner.status.clone();
+        status.device = device;
+        shared.publish_locked(&mut inner, status);
+        Ok(())
+    }
+
+    /// The member chose to keep recording through the silence: the count restarts and a standing
+    /// warning is cleared (and announced, as speech does). Refused when nothing is listening.
+    pub fn keep_recording(&self) -> Result<(), String> {
+        let shared = &self.shared;
+        let generation = {
+            let inner = lock(&shared.inner);
+            if inner.status.phase != DictationPhase::Listening {
+                return Err(MSG_NOT_KEEPABLE.to_string());
+            }
+            inner.generation
+        };
+        shared.silence_reset(generation, "The silence warning was cleared.");
         Ok(())
     }
 

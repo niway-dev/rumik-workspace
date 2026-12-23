@@ -204,6 +204,13 @@ export const commands = {
 	dictationResume: () => __TAURI_INVOKE<null>("dictation_resume"),
 	/**  Discards the session and anything not yet delivered. */
 	dictationCancel: () => __TAURI_INVOKE<null>("dictation_cancel"),
+	/**
+	 *  Closes (`true`) or reopens (`false`) the microphone of a meeting while the call audio keeps
+	 *  recording. Meeting only, and only while listening.
+	 */
+	dictationSetMicMuted: (muted: boolean) => __TAURI_INVOKE<null>("dictation_set_mic_muted", { muted }),
+	/**  The member chose to keep recording: restarts the silence count and clears a standing warning. */
+	dictationKeepRecording: () => __TAURI_INVOKE<null>("dictation_keep_recording"),
 	noteAudioList: (profileKey: string, noteId: string) => __TAURI_INVOKE<NoteAudioDto[]>("note_audio_list", { profileKey, noteId }),
 	noteAudioPeaks: (profileKey: string, audioId: string) => __TAURI_INVOKE<number[]>("note_audio_peaks", { profileKey, audioId }),
 	noteAudioPath: (profileKey: string, audioId: string) => __TAURI_INVOKE<string | null>("note_audio_path", { profileKey, audioId }),
@@ -240,6 +247,7 @@ export const events = {
 	aiStreamChunk: makeEvent<AiStreamChunk>("ai-stream-chunk"),
 	closeTabRequested: makeEvent<CloseTabRequested>("close-tab-requested"),
 	deepLinkReceived: makeEvent<DeepLinkReceived>("deep-link-received"),
+	dictationLevels: makeEvent<DictationLevels>("dictation-levels"),
 	dictationNotice: makeEvent<DictationNotice>("dictation-notice"),
 	dictationStateChanged: makeEvent<DictationStateChanged>("dictation-state-changed"),
 	markdownDrop: makeEvent<MarkdownDrop>("markdown-drop"),
@@ -337,6 +345,22 @@ export type DeepLinkReceived = {
 	url: string,
 };
 
+/**
+ *  How loud each source is right now, from 0 to 1, a few times per second while `Listening`.
+ *  Numbers only, never samples.
+ * 
+ *  Mapping: the RMS of the audio received since the previous event, in dBFS, scaled linearly from
+ *  -54 dBFS (0.0) to -14 dBFS (1.0) and clamped. Ordinary speech at normal gain (about -34 to
+ *  -20 dBFS) lands around 0.5 to 0.85; a quiet room (below -53 dBFS) stays under 0.02.
+ */
+export type DictationLevels = {
+	sessionId: string,
+	/**  `None` while the microphone is closed (muted). */
+	me: number | null,
+	/**  `None` outside a meeting. */
+	them: number | null,
+};
+
 /**  Something the member should see that is not a failure of the whole session. */
 export type DictationNotice = {
 	sessionId: string,
@@ -421,6 +445,15 @@ export type DictationStateChanged = {
 	error: string | null,
 	/**  Active recording time so far in milliseconds, excluding paused time. `0.0` while idle. */
 	elapsedMs: number | null,
+	/**  The member closed the microphone of this meeting; the call audio keeps recording. */
+	micMuted: boolean,
+	/**  Set while the prolonged-silence warning stands, `None` otherwise. */
+	silence: SilenceGuard | null,
+	/**
+	 *  Milliseconds until a paused session stops and saves, counted from this event. `None` while
+	 *  not paused or with the automatic stop off.
+	 */
+	pauseStopInMs: number | null,
 };
 
 export type DropPhase = 
@@ -753,6 +786,14 @@ export type ShortcutsReport = {
 	 *  `xdg-open rumik://notes/*` commands to bind in the desktop's own keyboard settings.
 	 */
 	fallbackRecommended: boolean,
+};
+
+/**  The standing prolonged-silence warning, measured when its event was published. */
+export type SilenceGuard = {
+	/**  How long no speech was heard. */
+	silentMs: number,
+	/**  Milliseconds until the session stops and saves; `None` with the automatic stop off. */
+	stopInMs: number | null,
 };
 
 export type SkippedFile = {

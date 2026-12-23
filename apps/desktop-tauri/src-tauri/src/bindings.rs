@@ -107,6 +107,8 @@ pub fn builder() -> Builder<tauri::Wry> {
             dictation::dictation_pause,
             dictation::dictation_resume,
             dictation::dictation_cancel,
+            dictation::dictation_set_mic_muted,
+            dictation::dictation_keep_recording,
             note_audio::note_audio_list,
             note_audio::note_audio_peaks,
             note_audio::note_audio_path,
@@ -127,6 +129,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             dictation_events::SttTranscriptSegment,
             dictation_events::SttTranscriptPartial,
             dictation_events::DictationNotice,
+            dictation_events::DictationLevels,
             ai_service::AiStreamChunk
         ])
         // A failed command rejects the promise, like any async call.

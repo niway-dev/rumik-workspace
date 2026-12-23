@@ -3,6 +3,18 @@
 import type { RecordingKind, RecordingLine } from "@rumik/markdown";
 import { createContext } from "react";
 
+/** How loud each source is, 0 to 1; `null` while that source is closed. */
+export type RecordingLevels = { me: number | null; them: number | null };
+
+/**
+ * The live levels as a store of their own: they change several times per second, and only the bars
+ * that draw them subscribe, so the transcript never re-renders for them.
+ */
+export type RecordingLevelStore = {
+  getSnapshot(): RecordingLevels;
+  subscribe(listener: () => void): () => void;
+};
+
 /** The capture session that runs now. */
 export type ActiveRecording = {
   recordingId: string;
@@ -18,6 +30,15 @@ export type ActiveRecording = {
   resumedAt?: number | null;
   /** Shown as an amber banner on the live card while prolonged silence is warned. */
   silenceWarning?: string | null;
+  /** Set while prolonged silence is warned; epoch ms, `stopAt` null with the automatic stop off. */
+  silence?: { since: number; stopAt: number | null } | null;
+  /** Epoch ms a paused session stops and saves, or null when it never does. */
+  pauseStopAt?: number | null;
+  /** The microphone of a meeting is closed by the member; the call audio keeps recording. */
+  micMuted?: boolean;
+  /** The microphone in use, by its system name. */
+  micDevice?: string | null;
+  levels?: RecordingLevelStore;
   /** The words being heard right now, before they are committed as a line. */
   partial?: { speaker: string; text: string } | null;
 };
@@ -30,6 +51,8 @@ export type RecordingAudioPart = {
   /** `Me` on the left channel, `Them` on the right. */
   stereo: boolean;
   hasPeaks: boolean;
+  /** Epoch ms this device deletes the part by itself; null or absent when it is kept. */
+  expiresAt?: number | null;
 };
 
 /** The audio this device keeps for the note. */
@@ -136,6 +159,10 @@ export type RecordingBlockHost = {
   onStop?(): void;
   onPause?(): void;
   onResume?(): void;
+  /** Closes or reopens the member's microphone in a meeting. */
+  onMuteMic?(muted: boolean): void;
+  /** Dismisses the silence warning and restarts its countdown. */
+  onKeepRecording?(): void;
   onSummarize?(recordingId: string): void;
   audio?: RecordingAudio | null;
   labels?: Partial<RecordingBlockLabels>;
