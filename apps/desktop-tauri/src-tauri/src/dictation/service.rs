@@ -1435,15 +1435,28 @@ impl DictationService {
                 return Ok(());
             }
             if muted {
-                session.mic_muted = true;
+                // Only a closed microphone may read as muted: the handle is dropped (which takes a
+                // moment on a real device) before the state says so. `retarget_serial` keeps a
+                // pause, a stop or an unmute from acting on the half-muted session meanwhile.
                 session.mic_epoch += 1;
                 let handle = session.handle.take();
                 let control = Arc::clone(&session.control);
-                shared.republish_locked(&mut inner);
                 drop(inner);
                 // Dropping the handle stops the microphone and delivers its resampler tail to the
                 // worker's channel; only then is the worker told to close the `Me` side.
                 drop(handle);
+                let mut inner = lock(&shared.inner);
+                if inner.generation != generation || inner.status.phase != DictationPhase::Listening
+                {
+                    // Cancelled or failed while the device closed: that session is over.
+                    return Err(MSG_NOT_MUTABLE.to_string());
+                }
+                let Some(session) = inner.session.as_mut() else {
+                    return Err(MSG_NOT_MUTABLE.to_string());
+                };
+                session.mic_muted = true;
+                shared.republish_locked(&mut inner);
+                drop(inner);
                 control.request_mic_close();
                 return Ok(());
             }
