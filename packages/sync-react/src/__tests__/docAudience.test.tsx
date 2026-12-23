@@ -1,6 +1,6 @@
 import { renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { useDocAudience } from "../index";
+import { audienceCopy, useDocAudience } from "../index";
 import type { DocAudience, DocGrantInput } from "../index";
 import { NOW, harness, until } from "./rosterHarness";
 
@@ -78,5 +78,50 @@ describe("useDocAudience", () => {
     expect(value.team).toEqual({ key: "CORE", memberCount: 4 });
     expect(value.sharedWith).toEqual([]);
     expect(value.sharingUnavailable).toBe(true);
+  });
+});
+
+describe("audienceCopy", () => {
+  const describeLine = () => ({ line: "Members of CORE (4) · admins can read" });
+
+  it("returns null while syncing", () => {
+    expect(audienceCopy({ state: "syncing" }, { online: true, describe: describeLine })).toBeNull();
+  });
+
+  it("omits the offline note when online or when sharing is available", () => {
+    const ready: Extract<DocAudience, { state: "ready" }> = {
+      state: "ready",
+      kind: "team",
+      workspaceName: "Niway",
+      team: { key: "CORE", memberCount: 4 },
+      sharedWith: [],
+      sharingUnavailable: true,
+    };
+    expect(audienceCopy(ready, { online: true, describe: describeLine })).toEqual({
+      line: "Members of CORE (4) · admins can read",
+    });
+    expect(
+      audienceCopy(
+        { ...ready, sharingUnavailable: false },
+        { online: false, describe: describeLine },
+      ),
+    ).toEqual({
+      line: "Members of CORE (4) · admins can read",
+    });
+  });
+
+  it("adds the offline note for a team doc whose sharing list is unavailable offline", () => {
+    const ready: Extract<DocAudience, { state: "ready" }> = {
+      state: "ready",
+      kind: "team",
+      workspaceName: "Niway",
+      team: { key: "CORE", memberCount: 4 },
+      sharedWith: [],
+      sharingUnavailable: true,
+    };
+    expect(audienceCopy(ready, { online: false, describe: describeLine })).toEqual({
+      line: "Members of CORE (4) · admins can read",
+      note: "The sharing list needs a connection.",
+    });
   });
 });

@@ -25,12 +25,14 @@ import type { DocRow, ExplorerSection } from "@rumik/domain/docs";
 import { newLogicalId } from "@rumik/domain/scope";
 import { blocksToMarkdown, markdownToBlocks } from "@rumik/markdown";
 import {
+  audienceCopy,
   createConvexDocCollabApi,
   issueKeyOf,
   isOtActive,
   loadLiveOtBody,
   resolveLiveDoc,
   saveBodyOverOt,
+  useDocAudience,
   useDocCollab,
   useDocSearch,
   useDocOwnerNames,
@@ -71,6 +73,7 @@ import {
   OfflineConflictView,
   consumeNewDocFocus,
   currentOs,
+  describeDocAudience,
   markNewDocFocus,
   shortcutCrossOsLabel,
   shortcutKeysLabel,
@@ -664,6 +667,12 @@ function ShareHost(props: {
   const [error, setError] = useState<string | null>(null);
   const sourceTeamId = sourceScopeKey.slice("team:".length);
   const active = (grants ?? []).filter((grant) => grant.archivedAt === undefined);
+  // The sharing list is only known online and once it has loaded; the scope part needs no server.
+  const audience = useDocAudience(
+    { scopeKey: sourceScopeKey },
+    { grants: online && grants !== undefined ? active : undefined },
+  );
+  const audienceLine = audienceCopy(audience, { online, describe: describeDocAudience });
   const run = async (action: () => Promise<void>) => {
     setBusy(true);
     setError(null);
@@ -682,6 +691,7 @@ function ShareHost(props: {
       busy={busy}
       error={error}
       unavailableReason={online ? undefined : "Sharing needs a connection."}
+      audience={audienceLine}
       grants={active.map((grant) => ({
         id: grant.id,
         teamId: grant.granteeTeamId,

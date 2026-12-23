@@ -249,8 +249,8 @@ export type {
   TeamOverviewView,
   TeamOverviewWork,
 } from "./team-overview";
-export { buildDocAudience, useDocAudience } from "./doc-audience";
-export type { DocAudience, DocAudienceKind, DocGrantInput } from "./doc-audience";
+export { audienceCopy, buildDocAudience, useDocAudience } from "./doc-audience";
+export type { DocAudience, DocAudienceCopy, DocAudienceKind, DocGrantInput } from "./doc-audience";
 export type { MemberRole, TeamRole } from "./roster";
 export { currentSprint, toCalendarSprints, toSprintItems, useTeamSprints } from "./sprints";
 export { buildCalendar, readCalendarSnapshot, useCalendar } from "./calendar";

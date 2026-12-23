@@ -54,6 +54,7 @@ import {
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { blocksToMarkdown, markdownToBlocks } from "@rumik/markdown";
 import {
+  audienceCopy,
   createConvexDocCollabApi,
   issueKeyOf,
   isOtActive,
@@ -500,15 +501,7 @@ function ShareHost(props: {
     { scopeKey: sourceScopeKey },
     { grants: online && grants.data !== undefined ? active : undefined },
   );
-  const audienceCopy =
-    audience.state === "ready"
-      ? {
-          line: describeDocAudience(audience).line,
-          ...(!online && audience.sharingUnavailable && audience.kind === "team"
-            ? { note: "The sharing list needs a connection." }
-            : {}),
-        }
-      : null;
+  const audienceLine = audienceCopy(audience, { online, describe: describeDocAudience });
   const run = async (action: () => Promise<void>) => {
     setBusy(true);
     setError(null);
@@ -527,7 +520,7 @@ function ShareHost(props: {
       busy={busy}
       error={error}
       unavailableReason={online ? undefined : "Sharing needs a connection."}
-      audience={audienceCopy}
+      audience={audienceLine}
       grants={active.map((grant) => ({
         id: grant.id,
         teamId: grant.granteeTeamId,

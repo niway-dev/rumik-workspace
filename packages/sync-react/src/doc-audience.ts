@@ -87,6 +87,29 @@ export function buildDocAudience(input: {
 
 const SYNCING: DocAudience = { state: "syncing" };
 
+/** What `DocSharePopover`'s `audience` prop takes. */
+export type DocAudienceCopy = { line: string; note?: string };
+
+/**
+ * Formats a `DocAudience` for `DocSharePopover`, keeping the offline note ("The sharing list needs
+ * a connection.") in one place so web and desktop share the words.
+ */
+export function audienceCopy(
+  audience: DocAudience,
+  options: {
+    online: boolean;
+    describe: (ready: Extract<DocAudience, { state: "ready" }>) => { line: string };
+  },
+): DocAudienceCopy | null {
+  if (audience.state !== "ready") return null;
+  return {
+    line: options.describe(audience).line,
+    ...(!options.online && audience.sharingUnavailable && audience.kind === "team"
+      ? { note: "The sharing list needs a connection." }
+      : {}),
+  };
+}
+
 /**
  * The audience of `doc`. `grants` is the result of `docGrants:listDocGrants` for the doc
  * (`undefined` offline or while loading): the hook never asks the server itself.
