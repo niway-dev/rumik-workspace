@@ -153,7 +153,6 @@ describe("every accepted conversion over a corpus of blocks", () => {
     expect(sources.filter((source) => source.faithful).length).toBeGreaterThan(400);
   });
 
-  // One test per target: the whole corpus in one test runs past the time limit on a slow machine.
   it.each([...BLOCK_TARGETS])("to %s: opens again, and unchanged when the source did", (target) => {
     const broken: string[] = [];
     for (const { name, doc, faithful } of sources) {
