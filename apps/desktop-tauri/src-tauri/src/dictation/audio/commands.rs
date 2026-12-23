@@ -198,7 +198,7 @@ pub fn retranscribe_part(
         2 => {
             let frames = decoded.samples.len() / 2;
             let (mut left, mut right) = (Vec::with_capacity(frames), Vec::with_capacity(frames));
-            for pair in decoded.samples.chunks_exact(2) {
+            for pair in decoded.samples.as_chunks::<2>().0 {
                 left.push(pair[0]);
                 right.push(pair[1]);
             }

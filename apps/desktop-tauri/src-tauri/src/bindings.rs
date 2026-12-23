@@ -104,6 +104,8 @@ pub fn builder() -> Builder<tauri::Wry> {
             dictation::meeting_start,
             dictation::meeting_support,
             dictation::dictation_stop,
+            dictation::dictation_pause,
+            dictation::dictation_resume,
             dictation::dictation_cancel,
             note_audio::note_audio_list,
             note_audio::note_audio_peaks,

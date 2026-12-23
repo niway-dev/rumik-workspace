@@ -489,6 +489,11 @@
       "finishing": "Finishing the last words",
       "stop": "Stop",
       "listening": "Listening…",
+      "pauseRecording": "Pause recording",
+      "resumeRecording": "Resume recording",
+      "pausedVoice": "Paused · microphone off",
+      "pausedMeeting": "Paused · mic and call audio off",
+      "silenceWarning": "No speech heard for a while. Recording stops automatically if silence continues.",
       "noSpeech": "No speech was transcribed.",
       "segments": "{count} segments",
       "showMore": "Show {lines, plural, one {# more line} other {# more lines}}",
@@ -725,7 +730,10 @@
     "nearLimit": "This note is almost full; dictation will continue in a new part.",
     "meetingRegionLabel": "Meeting",
     "meetingCapturing": "Capturing the meeting",
-    "meetingStopLabel": "Stop meeting"
+    "meetingStopLabel": "Stop meeting",
+    "silenceWarning": "No speech heard for a while. Dictation stops automatically if silence continues.",
+    "silenceCleared": "Speech resumed; the silence warning was cleared.",
+    "autoStopped": "Dictation stopped automatically and saved the session."
   },
   "dictationSettings": {
     "title": "Dictation",
@@ -755,6 +763,8 @@
     "retention90d": "90 days",
     "retentionManual": "Until I delete them",
     "microphoneHint": "The first time you dictate, your system asks for microphone access. Allow it for Rumik.",
+    "silenceAutoStopLabel": "Auto-stop after prolonged silence",
+    "silenceAutoStopHint": "On by default. Warns after 5 min of silence in voice (15 min in meetings) and stops and saves after 10 min (20 min in meetings), or after 60 min paused.",
     "saveFailed": "Could not save this setting: {reason}",
     "statusFailed": "Could not read the speech model status: {reason}",
     "meetingEnableLabel": "Meeting mode",

@@ -349,8 +349,20 @@ fn decode_to_pcm16k_round_trips_stereo_and_keeps_channels_separate() {
         "decoded {frames} frames vs wrote {}",
         left.len()
     );
-    let left_out: Vec<f32> = decoded.samples.chunks_exact(2).map(|p| p[0]).collect();
-    let right_out: Vec<f32> = decoded.samples.chunks_exact(2).map(|p| p[1]).collect();
+    let left_out: Vec<f32> = decoded
+        .samples
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|p| p[0])
+        .collect();
+    let right_out: Vec<f32> = decoded
+        .samples
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|p| p[1])
+        .collect();
     assert!(goertzel(&left_out, 440.0) > 100.0 * goertzel(&left_out, 880.0));
     assert!(goertzel(&right_out, 880.0) > 100.0 * goertzel(&right_out, 440.0));
 }

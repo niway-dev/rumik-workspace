@@ -64,6 +64,7 @@ const styles = stylex.create({
     whiteSpace: "normal",
   },
   live: { borderColor: `color-mix(in srgb, ${v5.danger} 45%, transparent)` },
+  paused: { borderColor: v5.dline },
   // A ring, not a border: the live card paints its own red border, which used to hide the selection.
   selected: {
     outlineColor: v5Accent.acc,
@@ -89,6 +90,7 @@ const styles = stylex.create({
     height: "8px",
     width: "8px",
   },
+  dotPaused: { animationName: "none", backgroundColor: v5.dink },
   title: {
     backgroundColor: "transparent",
     borderStyle: "none",
@@ -115,6 +117,17 @@ const styles = stylex.create({
     width: "2px",
   },
   stop: { borderColor: v5.danger, color: v5.danger },
+  banner: {
+    backgroundColor: v5.dbadge,
+    borderColor: v5.dline,
+    borderRadius: "6px",
+    borderStyle: "solid",
+    borderWidth: "1px",
+    color: v5.dink,
+    fontSize: "12px",
+    margin: 0,
+    padding: "6px 10px",
+  },
   wave: { color: v5.ink3, height: "26px", paddingInline: "10px", width: "calc(100% - 20px)" },
   waveSeek: { cursor: "pointer" },
   barPlayed: { fill: v5Accent.acc },
@@ -612,24 +625,46 @@ function LiveHeader({
   active,
   labels,
   onStop,
+  onPause,
+  onResume,
 }: {
   active: ActiveRecording;
   labels: RecordingBlockLabels;
   onStop?: (() => void) | undefined;
+  onPause?: (() => void) | undefined;
+  onResume?: (() => void) | undefined;
 }) {
-  const now = useNow(active.phase !== "draining");
+  const paused = active.phase === "paused";
+  const ticking =
+    active.phase === "listening" || (active.phase === "starting" && active.elapsedMs === undefined);
+  const now = useNow(ticking);
+  // Active time excludes pauses: a paused or draining card shows the frozen elapsed offset, and a
+  // resumed card continues from it. Recordings without the offset (older hosts) keep the old clock.
+  const elapsed =
+    active.elapsedMs !== undefined
+      ? active.elapsedMs +
+        (active.phase === "listening" && active.resumedAt != null
+          ? Math.max(0, now - active.resumedAt)
+          : 0)
+      : paused
+        ? 0
+        : Math.max(0, now - active.startedAt);
   const status =
     active.phase === "starting"
       ? labels.starting
       : active.phase === "draining"
         ? labels.finishing
-        : active.kind === "meeting"
-          ? labels.liveMeeting
-          : labels.liveVoice;
+        : active.phase === "paused"
+          ? active.kind === "meeting"
+            ? labels.pausedMeeting
+            : labels.pausedVoice
+          : active.kind === "meeting"
+            ? labels.liveMeeting
+            : labels.liveVoice;
   return (
     <>
       <span {...DRAG_HANDLE} {...stylex.props(styles.clock)}>
-        {formatClock(active.baseMs + Math.max(0, now - active.startedAt))}
+        {formatClock(active.baseMs + elapsed)}
       </span>
       {active.phase === "listening" ? (
         <span aria-hidden="true" {...stylex.props(styles.levels)}>
@@ -645,7 +680,31 @@ function LiveHeader({
       <span {...DRAG_HANDLE} {...stylex.props(styles.meta)}>
         {status}
       </span>
-      <span {...DRAG_HANDLE} {...stylex.props(styles.spacer)} />
+      <span aria-hidden="true" {...DRAG_HANDLE} {...stylex.props(styles.spacer)} />
+      {active.phase === "listening" && onPause !== undefined ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="xs"
+          aria-label={labels.pauseRecording}
+          onClick={onPause}
+        >
+          <Pause size={11} />
+          {labels.pauseRecording}
+        </Button>
+      ) : null}
+      {active.phase === "paused" && onResume !== undefined ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="xs"
+          aria-label={labels.resumeRecording}
+          onClick={onResume}
+        >
+          <Play size={11} />
+          {labels.resumeRecording}
+        </Button>
+      ) : null}
       {onStop === undefined || active.phase === "draining" ? null : (
         <Button type="button" variant="outline" size="xs" style={styles.stop} onClick={onStop}>
           <Square size={11} />
@@ -733,16 +792,32 @@ function RecordingBlockView({ node, selected, updateAttributes, editor }: NodeVi
       <div
         contentEditable={false}
         data-state={active !== null ? "live" : ready ? "ready" : "finished"}
-        {...stylex.props(styles.card, selected && styles.selected, active !== null && styles.live)}
+        {...stylex.props(
+          styles.card,
+          selected && styles.selected,
+          active !== null && active.phase === "paused" && styles.paused,
+          active !== null && active.phase !== "paused" && styles.live,
+        )}
       >
         <div {...stylex.props(styles.head)}>
-          {active === null ? null : <span aria-hidden="true" {...stylex.props(styles.dot)} />}
+          {active === null ? null : (
+            <span
+              aria-hidden="true"
+              {...stylex.props(styles.dot, active.phase === "paused" && styles.dotPaused)}
+            />
+          )}
           <span aria-hidden="true" {...DRAG_HANDLE} {...stylex.props(styles.icon)}>
             <Icon size={14} />
           </span>
           {title}
           {active !== null ? (
-            <LiveHeader active={active} labels={labels} onStop={host.onStop} />
+            <LiveHeader
+              active={active}
+              labels={labels}
+              onStop={host.onStop}
+              onPause={host.onPause}
+              onResume={host.onResume}
+            />
           ) : ready ? (
             <>
               <span {...DRAG_HANDLE} {...stylex.props(styles.spacer)} />
@@ -798,6 +873,11 @@ function RecordingBlockView({ node, selected, updateAttributes, editor }: NodeVi
         </div>
         {ready ? null : (
           <div data-recording-transcript="" {...stylex.props(styles.body)}>
+            {active !== null && active.silenceWarning != null && active.silenceWarning !== "" ? (
+              <p role="status" data-recording-silence="" {...stylex.props(styles.banner)}>
+                {active.silenceWarning}
+              </p>
+            ) : null}
             <Lines
               attrs={attrs}
               limit={attrs.lines.length - hidden}

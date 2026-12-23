@@ -262,6 +262,54 @@ describe("recording card", () => {
     expect(onStop).toHaveBeenCalled();
   });
 
+  it("offers Pause and keeps the clock live while listening", async () => {
+    const onPause = vi.fn();
+    const active: RecordingBlockHost["active"] = {
+      recordingId: "rec-1",
+      phase: "listening",
+      kind: "meeting",
+      startedAt: Date.now() - 10_000,
+      baseMs: 60_000,
+      elapsedMs: 4_000,
+      resumedAt: Date.now() - 2_000,
+    };
+    setup([long], { recordingBlock: { active, onPause } });
+    await editable();
+    expect(screen.getByText("01:06")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Pause recording" }));
+    expect(onPause).toHaveBeenCalled();
+  });
+
+  it("shows a paused session with an amber frozen clock, Resume and Stop and a silence banner", async () => {
+    const onStop = vi.fn();
+    const onResume = vi.fn();
+    const onPause = vi.fn();
+    const active: RecordingBlockHost["active"] = {
+      recordingId: "rec-1",
+      phase: "paused",
+      kind: "meeting",
+      startedAt: Date.now() - 90_000,
+      baseMs: 60_000,
+      elapsedMs: 5_000,
+      resumedAt: null,
+      silenceWarning: "No speech heard for a while.",
+    };
+    const { container } = setup([long], {
+      recordingBlock: { active, onStop, onResume, onPause },
+    });
+    await editable();
+    expect(screen.getByText("Paused · mic and call audio off")).toBeInTheDocument();
+    expect(screen.getByText("01:05")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("No speech heard for a while.");
+    expect(screen.queryByRole("button", { name: "Pause recording" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Resume recording" }));
+    expect(onResume).toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Stop" }));
+    expect(onStop).toHaveBeenCalled();
+    const card = container.querySelector("[data-recording-block] > div");
+    expect(card?.getAttribute("data-state")).toBe("live");
+  });
+
   it("previews the words being heard, and listens again once they are committed", async () => {
     const active: RecordingBlockHost["active"] = {
       recordingId: "rec-1",

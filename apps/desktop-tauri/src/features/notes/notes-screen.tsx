@@ -668,26 +668,35 @@ function NoteView({
   const mergePending = merge.hasDraft && online;
   mergePendingRef.current = mergePending;
   const { snapshot } = dictation;
-  const active =
+  const recordingActive =
     snapshot.targetNoteId === noteId &&
     snapshot.recordingId !== null &&
     snapshot.startedAt !== null &&
     (snapshot.phase === "starting" ||
       snapshot.phase === "listening" ||
-      snapshot.phase === "draining")
-      ? {
-          recordingId: snapshot.recordingId,
-          phase: snapshot.phase,
-          kind: snapshot.mode === "meeting" ? ("meeting" as const) : ("voice" as const),
-          startedAt: snapshot.startedAt,
-          baseMs: snapshot.baseMs,
-          partial: snapshot.partial,
-        }
-      : null;
+      snapshot.phase === "paused" ||
+      snapshot.phase === "draining");
+  const active = recordingActive
+    ? {
+        recordingId: snapshot.recordingId!,
+        phase: snapshot.phase as "starting" | "listening" | "paused" | "draining",
+        kind: snapshot.mode === "meeting" ? ("meeting" as const) : ("voice" as const),
+        startedAt: snapshot.startedAt!,
+        baseMs: snapshot.baseMs,
+        elapsedMs: snapshot.elapsedMs,
+        resumedAt: snapshot.resumedAt,
+        silenceWarning: snapshot.notices.some((entry) => entry.kind === "silenceWarning")
+          ? t("recording.silenceWarning")
+          : null,
+        partial: snapshot.partial,
+      }
+    : null;
   const recordingBlock: RecordingBlockHost = {
     active,
     onRecord: (kind, recordingId) => void record(kind, recordingId),
     onStop: () => void dictation.stop(),
+    onPause: () => void dictation.pause(),
+    onResume: () => void dictation.resume(),
     onSummarize: (recordingId) => {
       setAiOpen(true);
       setSummaryRequest((last) => ({ recordingId, nonce: (last?.nonce ?? 0) + 1 }));

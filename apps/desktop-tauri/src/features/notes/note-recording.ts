@@ -82,6 +82,11 @@ export function recordingLabels(t: Translate): RecordingBlockLabels {
     finishing: t("recording.finishing"),
     stop: t("recording.stop"),
     listening: t("recording.listening"),
+    pauseRecording: t("recording.pauseRecording"),
+    resumeRecording: t("recording.resumeRecording"),
+    pausedVoice: t("recording.pausedVoice"),
+    pausedMeeting: t("recording.pausedMeeting"),
+    silenceWarning: t("recording.silenceWarning"),
     noSpeech: t("recording.noSpeech"),
     segments: (count) => t("recording.segments", { count }),
     showMore: (lines, segments) =>

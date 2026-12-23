@@ -30,7 +30,7 @@
 //! implementation must not call back into the service.
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::mpsc::sync_channel;
+use std::sync::mpsc::{sync_channel, SyncSender};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -45,7 +45,7 @@ use super::segmenter::SegmenterConfig;
 use super::settings::{
     DictationSettings, DictationSettingsPatch, DictationSettingsStore, MSG_CONSENT_FIRST,
 };
-use super::worker::{lock_slot, AudioSlot, Worker, WorkerAudio, WorkerInput};
+use super::worker::{lock_slot, AudioSlot, Worker, WorkerAudio, WorkerControl, WorkerInput};
 use super::DictationError;
 
 const MSG_OFF: &str = "Dictation is off. Turn it on in Settings.";
@@ -53,6 +53,8 @@ const MSG_NO_MODEL: &str = "Install the speech model in Settings first.";
 const MSG_OTHER_NOTE: &str = "Dictation is already running in another note.";
 const MSG_FINISHING: &str = "Dictation is finishing the last phrase. Try again in a moment.";
 const MSG_NOT_LISTENING: &str = "Dictation is not listening, so it cannot move to another note.";
+const MSG_NOT_PAUSABLE: &str = "Dictation is not listening, so it cannot be paused.";
+const MSG_NOT_PAUSED: &str = "Dictation is not paused, so it cannot resume.";
 const MSG_BAD_IDS: &str = "Dictation could not start for this note.";
 const MSG_MEETING_OFF: &str = "Meeting mode is off. Turn it on in Settings.";
 const MSG_NO_MEETING: &str = "Meeting mode is not available in this build.";
@@ -73,6 +75,16 @@ pub struct ServiceConfig {
     pub partial_interval: Duration,
     /// New samples a speaker must accumulate before another live preview decode.
     pub partial_min_new_samples: usize,
+    /// Silence in a plain dictation session past which a warning is published.
+    pub voice_silence_warn: Duration,
+    /// Silence in a plain dictation session past which the session stops and saves.
+    pub voice_silence_stop: Duration,
+    /// Silence in a meeting session past which a warning is published.
+    pub meeting_silence_warn: Duration,
+    /// Silence in a meeting session past which the session stops and saves.
+    pub meeting_silence_stop: Duration,
+    /// How long a session may stay paused before it stops and saves.
+    pub paused_auto_stop: Duration,
 }
 
 impl Default for ServiceConfig {
@@ -84,6 +96,11 @@ impl Default for ServiceConfig {
             drain_deadline: Duration::from_secs(20),
             partial_interval: Duration::from_millis(650),
             partial_min_new_samples: 6_400,
+            voice_silence_warn: Duration::from_secs(300),
+            voice_silence_stop: Duration::from_secs(600),
+            meeting_silence_warn: Duration::from_secs(900),
+            meeting_silence_stop: Duration::from_secs(1200),
+            paused_auto_stop: Duration::from_secs(3600),
         }
     }
 }
@@ -107,11 +124,37 @@ pub(super) struct Session {
     pub recording: Option<Arc<RecordingCell>>,
     /// What the worker pushes audio into; a retarget swaps its content.
     audio: Arc<AudioSlot>,
+    /// Keeps the audio channel open across a pause so a resumed capture can feed the same worker.
+    tx: SyncSender<Chunk>,
+    /// Set when a capture sink dropped a chunk because the channel was full.
+    overflowed: Arc<AtomicBool>,
+    /// Wakes the worker for pause, resume or stop.
+    control: Arc<WorkerControl>,
+    /// Active recording milliseconds accumulated before the current listening stretch.
+    elapsed_ms: f64,
+    /// When the current listening stretch began; `None` while starting, paused or draining.
+    resumed_at: Option<Instant>,
     handle: Option<Box<dyn CaptureHandle>>,
     /// The system-audio capture of a meeting.
     system_handle: Option<Box<dyn CaptureHandle>>,
     worker: Option<JoinHandle<()>>,
     finish: Arc<AtomicBool>,
+}
+
+impl Session {
+    fn elapsed_now(&self) -> f64 {
+        self.elapsed_ms
+            + self
+                .resumed_at
+                .map_or(0.0, |at| at.elapsed().as_secs_f64() * 1000.0)
+    }
+
+    /// Stops the active clock and adds the listening stretch to the accumulated time.
+    fn freeze_elapsed(&mut self) {
+        if let Some(at) = self.resumed_at.take() {
+            self.elapsed_ms += at.elapsed().as_secs_f64() * 1000.0;
+        }
+    }
 }
 
 pub(super) struct Inner {
@@ -143,6 +186,12 @@ pub(super) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Shared {
+    /// Reads the auto-stop switch at the moment the guard fires, so toggling it in Settings takes
+    /// effect without restarting the session.
+    pub fn silence_auto_stop(&self) -> bool {
+        self.settings.get().silence_auto_stop
+    }
+
     /// Stores and publishes a status. Callers hold the state lock.
     pub fn publish_locked(&self, inner: &mut Inner, status: DictationStateChanged) {
         inner.status = status;
@@ -163,6 +212,7 @@ impl Shared {
             device: None,
             saving_audio: false,
             error: Some(message),
+            elapsed_ms: 0.0,
         }
     }
 
@@ -174,6 +224,8 @@ impl Shared {
         if let Some(worker) = session.worker.take() {
             inner.retired.push(worker);
         }
+        // A paused worker is waiting on this control: wake it so it sees the generation change.
+        session.control.wake();
         Some(Teardown {
             generation: session.generation,
             handle: session.handle.take(),
@@ -189,16 +241,23 @@ impl Shared {
         if inner.generation != generation {
             return None;
         }
-        let ids = inner
-            .session
-            .as_ref()
-            .map(|s| (s.session_id.clone(), s.note_id.clone(), s.mode));
+        let ids = inner.session.as_ref().map(|s| {
+            (
+                s.session_id.clone(),
+                s.note_id.clone(),
+                s.mode,
+                s.elapsed_now(),
+            )
+        });
         let teardown = Self::end_session_locked(&mut inner);
-        let (session_id, note_id, mode) = match ids {
-            Some((session_id, note_id, mode)) => (session_id, Some(note_id), mode),
-            None => (String::new(), None, SessionMode::Dictation),
+        let (session_id, note_id, mode, elapsed_ms) = match ids {
+            Some((session_id, note_id, mode, elapsed_ms)) => {
+                (session_id, Some(note_id), mode, elapsed_ms)
+            }
+            None => (String::new(), None, SessionMode::Dictation, 0.0),
         };
-        let status = Self::error_status(mode, session_id, note_id, message);
+        let mut status = Self::error_status(mode, session_id, note_id, message);
+        status.elapsed_ms = elapsed_ms;
         self.publish_locked(&mut inner, status);
         teardown
     }
@@ -210,12 +269,88 @@ impl Shared {
             return;
         }
         if let Some(mut session) = inner.session.take() {
+            session.control.wake();
             if let Some(worker) = session.worker.take() {
                 inner.retired.push(worker);
             }
         }
         self.publish_locked(&mut inner, DictationStateChanged::idle());
     }
+
+    /// Publishes `Paused` once the worker flushed the open phrases. Returns false when the
+    /// session already stopped or ended, so the worker must not wait for a resume.
+    pub fn mark_paused(&self, generation: u64) -> bool {
+        let mut inner = lock(&self.inner);
+        if inner.generation != generation || inner.status.phase != DictationPhase::Listening {
+            return false;
+        }
+        let elapsed = inner
+            .session
+            .as_ref()
+            .map_or(inner.status.elapsed_ms, |session| session.elapsed_ms);
+        let mut status = inner.status.clone();
+        status.phase = DictationPhase::Paused;
+        status.device = None;
+        status.elapsed_ms = elapsed;
+        self.publish_locked(&mut inner, status);
+        true
+    }
+
+    /// Starts a clean stop from the worker (prolonged silence): publishes `Draining`, hands back
+    /// both capture handles to drop outside the lock, and returns the flags the worker needs to
+    /// finish. Serialized with `stop`, `pause`, `resume` and `retarget`.
+    pub fn worker_stop(&self, generation: u64) -> Option<WorkerStop> {
+        self.worker_stop_if(generation, false)
+    }
+
+    /// [`Self::worker_stop`] for the paused-timeout guard: only stops a session that is still
+    /// `Paused`, so a resume that won the race is never stopped as if it were silent.
+    pub fn worker_stop_paused(&self, generation: u64) -> Option<WorkerStop> {
+        self.worker_stop_if(generation, true)
+    }
+
+    fn worker_stop_if(&self, generation: u64, paused_only: bool) -> Option<WorkerStop> {
+        let _serial = lock(&self.retarget_serial);
+        let mut inner = lock(&self.inner);
+        if inner.generation != generation {
+            return None;
+        }
+        let phase = inner.status.phase;
+        let allowed = if paused_only {
+            phase == DictationPhase::Paused
+        } else {
+            matches!(phase, DictationPhase::Listening | DictationPhase::Paused)
+        };
+        if !allowed {
+            return None;
+        }
+        let session = inner.session.as_mut()?;
+        let handle = session.handle.take();
+        let system_handle = session.system_handle.take();
+        session.freeze_elapsed();
+        let elapsed = session.elapsed_ms;
+        let finish = Arc::clone(&session.finish);
+        let control = Arc::clone(&session.control);
+        let mut status = inner.status.clone();
+        status.phase = DictationPhase::Draining;
+        status.device = None;
+        status.elapsed_ms = elapsed;
+        self.publish_locked(&mut inner, status);
+        Some(WorkerStop {
+            handle,
+            system_handle,
+            finish,
+            control,
+        })
+    }
+}
+
+/// Handles and flags [`Shared::worker_stop`] hands to the worker for a clean self-initiated stop.
+pub(super) struct WorkerStop {
+    pub handle: Option<Box<dyn CaptureHandle>>,
+    pub system_handle: Option<Box<dyn CaptureHandle>>,
+    pub finish: Arc<AtomicBool>,
+    pub control: Arc<WorkerControl>,
 }
 
 /// Counts a running worker thread; the count drops when the thread's closure is dropped.
@@ -249,6 +384,38 @@ fn device_message(error: &DictationError) -> String {
         DictationError::Device(message) => message.clone(),
         other => other.to_string(),
     }
+}
+
+/// Builds the capture sink feeding the worker's audio channel. A full channel drops the chunk and
+/// records it, never blocking the audio thread.
+fn frame_sink(tx: &SyncSender<Chunk>, speaker: Speaker, overflowed: &Arc<AtomicBool>) -> FrameSink {
+    let tx = tx.clone();
+    let overflow = Arc::clone(overflowed);
+    Box::new(move |frames: &[f32]| {
+        let chunk = Chunk {
+            speaker,
+            frames: frames.to_vec(),
+            at: Instant::now(),
+        };
+        if tx.try_send(chunk).is_err() {
+            overflow.store(true, Ordering::SeqCst);
+        }
+    })
+}
+
+/// Builds the capture error sink of one session generation.
+fn error_sink(shared: &Arc<Shared>, generation: u64) -> ErrorSink {
+    let weak: Weak<Shared> = Arc::downgrade(shared);
+    Box::new(move |message: String| {
+        let Some(shared) = weak.upgrade() else { return };
+        if let Some(teardown) = shared.fail_session(generation, message) {
+            // This runs on a capture's own thread: the handle joins that thread when dropped (and
+            // the recording waits for its encoder), so another thread must release them.
+            let _ = std::thread::Builder::new()
+                .name("dictation-reaper".into())
+                .spawn(move || teardown.run(&shared));
+        }
+    })
 }
 
 impl DictationService {
@@ -349,8 +516,8 @@ impl DictationService {
         lock(&self.shared.inner).status.clone()
     }
 
-    /// True while a session is starting, listening or draining; false while idle or in error.
-    /// Saved-audio work below relies on this so it never races a live recorder.
+    /// True while a session is starting, listening, paused or draining; false while idle or in
+    /// error. Saved-audio work below relies on this so it never races a live recorder.
     pub fn is_active(&self) -> bool {
         !matches!(
             self.status().phase,
@@ -490,6 +657,9 @@ impl DictationService {
             return Err(MSG_NO_MODEL.to_string());
         }
 
+        let (tx, rx) = sync_channel::<Chunk>(shared.config.channel_chunks.max(1));
+        let overflowed = Arc::new(AtomicBool::new(false));
+        let control = Arc::new(WorkerControl::new());
         let (generation, session_id, finish) = {
             let mut inner = lock(&shared.inner);
             inner.retired.retain(|worker| !worker.is_finished());
@@ -536,6 +706,11 @@ impl DictationService {
                 profile_key: profile_key.to_string(),
                 recording: None,
                 audio: Arc::new(Mutex::new(None)),
+                tx: tx.clone(),
+                overflowed: Arc::clone(&overflowed),
+                control: Arc::clone(&control),
+                elapsed_ms: 0.0,
+                resumed_at: None,
                 handle: None,
                 system_handle: None,
                 worker: None,
@@ -549,46 +724,17 @@ impl DictationService {
                 device: None,
                 saving_audio: false,
                 error: None,
+                elapsed_ms: 0.0,
             };
             shared.publish_locked(&mut inner, status);
             (generation, session_id, finish)
         };
 
-        let (tx, rx) = sync_channel::<Chunk>(shared.config.channel_chunks.max(1));
-        let overflowed = Arc::new(AtomicBool::new(false));
-        let sink_for = |speaker: Speaker| -> FrameSink {
-            let tx = tx.clone();
-            let overflow = Arc::clone(&overflowed);
-            Box::new(move |frames: &[f32]| {
-                // Never block the audio thread: a full channel drops the chunk and says so.
-                let chunk = Chunk {
-                    speaker,
-                    frames: frames.to_vec(),
-                    at: Instant::now(),
-                };
-                if tx.try_send(chunk).is_err() {
-                    overflow.store(true, Ordering::SeqCst);
-                }
-            })
-        };
-        let error_sink = || -> ErrorSink {
-            let weak: Weak<Shared> = Arc::downgrade(shared);
-            Box::new(move |message: String| {
-                let Some(shared) = weak.upgrade() else { return };
-                if let Some(teardown) = shared.fail_session(generation, message) {
-                    // This runs on a capture's own thread: the handle joins that thread when
-                    // dropped (and the recording waits for its encoder), so another thread must
-                    // release them.
-                    let _ = std::thread::Builder::new()
-                        .name("dictation-reaper".into())
-                        .spawn(move || teardown.run(&shared));
-                }
-            })
-        };
-        let mic_sink = sink_for(Speaker::Me);
-        let system_sink = (mode == SessionMode::Meeting).then(|| sink_for(Speaker::Them));
-        // Only the capture sinks keep the sending side alive: when the handles are gone the
-        // worker sees the channel close.
+        let mic_sink = frame_sink(&tx, Speaker::Me, &overflowed);
+        let system_sink =
+            (mode == SessionMode::Meeting).then(|| frame_sink(&tx, Speaker::Them, &overflowed));
+        // The session keeps its own sender so a pause can drop both captures and still resume
+        // into this same worker; cancel and errors drop it with the session.
         drop(tx);
 
         // The words of a session that was ended while a device was opening.
@@ -645,7 +791,10 @@ impl DictationService {
             Ok(name)
         };
 
-        let mic_name = match shared.backend.start(mic_sink, error_sink()) {
+        let mic_name = match shared
+            .backend
+            .start(mic_sink, error_sink(shared, generation))
+        {
             Ok(handle) => register(handle, false)?,
             Err(error) => return Err(fail_start(device_message(&error))),
         };
@@ -657,7 +806,7 @@ impl DictationService {
                 if lock(&shared.inner).generation != generation {
                     return Err(cancelled_message(&lock(&shared.inner)));
                 }
-                match meeting.system.start(sink, error_sink()) {
+                match meeting.system.start(sink, error_sink(shared, generation)) {
                     Ok(system_handle) => {
                         let system_name = register(system_handle, true)?;
                         format!("{mic_name} + {system_name}")
@@ -726,6 +875,7 @@ impl DictationService {
                 finish,
                 overflowed,
                 audio: Arc::clone(&audio),
+                control: Arc::clone(&control),
             },
         );
         let guard = WorkerGuard::new(&shared.live_workers);
@@ -756,6 +906,8 @@ impl DictationService {
             session.worker = Some(join);
             session.recording = started.as_ref().map(|s| Arc::clone(&s.cell));
             session.audio = audio;
+            session.elapsed_ms = 0.0;
+            session.resumed_at = Some(Instant::now());
         }
         // `saving_audio` is true only now that the recorder runs.
         let status = DictationStateChanged {
@@ -766,6 +918,7 @@ impl DictationService {
             device: Some(device),
             saving_audio: started.is_some(),
             error: None,
+            elapsed_ms: 0.0,
         };
         shared.publish_locked(&mut inner, status);
         if let Some(message) = audio_error {
@@ -863,6 +1016,10 @@ impl DictationService {
         let mut status = inner.status.clone();
         status.note_id = Some(note_id.to_string());
         status.saving_audio = slot_guard.is_some();
+        status.elapsed_ms = inner
+            .session
+            .as_ref()
+            .map_or(status.elapsed_ms, |session| session.elapsed_now());
         shared.publish_locked(&mut inner, status);
         if let Some(message) = audio_error {
             shared.notice_locked(&inner, generation, &session_id, "audio", &message);
@@ -875,24 +1032,173 @@ impl DictationService {
         Ok(())
     }
 
+    /// Hardware pause: drops both capture handles (stopping the microphone and, in a meeting, the
+    /// system audio) and lets the worker flush the open phrase and settle into `Paused`. Elapsed
+    /// time freezes at this moment and no frame is recorded until `resume`. Serialized with
+    /// `stop`, `resume` and `retarget`.
+    pub fn pause(&self) -> Result<(), String> {
+        let shared = &self.shared;
+        let _serial = lock(&shared.retarget_serial);
+        let (generation, handles, control) = {
+            let mut inner = lock(&shared.inner);
+            if inner.status.phase != DictationPhase::Listening {
+                return Err(MSG_NOT_PAUSABLE.to_string());
+            }
+            let generation = inner.generation;
+            let Some(session) = inner.session.as_mut() else {
+                return Err(MSG_NOT_PAUSABLE.to_string());
+            };
+            session.freeze_elapsed();
+            let handles = (session.handle.take(), session.system_handle.take());
+            (generation, handles, Arc::clone(&session.control))
+        };
+        // Dropping the handles stops both captures and delivers their resampler tails to the
+        // worker's channel, so the pause flush includes the last spoken words.
+        drop(handles);
+        {
+            let inner = lock(&shared.inner);
+            if inner.generation != generation || inner.status.phase != DictationPhase::Listening {
+                return Err(MSG_NOT_PAUSABLE.to_string());
+            }
+        }
+        control.request_pause();
+        Ok(())
+    }
+
+    /// Reopens the microphone (and the system audio in a meeting) for the paused session and
+    /// resumes into the same `sessionId`, `noteId` and recording block. If capture cannot reopen
+    /// the session ends cleanly in `Error`. Serialized with `pause`, `stop` and `retarget`.
+    pub fn resume(&self) -> Result<(), String> {
+        let shared = &self.shared;
+        let _serial = lock(&shared.retarget_serial);
+        let (generation, mode, tx, overflowed, control, invalid) = {
+            let inner = lock(&shared.inner);
+            if inner.status.phase != DictationPhase::Paused {
+                return Err(MSG_NOT_PAUSED.to_string());
+            }
+            let Some(session) = inner.session.as_ref() else {
+                return Err(MSG_NOT_PAUSED.to_string());
+            };
+            // Consent and the switches are checked again under the state lock: a revoke or a
+            // sign-out must never reopen a capture. `update_settings` cancels the session for a
+            // revoked meeting switch, and `start`'s pattern keeps this check race-free too.
+            let current = shared.settings.get();
+            let invalid = if !current.enabled {
+                Some(MSG_OFF.to_string())
+            } else if session.mode == SessionMode::Meeting
+                && !(current.meeting_enabled && current.meeting_consent_accepted)
+            {
+                Some(MSG_CONSENT_FIRST.to_string())
+            } else if session.mode == SessionMode::Meeting && shared.meeting.is_none() {
+                Some(MSG_NO_MEETING.to_string())
+            } else {
+                None
+            };
+            (
+                inner.generation,
+                session.mode,
+                session.tx.clone(),
+                Arc::clone(&session.overflowed),
+                Arc::clone(&session.control),
+                invalid,
+            )
+        };
+        let fail_resume = |message: String| -> Result<(), String> {
+            let teardown = shared.fail_session(generation, message.clone());
+            if let Some(teardown) = teardown {
+                teardown.run(shared);
+            }
+            Err(message)
+        };
+        if let Some(message) = invalid {
+            return fail_resume(message);
+        }
+        let mic = match shared.backend.start(
+            frame_sink(&tx, Speaker::Me, &overflowed),
+            error_sink(shared, generation),
+        ) {
+            Ok(handle) => handle,
+            Err(error) => return fail_resume(device_message(&error)),
+        };
+        let dock = if mode == SessionMode::Meeting {
+            let Some(meeting) = shared.meeting.as_ref() else {
+                drop(mic);
+                return fail_resume(MSG_NO_MEETING.to_string());
+            };
+            match meeting.system.start(
+                frame_sink(&tx, Speaker::Them, &overflowed),
+                error_sink(shared, generation),
+            ) {
+                Ok(handle) => Some(handle),
+                Err(error) => {
+                    drop(mic);
+                    return fail_resume(device_message(&error));
+                }
+            }
+        } else {
+            None
+        };
+        let device = match &dock {
+            Some(system) => format!("{} + {}", mic.device_name(), system.device_name()),
+            None => mic.device_name(),
+        };
+        let mut inner = lock(&shared.inner);
+        if inner.generation != generation || inner.status.phase != DictationPhase::Paused {
+            let message = inner
+                .status
+                .error
+                .clone()
+                .unwrap_or_else(|| "Dictation was cancelled.".to_string());
+            drop(inner);
+            drop(mic);
+            drop(dock);
+            return Err(message);
+        }
+        let Some(session) = inner.session.as_mut() else {
+            drop(inner);
+            drop(mic);
+            drop(dock);
+            return Err(MSG_NOT_PAUSED.to_string());
+        };
+        session.handle = Some(mic);
+        session.system_handle = dock;
+        session.resumed_at = Some(Instant::now());
+        let elapsed = session.elapsed_ms;
+        let mut status = inner.status.clone();
+        status.phase = DictationPhase::Listening;
+        status.device = Some(device);
+        status.error = None;
+        status.elapsed_ms = elapsed;
+        shared.publish_locked(&mut inner, status);
+        control.request_resume();
+        Ok(())
+    }
+
     /// Ends the capture and lets the worker finish what was already said: the open phrase is
     /// flushed, the queue is transcribed and delivered, then the phase becomes `Idle`. Returns
-    /// without waiting for that. A stop while the device is still opening cancels instead.
+    /// without waiting for that. A stop while the device is still opening cancels instead; a stop
+    /// while `Paused` finalizes the saved audio and goes `Idle` without reopening a device.
     pub fn stop(&self) -> Result<(), String> {
-        let (handles, finish) = {
-            let mut inner = lock(&self.shared.inner);
+        let shared = &self.shared;
+        let _serial = lock(&shared.retarget_serial);
+        let (handles, finish, control) = {
+            let mut inner = lock(&shared.inner);
             match inner.status.phase {
-                DictationPhase::Listening => {
+                DictationPhase::Listening | DictationPhase::Paused => {
                     let Some(session) = inner.session.as_mut() else {
                         return Ok(());
                     };
                     let handles = (session.handle.take(), session.system_handle.take());
+                    session.freeze_elapsed();
+                    let elapsed = session.elapsed_ms;
                     let finish = Arc::clone(&session.finish);
+                    let control = Arc::clone(&session.control);
                     let mut status = inner.status.clone();
                     status.phase = DictationPhase::Draining;
                     status.device = None;
-                    self.shared.publish_locked(&mut inner, status);
-                    (handles, finish)
+                    status.elapsed_ms = elapsed;
+                    shared.publish_locked(&mut inner, status);
+                    (handles, finish, control)
                 }
                 DictationPhase::Starting => {
                     drop(inner);
@@ -906,6 +1212,7 @@ impl DictationService {
         // sinks; only then is the worker told the input is complete.
         drop(handles);
         finish.store(true, Ordering::SeqCst);
+        control.wake();
         Ok(())
     }
 

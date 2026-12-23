@@ -489,6 +489,11 @@
       "finishing": "Terminando las últimas palabras",
       "stop": "Detener",
       "listening": "Escuchando…",
+      "pauseRecording": "Pausar grabación",
+      "resumeRecording": "Reanudar grabación",
+      "pausedVoice": "En pausa · micrófono apagado",
+      "pausedMeeting": "En pausa · micrófono y audio de llamada apagados",
+      "silenceWarning": "No se oye voz desde hace un rato. La grabación se detiene automáticamente si el silencio continúa.",
       "noSpeech": "No se transcribió ninguna voz.",
       "segments": "{count} segmentos",
       "showMore": "Mostrar {lines, plural, one {# línea más} other {# líneas más}}",
@@ -725,7 +730,10 @@
     "nearLimit": "Esta nota está casi llena; el dictado continuará en una parte nueva.",
     "meetingRegionLabel": "Reunión",
     "meetingCapturing": "Capturando la reunión",
-    "meetingStopLabel": "Terminar reunión"
+    "meetingStopLabel": "Terminar reunión",
+    "silenceWarning": "No se oye voz desde hace un rato. El dictado se detiene automáticamente si el silencio continúa.",
+    "silenceCleared": "Se reanudó la voz; el aviso de silencio se descartó.",
+    "autoStopped": "El dictado se detuvo automáticamente y guardó la sesión."
   },
   "dictationSettings": {
     "title": "Dictado",
@@ -755,6 +763,8 @@
     "retention90d": "90 días",
     "retentionManual": "Hasta que yo lo borre",
     "microphoneHint": "La primera vez que dictes, el sistema te pedirá acceso al micrófono. Permítelo para Rumik.",
+    "silenceAutoStopLabel": "Detener automáticamente tras un silencio prolongado",
+    "silenceAutoStopHint": "Activado por defecto. Avisa tras 5 min de silencio en voz (15 min en reuniones) y detiene y guarda tras 10 min (20 min en reuniones), o tras 60 min en pausa.",
     "saveFailed": "No se pudo guardar este ajuste: {reason}",
     "statusFailed": "No se pudo leer el estado del modelo de voz: {reason}",
     "meetingEnableLabel": "Modo reunión",

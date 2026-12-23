@@ -55,6 +55,10 @@ export type DictationApi = {
   /** Meeting mode: the microphone as `Me` and the system audio as `Them`. */
   startMeeting(noteId: string, profileKey: string): Promise<unknown>;
   stop(): Promise<unknown>;
+  /** Drops capture handles and freezes the session while keeping the same recording. */
+  pause(): Promise<unknown>;
+  /** Reopens capture for a paused session on the same recording. */
+  resume(): Promise<unknown>;
   retarget(noteId: string): Promise<unknown>;
   status(): Promise<DictationStateChanged>;
   onStateChanged(listener: (state: DictationStateChanged) => void): () => void;
@@ -91,7 +95,10 @@ export type DictationControllerPorts = {
 
 export type DictationNoticeEntry = {
   id: number;
-  /** The Rust kinds (`backlog`, `decode`, `device`, `audio`, `gap`) plus `nearLimit` and `rollover`. */
+  /**
+   * The Rust kinds (`backlog`, `decode`, `device`, `audio`, `gap`, `silenceWarning`,
+   * `silenceCleared`, `autoStopped`) plus `nearLimit` and `rollover`.
+   */
   kind: string;
   message: string;
 };
@@ -116,6 +123,10 @@ export type DictationSnapshot = {
   startedAt: number | null;
   /** What the recording held before the running session. */
   baseMs: number;
+  /** Active recording time before the current listening stretch, excluding paused time. */
+  elapsedMs: number;
+  /** Epoch ms the current listening stretch began; `null` while starting, paused or draining. */
+  resumedAt: number | null;
   /** The words being heard right now, shown before they are committed as a line. */
   partial: { speaker: "me" | "them"; text: string } | null;
 };
@@ -126,6 +137,8 @@ export const NO_RECORDING = {
   recordingTitle: null,
   startedAt: null,
   baseMs: 0,
+  elapsedMs: 0,
+  resumedAt: null,
   partial: null,
 } satisfies Partial<DictationSnapshot>;
 
@@ -208,7 +221,6 @@ export class DictationController {
   private readonly stopTimeoutMs: number;
   private readonly now: () => number;
   private session: string | null = null;
-  private sessionStartedAt: number | null = null;
   private target: string | null = null;
   private chain: Promise<void> = Promise.resolve();
   private graceTimer: unknown = null;
@@ -296,7 +308,6 @@ export class DictationController {
     // The next state event names the new session; until then no old id may reject its segments.
     this.session = null;
     const startedAt = this.now();
-    this.sessionStartedAt = startedAt;
     const kind: RecordingKind = mode === "meeting" ? "meeting" : "voice";
     const session: RecordingSessionTarget = {
       recordingId: recording.recordingId ?? newLogicalId(),
@@ -315,6 +326,8 @@ export class DictationController {
       recordingTitle: session.title,
       startedAt,
       baseMs,
+      elapsedMs: 0,
+      resumedAt: null,
       partial: null,
     });
     try {
@@ -323,7 +336,6 @@ export class DictationController {
         ? this.ports.api.startMeeting(noteId, profileKey)
         : this.ports.api.start(noteId, profileKey));
     } catch (error) {
-      this.sessionStartedAt = null;
       this.capture = null;
       this.update({
         error: messageOf(error),
@@ -334,6 +346,26 @@ export class DictationController {
       });
     } finally {
       this.opening = false;
+    }
+  }
+
+  /** Drops capture and freezes the clock while keeping the same recording session. */
+  async pause(): Promise<void> {
+    if (this.disposed) return;
+    try {
+      await this.ports.api.pause();
+    } catch (error) {
+      this.update({ error: messageOf(error) });
+    }
+  }
+
+  /** Reopens capture for the paused session on the same recording. */
+  async resume(): Promise<void> {
+    if (this.disposed) return;
+    try {
+      await this.ports.api.resume();
+    } catch (error) {
+      this.update({ error: messageOf(error) });
     }
   }
 
@@ -390,13 +422,46 @@ export class DictationController {
 
   // --- events from the Rust core ---
 
+  /** Active recording time so far, excluding paused time: the frozen offset plus the live stretch. */
+  private activeElapsedMs(): number {
+    const { elapsedMs, resumedAt, phase } = this.snapshot;
+    return (
+      elapsedMs +
+      (phase === "listening" && resumedAt !== null ? Math.max(0, this.now() - resumedAt) : 0)
+    );
+  }
+
   private onState(state: DictationStateChanged): void {
     if (this.disposed) return;
     if (state.sessionId !== "" && state.sessionId !== this.session) {
       this.session = state.sessionId;
       this.target = state.noteId ?? this.target;
     }
+    const now = this.now();
+    const previous = this.snapshot;
+    const previousLive =
+      previous.elapsedMs +
+      (previous.resumedAt !== null ? Math.max(0, now - previous.resumedAt) : 0);
+    const reported =
+      typeof state.elapsedMs === "number" && Number.isFinite(state.elapsedMs)
+        ? state.elapsedMs
+        : null;
     const ended = state.phase === "idle" || state.phase === "error";
+    const clearsPartial = ended || state.phase === "paused";
+    // Elapsed active time excludes paused stretches: `Paused`/`Draining` reports a frozen offset,
+    // a resumed `Listening` reports the offset to continue from, and `idle` ends the stretch.
+    let elapsedMs: number;
+    let resumedAt: number | null = null;
+    if (state.phase === "listening") {
+      elapsedMs = reported ?? (previous.phase === "listening" ? previousLive : 0);
+      resumedAt = now;
+    } else if (state.phase === "starting") {
+      elapsedMs = reported ?? 0;
+    } else if (state.phase === "paused" || state.phase === "draining") {
+      elapsedMs = reported ?? previousLive;
+    } else {
+      elapsedMs = previousLive;
+    }
     this.update({
       phase: state.phase,
       mode: state.mode,
@@ -404,9 +469,16 @@ export class DictationController {
       savingAudio: state.savingAudio,
       error: state.error ?? (state.phase === "starting" ? null : this.snapshot.error),
       targetNoteId: this.target,
-      ...(ended ? { partial: null } : {}),
+      elapsedMs: ended ? 0 : elapsedMs,
+      resumedAt: ended ? null : resumedAt,
+      ...(clearsPartial ? { partial: null } : {}),
+      ...(ended
+        ? {
+            notices: this.snapshot.notices.filter((entry) => entry.kind !== "silenceWarning"),
+          }
+        : {}),
     });
-    this.followCapture(state.phase, ended);
+    this.followCapture(state.phase, ended, elapsedMs);
     if (ended) {
       for (const wake of this.idleWaiters) wake();
       this.armGrace();
@@ -414,7 +486,7 @@ export class DictationController {
   }
 
   /** Opens the block once the session listens, and records its length once it ends. */
-  private followCapture(phase: DictationPhase, ended: boolean): void {
+  private followCapture(phase: DictationPhase, ended: boolean, endedElapsedMs: number): void {
     const capture = this.capture;
     if (capture === null) return;
     const noteId = this.target;
@@ -431,10 +503,7 @@ export class DictationController {
     this.update(NO_RECORDING);
     if (!capture.listened || noteId === null) return;
     const durations = this.pendingDurations.get(noteId) ?? new Map<string, number>();
-    durations.set(
-      capture.session.recordingId,
-      capture.baseMs + Math.max(0, this.now() - capture.session.startedAt),
-    );
+    durations.set(capture.session.recordingId, capture.baseMs + Math.max(0, endedElapsedMs));
     this.pendingDurations.set(noteId, durations);
     this.schedule(noteId);
   }
@@ -448,6 +517,19 @@ export class DictationController {
 
   private onNotice(notice: DictationNotice): void {
     if (this.disposed || this.isStale(notice.sessionId)) return;
+    if (notice.kind === "silenceCleared") {
+      // Speech resumed: the warning banner and its notice disappear cleanly.
+      if (this.snapshot.notices.some((entry) => entry.kind === "silenceWarning")) {
+        this.update({
+          notices: this.snapshot.notices.filter((entry) => entry.kind !== "silenceWarning"),
+        });
+      }
+      return;
+    }
+    if (notice.kind === "autoStopped") {
+      const kept = this.snapshot.notices.filter((entry) => entry.kind !== "silenceWarning");
+      if (kept.length !== this.snapshot.notices.length) this.update({ notices: kept });
+    }
     this.addNotice(notice.kind, notice.message);
   }
 
@@ -458,8 +540,7 @@ export class DictationController {
     if (this.snapshot.partial !== null) this.update({ partial: null });
     const noteId = this.target ?? segment.noteId;
     this.target = noteId;
-    const elapsedMs =
-      this.sessionStartedAt === null ? 0 : Math.max(0, this.now() - this.sessionStartedAt);
+    const elapsedMs = this.activeElapsedMs();
     const capture = this.capture;
     const items = splitDictationText(segment.text).map((piece, index): Pending => {
       const text = index === 0 ? meetingPhrase(piece, segment.speaker, elapsedMs) : piece;
