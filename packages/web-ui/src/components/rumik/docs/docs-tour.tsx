@@ -139,6 +139,8 @@ const styles = stylex.create({
     borderRadius: "12px",
     borderStyle: "solid",
     borderWidth: "1px",
+    // The editor's blank space would leave the card below the fold as the fourth box is ticked.
+    bottom: "16px",
     boxShadow: v5.sheen,
     boxSizing: "border-box",
     display: "flex",
@@ -146,6 +148,8 @@ const styles = stylex.create({
     gap: "14px",
     marginBlockStart: "18px",
     padding: "16px",
+    position: "sticky",
+    zIndex: 1,
   },
   cardText: {
     display: "flex",
@@ -157,6 +161,7 @@ const styles = stylex.create({
   },
   cardTitle: { color: v5.ink, fontSize: "15px", fontWeight: 600 },
   cardNote: { color: v5.ink2, fontSize: "13px" },
+  actions: { alignItems: "center", display: "flex", flexWrap: "wrap", gap: "14px" },
   keep: {
     backgroundColor: { default: "transparent", ":hover": v5.hov },
     borderColor: v5.line2,
@@ -319,20 +324,22 @@ function Done({ workspaceId, memberId, port, rev }: DocsTourProgressProps & { me
           Write privately, link the work, publish when it is ready.
         </span>
       </span>
-      <button
-        type="button"
-        onClick={() => dismissDocsTour(workspaceId, memberId)}
-        {...stylex.props(styles.button, styles.keep)}
-      >
-        Keep this doc
-      </button>
-      <button
-        type="button"
-        onClick={() => void registry?.request("new-doc", { wait: false })}
-        {...stylex.props(styles.button, styles.own)}
-      >
-        Write your own
-      </button>
+      <span {...stylex.props(styles.actions)}>
+        <button
+          type="button"
+          onClick={() => dismissDocsTour(workspaceId, memberId)}
+          {...stylex.props(styles.button, styles.keep)}
+        >
+          Keep this doc
+        </button>
+        <button
+          type="button"
+          onClick={() => void registry?.request("new-doc", { wait: false })}
+          {...stylex.props(styles.button, styles.own)}
+        >
+          Write your own
+        </button>
+      </span>
     </div>
   );
 }
