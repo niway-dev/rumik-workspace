@@ -282,8 +282,8 @@ describe("a list item with no text of its own", () => {
     for (const source of [todo, ...inside]) {
       for (const target of ["bulleted-list", "numbered-list"] as const) {
         const name = target === "bulleted-list" ? "bullet" : "ordered";
-        expect(first(convert(source, target))).toContain(
-          `${name}(listItem(paragraph(),bullet(listItem(paragraph(child))))`,
+        expect(first(convert(source, target))).toBe(
+          `${name}(listItem(paragraph(),bullet(listItem(paragraph(child)))))`,
         );
       }
     }

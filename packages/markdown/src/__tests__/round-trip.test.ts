@@ -256,9 +256,7 @@ describe("markdown round trip", () => {
     it.each(Object.keys(followers))("keeps %s after it, in every list and place", (name) => {
       for (const [listName, list] of Object.entries(lists)) {
         for (const [placeName, place] of Object.entries(places)) {
-          // A callout holds neither a table nor, through the Markdown reader, a file or recording.
           const input = place(list(followers[name]!));
-          if (placeName === "callout" && ["table", "file", "recording"].includes(name)) continue;
           editorSchema.nodeFromJSON(input).check();
           keeps(input, `${listName} in ${placeName}`);
         }

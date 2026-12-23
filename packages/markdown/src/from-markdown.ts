@@ -202,9 +202,8 @@ function opensEmpty(item: ListItem): boolean {
   const first = item.children[0];
   if (!first) return false;
   if (first.type !== "paragraph") return true;
-  return (
-    typeof item.checked !== "boolean" && first.position!.start.line > item.position!.start.line
-  );
+  if (typeof item.checked === "boolean" || !first.position || !item.position) return false;
+  return first.position.start.line > item.position.start.line;
 }
 
 function listItemBlocks(item: ListItem): JSONContent[] {
