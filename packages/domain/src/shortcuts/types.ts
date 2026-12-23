@@ -14,7 +14,7 @@ export type ShortcutCommandId =
   | "import-doc"
   | "new-note"
   | "record-note"
-  | "search-docs";
+  | "open-command-menu";
 
 /**
  * Single key press binding.

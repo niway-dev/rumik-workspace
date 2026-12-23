@@ -221,6 +221,44 @@ describe("DocumentCreationLedger", () => {
     return new DocumentCreationLedger(() => `id${++next}`);
   };
 
+  it("forgets a released intent, so the same details make a new doc", async () => {
+    const send = vi.fn(async (ids: { docId: string }) => result(ids.docId));
+    const l = ledger();
+    const first = await l.run(request, send);
+    l.release("intent");
+    const second = await l.run(request, send);
+    expect(second.docId).not.toBe(first.docId);
+  });
+
+  it("does not release an intent whose answer has not arrived", async () => {
+    const send = vi.fn(async (ids: { docId: string }) => result(ids.docId));
+    const l = ledger();
+    await expect(l.run(request, () => Promise.reject(new Error("lost")))).rejects.toThrow("lost");
+    l.release("intent");
+    expect((await l.run(request, send)).docId).toBe("id2");
+  });
+
+  it("expires an unanswered intent only for a caller that gives a retry window", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const l = ledger();
+      const seen: string[] = [];
+      const lost = async (ids: { docId: string }): Promise<DocumentCreateResult> => {
+        seen.push(ids.docId);
+        throw new Error("network");
+      };
+      await expect(l.run(request, lost)).rejects.toThrow("network");
+      vi.advanceTimersByTime(24 * 3_600_000);
+      await expect(l.run(request, lost)).rejects.toThrow("network");
+      expect(seen[1]).toBe(seen[0]);
+      vi.advanceTimersByTime(1_001);
+      await expect(l.run(request, lost, () => false, 1_000)).rejects.toThrow("network");
+      expect(seen[2]).not.toBe(seen[0]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("sends a double submit once", async () => {
     const send = vi.fn(async (ids: { docId: string }) => result(ids.docId));
     const l = ledger();

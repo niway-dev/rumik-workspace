@@ -1,6 +1,8 @@
 import * as stylex from "@stylexjs/stylex";
-import { useMemo, useState, type ReactNode } from "react";
+import { Plus } from "lucide-react";
+import { useState, type ReactNode } from "react";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { currentOs } from "../../lib/shortcuts/registry";
 import { Dialog } from "../ui/dialog";
 import {
   Keys,
@@ -17,7 +19,7 @@ const styles = stylex.create({
     gridTemplateColumns: "1fr auto",
     margin: 0,
     paddingBlock: "0 8px",
-    paddingInline: "8px",
+    paddingInline: "16px",
   },
   shortcutLabel: { color: v5.ink2, fontSize: "12.5px", margin: 0 },
 });
@@ -32,17 +34,21 @@ export type MenuCommand = {
   run(): void;
 };
 
-/** One search result: an issue or a doc the app found for the typed text. */
+/** One search result: an issue or a doc the app found for the typed text, or a recent one. */
 export type MenuResult = {
   id: string;
-  /** The title. */
+  /** The title; the typed text is marked in it. */
   label: string;
+  /** The label is a stand-in (an untitled doc), drawn muted. */
+  muted?: boolean;
   /** The identifier, in mono before the title: `RMK-12`, `DOC-3`. */
   code?: string;
   /** The status glyph of an issue, the file icon of a doc. */
   icon?: ReactNode;
-  /** The project (or team) at the right, in mono. */
-  meta?: string;
+  /** The doc is private: its icon is amber. */
+  private?: boolean;
+  /** Where a doc lives: `Engineering / Specs`. */
+  path?: string;
   run(): void;
 };
 
@@ -51,7 +57,7 @@ export type MenuResultGroup = {
   id: string;
   label: string;
   rows: MenuResult[];
-  /** The group is still being read: an empty menu does not say "No results" yet. */
+  /** The answer for the typed text has not arrived: the menu does not yet say there is none. */
   pending?: boolean;
 };
 
@@ -61,13 +67,20 @@ export type MenuShortcut = { label: string; keys: string[] };
 export type CommandMenuProps = {
   open: boolean;
   onOpenChange(open: boolean): void;
-  /** The actions, in order: the first is highlighted when the menu opens. */
+  /** The actions, in order. */
   commands: MenuCommand[];
   /** Every keyboard shortcut the app handles, listed under the actions while the search is empty. */
   shortcuts: MenuShortcut[];
   /**
+   * Makes a private doc with this title and opens it: the last action of a typed search, also on
+   * `Cmd/Ctrl+Enter`. Without it there is no such row.
+   */
+  onCreatePrivateDoc?(title: string): void;
+  /** Creating needs a connection: the create row says so and does nothing while offline. */
+  online?: boolean;
+  /**
    * A hook that answers the typed text (trimmed; blank when the field is empty) with Issues, Docs…
-   * groups from what the app holds. It runs inside the open menu, so the reads behind it exist only
+   * groups from what the app holds (recent ones when blank). It runs inside the open menu, so the reads behind it exist only
    * while the menu is open. It must call the same hooks on every render, like any hook.
    */
   useResults?(query: string): MenuResultGroup[];
@@ -88,8 +101,8 @@ function matchesWords(label: string, query: string): boolean {
 const noResults = (): MenuResultGroup[] => [];
 
 /**
- * The Cmd/Ctrl+K menu: one search field over Issues, Docs and Actions (v7 Components > Command
- * palette). Arrows move the highlight, Enter runs the highlighted row and closes the menu, Esc
+ * The Cmd/Ctrl+K menu: one search field over Issues, Docs and Actions, with recents while it is
+ * empty. Arrows move the highlight, Enter runs the highlighted row and closes the menu, Esc
  * closes it. The apps own the key binding, the actions and the search; this component owns the
  * highlight, so Enter runs the row the user sees, whatever way they reached it.
  */
@@ -99,6 +112,8 @@ export function CommandMenu({
   commands,
   shortcuts,
   useResults = noResults,
+  onCreatePrivateDoc,
+  online = true,
 }: CommandMenuProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -107,6 +122,8 @@ export function CommandMenu({
           commands={commands}
           shortcuts={shortcuts}
           useResults={useResults}
+          onCreatePrivateDoc={onCreatePrivateDoc}
+          online={online}
           onClose={() => onOpenChange(false)}
         />
       ) : null}
@@ -118,11 +135,15 @@ function CommandMenuContent({
   commands,
   shortcuts,
   useResults,
+  onCreatePrivateDoc,
+  online,
   onClose,
 }: {
   commands: MenuCommand[];
   shortcuts: MenuShortcut[];
   useResults(query: string): MenuResultGroup[];
+  onCreatePrivateDoc: CommandMenuProps["onCreatePrivateDoc"];
+  online: boolean;
   onClose(): void;
 }) {
   const [query, setQuery] = useState("");
@@ -130,38 +151,73 @@ function CommandMenuContent({
 
   const results = useResults(needle);
 
-  const sections = useMemo<PaletteSection[]>(() => {
-    const found: PaletteSection[] =
-      needle === ""
-        ? []
-        : results
-            .filter((group) => group.rows.length > 0)
-            .map((group) => ({
-              id: group.id,
-              label: group.label,
-              rows: group.rows.map((row) => ({ ...row, key: `${group.id}:${row.id}` })),
-            }));
-    const actions = commands
-      .filter((command) => needle === "" || matchesWords(command.label, needle))
-      .map((command): PaletteRow => ({ ...command, key: `actions:${command.id}` }));
-    return actions.length === 0
+  // A row under a group that has not answered is passive: rows may still arrive above it, so a
+  // fast Enter must not run it. Arrows and the pointer still reach it.
+  let pending = false;
+  const found: PaletteSection[] = [];
+  for (const group of results) {
+    const passive = pending;
+    if (group.rows.length > 0) {
+      found.push({
+        id: group.id,
+        label: group.label,
+        rows: group.rows.map((row) => ({
+          ...row,
+          key: `${group.id}:${row.id}`,
+          highlight: needle,
+          passive,
+        })),
+      });
+    }
+    pending = pending || group.pending === true;
+  }
+  const actions = commands
+    .filter((command) => needle === "" || matchesWords(command.label, needle))
+    .map(
+      (command): PaletteRow => ({
+        ...command,
+        key: `actions:${command.id}`,
+        highlight: needle,
+        passive: pending,
+      }),
+    );
+  const noMatch = needle !== "" && !pending && found.length === 0 && actions.length === 0;
+
+  const create: PaletteRow | undefined =
+    needle === "" || onCreatePrivateDoc === undefined
+      ? undefined
+      : {
+          key: "create-private-doc",
+          label: `Create “${needle}” as a new private doc`,
+          icon: <Plus size={15} />,
+          private: true,
+          keys: [currentOs() === "mac" ? "⌘↵" : "Ctrl+↵"],
+          ...(online ? {} : { path: "Creating a doc needs a connection.", disabled: true }),
+          // Last of the actions, so it is the default only when nothing else is listed.
+          passive: pending,
+          run: () => onCreatePrivateDoc(needle),
+        };
+  const actionRows = create === undefined ? actions : [...actions, create];
+  const sections: PaletteSection[] =
+    actionRows.length === 0
       ? found
-      : [...found, { id: "actions", label: "Actions", rows: actions }];
-  }, [needle, results, commands]);
+      : [...found, { id: "actions", label: "Actions", rows: actionRows }];
 
   return (
     <PaletteContent
       commandMenu
       title="Command menu"
-      inputLabel="Command"
-      placeholder="Type a command or search…"
+      inputLabel="Search or jump to…"
+      placeholder="Search or jump to…"
       query={query}
       onQueryChange={setQuery}
       sections={sections}
-      empty={
-        needle !== "" && results.some((group) => group.pending) ? null : (
-          <p {...stylex.props(paletteStyles.empty)}>No results</p>
-        )
+      notice={
+        noMatch ? (
+          <p role="status" {...stylex.props(paletteStyles.empty)}>
+            No doc, issue or action is called “{needle}”.
+          </p>
+        ) : null
       }
       footer={
         needle === "" && shortcuts.length > 0 ? (
@@ -180,6 +236,28 @@ function CommandMenuContent({
           </section>
         ) : null
       }
+      hints={
+        <>
+          <span>
+            <Keys keys={["↑↓"]} /> move
+          </span>
+          <span>
+            <Keys keys={["↵"]} /> open
+          </span>
+          <span>
+            <Keys keys={["esc"]} /> close
+          </span>
+        </>
+      }
+      {...(create === undefined
+        ? {}
+        : {
+            onModEnter: () => {
+              if (create.disabled) return;
+              onClose();
+              create.run();
+            },
+          })}
       onClose={onClose}
     />
   );

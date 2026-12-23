@@ -1,10 +1,16 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { MemoryLocalStore } from "@rumik/infra-sync";
 import type { SyncEngine } from "@rumik/application/sync";
 import type { LocalRow } from "@rumik/domain/repositories";
-import { SyncContextProvider, useDocSearch, useDocsExplorer } from "../index";
+import {
+  SyncContextProvider,
+  useDocSearch,
+  useDocsExplorer,
+  useRecentDocs,
+  useRecentIssues,
+} from "../index";
 
 function harness(opts: { ready?: string[] } = {}) {
   const store = new MemoryLocalStore();
@@ -90,7 +96,7 @@ function harness(opts: { ready?: string[] } = {}) {
     await store.applyBatch({ upserts: [row(table, id, scopeKey, data)], deletes: [] });
     listeners.forEach((listener) => listener());
   };
-  return { wrapper, seed, put };
+  return { wrapper, seed, put, store };
 }
 
 describe("useDocsExplorer", () => {
@@ -168,7 +174,16 @@ describe("useDocSearch", () => {
     await act(seed);
     await waitFor(() =>
       expect(result.current.hits).toEqual([
-        { id: "d9", number: 9, key: "DOC-9", title: "Ops policy", scopeKey: "team:X" },
+        {
+          id: "d9",
+          number: 9,
+          key: "DOC-9",
+          title: "Ops policy",
+          scopeKey: "team:X",
+          path: "Shared with me",
+          shared: true,
+          matchedByKey: true,
+        },
       ]),
     );
   });
@@ -238,5 +253,153 @@ describe("useDocSearch", () => {
       keys: ["DOC-1"],
       loading: true,
     });
+  });
+});
+
+describe("useDocSearch hits", () => {
+  const search = async (query: string) => {
+    const context = harness();
+    const { result } = renderHook(() => useDocSearch(query), { wrapper: context.wrapper });
+    await act(context.seed);
+    return { ...context, result };
+  };
+
+  it("carries the folder and the path of an own doc, matched by its title", async () => {
+    const { result } = await search("onboard");
+    await waitFor(() =>
+      expect(result.current.hits).toEqual([
+        {
+          id: "d1",
+          number: 1,
+          key: "DOC-1",
+          title: "Onboarding guide",
+          scopeKey: "ws",
+          folderId: "f1",
+          path: "Workspace / Handbook",
+          shared: false,
+          matchedByKey: false,
+        },
+      ]),
+    );
+  });
+
+  it("names the team or Private for a doc with no folder", async () => {
+    const { result } = await search("web run");
+    await waitFor(() => expect(result.current.hits?.map((hit) => hit.path)).toEqual(["Web"]));
+    const mine = await search("private notes");
+    await waitFor(() =>
+      expect(mine.result.current.hits?.map((hit) => hit.path)).toEqual(["Private"]),
+    );
+  });
+
+  it("finds a shared doc by the starts of its words, in any order, case and accents", async () => {
+    const { result } = await search("PÓL óps");
+    await waitFor(() =>
+      expect(result.current.hits).toEqual([
+        expect.objectContaining({ id: "d9", path: "Shared with me", matchedByKey: false }),
+      ]),
+    );
+  });
+
+  it("does not find a shared doc by the middle of a word", async () => {
+    const { result } = await search("olic");
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.hits).toEqual([]);
+  });
+
+  it("never lists an archived own doc as shared", async () => {
+    const { result, put } = await search("runbook");
+    await act(() =>
+      put("docGrants", "g2", "team:U", {
+        docId: "d2",
+        sourceTeamId: "T",
+        granteeTeamId: "U",
+        role: "view",
+        docNumber: 2,
+        docTitle: "Web runbook",
+        docStatus: "draft",
+      }),
+    );
+    await act(() =>
+      put("docs", "d2", "team:T", { number: 2, title: "Web runbook", archivedAt: 5 }),
+    );
+    await waitFor(() => expect(result.current.hits).toEqual([]));
+  });
+
+  it("does not list the docs table for a plain title query", async () => {
+    const context = harness();
+    const listRows = vi.spyOn(context.store, "listRows");
+    const { result } = renderHook(() => useDocSearch("onboard"), { wrapper: context.wrapper });
+    await act(context.seed);
+    await waitFor(() => expect(result.current.hits?.map((hit) => hit.id)).toEqual(["d1"]));
+    expect(listRows.mock.calls.map(([table]) => table)).not.toContain("docs");
+  });
+
+  it("reads no teams or folders when no own hit has a path that needs them", async () => {
+    const context = harness();
+    const listRows = vi.spyOn(context.store, "listRows");
+    const { result } = renderHook(() => useDocSearch("private"), { wrapper: context.wrapper });
+    await act(context.seed);
+    await waitFor(() => expect(result.current.hits?.map((hit) => hit.path)).toEqual(["Private"]));
+    const tables = listRows.mock.calls.map(([table]) => table);
+    expect(tables).not.toContain("teams");
+    expect(tables).not.toContain("docFolders");
+  });
+
+  it("lists an own doc once, not as shared, when a grant names it too", async () => {
+    const { result, put } = await search("runbook");
+    await act(() =>
+      put("docGrants", "g2", "team:U", {
+        docId: "d2",
+        sourceTeamId: "T",
+        granteeTeamId: "U",
+        role: "view",
+        docNumber: 2,
+        docTitle: "Web runbook",
+        docStatus: "draft",
+      }),
+    );
+    await waitFor(() =>
+      expect(result.current.hits?.map((hit) => [hit.id, hit.shared])).toEqual([["d2", false]]),
+    );
+  });
+});
+
+describe("useRecentDocs", () => {
+  it("lists the latest updated live docs with their path, private ones flagged", async () => {
+    const context = harness({ ready: ["ws", "user:M"] });
+    const { result } = renderHook(() => useRecentDocs(2), { wrapper: context.wrapper });
+    await act(context.seed);
+    await act(() =>
+      context.put("docs", "d3", "user:M", { number: 3, title: "Private notes", updatedAt: 30 }),
+    );
+    await act(() =>
+      context.put("docs", "d2", "team:T", { number: 2, title: "Web runbook", updatedAt: 20 }),
+    );
+    await act(() =>
+      context.put("docs", "d5", "ws", { number: 5, title: "Old", updatedAt: 99, archivedAt: 1 }),
+    );
+    await waitFor(() =>
+      expect(result.current?.map((doc) => [doc.id, doc.path, doc.private])).toEqual([
+        ["d3", "Private", true],
+        ["d2", "Web", false],
+      ]),
+    );
+  });
+});
+
+describe("useRecentIssues", () => {
+  it("lists the latest updated live issues of every scope, with no team needed", async () => {
+    const context = harness();
+    const { result } = renderHook(() => useRecentIssues(2), { wrapper: context.wrapper });
+    await act(context.seed);
+    await waitFor(() => expect(result.current).toEqual([]));
+    await act(() => context.put("issues", "i1", "team:T", { title: "a", updatedAt: 1 }));
+    await act(() => context.put("issues", "i2", "user:M", { title: "b", updatedAt: 9 }));
+    await act(() => context.put("issues", "i3", "team:U", { title: "c", updatedAt: 5 }));
+    await act(() =>
+      context.put("issues", "i4", "team:U", { title: "d", updatedAt: 99, archivedAt: 1 }),
+    );
+    await waitFor(() => expect(result.current?.map((issue) => issue.id)).toEqual(["i2", "i3"]));
   });
 });

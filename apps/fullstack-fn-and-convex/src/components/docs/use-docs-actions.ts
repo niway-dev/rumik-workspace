@@ -6,6 +6,9 @@ import {
   cleanNewDocTitle,
   docScopeMove,
   DocumentCreationLedger,
+  MAX_NEW_DOC_TITLE,
+  TITLE_CREATE_RETRY_MS,
+  type DocumentCreateIds,
   type DocumentCreateRequest,
   type DocumentCreateResult,
 } from "@rumik/web-ui";
@@ -36,24 +39,51 @@ export function useDocsActions(workspaceId: string) {
   // One ledger per editor: the ids of a creation outlive a lost response (see the ledger).
   const ledger = useRef<DocumentCreationLedger | null>(null);
   ledger.current ??= new DocumentCreationLedger(newLogicalId);
-  return useMemo(
-    () => ({
+  return useMemo(() => {
+    const send = async (ids: DocumentCreateIds, request: DocumentCreateRequest) => {
+      const title = cleanNewDocTitle(request.title);
+      const created = await createDoc({
+        workspaceId,
+        operationId: ids.operationId,
+        docId: ids.docId,
+        scopeKey: request.scopeKey,
+        ...(request.folderId === undefined ? {} : { folderId: request.folderId }),
+        title,
+      });
+      return { docId: ids.docId, key: created.key, title, scopeKey: request.scopeKey };
+    };
+    // A ConvexError means the server answered and rolled back: nothing was written.
+    const answered = (error: unknown) => errorData(error) !== null;
+    const run = (request: DocumentCreateRequest, retryWithinMs?: number) =>
+      ledger.current!.run(request, send, answered, retryWithinMs);
+    return {
       /**
-       * A new doc has no title: the editor shows the "Untitled" placeholder and the explorer a
-       * muted "Untitled" row, so no one has to delete placeholder text before typing. The replica
-       * is asked to pull at once, so the explorer lists the doc without waiting for the next round.
+       * With a title, the doc is created with it; the same press retried within
+       * `TITLE_CREATE_RETRY_MS` of a lost response reuses the ids, so it makes one doc. Without one the doc is untitled: the editor shows the
+       * "Untitled" placeholder and the explorer a muted row, so no one has to delete placeholder
+       * text before typing. The replica is asked to pull at once, so the explorer lists the doc
+       * without waiting for the next round.
        */
-      async createDoc(input: { scopeKey: string; folderId?: string }) {
-        const docId = newLogicalId();
-        await createDoc({
-          workspaceId,
-          operationId: newLogicalId(),
-          docId,
-          scopeKey: input.scopeKey,
-          ...(input.folderId === undefined ? {} : { folderId: input.folderId }),
-          title: "",
-          untitled: true,
-        });
+      async createDoc(input: { scopeKey: string; folderId?: string; title?: string }) {
+        const { title: typed = "", ...target } = input;
+        const title = cleanNewDocTitle(typed).slice(0, MAX_NEW_DOC_TITLE);
+        let docId: string;
+        if (title === "") {
+          docId = newLogicalId();
+          await createDoc({
+            workspaceId,
+            operationId: newLogicalId(),
+            docId,
+            scopeKey: target.scopeKey,
+            ...(target.folderId === undefined ? {} : { folderId: target.folderId }),
+            title: "",
+            untitled: true,
+          });
+        } else {
+          const intentId = JSON.stringify([target.scopeKey, target.folderId ?? null, title]);
+          ({ docId } = await run({ intentId, title, ...target }, TITLE_CREATE_RETRY_MS));
+          ledger.current!.release(intentId);
+        }
         await engine.syncOnce().catch(() => undefined);
         return docId;
       },
@@ -62,25 +92,8 @@ export function useDocsActions(workspaceId: string) {
        * after a lost response reuses the operation and doc ids, so the server answers the same
        * doc. Answers its key (`DOC-12`) for the link. Never touches the body.
        */
-      async createLinkedDoc(request: DocumentCreateRequest): Promise<DocumentCreateResult> {
-        const title = cleanNewDocTitle(request.title);
-        return await ledger.current!.run(
-          request,
-          async (ids) => {
-            const created = await createDoc({
-              workspaceId,
-              operationId: ids.operationId,
-              docId: ids.docId,
-              scopeKey: request.scopeKey,
-              ...(request.folderId === undefined ? {} : { folderId: request.folderId }),
-              title,
-            });
-            return { docId: ids.docId, key: created.key, title, scopeKey: request.scopeKey };
-          },
-          // A ConvexError means the server answered and rolled back: nothing was written.
-          (error) => errorData(error) !== null,
-        );
-      },
+      createLinkedDoc: (request: DocumentCreateRequest): Promise<DocumentCreateResult> =>
+        run(request),
       /** The doc an intent created, once its response arrived (the recovery link of a failed insertion). */
       createdForIntent: (intentId: string) => ledger.current!.created(intentId),
       /**
@@ -144,18 +157,17 @@ export function useDocsActions(workspaceId: string) {
       async revoke(input: { docId: string; granteeTeamId: string }) {
         await revokeDocGrant({ workspaceId, ...input });
       },
-    }),
-    [
-      workspaceId,
-      engine,
-      createDoc,
-      createDocWithBody,
-      updateDoc,
-      publishDoc,
-      moveDoc,
-      createFolder,
-      grantToTeam,
-      revokeDocGrant,
-    ],
-  );
+    };
+  }, [
+    workspaceId,
+    engine,
+    createDoc,
+    createDocWithBody,
+    updateDoc,
+    publishDoc,
+    moveDoc,
+    createFolder,
+    grantToTeam,
+    revokeDocGrant,
+  ]);
 }

@@ -20,7 +20,6 @@ import {
   docKey,
   extractOutline,
   filterTree,
-  recentDocs,
   mirrorPathOf,
 } from "@rumik/domain/docs";
 import type { DocRow, ExplorerSection } from "@rumik/domain/docs";
@@ -54,7 +53,6 @@ import {
   DocsPageEditor,
   DocInspectorDrawer,
   DocPropertiesStrip,
-  DocSearchDialog,
   DocSharePopover,
   DocsExplorerSidebar,
   DocsLanding,
@@ -72,6 +70,7 @@ import {
   markNewDocFocus,
   shortcutCrossOsLabel,
   useCommandHandler,
+  useCommandRegistry,
   OrphanedDraftsNotice,
   type DescriptionEditorHandle,
   type DescriptionEditorPort,
@@ -181,11 +180,8 @@ export function DesktopDocsScreen({
   const leases = useReplicaRows("issueLeases");
   const [filter, setFilter] = useState("");
   const [compact, setCompact] = useState(() => localStorage.getItem(COMPACT_KEY) === "1");
-  const [searching, setSearching] = useState(false);
   // A click on `#tag` in a doc: the Knowledge bank then lists the readable docs that carry it.
   const [tagFilter, setTagFilter] = useState<TagFilter | null>(null);
-  const [searchText, setSearchText] = useState("");
-  const { hits, loading: searchLoading } = useDocSearch(searchText);
   const [failure, setFailure] = useState<string | null>(null);
   const [inspectorOpen, setInspectorOpen] = useState(() =>
     typeof window === "undefined" ? true : window.innerWidth >= 960,
@@ -202,8 +198,9 @@ export function DesktopDocsScreen({
     [explorer],
   );
 
-  // Cmd/Ctrl+K belongs to the shell's command menu, whose "Search documents" lands here.
-  useCommandHandler("search-docs", () => setSearching(true));
+  // "Search docs" (the explorer's button, the landing view) opens the shell's command menu.
+  const commandRegistry = useCommandRegistry();
+  const openCommandMenu = () => void commandRegistry?.request("open-command-menu", { wait: false });
   useCommandHandler("import-doc", () => setImporting(true));
 
   const run = async (action: () => Promise<void>) => {
@@ -267,17 +264,6 @@ export function DesktopDocsScreen({
       (section) =>
         canCompactTree(section.nodes) || canCompactTree(filterTree(section.nodes, filter)),
     );
-  const recent = useMemo(
-    () =>
-      explorer.state === "ready"
-        ? recentDocs(explorer.docs).map((doc) => ({
-            id: doc.id,
-            key: docKey(doc.number),
-            title: doc.title,
-          }))
-        : [],
-    [explorer],
-  );
   const inboxCount =
     explorer.state === "ready"
       ? explorer.docs.filter((doc) => doc.status === "in_review").length
@@ -447,7 +433,7 @@ export function DesktopDocsScreen({
       agentsCount={agentsCount}
       onOpenAgents={onOpenAgents}
       onOpenInbox={() => onNavigate({ docId, tab: "table" })}
-      onOpenSearch={() => setSearching(true)}
+      onOpenSearch={openCommandMenu}
       onSelectDoc={(id) => onNavigate({ docId: id, tab: "editor" })}
       {...(newDocSection === undefined ? {} : { newDocScopeKey: newDocSection.scopeKey })}
       onNewDoc={createDocAt}
@@ -560,19 +546,6 @@ export function DesktopDocsScreen({
               }
             }}
           />
-          <DocSearchDialog
-            open={searching}
-            onOpenChange={setSearching}
-            text={searchText}
-            onTextChange={setSearchText}
-            hits={hits ?? []}
-            loading={searchLoading}
-            recentDocs={recent}
-            onSelect={(id) => {
-              setSearching(false);
-              onNavigate({ docId: id, tab: "editor" });
-            }}
-          />
         </>
       }
     >
@@ -616,7 +589,7 @@ export function DesktopDocsScreen({
           offline={!isOnline}
           onNewDoc={newDocHere}
           onImport={() => setImporting(true)}
-          onSearch={() => setSearching(true)}
+          onSearch={openCommandMenu}
           onOpen={(id) => onNavigate({ docId: id, tab: "editor" })}
           newMenuKeys={shortcutCrossOsLabel("newMenu", "desktop")}
           commandMenuKeys={shortcutCrossOsLabel("commandMenu", "desktop")}

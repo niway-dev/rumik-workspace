@@ -6,9 +6,7 @@ import {
   canCompactTree,
   compactTree,
   defaultNewDocSection,
-  docKey,
   filterTree,
-  recentDocs,
 } from "@rumik/domain/docs";
 import type { ExplorerSection } from "@rumik/domain/docs";
 import { newLogicalId } from "@rumik/domain/scope";
@@ -17,10 +15,10 @@ import {
   MarkdownImportDialog,
   markNewDocFocus,
   useCommandHandler,
+  useCommandRegistry,
 } from "@rumik/web-ui";
 import { useDocsExplorer, useReplicaRows } from "@rumik/sync-react";
 
-import { DocSearchDialog } from "@/components/docs/doc-search-dialog";
 import { useDocsActions } from "@/components/docs/use-docs-actions";
 import { errorMessage } from "@/lib/convex-errors";
 import { parseDocsSearch } from "@/lib/docs/docs-nav";
@@ -34,14 +32,15 @@ type Props = { slug: string; workspaceId: string; teamKey?: string };
 
 /**
  * The Docs Explorer, rendered in the shared navigation panel when the rail is on Docs. Inbox is
- * the number of docs waiting in review; Agents is the number of live issue leases. "Search
- * documents" in the command menu searches titles. `⌘\` hides the whole panel (the shell owns that
- * key), and the explorer stays mounted so `C` still creates a doc.
+ * the number of docs waiting in review; Agents is the number of live issue leases. The command
+ * menu searches doc titles. `⌘\` hides the whole panel (the shell owns that key), and the
+ * explorer stays mounted so `C` still creates a doc.
  */
 export function DocsPanel({ slug, workspaceId, teamKey }: Props) {
   const navigate = useNavigate();
   const goDocs = useDocsNavigate(slug, teamKey);
   const actions = useDocsActions(workspaceId);
+  const registry = useCommandRegistry();
   const search = parseDocsSearch(useSearch({ strict: false }) as Record<string, unknown>);
   const team = useTeamByKey(workspaceId, teamKey ?? "", { fromReplica: true });
   const teamId = teamKey !== undefined && team.status === "ready" ? team.teamId : undefined;
@@ -52,7 +51,6 @@ export function DocsPanel({ slug, workspaceId, teamKey }: Props) {
   const [compact, setCompact] = useState(
     () => typeof localStorage !== "undefined" && localStorage.getItem(COMPACT_KEY) === "1",
   );
-  const [searching, setSearching] = useState(false);
   const [importing, setImporting] = useState(false);
   const online = useOnline();
   // The ids of an import row live as long as the sidebar, so retrying a failed file replays it.
@@ -60,9 +58,7 @@ export function DocsPanel({ slug, workspaceId, teamKey }: Props) {
     new Map<string, { docId: string; operationId: string; bodyOperationId: string }>(),
   );
 
-  // ⌘K belongs to the global command menu; its "Search documents" lands here, as do the landing
-  // view's Search docs and Import .md.
-  useCommandHandler("search-docs", () => setSearching(true));
+  // The landing view's Import .md lands here.
   useCommandHandler("import-doc", () => setImporting(true));
 
   const run = async (action: () => Promise<void>) => {
@@ -133,18 +129,6 @@ export function DocsPanel({ slug, workspaceId, teamKey }: Props) {
     [explorer],
   );
 
-  const recent = useMemo(
-    () =>
-      explorer.state === "ready"
-        ? recentDocs(explorer.docs).map((doc) => ({
-            id: doc.id,
-            key: docKey(doc.number),
-            title: doc.title,
-          }))
-        : [],
-    [explorer],
-  );
-
   const inboxCount =
     explorer.state === "ready"
       ? explorer.docs.filter((doc) => doc.status === "in_review").length
@@ -179,7 +163,7 @@ export function DocsPanel({ slug, workspaceId, teamKey }: Props) {
         onExplainScopes={() =>
           void navigate({ to: "/w/$slug/workspace", params: { slug }, hash: "where-things-live" })
         }
-        onOpenSearch={() => setSearching(true)}
+        onOpenSearch={() => void registry?.request("open-command-menu", { wait: false })}
         onSelectDoc={(docId) => void goDocs({ doc: docId, tab: "editor" })}
         {...(newDocSection === undefined ? {} : { newDocScopeKey: newDocSection.scopeKey })}
         onNewDoc={createDocAt}
@@ -223,15 +207,6 @@ export function DocsPanel({ slug, workspaceId, teamKey }: Props) {
             // The dialog shows the row's reason; keep the ids so a retry replays the same call.
             throw new Error(errorMessage(error));
           }
-        }}
-      />
-      <DocSearchDialog
-        open={searching}
-        onOpenChange={setSearching}
-        recentDocs={recent}
-        onSelect={(docId) => {
-          setSearching(false);
-          void goDocs({ doc: docId, tab: "editor" });
         }}
       />
     </>

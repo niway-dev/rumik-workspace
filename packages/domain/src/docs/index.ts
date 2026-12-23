@@ -12,3 +12,5 @@ export * from "./note-ai";
 export * from "./mirror-layout";
 // The manual tag normalization a client shares with the server.
 export * from "./tags";
+// The path and key of a doc outside the explorer (the command menu).
+export * from "./path";

@@ -1,6 +1,6 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ROWS,
   chooseNew,
@@ -27,7 +27,7 @@ describe("the command menu and the new issue shortcuts (desktop)", () => {
     expect(screen.getByText("Create new issue")).toBeVisible();
     expect(screen.getByText("Create new doc")).toBeVisible();
     expect(screen.getByText("Create new note")).toBeVisible();
-    expect(screen.getByText("Search documents")).toBeVisible();
+    expect(screen.queryByText("Search documents")).not.toBeInTheDocument();
     expect(screen.getByText("New note")).toBeVisible();
 
     await user.keyboard("{Control>}k{/Control}");
@@ -132,7 +132,7 @@ describe("the command menu and the new issue shortcuts (desktop)", () => {
     await screen.findByRole("button", { name: "Fix login redirect" });
 
     await user.keyboard("{Control>}k{/Control}");
-    await screen.findByRole("combobox", { name: "Command" });
+    await screen.findByRole("combobox", { name: "Search or jump to…" });
     await user.keyboard("redirect");
     const result = await screen.findByRole("option", { name: /Fix login redirect/ });
     expect(result).toHaveTextContent("RUM-7");
@@ -147,7 +147,7 @@ describe("the command menu and the new issue shortcuts (desktop)", () => {
     await screen.findByRole("button", { name: "Fix login redirect" });
 
     await user.keyboard("{Control>}k{/Control}");
-    await screen.findByRole("combobox", { name: "Command" });
+    await screen.findByRole("combobox", { name: "Search or jump to…" });
     await user.keyboard(query);
 
     const result = await screen.findByRole("option", { name: /Fix login redirect/ });
@@ -172,11 +172,85 @@ describe("the command menu and the new issue shortcuts (desktop)", () => {
     await screen.findByRole("button", { name: "Fix login redirect" });
 
     await user.keyboard("{Control>}k{/Control}");
-    await screen.findByRole("combobox", { name: "Command" });
+    await screen.findByRole("combobox", { name: "Search or jump to…" });
     await user.keyboard("doc-3");
 
     const result = await screen.findByRole("option", { name: /DOC-3/ });
     expect(result).toHaveTextContent("Untitled");
+  });
+
+  it("lists the recent issues before anything is typed", async () => {
+    const user = userEvent.setup();
+    await renderShell();
+    await screen.findByRole("button", { name: "Fix login redirect" });
+
+    await user.keyboard("{Control>}k{/Control}");
+    const recent = await screen.findByRole("group", { name: "Recent issues" });
+    expect(within(recent).getByRole("option", { name: /Fix login redirect/ })).toHaveTextContent(
+      "RUM-7",
+    );
+    expect(screen.queryByRole("group", { name: "Recent docs" })).not.toBeInTheDocument();
+  });
+
+  it("runs no action on a fast Enter while the recent issues are being read", async () => {
+    const user = userEvent.setup();
+    const store = await seedStore();
+    await renderShell({ store });
+    await screen.findByRole("button", { name: "Fix login redirect" });
+    const listRows = store.listRows.bind(store);
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    vi.spyOn(store, "listRows").mockImplementation(async (table, options) => {
+      if (table === "issues") await held;
+      return listRows(table, options);
+    });
+
+    await user.keyboard("{Control>}k{/Control}");
+    const field = await screen.findByRole("combobox", { name: "Search or jump to…" });
+    await user.keyboard("{Enter}");
+    expect(field).toBeInTheDocument();
+
+    act(() => answer());
+    const recent = await screen.findByRole("group", { name: "Recent issues" });
+    expect(within(recent).getAllByRole("option")[0]).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("creates a private doc with the typed title on Ctrl+Enter and opens it", async () => {
+    const user = userEvent.setup();
+    const mutation = vi.fn(async () => ({ key: "DOC-12" }));
+    const store = await seedStore({ scopes: ["ws", "team:t1", "team:t2", "user:m1"] });
+    const shell = await renderShell({ store, mutation });
+    await screen.findByRole("button", { name: "Fix login redirect" });
+
+    await user.keyboard("{Control>}k{/Control}");
+    await screen.findByRole("combobox", { name: "Search or jump to…" });
+    await user.keyboard("Fresh idea");
+    await screen.findByRole("option", { name: /Create “Fresh idea” as a new private doc/ });
+    await user.keyboard("{Control>}{Enter}{/Control}");
+
+    await waitFor(() => expect(mutation).toHaveBeenCalledTimes(1));
+    const [, input] = mutation.mock.calls[0] as unknown as [unknown, Record<string, unknown>];
+    expect(input).toMatchObject({ scopeKey: "user:m1", title: "Fresh idea" });
+    expect(input).not.toHaveProperty("untitled");
+    await waitFor(() =>
+      expect(shell.tabs().active?.location).toMatchObject({ kind: "docs", docId: input.docId }),
+    );
+  });
+
+  it("says why the create row does nothing while offline", async () => {
+    const user = userEvent.setup();
+    const mutation = vi.fn(async () => ({}));
+    await renderShell({ mutation, status: { state: "offline" } });
+    await screen.findByRole("button", { name: "Fix login redirect" });
+
+    await user.keyboard("{Control>}k{/Control}");
+    await screen.findByRole("combobox", { name: "Search or jump to…" });
+    await user.keyboard("Fresh idea");
+    const create = await screen.findByRole("option", { name: /Create “Fresh idea”/ });
+    expect(create).toHaveTextContent("Creating a doc needs a connection.");
+    expect(create).toHaveAttribute("aria-disabled", "true");
+    await user.keyboard("{Control>}{Enter}{/Control}");
+    expect(mutation).not.toHaveBeenCalled();
   });
 
   it("never lists an earlier query's issue while the new search is pending", async () => {
@@ -185,11 +259,50 @@ describe("the command menu and the new issue shortcuts (desktop)", () => {
     await screen.findByRole("button", { name: "Fix login redirect" });
 
     await user.keyboard("{Control>}k{/Control}");
-    await screen.findByRole("combobox", { name: "Command" });
+    await screen.findByRole("combobox", { name: "Search or jump to…" });
     await user.keyboard("redirect");
     await screen.findByRole("option", { name: /Fix login redirect/ });
     // Within the debounce window the replica has not answered "redirectzz" yet.
     await user.keyboard("zz");
     expect(screen.queryByRole("option", { name: /Fix login redirect/ })).toBeNull();
+  });
+
+  it("never runs an earlier query's doc while the new search is pending", async () => {
+    const user = userEvent.setup();
+    const store = await seedStore({
+      rows: [
+        ...ROWS,
+        {
+          table: "docs",
+          id: "d3",
+          scopeKey: "ws",
+          rev: 1,
+          data: { id: "d3", number: 3, title: "Tiered sync", status: "draft", tags: [] },
+        },
+      ],
+    });
+    const searchDocs = store.searchDocs.bind(store);
+    let answer = () => {};
+    vi.spyOn(store, "searchDocs").mockImplementation(async (text) => {
+      if (text === "tieredx") await new Promise<void>((resolve) => (answer = resolve));
+      return searchDocs(text);
+    });
+    const shell = await renderShell({ store });
+    await screen.findByRole("button", { name: "Fix login redirect" });
+
+    await user.keyboard("{Control>}k{/Control}");
+    await screen.findByRole("combobox", { name: "Search or jump to…" });
+    await user.keyboard("tiered");
+    await screen.findByRole("option", { name: /Tiered sync/ });
+
+    await user.keyboard("x");
+    expect(screen.queryByRole("option", { name: /Tiered sync/ })).toBeNull();
+    expect(screen.queryByText(/No doc, issue or action is called/)).toBeNull();
+    const before = shell.tabs().active?.location;
+    await user.keyboard("{Enter}");
+    expect(shell.tabs().active?.location).toEqual(before);
+
+    act(() => answer());
+    await screen.findByText("No doc, issue or action is called “tieredx”.");
   });
 });
