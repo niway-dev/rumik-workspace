@@ -159,12 +159,7 @@ class PushState {
   }
 }
 
-/**
- * The body went into a live editing session. `docs.get` shows that text only after the session
- * materializes, so it gives the properties alone and the file takes the text the write returned.
- * The base keeps `sentRev`, not the revision `docs.get` answers: that one may already hold text
- * typed after this merge, which a direct save at it would overwrite.
- */
+/** Adopts a live merge's returned text at `sentRev` (docs/features/cli.md, "Pushing"). */
 async function adoptLiveMerge(
   state: PushState,
   item: ScanItem,
@@ -268,6 +263,11 @@ async function pushModified(
     }
     if (sent.merged === true) return await adoptLiveMerge(state, item, sent, baseRev, mineHash);
     const detail = await state.deps.client.docs.get(entry.key);
+    // A live session's stored body may lag what this file holds: take only the properties.
+    if (!bodyChanged && detail.doc.live === true) {
+      state.refresh({ ...detail, bodyRev: baseRev, content: mine.content }, item.path, mineHash);
+      return result("updated", { operationId: sent.operationId });
+    }
     state.refresh(detail, item.path, mineHash);
     return result("updated", { bodyRev: detail.bodyRev, operationId: sent.operationId });
   } catch (error) {

@@ -674,6 +674,36 @@ describe("docs push", () => {
     expect(read(dir, SEARCH)).toContain("Ship it now.");
   });
 
+  it.each([
+    ["at the base revision", false],
+    ["past the base revision", true],
+  ])(
+    "keeps the merged body through a metadata-only push while the session's stored body is %s",
+    async (_name, movedOn) => {
+      const { env, server, dir } = await setup();
+      if (movedOn) {
+        server.editDoc("DOC-4", SESSION);
+        server.docs.get("DOC-4")!.doc.live = true;
+      } else server.typeLive("DOC-4", SESSION);
+      write(dir, SEARCH, read(dir, SEARCH).replace("Index first.", "Index everything first."));
+      expect((await env.rumik(["docs", "push", "docs", "--json"])).code).toBe(0);
+      const baseRev = manifest(dir).docs[1].baseBodyRev;
+      write(dir, SEARCH, read(dir, SEARCH).replace("Search design", "Search plan"));
+      const r = await env.rumik(["docs", "push", "docs", "--json"]);
+      expect(r.code).toBe(0);
+      expect(r.json.results[0].action).toBe("updated");
+      for (const text of [read(dir, SEARCH), searchBase(dir)]) {
+        expect(text).toContain("Search plan");
+        expect(text).toContain("Index everything first.");
+        expect(text).toContain("Ship it now.");
+      }
+      expect(r.json.results[0]).not.toHaveProperty("bodyRev");
+      expect(manifest(dir).docs[1].baseBodyRev).toBe(baseRev);
+      const status = await env.rumik(["docs", "status", "docs", "--json"]);
+      expect(status.json.counts).toMatchObject({ clean: 2, modified: 0 });
+    },
+  );
+
   it("writes the returned merged text when a stale revision is merged into a session", async () => {
     const { env, server, dir } = await setup();
     write(dir, SEARCH, read(dir, SEARCH).replace("Index first.", "Index everything first."));

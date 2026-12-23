@@ -1,5 +1,5 @@
 import { ProsemirrorSync } from "@convex-dev/prosemirror-sync";
-import { mergeDocuments } from "@rumik/domain/docs";
+import { canonicalBlock, mergeDocuments } from "@rumik/domain/docs";
 import { newLogicalId } from "@rumik/domain/scope";
 import { neutralizeMentionLabels } from "@rumik/markdown/mentions";
 import { docDiffTransform, editorSchema } from "@rumik/markdown/schema";
@@ -374,6 +374,21 @@ async function storedBase(
   });
 }
 
+/** `merged` with each block that differs from a live one only in mention labels put back as it was. */
+function withLiveLabels(merged: unknown, live: unknown): unknown {
+  const blocksOf = (json: unknown) => (json as { content?: unknown[] }).content ?? [];
+  const asTyped = new Map<string, unknown[]>();
+  for (const block of blocksOf(live)) {
+    const [neutral] = blocksOf(neutralizeMentionLabels({ type: "doc", content: [block] }));
+    const key = canonicalBlock(neutral);
+    asTyped.set(key, [...(asTyped.get(key) ?? []), block]);
+  }
+  return {
+    ...(merged as object),
+    content: blocksOf(merged).map((block) => asTyped.get(canonicalBlock(block))?.shift() ?? block),
+  };
+}
+
 /**
  * The body of `mergeIncoming`, for a caller that has already proved write access to `doc`: a member
  * (`mergeIncoming`) or an agent (`agentDocs.updateDocForAgent`, Decision 12). Three-way merges
@@ -393,9 +408,7 @@ export async function mergeIntoOtSession(
   if (doc.otSession === undefined) {
     throw appError("CONFLICT", "No live OT session", { reason: "OT_INACTIVE" });
   }
-  // The caller's own copy of the base wins over the stored revision: `bodies.rev` lags the live
-  // session, so a caller that wrote again before materialization holds a newer base than any kept
-  // row (and may write anything it can edit anyway).
+  // Base precedence: docs/features/docs-bank.md, `## Decisions`.
   const baseContent =
     suppliedBase === undefined
       ? await storedBase(ctx, doc.id, baseBodyRev)
@@ -421,14 +434,21 @@ export async function mergeIntoOtSession(
       reason: "OT_UNREADABLE",
     });
   }
-  const result = mergeDocuments(baseContent, incoming.toJSON(), state.doc.toJSON());
+  const live = state.doc.toJSON() as unknown;
+  // All three sides compare with neutral mention labels: a name is not a change.
+  const result = mergeDocuments(
+    neutralizeMentionLabels(baseContent),
+    incoming.toJSON(),
+    neutralizeMentionLabels(live),
+  );
   if (result.status === "conflict") {
     throw appError("CONFLICT", "The changes overlap", {
       reason: "MERGE_CONFLICT",
       conflicts: result.result.conflictCount,
     });
   }
-  const tr = docDiffTransform(state.doc, Node.fromJSON(editorSchema, result.content));
+  const next = Node.fromJSON(editorSchema, withLiveLabels(result.content, live));
+  const tr = docDiffTransform(state.doc, next);
   const mergedDoc = tr === null ? state.doc : tr.doc;
   const mergedJson = mergedDoc.toJSON() as unknown;
   const mergedText = JSON.stringify(mergedJson);

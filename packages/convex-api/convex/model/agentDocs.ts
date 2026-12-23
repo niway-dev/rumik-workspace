@@ -519,8 +519,7 @@ export async function updateDocForAgent(
     content: body.content,
     ...(body.baseContent === undefined ? {} : { baseContent: body.baseContent }),
   });
-  // The answer carries document text, so it follows `docs.get`: the `read` scope, and mention
-  // labels neutral as a materialized body's are.
+  // Scoped and neutralized like `docs.get` (docs/features/docs-bank.md, "Over a live session").
   if (access.agentKey?.scopes.includes("read") !== true) return { ...result, merged: true };
   return { ...result, merged: true, content: neutralizeMentionLabels(merged.content) };
 }
