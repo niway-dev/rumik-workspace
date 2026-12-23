@@ -705,14 +705,9 @@ fn render(app: &AppHandle, state: &TrayState) {
     let current_glyph = lock(&state.rendered).glyph;
     if current_glyph != Some(glyph) {
         if let Some(base) = app.default_window_icon() {
-            match tray.set_icon(Some(icon_for(base, glyph))) {
-                Ok(()) => {
-                    #[cfg(target_os = "macos")]
-                    if let Err(error) = tray.set_icon_as_template(true) {
-                        eprintln!("could not mark the tray icon as a template: {error}");
-                    }
-                    lock(&state.rendered).glyph = Some(glyph);
-                }
+            // Only macOS has template images; elsewhere this is a plain icon update.
+            match tray.set_icon_templated(Some(icon_for(base, glyph))) {
+                Ok(()) => lock(&state.rendered).glyph = Some(glyph),
                 Err(error) => eprintln!("could not update the tray icon: {error}"),
             }
         } else if glyph == Glyph::None {
@@ -909,11 +904,7 @@ pub fn create(app: &AppHandle, locale: Locale) -> Result<()> {
             }
         });
     if let Some(icon) = app.default_window_icon() {
-        builder = builder.icon(icon_for(icon, Glyph::None));
-    }
-    #[cfg(target_os = "macos")]
-    {
-        builder = builder.icon_as_template(true);
+        builder = builder.icon_templated(icon_for(icon, Glyph::None));
     }
     builder.build(app)?;
     Ok(())

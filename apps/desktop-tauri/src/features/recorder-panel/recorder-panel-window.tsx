@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { I18nProvider, messages, useTranslations, type Locale } from "@rumik/i18n";
 import { applyColorScheme } from "@/app/theme";
 import type { RecordingLevelStore } from "@rumik/web-ui";
-import { RecorderPanelView } from "./recorder-panel-view";
+import { RecorderPanelNotReady, RecorderPanelView } from "./recorder-panel-view";
 import type { PanelLevels, PanelTransport } from "./panel-transport";
 import {
   clockAt,
@@ -12,6 +12,9 @@ import {
   type PanelSnapshot,
   type PanelTheme,
 } from "./protocol";
+
+/** How long the panel waits for a first snapshot before it says the main window is not ready. */
+export const NOT_READY_AFTER_MS = 800;
 
 /** How long an intent waits for the main window before the panel calls it failed. */
 export const REPLY_TIMEOUT_MS = 6_000;
@@ -59,6 +62,7 @@ function Panel({ transport, frame, clock = Date.now }: RecorderPanelWindowProps)
   const [quick, setQuick] = useState("");
   const [line, setLine] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [notReady, setNotReady] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const lineAt = useRef<number | null>(null);
   const waiting = useRef(new Map<string, (reply: PanelReply) => void>());
@@ -105,8 +109,26 @@ function Panel({ transport, frame, clock = Date.now }: RecorderPanelWindowProps)
   }, [transport]);
 
   useEffect(() => {
+    if (snapshot !== null) return;
+    const id = window.setTimeout(() => setNotReady(true), NOT_READY_AFTER_MS);
+    return () => window.clearTimeout(id);
+  }, [snapshot]);
+
+  useEffect(() => {
     if (snapshot !== null) applyPanelTheme(snapshot.theme);
   }, [snapshot?.theme]);
+
+  // Rust sets the member's theme on this window too, so its own colour scheme changes the moment
+  // the setting or the system appearance does, even while the main window is hidden and sends
+  // nothing.
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const query = window.matchMedia("(prefers-color-scheme: dark)");
+    const apply = (): void => applyPanelTheme(query.matches ? "dark" : "light");
+    apply();
+    query.addEventListener("change", apply);
+    return () => query.removeEventListener("change", apply);
+  }, []);
 
   useEffect(() => {
     // A new recording starts with an empty field; text typed for another would not belong to it.
@@ -202,7 +224,19 @@ function Panel({ transport, frame, clock = Date.now }: RecorderPanelWindowProps)
     [t],
   );
 
-  if (snapshot === null) return <div ref={root} />;
+  if (snapshot === null) {
+    return (
+      <div ref={root} style={{ width: 344 }}>
+        {notReady ? (
+          <RecorderPanelNotReady
+            frame={frame}
+            onShowWindow={() => transport.action("showWindow")}
+            onQuit={() => transport.action("quit")}
+          />
+        ) : null}
+      </div>
+    );
+  }
 
   return (
     <div ref={root} style={{ width: 344 }}>

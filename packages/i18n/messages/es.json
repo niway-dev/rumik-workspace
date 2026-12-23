@@ -986,7 +986,8 @@
       "meetingUnavailable": "Este equipo no puede capturar el audio de la llamada.",
       "failed": "No funcionó. Tu texto sigue aquí.",
       "noRecents": "Aún no hay notas",
-      "working": "En ello"
+      "working": "En ello",
+      "notReady": "Abre Rumik para empezar a grabar."
     }
   }
 }

@@ -394,6 +394,14 @@ fn close(app: &AppHandle, by_blur: bool) {
     }
 }
 
+/// Whether the panel is on screen or about to be; the level feed goes to it only then.
+pub fn is_open(app: &AppHandle) -> bool {
+    app.try_state::<PanelState>().is_some_and(|state| {
+        let inner = lock(&state);
+        inner.visible || inner.opening.is_some()
+    })
+}
+
 /// A left click on the tray item: opens the panel under it, or closes it.
 pub fn toggle_from_tray(app: &AppHandle, rect: tauri::Rect) {
     let Some(state) = app.try_state::<PanelState>() else {

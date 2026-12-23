@@ -512,6 +512,41 @@ export type RecorderPanelViewProps = {
   withShadow?: boolean;
 };
 
+/**
+ * What the panel shows when the main window sends nothing: nobody is signed in yet, or the app is
+ * still starting. It never offers to record, because only the main window can.
+ */
+export function RecorderPanelNotReady({
+  frame = "round",
+  withShadow = false,
+  onShowWindow,
+  onQuit,
+}: Pick<RecorderPanelViewProps, "frame" | "withShadow" | "onShowWindow" | "onQuit">) {
+  const t = useTranslations("recorder");
+  return (
+    <div
+      role="dialog"
+      aria-label={t("panel.label")}
+      {...stylex.props(
+        styles.panel,
+        frame === "flush" && styles.flush,
+        withShadow && styles.shadow,
+      )}
+    >
+      <div {...stylex.props(styles.section, styles.info)}>{t("panel.notReady")}</div>
+      <div {...stylex.props(styles.divided, styles.footer)}>
+        <button type="button" onClick={onShowWindow} {...stylex.props(styles.ghost)}>
+          {t("panel.showWindow")}
+        </button>
+        <span {...stylex.props(styles.spacer)} />
+        <button type="button" onClick={onQuit} {...stylex.props(styles.ghost)}>
+          {t("panel.quit")}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function RecorderPanelView(props: RecorderPanelViewProps) {
   const t = useTranslations("recorder");
   const { snapshot, frame = "round", withShadow = false } = props;

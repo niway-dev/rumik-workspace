@@ -986,7 +986,8 @@
       "meetingUnavailable": "This computer cannot capture call audio.",
       "failed": "That did not work. Your text is still here.",
       "noRecents": "No notes yet",
-      "working": "Working on it"
+      "working": "Working on it",
+      "notReady": "Open Rumik to start recording."
     }
   }
 }

@@ -12,7 +12,7 @@
 
 use std::sync::Arc;
 
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, EventTarget, State};
 use tauri_specta::Event;
 
 use crate::dictation::events::{
@@ -69,8 +69,15 @@ impl DictationEvents for TauriEvents {
     }
 
     fn levels(&self, event: &DictationLevels) {
-        // Fired several times a second: a failure is not worth a log line each time.
-        let _ = event.emit(&self.app);
+        // Fired several times a second: a failure is not worth a log line each time. The hidden
+        // recorder panel gets none of them; it listens again once it opens.
+        let _ = event.emit_to(&self.app, EventTarget::labeled(crate::window::MAIN_WINDOW));
+        if crate::recorder_panel::is_open(&self.app) {
+            let _ = event.emit_to(
+                &self.app,
+                EventTarget::labeled(crate::recorder_panel::PANEL_WINDOW),
+            );
+        }
     }
 }
 
