@@ -4,15 +4,13 @@ import {
   DEFAULT_PROFILE,
   configPath,
   keyPrefix,
+  nonEmpty,
   readConfig,
   resolveCredentials,
   writeConfig,
   type ConfigFile,
 } from "../config";
 import { authError, usageError } from "../errors";
-
-const nonEmpty = (value: string | undefined): string | undefined =>
-  value === undefined || value.trim() === "" ? undefined : value.trim();
 
 const login: Command = {
   path: ["auth", "login"],

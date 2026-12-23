@@ -429,7 +429,6 @@ describe("docs push", () => {
 
   it("refreshes docRev on checkout when the remote rev moved without changing the body", async () => {
     const { env, server, dir } = await setup();
-    // Remote title changed A -> B -> A: bodyRev and text are identical, only doc.rev moved.
     server.docs.get("DOC-3")!.doc.rev = 5;
     const r = await env.rumik(["docs", "checkout", "docs", "--doc", "DOC-3", "--json"]);
     expect(r.code).toBe(0);
@@ -437,10 +436,10 @@ describe("docs push", () => {
     expect(manifest(dir).docs[0].docRev).toBe(5);
   });
 
-  it("refuses a manifest with a non-integer or negative docRev", async () => {
+  it.each([-1, 1.5, "2"])("refuses a manifest whose docRev is %j", async (docRev) => {
     const { env, dir } = await setup();
     const m = manifest(dir);
-    m.docs[0].docRev = -1;
+    m.docs[0].docRev = docRev;
     write(dir, ".rumik-checkout.json", JSON.stringify(m));
     const r = await env.rumik(["docs", "status", "docs"]);
     expect(r.code).toBe(2);

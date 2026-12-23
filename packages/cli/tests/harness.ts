@@ -27,7 +27,6 @@ export type EnvOptions = {
   server?: FakeServer;
   /** Environment variables; the default holds a working URL and key. */
   env?: Record<string, string | undefined>;
-  /** Variable names to remove from the initial environment (useful with the default env). */
   unset?: string[];
   isTTY?: boolean;
   stdin?: string;

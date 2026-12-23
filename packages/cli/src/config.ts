@@ -156,6 +156,6 @@ export function resolveCredentials(rt: Runtime, profileFlag?: string): Credentia
   };
 }
 
-function nonEmpty(value: string | undefined): string | undefined {
+export function nonEmpty(value: string | undefined): string | undefined {
   return value === undefined || value.trim() === "" ? undefined : value.trim();
 }

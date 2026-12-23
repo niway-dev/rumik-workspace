@@ -211,7 +211,6 @@ describe("credential source precedence", () => {
     expect(env.server.calls[0]!.url).toBe(`${URL_B}/agent/v1/agent.whoami`);
     expect(env.server.calls[0]!.authorization).toBe(`Bearer ${KEY_B}`);
 
-    // Also wins when only one env var is left over in the shell.
     env.unsetEnv("RUMIK_API_KEY");
     const whoPartial = await env.rumik(["whoami", "--profile", "staging"]);
     expect(whoPartial.code).toBe(0);
@@ -219,7 +218,6 @@ describe("credential source precedence", () => {
     expect(env.server.calls[1]!.url).toBe(`${URL_B}/agent/v1/agent.whoami`);
     expect(env.server.calls[1]!.authorization).toBe(`Bearer ${KEY_B}`);
 
-    // Missing explicit --profile is an error even when both env vars are set.
     env.env.RUMIK_API_KEY = KEY_ENV;
     const missing = await env.rumik(["whoami", "--profile", "nope"]);
     expect(missing.code).toBe(3);
