@@ -84,3 +84,58 @@ describe("title search over FTS5", () => {
     store.close();
   });
 });
+
+describe("identifier search over the replica rows", () => {
+  const workspace = (issuePrefix: string) => ({
+    table: "workspaces",
+    id: "w1",
+    scopeKey: "ws",
+    rev: 1,
+    data: { id: "w1", issuePrefix },
+  });
+
+  it("finds RMK-12 by its key in any case, and never an archived issue", async () => {
+    const store = await open();
+    await store.applyBatch({
+      upserts: [
+        workspace("RMK"),
+        issue("a", "Alpha", { number: 12 }),
+        issue("b", "Beta", { number: 120, archivedAt: 5 }),
+      ],
+      deletes: [],
+    });
+    for (const query of ["RMK-12", "rmk-12", "Rmk-1"]) {
+      expect((await store.searchIssues(query)).map((row) => row.id)).toEqual(["a"]);
+    }
+    store.close();
+  });
+
+  it("does not treat the query as a LIKE pattern", async () => {
+    const store = await open();
+    await store.applyBatch({
+      upserts: [workspace("RMK"), issue("a", "Alpha", { number: 12 })],
+      deletes: [],
+    });
+    for (const query of ["RMK-%", "RMK-_", "RMK-1_", "rmk%12"]) {
+      expect(await store.searchIssues(query), query).toEqual([]);
+    }
+    store.close();
+  });
+
+  it("follows a prefix change and ignores a number that is not a number", async () => {
+    const store = await open();
+    await store.applyBatch({
+      upserts: [
+        workspace("RMK"),
+        issue("a", "Alpha", { number: 12 }),
+        issue("b", "Beta", { number: "12" }),
+      ],
+      deletes: [],
+    });
+    expect((await store.searchIssues("rmk-12")).map((row) => row.id)).toEqual(["a"]);
+    await store.applyBatch({ upserts: [workspace("ACME")], deletes: [] });
+    expect(await store.searchIssues("rmk-12")).toEqual([]);
+    expect((await store.searchIssues("acme-12")).map((row) => row.id)).toEqual(["a"]);
+    store.close();
+  });
+});

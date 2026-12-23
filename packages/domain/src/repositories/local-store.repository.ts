@@ -123,11 +123,16 @@ export interface ILocalStore {
   /** No filter: every row of the table. */
   listRows(table: string, filter?: { scopeKey?: string }): Promise<LocalRow[]>;
   /**
-   * Query words are prefixes of `data.title` words (case and diacritics folded); archived rows
-   * are excluded; `updatedAt` DESC then `id` ASC; at most 50.
+   * Query words are prefixes of `data.title` words (case and diacritics folded), or the whole
+   * query is a prefix of the issue's `<issuePrefix>-<number>` key (any case, taken literally;
+   * the prefix is the workspace row's). A query with no letter or digit matches nothing.
+   * Archived rows are excluded; `updatedAt` DESC then `id` ASC; at most 50.
    */
   searchIssues(text: string): Promise<LocalRow[]>;
-  /** The same contract over `docs` rows and `doc_search`. */
+  /**
+   * `docs` rows by title only, through `doc_search`, with the same word prefix, archived, order
+   * and limit rules as {@link searchIssues}; a doc is never matched by a key.
+   */
   searchDocs(text: string): Promise<LocalRow[]>;
   /**
    * The same contract over `notes` rows and `note_search`, except that a query word may also be

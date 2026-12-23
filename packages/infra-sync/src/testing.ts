@@ -464,6 +464,68 @@ export function runLocalStoreContract(make: () => Promise<ILocalStore>): void {
       });
     });
 
+    describe("searchIssues by identifier", () => {
+      const workspace = (data: Record<string, unknown> = { issuePrefix: "RUM" }) =>
+        row("workspaces", "w1", "ws", data);
+      const seeded = async (upserts: LocalRow[]) => {
+        const store = await make();
+        await store.applyBatch({ upserts, deletes: [] });
+        return async (text: string) => (await store.searchIssues(text)).map((r) => r.id);
+      };
+
+      it("matches the <prefix>-<number> key by a case-insensitive prefix", async () => {
+        const ids = await seeded([
+          workspace(),
+          issue("i1", "Alpha", { number: 7 }),
+          issue("i2", "Beta", { number: 12 }),
+          issue("i3", "Gamma", { number: 1 }),
+          issue("i4", "Unnumbered draft"),
+          issue("i5", "Archived", { number: 70, archivedAt: 5 }),
+        ]);
+        expect(await ids("RUM-7")).toEqual(["i1"]);
+        expect(await ids("rum-7")).toEqual(["i1"]);
+        expect(await ids("  Rum-1 ")).toEqual(["i2", "i3"]);
+        expect(await ids("um-7")).toEqual([]);
+        expect(await ids("rum-999")).toEqual([]);
+      });
+
+      it("reads wildcards and punctuation literally", async () => {
+        const ids = await seeded([workspace(), issue("i1", "Alpha", { number: 7 })]);
+        for (const text of ["RUM-%", "RUM-_", "rum%", "rum-\\", "-", "---", '"', "%"])
+          expect(await ids(text), `"${text}" matches nothing`).toEqual([]);
+      });
+
+      it("lists a title and key hit once, newest first, at most 50", async () => {
+        const both = await seeded([workspace(), issue("i1", "RUM 1 report", { number: 1 })]);
+        expect(await both("rum-1")).toEqual(["i1"]);
+
+        const upserts = [
+          workspace(),
+          issue("b", "Task", { number: 101, updatedAt: 5 }),
+          issue("a", "Task", { number: 102, updatedAt: 5 }),
+          issue("c", "rum 1 by title", { updatedAt: 9 }),
+        ];
+        for (let i = 0; i < 60; i += 1)
+          upserts.push(
+            issue(`z${String(i).padStart(2, "0")}`, "Task", { number: 103 + i, updatedAt: 1 }),
+          );
+        const found = await (await seeded(upserts))("rum-1");
+        expect(found).toHaveLength(50);
+        expect(found.slice(0, 4)).toEqual(["c", "a", "b", "z00"]);
+      });
+
+      it("matches titles only while the workspace has no prefix", async () => {
+        const numbered = issue("i1", "Alpha", { number: 7 });
+        const missing = await seeded([numbered]);
+        expect(await missing("rum-7")).toEqual([]);
+        expect(await missing("alpha")).toEqual(["i1"]);
+
+        const empty = await seeded([workspace({ issuePrefix: "" }), numbered]);
+        expect(await empty("-7")).toEqual([]);
+        expect(await empty("alpha")).toEqual(["i1"]);
+      });
+    });
+
     describe("searchDocs", () => {
       it("matches word prefixes of doc titles and never returns issues", async () => {
         const store = await make();
