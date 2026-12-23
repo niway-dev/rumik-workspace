@@ -17,6 +17,13 @@ export type RecordingLine = {
   offsetMs: number;
 };
 
+export type RecordingPause = {
+  /** Recorded time before the interruption, on the same clock as a line's `offsetMs`. */
+  offsetMs: number;
+  /** Wall-clock time until recording went on. */
+  durationMs: number;
+};
+
 export type RecordingBlockAttrs = {
   recordingId: string;
   kind: RecordingKind;
@@ -28,6 +35,8 @@ export type RecordingBlockAttrs = {
   segments: number;
   /** Epoch ms of each later session, which ties the device's audio parts to this block. */
   resumedAt: number[];
+  /** Where the recording was interrupted (paused or continued later) and for how long. */
+  pauses: RecordingPause[];
   lines: RecordingLine[];
 };
 
@@ -45,6 +54,12 @@ export function recordingAttrs(attrs: Record<string, unknown> | undefined): Reco
     durationMs: whole(source.durationMs),
     segments: Math.max(1, whole(source.segments, 1)),
     resumedAt: Array.isArray(source.resumedAt) ? source.resumedAt.map((at) => whole(at)) : [],
+    pauses: Array.isArray(source.pauses)
+      ? (source.pauses as Partial<RecordingPause>[]).map((pause) => ({
+          offsetMs: whole(pause?.offsetMs),
+          durationMs: whole(pause?.durationMs),
+        }))
+      : [],
     lines: Array.isArray(source.lines)
       ? (source.lines as Partial<RecordingLine>[]).map((line) => ({
           speaker: String(line?.speaker ?? ""),
@@ -109,6 +124,14 @@ export function serializeRecordingBlock(raw: Record<string, unknown> | undefined
     header("title", escapeValue(attrs.title)),
     header("startedAt", attrs.startedAt === null ? "" : String(attrs.startedAt)),
     ...(attrs.resumedAt.length === 0 ? [] : [header("resumedAt", attrs.resumedAt.join(","))]),
+    ...(attrs.pauses.length === 0
+      ? []
+      : [
+          header(
+            "pauses",
+            attrs.pauses.map(({ offsetMs, durationMs }) => `${offsetMs}+${durationMs}`).join(","),
+          ),
+        ]),
     header("durationMs", String(attrs.durationMs)),
     header("segments", String(attrs.segments)),
     "---",
@@ -127,6 +150,7 @@ const HEADER_KEYS = new Set([
   "title",
   "startedAt",
   "resumedAt",
+  "pauses",
   "durationMs",
   "segments",
 ]);
@@ -156,9 +180,11 @@ export function parseRecordingBlock(
           ? text === "" || DIGITS.test(text)
           : key === "resumedAt"
             ? /^\d+(,\d+)*$/.test(text)
-            : key === "durationMs" || key === "segments"
-              ? DIGITS.test(text)
-              : true;
+            : key === "pauses"
+              ? /^\d+\+\d+(,\d+\+\d+)*$/.test(text)
+              : key === "durationMs" || key === "segments"
+                ? DIGITS.test(text)
+                : true;
     if (!valid) return { ok: false, line: index };
     headers.set(key, text);
   }
@@ -180,6 +206,7 @@ export function parseRecordingBlock(
   }
   const startedAt = headers.get("startedAt") ?? "";
   const resumedAt = headers.get("resumedAt");
+  const pauses = headers.get("pauses");
   return {
     ok: true,
     attrs: {
@@ -190,6 +217,13 @@ export function parseRecordingBlock(
       durationMs: Number(headers.get("durationMs") ?? 0),
       segments: Math.max(1, Number(headers.get("segments") ?? 1)),
       resumedAt: resumedAt === undefined ? [] : resumedAt.split(",").map(Number),
+      pauses:
+        pauses === undefined
+          ? []
+          : pauses.split(",").map((pause) => {
+              const [offsetMs, durationMs] = pause.split("+");
+              return { offsetMs: Number(offsetMs), durationMs: Number(durationMs) };
+            }),
       lines,
     },
   };
@@ -249,6 +283,7 @@ export function createRecordingBlock(view?: NodeViewRenderer) {
         durationMs: jsonAttribute("data-duration-ms", 0),
         segments: jsonAttribute("data-segments", 1),
         resumedAt: jsonAttribute<number[]>("data-resumed-at", []),
+        pauses: jsonAttribute<RecordingPause[]>("data-pauses", []),
         lines: jsonAttribute<RecordingLine[]>("data-lines", []),
       };
     },

@@ -202,6 +202,13 @@ export const commands = {
 	dictationPause: () => __TAURI_INVOKE<null>("dictation_pause"),
 	/**  Reopens the capture for the paused session and resumes it on the same recording block. */
 	dictationResume: () => __TAURI_INVOKE<null>("dictation_resume"),
+	/**
+	 *  Closes (or reopens) the microphone of a running meeting; the call audio keeps recording.
+	 *  Refused in plain dictation, where pause already does it, and while not recording.
+	 */
+	dictationSetMicMuted: (muted: boolean) => __TAURI_INVOKE<null>("dictation_set_mic_muted", { muted }),
+	/**  The member is still there: clears the silence warning and restarts its countdown. */
+	dictationKeepRecording: () => __TAURI_INVOKE<null>("dictation_keep_recording"),
 	/**  Discards the session and anything not yet delivered. */
 	dictationCancel: () => __TAURI_INVOKE<null>("dictation_cancel"),
 	noteAudioList: (profileKey: string, noteId: string) => __TAURI_INVOKE<NoteAudioDto[]>("note_audio_list", { profileKey, noteId }),
@@ -240,6 +247,7 @@ export const events = {
 	aiStreamChunk: makeEvent<AiStreamChunk>("ai-stream-chunk"),
 	closeTabRequested: makeEvent<CloseTabRequested>("close-tab-requested"),
 	deepLinkReceived: makeEvent<DeepLinkReceived>("deep-link-received"),
+	dictationLevels: makeEvent<DictationLevels>("dictation-levels"),
 	dictationNotice: makeEvent<DictationNotice>("dictation-notice"),
 	dictationStateChanged: makeEvent<DictationStateChanged>("dictation-state-changed"),
 	markdownDrop: makeEvent<MarkdownDrop>("markdown-drop"),
@@ -337,6 +345,18 @@ export type DeepLinkReceived = {
 	url: string,
 };
 
+/**
+ *  How loud each source is right now, from 0 to 1, a few times per second while `Listening`.
+ *  Numbers only, never samples.
+ */
+export type DictationLevels = {
+	sessionId: string,
+	/**  `null` while the microphone is closed (muted). */
+	me: number | null,
+	/**  `null` outside a meeting. */
+	them: number | null,
+};
+
 /**  Something the member should see that is not a failure of the whole session. */
 export type DictationNotice = {
 	sessionId: string,
@@ -421,6 +441,15 @@ export type DictationStateChanged = {
 	error: string | null,
 	/**  Active recording time so far in milliseconds, excluding paused time. `0.0` while idle. */
 	elapsedMs: number | null,
+	/**  The member closed the microphone of this meeting; the call audio keeps recording. */
+	micMuted: boolean,
+	/**  Set while the prolonged-silence warning stands, `null` otherwise. */
+	silence: SilenceGuard | null,
+	/**
+	 *  Milliseconds until a paused session stops and saves, counted from this event. `null` while
+	 *  not paused or with the automatic stop off.
+	 */
+	pauseStopInMs: number | null,
 };
 
 export type DropPhase = 
@@ -769,6 +798,14 @@ export type SttStatus = {
 	engine: EngineState,
 	install: InstallStatus | null,
 	catalogProblems: string[],
+};
+
+/**  The standing prolonged-silence warning, measured when its event was published. */
+export type SilenceGuard = {
+	/**  How long no speech was heard. */
+	silentMs: number,
+	/**  Milliseconds until the session stops and saves; `null` with the automatic stop off. */
+	stopInMs: number | null,
 };
 
 /**  Live interim hypothesis for the phrase currently being spoken. Text only. */

@@ -883,5 +883,77 @@
     "signOutAnyway": "Sign out anyway",
     "cancel": "Cancel",
     "hostedByRumik": "Hosted by Rumik"
+  },
+  "recorder": {
+    "state": {
+      "recording": "Recording",
+      "paused": "Paused",
+      "starting": "Starting",
+      "finishing": "Finishing",
+      "saved": "Saved"
+    },
+    "source": {
+      "mic": "Mic",
+      "call": "Call audio",
+      "microphone": "Microphone",
+      "micOff": "Microphone off",
+      "callOff": "Call audio off",
+      "callPlays": "What this computer plays",
+      "mutedHint": "Off. The call still hears you",
+      "pausedHint": "Off while paused",
+      "off": "Off"
+    },
+    "action": {
+      "pause": "Pause",
+      "resume": "Resume",
+      "stop": "Stop",
+      "mute": "Mute",
+      "unmute": "Unmute",
+      "continue": "Continue",
+      "more": "More",
+      "keepRecording": "Keep recording",
+      "openNote": "Open note"
+    },
+    "tip": {
+      "pause": "Pause and turn the microphone off",
+      "pauseMeeting": "Pause and turn microphone and call audio off",
+      "resume": "Resume in this block",
+      "stop": "Stop and save",
+      "mute": "Mute in this recording. The call still hears you",
+      "unmute": "Record my microphone again",
+      "micOff": "The microphone is already off",
+      "open": "Open the note",
+      "openOff": "Open the note · {off}",
+      "micAndCallOff": "Microphone off, call audio off"
+    },
+    "openingMic": "Opening the microphone",
+    "openingMeeting": "Opening microphone and call audio",
+    "writingLast": "Microphone off. Writing the last phrases",
+    "speakHint": "Speak when it says Recording.",
+    "listening": "Listening…",
+    "pausedAt": "Paused at {clock}. Nothing is being recorded.",
+    "stopsIn": "Stops and saves in {time}.",
+    "stopsInShort": "stops in {clock}",
+    "pauseStopsIn": "Stops and saves in {time}",
+    "minutes": "{count} min",
+    "noSpeechFor": "No speech for {time}.",
+    "autoStopOff": "Auto-stop is off, so it keeps recording.",
+    "pausedFor": "Paused for {time}",
+    "audioUntil": "Audio on this device until {date}",
+    "audioKept": "Audio on this device",
+    "panel": {
+      "recordVoice": "Record voice",
+      "recordVoiceHint": "Microphone",
+      "recordMeeting": "Record meeting",
+      "recordMeetingHint": "Mic and call audio",
+      "quickNote": "Write a quick note",
+      "addLine": "Add a line at {clock}",
+      "recent": "Recent notes",
+      "showWindow": "Show window",
+      "settings": "Settings",
+      "quit": "Quit",
+      "saving": "Saving",
+      "submit": "Add"
+    }
   }
 }

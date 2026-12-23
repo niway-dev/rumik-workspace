@@ -883,5 +883,77 @@
     "signOutAnyway": "Cerrar sesión igualmente",
     "cancel": "Cancelar",
     "hostedByRumik": "Alojado por Rumik"
+  },
+  "recorder": {
+    "state": {
+      "recording": "Grabando",
+      "paused": "En pausa",
+      "starting": "Iniciando",
+      "finishing": "Terminando",
+      "saved": "Guardada"
+    },
+    "source": {
+      "mic": "Micrófono",
+      "call": "Llamada",
+      "microphone": "Micrófono",
+      "micOff": "Micrófono apagado",
+      "callOff": "Llamada apagada",
+      "callPlays": "Lo que suena en este equipo",
+      "mutedHint": "Apagado. La llamada te sigue oyendo",
+      "pausedHint": "Apagado durante la pausa",
+      "off": "Apagado"
+    },
+    "action": {
+      "pause": "Pausar",
+      "resume": "Reanudar",
+      "stop": "Detener",
+      "mute": "Silenciar",
+      "unmute": "Activar",
+      "continue": "Continuar",
+      "more": "Más",
+      "keepRecording": "Seguir grabando",
+      "openNote": "Abrir nota"
+    },
+    "tip": {
+      "pause": "Pausar y apagar el micrófono",
+      "pauseMeeting": "Pausar y apagar micrófono y audio de la llamada",
+      "resume": "Reanudar en este bloque",
+      "stop": "Detener y guardar",
+      "mute": "Silenciar en esta grabación. La llamada te sigue oyendo",
+      "unmute": "Volver a grabar mi micrófono",
+      "micOff": "El micrófono ya está apagado",
+      "open": "Abrir la nota",
+      "openOff": "Abrir la nota · {off}",
+      "micAndCallOff": "Micrófono apagado, llamada apagada"
+    },
+    "openingMic": "Abriendo el micrófono",
+    "openingMeeting": "Abriendo micrófono y audio de la llamada",
+    "writingLast": "Micrófono apagado. Escribiendo las últimas frases",
+    "speakHint": "Habla cuando diga Grabando.",
+    "listening": "Escuchando…",
+    "pausedAt": "En pausa desde {clock}. No se está grabando nada.",
+    "stopsIn": "Se detiene y guarda en {time}.",
+    "stopsInShort": "se detiene en {clock}",
+    "pauseStopsIn": "Se detiene y guarda en {time}",
+    "minutes": "{count} min",
+    "noSpeechFor": "Sin voz desde hace {time}.",
+    "autoStopOff": "El corte automático está desactivado, así que sigue grabando.",
+    "pausedFor": "En pausa {time}",
+    "audioUntil": "Audio en este equipo hasta el {date}",
+    "audioKept": "Audio en este equipo",
+    "panel": {
+      "recordVoice": "Grabar voz",
+      "recordVoiceHint": "Micrófono",
+      "recordMeeting": "Grabar reunión",
+      "recordMeetingHint": "Micrófono y llamada",
+      "quickNote": "Escribe una nota rápida",
+      "addLine": "Añadir una línea en {clock}",
+      "recent": "Notas recientes",
+      "showWindow": "Mostrar ventana",
+      "settings": "Ajustes",
+      "quit": "Salir",
+      "saving": "Guardando",
+      "submit": "Añadir"
+    }
   }
 }
