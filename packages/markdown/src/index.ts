@@ -22,6 +22,7 @@ export {
   type RecordingBlockAttrs,
   type RecordingKind,
   type RecordingLine,
+  type RecordingPause,
 } from "./recording-block";
 export { CODE_LANGUAGES, createComposerExtensions } from "./composer";
 export {
