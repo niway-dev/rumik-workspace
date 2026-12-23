@@ -42,6 +42,7 @@ import {
   useDocsEditorMenus,
   useDocumentLinks,
   useCommandRegistry,
+  useOptimisticStatus,
   useOptimisticTags,
   type DocsLandingExplorer,
 } from "@rumik/web-ui";
@@ -872,7 +873,16 @@ function DocEditor({
     }
   };
 
-  // Tags show as typed while the write is in flight; a refused write puts them back.
+  // Status and tags show as set while the write is in flight; a refused write puts them back.
+  const docStatus = useOptimisticStatus(doc.id, doc.status, doc.rev, async (status) => {
+    try {
+      const patch = { status: status as "draft" | "in_review" | "published" | "deprecated" };
+      return (await actions.updateDoc(doc.id, patch)).rev;
+    } catch (error) {
+      toast.error(errorMessage(error));
+      throw error;
+    }
+  });
   const docTags = useOptimisticTags(doc.id, doc.tags, doc.rev, async (tags) => {
     try {
       return (await actions.updateDoc(doc.id, { tags })).rev;
@@ -988,14 +998,8 @@ function DocEditor({
             }}
           />
           <DocPropertiesStrip
-            status={doc.status}
-            onStatusChange={(status) =>
-              void run(() =>
-                actions.updateDoc(doc.id, {
-                  status: status as "draft" | "in_review" | "published" | "deprecated",
-                }),
-              )
-            }
+            status={docStatus.status}
+            onStatusChange={docStatus.change}
             ownerName={String(ownerName)}
             linkedTicket={
               linked[0] === undefined ? null : { key: linked[0].key, title: linked[0].title }
@@ -1185,8 +1189,8 @@ function DocEditor({
           }}
           properties={{
             status: {
-              label: docStatusLabel(doc.status),
-              published: doc.status === "published",
+              label: docStatusLabel(docStatus.status),
+              published: docStatus.status === "published",
             },
             owner: String(ownerName),
             scope: scopeLabel,

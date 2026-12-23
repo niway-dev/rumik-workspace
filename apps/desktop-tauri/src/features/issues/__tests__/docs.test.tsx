@@ -983,6 +983,39 @@ describe("tag writes and the Knowledge bank search on the desktop", () => {
     expect(screen.queryByText(refused)).toBeNull();
   });
 
+  it("shows a picked status before the server answers, and goes back when refused", async () => {
+    let refuse: (error: Error) => void = () => {};
+    const updateDoc = vi.fn(
+      (_args: unknown) =>
+        new Promise((_resolve, reject) => {
+          refuse = reject;
+        }),
+    );
+    await openOnboarding(updateDoc);
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole("button", { name: "Status: Published" }));
+    await user.click(await screen.findByRole("menuitemradio", { name: "Deprecated" }));
+
+    expect(screen.getByRole("button", { name: "Status: Deprecated" })).toBeInTheDocument();
+    const inspector = within(
+      screen.getByRole("complementary", { name: "Inspector", hidden: true }),
+    );
+    expect(inspector.getByText("Deprecated")).toBeInTheDocument();
+    await waitFor(() => expect(patches(updateDoc)).toEqual([{ status: "deprecated" }]));
+
+    await act(async () => refuse(new Error("refused")));
+
+    expect(screen.getByRole("button", { name: "Status: Published" })).toBeInTheDocument();
+    expect(inspector.getByText("Published")).toBeInTheDocument();
+    const refused = errorMessage(new Error());
+    expect(screen.getByText(refused)).toBeInTheDocument();
+
+    // The member's next pick clears it.
+    await user.click(screen.getByRole("menuitemradio", { name: "In review" }));
+    expect(screen.queryByText(refused)).toBeNull();
+  });
+
   it("finds a doc shared with the team by its key", async () => {
     const user = userEvent.setup();
     const store = await seedDocs();
