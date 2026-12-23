@@ -272,3 +272,85 @@ describe("a converted list beside another kind of list", () => {
     expect(reopened).toEqual(held);
   });
 });
+
+describe("a conversion Markdown could not read back as it stands", () => {
+  const empty = paragraph("");
+  const nested = list("bulletList", item(paragraph("child")));
+
+  it("lifts the nested items of an item that has no text of its own", () => {
+    const todo = list("taskList", task(true, empty, nested));
+    const inside: JSONContent[] = [quote(empty, nested), callout(null, empty, nested)];
+    for (const source of [todo, ...inside]) {
+      for (const target of ["bulleted-list", "numbered-list"] as const) {
+        const name = target === "bulleted-list" ? "bullet" : "ordered";
+        expect(first(convert(source, target))).toBe(`${name}(listItem(paragraph(child)))`);
+      }
+    }
+  });
+
+  it("lifts them out of a bulleted item too, with what followed them", () => {
+    const source = list("bulletList", item(empty, nested, code("x")), item(paragraph("z")));
+    expect(first(convert(source, "numbered-list"))).toBe(
+      "ordered(listItem(paragraph(child),codeBlock(x)),listItem(paragraph(z)))",
+    );
+  });
+
+  it("moves other blocks of an empty item into the item above, or refuses", () => {
+    const source = list("taskList", task(false, paragraph("a")), task(false, empty, code("x")));
+    expect(first(convert(source, "bulleted-list"))).toBe(
+      "bullet(listItem(paragraph(a),codeBlock(x)))",
+    );
+    const alone = createEditor([list("taskList", task(false, empty, code("x")))]);
+    expect(conversionRefusal(alone.state.doc, 0, "bulleted-list")).toBe("list-needs-text");
+  });
+
+  it("drops an empty item nested right under a line of text", () => {
+    const source = quote(paragraph("a"), list("bulletList", item(empty)));
+    expect(first(convert(source, "todo-list"))).toBe("task(taskItem[ ](paragraph(a)))");
+  });
+
+  it("drops the empty body of a callout that only has a title", () => {
+    const source = callout("T", { type: "paragraph" });
+    expect(all(convert(source, "text"))).toBe("paragraph(T)");
+    expect(all(convert(source, "heading-1"))).toBe("h1(T)");
+    expect(first(convert(source, "quote"))).toBe("blockquote(paragraph(T))");
+    expect(first(convert(source, "bulleted-list"))).toBe("bullet(listItem(paragraph(T)))");
+  });
+
+  it("does not put a quote inside a quote", () => {
+    const source = callout(null, quote(quote(paragraph("q"))), paragraph("z"));
+    expect(first(convert(source, "quote"))).toBe("blockquote(paragraph(q),paragraph(z))");
+  });
+
+  it("refuses to drop a link's address into a code block", () => {
+    const link = { type: "link", attrs: { href: "https://example.com" } };
+    const source = { type: "paragraph", content: [{ type: "text", text: "here", marks: [link] }] };
+    for (const block of [source, quote(source), list("bulletList", item(source))]) {
+      const editor = createEditor([block]);
+      expect(conversionRefusal(editor.state.doc, 0, "code-block")).toBe("code-plain-text");
+    }
+  });
+
+  it("keeps the caret on its line when empty lines are dropped", () => {
+    const caretAt = (block: JSONContent, pick: (name: string, text: string) => boolean) => {
+      const editor = createEditor([block]);
+      let pos = 0;
+      editor.state.doc.descendants((node, at) => {
+        if (!pos && node.isTextblock && pick(node.type.name, node.textContent)) pos = at + 1;
+      });
+      editor.commands.setTextSelection(pos);
+      return editor;
+    };
+    const after = caretAt(quote(empty, paragraph("abc")), (_, text) => text === "abc");
+    expect(convertBlock(after, 0, "callout").ok).toBe(true);
+    expect(after.state.selection.$from.parent.textContent).toBe("abc");
+
+    const kept = caretAt(
+      list("bulletList", item(paragraph("x")), item(empty), item(paragraph("y"))),
+      (name, text) => name === "paragraph" && text === "",
+    );
+    expect(convertBlock(kept, 0, "text").ok).toBe(true);
+    expect(kept.state.selection.$from.parent.textContent).toBe("");
+    expect(kept.state.selection.$from.index(0)).toBe(1);
+  });
+});

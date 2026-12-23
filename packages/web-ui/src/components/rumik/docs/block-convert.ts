@@ -1,8 +1,9 @@
 /**
  * "Turn into": what one top-level block becomes as another type. It never drops content: a list
  * keeps every item, code is split into its lines, and a quote, callout or list is unwrapped before
- * it goes into anything else, so containers are not nested. A conversion that could not hold the
- * content, or that Markdown could not write back, is refused with a reason.
+ * it goes into anything else, so containers are not nested. What Markdown could not read back is
+ * reshaped without losing content (`writable`); a conversion with no such shape, or that could not
+ * hold the content, is refused with a reason.
  *
  * The planning is pure; `convertBlock` (block-actions.ts) dispatches it.
  */
@@ -112,6 +113,9 @@ const paragraphOf = (schema: Schema, content?: Fragment | string): ProseMirrorNo
 const titleOf = (node: ProseMirrorNode): string | null =>
   node.type.name === "callout" ? (node.attrs.title as string | null) || null : null;
 
+const isEmptyParagraph = (node: ProseMirrorNode): boolean =>
+  node.type.name === "paragraph" && node.childCount === 0;
+
 /** The non-blank lines of a code block, as paragraphs; one empty paragraph when it has none. */
 function codeLines(node: ProseMirrorNode): ProseMirrorNode[] {
   const lines = node.textContent.split("\n").filter((line) => line.trim() !== "");
@@ -132,10 +136,17 @@ function unwrapped(node: ProseMirrorNode): ProseMirrorNode[] {
   if (name === "blockquote") return children(node);
   if (name === "callout") {
     const title = titleOf(node);
-    return [...(title ? [paragraphOf(node.type.schema, title)] : []), ...children(node)];
+    if (title === null) return children(node);
+    // With the title as its first line, an empty body would be a stray empty block.
+    const body = children(node).filter((child) => !isEmptyParagraph(child));
+    return [paragraphOf(node.type.schema, title), ...body];
   }
   return [node];
 }
+
+/** The same blocks with the quotes among them taken off, for what goes into a quote. */
+const unquoted = (nodes: readonly ProseMirrorNode[]): ProseMirrorNode[] =>
+  nodes.flatMap((node) => (node.type.name === "blockquote" ? unquoted(children(node)) : [node]));
 
 /** The same with every container inside taken off too, down to text blocks and other blocks. */
 const flattened = (nodes: readonly ProseMirrorNode[]): ProseMirrorNode[] =>
@@ -148,13 +159,15 @@ const flattened = (nodes: readonly ProseMirrorNode[]): ProseMirrorNode[] =>
 const isText = (node: ProseMirrorNode): boolean =>
   node.type.name === "paragraph" || node.type.name === "heading";
 
-/** The text a code block can hold for `node`, or null when it holds more than text. */
+/** The text a code block can hold for `node`, or null when it holds more than text and formatting. */
 function plainText(node: ProseMirrorNode): string | null {
   if (!node.isTextblock) return null;
   let text = "";
   let plain = true;
   node.forEach((child) => {
-    if (child.isText) text += child.text;
+    // A link's address is not in its text: a code block would lose it.
+    if (child.marks.some((mark) => mark.type.name === "link")) plain = false;
+    else if (child.isText) text += child.text;
     else if (child.type.name === "hardBreak") text += "\n";
     else plain = false;
   });
@@ -163,6 +176,85 @@ function plainText(node: ProseMirrorNode): string | null {
 
 const hasHardBreak = (node: ProseMirrorNode): boolean =>
   children(node).some((child) => child.type.name === "hardBreak");
+
+/*
+ * What Markdown cannot read back, and so is never produced: a bulleted or numbered item that does
+ * not start with text, an empty bulleted or numbered item right under its parent item's line (it
+ * reads as a heading underline), and an empty paragraph beside other blocks in a container.
+ */
+
+/** `node` in a shape Markdown can read back, or null when there is none that keeps its content. */
+function writable(node: ProseMirrorNode): ProseMirrorNode | null {
+  const name = node.type.name;
+  if (LISTS.has(name)) return writableList(node);
+  if (name !== "blockquote" && name !== "callout") return node;
+  const blocks = writableAll(children(node));
+  if (blocks === null) return null;
+  const filled = blocks.filter((block) => !isEmptyParagraph(block));
+  return node.copy(Fragment.from(filled.length > 0 ? filled : blocks.slice(0, 1)));
+}
+
+function writableAll(nodes: readonly ProseMirrorNode[]): ProseMirrorNode[] | null {
+  const blocks = nodes.map(writable);
+  return blocks.every((block) => block !== null) ? blocks : null;
+}
+
+/**
+ * A bulleted or numbered item with no text of its own gives its place to the items nested in it.
+ * Anything else it holds moves into the item above; with no item above, there is no shape.
+ */
+function writableList(list: ProseMirrorNode): ProseMirrorNode | null {
+  const queue = children(list);
+  const items: { item: ProseMirrorNode; blocks: ProseMirrorNode[] }[] = [];
+  for (let item = queue.shift(); item; item = queue.shift()) {
+    const all = writableAll(children(item));
+    if (all === null) return null;
+    const blocks = all.filter((block, index) => index === 0 || !isEmptyParagraph(block));
+    const [first, second, ...others] = blocks;
+    const opensEmpty = item.type.name === "listItem" && second && isEmptyParagraph(first!);
+    if (!opensEmpty || second.type.name === "paragraph") {
+      items.push({ item, blocks: opensEmpty ? [second, ...others] : blocks });
+    } else if (LISTS.has(second.type.name)) {
+      const lifted = children(second).map((nested, index) =>
+        item.type.create(
+          null,
+          index === second.childCount - 1
+            ? nested.content.append(Fragment.from(others))
+            : nested.content,
+        ),
+      );
+      queue.unshift(...lifted);
+    } else if (items.length > 0) {
+      items[items.length - 1]!.blocks.push(second, ...others);
+    } else {
+      return null;
+    }
+  }
+  return list.copy(
+    Fragment.from(items.map(({ item, blocks }) => item.copy(Fragment.from(tidyItem(blocks))))),
+  );
+}
+
+/** Two lists of a kind become one, and empty items leave the head of a list under the item's line. */
+function tidyItem(blocks: readonly ProseMirrorNode[]): ProseMirrorNode[] {
+  const merged: ProseMirrorNode[] = [];
+  for (const block of blocks) {
+    const previous = merged[merged.length - 1];
+    if (previous && LISTS.has(block.type.name) && previous.type === block.type) {
+      merged[merged.length - 1] = previous.copy(previous.content.append(block.content));
+    } else {
+      merged.push(block);
+    }
+  }
+  const nested = merged[1];
+  if (!nested || (nested.type.name !== "bulletList" && nested.type.name !== "orderedList")) {
+    return merged;
+  }
+  const kept = children(nested);
+  while (kept[0] && kept[0].childCount === 1 && isEmptyParagraph(kept[0].firstChild!)) kept.shift();
+  merged.splice(1, 1, ...(kept.length > 0 ? [nested.copy(Fragment.from(kept))] : []));
+  return merged;
+}
 
 export type ConversionPlan =
   | { ok: true; blocks: ProseMirrorNode[] }
@@ -174,6 +266,14 @@ const refused = (reason: ConversionRefusal): ConversionPlan => ({ ok: false, rea
 export function planConversion(node: ProseMirrorNode, target: BlockTarget): ConversionPlan {
   if (!isConvertible(node)) return refused("unsupported");
   if (currentTarget(node) === target) return refused("same-type");
+  const planned = shape(node, target);
+  if (!planned.ok || target === "code-block") return planned;
+  const blocks = writableAll(planned.blocks);
+  return blocks === null ? refused("list-needs-text") : { ok: true, blocks };
+}
+
+/** The conversion itself, before it is made writable. */
+function shape(node: ProseMirrorNode, target: BlockTarget): ConversionPlan {
   const { schema } = node.type;
   const units = unwrapped(node);
 
@@ -243,7 +343,8 @@ export function planConversion(node: ProseMirrorNode, target: BlockTarget): Conv
     };
   }
 
-  const inner = isText(node) ? [paragraphOf(schema, node.content)] : units;
+  let inner = isText(node) ? [paragraphOf(schema, node.content)] : units;
+  if (target === "quote") inner = unquoted(inner);
   const container = schema.nodes[target === "quote" ? "blockquote" : "callout"]!;
   const content = Fragment.from(inner);
   if (!container.validContent(content)) return refused("callout-content");
@@ -274,7 +375,11 @@ function linesOf(node: ProseMirrorNode, pos: number): Line[] {
   return lines;
 }
 
-/** Which line of the block holds the caret, and where in it. Null when the caret is elsewhere. */
+/**
+ * Where the caret is in the block, in terms that survive a conversion that drops empty lines: how
+ * many filled lines come before its line, whether that line is empty, and the offset in it. Null
+ * when the caret is elsewhere.
+ */
 function caretLine(node: ProseMirrorNode, pos: number, caret: number) {
   if (caret <= pos || caret >= pos + node.nodeSize) return null;
   let lines = linesOf(node, pos);
@@ -285,9 +390,20 @@ function caretLine(node: ProseMirrorNode, pos: number, caret: number) {
   const index = found === -1 ? Math.max(lines.length - 1, 0) : found;
   const line = lines[index];
   return {
-    index: index + title,
+    before: lines.slice(0, index).filter((other) => !other.blank).length + title,
+    blank: line?.blank ?? true,
     offset: line ? Math.min(Math.max(caret - line.from, 0), line.length) : 0,
   };
+}
+
+/** The line of the converted block that stands for the caret's line. */
+function lineAt(lines: readonly Line[], caret: { before: number; blank: boolean }) {
+  const filled = lines.filter((line) => !line.blank);
+  if (!caret.blank) return filled[caret.before] ?? lines[lines.length - 1];
+  const above = caret.before > 0 ? filled[caret.before - 1] : undefined;
+  const next = lines[above ? lines.indexOf(above) + 1 : 0];
+  // The empty line itself when it was kept, else the end of the line above it.
+  return next?.blank ? next : (above ?? next);
 }
 
 export type ConversionResult =
@@ -334,10 +450,10 @@ export function applyConversion(
     lines.push(...linesOf(block, pos));
     pos += block.nodeSize;
   }
-  const line = lines[Math.min(caret?.index ?? lines.length - 1, lines.length - 1)];
+  const line = caret ? lineAt(lines, caret) : lines[lines.length - 1];
   if (line) {
-    const offset = caret ? Math.min(caret.offset, line.length) : line.length;
-    tr.setSelection(TextSelection.create(tr.doc, line.from + offset));
+    const offset = !caret ? line.length : line.blank ? 0 : caret.blank ? line.length : caret.offset;
+    tr.setSelection(TextSelection.create(tr.doc, line.from + Math.min(offset, line.length)));
   }
 
   let converted = index;
