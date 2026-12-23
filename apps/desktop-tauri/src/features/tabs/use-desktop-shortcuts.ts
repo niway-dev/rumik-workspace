@@ -146,10 +146,13 @@ export function useDesktopShortcuts(actions: ShellShortcutActions | null = null)
       return true;
     };
     shellClose = closeFromMenu;
-    const onKeyDown = (event: KeyboardEvent) => {
+    const onKeyDown = (event: KeyboardEvent, phase: "capture" | "bubble") => {
       if (event.defaultPrevented || isCapturingShortcut()) return;
       const shortcut = shortcutFor(event, isMac());
       if (shortcut === null || latest.current.tabs.state === null) return;
+      // The command menu waits for the bubble phase, so a focused editor takes the chord first:
+      // Cmd/Ctrl+K over a selection or a link is its link dialog.
+      if ((shortcut.type === "command-menu") !== (phase === "bubble")) return;
       // Claimed even while a dialog is open, and on a held key's repeats: the webview's own
       // Alt+arrow history must not run.
       event.preventDefault();
@@ -164,13 +167,17 @@ export function useDesktopShortcuts(actions: ShellShortcutActions | null = null)
     };
     // The capture phase: a dialog's own key handling stops some arrows from bubbling, and the
     // webview's history would then run under it.
-    window.addEventListener("keydown", onKeyDown, true);
+    const onCapture = (event: KeyboardEvent) => onKeyDown(event, "capture");
+    const onBubble = (event: KeyboardEvent) => onKeyDown(event, "bubble");
+    window.addEventListener("keydown", onCapture, true);
+    window.addEventListener("keydown", onBubble);
     const stopListening = onCloseTabRequested(() => {
       if (chromeListeners === 0) closeFromMenu();
     });
     return () => {
       if (shellClose === closeFromMenu) shellClose = null;
-      window.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("keydown", onCapture, true);
+      window.removeEventListener("keydown", onBubble);
       stopListening();
     };
   }, []);

@@ -30,6 +30,7 @@ import { v5 } from "@rumik/tokens/v5.stylex";
 import { Button } from "../ui/button";
 import { readingRootStyle, useReadingAttributes } from "./reading-root";
 import { BlockControls } from "./docs/block-controls";
+import { TableControls } from "./docs/table-controls";
 import { DEFAULT_BLOCK_CONTROLS_LABELS } from "./docs/block-controls-model";
 import { BlockMoveUndoGuard, type BlockMovePlanner } from "./docs/block-move-port";
 import { CodeBlockSnippet } from "./docs/editor-code-block";
@@ -1712,7 +1713,7 @@ export function DescriptionEditorView({
     if (editor.view.dom.contains(event.target as Node)) return;
     if (
       (event.target as HTMLElement).closest(
-        "button, a, input, select, textarea, [data-block-controls]",
+        "button, a, input, select, textarea, [data-block-controls], [data-table-controls]",
       )
     ) {
       return;
@@ -1816,6 +1817,8 @@ export function DescriptionEditorView({
             )}
           </ImageUrlsProvider>
         </RecordingBlockContext.Provider>
+        {/* Beside the editor, not around it: it draws over the tables and needs no planner. */}
+        {page ? <TableControls editor={editor} /> : null}
         {startVisible ? emptyState : null}
         {hintVisible ? (
           <p id={hintId} data-testid="empty-page-hint" {...stylex.props(styles.hint)}>

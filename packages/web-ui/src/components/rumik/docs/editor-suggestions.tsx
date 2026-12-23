@@ -368,7 +368,7 @@ export function useEditorSuggestions(
   };
 }
 
-const COMMAND_ICONS: Record<EditorCommandId, ComponentType<{ size?: number }>> = {
+export const COMMAND_ICONS: Record<EditorCommandId, ComponentType<{ size?: number }>> = {
   text: Type,
   "heading-1": Heading1,
   "heading-2": Heading2,

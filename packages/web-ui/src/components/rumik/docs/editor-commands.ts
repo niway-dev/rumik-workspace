@@ -176,7 +176,7 @@ const CATALOG: readonly EditorCommandItem[] = [
     id: "table",
     group: "insert",
     label: "Table",
-    description: "Three columns, header row first",
+    description: "Two columns, header row first",
     aliases: ["grid", "columns"],
     kind: "block",
   },
@@ -327,11 +327,7 @@ function isValidHere(editor: Editor, id: EditorCommandId): boolean {
     case "terminal":
       return !editor.isActive("codeBlock") && can.setCodeBlock({ language: TERMINAL_LANGUAGE });
     case "table":
-      return (
-        !inTable &&
-        !editor.isActive("callout") &&
-        can.insertTable({ rows: 3, cols: 3, withHeaderRow: true })
-      );
+      return !inTable && !editor.isActive("callout") && can.insertTable(TABLE_OPTIONS);
     case "callout":
       return !editor.isActive("callout") && !inTable && can.wrapIn("callout");
     default:
@@ -358,6 +354,10 @@ export function buildCommandItems(
     return isValidHere(editor, item.id);
   }).map((item) => localized(item, labels));
 }
+
+/** What the catalog calls a command, for another surface that offers it (the block menu). */
+export const commandLabel = (id: EditorCommandId): string =>
+  CATALOG.find((item) => item.id === id)?.label ?? id;
 
 /** Lower-case, accents removed, so `título` matches `titulo`. */
 export function normalizeSearch(value: string): string {
@@ -406,7 +406,8 @@ export function filterCommands(
 
 /** The fence language `/terminal` writes: a shell snippet, copied with the block header. */
 const TERMINAL_LANGUAGE = "bash";
-const TABLE_OPTIONS = { rows: 3, cols: 3, withHeaderRow: true } as const;
+/** A new table is small: it grows from its edges (`table-controls.tsx`) or with Tab. */
+const TABLE_OPTIONS = { rows: 2, cols: 2, withHeaderRow: true } as const;
 
 /**
  * Applies a command in place of `range`, the trigger text. One transaction, so one undo restores

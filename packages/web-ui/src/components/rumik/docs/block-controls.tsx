@@ -2,7 +2,8 @@
  * Block controls for the Docs editor (Layer 5): a `+` and a six-dot handle hanging in the margin
  * before the block the pointer or the caret is on (the text keeps the column's own left edge). The handle drags the block (drop line,
  * auto-scroll near the edges, Escape cancels) and opens a keyboard menu with Move up, Move down,
- * Duplicate and Delete. Reusable: it takes any Tiptap editor and any `BlockMovePlanner`.
+ * Turn into, Duplicate and Delete, plus row and column actions while the caret is in the menu's
+ * table. Reusable: it takes any Tiptap editor and any `BlockMovePlanner`.
  *
  *   <BlockControls editor={editor} planner={planner}>
  *     <EditorContent editor={editor} />
@@ -11,7 +12,7 @@
  * Safety rules, all enforced here and in `block-move-port.ts`:
  * - Moves exist only while the planner says so. With no planner, a planner that throws or one
  *   that refuses, Move up/down are disabled with the reason and dragging does not start.
- *   Duplicate, Delete and `+` are ordinary edits and stay.
+ *   Turn into, the table actions, Duplicate, Delete and `+` are ordinary edits and stay.
  * - The planner is asked again at every action and on every pointer step of a drag; a drag whose
  *   document changed (a remote or merged edit) or whose planner turned off is cancelled, never
  *   guessed.
@@ -21,7 +22,7 @@
  */
 import * as stylex from "@stylexjs/stylex";
 import type { Editor } from "@tiptap/react";
-import { GripVertical, Plus } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, GripVertical, Plus } from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -31,11 +32,12 @@ import {
   useReducer,
   useRef,
   useState,
+  type ComponentType,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from "react";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
-import { deleteBlock, duplicateBlock, insertBlockBelow } from "./block-actions";
+import { convertBlock, deleteBlock, duplicateBlock, insertBlockBelow } from "./block-actions";
 import {
   autoScrollDelta,
   blockIndexAtY,
@@ -52,7 +54,17 @@ import {
   type BlockMoveGate,
   type BlockMovePlanner,
 } from "./block-move-port";
+import {
+  BLOCK_TARGETS,
+  conversionRefusal,
+  currentTarget,
+  isConvertible,
+  type BlockTarget,
+} from "./block-convert";
+import { commandLabel } from "./editor-commands";
 import { computePopupPlacement, type PopupPlacement } from "./editor-popup-position";
+import { COMMAND_ICONS } from "./editor-suggestions";
+import { caretInTable, editTable, tableEditRefusal, type TableEdit } from "./table-edits";
 
 const ROW_HEIGHT = 24;
 const DRAG_THRESHOLD_PX = 4;
@@ -136,8 +148,11 @@ const styles = stylex.create({
     color: v5.ink,
     cursor: "pointer",
     display: "flex",
+    // A long menu scrolls instead of squeezing its items.
+    flexShrink: 0,
     fontFamily: "inherit",
     fontSize: "13px",
+    gap: "8px",
     minHeight: "32px",
     outline: "none",
     padding: "4px 8px",
@@ -146,6 +161,8 @@ const styles = stylex.create({
   },
   itemDisabled: { color: v5.ink3, cursor: "not-allowed" },
   itemDanger: { color: v5.danger },
+  itemIcon: { color: v5.ink3, display: "inline-flex" },
+  itemEnd: { marginInlineStart: "auto" },
   note: { color: v5.ink3, fontSize: "11.5px", margin: 0, padding: "6px 8px 4px" },
   hidden: {
     border: 0,
@@ -177,7 +194,20 @@ export type BlockControlsProps = {
   children: ReactNode;
 };
 
-type MenuState = { index: number; returnTo: "handle" | "editor" };
+type MenuState = { index: number; returnTo: "handle" | "editor"; page: "root" | "types" };
+type MenuItem = {
+  id: string;
+  label: string;
+  disabled: boolean;
+  /** Why it is off, shown in the menu and said when it is tried. */
+  reason?: string;
+  /** Set for a choice among types: whether the block is that type. */
+  checked?: boolean;
+  icon?: ComponentType<{ size?: number }>;
+  /** Opens the list of types. */
+  opens?: boolean;
+  run: () => void;
+};
 type DragView = { source: number; target: DropTarget | null };
 type DragRuntime = {
   source: number;
@@ -355,16 +385,19 @@ export function BlockControls({
 
   const focusItem = useCallback((index: number) => itemRefs.current[index]?.focus(), []);
   const menuOpen = menu !== null;
-  const menuFocus = useRef(false);
+  /** The item to focus once the menu is placed: `true` for the first one that can be used. */
+  const menuFocus = useRef<boolean | string>(false);
   // Focus waits for the menu to be placed: a hidden element cannot take focus.
   useEffect(() => {
-    if (menuOpen && placement !== null && menuFocus.current) {
-      menuFocus.current = false;
-      const first = itemRefs.current.findIndex(
-        (item) => item?.getAttribute("aria-disabled") !== "true",
-      );
-      focusItem(Math.max(0, first));
-    }
+    const wanted = menuFocus.current;
+    if (!menuOpen || placement === null || wanted === false) return;
+    menuFocus.current = false;
+    const usable = (item: HTMLButtonElement | null) =>
+      item !== null &&
+      (typeof wanted === "string"
+        ? item.dataset.blockMenuItem === wanted
+        : item.dataset.blockMenuItem !== "back" && item.getAttribute("aria-disabled") !== "true");
+    focusItem(Math.max(0, itemRefs.current.findIndex(usable)));
   }, [menuOpen, placement, focusItem]);
 
   // A pointer outside the menu closes it.
@@ -464,7 +497,7 @@ export function BlockControls({
       } else if (event.code === "KeyM") {
         event.preventDefault();
         menuFocus.current = true;
-        setMenu({ index, returnTo: "editor" });
+        setMenu({ index, returnTo: "editor", page: "root" });
       }
     };
     dom.addEventListener("keydown", onKeyDown);
@@ -665,22 +698,121 @@ export function BlockControls({
     menu.index < count &&
     editor.state.doc.child(menu.index).type.name === "heading";
   const handleTitle = activeIsHeading ? `${text.handle}. ${text.headingMovesAlone}` : text.handle;
-  const items = [
-    {
-      id: "up",
-      label: text.moveUp,
-      disabled: !gate.enabled || (menu?.index ?? 0) <= 0,
-      move: true,
-    },
-    {
-      id: "down",
-      label: text.moveDown,
-      disabled: !gate.enabled || (menu?.index ?? 0) >= count - 1,
-      move: true,
-    },
-    { id: "duplicate", label: text.duplicate, disabled: false, move: false },
-    { id: "delete", label: text.delete, disabled: false, move: false },
-  ] as const;
+  const showPage = (page: MenuState["page"], focus: boolean | string = true) => {
+    menuFocus.current = focus;
+    setMenu((previous) => (previous === null ? previous : { ...previous, page }));
+  };
+
+  /** Ends a menu action: says what happened and gives the focus back to the text. */
+  const finish = (message: string) => {
+    setMenu(null);
+    say(message);
+    editor?.view.focus();
+  };
+
+  const turnInto = (index: number, target: BlockTarget) => {
+    if (editor === null) return;
+    const name = describeAt(index);
+    const result = convertBlock(editor, index, target);
+    if (result.ok) finish(text.turned(name, commandLabel(target)));
+    else say(text.notConvertible(result.reason));
+  };
+
+  /** Row and column actions, for the table that holds the caret. */
+  const tableItems = (index: number): MenuItem[] => {
+    if (editor === null) return [];
+    const at = caretInTable(editor, index);
+    const table = at === null ? null : editor.state.doc.nodeAt(at.pos);
+    if (at === null || table === null) return [];
+    const action = (id: string, label: string, edit: TableEdit, done: string): MenuItem => {
+      const refusal = tableEditRefusal(table, edit);
+      return {
+        id,
+        label,
+        disabled: refusal !== null,
+        reason: refusal === null ? undefined : text.tableRefused(refusal),
+        run: () => {
+          const result = editTable(editor, at.pos, edit);
+          if (result.ok) finish(done);
+          else say(text.tableRefused(result.reason));
+        },
+      };
+    };
+    return [
+      action("insert-row", text.insertRow, { kind: "insertRow", at: at.row + 1 }, text.rowInserted),
+      action(
+        "insert-column",
+        text.insertColumn,
+        { kind: "insertColumn", at: at.column + 1 },
+        text.columnInserted,
+      ),
+      action("delete-row", text.deleteRow, { kind: "deleteRow", at: at.row }, text.rowDeleted),
+      action(
+        "delete-column",
+        text.deleteColumn,
+        { kind: "deleteColumn", at: at.column },
+        text.columnDeleted,
+      ),
+    ];
+  };
+
+  const menuItems = (open: MenuState): MenuItem[] => {
+    const block = editor !== null && open.index < count ? editor.state.doc.child(open.index) : null;
+    if (open.page === "types") {
+      if (editor === null || block === null) return [];
+      const current = currentTarget(block);
+      return [
+        { id: "back", label: text.back, disabled: false, run: () => showPage("root", "turn") },
+        ...BLOCK_TARGETS.map((target): MenuItem => {
+          const refusal =
+            target === current
+              ? "same-type"
+              : conversionRefusal(editor.state.doc, open.index, target);
+          return {
+            id: target,
+            label: commandLabel(target),
+            icon: COMMAND_ICONS[target],
+            checked: target === current,
+            disabled: refusal !== null,
+            reason:
+              refusal === null || refusal === "same-type"
+                ? undefined
+                : text.notConvertible(refusal),
+            run: () => turnInto(open.index, target),
+          };
+        }),
+      ];
+    }
+    const move = (id: string, label: string, delta: -1 | 1, atEnd: boolean): MenuItem => ({
+      id,
+      label,
+      disabled: !gate.enabled || atEnd,
+      reason: gate.enabled ? undefined : text.unavailable(gate.reason),
+      run: () => moveBy(open.index, delta),
+    });
+    return [
+      move("up", text.moveUp, -1, open.index <= 0),
+      move("down", text.moveDown, 1, open.index >= count - 1),
+      ...(block !== null && isConvertible(block)
+        ? [
+            {
+              id: "turn",
+              label: text.turnInto,
+              disabled: false,
+              opens: true,
+              run: () => showPage("types"),
+            },
+          ]
+        : []),
+      ...tableItems(open.index),
+      { id: "duplicate", label: text.duplicate, disabled: false, run: () => duplicate(open.index) },
+      { id: "delete", label: text.delete, disabled: false, run: () => remove(open.index) },
+    ];
+  };
+
+  const items = menu === null || !editable ? [] : menuItems(menu);
+  const reasons = [...new Set(items.flatMap((item) => (item.reason ? [item.reason] : [])))];
+  const reasonId = (reason: string) => `${noteId}-${reasons.indexOf(reason)}`;
 
   const closeMenu = (restore: boolean) => {
     const target = menu?.returnTo;
@@ -705,6 +837,13 @@ export function BlockControls({
     } else if (event.key === "End") {
       event.preventDefault();
       focusItem(last);
+    } else if (event.key === "ArrowRight" && items[focused]?.opens) {
+      event.preventDefault();
+      items[focused].run();
+    } else if (menu?.page === "types" && (event.key === "ArrowLeft" || event.key === "Escape")) {
+      event.preventDefault();
+      event.stopPropagation();
+      showPage("root", "turn");
     } else if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
@@ -714,22 +853,16 @@ export function BlockControls({
     }
   };
 
-  const activate = (id: (typeof items)[number]["id"], disabled: boolean) => {
+  const activate = (item: MenuItem) => {
     if (menu === null) return;
-    if (disabled) {
-      if (!gate.enabled && (id === "up" || id === "down")) say(text.unavailable(gate.reason));
-      return;
-    }
-    if (id === "up") moveBy(menu.index, -1);
-    else if (id === "down") moveBy(menu.index, 1);
-    else if (id === "duplicate") duplicate(menu.index);
-    else remove(menu.index);
+    if (!item.disabled) item.run();
+    else if (item.reason) say(item.reason);
   };
 
   const toggleMenu = (index: number, focus: boolean) => {
     if (suppressClick.current) return;
     menuFocus.current = focus;
-    setMenu((previous) => (previous === null ? { index, returnTo: "handle" } : null));
+    setMenu((previous) => (previous === null ? { index, returnTo: "handle", page: "root" } : null));
   };
 
   const frameStyle = {
@@ -813,7 +946,8 @@ export function BlockControls({
           ref={menuRef}
           id={menuId}
           role="menu"
-          aria-labelledby={handleId}
+          aria-labelledby={menu.page === "root" ? handleId : undefined}
+          aria-label={menu.page === "types" ? text.turnInto : undefined}
           aria-orientation="vertical"
           data-block-menu=""
           onKeyDown={onMenuKeyDown}
@@ -832,30 +966,47 @@ export function BlockControls({
                 itemRefs.current[index] = element;
               }}
               type="button"
-              role="menuitem"
+              role={item.checked === undefined ? "menuitem" : "menuitemradio"}
               data-block-menu-item={item.id}
+              aria-checked={item.checked}
+              aria-haspopup={item.opens ? "menu" : undefined}
               aria-disabled={item.disabled ? "true" : undefined}
-              aria-describedby={item.disabled && item.move && !gate.enabled ? noteId : undefined}
-              onClick={() => activate(item.id, item.disabled)}
+              aria-describedby={item.reason ? reasonId(item.reason) : undefined}
+              onClick={() => activate(item)}
               {...stylex.props(
                 styles.item,
-                item.disabled && styles.itemDisabled,
+                item.disabled && !item.checked && styles.itemDisabled,
                 item.id === "delete" && styles.itemDanger,
               )}
             >
+              {item.id === "back" ? (
+                <span aria-hidden="true" {...stylex.props(styles.itemIcon)}>
+                  <ChevronLeft size={14} />
+                </span>
+              ) : null}
+              {item.icon ? (
+                <span aria-hidden="true" {...stylex.props(styles.itemIcon)}>
+                  <item.icon size={14} />
+                </span>
+              ) : null}
               {item.label}
+              {item.opens || item.checked ? (
+                <span aria-hidden="true" {...stylex.props(styles.itemIcon, styles.itemEnd)}>
+                  {item.opens ? <ChevronRight size={14} /> : <Check size={14} />}
+                </span>
+              ) : null}
             </button>
           ))}
-          {menuIsHeading ? (
+          {menuIsHeading && menu.page === "root" ? (
             <p role="note" data-block-heading-note="" {...stylex.props(styles.note)}>
               {text.headingMovesAlone}
             </p>
           ) : null}
-          {!gate.enabled ? (
-            <p id={noteId} role="note" {...stylex.props(styles.note)}>
-              {text.unavailable(gate.reason)}
+          {reasons.map((reason) => (
+            <p key={reason} id={reasonId(reason)} role="note" {...stylex.props(styles.note)}>
+              {reason}
             </p>
-          ) : null}
+          ))}
         </div>
       ) : null}
       <div role="status" aria-live="polite" {...stylex.props(styles.hidden)}>

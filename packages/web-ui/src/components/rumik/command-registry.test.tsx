@@ -50,17 +50,17 @@ describe("createCommandRegistry", () => {
   it("drops a pending request older than the window", () => {
     let clock = 1_000;
     const registry = createCommandRegistry(() => clock);
-    registry.request("search-docs");
+    registry.request("open-command-menu");
     clock += PENDING_MS + 1;
     const handler = vi.fn();
-    registry.register("search-docs", handler);
+    registry.register("open-command-menu", handler);
     expect(handler).not.toHaveBeenCalled();
   });
 
   it("keeps commands apart", () => {
     const registry = createCommandRegistry();
     const docs = vi.fn();
-    registry.register("search-docs", docs);
+    registry.register("open-command-menu", docs);
     expect(registry.request("new-issue")).toBe(false);
     expect(docs).not.toHaveBeenCalled();
   });

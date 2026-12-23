@@ -19,6 +19,7 @@ import {
   DocInspectorDrawer,
   DocPropertiesStrip,
   DocSharePopover,
+  DocsLanding,
   DocTitleField,
   DocsScreenLayout,
   docsBreadcrumb,
@@ -40,6 +41,10 @@ import {
   tagFilterLabel,
   useDocsEditorMenus,
   useDocumentLinks,
+  useCommandRegistry,
+  useOptimisticStatus,
+  useOptimisticTags,
+  type DocsLandingExplorer,
 } from "@rumik/web-ui";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { blocksToMarkdown, markdownToBlocks } from "@rumik/markdown";
@@ -344,9 +349,11 @@ export function DocsScreen({ slug, workspaceId, teamKey, teamId, search }: Props
           onOpen={(docId) => void goDocs({ doc: docId, tab: "editor" })}
         />
       ) : search.doc === undefined ? (
-        <p {...stylex.props(styles.note)} style={{ padding: "20px 32px" }}>
-          {`Select a doc in the explorer, or create one from New (${shortcutKeysLabel("newMenu", "web", currentOs()) ?? ""}) → Doc.`}
-        </p>
+        <Landing
+          explorer={explorer}
+          offline={!isOnline}
+          onOpen={(docId) => void goDocs({ doc: docId, tab: "editor" })}
+        />
       ) : doc === undefined ? (
         <p {...stylex.props(styles.note)} style={{ padding: "20px 32px" }}>
           Loading…
@@ -383,6 +390,26 @@ export function DocsScreen({ slug, workspaceId, teamKey, teamId, search }: Props
         />
       )}
     </DocsScreenLayout>
+  );
+}
+
+/** The view with no doc open. Its actions are commands the Docs panel beside the screen runs. */
+function Landing(props: {
+  explorer: DocsLandingExplorer;
+  offline: boolean;
+  onOpen(docId: string): void;
+}) {
+  const registry = useCommandRegistry();
+  const os = currentOs();
+  return (
+    <DocsLanding
+      {...props}
+      onNewDoc={() => void registry?.request("new-doc", { wait: false })}
+      onImport={() => void registry?.request("import-doc", { wait: false })}
+      onSearch={() => void registry?.request("open-command-menu", { wait: false })}
+      newMenuKeys={shortcutKeysLabel("newMenu", "web", os)}
+      commandMenuKeys={shortcutKeysLabel("commandMenu", "web", os)}
+    />
   );
 }
 
@@ -512,7 +539,7 @@ function TableHost({
 }) {
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("");
-  const hits = useDocSearch(query);
+  const { hits } = useDocSearch(query);
   const members = useReplicaRows("members");
   const rows = useMemo<KnowledgeBankRow[]>(() => {
     if (explorer.state !== "ready") return [];
@@ -526,7 +553,9 @@ function TableHost({
         : scopeKey.startsWith("user:")
           ? "Private"
           : (explorer.teams.find((team) => `team:${team.id}` === scopeKey)?.name ?? "Team");
-    const matching = query.trim() === "" ? null : new Set(hits.map((hit) => hit.id));
+    // Until a first answer there is nothing to narrow by.
+    const matching =
+      query.trim() === "" || hits === undefined ? null : new Set(hits.map((hit) => hit.id));
     const tagged =
       tagFilter === null
         ? null
@@ -561,7 +590,13 @@ function TableHost({
         : explorer.grants.filter((grant) => grant.docId === tagFilter.docId)
     )
       .filter((grant) => grant.archivedAt === undefined && shownTeams.has(grant.granteeTeamId))
-      .filter((grant) => needle === "" || grant.docTitle.toLowerCase().includes(needle))
+      // The title, or what the search found: that is how a shared doc is found by its key.
+      .filter(
+        (grant) =>
+          needle === "" ||
+          grant.docTitle.toLowerCase().includes(needle) ||
+          (matching?.has(grant.docId) ?? false),
+      )
       .filter((grant) => !seen.has(grant.docId) && seen.add(grant.docId))
       .map(
         (grant): KnowledgeBankRow => ({
@@ -829,7 +864,7 @@ function DocEditor({
     [issues, workspaces, teams],
   );
 
-  const run = async (action: () => Promise<void>, done?: string) => {
+  const run = async (action: () => Promise<unknown>, done?: string) => {
     try {
       await action();
       if (done !== undefined) toast.success(done);
@@ -837,6 +872,25 @@ function DocEditor({
       toast.error(errorMessage(error));
     }
   };
+
+  // Status and tags show as set while the write is in flight; a refused write puts them back.
+  const docStatus = useOptimisticStatus(doc.id, doc.status, doc.rev, async (status) => {
+    try {
+      const patch = { status: status as "draft" | "in_review" | "published" | "deprecated" };
+      return (await actions.updateDoc(doc.id, patch)).rev;
+    } catch (error) {
+      toast.error(errorMessage(error));
+      throw error;
+    }
+  });
+  const docTags = useOptimisticTags(doc.id, doc.tags, doc.rev, async (tags) => {
+    try {
+      return (await actions.updateDoc(doc.id, { tags })).rev;
+    } catch (error) {
+      toast.error(errorMessage(error));
+      throw error;
+    }
+  });
 
   // Document references (Layer 3): what the writer may link to, from the replica the screen
   // already holds, so a suggestion never reads a doc the viewer cannot read. A writer's click on
@@ -944,14 +998,8 @@ function DocEditor({
             }}
           />
           <DocPropertiesStrip
-            status={doc.status}
-            onStatusChange={(status) =>
-              void run(() =>
-                actions.updateDoc(doc.id, {
-                  status: status as "draft" | "in_review" | "published" | "deprecated",
-                }),
-              )
-            }
+            status={docStatus.status}
+            onStatusChange={docStatus.change}
             ownerName={String(ownerName)}
             linkedTicket={
               linked[0] === undefined ? null : { key: linked[0].key, title: linked[0].title }
@@ -983,8 +1031,8 @@ function DocEditor({
                 docScopeMove(doc.scopeKey, toScopeKey) === "publish" ? "Published" : "Moved",
               )
             }
-            tags={doc.tags}
-            onTagsChange={(tags) => void run(() => actions.updateDoc(doc.id, { tags }))}
+            tags={docTags.tags}
+            onTagsChange={docTags.change}
             inlineTags={liveInlineTags ?? doc.inlineTags}
             onInlineTagClick={(tag) => onTagFilter({ tag, docId: doc.id })}
             readOnly={!canWrite}
@@ -1141,8 +1189,8 @@ function DocEditor({
           }}
           properties={{
             status: {
-              label: docStatusLabel(doc.status),
-              published: doc.status === "published",
+              label: docStatusLabel(docStatus.status),
+              published: docStatus.status === "published",
             },
             owner: String(ownerName),
             scope: scopeLabel,

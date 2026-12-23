@@ -641,6 +641,38 @@ describe("block controls", () => {
   });
 });
 
+// ── Table edge controls ──────────────────────────────────────────────────────────────────────
+
+describe("table edge controls", () => {
+  const cell = (type: string, value: string) => ({
+    type,
+    content: [paragraph(text(value))],
+  });
+  const withTable = body({
+    type: "table",
+    content: [
+      { type: "tableRow", content: [cell("tableHeader", "Name")] },
+      { type: "tableRow", content: [cell("tableCell", "Ana")] },
+    ],
+  });
+  const addRow = () => screen.queryByRole("button", { name: /click to add a row/i });
+
+  it("works on the page with no planner, saves no caret move and leaves with read-only", async () => {
+    const { user, json, update, dispatch } = setup({ content: withTable, planner: undefined });
+    const root = await writable({ readOnly: false });
+    await user.click(root);
+    dispatch((tr) => tr.setSelection(TextSelection.atStart(tr.doc)));
+    await user.click(addRow()!);
+    expect(json().content[0]!.content).toHaveLength(3);
+    expect(root).toHaveFocus();
+
+    update({ readOnly: true });
+    await writable({ readOnly: true });
+    expect(addRow()).toBeNull();
+    expect(await editor()).toBe(root);
+  });
+});
+
 // ── Focus and paste ──────────────────────────────────────────────────────────────────────────
 
 describe("focus and paste", () => {

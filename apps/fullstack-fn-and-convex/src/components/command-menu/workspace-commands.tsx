@@ -1,7 +1,7 @@
 import { convexQuery } from "@convex-dev/react-query";
 import { useQuery } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "@tanstack/react-router";
-import { FilePlus, FileSearch, SquarePen } from "lucide-react";
+import { Plus } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   CommandMenu,
@@ -11,11 +11,15 @@ import {
   matchesShortcut,
   menuShortcuts,
   PENDING_MS,
+  useCommandHandler,
   useCommandRegistry,
   type MenuShortcut,
 } from "@rumik/web-ui";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 
+import { useOnline } from "@/lib/docs/use-online";
+
+import { useCreatePrivateDoc } from "./use-create-private-doc";
 import { useMenuResults } from "./use-menu-results";
 
 /** Every shortcut the web app handles, for the command menu's list (the registry's table). */
@@ -140,8 +144,6 @@ export function WorkspaceCommandMenu({
     if (onOpenChangeRef.current === undefined) setOwnOpen(next);
     else onOpenChangeRef.current(next);
   }, []);
-  const registry = useCommandRegistry();
-  const navigate = useNavigate();
   const openNewIssue = useOpenNewIssue(slug, workspaceId);
   const createDoc = useCreateDoc(slug);
 
@@ -172,38 +174,31 @@ export function WorkspaceCommandMenu({
     return () => window.removeEventListener("keydown", onKey);
   }, [setOpen]);
 
-  const searchDocs = () => {
-    if (registry?.request("search-docs") === true) return;
-    void navigate({
-      to: "/w/$slug/docs",
-      params: { slug },
-      search: { doc: undefined, tab: "editor" },
-    });
-  };
+  // A screen's own "Search docs" button opens this menu.
+  useCommandHandler("open-command-menu", () => setOpen(true));
+  const createPrivateDoc = useCreatePrivateDoc(slug, workspaceId);
+  const online = useOnline();
 
   return (
     <CommandMenu
       open={open}
       onOpenChange={setOpen}
       useResults={useMenuResults}
+      onCreatePrivateDoc={createPrivateDoc}
+      online={online}
       commands={[
-        {
-          id: "new-issue",
-          label: "Create new issue",
-          icon: <SquarePen size={14} />,
-          run: () => openNewIssue(),
-        },
         {
           id: "new-doc",
           label: "Create new doc",
-          icon: <FilePlus size={14} />,
+          icon: <Plus size={15} />,
           run: createDoc,
         },
         {
-          id: "search-docs",
-          label: "Search documents",
-          icon: <FileSearch size={14} />,
-          run: searchDocs,
+          id: "new-issue",
+          label: "Create new issue",
+          icon: <Plus size={15} />,
+          keys: ["C"],
+          run: () => openNewIssue(),
         },
       ]}
       shortcuts={WEB_SHORTCUTS}
