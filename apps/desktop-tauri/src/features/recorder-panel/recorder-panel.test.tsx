@@ -163,6 +163,7 @@ describe("snapshot", () => {
     ...patch,
   });
   const input = (patch: Partial<Parameters<typeof buildSession>[0]> = {}) => ({
+    source: "main-1",
     seq: 3,
     profileKey: "profile-1",
     locale: "en" as const,
@@ -401,10 +402,14 @@ function fakeTransport() {
   const snapshots = new Set<(snapshot: PanelSnapshot) => void>();
   const replies = new Set<(reply: PanelReply) => void>();
   const visibility = new Set<(visible: boolean) => void>();
+  const hellos = new Set<() => void>();
+  const byes = new Set<(source: string) => void>();
   const sent: PanelIntent[] = [];
   const transport: PanelTransport = {
     onSnapshot: (listener) => (snapshots.add(listener), () => snapshots.delete(listener)),
     onReply: (listener) => (replies.add(listener), () => replies.delete(listener)),
+    onHello: (listener) => (hellos.add(listener), () => hellos.delete(listener)),
+    onBye: (listener) => (byes.add(listener), () => byes.delete(listener)),
     onVisibility: (listener) => (visibility.add(listener), () => visibility.delete(listener)),
     onLevels: (_listener: (levels: PanelLevels) => void) => () => {},
     ready: vi.fn(),
@@ -422,6 +427,9 @@ function fakeTransport() {
     transport,
     sent,
     push: (snapshot: PanelSnapshot) => act(() => snapshots.forEach((fn) => fn(snapshot))),
+    show: (visible: boolean) => act(() => visibility.forEach((fn) => fn(visible))),
+    hello: () => act(() => hellos.forEach((fn) => fn())),
+    bye: (source: string) => act(() => byes.forEach((fn) => fn(source))),
     reply: (reply: PanelReply) => act(() => replies.forEach((fn) => fn(reply))),
   };
 }
@@ -447,6 +455,50 @@ describe("panel window", () => {
     await screen.findByText("Weekly sync with design");
     fake.push({ ...FIXTURES.idle, seq: 4 });
     expect(screen.getByText("Weekly sync with design")).toBeTruthy();
+  });
+
+  it("takes the first snapshot of a new sender, whose count starts over", async () => {
+    const fake = fakeTransport();
+    mountWindow(fake);
+    fake.push({ ...FIXTURES.recording, seq: 40 });
+    await screen.findByText("Weekly sync with design");
+    fake.push({ ...FIXTURES.idle, source: "main-2", profileKey: "profile-2", seq: 1 });
+    await screen.findByPlaceholderText("Write a quick note");
+    expect(screen.queryByText("Weekly sync with design")).toBeNull();
+  });
+
+  it("forgets a profile when its sender goes away, and ignores the bye of an older one", async () => {
+    const fake = fakeTransport();
+    mountWindow(fake);
+    fake.push({ ...FIXTURES.recording, seq: 1 });
+    await screen.findByText("Weekly sync with design");
+    fake.bye("main-0");
+    expect(screen.getByText("Weekly sync with design")).toBeTruthy();
+    fake.bye("main-1");
+    expect(screen.queryByText("Weekly sync with design")).toBeNull();
+  });
+
+  it("does not carry a typed note into another workspace", async () => {
+    const fake = fakeTransport();
+    mountWindow(fake);
+    fake.push({ ...FIXTURES.idle, seq: 1 });
+    const input = await screen.findByPlaceholderText("Write a quick note");
+    fireEvent.change(input, { target: { value: "buy milk" } });
+    fake.push({ ...FIXTURES.idle, seq: 2 });
+    expect(screen.getByDisplayValue("buy milk")).toBeTruthy();
+    fake.push({ ...FIXTURES.idle, source: "main-2", profileKey: "profile-2", seq: 1 });
+    expect(screen.queryByDisplayValue("buy milk")).toBeNull();
+  });
+
+  it("answers a sender that starts late, only while it is open", () => {
+    const fake = fakeTransport();
+    mountWindow(fake);
+    vi.mocked(fake.transport.ready).mockClear();
+    fake.hello();
+    expect(fake.transport.ready).toHaveBeenCalledOnce();
+    fake.show(false);
+    fake.hello();
+    expect(fake.transport.ready).toHaveBeenCalledOnce();
   });
 
   it("keeps the typed line until the main window confirms it, and clears it after", async () => {

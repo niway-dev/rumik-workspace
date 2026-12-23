@@ -13,6 +13,10 @@ export const PANEL_EVENTS = {
   intent: "recorder-panel:intent",
   /** Main to panel: the outcome of one intent. */
   reply: "recorder-panel:reply",
+  /** Main to panel: a sender is listening; an open panel answers with `ready`. */
+  hello: "recorder-panel:hello",
+  /** Main to panel: the sender is going away (sign-out, another workspace); drop its data. */
+  bye: "recorder-panel:bye",
 } as const;
 
 export const PANEL_WINDOW_LABEL = "recorder";
@@ -84,7 +88,12 @@ export type PanelAvailability = {
 
 export type PanelSnapshot = {
   version: typeof PANEL_PROTOCOL_VERSION;
-  /** Increases with every snapshot, so a late one never replaces a newer one. */
+  /**
+   * Who sent it. The main window mounts a new sender for each workspace and sign-in while the
+   * panel window lives on, so `seq` only means something between snapshots of one sender.
+   */
+  source: string;
+  /** Increases with every snapshot of one `source`, so a late one never replaces a newer one. */
   seq: number;
   /** The open profile; every intent carries it back. `null` while signed out. */
   profileKey: string | null;
@@ -193,9 +202,21 @@ export function isSnapshot(value: unknown): value is PanelSnapshot {
   const candidate = value as Partial<PanelSnapshot>;
   return (
     candidate.version === PANEL_PROTOCOL_VERSION &&
+    typeof candidate.source === "string" &&
     typeof candidate.seq === "number" &&
     Array.isArray(candidate.recents)
   );
+}
+
+/** Whether `next` replaces `shown`: always for another sender, else only when it is newer. */
+export const supersedes = (next: PanelSnapshot, shown: PanelSnapshot | null): boolean =>
+  shown === null || shown.source !== next.source || next.seq > shown.seq;
+
+/** The sender a `bye` names; `null` for a payload that is not one. */
+export function byeSource(value: unknown): string | null {
+  if (typeof value !== "object" || value === null) return null;
+  const { source } = value as { source?: unknown };
+  return typeof source === "string" ? source : null;
 }
 
 export function isReply(value: unknown): value is PanelReply {

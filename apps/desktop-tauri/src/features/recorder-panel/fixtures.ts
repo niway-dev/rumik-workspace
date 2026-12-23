@@ -27,6 +27,7 @@ const session = (patch: Partial<PanelSession>): PanelSession => ({
 
 const base: PanelSnapshot = {
   version: PANEL_PROTOCOL_VERSION,
+  source: "main-1",
   seq: 1,
   profileKey: "profile-1",
   locale: "en",

@@ -9,16 +9,17 @@ import { useNoteServer } from "@/features/notes/use-note-server";
 import { useReplicaKey } from "@/features/sync/desktop-sync-provider";
 import { useDesktopTabs } from "@/features/tabs/desktop-tabs-provider";
 import { createTabId } from "@/features/tabs/tabs-storage";
+import type { DictationSnapshot } from "../notes/dictation/dictation-controller";
 import { useDictationActions } from "../notes/dictation/dictation-provider";
 import { handleIntent, type IntentHost } from "./intent-handler";
 import { SegmentLines } from "./segment-lines";
-import { buildSnapshot, recentsOf } from "./snapshot-builder";
+import { SessionMemory, hasSession, recordedMs } from "./session-memory";
+import { buildSnapshot, recentsOf, sessionIdOf } from "./snapshot-builder";
 import {
   PANEL_EVENTS,
   isIntent,
   type PanelAvailability,
   type PanelReply,
-  type PanelSaved,
   type PanelTheme,
 } from "./protocol";
 
@@ -72,19 +73,12 @@ export function RecorderPanelBridge() {
 
   const [voice, setVoice] = useState<PanelAvailability>({ enabled: false, reason: null });
   const [meeting, setMeeting] = useState<PanelAvailability>({ enabled: false, reason: null });
-  const saved = useRef<PanelSaved | null>(null);
   const sessionId = useRef<string | null>(null);
   const lines = useMemo(() => new SegmentLines(), []);
-  const recorded = useRef(new Set<string>());
+  const memory = useMemo(() => new SessionMemory(), []);
+  const source = useMemo(() => crypto.randomUUID(), []);
   const seq = useRef(0);
   const visible = useRef(false);
-  const lastSession = useRef<{
-    noteId: string;
-    kind: "voice" | "meeting";
-    recordingId: string | null;
-    title: string;
-    ms: number;
-  } | null>(null);
 
   const latest = useRef({
     profileKey,
@@ -111,28 +105,27 @@ export function RecorderPanelBridge() {
     dictation,
   };
 
-  const clockMs = useCallback((): number | null => {
-    const snapshot = latest.current.dictation.getSnapshot();
-    if (snapshot.phase === "idle") return null;
-    const live =
-      snapshot.phase === "listening" && snapshot.resumedAt !== null
-        ? Math.max(0, Date.now() - snapshot.resumedAt)
-        : 0;
-    return snapshot.baseMs + snapshot.elapsedMs + live;
+  const clockMs = useCallback(
+    (): number | null => recordedMs(latest.current.dictation.getSnapshot(), Date.now()),
+    [],
+  );
+
+  /** The title the recording shows: its own, else its note's, else the untitled word. */
+  const titleOf = useCallback((state: DictationSnapshot): string => {
+    const { notes: rows, t: tr } = latest.current;
+    const note = rows?.find((entry) => entry.id === (state.targetNoteId ?? state.noteId));
+    return (
+      state.recordingTitle ??
+      (note !== undefined && note.title.trim() !== "" ? note.title : tr("dictation.untitled"))
+    );
   }, []);
 
   const build = useCallback(() => {
     const now = Date.now();
     const current = latest.current;
     const dictationState = current.dictation.getSnapshot();
-    const noteId = dictationState.targetNoteId ?? dictationState.noteId;
-    const note = current.notes?.find((entry) => entry.id === noteId);
-    const title =
-      dictationState.recordingTitle ??
-      (note !== undefined && note.title.trim() !== ""
-        ? note.title
-        : current.t("dictation.untitled"));
-    const snapshot = buildSnapshot({
+    return buildSnapshot({
+      source,
       seq: ++seq.current,
       profileKey: current.profileKey,
       locale: current.locale,
@@ -140,31 +133,20 @@ export function RecorderPanelBridge() {
       now,
       dictation: dictationState,
       sessionId: sessionId.current,
-      title,
+      title: titleOf(dictationState),
       lines: lines.of(sessionId.current),
       voice: current.voice,
       meeting: current.meeting,
-      saved: saved.current,
+      saved: memory.saved,
       recents: recentsOf(
         current.notes ?? [],
-        recorded.current,
+        memory.recorded,
         now,
         current.locale,
         current.t("dictation.untitled"),
       ),
     });
-    if (snapshot.session !== null && snapshot.session.noteId !== null) {
-      recorded.current.add(snapshot.session.noteId);
-      lastSession.current = {
-        noteId: snapshot.session.noteId,
-        kind: snapshot.session.mode,
-        recordingId: snapshot.session.recordingId,
-        title: snapshot.session.title,
-        ms: snapshot.session.elapsedMs,
-      };
-    }
-    return snapshot;
-  }, [lines]);
+  }, [lines, memory, source, titleOf]);
 
   const timer = useRef<number | null>(null);
   const send = useCallback(() => {
@@ -203,35 +185,24 @@ export function RecorderPanelBridge() {
   useEffect(() => {
     sendSoon();
   }, [sendSoon, voice, meeting, notes, locale, theme, profileKey]);
-  useEffect(
-    () =>
-      latest.current.dictation.subscribe(() => {
-        const phase = latest.current.dictation.getSnapshot().phase;
-        if (phase === "idle") {
-          const last = lastSession.current;
-          if (last !== null && saved.current?.noteId !== last.noteId) {
-            saved.current = {
-              noteId: last.noteId,
-              title: last.title,
-              kind: last.kind,
-              recordingId: last.recordingId,
-              durationMs: last.ms,
-            };
-          }
-        } else {
-          saved.current = null;
-        }
-        sendSoon();
-      }),
-    [sendSoon],
-  );
+  // The provider builds its controller after the first render, so this follows `dictation` itself:
+  // a subscription taken once would stay on the inert one and hear nothing.
+  useEffect(() => {
+    const follow = (): void => {
+      const state = dictation.getSnapshot();
+      memory.observe(state, Date.now(), titleOf(state));
+      sendSoon();
+    };
+    follow();
+    return dictation.subscribe(follow);
+  }, [dictation, memory, titleOf, sendSoon]);
 
   useEffect(() => {
     if (!isTauri()) return;
     const stops: Array<Promise<() => void>> = [];
     stops.push(
       events.dictationStateChanged.listen((event) => {
-        sessionId.current = event.payload.phase === "idle" ? null : event.payload.sessionId;
+        sessionId.current = hasSession(event.payload.phase) ? event.payload.sessionId : null;
         sendSoon();
       }),
       events.sttTranscriptSegment.listen((event) => {
@@ -245,13 +216,36 @@ export function RecorderPanelBridge() {
         }
       }),
       listen(PANEL_EVENTS.ready, () => {
-        if (visible.current) send();
+        // Only an open panel asks.
+        visible.current = true;
+        send();
       }),
     );
+    // The panel may have opened before this sender was listening (a slow start, another workspace):
+    // say so once everything listens, and an open panel asks again.
+    let live = true;
+    void Promise.all(stops).then(
+      () => {
+        if (live) void emit(PANEL_EVENTS.hello, null);
+      },
+      () => {},
+    );
     return () => {
+      live = false;
       for (const stop of stops) void stop.then((unlisten) => unlisten());
     };
   }, [lines, clockMs, sendSoon, send, refreshAvailability]);
+
+  // This sender goes away with its workspace; the panel window does not, so it is told to forget.
+  useEffect(
+    () => () => {
+      visible.current = false;
+      if (timer.current !== null) window.clearTimeout(timer.current);
+      timer.current = null;
+      if (isTauri()) void emit(PANEL_EVENTS.bye, { source });
+    },
+    [source],
+  );
 
   useEffect(() => {
     void refreshAvailability();
@@ -280,8 +274,10 @@ export function RecorderPanelBridge() {
         const dictationState = latest.current.dictation.getSnapshot();
         return {
           profileKey: latest.current.profileKey,
-          sessionId: dictationState.phase === "idle" ? null : (sessionId.current ?? "session"),
-          savedNoteId: saved.current?.noteId ?? null,
+          sessionId: hasSession(dictationState.phase)
+            ? sessionIdOf(sessionId.current, dictationState)
+            : null,
+          savedNoteId: memory.saved?.noteId ?? null,
           voice: latest.current.voice,
           meeting: latest.current.meeting,
         };
@@ -289,7 +285,7 @@ export function RecorderPanelBridge() {
       recordVoice: () => startRecording("voice"),
       recordMeeting: () => startRecording("meeting"),
       continueSaved: async () => {
-        const row = saved.current;
+        const row = memory.saved;
         if (row === null) throw new Error("Nothing to continue.");
         openNote(row.noteId);
         await latest.current.dictation.recordInNote(row.noteId, row.kind, {
@@ -318,7 +314,7 @@ export function RecorderPanelBridge() {
         ]);
       },
     };
-  }, []);
+  }, [memory]);
 
   useEffect(() => {
     if (!isTauri()) return;

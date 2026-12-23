@@ -6,6 +6,7 @@ import { RecorderPanelNotReady, RecorderPanelView } from "./recorder-panel-view"
 import type { PanelLevels, PanelTransport } from "./panel-transport";
 import {
   clockAt,
+  supersedes,
   type PanelIntentBody,
   type PanelReply,
   type PanelSaved,
@@ -67,6 +68,7 @@ function Panel({ transport, frame, clock = Date.now }: RecorderPanelWindowProps)
   const lineAt = useRef<number | null>(null);
   const waiting = useRef(new Map<string, (reply: PanelReply) => void>());
   const snapshotRef = useRef<PanelSnapshot | null>(null);
+  const profileRef = useRef<string | null>(null);
   const sessionId = snapshot?.session?.sessionId ?? null;
   const sessionRef = useRef<string | null>(null);
   sessionRef.current = sessionId;
@@ -75,6 +77,7 @@ function Panel({ transport, frame, clock = Date.now }: RecorderPanelWindowProps)
   // The level event fires about six times a second for the whole app. A hidden panel, or one
   // that shows no recording, listens to none of them.
   const [shown, setShown] = useState(true);
+  const shownRef = useRef(shown);
   useEffect(() => levels.reset(), [levels, sessionId]);
   useEffect(() => {
     if (!shown || sessionId === null) return;
@@ -84,10 +87,22 @@ function Panel({ transport, frame, clock = Date.now }: RecorderPanelWindowProps)
   useEffect(() => {
     const stops = [
       transport.onSnapshot((next) => {
-        const last = snapshotRef.current;
-        if (last !== null && next.seq <= last.seq) return;
+        if (!supersedes(next, snapshotRef.current)) return;
+        // A note typed in one workspace is not carried into another.
+        if (profileRef.current !== null && profileRef.current !== next.profileKey) setQuick("");
+        profileRef.current = next.profileKey;
         snapshotRef.current = next;
         setSnapshot(next);
+      }),
+      transport.onHello(() => {
+        if (shownRef.current) transport.ready();
+      }),
+      transport.onBye((source) => {
+        if (snapshotRef.current?.source !== source) return;
+        // The panel window outlives the sign-out: nothing of that profile stays on it.
+        snapshotRef.current = null;
+        setNotReady(false);
+        setSnapshot(null);
       }),
       transport.onReply((reply) => {
         const settle = waiting.current.get(reply.requestId);
@@ -95,6 +110,7 @@ function Panel({ transport, frame, clock = Date.now }: RecorderPanelWindowProps)
         settle?.(reply);
       }),
       transport.onVisibility((visible) => {
+        shownRef.current = visible;
         setShown(visible);
         if (visible) {
           setError(null);

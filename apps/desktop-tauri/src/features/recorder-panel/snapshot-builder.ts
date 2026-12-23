@@ -24,6 +24,7 @@ const PHASES: Partial<Record<DictationPhase, PanelPhase>> = {
 };
 
 export type SnapshotInput = {
+  source: string;
   seq: number;
   profileKey: string | null;
   locale: PanelLocale;
@@ -41,6 +42,13 @@ export type SnapshotInput = {
   recents: PanelRecent[];
 };
 
+/**
+ * The id both sides use for the running session. Snapshots and the check of an intent must agree
+ * on it even before the Rust id is known (the webview reloaded mid-recording).
+ */
+export const sessionIdOf = (known: string | null, dictation: DictationSnapshot): string =>
+  known ?? dictation.recordingId ?? "session";
+
 /** The session the panel shows, with every clock read at `now` so the panel only counts forward. */
 export function buildSession(input: SnapshotInput): PanelSession | null {
   const { dictation, now } = input;
@@ -50,7 +58,7 @@ export function buildSession(input: SnapshotInput): PanelSession | null {
   const running = dictation.phase === "listening" && dictation.resumedAt !== null;
   const live = running ? Math.max(0, now - (dictation.resumedAt ?? now)) : 0;
   return {
-    sessionId: input.sessionId ?? dictation.recordingId ?? "session",
+    sessionId: sessionIdOf(input.sessionId, dictation),
     recordingId: dictation.recordingId,
     noteId: dictation.targetNoteId ?? dictation.noteId,
     title: input.title,
@@ -81,6 +89,7 @@ export function buildSnapshot(input: SnapshotInput): PanelSnapshot {
   const session = buildSession(input);
   return {
     version: PANEL_PROTOCOL_VERSION,
+    source: input.source,
     seq: input.seq,
     profileKey: input.profileKey,
     locale: input.locale,
