@@ -50,7 +50,9 @@ describe("a stamped line", () => {
       <Harness
         content={{
           type: "doc",
-          content: [{ type: "heading", attrs: { level: 2 }, content: [code("09:30"), plain(" Standup")] }],
+          content: [
+            { type: "heading", attrs: { level: 2 }, content: [code("09:30"), plain(" Standup")] },
+          ],
         }}
       />,
     );

@@ -14,11 +14,7 @@ import {
   type PanelSnapshot,
 } from "./protocol";
 import { RecorderPanelView } from "./recorder-panel-view";
-import {
-  NOT_READY_AFTER_MS,
-  REPLY_TIMEOUT_MS,
-  RecorderPanelWindow,
-} from "./recorder-panel-window";
+import { NOT_READY_AFTER_MS, REPLY_TIMEOUT_MS, RecorderPanelWindow } from "./recorder-panel-window";
 import { SegmentLines } from "./segment-lines";
 import { buildSession, buildSnapshot, formatRecentAt, recentsOf } from "./snapshot-builder";
 import { NO_RECORDING, type DictationSnapshot } from "../notes/dictation/dictation-controller";
