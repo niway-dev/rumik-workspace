@@ -10,10 +10,12 @@ export function issueActionsDisabledReason(state: {
   readOnly: boolean;
   draftMode: boolean;
   unsynced: boolean;
+  online?: boolean;
 }): string | null {
   if (state.readOnly) return "You are not in this team.";
   if (state.draftMode) return "Archive and move are live changes. Turn off My drafts first.";
   if (state.unsynced) return "This issue is still syncing.";
+  if (state.online === false) return "You're offline. Archive and move need a connection.";
   return null;
 }
 

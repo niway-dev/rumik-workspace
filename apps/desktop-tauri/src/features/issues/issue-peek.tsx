@@ -48,7 +48,7 @@ export type IssuePatch = {
   sortKey?: string;
 };
 
-export type PeekMember = { memberId: string; displayName: string };
+export type PeekMember = { memberId: string; displayName: string; status?: string };
 export type PeekLabel = { id: string; name: string; color: string };
 export type PeekProject = { id: string; name: string };
 /** A team the issue can move to: a warm team other than its own. */
@@ -99,7 +99,7 @@ export function IssuePeek({
   /** An agent holds the issue: shown read-only, the desktop has no Release action. */
   lease?: LeaseChipProps | null;
   statuses: StatusView[];
-  /** The active members an issue can be assigned to. */
+  /** The team's members, active and inactive: assignment and comment author names. */
   members: PeekMember[];
   /** The live labels of the workspace and of the issue's team. */
   labels: PeekLabel[];

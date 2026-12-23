@@ -10,7 +10,7 @@ import { useWorkspaceDirectory } from "@rumik/sync-react";
 
 import { env } from "@/env/client";
 import { errorMessage } from "@/lib/convex-errors";
-import { CAPABILITIES, useWorkspaceAgents } from "./directory-support";
+import { CAPABILITIES, useDirectoryAction, useWorkspaceAgents } from "./directory-support";
 
 /**
  * Members settings of the web app: the shared screen, with today's server calls. The viewer's
@@ -41,16 +41,20 @@ export function MembersSettingsPage({
   const revoke = useMutation(api.invitations.revokeInvitation);
   const [createdInvite, setCreatedInvite] = useState<{ email: string; link: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const directoryAction = useDirectoryAction();
 
   const run = async (action: () => Promise<unknown>): Promise<boolean> => {
     setError(null);
-    try {
-      await action();
-      return true;
-    } catch (failure) {
-      setError(failure instanceof ByocError ? failure.message : errorMessage(failure));
-      return false;
-    }
+    let ok = false;
+    const ran = await directoryAction(async () => {
+      try {
+        await action();
+        ok = true;
+      } catch (failure) {
+        setError(failure instanceof ByocError ? failure.message : errorMessage(failure));
+      }
+    });
+    return ran && ok;
   };
 
   const teamOptions = (teams.data ?? []).map((team) => ({
@@ -119,12 +123,13 @@ export function MembersSettingsPage({
       onReactivate={(memberId) => void run(() => reactivate({ workspaceId, memberId }))}
       onRemove={(memberId) => void run(() => remove({ workspaceId, memberId }))}
       onRevokeInvitation={(invitationId) => void run(() => revoke({ workspaceId, invitationId }))}
-      onCopyLink={(link) =>
-        void run(async () => {
-          await navigator.clipboard.writeText(link);
-          toast.success("Link copied");
-        })
-      }
+      onCopyLink={(link) => {
+        // A copy writes to the local clipboard, not the server: it still works offline.
+        void navigator.clipboard.writeText(link).then(
+          () => toast.success("Link copied"),
+          (failure) => toast.error(errorMessage(failure)),
+        );
+      }}
     />
   );
 }

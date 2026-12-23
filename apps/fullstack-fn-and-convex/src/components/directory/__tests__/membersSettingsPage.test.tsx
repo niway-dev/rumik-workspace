@@ -1,11 +1,16 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { getFunctionName } from "convex/server";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /** The Convex function names every live query was asked for, with their args. */
 const asked: { name: string; args: unknown }[] = [];
-const createInvitation = vi.fn(async (_args: unknown) => ({ token: "tok" }));
-const updateMemberRole = vi.fn(async (_args: unknown) => ({}));
+const { createInvitation, updateMemberRole, toastError, online } = vi.hoisted(() => ({
+  createInvitation: vi.fn(async (_args: unknown) => ({ token: "tok" })),
+  updateMemberRole: vi.fn(async (_args: unknown) => ({})),
+  toastError: vi.fn(),
+  online: { reachable: true },
+}));
 
 const ME = "m-me";
 const data: Record<string, unknown> = {
@@ -55,12 +60,20 @@ vi.mock("../directory-support", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../directory-support")>()),
   useWorkspaceAgents: () => [],
 }));
-vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
+vi.mock("sonner", () => ({ toast: { error: toastError, success: vi.fn() } }));
+vi.mock("@/hooks/use-online", () => ({ useCanReachServer: () => online.reachable }));
 vi.mock("@/env/client", () => ({
   env: { VITE_CONVEX_SITE_URL: "https://rumik-cloud.convex.site" },
 }));
 
 import { MembersSettingsPage } from "../members-settings-page";
+
+beforeEach(() => {
+  online.reachable = true;
+  toastError.mockReset();
+  createInvitation.mockClear();
+  updateMemberRole.mockClear();
+});
 
 describe("MembersSettingsPage keeps today's role gates (AC15)", () => {
   it("shows an admin the management controls and the invitations, and not on themselves", () => {
@@ -97,5 +110,15 @@ describe("MembersSettingsPage keeps today's role gates (AC15)", () => {
     expect(screen.queryByRole("button", { name: /^Actions for/ })).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/^Role of/)).not.toBeInTheDocument();
     expect(screen.queryByText("new@acme.test")).not.toBeInTheDocument();
+  });
+
+  it("refuses an owner's live role change offline with a toast and no mutation", async () => {
+    online.reachable = false;
+    const user = userEvent.setup();
+    render(<MembersSettingsPage workspaceId="w1" role="owner" />);
+
+    await user.selectOptions(screen.getByLabelText("Role of Bo Member"), "admin");
+    expect(toastError).toHaveBeenCalledWith("This needs a connection.");
+    expect(updateMemberRole).not.toHaveBeenCalled();
   });
 });

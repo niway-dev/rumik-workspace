@@ -1,3 +1,4 @@
+import { compareSortKeys } from "../sync/sort-key";
 import { titleWords } from "../sync/title-words";
 
 /** A `docFolders` row as the replica holds it (only what the tree needs). */
@@ -97,7 +98,7 @@ function buildScopeTree(folders: DocFolderRow[], docs: DocRow[]): TreeNode[] {
           ? folder.parentFolderId === undefined || !known.has(folder.parentFolderId)
           : folder.parentFolderId === parent,
       )
-      .sort((a, b) => a.sortKey.localeCompare(b.sortKey) || a.name.localeCompare(b.name))
+      .sort((a, b) => compareSortKeys(a.sortKey, b.sortKey) || a.name.localeCompare(b.name))
       .map(
         (folder): TreeNode => ({
           kind: "folder",

@@ -7,6 +7,7 @@ import { api } from "@rumik/convex-api/convex/_generated/api";
 import { newLogicalId } from "@rumik/domain/scope";
 import { CommentsView } from "@rumik/web-ui";
 
+import { useCanReachServer } from "@/hooks/use-online";
 import { errorMessage } from "@/lib/convex-errors";
 import { formatRelative } from "@/lib/format-relative";
 import { memberName, type LabelRow, type MemberRow } from "@/lib/issue-board";
@@ -59,6 +60,7 @@ export function CommentList({
         .map((member) => ({ id: member.memberId, label: member.displayName })),
     [members],
   );
+  const online = useCanReachServer();
 
   const now = Date.now();
   return (
@@ -74,6 +76,7 @@ export function CommentList({
           memberId !== null && comment.author.kind === "member" && comment.author.id === memberId,
       }))}
       readOnly={readOnly}
+      disabledReason={online ? null : "You're offline. Comments need a connection."}
       people={people}
       documents={documents.map((doc) => ({
         id: doc.id,

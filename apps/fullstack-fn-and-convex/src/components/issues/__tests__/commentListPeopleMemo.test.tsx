@@ -36,6 +36,7 @@ vi.mock("convex/react", () => ({
   useMutation: () => vi.fn(),
 }));
 vi.mock("sonner", () => ({ toast: { error: vi.fn() } }));
+vi.mock("@/hooks/use-online", () => ({ useCanReachServer: () => true }));
 
 import { CommentList } from "../comment-list";
 

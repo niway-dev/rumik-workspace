@@ -7,6 +7,7 @@ import { useTeamSprints } from "@rumik/sync-react";
 import { PageHeader, SprintsPanel, type SprintDraft } from "@rumik/web-ui";
 
 import { PageBody } from "@/components/page";
+import { useCanReachServer } from "@/hooks/use-online";
 import { sprintErrorMessage } from "@/lib/convex-errors";
 
 type Props = {
@@ -31,11 +32,16 @@ export function SprintsScreen({ workspaceId, teamId, teamName, canManage }: Prop
   const closeSprint = useMutation(api.sprints.closeSprint);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const online = useCanReachServer();
 
   /** Resolves `true` when the write went through; a refusal is shown and resolves `false`. */
   const run = async (action: () => Promise<unknown>, success?: string): Promise<boolean> => {
-    setBusy(true);
     setError(null);
+    if (!online) {
+      setError("You're offline. Sprint changes need a connection.");
+      return false;
+    }
+    setBusy(true);
     try {
       await action();
       if (success !== undefined) toast.success(success);

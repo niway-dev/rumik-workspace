@@ -8,6 +8,7 @@ import { useCalendar } from "@rumik/sync-react";
 import { PageHeader, SprintCalendar, type SprintCarryTo } from "@rumik/web-ui";
 
 import { PageBody } from "@/components/page";
+import { useCanReachServer } from "@/hooks/use-online";
 import { sprintErrorMessage } from "@/lib/convex-errors";
 
 type Props = {
@@ -30,10 +31,15 @@ export function CalendarScreen({ slug, workspaceId, sprintId }: Props) {
   const closeSprint = useMutation(api.sprints.closeSprint);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const online = useCanReachServer();
 
   const run = async (action: () => Promise<unknown>, success: string) => {
-    setBusy(true);
     setError(null);
+    if (!online) {
+      setError("You're offline. Sprint changes need a connection.");
+      return;
+    }
+    setBusy(true);
     try {
       await action();
       toast.success(success);

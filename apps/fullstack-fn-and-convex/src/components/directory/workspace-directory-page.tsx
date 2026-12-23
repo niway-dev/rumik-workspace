@@ -7,7 +7,7 @@ import { WorkspacePage } from "@rumik/web-ui";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { useWorkspaceDirectory } from "@rumik/sync-react";
 
-import { CAPABILITIES, runAction, useWorkspaceAgents } from "./directory-support";
+import { CAPABILITIES, useDirectoryAction, useWorkspaceAgents } from "./directory-support";
 
 /** Scrolls to the element a `#hash` names, once the page that holds it has rendered. */
 function useScrollToHash(ready: boolean) {
@@ -27,6 +27,7 @@ export function WorkspaceDirectoryPage({
   workspaceId: string;
 }) {
   const navigate = useNavigate();
+  const runAction = useDirectoryAction();
   const agents = useWorkspaceAgents(workspaceId);
   const directory = useWorkspaceDirectory({ agents });
   const requests = useQuery(convexQuery(api.joinRequests.listMyJoinRequests, { workspaceId }));

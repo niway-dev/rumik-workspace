@@ -57,6 +57,8 @@ vi.mock("@rumik/sync-react", () => ({
   }),
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+const online = vi.hoisted(() => ({ reachable: true }));
+vi.mock("@/hooks/use-online", () => ({ useCanReachServer: () => online.reachable }));
 
 import { SprintsScreen } from "../sprints-screen";
 
@@ -65,6 +67,7 @@ const renderScreen = (canManage = true) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
+  online.reachable = true;
   sprintsState.ready = true;
   for (const mutation of Object.values(mutations)) mutation.mockResolvedValue({});
 });
@@ -137,5 +140,18 @@ describe("SprintsScreen", () => {
     renderScreen(false);
     expect(screen.queryByRole("button", { name: "New sprint" })).toBeNull();
     expect(screen.getByText("Only team leads and admins manage sprints.")).toBeInTheDocument();
+  });
+
+  it("refuses a sprint write offline with an error and calls no mutation", async () => {
+    online.reachable = false;
+    const user = userEvent.setup();
+    renderScreen();
+    await user.click(screen.getByRole("button", { name: "New sprint" }));
+    await user.click(screen.getByRole("button", { name: "Create sprint" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "You're offline. Sprint changes need a connection.",
+    );
+    expect(mutations.create).not.toHaveBeenCalled();
   });
 });

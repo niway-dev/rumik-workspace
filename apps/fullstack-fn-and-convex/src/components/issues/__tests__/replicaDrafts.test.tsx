@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { getFunctionName } from "convex/server";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryLocalStore } from "@rumik/infra-sync";
 import {
   TEAM_ID,
@@ -12,6 +12,9 @@ import {
   seedWarmTeam,
   team,
 } from "./replicaFixtures";
+
+const { toastError } = vi.hoisted(() => ({ toastError: vi.fn() }));
+vi.mock("sonner", () => ({ toast: { error: toastError, success: vi.fn() } }));
 
 /** Every live query the screen subscribed to: `"skip"` arguments are not subscriptions. */
 const subscribed: string[] = [];
@@ -49,6 +52,7 @@ beforeAll(() => {
   Range.prototype.getBoundingClientRect = () => new DOMRect();
   Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
 });
+beforeEach(() => toastError.mockReset());
 
 const USER_SCOPE = "user:m1";
 const props = {
@@ -223,6 +227,26 @@ describe("web private drafts through the replica (AC16)", () => {
         op: { opType: "update", targetId: "i1", baseRev: 1, patch: { title: "After" } },
       },
     });
+  });
+
+  it("refuses to edit an unsynced issue in Draft mode and reverts the title", async () => {
+    const store = new MemoryLocalStore();
+    await seedWarmTeam(store, [issueRow("i1", null, { title: "Still syncing" })], USER_SCOPE);
+    await store.applyBatch({ upserts: [changeset("c1")], deletes: [] });
+    const { engine } = renderInSync(<TeamIssues {...props} peek="i1" />, store);
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("switch", { name: "My drafts" }));
+    const input = await screen.findByLabelText("Title");
+    await user.clear(input);
+    await user.type(input, "Changed title");
+    await user.tab();
+
+    await waitFor(() =>
+      expect(toastError).toHaveBeenCalledWith("This issue is still syncing. Try again shortly."),
+    );
+    expect(engine.write).not.toHaveBeenCalled();
+    await waitFor(() => expect(input).toHaveValue("Still syncing"));
   });
 
   it("keeps Draft controls busy until the member's user scope is known", async () => {

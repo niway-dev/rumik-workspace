@@ -8,7 +8,7 @@ import { useTeamOverview, type SharedOutGrant } from "@rumik/sync-react";
 
 import { Notice } from "@/components/page";
 import { useOnline } from "@/lib/docs/use-online";
-import { runAction, useWorkspaceAgents } from "./directory-support";
+import { useDirectoryAction, useWorkspaceAgents } from "./directory-support";
 
 /**
  * The docs of the team lent to other teams, asked one doc at a time from `listDocGrants` (grants
@@ -41,6 +41,7 @@ export function TeamOverviewRoutePage(props: {
 }) {
   const { slug, workspaceId, teamKey } = props;
   const navigate = useNavigate();
+  const runAction = useDirectoryAction();
   const agents = useWorkspaceAgents(workspaceId);
   // The first read names the team's docs; the second adds the grants of those docs.
   const first = useTeamOverview({ teamKey }, { agents });
