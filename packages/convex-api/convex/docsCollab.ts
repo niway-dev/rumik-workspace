@@ -15,6 +15,7 @@ import {
   MATERIALIZE_INTERVAL_MS,
   MAX_BODY_BYTES_OT,
   MAX_CLIENT_ID_LENGTH,
+  MAX_OT_SNAPSHOT_BYTES,
   OT_COMPACT_EVERY_STEPS,
   OT_REVISION_EVERY_MS,
   requireMember,
@@ -559,12 +560,19 @@ export const materializeOt = internalMutation({
     }
     // Bound the replay cost of the next read: the log past the latest snapshot stays short.
     if (!closing && version - state.snapshotVersion >= OT_COMPACT_EVERY_STEPS) {
-      await ctx.runMutation(components.prosemirrorSync.lib.submitSnapshot, {
-        id: componentDocId(docId, otEpoch),
-        version,
-        content: contentJson,
-        pruneSnapshots: true,
-      });
+      // The replayed document itself, never the neutralized copy: a label of another length
+      // would shift the positions of every later step.
+      const snapshot = JSON.stringify(state.doc.toJSON());
+      // Too large for one document, the write would roll this whole run back: the log is replayed
+      // from the older snapshot instead.
+      if (new TextEncoder().encode(snapshot).byteLength <= MAX_OT_SNAPSHOT_BYTES) {
+        await ctx.runMutation(components.prosemirrorSync.lib.submitSnapshot, {
+          id: componentDocId(docId, otEpoch),
+          version,
+          content: snapshot,
+          pruneSnapshots: true,
+        });
+      }
     }
 
     if (closing) {

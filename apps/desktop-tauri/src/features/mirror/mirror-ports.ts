@@ -7,7 +7,12 @@ import type {
   MirrorServer,
 } from "@rumik/application/docs";
 import { docKey } from "@rumik/domain/docs";
-import { classifyMirrorScan, exportDocMarkdown } from "@rumik/markdown";
+import {
+  classifyMirrorScan,
+  exportDocMarkdown,
+  markdownToProsemirror,
+  sameMirrorBody,
+} from "@rumik/markdown";
 import { commands, type MirrorProfileDto } from "@/bindings";
 import type { useConvexClient } from "@/features/sync/desktop-sync-provider";
 
@@ -46,6 +51,14 @@ export const mirrorCodec: MirrorCodec = {
       },
       content,
     ),
+  parse: (content) => {
+    try {
+      return markdownToProsemirror(content);
+    } catch {
+      return null;
+    }
+  },
+  sameBody: sameMirrorBody,
 };
 
 /** The server's body of a doc: a live query, online only (a doc body is never in the replica). */

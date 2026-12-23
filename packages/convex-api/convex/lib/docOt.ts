@@ -28,6 +28,11 @@ export const MAX_STEPS_PER_SUBMIT = 1_000;
 export const MAX_SUBMIT_BYTES = 262_144;
 /** A snapshot is a whole body: the same cap as `saveBody`. */
 export const MAX_SNAPSHOT_BYTES = 524_288;
+/**
+ * A compaction snapshot keeps mention labels, so it can outgrow the body cap; past this it would
+ * near Convex's 1 MiB document limit.
+ */
+export const MAX_OT_SNAPSHOT_BYTES = 900_000;
 /** What `materializeOt` will write into `bodies`: the `saveBody` cap. */
 export const MAX_BODY_BYTES_OT = MAX_SNAPSHOT_BYTES;
 
