@@ -47,6 +47,7 @@ describe("diffLines", () => {
 describe("args", () => {
   const specs = {
     team: { type: "string", placeholder: "KEY", description: "" },
+    title: { type: "string", placeholder: "text", description: "" },
     body: { type: "string", placeholder: "markdown", description: "" },
     all: { type: "boolean", description: "" },
     limit: { type: "string", placeholder: "N", description: "" },
@@ -94,6 +95,15 @@ describe("args", () => {
     const trailing = errorOf(["--body"]);
     expect(trailing.reason).toBe("missing_value");
     expect(trailing.field).toBe("body");
+    for (const argv of [
+      ["--title", "--bodyy"],
+      ["--title", "--descripton=foo"],
+    ]) {
+      const error = errorOf(argv);
+      expect(error.reason).toBe("missing_value");
+      expect(error.field).toBe("title");
+      expect(error.message).toContain("Use --title=<value> if the value starts with a dash.");
+    }
   });
   it("keeps everything after a bare -- as positionals", () => {
     const parsed = parseCommandLine(["--", "--body", "- x"], specs);

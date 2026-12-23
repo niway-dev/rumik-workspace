@@ -35,6 +35,7 @@ export type TransportOptions = {
 
 const KEY_SHAPE = /^rmk_[A-Za-z0-9_-]{43}$/;
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+const MAX_TIMEOUT_MS = 2_147_483_647;
 /** A 429 or a gateway answer says "try again"; any other status is final. */
 const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
 
@@ -172,10 +173,11 @@ export class Transport {
     this.random = options.random ?? Math.random;
     this.signal = options.signal;
     const timeoutMs = options.timeoutMs ?? 30_000;
-    if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
-      throw localError("The request timeout must be a positive number of milliseconds.", {
-        field: "timeoutMs",
-      });
+    if (!Number.isFinite(timeoutMs) || timeoutMs <= 0 || timeoutMs > MAX_TIMEOUT_MS) {
+      throw localError(
+        `The request timeout must be a positive number of milliseconds up to ${MAX_TIMEOUT_MS}.`,
+        { field: "timeoutMs" },
+      );
     }
     this.timeoutMs = timeoutMs;
   }

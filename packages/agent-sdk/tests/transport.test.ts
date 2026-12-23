@@ -219,7 +219,7 @@ describe("retries", () => {
 
 describe("timeouts and cancellation", () => {
   it("refuses an invalid timeout", () => {
-    for (const timeoutMs of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+    for (const timeoutMs of [0, -1, Number.NaN, Number.POSITIVE_INFINITY, 2_147_483_648]) {
       const error = (() => {
         try {
           new Transport({ baseUrl: BASE, apiKey: KEY, timeoutMs });

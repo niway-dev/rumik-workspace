@@ -159,6 +159,44 @@ describe("createLinearClient", () => {
     expect(caught).not.toBeInstanceOf(LinearApiError);
     expect(calls).toBe(5);
   });
+
+  it("refuses an invalid timeout", () => {
+    for (const timeoutMs of [0, -1, Number.NaN, Number.POSITIVE_INFINITY, 2_147_483_648]) {
+      expect(
+        () =>
+          createLinearClient({
+            apiKey: "k",
+            fetch: async () => json({ data: {} }),
+            sleep: noSleep,
+            timeoutMs,
+          }),
+        String(timeoutMs),
+      ).toThrow(/timeout/i);
+    }
+  });
+
+  it("reports an exhausted timeout as a plain Error that names the timeout", async () => {
+    let calls = 0;
+    const fetch: Fetch = async (_url, init) => {
+      calls += 1;
+      return await new Promise<Response>((_resolve, reject) => {
+        init.signal?.addEventListener("abort", () => reject(new Error("aborted")), {
+          once: true,
+        });
+      });
+    };
+    const client = createLinearClient({
+      apiKey: "k",
+      fetch,
+      sleep: noSleep,
+      timeoutMs: 10,
+    });
+    const caught = await client.request("query { ok }").catch((error: unknown) => error);
+    expect(caught).toBeInstanceOf(Error);
+    expect(caught).not.toBeInstanceOf(LinearApiError);
+    expect((caught as Error).message).toContain("Linear request timed out after 10 ms.");
+    expect(calls).toBe(5);
+  }, 1000);
 });
 
 describe("fetchLinearData", () => {

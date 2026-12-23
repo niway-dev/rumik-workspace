@@ -96,6 +96,8 @@ function retryDelay(response: Response, attempt: number, now: number): number {
 
 export class LinearApiError extends Error {}
 
+const MAX_TIMEOUT_MS = 2_147_483_647;
+
 function abortReason(signal: AbortSignal): unknown {
   if (signal.reason !== undefined) return signal.reason;
   const error = new Error("The request was aborted.");
@@ -134,6 +136,11 @@ export function createLinearClient(options: LinearClientOptions): LinearClient {
     options.sleep ?? ((ms: number) => new Promise((resolve) => setTimeout(resolve, ms)));
   const endpoint = options.endpoint ?? "https://api.linear.app/graphql";
   const timeoutMs = options.timeoutMs ?? 30_000;
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0 || timeoutMs > MAX_TIMEOUT_MS) {
+    throw new Error(
+      `The Linear request timeout must be a positive finite number up to ${MAX_TIMEOUT_MS} ms; got ${String(options.timeoutMs)}.`,
+    );
+  }
 
   return {
     async request<T>(query: string, variables: Record<string, unknown> = {}): Promise<T> {
@@ -184,7 +191,12 @@ export function createLinearClient(options: LinearClientOptions): LinearClient {
           }
         } catch (error) {
           if (error instanceof LinearApiError) throw error;
-          if (attempt >= MAX_ATTEMPTS) throw error;
+          if (attempt >= MAX_ATTEMPTS) {
+            if (timedOut) {
+              throw new Error(`Linear request timed out after ${timeoutMs} ms.`, { cause: error });
+            }
+            throw error;
+          }
           retryWait = Math.min(2 ** attempt * 1000, MAX_WAIT_MS);
         } finally {
           clearTimeout(timer);

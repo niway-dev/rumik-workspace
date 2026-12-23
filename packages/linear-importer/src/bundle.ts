@@ -89,7 +89,9 @@ function lstatOrNull(path: string): Stats | null {
 }
 
 function refuse(dir: string, reason: string): never {
-  throw new Error(`Refusing to replace ${dir}: it is not a Linear bundle folder (${reason}).`);
+  throw new Error(
+    `Refusing to replace ${dir}: it is not a Linear bundle folder (${reason}). Delete the directory or pass a different --out path and retry.`,
+  );
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {

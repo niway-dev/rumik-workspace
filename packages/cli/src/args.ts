@@ -114,7 +114,12 @@ function normalizeDashValues(argv: string[], merged: OptionSpecs): string[] {
         i += 2;
         continue;
       }
-      if (next !== "-" && next !== "--" && !isKnownOption(next)) {
+      if (
+        next !== "-" &&
+        next !== "--" &&
+        !isKnownOption(next) &&
+        !/^--[A-Za-z][\w-]*(=|$)/.test(next)
+      ) {
         out.push(`${token}=${next}`);
         i += 2;
         continue;

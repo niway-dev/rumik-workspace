@@ -97,7 +97,7 @@ describe("prepareBundle", () => {
     const { client: linear, requests } = clientWithRequests();
     await expect(
       prepareBundle({ linear, teamKeys: ["ENG"], includeClosed: false, outDir: out }),
-    ).rejects.toThrow(/not a Linear bundle/i);
+    ).rejects.toThrow(/not a Linear bundle.*pass a different --out path/i);
     expect(requests).toHaveLength(0);
     expect(readFileSync(join(out, "keep.txt"), "utf8")).toBe("keep me");
   });
