@@ -11,10 +11,10 @@ import { listActivityForAgent } from "../convex/model/agentTracker";
 import { seedAgent } from "./agentHelpers";
 import { modules, seedWorkspace } from "./helpers";
 
-// Reads and writes per call, measured with `ctx.meta.getTransactionMetrics()` under the default
-// Convex transaction limits. Each test logs a `[measure]` line. convex-test counts the rows an index
-// range returns, not the rows a `.filter()` discards, so a scan hidden behind `.filter()` cannot be
-// measured here.
+// Reads, writes and index names per call. Reads and writes come from
+// `ctx.meta.getTransactionMetrics()` under the default Convex transaction limits. Each test logs a `[measure]` line. convex-test counts the rows an index
+// range returns, not the rows a `.filter()` discards, so a scan hidden behind `.filter()` does not
+// show in the read count: assert the index name for those.
 
 afterEach(() => {
   vi.useRealTimers();
@@ -22,14 +22,45 @@ afterEach(() => {
 
 const newTest = () => convexTest({ schema, modules, transactionLimits: true });
 
-type Cost<T> = { result: T; reads: number; writes: number };
+/** For the tests with 1,000 rows or more, which outrun the default timeout on a 2-vCPU runner. */
+const LARGE_TEST_TIMEOUT = 60_000;
+
+type Syscall = (op: string, args: string) => string;
+type Cost<T> = { result: T; reads: number; writes: number; indexes: string[] };
+
+/**
+ * The names passed to `.withIndex()` by every query `fn` runs, nested functions included. It reads
+ * them from the syscall the Convex runtime sends for a query, since a wrapper around `ctx.db` cannot
+ * see inside `ctx.runMutation`.
+ */
+async function recordIndexes<T>(fn: () => Promise<T>): Promise<{ result: T; indexes: string[] }> {
+  const runtime = (globalThis as unknown as { Convex: { syscall: Syscall } }).Convex;
+  const original = Object.getOwnPropertyDescriptor(runtime, "syscall")!.get!;
+  const indexes: string[] = [];
+  const spy = vi.spyOn(runtime, "syscall", "get").mockImplementation(() => {
+    const syscall = original.call(runtime) as Syscall;
+    return (op, args) => {
+      if (op === "1.0/queryStream") {
+        const source = JSON.parse(args).query.source as { indexName?: string };
+        if (source.indexName !== undefined) indexes.push(source.indexName.split(".")[1]!);
+      }
+      return syscall(op, args);
+    };
+  });
+  try {
+    return { result: await fn(), indexes };
+  } finally {
+    spy.mockRestore();
+  }
+}
 
 async function measured<T>(ctx: MutationCtx, fn: () => Promise<T>): Promise<Cost<T>> {
   const before = await ctx.meta.getTransactionMetrics();
-  const result = await fn();
+  const { result, indexes } = await recordIndexes(fn);
   const after = await ctx.meta.getTransactionMetrics();
   return {
     result,
+    indexes,
     reads: after.documentsRead.used - before.documentsRead.used,
     writes: after.documentsWritten.used - before.documentsWritten.used,
   };
@@ -313,48 +344,56 @@ async function createTeamC(h: Seeded): Promise<string> {
 }
 
 describe("docs.list reads one bounded window per source", () => {
-  it("returns every live doc past the 1,000th and reads no archived doc", async () => {
-    const h = await setup();
-    await h.t.run(async (ctx) => {
-      const owner = h.s.olivia.memberId;
-      const base = { scope: "ws", ownerMemberId: owner };
-      await insertDocs(ctx, h.s.workspaceId, { ...base, from: 1, count: 500, archived: true });
-      await insertDocs(ctx, h.s.workspaceId, { ...base, from: 501, count: 1050 });
-    });
-    const agent = await agentOf(h, h.s.alice.memberId);
+  it(
+    "returns every live doc past the 1,000th and reads no archived doc",
+    async () => {
+      const h = await setup();
+      await h.t.run(async (ctx) => {
+        const owner = h.s.olivia.memberId;
+        const base = { scope: "ws", ownerMemberId: owner };
+        await insertDocs(ctx, h.s.workspaceId, { ...base, from: 1, count: 500, archived: true });
+        await insertDocs(ctx, h.s.workspaceId, { ...base, from: 501, count: 1050 });
+      });
+      const agent = await agentOf(h, h.s.alice.memberId);
 
-    const walk = await docPages(h, agent.keyHash);
-    report("docs.list(ws: 1050 live, 500 archived, limit 100)", {
-      returned: walk.numbers.length,
-      maxReadsPerPage: walk.maxReads,
-      pages: walk.pages,
-    });
-    expect(walk.numbers).toEqual(range(501, 1050));
-    expect(walk.maxReads).toBeLessThan(130);
-  });
+      const walk = await docPages(h, agent.keyHash);
+      report("docs.list(ws: 1050 live, 500 archived, limit 100)", {
+        returned: walk.numbers.length,
+        maxReadsPerPage: walk.maxReads,
+        pages: walk.pages,
+      });
+      expect(walk.numbers).toEqual(range(501, 1050));
+      expect(walk.maxReads).toBeLessThan(130);
+    },
+    LARGE_TEST_TIMEOUT,
+  );
 
-  it("returns every granted doc past the 1,000th grant, skipping revoked grants", async () => {
-    const h = await setup();
-    await h.t.run(async (ctx) => {
-      const base = { scope: scopeKey.team(h.s.teamA), ownerMemberId: h.s.olivia.memberId };
-      const grant = { sourceTeamId: h.s.teamA, granteeTeamId: h.s.teamB };
-      const revoked = await insertDocs(ctx, h.s.workspaceId, { ...base, from: 1, count: 300 });
-      await insertGrants(ctx, h, revoked, { ...grant, revoked: true });
-      const active = await insertDocs(ctx, h.s.workspaceId, { ...base, from: 301, count: 1050 });
-      await insertGrants(ctx, h, active, grant);
-    });
-    // Bob is in A and B; the key is cut to B, so team A's docs are reachable through grants only.
-    const agent = await agentOf(h, h.s.bob.memberId, [h.s.teamB]);
+  it(
+    "returns every granted doc past the 1,000th grant, skipping revoked grants",
+    async () => {
+      const h = await setup();
+      await h.t.run(async (ctx) => {
+        const base = { scope: scopeKey.team(h.s.teamA), ownerMemberId: h.s.olivia.memberId };
+        const grant = { sourceTeamId: h.s.teamA, granteeTeamId: h.s.teamB };
+        const revoked = await insertDocs(ctx, h.s.workspaceId, { ...base, from: 1, count: 300 });
+        await insertGrants(ctx, h, revoked, { ...grant, revoked: true });
+        const active = await insertDocs(ctx, h.s.workspaceId, { ...base, from: 301, count: 1050 });
+        await insertGrants(ctx, h, active, grant);
+      });
+      // Bob is in A and B; the key is cut to B, so team A's docs are reachable through grants only.
+      const agent = await agentOf(h, h.s.bob.memberId, [h.s.teamB]);
 
-    const walk = await docPages(h, agent.keyHash);
-    report("docs.list(grants: 1050 active, 300 revoked, limit 100)", {
-      returned: walk.numbers.length,
-      maxReadsPerPage: walk.maxReads,
-      pages: walk.pages,
-    });
-    expect(walk.numbers).toEqual(range(301, 1050));
-    expect(walk.maxReads).toBeLessThan(500);
-  });
+      const walk = await docPages(h, agent.keyHash);
+      report("docs.list(grants: 1050 active, 300 revoked, limit 100)", {
+        returned: walk.numbers.length,
+        maxReadsPerPage: walk.maxReads,
+        pages: walk.pages,
+      });
+      expect(walk.numbers).toEqual(range(301, 1050));
+      expect(walk.maxReads).toBeLessThan(500);
+    },
+    LARGE_TEST_TIMEOUT,
+  );
 
   it("merges direct and granted docs once each, and filters by scope and team", async () => {
     const h = await setup();
@@ -553,6 +592,7 @@ describe("listDocs excludes archived docs in the index", () => {
       expect(cost.result.map((doc) => doc.number)).toEqual(range(1001, 5));
       expect(cost.reads).toBeLessThan(30);
     },
+    LARGE_TEST_TIMEOUT,
   );
 });
 
@@ -946,6 +986,10 @@ describe("secondary lists read only the rows they return", () => {
       writes: cost.writes,
     });
     expect(cost.result).toEqual({ updated: 3, hasMore: false });
+    expect(cost.indexes).toContain("by_ws_scope_read_archived");
+    // Per notification: the row, its operation and the scope's sequence.
+    expect(cost.writes).toBe(9);
+    expect(cost.reads).toBeLessThan(20);
   });
 
   async function seedNotes(h: Seeded, notes: { id: string; updatedAt: number; archived?: true }[]) {
@@ -981,26 +1025,30 @@ describe("secondary lists read only the rows they return", () => {
     expect(cost.reads).toBeLessThan(20);
   });
 
-  it("listNotes reads 500 rows however many notes tie at the 500th place", async () => {
-    const h = await setup();
-    const tied = range(100, 600).map((n) => `tie-${n}`);
-    await seedNotes(h, [
-      ...range(1, 498).map((i) => ({ id: newLogicalId(), updatedAt: 100 + i })),
-      // Highest id first, so creation order and id order disagree.
-      ...[...tied].reverse().map((id) => ({ id, updatedAt: 50 })),
-      { id: "older", updatedAt: 1 },
-    ]);
-    const cost = await h.t
-      .withIdentity(h.s.alice.identity)
-      .run(async (ctx) => measured(ctx, () => ctx.runQuery(api.notes.listNotes, h.w)));
-    report("listNotes(498 newer, 600 tied)", {
-      reads: cost.reads,
-      returned: cost.result.length,
-    });
-    expect(cost.result).toHaveLength(500);
-    expect(cost.result.slice(498).map((note) => note.id)).toEqual(["tie-699", "tie-698"]);
-    expect(cost.reads).toBeLessThan(510);
-  });
+  it(
+    "listNotes reads 500 rows however many notes tie at the 500th place",
+    async () => {
+      const h = await setup();
+      const tied = range(100, 600).map((n) => `tie-${n}`);
+      await seedNotes(h, [
+        ...range(1, 498).map((i) => ({ id: newLogicalId(), updatedAt: 100 + i })),
+        // Highest id first, so creation order and id order disagree.
+        ...[...tied].reverse().map((id) => ({ id, updatedAt: 50 })),
+        { id: "older", updatedAt: 1 },
+      ]);
+      const cost = await h.t
+        .withIdentity(h.s.alice.identity)
+        .run(async (ctx) => measured(ctx, () => ctx.runQuery(api.notes.listNotes, h.w)));
+      report("listNotes(498 newer, 600 tied)", {
+        reads: cost.reads,
+        returned: cost.result.length,
+      });
+      expect(cost.result).toHaveLength(500);
+      expect(cost.result.slice(498).map((note) => note.id)).toEqual(["tie-699", "tie-698"]);
+      expect(cost.reads).toBeLessThan(510);
+    },
+    LARGE_TEST_TIMEOUT,
+  );
 
   it("listInvitations reads only pending invitations and each team once", async () => {
     const h = await setup();
