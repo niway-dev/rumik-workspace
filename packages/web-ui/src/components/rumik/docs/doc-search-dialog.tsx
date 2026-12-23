@@ -1,4 +1,19 @@
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../../ui/dialog";
+import * as stylex from "@stylexjs/stylex";
+import { FileText } from "lucide-react";
+import { v5 } from "@rumik/tokens/v5.stylex";
+import { Dialog } from "../../ui/dialog";
+import { PaletteContent, paletteStyles, type PaletteSection } from "../command-palette";
+
+const styles = stylex.create({
+  hint: {
+    color: v5.ink3,
+    fontSize: "12.5px",
+    lineHeight: 1.5,
+    margin: 0,
+    paddingBlock: "12px",
+    paddingInline: "8px",
+  },
+});
 
 export type DocSearchHit = { id: string; key: string; title: string };
 
@@ -8,58 +23,69 @@ type Props = {
   text: string;
   onTextChange(text: string): void;
   hits: DocSearchHit[];
+  /** Listed while the query is empty. */
+  recentDocs?: DocSearchHit[];
   onSelect(docId: string): void;
 };
 
 /**
- * The title search dialog (the command menu's "Search documents"). The host owns the query and the hits (the replica's `doc_search`
- * index, prefix match, works offline); this only renders them and reports the chosen doc.
+ * "Search docs": the command palette over docs only. The host owns the query and the hits (the
+ * replica's key and title search, which works offline); this only renders them and reports the
+ * chosen doc. Closing forgets the query.
  */
-export function DocSearchDialog({ open, onOpenChange, text, onTextChange, hits, onSelect }: Props) {
+export function DocSearchDialog({
+  open,
+  onOpenChange,
+  text,
+  onTextChange,
+  hits,
+  recentDocs = [],
+  onSelect,
+}: Props) {
+  const changeOpen = (next: boolean) => {
+    if (!next) onTextChange("");
+    onOpenChange(next);
+  };
+  const query = text.trim();
+  const rows = (docs: DocSearchHit[]) =>
+    docs.map((doc) => ({
+      key: doc.id,
+      code: doc.key,
+      label: doc.title === "" ? "Untitled" : doc.title,
+      muted: doc.title === "",
+      icon: <FileText size={14} />,
+      run: () => onSelect(doc.id),
+    }));
+  const sections: PaletteSection[] =
+    query === ""
+      ? [{ id: "recent", label: "Recent", rows: rows(recentDocs) }]
+      : [{ id: "docs", label: "Docs", rows: rows(hits) }];
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Search docs</DialogTitle>
-        </DialogHeader>
-        <input
-          autoFocus
-          type="search"
-          aria-label="Search doc titles"
-          placeholder="Type a title"
-          value={text}
-          onChange={(event) => onTextChange(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && hits[0] !== undefined) onSelect(hits[0].id);
-          }}
-          style={{ boxSizing: "border-box", font: "inherit", padding: "6px 8px", width: "100%" }}
+    <Dialog open={open} onOpenChange={changeOpen}>
+      {open ? (
+        <PaletteContent
+          title="Search docs"
+          inputLabel="Search docs"
+          placeholder="Search docs by title or key…"
+          query={text}
+          onQueryChange={onTextChange}
+          sections={sections.filter((section) => section.rows.length > 0)}
+          empty={
+            query === "" ? null : (
+              <p role="status" {...stylex.props(paletteStyles.empty)}>
+                No doc matches “{query}”.
+              </p>
+            )
+          }
+          footer={
+            query === "" ? (
+              <p {...stylex.props(styles.hint)}>Find a doc by title or by key, such as DOC-3.</p>
+            ) : null
+          }
+          onClose={() => changeOpen(false)}
         />
-        {text.trim() === "" ? null : hits.length === 0 ? (
-          <p role="status">No doc matches.</p>
-        ) : (
-          <ul aria-label="Matches" style={{ listStyle: "none", margin: 0, padding: 0 }}>
-            {hits.map((hit) => (
-              <li key={hit.id}>
-                <button
-                  type="button"
-                  onClick={() => onSelect(hit.id)}
-                  style={{
-                    background: "none",
-                    border: 0,
-                    cursor: "pointer",
-                    font: "inherit",
-                    padding: "4px 0",
-                    textAlign: "left",
-                    width: "100%",
-                  }}
-                >
-                  {hit.key} · {hit.title === "" ? "Untitled" : hit.title}
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </DialogContent>
+      ) : null}
     </Dialog>
   );
 }

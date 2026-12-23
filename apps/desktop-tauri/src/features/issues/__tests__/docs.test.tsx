@@ -283,6 +283,22 @@ describe("Docs on the desktop (AC9, AC10)", () => {
     }
   });
 
+  it("lists the recent docs in the search dialog before anything is typed, and opens one", async () => {
+    const user = userEvent.setup();
+    await renderShell({ store: await seedDocs(), live });
+    await user.click(await railButton("docs"));
+
+    await user.click(await screen.findByRole("button", { name: "Search docs" }));
+    const recent = await screen.findByRole("group", { name: "Recent" });
+    expect(within(recent).getAllByRole("option")).toHaveLength(3);
+    await user.click(within(recent).getByRole("option", { name: /Engineering runbook/ }));
+
+    await waitFor(() => expect(screen.queryByRole("combobox")).toBeNull());
+    expect(await screen.findByRole("textbox", { name: "Doc title" })).toHaveValue(
+      "Engineering runbook",
+    );
+  });
+
   it("imports a .md file picked in the dialog as a private draft with its body", async () => {
     const user = userEvent.setup();
     const mutation = vi.fn(async () => ({}));

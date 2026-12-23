@@ -20,6 +20,7 @@ import {
   docKey,
   extractOutline,
   filterTree,
+  recentDocs,
   mirrorPathOf,
 } from "@rumik/domain/docs";
 import type { DocRow, ExplorerSection } from "@rumik/domain/docs";
@@ -261,6 +262,17 @@ export function DesktopDocsScreen({
       (section) =>
         canCompactTree(section.nodes) || canCompactTree(filterTree(section.nodes, filter)),
     );
+  const recent = useMemo(
+    () =>
+      explorer.state === "ready"
+        ? recentDocs(explorer.docs).map((doc) => ({
+            id: doc.id,
+            key: docKey(doc.number),
+            title: doc.title,
+          }))
+        : [],
+    [explorer],
+  );
   const inboxCount =
     explorer.state === "ready"
       ? explorer.docs.filter((doc) => doc.status === "in_review").length
@@ -549,6 +561,7 @@ export function DesktopDocsScreen({
             text={searchText}
             onTextChange={setSearchText}
             hits={hits}
+            recentDocs={recent}
             onSelect={(id) => {
               setSearching(false);
               onNavigate({ docId: id, tab: "editor" });

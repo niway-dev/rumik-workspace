@@ -6,7 +6,9 @@ import {
   canCompactTree,
   compactTree,
   defaultNewDocSection,
+  docKey,
   filterTree,
+  recentDocs,
 } from "@rumik/domain/docs";
 import type { ExplorerSection } from "@rumik/domain/docs";
 import { newLogicalId } from "@rumik/domain/scope";
@@ -129,6 +131,18 @@ export function DocsPanel({ slug, workspaceId, teamKey }: Props) {
     [explorer],
   );
 
+  const recent = useMemo(
+    () =>
+      explorer.state === "ready"
+        ? recentDocs(explorer.docs).map((doc) => ({
+            id: doc.id,
+            key: docKey(doc.number),
+            title: doc.title,
+          }))
+        : [],
+    [explorer],
+  );
+
   const inboxCount =
     explorer.state === "ready"
       ? explorer.docs.filter((doc) => doc.status === "in_review").length
@@ -212,6 +226,7 @@ export function DocsPanel({ slug, workspaceId, teamKey }: Props) {
       <DocSearchDialog
         open={searching}
         onOpenChange={setSearching}
+        recentDocs={recent}
         onSelect={(docId) => {
           setSearching(false);
           void goDocs({ doc: docId, tab: "editor" });

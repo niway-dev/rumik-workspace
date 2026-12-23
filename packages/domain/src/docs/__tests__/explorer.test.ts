@@ -7,6 +7,7 @@ import {
   docKey,
   extractOutline,
   filterTree,
+  recentDocs,
   specDocCandidates,
   type DocFolderRow,
   type DocGrantRow,
@@ -310,5 +311,29 @@ describe("defaultNewDocSection", () => {
 
   it("never picks a shared section", () => {
     expect(defaultNewDocSection([section("shared")], { inTeam: true })).toBeUndefined();
+  });
+});
+
+describe("recentDocs", () => {
+  const row = (number: number, updatedAt?: number, archivedAt?: number): DocRow => ({
+    id: `d${number}`,
+    number,
+    scopeKey: "ws",
+    title: `Doc ${number}`,
+    status: "draft",
+    ownerMemberId: "m1",
+    tags: [],
+    ...(updatedAt === undefined ? {} : { updatedAt }),
+    ...(archivedAt === undefined ? {} : { archivedAt }),
+  });
+
+  it("lists the latest updated docs first, without the archived ones", () => {
+    const docs = [row(1, 10), row(2, 30), row(3, 20), row(4, 99, 100), row(5)];
+    expect(recentDocs(docs).map((doc) => doc.number)).toEqual([2, 3, 1, 5]);
+  });
+
+  it("stops at eight", () => {
+    const docs = Array.from({ length: 12 }, (_, i) => row(i + 1, i));
+    expect(recentDocs(docs).map((doc) => doc.number)).toEqual([12, 11, 10, 9, 8, 7, 6, 5]);
   });
 });
