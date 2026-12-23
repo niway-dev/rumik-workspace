@@ -386,6 +386,27 @@ describe("the peek", () => {
     );
   });
 
+  it("completing an issue on the board stamps completedAt from the issue's own team statuses even while another team's issue is peeked", async () => {
+    const user = userEvent.setup();
+    // Open team t1 in board layout while peeking issue i5 from team t2 (peekStatuses belongs to t2).
+    const { store } = await renderShell({
+      landing: {
+        location: { kind: "team-issues", teamId: "t1", layout: "board", peekIssueId: "i5" },
+      },
+    });
+    await user.click(await screen.findByRole("button", { name: "Expand Done" }));
+    const card = await screen.findByRole("group", { name: /RUM-8/ });
+    card.focus();
+    // Todo -> In Progress -> Done (two columns right).
+    await user.keyboard(" {ArrowRight}{ArrowRight} ");
+
+    await waitFor(async () => {
+      const updated = await store.getRow("issues", "i2");
+      expect(updated?.data.statusId).toBe("s-done");
+      expect(typeof updated?.data.completedAt).toBe("number");
+    });
+  });
+
   it("writes a priority change through the engine", async () => {
     const user = userEvent.setup();
     const { engine } = await renderShell();

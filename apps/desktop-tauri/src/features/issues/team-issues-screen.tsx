@@ -694,7 +694,12 @@ export function TeamIssuesScreen({
       });
       return true;
     }
-    const categories = new Map(peekStatuses.map((status) => [status.id, status.category]));
+    const categories = new Map(
+      (statusRows ?? [])
+        .filter((row) => row.scopeKey === existing.scopeKey && isLive(row))
+        .map(toStatusView)
+        .map((status) => [status.id, status.category]),
+    );
     await engine.write({
       fn: "issues:updateIssue",
       args: { workspaceId: workspace.id, issueId: item.id, patch },
