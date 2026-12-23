@@ -11,6 +11,9 @@ export {
   useScopeReady,
   useSyncEngine,
   useSyncStatus,
+  useSyncStatusSelector,
+  useIsSyncOffline,
+  useSyncPendingCount,
   useWarmScope,
 } from "./hooks";
 export {

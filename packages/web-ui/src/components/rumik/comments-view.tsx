@@ -291,26 +291,21 @@ function CommentRow({
   );
 }
 
+type CommentBoxProps = {
+  onSend: CommentsViewProps["onSend"];
+  newId(): string;
+  /** Send is off (offline or no workspace); the box stays editable so text is not lost. */
+  disabled: boolean;
+  reason: string | null;
+  text: CommentsViewLabels;
+  suggestions: CommentSuggestions;
+};
+
 /**
- * The comments of an issue, oldest first, and the box that adds one. When the send fails the
- * typed text stays in the box, and a resend of the same text reuses the operation id.
+ * The composer's own state: typing here re-renders only this box, never the comment list above.
+ * When the send fails the typed text stays, and a retry of the same text reuses the operation id.
  */
-export function CommentsView({
-  comments,
-  onSend,
-  newId,
-  onEdit,
-  onDelete,
-  readOnly = false,
-  disabledReason = null,
-  people,
-  documents,
-  tags,
-  labels,
-}: CommentsViewProps) {
-  const text = { ...DEFAULT_LABELS, ...labels };
-  const disabled = disabledReason !== null && disabledReason !== undefined;
-  const suggestions: CommentSuggestions = { person: people, document: documents, tag: tags };
+function CommentBox({ onSend, newId, disabled, reason, text, suggestions }: CommentBoxProps) {
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   // State lags a render: two sends in the same tick would both read `sending` as false.
@@ -338,6 +333,43 @@ export function CommentsView({
   };
 
   return (
+    <CommentComposer
+      value={draft}
+      onChange={setDraft}
+      onSubmit={() => void send()}
+      ariaLabel={text.placeholder}
+      placeholder={text.placeholder}
+      hint={text.hint}
+      submitLabel={text.send}
+      submitDisabled={disabled || draft.trim() === "" || sending}
+      reason={disabled ? reason : null}
+      suggestions={suggestions}
+    />
+  );
+}
+
+/**
+ * The comments of an issue, oldest first, and the box that adds one. When the send fails the
+ * typed text stays in the box, and a resend of the same text reuses the operation id.
+ */
+export function CommentsView({
+  comments,
+  onSend,
+  newId,
+  onEdit,
+  onDelete,
+  readOnly = false,
+  disabledReason = null,
+  people,
+  documents,
+  tags,
+  labels,
+}: CommentsViewProps) {
+  const text = { ...DEFAULT_LABELS, ...labels };
+  const disabled = disabledReason !== null && disabledReason !== undefined;
+  const suggestions: CommentSuggestions = { person: people, document: documents, tag: tags };
+
+  return (
     <section {...stylex.props(styles.section)}>
       <h2 {...stylex.props(styles.title)}>{text.title}</h2>
       <ul {...stylex.props(styles.list)}>
@@ -359,16 +391,12 @@ export function CommentsView({
       {readOnly ? (
         <p {...stylex.props(styles.readOnlyNote)}>{text.readOnly}</p>
       ) : (
-        <CommentComposer
-          value={draft}
-          onChange={setDraft}
-          onSubmit={() => void send()}
-          ariaLabel={text.placeholder}
-          placeholder={text.placeholder}
-          hint={text.hint}
-          submitLabel={text.send}
-          submitDisabled={disabled || draft.trim() === "" || sending}
-          reason={disabled ? (disabledReason ?? null) : null}
+        <CommentBox
+          onSend={onSend}
+          newId={newId}
+          disabled={disabled}
+          reason={disabledReason ?? null}
+          text={text}
           suggestions={suggestions}
         />
       )}

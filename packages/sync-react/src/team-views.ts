@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { BoardItem, LabelRow, MemberRow, StatusRow } from "./draft-overlay";
 import { useReplicaSnapshot } from "./hooks";
 import { pinIdOf } from "./home-pins";
@@ -242,7 +242,15 @@ export function useTeamViews(input: TeamViewsInput): TeamViewsState {
       ? defaultRef.id
       : undefined;
   const selection = resolveSelection([view], new Set(views.map((row) => row.id)), defaultCandidate);
-  const base = selectionContent(selection, team.teamId, views);
+  const selectionKind = selection.kind;
+  const selectionId = selection.id;
+  // `selection` is a fresh object each render; its content only depends on kind, id, the views
+  // rows and the team, so the filters and display keep their identity across unrelated renders.
+  const base = useMemo(
+    () => selectionContent(selection, team.teamId, views),
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+    [selectionKind, selectionId, team.teamId, views],
+  );
   // The edits belong to the selection they were made on: another selection starts from its own content.
   const [edits, setEdits] = useState<{
     selectionId: string;

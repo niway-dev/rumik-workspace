@@ -87,9 +87,8 @@ describe("BoardGhost", () => {
     const ghost = render(
       <BoardGhost
         item={{ ...props, id: "i1", statusId: "s1", sortKey: "a", createdAt: NOW - 200 }}
-        x={0}
-        y={0}
         width={240}
+        ghostRef={() => undefined}
       />,
     );
     const card = ghost.container.querySelector("[data-board-ghost]")!.firstElementChild!;

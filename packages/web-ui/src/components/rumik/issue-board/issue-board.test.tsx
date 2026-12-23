@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Profiler } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BoardCardItem, BoardColumnData, BoardMove } from "./board-model";
 import { IssueBoard, type IssueBoardProps } from "./issue-board";
@@ -388,6 +389,84 @@ describe("IssueBoard scroll memory", () => {
     board.scrollLeft = 300;
     fireEvent.scroll(board);
     expect(onScrollLeft).toHaveBeenLastCalledWith(300);
+  });
+});
+
+describe("IssueBoard drag render isolation", () => {
+  it("moves the drag ghost via the DOM and commits 0 times for 50 same-slot pointermoves", () => {
+    const onMove = vi.fn();
+    const commits = { count: 0 };
+    render(
+      <Profiler
+        id="board"
+        onRender={() => {
+          commits.count += 1;
+        }}
+      >
+        <IssueBoard columns={makeColumns()} ordering="manual" onMove={onMove} onOpen={vi.fn()} />
+      </Profiler>,
+    );
+    pointer("pointerDown", 20, 60, cardEl("a"));
+    pointer("pointerMove", 240, 95);
+    const ghost = document.querySelector<HTMLElement>("[data-board-ghost]");
+    expect(ghost).not.toBeNull();
+    expect(commits.count).toBeGreaterThan(0);
+    commits.count = 0;
+
+    const before = ghost!.style.transform;
+    for (let index = 0; index < 50; index += 1) {
+      pointer("pointerMove", 240 + index * 0.25, 95 + index * 0.1);
+    }
+    expect(commits.count).toBe(0);
+    expect(ghost!.style.transform).not.toBe(before);
+    expect(ghost!.style.transform).toContain("translate3d");
+    expect(ghost!.style.transform).toContain("scale(1.02)");
+
+    pointer("pointerUp", 250, 98);
+    expect(onMove).toHaveBeenCalledTimes(1);
+    expect(onMove.mock.calls[0]![0]).toMatchObject({ statusId: "todo", fromStatusId: "backlog" });
+  });
+
+  it("recomputes the drop slot right before dropping after the rows changed", () => {
+    const onMove = vi.fn();
+    const view = (columns: BoardColumnData[]) => (
+      <IssueBoard columns={columns} ordering="manual" onMove={onMove} onOpen={vi.fn()} />
+    );
+    const { rerender } = render(view(makeColumns()));
+    pointer("pointerDown", 20, 60, cardEl("a"));
+    pointer("pointerMove", 240, 200);
+    expect(document.querySelector("[data-board-ghost]")).not.toBeNull();
+
+    // A replica update adds a card to the target column before the pointer lifts.
+    rerender(
+      view(
+        makeColumns({
+          todo: [card("b", "todo", "a0"), card("c", "todo", "a1"), card("x", "todo", "a2")],
+        }),
+      ),
+    );
+    pointer("pointerUp", 240, 200);
+    expect(onMove).toHaveBeenCalledTimes(1);
+    const move = onMove.mock.calls[0]![0];
+    // Recomputing from the live layout puts it below the new card x (rank after a2).
+    expect(move).toMatchObject({ statusId: "todo", position: 4 });
+    expect(move.sortKey! > "a2").toBe(true);
+  });
+
+  it("cancels the drag when the source card vanished before the drop", () => {
+    const onMove = vi.fn();
+    const view = (columns: BoardColumnData[]) => (
+      <IssueBoard columns={columns} ordering="manual" onMove={onMove} onOpen={vi.fn()} />
+    );
+    const { rerender } = render(view(makeColumns()));
+    pointer("pointerDown", 20, 60, cardEl("a"));
+    pointer("pointerMove", 240, 95);
+
+    rerender(view(makeColumns({ backlog: [] })));
+    pointer("pointerUp", 240, 95);
+    expect(onMove).not.toHaveBeenCalled();
+    expect(document.querySelector("[data-board-ghost]")).toBeNull();
+    expect(screen.getByRole("status")).toHaveTextContent(/cancelled/i);
   });
 });
 

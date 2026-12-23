@@ -1,6 +1,13 @@
 import * as stylex from "@stylexjs/stylex";
 import { radii } from "@rumik/tokens/radii.stylex";
-import type { MouseEvent, KeyboardEvent, PointerEvent, ReactNode } from "react";
+import {
+  memo,
+  type MouseEvent,
+  type KeyboardEvent,
+  type PointerEvent,
+  type ReactNode,
+  type Ref,
+} from "react";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { IssueCard } from "../issue-card";
 import { labelOf, type BoardCardItem } from "./board-model";
@@ -28,13 +35,26 @@ const styles = stylex.create({
   },
   ghost: {
     boxShadow: v5.shadow,
+    left: 0,
     opacity: 0.96,
     pointerEvents: "none",
     position: "fixed",
+    top: 0,
     transform: "scale(1.02)",
     zIndex: 50,
   },
 });
+
+/** Stable board handlers: each takes the card it acts on, so a card's props keep their identity. */
+export type BoardCardHandlers = {
+  open(item: BoardCardItem, event?: MouseEvent<HTMLElement>): void;
+  auxClick(item: BoardCardItem, event: MouseEvent<HTMLElement>): void;
+  pointerDown(item: BoardCardItem, event: PointerEvent<HTMLDivElement>): void;
+  keyDown(item: BoardCardItem, event: KeyboardEvent<HTMLDivElement>): void;
+  contextMenu(item: BoardCardItem, event: MouseEvent<HTMLDivElement>): void;
+  focus(item: BoardCardItem): void;
+  blur(item: BoardCardItem): void;
+};
 
 type Props = {
   item: BoardCardItem;
@@ -48,17 +68,11 @@ type Props = {
   /** A pointer drag holds this card: its slot shows a dashed placeholder. */
   placeholderHeight: number | null;
   describedBy: string;
-  onOpen(event?: MouseEvent<HTMLElement>): void;
-  onAuxClick?(event: MouseEvent<HTMLElement>): void;
-  onPointerDown(event: PointerEvent<HTMLDivElement>): void;
-  onKeyDown(event: KeyboardEvent<HTMLDivElement>): void;
-  onContextMenu(event: MouseEvent<HTMLDivElement>): void;
-  onFocus(): void;
-  onBlur(): void;
+  handlers: BoardCardHandlers;
 };
 
 /** Everything `IssueCard` draws, plus the handles the board needs to find, focus and drag it. */
-export function BoardCard({
+export const BoardCard = memo(function BoardCard({
   item,
   selected,
   roving,
@@ -66,13 +80,7 @@ export function BoardCard({
   flash,
   placeholderHeight,
   describedBy,
-  onOpen,
-  onAuxClick,
-  onPointerDown,
-  onKeyDown,
-  onContextMenu,
-  onFocus,
-  onBlur,
+  handlers,
 }: Props) {
   if (placeholderHeight !== null) {
     return (
@@ -92,7 +100,7 @@ export function BoardCard({
       aria-label={`${labelOf(item)}, ${item.title}`}
       aria-describedby={describedBy}
       tabIndex={roving ? 0 : -1}
-      onPointerDown={onPointerDown}
+      onPointerDown={(event) => handlers.pointerDown(item, event)}
       onClick={(event) => {
         // A click anywhere on the card opens it, as in Linear; a press that moved past the drag
         // threshold is a drag, and the board swallows its click. The title button and any other
@@ -100,12 +108,12 @@ export function BoardCard({
         if ((event.target as Element).closest("button, a, input, [role='menu']") !== null) return;
         // The same rule as the title button: a draft with no key and nothing queued has no peek.
         if (item.issueKey === null && !item.unsynced) return;
-        onOpen(event);
+        handlers.open(item, event);
       }}
-      onKeyDown={onKeyDown}
-      onContextMenu={onContextMenu}
-      onFocus={onFocus}
-      onBlur={onBlur}
+      onKeyDown={(event) => handlers.keyDown(item, event)}
+      onContextMenu={(event) => handlers.contextMenu(item, event)}
+      onFocus={() => handlers.focus(item)}
+      onBlur={() => handlers.blur(item)}
       {...stylex.props(
         styles.wrap,
         item.issueKey !== null || item.unsynced ? styles.clickable : null,
@@ -113,10 +121,15 @@ export function BoardCard({
         flash && styles.flash,
       )}
     >
-      <CardFace item={item} selected={selected} onOpen={onOpen} onAuxClick={onAuxClick} />
+      <CardFace
+        item={item}
+        selected={selected}
+        onOpen={(event) => handlers.open(item, event)}
+        onAuxClick={(event) => handlers.auxClick(item, event)}
+      />
     </div>
   );
-}
+});
 
 function CardFace({
   item,
@@ -159,23 +172,25 @@ function CardFace({
   );
 }
 
-/** The card that follows the pointer: the same face, lifted, outside the column layout. */
+/**
+ * The card that follows the pointer: the same face, lifted, outside the column layout. The board
+ * positions it directly through `ghostRef` on every pointermove, without re-rendering.
+ */
 export function BoardGhost({
   item,
-  x,
-  y,
   width,
+  ghostRef,
 }: {
   item: BoardCardItem;
-  x: number;
-  y: number;
   width: number;
+  ghostRef: Ref<HTMLDivElement>;
 }): ReactNode {
   return (
     <div
+      ref={ghostRef}
       aria-hidden
       data-board-ghost
-      style={{ left: x, top: y, width }}
+      style={{ width }}
       {...stylex.props(styles.ghost)}
     >
       <CardFace item={item} selected={false} onOpen={() => undefined} enters={false} />

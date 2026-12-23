@@ -1,3 +1,4 @@
+import { useCallback, useMemo, useRef } from "react";
 import { listGroupsOf, type IssueLeaseView } from "@rumik/sync-react";
 import { IssueList as SharedIssueList, IssueRow } from "@rumik/web-ui";
 
@@ -18,24 +19,52 @@ type Props = {
   emptyText?: string | undefined;
 };
 
+function ListRow({
+  item,
+  selected,
+  lease,
+  onOpen,
+}: {
+  item: BoardItem;
+  selected: boolean;
+  lease: ReturnType<typeof leaseChipOf>;
+  onOpen(key: string): void;
+}) {
+  const token = openTokenOf(item);
+  const open = useCallback(() => {
+    if (token !== null) onOpen(token);
+  }, [token, onOpen]);
+  return <IssueRow {...item} selected={selected} lease={lease} onOpen={open} />;
+}
+
 /** The team's rows in their view groups, drawn by the shared `IssueList`: a status group has a `+`. */
 export function IssueList({ groups, leases, selectedKey, onOpen, onAdd, emptyText }: Props) {
+  const onOpenRef = useRef(onOpen);
+  onOpenRef.current = onOpen;
+  const open = useCallback((key: string) => onOpenRef.current(key), []);
+  const listGroups = useMemo(() => listGroupsOf(groups), [groups]);
+  // One stable chip object per issue while the lease rows do not change, so memoized rows hold.
+  const leasesById = useMemo(
+    () => new Map([...leases].map(([id, lease]) => [id, leaseChipOf(lease)] as const)),
+    [leases],
+  );
+  const renderRow = useCallback(
+    (item: BoardItem) => (
+      <ListRow
+        item={item}
+        selected={isSelected(item, selectedKey)}
+        lease={leasesById.get(item.id) ?? null}
+        onOpen={open}
+      />
+    ),
+    [leasesById, selectedKey, open],
+  );
   return (
     <SharedIssueList
-      groups={listGroupsOf(groups)}
+      groups={listGroups}
       onAdd={onAdd}
       emptyText={emptyText}
-      renderRow={(item) => (
-        <IssueRow
-          {...item}
-          selected={isSelected(item, selectedKey)}
-          lease={leaseChipOf(leases.get(item.id))}
-          onOpen={() => {
-            const token = openTokenOf(item);
-            if (token !== null) onOpen(token);
-          }}
-        />
-      )}
+      renderRow={renderRow}
     />
   );
 }

@@ -1,11 +1,11 @@
 import * as stylex from "@stylexjs/stylex";
 import { useQuery } from "convex/react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { errorMessage } from "@rumik/convex-api/convex/lib/errors";
 import { newLogicalId } from "@rumik/domain/scope";
 import { useFormatter, useTranslations } from "@rumik/i18n";
-import { useSyncStatus } from "@rumik/sync-react";
+import { useIsSyncOffline } from "@rumik/sync-react";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { CommentsView } from "@rumik/web-ui";
 import { useConvexClient } from "@/features/sync/desktop-sync-provider";
@@ -43,11 +43,16 @@ export function CommentsSection({
   const t = useTranslations("comments");
   const format = useFormatter();
   const client = useConvexClient();
-  const online = useSyncStatus().state !== "offline";
+  const offline = useIsSyncOffline();
   const [error, setError] = useState<string | null>(null);
   const comments = useQuery(
     api.comments.listComments,
     workspaceId === null ? "skip" : { workspaceId, rootKind: "issue", rootId: issueId },
+  );
+  // Stable while the member rows do not change, so `React.memo(CommentMarkdown)` holds.
+  const people = useMemo(
+    () => members.map((member) => ({ id: member.memberId, label: member.displayName })),
+    [members],
   );
 
   const authorName = (author: { kind: string; id: string }): string => {
@@ -96,13 +101,13 @@ export function CommentsSection({
             memberId !== null && comment.author.kind === "member" && comment.author.id === memberId,
         }))}
         newId={newLogicalId}
-        people={members.map((member) => ({ id: member.memberId, label: member.displayName }))}
+        people={people}
         documents={documents.map((doc) => ({
           id: doc.id,
           label: doc.title === "" ? "Untitled" : doc.title,
         }))}
         tags={labels.map((label) => ({ id: label.id, label: label.name }))}
-        disabledReason={!online ? t("offline") : workspaceId === null ? t("noWorkspace") : null}
+        disabledReason={offline ? t("offline") : workspaceId === null ? t("noWorkspace") : null}
         labels={{
           title: t("title"),
           placeholder: t("placeholder"),
