@@ -2,7 +2,6 @@ import { defineConfig } from "tsdown";
 
 export default defineConfig({
   entry: { index: "src/index.ts", bin: "src/bin.ts" },
-  exports: { devExports: true },
   format: ["esm"],
   platform: "node",
   // Bundle internal @rumik/* workspace packages and runtime deps so npx -y rumik-mcp
