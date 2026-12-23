@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   buildExplorerSections,
+  canCompactTree,
   compactTree,
   defaultNewDocSection,
   docKey,
   extractOutline,
-  filterTree,
+  recentDocs,
   specDocCandidates,
   type DocFolderRow,
   type DocGrantRow,
@@ -177,33 +178,84 @@ describe("compactTree (a/b)", () => {
   it("keeps a folder that holds a doc or several children as it is", () => {
     expect(compactTree(nodes())[1]).toMatchObject({ id: "c", label: "c" });
   });
+
+  it("says whether there is a chain to join, at any depth", () => {
+    expect(canCompactTree(nodes())).toBe(true);
+    expect(canCompactTree(nodes().slice(1))).toBe(false);
+    expect(canCompactTree([{ kind: "folder", id: "top", label: "top", children: nodes() }])).toBe(
+      true,
+    );
+  });
 });
 
-describe("filterTree", () => {
-  const tree: TreeNode[] = [
-    {
-      kind: "folder",
-      id: "f",
-      label: "Engineering",
-      children: [
-        { kind: "doc", id: "d1", label: "Release checklist", key: "DOC-1", status: "draft" },
-        { kind: "doc", id: "d2", label: "Postmortem", key: "DOC-2", status: "draft" },
-      ],
-    },
-    { kind: "doc", id: "d3", label: "Welcome", key: "DOC-3", status: "draft" },
+describe("buildExplorerSections sort", () => {
+  const folders = [folder("f-b", "Beta"), folder("f-a", "Alpha")];
+  const docs = [
+    doc("d-1", 1, "Apple", { updatedAt: 10 }),
+    doc("d-2", 2, "Mango", { updatedAt: 30 }),
+    doc("d-3", 3, "Zebra", { updatedAt: 20 }),
+    doc("d-4", 4, "Cherry"),
+    doc("d-5", 5, "Banana"),
+    doc("d-6", 6, "Older inside", { folderId: "f-a", updatedAt: 1 }),
+    doc("d-7", 7, "Newer inside", { folderId: "f-a", updatedAt: 2 }),
   ];
+  const teams = [{ id: "t1", name: "Core", key: "core" }];
+  const grant = (id: string, title: string): DocGrantRow => ({
+    id,
+    docId: id,
+    scopeKey: "team:t1",
+    sourceTeamId: "t2",
+    granteeTeamId: "t1",
+    role: "view",
+    docNumber: 40,
+    docTitle: title,
+    docStatus: "published",
+  });
+  const build = (sort?: "name" | "updated") =>
+    buildExplorerSections({
+      folders,
+      docs,
+      grants: [grant("g-z", "Zulu"), grant("g-a", "Able")],
+      teams,
+      memberId: "m1",
+      ...(sort === undefined ? {} : { sort }),
+    });
+  const workspace = (sort?: "name" | "updated") => build(sort)[0]?.nodes ?? [];
 
-  it("keeps the matching docs and their folders, case and accent insensitive", () => {
-    const out = filterTree(tree, "RELEASE");
-    expect(names(out)).toEqual(["Engineering/"]);
-    const first = out[0];
-    expect(first?.kind === "folder" ? names(first.children) : []).toEqual(["Release checklist"]);
+  it("orders docs by name when no sort is asked, as before", () => {
+    expect(names(workspace())).toEqual([
+      "Alpha/",
+      "Beta/",
+      "Apple",
+      "Banana",
+      "Cherry",
+      "Mango",
+      "Zebra",
+    ]);
+    expect(names(workspace("name"))).toEqual(names(workspace()));
   });
 
-  it("matches the key too and returns everything for an empty filter", () => {
-    expect(names(filterTree(tree, "doc-3"))).toEqual(["Welcome"]);
-    expect(filterTree(tree, "  ")).toBe(tree);
-    expect(filterTree(tree, "zzz")).toEqual([]);
+  it("orders docs by last edit, newest first, and keeps the folders first and by name", () => {
+    const nodes = workspace("updated");
+    expect(names(nodes)).toEqual([
+      "Alpha/",
+      "Beta/",
+      "Mango",
+      "Zebra",
+      "Apple",
+      "Banana",
+      "Cherry",
+    ]);
+    const alpha = nodes[0];
+    expect(alpha?.kind === "folder" ? names(alpha.children) : []).toEqual([
+      "Newer inside",
+      "Older inside",
+    ]);
+  });
+
+  it("keeps shared docs by name: a grant carries no edit time", () => {
+    const shared = build("updated").find((section) => section.kind === "shared");
+    expect(names(shared?.nodes ?? [])).toEqual(["Able", "Zulu"]);
   });
 });
 
@@ -301,5 +353,29 @@ describe("defaultNewDocSection", () => {
 
   it("never picks a shared section", () => {
     expect(defaultNewDocSection([section("shared")], { inTeam: true })).toBeUndefined();
+  });
+});
+
+describe("recentDocs", () => {
+  const row = (number: number, updatedAt?: number, archivedAt?: number): DocRow => ({
+    id: `d${number}`,
+    number,
+    scopeKey: "ws",
+    title: `Doc ${number}`,
+    status: "draft",
+    ownerMemberId: "m1",
+    tags: [],
+    ...(updatedAt === undefined ? {} : { updatedAt }),
+    ...(archivedAt === undefined ? {} : { archivedAt }),
+  });
+
+  it("lists the latest updated docs first, without the archived ones", () => {
+    const docs = [row(1, 10), row(2, 30), row(3, 20), row(4, 99, 100), row(5)];
+    expect(recentDocs(docs).map((doc) => doc.number)).toEqual([2, 3, 1, 5]);
+  });
+
+  it("stops at eight", () => {
+    const docs = Array.from({ length: 12 }, (_, i) => row(i + 1, i));
+    expect(recentDocs(docs).map((doc) => doc.number)).toEqual([12, 11, 10, 9, 8, 7, 6, 5]);
   });
 });

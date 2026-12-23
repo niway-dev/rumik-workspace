@@ -85,6 +85,23 @@ export type BlockControlsLabels = {
   duplicate: string;
   delete: string;
   dropLine: string;
+  turnInto: string;
+  /** Leaves the list of types. */
+  back: string;
+  insertRow: string;
+  insertColumn: string;
+  deleteRow: string;
+  deleteColumn: string;
+  /** `Turned paragraph into To-do list.` */
+  turned(block: string, type: string): string;
+  /** Why a type cannot be chosen. `reason` is a `ConversionRefusal`. */
+  notConvertible(reason: string): string;
+  rowInserted: string;
+  columnInserted: string;
+  rowDeleted: string;
+  columnDeleted: string;
+  /** Why a row or column action is off. `reason` is a `TableRefusal`. */
+  tableRefused(reason: string): string;
   /** Shown in the block menu when the active block is a heading, before section moves exist. */
   headingMovesAlone: string;
   /** `Moved Heading 2 up to position 2 of 8.` */
@@ -117,6 +134,19 @@ const REFUSALS: Record<string, string> = {
   "out-of-range": "There is no block there.",
 };
 
+const CONVERSION_REFUSALS: Record<string, string> = {
+  "code-plain-text": "A code block can only hold plain text.",
+  "heading-line-break": "Heading 3 cannot keep a line break.",
+  "callout-content": "A callout cannot hold a table, a file, a recording or another callout.",
+};
+
+const TABLE_REFUSALS: Record<string, string> = {
+  "header-row": "The header row cannot be deleted.",
+  "last-row": "A table keeps at least one body row.",
+  "last-column": "A table keeps at least one column.",
+  "merged-cells": "A table with merged cells cannot be changed here.",
+};
+
 export const DEFAULT_BLOCK_CONTROLS_LABELS: BlockControlsLabels = {
   add: "Add a block below",
   handle: "Block actions. Drag to move, or press Enter for the menu",
@@ -126,6 +156,19 @@ export const DEFAULT_BLOCK_CONTROLS_LABELS: BlockControlsLabels = {
   duplicate: "Duplicate",
   delete: "Delete",
   dropLine: "Drop here",
+  turnInto: "Turn into",
+  back: "Back",
+  insertRow: "Insert row below",
+  insertColumn: "Insert column right",
+  deleteRow: "Delete row",
+  deleteColumn: "Delete column",
+  turned: (block, type) => `Turned ${block} into ${type}.`,
+  notConvertible: (reason) => CONVERSION_REFUSALS[reason] ?? "This block cannot be that type.",
+  rowInserted: "Added a row.",
+  columnInserted: "Added a column.",
+  rowDeleted: "Deleted a row.",
+  columnDeleted: "Deleted a column.",
+  tableRefused: (reason) => TABLE_REFUSALS[reason] ?? "The table was not changed.",
   headingMovesAlone: "Moves the heading alone; content below stays put.",
   moved: (block, position, total) => `Moved ${block} to position ${position} of ${total}.`,
   duplicated: (block, position, total) =>

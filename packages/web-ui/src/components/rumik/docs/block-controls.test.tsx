@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import type { Editor } from "@tiptap/react";
+import type { Editor, JSONContent } from "@tiptap/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { BlockControls, type BlockControlsProps } from "./block-controls";
 import { BLOCK_MOVE_UNDO_REFUSED_EVENT } from "./block-move-port";
@@ -29,13 +29,16 @@ afterEach(() => {
 
 type Options = {
   texts?: string[];
+  /** Instead of `texts`. */
+  content?: JSONContent[];
   editable?: boolean;
   planner?: TestPlanner | null;
   props?: Partial<BlockControlsProps>;
 };
 
 function setup(options: Options = {}) {
-  const editor = createBlockEditor(paragraphs(...(options.texts ?? ["A", "B", "C", "D"])), {
+  const content = options.content ?? paragraphs(...(options.texts ?? ["A", "B", "C", "D"]));
+  const editor = createBlockEditor(content, {
     editable: options.editable ?? true,
     guard: true,
   });
@@ -118,14 +121,17 @@ describe("the + button", () => {
 });
 
 describe("the block menu", () => {
-  it("opens from the handle with the four actions, and the ends have nowhere to go", () => {
+  it("opens from the handle with its actions, and the ends have nowhere to go", () => {
     const { openMenu, item } = setup();
     openMenu(0);
     expect(screen.getByRole("menu")).toBeTruthy();
     expect(isDisabled(item("Move up"))).toBe(true);
     expect(isDisabled(item("Move down"))).toBe(false);
+    expect(item("Turn into")).toBeTruthy();
     expect(item("Duplicate")).toBeTruthy();
     expect(item("Delete")).toBeTruthy();
+    // Table actions are only for the table that holds the caret.
+    expect(screen.queryByRole("menuitem", { name: "Delete row" })).toBeNull();
   });
 
   it("moves the block, announces where it went and stays open for the next move", () => {
@@ -185,6 +191,8 @@ describe("the block menu", () => {
     handle().focus();
     fireEvent.keyDown(handle(), { key: "ArrowDown" });
     expect(document.activeElement).toBe(item("Move down"));
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "ArrowDown" });
+    expect(document.activeElement).toBe(item("Turn into"));
     fireEvent.keyDown(screen.getByRole("menu"), { key: "ArrowDown" });
     expect(document.activeElement).toBe(item("Duplicate"));
     fireEvent.keyDown(screen.getByRole("menu"), { key: "ArrowDown" });
@@ -469,3 +477,195 @@ describe("dragging the handle", () => {
 function endOfFirst(editor: Editor): number {
   return editor.state.doc.child(0).nodeSize - 1;
 }
+
+const tableContent: JSONContent = {
+  type: "table",
+  content: [
+    {
+      type: "tableRow",
+      content: ["h1", "h2"].map((value) => ({
+        type: "tableHeader",
+        content: [{ type: "paragraph", content: [{ type: "text", text: value }] }],
+      })),
+    },
+    {
+      type: "tableRow",
+      content: ["c1", "c2"].map((value) => ({
+        type: "tableCell",
+        content: [{ type: "paragraph", content: [{ type: "text", text: value }] }],
+      })),
+    },
+  ],
+};
+
+/** Puts the caret after the given text. */
+function caretAfter(editor: Editor, value: string): void {
+  let pos = -1;
+  editor.state.doc.descendants((node, at) => {
+    if (node.isText && node.text === value) pos = at + value.length;
+  });
+  act(() => {
+    editor.commands.setTextSelection(pos);
+  });
+}
+
+const choice = (name: string) => screen.getByRole("menuitemradio", { name });
+const describedBy = (element: HTMLElement) =>
+  document.getElementById(element.getAttribute("aria-describedby") ?? "")?.textContent;
+
+describe("Turn into", () => {
+  const openTypes = (view: ReturnType<typeof setup>, index: number) => {
+    view.openMenu(index);
+    fireEvent.click(view.item("Turn into"));
+  };
+
+  it("lists the types, marks the current one and does not offer it", () => {
+    const view = setup();
+    openTypes(view, 1);
+    expect(screen.getAllByRole("menuitemradio").map((el) => el.textContent)).toEqual([
+      "Text",
+      "Heading 1",
+      "Heading 2",
+      "Heading 3",
+      "Bulleted list",
+      "Numbered list",
+      "To-do list",
+      "Quote",
+      "Callout",
+      "Code block",
+    ]);
+    expect(choice("Text").getAttribute("aria-checked")).toBe("true");
+    expect(isDisabled(choice("Text"))).toBe(true);
+    expect(choice("Quote").getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(choice("Text"));
+    expect(screen.getByRole("menu")).toBeTruthy();
+  });
+
+  it("converts the menu's block, not the caret's, announces it and undoes in one step", () => {
+    const view = setup();
+    caretAfter(view.editor, "A");
+    openTypes(view, 2);
+    fireEvent.click(choice("To-do list"));
+    expect(view.editor.state.doc.child(2).type.name).toBe("taskList");
+    expect(view.editor.state.doc.child(0).type.name).toBe("paragraph");
+    expect(view.status()).toBe("Turned paragraph into To-do list.");
+    expect(screen.queryByRole("menu")).toBeNull();
+    act(() => {
+      view.editor.commands.undo();
+    });
+    expect(view.editor.state.doc.child(2).type.name).toBe("paragraph");
+  });
+
+  it("is walked with the keyboard: Right opens it, Left and Escape go back", () => {
+    const view = setup();
+    view.hover(0);
+    view.handle().focus();
+    fireEvent.keyDown(view.handle(), { key: "ArrowDown" });
+    view.item("Turn into").focus();
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "ArrowRight" });
+    // The first type that can be chosen; "Text" is what the block already is.
+    expect(document.activeElement).toBe(choice("Heading 1"));
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "ArrowDown" });
+    expect(document.activeElement).toBe(choice("Heading 2"));
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "ArrowLeft" });
+    expect(document.activeElement).toBe(view.item("Turn into"));
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "ArrowRight" });
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    expect(document.activeElement).toBe(view.item("Turn into"));
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(document.activeElement).toBe(view.handle());
+  });
+
+  it("has a way back for touch", () => {
+    const view = setup();
+    openTypes(view, 0);
+    fireEvent.click(view.item("Back"));
+    expect(view.item("Duplicate")).toBeTruthy();
+  });
+
+  it("disables a type that cannot hold the content, with the reason", () => {
+    const view = setup({
+      content: [
+        {
+          type: "paragraph",
+          content: [
+            { type: "text", text: "see " },
+            { type: "wikiLink", attrs: { key: "other" } },
+          ],
+        },
+      ],
+    });
+    openTypes(view, 0);
+    expect(isDisabled(choice("Code block"))).toBe(true);
+    expect(describedBy(choice("Code block"))).toBe("A code block can only hold plain text.");
+    fireEvent.click(choice("Code block"));
+    expect(view.editor.state.doc.child(0).type.name).toBe("paragraph");
+    expect(isDisabled(choice("Quote"))).toBe(false);
+  });
+
+  it("is not offered for a table or a divider", () => {
+    const view = setup({ content: [tableContent, { type: "horizontalRule" }] });
+    view.openMenu(0);
+    expect(screen.queryByRole("menuitem", { name: "Turn into" })).toBeNull();
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    view.openMenu(1);
+    expect(screen.queryByRole("menuitem", { name: "Turn into" })).toBeNull();
+  });
+});
+
+describe("table actions in the block menu", () => {
+  const rows = (editor: Editor) => editor.state.doc.child(1).childCount;
+  const columns = (editor: Editor) => editor.state.doc.child(1).child(0).childCount;
+  const content = [...paragraphs("before"), tableContent];
+  const absent = () => screen.queryByRole("menuitem", { name: "Insert row below" });
+
+  it("are offered only while the caret is in that table", () => {
+    const view = setup({ content });
+    view.openMenu(1);
+    expect(absent()).toBeNull();
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    caretAfter(view.editor, "c1");
+    view.openMenu(0);
+    expect(absent()).toBeNull();
+  });
+
+  it("insert and delete beside the caret's cell, close the menu and announce", () => {
+    const view = setup({ content });
+    const run = (name: string) => {
+      view.openMenu(1);
+      fireEvent.click(view.item(name));
+      expect(screen.queryByRole("menu")).toBeNull();
+    };
+    caretAfter(view.editor, "c1");
+    run("Insert row below");
+    expect(rows(view.editor)).toBe(3);
+    expect(view.status()).toBe("Added a row.");
+    run("Insert column right");
+    expect(columns(view.editor)).toBe(3);
+    expect(view.status()).toBe("Added a column.");
+    run("Delete column");
+    expect(columns(view.editor)).toBe(2);
+    run("Delete row");
+    expect(rows(view.editor)).toBe(2);
+    expect(view.status()).toBe("Deleted a row.");
+    // The caret stayed in the table, so the actions are still there.
+    view.openMenu(1);
+    expect(absent()).not.toBeNull();
+  });
+
+  it("say why the header row and the last body row stay", () => {
+    const view = setup({ content });
+    caretAfter(view.editor, "h1");
+    view.openMenu(1);
+    expect(isDisabled(view.item("Delete row"))).toBe(true);
+    expect(describedBy(view.item("Delete row"))).toBe("The header row cannot be deleted.");
+    expect(isDisabled(view.item("Delete column"))).toBe(false);
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    caretAfter(view.editor, "c2");
+    view.openMenu(1);
+    expect(describedBy(view.item("Delete row"))).toBe("A table keeps at least one body row.");
+    fireEvent.click(view.item("Delete row"));
+    expect(rows(view.editor)).toBe(2);
+  });
+});
