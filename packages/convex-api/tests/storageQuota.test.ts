@@ -507,3 +507,54 @@ describe("the operator's view of files and bytes per workspace", () => {
     await x.expectCounterMatchesRows();
   });
 });
+
+describe("workspaceQuotas:getWorkspaceStorageUsage", () => {
+  env();
+
+  it("returns zero bytes and files for an owner or admin when the workspace has no storage row yet", async () => {
+    const x = await setup();
+    const olivia = x.t.withIdentity(x.s.olivia.identity);
+    const carol = x.t.withIdentity(x.s.carol.identity);
+    expect(await olivia.query(api.workspaceQuotas.getWorkspaceStorageUsage, x.w)).toEqual({
+      bytes: 0,
+      files: 0,
+    });
+    expect(await carol.query(api.workspaceQuotas.getWorkspaceStorageUsage, x.w)).toEqual({
+      bytes: 0,
+      files: 0,
+    });
+  });
+
+  it("returns the workspace's reserved bytes and file count for owners and admins, isolated per workspace", async () => {
+    const x = await setup();
+    await x.upload(bytesOf(PNG, 64));
+    await x.ask(100);
+    // Another workspace's counter must never bleed into this one.
+    await x.t.run((ctx) =>
+      ctx.db.insert("workspaceStorage", {
+        workspaceId: newLogicalId(),
+        bytes: 999_999,
+        files: 99,
+        updatedAt: Date.now(),
+      }),
+    );
+    const olivia = x.t.withIdentity(x.s.olivia.identity);
+    const carol = x.t.withIdentity(x.s.carol.identity);
+    expect(await olivia.query(api.workspaceQuotas.getWorkspaceStorageUsage, x.w)).toEqual({
+      bytes: 164,
+      files: 2,
+    });
+    expect(await carol.query(api.workspaceQuotas.getWorkspaceStorageUsage, x.w)).toEqual({
+      bytes: 164,
+      files: 2,
+    });
+  });
+
+  it("refuses a plain member with FORBIDDEN", async () => {
+    const x = await setup();
+    await x.setCounter(1_000, 3);
+    await expect(
+      x.alice.query(api.workspaceQuotas.getWorkspaceStorageUsage, x.w),
+    ).rejects.toMatchObject(code("FORBIDDEN"));
+  });
+});

@@ -1,7 +1,7 @@
 ---
 title: Usage metering (Convex Log Streams)
 description: Where usage per workspace is measured and stored, the commercial ingestion Worker in ee/metering-worker, and where that code lives
-lastVerified: 2026-12-16
+lastVerified: 2026-12-23
 paths:
   - ee/metering-worker
   - scripts/check-mit-boundary.ts
@@ -16,11 +16,11 @@ Usage per workspace, actor class and operation class is measured from Convex Log
 compact correlation tag, never from a counter row written to Convex on each read or write. Live
 numbers are estimates; billing uses the monthly usage reconciled against the real Convex invoice.
 
-Status on this branch: the ingestion Worker (`ee/metering-worker`, layer M3 of the design spec) is
-built and tested offline against a mock D1 and R2. It is **not deployed**. The census,
-reconciliation and read API (M4, M5) are not built yet. The full design, acceptance criteria and
-layer table are in `docs/specs/2026-12-16-convex-log-streams-metering-design.md`, which is deleted
-when the stack ships and its surviving decisions land here.
+Status on this branch: the metering Worker (`ee/metering-worker` — ingestion, census, monthly
+reconciliation and read API, layers M3–M5 of the design spec) is built and tested offline against a
+mock D1 and R2. It is **not deployed**. The full design, acceptance criteria and layer table are in
+`docs/specs/2026-12-16-convex-log-streams-metering-design.md`, which is deleted when the stack ships
+and its surviving decisions land here.
 
 ## How it works
 
@@ -57,10 +57,14 @@ when the stack ships and its surviving decisions land here.
   tag, the egress bench and the read-only census query in the core, move the Worker and the
   reconciliation to the private repository, and copy a tag fixture into it so its tests fail when
   the shape changes.
-- **No prices, rates or reconciliation formulas in `ee/metering-worker`:** a public repository is
-  readable, and git history cannot be unpublished. Anything of that kind belongs in an environment
-  variable or a private document until the code moves to a private repository. _Reopen when:_ the
-  Worker moves to a private repository.
+- **Public provider list prices live in the MIT web app; internal margins and customer pricing stay
+  out of the public repository:** Settings → Usage & Quotas estimates cost from measured quantities
+  at public Convex Professional and Cloudflare R2 list rates (checked 2026-12-23 in
+  `apps/fullstack-fn-and-convex/src/lib/usage/usage-prices.ts`; `ee/metering-worker/src/constants.ts`
+  uses the same public Convex rates as relative invoice-splitting weights, and MIT code never
+  imports `ee/`). Self-hosters need to do their own math, and the provider prices are public.
+  _Rejected:_ quantities only. _Reopen when:_ Rumik sells a hosted plan whose price differs from
+  the provider's.
 - **A separate D1 and R2 for metering, not Convex tables:** a counter row in Convex on each read or
   write would add the cost and the writes the metering exists to measure. _Reopen when:_ Log Stream
   egress exceeds 2% of a tenant's attributable Convex spend, or Convex ships per-tenant metering.

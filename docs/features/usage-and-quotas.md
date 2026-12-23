@@ -1,7 +1,7 @@
 ---
 title: Usage and quotas
 description: The opt-in graceful degradation ladder for agent writes, the workspaceQuotas table and the Settings → Usage & Quotas screen
-lastVerified: 2026-12-22
+lastVerified: 2026-12-23
 paths:
   - packages/convex-api/convex/lib/usagePolicy.ts
   - packages/convex-api/convex/workspaceQuotas.ts
@@ -40,10 +40,14 @@ read, no menu entry.
   separate rows, so a workspace entering the soft cap gets one fresh burst of 10 writes.
 - `setWorkspaceQuota` states the whole row (an omitted `budgetUsedPct` clears the old figure) and
   accepts only the 75/90/100 thresholds; a capped tier always reads as alert level 100.
-- `workspaceQuotas:getWorkspaceQuota` is the live query behind the banner (member access, read-only).
+- `workspaceQuotas:getWorkspaceQuota` is the live query behind the banner (member access, read-only),
+  and `workspaceQuotas:getWorkspaceStorageUsage` is the guarded query (owners and admins only) that
+  reads the workspace's reserved bytes and file count from `workspaceStorage` via `storageUsageOf`.
 - The web app reads usage on the server (`lib/usage/usage-fns.ts`): it checks that the caller is an
   owner or admin of the workspace, then calls `GET /v1/workspaces/:wsId/usage` of the metering API with
-  the read-only token. The browser never sees the URL or the token.
+  the read-only token. The browser never sees the URL or the token. `lib/usage/usage-prices.ts` maps
+  those quantities plus `workspaceStorage` attachment storage to an **Estimated cost** at public
+  Convex and Cloudflare R2 list rates in decimal GB (`1e9`).
 
 ## Storage quota
 
@@ -69,8 +73,13 @@ workspace with `workspaceId`), `workspaceStorage:recount` (rebuilds a counter fr
 
 - Env, web app (optional, both or neither): `METERING_API_URL`, `METERING_USAGE_READ_TOKEN`. Env,
   Convex deployment: `USAGE_DEGRADATION_ENFORCED` and `STORAGE_QUOTA_ENFORCED`. Inventory in [env-config](env-config.md).
-- The screen shows **Live estimated usage** and **Reconciled monthly invoices** as two sections that
-  never share a number, each split into humans and agents. It carries no cost field.
+- The screen shows **Estimated cost** (from live telemetry plus `workspaceStorage` attachment storage,
+  priced at public Convex Professional and Cloudflare R2 list rates in decimal GB with unknown
+  quantities shown as "Not measured" and left out of the total, never $0), **Live estimated usage**
+  and **Reconciled monthly invoices** as separate sections that never share a number, each split into
+  humans and agents. When metering is not configured, the screen keeps its unconfigured notice and
+  still shows **Attachment storage** from `workspaceStorage`. Rumik's internal cost weights and
+  margins never reach the view.
 
 ## Decisions
 
@@ -106,6 +115,12 @@ workspace with `workspaceId`), `workspaceStorage:recount` (rebuilds a counter fr
   bytes are already stored when the refusal comes); reusing `USAGE_DEGRADATION_ENFORCED` (agent write
   throttling and file storage are separate products and one should switch on without the other).
   _Reopen when:_ the counter drifts in production often enough that `recount` is a routine job.
+- **Show estimated cost at public Convex and Cloudflare list prices in Settings → Usage & Quotas:**
+  self-hosters need to do their own math, and the prices are public; every figure is labeled as an
+  estimate ("Estimated cost", never a bill), unknown quantities show "Not measured" instead of $0,
+  and attachment storage comes once from `workspaceStorage` (including when the metering Worker is
+  not configured). _Rejected:_ quantities only. _Reopen when:_ Rumik sells a hosted plan whose price
+  differs from the provider's.
 - **The trial meter reads the same counters the create paths enforce, and a cap never blocks a read or an export:** `workspaces:getTrialQuotaUsage` (class `governance`) returns `{ enforced: false }` unless the deployment is a trial (`TRIAL_SANDBOX_MODE`), else the workspace's effective limits and how much of each is used: the caller's active owner memberships, active members plus live pending invitations, and the issue and doc counters (`next - 1`, so archiving frees nothing). It writes nothing and returns no title, name or body, and the Trial quotas card in Settings → Usage & Quotas renders from it with no metering API needed (the sidebar entry shows when either source applies). Only create paths import the cap checks; `tests/trialQuotaMeter.test.ts` fills every cap and proves that list, sync, `docs.get` and the full export still succeed while one more create is refused. _Rejected:_ reusing `getWorkspaceUsage` (it needs the metering token, absent on a trial without metering). _Reopen when:_ a cap needs a per-team figure.
 
 ## Gotchas

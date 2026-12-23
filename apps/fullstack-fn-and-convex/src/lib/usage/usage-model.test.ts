@@ -19,8 +19,14 @@ const response: MeteringUsageResponse = {
         calls: 100,
         db_read_bytes: 4_000,
         egress_bytes: 2_000,
+        action_gb_seconds: 120,
       }),
-      row("2026-12-10", "agent", "write", { calls: 20, db_write_bytes: 8_000, egress_bytes: 500 }),
+      row("2026-12-10", "agent", "write", {
+        calls: 20,
+        db_write_bytes: 8_000,
+        egress_bytes: 500,
+        action_gb_seconds: 60,
+      }),
       row("2026-12-11", "member", "write", { calls: 30, db_write_bytes: 1_000 }),
       row("2026-12-11", "agent", "read", { calls: 5, db_read_bytes: 100 }),
       row("2026-12-11", "system", "other", { calls: 7 }),
@@ -30,8 +36,8 @@ const response: MeteringUsageResponse = {
     source: "convex_invoice",
     label: "Reconciled monthly usage (final)",
     series: [
-      month("2026-11", "member", { calls: 1_000, db_io_bytes: 50_000 }),
-      month("2026-11", "agent", { calls: 400, db_io_bytes: 20_000 }),
+      month("2026-11", "member", { calls: 1_000, db_io_bytes: 50_000, action_gb_seconds: 300 }),
+      month("2026-11", "agent", { calls: 400, db_io_bytes: 20_000, action_gb_seconds: 90 }),
       month("2026-10", "agent", { calls: 10, db_io_bytes: 1_000 }),
     ],
   },
@@ -94,14 +100,19 @@ describe("buildUsageView", () => {
   });
 
   it("splits the estimate into human and agent, with system apart", () => {
-    expect(view.estimated.byActor.human).toMatchObject({ calls: 130, dbReadBytes: 4_000 });
+    expect(view.estimated.byActor.human).toMatchObject({
+      calls: 130,
+      dbReadBytes: 4_000,
+      actionGbSeconds: 120,
+    });
     expect(view.estimated.byActor.agent).toMatchObject({
       calls: 25,
       dbWriteBytes: 8_000,
       dbReadBytes: 100,
+      actionGbSeconds: 60,
     });
     expect(view.estimated.byActor.system.calls).toBe(7);
-    expect(view.estimated.total.calls).toBe(162);
+    expect(view.estimated.total).toMatchObject({ calls: 162, actionGbSeconds: 180 });
   });
 
   it("lists one row per day, oldest first", () => {
@@ -112,15 +123,20 @@ describe("buildUsageView", () => {
   it("groups reconciled rows by billing month, newest first, human versus agent", () => {
     expect(view.reconciled.months.map((m) => m.month)).toEqual(["2026-11", "2026-10"]);
     expect(view.reconciled.months[0]).toMatchObject({
-      human: { calls: 1_000, dbIoBytes: 50_000 },
-      agent: { calls: 400, dbIoBytes: 20_000 },
+      human: { calls: 1_000, dbIoBytes: 50_000, actionGbSeconds: 300 },
+      agent: { calls: 400, dbIoBytes: 20_000, actionGbSeconds: 90 },
     });
   });
 
-  it("never carries a cost field, even if the API sent one", () => {
-    const withCost = structuredClone(response) as any;
-    withCost.reconciled.series[0].cogs_usd = 12.5;
-    expect(JSON.stringify(buildUsageView(withCost))).not.toMatch(/cogs|usd/i);
+  it("never carries Rumik internal cost weights or margins, even if the API sent them", () => {
+    const withInternalPricing = structuredClone(response) as any;
+    withInternalPricing.estimated.series[0].cogs_weight = 0.2e-9;
+    withInternalPricing.estimated.series[0].margin_pct = 0.45;
+    withInternalPricing.reconciled.series[0].cogs_usd = 12.5;
+    withInternalPricing.reconciled.series[0].markup = 1.8;
+    expect(JSON.stringify(buildUsageView(withInternalPricing))).not.toMatch(
+      /cogs|weight|margin|markup/i,
+    );
   });
 
   it("is empty, not broken, with no rows", () => {
