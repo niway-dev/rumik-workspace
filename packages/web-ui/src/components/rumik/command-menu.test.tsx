@@ -332,6 +332,24 @@ describe("CommandMenu create row", () => {
   });
 });
 
+describe("CommandMenu pointer and Escape", () => {
+  it("highlights the row under the pointer and names it to the field", async () => {
+    const { user, searchDocs } = setup();
+    const option = screen.getByRole("option", { name: /Search documents/ });
+    await user.hover(option);
+    expect(option).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("combobox")).toHaveAttribute("aria-activedescendant", option.id);
+    await user.keyboard("{Enter}");
+    expect(searchDocs).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes on Escape", async () => {
+    const { user, onOpenChange } = setup();
+    await user.keyboard("{Escape}");
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+});
+
 describe("CommandMenu while a search is being read", () => {
   it("does not say there are no results until every group has answered", async () => {
     const pending: MenuResultGroup[] = [{ id: "docs", label: "Docs", rows: [], pending: true }];

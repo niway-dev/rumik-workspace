@@ -208,10 +208,7 @@ export type PaletteContentProps = {
   query: string;
   onQueryChange(query: string): void;
   sections: PaletteSection[];
-  /** The rows answer an earlier query: Enter runs none of them (a click names its row). */
-  pending?: boolean;
   /** Said in place of the list when no section has a row. */
-  empty?: ReactNode;
   /** Said above the groups, which may still have rows of their own (the create row). */
   notice?: ReactNode;
   /** Drawn under the list, scrolling with it. */
@@ -238,8 +235,6 @@ export function PaletteContent({
   query,
   onQueryChange,
   sections,
-  pending = false,
-  empty,
   notice,
   footer,
   hints,
@@ -314,7 +309,7 @@ export function PaletteContent({
               move(-1);
             } else if (event.key === "Enter") {
               event.preventDefault();
-              if (!pending && active !== undefined) run(active);
+              if (active !== undefined) run(active);
             }
           }}
           {...stylex.props(paletteStyles.input)}
@@ -322,7 +317,6 @@ export function PaletteContent({
       </div>
       <div {...stylex.props(paletteStyles.body)}>
         {notice}
-        {rows.length === 0 ? empty : null}
         <div id={listId} role="listbox" aria-label="Results">
           {sections.map((section) => (
             <div key={section.id} role="group" aria-label={section.label}>

@@ -1259,7 +1259,7 @@ describe("DocsScreen: the landing view with no doc open", () => {
   function Panel() {
     useCommandHandler("new-doc", () => asked.push("new-doc"));
     useCommandHandler("import-doc", () => asked.push("import-doc"));
-    useCommandHandler("search-docs", () => asked.push("search-docs"));
+    useCommandHandler("open-command-menu", () => asked.push("open-command-menu"));
     return null;
   }
   const renderLanding = (store: MemoryLocalStore) =>
@@ -1290,7 +1290,7 @@ describe("DocsScreen: the landing view with no doc open", () => {
     await user.click(await screen.findByRole("button", { name: "New doc" }));
     await user.click(screen.getByRole("button", { name: "Import .md" }));
     await user.click(screen.getByRole("button", { name: "Search docs" }));
-    expect(asked).toEqual(["new-doc", "import-doc", "search-docs"]);
+    expect(asked).toEqual(["new-doc", "import-doc", "open-command-menu"]);
 
     const recent = screen.getByRole("list", { name: "Recently updated" });
     await user.click(within(recent).getByRole("button", { name: /Runbook/ }));

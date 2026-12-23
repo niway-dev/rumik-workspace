@@ -406,7 +406,7 @@ function Landing(props: {
       {...props}
       onNewDoc={() => void registry?.request("new-doc", { wait: false })}
       onImport={() => void registry?.request("import-doc", { wait: false })}
-      onSearch={() => void registry?.request("search-docs", { wait: false })}
+      onSearch={() => void registry?.request("open-command-menu", { wait: false })}
       newMenuKeys={shortcutKeysLabel("newMenu", "web", os)}
       commandMenuKeys={shortcutKeysLabel("commandMenu", "web", os)}
     />

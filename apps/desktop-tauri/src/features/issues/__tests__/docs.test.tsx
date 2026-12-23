@@ -291,13 +291,14 @@ describe("Docs on the desktop (AC9, AC10)", () => {
     }
   });
 
-  it("lists the recent docs in the search dialog before anything is typed, and opens one", async () => {
+  it("opens the command menu from Search docs, with the recent docs first", async () => {
     const user = userEvent.setup();
     await renderShell({ store: await seedDocs(), live });
     await user.click(await railButton("docs"));
 
     await user.click(await (await explorer()).findByRole("button", { name: "Search docs" }));
-    const recent = await screen.findByRole("group", { name: "Recent" });
+    expect(await screen.findByRole("dialog")).toHaveAttribute("data-command-menu");
+    const recent = await screen.findByRole("group", { name: "Recent docs" });
     expect(within(recent).getAllByRole("option")).toHaveLength(3);
     await user.click(within(recent).getByRole("option", { name: /Engineering runbook/ }));
 

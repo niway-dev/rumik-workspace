@@ -4,6 +4,7 @@ import { MemoryLocalStore } from "@rumik/infra-sync";
 import {
   CommandRegistryProvider,
   consumeNewDocFocus,
+  useCommandHandler,
   useCommandRegistry,
   type CommandRegistry,
 } from "@rumik/web-ui";
@@ -212,18 +213,22 @@ describe("Docs Explorer panel (AC9, AC4)", () => {
     expect(createDoc).toHaveBeenCalledTimes(1);
   });
 
-  it("lists the recent docs in the search dialog before anything is typed, and opens one", async () => {
-    navigate.mockClear();
-    renderInSync(<DocsPanel {...props} teamKey="CORE" />, await seeded());
+  it("asks for the command menu from Search docs", async () => {
+    const asked = vi.fn();
+    function Menu() {
+      useCommandHandler("open-command-menu", asked);
+      return null;
+    }
+    renderInSync(
+      <CommandRegistryProvider>
+        <Menu />
+        <DocsPanel {...props} teamKey="CORE" />
+      </CommandRegistryProvider>,
+      await seeded(),
+    );
 
     fireEvent.click(await screen.findByRole("button", { name: "Search docs" }));
-    const recent = await screen.findByRole("group", { name: "Recent" });
-    expect(within(recent).getAllByRole("option")).toHaveLength(3);
-    fireEvent.click(within(recent).getByRole("option", { name: /Team runbook/ }));
-    expect(navigate).toHaveBeenCalledWith(
-      expect.objectContaining({ search: { doc: "d2", tab: "editor" } }),
-    );
-    await waitFor(() => expect(screen.queryByRole("combobox")).toBeNull());
+    expect(asked).toHaveBeenCalledTimes(1);
   });
 
   it("filters the trees by title and key", async () => {
