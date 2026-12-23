@@ -18,6 +18,9 @@ import { DocsTourDone, DocsTourStrip } from "./docs-tour";
 import { createEditor, destroyEditors, mockLayout, typeText } from "./editor-test-helpers";
 
 const KEY = "rumik.docs.tour.w1.m1";
+/** What the live region says once the count reaches four here. */
+const FINISHED =
+  "4 of 4 tried. That is all of Docs. Write privately, link the work, publish when it is ready.";
 
 const tourEditor = () => createEditor(markdownToProsemirror(DOCS_TOUR_MARKDOWN).content.content);
 
@@ -82,7 +85,7 @@ function mountStrip(overrides: StripProps = {}) {
 }
 
 const count = () => screen.queryByRole("status")?.textContent;
-const skip = () => screen.queryByRole("button", { name: "Skip" });
+const skip = () => screen.queryByRole("button", { name: "Skip the tour" });
 
 describe("the tour strip", () => {
   beforeEach(() => localStorage.setItem(KEY, "d1"));
@@ -105,7 +108,7 @@ describe("the tour strip", () => {
       });
     });
     tick(editor, [0, 1, 2, 3]);
-    expect(count()).toBe("4 of 4 tried");
+    expect(count()).toBe(FINISHED);
   });
 
   it("claims nothing before the body is in the editor", () => {
@@ -160,6 +163,12 @@ describe("the tour strip", () => {
     expect(rendered).not.toHaveBeenCalled();
     tick(editor, [1]);
     expect(rendered).toHaveBeenCalled();
+  });
+
+  it("names what Skip skips, and keeps the word it shows", () => {
+    mountStrip();
+    expect(skip()).toHaveTextContent(/^Skip$/);
+    expect(skip()).toHaveAccessibleName("Skip the tour");
   });
 
   it("is gone for good after Skip", () => {
@@ -261,6 +270,74 @@ describe("the four of four card", () => {
     const editor = mountBoth();
     tick(editor, [0, 1, 2, 3]);
     expect(screen.queryByText("That is all of Docs.")).toBeNull();
+  });
+});
+
+describe("what a screen reader hears at four", () => {
+  beforeEach(() => localStorage.setItem(KEY, "d1"));
+
+  it("says the card once the fourth box is ticked, without its buttons", () => {
+    const { editor } = mountStrip();
+    tick(editor, [0, 1, 2]);
+    expect(count()).toBe("3 of 4 tried");
+    tick(editor, [3]);
+    expect(count()).toBe(FINISHED);
+    tick(editor, [3], false);
+    expect(count()).toBe("3 of 4 tried");
+  });
+
+  it("says nothing about the card on a doc opened at four", () => {
+    const editor = tourEditor();
+    tick(editor, [0, 1, 2, 3]);
+    mountStrip({ editor });
+    expect(count()).toBe("4 of 4 tried");
+  });
+});
+
+/** The doc column around the tour's controls: its title, then its text. */
+function mountColumn({ editable = true } = {}) {
+  localStorage.setItem(KEY, "d1");
+  const editor = tourEditor();
+  const port = portOf(editor);
+  const props = { workspaceId: "w1", memberId: "m1", docId: "d1", port, rev: 1 };
+  render(
+    <div>
+      <DocsTourStrip {...props} />
+      <textarea aria-label="Doc title" />
+      <div role="textbox" aria-label="Doc body" contentEditable={editable} tabIndex={0} />
+      <DocsTourDone {...props} />
+      <button type="button">Elsewhere</button>
+    </div>,
+  );
+  tick(editor, [0, 1, 2, 3]);
+}
+const named = (name: string) => screen.getByRole("button", { name });
+const title = () => screen.getByRole("textbox", { name: "Doc title" });
+const body = () => screen.getByRole("textbox", { name: "Doc body" });
+
+describe("the focus after a control removes itself", () => {
+  describe.each(["Skip the tour", "Keep this doc"])("%s", (name) => {
+    it("goes to the doc's text", () => {
+      mountColumn();
+      named(name).focus();
+      fireEvent.click(named(name));
+      expect(document.activeElement).toBe(body());
+    });
+
+    it("goes to the title when the text cannot take it", () => {
+      mountColumn({ editable: false });
+      named(name).focus();
+      fireEvent.click(named(name));
+      expect(document.activeElement).toBe(title());
+    });
+
+    it("stays where it is when the control did not have it", () => {
+      mountColumn();
+      named("Elsewhere").focus();
+      fireEvent.click(named(name));
+      expect(document.activeElement).toBe(named("Elsewhere"));
+      expect(skip()).toBeNull();
+    });
   });
 });
 
@@ -368,6 +445,86 @@ describe("the hero of the zero state", () => {
     expect(hero()).toBeDisabled();
     await press();
     expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  /** A create that answers when the test says so. */
+  function held() {
+    let answer: () => void = () => undefined;
+    const create = vi.fn(
+      (_input: Create) => new Promise<void>((resolve) => (answer = () => resolve())),
+    );
+    return { create, answer: () => act(async () => answer()) };
+  }
+
+  it("does not open a doc for a member who left, and still makes it", async () => {
+    const { create, answer } = held();
+    const tourHost = host({ create });
+    const view = render(<Zero tourHost={tourHost} />);
+    await press();
+    view.unmount();
+    await answer();
+    expect(tourHost.sync).toHaveBeenCalledTimes(1);
+    expect(tourHost.open).not.toHaveBeenCalled();
+    expect(localStorage.getItem(KEY)).toBe(sent(create)[0]!.ids.docId);
+  });
+
+  it.each<[string, Partial<DocsTourHost>]>([
+    ["workspace", { workspaceId: "w2" }],
+    ["member", { memberId: "m2" }],
+  ])("does not open it in another %s", async (_name, other) => {
+    const { create, answer } = held();
+    const open = vi.fn();
+    const view = render(<Zero tourHost={host({ create, open })} />);
+    await press();
+    view.rerender(<Zero tourHost={host({ create, open, ...other })} />);
+    view.rerender(<Zero tourHost={host({ create, open })} />);
+    await answer();
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it("ends idle on a landing mounted while the create runs, which opens nothing", async () => {
+    const { create, answer } = held();
+    const tourHost = host({ create });
+    const view = render(<Zero tourHost={tourHost} />);
+    await press();
+    view.unmount();
+    render(<Zero tourHost={tourHost} />);
+    expect(hero()).toHaveTextContent("Opening…");
+    await answer();
+    expect(hero()).toBeEnabled();
+    expect(hero()).toHaveTextContent("Open it");
+    expect(tourHost.open).not.toHaveBeenCalled();
+  });
+
+  it("replays the same write for a member who left and presses again", async () => {
+    const { create, answer } = held();
+    const tourHost = host({ create });
+    const view = render(<Zero tourHost={tourHost} />);
+    await press();
+    view.unmount();
+    await answer();
+    render(<Zero tourHost={tourHost} />);
+    await press();
+    await answer();
+    const [first, second] = sent(create);
+    expect(second!.ids).toEqual(first!.ids);
+    expect(tourHost.open).toHaveBeenCalledWith(first!.ids.docId);
+  });
+
+  it("is not left busy when opening throws, and the next press replays", async () => {
+    const create = vi.fn(async (_input: Create) => undefined);
+    const open = vi.fn().mockImplementationOnce(() => {
+      throw new Error("No route.");
+    });
+    render(<Zero tourHost={host({ create, open })} />);
+    await press();
+    expect(hero()).toBeEnabled();
+    expect(hero()).toHaveTextContent("Open it");
+    expect(screen.getByRole("alert")).toHaveTextContent("No route.");
+    await press();
+    const [first, second] = sent(create);
+    expect(second!.ids).toEqual(first!.ids);
+    expect(open).toHaveBeenCalledTimes(2);
   });
 
   it("says why it failed, and a retry replays the same write", async () => {

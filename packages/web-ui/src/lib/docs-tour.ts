@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { DOCS_TOUR_MARKDOWN, DOCS_TOUR_TITLE } from "@rumik/domain/docs";
 import { newLogicalId } from "@rumik/domain/scope";
 import { markdownToProsemirror } from "@rumik/markdown";
@@ -105,10 +105,15 @@ function setStart(key: string, state: StartState): void {
   emit();
 }
 
-async function startTour(host: DocsTourHost, memberId: string): Promise<void> {
+async function startTour(
+  host: DocsTourHost,
+  memberId: string,
+  /** Whether the landing that was pressed is still the one on screen, for the same member. */
+  stillThere: () => boolean,
+): Promise<void> {
   const key = storageKey(host.workspaceId, memberId);
   if (starts.get(key)?.busy) return;
-  // One id bundle until the create answers: a retry replays the same write.
+  // One id bundle until its doc is opened: a later press replays the same write.
   const ids = attempts.get(key) ?? {
     docId: newLogicalId(),
     operationId: newLogicalId(),
@@ -125,14 +130,16 @@ async function startTour(host: DocsTourHost, memberId: string): Promise<void> {
       title: DOCS_TOUR_TITLE,
       content: markdownToProsemirror(DOCS_TOUR_MARKDOWN).content,
     });
+    await host.sync().catch(() => undefined);
+    // A member who went somewhere else is not pulled back: the doc waits in the explorer.
+    if (stillThere()) {
+      host.open(ids.docId);
+      attempts.delete(key);
+    }
+    setStart(key, IDLE);
   } catch (error) {
     setStart(key, { busy: false, error: host.message(error) });
-    return;
   }
-  attempts.delete(key);
-  await host.sync().catch(() => undefined);
-  host.open(ids.docId);
-  setStart(key, IDLE);
 }
 
 /** What `Open it` runs: it creates the tour doc in the member's private drafts and opens it. */
@@ -143,8 +150,20 @@ export function useDocsTourStart(host: DocsTourHost): DocsTourStart | undefined 
     () => (memberId === undefined ? IDLE : (starts.get(storageKey(workspaceId, memberId)) ?? IDLE)),
     () => IDLE,
   );
+  // A new object each time the landing mounts or turns to another workspace or member.
+  const visit = useRef<object | null>(null);
+  useEffect(() => {
+    visit.current = {};
+    return () => {
+      visit.current = null;
+    };
+  }, [workspaceId, memberId]);
   if (memberId === undefined) return undefined;
-  return { ...state, start: () => void startTour(host, memberId) };
+  const start = () => {
+    const pressed = visit.current;
+    void startTour(host, memberId, () => visit.current === pressed);
+  };
+  return { ...state, start };
 }
 
 /**

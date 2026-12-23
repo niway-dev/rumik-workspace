@@ -1557,6 +1557,45 @@ describe("DocsScreen: the Welcome to Docs tour", () => {
     expect(button).toBeDisabled();
   });
 
+  it("does not pull back a member who left for the table while the doc was made", async () => {
+    const go = vi.fn();
+    nav.state.go = go;
+    let answer: () => void = () => undefined;
+    createWithBody.mockImplementation(
+      () => new Promise((resolve) => (answer = () => resolve({ docId: "d9", rev: 1 }))),
+    );
+    let leave: () => void = () => undefined;
+    function Screen() {
+      const [tab, setTab] = useState<"editor" | "table">("editor");
+      leave = () => setTab("table");
+      return (
+        <DocsScreen
+          slug="acme"
+          workspaceId="w1"
+          teamKey="CORE"
+          teamId={TEAM_ID}
+          search={{ doc: undefined, tab }}
+        />
+      );
+    }
+    const { engine } = renderInSync(
+      <CommandRegistryProvider>
+        <Screen />
+      </CommandRegistryProvider>,
+      await noDocs(),
+    );
+    await userEvent.setup().click(await hero());
+
+    act(() => leave());
+    await act(async () => answer());
+
+    await waitFor(() => expect(engine.syncOnce).toHaveBeenCalled());
+    await act(async () => {});
+    expect(go).not.toHaveBeenCalled();
+    const [args] = createWithBody.mock.calls[0] as [Record<string, unknown>];
+    expect(localStorage.getItem(KEY)).toBe(args.docId);
+  });
+
   it("replays the same write on a retry after an error", async () => {
     createWithBody.mockRejectedValueOnce(new Error("The connection dropped."));
     renderTour(await noDocs());
@@ -1594,13 +1633,13 @@ describe("DocsScreen: the Welcome to Docs tour", () => {
 
   it("hides for good on Skip", async () => {
     const view = await openTour();
-    await userEvent.setup().click(screen.getByRole("button", { name: "Skip" }));
-    expect(screen.queryByRole("button", { name: "Skip" })).toBeNull();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Skip the tour" }));
+    expect(screen.queryByRole("button", { name: "Skip the tour" })).toBeNull();
     expect(localStorage.getItem(KEY)).toBeNull();
     view.unmount();
     renderTour(await seeded(), "d1");
     await boxes();
-    expect(screen.queryByRole("button", { name: "Skip" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Skip the tour" })).toBeNull();
   });
 
   it("closes with Write your own at four of four", async () => {
@@ -1613,15 +1652,28 @@ describe("DocsScreen: the Welcome to Docs tour", () => {
     expect(asked).toEqual(["new-doc"]);
     await user.click(screen.getByRole("button", { name: "Keep this doc" }));
     expect(screen.queryByText("That is all of Docs.")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Skip" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Skip the tour" })).toBeNull();
   });
+
+  it.each(["Skip the tour", "Keep this doc"])(
+    "leaves the focus in the doc's text after %s",
+    async (name) => {
+      await openTour();
+      const user = userEvent.setup();
+      for (const box of await boxes()) await user.click(box);
+      screen.getByRole("button", { name }).focus();
+      await user.keyboard("{Enter}");
+      expect(screen.queryByRole("button", { name: "Skip the tour" })).toBeNull();
+      expect(document.activeElement).toBe(await editableBody());
+    },
+  );
 
   it("shows no strip above another doc", async () => {
     localStorage.setItem(KEY, "d2");
     h.queries["bodies:getBody"] = { rev: 1, content: tourContent() };
     renderTour(await seeded(), "d1");
     await boxes();
-    expect(screen.queryByRole("button", { name: "Skip" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Skip the tour" })).toBeNull();
     expect(localStorage.getItem(KEY)).toBe("d2");
   });
 

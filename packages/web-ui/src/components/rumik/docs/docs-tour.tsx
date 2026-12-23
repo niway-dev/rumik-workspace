@@ -1,6 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
 import { ArrowRight } from "lucide-react";
-import { useCallback, useEffect, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { motion } from "@rumik/tokens/motion.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { dismissDocsTour, useDocsTourDocId, type DocsTourStart } from "../../../lib/docs-tour";
@@ -9,6 +9,24 @@ import type { DescriptionEditorPort } from "../description-editor-view";
 
 const BOXES = 4;
 const NO_BOXES = -1;
+const DONE_TITLE = "That is all of Docs.";
+const DONE_NOTE = "Write privately, link the work, publish when it is ready.";
+
+/**
+ * Skip and Keep this doc remove themselves. When the focus is on the pressed one, it goes to the
+ * doc's text, or to its title if the text cannot take it, without scrolling.
+ */
+function focusDoc(pressed: HTMLElement): void {
+  if (pressed.ownerDocument.activeElement !== pressed) return;
+  // The nearest ancestor with a text field is the doc column, and that field is its title.
+  for (let column = pressed.parentElement; column !== null; column = column.parentElement) {
+    const title = column.querySelector("textarea");
+    if (title === null) continue;
+    const text = column.querySelector<HTMLElement>('[role="textbox"][contenteditable="true"]');
+    (text ?? title).focus({ preventScroll: true });
+    return;
+  }
+}
 
 const rise = stylex.keyframes({
   from: { opacity: 0, transform: "translateY(6px)" },
@@ -283,6 +301,9 @@ function Strip({ workspaceId, memberId, port, rev }: DocsTourProgressProps & { m
   useEffect(() => {
     if (tried === NO_BOXES) dismissDocsTour(workspaceId, memberId);
   }, [tried, workspaceId, memberId]);
+  // Only a count that reached four here is news: a doc opened at four announces no card.
+  const [wasShort, setWasShort] = useState(false);
+  if (!wasShort && tried !== null && tried !== NO_BOXES && tried < BOXES) setWasShort(true);
   if (tried === null || tried === NO_BOXES) return null;
   return (
     <div {...stylex.props(styles.strip)}>
@@ -293,11 +314,17 @@ function Strip({ workspaceId, memberId, port, rev }: DocsTourProgressProps & { m
       </span>
       <span role="status" {...stylex.props(styles.count)}>
         {tried} of {BOXES}
-        <span {...stylex.props(styles.srOnly)}> tried</span>
+        <span {...stylex.props(styles.srOnly)}>
+          {wasShort && tried === BOXES ? ` tried. ${DONE_TITLE} ${DONE_NOTE}` : " tried"}
+        </span>
       </span>
       <button
         type="button"
-        onClick={() => dismissDocsTour(workspaceId, memberId)}
+        aria-label="Skip the tour"
+        onClick={(event) => {
+          focusDoc(event.currentTarget);
+          dismissDocsTour(workspaceId, memberId);
+        }}
         {...stylex.props(styles.button, styles.skip)}
       >
         Skip
@@ -319,15 +346,16 @@ function Done({ workspaceId, memberId, port, rev }: DocsTourProgressProps & { me
   return (
     <div {...stylex.props(styles.card)}>
       <span {...stylex.props(styles.cardText)}>
-        <span {...stylex.props(styles.cardTitle)}>That is all of Docs.</span>
-        <span {...stylex.props(styles.cardNote)}>
-          Write privately, link the work, publish when it is ready.
-        </span>
+        <span {...stylex.props(styles.cardTitle)}>{DONE_TITLE}</span>
+        <span {...stylex.props(styles.cardNote)}>{DONE_NOTE}</span>
       </span>
       <span {...stylex.props(styles.actions)}>
         <button
           type="button"
-          onClick={() => dismissDocsTour(workspaceId, memberId)}
+          onClick={(event) => {
+            focusDoc(event.currentTarget);
+            dismissDocsTour(workspaceId, memberId);
+          }}
           {...stylex.props(styles.button, styles.keep)}
         >
           Keep this doc

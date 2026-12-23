@@ -1363,6 +1363,26 @@ describe("the Welcome to Docs tour on the desktop", () => {
     expect(button).toBeDisabled();
   });
 
+  it("does not pull back a member who left for Issues while the doc was made", async () => {
+    let answer: () => void = () => undefined;
+    mutation.mockImplementation((_ref, args) => {
+      tourDocId = (args as { docId: string }).docId;
+      return new Promise((resolve) => (answer = () => resolve({})));
+    });
+    const shell = await openDocs(await noDocs());
+    const user = userEvent.setup();
+    await user.click(await hero());
+
+    await user.click(await railButton("issues"));
+    await act(async () => answer());
+
+    await waitFor(() => expect(shell.engine.syncOnce).toHaveBeenCalled());
+    await act(async () => {});
+    expect(screen.queryByRole("textbox", { name: "Doc body" })).toBeNull();
+    expect(screen.queryByRole("textbox", { name: "Doc title" })).toBeNull();
+    expect(localStorage.getItem(KEY)).toBe(tourDocId);
+  });
+
   it("replays the same write on a retry after an error", async () => {
     mutation.mockRejectedValueOnce(new Error("The connection dropped."));
     await openDocs(await noDocs());
@@ -1393,12 +1413,12 @@ describe("the Welcome to Docs tour on the desktop", () => {
     await user.click(second!);
     expect(progress()).toHaveTextContent("2 of 4");
 
-    await user.click(screen.getByRole("button", { name: "Skip" }));
-    expect(screen.queryByRole("button", { name: "Skip" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Skip the tour" }));
+    expect(screen.queryByRole("button", { name: "Skip the tour" })).toBeNull();
     expect(localStorage.getItem(KEY)).toBeNull();
     await user.click((await boxes())[2]!);
     await shell.refresh();
-    expect(screen.queryByRole("button", { name: "Skip" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Skip the tour" })).toBeNull();
   });
 
   it("closes with Write your own or Keep this doc at four of four", async () => {
@@ -1410,7 +1430,7 @@ describe("the Welcome to Docs tour on the desktop", () => {
 
     await user.click(screen.getByRole("button", { name: "Keep this doc" }));
     expect(screen.queryByText("That is all of Docs.")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Skip" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Skip the tour" })).toBeNull();
     expect(localStorage.getItem(KEY)).toBeNull();
   });
 
@@ -1425,6 +1445,22 @@ describe("the Welcome to Docs tour on the desktop", () => {
     );
   });
 
+  it.each(["Skip the tour", "Keep this doc"])(
+    "leaves the focus in the doc's text after %s",
+    async (name) => {
+      // The ticks are saved: the server answers with the new body revision.
+      let rev = 1;
+      mutation.mockImplementation(async () => ({ rev: ++rev }));
+      await openTour();
+      const user = userEvent.setup();
+      for (const box of await boxes()) await user.click(box);
+      screen.getByRole("button", { name }).focus();
+      await user.keyboard("{Enter}");
+      expect(screen.queryByRole("button", { name: "Skip the tour" })).toBeNull();
+      expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Doc body" }));
+    },
+  );
+
   it("shows no strip above another doc", async () => {
     tourDocId = "d7";
     localStorage.setItem(KEY, "d2");
@@ -1435,7 +1471,7 @@ describe("the Welcome to Docs tour on the desktop", () => {
       landing: restored("d7"),
     });
     await boxes();
-    expect(screen.queryByRole("button", { name: "Skip" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Skip the tour" })).toBeNull();
     expect(localStorage.getItem(KEY)).toBe("d2");
   });
 
