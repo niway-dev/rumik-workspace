@@ -93,6 +93,36 @@ fn muting_closes_the_microphone_for_real_and_keeps_the_call_audio_running() {
 }
 
 #[test]
+fn muted_is_only_said_once_the_microphone_is_closed() {
+    let r = meeting();
+    let service = Arc::clone(&r.service);
+    let events = r.events.clone();
+    let published = r.events.all().len();
+    let seen = Arc::new(Mutex::new(None));
+    let slot = Arc::clone(&seen);
+    r.capture.on_next_stop(move || {
+        // The device is still closing here.
+        *slot.lock().unwrap() = Some((service.status().mic_muted, events.all().len()));
+    });
+    r.service.set_mic_muted(true).unwrap();
+    assert_eq!(*seen.lock().unwrap(), Some((false, published)));
+    assert!(r.service.status().mic_muted);
+    assert!(last_state(&r).mic_muted);
+}
+
+#[test]
+fn a_cancel_while_the_microphone_closes_refuses_the_mute() {
+    let r = meeting();
+    let service = Arc::clone(&r.service);
+    r.capture.on_next_stop(move || service.cancel());
+    assert!(r.service.set_mic_muted(true).is_err());
+    assert_eq!(r.phase(), DictationPhase::Idle);
+    assert!(!r.service.status().mic_muted);
+    assert!(!r.capture.is_live());
+    assert!(!r.system.is_live());
+}
+
+#[test]
 fn muting_flushes_the_open_phrase_and_clears_its_preview() {
     let r = rig_build_with_previews();
     r.meet();

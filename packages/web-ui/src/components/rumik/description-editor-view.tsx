@@ -16,7 +16,7 @@ import {
   type Ref,
 } from "react";
 import { closeHistory } from "@tiptap/pm/history";
-import { NodeSelection, Selection } from "@tiptap/pm/state";
+import { NodeSelection, Selection, type Transaction } from "@tiptap/pm/state";
 import {
   createEditorExtensions,
   RECORDING_BLOCK_NAME,
@@ -1638,10 +1638,14 @@ export function DescriptionEditorView({
         return false;
       });
     };
+    // Moving the cursor cannot rename a recording: only a changed document is read again.
+    const onTransaction = ({ transaction }: { transaction: Transaction }) => {
+      if (transaction.docChanged) report();
+    };
     report();
-    target.on("transaction", report);
+    target.on("transaction", onTransaction);
     return () => {
-      target.off("transaction", report);
+      target.off("transaction", onTransaction);
     };
   }, [editor, ready]);
   const recordingContext = useMemo(
