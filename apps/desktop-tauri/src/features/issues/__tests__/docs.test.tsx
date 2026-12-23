@@ -32,6 +32,13 @@ vi.mock("@/features/settings/settings-page", () => ({
   SettingsPage: () => <p>device settings</p>,
 }));
 
+// The minute clock (`useMinuteNow`, tested with its package), moved ahead by a test.
+const clock = vi.hoisted(() => ({ ahead: 0 }));
+vi.mock("@rumik/sync-react", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@rumik/sync-react")>();
+  return { ...original, useMinuteNow: () => original.useMinuteNow() + clock.ahead };
+});
+
 // `menus.onTagFilter` is the filter callback the screen gave the menus; `editor.props` is what it
 // handed the Docs editor on its last render (the real editor still renders).
 const menus = vi.hoisted(() => ({
@@ -447,10 +454,28 @@ describe("Docs on the desktop (AC9, AC10)", () => {
     expect(await screen.findByRole("table")).toBeInTheDocument();
   });
 
+  it("reads its relative times off the minute clock", async () => {
+    const user = userEvent.setup();
+    const store = await seedDocs();
+    await store.applyBatch({
+      upserts: [doc("d1", 1, "ws", "Onboarding", { folderId: "f1", updatedAt: Date.now() })],
+      deletes: [],
+    });
+    // Ahead of `Date.now()`, so a landing that reads the time itself cannot show it.
+    clock.ahead = 5 * 60_000;
+    try {
+      await renderShell({ store, live });
+      await user.click(await railButton("docs"));
+      expect(await screen.findByText("Edited 5 min ago")).toBeInTheDocument();
+    } finally {
+      clock.ahead = 0;
+    }
+  });
+
   it("invites the first doc only once every scope answered", async () => {
     const store = await seedStore({
       scopes: SCOPES,
-      cursors: ["ws", "team:t1", "team:t2"],
+      cursors: ["ws", "team:t1", USER_SCOPE],
       rows: [...ROWS, row("memberPrefs", "m1", USER_SCOPE, { memberId: "m1" })],
     });
     const shell = await renderShell({ store, live });
@@ -459,7 +484,7 @@ describe("Docs on the desktop (AC9, AC10)", () => {
     expect(await screen.findByText("Loading docs…")).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Write the first one." })).toBeNull();
 
-    await store.applyBatch({ upserts: [], deletes: [], cursor: { scopeKey: USER_SCOPE, seq: 1 } });
+    await store.applyBatch({ upserts: [], deletes: [], cursor: { scopeKey: "team:t2", seq: 1 } });
     await shell.refresh();
     expect(
       await screen.findByRole("heading", { name: "Write the first one." }),

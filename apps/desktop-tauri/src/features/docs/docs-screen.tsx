@@ -34,6 +34,7 @@ import {
   useDocSearch,
   useDocOwnerNames,
   useDocsExplorer,
+  useMinuteNow,
   useLoadedBodies,
   mergeReviewCopy,
   type MergeReviewCopy,
@@ -635,9 +636,11 @@ function Landing(
   },
 ) {
   const memberNames = useDocOwnerNames(props.explorer);
+  const now = useMinuteNow();
   return (
     <DocsLanding
       {...props}
+      now={now}
       {...(memberNames === undefined ? {} : { memberNames })}
       newMenuKeys={shortcutCrossOsLabel("newMenu", "desktop")}
       commandMenuKeys={shortcutCrossOsLabel("commandMenu", "desktop")}

@@ -1349,6 +1349,51 @@ describe("DocsScreen: the landing view with no doc open", () => {
     );
   });
 
+  it("names no target while the team in the address has no id, so none is guessed", async () => {
+    renderInSync(
+      <CommandRegistryProvider>
+        <DocsScreen
+          slug="acme"
+          workspaceId="w1"
+          teamKey="CORE"
+          search={{ doc: undefined, tab: "editor" }}
+        />
+      </CommandRegistryProvider>,
+      await seeded(),
+    );
+    const create = await screen.findByRole("button", { name: "New doc" });
+    expect(create).not.toHaveAccessibleDescription();
+    expect(screen.queryByText(/^starts /)).toBeNull();
+  });
+
+  it("moves its relative times once a minute while it stays open", async () => {
+    vi.useFakeTimers({ now: Date.now(), toFake: ["Date", "setInterval", "clearInterval"] });
+    try {
+      const store = await seeded();
+      await store.applyBatch({
+        upserts: [
+          row("docs", "d1", TEAM_SCOPE, {
+            number: 1,
+            title: "Runbook",
+            status: "draft",
+            ownerMemberId: "m1",
+            tags: [],
+            updatedAt: Date.now(),
+          }),
+        ],
+        deletes: [],
+      });
+      renderLanding(store);
+      expect(await screen.findByText("Edited just now")).toBeInTheDocument();
+      await act(async () => {
+        vi.advanceTimersByTime(60_000);
+      });
+      expect(screen.getByText("Edited 1 min ago")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("lists what others published, with their name", async () => {
     const store = await seeded();
     await store.applyBatch({
@@ -1385,21 +1430,19 @@ describe("DocsScreen: the landing view with no doc open", () => {
 
   it("invites the first doc only once every scope answered", async () => {
     const store = new MemoryLocalStore();
-    await seedWarmTeam(store, []);
-    await store.setAccessState({
-      accessVersion: 2,
-      scopes: ["ws", TEAM_SCOPE, "user:m1"],
-    });
+    await store.setAccessState({ accessVersion: 1, scopes: ["ws", TEAM_SCOPE, "user:m1"] });
     await store.applyBatch({
       upserts: [row("teams", TEAM_ID, "ws", { key: team.key, name: team.name })],
       deletes: [],
+      cursor: { scopeKey: "ws", seq: 1 },
     });
+    await store.applyBatch({ upserts: [], deletes: [], cursor: { scopeKey: "user:m1", seq: 0 } });
     const { emit } = renderLanding(store);
 
     expect(await screen.findByText("Loading docs…")).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Write the first one." })).toBeNull();
 
-    await store.applyBatch({ upserts: [], deletes: [], cursor: { scopeKey: "user:m1", seq: 0 } });
+    await store.applyBatch({ upserts: [], deletes: [], cursor: { scopeKey: TEAM_SCOPE, seq: 1 } });
     await emit();
     expect(
       await screen.findByRole("heading", { name: "Write the first one." }),

@@ -65,6 +65,7 @@ import {
   useDocOwnerNames,
   useDocsExplorer,
   useLoadedBodies,
+  useMinuteNow,
   mergeReviewCopy,
   type MergeReviewCopy,
   useDocProposals,
@@ -357,7 +358,8 @@ export function DocsScreen({ slug, workspaceId, teamKey, teamId, search }: Props
       ) : search.doc === undefined ? (
         <Landing
           explorer={explorer}
-          inTeam={teamKey !== undefined}
+          {...(teamKey === undefined ? {} : { teamKey })}
+          {...(teamId === undefined ? {} : { teamId })}
           offline={!isOnline}
           onOpen={(docId) => void goDocs({ doc: docId, tab: "editor" })}
           onOpenTable={() => void goDocs({ tab: "table" })}
@@ -403,11 +405,13 @@ export function DocsScreen({ slug, workspaceId, teamKey, teamId, search }: Props
 
 /** The view with no doc open. Its actions are commands the Docs panel beside the screen runs. */
 function Landing({
-  inTeam,
+  teamKey,
+  teamId,
   ...props
 }: {
   explorer: ReturnType<typeof useDocsExplorer>;
-  inTeam: boolean;
+  teamKey?: string;
+  teamId?: string;
   offline: boolean;
   onOpen(docId: string): void;
   onOpenTable(): void;
@@ -415,13 +419,16 @@ function Landing({
   const registry = useCommandRegistry();
   const os = currentOs();
   const memberNames = useDocOwnerNames(props.explorer);
+  const now = useMinuteNow();
+  // The panel's own guard: a team key without its id would name the first joined team.
   const createTarget =
-    props.explorer.state === "ready"
-      ? defaultNewDocSection(props.explorer.sections, { inTeam })
+    props.explorer.state === "ready" && (teamKey === undefined || teamId !== undefined)
+      ? defaultNewDocSection(props.explorer.sections, { inTeam: teamKey !== undefined })
       : undefined;
   return (
     <DocsLanding
       {...props}
+      now={now}
       {...(createTarget === undefined ? {} : { createTarget })}
       {...(memberNames === undefined ? {} : { memberNames })}
       onNewDoc={() => void registry?.request("new-doc", { wait: false })}
