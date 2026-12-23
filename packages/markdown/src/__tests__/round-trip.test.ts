@@ -218,6 +218,7 @@ describe("markdown round trip", () => {
             durationMs: 0,
             segments: 1,
             resumedAt: [],
+            pauses: [],
             lines: [],
           },
         },
