@@ -3,7 +3,8 @@
 // key (read from the rows) and by title (`doc_search`, FTS5 on the replica).
 import { useMemo, useState } from "react";
 import type { ILocalStore, LocalRow } from "@rumik/domain/repositories";
-import { buildExplorerSections, docKey } from "@rumik/domain/docs";
+import { buildExplorerSections, docKey, docKeyNumber, docPathLabel } from "@rumik/domain/docs";
+import { titleWords } from "@rumik/domain/sync";
 import type { DocFolderRow, DocGrantRow, DocRow, ExplorerSection } from "@rumik/domain/docs";
 import { useReplicaSnapshot } from "./hooks";
 
@@ -62,7 +63,7 @@ export function docRowOf(row: LocalRow): DocRow {
   };
 }
 
-function folderRowOf(row: LocalRow): DocFolderRow {
+export function folderRowOf(row: LocalRow): DocFolderRow {
   const { data } = row;
   const parentFolderId = optStr(data.parentFolderId);
   const archivedAt = optNum(data.archivedAt);
@@ -186,60 +187,98 @@ export function useDocsExplorer(options: { teamId?: string } = {}): DocsExplorer
   }, [snapshot, teamId]);
 }
 
-export type DocHit = { id: string; number: number; key: string; title: string; scopeKey: string };
+export type DocHit = {
+  id: string;
+  number: number;
+  key: string;
+  title: string;
+  scopeKey: string;
+  folderId?: string;
+  /** `Engineering / Specs`; a shared doc says `Shared with me`, never its source team. */
+  path: string;
+  /** Listed from a grant: the member reads it through one of their teams. */
+  shared: boolean;
+  matchedByKey: boolean;
+};
 
 const SEARCH_LIMIT = 50;
 
-/** `DOC-3`, `doc 3`, `doc3`, `#3` or `3`: the ways a member writes a doc key. */
-const DOC_KEY_QUERY = /^(?:doc[\s-]*|#)?(\d+)$/i;
+const fold = (text: string) => titleWords(text).join(" ");
 
-const toHit = (doc: { id: string; number: number; title: string; scopeKey: string }): DocHit => ({
-  id: doc.id,
-  number: doc.number,
-  key: docKey(doc.number),
-  title: doc.title,
-  scopeKey: doc.scopeKey,
-});
-
-/**
- * The live doc that carries this number: an own-scope doc, or one a `docGrants` row shares with
- * one of the member's teams (the doc itself lives in the source team's scope).
- */
-async function hitsByNumber(store: ILocalStore, number: number): Promise<DocHit[]> {
-  const [docs, grants] = await Promise.all([store.listRows("docs"), store.listRows("docGrants")]);
-  return [
-    ...docs
-      .map(docRowOf)
-      .filter((doc) => doc.number === number && doc.archivedAt === undefined)
-      .map(toHit),
-    ...grants
-      .map(grantRowOf)
-      .filter((grant) => grant.docNumber === number && grant.archivedAt === undefined)
-      .map((grant) =>
-        toHit({
-          id: grant.docId,
-          number: grant.docNumber,
-          title: grant.docTitle,
-          scopeKey: `team:${grant.sourceTeamId}`,
-        }),
-      ),
-  ];
+/** The team names and folders a doc's path is made of. */
+export async function readDocPlaces(store: ILocalStore) {
+  const [teamRows, folderRows] = await Promise.all([
+    store.listRows("teams", { scopeKey: "ws" }),
+    store.listRows("docFolders"),
+  ]);
+  return {
+    teams: teamRows.map((row) => ({ id: row.id, name: str(row.data.name) })),
+    folders: folderRows.map(folderRowOf).filter((folder) => folder.archivedAt === undefined),
+  };
 }
 
-/** The doc with the typed key first, then the title matches; each doc once. */
+/**
+ * The doc with the typed key first, then the title matches, then the docs shared with the member's
+ * teams whose title holds the text; each doc once. A doc the member holds itself is never listed as
+ * shared.
+ */
 async function searchDocHits(store: ILocalStore, query: string): Promise<DocHit[]> {
-  if (query === "") return [];
-  const number = DOC_KEY_QUERY.exec(query)?.[1];
-  const [byKey, byTitle] = await Promise.all([
-    number === undefined ? [] : hitsByNumber(store, Number(number)),
+  const needle = fold(query);
+  const number = docKeyNumber(query);
+  const [docRows, grantRows, byTitle, places] = await Promise.all([
+    store.listRows("docs"),
+    store.listRows("docGrants"),
     store.searchDocs(query),
+    readDocPlaces(store),
   ]);
+  const own = docRows.map(docRowOf).filter((doc) => doc.archivedAt === undefined);
+  const ownIds = new Set(docRows.map((row) => row.id));
+  const shared = grantRows
+    .map(grantRowOf)
+    .filter((grant) => grant.archivedAt === undefined && !ownIds.has(grant.docId));
+
   const hits = new Map<string, DocHit>();
-  for (const hit of [...byKey, ...byTitle.map(docRowOf).map(toHit)]) {
-    if (!hits.has(hit.id)) hits.set(hit.id, hit);
+  const addOwn = (doc: DocRow, matchedByKey: boolean) => {
+    if (hits.has(doc.id)) return;
+    hits.set(doc.id, {
+      id: doc.id,
+      number: doc.number,
+      key: docKey(doc.number),
+      title: doc.title,
+      scopeKey: doc.scopeKey,
+      ...(doc.folderId === undefined ? {} : { folderId: doc.folderId }),
+      path: docPathLabel(doc, places.teams, places.folders),
+      shared: false,
+      matchedByKey,
+    });
+  };
+  const addShared = (grant: DocGrantRow, matchedByKey: boolean) => {
+    if (hits.has(grant.docId)) return;
+    hits.set(grant.docId, {
+      id: grant.docId,
+      number: grant.docNumber,
+      key: docKey(grant.docNumber),
+      title: grant.docTitle,
+      scopeKey: `team:${grant.sourceTeamId}`,
+      path: "Shared with me",
+      shared: true,
+      matchedByKey,
+    });
+  };
+  if (number !== undefined) {
+    for (const doc of own) if (doc.number === number) addOwn(doc, true);
+    for (const grant of shared) if (grant.docNumber === number) addShared(grant, true);
+  }
+  for (const doc of byTitle.map(docRowOf)) addOwn(doc, false);
+  if (needle !== "") {
+    for (const grant of shared) {
+      if (fold(grant.docTitle).includes(needle)) addShared(grant, false);
+    }
   }
   return [...hits.values()].slice(0, SEARCH_LIMIT);
 }
+
+const SEARCH_TABLES = ["docs", "docGrants", "docFolders", "teams"] as const;
 
 export type DocSearch = {
   /** `undefined` until the replica has answered a first query. */
@@ -253,10 +292,11 @@ const NO_HITS: DocHit[] = [];
 /** Docs whose key or title matches the typed text. Empty text finds nothing. */
 export function useDocSearch(text: string): DocSearch {
   const query = text.trim();
-  const found = useReplicaSnapshot(`docsearch|${query}`, (store) => searchDocHits(store, query), [
-    "docs",
-    "docGrants",
-  ]);
+  const found = useReplicaSnapshot(
+    `docsearch|${query}`,
+    async (store) => (query === "" ? NO_HITS : searchDocHits(store, query)),
+    SEARCH_TABLES,
+  );
   // The last answered rows stay while the next query is read, so a list does not blink.
   const [answered, setAnswered] = useState<DocHit[]>();
   const hits = query === "" ? undefined : (found ?? answered);
