@@ -2,22 +2,70 @@ import type { Node } from "@tiptap/pm/model";
 import { Transform } from "@tiptap/pm/transform";
 
 /**
- * Past this many cells in the alignment table (the changed span of each side, multiplied) the diff
- * does not align blocks: the whole changed span is one replacement. Same bound as the three-way
- * merge of `@rumik/domain`; it covers a changed span of about 2,000 blocks a side.
+ * The most blocks (deleted plus inserted) the alignment looks for. Past it, the whole changed span
+ * is one replacement. The search takes time in the length of the span times the number of changed
+ * blocks, and memory in the square of that number (16 MB at this cap), so the length of a document
+ * with few changes costs next to nothing.
  */
-export const MAX_DIFF_ALIGNMENT_CELLS = 4_000_000;
+export const MAX_DIFF_EDITS = 2_000;
 
 /** Blocks `[from, to)` of the current span become blocks `[nextFrom, nextTo)` of the target span. */
 type Region = { from: number; to: number; nextFrom: number; nextTo: number };
 
-/** The regions that differ between two block lists, in document order (an LCS alignment). */
+/**
+ * The index pairs of the blocks `a` and `b` share on a shortest edit script, in order (Myers, "An
+ * O(ND) difference algorithm"). `null` when that script is longer than {@link MAX_DIFF_EDITS}.
+ */
+function commonPairs(a: number[], b: number[]): [number, number][] | null {
+  const n = a.length;
+  const m = b.length;
+  const max = Math.min(n + m, MAX_DIFF_EDITS);
+  const offset = max + 1;
+  // v[offset + k]: how far into `a` the furthest path on diagonal k = x - y has got.
+  const v = new Int32Array(2 * max + 3);
+  const at = (row: Int32Array, index: number) => row[index] as number;
+  // trace[d]: diagonals -d..d of `v` after the paths of d edits.
+  const trace: Int32Array[] = [];
+  for (let d = 0; d <= max; d += 1) {
+    for (let k = -d; k <= d; k += 2) {
+      const down = k === -d || (k !== d && at(v, offset + k - 1) < at(v, offset + k + 1));
+      let x = down ? at(v, offset + k + 1) : at(v, offset + k - 1) + 1;
+      while (x < n && x - k < m && a[x] === b[x - k]) x += 1;
+      v[offset + k] = x;
+      if (x >= n && x - k >= m) return backtrack(trace, n, m);
+    }
+    trace.push(v.slice(offset - d, offset + d + 1));
+  }
+  return null;
+}
+
+/** Walks the edit script back from `(n, m)`, collecting the blocks it kept. */
+function backtrack(trace: Int32Array[], n: number, m: number): [number, number][] {
+  const pairs: [number, number][] = [];
+  let x = n;
+  let y = m;
+  const keep = (start: number) => {
+    while (x > start) pairs.push([(x -= 1), (y -= 1)]);
+  };
+  for (let d = trace.length; d > 0; d -= 1) {
+    // `previous` holds diagonals -(d - 1)..(d - 1), so diagonal k is at k + d - 1.
+    const previous = trace[d - 1] as Int32Array;
+    const reach = (k: number) => previous[k + d - 1] as number;
+    const k = x - y;
+    const down = k === -d || (k !== d && reach(k - 1) < reach(k + 1));
+    const fromK = down ? k + 1 : k - 1;
+    const fromX = reach(fromK);
+    keep(down ? fromX : fromX + 1);
+    x = fromX;
+    y = fromX - fromK;
+  }
+  keep(0);
+  return pairs.reverse();
+}
+
+/** The regions that differ between two block lists, in document order. */
 function changedRegions(current: Node[], next: Node[]): Region[] {
-  const n = current.length;
-  const m = next.length;
-  const whole = [{ from: 0, to: n, nextFrom: 0, nextTo: m }];
-  if ((n + 1) * (m + 1) > MAX_DIFF_ALIGNMENT_CELLS) return whole;
-  // Equal blocks get one number, so a cell of the table compares two integers, not two subtrees.
+  // Equal blocks get one number, so the search compares integers, not subtrees.
   const ids = new Map<string, number>();
   const idOf = (block: Node): number => {
     const key = JSON.stringify(block.toJSON());
@@ -25,43 +73,16 @@ function changedRegions(current: Node[], next: Node[]): Region[] {
     if (id === undefined) ids.set(key, (id = ids.size));
     return id;
   };
-  const a = current.map(idOf);
-  const b = next.map(idOf);
-  // lcs[i][j]: the longest common subsequence of a[i..] and b[j..].
-  const width = m + 1;
-  const lcs = new Int32Array((n + 1) * width);
-  for (let i = n - 1; i >= 0; i -= 1) {
-    for (let j = m - 1; j >= 0; j -= 1) {
-      lcs[i * width + j] =
-        a[i] === b[j]
-          ? (lcs[(i + 1) * width + j + 1] as number) + 1
-          : Math.max(lcs[(i + 1) * width + j] as number, lcs[i * width + j + 1] as number);
-    }
-  }
+  const pairs = commonPairs(current.map(idOf), next.map(idOf)) ?? [];
   const regions: Region[] = [];
   let from = 0;
   let nextFrom = 0;
-  let i = 0;
-  let j = 0;
-  const close = () => {
-    if (i > from || j > nextFrom) regions.push({ from, to: i, nextFrom, nextTo: j });
-  };
-  while (i < n && j < m) {
-    if (a[i] === b[j]) {
-      close();
-      i += 1;
-      j += 1;
-      from = i;
-      nextFrom = j;
-    } else if ((lcs[(i + 1) * width + j] as number) >= (lcs[i * width + j + 1] as number)) {
-      i += 1;
-    } else {
-      j += 1;
-    }
+  // The ends of both spans close the last region.
+  for (const [to, nextTo] of [...pairs, [current.length, next.length] as const]) {
+    if (to > from || nextTo > nextFrom) regions.push({ from, to, nextFrom, nextTo });
+    from = to + 1;
+    nextFrom = nextTo + 1;
   }
-  i = n;
-  j = m;
-  close();
   return regions;
 }
 
@@ -74,7 +95,7 @@ function blockOffsets(doc: Node): number[] {
 
 /**
  * The block-level replacements that turn `current` into `next`: the unchanged top-level blocks are
- * aligned (LCS) and only the regions between them are replaced, one step per region. A concurrent
+ * aligned (a shortest edit script) and only the regions between them are replaced, one step per region. A concurrent
  * editor's unconfirmed steps inside an untouched block then rebase over it, even between two changed
  * regions, where a single replacement from the first change to the last would drop them. The steps
  * go from the last region to the first, so the positions of the earlier ones never move. `null` when

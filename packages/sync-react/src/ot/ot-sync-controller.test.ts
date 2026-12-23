@@ -212,4 +212,32 @@ describe("createOtSyncController", () => {
     expect(errors).toHaveLength(0);
     controller.dispose();
   });
+
+  it("keeps a read that was in flight at the refusal out of the editor", async () => {
+    let answer: () => void = () => {};
+    const getSteps = vi
+      .fn<OtTransport["getSteps"]>()
+      .mockImplementationOnce(
+        (v) =>
+          new Promise((resolve) => {
+            const step = EditorState.create({ doc: seed }).tr.delete(1, 6).steps[0]!;
+            answer = () =>
+              resolve({ steps: [JSON.stringify(step.toJSON())], clientIds: ["b"], version: v + 1 });
+          }),
+      )
+      .mockImplementation(noSteps);
+    const { controller, terminal, type, version } = setup({
+      submitSteps: vi.fn<OtTransport["submitSteps"]>(),
+      getSteps,
+    });
+    controller.remoteVersion(1);
+    type(textOfStepBytes(MAX_STEP_BYTES + 1, "a"));
+    await controller.flushNow();
+    expect(terminal).toEqual([{ kind: "step-too-large" }]);
+    answer();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(version()).toBe(0);
+    expect(getSteps).toHaveBeenCalledTimes(2);
+    controller.dispose();
+  });
 });

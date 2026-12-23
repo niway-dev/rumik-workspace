@@ -162,7 +162,8 @@ describe("useDocCollab", () => {
       expect(live.observeEpoch).toHaveBeenLastCalledWith(2);
     });
 
-    it("reports a failing presence watch once", async () => {
+    it("logs a failing presence watch once, without saying collaboration stopped", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
       let fail: (error: unknown) => void = () => {};
       const { api } = fakeApi();
       vi.mocked(api.watchPresence).mockImplementation((_onValue, onError) => {
@@ -174,8 +175,10 @@ describe("useDocCollab", () => {
       const error = new Error("presence");
       act(() => fail(error));
       act(() => fail(error));
-      expect(onFailure).toHaveBeenCalledTimes(1);
-      expect(onFailure).toHaveBeenCalledWith(error);
+      expect(onFailure).not.toHaveBeenCalled();
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledWith(expect.any(String), error);
+      warn.mockRestore();
     });
   });
 

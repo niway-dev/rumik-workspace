@@ -132,6 +132,8 @@ const ACCESS_LOST_CODES = new Set([
   "ACCESS_LOST",
 ]);
 
+const isAccessLost = (error: unknown) => ACCESS_LOST_CODES.has(errorData(error)?.code ?? "");
+
 /** How long a failed watch of the session waits before subscribing again. */
 export const DOCS_OT_WATCH_RETRY_MS = 1_000;
 /** Recoveries in a row (no version read in between) before the session gives up and says so. */
@@ -147,7 +149,7 @@ const MAX_RECOVERIES = 3;
  * 3. The collab plugin starts at the snapshot's version and the controller batches the sending.
  *
  * An `OT_INACTIVE` answer (the session closed) or a newer epoch (`observeEpoch`) re-enters with a
- * fresh epoch. Every re-entry goes through one serialized path.
+ * fresh epoch. The first entry and every re-entry go through one serialized path.
  */
 export async function attachDocCollab(options: DocCollabSessionOptions): Promise<DocCollabSession> {
   const { api, port } = options;
@@ -184,6 +186,8 @@ export async function attachDocCollab(options: DocCollabSessionOptions): Promise
   /** The epoch this session entered, and the newest one the server doc showed. */
   let ownEpoch = 0;
   let seenEpoch = 0;
+  /** A session closed while one was being entered: the error that said so. */
+  let closed: { cause: unknown } | undefined;
   /** Bumped by every teardown: callbacks of an earlier epoch are ignored. */
   let generation = 0;
   let recoveries = 0;
@@ -226,15 +230,8 @@ export async function attachDocCollab(options: DocCollabSessionOptions): Promise
       (error) =>
         queueMicrotask(() => {
           if (current !== generation || disposed || failed || terminal) return;
-          if (ACCESS_LOST_CODES.has(errorData(error)?.code ?? "")) {
-            failed = true;
-            options.onFailure(error);
-            return;
-          }
-          if (isOtInactive(error)) {
-            void reenter(error);
-            return;
-          }
+          if (isAccessLost(error)) return lose(error);
+          if (isOtInactive(error)) return recover(error);
           recoveries += 1;
           if (recoveries === MAX_RECOVERIES) options.onFailure(error);
           if (recoveries >= MAX_RECOVERIES || rewatchTimer !== undefined) return;
@@ -307,15 +304,16 @@ export async function attachDocCollab(options: DocCollabSessionOptions): Promise
       onConfirmed: (doc) => {
         confirmed = { doc, rev: confirmed?.rev ?? 0 };
       },
+      // A disposed controller reports nothing; a settling one may still be refused.
       onTerminal: () => {
-        if (current !== generation) return;
         terminal = true;
         reportRefused();
         options.onChange?.();
       },
       onError: (error) => {
         if (current !== generation) return;
-        if (isOtInactive(error)) void reenter(error);
+        if (isAccessLost(error)) lose(error);
+        else if (isOtInactive(error)) recover(error);
         else options.onFailure(error);
       },
     });
@@ -347,39 +345,61 @@ export async function attachDocCollab(options: DocCollabSessionOptions): Promise
     }
   };
 
+  /** The caller may no longer use the doc: stop everything, and say so once. */
+  const lose = (error: unknown) => {
+    if (failed || disposed) return;
+    failed = true;
+    teardown();
+    options.onFailure(error);
+    options.onChange?.();
+  };
+
   /**
-   * The one recovery path. A call while it runs is absorbed: it enters the server's newest session
-   * anyway, and a newer epoch seen meanwhile makes it go round again. `cause` is the error that
-   * asked for it; a session that keeps closing under us gives up.
+   * Enters the newest session, replacing the one mounted, and goes round again while the one just
+   * entered closed or was replaced meanwhile.
    */
-  const reenter = async (cause?: unknown) => {
-    if (reentering || disposed || terminal) return;
-    if (cause !== undefined) {
-      recoveries += 1;
-      if (recoveries > MAX_RECOVERIES) {
-        failed = true;
-        options.onFailure(cause);
+  const enter = async (): Promise<void> => {
+    for (;;) {
+      if (controller !== undefined) {
+        // Only the answer of the send under way still counts: a step the server took must be in
+        // `confirmed`, or the merge below would take it for unsent typing and bring it back after
+        // somebody deleted it.
+        generation += 1;
+        await controller.settle();
+        if (disposed || terminal) return;
+      }
+      // Unsent steps of the dead epoch stay in the document: `start` sees them as typed text and
+      // merges them over the new snapshot.
+      teardown();
+      options.onChange?.();
+      closed = undefined;
+      try {
+        await start();
+      } catch (error) {
+        const overtaken =
+          !isAccessLost(error) &&
+          (isOtInactive(error) || closed !== undefined || seenEpoch > ownEpoch);
+        recoveries += 1;
+        if (disposed || !overtaken || recoveries > MAX_RECOVERIES) throw error;
+        continue;
+      }
+      if (disposed) return;
+      // `closed` is written by the callbacks of the session just entered.
+      const signal = closed as { cause: unknown } | undefined;
+      if (signal !== undefined) {
+        recoveries += 1;
+        if (recoveries > MAX_RECOVERIES) throw signal.cause;
+      } else if (seenEpoch <= ownEpoch) {
         return;
       }
     }
+  };
+
+  const reenter = async () => {
     reentering = true;
     failed = false;
     try {
-      // Unsent steps of the dead epoch stay in the document: the next attach sees them as typed
-      // text and merges them over the new snapshot.
-      for (;;) {
-        teardown();
-        options.onChange?.();
-        try {
-          await start();
-        } catch (error) {
-          // An entry overtaken by a newer session fails with it: go round, but not for ever.
-          recoveries += 1;
-          if (disposed || seenEpoch <= ownEpoch || recoveries > MAX_RECOVERIES) throw error;
-          continue;
-        }
-        if (disposed || seenEpoch <= ownEpoch) break;
-      }
+      await enter();
     } catch (error) {
       // Without a controller nothing sends the typed text: the session reports unsynced work.
       teardown();
@@ -391,6 +411,23 @@ export async function attachDocCollab(options: DocCollabSessionOptions): Promise
     if (!disposed) options.onChange?.();
   };
 
+  /**
+   * A recovery signal: the session closed (`cause`), or a newer one exists. One arriving while a
+   * session is being entered is kept for `enter`. A session that keeps closing under us gives up.
+   */
+  const recover = (cause?: unknown) => {
+    if (disposed || terminal) return;
+    if (reentering) {
+      if (cause !== undefined) closed = { cause };
+      return;
+    }
+    if (cause !== undefined) {
+      recoveries += 1;
+      if (recoveries > MAX_RECOVERIES) return lose(cause);
+    }
+    void reenter();
+  };
+
   /** The collab plugin and its controller are mounted and not being replaced. */
   const attached = () =>
     !reentering &&
@@ -398,12 +435,20 @@ export async function attachDocCollab(options: DocCollabSessionOptions): Promise
     plugin !== undefined &&
     plugin.getState(port.getState()) !== undefined;
 
-  await start();
+  reentering = true;
+  try {
+    await enter();
+  } catch (error) {
+    teardown();
+    throw error;
+  } finally {
+    reentering = false;
+  }
 
   return {
     async flush() {
       const current = controller;
-      if (current === undefined || !attached()) return "blocked";
+      if (terminal || current === undefined || !attached()) return "blocked";
       const pending = sendableSteps(port.getState()) !== null;
       if (!pending) return "clean";
       try {
@@ -411,13 +456,13 @@ export async function attachDocCollab(options: DocCollabSessionOptions): Promise
       } catch {
         return "blocked";
       }
-      // The session may have closed and been torn down or replaced while the steps were sent.
-      if (controller !== current || !attached()) return "blocked";
+      // While the steps were sent they may have been refused, or the session torn down or replaced.
+      if (terminal || controller !== current || !attached()) return "blocked";
       return sendableSteps(port.getState()) === null ? "saved" : "blocked";
     },
     hasUnsynced() {
       if (disposed) return leftUnsent;
-      return failed || !attached() || sendableSteps(port.getState()) !== null;
+      return failed || terminal || !attached() || sendableSteps(port.getState()) !== null;
     },
     observeEpoch(epoch) {
       if (disposed || epoch === undefined || epoch <= seenEpoch) return;
@@ -425,13 +470,13 @@ export async function attachDocCollab(options: DocCollabSessionOptions): Promise
       // Our own `enterOt` showing up on the server doc, or an answer older than it.
       if (epoch <= ownEpoch) return;
       recoveries = 0;
-      void reenter();
+      recover();
     },
     detach() {
       if (disposed) return;
       disposed = true;
       try {
-        leftUnsent = failed || !attached() || sendableSteps(port.getState()) !== null;
+        leftUnsent = failed || terminal || !attached() || sendableSteps(port.getState()) !== null;
         // Text typed since the refusal reaches the draft too.
         if (terminal) reportRefused();
       } finally {

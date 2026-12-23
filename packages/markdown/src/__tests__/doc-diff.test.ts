@@ -2,7 +2,7 @@ import { Node } from "@tiptap/pm/model";
 import { Step, Transform } from "@tiptap/pm/transform";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { docDiffTransform, MAX_DIFF_ALIGNMENT_CELLS } from "../doc-diff";
+import { docDiffTransform, MAX_DIFF_EDITS } from "../doc-diff";
 import { editorSchema } from "../schema";
 
 type Json = Record<string, unknown>;
@@ -122,12 +122,46 @@ describe("docDiffTransform", () => {
     expect(check(current, next).steps).toBe(2);
   });
 
-  it("falls back to one replacement of the changed span past the alignment bound", () => {
-    const size = Math.ceil(Math.sqrt(MAX_DIFF_ALIGNMENT_CELLS)) + 1;
-    const texts = numbered(size);
-    const current = doc(...texts);
-    const next = doc("changed top", ...texts.slice(1, -1), "changed bottom");
+  it("falls back to one replacement of the changed span past the edit bound", () => {
+    // Every block of the span differs, so the edit script is twice the span.
+    const size = MAX_DIFF_EDITS / 2 + 1;
+    const current = node([paragraph("keep"), ...numbered(size).map(paragraph)]);
+    const next = node([
+      paragraph("keep"),
+      ...numbered(size).map((text) => paragraph(`new ${text}`)),
+    ]);
     expect(check(current, next).steps).toBe(1);
+  });
+
+  it("finds a shortest edit script: it keeps as many blocks as an LCS table would", () => {
+    const blocks = fc.array(fc.constantFrom("a", "b", "c"), { minLength: 1, maxLength: 14 });
+    const lcs = (a: string[], b: string[]): number => {
+      const row = Array.from({ length: b.length + 1 }, () => 0);
+      for (const left of a) {
+        let diagonal = 0;
+        for (let j = 1; j <= b.length; j += 1) {
+          const above = row[j]!;
+          row[j] = left === b[j - 1] ? diagonal + 1 : Math.max(above, row[j - 1]!);
+          diagonal = above;
+        }
+      }
+      return row[b.length]!;
+    };
+    fc.assert(
+      fc.property(blocks, blocks, (a, b) => {
+        const tr = docDiffTransform(doc(...a), doc(...b));
+        if (tr === null) return;
+        // The blocks no step range covers were kept.
+        let replaced = 0;
+        for (const [index, step] of tr.steps.entries()) {
+          const { from, to } = step.toJSON() as { from: number; to: number };
+          const before = tr.docs[index]!;
+          replaced += before.slice(from, to).content.childCount;
+        }
+        expect(a.length - replaced).toBe(lcs(a, b));
+      }),
+      { numRuns: 300 },
+    );
   });
 
   it("gives the target for any pair of documents", () => {
@@ -143,9 +177,9 @@ describe("docDiffTransform", () => {
     );
   });
 
-  // Benchmark: the two sizes a long spec doc reaches. The bound is loose on purpose (CI machines).
-  it.each([500, 1_999])(
-    "diffs distant top and bottom edits of %i blocks in small steps",
+  // Benchmark: the sizes a long spec doc reaches and beyond. The bound is loose on purpose (CI).
+  it.each([500, 2_000, 5_000])(
+    "diffs distant top and bottom edits of %i blocks in small steps that spare the middle",
     (size) => {
       const texts = numbered(size);
       const current = doc(...texts);
@@ -161,8 +195,16 @@ describe("docDiffTransform", () => {
       );
       expect(tr.doc.eq(next)).toBe(true);
       expect(tr.steps).toHaveLength(2);
-      expect(Math.max(...bytes)).toBeLessThan(1_000);
+      expect(Math.max(...bytes)).toBeLessThan(200);
       expect(elapsed).toBeLessThan(5_000);
+      // Typing in a middle block, not yet sent, survives the diff rebased over it.
+      let middle = 1;
+      for (let i = 0; i < size / 2; i += 1) middle += current.child(i).nodeSize;
+      const typed = new Transform(current).insert(middle, editorSchema.text("typed "));
+      for (const step of tr.steps) typed.step(step.map(typed.mapping.slice(0, 1))!);
+      expect(typed.doc.child(size / 2).textContent).toBe(`typed block number ${size / 2}`);
+      expect(typed.doc.child(0).textContent).toBe("changed top");
+      expect(typed.doc.child(size - 1).textContent).toBe("changed bottom");
     },
   );
 });

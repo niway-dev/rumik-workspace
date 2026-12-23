@@ -165,11 +165,13 @@ export function useDocCollab(options: UseDocCollabOptions): DocCollab {
             beatenOn = state.connectionCount;
             beat();
           });
-    let presenceReported = false;
+    // A failed presence query costs the "Editing now" list, not the session, so it is not an
+    // `onFailure` (hosts say "Live collaboration stopped"). The watch stays and may answer again.
+    let presenceLogged = false;
     const stopWatching = api.watchPresence(setPresence, (error) => {
-      if (presenceReported) return;
-      presenceReported = true;
-      callbacks.current.onFailure(error);
+      if (presenceLogged) return;
+      presenceLogged = true;
+      console.warn("The presence of this doc could not be read", error);
     });
     return () => {
       stopped = true;

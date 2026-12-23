@@ -30,7 +30,8 @@ export type OtHost = { getState(): EditorState; dispatch(tr: Transaction): void 
 
 /**
  * The unsent steps can never be sent: one is over the server's step cap, or the server refused the
- * submit as invalid. The controller stops submitting for good; the text stays in the editor.
+ * submit as invalid. The controller stops syncing for good, both ways: the text stays in the editor,
+ * and nobody else's step may rebase it away.
  */
 export type OtTerminalFailure = { kind: "step-too-large" } | { kind: "rejected"; error: unknown };
 
@@ -98,6 +99,12 @@ export type OtSyncController = {
   /** Call with the value of the `latestVersion` subscription. */
   remoteVersion(version: number | null): void;
   flushNow(): Promise<void>;
+  /**
+   * Starts no more sends or reads and resolves once the answer of an in-flight submit has been
+   * applied, so `onConfirmed` has said everything the server took. Call before `dispose` when the
+   * document goes on to another session; this never resolves before the server answers.
+   */
+  settle(): Promise<void>;
   dispose(): void;
   readonly stats: OtSyncStats;
 };
@@ -108,8 +115,10 @@ export function createOtSyncController(options: OtSyncOptions): OtSyncController
   const stats: OtSyncStats = { submitCalls: 0, getStepsCalls: 0, snapshotCalls: 0 };
   let serverVersion = 0;
   let disposed = false;
-  /** Latched by `latch`: nothing is submitted any more. */
+  /** Latched by `latch`: nothing is submitted or read any more. */
   let terminal = false;
+  /** Set by `settle`: only the in-flight submit's answer is still of interest. */
+  let settling = false;
   let confirmed = options.confirmedDoc;
   let snapshotTimer: ReturnType<typeof setTimeout> | undefined;
   let pulling: Promise<void> | undefined;
@@ -139,10 +148,18 @@ export function createOtSyncController(options: OtSyncOptions): OtSyncController
     }
   };
 
+  const clearTimers = () => {
+    if (snapshotTimer !== undefined) clearTimeout(snapshotTimer);
+    if (pullTimer !== undefined) clearTimeout(pullTimer);
+    if (retryTimer !== undefined) clearTimeout(retryTimer);
+    snapshotTimer = undefined;
+    pullTimer = undefined;
+    retryTimer = undefined;
+  };
+
   const latch = (failure: OtTerminalFailure) => {
     terminal = true;
-    if (retryTimer !== undefined) clearTimeout(retryTimer);
-    retryTimer = undefined;
+    clearTimers();
     if (options.onTerminal !== undefined) options.onTerminal(failure);
     else options.onError?.(failure.kind === "rejected" ? failure.error : failure);
   };
@@ -168,11 +185,12 @@ export function createOtSyncController(options: OtSyncOptions): OtSyncController
   /** Fetch and apply the steps between the local version and `serverVersion`. */
   const catchUp = async () => {
     const version = getVersion(host.getState());
-    if (serverVersion <= version) return;
+    if (terminal || serverVersion <= version) return;
     stats.getStepsCalls += 1;
     lastPullAt = Date.now();
     const fetched = await transport.getSteps(version);
-    if (disposed) return;
+    // A refusal latched while this read was in flight: its steps must not reach the editor.
+    if (disposed || terminal) return;
     // The local version may have advanced during the await: apply only what is new.
     const skip = getVersion(host.getState()) - version;
     if (skip >= 0 && skip < fetched.steps.length) {
@@ -188,7 +206,7 @@ export function createOtSyncController(options: OtSyncOptions): OtSyncController
   const sync = async () => {
     await catchUp();
     for (;;) {
-      if (disposed || terminal) return;
+      if (disposed || terminal || settling) return;
       const sendable = sendableSteps(host.getState());
       if (sendable === null) break;
       const steps = takeSteps(sendable.steps);
@@ -225,7 +243,7 @@ export function createOtSyncController(options: OtSyncOptions): OtSyncController
         }
         serverVersion = Math.max(serverVersion, getVersion(host.getState()));
         // Steps past the per-call cap are still unsent and nothing else would wake the batcher.
-        if (sendable.steps.length > steps.length) batcher.notify();
+        if (sendable.steps.length > steps.length && !settling) batcher.notify();
         break;
       }
       if (skip < result.steps.length) {
@@ -245,7 +263,7 @@ export function createOtSyncController(options: OtSyncOptions): OtSyncController
       } catch (error) {
         // The unsent steps stay in the collab state; without this nothing would send them until the
         // next keystroke. One retry per second, never a tight loop, and none for a refusal.
-        if (!disposed && retryTimer === undefined && !isTerminal(error)) {
+        if (!disposed && !settling && retryTimer === undefined && !isTerminal(error)) {
           retryTimer = setTimeout(() => {
             retryTimer = undefined;
             batcher.notify();
@@ -261,10 +279,11 @@ export function createOtSyncController(options: OtSyncOptions): OtSyncController
     localChange() {
       // A transaction that applied other editors' steps has nothing to send; the editor's update
       // event fires for it too, and syncing then would make every reader submit a snapshot.
-      if (!terminal && sendableSteps(host.getState()) !== null) batcher.notify();
+      if (!terminal && !settling && sendableSteps(host.getState()) !== null) batcher.notify();
     },
     remoteVersion(version) {
-      if (version === null || version <= serverVersion || version <= submitTarget) return;
+      if (terminal || settling || version === null) return;
+      if (version <= serverVersion || version <= submitTarget) return;
       serverVersion = version;
       // Applying other editors' steps sends nothing, so it is not batched; `remotePullMs` only
       // spaces the reads out.
@@ -282,7 +301,8 @@ export function createOtSyncController(options: OtSyncOptions): OtSyncController
             pulling = undefined;
             // A bump that arrived while this read was in flight asked for steps it did not fetch.
             // After a failed read, wait before asking again.
-            if (disposed || serverVersion <= getVersion(host.getState())) return;
+            if (disposed || terminal || settling) return;
+            if (serverVersion <= getVersion(host.getState())) return;
             if (ok) schedulePull();
             else pullTimer ??= setTimeout(pull, RETRY_MS);
           });
@@ -295,12 +315,17 @@ export function createOtSyncController(options: OtSyncOptions): OtSyncController
       schedulePull();
     },
     flushNow: () => batcher.flushNow(),
+    settle() {
+      settling = true;
+      clearTimers();
+      // Forgets what waits to be sent; `flushNow` then only waits for the send under way.
+      batcher.cancel();
+      return batcher.flushNow();
+    },
     dispose() {
       disposed = true;
       batcher.cancel();
-      if (snapshotTimer !== undefined) clearTimeout(snapshotTimer);
-      if (pullTimer !== undefined) clearTimeout(pullTimer);
-      if (retryTimer !== undefined) clearTimeout(retryTimer);
+      clearTimers();
     },
     stats,
   };
