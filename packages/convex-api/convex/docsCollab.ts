@@ -309,14 +309,14 @@ export const submitSteps = guardedMutation({
  * applied as steps in this one mutation, as the smallest block
  * replacement so editors' unconfirmed steps rebase over it. A conflict writes nothing.
  * `baseBodyRev` is the body revision the incoming content started from: the current body or a kept
- * `docRevisions` row.
+ * `docRevisions` row, read only when the caller sends no `baseContent`.
  */
 export const mergeIncoming = guardedMutation({
   args: {
     docId: v.string(),
     baseBodyRev: v.number(),
     content: v.any(),
-    /** The text the caller merged against, used only when `baseBodyRev` is no longer kept. */
+    /** The text the caller merged against; it wins over the stored revision `baseBodyRev`. */
     baseContent: v.optional(v.any()),
   },
   handler: async (ctx, { docId, baseBodyRev, content, baseContent }) => {
@@ -347,6 +347,33 @@ function validatedBase(supplied: unknown): unknown {
   return json;
 }
 
+/** The body at `baseBodyRev`: the current one, the empty body (0) or a kept `docRevisions` row. */
+async function storedBase(
+  ctx: MutationCtxLike,
+  docId: string,
+  baseBodyRev: number,
+): Promise<unknown> {
+  const body = await bodyOf(ctx, docId);
+  if (body !== null && body.rev === baseBodyRev) return JSON.parse(body.contentJson);
+  if (baseBodyRev === 0) return EMPTY_DOC;
+  const revision = await ctx.db
+    .query("docRevisions")
+    .withIndex("by_root_body_rev", (q) => q.eq("rootId", docId).eq("bodyRev", baseBodyRev))
+    .first();
+  const payload =
+    revision === null
+      ? null
+      : await ctx.db
+          .query("docRevisionBodies")
+          .withIndex("by_revision", (q) => q.eq("revisionId", revision.id))
+          .first();
+  if (payload !== null) return JSON.parse(payload.contentJson);
+  throw appError("CONFLICT", "The base revision is no longer kept", {
+    reason: "BASE_UNAVAILABLE",
+    currentRev: body?.rev ?? 0,
+  });
+}
+
 /**
  * The body of `mergeIncoming`, for a caller that has already proved write access to `doc`: a member
  * (`mergeIncoming`) or an agent (`agentDocs.updateDocForAgent`, Decision 12). Three-way merges
@@ -366,34 +393,13 @@ export async function mergeIntoOtSession(
   if (doc.otSession === undefined) {
     throw appError("CONFLICT", "No live OT session", { reason: "OT_INACTIVE" });
   }
-  const body = await bodyOf(ctx, doc.id);
-  let baseContent: unknown;
-  if (body !== null && body.rev === baseBodyRev) baseContent = JSON.parse(body.contentJson);
-  else if (baseBodyRev === 0) baseContent = EMPTY_DOC;
-  else {
-    const revision = await ctx.db
-      .query("docRevisions")
-      .withIndex("by_root_body_rev", (q) => q.eq("rootId", doc.id).eq("bodyRev", baseBodyRev))
-      .first();
-    const payload =
-      revision === null
-        ? null
-        : await ctx.db
-            .query("docRevisionBodies")
-            .withIndex("by_revision", (q) => q.eq("revisionId", revision.id))
-            .first();
-    if (payload !== null) baseContent = JSON.parse(payload.contentJson);
-    else if (suppliedBase !== undefined) {
-      // `bodies.rev` moves every 5 s while people type and only some revisions are kept: the
-      // caller's own copy of the base is as good (the caller may write anything it can edit).
-      baseContent = validatedBase(suppliedBase);
-    } else {
-      throw appError("CONFLICT", "The base revision is no longer kept", {
-        reason: "BASE_UNAVAILABLE",
-        currentRev: body?.rev ?? 0,
-      });
-    }
-  }
+  // The caller's own copy of the base wins over the stored revision: `bodies.rev` lags the live
+  // session, so a caller that wrote again before materialization holds a newer base than any kept
+  // row (and may write anything it can edit anyway).
+  const baseContent =
+    suppliedBase === undefined
+      ? await storedBase(ctx, doc.id, baseBodyRev)
+      : validatedBase(suppliedBase);
   let incoming: Node;
   try {
     incoming = Node.fromJSON(editorSchema, neutralizeMentionLabels(content));

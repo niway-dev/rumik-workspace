@@ -1,4 +1,5 @@
 import { newLogicalId } from "@rumik/domain/scope";
+import { mentionTextNode } from "@rumik/markdown/mentions";
 import { editorSchema } from "@rumik/markdown/schema";
 import { Node } from "@tiptap/pm/model";
 import { Transform } from "@tiptap/pm/transform";
@@ -519,6 +520,86 @@ describe("docs.update over a live OT session (3-way merge + transform, Decision 
       version: 2,
     });
     expect(steps.steps.length).toBeGreaterThan(0);
+  });
+
+  it("returns the merged content before the session materializes it", async () => {
+    const x = await setup();
+    const spec = await liveDoc(x);
+    await x.alice.mutation(api.docsCollab.submitSteps, {
+      ...x.w,
+      docId: spec.docId,
+      otEpoch: spec.otEpoch,
+      version: 1,
+      clientId: "a",
+      steps: appendParagraph(doc("alpha", "beta"), "gamma"),
+    });
+    const merged = await x.run("docs.update", {
+      key: spec.key,
+      operationId: newLogicalId(),
+      body: { operationId: newLogicalId(), baseBodyRev: 1, content: doc("ALPHA", "beta") },
+    });
+    expect(merged.json.content).toEqual(doc("ALPHA", "beta", "gamma"));
+    // `docs.get` still answers the body from before the merge: why the answer carries the text.
+    const stale = await x.run("docs.get", { key: spec.key });
+    expect(stale.json).toMatchObject({ bodyRev: 1, content: doc("alpha", "beta") });
+  });
+
+  it("merges a second write over the same block when its base is the first answer's content", async () => {
+    const x = await setup();
+    const spec = await liveDoc(x);
+    const write = (baseContent: unknown, content: unknown) =>
+      x.run("docs.update", {
+        key: spec.key,
+        operationId: newLogicalId(),
+        body: { operationId: newLogicalId(), baseBodyRev: 1, baseContent, content },
+      });
+    const first = await write(doc("alpha", "beta"), doc("ALPHA", "beta"));
+    expect(first).toMatchObject({ status: 200, json: { merged: true } });
+    // Nothing materialized: the revision is still 1, and only the base moved.
+    const second = await write(doc("ALPHA", "beta"), doc("ALPHA again", "beta"));
+    expect(second).toMatchObject({
+      status: 200,
+      json: { merged: true, content: doc("ALPHA again", "beta") },
+    });
+  });
+
+  it("returns mention labels as neutral text, like the stored body", async () => {
+    const x = await setup();
+    const spec = await liveDoc(x);
+    const tr = new Transform(Node.fromJSON(editorSchema, doc("alpha", "beta")));
+    const mention = editorSchema.nodeFromJSON({
+      ...mentionTextNode(x.s.bob.memberId),
+      text: "@Private Person",
+    });
+    tr.insert(tr.doc.content.size, editorSchema.nodes.paragraph.create(null, mention));
+    await x.alice.mutation(api.docsCollab.submitSteps, {
+      ...x.w,
+      docId: spec.docId,
+      otEpoch: spec.otEpoch,
+      version: 1,
+      clientId: "a",
+      steps: stepsOf(tr),
+    });
+    const merged = await x.run("docs.update", {
+      key: spec.key,
+      operationId: newLogicalId(),
+      body: { operationId: newLogicalId(), baseBodyRev: 1, content: doc("ALPHA", "beta") },
+    });
+    const returned = JSON.stringify(merged.json.content);
+    expect(returned).toContain("@member");
+    expect(returned).not.toContain("Private Person");
+  });
+
+  it("returns no content to a key without the read scope", async () => {
+    const x = await setup({ scopes: ["publish"] });
+    const spec = await liveDoc(x);
+    const merged = await x.run("docs.update", {
+      key: spec.key,
+      operationId: newLogicalId(),
+      body: { operationId: newLogicalId(), baseBodyRev: 1, content: doc("ALPHA", "beta") },
+    });
+    expect(merged).toMatchObject({ status: 200, json: { merged: true } });
+    expect(merged.json).not.toHaveProperty("content");
   });
 
   it("accepts an immediate retry of a merge that landed (identical change, no second edit)", async () => {

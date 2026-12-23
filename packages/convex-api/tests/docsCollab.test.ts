@@ -387,6 +387,31 @@ describe("mergeIncoming: three-way merge over a live session", () => {
     expect(steps.steps.length).toBeGreaterThan(0);
   });
 
+  it("prefers the base the caller supplies over the kept body revision", async () => {
+    const x = await setup();
+    const docId = await x.create(x.alice, x.scopeA, "alpha");
+    const { otEpoch } = await x.alice.mutation(api.docsCollab.enterOt, { ...x.w, docId });
+    const edit = new Transform(Node.fromJSON(editorSchema, doc("alpha")));
+    edit.replaceWith(1, 6, editorSchema.text("ALICE"));
+    await x.alice.mutation(api.docsCollab.submitSteps, {
+      ...x.w,
+      docId,
+      otEpoch,
+      version: 1,
+      clientId: "a",
+      steps: stepsOf(edit),
+    });
+    // Bob resolved against the live text, which `bodies` (rev 1) has not caught up with.
+    const merged = await x.bob.mutation(api.docsCollab.mergeIncoming, {
+      ...x.w,
+      docId,
+      baseBodyRev: 1,
+      baseContent: doc("ALICE"),
+      content: doc("ALICE and BOB"),
+    });
+    expect(merged.content).toEqual(doc("ALICE and BOB"));
+  });
+
   it("returns MERGE_CONFLICT and writes nothing when both sides changed the same block", async () => {
     const x = await setup();
     const docId = await x.create(x.alice, x.scopeA, "alpha");
