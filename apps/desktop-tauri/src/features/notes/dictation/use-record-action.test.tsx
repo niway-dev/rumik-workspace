@@ -80,6 +80,22 @@ describe("useRecordAction", () => {
     expect(t.api.isEnabled).not.toHaveBeenCalled();
   });
 
+  it("a second press while paused resumes the same session and creates nothing", async () => {
+    const t = setup(true);
+    await waitFor(() => expect(t.api.status).toHaveBeenCalled());
+    await act(async () => {
+      await t.get().dictation.toggleInNote("n1");
+    });
+    act(() => t.emitState("listening", { elapsedMs: 2_000 }));
+    act(() => t.emitState("paused", { elapsedMs: 2_000 }));
+    act(() => t.get().press());
+    await waitFor(() => expect(t.api.resume).toHaveBeenCalledTimes(1));
+    expect(t.api.start).toHaveBeenCalledTimes(1);
+    expect(t.api.isEnabled).not.toHaveBeenCalled();
+    expect(t.recordNewNote).not.toHaveBeenCalled();
+    expect(t.openNewNote).not.toHaveBeenCalled();
+  });
+
   it("does not interrupt a session that is still opening or finishing", async () => {
     const t = setup(true);
     await waitFor(() => expect(t.api.status).toHaveBeenCalled());

@@ -57,6 +57,10 @@ pub(super) struct WorkerInput {
 pub(super) struct WorkerControl {
     state: Mutex<ControlState>,
     cv: Condvar,
+    /// Test-only rendezvous called just before the paused worker reads the status phase, so a
+    /// regression test can hold `inner` while the worker performs that read.
+    #[cfg(test)]
+    phase_check_hook: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
 }
 
 #[derive(Default)]
@@ -70,6 +74,28 @@ impl WorkerControl {
         Self {
             state: Mutex::new(ControlState::default()),
             cv: Condvar::new(),
+            #[cfg(test)]
+            phase_check_hook: Mutex::new(None),
+        }
+    }
+
+    #[cfg(test)]
+    pub fn set_phase_check_hook(&self, hook: Arc<dyn Fn() + Send + Sync>) {
+        *self
+            .phase_check_hook
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some(hook);
+    }
+
+    #[cfg(test)]
+    fn run_phase_check_hook(&self) {
+        let hook = self
+            .phase_check_hook
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+        if let Some(hook) = hook {
+            hook();
         }
     }
 
@@ -251,6 +277,7 @@ impl Worker {
             if self.input.control.is_paused() {
                 match self.wait_while_paused() {
                     PausedWait::Resumed => {
+                        self.input.control.clear_paused();
                         self.on_resumed();
                         continue;
                     }
@@ -363,6 +390,8 @@ impl Worker {
         if !self.current() {
             return;
         }
+        // A standing silence warning ends with the listening stretch; resuming starts clean.
+        self.silence_warned = false;
         self.input.control.set_paused();
         if !self.shared.mark_paused(self.generation) {
             self.input.control.clear_paused();
@@ -374,19 +403,25 @@ impl Worker {
     fn wait_while_paused(&mut self) -> PausedWait {
         let paused_since = Instant::now();
         loop {
+            #[cfg(test)]
+            self.input.control.run_phase_check_hook();
             if !self.current() {
                 return PausedWait::Ended;
             }
             if self.input.finish.load(Ordering::SeqCst) {
                 return PausedWait::Close;
             }
-            let phase = lock(&self.shared.inner).status.phase;
-            if phase != DictationPhase::Paused {
-                return if phase == DictationPhase::Draining {
-                    PausedWait::Close
-                } else {
-                    PausedWait::Ended
-                };
+            // `Listening` for this generation means `resume` published the reopened session; the
+            // worker may observe it before `request_resume` clears the paused flag, so it must
+            // resume rather than treat the session as over. Only `Idle`/`Error` (or a new
+            // generation, checked above) ends a paused worker; `Draining` is a stop to finish.
+            match lock(&self.shared.inner).status.phase {
+                DictationPhase::Paused => {}
+                DictationPhase::Listening => return PausedWait::Resumed,
+                DictationPhase::Draining => return PausedWait::Close,
+                DictationPhase::Starting | DictationPhase::Idle | DictationPhase::Error => {
+                    return PausedWait::Ended;
+                }
             }
             let auto_stop = self.shared.silence_auto_stop();
             let deadline = self.shared.config.paused_auto_stop;
@@ -456,8 +491,8 @@ impl Worker {
             self.silence_warned = true;
             self.notice(
                 "silenceWarning",
-                "No speech has been heard for a while. Dictation will stop automatically if \
-                 silence continues."
+                "No speech has been heard for a while. Check that the microphone is still \
+                 picking up speech."
                     .to_string(),
             );
         }

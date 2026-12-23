@@ -55,6 +55,7 @@ const MSG_FINISHING: &str = "Dictation is finishing the last phrase. Try again i
 const MSG_NOT_LISTENING: &str = "Dictation is not listening, so it cannot move to another note.";
 const MSG_NOT_PAUSABLE: &str = "Dictation is not listening, so it cannot be paused.";
 const MSG_NOT_PAUSED: &str = "Dictation is not paused, so it cannot resume.";
+const MSG_PAUSED: &str = "Dictation is paused. Resume it or stop it first.";
 const MSG_BAD_IDS: &str = "Dictation could not start for this note.";
 const MSG_MEETING_OFF: &str = "Meeting mode is off. Turn it on in Settings.";
 const MSG_NO_MEETING: &str = "Meeting mode is not available in this build.";
@@ -192,8 +193,16 @@ impl Shared {
         self.settings.get().silence_auto_stop
     }
 
-    /// Stores and publishes a status. Callers hold the state lock.
-    pub fn publish_locked(&self, inner: &mut Inner, status: DictationStateChanged) {
+    /// Stores and publishes a status. Callers hold the state lock. The elapsed clock is always
+    /// refreshed from the live session for every non-error status, so a caller that clones the
+    /// previous status (recorder failure, turning saving off, retarget) never resets the UI clock,
+    /// phrase offsets or final duration to an older offset.
+    pub fn publish_locked(&self, inner: &mut Inner, mut status: DictationStateChanged) {
+        if status.phase != DictationPhase::Error {
+            if let Some(session) = inner.session.as_ref() {
+                status.elapsed_ms = session.elapsed_now();
+            }
+        }
         inner.status = status;
         self.events.state(&inner.status);
     }
@@ -675,6 +684,12 @@ impl DictationService {
                     {
                         Ok(())
                     }
+                    DictationPhase::Paused
+                        if session.note_id == note_id && session.mode != mode =>
+                    {
+                        Err(MSG_OTHER_MODE.to_string())
+                    }
+                    DictationPhase::Paused => Err(MSG_PAUSED.to_string()),
                     DictationPhase::Draining => Err(MSG_FINISHING.to_string()),
                     _ => Err(MSG_OTHER_NOTE.to_string()),
                 };
@@ -907,9 +922,10 @@ impl DictationService {
             session.recording = started.as_ref().map(|s| Arc::clone(&s.cell));
             session.audio = audio;
             session.elapsed_ms = 0.0;
-            session.resumed_at = Some(Instant::now());
+            session.resumed_at = None;
         }
-        // `saving_audio` is true only now that the recorder runs.
+        // `saving_audio` is true only now that the recorder runs. The live clock starts at the
+        // `Listening` event, after the device has opened (the `Starting` stretch is not recorded).
         let status = DictationStateChanged {
             phase: DictationPhase::Listening,
             mode,
@@ -921,6 +937,9 @@ impl DictationService {
             elapsed_ms: 0.0,
         };
         shared.publish_locked(&mut inner, status);
+        if let Some(session) = inner.session.as_mut() {
+            session.resumed_at = Some(Instant::now());
+        }
         if let Some(message) = audio_error {
             shared.notice_locked(&inner, generation, &session_id, "audio", &message);
         }
@@ -1071,7 +1090,7 @@ impl DictationService {
     pub fn resume(&self) -> Result<(), String> {
         let shared = &self.shared;
         let _serial = lock(&shared.retarget_serial);
-        let (generation, mode, tx, overflowed, control, invalid) = {
+        let (generation, mode, tx, overflowed, control) = {
             let inner = lock(&shared.inner);
             if inner.status.phase != DictationPhase::Paused {
                 return Err(MSG_NOT_PAUSED.to_string());
@@ -1079,28 +1098,12 @@ impl DictationService {
             let Some(session) = inner.session.as_ref() else {
                 return Err(MSG_NOT_PAUSED.to_string());
             };
-            // Consent and the switches are checked again under the state lock: a revoke or a
-            // sign-out must never reopen a capture. `update_settings` cancels the session for a
-            // revoked meeting switch, and `start`'s pattern keeps this check race-free too.
-            let current = shared.settings.get();
-            let invalid = if !current.enabled {
-                Some(MSG_OFF.to_string())
-            } else if session.mode == SessionMode::Meeting
-                && !(current.meeting_enabled && current.meeting_consent_accepted)
-            {
-                Some(MSG_CONSENT_FIRST.to_string())
-            } else if session.mode == SessionMode::Meeting && shared.meeting.is_none() {
-                Some(MSG_NO_MEETING.to_string())
-            } else {
-                None
-            };
             (
                 inner.generation,
                 session.mode,
                 session.tx.clone(),
                 Arc::clone(&session.overflowed),
                 Arc::clone(&session.control),
-                invalid,
             )
         };
         let fail_resume = |message: String| -> Result<(), String> {
@@ -1110,7 +1113,33 @@ impl DictationService {
             }
             Err(message)
         };
-        if let Some(message) = invalid {
+        // Rechecked before opening, after the microphone opens (before system capture starts)
+        // and after the system capture opens: a cancel, consent withdrawal or setting change
+        // while a device opens must never leave a half-open capture or a second device.
+        let check_open = || -> Result<(), String> {
+            let inner = lock(&shared.inner);
+            if inner.generation != generation || inner.status.phase != DictationPhase::Paused {
+                return Err(inner
+                    .status
+                    .error
+                    .clone()
+                    .unwrap_or_else(|| "Dictation was cancelled.".to_string()));
+            }
+            let current = shared.settings.get();
+            if !current.enabled {
+                return Err(MSG_OFF.to_string());
+            }
+            if mode == SessionMode::Meeting {
+                if !(current.meeting_enabled && current.meeting_consent_accepted) {
+                    return Err(MSG_CONSENT_FIRST.to_string());
+                }
+                if shared.meeting.is_none() {
+                    return Err(MSG_NO_MEETING.to_string());
+                }
+            }
+            Ok(())
+        };
+        if let Err(message) = check_open() {
             return fail_resume(message);
         }
         let mic = match shared.backend.start(
@@ -1120,7 +1149,11 @@ impl DictationService {
             Ok(handle) => handle,
             Err(error) => return fail_resume(device_message(&error)),
         };
-        let dock = if mode == SessionMode::Meeting {
+        if let Err(message) = check_open() {
+            drop(mic);
+            return fail_resume(message);
+        }
+        let system = if mode == SessionMode::Meeting {
             let Some(meeting) = shared.meeting.as_ref() else {
                 drop(mic);
                 return fail_resume(MSG_NO_MEETING.to_string());
@@ -1138,7 +1171,12 @@ impl DictationService {
         } else {
             None
         };
-        let device = match &dock {
+        if let Err(message) = check_open() {
+            drop(mic);
+            drop(system);
+            return fail_resume(message);
+        }
+        let device = match &system {
             Some(system) => format!("{} + {}", mic.device_name(), system.device_name()),
             None => mic.device_name(),
         };
@@ -1151,18 +1189,18 @@ impl DictationService {
                 .unwrap_or_else(|| "Dictation was cancelled.".to_string());
             drop(inner);
             drop(mic);
-            drop(dock);
+            drop(system);
             return Err(message);
         }
         let Some(session) = inner.session.as_mut() else {
             drop(inner);
             drop(mic);
-            drop(dock);
+            drop(system);
             return Err(MSG_NOT_PAUSED.to_string());
         };
         session.handle = Some(mic);
-        session.system_handle = dock;
-        session.resumed_at = Some(Instant::now());
+        session.system_handle = system;
+        session.resumed_at = None;
         let elapsed = session.elapsed_ms;
         let mut status = inner.status.clone();
         status.phase = DictationPhase::Listening;
@@ -1170,6 +1208,9 @@ impl DictationService {
         status.error = None;
         status.elapsed_ms = elapsed;
         shared.publish_locked(&mut inner, status);
+        if let Some(session) = inner.session.as_mut() {
+            session.resumed_at = Some(Instant::now());
+        }
         control.request_resume();
         Ok(())
     }

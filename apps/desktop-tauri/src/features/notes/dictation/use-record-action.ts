@@ -20,9 +20,14 @@ export function useRecordAction({
   return useCallback(() => {
     void (async () => {
       const { dictation: current } = latest.current;
-      // Listening: the press ends it. Nothing else is read or started.
+      // Listening: the press ends it. Paused: it resumes the same session, never a new note.
+      // Nothing else is read or started.
       if (current.snapshot.phase === "listening") {
         await current.stop();
+        return;
+      }
+      if (current.snapshot.phase === "paused") {
+        await current.resume();
         return;
       }
       // A session that is opening or finishing is not interrupted by a second press.

@@ -67,6 +67,18 @@ describe("DictationProvider", () => {
     expect(t.view.result.current.snapshot.error).toBe("The workspace is not open yet.");
   });
 
+  it("resumes a paused session on toggle instead of starting a new one", async () => {
+    const t = setup();
+    await waitFor(() => expect(t.listenerCount()).toBe(4));
+    act(() => {
+      t.emitState("listening", { elapsedMs: 1_000 });
+      t.emitState("paused", { elapsedMs: 1_000 });
+    });
+    await act(() => t.view.result.current.toggleInNote("other"));
+    expect(t.api.resume).toHaveBeenCalledTimes(1);
+    expect(t.api.start).not.toHaveBeenCalled();
+  });
+
   it("hands dictated text to the registered sink", async () => {
     const t = setup();
     await waitFor(() => expect(t.listenerCount()).toBe(4));

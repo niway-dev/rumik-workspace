@@ -382,10 +382,11 @@ export class DictationController {
     await this.chain;
   }
 
-  /** Idle (or a failed session) starts on `noteId`, listening stops, anything else is ignored. */
+  /** Idle (or a failed session) starts on `noteId`, listening stops, paused resumes. */
   async toggle(noteId?: string): Promise<void> {
     const { phase } = this.snapshot;
     if (phase === "listening") return this.stop();
+    if (phase === "paused") return this.resume();
     if (this.isStartable() && noteId !== undefined) return this.start(noteId);
   }
 
@@ -448,6 +449,7 @@ export class DictationController {
         : null;
     const ended = state.phase === "idle" || state.phase === "error";
     const clearsPartial = ended || state.phase === "paused";
+    const clearsSilenceWarning = ended || state.phase === "paused";
     // Elapsed active time excludes paused stretches: `Paused`/`Draining` reports a frozen offset,
     // a resumed `Listening` reports the offset to continue from, and `idle` ends the stretch.
     let elapsedMs: number;
@@ -458,6 +460,9 @@ export class DictationController {
     } else if (state.phase === "starting") {
       elapsedMs = reported ?? 0;
     } else if (state.phase === "paused" || state.phase === "draining") {
+      elapsedMs = reported ?? previousLive;
+    } else if (state.phase === "error") {
+      // An Error event can carry the backend's measured active time; Idle always reports 0.
       elapsedMs = reported ?? previousLive;
     } else {
       elapsedMs = previousLive;
@@ -472,7 +477,7 @@ export class DictationController {
       elapsedMs: ended ? 0 : elapsedMs,
       resumedAt: ended ? null : resumedAt,
       ...(clearsPartial ? { partial: null } : {}),
-      ...(ended
+      ...(clearsSilenceWarning
         ? {
             notices: this.snapshot.notices.filter((entry) => entry.kind !== "silenceWarning"),
           }

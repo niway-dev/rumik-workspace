@@ -56,7 +56,7 @@ import { recordingAudioOf, recordingLabels } from "./note-recording";
 import { useNoteRecording } from "./use-note-recording";
 import { NoteAiPanel, type NoteAiTeam } from "./ai/note-ai-panel";
 import { createDocFromNote } from "./ai/spawn-doc";
-import { createNoteAndDictate } from "./dictation/create-and-dictate";
+import { createNoteAndDictate, recordNoteCommand } from "./dictation/create-and-dictate";
 import { useRecordAction } from "./dictation/use-record-action";
 import { editorSink } from "./dictation/editor-sink";
 import { useDictation } from "./dictation/dictation-provider";
@@ -311,7 +311,16 @@ export function DesktopNotesScreen({
     [actions, onNavigate, toggleInNote],
   );
   useCommandHandler("new-note", () => void create());
-  useCommandHandler("record-note", () => void create(true));
+  const onRecordNote = useCallback(
+    () =>
+      recordNoteCommand({
+        phase: dictation.snapshot.phase,
+        resume: () => dictation.resume(),
+        recordNewNote: () => void create(true),
+      }),
+    [dictation, create],
+  );
+  useCommandHandler("record-note", onRecordNote);
   // Why the canvas shares the New menu's record path: docs/features/notes.md.
   const recordFromCanvas = useRecordAction({
     openNewNote: () => void create(),

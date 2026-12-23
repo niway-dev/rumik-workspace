@@ -95,6 +95,22 @@ fn prolonged_silence_warns_and_speech_resuming_clears_the_warning() {
     r.listen();
     wait_notice(&r, "silenceWarning");
     assert_eq!(r.phase(), DictationPhase::Listening, "warn never stops");
+    let warning = r
+        .events
+        .notices()
+        .into_iter()
+        .find(|notice| notice.kind == "silenceWarning")
+        .unwrap();
+    assert!(
+        warning.message.contains("microphone"),
+        "{}",
+        warning.message
+    );
+    assert!(
+        !warning.message.to_ascii_lowercase().contains("stop"),
+        "the warning must stay true with auto-stop off too: {}",
+        warning.message
+    );
 
     r.capture.push(&speech(600));
     wait_notice(&r, "silenceCleared");
@@ -118,7 +134,7 @@ fn meeting_silence_uses_the_longer_meeting_thresholds() {
     let r = rig_build_meeting(
         FakeTranscriber::says(&[]),
         true,
-        config(30, 60, 280, 560, 60_000),
+        config(30, 60, 1_000, 2_000, 60_000),
         |_| None,
         Some(SystemAudioSupport::yes()),
     );
@@ -131,8 +147,8 @@ fn meeting_silence_uses_the_longer_meeting_thresholds() {
         .unwrap();
     r.service.start_meeting(NOTE, PROFILE).unwrap();
     assert_eq!(r.service.status().mode, SessionMode::Meeting);
-    // Past the much shorter voice thresholds but not the meeting warning threshold.
-    std::thread::sleep(Duration::from_millis(120));
+    // Past the much shorter voice thresholds but far below the meeting warning threshold.
+    std::thread::sleep(Duration::from_millis(200));
     assert!(
         !has_notice(&r, "silenceWarning"),
         "the voice threshold never warns a meeting"
@@ -180,6 +196,7 @@ fn turning_silence_auto_stop_off_keeps_recording_through_silence() {
             ..Default::default()
         })
         .unwrap();
+    wait_notice(&r, "silenceWarning");
     std::thread::sleep(Duration::from_millis(350));
     assert_eq!(
         r.phase(),
@@ -187,6 +204,35 @@ fn turning_silence_auto_stop_off_keeps_recording_through_silence() {
         "no auto-stop while off"
     );
     assert!(!has_notice(&r, "autoStopped"));
+    r.service.stop().unwrap();
+    r.wait_phase(DictationPhase::Idle);
+}
+
+#[test]
+fn pausing_clears_the_worker_silence_warning_state() {
+    let r = rig_with(
+        FakeTranscriber::says(&[]),
+        true,
+        config(60, 20_000, 20_000, 40_000, 60_000),
+    );
+    r.listen();
+    wait_notice(&r, "silenceWarning");
+    r.service.pause().unwrap();
+    r.wait_phase(DictationPhase::Paused);
+    r.service.resume().unwrap();
+    r.wait_phase(DictationPhase::Listening);
+    wait_for("a fresh warning after resuming", || {
+        r.events
+            .notices()
+            .iter()
+            .filter(|notice| notice.kind == "silenceWarning")
+            .count()
+            >= 2
+    });
+    assert!(
+        !has_notice(&r, "silenceCleared"),
+        "pausing already cleared the warning; resuming does not clear it again"
+    );
     r.service.stop().unwrap();
     r.wait_phase(DictationPhase::Idle);
 }
@@ -244,15 +290,15 @@ fn speech_resets_the_silence_deadline_before_auto_stop() {
     let r = rig_with(
         FakeTranscriber::says(&["still here"]),
         true,
-        config(60, 260, 20_000, 30_000, 60_000),
+        config(60, 1_000, 20_000, 30_000, 60_000),
     );
     r.listen();
     wait_notice(&r, "silenceWarning");
-    // Speaking before the auto-stop deadline resets the clock; without it the 260 ms deadline
-    // would have passed long before this stop.
+    // Speaking before the auto-stop deadline resets the clock; without it the 1 s deadline would
+    // have passed long before this test's post-speech wait.
     r.capture.push(&speech(600));
     wait_notice(&r, "silenceCleared");
-    std::thread::sleep(Duration::from_millis(120));
+    std::thread::sleep(Duration::from_millis(150));
     assert_eq!(r.phase(), DictationPhase::Listening);
     assert!(!has_notice(&r, "autoStopped"));
     r.service.stop().unwrap();

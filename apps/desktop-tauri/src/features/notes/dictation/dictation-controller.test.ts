@@ -735,6 +735,29 @@ describe("DictationController recording blocks", () => {
     expect(t.controller.getSnapshot().recordingId).toBeNull();
   });
 
+  it("uses the backend elapsed carried by an Error end and ignores Idle's zero", async () => {
+    const failed = setup();
+    const { sink: failedSink } = blocks(failed);
+    failed.setClock(10_000);
+    await failed.controller.start("n1", "dictation", { recordingId: "rec-1", baseMs: 1_000 });
+    failed.emitState("listening", { elapsedMs: 0 });
+    failed.setClock(20_000);
+    failed.emitState("error", { elapsedMs: 5_000, error: "device lost" });
+    await failed.controller.settled();
+    expect(failedSink.durations).toEqual([["rec-1", 6_000]]);
+
+    const stopped = setup();
+    const { sink: stoppedSink } = blocks(stopped);
+    stopped.setClock(10_000);
+    await stopped.controller.start("n1", "dictation", { recordingId: "rec-2", baseMs: 0 });
+    stopped.emitState("listening", { elapsedMs: 3_000 });
+    stopped.emitState("draining", { elapsedMs: 5_000 });
+    stopped.setClock(80_000);
+    stopped.emitState("idle", { elapsedMs: 0 });
+    await stopped.controller.settled();
+    expect(stoppedSink.durations).toEqual([["rec-2", 5_000]]);
+  });
+
   it("writes a paragraph into a note that cannot hold a block", async () => {
     const t = setup();
     const { sink } = t.sink("n1");
@@ -911,5 +934,26 @@ describe("DictationController pause, resume and silence guard", () => {
     t.emitNotice("silenceWarning", "silent too long");
     t.emitNotice("autoStopped", "stopped and saved");
     expect(t.controller.getSnapshot().notices.map((entry) => entry.kind)).toEqual(["autoStopped"]);
+  });
+
+  it("clears the silence warning notice when the session becomes paused", () => {
+    const t = setup();
+    t.emitState("listening", { elapsedMs: 2_000 });
+    t.emitNotice("silenceWarning", "silent too long");
+    expect(t.controller.getSnapshot().notices).toHaveLength(1);
+    t.emitState("paused", { elapsedMs: 2_000 });
+    expect(t.controller.getSnapshot().notices).toEqual([]);
+  });
+
+  it("resumes the paused session on toggle and never starts a new one", async () => {
+    const t = setup();
+    await t.controller.start("n1");
+    t.emitState("listening", { elapsedMs: 0 });
+    t.emitState("paused", { elapsedMs: 1_000 });
+    t.api.start.mockClear();
+    await t.controller.toggle("other-note");
+    expect(t.api.resume).toHaveBeenCalledTimes(1);
+    expect(t.api.start).not.toHaveBeenCalled();
+    expect(t.api.startMeeting).not.toHaveBeenCalled();
   });
 });

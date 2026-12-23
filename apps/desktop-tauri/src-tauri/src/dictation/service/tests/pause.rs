@@ -5,7 +5,61 @@
 use super::audio_rig::{audio_rig, Options};
 use super::*;
 use crate::dictation::audio::test_support::decode_stereo;
+use crate::dictation::capture::fake::FakeCapture;
+use crate::dictation::events::fake::RecordingEvents;
+use crate::dictation::events::{
+    DictationEvents, DictationNotice, DictationStateChanged, SttTranscriptPartial,
+    SttTranscriptSegment,
+};
 use crate::dictation::meeting::{SessionMode, SystemAudioSupport};
+
+/// Recording events with an optional callback fired while the service holds its state lock when
+/// `Listening` is published, so a test can force the paused worker's phase read to interleave.
+struct HookEvents {
+    inner: RecordingEvents,
+    on_listening: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+}
+
+impl HookEvents {
+    fn new() -> Self {
+        Self {
+            inner: RecordingEvents::default(),
+            on_listening: Mutex::new(None),
+        }
+    }
+
+    fn set_on_listening(&self, hook: Option<Arc<dyn Fn() + Send + Sync>>) {
+        *self.on_listening.lock().unwrap_or_else(|e| e.into_inner()) = hook;
+    }
+}
+
+impl DictationEvents for HookEvents {
+    fn state(&self, event: &DictationStateChanged) {
+        self.inner.state(event);
+        if event.phase == DictationPhase::Listening {
+            let hook = self
+                .on_listening
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone();
+            if let Some(hook) = hook {
+                hook();
+            }
+        }
+    }
+
+    fn segment(&self, event: &SttTranscriptSegment) {
+        self.inner.segment(event);
+    }
+
+    fn partial(&self, event: &SttTranscriptPartial) {
+        self.inner.partial(event);
+    }
+
+    fn notice(&self, event: &DictationNotice) {
+        self.inner.notice(event);
+    }
+}
 
 fn allow_meetings(rig: &Rig) {
     rig.service
@@ -110,7 +164,7 @@ fn resume_reopens_the_same_session_and_elapsed_excludes_the_paused_interval() {
     let frozen = r.service.status().elapsed_ms;
     assert!(frozen > 0.0);
 
-    std::thread::sleep(Duration::from_millis(250));
+    std::thread::sleep(Duration::from_millis(1_000));
     assert_eq!(
         r.service.status().elapsed_ms,
         frozen,
@@ -153,11 +207,95 @@ fn resume_reopens_the_same_session_and_elapsed_excludes_the_paused_interval() {
         .expect("stop published Draining");
     assert!(draining.elapsed_ms > frozen, "resumed time was added");
     assert!(
-        draining.elapsed_ms < frozen + 200.0,
-        "the 250 ms pause was excluded: frozen {frozen}, final {}",
+        draining.elapsed_ms < frozen + 500.0,
+        "the 1000 ms pause was excluded: frozen {frozen}, final {}",
         draining.elapsed_ms
     );
     assert_eq!(r.events.segments().len(), 2);
+}
+
+#[test]
+fn a_resume_that_wins_while_the_paused_worker_checks_the_phase_keeps_the_worker_alive() {
+    let dir = std::env::temp_dir().join(format!("dictation-race-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let settings = Arc::new(DictationSettingsStore::load(dir.join("dictation.json")));
+    settings
+        .set(DictationSettingsPatch {
+            enabled: Some(true),
+            ..Default::default()
+        })
+        .unwrap();
+    let capture = FakeCapture::new();
+    let events = Arc::new(HookEvents::new());
+    let service = Arc::new(DictationService::with_audio(
+        settings,
+        Arc::new(capture.clone()),
+        Arc::new(FakeTranscriber::says(&["after the race"])),
+        events.clone(),
+        ServiceConfig::default(),
+        None,
+    ));
+    service.start(NOTE, PROFILE).unwrap();
+    wait_for("listening", || {
+        service.status().phase == DictationPhase::Listening
+    });
+    service.pause().unwrap();
+    wait_for("paused", || {
+        service.status().phase == DictationPhase::Paused
+    });
+
+    let control = {
+        let inner = lock(&service.shared.inner);
+        Arc::clone(&inner.session.as_ref().unwrap().control)
+    };
+    #[derive(Default)]
+    struct Gate {
+        published: bool,
+        checking: bool,
+    }
+    let gate = Arc::new((Mutex::new(Gate::default()), Condvar::new()));
+    // Worker side: once `resume` publishes `Listening` (holding `inner`), the worker's timeout
+    // wakes, enters this hook and is about to lock `inner` to read the phase.
+    let worker_gate = Arc::clone(&gate);
+    control.set_phase_check_hook(Arc::new(move || {
+        let (state, cv) = &*worker_gate;
+        let mut state = state.lock().unwrap_or_else(|e| e.into_inner());
+        while !state.published {
+            state = cv.wait(state).unwrap_or_else(|e| e.into_inner());
+        }
+        state.checking = true;
+        cv.notify_all();
+    }));
+    // Service side: block inside the `Listening` event callback while still holding `inner`
+    // until the paused worker has reached its phase read.
+    let service_gate = Arc::clone(&gate);
+    events.set_on_listening(Some(Arc::new(move || {
+        let (state, cv) = &*service_gate;
+        let mut state = state.lock().unwrap_or_else(|e| e.into_inner());
+        state.published = true;
+        cv.notify_all();
+        while !state.checking {
+            state = cv.wait(state).unwrap_or_else(|e| e.into_inner());
+        }
+    })));
+
+    let resuming = Arc::clone(&service);
+    let resume = std::thread::spawn(move || resuming.resume());
+    resume.join().unwrap().unwrap();
+    wait_for("listening", || {
+        service.status().phase == DictationPhase::Listening
+    });
+    assert!(!control.is_paused(), "the paused flag is cleared on resume");
+
+    // Without the fix the worker treated `Listening` as `Ended`, exited, and this stop would
+    // stay `Draining` forever.
+    service.stop().unwrap();
+    wait_for("idle after stop", || {
+        service.status().phase == DictationPhase::Idle
+    });
+    assert_eq!(service.live_workers(), 0);
+    service.shutdown();
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[test]
@@ -178,6 +316,10 @@ fn pause_and_resume_are_refused_in_the_wrong_phase() {
     );
     r.service.pause().unwrap();
     r.wait_phase(DictationPhase::Paused);
+    assert_eq!(
+        r.service.start(NOTE, PROFILE).unwrap_err(),
+        "Dictation is paused. Resume it or stop it first."
+    );
     assert_eq!(
         r.service.pause().unwrap_err(),
         "Dictation is not listening, so it cannot be paused."
@@ -340,6 +482,77 @@ fn a_meeting_resume_that_cannot_reopen_system_audio_closes_the_microphone() {
         2,
         "the reopened microphone was closed again"
     );
+    r.wait_workers_gone();
+}
+
+#[test]
+fn a_cancel_while_resume_opens_the_microphone_never_opens_system_audio() {
+    let r = rig_build_meeting(
+        FakeTranscriber::says(&[]),
+        true,
+        ServiceConfig::default(),
+        |_| None,
+        Some(SystemAudioSupport::yes()),
+    );
+    allow_meetings(&r);
+    start_meeting(&r);
+    r.service.pause().unwrap();
+    r.wait_phase(DictationPhase::Paused);
+    assert_eq!(r.system.starts(), 1);
+
+    let service = Arc::clone(&r.service);
+    r.capture.after_next_start(move || service.cancel());
+    assert_eq!(r.service.resume().unwrap_err(), "Dictation was cancelled.");
+    assert_eq!(
+        r.system.starts(),
+        1,
+        "the system audio capture was never reopened"
+    );
+    assert_eq!(r.capture.stops(), 2, "the reopened microphone was closed");
+    assert_eq!(r.system.stops(), 1);
+    assert!(!r.capture.is_live() && !r.system.is_live());
+    assert_eq!(r.phase(), DictationPhase::Idle);
+    r.wait_workers_gone();
+}
+
+#[test]
+fn a_consent_revoke_while_resume_opens_the_microphone_never_opens_system_audio() {
+    let r = rig_build_meeting(
+        FakeTranscriber::says(&[]),
+        true,
+        ServiceConfig::default(),
+        |_| None,
+        Some(SystemAudioSupport::yes()),
+    );
+    allow_meetings(&r);
+    start_meeting(&r);
+    r.service.pause().unwrap();
+    r.wait_phase(DictationPhase::Paused);
+    assert_eq!(r.system.starts(), 1);
+
+    let settings = Arc::clone(&r.service.shared.settings);
+    r.capture.after_next_start(move || {
+        settings
+            .set(DictationSettingsPatch {
+                meeting_consent_accepted: Some(false),
+                ..Default::default()
+            })
+            .unwrap();
+    });
+    assert_eq!(
+        r.service.resume().unwrap_err(),
+        crate::dictation::settings::MSG_CONSENT_FIRST
+    );
+    assert_eq!(
+        r.system.starts(),
+        1,
+        "the system audio capture was never reopened"
+    );
+    assert_eq!(r.capture.stops(), 2, "the reopened microphone was closed");
+    assert_eq!(r.system.stops(), 1);
+    assert!(!r.capture.is_live() && !r.system.is_live());
+    assert_eq!(r.phase(), DictationPhase::Error);
+    assert!(r.service.session_info().is_none());
     r.wait_workers_gone();
 }
 
