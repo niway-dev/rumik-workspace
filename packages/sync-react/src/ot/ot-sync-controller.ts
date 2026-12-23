@@ -31,7 +31,8 @@ export type OtHost = { getState(): EditorState; dispatch(tr: Transaction): void 
 /**
  * The unsent steps can never be sent: one is over the server's step cap, or the server refused the
  * submit as invalid. The controller stops syncing for good, both ways: the text stays in the editor,
- * and nobody else's step may rebase it away.
+ * and nobody else's step may rebase it away. Steps the server still accepts from a submit already
+ * under way are confirmed as usual.
  */
 export type OtTerminalFailure = { kind: "step-too-large" } | { kind: "rejected"; error: unknown };
 
@@ -78,15 +79,17 @@ function isTerminal(error: unknown): boolean {
   return code === "VALIDATION" || code === "FORBIDDEN" || code === "NOT_FOUND";
 }
 
-/** The steps of one submit, within every cap. Empty only when the first step alone is too large. */
+const encoder = new TextEncoder();
+const byteLength = (text: string) => encoder.encode(text).byteLength;
+
+/** The steps of one submit, within both batch caps. No step may be over its own cap. */
 function takeSteps(all: readonly { toJSON(): unknown }[]): string[] {
-  const encoder = new TextEncoder();
   const steps: string[] = [];
   let total = 0;
   for (const step of all.slice(0, MAX_STEPS_PER_SUBMIT)) {
     const text = JSON.stringify(step.toJSON());
-    const size = encoder.encode(text).byteLength;
-    if (size > MAX_STEP_BYTES || total + size > MAX_SUBMIT_BYTES) break;
+    const size = byteLength(text);
+    if (total + size > MAX_SUBMIT_BYTES) break;
     steps.push(text);
     total += size;
   }
@@ -128,6 +131,10 @@ export function createOtSyncController(options: OtSyncOptions): OtSyncController
    * write before `submitSteps` returns; fetching those steps back would be a wasted call.
    */
   let submitTarget = 0;
+  /** A read held back because a submit was unanswered: it runs once the answer is in. */
+  let pullDeferred = false;
+  /** Unsent steps already measured: `localChange` runs on every keystroke. */
+  const measured = new WeakSet<object>();
   let lastPullAt = Number.NEGATIVE_INFINITY;
   let pullTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -158,10 +165,37 @@ export function createOtSyncController(options: OtSyncOptions): OtSyncController
   };
 
   const latch = (failure: OtTerminalFailure) => {
+    if (terminal) return;
     terminal = true;
     clearTimers();
     if (options.onTerminal !== undefined) options.onTerminal(failure);
     else options.onError?.(failure.kind === "rejected" ? failure.error : failure);
+  };
+
+  /**
+   * Latches when an unsent step is over the step cap. Asked the moment the step is made, not at the
+   * next send: another editor's step applied meanwhile could rebase the text away.
+   */
+  const refuseOversized = (steps: readonly { toJSON(): unknown }[]): boolean => {
+    for (const step of steps) {
+      if (measured.has(step)) continue;
+      if (byteLength(JSON.stringify(step.toJSON())) > MAX_STEP_BYTES) {
+        latch({ kind: "step-too-large" });
+        return true;
+      }
+      measured.add(step);
+    }
+    return false;
+  };
+
+  /**
+   * True while a submit is unanswered. It may be refused, and then the text in the editor is the
+   * draft: no other editor's step may rebase it before the answer is known.
+   */
+  const holdPull = () => {
+    if (submitTarget === 0) return false;
+    pullDeferred = true;
+    return true;
   };
 
   const scheduleSnapshot = () => {
@@ -185,12 +219,12 @@ export function createOtSyncController(options: OtSyncOptions): OtSyncController
   /** Fetch and apply the steps between the local version and `serverVersion`. */
   const catchUp = async () => {
     const version = getVersion(host.getState());
-    if (terminal || serverVersion <= version) return;
+    if (terminal || serverVersion <= version || holdPull()) return;
     stats.getStepsCalls += 1;
     lastPullAt = Date.now();
     const fetched = await transport.getSteps(version);
-    // A refusal latched while this read was in flight: its steps must not reach the editor.
-    if (disposed || terminal) return;
+    // A refusal latched, or a submit sent, while this read was in flight: keep its steps out.
+    if (disposed || terminal || holdPull()) return;
     // The local version may have advanced during the await: apply only what is new.
     const skip = getVersion(host.getState()) - version;
     if (skip >= 0 && skip < fetched.steps.length) {
@@ -209,11 +243,8 @@ export function createOtSyncController(options: OtSyncOptions): OtSyncController
       if (disposed || terminal || settling) return;
       const sendable = sendableSteps(host.getState());
       if (sendable === null) break;
+      if (refuseOversized(sendable.steps)) return;
       const steps = takeSteps(sendable.steps);
-      if (steps.length === 0) {
-        latch({ kind: "step-too-large" });
-        return;
-      }
       stats.submitCalls += 1;
       submitTarget = sendable.version + steps.length;
       let result: SubmitResult;
@@ -232,6 +263,9 @@ export function createOtSyncController(options: OtSyncOptions): OtSyncController
         submitTarget = 0;
       }
       if (disposed) return;
+      // Latched while this was unanswered: our own accepted steps still move the confirmed document
+      // (they change no text), and nobody else's may enter.
+      if (terminal && result.status !== "synced") return;
       // A concurrent pull may already have applied part of this answer: apply only what is new.
       const skip = Math.max(0, getVersion(host.getState()) - sendable.version);
       if (result.status === "synced") {
@@ -243,7 +277,7 @@ export function createOtSyncController(options: OtSyncOptions): OtSyncController
         }
         serverVersion = Math.max(serverVersion, getVersion(host.getState()));
         // Steps past the per-call cap are still unsent and nothing else would wake the batcher.
-        if (sendable.steps.length > steps.length && !settling) batcher.notify();
+        if (sendable.steps.length > steps.length && !settling && !terminal) batcher.notify();
         break;
       }
       if (skip < result.steps.length) {
@@ -263,23 +297,56 @@ export function createOtSyncController(options: OtSyncOptions): OtSyncController
       } catch (error) {
         // The unsent steps stay in the collab state; without this nothing would send them until the
         // next keystroke. One retry per second, never a tight loop, and none for a refusal.
-        if (!disposed && !settling && retryTimer === undefined && !isTerminal(error)) {
+        if (!disposed && !settling && !terminal && retryTimer === undefined && !isTerminal(error)) {
           retryTimer = setTimeout(() => {
             retryTimer = undefined;
             batcher.notify();
           }, RETRY_MS);
         }
         throw error;
+      } finally {
+        if (pullDeferred) {
+          pullDeferred = false;
+          if (!disposed && !terminal && !settling) schedulePull();
+        }
       }
     },
     onError: options.onError,
   });
 
+  const pull = () => {
+    pullTimer = undefined;
+    pulling ??= catchUp()
+      .then(
+        () => true,
+        (error: unknown) => {
+          options.onError?.(error);
+          return false;
+        },
+      )
+      .then((ok) => {
+        pulling = undefined;
+        // A bump that arrived while this read was in flight asked for steps it did not fetch.
+        // After a failed read, wait before asking again. A held read is resumed by the flush.
+        if (disposed || terminal || settling || submitTarget !== 0) return;
+        if (serverVersion <= getVersion(host.getState())) return;
+        if (ok) schedulePull();
+        else pullTimer ??= setTimeout(pull, RETRY_MS);
+      });
+  };
+  const schedulePull = () => {
+    const wait = lastPullAt + (options.remotePullMs ?? 0) - Date.now();
+    if (wait <= 0) pull();
+    else pullTimer ??= setTimeout(pull, wait);
+  };
+
   return {
     localChange() {
+      if (terminal || settling) return;
       // A transaction that applied other editors' steps has nothing to send; the editor's update
       // event fires for it too, and syncing then would make every reader submit a snapshot.
-      if (!terminal && !settling && sendableSteps(host.getState()) !== null) batcher.notify();
+      const sendable = sendableSteps(host.getState());
+      if (sendable !== null && !refuseOversized(sendable.steps)) batcher.notify();
     },
     remoteVersion(version) {
       if (terminal || settling || version === null) return;
@@ -287,31 +354,6 @@ export function createOtSyncController(options: OtSyncOptions): OtSyncController
       serverVersion = version;
       // Applying other editors' steps sends nothing, so it is not batched; `remotePullMs` only
       // spaces the reads out.
-      const pull = () => {
-        pullTimer = undefined;
-        pulling ??= catchUp()
-          .then(
-            () => true,
-            (error: unknown) => {
-              options.onError?.(error);
-              return false;
-            },
-          )
-          .then((ok) => {
-            pulling = undefined;
-            // A bump that arrived while this read was in flight asked for steps it did not fetch.
-            // After a failed read, wait before asking again.
-            if (disposed || terminal || settling) return;
-            if (serverVersion <= getVersion(host.getState())) return;
-            if (ok) schedulePull();
-            else pullTimer ??= setTimeout(pull, RETRY_MS);
-          });
-      };
-      const schedulePull = () => {
-        const wait = lastPullAt + (options.remotePullMs ?? 0) - Date.now();
-        if (wait <= 0) pull();
-        else pullTimer ??= setTimeout(pull, wait);
-      };
       schedulePull();
     },
     flushNow: () => batcher.flushNow(),

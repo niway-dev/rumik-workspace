@@ -142,7 +142,7 @@ describe("createOtSyncController", () => {
     controller.dispose();
   });
 
-  it("sends the steps before an oversized one, then latches without looping", async () => {
+  it("latches as soon as an oversized step is made, sending nothing more", async () => {
     const submit = vi.fn<OtTransport["submitSteps"]>().mockResolvedValue({ status: "synced" });
     const { controller, terminal, type, version } = setup({
       submitSteps: submit,
@@ -150,15 +150,87 @@ describe("createOtSyncController", () => {
     });
     type("small");
     type("y".repeat(70_000));
-    type("after");
-    await vi.advanceTimersByTimeAsync(10_000);
+    expect(terminal).toEqual([{ kind: "step-too-large" }]);
     type("typing afterwards");
     await vi.advanceTimersByTimeAsync(10_000);
     await controller.flushNow();
-    expect(submit).toHaveBeenCalledTimes(1);
-    expect(submit.mock.calls[0]?.[0].steps).toHaveLength(1);
-    expect(version()).toBe(1);
-    expect(terminal).toEqual([{ kind: "step-too-large" }]);
+    expect(submit).not.toHaveBeenCalled();
+    expect(version()).toBe(0);
+    expect(terminal).toHaveLength(1);
+    controller.dispose();
+  });
+
+  it.each([
+    ["accepts the steps", { status: "synced" }, 1],
+    ["asks for a rebase", { status: "needs-rebase", steps: [], clientIds: [] }, 0],
+  ] as const)(
+    "latches during a submit, and then only confirms its own when the server %s",
+    async (_name, result, confirmedVersion) => {
+      let answer: () => void = () => {};
+      const step = EditorState.create({ doc: seed }).tr.delete(1, 2).steps[0]!;
+      const submit = vi.fn<OtTransport["submitSteps"]>(
+        () =>
+          new Promise((resolve) => {
+            answer = () =>
+              resolve(
+                result.status === "synced"
+                  ? { status: "synced" }
+                  : {
+                      status: "needs-rebase",
+                      steps: [JSON.stringify(step.toJSON())],
+                      clientIds: ["b"],
+                    },
+              );
+          }),
+      );
+      const { controller, terminal, type, version } = setup({
+        submitSteps: submit,
+        getSteps: noSteps,
+      });
+      type("small");
+      await vi.advanceTimersByTimeAsync(1_000);
+      type("y".repeat(70_000));
+      expect(terminal).toEqual([{ kind: "step-too-large" }]);
+      answer();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(version()).toBe(confirmedVersion);
+      expect(submit).toHaveBeenCalledTimes(1);
+      controller.dispose();
+    },
+  );
+
+  it.each([
+    ["answered", false],
+    ["lost to the network", true],
+  ])("reads other editors' steps only after its submit is %s", async (_name, fails) => {
+    let answer: () => void = () => {};
+    const submit = vi
+      .fn<OtTransport["submitSteps"]>()
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve, reject) => {
+            answer = () =>
+              fails ? reject(new Error("network")) : resolve({ status: "synced" as const });
+          }),
+      )
+      .mockImplementation(() => new Promise(() => {}));
+    // Another editor's log, up to version 2.
+    const step = JSON.stringify(EditorState.create({ doc: seed }).tr.insertText("o", 1).steps[0]);
+    const getSteps = vi.fn<OtTransport["getSteps"]>(async (v) => ({
+      steps: Array.from({ length: 2 - v }, () => step),
+      clientIds: Array.from({ length: 2 - v }, () => "b"),
+      version: 2,
+    }));
+    const { controller, type, version } = setup({ submitSteps: submit, getSteps });
+    type();
+    await vi.advanceTimersByTimeAsync(1_000);
+    controller.remoteVersion(2);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(getSteps).not.toHaveBeenCalled();
+    answer();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(getSteps).toHaveBeenCalledTimes(1);
+    expect(version()).toBe(2);
     controller.dispose();
   });
 
@@ -237,7 +309,7 @@ describe("createOtSyncController", () => {
     answer();
     await vi.advanceTimersByTimeAsync(5_000);
     expect(version()).toBe(0);
-    expect(getSteps).toHaveBeenCalledTimes(2);
+    expect(getSteps).toHaveBeenCalledTimes(1);
     controller.dispose();
   });
 });

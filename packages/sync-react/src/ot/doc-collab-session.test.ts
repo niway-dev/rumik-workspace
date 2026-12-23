@@ -46,6 +46,8 @@ function fakeServer(initial: unknown, options: { staleSnapshot?: boolean } = {})
     enter?: Promise<void>;
     submitted?: Promise<void>;
     refusal?: unknown;
+    /** `enterOt` answers with this: the caller may no longer use the doc. */
+    denied?: unknown;
     /** Run after a snapshot is read, and on every new version subscription. */
     afterSnapshot?: () => void;
     subscribed?: (watcher: Watcher) => void;
@@ -63,6 +65,7 @@ function fakeServer(initial: unknown, options: { staleSnapshot?: boolean } = {})
     enterOt: async () => {
       calls.enterOt += 1;
       await hold.enter;
+      if (hold.denied !== undefined) throw hold.denied;
       return { otEpoch: epoch, baseBodyRev: 1 };
     },
     // A stale snapshot is the normal case between two compactions: version 1 plus a log.
@@ -86,7 +89,11 @@ function fakeServer(initial: unknown, options: { staleSnapshot?: boolean } = {})
     submitSteps: async (otEpoch, args) => {
       calls.submit += 1;
       assertLive(otEpoch);
-      if (hold.refusal !== undefined) throw hold.refusal;
+      if (hold.refusal !== undefined) {
+        const { refusal } = hold;
+        await hold.submitted;
+        throw refusal;
+      }
       if (args.version !== log.length + 1) {
         const missed = log.slice(args.version - 1);
         return {
@@ -451,7 +458,7 @@ describe("confirmed baseline", () => {
     expect(rebase).toHaveBeenLastCalledWith(server.doc());
   });
 
-  it("applies each sequence once when a pull overtakes the submit's answer", async () => {
+  it("applies each sequence once when others write before the submit is answered", async () => {
     const { server, editor, session, rebase } = await attached();
     const answer = gate();
     server.hold.submitted = answer.opened;
@@ -466,6 +473,7 @@ describe("confirmed baseline", () => {
     server.hold.submitted = undefined;
     answer.open();
     expect(await flushing).toBe("saved");
+    await settle();
     expect(editor.doc()).toEqual(server.doc());
     session.detach();
     expect(rebase).toHaveBeenCalledWith(server.doc());
@@ -525,6 +533,68 @@ describe("after a terminal refusal", () => {
     session.detach();
     expect(onDiverged.mock.calls.at(-1)?.[0].content).toEqual(kept);
     expect(texts(editor.doc())).toEqual(["one", `two${huge}`]);
+  });
+});
+
+describe("a remote delete racing a refusal", () => {
+  /** Appends `text` to the paragraph "two", which the other editor then deletes. */
+  const typeInTwo = (port: CollabEditorPort, text: string) => {
+    const state = port.getState();
+    port.dispatch(state.tr.insertText(text, state.doc.content.size - 1));
+  };
+
+  it("keeps an oversized paste the delete reaches before the next send", async () => {
+    const { server, editor, session, onDiverged } = await attached();
+    const huge = "x".repeat(70_000);
+    typeInTwo(editor.port, huge);
+    const kept = editor.doc();
+    server.edit((tr) => removeParagraph(tr, "two"));
+    server.publish();
+    await settle(10_000);
+    expect(editor.doc()).toEqual(kept);
+    expect(await session.flush()).toBe("blocked");
+    expect(onDiverged).toHaveBeenCalledTimes(1);
+    expect(onDiverged.mock.calls[0]?.[0]).toMatchObject({ reason: "rejected", content: kept });
+    session.detach();
+  });
+
+  it("keeps the text of a submit the delete reaches before the server refuses it", async () => {
+    const { server, editor, session, onDiverged } = await attached();
+    const answer = gate();
+    server.hold.submitted = answer.opened;
+    server.hold.refusal = { data: { code: "VALIDATION" } };
+    typeInTwo(editor.port, " mine");
+    const kept = editor.doc();
+    const flushing = session.flush();
+    await settle();
+    server.edit((tr) => removeParagraph(tr, "two"));
+    // A second write, so the version passes the one the unanswered submit would produce.
+    server.edit((tr) => tr.insert(1, editorSchema.text("!")));
+    server.publish();
+    await settle(10_000);
+    expect(editor.doc()).toEqual(kept);
+    answer.open();
+    await expect(flushing).resolves.toBe("blocked");
+    await settle(10_000);
+    expect(editor.doc()).toEqual(kept);
+    expect(onDiverged).toHaveBeenCalledTimes(1);
+    expect(onDiverged.mock.calls[0]?.[0]).toMatchObject({ reason: "rejected", content: kept });
+    session.detach();
+  });
+
+  it("moves the draft's base on when an earlier submit is accepted after the refusal", async () => {
+    const { server, editor, session, onDiverged } = await attached();
+    const answer = gate();
+    server.hold.submitted = answer.opened;
+    addParagraph(editor.port, "first");
+    const flushing = session.flush();
+    await settle();
+    addParagraph(editor.port, "x".repeat(70_000));
+    answer.open();
+    await expect(flushing).resolves.toBe("blocked");
+    expect(texts(onDiverged.mock.calls.at(-1)?.[0].baseContent)).toEqual(["one", "two", "first"]);
+    expect(onDiverged.mock.calls.at(-1)?.[0].content).toEqual(editor.doc());
+    session.detach();
   });
 });
 
@@ -651,6 +721,46 @@ describe("re-entry", () => {
     session.detach();
   });
 
+  it.each(["a first entry", "a re-entry"])(
+    "keeps a closed answer that lands as %s is finishing",
+    async (when) => {
+      // The watch answers a few microtasks after the subscribe, at every depth up to past the end.
+      for (let hops = 0; hops < 8; hops += 1) {
+        const server = fakeServer(doc("one"));
+        const editor = fakePort(doc("one"), { rev: 1, content: doc("one") });
+        const onFailure = vi.fn();
+        const closeSoon = () => {
+          server.hold.subscribed = (watcher) => {
+            server.hold.subscribed = undefined;
+            server.reopen();
+            let later = Promise.resolve();
+            for (let i = 0; i < hops; i += 1) later = later.then(() => {});
+            void later.then(() => watcher.onError(inactive()));
+          };
+        };
+        if (when === "a first entry") closeSoon();
+        const session = await attachDocCollab({
+          api: server.api,
+          port: editor.port,
+          onDiverged: () => {},
+          onFailure,
+        });
+        if (when === "a re-entry") {
+          closeSoon();
+          server.reopen();
+          session.observeEpoch(2);
+        }
+        await settle(10_000);
+        expect(server.calls.enterOt, `after ${hops} hops`).toBe(when === "a first entry" ? 2 : 3);
+        expect(session.hasUnsynced()).toBe(false);
+        addParagraph(editor.port, "mine");
+        expect(await session.flush(), `after ${hops} hops`).toBe("saved");
+        expect(onFailure).not.toHaveBeenCalled();
+        session.detach();
+      }
+    },
+  );
+
   it("stops going round when every session entered is already closed", async () => {
     const { server, session, onFailure, collabPlugins } = await attached();
     const before = collabPlugins();
@@ -741,6 +851,61 @@ describe("re-entry", () => {
       session.detach();
     },
   );
+});
+
+describe("after lost access", () => {
+  const forbidden = { data: { code: "FORBIDDEN" } };
+
+  it("ignores a newer epoch: no new session, no send, no second report", async () => {
+    const { server, editor, session, onFailure, collabPlugins } = await attached();
+    const before = collabPlugins();
+    addParagraph(editor.port, "mine");
+    server.fail(forbidden);
+    await settle();
+    server.reopen();
+    session.observeEpoch(2);
+    await settle(10_000);
+    expect(server.calls.enterOt).toBe(1);
+    expect(server.calls.submit).toBe(0);
+    expect(collabPlugins()).toBe(before - 1);
+    expect(onFailure).toHaveBeenCalledTimes(1);
+    expect(await session.flush()).toBe("blocked");
+    expect(session.hasUnsynced()).toBe(true);
+    session.detach();
+  });
+
+  it("stays lost when it was the re-entry that was refused", async () => {
+    const { server, session, onFailure } = await attached();
+    server.hold.denied = forbidden;
+    server.reopen();
+    session.observeEpoch(2);
+    await settle();
+    server.reopen();
+    session.observeEpoch(3);
+    await settle(10_000);
+    expect(server.calls.enterOt).toBe(2);
+    expect(onFailure).toHaveBeenCalledTimes(1);
+    expect(session.hasUnsynced()).toBe(true);
+    session.detach();
+  });
+
+  it("does not go round again for an epoch seen before the access was lost", async () => {
+    const { server, session, onFailure, collabPlugins } = await attached();
+    const before = collabPlugins();
+    server.hold.subscribed = (watcher) => {
+      server.hold.subscribed = undefined;
+      server.reopen();
+      session.observeEpoch(3);
+      watcher.onError(forbidden);
+    };
+    server.reopen();
+    session.observeEpoch(2);
+    await settle(10_000);
+    expect(server.calls.enterOt).toBe(2);
+    expect(onFailure).toHaveBeenCalledTimes(1);
+    expect(collabPlugins()).toBe(before - 1);
+    session.detach();
+  });
 });
 
 describe("unsent typing under another editor's edits", () => {

@@ -179,8 +179,10 @@ export async function attachDocCollab(options: DocCollabSessionOptions): Promise
   let failed = false;
   /** The session refused the typed text for good: nothing is sent or re-entered any more. */
   let terminal = false;
-  /** The document last handed to `onDiverged` as refused. */
-  let refused: Node | undefined;
+  /** The document last handed to `onDiverged` as refused, and the confirmed one it was based on. */
+  let refused: { doc: Node; base: Node } | undefined;
+  /** The caller may no longer use the doc: latched, nothing enters a session again. */
+  let lost = false;
   /** Unsent text existed when the session detached. */
   let leftUnsent = false;
   /** The epoch this session entered, and the newest one the server doc showed. */
@@ -199,8 +201,8 @@ export async function attachDocCollab(options: DocCollabSessionOptions): Promise
   const reportRefused = () => {
     if (confirmed === null) return;
     const doc = port.getState().doc;
-    if (refused?.eq(doc)) return;
-    refused = doc;
+    if (refused?.doc.eq(doc) && refused.base === confirmed.doc) return;
+    refused = { doc, base: confirmed.doc };
     const content: unknown = confirmed.doc.toJSON();
     // The view makes the confirmed text its baseline and says which stored revision that is.
     port.rebase?.(content);
@@ -303,6 +305,8 @@ export async function attachDocCollab(options: DocCollabSessionOptions): Promise
       confirmedDoc: head.doc,
       onConfirmed: (doc) => {
         confirmed = { doc, rev: confirmed?.rev ?? 0 };
+        // A send answered after the refusal: the draft's base moves on with what the server took.
+        if (terminal) reportRefused();
       },
       // A disposed controller reports nothing; a settling one may still be refused.
       onTerminal: () => {
@@ -347,7 +351,8 @@ export async function attachDocCollab(options: DocCollabSessionOptions): Promise
 
   /** The caller may no longer use the doc: stop everything, and say so once. */
   const lose = (error: unknown) => {
-    if (failed || disposed) return;
+    if (lost || disposed) return;
+    lost = true;
     failed = true;
     teardown();
     options.onFailure(error);
@@ -356,7 +361,9 @@ export async function attachDocCollab(options: DocCollabSessionOptions): Promise
 
   /**
    * Enters the newest session, replacing the one mounted, and goes round again while the one just
-   * entered closed or was replaced meanwhile.
+   * entered closed or was replaced meanwhile. It clears `reentering` itself when it returns, with no
+   * await after its last check: a signal that arrives later starts its own recovery, none is lost.
+   * When it throws, the caller clears it.
    */
   const enter = async (): Promise<void> => {
     for (;;) {
@@ -366,7 +373,7 @@ export async function attachDocCollab(options: DocCollabSessionOptions): Promise
         // somebody deleted it.
         generation += 1;
         await controller.settle();
-        if (disposed || terminal) return;
+        if (disposed || terminal) break;
       }
       // Unsent steps of the dead epoch stay in the document: `start` sees them as typed text and
       // merges them over the new snapshot.
@@ -383,16 +390,17 @@ export async function attachDocCollab(options: DocCollabSessionOptions): Promise
         if (disposed || !overtaken || recoveries > MAX_RECOVERIES) throw error;
         continue;
       }
-      if (disposed) return;
+      if (disposed || lost) break;
       // `closed` is written by the callbacks of the session just entered.
       const signal = closed as { cause: unknown } | undefined;
       if (signal !== undefined) {
         recoveries += 1;
         if (recoveries > MAX_RECOVERIES) throw signal.cause;
       } else if (seenEpoch <= ownEpoch) {
-        return;
+        break;
       }
     }
+    reentering = false;
   };
 
   const reenter = async () => {
@@ -401,12 +409,12 @@ export async function attachDocCollab(options: DocCollabSessionOptions): Promise
     try {
       await enter();
     } catch (error) {
+      reentering = false;
       // Without a controller nothing sends the typed text: the session reports unsynced work.
       teardown();
       failed = true;
+      if (isAccessLost(error)) lost = true;
       if (!disposed) options.onFailure(error);
-    } finally {
-      reentering = false;
     }
     if (!disposed) options.onChange?.();
   };
@@ -416,7 +424,7 @@ export async function attachDocCollab(options: DocCollabSessionOptions): Promise
    * session is being entered is kept for `enter`. A session that keeps closing under us gives up.
    */
   const recover = (cause?: unknown) => {
-    if (disposed || terminal) return;
+    if (disposed || terminal || lost) return;
     if (reentering) {
       if (cause !== undefined) closed = { cause };
       return;
@@ -441,8 +449,6 @@ export async function attachDocCollab(options: DocCollabSessionOptions): Promise
   } catch (error) {
     teardown();
     throw error;
-  } finally {
-    reentering = false;
   }
 
   return {
@@ -465,7 +471,7 @@ export async function attachDocCollab(options: DocCollabSessionOptions): Promise
       return failed || terminal || !attached() || sendableSteps(port.getState()) !== null;
     },
     observeEpoch(epoch) {
-      if (disposed || epoch === undefined || epoch <= seenEpoch) return;
+      if (disposed || lost || epoch === undefined || epoch <= seenEpoch) return;
       seenEpoch = epoch;
       // Our own `enterOt` showing up on the server doc, or an answer older than it.
       if (epoch <= ownEpoch) return;
