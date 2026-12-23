@@ -69,3 +69,11 @@ describe("docsHome", () => {
     expect(ids(fromTeam)).toEqual(["d2"]);
   });
 });
+
+describe("docsHome, asked twice", () => {
+  it("answers the same value for the same input, so the screen and the names share one pass", () => {
+    const input = { docs: [doc(1, { updatedAt: 1 })], sections, memberId: "me" };
+    expect(docsHome(input)).toBe(docsHome(input));
+    expect(docsHome({ ...input })).not.toBe(docsHome(input));
+  });
+});

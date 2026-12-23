@@ -242,15 +242,22 @@ export function recentDocs(docs: DocRow[], limit = 8): DocRow[] {
     .slice(0, limit);
 }
 
+type DocsHome = { recent: DocRow[]; fromTeam: DocRow[] };
+
+/** One pass per explorer value: the home and the owner names both ask, on every render. */
+const homes = new WeakMap<object, DocsHome>();
+
 /**
  * The rows of the Docs home, from the scopes the explorer shows: what was updated last, and what
- * other members published that is not already one of those.
+ * other members published that is not already one of those. `input` is read as immutable.
  */
 export function docsHome(input: {
   docs: readonly DocRow[];
   sections: readonly { scopeKey: string }[];
   memberId: string;
-}): { recent: DocRow[]; fromTeam: DocRow[] } {
+}): DocsHome {
+  const known = homes.get(input);
+  if (known !== undefined) return known;
   const scopes = new Set(input.sections.map((section) => section.scopeKey));
   const shown = input.docs.filter(
     (doc) => scopes.has(doc.scopeKey) && doc.archivedAt === undefined,
@@ -267,7 +274,9 @@ export function docsHome(input: {
     )
     .sort((a, b) => b.publishedAt! - a.publishedAt! || b.number - a.number)
     .slice(0, 4);
-  return { recent, fromTeam };
+  const home = { recent, fromTeam };
+  homes.set(input, home);
+  return home;
 }
 
 /** Whether `compactTree` would change anything: some folder's only child is a folder. */
