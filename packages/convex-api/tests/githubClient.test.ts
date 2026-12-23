@@ -219,8 +219,9 @@ describe("installation reads", () => {
       fetchImpl: impl,
       now: () => NOW,
     });
-    const repos = await client.listInstallationRepositories("555");
+    const { repos, truncated } = await client.listInstallationRepositories("555");
     expect(repos.map((r) => r.id)).toEqual([1, 2, 3]);
+    expect(truncated).toBe(false);
     expect(calls.slice(1).map((c) => c.url)).toEqual([
       "https://api.github.com/installation/repositories?per_page=100",
       "https://api.github.com/installation/repositories?per_page=100&page=2",
@@ -245,8 +246,42 @@ describe("installation reads", () => {
       fetchImpl: impl,
       now: () => NOW,
     });
-    await client.listInstallationRepositories("555");
+    const result = await client.listInstallationRepositories("555");
+    expect(result.repos).toEqual([]);
+    expect(result.truncated).toBe(true);
     expect(calls.length - 1).toBe(10);
+  });
+
+  it("tracks rate-limit remaining per installation and ignores App-JWT calls", async () => {
+    const { credentials } = await makeCredentials();
+    const { impl } = stubFetch([
+      { body: { repositories: [] }, headers: { "x-ratelimit-remaining": "42" } },
+      { body: { repositories: [] }, headers: { "x-ratelimit-remaining": "7" } },
+      { body: [], headers: { "x-ratelimit-remaining": "0" } },
+    ]);
+    const client = createGitHubClient({
+      credentials,
+      secrets: SECRETS,
+      tokenStore: memoryStore({
+        "555": {
+          encryptedToken: await encryptField(SECRETS, "installToken", "ghs_555"),
+          expiresAt: NOW + 1,
+        },
+        "666": {
+          encryptedToken: await encryptField(SECRETS, "installToken", "ghs_666"),
+          expiresAt: NOW + 1,
+        },
+      }).store,
+      fetchImpl: impl,
+      now: () => NOW,
+    });
+    expect(client.rateLimitRemaining("555")).toBeNull();
+    await client.listInstallationRepositories("555");
+    await client.listInstallationRepositories("666");
+    await client.listHookDeliveries();
+    expect(client.rateLimitRemaining("555")).toBe(42);
+    expect(client.rateLimitRemaining("666")).toBe(7);
+    expect(client.rateLimitRemaining()).toBeNull();
   });
 
   it("refuses an installation id that is not a decimal integer, before any request", async () => {
@@ -301,6 +336,98 @@ describe("installation reads", () => {
       rateLimitResetMs: 1_800_000_100_000,
     });
   });
+
+  it("sanitizes a JSON API message and never throws on a non-JSON or HTML error body", async () => {
+    const { credentials } = await makeCredentials();
+    const clientWith = (body: string, status: number, headers: Record<string, string> = {}) =>
+      createGitHubClient({
+        credentials,
+        secrets: SECRETS,
+        tokenStore: memoryStore().store,
+        fetchImpl: (async () => new Response(body, { status, headers })) as typeof fetch,
+        now: () => NOW,
+      });
+
+    const json = clientWith(
+      JSON.stringify({
+        message: `You have exceeded a secondary rate limit.\n\t${"x".repeat(300)}`,
+      }),
+      403,
+      { "content-type": "application/json" },
+    );
+    const error = await json.getInstallation("1").catch((err: unknown) => err);
+    expect(error).toMatchObject({ status: 403 });
+    const message = (error as { apiMessage?: string }).apiMessage;
+    expect(message).toMatch(/^You have exceeded a secondary rate limit\. x+$/);
+    expect(message!.length).toBeLessThanOrEqual(200);
+    expect(
+      [...message!].some((char) => {
+        const code = char.charCodeAt(0);
+        return code < 0x20 || code === 0x7f;
+      }),
+    ).toBe(false);
+
+    const html = clientWith("<html>Bad Gateway</html>", 502, { "content-type": "text/html" });
+    await expect(html.getInstallation("1")).rejects.toMatchObject({
+      status: 502,
+      apiMessage: null,
+    });
+
+    const dated = clientWith(JSON.stringify({ message: "secondary rate limit" }), 403, {
+      "retry-after": new Date(NOW + 90_000).toUTCString(),
+    });
+    await expect(dated.getInstallation("1")).rejects.toMatchObject({ retryAfterMs: 90_000 });
+  });
+
+  it("reads 64-bit hook delivery ids exactly as strings and validates them", async () => {
+    const { credentials } = await makeCredentials();
+    const clientWith = (body: string) =>
+      createGitHubClient({
+        credentials,
+        secrets: SECRETS,
+        tokenStore: memoryStore().store,
+        fetchImpl: (async () =>
+          new Response(body, {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          })) as typeof fetch,
+        now: () => NOW,
+      });
+
+    const parsed = await clientWith(
+      `[{"id": 9007199254740993, "guid": "\\"id\\":42", "delivered_at": "2026-12-16T12:00:00Z", "redelivery": false, "status_code": 502, "event": "push"}]`,
+    ).listHookDeliveries();
+    expect(parsed.deliveries).toEqual([
+      {
+        id: "9007199254740993",
+        guid: '"id":42',
+        delivered_at: "2026-12-16T12:00:00Z",
+        redelivery: false,
+        status_code: 502,
+        event: "push",
+      },
+    ]);
+
+    const calls: string[] = [];
+    const redeliver = createGitHubClient({
+      credentials,
+      secrets: SECRETS,
+      tokenStore: memoryStore().store,
+      fetchImpl: (async (input: RequestInfo | URL) => {
+        calls.push(String(input));
+        return new Response(JSON.stringify({}), { status: 202 });
+      }) as typeof fetch,
+      now: () => NOW,
+    });
+    await redeliver.redeliverHookDelivery("9007199254740993");
+    expect(calls).toEqual(["https://api.github.com/app/hook/deliveries/9007199254740993/attempts"]);
+
+    await expect(
+      clientWith(
+        `[{"id": "abc", "guid": "g", "delivered_at": "2026-12-16T12:00:00Z", "redelivery": false, "status_code": 502, "event": "push"}]`,
+      ).listHookDeliveries(),
+    ).rejects.toThrow(/delivery id/i);
+  });
 });
 
 describe("failure classification", () => {
@@ -329,6 +456,45 @@ describe("failure classification", () => {
     expect(classifyGitHubError(api(403, { remaining: "42", retryAfterMs: 60_000 }), NOW)).toEqual({
       kind: "rate_limited",
       retryAtMs: NOW + 60_000,
+    });
+  });
+
+  it("a secondary-limit 403 without Retry-After waits 60 seconds and ignores the primary reset", () => {
+    const secondary = new GitHubApiError(
+      403,
+      "/x",
+      "42",
+      NOW + 3_600_000,
+      null,
+      "You have exceeded a secondary rate limit. Please wait a few minutes.",
+    );
+    expect(classifyGitHubError(secondary, NOW)).toEqual({
+      kind: "rate_limited",
+      retryAtMs: NOW + 60_000,
+    });
+    const abuse = new GitHubApiError(
+      403,
+      "/x",
+      null,
+      NOW + 1_000,
+      null,
+      "You have triggered an abuse detection mechanism.",
+    );
+    expect(classifyGitHubError(abuse, NOW)).toEqual({
+      kind: "rate_limited",
+      retryAtMs: NOW + 60_000,
+    });
+    const plain = new GitHubApiError(
+      403,
+      "/x",
+      "42",
+      NOW + 1_000,
+      null,
+      "Resource not accessible by integration",
+    );
+    expect(classifyGitHubError(plain, NOW)).toEqual({
+      kind: "degraded",
+      reason: "GitHub answered 403",
     });
   });
 

@@ -44,7 +44,11 @@ type World = {
   failing: Map<string, { status: number; headers?: Record<string, string> }>;
   installation: { status: number; suspendedAt: string | null };
   deliveries: { id: number; guid: string; status_code: number; delivered_at: string }[];
+  deliveriesRaw?: string;
   redelivered: number[];
+  redeliveredIds: string[];
+  rateLimitedTokens: Set<string>;
+  remainingByToken: Map<string, string>;
 };
 
 let pem: string;
@@ -83,14 +87,20 @@ function stubGitHub() {
       const url = new URL(typeof input === "string" ? input : input.toString());
       const method = init?.method ?? "GET";
       requests.push(`${method} ${url.pathname}`);
+      const auth = new Headers(init?.headers).get("authorization") ?? "";
       const failure = world.failing.get(url.pathname);
       if (failure !== undefined) return json({ message: "no" }, failure.status, failure.headers);
-      if (
-        method === "POST" &&
-        url.pathname === `/app/installations/${INSTALLATION}/access_tokens`
-      ) {
+      if (world.rateLimitedTokens.has(auth) && url.pathname.startsWith("/repositories/")) {
+        return json({ message: "You have exceeded a secondary rate limit" }, 403);
+      }
+      const mint = /^\/app\/installations\/(\d+)\/access_tokens$/.exec(url.pathname);
+      if (method === "POST" && mint !== null) {
+        const id = mint[1]!;
         return json({
-          token: `ghs_token_${++mintedTokens}`,
+          token:
+            id === INSTALLATION
+              ? `ghs_token_${++mintedTokens}`
+              : `ghs_token_${id}_${++mintedTokens}`,
           expires_at: new Date(Date.now() + 3_600_000).toISOString(),
         });
       }
@@ -99,10 +109,26 @@ function stubGitHub() {
           ? json({ id: Number(INSTALLATION), suspended_at: world.installation.suspendedAt })
           : json({}, world.installation.status);
       }
-      if (url.pathname === "/app/hook/deliveries") return json(world.deliveries);
+      if (url.pathname === "/installation/repositories") {
+        return json({
+          repositories: [
+            { id: REPO_ID, full_name: REPO_NAME, default_branch: "main", private: true },
+          ],
+        });
+      }
+      if (url.pathname === "/app/hook/deliveries") {
+        if (world.deliveriesRaw !== undefined) {
+          return new Response(world.deliveriesRaw, {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          });
+        }
+        return json(world.deliveries);
+      }
       const redeliver = /^\/app\/hook\/deliveries\/(\d+)\/attempts$/.exec(url.pathname);
       if (method === "POST" && redeliver !== null) {
         world.redelivered.push(Number(redeliver[1]));
+        world.redeliveredIds.push(redeliver[1]!);
         return json({}, 202);
       }
       const review = new RegExp(`^/repositories/${REPO_ID}/pulls/(\\d+)/reviews$`).exec(
@@ -112,7 +138,13 @@ function stubGitHub() {
       const pull = new RegExp(`^/repositories/${REPO_ID}/pulls/(\\d+)$`).exec(url.pathname);
       if (pull !== null) {
         const found = world.prs.get(Number(pull[1]));
-        return found === undefined ? json({}, 404) : json(found);
+        if (found === undefined) return json({}, 404);
+        const remaining = world.remainingByToken.get(auth);
+        return json(
+          found,
+          200,
+          remaining === undefined ? {} : { "x-ratelimit-remaining": remaining },
+        );
       }
       return json({}, 404);
     }),
@@ -142,6 +174,9 @@ beforeEach(async () => {
     installation: { status: 200, suspendedAt: null },
     deliveries: [],
     redelivered: [],
+    redeliveredIds: [],
+    rateLimitedTokens: new Set(),
+    remainingByToken: new Map(),
   };
   configureEnv();
   stubGitHub();
@@ -1232,6 +1267,121 @@ describe("AC14: backoff, sweeper, redelivery, refresh and pruning", () => {
     await h.t.action(internal.githubActions.refreshOpenPullRequests, {});
     // The first rate-limited read ends the run: the second pull request is never asked for.
     expect(pullFetches()).toBe(1);
+  });
+
+  it("syncs repositories inline so a failed installation event retries through the inbox", async () => {
+    const h = await seed();
+    world.failing.set("/installation/repositories", { status: 502 });
+    const row = await process(h, 0, "installation", "created");
+    expect(row.status).toBe("failed");
+    expect(row.nextRetryAt).toBeGreaterThan(Date.now());
+    expect(requests).toContain("GET /installation/repositories");
+    const installation = await h.t.run((ctx) => ctx.db.query("githubInstallations").first());
+    expect(installation?.status).toBe("active");
+  });
+
+  it("keeps cached repositories the capped repository listing did not reach", async () => {
+    const h = await seed();
+    await h.t.run((ctx) =>
+      ctx.db.insert("installationRepos", {
+        workspaceId: h.s.workspaceId,
+        installationLogicalId: h.installationLogicalId,
+        repoExternalId: "99",
+        repoFullName: "acme/old",
+        defaultBranch: "main",
+        isPrivate: true,
+        syncedAt: Date.now(),
+      }),
+    );
+    const repo = {
+      repoExternalId: String(REPO_ID),
+      repoFullName: "acme/renamed",
+      defaultBranch: "main",
+      isPrivate: true,
+    };
+    await h.t.mutation(internal.githubInternal.replaceInstallationRepos, {
+      installationLogicalId: h.installationLogicalId,
+      repos: [repo],
+      truncated: true,
+    });
+    let rows = await h.t.run((ctx) => ctx.db.query("installationRepos").collect());
+    expect(rows.map((row) => row.repoExternalId).sort()).toEqual([String(REPO_ID), "99"]);
+    expect(rows.find((row) => row.repoExternalId === String(REPO_ID))?.repoFullName).toBe(
+      "acme/renamed",
+    );
+
+    await h.t.mutation(internal.githubInternal.replaceInstallationRepos, {
+      installationLogicalId: h.installationLogicalId,
+      repos: [repo],
+    });
+    rows = await h.t.run((ctx) => ctx.db.query("installationRepos").collect());
+    expect(rows.map((row) => row.repoExternalId)).toEqual([String(REPO_ID)]);
+  });
+
+  it("redelivers a 64-bit delivery id exactly and keeps the cursor exact", async () => {
+    const h = await seed();
+    const recent = new Date(Date.now() - 60_000).toISOString();
+    world.deliveriesRaw = `[{"id":9007199254740993,"guid":"g-big","delivered_at":"${recent}","redelivery":false,"status_code":502,"event":"push"},{"id":9007199254740992,"guid":"g-small","delivered_at":"${recent}","redelivery":false,"status_code":502,"event":"push"}]`;
+    await h.t.action(internal.githubActions.redeliverFailedDeliveries, {});
+    expect(world.redeliveredIds).toEqual(["9007199254740993", "9007199254740992"]);
+    const cursor = await h.t.query(internal.githubInternal.getDeliveryCursor, {});
+    expect(cursor?.lastDeliveryId).toBe("9007199254740993");
+  });
+
+  it("the daily refresh tracks quota per installation instead of sharing one counter", async () => {
+    const h = await twoOpenPullRequests();
+    await h.t.run((ctx) =>
+      ctx.db.insert("githubInstallations", {
+        id: newLogicalId(),
+        workspaceId: h.s.workspaceId,
+        provider: "github",
+        installationId: "2002",
+        accountLogin: "acme",
+        accountType: "Organization",
+        status: "active",
+        installedByMemberId: h.s.olivia.memberId,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      }),
+    );
+    // Installation 1001's first successful read reports a low quota: only its own remaining
+    // pull requests are skipped; installation 2002 still refreshes both.
+    world.remainingByToken.set("Bearer ghs_token_1", "10");
+    await h.t.action(internal.githubActions.refreshOpenPullRequests, {});
+    expect(pullFetches()).toBe(3);
+  });
+
+  it("the daily refresh moves on to the next installation when one is rate limited", async () => {
+    const h = await seed();
+    const a = await createIssue(h, "A");
+    putPr(makePr(7, { title: `${a.key} work` }));
+    await process(h, 7);
+    await h.t.run((ctx) =>
+      ctx.db.insert("githubInstallations", {
+        id: newLogicalId(),
+        workspaceId: h.s.workspaceId,
+        provider: "github",
+        installationId: "2002",
+        accountLogin: "acme",
+        accountType: "Organization",
+        status: "active",
+        installedByMemberId: h.s.olivia.memberId,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      }),
+    );
+    putPr(
+      makePr(7, {
+        title: `${a.key} work`,
+        state: "closed",
+        merged: true,
+        merged_at: new Date(Date.now()).toISOString(),
+      }),
+    );
+    world.rateLimitedTokens.add("Bearer ghs_token_1");
+    vi.advanceTimersByTime(60_000);
+    await h.t.action(internal.githubActions.refreshOpenPullRequests, {});
+    expect(await statusOf(h, a.issueId)).toBe(h.byName("Done"));
   });
 
   it("the daily refresh skips a degraded installation instead of hammering it", async () => {

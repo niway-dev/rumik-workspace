@@ -8,6 +8,8 @@ import { leaseHeld, PROCESSING_LEASE_MS } from "./lib/githubWebhook";
 
 /** One run plus every backoff retry; a run that dies on the last one has nothing left to try. */
 const MAX_EVENT_ATTEMPTS = RETRY_BACKOFF_MS.length + 1;
+/** Rate-limit retries have their own cap, separate from transient attempts. */
+const MAX_RATE_LIMIT_ATTEMPTS = 12;
 /** A scheduled retry fires this much after its backoff ends, so clock skew cannot make it early. */
 const RETRY_SCHEDULE_CUSHION_MS = 1_000;
 const DAY_MS = 24 * 60 * 60_000;
@@ -117,6 +119,7 @@ export const claimEvent = internalMutation({
       repoExternalId: row.repoExternalId,
       prNumber: row.prNumber,
       attempts,
+      rateLimitAttempts: row.rateLimitAttempts ?? 0,
     };
   },
 });
@@ -138,6 +141,7 @@ export const markEventResult = internalMutation({
         kind: v.literal("failed"),
         error: v.string(),
         retryAtMs: v.union(v.number(), v.null()),
+        rateLimited: v.optional(v.boolean()),
       }),
     ),
   },
@@ -161,15 +165,23 @@ export const markEventResult = internalMutation({
       });
       return;
     }
+    const rateLimited = result.rateLimited === true;
+    const rateLimitAttempts = Math.min(
+      MAX_RATE_LIMIT_ATTEMPTS,
+      (row.rateLimitAttempts ?? 0) + (rateLimited ? 1 : 0),
+    );
+    const exhausted = rateLimited && rateLimitAttempts >= MAX_RATE_LIMIT_ATTEMPTS;
+    const retryAtMs = exhausted ? null : result.retryAtMs;
     await ctx.db.patch(eventId, {
       ...base,
       status: "failed",
       lastError: result.error.slice(0, 500),
-      ...(result.retryAtMs !== null && { nextRetryAt: result.retryAtMs }),
+      ...(rateLimited ? { attempts: Math.max(0, row.attempts - 1), rateLimitAttempts } : {}),
+      ...(retryAtMs !== null && { nextRetryAt: retryAtMs }),
     });
-    if (result.retryAtMs !== null) {
+    if (retryAtMs !== null) {
       await ctx.scheduler.runAfter(
-        Math.max(0, result.retryAtMs - now) + RETRY_SCHEDULE_CUSHION_MS,
+        Math.max(0, retryAtMs - now) + RETRY_SCHEDULE_CUSHION_MS,
         internal.githubActions.processEvent,
         { eventId },
       );
@@ -324,8 +336,13 @@ const repositoryInput = v.object({
  * also restores a `degraded` installation to `active` (GitHub accepted the App again).
  */
 export const replaceInstallationRepos = internalMutation({
-  args: { installationLogicalId: v.string(), repos: v.array(repositoryInput) },
-  handler: async (ctx, { installationLogicalId, repos }): Promise<{ count: number }> => {
+  args: {
+    installationLogicalId: v.string(),
+    repos: v.array(repositoryInput),
+    /** True when GitHub's page cap hid repositories, so unseen cached rows must be kept. */
+    truncated: v.optional(v.boolean()),
+  },
+  handler: async (ctx, { installationLogicalId, repos, truncated }): Promise<{ count: number }> => {
     const installation = await ctx.db
       .query("githubInstallations")
       .withIndex("by_logical_id", (q) => q.eq("id", installationLogicalId))
@@ -358,7 +375,7 @@ export const replaceInstallationRepos = internalMutation({
       }
     }
     for (const row of existing) {
-      if (!seen.has(row.repoExternalId)) await ctx.db.delete(row._id);
+      if (truncated !== true && !seen.has(row.repoExternalId)) await ctx.db.delete(row._id);
     }
     if (installation.status === "degraded") {
       await ctx.db.patch(installation._id, {
@@ -548,6 +565,16 @@ export const sweepStuckEvents = internalMutation({
   },
 });
 
+/** A stored delivery id (legacy number or string) as a decimal string, or `null` when unusable. */
+function deliveryIdString(value: number | string | undefined | null): string | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value === "number") {
+    if (!Number.isSafeInteger(value) || value < 0) return null;
+    value = String(value);
+  }
+  return /^\d{1,20}$/.test(value) ? value : null;
+}
+
 /** The redelivery watermark, or `null` before the first run. */
 export const getDeliveryCursor = internalQuery({
   args: {},
@@ -560,12 +587,15 @@ export const getDeliveryCursor = internalQuery({
       .first();
     return row === null
       ? null
-      : { lastCheckedAt: row.lastCheckedAt, lastDeliveryId: row.lastDeliveryId ?? null };
+      : {
+          lastCheckedAt: row.lastCheckedAt,
+          lastDeliveryId: deliveryIdString(row.lastDeliveryId),
+        };
   },
 });
 
 export const advanceDeliveryCursor = internalMutation({
-  args: { lastCheckedAt: v.number(), lastDeliveryId: v.union(v.number(), v.null()) },
+  args: { lastCheckedAt: v.number(), lastDeliveryId: v.union(v.string(), v.null()) },
   handler: async (ctx, { lastCheckedAt, lastDeliveryId }) => {
     const row = await ctx.db
       .query("webhookDeliveryCursors")
@@ -573,20 +603,25 @@ export const advanceDeliveryCursor = internalMutation({
         q.eq("provider", "github").eq("singletonKey", "default"),
       )
       .first();
-    const next = {
-      lastCheckedAt,
-      ...(lastDeliveryId === null ? {} : { lastDeliveryId }),
-    };
+    const incoming = deliveryIdString(lastDeliveryId);
+    const existing = deliveryIdString(row?.lastDeliveryId);
+    const chosen =
+      incoming === null || existing === null
+        ? (incoming ?? existing)
+        : BigInt(incoming) > BigInt(existing)
+          ? incoming
+          : existing;
     if (row === null) {
       await ctx.db.insert("webhookDeliveryCursors", {
         provider: "github",
         singletonKey: "default",
-        ...next,
+        lastCheckedAt,
+        ...(chosen === null ? {} : { lastDeliveryId: chosen }),
       });
     } else {
       await ctx.db.patch(row._id, {
-        ...next,
-        lastDeliveryId: lastDeliveryId ?? row.lastDeliveryId,
+        lastCheckedAt,
+        ...(chosen === null ? {} : { lastDeliveryId: chosen }),
       });
     }
   },

@@ -123,8 +123,49 @@ export async function degradeOrRethrow(
 }
 
 /**
+ * Reads the installation's repositories from GitHub and replaces the workspace cache. A refusal
+ * from GitHub (401, or a 403 that is not a rate limit) marks the installation `degraded` and ends
+ * quietly; a rate limit or transient error is thrown so the caller's retry loop (the event inbox,
+ * or the scheduler's failure log) handles it. A success restores a degraded installation.
+ */
+export async function syncInstallationReposCache(
+  ctx: Pick<ActionCtx, "runMutation">,
+  runtime: Runtime,
+  target: { installationLogicalId: string; installationId: string },
+): Promise<void> {
+  try {
+    const { repos, truncated } = await runtime.client.listInstallationRepositories(
+      target.installationId,
+    );
+    await ctx.runMutation(internal.githubInternal.replaceInstallationRepos, {
+      installationLogicalId: target.installationLogicalId,
+      repos: repos.map((repo) => ({
+        repoExternalId: String(repo.id),
+        repoFullName: repo.full_name,
+        defaultBranch: repo.default_branch,
+        isPrivate: repo.private,
+      })),
+      truncated,
+    });
+  } catch (error) {
+    if (error instanceof GitHubApiError) {
+      const failure = classifyGitHubError(error, Date.now());
+      if (failure.kind === "degraded") {
+        await ctx.runMutation(internal.githubInternal.markInstallationDegraded, {
+          installationLogicalId: target.installationLogicalId,
+          message: failure.reason,
+        });
+        return;
+      }
+    }
+    throw error;
+  }
+}
+
+/**
  * Reads the installation from GitHub and records what GitHub says: gone (`404`), suspended or
- * active. A change to the repositories it can reach schedules a re-read of the repository cache.
+ * active. A change to the repositories it can reach re-reads the repository cache inline, so a
+ * rate limit or 5xx keeps the event in the inbox retry loop.
  */
 export async function refreshInstallation(
   ctx: Ctx,
@@ -154,8 +195,9 @@ export async function refreshInstallation(
     state,
   });
   if (logicalId !== null && state === "active" && options.syncRepos) {
-    await ctx.scheduler.runAfter(0, internal.githubActions.syncInstallationRepos, {
+    await syncInstallationReposCache(ctx, runtime, {
       installationLogicalId: logicalId,
+      installationId,
     });
   }
   return { kind: "processed" };
