@@ -106,6 +106,8 @@ export type MirrorCodec = {
    * `null` when the importer cannot read it.
    */
   parse(content: string): { frontmatter: string | null; content: unknown } | null;
+  /** Whether a parsed body is the server's stored document, compared as documents. */
+  sameBody(parsed: unknown, stored: unknown): boolean;
 };
 
 export type MirrorServer = {
@@ -297,17 +299,18 @@ export async function syncMirror(deps: MirrorDeps, input: MirrorInput): Promise<
   });
 
   /**
-   * Whether a file says what the export says, however it is spelled: the same frontmatter, unknown
-   * and reordered keys included, and the same parsed body. An unreadable file equals nothing.
+   * Whether a file says what the server holds, however it is spelled: the frontmatter the mirror
+   * would write, unknown and reordered keys included, and the stored body itself. An unreadable
+   * file equals nothing.
    */
-  const sameDocument = (exported: string, onDisk: string): boolean => {
-    const server = codec.parse(exported);
+  const sameDocument = (doc: DocRow, stored: unknown, onDisk: string): boolean => {
     const file = codec.parse(normalize(onDisk));
+    const exported = codec.parse(codec.exportMarkdown(doc, EMPTY_BODY));
     return (
-      server !== null &&
       file !== null &&
-      server.frontmatter === file.frontmatter &&
-      JSON.stringify(server.content) === JSON.stringify(file.content)
+      exported !== null &&
+      file.frontmatter === exported.frontmatter &&
+      codec.sameBody(file.content, stored)
     );
   };
 
@@ -318,8 +321,7 @@ export async function syncMirror(deps: MirrorDeps, input: MirrorInput): Promise<
     if (doc === undefined || !fetched.has(entry.docId)) return false;
     const body = fetched.get(entry.docId) ?? null;
     try {
-      const text = codec.exportMarkdown(doc, body?.content ?? EMPTY_BODY);
-      if (!sameDocument(text, file.content)) return false;
+      if (!sameDocument(doc, body?.content ?? EMPTY_BODY, file.content)) return false;
       if (deps.isScopeActive !== undefined && !(await deps.isScopeActive(doc.scopeKey))) {
         return true;
       }
@@ -511,13 +513,9 @@ export async function syncMirror(deps: MirrorDeps, input: MirrorInput): Promise<
         attend({ reason: "restored", path, docId: doc.id });
         return;
       }
-      if (file.contentHash !== entry.syncedContentHash) {
-        // Edited. When the server's body already is the edit (it was published), adopt it.
-        if (normalize(text) === normalize(file.content)) {
-          await remember(entry.relPath, file);
-        }
-        return;
-      }
+      // Edited: never written over. Step 1 alone adopts it, so a file the importer refuses, or one
+      // that only looks like the export, is never marked clean.
+      if (file.contentHash !== entry.syncedContentHash) return;
       // Unedited: follow the server. A change of letter case alone stays where it is: on a
       // case-insensitive disk the new spelling is the same file, and a conditional create fails.
       const target = path.toLowerCase() === entry.relPath.toLowerCase() ? entry.relPath : path;
@@ -525,10 +523,16 @@ export async function syncMirror(deps: MirrorDeps, input: MirrorInput): Promise<
       const ownSpelling =
         rev === entry.syncedBodyRev &&
         normalize(text) !== normalize(file.content) &&
-        sameDocument(text, file.content);
+        sameDocument(doc, body?.content ?? EMPTY_BODY, file.content);
       if (target !== entry.relPath) {
         const written = await fs.write(target, ownSpelling ? file.content : text, null);
-        await fs.remove(entry.relPath, file.fileHash);
+        try {
+          await fs.remove(entry.relPath, file.fileHash);
+        } catch (error) {
+          // Edited since the scan: the old file stays and the copy goes, so there are never two.
+          await fs.remove(target, written.fileHash);
+          throw error;
+        }
         await remember(target, written);
         report.updated += 1;
       } else if (!ownSpelling && normalize(text) !== normalize(file.content)) {

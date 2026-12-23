@@ -33,6 +33,7 @@ export {
 } from "./mirror/classify";
 export { readFrontmatterId } from "./mirror/frontmatter-id";
 export { exportDocMarkdown, type ExportedDocFields } from "./mirror/export";
+export { sameMirrorBody } from "./mirror/same-body";
 export {
   extractWikiLinks,
   isGhostTitle,

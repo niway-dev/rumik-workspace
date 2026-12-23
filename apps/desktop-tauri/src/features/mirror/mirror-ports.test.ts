@@ -27,3 +27,16 @@ describe("mirrorCodec.parse", () => {
     expect(mirrorCodec.parse("<div>raw</div>\n")).toBeNull();
   });
 });
+
+describe("mirrorCodec.sameBody", () => {
+  it("compares the file with the stored document, not with its Markdown", () => {
+    const parsed = mirrorCodec.parse("[[RMK-1]]\n")!.content;
+    const literal = {
+      type: "doc",
+      content: [{ type: "paragraph", content: [{ type: "text", text: "[[RMK-1]]" }] }],
+    };
+
+    expect(mirrorCodec.sameBody(parsed, parsed)).toBe(true);
+    expect(mirrorCodec.sameBody(parsed, literal)).toBe(false);
+  });
+});

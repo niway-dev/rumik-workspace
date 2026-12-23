@@ -1,6 +1,11 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { classifyMirrorScan, exportDocMarkdown, markdownToProsemirror } from "@rumik/markdown";
+import {
+  classifyMirrorScan,
+  exportDocMarkdown,
+  markdownToProsemirror,
+  sameMirrorBody,
+} from "@rumik/markdown";
 import { docKey, type DocRow } from "@rumik/domain/docs";
 import {
   syncMirror,
@@ -26,6 +31,7 @@ const codec: MirrorCodec = {
       return null;
     }
   },
+  sameBody: sameMirrorBody,
   exportMarkdown: (doc, content) =>
     exportDocMarkdown(
       {
@@ -688,5 +694,91 @@ describe("syncMirror: a published edit written with its own Markdown", () => {
     await syncMirror(t.deps, t.input);
     expect(puts).toBe(0);
     expect(t.edits).toEqual([]);
+  });
+});
+
+describe("syncMirror: adoption compares with the server's document, not its Markdown", () => {
+  /** A mirrored doc, its file rewritten by hand, and the server moved to `published`. */
+  async function rewritten(mine: (exported: string) => string, published: unknown) {
+    const t = setup([d1], { [ID1]: { rev: 3, content: body("one") } });
+    await syncMirror(t.deps, t.input);
+    const exported = t.disk.get(PATH1)!;
+    const file = mine(exported);
+    t.disk.set(PATH1, file);
+    t.server.set(ID1, { rev: 4, content: published });
+    return { ...t, exported, file };
+  }
+
+  it("routes a wiki link the server holds only as literal text", async () => {
+    const t = await rewritten((text) => text.replace("one", "[[RMK-1]]"), body("[[RMK-1]]"));
+    const report = await syncMirror(t.deps, t.input);
+    expect(report.imported).toBe(1);
+    expect(t.edits[0]?.contentJson).toContain('"wikiLink"');
+    expect(t.manifest.get(ID1)).toMatchObject({
+      syncedBodyRev: 3,
+      syncedContentHash: sha(t.exported),
+    });
+    await syncMirror(t.deps, t.input);
+    expect(t.manifest.get(ID1)?.syncedBodyRev).toBe(3);
+    expect(t.disk.get(PATH1)).toBe(t.file);
+  });
+
+  it("never marks a file the importer refuses as clean, even when it equals the export", async () => {
+    // A code block in the recording language exports a fence that does not read back.
+    const published = {
+      type: "doc",
+      content: [
+        {
+          type: "codeBlock",
+          attrs: { language: "rumik-recording" },
+          content: [{ type: "text", text: "not a recording" }],
+        },
+      ],
+    };
+    const t = await rewritten(
+      (text) => text.replace("one", "```rumik-recording\nnot a recording\n```"),
+      published,
+    );
+    expect(t.file).toBe(codec.exportMarkdown(d1, published));
+    const report = await syncMirror(t.deps, t.input);
+    expect(report.attention.map((item) => item.reason)).toEqual(["importError"]);
+    expect(t.manifest.get(ID1)).toMatchObject({
+      syncedBodyRev: 3,
+      syncedContentHash: sha(t.exported),
+    });
+    t.server.set(ID1, { rev: 5, content: body("later") });
+    expect((await syncMirror(t.deps, t.input)).updated).toBe(0);
+    expect(t.disk.get(PATH1)).toBe(t.file);
+  });
+
+  it("adopts past what an editor stores and Markdown cannot write", async () => {
+    const published = {
+      type: "doc",
+      content: [para("one"), { type: "paragraph" }, para("two"), { type: "paragraph" }],
+    };
+    const t = await rewritten((text) => text.replace("one\n", "one\n\n\ntwo\n"), published);
+    const report = await syncMirror(t.deps, t.input);
+    expect(report).toMatchObject({ imported: 0, updated: 0, attention: [] });
+    expect(t.manifest.get(ID1)?.syncedBodyRev).toBe(4);
+    expect(t.disk.get(PATH1)).toBe(t.file);
+  });
+
+  it("leaves one file when a moved file is edited while the pass runs", async () => {
+    const t = await rewritten((text) => text.replace("one", "one\n\n\ntwo"), body("one", "two"));
+    t.disk.delete(PATH1);
+    t.disk.set("workspace/elsewhere.md", t.file);
+    const later = `${t.file}\ntyped during the pass\n`;
+    const fetchBody = t.deps.server.fetchBody;
+    t.deps.server.fetchBody = async (docId) => {
+      t.disk.set("workspace/elsewhere.md", later);
+      return fetchBody(docId);
+    };
+    await syncMirror(t.deps, t.input);
+    t.deps.server.fetchBody = fetchBody;
+    expect([...t.disk]).toEqual([["workspace/elsewhere.md", later]]);
+    const report = await syncMirror(t.deps, t.input);
+    expect(report.attention).toEqual([]);
+    expect(report.imported).toBe(1);
+    expect([...t.disk]).toEqual([["workspace/elsewhere.md", later]]);
   });
 });

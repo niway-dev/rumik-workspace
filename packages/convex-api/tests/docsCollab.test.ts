@@ -4,11 +4,13 @@ import { Node } from "@tiptap/pm/model";
 import { Transform } from "@tiptap/pm/transform";
 import presenceTest from "@convex-dev/presence/test";
 import prosemirrorSyncTest from "@convex-dev/prosemirror-sync/test";
+import { convexTest } from "convex-test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, components } from "../convex/_generated/api";
 import { requireMember } from "../convex/lib/docOt";
 import type { Access } from "../convex/lib/guard";
-import { newTest, seedWorkspace } from "./helpers";
+import schema from "../convex/schema";
+import { modules, newTest, seedWorkspace } from "./helpers";
 
 // Layer 7.4, server half (AC13, AC14): the solo -> OT handover, the guarded component wrappers,
 // scheduled materialization, the three-way `mergeIncoming`, `Publish` over a live session and the
@@ -22,8 +24,7 @@ const doc = (...paragraphs: string[]) => ({
   })),
 });
 
-async function setup() {
-  const t = newTest();
+async function setup(t = newTest()) {
   prosemirrorSyncTest.register(t);
   presenceTest.register(t);
   const s = await seedWorkspace(t);
@@ -647,6 +648,59 @@ describe("review hardening of layer 7.4", () => {
     expect(stored.length).toBeGreaterThan(1);
     for (const contentJson of stored) expect(contentJson).not.toMatch(/@(Al|Ana)/);
     expect(paragraphsOf(JSON.parse(stored.at(-1)!))).toEqual(neutral);
+  });
+
+  it("skips a compaction over the document limit without rolling the run back", async () => {
+    vi.useFakeTimers();
+    const x = await setup(convexTest({ schema, modules, transactionLimits: true }));
+    const docId = await x.create(x.alice, x.scopeA, "seed");
+    const { otEpoch } = await x.alice.mutation(api.docsCollab.enterOt, { ...x.w, docId });
+    const args = { ...x.w, docId, otEpoch };
+
+    const { nodes, marks } = editorSchema;
+    const href = "https://mention.rumik.invalid/v1/member/m_long";
+    const label = `@${"a".repeat(11_000)}`;
+    let local = Node.fromJSON(editorSchema, doc("seed"));
+    let version = 1;
+    for (let i = 0; i < 100; i += 1) {
+      const tr = new Transform(local);
+      tr.insert(
+        local.content.size,
+        nodes.paragraph.create(null, editorSchema.text(label, [marks.link.create({ href })])),
+      );
+      const result = await x.alice.mutation(api.docsCollab.submitSteps, {
+        ...args,
+        version,
+        clientId: "a",
+        steps: stepsOf(tr),
+      });
+      expect(result.status).toBe("synced");
+      version += tr.steps.length;
+      local = tr.doc;
+    }
+    expect(JSON.stringify(local.toJSON()).length).toBeGreaterThan(1 << 20);
+
+    await vi.advanceTimersByTimeAsync(6_000);
+    await x.t.finishInProgressScheduledFunctions();
+
+    // The run committed: the neutral body is written and no snapshot replaced the seed.
+    const body = await x.body(x.alice, docId);
+    expect(body?.rev).toBe(2);
+    expect(JSON.stringify(body?.content).length).toBeLessThan(524_288);
+    expect((await x.alice.query(api.docsCollab.getSnapshot, args)).version).toBe(1);
+
+    // And it scheduled the next one, which picks up what is typed afterwards.
+    const tr = new Transform(local);
+    tr.insert(local.content.size, nodes.paragraph.create(null, editorSchema.text("after")));
+    await x.alice.mutation(api.docsCollab.submitSteps, {
+      ...args,
+      version,
+      clientId: "a",
+      steps: stepsOf(tr),
+    });
+    await vi.advanceTimersByTimeAsync(6_000);
+    await x.t.finishInProgressScheduledFunctions();
+    expect((await x.body(x.alice, docId))?.rev).toBe(3);
   });
 
   it("refuses a step or snapshot version that is not one of the session's", async () => {
