@@ -25,7 +25,6 @@ export type ClaimedEvent = {
   repoExternalId: string | undefined;
   prNumber: number | undefined;
   attempts: number;
-  rateLimitAttempts: number;
 };
 
 /**

@@ -61,6 +61,8 @@ export const ingestWebhook = internalMutation({
         status: "pending",
         processingStartedAt: undefined,
         nextRetryAt: undefined,
+        attempts: 0,
+        rateLimitAttempts: undefined,
       });
       await ctx.scheduler.runAfter(0, internal.githubActions.processEvent, {
         eventId: existing._id,
@@ -119,7 +121,6 @@ export const claimEvent = internalMutation({
       repoExternalId: row.repoExternalId,
       prNumber: row.prNumber,
       attempts,
-      rateLimitAttempts: row.rateLimitAttempts ?? 0,
     };
   },
 });

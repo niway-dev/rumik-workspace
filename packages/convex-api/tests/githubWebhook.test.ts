@@ -357,7 +357,6 @@ describe("the externalEvents lease", () => {
     const eventId = await pendingEvent(t);
     let claimed = (await t.mutation(internal.githubInternal.claimEvent, { eventId }))!;
     expect(claimed.attempts).toBe(1);
-    expect(claimed.rateLimitAttempts).toBe(0);
     for (let attempt = 1; attempt <= 12; attempt++) {
       const retryAtMs = Date.now() + 60_000;
       await t.mutation(internal.githubInternal.markEventResult, {
@@ -376,12 +375,50 @@ describe("the externalEvents lease", () => {
         vi.advanceTimersByTime(60_001);
         claimed = (await t.mutation(internal.githubInternal.claimEvent, { eventId }))!;
         expect(claimed.attempts).toBe(1);
-        expect(claimed.rateLimitAttempts).toBe(attempt);
       } else {
         expect(row?.nextRetryAt).toBeUndefined();
         expect(await t.mutation(internal.githubInternal.claimEvent, { eventId })).toBeNull();
       }
     }
+  });
+
+  it("a redelivered exhausted event gets a fresh rate-limit retry budget", async () => {
+    const t = newTest();
+    const eventId = await t.run((ctx) =>
+      ctx.db.insert("externalEvents", {
+        provider: "github",
+        deliveryId: "d-rl-redelivered",
+        event: "pull_request",
+        status: "failed",
+        attempts: 0,
+        rateLimitAttempts: 12,
+        receivedAt: Date.now(),
+      }),
+    );
+    const ingested = await t.mutation(internal.githubInternal.ingestWebhook, {
+      deliveryId: "d-rl-redelivered",
+      event: "pull_request",
+      action: "opened",
+    });
+    expect(ingested).toEqual({ deduplicated: false });
+    const pending = await t.run((ctx) => ctx.db.get(eventId));
+    expect(pending?.status).toBe("pending");
+    expect(pending?.rateLimitAttempts).toBeUndefined();
+
+    const claimed = (await t.mutation(internal.githubInternal.claimEvent, { eventId }))!;
+    const retryAtMs = Date.now() + 60_000;
+    await t.mutation(internal.githubInternal.markEventResult, {
+      eventId,
+      leaseStartedAt: claimed.leaseStartedAt,
+      result: { kind: "failed", error: "rate", retryAtMs, rateLimited: true },
+    });
+    const row = await t.run((ctx) => ctx.db.get(eventId));
+    expect(row).toMatchObject({
+      status: "failed",
+      attempts: 0,
+      rateLimitAttempts: 1,
+      nextRetryAt: retryAtMs,
+    });
   });
 
   it("normalizes a legacy numeric delivery cursor and never moves it backward", async () => {
