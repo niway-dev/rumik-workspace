@@ -28,15 +28,7 @@ const STARTS: ReadonlySet<PanelIntent["body"]["type"]> = new Set([
   "continue",
 ]);
 
-/**
- * Keeps a second try from doing a thing twice. The panel stops waiting after a few seconds, while
- * the first try may still be running or may have been done.
- *
- * - A typed text sent again keeps its request id and gets the first try's answer. A failed try is
- *   forgotten, so its retry really runs.
- * - A press that starts a recording is a new request every time. It joins the same start only
- *   while that one is still running, before there is a session for `validateIntent` to see.
- */
+/** Keeps a second try from doing a thing twice: "Intents" in `docs/features/desktop-tauri.md`. */
 export class IntentRunner {
   private readonly tries = new Map<string, Promise<PanelReply>>();
   private starting: { key: string; answer: Promise<PanelReply> } | null = null;

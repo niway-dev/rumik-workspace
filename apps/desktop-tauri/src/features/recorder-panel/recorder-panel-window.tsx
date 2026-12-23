@@ -49,7 +49,6 @@ function createLevelStore(transport: PanelTransport, sessionId: () => string | n
   return { store, reset, listen };
 }
 
-/** The intents that carry text the member typed. */
 type DraftIntent = Extract<PanelIntentBody["type"], "quick-note" | "add-line">;
 
 export type RecorderPanelWindowProps = {
@@ -72,10 +71,7 @@ function Panel({ transport, frame, clock = Date.now }: RecorderPanelWindowProps)
   const waiting = useRef(
     new Map<string, { settle: (reply: PanelReply) => void; answer: Promise<boolean> }>(),
   );
-  /**
-   * The request id of each typed text, from its first send until it is answered or edited. A send
-   * that got no answer in time may still be done, so sending the same text again keeps its id.
-   */
+  /** Request ids kept for a retry: "Intents" in `docs/features/desktop-tauri.md`. */
   const drafts = useRef<Record<DraftIntent, string | null>>({
     "quick-note": null,
     "add-line": null,
