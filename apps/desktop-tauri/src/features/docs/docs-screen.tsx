@@ -57,6 +57,7 @@ import {
   DocSearchDialog,
   DocSharePopover,
   DocsExplorerSidebar,
+  DocsLanding,
   DocTitleField,
   DocsScreenLayout,
   docsBreadcrumb,
@@ -201,6 +202,7 @@ export function DesktopDocsScreen({
 
   // Cmd/Ctrl+K belongs to the shell's command menu, whose "Search documents" lands here.
   useCommandHandler("search-docs", () => setSearching(true));
+  useCommandHandler("import-doc", () => setImporting(true));
 
   const run = async (action: () => Promise<void>) => {
     setFailure(null);
@@ -235,13 +237,14 @@ export function DesktopDocsScreen({
       : undefined;
   // `C` and "Create new doc" can arrive before the explorer has loaded: the request waits for it.
   const waitingForNewDoc = useRef(false);
-  useCommandHandler("new-doc", () => {
+  const newDocHere = () => {
     if (newDocSection === undefined) {
       waitingForNewDoc.current = true;
       return;
     }
     createDocAt({ scopeKey: newDocSection.scopeKey });
-  });
+  };
+  useCommandHandler("new-doc", newDocHere);
   useEffect(() => {
     if (!waitingForNewDoc.current || newDocSection === undefined) return;
     waitingForNewDoc.current = false;
@@ -605,9 +608,16 @@ export function DesktopDocsScreen({
           onOpen={(id) => onNavigate({ docId: id, tab: "editor" })}
         />
       ) : docId === null ? (
-        <p {...stylex.props(styles.note)} style={{ padding: "20px 32px" }}>
-          {`Select a doc in the explorer, or create one from New (${shortcutCrossOsLabel("newMenu", "desktop") ?? ""}) → Doc.`}
-        </p>
+        <DocsLanding
+          explorer={explorer}
+          offline={!isOnline}
+          onNewDoc={newDocHere}
+          onImport={() => setImporting(true)}
+          onSearch={() => setSearching(true)}
+          onOpen={(id) => onNavigate({ docId: id, tab: "editor" })}
+          newMenuKeys={shortcutCrossOsLabel("newMenu", "desktop")}
+          commandMenuKeys={shortcutCrossOsLabel("commandMenu", "desktop")}
+        />
       ) : doc === undefined ? (
         <p {...stylex.props(styles.note)} style={{ padding: "20px 32px" }}>
           Loading…

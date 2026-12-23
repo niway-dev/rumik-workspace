@@ -492,6 +492,8 @@ export type {
   OfflineConflictResolution,
   OfflineConflictViewProps,
 } from "./components/rumik/docs/offline-conflict-view";
+export { DocsLanding } from "./components/rumik/docs/docs-landing";
+export type { DocsLandingExplorer, DocsLandingProps } from "./components/rumik/docs/docs-landing";
 export { KnowledgeBankTable } from "./components/rumik/docs/knowledge-bank-table";
 export type {
   KnowledgeBankRow,

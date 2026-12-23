@@ -147,6 +147,9 @@ const live = (ref: unknown, args: unknown) => {
   return cache.get(key);
 };
 
+/** The explorer's own rows and buttons: the landing view repeats some of their names. */
+const explorer = async () => within(await panelOf("docs"));
+
 describe("Docs on the desktop (AC9, AC10)", () => {
   it("opens the Docs Explorer from the sidebar over the replica", async () => {
     const user = userEvent.setup();
@@ -156,7 +159,7 @@ describe("Docs on the desktop (AC9, AC10)", () => {
 
     expect(await screen.findByRole("region", { name: "WORKSPACE" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "PRIVATE" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Search docs" })).toBeInTheDocument();
+    expect((await explorer()).getByRole("button", { name: "Search docs" })).toBeInTheDocument();
     // One doc waits in review.
     expect(screen.getByRole("button", { name: "Inbox, 1 unread" })).toBeInTheDocument();
   });
@@ -201,7 +204,7 @@ describe("Docs on the desktop (AC9, AC10)", () => {
     await renderShell({ store: await seedDocs(), live });
     await user.click(await railButton("docs"));
 
-    await user.click(await screen.findByRole("button", { name: /Onboarding/ }));
+    await user.click(await (await explorer()).findByRole("button", { name: /Onboarding/ }));
 
     expect(await screen.findByRole("textbox", { name: "Doc title" })).toHaveValue("Onboarding");
     expect(await screen.findByRole("textbox", { name: "Doc body" })).toHaveTextContent("Welcome");
@@ -212,10 +215,12 @@ describe("Docs on the desktop (AC9, AC10)", () => {
     await renderShell({ store: await seedDocs(), live });
     await user.click(await railButton("docs"));
 
-    await user.click(await screen.findByRole("button", { name: /Onboarding/ }));
+    await user.click(await (await explorer()).findByRole("button", { name: /Onboarding/ }));
     expect(await screen.findByTitle("Body revision")).toHaveTextContent("r3");
 
-    await user.click(await screen.findByRole("button", { name: /Engineering runbook/ }));
+    await user.click(
+      await (await explorer()).findByRole("button", { name: /Engineering runbook/ }),
+    );
     await waitFor(() => expect(screen.getByTitle("Body revision")).toHaveTextContent("r1"));
   });
 
@@ -288,7 +293,7 @@ describe("Docs on the desktop (AC9, AC10)", () => {
     await renderShell({ store: await seedDocs(), live });
     await user.click(await railButton("docs"));
 
-    await user.click(await screen.findByRole("button", { name: "Search docs" }));
+    await user.click(await (await explorer()).findByRole("button", { name: "Search docs" }));
     const recent = await screen.findByRole("group", { name: "Recent" });
     expect(within(recent).getAllByRole("option")).toHaveLength(3);
     await user.click(within(recent).getByRole("option", { name: /Engineering runbook/ }));
@@ -297,6 +302,32 @@ describe("Docs on the desktop (AC9, AC10)", () => {
     expect(await screen.findByRole("textbox", { name: "Doc title" })).toHaveValue(
       "Engineering runbook",
     );
+  });
+
+  it("shows the landing view with no doc open, and its actions run the explorer's own", async () => {
+    const user = userEvent.setup();
+    const mutation = vi.fn(async () => ({}));
+    const view = await renderShell({ store: await seedDocs(), live, mutation });
+    await user.click(await railButton("docs"));
+
+    const recent = await screen.findByRole("list", { name: "Recently updated" });
+    expect(within(recent).getAllByRole("button")).toHaveLength(3);
+
+    await user.click(screen.getByRole("button", { name: "Import .md" }));
+    expect(await screen.findByLabelText("Choose Markdown files")).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    await act(async () => view.setStatus({ state: "offline" }));
+    expect(screen.getByRole("button", { name: "New doc" })).toBeDisabled();
+    expect(screen.getByText(/You are offline/)).toBeInTheDocument();
+    await act(async () => view.setStatus({ state: "idle" }));
+
+    await user.click(screen.getByRole("button", { name: "New doc" }));
+    await waitFor(() => expect(mutation).toHaveBeenCalledTimes(1));
+    const [ref, args] = mutation.mock.calls[0] as unknown as [unknown, Record<string, unknown>];
+    expect(getFunctionName(ref as never)).toBe(getFunctionName(api.docs.createDoc));
+    expect(args).toMatchObject({ scopeKey: USER_SCOPE, untitled: true });
   });
 
   it("imports a .md file picked in the dialog as a private draft with its body", async () => {
@@ -442,7 +473,7 @@ const statusWith = (text: string) =>
 
 const openOnboarding = async (user: ReturnType<typeof userEvent.setup>) => {
   await user.click(await railButton("docs"));
-  await user.click(await screen.findByRole("button", { name: /Onboarding/ }));
+  await user.click(await (await explorer()).findByRole("button", { name: /Onboarding/ }));
   const editor = await screen.findByRole("textbox", { name: "Doc body" });
   await waitFor(() => expect(editor).toHaveAttribute("contenteditable", "true"));
   return editor;
@@ -499,7 +530,7 @@ describe("offline docs on the desktop (AC11, AC12)", () => {
     await renderShell({ store, live, status: { state: "offline" } });
 
     await user.click(await railButton("docs"));
-    await user.click(await screen.findByRole("button", { name: /Onboarding/ }));
+    await user.click(await (await explorer()).findByRole("button", { name: /Onboarding/ }));
 
     // The server body is cached from the start; the draft arrives a tick later (an async read).
     const editor = await screen.findByRole("textbox", { name: "Doc body" });
@@ -572,7 +603,7 @@ describe("ghost links on the desktop (AC13)", () => {
     });
     await renderShell({ store: await seedDocs(), live, mutation });
     await user.click(await railButton("docs"));
-    await user.click(await screen.findByRole("button", { name: /Onboarding/ }));
+    await user.click(await (await explorer()).findByRole("button", { name: /Onboarding/ }));
     await screen.findByRole("textbox", { name: "Doc body" });
     await waitFor(() => expect(ghost()).not.toBeNull());
 
@@ -750,7 +781,7 @@ describe("solo block moves and editor wiring on the desktop", () => {
     });
     await renderShell({ store: await seedDocs(), live });
     await user.click(await railButton("docs"));
-    await user.click(await screen.findByRole("button", { name: /Onboarding/ }));
+    await user.click(await (await explorer()).findByRole("button", { name: /Onboarding/ }));
     await screen.findByRole("textbox", { name: "Doc body" });
 
     await waitFor(() => expect(editor.props?.blockMovePlanner).toBeDefined());

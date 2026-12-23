@@ -19,6 +19,7 @@ import {
   DocInspectorDrawer,
   DocPropertiesStrip,
   DocSharePopover,
+  DocsLanding,
   DocTitleField,
   DocsScreenLayout,
   docsBreadcrumb,
@@ -40,7 +41,9 @@ import {
   tagFilterLabel,
   useDocsEditorMenus,
   useDocumentLinks,
+  useCommandRegistry,
   useOptimisticTags,
+  type DocsLandingExplorer,
 } from "@rumik/web-ui";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { blocksToMarkdown, markdownToBlocks } from "@rumik/markdown";
@@ -344,9 +347,11 @@ export function DocsScreen({ slug, workspaceId, teamKey, teamId, search }: Props
           onOpen={(docId) => void goDocs({ doc: docId, tab: "editor" })}
         />
       ) : search.doc === undefined ? (
-        <p {...stylex.props(styles.note)} style={{ padding: "20px 32px" }}>
-          {`Select a doc in the explorer, or create one from New (${shortcutKeysLabel("newMenu", "web", currentOs()) ?? ""}) → Doc.`}
-        </p>
+        <Landing
+          explorer={explorer}
+          offline={!isOnline}
+          onOpen={(docId) => void goDocs({ doc: docId, tab: "editor" })}
+        />
       ) : doc === undefined ? (
         <p {...stylex.props(styles.note)} style={{ padding: "20px 32px" }}>
           Loading…
@@ -383,6 +388,26 @@ export function DocsScreen({ slug, workspaceId, teamKey, teamId, search }: Props
         />
       )}
     </DocsScreenLayout>
+  );
+}
+
+/** The view with no doc open. Its actions are commands the Docs panel beside the screen runs. */
+function Landing(props: {
+  explorer: DocsLandingExplorer;
+  offline: boolean;
+  onOpen(docId: string): void;
+}) {
+  const registry = useCommandRegistry();
+  const os = currentOs();
+  return (
+    <DocsLanding
+      {...props}
+      onNewDoc={() => void registry?.request("new-doc")}
+      onImport={() => void registry?.request("import-doc")}
+      onSearch={() => void registry?.request("search-docs")}
+      newMenuKeys={shortcutKeysLabel("newMenu", "web", os)}
+      commandMenuKeys={shortcutKeysLabel("commandMenu", "web", os)}
+    />
   );
 }
 

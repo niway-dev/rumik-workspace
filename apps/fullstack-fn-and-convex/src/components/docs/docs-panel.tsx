@@ -60,8 +60,10 @@ export function DocsPanel({ slug, workspaceId, teamKey }: Props) {
     new Map<string, { docId: string; operationId: string; bodyOperationId: string }>(),
   );
 
-  // ⌘K belongs to the global command menu; its "Search documents" lands here.
+  // ⌘K belongs to the global command menu; its "Search documents" lands here, as do the landing
+  // view's Search docs and Import .md.
   useCommandHandler("search-docs", () => setSearching(true));
+  useCommandHandler("import-doc", () => setImporting(true));
 
   const run = async (action: () => Promise<void>) => {
     try {

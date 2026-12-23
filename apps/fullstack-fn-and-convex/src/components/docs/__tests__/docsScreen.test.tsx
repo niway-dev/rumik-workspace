@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { getFunctionName } from "convex/server";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryLocalStore } from "@rumik/infra-sync";
+import { CommandRegistryProvider, useCommandHandler } from "@rumik/web-ui";
 import {
   TEAM_ID,
   TEAM_SCOPE,
@@ -1148,5 +1149,60 @@ describe("DocsScreen: tags show before the server answers", () => {
 
     expect(screen.queryByRole("button", { name: "Remove tag launch" })).not.toBeInTheDocument();
     expect(toast.error).toHaveBeenCalled();
+  });
+});
+
+describe("DocsScreen: the landing view with no doc open", () => {
+  /** The panel's side of the commands: what the landing asked the explorer to do. */
+  const asked: string[] = [];
+  function Panel() {
+    useCommandHandler("new-doc", () => asked.push("new-doc"));
+    useCommandHandler("import-doc", () => asked.push("import-doc"));
+    useCommandHandler("search-docs", () => asked.push("search-docs"));
+    return null;
+  }
+  const renderLanding = (store: MemoryLocalStore) =>
+    renderInSync(
+      <CommandRegistryProvider>
+        <Panel />
+        <DocsScreen
+          slug="acme"
+          workspaceId="w1"
+          teamKey="CORE"
+          teamId={TEAM_ID}
+          search={{ doc: undefined, tab: "editor" }}
+        />
+      </CommandRegistryProvider>,
+      store,
+    );
+
+  beforeEach(() => {
+    asked.length = 0;
+  });
+
+  it("runs the explorer's own commands and opens a recent doc", async () => {
+    const go = vi.fn();
+    nav.state.go = go;
+    const user = userEvent.setup();
+    renderLanding(await seeded());
+
+    await user.click(await screen.findByRole("button", { name: "New doc" }));
+    await user.click(screen.getByRole("button", { name: "Import .md" }));
+    await user.click(screen.getByRole("button", { name: "Search docs" }));
+    expect(asked).toEqual(["new-doc", "import-doc", "search-docs"]);
+
+    const recent = screen.getByRole("list", { name: "Recently updated" });
+    await user.click(within(recent).getByRole("button", { name: /Runbook/ }));
+    expect(go).toHaveBeenCalledWith({ doc: "d1", tab: "editor" });
+    nav.state.go = null;
+  });
+
+  it("disables New doc and Import offline", async () => {
+    renderLanding(await seeded());
+    await screen.findByRole("button", { name: "New doc" });
+    await setOnline(false);
+    expect(screen.getByRole("button", { name: "New doc" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Import .md" })).toBeDisabled();
+    expect(screen.getByText(/You are offline/)).toBeInTheDocument();
   });
 });

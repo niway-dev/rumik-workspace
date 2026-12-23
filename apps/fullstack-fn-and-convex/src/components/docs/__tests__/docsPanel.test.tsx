@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { MemoryLocalStore } from "@rumik/infra-sync";
 import {
@@ -253,5 +253,25 @@ describe("Docs Explorer panel (AC9, AC4)", () => {
     });
     expect(typeof args.bodyOperationId).toBe("string");
     expect(args.bodyOperationId).not.toBe(args.operationId);
+  });
+});
+
+describe("Docs Explorer panel: the landing view's commands", () => {
+  it("opens the Markdown import dialog on import-doc", async () => {
+    const seen: { registry: CommandRegistry | null } = { registry: null };
+    function Grab() {
+      seen.registry = useCommandRegistry();
+      return null;
+    }
+    renderInSync(
+      <CommandRegistryProvider>
+        <Grab />
+        <DocsPanel {...props} teamKey="CORE" />
+      </CommandRegistryProvider>,
+      await seeded(),
+    );
+    await screen.findByRole("region", { name: "CORE" });
+    act(() => void seen.registry?.request("import-doc", { wait: false }));
+    expect(await screen.findByLabelText("Choose Markdown files")).toBeInTheDocument();
   });
 });
