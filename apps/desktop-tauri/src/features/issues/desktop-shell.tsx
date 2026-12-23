@@ -305,13 +305,37 @@ function DesktopShellBody() {
     if (registry?.request("record-note") === true) return;
     dispatch({ type: "go", location: { kind: "notes", noteId: null }, id: createTabId() });
   }, [registry, dispatch]);
+  // An open-note request that arrived before the tabs finished loading waits for them.
+  const [pendingOpenNoteId, setPendingOpenNoteId] = useState<string | null>(null);
+  useEffect(() => {
+    if (tabsState === null || pendingOpenNoteId === null) return;
+    setPendingOpenNoteId(null);
+    dispatch({
+      type: "go",
+      location: { kind: "notes", noteId: pendingOpenNoteId },
+      id: createTabId(),
+    });
+  }, [tabsState, pendingOpenNoteId, dispatch]);
   // Dictation is opt-in: while it is off (the default) `record` opens a new note, as before, and
   // says so; the microphone is never touched without the setting and a press.
   const toggleRecord = useRecordAction({ openNewNote: createNote, recordNewNote: recordNote });
-  // Quick Notes from a global shortcut or a `rumik://notes/*` link.
-  useNoteActionRequests((action) => {
-    if (action === "open") openNotes();
-    else if (action === "record") toggleRecord();
+  // Quick Notes from a global shortcut or a `rumik://notes/*` link, and an open-note request
+  // from the tray: `go` focuses the tab already showing that note, else moves this tab to it.
+  useNoteActionRequests((request) => {
+    if (typeof request !== "string") {
+      if (tabsState === null) {
+        setPendingOpenNoteId(request.noteId);
+        return;
+      }
+      dispatch({
+        type: "go",
+        location: { kind: "notes", noteId: request.noteId },
+        id: createTabId(),
+      });
+      return;
+    }
+    if (request === "open") openNotes();
+    else if (request === "record") toggleRecord();
     else createNote();
   });
   const toggleCommandMenu = useCallback(() => setMenuOpen((open) => !open), []);

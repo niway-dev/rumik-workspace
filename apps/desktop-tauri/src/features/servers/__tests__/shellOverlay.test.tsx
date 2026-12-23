@@ -18,9 +18,14 @@ import { createServerRegistry } from "@/lib/server-registry";
 import { createServerRuntimeManager } from "@/lib/server-runtime";
 import { ServerSessionProvider } from "../server-session-provider";
 import type { DeepLinkSource } from "../use-deep-links";
+import type { OpenNoteSource } from "@/features/notes/use-open-note-requests";
 
 const TOKEN = "A".repeat(43);
 const CLOUD_ORIGIN = import.meta.env.VITE_CONVEX_SITE_URL as string;
+const NO_OPEN_NOTES: OpenNoteSource = {
+  listen: async () => () => {},
+  takePending: async () => null,
+};
 
 const shell = vi.hoisted(() => ({ mounts: 0, unmounts: 0, typed: "" }));
 
@@ -176,6 +181,7 @@ async function setup() {
           manager={manager}
           pending={createPendingOAuthStore()}
           deepLinkSource={links.source}
+          openNoteSource={NO_OPEN_NOTES}
           fetchImpl={fetchImpl as unknown as typeof fetch}
           previewInvitation={previewInvitation}
           readUnsyncedCount={async () => 0}

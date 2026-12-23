@@ -88,4 +88,43 @@ describe("NoteActionBus", () => {
     bus.request("open");
     expect(second).toHaveBeenCalledExactlyOnceWith("open");
   });
+
+  it("delivers an open-note request and debounces a repeat of the same note", () => {
+    const time = clock();
+    const bus = new NoteActionBus(time.now);
+    const handler = vi.fn();
+    bus.subscribe(handler);
+    bus.request({ kind: "openNote", noteId: "n1" });
+    time.advance(NOTE_ACTION_DEBOUNCE_MS - 1);
+    bus.request({ kind: "openNote", noteId: "n1" });
+    expect(handler).toHaveBeenCalledExactlyOnceWith({ kind: "openNote", noteId: "n1" });
+    time.advance(NOTE_ACTION_DEBOUNCE_MS);
+    bus.request({ kind: "openNote", noteId: "n1" });
+    expect(handler).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not debounce opening a different note or mixing with a string action", () => {
+    const bus = new NoteActionBus(clock().now);
+    const handler = vi.fn();
+    bus.subscribe(handler);
+    bus.request({ kind: "openNote", noteId: "n1" });
+    bus.request({ kind: "openNote", noteId: "n2" });
+    bus.request("open");
+    bus.request({ kind: "openNote", noteId: "n2" });
+    expect(handler.mock.calls).toEqual([
+      [{ kind: "openNote", noteId: "n1" }],
+      [{ kind: "openNote", noteId: "n2" }],
+      ["open"],
+      [{ kind: "openNote", noteId: "n2" }],
+    ]);
+  });
+
+  it("parks an open-note request until a shell subscribes", () => {
+    const bus = new NoteActionBus(clock().now);
+    bus.request({ kind: "openNote", noteId: "n3" });
+    bus.request("new");
+    const handler = vi.fn();
+    bus.subscribe(handler);
+    expect(handler).toHaveBeenCalledExactlyOnceWith("new");
+  });
 });

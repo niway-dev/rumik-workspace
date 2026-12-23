@@ -211,6 +211,11 @@ export const commands = {
 	 *  button does too; the renderer calls it when the last tab is closed.
 	 */
 	hideMainWindow: () => __TAURI_INVOKE<null>("hide_main_window"),
+	/**
+	 *  Drains the parked open-note request, if any. Called once when the renderer
+	 *  starts listening for `OpenNoteRequested`.
+	 */
+	openNoteTakePending: () => __TAURI_INVOKE<string | null>("open_note_take_pending"),
 	/**  Arms or disarms the file drop. Takes no path: it only says whether a drop is wanted. */
 	markdownDropArm: (armed: boolean) => __TAURI_INVOKE<void>("markdown_drop_arm", { armed }),
 	/**
@@ -240,6 +245,7 @@ export const events = {
 	dictationNotice: makeEvent<DictationNotice>("dictation-notice"),
 	dictationStateChanged: makeEvent<DictationStateChanged>("dictation-state-changed"),
 	markdownDrop: makeEvent<MarkdownDrop>("markdown-drop"),
+	openNoteRequested: makeEvent<OpenNoteRequested>("open-note-requested"),
 	settingsChanged: makeEvent<SettingsChanged>("settings-changed"),
 	sttTranscriptPartial: makeEvent<SttTranscriptPartial>("stt-transcript-partial"),
 	sttTranscriptSegment: makeEvent<SttTranscriptSegment>("stt-transcript-segment"),
@@ -581,6 +587,11 @@ export type OfflineNoteDraftDto = {
 	baseContentJson: string,
 	draftContentJson: string,
 	updatedAt: number | null,
+};
+
+/**  Ask the renderer to show the main window and open this note. */
+export type OpenNoteRequested = {
+	noteId: string,
 };
 
 export type OutboxItemDto = {

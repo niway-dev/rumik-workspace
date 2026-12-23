@@ -68,6 +68,7 @@ pub fn run() {
             let replicas = replica::Replicas::default();
             app.manage(replicas.clone());
             app.manage(deep_link::DeepLinkInbox::default());
+            app.manage(window::OpenNoteInbox::default());
             app.manage(oauth_loopback::LoopbackListeners::default());
             // Debug builds keep sessions in a user-only file: a macOS keychain item is bound to the
             // signature of the binary that wrote it, so each unsigned dev rebuild asked for the
@@ -245,6 +246,8 @@ pub fn run() {
         // not the place to kill the sidecar. A crash skips both: the sidecar's own guards and the
         // next start's orphan reap cover that.
         if let RunEvent::Exit = event {
+            // No tick may land once exit begins; the tray timer is cancelled first.
+            tray::shutdown(app);
             // Dictation first: it feeds the sidecar, which goes next.
             if let Some(sweep) =
                 app.try_state::<Arc<dictation::audio::scheduler::MaintenanceScheduler>>()

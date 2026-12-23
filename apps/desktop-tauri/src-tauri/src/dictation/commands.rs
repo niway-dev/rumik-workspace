@@ -15,13 +15,13 @@ use std::sync::Arc;
 use tauri::{AppHandle, State};
 use tauri_specta::Event;
 
-use super::events::{
+use crate::dictation::events::{
     DictationEvents, DictationNotice, DictationStateChanged, SttTranscriptPartial,
     SttTranscriptSegment,
 };
-use super::meeting::SystemAudioSupport;
-use super::service::DictationService;
-use super::settings::{DictationSettings, DictationSettingsPatch};
+use crate::dictation::meeting::SystemAudioSupport;
+use crate::dictation::service::DictationService;
+use crate::dictation::settings::{DictationSettings, DictationSettingsPatch};
 
 /// Publishes the dictation events to every window.
 pub struct TauriEvents {
@@ -36,6 +36,10 @@ impl TauriEvents {
 
 impl DictationEvents for TauriEvents {
     fn state(&self, event: &DictationStateChanged) {
+        // The service lock is held while this runs. The tray stores a copy and
+        // schedules its own render; it never calls back into the service or blocks
+        // on the main thread.
+        crate::tray::sync_dictation(&self.app, event);
         if let Err(error) = event.emit(&self.app) {
             eprintln!("could not emit the dictation state: {error}");
         }
@@ -54,6 +58,11 @@ impl DictationEvents for TauriEvents {
     }
 
     fn notice(&self, event: &DictationNotice) {
+        match event.kind.as_str() {
+            "silenceWarning" => crate::tray::sync_silence_warning(&self.app, true),
+            "silenceCleared" => crate::tray::sync_silence_warning(&self.app, false),
+            _ => {}
+        }
         if let Err(error) = event.emit(&self.app) {
             eprintln!("could not emit a dictation notice: {error}");
         }

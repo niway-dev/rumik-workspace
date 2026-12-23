@@ -1,41 +1,50 @@
 import { useEffect, useRef } from "react";
 import type { NoteAction } from "@/lib/deep-link";
 
-/** A repeat of the same action inside this window is one press (key auto-repeat, a double link). */
+/** A request to open one existing note by id (from the tray or the recording widget). */
+export type OpenNoteRequest = { kind: "openNote"; noteId: string };
+
+/** Everything the shell acts on: the Quick Notes actions and opening a specific note. */
+export type NoteRequest = NoteAction | OpenNoteRequest;
+
+/** A repeat of the same request inside this window is one press (key auto-repeat, a double link). */
 export const NOTE_ACTION_DEBOUNCE_MS = 750;
 /** A request nobody took (signed out, no server yet) is dropped after this long, never replayed late. */
 export const NOTE_ACTION_TTL_MS = 30_000;
 
-type Handler = (action: NoteAction) => void;
+type Handler = (request: NoteRequest) => void;
+
+const sameRequest = (a: NoteRequest, b: NoteRequest): boolean =>
+  a === b || (typeof a !== "string" && typeof b !== "string" && a.noteId === b.noteId);
 
 /**
- * Carries a Quick Notes action from where it arrives (a global shortcut or a `rumik://notes/*`
- * link, both through the deep-link relay above the session) to the signed-in shell that can act
- * on it. It holds the latest request until a shell subscribes, so a cold launch from a link still
- * opens the note once the workspace is ready.
+ * Carries a Quick Notes action or an open-note request from where it arrives (a global shortcut, a
+ * `rumik://notes/*` link, the tray or the recording widget) to the signed-in shell that can act on
+ * it. It holds the latest request until a shell subscribes, so a cold launch from a link or a click
+ * while signed out still opens the note once the workspace is ready.
  */
 export class NoteActionBus {
   private handler: Handler | null = null;
-  private parked: { action: NoteAction; at: number } | null = null;
-  private last: { action: NoteAction; at: number } | null = null;
+  private parked: { request: NoteRequest; at: number } | null = null;
+  private last: { request: NoteRequest; at: number } | null = null;
 
   constructor(private readonly now: () => number = () => Date.now()) {}
 
-  request(action: NoteAction): void {
+  request(request: NoteRequest): void {
     const at = this.now();
-    const repeat =
+    const repeat: boolean =
       this.last !== null &&
-      this.last.action === action &&
+      sameRequest(this.last.request, request) &&
       at - this.last.at < NOTE_ACTION_DEBOUNCE_MS;
     // The window slides on every request, suppressed ones included: a held key repeats every 30 to
     // 50 ms and must stay one press until it is released.
-    this.last = { action, at };
+    this.last = { request, at };
     if (repeat) return;
     if (this.handler !== null) {
-      this.handler(action);
+      this.handler(request);
       return;
     }
-    this.parked = { action, at };
+    this.parked = { request, at };
   }
 
   /** Subscribes the one shell; resolves a parked request that is still fresh. */
@@ -43,19 +52,22 @@ export class NoteActionBus {
     this.handler = handler;
     const parked = this.parked;
     this.parked = null;
-    if (parked !== null && this.now() - parked.at <= NOTE_ACTION_TTL_MS) handler(parked.action);
+    if (parked !== null && this.now() - parked.at <= NOTE_ACTION_TTL_MS) handler(parked.request);
     return () => {
       if (this.handler === handler) this.handler = null;
     };
   }
 }
 
-/** The app's one bus: the deep-link relay writes to it, the desktop shell reads from it. */
+/** The app's one bus: the deep-link relay and the tray route into it, the desktop shell reads it. */
 export const noteActionBus = new NoteActionBus();
 
-/** Runs `onAction` for every Quick Notes action while the component is mounted. */
-export function useNoteActionRequests(onAction: Handler, bus: NoteActionBus = noteActionBus): void {
-  const latest = useRef(onAction);
-  latest.current = onAction;
-  useEffect(() => bus.subscribe((action) => latest.current(action)), [bus]);
+/** Runs `onRequest` for every Quick Notes action or open-note request while the component is mounted. */
+export function useNoteActionRequests(
+  onRequest: Handler,
+  bus: NoteActionBus = noteActionBus,
+): void {
+  const latest = useRef(onRequest);
+  latest.current = onRequest;
+  useEffect(() => bus.subscribe((request) => latest.current(request)), [bus]);
 }

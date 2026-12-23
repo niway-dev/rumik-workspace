@@ -12,7 +12,8 @@ import { createPendingOAuthStore } from "@/lib/deep-link";
 import { createServerProfile, type ServerProfile } from "@/lib/server-profile";
 import { createServerRegistry, type RegistryStorage } from "@/lib/server-registry";
 import { createServerRuntimeManager, type ServerRuntime } from "@/lib/server-runtime";
-import { noteActionBus } from "@/features/notes/note-action-bus";
+import { noteActionBus, type NoteRequest } from "@/features/notes/note-action-bus";
+import type { OpenNoteSource } from "@/features/notes/use-open-note-requests";
 import { ServerSessionProvider } from "../server-session-provider";
 import { PreSessionScreens } from "../pre-session-screens";
 import { useServers } from "../servers-context";
@@ -20,6 +21,10 @@ import type { DeepLinkSource } from "../use-deep-links";
 
 const TOKEN = "A".repeat(43);
 const CLOUD_ORIGIN = import.meta.env.VITE_CONVEX_SITE_URL as string;
+const NO_OPEN_NOTES: OpenNoteSource = {
+  listen: async () => () => {},
+  takePending: async () => null,
+};
 
 const cloud = createServerProfile({
   id: "default",
@@ -328,6 +333,7 @@ function setup(
       openExternal={openExternal}
       startLoopback={startLoopback}
       deepLinkSource={links.source}
+      openNoteSource={NO_OPEN_NOTES}
       fetchImpl={fetchImpl}
       previewInvitation={previewInvitation}
       readUnsyncedCount={readUnsyncedCount}
@@ -1171,7 +1177,7 @@ describe("identity refresh and legacy profiles", () => {
 
 describe("rumik://notes links", () => {
   it("hands a Quick Notes action to the note action bus without contacting the server", async () => {
-    const seen: string[] = [];
+    const seen: NoteRequest[] = [];
     const stop = noteActionBus.subscribe((action) => seen.push(action));
     try {
       const { links, fetchCalls } = setup({ profiles: [cloud] });
@@ -1348,6 +1354,7 @@ describe("a workspace that cannot be opened", () => {
         registry={registry}
         manager={manager}
         deepLinkSource={fakeDeepLinks().source}
+        openNoteSource={NO_OPEN_NOTES}
         fetchImpl={fetchImpl}
         previewInvitation={async () => null}
         readUnsyncedCount={async () => 0}
@@ -1392,6 +1399,7 @@ describe("runtime lifecycle and Cloud copy", () => {
         registry={registry}
         manager={manager}
         deepLinkSource={fakeDeepLinks().source}
+        openNoteSource={NO_OPEN_NOTES}
         fetchImpl={fetchImpl}
         previewInvitation={async () => null}
         readUnsyncedCount={async () => 0}
@@ -1471,6 +1479,7 @@ describe("runtime lifecycle and Cloud copy", () => {
         registry={registry}
         manager={manager}
         deepLinkSource={fakeDeepLinks().source}
+        openNoteSource={NO_OPEN_NOTES}
         fetchImpl={fetchImpl}
         previewInvitation={async () => null}
         readUnsyncedCount={async () => 0}
