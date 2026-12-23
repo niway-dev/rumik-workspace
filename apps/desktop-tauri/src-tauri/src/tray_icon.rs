@@ -354,11 +354,13 @@ mod tests {
         for glyph in ALL.into_iter().filter(|glyph| *glyph != Glyph::None) {
             let icon = plated_icon(&base, 32, 32, glyph);
             assert_eq!((icon.width, icon.height), (32, 32));
-            assert_eq!(
-                &icon.rgba[..4],
-                &base[..4],
-                "the top-left pixel is untouched"
-            );
+            // The plate's circle starts past the ninth pixel on both axes of a 32px icon.
+            for (index, (drawn, original)) in icon.rgba.chunks(4).zip(base.chunks(4)).enumerate() {
+                let (x, y) = (index % 32, index / 32);
+                if x < 9 || y < 9 {
+                    assert_eq!(drawn, original, "{glyph:?} leaves ({x}, {y}) alone");
+                }
+            }
             assert_ne!(icon.rgba, base, "{glyph:?} changes the icon");
             let plate = icon.rgba.chunks(4).filter(|px| px[..3] == PLATE).count();
             assert!(plate > 30, "{glyph:?} shows a plate");
@@ -434,7 +436,9 @@ mod tests {
 
     /// Writes every variant to a temp directory (or `RUMIK_TRAY_PREVIEW_DIR`) for a visual check:
     /// each template over a menu bar grey, and each plated icon over a light and a dark tray.
+    /// Run it with `cargo test writes_the_icon_variants -- --ignored`.
     #[test]
+    #[ignore = "writes PNG files for a person to look at"]
     fn writes_the_icon_variants_for_a_visual_check() {
         let dir = std::env::var_os("RUMIK_TRAY_PREVIEW_DIR")
             .map(PathBuf::from)

@@ -13,6 +13,7 @@ import {
 import {
   clockAt,
   countdownAt,
+  type PanelAvailability,
   type PanelRecent,
   type PanelSaved,
   type PanelSession,
@@ -617,7 +618,6 @@ function ActiveBody(props: RecorderPanelViewProps & { session: PanelSession }) {
     rows.push({ key: "partial", speaker: partial.speaker, text: partial.text, live: true });
   }
   const shown = rows.slice(-2);
-  const lineClock = formatClock(clockAt(session, now));
 
   return (
     <>
@@ -638,7 +638,6 @@ function ActiveBody(props: RecorderPanelViewProps & { session: PanelSession }) {
           {session.noteId !== null ? (
             <button
               type="button"
-              aria-label={t("tip.open")}
               onClick={() => props.onOpenNote(session.noteId!)}
               {...stylex.props(styles.ghost, styles.ghostSmall)}
             >
@@ -796,7 +795,7 @@ function ActiveBody(props: RecorderPanelViewProps & { session: PanelSession }) {
       <div {...stylex.props(styles.section, styles.divided)}>
         <Jot
           value={props.line}
-          placeholder={t("panel.addLine", { clock: lineClock })}
+          placeholder={t("panel.addLine", { clock })}
           onChange={props.onLineChange}
           onSubmit={props.onSubmitLine}
           submitLabel={t("panel.submit")}
@@ -864,6 +863,11 @@ function IdleBody(props: RecorderPanelViewProps) {
   const reasons = [voice.enabled ? null : voice.reason, meeting.enabled ? null : meeting.reason]
     .filter((reason): reason is string => reason !== null && reason !== "")
     .filter((reason, index, all) => all.indexOf(reason) === index);
+  /** The line under the tiles that says why this one is off; there is none without a reason. */
+  const reasonId = (tile: PanelAvailability): string | undefined => {
+    const index = tile.enabled ? -1 : reasons.indexOf(tile.reason ?? "");
+    return index === -1 ? undefined : `${id}-reason-${index}`;
+  };
   return (
     <>
       {saved !== null ? (
@@ -897,7 +901,7 @@ function IdleBody(props: RecorderPanelViewProps) {
           <button
             type="button"
             aria-disabled={!voice.enabled}
-            aria-describedby={voice.enabled ? undefined : `${id}-voice`}
+            aria-describedby={reasonId(voice)}
             onClick={voice.enabled ? props.onRecordVoice : undefined}
             {...stylex.props(styles.tile, !voice.enabled && styles.tileOff, stylex.defaultMarker())}
           >
@@ -906,12 +910,11 @@ function IdleBody(props: RecorderPanelViewProps) {
               <span {...stylex.props(styles.tileName)}>{t("panel.recordVoice")}</span>
               <span {...stylex.props(styles.sub)}>{t("panel.recordVoiceHint")}</span>
             </span>
-            {voice.enabled ? null : <Tip id={`${id}-voice`}>{voice.reason ?? ""}</Tip>}
           </button>
           <button
             type="button"
             aria-disabled={!meeting.enabled}
-            aria-describedby={meeting.enabled ? undefined : `${id}-meeting`}
+            aria-describedby={reasonId(meeting)}
             onClick={meeting.enabled ? props.onRecordMeeting : undefined}
             {...stylex.props(
               styles.tile,
@@ -924,11 +927,10 @@ function IdleBody(props: RecorderPanelViewProps) {
               <span {...stylex.props(styles.tileName)}>{t("panel.recordMeeting")}</span>
               <span {...stylex.props(styles.sub)}>{t("panel.recordMeetingHint")}</span>
             </span>
-            {meeting.enabled ? null : <Tip id={`${id}-meeting`}>{meeting.reason ?? ""}</Tip>}
           </button>
         </div>
-        {reasons.map((reason) => (
-          <p key={reason} {...stylex.props(styles.reason)}>
+        {reasons.map((reason, index) => (
+          <p key={reason} id={`${id}-reason-${index}`} {...stylex.props(styles.reason)}>
             {reason}
           </p>
         ))}

@@ -6,8 +6,8 @@
 //! There is no second copy to drift.
 //!
 //! While a session is active the tray shows the live clock (macOS menu bar title
-//! and cross-platform tooltip) and a recording/attention badge drawn onto the
-//! base icon in memory. The 1-second ticker runs only while `Listening`. Menu
+//! and cross-platform tooltip) and the state drawn into the icon (`tray_icon`).
+//! The 1-second ticker runs only while a shown time moves (`runs_a_clock`). Menu
 //! items are rebuilt only when their content changes, because a rebuild closes
 //! an open menu on some platforms.
 
@@ -184,6 +184,16 @@ fn elapsed_at(dictation: &TrayDictation, now: Instant) -> f64 {
     }
     let since = now.saturating_duration_since(dictation.updated_at);
     dictation.elapsed_ms + since.as_secs_f64() * 1_000.0
+}
+
+/// Whether a time the tray shows moves on its own: the clock while listening, or the countdown to
+/// the stop of a recording paused for too long.
+fn runs_a_clock(phase: DictationPhase, pause_stop_in_ms: Option<f64>) -> bool {
+    match phase {
+        DictationPhase::Listening => true,
+        DictationPhase::Paused => pause_stop_in_ms.is_some(),
+        _ => false,
+    }
 }
 
 /// Time left before the engine stops and saves, as of `now`: the no-speech countdown while
@@ -488,21 +498,22 @@ impl TrayState {
         if new_session || event.phase != DictationPhase::Listening {
             inner.dictation.silence_warning = false;
         }
-        let ticker =
-            if event.phase == DictationPhase::Listening && !self.quitting.load(Ordering::SeqCst) {
-                if inner.ticker_id.is_some() {
-                    TickerChange::None
-                } else {
-                    inner.next_ticker_id += 1;
-                    let id = inner.next_ticker_id;
-                    inner.ticker_id = Some(id);
-                    TickerChange::Start(id)
-                }
-            } else if inner.ticker_id.take().is_some() {
-                TickerChange::Stop
-            } else {
+        let ticker = if runs_a_clock(event.phase, event.pause_stop_in_ms)
+            && !self.quitting.load(Ordering::SeqCst)
+        {
+            if inner.ticker_id.is_some() {
                 TickerChange::None
-            };
+            } else {
+                inner.next_ticker_id += 1;
+                let id = inner.next_ticker_id;
+                inner.ticker_id = Some(id);
+                TickerChange::Start(id)
+            }
+        } else if inner.ticker_id.take().is_some() {
+            TickerChange::Stop
+        } else {
+            TickerChange::None
+        };
         let elapsed_ms = if event.elapsed_ms.is_finite() {
             event.elapsed_ms.max(0.0)
         } else {
@@ -539,7 +550,7 @@ impl TrayState {
 
     fn ticker_is_current(&self, id: u64) -> bool {
         let inner = lock(&self.inner);
-        tick_is_current(inner.ticker_id, inner.dictation.phase, id)
+        tick_is_current(inner.ticker_id, &inner.dictation, id)
     }
 
     fn ensure_ticker(&self, app: &AppHandle, id: u64) {
@@ -632,8 +643,8 @@ fn spawn_ticker(
     })
 }
 
-fn tick_is_current(ticker_id: Option<u64>, phase: DictationPhase, id: u64) -> bool {
-    ticker_id == Some(id) && phase == DictationPhase::Listening
+fn tick_is_current(ticker_id: Option<u64>, dictation: &TrayDictation, id: u64) -> bool {
+    ticker_id == Some(id) && runs_a_clock(dictation.phase, dictation.pause_stop_in_ms)
 }
 
 /// Schedules one tray render on the main thread, coalescing calls while one is queued.
@@ -1507,7 +1518,26 @@ mod tests {
     }
 
     #[test]
-    fn exactly_one_ticker_runs_only_while_listening() {
+    fn a_paused_countdown_keeps_the_one_ticker_until_it_ends() {
+        let now = Instant::now();
+        let state = TrayState::new(Locale::En, now);
+        let listening = state_event(DictationPhase::Listening, "s1", 0.0, Some("n1"));
+        assert_eq!(
+            state.apply_dictation(&listening, now),
+            TickerChange::Start(1)
+        );
+        let mut paused = state_event(DictationPhase::Paused, "s1", 500.0, Some("n1"));
+        paused.pause_stop_in_ms = Some(90_000.0);
+        assert_eq!(state.apply_dictation(&paused, now), TickerChange::None);
+        assert!(state.ticker_is_current(1));
+        // Auto-stop turned off while paused: nothing moves any more.
+        paused.pause_stop_in_ms = None;
+        assert_eq!(state.apply_dictation(&paused, now), TickerChange::Stop);
+        assert!(!state.ticker_is_current(1));
+    }
+
+    #[test]
+    fn exactly_one_ticker_runs_only_while_a_time_moves() {
         let now = Instant::now();
         let state = TrayState::new(Locale::En, now);
         assert_eq!(
@@ -1544,10 +1574,10 @@ mod tests {
         assert_eq!(resumed, TickerChange::Start(2));
         assert!(state.ticker_is_current(2));
         assert!(!state.ticker_is_current(1));
-        assert!(tick_is_current(Some(2), DictationPhase::Listening, 2));
-        assert!(!tick_is_current(Some(2), DictationPhase::Idle, 2));
+        assert!(tick_is_current(Some(2), &state.snapshot().1, 2));
+        assert!(!tick_is_current(Some(2), &TrayDictation::idle(now), 2));
 
-        // Leaving Listening stops the ticker, and no tick lands after Idle/Error.
+        // Leaving Listening with no countdown stops the ticker, and no tick lands after Idle/Error.
         for phase in [
             DictationPhase::Draining,
             DictationPhase::Paused,

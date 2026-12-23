@@ -11,9 +11,9 @@ import { useDesktopTabs } from "@/features/tabs/desktop-tabs-provider";
 import { createTabId } from "@/features/tabs/tabs-storage";
 import type { DictationSnapshot } from "../notes/dictation/dictation-controller";
 import { useDictationActions } from "../notes/dictation/dictation-provider";
-import { handleIntent, type IntentHost } from "./intent-handler";
+import { IntentRunner, type IntentHost } from "./intent-handler";
 import { SegmentLines } from "./segment-lines";
-import { SessionMemory, hasSession, recordedMs } from "./session-memory";
+import { SessionMemory, hasSession } from "./session-memory";
 import { buildSnapshot, recentsOf, sessionIdOf } from "./snapshot-builder";
 import {
   PANEL_EVENTS,
@@ -76,6 +76,7 @@ export function RecorderPanelBridge() {
   const sessionId = useRef<string | null>(null);
   const lines = useMemo(() => new SegmentLines(), []);
   const memory = useMemo(() => new SessionMemory(), []);
+  const intents = useMemo(() => new IntentRunner(), []);
   const source = useMemo(() => crypto.randomUUID(), []);
   const seq = useRef(0);
   const visible = useRef(false);
@@ -104,11 +105,6 @@ export function RecorderPanelBridge() {
     dispatch,
     dictation,
   };
-
-  const clockMs = useCallback(
-    (): number | null => recordedMs(latest.current.dictation.getSnapshot(), Date.now()),
-    [],
-  );
 
   /** The title the recording shows: its own, else its note's, else the untitled word. */
   const titleOf = useCallback((state: DictationSnapshot): string => {
@@ -206,7 +202,7 @@ export function RecorderPanelBridge() {
         sendSoon();
       }),
       events.sttTranscriptSegment.listen((event) => {
-        lines.record(event.payload, clockMs());
+        lines.record(event.payload);
         sendSoon();
       }),
       events.recorderPanelVisibility.listen((event) => {
@@ -234,7 +230,7 @@ export function RecorderPanelBridge() {
       live = false;
       for (const stop of stops) void stop.then((unlisten) => unlisten());
     };
-  }, [lines, clockMs, sendSoon, send, refreshAvailability]);
+  }, [lines, sendSoon, send, refreshAvailability]);
 
   // This sender goes away with its workspace; the panel window does not, so it is told to forget.
   useEffect(
@@ -320,13 +316,13 @@ export function RecorderPanelBridge() {
     if (!isTauri()) return;
     const stop = listen<unknown>(PANEL_EVENTS.intent, (event) => {
       if (!isIntent(event.payload)) return;
-      void handleIntent(event.payload, host).then((reply: PanelReply) => {
+      void intents.run(event.payload, host).then((reply: PanelReply) => {
         void emit(PANEL_EVENTS.reply, reply);
         if (reply.ok) sendSoon();
       });
     });
     return () => void stop.then((unlisten) => unlisten());
-  }, [host, sendSoon]);
+  }, [host, intents, sendSoon]);
 
   return null;
 }

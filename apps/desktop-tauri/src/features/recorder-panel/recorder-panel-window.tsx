@@ -67,6 +67,8 @@ function Panel({ transport, frame, clock = Date.now }: RecorderPanelWindowProps)
   const root = useRef<HTMLDivElement>(null);
   const lineAt = useRef<number | null>(null);
   const waiting = useRef(new Map<string, (reply: PanelReply) => void>());
+  /** The last intent that got no answer in time: it may still be done, so a retry keeps its id. */
+  const unanswered = useRef<{ key: string; requestId: string } | null>(null);
   const snapshotRef = useRef<PanelSnapshot | null>(null);
   const profileRef = useRef<string | null>(null);
   const sessionId = snapshot?.session?.sessionId ?? null;
@@ -197,10 +199,20 @@ function Panel({ transport, frame, clock = Date.now }: RecorderPanelWindowProps)
     (body: PanelIntentBody): Promise<boolean> => {
       const current = snapshotRef.current;
       if (current === null) return Promise.resolve(false);
-      const requestId = crypto.randomUUID();
+      const activeSession = current.session?.sessionId ?? null;
+      // A quick note is the same one whether or not a recording started in between.
+      const key = JSON.stringify([
+        current.profileKey,
+        body.type === "quick-note" ? null : activeSession,
+        body,
+      ]);
+      const requestId =
+        unanswered.current?.key === key ? unanswered.current.requestId : crypto.randomUUID();
+      unanswered.current = null;
       return new Promise<boolean>((resolve) => {
         const timer = window.setTimeout(() => {
           waiting.current.delete(requestId);
+          unanswered.current = { key, requestId };
           resolve(false);
         }, REPLY_TIMEOUT_MS);
         waiting.current.set(requestId, (reply) => {
@@ -210,7 +222,7 @@ function Panel({ transport, frame, clock = Date.now }: RecorderPanelWindowProps)
         transport.sendIntent({
           requestId,
           profileKey: current.profileKey,
-          sessionId: current.session?.sessionId ?? null,
+          sessionId: activeSession,
           body,
         });
       });

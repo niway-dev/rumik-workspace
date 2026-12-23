@@ -80,6 +80,25 @@ describe("useOpenNoteRequests", () => {
     unmount();
   });
 
+  it("leaves a request that arrives before the replica is known for the profile to come", async () => {
+    const bus = new NoteActionBus(() => 1_000);
+    const seen = vi.fn();
+    bus.subscribe(seen);
+    const parked = request();
+    const fake = fakeSource(parked);
+    const { rerender, unmount } = renderHook(
+      ({ profile }: { profile: string | null }) => useOpenNoteRequests(profile, fake.source, bus),
+      { initialProps: { profile: null as string | null } },
+    );
+    await waitFor(() => expect(fake.listening()).toBe(true));
+    fake.emit(parked);
+    expect(fake.acknowledge).not.toHaveBeenCalled();
+    rerender({ profile: PROFILE });
+    await waitFor(() => expect(seen).toHaveBeenCalledOnce());
+    expect(fake.acknowledge).toHaveBeenCalledExactlyOnceWith(parked.requestId);
+    unmount();
+  });
+
   it("leaves a parked request in Rust when unmounted before the peek starts or resolves", async () => {
     const bus = new NoteActionBus(() => 1_000);
     const seen = vi.fn();

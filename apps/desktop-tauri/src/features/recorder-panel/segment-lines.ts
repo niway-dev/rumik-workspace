@@ -10,17 +10,14 @@ export class SegmentLines {
   private sessionId: string | null = null;
   private lines: PanelLine[] = [];
 
-  record(
-    segment: { sessionId: string; text: string; speaker: "me" | "them" | null },
-    atMs: number | null,
-  ): void {
+  record(segment: { sessionId: string; text: string; speaker: "me" | "them" | null }): void {
     if (segment.sessionId !== this.sessionId) {
       this.sessionId = segment.sessionId;
       this.lines = [];
     }
     const text = segment.text.trim();
     if (text === "") return;
-    this.lines = [...this.lines, { speaker: segment.speaker ?? "me", text, atMs }].slice(-KEEP);
+    this.lines = [...this.lines, { speaker: segment.speaker ?? "me", text }].slice(-KEEP);
   }
 
   /** The lines of `sessionId`; another session's are not shown. */

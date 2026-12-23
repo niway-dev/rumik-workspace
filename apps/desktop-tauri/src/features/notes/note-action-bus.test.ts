@@ -132,7 +132,7 @@ describe("NoteActionBus", () => {
     ]);
   });
 
-  it("parks an open-note request until a shell subscribes", () => {
+  it("a later request replaces a parked open-note one before a shell subscribes", () => {
     const bus = new NoteActionBus(clock().now);
     bus.request(openNote("n3"));
     bus.request("new");

@@ -19,6 +19,34 @@ export type IntentHost = {
   addLine(text: string, atMs: number): Promise<void>;
 };
 
+/** How many answered intents are remembered; a retry follows its first try closely. */
+const REMEMBERED = 32;
+
+/**
+ * Performs each intent once. The panel stops waiting after a few seconds and lets the member try
+ * again with the same request id, while the first try may still be running or may have been done:
+ * the retry gets that try's answer. A failed try is forgotten, so its retry really runs.
+ */
+export class IntentRunner {
+  private readonly tries = new Map<string, Promise<PanelReply>>();
+
+  run(intent: PanelIntent, host: IntentHost): Promise<PanelReply> {
+    const { requestId } = intent;
+    const earlier = this.tries.get(requestId);
+    if (earlier !== undefined) return earlier;
+    const answer = handleIntent(intent, host).then((reply) => {
+      if (!reply.ok) this.tries.delete(requestId);
+      return reply;
+    });
+    this.tries.set(requestId, answer);
+    for (const oldest of this.tries.keys()) {
+      if (this.tries.size <= REMEMBERED) break;
+      this.tries.delete(oldest);
+    }
+    return answer;
+  }
+}
+
 const failed = (requestId: string, reason: RejectReason): PanelReply => ({
   requestId,
   ok: false,

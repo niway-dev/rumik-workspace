@@ -75,7 +75,6 @@ export function buildSession(input: SnapshotInput): PanelSession | null {
                 ? null
                 : Math.max(0, dictation.silence.stopAt - now),
           },
-    pauseStopInMs: dictation.pauseStopAt === null ? null : Math.max(0, dictation.pauseStopAt - now),
     elapsedMs: dictation.baseMs + dictation.elapsedMs + live,
     running,
     receivedAt: now,
@@ -111,7 +110,8 @@ export function formatRecentAt(at: number, now: number, locale: string): string 
     return new Intl.DateTimeFormat(locale, {
       hour: "2-digit",
       minute: "2-digit",
-      hour12: false,
+      // Not `hour12: false`: that writes midnight as 24:00 in some locales.
+      hourCycle: "h23",
     }).format(at);
   }
   if (at >= start.getTime() - 6 * day) {

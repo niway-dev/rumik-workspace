@@ -150,6 +150,16 @@ struct Inner {
 #[derive(Default)]
 pub struct PanelState {
     inner: Mutex<Inner>,
+    /// Held while the window is looked up and created, so two quick opens never create it twice.
+    /// Only the opening threads take it, never the main thread, which they wait for.
+    creating: Mutex<()>,
+}
+
+impl Inner {
+    /// Gives up the opening of `generation`; false when a later open or close replaced it.
+    fn abandon(&mut self, generation: u64) -> bool {
+        self.generation == generation && self.opening.take().is_some()
+    }
 }
 
 fn lock(state: &PanelState) -> std::sync::MutexGuard<'_, Inner> {
@@ -340,16 +350,30 @@ fn reveal(app: &AppHandle, state: &PanelState, generation: u64) {
     let _ = window.set_focus();
 }
 
+fn ensure_window(app: &AppHandle, state: &PanelState) -> tauri::Result<()> {
+    let _creating = state
+        .creating
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    if panel_window(app).is_none() {
+        create_window(app)?;
+    }
+    Ok(())
+}
+
+fn abandon(app: &AppHandle, state: &PanelState, generation: u64) {
+    let abandoned = lock(state).abandon(generation);
+    if abandoned {
+        emit_visibility(app, false);
+    }
+}
+
+/// Runs in tray handlers, which are on the main thread. The window is created on a thread of its
+/// own: on Windows, building one inside an event handler deadlocks (see `WebviewWindowBuilder`).
 fn open(app: &AppHandle, anchor: Anchor) {
     let Some(state) = app.try_state::<PanelState>() else {
         return;
     };
-    if panel_window(app).is_none() {
-        if let Err(error) = create_window(app) {
-            eprintln!("could not create the recorder panel: {error}");
-            return;
-        }
-    }
     let generation = {
         let mut inner = lock(&state);
         inner.generation += 1;
@@ -357,17 +381,24 @@ fn open(app: &AppHandle, anchor: Anchor) {
         inner.generation
     };
     emit_visibility(app, true);
-    let app = app.clone();
-    let timer = std::thread::Builder::new()
-        .name("recorder-panel-reveal".into())
+    let handle = app.clone();
+    let opener = std::thread::Builder::new()
+        .name("recorder-panel-open".into())
         .spawn(move || {
-            std::thread::sleep(REVEAL_FALLBACK);
-            if let Some(state) = app.try_state::<PanelState>() {
-                reveal(&app, &state, generation);
+            let Some(state) = handle.try_state::<PanelState>() else {
+                return;
+            };
+            if let Err(error) = ensure_window(&handle, &state) {
+                eprintln!("could not create the recorder panel: {error}");
+                abandon(&handle, &state, generation);
+                return;
             }
+            std::thread::sleep(REVEAL_FALLBACK);
+            reveal(&handle, &state, generation);
         });
-    if let Err(error) = timer {
-        eprintln!("could not start the recorder panel reveal timer: {error}");
+    if let Err(error) = opener {
+        eprintln!("could not start opening the recorder panel: {error}");
+        abandon(app, &state, generation);
     }
 }
 
@@ -598,6 +629,20 @@ mod tests {
             decide_toggle(true, Some(Duration::from_millis(40))),
             Toggle::Hide
         );
+    }
+
+    #[test]
+    fn a_failed_opening_is_given_up_unless_a_later_one_replaced_it() {
+        let mut inner = Inner {
+            opening: Some(Anchor::Pointer),
+            generation: 2,
+            ..Inner::default()
+        };
+        assert!(!inner.abandon(1), "an older opening leaves the current one");
+        assert_eq!(inner.opening, Some(Anchor::Pointer));
+        assert!(inner.abandon(2));
+        assert_eq!(inner.opening, None);
+        assert!(!inner.abandon(2), "nothing is left to give up");
     }
 
     #[test]

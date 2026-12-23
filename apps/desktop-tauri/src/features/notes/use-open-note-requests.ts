@@ -87,6 +87,8 @@ export function useOpenNoteRequests(
       return true;
     };
     const handleEvent = (request: OpenNotePayload) => {
+      // No replica yet: leave the request parked, and the peek after the profile arrives takes it.
+      if (profileKey === null) return;
       latestEventId = Math.max(latestEventId, request.requestId);
       if (seen.has(request.requestId)) return;
       seen.add(request.requestId);

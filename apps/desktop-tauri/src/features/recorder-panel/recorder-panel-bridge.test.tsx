@@ -99,10 +99,16 @@ async function mount() {
     });
   const visibility = (visible: boolean): Promise<void> =>
     act(async () => fire("visibility", { visible }));
+  let asked = 0;
   const intent = async (body: PanelIntentBody, sessionId: string | null): Promise<PanelReply> => {
     const before = count(PANEL_EVENTS.reply);
     await act(async () =>
-      fire(PANEL_EVENTS.intent, { requestId: "q", profileKey: "profile-1", sessionId, body }),
+      fire(PANEL_EVENTS.intent, {
+        requestId: `q${++asked}`,
+        profileKey: "profile-1",
+        sessionId,
+        body,
+      }),
     );
     await waitFor(() => expect(count(PANEL_EVENTS.reply)).toBe(before + 1));
     return bus.sent.filter((e) => e.name === PANEL_EVENTS.reply).at(-1)!.payload as PanelReply;

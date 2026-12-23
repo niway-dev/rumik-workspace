@@ -33,8 +33,6 @@ export type PanelTheme = "dark" | "light";
 export type PanelLine = {
   speaker: "me" | "them";
   text: string;
-  /** Recorded clock when the phrase arrived; `null` when unknown. */
-  atMs: number | null;
 };
 
 export type PanelSession = {
@@ -47,13 +45,11 @@ export type PanelSession = {
   micMuted: boolean;
   /** Present while no speech is heard past the warning point; `stopInMs` is `null` with auto-stop off. */
   silence: { silentMs: number; stopInMs: number | null } | null;
-  /** Time left before a paused recording is stopped and saved; `null` with auto-stop off. */
-  pauseStopInMs: number | null;
   /** Recorded time as of `receivedAt`, excluding paused time. */
   elapsedMs: number;
   /** Whether the clock advances: only while listening. */
   running: boolean;
-  /** Epoch ms (main window clock) at which `elapsedMs` and the two countdowns were read. */
+  /** Epoch ms (main window clock) at which `elapsedMs` and the silence countdown were read. */
   receivedAt: number;
   micDevice: string | null;
   /** The last two committed lines, oldest first. */

@@ -917,7 +917,7 @@
       "callOff": "Llamada apagada",
       "callPlays": "Lo que suena en este equipo",
       "callPlaysMac": "Lo que suena en este Mac",
-      "mutedHint": "Apagado. La llamada te oye",
+      "mutedHint": "Apagado. Aún te oyen",
       "pausedHint": "Apagado durante la pausa",
       "off": "Apagado"
     },

@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { describe, expect, it, vi } from "vitest";
 import { I18nProvider, messages } from "@rumik/i18n";
 import { FIXTURES, FIXTURE_NOW, type FixtureName } from "./fixtures";
-import { handleIntent, type IntentHost } from "./intent-handler";
+import { IntentRunner, handleIntent, type IntentHost } from "./intent-handler";
 import type { PanelLevels, PanelTransport } from "./panel-transport";
 import {
   clockAt,
@@ -134,6 +134,32 @@ describe("intent handler", () => {
     expect(h.addLine).not.toHaveBeenCalled();
   });
 
+  it("performs a retried intent once and gives the retry the first answer", async () => {
+    let finish = (): void => {};
+    const quickNote = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
+    const h = host({ quickNote });
+    const runner = new IntentRunner();
+    const note = intent({ type: "quick-note", text: "buy milk" });
+    const first = runner.run(note, h);
+    const during = runner.run(note, h);
+    finish();
+    expect(await first).toEqual({ requestId: "q1", ok: true });
+    expect(await during).toEqual({ requestId: "q1", ok: true });
+    expect(await runner.run(note, h)).toEqual({ requestId: "q1", ok: true });
+    expect(quickNote).toHaveBeenCalledOnce();
+  });
+
+  it("really runs the retry of an intent that failed", async () => {
+    const quickNote = vi.fn(async () => {});
+    quickNote.mockRejectedValueOnce(new Error("disk full"));
+    const h = host({ quickNote });
+    const runner = new IntentRunner();
+    const note = intent({ type: "quick-note", text: "buy milk" });
+    expect(await runner.run(note, h)).toMatchObject({ ok: false, reason: "failed" });
+    expect(await runner.run(note, h)).toEqual({ requestId: "q1", ok: true });
+    expect(quickNote).toHaveBeenCalledTimes(2);
+  });
+
   it("answers failed when the action throws", async () => {
     const h = host({ quickNote: vi.fn(async () => Promise.reject(new Error("offline"))) });
     const reply = await handleIntent(intent({ type: "quick-note", text: "x" }), h);
@@ -243,17 +269,20 @@ describe("snapshot", () => {
     expect(list.map((entry) => entry.noteId)).toEqual(["blank", "rec", "old"]);
     expect(list[0]!.title).toBe("Untitled note");
     expect(list[1]!.recorded).toBe(true);
+    const midnight = new Date(FIXTURE_NOW);
+    midnight.setHours(0, 5, 0, 0);
+    expect(formatRecentAt(midnight.getTime(), FIXTURE_NOW, "en")).toBe("00:05");
     expect(formatRecentAt(FIXTURE_NOW - 3 * 86_400_000, FIXTURE_NOW, "en")).toMatch(/^[A-Za-z]{3}/);
   });
 
   it("keeps the last two lines of the running session only", () => {
     const lines = new SegmentLines();
     for (const text of ["one", "two", "three"]) {
-      lines.record({ sessionId: "s1", text, speaker: "them" }, 1000);
+      lines.record({ sessionId: "s1", text, speaker: "them" });
     }
     expect(lines.of("s1").map((line) => line.text)).toEqual(["two", "three"]);
     expect(lines.of("s2")).toEqual([]);
-    lines.record({ sessionId: "s2", text: "fresh", speaker: null }, null);
+    lines.record({ sessionId: "s2", text: "fresh", speaker: null });
     expect(lines.of("s1")).toEqual([]);
     expect(lines.of("s2")[0]).toMatchObject({ speaker: "me", text: "fresh" });
   });
@@ -317,9 +346,8 @@ describe("panel states", () => {
     expect(tile.getAttribute("aria-disabled")).toBe("true");
     fireEvent.click(tile);
     expect(h.onRecordVoice).not.toHaveBeenCalled();
-    expect(screen.getAllByText("Dictation is off. Turn it on in Settings.").length).toBeGreaterThan(
-      0,
-    );
+    const reason = screen.getByText("Dictation is off. Turn it on in Settings.");
+    expect(tile.getAttribute("aria-describedby")).toBe(reason.id);
   });
 
   it("only the unavailable tile is disabled when meeting capture is missing", () => {
@@ -331,8 +359,8 @@ describe("panel states", () => {
       screen.getByRole("button", { name: /Record meeting/ }).getAttribute("aria-disabled"),
     ).toBe("true");
     expect(
-      screen.getAllByText("This computer cannot capture system audio.").length,
-    ).toBeGreaterThan(0);
+      screen.getByRole("button", { name: /Record meeting/ }).getAttribute("aria-describedby"),
+    ).toBe(screen.getByText("This computer cannot capture system audio.").id);
   });
 
   it("just saved offers Continue and Open note", () => {
@@ -557,6 +585,17 @@ describe("panel window", () => {
       });
       await screen.findByRole("alert");
       expect((input as HTMLInputElement).value).toBe("buy milk");
+
+      // The first try may still land, so the retry of the same note is the same request.
+      fireEvent.keyDown(input, { key: "Enter" });
+      expect(fake.sent[1]!.requestId).toBe(fake.sent[0]!.requestId);
+      fake.reply({ requestId: fake.sent[1]!.requestId, ok: true });
+      await waitFor(() => expect((input as HTMLInputElement).value).toBe(""));
+
+      // The same words written again later are another note.
+      fireEvent.change(input, { target: { value: "buy milk" } });
+      fireEvent.keyDown(input, { key: "Enter" });
+      expect(fake.sent[2]!.requestId).not.toBe(fake.sent[0]!.requestId);
     } finally {
       vi.useRealTimers();
     }
@@ -578,12 +617,21 @@ describe("panel window", () => {
   });
 
   it("hides on Escape and reports its height after a snapshot", async () => {
-    const fake = fakeTransport();
-    mountWindow(fake);
-    fake.push({ ...FIXTURES.idle, seq: 1 });
-    await screen.findByRole("dialog");
-    fireEvent.keyDown(window, { key: "Escape" });
-    expect(fake.transport.hide).toHaveBeenCalledOnce();
+    // jsdom lays nothing out, so the height is given.
+    const rect = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(0, 0, 344, 311.4));
+    try {
+      const fake = fakeTransport();
+      mountWindow(fake);
+      fake.push({ ...FIXTURES.idle, seq: 1 });
+      await screen.findByRole("dialog");
+      await waitFor(() => expect(fake.transport.fit).toHaveBeenCalledWith(312));
+      fireEvent.keyDown(window, { key: "Escape" });
+      expect(fake.transport.hide).toHaveBeenCalledOnce();
+    } finally {
+      rect.mockRestore();
+    }
   });
 
   it("shows the way out when no snapshot ever comes (signed out)", () => {
