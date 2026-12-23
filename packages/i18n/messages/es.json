@@ -752,6 +752,7 @@
     "saveAudioLabel": "Guardar el audio en este dispositivo",
     "saveAudioHint": "Ogg Opus, nunca se sube, unos 15 MB por hora. Un indicador de grabación queda encendido mientras se guarda el audio.",
     "retentionLabel": "Conservar el audio guardado",
+    "retention7d": "7 días",
     "retention30d": "30 días",
     "retention90d": "90 días",
     "retentionManual": "Hasta que yo lo borre",

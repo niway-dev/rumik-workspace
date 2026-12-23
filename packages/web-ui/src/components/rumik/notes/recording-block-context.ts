@@ -37,8 +37,11 @@ export type ActiveRecording = {
   /** The microphone in use, by its system name. */
   micDevice?: string | null;
   levels?: RecordingLevelStore;
-  /** The words being heard right now, before they are committed as a line. */
-  partial?: { speaker: string; text: string } | null;
+  /**
+   * The words being heard right now, before they are committed as a line. `atMs` is when the
+   * phrase started, in recording time; without it the line is stamped with the clock.
+   */
+  partial?: { speaker: string; text: string; atMs?: number | null } | null;
 };
 
 export type RecordingAudioPart = {

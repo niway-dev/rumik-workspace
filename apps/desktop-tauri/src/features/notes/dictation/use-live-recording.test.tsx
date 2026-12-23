@@ -56,7 +56,7 @@ describe("useLiveRecording", () => {
     const before = { ...renders };
 
     await act(async () => fake.emitPartial("hello"));
-    expect(live!.partial).toEqual({ speaker: "me", text: "hello" });
+    expect(live!.partial).toEqual({ speaker: "me", text: "hello", atMs: null });
     await act(async () => fake.emitPartial("hello there"));
     expect(live!.partial?.text).toBe("hello there");
     expect(renders).toEqual(before);
@@ -92,7 +92,10 @@ describe("useLiveRecording", () => {
     });
     await act(async () => fake.emitState("listening", { elapsedMs: 1_000 }));
     await act(async () =>
-      fake.emitState("listening", { elapsedMs: 1_000, silence: { silentMs: 4_000, stopInMs: null } }),
+      fake.emitState("listening", {
+        elapsedMs: 1_000,
+        silence: { silentMs: 4_000, stopInMs: null },
+      }),
     );
     expect(live!.silence).toMatchObject({ stopAt: null });
     expect(live!.resumedAt).not.toBeNull();

@@ -1,4 +1,4 @@
-// The "…" of a saved card: every action that is not Continue or Summarize. Each row appears only
+// The "…" of a saved card: every action that is not Continue. Each row appears only
 // when it can be done, and the whole button is left out when none can.
 import * as stylex from "@stylexjs/stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
@@ -88,6 +88,8 @@ export type MoreMenuProps = {
   labels: RecordingBlockLabels;
   /** The stereo channel choice; absent when the audio has one channel or none. */
   channels?: { mix: ChannelMix; onChange(mix: ChannelMix): void };
+  /** Asks the host to summarize this recording; absent when it cannot. */
+  summarize?: { onRun(): void };
   regenerate?: { busy: boolean; running: boolean; onRun(): void };
   /** The note's saved audio, for deleting it. */
   audio?: RecordingAudio | null;
@@ -96,18 +98,23 @@ export type MoreMenuProps = {
 };
 
 /** Whether the menu has anything to offer, so the card can leave the button out. */
-export const hasMoreMenu = ({ channels, regenerate, audio }: MoreMenuProps): boolean =>
-  channels !== undefined || regenerate !== undefined || (audio != null && audio.parts.length > 0);
+export const hasMoreMenu = ({ channels, summarize, regenerate, audio }: MoreMenuProps): boolean =>
+  channels !== undefined ||
+  summarize !== undefined ||
+  regenerate !== undefined || (audio != null && audio.parts.length > 0);
 
 export function MoreMenu(props: MoreMenuProps) {
-  const { labels, channels, regenerate, audio, recordingNow } = props;
+  const { labels, channels, summarize, regenerate, audio, recordingNow } = props;
+  const [open, setOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [failed, setFailed] = useState(false);
   if (!hasMoreMenu(props)) return null;
   return (
     <Popover
-      onOpenChange={(open) => {
-        if (!open) setConfirming(false);
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) setConfirming(false);
       }}
     >
       <PopoverTrigger
@@ -137,6 +144,16 @@ export function MoreMenu(props: MoreMenuProps) {
               </Option>
             ))}
           </div>
+        )}
+        {summarize === undefined ? null : (
+          <Option
+            onClick={() => {
+              setOpen(false);
+              summarize.onRun();
+            }}
+          >
+            {labels.summarize}
+          </Option>
         )}
         {regenerate === undefined ? null : (
           <Option disabled={regenerate.busy || regenerate.running} onClick={regenerate.onRun}>

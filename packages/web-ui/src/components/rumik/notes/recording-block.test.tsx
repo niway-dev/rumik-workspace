@@ -225,6 +225,8 @@ describe("recording card", () => {
     await userEvent.click(screen.getByRole("button", { name: "Show 2 more lines" }));
     expect(screen.getByText("five")).toBeInTheDocument();
     expect(screen.getByText("01:05")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Summarize" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "More" }));
     await userEvent.click(screen.getByRole("button", { name: "Summarize" }));
     expect(onSummarize).toHaveBeenCalledWith("rec-1");
     await userEvent.click(screen.getByRole("button", { name: "Continue" }));
@@ -355,6 +357,24 @@ describe("recording card", () => {
     );
     await waitFor(() => expect(screen.getByText("Listening…")).toBeInTheDocument());
     expect(screen.queryByText("hello ther")).toBeNull();
+  });
+
+  it("stamps the words being heard with when they started, else with the clock", async () => {
+    const active: NonNullable<RecordingBlockHost["active"]> = {
+      recordingId: "rec-1",
+      phase: "listening",
+      kind: "meeting",
+      startedAt: Date.now(),
+      baseMs: 0,
+      elapsedMs: 86_000,
+      resumedAt: Date.now(),
+      partial: { speaker: "them", text: "hello ther", atMs: 82_000 },
+    };
+    const { container } = setup([long], { recordingBlock: { active } });
+    await editable();
+    const stamp = () => container.querySelector("[data-recording-partial]")?.textContent ?? "";
+    expect(stamp()).toContain("01:22");
+    expect(stamp()).not.toContain("01:26");
   });
 
   it("starts a ready block with the kind chosen on it", async () => {

@@ -214,7 +214,7 @@ describe("DictationSettingsCard", () => {
     retention.focus();
     await user.keyboard("{ArrowDown}");
     expect(screen.getByRole("listbox")).toHaveFocus();
-    await user.keyboard("{ArrowDown}{ArrowDown}{Enter}");
+    await user.keyboard("{ArrowDown}{ArrowDown}{ArrowDown}{Enter}");
     await waitFor(() =>
       expect(f.api.setSettings).toHaveBeenLastCalledWith(
         expect.objectContaining({ retention: "manual", saveAudio: null }),
@@ -228,6 +228,13 @@ describe("DictationSettingsCard", () => {
     await waitFor(() =>
       expect(f.api.setSettings).toHaveBeenLastCalledWith(
         expect.objectContaining({ retention: "90d" }),
+      ),
+    );
+    await user.click(retention);
+    await user.click(screen.getByRole("option", { name: "7 days" }));
+    await waitFor(() =>
+      expect(f.api.setSettings).toHaveBeenLastCalledWith(
+        expect.objectContaining({ retention: "7d" }),
       ),
     );
     await user.click(retention);

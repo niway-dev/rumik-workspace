@@ -110,6 +110,9 @@ pub struct SttTranscriptSegment {
     pub text: String,
     /// Who said it: always set in a meeting, `None` in plain dictation.
     pub speaker: Option<Speaker>,
+    /// Where the phrase began on the recording clock (paused time excluded), in milliseconds.
+    /// The same source as the live preview's `start_ms`, so a line keeps its time when it lands.
+    pub start_ms: Option<f64>,
 }
 
 /// Live interim hypothesis for the phrase currently being spoken. Text only.
@@ -122,6 +125,9 @@ pub struct SttTranscriptPartial {
     pub text: String,
     /// Who is speaking: always set in a meeting, `None` in plain dictation.
     pub speaker: Option<Speaker>,
+    /// Where the phrase being spoken began on the recording clock (paused time excluded), in
+    /// milliseconds. `None` when the preview is cleared.
+    pub start_ms: Option<f64>,
 }
 
 /// Something the member should see that is not a failure of the whole session.

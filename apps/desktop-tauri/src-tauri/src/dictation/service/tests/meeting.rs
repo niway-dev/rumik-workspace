@@ -353,7 +353,22 @@ fn a_phrase_of_a_side_that_then_goes_quiet_still_ends() {
     // The system side says something and then delivers nothing at all (a loopback with nothing
     // playing); only the microphone keeps the stream alive. The silence the shared clock owes the
     // system side must reach its segmenter, or its phrase would wait for Stop.
-    let r = meeting_rig(FakeTranscriber::says(&["are you there", "are you there"]));
+    //
+    // Previews decode with the same scripted engine as the final phrase, so each one eats a reply.
+    // Under load the phrase can stay open past the preview interval and a second preview would
+    // leave the final decode with the fallback text. One preview is allowed (the first needs no
+    // new samples), so the two replies are always enough, whatever the timing.
+    let r = rig_build_meeting(
+        FakeTranscriber::says(&["are you there", "are you there"]),
+        true,
+        ServiceConfig {
+            partial_interval: Duration::from_secs(3_600),
+            partial_min_new_samples: usize::MAX,
+            ..ServiceConfig::default()
+        },
+        |_| None,
+        Some(SystemAudioSupport::yes()),
+    );
     allow_meetings(&r);
     r.meet();
     r.system.push(&speech(600));

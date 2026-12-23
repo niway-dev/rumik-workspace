@@ -30,6 +30,11 @@ use std::collections::VecDeque;
 /// Sample rate the segmenter works at.
 const RATE: usize = 16_000;
 
+/// Milliseconds on the recording clock of an absolute 16 kHz sample index.
+pub fn sample_to_ms(sample: u64) -> f64 {
+    sample as f64 * 1000.0 / RATE as f64
+}
+
 /// Tuning of a [`Segmenter`]; durations are in milliseconds.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SegmenterConfig {
@@ -162,6 +167,12 @@ impl Segmenter {
     pub fn live_snapshot(&self) -> Option<&[f32]> {
         (self.speaking && self.speech_samples >= self.min_speech && !self.cur.is_empty())
             .then_some(self.cur.as_slice())
+    }
+
+    /// Absolute 16 kHz sample index where the open phrase begins (pre-roll included), the same
+    /// value its [`Segment::start_sample`] will carry. `None` while not speaking.
+    pub fn live_start_sample(&self) -> Option<u64> {
+        self.speaking.then_some(self.cur_start)
     }
 
     /// Samples currently held for the open phrase; zero while not speaking.

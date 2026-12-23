@@ -24,7 +24,7 @@ use super::events::{
     DictationLevels, DictationNotice, DictationPhase, SttTranscriptPartial, SttTranscriptSegment,
 };
 use super::meeting::{Chunk, SessionMode, Speaker, StereoAligner};
-use super::segmenter::{Segment, Segmenter};
+use super::segmenter::{sample_to_ms, Segment, Segmenter};
 use super::service::{lock, Shared, WorkerGuard};
 
 /// How often an idle worker looks at the flags when no audio arrives.
@@ -836,10 +836,18 @@ impl Worker {
         let Some(session) = inner.session.as_ref() else {
             return;
         };
+        let start_ms = if text.is_empty() {
+            None
+        } else {
+            self.segmenters[speaker.index()]
+                .live_start_sample()
+                .map(sample_to_ms)
+        };
         self.shared.events.partial(&SttTranscriptPartial {
             session_id: self.session_id.clone(),
             note_id: session.note_id.clone(),
             text,
+            start_ms,
             speaker: (self.mode == SessionMode::Meeting).then_some(speaker),
         });
     }
@@ -854,7 +862,7 @@ impl Worker {
                 self.decode_failing = false;
                 let text = out.text.trim();
                 if !out.dropped && !text.is_empty() {
-                    self.deliver(speaker, text.to_string());
+                    self.deliver(speaker, text.to_string(), segment.start_sample);
                 }
             }
             Err(message) => {
@@ -874,7 +882,7 @@ impl Worker {
     /// Publishes a phrase unless the session was cancelled meanwhile. The note is read here, under
     /// the state lock, so a phrase delivered after a retarget goes to the new note, whenever it
     /// was spoken or queued.
-    fn deliver(&mut self, speaker: Speaker, text: String) {
+    fn deliver(&mut self, speaker: Speaker, text: String, start_sample: u64) {
         {
             let inner = lock(&self.shared.inner);
             if inner.generation != self.generation {
@@ -889,6 +897,7 @@ impl Worker {
                 seq: self.seq as f64,
                 text,
                 speaker: (self.mode == SessionMode::Meeting).then_some(speaker),
+                start_ms: Some(sample_to_ms(start_sample)),
             });
             self.seq += 1;
         }
