@@ -339,10 +339,11 @@ const membersProps = (extra: Partial<MembersSettingsProps> = {}): MembersSetting
       role: "member",
       teams: [],
       expired: false,
+      invitedBy: "m2",
       link: "https://x/join/1",
       expiresLabel: "expires in 6 days",
     },
-    { id: "i2", email: "old@x.dev", role: "member", teams: [], expired: true },
+    { id: "i2", email: "old@x.dev", role: "member", teams: [], expired: true, invitedBy: "m2" },
   ],
   teamOptions: [{ id: "t1", key: "CORE", name: "Core" }],
   capabilities,
@@ -357,12 +358,32 @@ const membersProps = (extra: Partial<MembersSettingsProps> = {}): MembersSetting
 });
 
 describe("MembersSettings", () => {
-  it("lets only an owner change a role, and never their own", async () => {
+  it("lets only an owner change a role, confirms demotions, and raises roles immediately", async () => {
     const props = membersProps();
     const { rerender } = render(<MembersSettings {...props} />);
     expect(screen.queryByLabelText("Role of Cris Sot")).toBeNull();
+
+    // Raising a role fires immediately without a confirm dialog.
+    await userEvent.selectOptions(screen.getByLabelText("Role of Lu Mo"), "admin");
+    expect(props.onChangeRole).toHaveBeenCalledWith("m3", "admin");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+
+    // Lowering a role asks for confirmation; Cancel writes nothing.
     await userEvent.selectOptions(screen.getByLabelText("Role of Ana Ruiz"), "member");
+    const dialog = await screen.findByRole("alertdialog");
+    expect(
+      within(dialog).getByText(/1 unused invitation they created will stop working\./),
+    ).toBeTruthy();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(props.onChangeRole).toHaveBeenCalledTimes(1);
+
+    // Confirming calls onChangeRole.
+    await userEvent.selectOptions(screen.getByLabelText("Role of Ana Ruiz"), "member");
+    await userEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Change role" }),
+    );
     expect(props.onChangeRole).toHaveBeenCalledWith("m2", "member");
+
     rerender(<MembersSettings {...props} viewerRole="admin" viewerId="m2" />);
     expect(screen.queryByLabelText("Role of Lu Mo")).toBeNull();
   });
@@ -374,15 +395,120 @@ describe("MembersSettings", () => {
     expect(screen.getByRole("button", { name: "Actions for Lu Mo" })).toBeTruthy();
   });
 
-  it("restores a suspended member and removes one from the menu", async () => {
+  it("restores immediately, confirms suspend and remove, and cancels without writing", async () => {
     const props = membersProps();
     render(<MembersSettings {...props} />);
     await userEvent.click(screen.getByRole("button", { name: "Actions for Lu Mo" }));
     await userEvent.click(await screen.findByRole("menuitem", { name: "Restore access" }));
     expect(props.onReactivate).toHaveBeenCalledWith("m3");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+
+    // Suspend asks first; Cancel writes nothing.
     await userEvent.click(screen.getByRole("button", { name: "Actions for Ana Ruiz" }));
     await userEvent.click(await screen.findByRole("menuitem", { name: "Suspend" }));
+    const suspendDialog = await screen.findByRole("alertdialog");
+    await userEvent.click(within(suspendDialog).getByRole("button", { name: "Cancel" }));
+    expect(props.onSuspend).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole("button", { name: "Actions for Ana Ruiz" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Suspend" }));
+    await userEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Suspend" }),
+    );
     expect(props.onSuspend).toHaveBeenCalledWith("m2");
+
+    // Remove asks first; Cancel writes nothing, Confirm calls onRemove.
+    await userEvent.click(screen.getByRole("button", { name: "Actions for Ana Ruiz" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Remove from workspace" }));
+    const removeDialog = await screen.findByRole("alertdialog");
+    await userEvent.click(within(removeDialog).getByRole("button", { name: "Cancel" }));
+    expect(props.onRemove).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole("button", { name: "Actions for Ana Ruiz" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Remove from workspace" }));
+    await userEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Remove" }),
+    );
+    expect(props.onRemove).toHaveBeenCalledWith("m2");
+  });
+
+  it("counts unexpired invitations for remove/suspend/demote, omits at 0, and explains when not loaded", async () => {
+    const props = membersProps({
+      members: [
+        { id: "m1", displayName: "Cris Sot", role: "owner", status: "active", teams: [] },
+        { id: "m2", displayName: "Ana Ruiz", role: "admin", status: "active", teams: [] },
+        { id: "m3", displayName: "Lu Mo", role: "member", status: "active", teams: [] },
+        { id: "m4", displayName: "Owen Coe", role: "owner", status: "active", teams: [] },
+      ],
+      invitations: [
+        { id: "i1", email: "a@x.dev", role: "member", teams: [], expired: false, invitedBy: "m2" },
+        { id: "i2", email: "b@x.dev", role: "member", teams: [], expired: false, invitedBy: "m2" },
+        { id: "i3", email: "c@x.dev", role: "member", teams: [], expired: true, invitedBy: "m2" },
+        { id: "i4", email: "d@x.dev", role: "admin", teams: [], expired: false, invitedBy: "m4" },
+        { id: "i5", email: "e@x.dev", role: "member", teams: [], expired: false, invitedBy: "m4" },
+      ],
+    });
+    const { rerender } = render(<MembersSettings {...props} />);
+
+    // 2 unexpired invitations by Ana (expired i3 is excluded).
+    await userEvent.click(screen.getByRole("button", { name: "Actions for Ana Ruiz" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Remove from workspace" }));
+    const removeAna = await screen.findByRole("alertdialog");
+    expect(
+      within(removeAna).getByText(/2 unused invitations they created will stop working\./),
+    ).toBeTruthy();
+    await userEvent.click(within(removeAna).getByRole("button", { name: "Cancel" }));
+
+    // 0 invitations by Lu Mo: leave the invitation sentence out.
+    await userEvent.click(screen.getByRole("button", { name: "Actions for Lu Mo" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Remove from workspace" }));
+    const removeLu = await screen.findByRole("alertdialog");
+    expect(within(removeLu).queryByText(/unused.*invitation/i)).toBeNull();
+    await userEvent.click(within(removeLu).getByRole("button", { name: "Cancel" }));
+
+    // Owner -> admin counts only unexpired admin invitations (1 admin, ignoring 1 member).
+    await userEvent.selectOptions(screen.getByLabelText("Role of Owen Coe"), "admin");
+    const demoteOwen = await screen.findByRole("alertdialog");
+    expect(
+      within(demoteOwen).getByText(/1 unused admin invitation they created will stop working\./),
+    ).toBeTruthy();
+    await userEvent.click(within(demoteOwen).getByRole("button", { name: "Cancel" }));
+
+    // When invitations are not loaded (offline), say "Any unused invitations they created will stop working."
+    rerender(<MembersSettings {...props} invitations={[]} invitationsState="unavailable" />);
+    await userEvent.click(screen.getByRole("button", { name: "Actions for Ana Ruiz" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Remove from workspace" }));
+    const removeOffline = await screen.findByRole("alertdialog");
+    expect(
+      within(removeOffline).getByText(/Any unused invitations they created will stop working\./),
+    ).toBeTruthy();
+  });
+
+  it("disables Remove on an owner row with an accessible reason while keeping Suspend available", async () => {
+    const props = membersProps({
+      members: [
+        { id: "m1", displayName: "Cris Sot", role: "owner", status: "active", teams: [] },
+        { id: "m4", displayName: "Owen Coe", role: "owner", status: "active", teams: [] },
+      ],
+    });
+    render(<MembersSettings {...props} />);
+    await userEvent.click(screen.getByRole("button", { name: "Actions for Owen Coe" }));
+    const removeItem = await screen.findByRole("menuitem", { name: "Remove from workspace" });
+    expect(removeItem.getAttribute("aria-disabled")).toBe("true");
+    const describedBy = removeItem.getAttribute("aria-describedby");
+    expect(describedBy).toBeTruthy();
+    expect(document.getElementById(describedBy!)?.textContent).toBe(
+      "Change this owner's role first.",
+    );
+    await userEvent.click(removeItem);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(props.onRemove).not.toHaveBeenCalled();
+
+    // Suspend on an owner stays available in one step (via confirm dialog).
+    await userEvent.click(screen.getByRole("menuitem", { name: "Suspend" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Suspend" }));
+    expect(props.onSuspend).toHaveBeenCalledWith("m4");
   });
 
   it("gives an ordinary member the list and nothing to manage", () => {

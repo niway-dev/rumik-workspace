@@ -1,7 +1,17 @@
 import * as stylex from "@stylexjs/stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { MoreHorizontal } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "../../ui/alert-dialog";
 import { Button } from "../../ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../ui/dialog";
 import {
@@ -78,6 +88,15 @@ const styles = stylex.create({
     wordBreak: "break-all",
   },
   error: { color: v5.danger, fontSize: "12px" },
+  menuHint: {
+    color: v5.ink3,
+    fontSize: "12px",
+    lineHeight: "16px",
+    margin: 0,
+    paddingBottom: "4px",
+    paddingInline: "8px",
+    paddingTop: "2px",
+  },
 });
 
 export type MemberRoleValue = "owner" | "admin" | "member";
@@ -97,6 +116,8 @@ export type MembersSettingsInvitation = {
   role: "admin" | "member";
   teams: { id: string; key: string }[];
   expired: boolean;
+  /** The member id of who created the invitation. */
+  invitedBy: string;
   /** The accept link, when the app can build one. The Copy link action shows only with it. */
   link?: string;
   /** When it expires, as the app words it (for example "expires in 6 days"). */
@@ -111,8 +132,8 @@ export type MembersSettingsProps = {
   members: MembersSettingsMember[];
   agentCount?: number;
   invitations: MembersSettingsInvitation[];
-  /** `unavailable` when offline: the invitations are a server query, so the section says it needs a connection. */
-  invitationsState?: "ready" | "unavailable";
+  /** `unavailable` when offline, `loading` before the server query answers. */
+  invitationsState?: "ready" | "loading" | "unavailable";
   teamOptions: { id: string; key: string; name: string }[];
   /** The link of the invitation just created, shown once with a Copy button. */
   createdLink?: string | null;
@@ -140,13 +161,93 @@ const ROLE_LABEL: Record<MemberRoleValue, string> = {
   member: "Member",
 };
 
+const ROLE_RANK: Record<MemberRoleValue, number> = {
+  member: 1,
+  admin: 2,
+  owner: 3,
+};
+
+type PendingAction =
+  | { kind: "remove"; member: MembersSettingsMember }
+  | { kind: "suspend"; member: MembersSettingsMember }
+  | { kind: "demote"; member: MembersSettingsMember; nextRole: "admin" | "member" };
+
+function invitationRevocationSentence(
+  action: PendingAction,
+  invitations: MembersSettingsInvitation[],
+  invitationsLoaded: boolean,
+): string | null {
+  const onlyAdmin =
+    action.kind === "demote" && action.member.role === "owner" && action.nextRole === "admin";
+  const qualifier = onlyAdmin ? "admin " : "";
+  if (!invitationsLoaded) {
+    return `Any unused ${qualifier}invitations they created will stop working.`;
+  }
+  const count = invitations.filter(
+    (invitation) =>
+      !invitation.expired &&
+      invitation.invitedBy === action.member.id &&
+      (!onlyAdmin || invitation.role === "admin"),
+  ).length;
+  if (count === 0) return null;
+  const noun = count === 1 ? "invitation" : "invitations";
+  return `${count} unused ${qualifier}${noun} they created will stop working.`;
+}
+
+function confirmationCopy(
+  action: PendingAction,
+  invitations: MembersSettingsInvitation[],
+  invitationsLoaded: boolean,
+): { title: string; description: string; confirmLabel: string; destructive: boolean } {
+  const inviteSentence = invitationRevocationSentence(action, invitations, invitationsLoaded);
+  const withInvite = (base: string) =>
+    inviteSentence === null ? base : `${base} ${inviteSentence}`;
+  if (action.kind === "remove") {
+    return {
+      title: `Remove ${action.member.displayName} from workspace?`,
+      description: withInvite(
+        "They will lose access to this workspace and its teams, and their agents' keys will stop working.",
+      ),
+      confirmLabel: "Remove",
+      destructive: true,
+    };
+  }
+  if (action.kind === "suspend") {
+    return {
+      title: `Suspend ${action.member.displayName}?`,
+      description: withInvite(
+        "They will lose access until restored, and their agents' keys will stop working.",
+      ),
+      confirmLabel: "Suspend",
+      destructive: true,
+    };
+  }
+  const base =
+    action.member.role === "owner" && action.nextRole === "admin"
+      ? "They will no longer be able to manage workspace owners, change roles, or invite admins."
+      : "They will lose workspace admin permissions.";
+  return {
+    title: `Change ${action.member.displayName}'s role to ${ROLE_LABEL[action.nextRole]}?`,
+    description: withInvite(base),
+    confirmLabel: "Change role",
+    destructive: false,
+  };
+}
+
 /** Members settings: people, their roles and status, pending invitations and the invite dialog. */
 export function MembersSettings(props: MembersSettingsProps) {
   const { viewerId, viewerRole, members } = props;
+  const idPrefix = useId();
   const [inviteOpen, setInviteOpen] = useState(false);
+  const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
   const isOwner = viewerRole === "owner";
   // An ordinary member reads the list; managing people is for owners and admins.
   const canManage = viewerRole === "owner" || viewerRole === "admin";
+  const invitationsLoaded = (props.invitationsState ?? "ready") === "ready";
+  const confirmation =
+    pendingAction === null
+      ? null
+      : confirmationCopy(pendingAction, props.invitations, invitationsLoaded);
   const people = `${members.length} ${members.length === 1 ? "person" : "people"}`;
   const hint =
     props.agentCount === undefined
@@ -209,6 +310,7 @@ export function MembersSettings(props: MembersSettingsProps) {
                 const isSelf = member.id === viewerId;
                 // An admin cannot act on an owner, and nobody acts on themselves from here.
                 const canAct = canManage && !isSelf && (member.role !== "owner" || isOwner);
+                const removeReasonId = `${idPrefix}-remove-owner-${member.id}`;
                 return (
                   <tr key={member.id}>
                     <td {...stylex.props(styles.td)}>
@@ -223,9 +325,19 @@ export function MembersSettings(props: MembersSettingsProps) {
                         <select
                           aria-label={`Role of ${member.displayName}`}
                           value={member.role}
-                          onChange={(event) =>
-                            props.onChangeRole(member.id, event.target.value as MemberRoleValue)
-                          }
+                          onChange={(event) => {
+                            const next = event.target.value as MemberRoleValue;
+                            if (next === member.role) return;
+                            if (ROLE_RANK[next] < ROLE_RANK[member.role]) {
+                              setPendingAction({
+                                kind: "demote",
+                                member,
+                                nextRole: next as "admin" | "member",
+                              });
+                              return;
+                            }
+                            props.onChangeRole(member.id, next);
+                          }}
                           {...stylex.props(styles.select)}
                         >
                           <option value="owner">Owner</option>
@@ -266,13 +378,29 @@ export function MembersSettings(props: MembersSettingsProps) {
                                 Restore access
                               </DropdownMenuItem>
                             ) : (
-                              <DropdownMenuItem onClick={() => props.onSuspend(member.id)}>
+                              <DropdownMenuItem
+                                onClick={() => setPendingAction({ kind: "suspend", member })}
+                              >
                                 Suspend
                               </DropdownMenuItem>
                             )}
-                            <DropdownMenuItem onClick={() => props.onRemove(member.id)}>
-                              Remove from workspace
-                            </DropdownMenuItem>
+                            {member.role === "owner" ? (
+                              <>
+                                <DropdownMenuItem disabled aria-describedby={removeReasonId}>
+                                  Remove from workspace
+                                </DropdownMenuItem>
+                                <p id={removeReasonId} {...stylex.props(styles.menuHint)}>
+                                  Change this owner&apos;s role first.
+                                </p>
+                              </>
+                            ) : (
+                              <DropdownMenuItem
+                                variant="destructive"
+                                onClick={() => setPendingAction({ kind: "remove", member })}
+                              >
+                                Remove from workspace
+                              </DropdownMenuItem>
+                            )}
                           </DropdownMenuContent>
                         </DropdownMenu>
                       ) : null}
@@ -288,6 +416,8 @@ export function MembersSettings(props: MembersSettingsProps) {
           <Section title="Pending invitations" hint={`${props.invitations.length}`}>
             {props.invitationsState === "unavailable" ? (
               <p {...stylex.props(styles.muted)}>Invitations need a connection to show here.</p>
+            ) : props.invitationsState === "loading" ? (
+              <p {...stylex.props(styles.muted)}>Loading invitations...</p>
             ) : props.invitations.length === 0 ? (
               <p {...stylex.props(styles.muted)}>No pending invitation.</p>
             ) : (
@@ -335,6 +465,34 @@ export function MembersSettings(props: MembersSettingsProps) {
           </Section>
         ) : null}
       </div>
+
+      <AlertDialog
+        open={pendingAction !== null}
+        onOpenChange={(open) => (open ? undefined : setPendingAction(null))}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{confirmation?.title ?? ""}</AlertDialogTitle>
+            <AlertDialogDescription>{confirmation?.description ?? ""}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel autoFocus>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              variant={confirmation?.destructive ? "destructive" : "default"}
+              onClick={() => {
+                const action = pendingAction;
+                setPendingAction(null);
+                if (action === null) return;
+                if (action.kind === "remove") props.onRemove(action.member.id);
+                else if (action.kind === "suspend") props.onSuspend(action.member.id);
+                else props.onChangeRole(action.member.id, action.nextRole);
+              }}
+            >
+              {confirmation?.confirmLabel ?? "Confirm"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <InviteDialog
         open={inviteOpen}

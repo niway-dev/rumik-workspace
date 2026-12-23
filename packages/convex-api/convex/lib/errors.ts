@@ -56,6 +56,16 @@ const FIELD_COPY: Partial<Record<ErrorCode, Record<string, string>>> = {
   },
 };
 
+/**
+ * Copy for a code that carries a structured `reason` (`appError(code, message, { reason })`).
+ * A reason with no entry here falls through to `FIELD_COPY`, then `ERROR_COPY`.
+ */
+const REASON_COPY: Partial<Record<ErrorCode, Record<string, string>>> = {
+  CONFLICT: {
+    demoteFirst: "Change this owner's role first, then remove them.",
+  },
+};
+
 export type TrialLimitResource = "workspaces" | "members" | "issues" | "docs" | "agents";
 
 const TRIAL_LIMIT_NOUNS: Record<
@@ -97,9 +107,9 @@ export function trialLimitCopy(resource: TrialLimitResource, limit?: number): st
 }
 
 /**
- * The copy a member reads for an error: the code's copy (the field's, when it has one) wins, the
- * server `message` only for an unknown code or a specific `TRIAL_LIMIT_REACHED` reason. Shared by
- * the web and the desktop, which read the same codes.
+ * The copy a member reads for an error: the reason's or field's copy wins over the code's, and
+ * the server `message` is used only for an unknown code or a specific `TRIAL_LIMIT_REACHED`
+ * reason. Shared by the web and the desktop, which read the same codes.
  */
 export function errorCopy(
   code: string,
@@ -107,6 +117,7 @@ export function errorCopy(
   field?: string,
   resource?: string,
   limit?: number,
+  reason?: string,
 ): string {
   if (code === "TRIAL_LIMIT_REACHED") {
     if (isTrialLimitResource(resource)) return trialLimitCopy(resource, limit);
@@ -114,8 +125,22 @@ export function errorCopy(
     if (trimmed !== "") return trimmed;
     return ERROR_COPY.TRIAL_LIMIT_REACHED;
   }
-  const byField = field === undefined ? undefined : FIELD_COPY[code as ErrorCode]?.[field];
+  const reasonTable = REASON_COPY[code as ErrorCode];
+  const byReason =
+    reason !== undefined &&
+    reasonTable !== undefined &&
+    Object.prototype.hasOwnProperty.call(reasonTable, reason)
+      ? reasonTable[reason]
+      : undefined;
+  const fieldTable = FIELD_COPY[code as ErrorCode];
+  const byField =
+    field !== undefined &&
+    fieldTable !== undefined &&
+    Object.prototype.hasOwnProperty.call(fieldTable, field)
+      ? fieldTable[field]
+      : undefined;
   return (
+    byReason ??
     byField ??
     (ERROR_COPY as Record<string, string | undefined>)[code] ??
     (message || FALLBACK_COPY)
@@ -179,7 +204,7 @@ export function errorData(error: unknown): ErrorData | null {
 export function errorMessage(error: unknown): string {
   const data = errorData(error);
   if (data === null) return FALLBACK_COPY;
-  return errorCopy(data.code, data.message, data.field, data.resource, data.limit);
+  return errorCopy(data.code, data.message, data.field, data.resource, data.limit, data.reason);
 }
 
 /**

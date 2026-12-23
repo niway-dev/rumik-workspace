@@ -84,6 +84,7 @@ export function MembersSettingsPage({
         teams: teamsOf.get(member.memberId) ?? [],
       }))}
       {...(agents === undefined ? {} : { agentCount: agents.length })}
+      invitationsState={invitations.data === undefined ? "loading" : "ready"}
       invitations={(invitations.data ?? []).map((invitation) => ({
         id: invitation.invitationId,
         email: invitation.email,
@@ -93,6 +94,7 @@ export function MembersSettingsPage({
           key: teamOptions.find((option) => option.id === team.teamId)?.key ?? team.name,
         })),
         expired: invitation.expired,
+        invitedBy: invitation.invitedBy,
       }))}
       teamOptions={teamOptions}
       createdLink={createdInvite?.link ?? null}

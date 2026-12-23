@@ -371,6 +371,12 @@ export type Sys = RawLookups & {
    */
   revokeAgentKeysOfMember(memberId: string): Promise<number>;
   /**
+   * Sets `revokedAt` on every pending (neither accepted nor revoked) invitation created by
+   * `memberId` in this workspace (optionally only those for `options.role`) and returns how many
+   * it revoked. The raw db: `invitations` is server-only.
+   */
+  revokeInvitationsOfMember(memberId: string, options?: { role?: "admin" }): Promise<number>;
+  /**
    * Links the caller's member to a GitHub account the OAuth callback verified (raw db: the policy
    * denies every client write to `externalIdentities`). Appends a `ws` operation. `CONFLICT` when
    * another active member of the workspace holds that account.
@@ -619,6 +625,10 @@ function wrapCtx(
           requireMemberSys(access);
           return revokeAgentKeysOfMember(db, access.workspaceId, memberId);
         },
+        revokeInvitationsOfMember: (memberId, options) => {
+          requireMemberSys(access);
+          return revokeInvitationsOfMember(db, access.workspaceId, memberId, options);
+        },
         upsertExternalIdentity: (input) => {
           requireMemberSys(access);
           return upsertExternalIdentity(db, sysDb, access, input);
@@ -848,6 +858,29 @@ async function revokeAgentKeysOfMember(
       await db.patch(key._id, { revokedAt: now });
       revoked += 1;
     }
+  }
+  return revoked;
+}
+
+async function revokeInvitationsOfMember(
+  db: GenericDatabaseWriter<DataModel>,
+  workspaceId: string,
+  memberId: string,
+  options?: { role?: "admin" },
+): Promise<number> {
+  const rows = await db
+    .query("invitations")
+    .withIndex("by_ws_accepted_revoked", (q) =>
+      q.eq("workspaceId", workspaceId).eq("acceptedAt", undefined).eq("revokedAt", undefined),
+    )
+    .collect();
+  const now = Date.now();
+  let revoked = 0;
+  for (const row of rows) {
+    if (row.invitedBy !== memberId) continue;
+    if (options?.role !== undefined && row.role !== options.role) continue;
+    await db.patch(row._id, { revokedAt: now });
+    revoked += 1;
   }
   return revoked;
 }
