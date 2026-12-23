@@ -24,6 +24,7 @@ const port = {} as CollabEditorPort;
 const session = (): DocCollabSession => ({
   flush: vi.fn(async () => "clean" as const),
   hasUnsynced: () => false,
+  observeEpoch: vi.fn(),
   detach: vi.fn(),
 });
 const options = (api: DocCollabApi, over: Partial<Parameters<typeof useDocCollab>[0]> = {}) => ({
@@ -123,6 +124,62 @@ describe("useDocCollab", () => {
     const onFailure = vi.fn();
     renderHook(() => useDocCollab(options(api, { otSessionEpoch: 1, onFailure })));
     await waitFor(() => expect(onFailure).toHaveBeenCalled());
+  });
+
+  describe("session recovery", () => {
+    it("tells the attached session each new epoch, without attaching again", async () => {
+      const { api } = fakeApi();
+      const live = session();
+      attach.mockResolvedValue(live);
+      const { result, rerender } = renderHook(
+        ({ epoch }) => useDocCollab(options(api, { otSessionEpoch: epoch })),
+        { initialProps: { epoch: 1 } },
+      );
+      await waitFor(() => expect(result.current.active).toBe(true));
+      rerender({ epoch: 2 });
+      expect(live.observeEpoch).toHaveBeenLastCalledWith(2);
+      expect(attach).toHaveBeenCalledTimes(1);
+      expect(live.detach).not.toHaveBeenCalled();
+    });
+
+    it("tells a session that attaches late the epoch the doc moved to meanwhile", async () => {
+      const { api } = fakeApi();
+      const live = session();
+      let resolve: (value: DocCollabSession) => void = () => {};
+      attach.mockReturnValue(
+        new Promise<DocCollabSession>((done) => {
+          resolve = done;
+        }),
+      );
+      const { rerender } = renderHook(
+        ({ epoch }) => useDocCollab(options(api, { otSessionEpoch: epoch })),
+        { initialProps: { epoch: 1 } },
+      );
+      await act(async () => {});
+      rerender({ epoch: 2 });
+      expect(live.observeEpoch).not.toHaveBeenCalled();
+      await act(async () => resolve(live));
+      expect(live.observeEpoch).toHaveBeenLastCalledWith(2);
+    });
+
+    it("logs a failing presence watch once, without saying collaboration stopped", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      let fail: (error: unknown) => void = () => {};
+      const { api } = fakeApi();
+      vi.mocked(api.watchPresence).mockImplementation((_onValue, onError) => {
+        fail = onError;
+        return () => {};
+      });
+      const onFailure = vi.fn();
+      renderHook(() => useDocCollab(options(api, { onFailure })));
+      const error = new Error("presence");
+      act(() => fail(error));
+      act(() => fail(error));
+      expect(onFailure).not.toHaveBeenCalled();
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledWith(expect.any(String), error);
+      warn.mockRestore();
+    });
   });
 
   describe("canMoveSolo", () => {

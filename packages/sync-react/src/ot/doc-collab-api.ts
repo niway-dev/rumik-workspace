@@ -30,10 +30,23 @@ export type DocCollabApi = {
   }): Promise<{ content: unknown }>;
   heartbeat(sessionId: string): Promise<{ sessionToken: string }>;
   leave(sessionToken: string): Promise<unknown>;
-  /** The `latestVersion` subscription of one OT epoch; `null` until the first answer. */
-  watchLatestVersion(otEpoch: number, onValue: (version: number | null) => void): () => void;
-  /** The presence room of the doc; `undefined` until the first answer. */
-  watchPresence(onValue: (presence: DocPresence | undefined) => void): () => void;
+  /**
+   * The `latestVersion` subscription of one OT epoch; `null` until the first answer. A failed query
+   * (the session closed, access lost, a server fault) goes to `onError`, not to `onValue`.
+   */
+  watchLatestVersion(
+    otEpoch: number,
+    onValue: (version: number | null) => void,
+    onError: (error: unknown) => void,
+  ): () => void;
+  /**
+   * The presence room of the doc; `undefined` until the first answer, and again after a failed
+   * query, whose error goes to `onError`.
+   */
+  watchPresence(
+    onValue: (presence: DocPresence | undefined) => void,
+    onError: (error: unknown) => void,
+  ): () => void;
 };
 
 type Base = { workspaceId: string; docId: string };
@@ -90,14 +103,17 @@ export function createConvexDocCollabApi(
   const watch = <T>(
     watched: { onUpdate(cb: () => void): () => void; localQueryResult(): T | undefined },
     onValue: (value: T | undefined) => void,
+    onError: (error: unknown) => void,
   ) => {
     const read = () => {
+      let value: T | undefined;
       try {
-        onValue(watched.localQueryResult());
-      } catch {
-        // A failed query (the session closed, access lost) reads as "no value"; the hook re-enters.
-        onValue(undefined);
+        value = watched.localQueryResult();
+      } catch (error) {
+        onError(error);
+        return;
       }
+      onValue(value);
     };
     const stop = watched.onUpdate(read);
     read();
@@ -114,10 +130,17 @@ export function createConvexDocCollabApi(
     heartbeat: (sessionId) => client.mutation(ref.heartbeat, { ...base, sessionId }),
     leave: (sessionToken) =>
       client.mutation(ref.leave, { workspaceId: scope.workspaceId, sessionToken }),
-    watchLatestVersion: (otEpoch, onValue) =>
-      watch(client.watchQuery(ref.latestVersion, { ...base, otEpoch }), (value) =>
-        onValue(value ?? null),
+    watchLatestVersion: (otEpoch, onValue, onError) =>
+      watch(
+        client.watchQuery(ref.latestVersion, { ...base, otEpoch }),
+        (value) => onValue(value ?? null),
+        onError,
       ),
-    watchPresence: (onValue) => watch(client.watchQuery(ref.list, base), onValue),
+    watchPresence: (onValue, onError) =>
+      watch(client.watchQuery(ref.list, base), onValue, (error) => {
+        // Nobody can be said to be here any more.
+        onValue(undefined);
+        onError(error);
+      }),
   };
 }

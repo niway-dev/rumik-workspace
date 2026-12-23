@@ -36,7 +36,7 @@ export type UseDocCollabOptions = {
    * gate is unchanged.
    */
   connection?: SocketConnection;
-  /** Text that could not be merged into the session is kept as an offline draft by the host. */
+  /** Text that could not reach the session is kept as an offline draft by the host. */
   onDiverged(edit: DivergedLocalEdit): void;
   onFailure(error: unknown): void;
 };
@@ -165,7 +165,14 @@ export function useDocCollab(options: UseDocCollabOptions): DocCollab {
             beatenOn = state.connectionCount;
             beat();
           });
-    const stopWatching = api.watchPresence(setPresence);
+    // A failed presence query costs the "Editing now" list, not the session, so it is not an
+    // `onFailure` (hosts say "Live collaboration stopped"). The watch stays and may answer again.
+    let presenceLogged = false;
+    const stopWatching = api.watchPresence(setPresence, (error) => {
+      if (presenceLogged) return;
+      presenceLogged = true;
+      console.warn("The presence of this doc could not be read", error);
+    });
     return () => {
       stopped = true;
       clearInterval(timer);
@@ -259,6 +266,12 @@ export function useDocCollab(options: UseDocCollabOptions): DocCollab {
       });
     };
   }, [wantsOt, api, port, startLeave]);
+
+  // `wantsOt` stays true across a new epoch, so the attached session is told about it: when the
+  // epoch changes, and once it attaches (the doc may have moved on while it was being entered).
+  useEffect(() => {
+    session.current?.observeEpoch(otSessionEpoch);
+  }, [otSessionEpoch, active]);
 
   const flush = useCallback(async () => {
     const current = session.current;
