@@ -82,6 +82,7 @@ import {
   tagFilterLabel,
   useDocsEditorMenus,
   useDocumentLinks,
+  useOptimisticTags,
 } from "@rumik/web-ui";
 import { MirrorContext } from "@/features/mirror/mirror-sync-provider";
 import { useConvexClient } from "@/features/sync/desktop-sync-provider";
@@ -1091,6 +1092,17 @@ function DocEditor({
     }
   };
 
+  // Tags show as typed while the write is in flight; a refused write puts them back.
+  const docTags = useOptimisticTags(doc.id, doc.tags, async (tags) => {
+    setMessage(null);
+    try {
+      await actions.updateDoc(doc.id, { tags });
+    } catch (error) {
+      setMessage(errorMessage(error));
+      throw error;
+    }
+  });
+
   // Document references (Layer 3): what the writer may link to, from the replica the screen
   // already holds, so a suggestion never reads a doc the viewer cannot read. A writer's click on
   // `[[Ghost Title]]` finds the doc, asks when several match, and creates one only on confirmation.
@@ -1228,8 +1240,8 @@ function DocEditor({
                 docScopeMove(doc.scopeKey, toScopeKey) === "publish" ? "Published" : "Moved",
               )
             }
-            tags={doc.tags}
-            onTagsChange={(tags) => void run(() => actions.updateDoc(doc.id, { tags }))}
+            tags={docTags.tags}
+            onTagsChange={docTags.change}
             inlineTags={liveInlineTags ?? doc.inlineTags}
             onInlineTagClick={(tag) => onTagFilter({ tag, docId: doc.id })}
             readOnly={!canWrite}

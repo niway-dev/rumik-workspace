@@ -10,3 +10,5 @@ export * from "./conflict-resolver";
 export * from "./note-ai";
 // The desktop `.md` mirror layout (Layer 7.6).
 export * from "./mirror-layout";
+// The manual tag normalization a client shares with the server.
+export * from "./tags";

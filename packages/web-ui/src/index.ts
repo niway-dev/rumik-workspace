@@ -571,6 +571,7 @@ export type {
 } from "./components/rumik/docs/block-move-port";
 export { DocSearchDialog } from "./components/rumik/docs/doc-search-dialog";
 export type { DocSearchHit } from "./components/rumik/docs/doc-search-dialog";
+export { useOptimisticTags } from "./components/rumik/docs/use-optimistic-tags";
 export { MarkdownImportDialog } from "./components/rumik/docs/markdown-import-dialog";
 export type {
   ImportDestination,

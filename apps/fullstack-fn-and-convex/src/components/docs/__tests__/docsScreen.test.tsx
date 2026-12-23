@@ -1120,3 +1120,33 @@ describe("DocsScreen: images", () => {
 function await_editor() {
   return document.querySelector<HTMLElement>('[aria-label="Doc body"]')!;
 }
+
+describe("DocsScreen: tags show before the server answers", () => {
+  it("shows an added tag while the write is in flight, and takes it back when refused", async () => {
+    let refuse: (error: Error) => void = () => {};
+    const updateDoc = vi.fn(
+      () =>
+        new Promise((_resolve, reject) => {
+          refuse = reject;
+        }),
+    );
+    h.mutations["docs:updateDoc"] = updateDoc;
+    const user = userEvent.setup();
+    renderScreen(await seeded());
+
+    await user.click(await screen.findByRole("button", { name: "Add tag" }));
+    await user.type(screen.getByRole("textbox", { name: "New tag" }), "Launch{Enter}");
+
+    expect(screen.getByRole("button", { name: "Remove tag launch" })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(updateDoc).toHaveBeenCalledWith(
+        expect.objectContaining({ patch: { tags: ["launch"] } }),
+      ),
+    );
+
+    await act(async () => refuse(new Error("refused")));
+
+    expect(screen.queryByRole("button", { name: "Remove tag launch" })).not.toBeInTheDocument();
+    expect(toast.error).toHaveBeenCalled();
+  });
+});
