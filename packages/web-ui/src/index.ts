@@ -85,6 +85,8 @@ export {
   useSidebarWidth,
 } from "./lib/sidebar-width-preferences";
 export type { SidebarId } from "./lib/sidebar-width-preferences";
+export { useDocsTreePreferences } from "./lib/docs-tree-preferences";
+export type { DocsTreePreferences } from "./lib/docs-tree-preferences";
 export {
   getPeekLayout,
   PEEK_LAYOUT_STORAGE_KEY,

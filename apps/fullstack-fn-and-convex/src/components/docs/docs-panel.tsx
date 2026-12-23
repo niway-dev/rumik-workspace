@@ -6,16 +6,18 @@ import {
   canCompactTree,
   compactTree,
   defaultNewDocSection,
-  filterTree,
 } from "@rumik/domain/docs";
 import type { ExplorerSection } from "@rumik/domain/docs";
 import { newLogicalId } from "@rumik/domain/scope";
 import {
   DocsExplorerSidebar,
   MarkdownImportDialog,
+  currentOs,
   markNewDocFocus,
+  shortcutKeysLabel,
   useCommandHandler,
   useCommandRegistry,
+  useDocsTreePreferences,
 } from "@rumik/web-ui";
 import { useDocsExplorer, useReplicaRows } from "@rumik/sync-react";
 
@@ -25,8 +27,6 @@ import { parseDocsSearch } from "@/lib/docs/docs-nav";
 import { useOnline } from "@/lib/docs/use-online";
 import { useDocsNavigate } from "@/lib/docs/use-docs-navigate";
 import { useTeamByKey } from "@/hooks/use-workspace";
-
-const COMPACT_KEY = "rumik.docs.compact";
 
 type Props = { slug: string; workspaceId: string; teamKey?: string };
 
@@ -44,13 +44,10 @@ export function DocsPanel({ slug, workspaceId, teamKey }: Props) {
   const search = parseDocsSearch(useSearch({ strict: false }) as Record<string, unknown>);
   const team = useTeamByKey(workspaceId, teamKey ?? "", { fromReplica: true });
   const teamId = teamKey !== undefined && team.status === "ready" ? team.teamId : undefined;
-  const explorer = useDocsExplorer(teamId === undefined ? {} : { teamId });
+  const { compact, setCompact, sort, setSort } = useDocsTreePreferences();
+  const explorer = useDocsExplorer(teamId === undefined ? { sort } : { teamId, sort });
   const leases = useReplicaRows("issueLeases");
 
-  const [filter, setFilter] = useState("");
-  const [compact, setCompact] = useState(
-    () => typeof localStorage !== "undefined" && localStorage.getItem(COMPACT_KEY) === "1",
-  );
   const [importing, setImporting] = useState(false);
   const online = useOnline();
   // The ids of an import row live as long as the sidebar, so retrying a failed file replays it.
@@ -69,8 +66,8 @@ export function DocsPanel({ slug, workspaceId, teamKey }: Props) {
     }
   };
 
-  // A new doc is created where the user works (the team on a team's docs, else Drafts), the
-  // filter is cleared so the doc is not hidden, and the editor focuses its title on arrival.
+  // A new doc is created where the user works (the team on a team's docs, else Drafts), and the
+  // editor focuses its title on arrival.
   // A second press (or click) while the first create is in flight is ignored: one press, one doc.
   const creatingDoc = useRef(false);
   const createDocAt = (target: { scopeKey: string; folderId?: string }) => {
@@ -78,7 +75,6 @@ export function DocsPanel({ slug, workspaceId, teamKey }: Props) {
     creatingDoc.current = true;
     void run(async () => {
       try {
-        setFilter("");
         const docId = await actions.createDoc(target);
         markNewDocFocus(docId);
         await goDocs({ doc: docId, tab: "editor" });
@@ -110,18 +106,16 @@ export function DocsPanel({ slug, workspaceId, teamKey }: Props) {
 
   const sections = useMemo(() => {
     if (explorer.state !== "ready") return [];
-    return explorer.sections.map((section: ExplorerSection) => {
-      const filtered = filterTree(section.nodes, filter);
-      return { ...section, nodes: compact ? compactTree(filtered) : filtered };
-    });
-  }, [explorer, filter, compact]);
-  // The toggle is drawn only when the tree, or what the filter leaves of it, has a chain to join.
+    if (!compact) return explorer.sections;
+    return explorer.sections.map((section: ExplorerSection) => ({
+      ...section,
+      nodes: compactTree(section.nodes),
+    }));
+  }, [explorer, compact]);
+  // The option is offered only when the tree has a chain to join.
   const canCompact =
     explorer.state === "ready" &&
-    explorer.sections.some(
-      (section) =>
-        canCompactTree(section.nodes) || canCompactTree(filterTree(section.nodes, filter)),
-    );
+    explorer.sections.some((section) => canCompactTree(section.nodes));
 
   const importDestinations = useMemo(
     () =>
@@ -147,14 +141,12 @@ export function DocsPanel({ slug, workspaceId, teamKey }: Props) {
         {...(explorer.state === "ready"
           ? { headline: { detail: `${teamKey ?? "Workspace"} · ${explorer.docs.length}` } }
           : {})}
-        filter={filter}
-        onFilterChange={setFilter}
+        onGoHome={() => void goDocs({})}
         compact={compact}
         canCompact={canCompact}
-        onCompactChange={(value) => {
-          setCompact(value);
-          localStorage.setItem(COMPACT_KEY, value ? "1" : "0");
-        }}
+        onCompactChange={setCompact}
+        sort={sort}
+        onSortChange={setSort}
         inPanel
         inboxCount={inboxCount}
         agentsCount={agentsCount}
@@ -164,6 +156,8 @@ export function DocsPanel({ slug, workspaceId, teamKey }: Props) {
           void navigate({ to: "/w/$slug/workspace", params: { slug }, hash: "where-things-live" })
         }
         onOpenSearch={() => void registry?.request("open-command-menu", { wait: false })}
+        searchKeys={shortcutKeysLabel("commandMenu", "web", currentOs())}
+        onOpenTable={() => void goDocs({ tab: "table" })}
         onSelectDoc={(docId) => void goDocs({ doc: docId, tab: "editor" })}
         {...(newDocSection === undefined ? {} : { newDocScopeKey: newDocSection.scopeKey })}
         onNewDoc={createDocAt}
