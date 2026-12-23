@@ -101,6 +101,11 @@ export type MirrorCodec = {
   }): MirrorClassification[];
   /** The file text of a doc: its frontmatter (with the id), then the body. */
   exportMarkdown(doc: DocRow, content: unknown): string;
+  /**
+   * A file text as the raw frontmatter block (unknown keys included) and the ProseMirror body, or
+   * `null` when the importer cannot read it.
+   */
+  parse(content: string): { frontmatter: string | null; content: unknown } | null;
 };
 
 export type MirrorServer = {
@@ -291,11 +296,57 @@ export async function syncMirror(deps: MirrorDeps, input: MirrorInput): Promise<
     },
   });
 
+  /**
+   * Whether a file says what the export says, however it is spelled: the same frontmatter, unknown
+   * and reordered keys included, and the same parsed body. An unreadable file equals nothing.
+   */
+  const sameDocument = (exported: string, onDisk: string): boolean => {
+    const server = codec.parse(exported);
+    const file = codec.parse(normalize(onDisk));
+    return (
+      server !== null &&
+      file !== null &&
+      server.frontmatter === file.frontmatter &&
+      JSON.stringify(server.content) === JSON.stringify(file.content)
+    );
+  };
+
+  /** An edited file the server already agrees with (it was published) is clean again. */
+  const adopt = async (entry: MirrorEntry, file: MirrorFile): Promise<boolean> => {
+    const doc = desired.get(entry.docId)?.doc;
+    // No fetched body (offline): there is nothing to compare with.
+    if (doc === undefined || !fetched.has(entry.docId)) return false;
+    const body = fetched.get(entry.docId) ?? null;
+    try {
+      const text = codec.exportMarkdown(doc, body?.content ?? EMPTY_BODY);
+      if (!sameDocument(text, file.content)) return false;
+      if (deps.isScopeActive !== undefined && !(await deps.isScopeActive(doc.scopeKey))) {
+        return true;
+      }
+      // The hashes of the scanned bytes: a write made since then still reads as an edit.
+      const next = {
+        ...entry,
+        scopeKey: doc.scopeKey,
+        syncedBodyRev: body?.rev ?? 0,
+        syncedContentHash: file.contentHash,
+        lastFileHash: file.fileHash,
+        lastSyncedAt: deps.now(),
+      };
+      await manifest.put(next);
+      byDoc.set(entry.docId, next);
+    } catch (error) {
+      attend({ reason: "error", path: file.path, docId: entry.docId, detail: messageOf(error) });
+    }
+    return true;
+  };
+
   const importEdit = async (
     entry: MirrorEntry,
     file: MirrorFile,
     edit: { baseRev: number; doc: { content: unknown }; headRev?: number },
   ) => {
+    // Before the dedup below: a routed file that was published since is adopted, not skipped.
+    if (await adopt(entry, file)) return;
     // The doc's scope now: a draft that was published is a team doc, whatever its file remembers.
     const scopeKey = desired.get(entry.docId)?.doc.scopeKey ?? entry.scopeKey;
     if (mirrorScopeDir(scopeKey)?.kind === "drafts") {
@@ -470,12 +521,17 @@ export async function syncMirror(deps: MirrorDeps, input: MirrorInput): Promise<
       // Unedited: follow the server. A change of letter case alone stays where it is: on a
       // case-insensitive disk the new spelling is the same file, and a conditional create fails.
       const target = path.toLowerCase() === entry.relPath.toLowerCase() ? entry.relPath : path;
+      // An adopted file spells the same doc its own way: it keeps that until a newer revision.
+      const ownSpelling =
+        rev === entry.syncedBodyRev &&
+        normalize(text) !== normalize(file.content) &&
+        sameDocument(text, file.content);
       if (target !== entry.relPath) {
-        const written = await fs.write(target, text, null);
+        const written = await fs.write(target, ownSpelling ? file.content : text, null);
         await fs.remove(entry.relPath, file.fileHash);
         await remember(target, written);
         report.updated += 1;
-      } else if (normalize(text) !== normalize(file.content)) {
+      } else if (!ownSpelling && normalize(text) !== normalize(file.content)) {
         await remember(target, await fs.write(target, text, file.fileHash));
         report.updated += 1;
       } else if (rev !== entry.syncedBodyRev) {

@@ -562,7 +562,9 @@ export const materializeOt = internalMutation({
       await ctx.runMutation(components.prosemirrorSync.lib.submitSnapshot, {
         id: componentDocId(docId, otEpoch),
         version,
-        content: contentJson,
+        // The replayed document itself, never the neutralized copy: a label of another length
+        // would shift the positions of every later step.
+        content: JSON.stringify(state.doc.toJSON()),
         pruneSnapshots: true,
       });
     }
