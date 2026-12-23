@@ -218,6 +218,8 @@ const styles = stylex.create({
     whiteSpace: "nowrap",
   },
   count: { color: v5.ink3, flex: "none", fontFamily: v5.fontMono, fontSize: "10.5px" },
+  quietAction: { color: { ":hover": v5.ink, default: v5.ink2 } },
+  tableLink: { color: { ":hover": v5.ink, default: v5.ink2 }, fontSize: "12px", fontWeight: 400 },
   empty: {
     color: v5.ink3,
     fontSize: "12.5px",
@@ -417,6 +419,7 @@ function Tree(props: TreeProps) {
                     <Button
                       size="icon-xs"
                       variant="ghost"
+                      style={styles.quietAction}
                       aria-label={`New folder in ${node.label}`}
                       title={`New folder in ${node.label}`}
                       onClick={() => props.onNewFolder({ scopeKey, parentFolderId: node.id })}
@@ -426,6 +429,7 @@ function Tree(props: TreeProps) {
                     <Button
                       size="icon-xs"
                       variant="ghost"
+                      style={styles.quietAction}
                       aria-label={`New doc in ${node.label}`}
                       title={`New doc in ${node.label}`}
                       onClick={() => props.onNewDoc({ scopeKey, folderId: node.id })}
@@ -511,6 +515,7 @@ function Section({ group, takeFocus, onExplainScopes, tree }: SectionProps) {
             <Button
               size="icon-xs"
               variant="ghost"
+              style={styles.quietAction}
               title={group.tip}
               aria-label={`What is ${group.caption}?`}
               onClick={onExplainScopes}
@@ -523,6 +528,7 @@ function Section({ group, takeFocus, onExplainScopes, tree }: SectionProps) {
               <Button
                 size="icon-xs"
                 variant="ghost"
+                style={styles.quietAction}
                 aria-label={`New folder in ${group.caption}`}
                 title={`New folder in ${group.caption}`}
                 onClick={() => tree.onNewFolder({ scopeKey: group.scopeKey })}
@@ -532,6 +538,7 @@ function Section({ group, takeFocus, onExplainScopes, tree }: SectionProps) {
               <Button
                 size="icon-xs"
                 variant="ghost"
+                style={styles.quietAction}
                 data-section-add=""
                 aria-label={`New doc in ${group.caption}`}
                 title={`New doc in ${group.caption}`}
@@ -763,7 +770,7 @@ export function DocsExplorerSidebar({
       </div>
       {onOpenTable === undefined ? null : (
         <div {...stylex.props(styles.footer)}>
-          <Button size="xs" variant="ghost" onClick={onOpenTable}>
+          <Button size="xs" variant="ghost" style={styles.tableLink} onClick={onOpenTable}>
             All docs as a table
           </Button>
         </div>
