@@ -113,6 +113,8 @@ pub fn builder() -> Builder<tauri::Wry> {
             note_audio::note_audio_delete,
             note_audio::note_audio_retranscribe,
             window::hide_main_window,
+            window::open_note_peek_pending,
+            window::open_note_ack_pending,
             markdown_drop::markdown_drop_arm,
             deep_link::deep_link_take_pending,
             deep_link::open_external_url,
@@ -121,6 +123,7 @@ pub fn builder() -> Builder<tauri::Wry> {
         .events(collect_events![
             settings::SettingsChanged,
             window::CloseTabRequested,
+            window::OpenNoteRequested,
             deep_link::DeepLinkReceived,
             markdown_drop::MarkdownDrop,
             dictation_events::DictationStateChanged,

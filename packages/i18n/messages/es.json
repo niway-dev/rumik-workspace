@@ -131,7 +131,17 @@
   },
   "tray": {
     "show": "Mostrar ventana",
-    "quit": "Salir"
+    "quit": "Salir",
+    "recordingVoice": "Voz",
+    "recordingMeeting": "Reunión",
+    "paused": "En pausa",
+    "silenceWarning": "Silencio",
+    "openRecordingNote": "Abrir nota grabada",
+    "pauseRecording": "Pausar grabación",
+    "resumeRecording": "Reanudar grabación",
+    "stopRecording": "Detener grabación",
+    "tooltipRecording": "Rumik — Grabando {mode} ({clock})",
+    "tooltipPaused": "Rumik — En pausa ({clock})"
   },
   "issuePeek": {
     "unavailableBanner": "Esta incidencia ya no está disponible: fue archivada, eliminada o perdiste el acceso. Copia tu texto antes de cerrar.",

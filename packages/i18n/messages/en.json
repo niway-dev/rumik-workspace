@@ -131,7 +131,17 @@
   },
   "tray": {
     "show": "Show window",
-    "quit": "Quit"
+    "quit": "Quit",
+    "recordingVoice": "Voice",
+    "recordingMeeting": "Meeting",
+    "paused": "Paused",
+    "silenceWarning": "Silence",
+    "openRecordingNote": "Open recording note",
+    "pauseRecording": "Pause recording",
+    "resumeRecording": "Resume recording",
+    "stopRecording": "Stop recording",
+    "tooltipRecording": "Rumik — Recording {mode} ({clock})",
+    "tooltipPaused": "Rumik — Paused ({clock})"
   },
   "issuePeek": {
     "unavailableBanner": "This issue is no longer available: it was archived, deleted, or you lost access. Copy your text before closing.",

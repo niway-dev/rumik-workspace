@@ -221,6 +221,18 @@ export const commands = {
 	 *  button does too; the renderer calls it when the last tab is closed.
 	 */
 	hideMainWindow: () => __TAURI_INVOKE<null>("hide_main_window"),
+	/**
+	 *  Returns the parked open-note request, if any, without consuming it. The renderer
+	 *  acknowledges the exact request id after delivering it.
+	 */
+	openNotePeekPending: () => __TAURI_INVOKE<{
+	requestId: number | null,
+	noteId: string,
+	profileKey: string,
+	expiresAtMs: number | null,
+} | null>("open_note_peek_pending"),
+	/**  Clears the parked open-note request only when its id is still the current one. */
+	openNoteAckPending: (requestId: number | null) => __TAURI_INVOKE<boolean>("open_note_ack_pending", { requestId }),
 	/**  Arms or disarms the file drop. Takes no path: it only says whether a drop is wanted. */
 	markdownDropArm: (armed: boolean) => __TAURI_INVOKE<void>("markdown_drop_arm", { armed }),
 	/**
@@ -251,6 +263,7 @@ export const events = {
 	dictationNotice: makeEvent<DictationNotice>("dictation-notice"),
 	dictationStateChanged: makeEvent<DictationStateChanged>("dictation-state-changed"),
 	markdownDrop: makeEvent<MarkdownDrop>("markdown-drop"),
+	openNoteRequested: makeEvent<OpenNoteRequested>("open-note-requested"),
 	settingsChanged: makeEvent<SettingsChanged>("settings-changed"),
 	sttTranscriptPartial: makeEvent<SttTranscriptPartial>("stt-transcript-partial"),
 	sttTranscriptSegment: makeEvent<SttTranscriptSegment>("stt-transcript-segment"),
@@ -613,6 +626,18 @@ export type OfflineNoteDraftDto = {
 	baseContentJson: string,
 	draftContentJson: string,
 	updatedAt: number | null,
+};
+
+/**
+ *  Ask the renderer to show the main window and open this note. `request_id` identifies
+ *  one request across its event and its parked inbox copy; `expires_at_ms` is fixed at
+ *  creation so the Rust inbox and the renderer bus share one deadline.
+ */
+export type OpenNoteRequested = {
+	requestId: number | null,
+	noteId: string,
+	profileKey: string,
+	expiresAtMs: number | null,
 };
 
 export type OutboxItemDto = {
