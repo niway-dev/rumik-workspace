@@ -90,4 +90,17 @@ describe("useRecordAction", () => {
     expect(t.openNewNote).not.toHaveBeenCalled();
     expect(t.api.stop).not.toHaveBeenCalled();
   });
+
+  it("does not start a second session when one opened while the setting was read", async () => {
+    const t = setup(true);
+    await waitFor(() => expect(t.api.status).toHaveBeenCalled());
+    let answer!: (enabled: boolean) => void;
+    t.api.isEnabled.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    act(() => t.get().press());
+    act(() => t.emitState("listening"));
+    await act(async () => answer(true));
+    expect(t.recordNewNote).not.toHaveBeenCalled();
+    expect(t.openNewNote).not.toHaveBeenCalled();
+    expect(t.api.stop).not.toHaveBeenCalled();
+  });
 });

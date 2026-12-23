@@ -25,7 +25,13 @@ type FakeIssue = {
   leaseToken: string | null;
 };
 
-type FakeDoc = { doc: Json; bodyRev: number; content: Json | null };
+type FakeDoc = {
+  doc: Json;
+  bodyRev: number;
+  content: Json | null;
+  /** A live session's text while it is ahead of `content`. */
+  sessionContent?: Json;
+};
 
 const STATUSES = [
   { id: "st-backlog", name: "Backlog", category: "backlog" },
@@ -48,6 +54,10 @@ export class FakeServer {
   proposals = new Map<string, Array<Record<string, any>>>();
   /** A canned answer for the next call of a route. */
   failOnce = new Map<string, Response>();
+  /** Answers a live merge like a server from before `content` came back with it. */
+  omitMergedContent = false;
+  /** Runs between a live merge and its answer: what happens in the session before the next read. */
+  afterLiveMerge?: (key: string) => void;
   /** The answer of every doc write by `operationId`, so a retry replays instead of writing twice. */
   private replays = new Map<string, unknown>();
   private seq = 0;
@@ -137,6 +147,23 @@ export class FakeServer {
     const row = this.docRow(key);
     row.content = parseMarkdown(markdown, "body").content;
     row.bodyRev += 1;
+    delete row.sessionContent;
+  }
+
+  /** People type in the live session; `docs.get` does not show it until {@link materialize}. */
+  typeLive(key: string, markdown: string): void {
+    const row = this.docRow(key);
+    row.doc.live = true;
+    row.sessionContent = parseMarkdown(markdown, "body").content;
+  }
+
+  /** The session writes its text into the stored body. */
+  materialize(key: string): void {
+    const row = this.docRow(key);
+    if (row.sessionContent === undefined) return;
+    row.content = row.sessionContent;
+    row.bodyRev += 1;
+    delete row.sessionContent;
   }
 
   addDoc(input: { title: string; markdown?: string; scopeKey?: string }): string {
@@ -522,34 +549,47 @@ export class FakeServer {
         const replay = this.replays.get(`update:${body.operationId}`);
         if (replay !== undefined) return replay;
         const row = this.docRow(body.key);
-        let merged = false;
+        let merged: unknown;
         if (body.body !== undefined) {
-          if (body.body.baseBodyRev !== row.bodyRev) {
-            if (!row.doc.live) {
-              throw this.error(409, "CONFLICT", "The body changed since you read it.", {
-                currentRev: row.bodyRev,
-              });
-            }
-            // A live editing session: the server merges three ways and refuses a clash.
-            const outcome = mergeDocuments(body.body.baseContent, body.body.content, row.content);
+          if (row.doc.live) {
+            // A live editing session: the server merges three ways over the session's text and
+            // refuses a clash. The stored body and its revision wait for materialization.
+            const outcome = mergeDocuments(
+              body.body.baseContent ?? row.content,
+              body.body.content,
+              row.sessionContent ?? row.content,
+            );
             if (outcome.status === "conflict") {
               throw this.error(409, "CONFLICT", "The edit overlaps the live document.", {
                 reason: "MERGE_CONFLICT",
               });
             }
-            row.content = outcome.content;
-            merged = true;
+            row.sessionContent = outcome.content;
+            merged = outcome.content;
           } else {
+            if (body.body.baseBodyRev !== row.bodyRev) {
+              throw this.error(409, "CONFLICT", "The body changed since you read it.", {
+                currentRev: row.bodyRev,
+              });
+            }
             row.content = body.body.content;
+            row.bodyRev += 1;
           }
-          row.bodyRev += 1;
         }
         Object.assign(row.doc, body.patch ?? {});
         row.doc.rev += 1;
+        if (merged !== undefined) {
+          // Not recorded for replay, like the real merge path.
+          this.afterLiveMerge?.(body.key);
+          return {
+            rev: row.doc.rev,
+            merged: true,
+            ...(this.omitMergedContent ? {} : { content: merged }),
+          };
+        }
         const answer = {
           rev: row.doc.rev,
-          ...(body.body === undefined || merged ? {} : { bodyRev: row.bodyRev }),
-          ...(merged ? { merged: true } : {}),
+          ...(body.body === undefined ? {} : { bodyRev: row.bodyRev }),
         };
         this.replays.set(`update:${body.operationId}`, answer);
         return answer;

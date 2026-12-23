@@ -164,4 +164,14 @@ export type DocCreateResult = {
   key: string;
   bodyRev?: number;
 };
-export type DocUpdateResult = { rev: number; bodyRev?: number; merged?: boolean };
+export type DocUpdateResult = {
+  rev: number;
+  bodyRev?: number;
+  /** The body was merged into a live editing session, and `bodyRev` is absent. */
+  merged?: boolean;
+  /**
+   * The merged body of that session, which `docs.get` shows only after it materializes. Absent for
+   * a key without the `read` scope and from servers older than this field.
+   */
+  content?: ProseMirrorDoc;
+};

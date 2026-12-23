@@ -72,6 +72,7 @@ import { errorData, errorMessage } from "@/lib/convex-errors";
 import type { DocsSearch } from "@/lib/docs/docs-nav";
 import { useOnline } from "@/lib/docs/use-online";
 import { useDocsNavigate } from "@/lib/docs/use-docs-navigate";
+import { useLinkedIssues } from "@/lib/docs/use-linked-issues";
 
 const styles = stylex.create({
   split: { display: "flex", flex: "1 1 auto", minHeight: 0 },
@@ -665,7 +666,7 @@ function DocEditor({
   const body = useQuery(
     convexQuery(api.bodies.getBody, { workspaceId, rootKind: "doc", rootId: doc.id }),
   );
-  const issues = useReplicaRows("issues");
+  const issues = useLinkedIssues(doc.id);
   const workspaces = useReplicaRows("workspaces");
   const teams = useReplicaRows("teams");
   const members = useReplicaRows("members");
@@ -819,17 +820,13 @@ function DocEditor({
 
   const linked = useMemo(
     () =>
-      (issues ?? [])
-        .filter((row) => row.data.specDocId === doc.id && row.data.archivedAt === undefined)
-        .map((row) => ({
-          id: row.id,
-          key: issueKeyOf(row, workspaces?.[0]) ?? "DRAFT",
-          title: String(row.data.title ?? ""),
-          teamKey: String(
-            (teams ?? []).find((team) => team.id === row.data.teamId)?.data.key ?? "",
-          ),
-        })),
-    [issues, workspaces, teams, doc.id],
+      (issues ?? []).map(({ id, number, title, teamId }) => ({
+        id,
+        key: issueKeyOf({ data: { number } }, workspaces?.[0]) ?? "DRAFT",
+        title,
+        teamKey: String((teams ?? []).find((team) => team.id === teamId)?.data.key ?? ""),
+      })),
+    [issues, workspaces, teams],
   );
 
   const run = async (action: () => Promise<void>, done?: string) => {

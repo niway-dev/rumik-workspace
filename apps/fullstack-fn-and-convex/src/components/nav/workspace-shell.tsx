@@ -24,7 +24,6 @@ import { api } from "@rumik/convex-api/convex/_generated/api";
 import { env } from "@/env/client";
 import {
   useCalendar,
-  useHomePanel,
   useInbox,
   useMemberPrefs,
   useNoteActions,
@@ -46,16 +45,14 @@ import { useWebNoteServer } from "@/components/notes/use-web-note-server";
 import { PrivateDraftEntry } from "@/components/nav/private-draft-entry";
 import { useAreaChords } from "@/components/nav/use-area-chords";
 import { SIGN_OUT_FAILED, unsyncedWarning } from "@/components/sync/account-footer";
+import { HomePanelSource, NO_HOME_PANEL } from "@/components/nav/home-panel-source";
+import { KeepReplicaWarm } from "@/components/sync/keep-replica-warm";
 import { SyncFooter } from "@/components/sync/sync-footer";
 import { useSignOut } from "@/hooks/use-session";
 import { docsLocationOf } from "@/lib/docs/docs-nav";
-import {
-  areaDestination,
-  openIssuesByTeam,
-  panelTargetOfPath,
-  pinDestination,
-} from "@/lib/nav/web-nav";
+import { areaDestination, panelTargetOfPath, pinDestination } from "@/lib/nav/web-nav";
 import { errorMessage } from "@/lib/convex-errors";
+import { useOpenIssueCounts } from "@/lib/nav/use-open-issue-counts";
 import { getUsageAvailability } from "@/lib/usage/usage-fns";
 
 /** The areas the web rail shows. */
@@ -88,6 +85,7 @@ export function WorkspaceShell(props: Props) {
   // The provider sits above the body: the rail's New button reads the registry (`useOpenNewIssue`).
   return (
     <CommandRegistryProvider>
+      <KeepReplicaWarm />
       <ShellBody {...props} />
     </CommandRegistryProvider>
   );
@@ -138,8 +136,6 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
     enabled: isAdmin,
   });
   const replicaTeams = useReplicaRows("teams");
-  const replicaIssues = useReplicaRows("issues");
-  const replicaStatuses = useReplicaRows("statuses");
 
   const base = `/w/${slug}`;
   // Live `listTeams` lists the member's teams; until it answers, the replica's teams stand in so
@@ -159,10 +155,7 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
             })),
     [teams, replicaTeams],
   );
-  const openIssues = useMemo(
-    () => openIssuesByTeam(replicaIssues ?? [], replicaStatuses ?? []),
-    [replicaIssues, replicaStatuses],
-  );
+  const openIssues = useOpenIssueCounts();
 
   const area: AreaId = areaOfWebPath(pathname) ?? "home";
   const current = panelTargetOfPath(pathname, base, memberTeams, { ...search, hash });
@@ -241,7 +234,7 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
     };
   };
 
-  const homePanel = useHomePanel({ isAdminOnWeb: isAdmin });
+  const [homePanel, setHomePanel] = useState(NO_HOME_PANEL);
   const inbox = useInbox();
   const prefs = useMemberPrefs();
   const calendar = useCalendar({ enabled: area === "calendar" });
@@ -536,6 +529,7 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
 
   return (
     <NotesPanelHostContext.Provider value={notesHost}>
+      <HomePanelSource isAdminOnWeb={isAdmin} onChange={setHomePanel} />
       <NavShell
         panelHidden={area === "docs" && docsPanelHidden}
         rail={{
