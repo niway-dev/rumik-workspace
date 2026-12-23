@@ -12,7 +12,7 @@ import { query } from "./_generated/server";
 import authConfig from "./auth.config";
 import { deliverResetPasswordEmail } from "./lib/authEmail";
 import { isGoogleOAuthEnabled, requireAuthEnv } from "./lib/authEnv";
-import { DESKTOP_ORIGINS, desktopBridgeOrigin } from "./lib/desktopOrigins";
+import { desktopBridgeOrigin, desktopOrigins } from "./lib/desktopOrigins";
 import {
   EMAIL_TEMPLATE_VALUES,
   createEmailService,
@@ -97,7 +97,7 @@ export const createAuth = (
     // `bridgeOrigin` is this deployment's own site: the desktop's `callbackURL` is the bridge route
     // there, and the cross-domain plugin issues the one-time token only to an exact http(s) entry.
     trustedOrigins: siteUrl
-      ? [siteUrl, ...DESKTOP_ORIGINS, ...(bridgeOrigin ? [bridgeOrigin] : [])]
+      ? [siteUrl, ...desktopOrigins(siteUrl), ...(bridgeOrigin ? [bridgeOrigin] : [])]
       : [],
     database: authComponent.adapter(ctx),
     databaseHooks: {

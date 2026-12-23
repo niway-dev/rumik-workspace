@@ -1,13 +1,32 @@
+const PACKAGED_DESKTOP_ORIGINS = ["tauri://localhost", "http://tauri.localhost"] as const;
+const DEV_DESKTOP_ORIGIN = "http://localhost:1420";
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
+
+function isLoopbackSiteUrl(siteUrl: string | undefined): boolean {
+  const raw = siteUrl?.trim();
+  if (!raw) return false;
+  try {
+    const url = new URL(raw);
+    return (
+      (url.protocol === "http:" || url.protocol === "https:") && LOOPBACK_HOSTS.has(url.hostname)
+    );
+  } catch {
+    return false;
+  }
+}
+
 /**
  * The origins the Tauri webview reports: macOS and Linux use `tauri://localhost`, Windows uses
  * `http://tauri.localhost`, and `tauri dev` serves the renderer from `http://localhost:1420`.
- * They are trusted next to `SITE_URL` so the desktop can sign in through the cross-domain plugin.
+ * The dev origin is trusted only when `SITE_URL` is a loopback URL (`localhost`, `127.0.0.1`,
+ * `[::1]`) so production deployments never trust an arbitrary local listener on a member's machine.
+ * Absent or invalid `siteUrl` returns only the two packaged origins and never throws.
  */
-export const DESKTOP_ORIGINS = [
-  "tauri://localhost",
-  "http://tauri.localhost",
-  "http://localhost:1420",
-] as const;
+export function desktopOrigins(siteUrl: string | undefined): readonly string[] {
+  return isLoopbackSiteUrl(siteUrl)
+    ? [...PACKAGED_DESKTOP_ORIGINS, DEV_DESKTOP_ORIGIN]
+    : [...PACKAGED_DESKTOP_ORIGINS];
+}
 
 /**
  * This deployment's own site origin (`CONVEX_SITE_URL`, built into Convex), where the desktop's
