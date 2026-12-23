@@ -14,11 +14,13 @@ import { errorData, errorMessage } from "@rumik/convex-api/convex/lib/errors";
 import {
   blocksOfDoc,
   buildImportDestinations,
+  canCompactTree,
   compactTree,
   defaultNewDocSection,
   docKey,
   extractOutline,
   filterTree,
+  recentDocs,
   mirrorPathOf,
 } from "@rumik/domain/docs";
 import type { DocRow, ExplorerSection } from "@rumik/domain/docs";
@@ -55,6 +57,7 @@ import {
   DocSearchDialog,
   DocSharePopover,
   DocsExplorerSidebar,
+  DocsLanding,
   DocTitleField,
   DocsScreenLayout,
   docsBreadcrumb,
@@ -82,6 +85,7 @@ import {
   tagFilterLabel,
   useDocsEditorMenus,
   useDocumentLinks,
+  useOptimisticTags,
 } from "@rumik/web-ui";
 import { MirrorContext } from "@/features/mirror/mirror-sync-provider";
 import { useConvexClient } from "@/features/sync/desktop-sync-provider";
@@ -180,7 +184,7 @@ export function DesktopDocsScreen({
   // A click on `#tag` in a doc: the Knowledge bank then lists the readable docs that carry it.
   const [tagFilter, setTagFilter] = useState<TagFilter | null>(null);
   const [searchText, setSearchText] = useState("");
-  const hits = useDocSearch(searchText);
+  const { hits, loading: searchLoading } = useDocSearch(searchText);
   const [failure, setFailure] = useState<string | null>(null);
   const [inspectorOpen, setInspectorOpen] = useState(() =>
     typeof window === "undefined" ? true : window.innerWidth >= 960,
@@ -199,6 +203,7 @@ export function DesktopDocsScreen({
 
   // Cmd/Ctrl+K belongs to the shell's command menu, whose "Search documents" lands here.
   useCommandHandler("search-docs", () => setSearching(true));
+  useCommandHandler("import-doc", () => setImporting(true));
 
   const run = async (action: () => Promise<void>) => {
     setFailure(null);
@@ -233,13 +238,14 @@ export function DesktopDocsScreen({
       : undefined;
   // `C` and "Create new doc" can arrive before the explorer has loaded: the request waits for it.
   const waitingForNewDoc = useRef(false);
-  useCommandHandler("new-doc", () => {
+  const newDocHere = () => {
     if (newDocSection === undefined) {
       waitingForNewDoc.current = true;
       return;
     }
     createDocAt({ scopeKey: newDocSection.scopeKey });
-  });
+  };
+  useCommandHandler("new-doc", newDocHere);
   useEffect(() => {
     if (!waitingForNewDoc.current || newDocSection === undefined) return;
     waitingForNewDoc.current = false;
@@ -253,6 +259,24 @@ export function DesktopDocsScreen({
       return { ...section, nodes: compact ? compactTree(filtered) : filtered };
     });
   }, [explorer, filter, compact]);
+  // The toggle is drawn only when the tree, or what the filter leaves of it, has a chain to join.
+  const canCompact =
+    explorer.state === "ready" &&
+    explorer.sections.some(
+      (section) =>
+        canCompactTree(section.nodes) || canCompactTree(filterTree(section.nodes, filter)),
+    );
+  const recent = useMemo(
+    () =>
+      explorer.state === "ready"
+        ? recentDocs(explorer.docs).map((doc) => ({
+            id: doc.id,
+            key: docKey(doc.number),
+            title: doc.title,
+          }))
+        : [],
+    [explorer],
+  );
   const inboxCount =
     explorer.state === "ready"
       ? explorer.docs.filter((doc) => doc.status === "in_review").length
@@ -409,6 +433,7 @@ export function DesktopDocsScreen({
       filter={filter}
       onFilterChange={setFilter}
       compact={compact}
+      canCompact={canCompact}
       onCompactChange={(value) => {
         setCompact(value);
         localStorage.setItem(COMPACT_KEY, value ? "1" : "0");
@@ -539,7 +564,9 @@ export function DesktopDocsScreen({
             onOpenChange={setSearching}
             text={searchText}
             onTextChange={setSearchText}
-            hits={hits}
+            hits={hits ?? []}
+            loading={searchLoading}
+            recentDocs={recent}
             onSelect={(id) => {
               setSearching(false);
               onNavigate({ docId: id, tab: "editor" });
@@ -583,9 +610,16 @@ export function DesktopDocsScreen({
           onOpen={(id) => onNavigate({ docId: id, tab: "editor" })}
         />
       ) : docId === null ? (
-        <p {...stylex.props(styles.note)} style={{ padding: "20px 32px" }}>
-          {`Select a doc in the explorer, or create one from New (${shortcutCrossOsLabel("newMenu", "desktop") ?? ""}) → Doc.`}
-        </p>
+        <DocsLanding
+          explorer={explorer}
+          offline={!isOnline}
+          onNewDoc={newDocHere}
+          onImport={() => setImporting(true)}
+          onSearch={() => setSearching(true)}
+          onOpen={(id) => onNavigate({ docId: id, tab: "editor" })}
+          newMenuKeys={shortcutCrossOsLabel("newMenu", "desktop")}
+          commandMenuKeys={shortcutCrossOsLabel("commandMenu", "desktop")}
+        />
       ) : doc === undefined ? (
         <p {...stylex.props(styles.note)} style={{ padding: "20px 32px" }}>
           Loading…
@@ -699,7 +733,7 @@ function TableHost({
 }) {
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("");
-  const hits = useDocSearch(query);
+  const { hits } = useDocSearch(query);
   const members = useReplicaRows("members");
   const rows = useMemo<KnowledgeBankRow[]>(() => {
     if (explorer.state !== "ready") return [];
@@ -713,7 +747,9 @@ function TableHost({
         : scopeKey.startsWith("user:")
           ? "Private"
           : (explorer.teams.find((team) => `team:${team.id}` === scopeKey)?.name ?? "Team");
-    const matching = query.trim() === "" ? null : new Set(hits.map((hit) => hit.id));
+    // Until a first answer there is nothing to narrow by.
+    const matching =
+      query.trim() === "" || hits === undefined ? null : new Set(hits.map((hit) => hit.id));
     const tagged =
       tagFilter === null
         ? null
@@ -748,7 +784,13 @@ function TableHost({
         : explorer.grants.filter((grant) => grant.docId === tagFilter.docId)
     )
       .filter((grant) => grant.archivedAt === undefined && shownTeams.has(grant.granteeTeamId))
-      .filter((grant) => needle === "" || grant.docTitle.toLowerCase().includes(needle))
+      // The title, or what the search found: that is how a shared doc is found by its key.
+      .filter(
+        (grant) =>
+          needle === "" ||
+          grant.docTitle.toLowerCase().includes(needle) ||
+          (matching?.has(grant.docId) ?? false),
+      )
       .filter((grant) => !seen.has(grant.docId) && seen.add(grant.docId))
       .map(
         (grant): KnowledgeBankRow => ({
@@ -1078,7 +1120,7 @@ function DocEditor({
   );
   const teamIds = new Set((teams ?? []).map((team) => team.id));
 
-  const run = async (action: () => Promise<void>, done?: string) => {
+  const run = async (action: () => Promise<unknown>, done?: string) => {
     setMessage(null);
     try {
       await action();
@@ -1087,6 +1129,18 @@ function DocEditor({
       setMessage(errorMessage(error));
     }
   };
+
+  // Tags show as typed while the write is in flight; a refused write puts them back.
+  // The message is cleared by the member's next edit, not by a queued write: it would hide the
+  // refusal of the write before it.
+  const docTags = useOptimisticTags(doc.id, doc.tags, doc.rev, async (tags) => {
+    try {
+      return (await actions.updateDoc(doc.id, { tags })).rev;
+    } catch (error) {
+      setMessage(errorMessage(error));
+      throw error;
+    }
+  });
 
   // Document references (Layer 3): what the writer may link to, from the replica the screen
   // already holds, so a suggestion never reads a doc the viewer cannot read. A writer's click on
@@ -1225,8 +1279,11 @@ function DocEditor({
                 docScopeMove(doc.scopeKey, toScopeKey) === "publish" ? "Published" : "Moved",
               )
             }
-            tags={doc.tags}
-            onTagsChange={(tags) => void run(() => actions.updateDoc(doc.id, { tags }))}
+            tags={docTags.tags}
+            onTagsChange={(tags) => {
+              setMessage(null);
+              docTags.change(tags);
+            }}
             inlineTags={liveInlineTags ?? doc.inlineTags}
             onInlineTagClick={(tag) => onTagFilter({ tag, docId: doc.id })}
             readOnly={!canWrite}

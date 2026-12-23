@@ -34,6 +34,8 @@ export type DocRow = {
   updatedAt?: number;
   publishedAt?: number;
   archivedAt?: number;
+  /** The doc's revision, as the replica holds it: every change to the doc raises it. */
+  rev?: number;
 };
 
 /** A `docGrants` row: the minimal shell that rides the grantee team's feed. */
@@ -221,6 +223,24 @@ export function compactTree(nodes: TreeNode[]): TreeNode[] {
     }
     return { ...current, label, children: compactTree(current.children) };
   });
+}
+
+/** The latest updated docs that are not archived, newest first. */
+export function recentDocs(docs: DocRow[], limit = 8): DocRow[] {
+  return docs
+    .filter((doc) => doc.archivedAt === undefined)
+    .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0) || b.number - a.number)
+    .slice(0, limit);
+}
+
+/** Whether `compactTree` would change anything: some folder's only child is a folder. */
+export function canCompactTree(nodes: TreeNode[]): boolean {
+  return nodes.some(
+    (node) =>
+      node.kind === "folder" &&
+      ((node.children.length === 1 && node.children[0]?.kind === "folder") ||
+        canCompactTree(node.children)),
+  );
 }
 
 /**

@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { MemoryLocalStore } from "@rumik/infra-sync";
 import {
@@ -212,6 +212,20 @@ describe("Docs Explorer panel (AC9, AC4)", () => {
     expect(createDoc).toHaveBeenCalledTimes(1);
   });
 
+  it("lists the recent docs in the search dialog before anything is typed, and opens one", async () => {
+    navigate.mockClear();
+    renderInSync(<DocsPanel {...props} teamKey="CORE" />, await seeded());
+
+    fireEvent.click(await screen.findByRole("button", { name: "Search docs" }));
+    const recent = await screen.findByRole("group", { name: "Recent" });
+    expect(within(recent).getAllByRole("option")).toHaveLength(3);
+    fireEvent.click(within(recent).getByRole("option", { name: /Team runbook/ }));
+    expect(navigate).toHaveBeenCalledWith(
+      expect.objectContaining({ search: { doc: "d2", tab: "editor" } }),
+    );
+    await waitFor(() => expect(screen.queryByRole("combobox")).toBeNull());
+  });
+
   it("filters the trees by title and key", async () => {
     renderInSync(<DocsPanel {...props} teamKey="CORE" />, await seeded());
 
@@ -239,5 +253,25 @@ describe("Docs Explorer panel (AC9, AC4)", () => {
     });
     expect(typeof args.bodyOperationId).toBe("string");
     expect(args.bodyOperationId).not.toBe(args.operationId);
+  });
+});
+
+describe("Docs Explorer panel: the landing view's commands", () => {
+  it("opens the Markdown import dialog on import-doc", async () => {
+    const seen: { registry: CommandRegistry | null } = { registry: null };
+    function Grab() {
+      seen.registry = useCommandRegistry();
+      return null;
+    }
+    renderInSync(
+      <CommandRegistryProvider>
+        <Grab />
+        <DocsPanel {...props} teamKey="CORE" />
+      </CommandRegistryProvider>,
+      await seeded(),
+    );
+    await screen.findByRole("region", { name: "CORE" });
+    act(() => void seen.registry?.request("import-doc", { wait: false }));
+    expect(await screen.findByLabelText("Choose Markdown files")).toBeInTheDocument();
   });
 });

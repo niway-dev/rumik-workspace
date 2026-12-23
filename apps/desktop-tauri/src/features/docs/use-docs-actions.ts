@@ -101,8 +101,9 @@ export function useDocsActions(workspaceId: string) {
           name: input.name,
         });
       },
+      /** Resolves with the doc's revision after the write. */
       async updateDoc(docId: string, patch: DocPatch) {
-        await client.mutation(api.docs.updateDoc, {
+        return await client.mutation(api.docs.updateDoc, {
           workspaceId,
           operationId: newLogicalId(),
           docId,

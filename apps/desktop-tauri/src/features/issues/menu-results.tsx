@@ -33,7 +33,9 @@ export const MENU_GROUP_LIMIT = 6;
 export function useDesktopMenuResults(query: string): MenuResultGroup[] {
   const { dispatch } = useDesktopTabs();
   const found = useCurrentIssueSearch(query);
-  const docs = useDocSearch(query);
+  const { hits, loading } = useDocSearch(query);
+  // A row that Enter runs never belongs to an earlier query.
+  const docs = loading ? undefined : hits;
   const workspaces = useReplicaRows("workspaces");
   const statuses = useReplicaRows("statuses");
   const projects = useReplicaRows("projects");
@@ -50,6 +52,7 @@ export function useDesktopMenuResults(query: string): MenuResultGroup[] {
       {
         id: "issues",
         label: "Issues",
+        pending: query.trim() !== "" && found === null,
         rows: (found ?? [])
           .filter(isLive)
           .slice(0, MENU_GROUP_LIMIT)
@@ -78,9 +81,10 @@ export function useDesktopMenuResults(query: string): MenuResultGroup[] {
       {
         id: "docs",
         label: "Docs",
-        rows: docs.slice(0, MENU_GROUP_LIMIT).map((doc) => ({
+        pending: loading,
+        rows: (docs ?? []).slice(0, MENU_GROUP_LIMIT).map((doc) => ({
           id: doc.id,
-          label: doc.title,
+          label: doc.title || "Untitled",
           code: doc.key,
           icon: DOC_GLYPH,
           run: () =>
@@ -92,5 +96,5 @@ export function useDesktopMenuResults(query: string): MenuResultGroup[] {
         })),
       },
     ];
-  }, [found, docs, workspaces, statuses, projects, dispatch]);
+  }, [query, found, docs, loading, workspaces, statuses, projects, dispatch]);
 }

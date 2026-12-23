@@ -1,7 +1,7 @@
 // The data of the Docs explorer: the docs, folders and grants of every warm scope, read once from
-// the replica and shaped into the four trees by the shared domain code, plus the title search
-// (`doc_search`, FTS5 on the replica).
-import { useMemo } from "react";
+// the replica and shaped into the four trees by the shared domain code, plus the doc search by
+// key (read from the rows) and by title (`doc_search`, FTS5 on the replica).
+import { useMemo, useState } from "react";
 import type { ILocalStore, LocalRow } from "@rumik/domain/repositories";
 import { buildExplorerSections, docKey } from "@rumik/domain/docs";
 import type { DocFolderRow, DocGrantRow, DocRow, ExplorerSection } from "@rumik/domain/docs";
@@ -58,6 +58,7 @@ export function docRowOf(row: LocalRow): DocRow {
     ...(updatedAt === undefined ? {} : { updatedAt }),
     ...(publishedAt === undefined ? {} : { publishedAt }),
     ...(archivedAt === undefined ? {} : { archivedAt }),
+    rev: row.rev,
   };
 }
 
@@ -187,23 +188,79 @@ export function useDocsExplorer(options: { teamId?: string } = {}): DocsExplorer
 
 export type DocHit = { id: string; number: number; key: string; title: string; scopeKey: string };
 
-/** Title search over `doc_search` (FTS5 on the replica; offline, prefix match on every word). */
-export function useDocSearch(text: string): DocHit[] {
+const SEARCH_LIMIT = 50;
+
+/** `DOC-3`, `doc 3`, `doc3`, `#3` or `3`: the ways a member writes a doc key. */
+const DOC_KEY_QUERY = /^(?:doc[\s-]*|#)?(\d+)$/i;
+
+const toHit = (doc: { id: string; number: number; title: string; scopeKey: string }): DocHit => ({
+  id: doc.id,
+  number: doc.number,
+  key: docKey(doc.number),
+  title: doc.title,
+  scopeKey: doc.scopeKey,
+});
+
+/**
+ * The live doc that carries this number: an own-scope doc, or one a `docGrants` row shares with
+ * one of the member's teams (the doc itself lives in the source team's scope).
+ */
+async function hitsByNumber(store: ILocalStore, number: number): Promise<DocHit[]> {
+  const [docs, grants] = await Promise.all([store.listRows("docs"), store.listRows("docGrants")]);
+  return [
+    ...docs
+      .map(docRowOf)
+      .filter((doc) => doc.number === number && doc.archivedAt === undefined)
+      .map(toHit),
+    ...grants
+      .map(grantRowOf)
+      .filter((grant) => grant.docNumber === number && grant.archivedAt === undefined)
+      .map((grant) =>
+        toHit({
+          id: grant.docId,
+          number: grant.docNumber,
+          title: grant.docTitle,
+          scopeKey: `team:${grant.sourceTeamId}`,
+        }),
+      ),
+  ];
+}
+
+/** The doc with the typed key first, then the title matches; each doc once. */
+async function searchDocHits(store: ILocalStore, query: string): Promise<DocHit[]> {
+  if (query === "") return [];
+  const number = DOC_KEY_QUERY.exec(query)?.[1];
+  const [byKey, byTitle] = await Promise.all([
+    number === undefined ? [] : hitsByNumber(store, Number(number)),
+    store.searchDocs(query),
+  ]);
+  const hits = new Map<string, DocHit>();
+  for (const hit of [...byKey, ...byTitle.map(docRowOf).map(toHit)]) {
+    if (!hits.has(hit.id)) hits.set(hit.id, hit);
+  }
+  return [...hits.values()].slice(0, SEARCH_LIMIT);
+}
+
+export type DocSearch = {
+  /** `undefined` until the replica has answered a first query. */
+  hits: DocHit[] | undefined;
+  /** The typed query is still being read: `hits` answer an earlier one, or none. */
+  loading: boolean;
+};
+
+const NO_HITS: DocHit[] = [];
+
+/** Docs whose key or title matches the typed text. Empty text finds nothing. */
+export function useDocSearch(text: string): DocSearch {
   const query = text.trim();
-  const hits = useReplicaSnapshot(
-    `docsearch|${query}`,
-    async (store) => (query === "" ? [] : (await store.searchDocs(query)).map(docRowOf)),
-    ["docs"],
-  );
-  return useMemo(
-    () =>
-      (hits ?? []).map((entry) => ({
-        id: entry.id,
-        number: entry.number,
-        key: docKey(entry.number),
-        title: entry.title,
-        scopeKey: entry.scopeKey,
-      })),
-    [hits],
-  );
+  const found = useReplicaSnapshot(`docsearch|${query}`, (store) => searchDocHits(store, query), [
+    "docs",
+    "docGrants",
+  ]);
+  // The last answered rows stay while the next query is read, so a list does not blink.
+  const [answered, setAnswered] = useState<DocHit[]>();
+  const hits = query === "" ? undefined : (found ?? answered);
+  if (hits !== answered) setAnswered(hits);
+  if (query === "") return { hits: NO_HITS, loading: false };
+  return { hits, loading: found === undefined };
 }

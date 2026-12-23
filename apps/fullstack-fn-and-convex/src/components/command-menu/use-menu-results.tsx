@@ -23,7 +23,9 @@ export function useMenuResults(query: string): MenuResultGroup[] {
   };
   const layout = current === "list" || current === "calendar" ? current : "board";
   const issues = useIssueSearch(query);
-  const docs = useDocSearch(query);
+  const { hits, loading } = useDocSearch(query);
+  // A row that Enter runs never belongs to an earlier query.
+  const docs = loading ? undefined : hits;
 
   return useMemo<MenuResultGroup[]>(
     () => [
@@ -51,9 +53,10 @@ export function useMenuResults(query: string): MenuResultGroup[] {
       {
         id: "docs",
         label: "Docs",
-        rows: docs.slice(0, MENU_GROUP_LIMIT).map((doc) => ({
+        pending: loading,
+        rows: (docs ?? []).slice(0, MENU_GROUP_LIMIT).map((doc) => ({
           id: doc.id,
-          label: doc.title,
+          label: doc.title || "Untitled",
           code: doc.key,
           icon: <FileText size={14} />,
           run: () =>
@@ -65,6 +68,6 @@ export function useMenuResults(query: string): MenuResultGroup[] {
         })),
       },
     ],
-    [issues, docs, navigate, slug, layout],
+    [issues, docs, loading, navigate, slug, layout],
   );
 }

@@ -492,6 +492,8 @@ export type {
   OfflineConflictResolution,
   OfflineConflictViewProps,
 } from "./components/rumik/docs/offline-conflict-view";
+export { DocsLanding } from "./components/rumik/docs/docs-landing";
+export type { DocsLandingExplorer, DocsLandingProps } from "./components/rumik/docs/docs-landing";
 export { KnowledgeBankTable } from "./components/rumik/docs/knowledge-bank-table";
 export type {
   KnowledgeBankRow,
@@ -571,6 +573,7 @@ export type {
 } from "./components/rumik/docs/block-move-port";
 export { DocSearchDialog } from "./components/rumik/docs/doc-search-dialog";
 export type { DocSearchHit } from "./components/rumik/docs/doc-search-dialog";
+export { useOptimisticTags } from "./components/rumik/docs/use-optimistic-tags";
 export { MarkdownImportDialog } from "./components/rumik/docs/markdown-import-dialog";
 export type {
   ImportDestination,

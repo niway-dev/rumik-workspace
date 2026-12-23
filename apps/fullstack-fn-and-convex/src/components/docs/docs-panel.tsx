@@ -3,9 +3,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   buildImportDestinations,
+  canCompactTree,
   compactTree,
   defaultNewDocSection,
+  docKey,
   filterTree,
+  recentDocs,
 } from "@rumik/domain/docs";
 import type { ExplorerSection } from "@rumik/domain/docs";
 import { newLogicalId } from "@rumik/domain/scope";
@@ -57,8 +60,10 @@ export function DocsPanel({ slug, workspaceId, teamKey }: Props) {
     new Map<string, { docId: string; operationId: string; bodyOperationId: string }>(),
   );
 
-  // ⌘K belongs to the global command menu; its "Search documents" lands here.
+  // ⌘K belongs to the global command menu; its "Search documents" lands here, as do the landing
+  // view's Search docs and Import .md.
   useCommandHandler("search-docs", () => setSearching(true));
+  useCommandHandler("import-doc", () => setImporting(true));
 
   const run = async (action: () => Promise<void>) => {
     try {
@@ -114,10 +119,29 @@ export function DocsPanel({ slug, workspaceId, teamKey }: Props) {
       return { ...section, nodes: compact ? compactTree(filtered) : filtered };
     });
   }, [explorer, filter, compact]);
+  // The toggle is drawn only when the tree, or what the filter leaves of it, has a chain to join.
+  const canCompact =
+    explorer.state === "ready" &&
+    explorer.sections.some(
+      (section) =>
+        canCompactTree(section.nodes) || canCompactTree(filterTree(section.nodes, filter)),
+    );
 
   const importDestinations = useMemo(
     () =>
       explorer.state === "ready" ? buildImportDestinations(explorer.sections, explorer.teams) : [],
+    [explorer],
+  );
+
+  const recent = useMemo(
+    () =>
+      explorer.state === "ready"
+        ? recentDocs(explorer.docs).map((doc) => ({
+            id: doc.id,
+            key: docKey(doc.number),
+            title: doc.title,
+          }))
+        : [],
     [explorer],
   );
 
@@ -142,6 +166,7 @@ export function DocsPanel({ slug, workspaceId, teamKey }: Props) {
         filter={filter}
         onFilterChange={setFilter}
         compact={compact}
+        canCompact={canCompact}
         onCompactChange={(value) => {
           setCompact(value);
           localStorage.setItem(COMPACT_KEY, value ? "1" : "0");
@@ -203,6 +228,7 @@ export function DocsPanel({ slug, workspaceId, teamKey }: Props) {
       <DocSearchDialog
         open={searching}
         onOpenChange={setSearching}
+        recentDocs={recent}
         onSelect={(docId) => {
           setSearching(false);
           void goDocs({ doc: docId, tab: "editor" });

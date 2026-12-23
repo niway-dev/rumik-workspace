@@ -11,6 +11,7 @@ export type ShortcutScope = "global" | "navigation" | "tabs" | "issues" | "docs"
 export type ShortcutCommandId =
   | "new-issue"
   | "new-doc"
+  | "import-doc"
   | "new-note"
   | "record-note"
   | "search-docs";
