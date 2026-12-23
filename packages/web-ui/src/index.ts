@@ -525,6 +525,7 @@ export {
   planDocumentCreation,
   resolveGhostTitle,
   searchDocumentLinks,
+  TITLE_CREATE_RETRY_MS,
 } from "./components/rumik/docs/editor-document-links";
 export type {
   CreateDocumentLinksPortOptions,

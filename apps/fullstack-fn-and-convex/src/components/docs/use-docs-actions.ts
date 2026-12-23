@@ -7,6 +7,7 @@ import {
   docScopeMove,
   DocumentCreationLedger,
   MAX_NEW_DOC_TITLE,
+  TITLE_CREATE_RETRY_MS,
   type DocumentCreateIds,
   type DocumentCreateRequest,
   type DocumentCreateResult,
@@ -53,11 +54,12 @@ export function useDocsActions(workspaceId: string) {
     };
     // A ConvexError means the server answered and rolled back: nothing was written.
     const answered = (error: unknown) => errorData(error) !== null;
-    const run = (request: DocumentCreateRequest) => ledger.current!.run(request, send, answered);
+    const run = (request: DocumentCreateRequest, retryWithinMs?: number) =>
+      ledger.current!.run(request, send, answered, retryWithinMs);
     return {
       /**
-       * With a title, the doc is created with it; the same press retried after a lost response
-       * reuses the ids, so it makes one doc. Without one the doc is untitled: the editor shows the
+       * With a title, the doc is created with it; the same press retried within
+       * `TITLE_CREATE_RETRY_MS` of a lost response reuses the ids, so it makes one doc. Without one the doc is untitled: the editor shows the
        * "Untitled" placeholder and the explorer a muted row, so no one has to delete placeholder
        * text before typing. The replica is asked to pull at once, so the explorer lists the doc
        * without waiting for the next round.
@@ -79,7 +81,7 @@ export function useDocsActions(workspaceId: string) {
           });
         } else {
           const intentId = JSON.stringify([target.scopeKey, target.folderId ?? null, title]);
-          ({ docId } = await run({ intentId, title, ...target }));
+          ({ docId } = await run({ intentId, title, ...target }, TITLE_CREATE_RETRY_MS));
           ledger.current!.release(intentId);
         }
         await engine.syncOnce().catch(() => undefined);
