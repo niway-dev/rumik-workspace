@@ -1,3 +1,4 @@
+import prosemirrorSyncTest from "@convex-dev/prosemirror-sync/test";
 import { newLogicalId, scopeKey } from "@rumik/domain/scope";
 import { convexTest } from "convex-test";
 import { getDocumentSize, type Value } from "convex/values";
@@ -5,7 +6,12 @@ import { describe, expect, it } from "vitest";
 import { api } from "../convex/_generated/api";
 import { appendOperationWith } from "../convex/lib/guard";
 import { appendAgentDraftOp } from "../convex/model/agentIssues";
-import { MAX_CHANGESET_OP_BYTES, MAX_CHANGESET_TOTAL_BYTES } from "../convex/model/changesets";
+import {
+  MAX_CHANGESET_BODY_DOCS,
+  MAX_CHANGESET_OP_BYTES,
+  MAX_CHANGESET_TOTAL_BYTES,
+} from "../convex/model/changesets";
+import { MAX_DOC_REVISIONS } from "../convex/model/docBodies";
 import {
   CHANGESET_OPS_BOOTSTRAP_PAGE_SIZE,
   MAX_PULL_BYTES,
@@ -19,6 +25,7 @@ import { countReads } from "./reads";
 /** A seeded workspace; `limits` enforces Convex's real per-transaction and document limits. */
 async function setup({ limits = false } = {}) {
   const t = convexTest({ schema, modules, transactionLimits: limits }) as unknown as TestConvex;
+  prosemirrorSyncTest.register(t);
   const s = await seedWorkspace(t);
   const w = { workspaceId: s.workspaceId };
   const alice = t.withIdentity(s.alice.identity);
@@ -71,9 +78,9 @@ async function setup({ limits = false } = {}) {
     });
 
   /** `changesetOps` rows written around the caps, as a changeset from before them could hold. */
-  const seedChangesetOps = (changesetId: string, count: number, bytes: number) =>
+  const seedChangesetOps = (changesetId: string, count: number, bytes: number, from = 1) =>
     t.run(async (ctx) => {
-      for (let seq = 1; seq <= count; seq++) {
+      for (let seq = from; seq < from + count; seq++) {
         const targetId = newLogicalId();
         await ctx.db.insert("changesetOps", {
           id: newLogicalId(),
@@ -94,6 +101,71 @@ async function setup({ limits = false } = {}) {
 
   const rows = () => t.run((ctx) => ctx.db.query("changesetOps").collect());
 
+  const publish = (changesetId: string, operationId = newLogicalId()) =>
+    alice.mutation(api.changesets.publishChangeset, { ...w, operationId, changesetId });
+  const getChangeset = (changesetId: string) =>
+    alice.query(api.changesets.getChangeset, { ...w, changesetId });
+  const discard = (changesetId: string) =>
+    alice.mutation(api.changesets.discardChangeset, {
+      ...w,
+      operationId: newLogicalId(),
+      changesetId,
+    });
+  const body = (docId: string) =>
+    alice.query(api.bodies.getBody, { ...w, rootKind: "doc", rootId: docId });
+
+  /** A team doc whose stored body is about `bytes` long, at body rev 1. */
+  const createDoc = async (bytes: number) => {
+    const docId = newLogicalId();
+    await alice.mutation(api.docs.createDoc, {
+      ...w,
+      operationId: newLogicalId(),
+      docId,
+      scopeKey: teamScope,
+      title: "Spec",
+    });
+    await alice.mutation(api.bodies.saveBody, {
+      ...w,
+      operationId: newLogicalId(),
+      rootKind: "doc",
+      rootId: docId,
+      baseRev: 0,
+      content: JSON.parse(docJson(bytes)),
+    });
+    return docId;
+  };
+
+  /** A full revision history whose oldest entry, the next one pruned, holds `bytes`. */
+  const seedHistory = (docId: string, bytes: number) =>
+    t.run(async (ctx) => {
+      for (let rev = 1; rev < MAX_DOC_REVISIONS; rev++) {
+        const revisionId = newLogicalId();
+        await ctx.db.insert("docRevisions", {
+          id: revisionId,
+          workspaceId: s.workspaceId,
+          rootKind: "doc",
+          rootId: docId,
+          epoch: 0,
+          rev: rev - MAX_DOC_REVISIONS,
+          bodyRev: rev - MAX_DOC_REVISIONS,
+          contentHash: "seeded",
+          author: { kind: "member", id: s.alice.memberId },
+          source: "save",
+          createdAt: rev,
+        });
+        if (rev === 1) {
+          await ctx.db.insert("docRevisionBodies", {
+            id: newLogicalId(),
+            workspaceId: s.workspaceId,
+            rootKind: "doc",
+            rootId: docId,
+            revisionId,
+            contentJson: docJson(bytes),
+          });
+        }
+      }
+    });
+
   return {
     t,
     s,
@@ -108,6 +180,12 @@ async function setup({ limits = false } = {}) {
     seedOps,
     seedChangesetOps,
     rows,
+    publish,
+    getChangeset,
+    discard,
+    body,
+    createDoc,
+    seedHistory,
   };
 }
 
@@ -119,11 +197,26 @@ function docJson(bytes: number): string {
   });
 }
 
-/** A doc update carrying a body and the body it was edited from, `bytes` each. */
-const docUpdate = (targetScopeKey: string, bytes: number) => ({
+/** A doc update that only carries a new body, over body rev `baseRev`. */
+const rewrite = (
+  targetId: string,
+  targetScopeKey: string,
+  contentJson = docJson(10),
+  baseRev = 1,
+) => ({
   opType: "update",
   targetKind: "doc",
-  targetId: newLogicalId(),
+  targetId,
+  targetScopeKey,
+  baseRev,
+  patch: { contentJson },
+});
+
+/** A doc update carrying a body and the body it was edited from, `bytes` each. */
+const docUpdate = (targetScopeKey: string, bytes: number, targetId = newLogicalId()) => ({
+  opType: "update",
+  targetKind: "doc",
+  targetId,
   targetScopeKey,
   baseRev: 1,
   patch: { contentJson: docJson(bytes), baseContentJson: docJson(bytes) },
@@ -154,17 +247,17 @@ describe("changeset payload bounds", () => {
   it("caps the sum of a changeset's ops and still replays an appended one", async () => {
     const h = await setup({ limits: true });
     const changesetId = await h.newChangeset();
-    for (let i = 0; i < 3; i++) await h.append(changesetId, docUpdate(h.teamScope, 350_000));
+    const docId = newLogicalId();
+    const edit = (bytes: number) => docUpdate(h.teamScope, bytes, docId);
+    for (let i = 0; i < 3; i++) await h.append(changesetId, edit(350_000));
     const operationId = newLogicalId();
-    const fourth = docUpdate(h.teamScope, 350_000);
+    const fourth = edit(350_000);
     expect(await h.append(changesetId, fourth, operationId)).toEqual({ seq: 4 });
 
-    await expect(h.append(changesetId, docUpdate(h.teamScope, 350_000))).rejects.toMatchObject(
-      invalidOp,
-    );
+    await expect(h.append(changesetId, edit(350_000))).rejects.toMatchObject(invalidOp);
     expect(await h.append(changesetId, fourth, operationId)).toEqual({ seq: 4 });
     // The cap counts bytes, not ops: a small one still fits.
-    expect(await h.append(changesetId, docUpdate(h.teamScope, 10))).toEqual({ seq: 5 });
+    expect(await h.append(changesetId, edit(10))).toEqual({ seq: 5 });
     const total = (await h.rows()).reduce((sum, row) => sum + sizeOf(row), 0);
     evidence("changeset total bytes", total);
     expect(total).toBeLessThanOrEqual(MAX_CHANGESET_TOTAL_BYTES);
@@ -225,6 +318,166 @@ describe("changeset payload bounds", () => {
   });
 });
 
+describe("publish reads of the bodies a changeset rewrites", () => {
+  it("caps the rewritten documents, so tiny edits of large ones still publish", async () => {
+    const h = await setup({ limits: true });
+    const docs: string[] = [];
+    for (let i = 0; i < 34; i++) docs.push(await h.createDoc(500_000));
+    const changesetId = await h.newChangeset();
+
+    const rejected: unknown[] = [];
+    for (const docId of docs) {
+      await h.append(changesetId, rewrite(docId, h.teamScope)).catch((error: unknown) => {
+        rejected.push(error);
+      });
+    }
+    const { reads } = await countReads(() => h.publish(changesetId));
+
+    evidence("publish after 34 tiny edits of 500 KB docs", {
+      accepted: docs.length - rejected.length,
+      reads,
+    });
+    expect(docs.length - rejected.length).toBe(MAX_CHANGESET_BODY_DOCS);
+    expect(rejected[0]).toMatchObject(invalidOp);
+  });
+
+  it("counts a document once however often it is edited, and writes its last body", async () => {
+    const h = await setup({ limits: true });
+    const docId = await h.createDoc(500_000);
+    const changesetId = await h.newChangeset();
+    for (let i = 0; i < 20; i++) {
+      await h.append(changesetId, rewrite(docId, h.teamScope, docJson(10 + i)));
+    }
+
+    const { reads } = await countReads(() => h.publish(changesetId));
+
+    evidence("publish of 20 edits of one 500 KB doc", reads);
+    expect(await h.body(docId)).toMatchObject({ rev: 2, content: JSON.parse(docJson(29)) });
+  });
+
+  it("still refuses a stale base on an edit a later one replaces", async () => {
+    const h = await setup();
+    const docId = await h.createDoc(10);
+    const changesetId = await h.newChangeset();
+    await h.append(changesetId, rewrite(docId, h.teamScope, docJson(20), 7));
+    await h.append(changesetId, rewrite(docId, h.teamScope, docJson(30)));
+
+    await expect(h.publish(changesetId)).rejects.toMatchObject({
+      data: { code: "CONFLICT", reason: "stale", opSeq: 1 },
+    });
+  });
+
+  it.each([
+    ["saved", false],
+    ["live", true],
+  ])("publishes the heaviest changeset the caps allow over %s docs", async (_, live) => {
+    const h = await setup({ limits: true });
+    const docs: string[] = [];
+    for (let i = 0; i < MAX_CHANGESET_BODY_DOCS; i++) {
+      const docId = await h.createDoc(500_000);
+      if (live)
+        await h.t.withIdentity(h.s.alice.identity).mutation(api.docsCollab.enterOt, {
+          ...h.w,
+          docId,
+        });
+      await h.seedHistory(docId, 500_000);
+      docs.push(docId);
+    }
+    const changesetId = await h.newChangeset();
+    for (const docId of docs) {
+      await h.append(changesetId, rewrite(docId, h.teamScope, docJson(520_000)));
+    }
+    // New documents rewrite nothing: they fill the rest of the op rows' budget.
+    for (let i = 0; i < 2; i++) {
+      const targetId = newLogicalId();
+      await h.append(changesetId, {
+        opType: "create",
+        targetKind: "doc",
+        targetId,
+        targetScopeKey: h.teamScope,
+        patch: { docId: targetId, title: "New", contentJson: docJson(500_000) },
+      });
+    }
+
+    const { reads } = await countReads(() => h.publish(changesetId));
+
+    evidence(`publish of the heaviest changeset over ${live ? "live" : "saved"} docs`, reads);
+    for (const docId of docs) expect(await h.body(docId)).toBeTruthy();
+  });
+});
+
+describe("a changeset from before the caps", () => {
+  const tooLarge = { data: { code: "VALIDATION", field: "changesetId" } };
+
+  async function oversized() {
+    const h = await setup({ limits: true });
+    const changesetId = await h.newChangeset();
+    for (let i = 0; i < 6; i++) await h.seedChangesetOps(changesetId, 5, 700_000, i * 5 + 1);
+    return { h, changesetId };
+  }
+
+  it("is refused by publish and getChangeset before the read limit, and can be discarded", async () => {
+    const { h, changesetId } = await oversized();
+
+    await expect(h.publish(changesetId)).rejects.toMatchObject(tooLarge);
+    await expect(h.getChangeset(changesetId)).rejects.toMatchObject(tooLarge);
+
+    await h.discard(changesetId);
+    await expect(h.publish(changesetId)).rejects.toMatchObject({
+      data: { code: "CONFLICT", reason: "discarded" },
+    });
+  });
+
+  it("still replays the publish that published it", async () => {
+    const h = await setup({ limits: true });
+    const docId = await h.createDoc(10);
+    const changesetId = await h.newChangeset();
+    await h.append(changesetId, rewrite(docId, h.teamScope));
+    const operationId = newLogicalId();
+    const first = await h.publish(changesetId, operationId);
+    await h.seedChangesetOps(changesetId, 5, 700_000, 2);
+
+    expect((await h.publish(changesetId, operationId)).published.slice(0, 1)).toEqual(
+      first.published,
+    );
+    await expect(h.publish(changesetId)).rejects.toMatchObject({
+      data: { code: "CONFLICT", reason: "published" },
+    });
+  });
+
+  it("stays readable above the append cap", async () => {
+    const h = await setup({ limits: true });
+    const changesetId = await h.newChangeset();
+    await h.seedChangesetOps(changesetId, 6, 700_000);
+    expect((await h.getChangeset(changesetId))?.ops).toHaveLength(6);
+  });
+
+  it("is refused by publish when it rewrites more documents than the cap", async () => {
+    const h = await setup({ limits: true });
+    const changesetId = await h.newChangeset();
+    const docs: string[] = [];
+    for (let i = 0; i <= MAX_CHANGESET_BODY_DOCS; i++) docs.push(await h.createDoc(10));
+    await h.t.run(async (ctx) => {
+      for (const [i, docId] of docs.entries()) {
+        await ctx.db.insert("changesetOps", {
+          id: newLogicalId(),
+          workspaceId: h.s.workspaceId,
+          scopeKey: h.userScope,
+          changesetId,
+          seq: i + 1,
+          ...rewrite(docId, h.teamScope),
+          opType: "update",
+          targetKind: "doc",
+          createdAt: Date.now(),
+          createdBy: { kind: "member", id: h.s.alice.memberId },
+        });
+      }
+    });
+
+    await expect(h.publish(changesetId)).rejects.toMatchObject(tooLarge);
+  });
+});
+
 describe("bootstrapScope on changesetOps", () => {
   it("pages changeset ops by 8 and drains to next: null", async () => {
     const h = await setup();
@@ -270,9 +523,9 @@ describe("bootstrapScope on changesetOps", () => {
     expect(count).toBe(30);
   });
 
-  it("never advances past a table on SplitRequired, and resumes before unread rows", () => {
+  it("continues after the rows a SplitRequired page returned, staying on its table", () => {
     const at = { tableIndex: 1, cursor: "a" };
-    const done = { isDone: true, continueCursor: "c", pageStatus: null, splitCursor: null };
+    const done = { isDone: true, continueCursor: "c", pageStatus: null };
     expect(nextBootstrapPage(done, at, 3)).toEqual({ tableIndex: 2, cursor: null });
     expect(nextBootstrapPage(done, { tableIndex: 2, cursor: "a" }, 3)).toBeNull();
     expect(nextBootstrapPage({ ...done, isDone: false }, at, 3)).toEqual({
@@ -283,21 +536,12 @@ describe("bootstrapScope on changesetOps", () => {
       tableIndex: 1,
       cursor: "c",
     });
-    expect(
-      nextBootstrapPage(
-        { ...done, isDone: false, pageStatus: "SplitRequired", splitCursor: "b" },
-        at,
-        3,
-      ),
-    ).toEqual({ tableIndex: 1, cursor: "b" });
-    // A split cursor that would not move is ignored.
-    expect(
-      nextBootstrapPage(
-        { ...done, isDone: false, pageStatus: "SplitRequired", splitCursor: "a" },
-        at,
-        3,
-      ),
-    ).toEqual({ tableIndex: 1, cursor: "c" });
+    // `splitCursor` is the midpoint of the returned rows: restarting there would send half twice.
+    const split = { isDone: false, pageStatus: "SplitRequired" as const, splitCursor: "b" };
+    expect(nextBootstrapPage({ ...done, ...split }, at, 3)).toEqual({
+      tableIndex: 1,
+      cursor: "c",
+    });
   });
 });
 

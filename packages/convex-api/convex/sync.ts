@@ -151,26 +151,20 @@ type BootstrapPage = { tableIndex: number; cursor: string | null };
 
 /**
  * Where a bootstrap goes after one page of `tables[page.tableIndex]`; `null` after the last table.
- * `SplitRequired` means the page may miss rows: the table is not left, and the next page starts at
- * `splitCursor`, so rows after it are read again rather than skipped.
+ * A `SplitRequired` page stopped early, so the table is not left. `continueCursor` is the end of the
+ * rows it returned; `splitCursor` is their midpoint, for a client that fetches that page again.
  */
 export function nextBootstrapPage(
   result: {
     isDone: boolean;
     continueCursor: string;
-    splitCursor?: string | null;
     pageStatus?: "SplitRecommended" | "SplitRequired" | null;
   },
   page: BootstrapPage,
   tableCount: number,
 ): BootstrapPage | null {
-  const split = result.pageStatus === "SplitRequired";
-  if (split || !result.isDone) {
-    const cursor =
-      split && result.splitCursor && result.splitCursor !== page.cursor
-        ? result.splitCursor
-        : result.continueCursor;
-    return { tableIndex: page.tableIndex, cursor };
+  if (!result.isDone || result.pageStatus === "SplitRequired") {
+    return { tableIndex: page.tableIndex, cursor: result.continueCursor };
   }
   const tableIndex = page.tableIndex + 1;
   return tableIndex < tableCount ? { tableIndex, cursor: null } : null;

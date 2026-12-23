@@ -40,6 +40,15 @@ const MAX_OPS = 100;
 export const MAX_CHANGESET_OP_BYTES = 750_000;
 /** The largest sum of a changeset's op rows: publish reads them all in one 16 MiB transaction. */
 export const MAX_CHANGESET_TOTAL_BYTES = 3_000_000;
+/**
+ * The most documents whose body one changeset rewrites. On top of the op rows, publish reads up to
+ * seven times `MAX_BODY_BYTES` for each: the body twice (the base check and the save) and twice
+ * more to patch it (the policy check and the write), then the revision the save prunes three times.
+ * Three documents plus the op rows stay under 16 MiB; four do not.
+ */
+export const MAX_CHANGESET_BODY_DOCS = 3;
+/** Where `getChangeset` refuses: above the append cap, so an older changeset stays readable. */
+const MAX_CHANGESET_READ_BYTES = 8 * 1024 * 1024;
 const SOURCES = ["app", "cli", "mcp", "file"] as const;
 const STATUSES: readonly Status[] = ["open", "published", "discarded"];
 const ATTACHMENT_SRC = /^attachment:/i;
@@ -67,11 +76,42 @@ async function loadChangeset(ctx: ReadCtx, access: Access, changesetId: string) 
   return row;
 }
 
-async function opsOf(ctx: ReadCtx, changesetId: string): Promise<ChangesetOp[]> {
-  return await ctx.db
+const opSize = (row: object): number => getDocumentSize(row as Record<string, Value>);
+
+/** Whether publishing the op writes a document body. */
+function rewritesBody(op: { targetKind: string; opType: string; patch: unknown }): boolean {
+  return (
+    op.targetKind === "doc" &&
+    op.opType === "update" &&
+    typeof (op.patch as { contentJson?: unknown }).contentJson === "string"
+  );
+}
+
+/** The `seq` of the op whose body each rewritten document ends up with, by `targetId`. */
+function lastRewrites(
+  ops: { targetId: string; seq: number; targetKind: string; opType: string; patch: unknown }[],
+) {
+  return new Map(ops.filter(rewritesBody).map((op) => [op.targetId, op.seq]));
+}
+
+const tooLargeToRead = () =>
+  appError("VALIDATION", "The changeset is too large: discard it", { field: "changesetId" });
+
+/**
+ * Every op of a changeset, refused once the rows pass `maxBytes`: a changeset from before the caps
+ * can hold more than one transaction may read.
+ */
+async function opsOf(ctx: ReadCtx, changesetId: string, maxBytes: number): Promise<ChangesetOp[]> {
+  const ops: ChangesetOp[] = [];
+  let totalBytes = 0;
+  for await (const row of ctx.db
     .query("changesetOps")
-    .withIndex("by_changeset_seq", (q) => q.eq("changesetId", changesetId))
-    .collect();
+    .withIndex("by_changeset_seq", (q) => q.eq("changesetId", changesetId))) {
+    totalBytes += opSize(row);
+    if (totalBytes > maxBytes) throw tooLargeToRead();
+    ops.push(row);
+  }
+  return ops;
 }
 
 /** The stored operation of an earlier call with this id on this changeset, of the expected entity. */
@@ -506,7 +546,6 @@ export async function appendChangesetOp(
     createdBy: changeset.createdBy,
     ...fields,
   };
-  const opSize = (row: object) => getDocumentSize(row as Record<string, Value>);
   if (opSize({ ...newRow, opCount: changeset.opCount + 1 }) > MAX_CHANGESET_OP_BYTES) {
     throw appError("VALIDATION", "The operation is too large", { field: "op" });
   }
@@ -563,6 +602,17 @@ export async function appendChangesetOp(
   }
 
   const seq = (existing[existing.length - 1]?.seq ?? 0) + 1;
+  if (
+    rewritesBody(newRow) &&
+    lastRewrites([...existing, { ...newRow, seq }]).size > MAX_CHANGESET_BODY_DOCS
+  ) {
+    throw appError(
+      "VALIDATION",
+      `A changeset rewrites at most ${MAX_CHANGESET_BODY_DOCS} documents: publish it and start another`,
+      { field: "op" },
+    );
+  }
+
   const opRow = { ...newRow, seq };
   await ctx.db.insert("changesetOps", opRow);
   const rev = changeset.rev + 1;
@@ -639,7 +689,7 @@ export async function getChangeset(ctx: ReadCtx, access: Access, input: { change
     .withIndex("by_logical_id", (q) => q.eq("id", input.changesetId))
     .first();
   if (row === null || row.workspaceId !== access.workspaceId) return null;
-  const ops = await opsOf(ctx, row.id);
+  const ops = await opsOf(ctx, row.id, MAX_CHANGESET_READ_BYTES);
   return { ...stripSystem(row), ops: ops.map(stripSystem) };
 }
 
@@ -717,6 +767,7 @@ async function applyDocOp(
   op: ChangesetOp,
   publishOperationId: string,
   startRevs: Map<string, number>,
+  writesBody: boolean,
   hooks: PublishHooks,
 ): Promise<void> {
   if (op.targetScopeKey === "ws" && access.actor.kind === "agent") {
@@ -838,6 +889,7 @@ async function applyDocOp(
   if (body === undefined) return;
 
   if (row.otSession !== undefined) {
+    if (!writesBody) return;
     if (hooks.mergeIntoOtSession === undefined) {
       throw appError("CONFLICT", "No live OT session merge is available", {
         reason: "OT_INACTIVE",
@@ -851,25 +903,28 @@ async function applyDocOp(
     });
     return;
   }
-  // Several ops on one doc carry the same `baseRev`: compare with the revision the publish started
-  // from, then write over the current one (the later op wins, as a second file edit does).
-  const current = await getBody(ctx, access, { rootKind: "doc", rootId: row.id });
-  const currentRev = current?.rev ?? 0;
+  // Several ops on one doc carry the same `baseRev`: compare each with the revision the publish
+  // started from. Only the last one writes, so the body is still at that revision then.
   const startKey = `doc-body:${row.id}`;
-  const startBodyRev = startRevs.get(startKey) ?? currentRev;
-  startRevs.set(startKey, startBodyRev);
+  let startBodyRev = startRevs.get(startKey);
+  if (startBodyRev === undefined) {
+    const current = await getBody(ctx, access, { rootKind: "doc", rootId: row.id });
+    startBodyRev = current?.rev ?? 0;
+    startRevs.set(startKey, startBodyRev);
+  }
   if (op.baseRev !== startBodyRev) {
     throw appError("CONFLICT", "The document changed since the draft was made", {
       reason: "stale",
-      currentRev,
+      currentRev: startBodyRev,
     });
   }
+  if (!writesBody) return;
   try {
     await saveBody(ctx, access, {
       operationId: newLogicalId(),
       rootKind: "doc",
       rootId: row.id,
-      baseRev: currentRev,
+      baseRev: startBodyRev,
       content: body,
     });
   } catch (error) {
@@ -889,10 +944,11 @@ async function applyChangesetOp(
   op: ChangesetOp,
   publishOperationId: string,
   startRevs: Map<string, number>,
+  writesBody: boolean,
   hooks: PublishHooks,
 ): Promise<void> {
   if (op.targetKind === "doc") {
-    await applyDocOp(ctx, access, changeset, op, publishOperationId, startRevs, hooks);
+    await applyDocOp(ctx, access, changeset, op, publishOperationId, startRevs, writesBody, hooks);
     return;
   }
   if (!canWrite(access, op.targetScopeKey)) {
@@ -980,24 +1036,40 @@ export async function publishChangeset(
   hooks: PublishHooks = {},
 ) {
   const changeset = await loadChangeset(ctx, access, input.changesetId);
-  const ops = await opsOf(ctx, changeset.id);
   const replay = await findChangesetReplay(ctx, access, input.operationId, changeset, {
     kind: "update",
     entityKind: "changeset",
   });
-  if (replay !== null) return await publishedResult(ctx, access, ops);
+  // A published changeset was read whole by the publish that published it.
+  if (replay !== null) {
+    return await publishedResult(ctx, access, await opsOf(ctx, changeset.id, Infinity));
+  }
 
   requireLogicalId(input.operationId, "operationId");
   if (changeset.status !== "open") {
     throw appError("CONFLICT", "The changeset is not open", { reason: changeset.status });
   }
+  const ops = await opsOf(ctx, changeset.id, MAX_CHANGESET_TOTAL_BYTES);
+  const rewrites = lastRewrites(ops);
+  if (rewrites.size > MAX_CHANGESET_BODY_DOCS) throw tooLargeToRead();
   if (ops.length === 0)
     throw appError("CONFLICT", "The changeset has no operations", { reason: "empty" });
   // Any throw below rolls the whole mutation back, so nothing is published.
   const startRevs = new Map<string, number>();
   for (const op of ops) {
     try {
-      await applyChangesetOp(ctx, access, changeset, op, input.operationId, startRevs, hooks);
+      // A later rewrite of the same document replaces this op's body, as a second file edit does.
+      const writesBody = rewrites.get(op.targetId) === op.seq;
+      await applyChangesetOp(
+        ctx,
+        access,
+        changeset,
+        op,
+        input.operationId,
+        startRevs,
+        writesBody,
+        hooks,
+      );
     } catch (error) {
       throw withOpSeq(error, op.seq);
     }
