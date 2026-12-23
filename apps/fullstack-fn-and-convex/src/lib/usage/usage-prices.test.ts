@@ -35,7 +35,8 @@ describe("estimateCost", () => {
       databaseBandwidthBytes: 0,
       fileStorageBytes: 0,
       egressBytes: 0,
-      r2StorageBytes: 0,
+      attachmentStorageBytes: 0,
+      attachmentStore: "r2",
     });
     expect(result.totalUsd).toBe(0);
     expect(result.lines.every((line) => line.measured && line.estimatedCostUsd === 0)).toBe(true);
@@ -57,7 +58,8 @@ describe("estimateCost", () => {
       databaseBandwidthBytes: -100,
       fileStorageBytes: Number.POSITIVE_INFINITY,
       egressBytes: null,
-      r2StorageBytes: undefined,
+      attachmentStorageBytes: undefined,
+      attachmentStore: "r2",
     });
     expect(invalid.totalUsd).toBeNull();
     expect(invalid.lines.every((line) => !line.measured && line.estimatedCostUsd === null)).toBe(
@@ -65,28 +67,102 @@ describe("estimateCost", () => {
     );
   });
 
-  it("computes partial quantities and excludes unmeasured lines from the total", () => {
+  it("prices attachment storage in File storage at $0.03 with no R2 line when store is convex", () => {
     const result = estimateCost({
       functionCalls: 1_000_000,
       actionGbSeconds: 3_600,
+      databaseStorageBytes: null,
       databaseBandwidthBytes: 5 * DECIMAL_GB,
       egressBytes: 10 * DECIMAL_GB,
-      r2StorageBytes: 100 * DECIMAL_GB,
-      databaseStorageBytes: null,
-      fileStorageBytes: null,
+      attachmentStorageBytes: 100 * DECIMAL_GB,
+      attachmentStore: "convex",
     });
+    expect(result.lines.map((line) => line.id)).toEqual([
+      "functionCalls",
+      "actionCompute",
+      "databaseStorage",
+      "databaseBandwidth",
+      "fileStorage",
+      "egress",
+    ]);
     const byId = Object.fromEntries(result.lines.map((line) => [line.id, line]));
-    expect(byId.functionCalls?.estimatedCostUsd).toBeCloseTo(2.0, 10);
-    expect(byId.actionCompute?.estimatedCostUsd).toBeCloseTo(0.3, 10);
-    expect(byId.databaseBandwidth?.estimatedCostUsd).toBeCloseTo(1.0, 10);
-    expect(byId.egress?.estimatedCostUsd).toBeCloseTo(1.2, 10);
-    expect(byId.r2Storage?.estimatedCostUsd).toBeCloseTo(1.5, 10);
+    expect(byId.fileStorage?.quantity).toBe(100 * DECIMAL_GB);
+    expect(byId.fileStorage?.unitLabel).toBe("$0.03 / GB-month");
+    expect(byId.fileStorage?.estimatedCostUsd).toBeCloseTo(3.0, 10);
     expect(byId.databaseStorage?.measured).toBe(false);
     expect(byId.databaseStorage?.estimatedCostUsd).toBeNull();
+    // 2.00 + 0.30 + 1.00 + 3.00 + 1.20 = 7.50
+    expect(result.totalUsd).toBeCloseTo(7.5, 10);
+  });
+
+  it("prices attachment storage in R2 at $0.015 and leaves Convex File storage Not measured when store is r2", () => {
+    const result = estimateCost({
+      functionCalls: 1_000_000,
+      actionGbSeconds: 3_600,
+      databaseStorageBytes: null,
+      databaseBandwidthBytes: 5 * DECIMAL_GB,
+      fileStorageBytes: null,
+      egressBytes: 10 * DECIMAL_GB,
+      attachmentStorageBytes: 100 * DECIMAL_GB,
+      attachmentStore: "r2",
+    });
+    expect(result.lines.map((line) => line.id)).toEqual([
+      "functionCalls",
+      "actionCompute",
+      "databaseStorage",
+      "databaseBandwidth",
+      "fileStorage",
+      "egress",
+      "r2Storage",
+    ]);
+    const byId = Object.fromEntries(result.lines.map((line) => [line.id, line]));
     expect(byId.fileStorage?.measured).toBe(false);
     expect(byId.fileStorage?.estimatedCostUsd).toBeNull();
-    // Attachment storage (R2) is counted once, never duplicated into Convex file storage.
+    expect(byId.r2Storage?.quantity).toBe(100 * DECIMAL_GB);
+    expect(byId.r2Storage?.estimatedCostUsd).toBeCloseTo(1.5, 10);
+    // 2.00 + 0.30 + 1.00 + 1.20 + 1.50 = 6.00
     expect(result.totalUsd).toBeCloseTo(6.0, 10);
+  });
+
+  it("keeps the attachment quantity with Not measured cost when store is null", () => {
+    const result = estimateCost({
+      functionCalls: 1_000_000,
+      attachmentStorageBytes: 50 * DECIMAL_GB,
+      attachmentStore: null,
+    });
+    expect(result.lines.map((line) => line.id)).toEqual([
+      "functionCalls",
+      "actionCompute",
+      "databaseStorage",
+      "databaseBandwidth",
+      "egress",
+      "attachmentStorage",
+    ]);
+    const attachment = result.lines.find((line) => line.id === "attachmentStorage");
+    expect(attachment?.quantity).toBe(50 * DECIMAL_GB);
+    expect(attachment?.unitLabel).toBe("Not measured");
+    expect(attachment?.measured).toBe(false);
+    expect(attachment?.estimatedCostUsd).toBeNull();
+    expect(result.totalUsd).toBeCloseTo(2.0, 10);
+  });
+
+  it("shows one unmeasured attachment line when storage has not loaded yet", () => {
+    const result = estimateCost({
+      functionCalls: 1_000_000,
+    });
+    expect(result.lines.map((line) => line.id)).toEqual([
+      "functionCalls",
+      "actionCompute",
+      "databaseStorage",
+      "databaseBandwidth",
+      "egress",
+      "attachmentStorage",
+    ]);
+    const attachment = result.lines.find((line) => line.id === "attachmentStorage");
+    expect(attachment?.quantity).toBeNull();
+    expect(attachment?.measured).toBe(false);
+    expect(attachment?.estimatedCostUsd).toBeNull();
+    expect(result.totalUsd).toBeCloseTo(2.0, 10);
   });
 
   it("uses decimal GB (1e9 bytes), not binary GiB (1024^3)", () => {
@@ -105,27 +181,26 @@ describe("estimateCost", () => {
       databaseBandwidthBytes: 2_000 * DECIMAL_GB,
       fileStorageBytes: 1_000 * DECIMAL_GB,
       egressBytes: 500 * DECIMAL_GB,
-      r2StorageBytes: 1_000 * DECIMAL_GB,
+      attachmentStorageBytes: 1_000 * DECIMAL_GB,
+      attachmentStore: "r2",
     });
-    // 500 + 300 + 100 + 400 + 30 + 60 + 15 = 1405
     expect(large.totalUsd).toBeCloseTo(1405, 8);
 
     const fractional = estimateCost({
-      functionCalls: 500, // $0.001
-      actionGbSeconds: 180, // 0.05 GB-h => $0.015
-      databaseStorageBytes: 250_000_000, // 0.25 GB => $0.05
+      functionCalls: 500,
+      actionGbSeconds: 180,
+      databaseStorageBytes: 250_000_000,
     });
     expect(fractional.totalUsd).toBeCloseTo(0.066, 10);
   });
 
   it("rounds only at display, keeping full precision in intermediate line totals", () => {
-    // Four lines each costing $0.004 -> each individually displays below half a cent (<$0.01),
-    // yet their unrounded sum is $0.016, which displays as $0.02 (never $0.00).
+    // Each line costs $0.004 (displays as <$0.01); unrounded sum is $0.016 (displays as $0.02).
     const result = estimateCost({
-      functionCalls: 2_000, // 2,000 / 1e6 * 2.00 = 0.004
-      actionGbSeconds: 48, // 48 / 3600 * 0.30 = 0.004
-      databaseBandwidthBytes: 20_000_000, // 0.02 GB * 0.20 = 0.004
-      egressBytes: (0.004 / 0.12) * 1e9, // 0.004
+      functionCalls: 2_000,
+      actionGbSeconds: 48,
+      databaseBandwidthBytes: 20_000_000,
+      egressBytes: (0.004 / 0.12) * 1e9,
     });
     for (const id of ["functionCalls", "actionCompute", "databaseBandwidth", "egress"] as const) {
       const line = result.lines.find((entry) => entry.id === id);

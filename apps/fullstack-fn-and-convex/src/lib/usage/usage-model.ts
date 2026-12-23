@@ -71,6 +71,7 @@ export type MonthlyActorTotals = {
 export type StorageUsageSummary = {
   bytes: number;
   files: number;
+  store: "convex" | "r2" | null;
 };
 
 export type UsageView = {

@@ -13,14 +13,6 @@ function usageConfig(): UsageConfig | null {
 }
 
 /**
- * Whether Settings → Usage & Quotas exists on this deployment. It carries no secret: the screen and
- * its menu entry hide when this is `false`.
- */
-export const getUsageAvailability = createServerFn({ method: "GET" }).handler(
-  async (): Promise<{ configured: boolean }> => ({ configured: usageConfig() !== null }),
-);
-
-/**
  * The usage of one workspace, read from the metering API on the server. The browser never sees the
  * API's URL or token; the caller must be an owner or admin of `workspaceId`.
  */

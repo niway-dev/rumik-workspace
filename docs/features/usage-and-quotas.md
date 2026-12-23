@@ -23,8 +23,9 @@ At the soft cap an agent key may write 10 times a minute instead of 60, and gets
 write is refused with `403 QUOTA_EXCEEDED` and copy that says how to resume. Humans, every read, the
 sync feed, exports and governance (revoking a key, raising the cap) are never degraded.
 
-A self-hosted or local deployment sets nothing and has none of this: no cap, no extra database
-read, no menu entry.
+A self-hosted or local deployment sets nothing and enforces no cap (with no extra database read on
+writes). Settings → **Usage & Quotas** still appears for workspace owners and admins so they can see
+attachment storage and its estimated cost.
 
 ## How it works
 
@@ -42,12 +43,15 @@ read, no menu entry.
   accepts only the 75/90/100 thresholds; a capped tier always reads as alert level 100.
 - `workspaceQuotas:getWorkspaceQuota` is the live query behind the banner (member access, read-only),
   and `workspaceQuotas:getWorkspaceStorageUsage` is the guarded query (owners and admins only) that
-  reads the workspace's reserved bytes and file count from `workspaceStorage` via `storageUsageOf`.
+  reads the workspace's reserved bytes and file count from `workspaceStorage` via `storageUsageOf`
+  and the active `ATTACHMENT_STORE` via `configuredStore()` (returning `store: null` if invalid).
 - The web app reads usage on the server (`lib/usage/usage-fns.ts`): it checks that the caller is an
   owner or admin of the workspace, then calls `GET /v1/workspaces/:wsId/usage` of the metering API with
   the read-only token. The browser never sees the URL or the token. `lib/usage/usage-prices.ts` maps
-  those quantities plus `workspaceStorage` attachment storage to an **Estimated cost** at public
-  Convex and Cloudflare R2 list rates in decimal GB (`1e9`).
+  those quantities plus `workspaceStorage` attachment storage (priced at the current store's rate:
+  Convex file storage at $0.03 / GB-month by default, or Cloudflare R2 Standard at $0.015 / GB-month
+  when `ATTACHMENT_STORE=r2`, or "Not measured" when `store` is `null`) to an **Estimated cost** in
+  decimal GB (`1e9`).
 
 ## Storage quota
 
@@ -74,12 +78,12 @@ workspace with `workspaceId`), `workspaceStorage:recount` (rebuilds a counter fr
 - Env, web app (optional, both or neither): `METERING_API_URL`, `METERING_USAGE_READ_TOKEN`. Env,
   Convex deployment: `USAGE_DEGRADATION_ENFORCED` and `STORAGE_QUOTA_ENFORCED`. Inventory in [env-config](env-config.md).
 - The screen shows **Estimated cost** (from live telemetry plus `workspaceStorage` attachment storage,
-  priced at public Convex Professional and Cloudflare R2 list rates in decimal GB with unknown
-  quantities shown as "Not measured" and left out of the total, never $0), **Live estimated usage**
-  and **Reconciled monthly invoices** as separate sections that never share a number, each split into
-  humans and agents. When metering is not configured, the screen keeps its unconfigured notice and
-  still shows **Attachment storage** from `workspaceStorage`. Rumik's internal cost weights and
-  margins never reach the view.
+  including uploads in progress, priced at public Convex Professional list rates — plus Cloudflare R2
+  Standard when `ATTACHMENT_STORE=r2` — in decimal GB with unknown quantities shown as "Not measured"
+  and left out of the total, never $0), **Live estimated usage** and **Reconciled monthly invoices** as
+  separate sections that never share a number, each split into humans and agents. When metering is not
+  configured, the screen keeps its unconfigured notice and still shows **Attachment storage** from
+  `workspaceStorage`. Rumik's internal cost weights and margins never reach the view.
 
 ## Decisions
 
@@ -121,7 +125,8 @@ workspace with `workspaceId`), `workspaceStorage:recount` (rebuilds a counter fr
   and attachment storage comes once from `workspaceStorage` (including when the metering Worker is
   not configured). _Rejected:_ quantities only. _Reopen when:_ Rumik sells a hosted plan whose price
   differs from the provider's.
-- **The trial meter reads the same counters the create paths enforce, and a cap never blocks a read or an export:** `workspaces:getTrialQuotaUsage` (class `governance`) returns `{ enforced: false }` unless the deployment is a trial (`TRIAL_SANDBOX_MODE`), else the workspace's effective limits and how much of each is used: the caller's active owner memberships, active members plus live pending invitations, and the issue and doc counters (`next - 1`, so archiving frees nothing). It writes nothing and returns no title, name or body, and the Trial quotas card in Settings → Usage & Quotas renders from it with no metering API needed (the sidebar entry shows when either source applies). Only create paths import the cap checks; `tests/trialQuotaMeter.test.ts` fills every cap and proves that list, sync, `docs.get` and the full export still succeed while one more create is refused. _Rejected:_ reusing `getWorkspaceUsage` (it needs the metering token, absent on a trial without metering). _Reopen when:_ a cap needs a per-team figure.
+- **The trial meter reads the same counters the create paths enforce, and a cap never blocks a read or an export:** `workspaces:getTrialQuotaUsage` (class `governance`) returns `{ enforced: false }` unless the deployment is a trial (`TRIAL_SANDBOX_MODE`), else the workspace's effective limits and how much of each is used: the caller's active owner memberships, active members plus live pending invitations, and the issue and doc counters (`next - 1`, so archiving frees nothing). It writes nothing and returns no title, name or body, and the Trial quotas card in Settings → Usage & Quotas renders from it with no metering API needed
+  (every workspace owner and admin gets the Settings → Usage & Quotas entry). Only create paths import the cap checks; `tests/trialQuotaMeter.test.ts` fills every cap and proves that list, sync, `docs.get` and the full export still succeed while one more create is refused. _Rejected:_ reusing `getWorkspaceUsage` (it needs the metering token, absent on a trial without metering). _Reopen when:_ a cap needs a per-team figure.
 
 ## Gotchas
 

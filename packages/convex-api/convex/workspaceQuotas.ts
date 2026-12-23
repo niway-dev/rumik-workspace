@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 import { internalMutation, type MutationCtx } from "./_generated/server";
 import { appError } from "./lib/errors";
+import { configuredStore, type StoreName } from "./lib/fileStorage";
 import { guardedQuery } from "./lib/guard";
 import { storageUsageOf } from "./lib/storagePlans";
 import {
@@ -150,15 +151,18 @@ export const getWorkspaceQuota = guardedQuery({
   },
 });
 
-/**
- * What the Usage & Quotas screen reads for attachment storage: the workspace's reserved bytes and
- * file count from `workspaceStorage`, for workspace owners and admins only.
- */
 export const getWorkspaceStorageUsage = guardedQuery({
   args: {},
-  handler: async (ctx): Promise<{ bytes: number; files: number }> => {
+  handler: async (ctx): Promise<{ bytes: number; files: number; store: StoreName | null }> => {
     requireMemberActor(ctx.access);
     requireAdmin(ctx.access);
-    return await storageUsageOf(ctx.sys.db, ctx.access.workspaceId);
+    const usage = await storageUsageOf(ctx.sys.db, ctx.access.workspaceId);
+    let store: StoreName | null = null;
+    try {
+      store = configuredStore();
+    } catch {
+      store = null;
+    }
+    return { ...usage, store };
   },
 });

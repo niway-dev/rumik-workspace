@@ -82,13 +82,17 @@ function CostTable({
         {lines.map((line) => (
           <TableRow key={line.id}>
             <TableCell>{line.label}</TableCell>
-            <TableCell {...stylex.props(styles.num, !line.measured && styles.unmeasured)}>
+            <TableCell {...stylex.props(styles.num, line.quantity === null && styles.unmeasured)}>
               {formatCostQuantity(
                 line,
                 attachmentFiles === undefined ? undefined : { attachmentFiles },
               )}
             </TableCell>
-            <TableCell {...stylex.props(styles.num)}>{line.unitLabel}</TableCell>
+            <TableCell
+              {...stylex.props(styles.num, line.unitPriceUsd === null && styles.unmeasured)}
+            >
+              {line.unitLabel}
+            </TableCell>
             <TableCell {...stylex.props(styles.num, !line.measured && styles.unmeasured)}>
               {line.measured && line.estimatedCostUsd !== null
                 ? formatUsd(line.estimatedCostUsd)
@@ -107,7 +111,7 @@ function CostTable({
   );
 }
 
-function PricingDisclaimer({ extraNote }: { extraNote?: string }) {
+function PricingDisclaimer({ includeR2 }: { includeR2: boolean }) {
   return (
     <div {...stylex.props(styles.notes)}>
       <Muted>
@@ -119,47 +123,58 @@ function PricingDisclaimer({ extraNote }: { extraNote?: string }) {
           {...stylex.props(styles.link)}
         >
           Convex
-        </a>{" "}
-        and{" "}
-        <a
-          href={PRICE_SOURCES.cloudflareR2}
-          target="_blank"
-          rel="noopener noreferrer"
-          {...stylex.props(styles.link)}
-        >
-          Cloudflare
-        </a>{" "}
+        </a>
+        {includeR2 && (
+          <>
+            {" "}
+            and{" "}
+            <a
+              href={PRICE_SOURCES.cloudflareR2}
+              target="_blank"
+              rel="noopener noreferrer"
+              {...stylex.props(styles.link)}
+            >
+              Cloudflare
+            </a>
+          </>
+        )}{" "}
         prices checked on {PRICES_CHECKED_DATE}, before included amounts, discounts and seats. Your
         real bill can differ.
       </Muted>
       <Muted>
-        Not included in this estimate: each provider&apos;s included plan amounts, developer seats,
-        R2 operations, and any resource marked &ldquo;Not measured&rdquo;. Byte quantities above use
-        decimal units (1 GB = 1,000,000,000 bytes) to match provider billing. Cloudflare R2 Standard
-        storage changes to $0.0185 / GB-month on 2027-01-01 for new subscriptions and 2027-03-15 for
-        existing ones.
-        {extraNote === undefined ? "" : ` ${extraNote}`}
+        {includeR2
+          ? "Not included in this estimate: each provider's included plan amounts, developer seats, R2 operations, and any resource marked “Not measured”. Byte quantities above use decimal units (1 GB = 1,000,000,000 bytes) to match provider billing. Cloudflare R2 Standard storage changes to $0.0185 / GB-month on 2027-01-01 for new subscriptions and 2027-03-15 for existing ones."
+          : "Not included in this estimate: Convex's included plan amounts, developer seats, and any resource marked “Not measured”. Byte quantities above use decimal units (1 GB = 1,000,000,000 bytes) to match provider billing."}
       </Muted>
     </div>
   );
 }
 
-/**
- * Attachment storage from `workspaceStorage` alone, shown even when the metering Worker is not
- * configured on this deployment.
- */
 export function AttachmentStorageSection({ storage }: { storage: StorageUsageSummary }) {
-  const estimate = estimateCost({ r2StorageBytes: storage.bytes });
-  const r2Lines = estimate.lines.filter((line) => line.id === "r2Storage");
+  const estimate = estimateCost({
+    attachmentStorageBytes: storage.bytes,
+    attachmentStore: storage.store,
+  });
+  const lineId =
+    storage.store === "convex"
+      ? "fileStorage"
+      : storage.store === "r2"
+        ? "r2Storage"
+        : "attachmentStorage";
+  const lines = estimate.lines.filter((line) => line.id === lineId);
   return (
     <Section title="Attachment storage">
       <Muted>
-        Measured directly from this workspace&apos;s storage counter. Convex function calls, action
-        compute, database storage, database bandwidth, Convex file storage and egress are not
-        measured without usage metering.
+        Includes uploads in progress.{" "}
+        {storage.store === null
+          ? "The attachment store setting is invalid, so cost is not measured."
+          : "The store setting applies to new uploads only; this estimate prices all attachments at the current store's rate."}{" "}
+        Convex function calls, action compute, database storage, database bandwidth
+        {storage.store === "r2" ? ", Convex file storage" : ""} and egress are not measured without
+        usage metering.
       </Muted>
-      <CostTable lines={r2Lines} totalUsd={estimate.totalUsd} attachmentFiles={storage.files} />
-      <PricingDisclaimer />
+      <CostTable lines={lines} totalUsd={estimate.totalUsd} attachmentFiles={storage.files} />
+      <PricingDisclaimer includeR2={storage.store === "r2"} />
     </Section>
   );
 }
@@ -168,16 +183,15 @@ export function AttachmentStorageSection({ storage }: { storage: StorageUsageSum
 export function UsageScreen({ slug, quota, usage, storage }: UsageViewProps) {
   const banner = quota === undefined ? null : quotaBanner(quota);
   const { estimated, reconciled } = usage;
-  // Attachment storage comes once from `workspaceStorage` as R2 Standard storage; Convex file
-  // storage is not measured in live telemetry and stays null ("Not measured"), never added twice.
   const liveEstimate = estimateCost({
     functionCalls: estimated.total.calls,
     actionGbSeconds: estimated.total.actionGbSeconds,
     databaseStorageBytes: null,
     databaseBandwidthBytes: estimated.total.dbReadBytes + estimated.total.dbWriteBytes,
-    fileStorageBytes: null,
     egressBytes: estimated.total.egressBytes,
-    r2StorageBytes: storage === undefined ? null : storage.bytes,
+    ...(storage === undefined
+      ? {}
+      : { attachmentStorageBytes: storage.bytes, attachmentStore: storage.store }),
   });
 
   return (
@@ -194,14 +208,15 @@ export function UsageScreen({ slug, quota, usage, storage }: UsageViewProps) {
       <Section title="Estimated cost">
         <Muted>
           Estimated from live telemetry ({estimated.from} to {estimated.to}) and current attachment
-          storage.
+          storage (includes uploads in progress). The store setting applies to new uploads only;
+          this estimate prices all attachments at the current store&apos;s rate.
         </Muted>
         <CostTable
           lines={liveEstimate.lines}
           totalUsd={liveEstimate.totalUsd}
           {...(storage === undefined ? {} : { attachmentFiles: storage.files })}
         />
-        <PricingDisclaimer />
+        <PricingDisclaimer includeR2={storage?.store === "r2"} />
       </Section>
 
       <Section title="Live estimated usage">
