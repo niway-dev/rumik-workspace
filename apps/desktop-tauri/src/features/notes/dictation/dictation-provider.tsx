@@ -9,6 +9,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
+import type { RecordingLevelStore } from "@rumik/web-ui";
 import type { DictationHostApi } from "./dictation-api";
 import {
   DictationController,
@@ -18,6 +19,7 @@ import {
   type DictationTimers,
   type RecordingStart,
 } from "./dictation-controller";
+import { LevelStore } from "./level-store";
 
 /** How long a sign-out or a server switch waits for the last phrases before it cancels. */
 export const TEARDOWN_STOP_MS = 8_000;
@@ -61,6 +63,12 @@ export type DictationActions = {
   pause(): Promise<void>;
   /** Reopens capture for a paused recording. */
   resume(): Promise<void>;
+  /** Closes or reopens the microphone of the meeting that runs; the call audio keeps recording. */
+  setMicMuted(muted: boolean): Promise<void>;
+  /** The member is still there: dismisses the silence warning and restarts its countdown. */
+  keepRecording(): Promise<void>;
+  /** How loud each source is now; a store of its own, so a reading never renders the snapshot. */
+  readonly levels: RecordingLevelStore;
   /** A screen shows a note: its editor takes the dictated text while registered. */
   registerSink(noteId: string, sink: DictationSink): () => void;
   dismissNotice(id: number): void;
@@ -86,6 +94,8 @@ export type MeetingAvailability = {
 
 const UNAVAILABLE: MeetingAvailability = { enabled: false, supported: false, reason: null };
 
+const NO_LEVEL_STORE = new LevelStore();
+
 const noop = () => {};
 const subscribeNothing = () => noop;
 const getIdle = () => IDLE;
@@ -98,6 +108,9 @@ const INERT: DictationActions = {
   stop: async () => {},
   pause: async () => {},
   resume: async () => {},
+  setMicMuted: async () => {},
+  keepRecording: async () => {},
+  levels: NO_LEVEL_STORE,
   registerSink: () => noop,
   dismissNotice: noop,
   dismissError: noop,
@@ -219,6 +232,9 @@ export function DictationProvider({
       stop: async () => controller?.stop(),
       pause: async () => controller?.pause(),
       resume: async () => controller?.resume(),
+      setMicMuted: async (muted) => controller?.setMicMuted(muted),
+      keepRecording: async () => controller?.keepRecording(),
+      levels: controller?.levels ?? NO_LEVEL_STORE,
       registerSink,
       dismissNotice: (id) => controller?.dismissNotice(id),
       dismissError: () => controller?.dismissError(),

@@ -31,7 +31,10 @@ export type RecordingSessionTarget = {
 
 export type RecordingPatch = Partial<
   Pick<RecordingBlockAttrs, "title" | "durationMs" | "segments">
->;
+> & {
+  /** One more interruption, added after the ones the block already holds. */
+  appendPause?: RecordingBlockAttrs["pauses"][number];
+};
 
 const writable = (editor: Editor | null): editor is Editor =>
   editor !== null && !editor.isDestroyed && editor.isEditable;
@@ -161,6 +164,13 @@ export function updateRecordingBlock(
   const { tr } = editor.state;
   for (const [key, value] of Object.entries(patch)) {
     if (value === undefined) continue;
+    if (key === "appendPause") {
+      tr.setNodeAttribute(found.pos, "pauses", [
+        ...attrs.pauses,
+        value as RecordingBlockAttrs["pauses"][number],
+      ]);
+      continue;
+    }
     const next = key === "durationMs" ? Math.max(attrs.durationMs, Number(value)) : value;
     tr.setNodeAttribute(found.pos, key, next);
   }

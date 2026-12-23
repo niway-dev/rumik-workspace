@@ -11,10 +11,22 @@ import {
   type SystemAudioSupport,
 } from "@/bindings";
 import { formatBytes } from "@/features/notes/note-audio-model";
-import { Button } from "@/ui/button";
-import { Card } from "@/ui/card";
-import { Select } from "@/ui/select";
-import styles from "./settings.module.css";
+import {
+  Alert,
+  Aside,
+  Button,
+  Chip,
+  Group,
+  LimitsTable,
+  ListSelect,
+  Note,
+  Notice,
+  NoticeButtons,
+  Panel,
+  Progress,
+  Row,
+  Switch,
+} from "./dictation-settings-parts";
 
 export type DictationSettingsApi = {
   getSettings(): Promise<DictationSettings>;
@@ -40,6 +52,17 @@ const RETENTIONS = [
   { value: "90d", label: "retention90d" },
   { value: "manual", label: "retentionManual" },
 ] as const satisfies readonly { value: Retention; label: string }[];
+
+/**
+ * The silence limits the table shows, in minutes. They mirror the defaults of `ServiceConfig` in
+ * `src-tauri/src/dictation/service.rs` (`voice_silence_*`, `meeting_silence_*`,
+ * `paused_auto_stop`); change both together. A paused recording has no warning.
+ */
+const SILENCE_LIMITS_MIN = {
+  voice: { warn: 5, stop: 10 },
+  meeting: { warn: 15, stop: 20 },
+  paused: { warn: null, stop: 60 },
+} as const;
 
 const NO_CHANGE: DictationSettingsPatch = {
   enabled: null,
@@ -188,56 +211,82 @@ export function DictationSettingsCard({
         }
       : null;
 
-  return (
-    <Card title={t("title")} description={t("description")}>
-      <div className={styles.row}>
-        <div>
-          <label className={styles.label} htmlFor="dictation-enabled">
-            {t("enableLabel")}
-          </label>
-          <p className={styles.hint}>{t("enableHint")}</p>
-        </div>
-        <input
-          id="dictation-enabled"
-          type="checkbox"
-          role="switch"
-          className={styles.switch}
-          checked={settings.enabled}
-          disabled={busy || (!runnable && !settings.enabled)}
-          onChange={(event) => void write({ enabled: event.target.checked })}
-        />
-      </div>
+  const off = !settings.enabled;
+  const autoStop = settings.silenceAutoStop !== false;
+  const meetingUnavailable = support !== null && !support.supported;
+  // With dictation off nothing in the body can be turned on, but what is on can still be turned
+  // off, and consent can always be withdrawn.
+  const waiting = (checked: boolean) => busy || (off && !checked);
+  const minutes = (value: number | null) =>
+    value === null ? t("limitNoWarning") : t("limitMinutes", { minutes: value });
+  const limits = (["voice", "meeting", "paused"] as const).map((kind) => ({
+    name: t(kind === "voice" ? "limitVoice" : kind === "meeting" ? "limitMeeting" : "limitPaused"),
+    warn: minutes(SILENCE_LIMITS_MIN[kind].warn),
+    stop: autoStop ? minutes(SILENCE_LIMITS_MIN[kind].stop) : t("limitNever"),
+  }));
+  const retentionHint = !settings.saveAudio
+    ? t("retentionHintOff")
+    : settings.retention === "manual"
+      ? t("retentionHintManual")
+      : t("retentionHint");
 
-      <div className={styles.row}>
-        <div>
-          <span className={styles.label}>{t("modelTitle")}</span>
+  return (
+    <Panel
+      title={t("title")}
+      description={t("description")}
+      dim={off}
+      footer={failure === null ? null : <Alert>{failure}</Alert>}
+      control={
+        <Switch
+          label={t("enableLabel")}
+          checked={settings.enabled}
+          disabled={!runnable && !settings.enabled}
+          blocked={busy}
+          onToggle={(next) => void write({ enabled: next })}
+        />
+      }
+    >
+      <Group title={t("groupSpeech")}>
+        <Row
+          title={t("modelTitle")}
+          control={
+            installing ? (
+              <Button onClick={() => void cancel()}>{t("cancel")}</Button>
+            ) : model !== undefined && runnable && !model.installed ? (
+              <Button solid onClick={() => void install()}>
+                {run !== null ? t("resume") : t("install")}
+              </Button>
+            ) : model?.installed === true && runnable ? (
+              <Chip>{t("installed")}</Chip>
+            ) : undefined
+          }
+        >
           {status === null ? null : !status.supported ? (
-            <p className={styles.hint}>{t("unsupported")}</p>
+            <Note>{t("unsupported")}</Note>
           ) : model === undefined ? (
-            <p className={styles.hint}>{t("noModel")}</p>
+            <Note>{t("noModel")}</Note>
           ) : !model.supported ? (
-            <p className={styles.hint}>{t("unsupported")}</p>
+            <Note>{t("unsupported")}</Note>
           ) : model.installed ? (
-            <p className={styles.hint}>{t("installed")}</p>
+            <Note>{t("modelRunsHere")}</Note>
           ) : (
             <>
-              <p className={styles.hint}>
+              <Note>
                 {model.bytes === null
                   ? t("modelSizeUnknown", { name: model.displayName })
                   : t("modelSize", { name: model.displayName, size: formatBytes(model.bytes) })}
-              </p>
-              {settings.enabled ? <p className={styles.hint}>{t("needInstall")}</p> : null}
+              </Note>
+              {settings.enabled ? <Note>{t("needInstall")}</Note> : null}
             </>
           )}
           {progress === null ? null : (
             <div role="status">
-              <progress
-                className={styles.progress}
-                aria-label={t("progressLabel")}
+              <Progress
+                label={t("progressLabel")}
                 value={progress.done ?? undefined}
                 max={progress.total ?? undefined}
               />
-              <p className={styles.hint}>
+              <Note>
                 {progress.done !== null && progress.total !== null
                   ? t("progress", {
                       phase: progress.phase,
@@ -245,169 +294,142 @@ export function DictationSettingsCard({
                       total: formatBytes(progress.total),
                     })
                   : t("progressUnknown", { phase: progress.phase })}
-              </p>
+              </Note>
             </div>
           )}
           {run === null || isRunning(run) ? null : (
-            <p className={styles.hint}>
+            <Note>
               {run.cancelled
                 ? t("installCancelled")
                 : t("installFailed", { reason: run.error ?? "" })}
-            </p>
+            </Note>
           )}
-        </div>
-        <div className={styles.stack}>
-          {installing ? (
-            <Button variant="ghost" onClick={() => void cancel()}>
-              {t("cancel")}
-            </Button>
-          ) : model !== undefined && runnable && !model.installed ? (
-            <Button variant="primary" onClick={() => void install()}>
-              {run !== null ? t("resume") : t("install")}
-            </Button>
-          ) : null}
-        </div>
-      </div>
+        </Row>
+        <Row title={t("microphoneTitle")}>
+          <Note>{t("microphoneHint")}</Note>
+        </Row>
+      </Group>
 
-      <div className={styles.row}>
-        <div>
-          <label className={styles.label} htmlFor="dictation-save-audio">
-            {t("saveAudioLabel")}
-          </label>
-          <p className={styles.hint}>{t("saveAudioHint")}</p>
-        </div>
-        <input
-          id="dictation-save-audio"
-          type="checkbox"
-          role="switch"
-          className={styles.switch}
-          checked={settings.saveAudio}
-          disabled={busy}
-          onChange={(event) => void write({ saveAudio: event.target.checked })}
-        />
-      </div>
-
-      <div className={styles.row}>
-        <div>
-          <label className={styles.label} htmlFor="dictation-silence-auto-stop">
-            {t("silenceAutoStopLabel")}
-          </label>
-          <p className={styles.hint}>{t("silenceAutoStopHint")}</p>
-        </div>
-        <input
-          id="dictation-silence-auto-stop"
-          type="checkbox"
-          role="switch"
-          className={styles.switch}
-          checked={settings.silenceAutoStop !== false}
-          disabled={busy}
-          onChange={(event) => void write({ silenceAutoStop: event.target.checked })}
-        />
-      </div>
-
-      <div className={styles.row}>
-        <label className={styles.label} htmlFor="dictation-retention">
-          {t("retentionLabel")}
-        </label>
-        <Select
-          id="dictation-retention"
-          value={settings.retention}
-          disabled={busy || !settings.saveAudio}
-          onChange={(event) => {
-            const next = RETENTIONS.find((entry) => entry.value === event.target.value);
-            if (next !== undefined) void write({ retention: next.value });
-          }}
-        >
-          {RETENTIONS.map((entry) => (
-            <option key={entry.value} value={entry.value}>
-              {t(entry.label)}
-            </option>
-          ))}
-        </Select>
-      </div>
-
-      <div className={styles.row}>
-        <div>
-          <label className={styles.label} htmlFor="meeting-enabled">
-            {t("meetingEnableLabel")}
-          </label>
-          <p className={styles.hint}>{t("meetingEnableHint")}</p>
-          {settings.enabled ? null : <p className={styles.hint}>{t("meetingNeedsDictation")}</p>}
-          {support === null || support.supported ? null : (
-            <p className={styles.hint}>
-              {t("meetingUnsupported", { reason: support.reason ?? "" })}
-            </p>
-          )}
-        </div>
-        <input
-          id="meeting-enabled"
-          type="checkbox"
-          role="switch"
-          className={styles.switch}
-          checked={settings.meetingEnabled}
-          disabled={
-            busy ||
-            (!settings.meetingEnabled &&
-              (!settings.enabled || (support !== null && !support.supported)))
+      <Group title={t("groupSilence")}>
+        <Row
+          title={t("silenceAutoStopLabel")}
+          top
+          control={
+            <Switch
+              label={t("silenceAutoStopLabel")}
+              checked={autoStop}
+              blocked={waiting(autoStop)}
+              onToggle={(next) => void write({ silenceAutoStop: next })}
+            />
           }
-          onChange={(event) => {
-            if (!event.target.checked) {
-              setAskConsent(false);
-              void write({ meetingEnabled: false });
-            } else if (settings.meetingConsentAccepted) {
-              void write({ meetingEnabled: true });
-            } else {
-              // The consent comes first: nothing is written until it is accepted.
-              setAskConsent(true);
-            }
-          }}
-        />
-      </div>
+        >
+          <Note>{t("silenceAutoStopHint")}</Note>
+          <LimitsTable headers={[t("limitsWarnsAfter"), t("limitsStopsAfter")]} rows={limits} />
+        </Row>
+      </Group>
 
-      {askConsent && !settings.meetingConsentAccepted ? (
-        <div className={styles.notice} role="note">
-          <p className={styles.noticeTitle}>{t("meetingConsentTitle")}</p>
-          <p className={styles.hint}>{t("meetingConsentBody")}</p>
-          <div className={styles.stack}>
-            <Button
-              variant="primary"
-              disabled={busy}
-              onClick={() => {
-                setAskConsent(false);
-                void write({ meetingConsentAccepted: true, meetingEnabled: true });
+      <Group title={t("groupSavedAudio")}>
+        <Row
+          title={t("saveAudioLabel")}
+          control={
+            <Switch
+              label={t("saveAudioLabel")}
+              checked={settings.saveAudio}
+              blocked={waiting(settings.saveAudio)}
+              onToggle={(next) => void write({ saveAudio: next })}
+            />
+          }
+        >
+          <Note>{t("saveAudioHint")}</Note>
+        </Row>
+        <Row
+          title={t("retentionLabel")}
+          control={
+            <ListSelect
+              label={t("retentionLabel")}
+              value={settings.retention}
+              blocked={busy || !settings.saveAudio || off}
+              options={RETENTIONS.map((entry) => ({ value: entry.value, label: t(entry.label) }))}
+              onChange={(next) => void write({ retention: next })}
+            />
+          }
+        >
+          <Note>{retentionHint}</Note>
+        </Row>
+      </Group>
+
+      <Group title={t("groupMeetings")}>
+        <Row
+          title={t("meetingEnableLabel")}
+          control={
+            <Switch
+              label={t("meetingEnableLabel")}
+              checked={settings.meetingEnabled}
+              disabled={!settings.meetingEnabled && meetingUnavailable}
+              blocked={waiting(settings.meetingEnabled)}
+              onToggle={(next) => {
+                if (!next) {
+                  setAskConsent(false);
+                  void write({ meetingEnabled: false });
+                } else if (settings.meetingConsentAccepted) {
+                  void write({ meetingEnabled: true });
+                } else {
+                  // The consent comes first: nothing is written until it is accepted.
+                  setAskConsent(true);
+                }
               }}
-            >
-              {t("meetingConsentAccept")}
-            </Button>
-            <Button variant="ghost" onClick={() => setAskConsent(false)}>
-              {t("meetingConsentDecline")}
-            </Button>
-          </div>
-        </div>
-      ) : null}
+            />
+          }
+        >
+          <Note>{t("meetingEnableHint")}</Note>
+          {settings.enabled ? null : <Note>{t("meetingNeedsDictation")}</Note>}
+          {support === null || support.supported ? null : (
+            <Note>{t("meetingUnsupported", { reason: support.reason ?? "" })}</Note>
+          )}
+        </Row>
 
-      {settings.meetingEnabled ? (
-        <>
-          <p className={styles.hint}>{t("meetingHeadphones")}</p>
-          <p className={styles.hint}>{t("meetingPermissionHint")}</p>
-        </>
-      ) : null}
+        {askConsent && !settings.meetingConsentAccepted ? (
+          <Notice title={t("meetingConsentTitle")}>
+            <Note>{t("meetingConsentBody")}</Note>
+            <NoticeButtons>
+              <Button
+                solid
+                blocked={busy}
+                onClick={() => {
+                  setAskConsent(false);
+                  void write({ meetingConsentAccepted: true, meetingEnabled: true });
+                }}
+              >
+                {t("meetingConsentAccept")}
+              </Button>
+              <Button onClick={() => setAskConsent(false)}>{t("meetingConsentDecline")}</Button>
+            </NoticeButtons>
+          </Notice>
+        ) : null}
 
-      {settings.meetingConsentAccepted ? (
-        <div className={styles.row}>
-          <p className={styles.hint}>{t("meetingConsentAccepted")}</p>
-          <Button
-            variant="ghost"
-            disabled={busy}
-            onClick={() => void write({ meetingConsentAccepted: false })}
+        {settings.meetingEnabled || settings.meetingConsentAccepted ? (
+          <Aside
+            control={
+              settings.meetingConsentAccepted ? (
+                <Button
+                  blocked={busy}
+                  onClick={() => void write({ meetingConsentAccepted: false })}
+                >
+                  {t("meetingConsentWithdraw")}
+                </Button>
+              ) : undefined
+            }
           >
-            {t("meetingConsentWithdraw")}
-          </Button>
-        </div>
-      ) : null}
-
-      <p className={styles.hint}>{t("microphoneHint")}</p>
-      {failure === null ? null : <p role="alert">{failure}</p>}
-    </Card>
+            {settings.meetingEnabled ? (
+              <>
+                <Note>{t("meetingHeadphones")}</Note>
+                <Note>{t("meetingPermissionHint")}</Note>
+              </>
+            ) : null}
+            {settings.meetingConsentAccepted ? <Note>{t("meetingConsentAccepted")}</Note> : null}
+          </Aside>
+        ) : null}
+      </Group>
+    </Panel>
   );
 }
