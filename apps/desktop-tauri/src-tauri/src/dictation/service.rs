@@ -193,16 +193,22 @@ impl Shared {
         self.settings.get().silence_auto_stop
     }
 
-    /// Stores and publishes a status. Callers hold the state lock. The elapsed clock is always
-    /// refreshed from the live session for every non-error status, so a caller that clones the
-    /// previous status (recorder failure, turning saving off, retarget) never resets the UI clock,
-    /// phrase offsets or final duration to an older offset.
-    pub fn publish_locked(&self, inner: &mut Inner, mut status: DictationStateChanged) {
+    /// Refreshes the live elapsed offset from the session for every non-error status, so stored
+    /// updates, reads and publishes all report the same non-stale clock.
+    fn refresh_elapsed(inner: &Inner, status: &mut DictationStateChanged) {
         if status.phase != DictationPhase::Error {
             if let Some(session) = inner.session.as_ref() {
                 status.elapsed_ms = session.elapsed_now();
             }
         }
+    }
+
+    /// Stores and publishes a status. Callers hold the state lock. The elapsed clock is always
+    /// refreshed from the live session for every non-error status, so a caller that clones the
+    /// previous status (recorder failure, turning saving off, retarget) never resets the UI clock,
+    /// phrase offsets or final duration to an older offset.
+    pub fn publish_locked(&self, inner: &mut Inner, mut status: DictationStateChanged) {
+        Self::refresh_elapsed(inner, &mut status);
         inner.status = status;
         self.events.state(&inner.status);
     }
@@ -522,7 +528,10 @@ impl DictationService {
     }
 
     pub fn status(&self) -> DictationStateChanged {
-        lock(&self.shared.inner).status.clone()
+        let inner = lock(&self.shared.inner);
+        let mut status = inner.status.clone();
+        Shared::refresh_elapsed(&inner, &mut status);
+        status
     }
 
     /// True while a session is starting, listening, paused or draining; false while idle or in

@@ -385,7 +385,13 @@ fn an_old_session_never_touches_the_status_or_rows_of_a_newer_one() {
     wait_for("the old part to be finished", || {
         a.catalog.finished.lock().unwrap().contains(&old_id)
     });
-    assert_eq!(a.service.status(), new_status);
+    let after = a.service.status();
+    // `status()` refreshes the live elapsed clock, so compare everything else and let the clock
+    // advance rather than requiring a bit-identical timestamp.
+    let mut normalized = after;
+    normalized.elapsed_ms = new_status.elapsed_ms;
+    assert_eq!(normalized, new_status);
+    assert!(a.service.status().elapsed_ms >= new_status.elapsed_ms);
     assert_eq!(*a.catalog.finished.lock().unwrap(), [old_id]);
     assert!(a.events.notices().is_empty());
     let new_row = &a.catalog.rows()[1];

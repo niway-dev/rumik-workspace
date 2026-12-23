@@ -680,6 +680,35 @@ describe("DictationController host helpers", () => {
     await t.controller.sync();
     expect(t.controller.getSnapshot()).toMatchObject({ phase: "idle", error: null });
   });
+
+  it("continues from a non-zero backend elapsed offset when sync reads a listening session", async () => {
+    const t = setup();
+    t.setClock(10_000);
+    t.api.status.mockResolvedValueOnce({
+      phase: "listening",
+      mode: "meeting",
+      sessionId: "s1",
+      noteId: "n1",
+      device: "Fake microphone",
+      savingAudio: false,
+      error: null,
+      elapsedMs: 65_000,
+    });
+    const { sink } = t.sink("n1");
+    await t.controller.sync();
+    expect(t.controller.getSnapshot()).toMatchObject({
+      phase: "listening",
+      elapsedMs: 65_000,
+      resumedAt: 10_000,
+    });
+
+    t.setClock(15_000);
+    t.emitSegment("after reload", "s1", "n1", "them");
+    await t.controller.settled();
+    expect(t.controller.getSnapshot().partial).toBeNull();
+    expect(t.controller.getSnapshot().notices).toEqual([]);
+    expect(sink.texts).toEqual(["[01:10] Them: after reload"]);
+  });
 });
 
 describe("DictationController recording blocks", () => {

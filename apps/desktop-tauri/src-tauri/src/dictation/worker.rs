@@ -317,8 +317,9 @@ impl Worker {
                         self.paused = false;
                         self.input.control.clear_paused();
                         // The session is stopping or draining; fall through into the normal drain
-                        // and finalize path, which ends when the finish flag or channel close marks
-                        // the input complete.
+                        // and finalize path. The session holds its own sender, so dropping the
+                        // capture handles does not close the channel; the drain ends on the finish
+                        // flag once the dropped handles' resampler tails have arrived.
                     }
                     PausedWait::Ended => return,
                 }

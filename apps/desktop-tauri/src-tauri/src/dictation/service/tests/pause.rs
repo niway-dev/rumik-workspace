@@ -151,6 +151,20 @@ fn pause_clears_the_live_partial_preview() {
 }
 
 #[test]
+fn status_reads_the_live_elapsed_clock_mid_listening() {
+    let r = rig(FakeTranscriber::says(&[]));
+    r.listen();
+    std::thread::sleep(Duration::from_millis(30));
+    let live = r.service.status();
+    assert_eq!(live.phase, DictationPhase::Listening);
+    assert!(
+        live.elapsed_ms >= 15.0,
+        "status() refreshes the live elapsed offset: {}",
+        live.elapsed_ms
+    );
+}
+
+#[test]
 fn resume_reopens_the_same_session_and_elapsed_excludes_the_paused_interval() {
     let r = rig_with(FakeTranscriber::says(&["one", "two"]), true, no_partials());
     r.listen();
