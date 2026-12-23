@@ -17,6 +17,19 @@ import { readRescuedQueue, type RescuedQueue } from "./rescue";
 import { isSqliteFull, SqlDb, type Oo1DatabaseLike, type SqlValue } from "./sql-db";
 
 const SEARCH_LIMIT = 50;
+/**
+ * Adds to a search the issues whose `<issuePrefix>-<number>` key starts with the bound,
+ * lowercased query; no workspace row or no prefix adds none. `instr`, not `LIKE`, so `%` and
+ * `_` are plain text, and the cast keeps a `12.0` number as `12`. The desktop store runs the
+ * same statement.
+ */
+const ISSUE_KEY_IDS_SQL = `UNION ALL
+  SELECT i.id FROM rows w CROSS JOIN rows i
+  WHERE w.tbl = 'workspaces' AND w.scope_key = 'ws'
+    AND json_extract(w.data, '$.issuePrefix') <> ''
+    AND i.tbl = 'issues' AND json_type(i.data, '$.number') IN ('integer', 'real')
+    AND instr(lower(json_extract(w.data, '$.issuePrefix') || '-' ||
+                    CAST(json_extract(i.data, '$.number') AS INTEGER)), ?) = 1`;
 const MAX_SAFE_INTEGER = Number.MAX_SAFE_INTEGER;
 
 /** Default cap on cached bodies: how many, and their JSON size together. */
@@ -479,24 +492,26 @@ export class SqliteReplicaCore implements ILocalStore {
   }
 
   /**
-   * Issues whose title has every query word as a prefix of one of its words, not archived,
-   * newest first, at most 50. The same `title:"word"*` FTS5 query as the desktop; the body
-   * column is never indexed on the web, so it never matches.
+   * Issues whose title has every query word as a prefix of one of its words, or whose
+   * `<issuePrefix>-<number>` key starts with the whole query (any case), not archived, newest
+   * first, at most 50. The same query as the desktop; the body column is never indexed on the
+   * web, so it never matches.
    */
   async searchIssues(text: string): Promise<LocalRow[]> {
     const words = titleWords(text);
     if (words.length === 0) return [];
     const query = words.map((word) => `title:"${word.replaceAll('"', '""')}"*`).join(" AND ");
+    const key = text.trim().toLowerCase();
     return this.db
       .all<RowRecord>(
         `SELECT r.tbl, r.id, r.scope_key, r.rev, r.data FROM rows r
          WHERE r.tbl = 'issues'
-           AND r.id IN (SELECT id FROM issue_search WHERE issue_search MATCH ?)
+           AND r.id IN (SELECT id FROM issue_search WHERE issue_search MATCH ? ${ISSUE_KEY_IDS_SQL})
            AND json_extract(r.data, '$.archivedAt') IS NULL
          ORDER BY CASE WHEN json_type(r.data, '$.updatedAt') IN ('integer', 'real')
                        THEN json_extract(r.data, '$.updatedAt') ELSE 0 END DESC,
                   r.id ASC LIMIT ?`,
-        [query, SEARCH_LIMIT],
+        [query, key, SEARCH_LIMIT],
       )
       .map(toRow);
   }

@@ -141,6 +141,19 @@ describe("the command menu and the new issue shortcuts (desktop)", () => {
     expect(await screen.findByRole("complementary", { name: "Issue peek" })).toBeVisible();
   });
 
+  it.each(["RUM-7", "rum-7"])("finds an issue by its identifier %s", async (query) => {
+    const user = userEvent.setup();
+    await renderShell();
+    await screen.findByRole("button", { name: "Fix login redirect" });
+
+    await user.keyboard("{Control>}k{/Control}");
+    await screen.findByRole("combobox", { name: "Command" });
+    await user.keyboard(query);
+
+    const result = await screen.findByRole("option", { name: /Fix login redirect/ });
+    expect(result).toHaveTextContent("RUM-7");
+  });
+
   it("never lists an earlier query's issue while the new search is pending", async () => {
     const user = userEvent.setup();
     await renderShell();

@@ -2,7 +2,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
+use rusqlite::{params, Connection, OptionalExtension, ToSql, Transaction, TransactionBehavior};
 use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
 
 use super::dto::*;
@@ -13,6 +13,17 @@ use super::ReplicaError;
 type Result<T> = std::result::Result<T, ReplicaError>;
 
 const SEARCH_LIMIT: i64 = 50;
+/// Adds to a search the issues whose `<issuePrefix>-<number>` key starts with `?3`, a
+/// lowercased query; no workspace row or no prefix adds none. `instr`, not `LIKE`, so `%`
+/// and `_` are plain text, and the cast keeps a `12.0` number as `12`. The web store runs
+/// the same statement.
+const ISSUE_KEY_IDS_SQL: &str = " UNION ALL
+    SELECT i.id FROM rows w CROSS JOIN rows i
+    WHERE w.tbl = 'workspaces' AND w.scope_key = 'ws'
+      AND json_extract(w.data, '$.issuePrefix') <> ''
+      AND i.tbl = 'issues' AND json_type(i.data, '$.number') IN ('integer', 'real')
+      AND instr(lower(json_extract(w.data, '$.issuePrefix') || '-' ||
+                      CAST(json_extract(i.data, '$.number') AS INTEGER)), ?3) = 1";
 /// How long a statement waits for another connection's lock before it fails as busy.
 const BUSY_TIMEOUT: Duration = Duration::from_millis(5_000);
 const ACCESS_LOST_MESSAGE: &str = "You lost access to this scope.";
@@ -540,33 +551,33 @@ impl ReplicaStore {
         Ok(ids.collect::<std::result::Result<_, _>>()?)
     }
 
-    /// Issues whose title has every query word as a prefix of one of its words, not
-    /// archived, newest first, at most 50. The body column never matches.
+    /// Issues whose title has every query word as a prefix of one of its words, or whose
+    /// `<issuePrefix>-<number>` key starts with the whole query (any case), not archived,
+    /// newest first, at most 50. The body column never matches.
     pub fn search_issues(&self, text: &str) -> Result<Vec<LocalRowDto>> {
-        self.search_titles("issues", "issue_search", text)
+        let key = text.trim().to_lowercase();
+        self.search_fts("issues", "issue_search", "title:", Some(&key), text)
     }
 
-    /// The same query over `docs` and `doc_search`.
+    /// The title part of that query over `docs` and `doc_search`.
     pub fn search_docs(&self, text: &str) -> Result<Vec<LocalRowDto>> {
-        self.search_titles("docs", "doc_search", text)
+        self.search_fts("docs", "doc_search", "title:", None, text)
     }
 
     /// Notes whose title, excerpt or cached body has every query word as a prefix of one of its
     /// words, not archived, newest first, at most 50.
     pub fn search_notes(&self, text: &str) -> Result<Vec<LocalRowDto>> {
-        self.search_fts("notes", "note_search", "", text)
-    }
-
-    fn search_titles(&self, table: &str, search: &str, text: &str) -> Result<Vec<LocalRowDto>> {
-        self.search_fts(table, search, "title:", text)
+        self.search_fts("notes", "note_search", "", None, text)
     }
 
     /// `column` is `"title:"` to match one column, or empty to match every indexed column.
+    /// `issue_key` is the lowercased query that also selects issues by their key.
     fn search_fts(
         &self,
         table: &str,
         search: &str,
         column: &str,
+        issue_key: Option<&str>,
         text: &str,
     ) -> Result<Vec<LocalRowDto>> {
         let words = fold_title(text);
@@ -578,17 +589,25 @@ impl ReplicaStore {
             .map(|word| format!("{column}\"{}\"*", word.replace('"', "\"\"")))
             .collect::<Vec<_>>()
             .join(" AND ");
-        // `table` and `search` are the two literals above, never caller input.
+        let mut bound: Vec<&dyn ToSql> = vec![&query, &SEARCH_LIMIT];
+        let key_ids = match &issue_key {
+            Some(key) => {
+                bound.push(key);
+                ISSUE_KEY_IDS_SQL
+            }
+            None => "",
+        };
+        // `table`, `search` and `key_ids` are literals of this file, never caller input.
         let mut stmt = self.conn.prepare(&format!(
             "SELECT r.tbl, r.id, r.scope_key, r.rev, r.data FROM rows r
              WHERE r.tbl = '{table}'
-               AND r.id IN (SELECT id FROM {search} WHERE {search} MATCH ?1)
+               AND r.id IN (SELECT id FROM {search} WHERE {search} MATCH ?1{key_ids})
                AND json_extract(r.data, '$.archivedAt') IS NULL
              ORDER BY CASE WHEN json_type(r.data, '$.updatedAt') IN ('integer', 'real')
                           THEN json_extract(r.data, '$.updatedAt') ELSE 0 END DESC,
                       r.id ASC LIMIT ?2"
         ))?;
-        let rows = stmt.query_map(params![query, SEARCH_LIMIT], row_dto)?;
+        let rows = stmt.query_map(bound.as_slice(), row_dto)?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 

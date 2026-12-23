@@ -542,6 +542,20 @@ describe("search", () => {
     expect(within(results).getByRole("img", { name: "Open" })).toBeInTheDocument();
   });
 
+  it.each(["RUM-7", "rum-7"])("finds an issue by its identifier %s", async (query) => {
+    const user = userEvent.setup();
+    const { store } = await renderShell();
+    await issueButton("Fix login redirect");
+    const spy = vi.spyOn(store, "searchIssues");
+
+    await user.type(search(), query);
+
+    const results = await screen.findByRole("list", { name: "Search results" });
+    expect(within(results).getByText("Fix login redirect")).toBeInTheDocument();
+    expect(within(results).queryByText("Rotate login keys")).not.toBeInTheDocument();
+    expect(spy).toHaveBeenCalledWith(query);
+  });
+
   it("drops archived rows and rows of a scope that is not downloaded from what the store returns", async () => {
     const user = userEvent.setup();
     const { store } = await renderShell();
