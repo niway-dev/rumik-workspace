@@ -204,6 +204,7 @@ const styles = stylex.create({
     paddingInline: "8px",
     width: "100%",
   },
+  owner: { display: "flex" },
   rowTitle: { flex: "1" },
   rowPath: { flexShrink: 1, maxWidth: "40%" },
   rowTime: { flexShrink: 0, textAlign: "end", width: "34px" },
@@ -264,7 +265,8 @@ const styles = stylex.create({
 
 /** The slice of `useDocsExplorer` (`@rumik/sync-react`) the view reads. */
 export type DocsLandingExplorer =
-  | { state: "syncing" }
+  /** `unread`: the replica has not answered yet. */
+  | { state: "syncing"; unread?: true }
   | {
       state: "ready";
       /** Every scope answered: only then does "no doc" mean there is none. */
@@ -293,7 +295,7 @@ export type DocsLandingProps = {
   newMenuKeys?: string | null;
   /** How the host writes Cmd+K. */
   commandMenuKeys?: string | null;
-  /** Test seam for the relative times. */
+  /** The clock of the relative times; a host passes one that moves (`useMinuteNow`). */
   now?: number;
 };
 
@@ -324,9 +326,11 @@ export function DocsLanding(props: DocsLandingProps) {
     explorer.state === "ready" && explorer.sections.every((section) => section.nodes.length === 0);
 
   if (explorer.state !== "ready" || (empty && !explorer.complete)) {
+    // Offline nothing more arrives; a replica not read yet may still hold everything.
+    const missing = props.offline && !(explorer.state === "syncing" && explorer.unread);
     return (
       <p role="status" {...stylex.props(styles.loading)}>
-        Loading docs…
+        {missing ? NOT_ON_DEVICE : "Loading docs…"}
       </p>
     );
   }
@@ -339,6 +343,8 @@ export function DocsLanding(props: DocsLandingProps) {
 }
 
 const OFFLINE_REASON = "You are offline. Creating and importing docs needs a connection.";
+const NOT_ON_DEVICE =
+  "Your docs are not on this device yet. They will appear when you are back online.";
 
 function Home(props: DocsLandingProps & { explorer: { state: "ready" } }) {
   const { explorer, offline, createTarget, newMenuKeys, commandMenuKeys, now = Date.now() } = props;
@@ -475,24 +481,30 @@ function Home(props: DocsLandingProps & { explorer: { state: "ready" } }) {
             </h2>
           </div>
           <ul aria-labelledby={teamId} {...stylex.props(styles.rows)}>
-            {fromTeam.map((doc) => (
-              <li key={doc.id}>
-                <button
-                  type="button"
-                  onClick={() => props.onOpen(doc.id)}
-                  {...stylex.props(styles.button, styles.row)}
-                >
-                  <Avatar name={props.memberNames?.[doc.ownerMemberId] ?? ""} />
-                  {title(doc, styles.rowTitle)}
-                  <span {...stylex.props(styles.path, styles.cut, styles.rowPath)}>
-                    {path(doc)}
-                  </span>
-                  <span {...stylex.props(styles.time, styles.rowTime)}>
-                    {shortAge(doc.publishedAt!, now)}
-                  </span>
-                </button>
-              </li>
-            ))}
+            {fromTeam.map((doc) => {
+              const owner = props.memberNames?.[doc.ownerMemberId]?.trim() ?? "";
+              const where = path(doc);
+              const age = shortAge(doc.publishedAt!, now);
+              return (
+                <li key={doc.id}>
+                  <button
+                    type="button"
+                    aria-label={[doc.title || "Untitled", owner && `by ${owner}`, where, age]
+                      .filter(Boolean)
+                      .join(", ")}
+                    onClick={() => props.onOpen(doc.id)}
+                    {...stylex.props(styles.button, styles.row)}
+                  >
+                    <span aria-hidden {...stylex.props(styles.owner)}>
+                      <Avatar name={owner} blank="" />
+                    </span>
+                    {title(doc, styles.rowTitle)}
+                    <span {...stylex.props(styles.path, styles.cut, styles.rowPath)}>{where}</span>
+                    <span {...stylex.props(styles.time, styles.rowTime)}>{age}</span>
+                  </button>
+                </li>
+              );
+            })}
           </ul>
         </section>
       )}

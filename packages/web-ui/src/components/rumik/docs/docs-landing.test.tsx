@@ -130,6 +130,26 @@ describe("DocsLanding: loading", () => {
   });
 });
 
+describe("DocsLanding: offline before the first download", () => {
+  const NOT_HERE =
+    "Your docs are not on this device yet. They will appear when you are back online.";
+
+  it.each([
+    ["the first scopes never arrived", { state: "syncing" } as const],
+    ["a scope is still missing", { ...empty, complete: false }],
+  ])("says the docs are not on this device when %s", (_, explorer) => {
+    landing({ explorer, offline: true });
+    expect(screen.getByRole("status")).toHaveTextContent(NOT_HERE);
+    expect(screen.queryByRole("heading")).toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("claims nothing while the replica has not been read yet", () => {
+    landing({ explorer: { state: "syncing", unread: true }, offline: true });
+    expect(screen.getByRole("status")).toHaveTextContent("Loading docs…");
+  });
+});
+
 describe("DocsLanding: home", () => {
   it("starts a doc, imports, searches and opens the table", async () => {
     const { user, onNewDoc, onImport, onSearch, onOpenTable } = landing();
@@ -208,6 +228,26 @@ describe("DocsLanding: home", () => {
     ]);
     await user.click(screen.getByRole("button", { name: /Runbook/ }));
     expect(onOpen).toHaveBeenCalledExactlyOnceWith("d13");
+  });
+
+  it("names each team row with the owner in full, not their initials", () => {
+    landing({ explorer: ready([...myDocs, theirs(13, "Runbook", 20)], sections) });
+    expect(
+      screen.getByRole("button", { name: "Runbook, by Lina Mora, Workspace, 20m" }),
+    ).toBeInTheDocument();
+    expect(screen.getByTitle("Lina Mora").closest("[aria-hidden]")).not.toBeNull();
+  });
+
+  it.each([
+    ["is not read yet", {}],
+    ["is blank", { o: "" }],
+  ])("shows no initials while the owner's name %s", (_, memberNames) => {
+    landing({
+      explorer: ready([...myDocs, theirs(13, "Runbook", 20)], sections),
+      memberNames,
+    });
+    expect(list(FROM_TEAM)).toEqual(["RunbookWorkspace20m"]);
+    expect(screen.getByRole("button", { name: "Runbook, Workspace, 20m" })).toBeInTheDocument();
   });
 
   it("hides the team block when nothing of theirs was published", () => {
