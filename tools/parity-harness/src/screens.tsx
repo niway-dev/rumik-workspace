@@ -562,6 +562,7 @@ export function DocsScreen({ mirror = false }: { mirror?: boolean }) {
             filter=""
             onFilterChange={noop}
             compact={false}
+            canCompact={false}
             onCompactChange={noop}
             backHref="#"
             inboxCount={2}
