@@ -425,19 +425,188 @@ fn a_cancelled_run_kills_the_cli_and_answers_cancelled() {
 fn starting_a_run_cancels_the_one_before_it() {
     let dir = temp_dir();
     let store = AdeStore::load(dir.join("ade.json"));
-    let first = store.begin_run();
-    assert!(!first.load(Ordering::Acquire));
-    let second = store.begin_run();
-    assert!(
-        first.load(Ordering::Acquire),
-        "the older run must be told to stop"
-    );
-    assert!(!second.load(Ordering::Acquire));
-    store.cancel_run();
-    assert!(second.load(Ordering::Acquire));
+    let cancelled = |run: &RunGuard| run.cancel.load(Ordering::Acquire);
+    let first = store.begin_run().unwrap();
+    assert!(!cancelled(&first));
+    let second = store.begin_run().unwrap();
+    assert!(cancelled(&first), "the older run must be told to stop");
+    assert!(!cancelled(&second));
     // A finished older run does not clear the newer run's slot.
-    store.end_run(&first);
-    let third = store.begin_run();
-    assert!(second.load(Ordering::Acquire));
-    assert!(!third.load(Ordering::Acquire));
+    drop(first);
+    store.cancel_run();
+    assert!(cancelled(&second));
+}
+
+#[test]
+fn a_run_cancelled_before_it_starts_spawns_nothing() {
+    let dir = temp_dir();
+    let marker = dir.join("RAN");
+    let binary = script(&dir, "cli", &format!("touch {}", marker.display()));
+    let cancel = AtomicBool::new(true);
+    let err = run_cli_until(&binary, &[], "x", Duration::from_secs(5), 1024, &cancel).unwrap_err();
+    assert!(matches!(err, AdeError::Cancelled), "{err:?}");
+    assert!(!marker.exists());
+}
+
+#[test]
+fn a_cli_that_overflows_and_exits_at_once_is_still_refused() {
+    let dir = temp_dir();
+    let binary = script(&dir, "cli", "head -c 4097 /dev/zero | tr '\\0' 'a'");
+    let err = run_cli_retry(&binary, &[], "x", Duration::from_secs(5), 4096).unwrap_err();
+    assert!(matches!(err, AdeError::OutputTooLarge), "{err:?}");
+}
+
+/// Runs a CLI whose helper leaves the process group, so the group kill cannot reach it, and keeps
+/// the pipes named by `redirect` open. Returns once the run did, which must not take as long as
+/// the helper lives.
+#[cfg(target_os = "linux")]
+fn run_with_a_detached_helper(
+    redirect: &str,
+    then: &str,
+    prompt: &str,
+    timeout: Duration,
+) -> Result<String, AdeError> {
+    let dir = temp_dir();
+    let pid = dir.join("PID");
+    // A background job reads `/dev/null` unless it is handed the real stdin.
+    let body = format!(
+        "exec 3<&0\nsetsid sh -c 'echo $$ > {pid}; exec sleep 30' <&3 {redirect} &\n\
+         while [ ! -s {pid} ]; do sleep 0.01; done\n{then}",
+        pid = pid.display()
+    );
+    let binary = script(&dir, "cli", &body);
+    let started = Instant::now();
+    let result = run_cli_retry(&binary, &[], prompt, timeout, 4096);
+    let elapsed = started.elapsed();
+    if let Ok(helper) = std::fs::read_to_string(&pid) {
+        let _ = std::process::Command::new("kill")
+            .arg(helper.trim())
+            .status();
+    }
+    assert!(elapsed < Duration::from_secs(5), "took {elapsed:?}");
+    result
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_detached_helper_holding_stdout_never_turns_a_partial_answer_into_a_success() {
+    let long = Duration::from_secs(20);
+    let err = run_with_a_detached_helper("", "echo done", "x", long).unwrap_err();
+    assert!(matches!(err, AdeError::Failed(_)), "{err:?}");
+    let err =
+        run_with_a_detached_helper("", "exec sleep 30", "x", Duration::from_secs(1)).unwrap_err();
+    assert!(matches!(err, AdeError::Timeout(_)), "{err:?}");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_detached_helper_holding_only_stderr_keeps_a_complete_answer() {
+    let out = run_with_a_detached_helper(">/dev/null", "echo done", "x", Duration::from_secs(20));
+    assert_eq!(out.unwrap().trim(), "done");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_prompt_nobody_reads_does_not_block_the_run() {
+    let prompt = "a".repeat(MAX_PROMPT_BYTES);
+    let out = run_with_a_detached_helper(
+        ">/dev/null 2>&1",
+        "echo done",
+        &prompt,
+        Duration::from_secs(20),
+    );
+    assert_eq!(out.unwrap().trim(), "done");
+}
+
+#[test]
+fn shutdown_waits_for_superseded_runs_too_and_refuses_new_ones() {
+    let store = Arc::new(AdeStore::load(temp_dir().join("ade.json")));
+    let superseded = store.begin_run().unwrap();
+    let current = store.begin_run().unwrap();
+    let flags = [Arc::clone(&superseded.cancel), Arc::clone(&current.cancel)];
+    let ended = Arc::new(AtomicBool::new(false));
+    let done = Arc::clone(&ended);
+    let runs = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(100));
+        drop(current);
+        std::thread::sleep(Duration::from_millis(200));
+        done.store(true, Ordering::Release);
+        drop(superseded);
+    });
+    store.shutdown();
+    assert!(
+        ended.load(Ordering::Acquire),
+        "exit went on while a superseded run was still stopping"
+    );
+    assert!(flags.iter().all(|flag| flag.load(Ordering::Acquire)));
+    assert!(store.begin_run().is_none());
+    runs.join().unwrap();
+}
+
+#[test]
+fn shutdown_gives_up_on_a_run_that_never_ends() {
+    let store = AdeStore::load(temp_dir().join("ade.json"));
+    let _stuck = store.begin_run().unwrap();
+    let started = Instant::now();
+    store.shutdown();
+    assert!(started.elapsed() < Duration::from_secs(5));
+}
+
+#[test]
+fn shutdown_reaches_the_cli_of_a_call_nobody_waits_for_any_more() {
+    let dir = temp_dir();
+    let cwd_file = dir.join("CWD");
+    let binary = script(
+        &dir,
+        "claude",
+        &format!(
+            "[ \"$1\" = --warm ] && exit 0\npwd > {}\nexec sleep 30",
+            cwd_file.display()
+        ),
+    );
+    // Past `ETXTBSY`, which only the first run of a script just written can meet.
+    run_cli_retry(&binary, &["--warm"], "", Duration::from_secs(5), 1024).unwrap_err();
+    let store = Arc::new(AdeStore::load(dir.join("ade.json")));
+    store
+        .set(AdeConfig {
+            preset: Some(AdePreset::Claude),
+            binary_path: Some(binary.to_str().unwrap().into()),
+        })
+        .unwrap();
+    let caller = Arc::clone(&store);
+    let call = tauri::async_runtime::spawn(async move {
+        run_task(&caller, "x".to_string(), AdeTask::Merge).await
+    });
+    let waiting = Instant::now();
+    let cwd = loop {
+        let cwd = std::fs::read_to_string(&cwd_file).unwrap_or_default();
+        if cwd.ends_with('\n') {
+            break PathBuf::from(cwd.trim());
+        }
+        assert!(waiting.elapsed() < Duration::from_secs(5), "never started");
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    call.abort();
+    let _ = tauri::async_runtime::block_on(call);
+
+    store.shutdown();
+    assert!(!cwd.exists(), "the run was not over when shutdown returned");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_cli_dies_with_the_thread_that_spawned_it() {
+    use std::os::unix::process::ExitStatusExt;
+    let mut child = std::thread::spawn(|| {
+        let mut command = Command::new("sleep");
+        command.arg("30");
+        die_with_parent(&mut command);
+        command.spawn().unwrap()
+    })
+    .join()
+    .unwrap();
+    let started = Instant::now();
+    let status = child.wait().unwrap();
+    assert!(started.elapsed() < Duration::from_secs(5));
+    assert_eq!(status.signal(), Some(libc::SIGKILL));
 }

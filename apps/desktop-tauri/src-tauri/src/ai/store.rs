@@ -16,16 +16,20 @@ const KEY_ACCOUNT: &str = "api-key";
 const MAX_KEY_LEN: usize = 512;
 const MIN_KEY_LEN: usize = 8;
 
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
 struct ProvidersFile {
     #[serde(default)]
     providers: Vec<ProviderConfig>,
+    /// Providers whose keychain item holds a key that is not theirs and could not be deleted. The
+    /// item is never read for them until the member types a key.
+    #[serde(default, rename = "unboundKeys", skip_serializing_if = "Vec::is_empty")]
+    unbound_keys: Vec<String>,
 }
 
 /// The configured providers, cached in memory and written through to `ai-providers.json`.
 pub struct ProviderStore {
     path: PathBuf,
-    cache: Mutex<Vec<ProviderConfig>>,
+    cache: Mutex<ProvidersFile>,
 }
 
 impl ProviderStore {
@@ -33,31 +37,51 @@ impl ProviderStore {
     /// fails validation (a hand edit: an `http` address, a bad id) is dropped, so nothing the
     /// policy refuses can ever be used.
     pub fn load(path: PathBuf) -> Self {
-        let providers = read_providers(&path);
+        let file = read_providers(&path);
         Self {
             path,
-            cache: Mutex::new(providers),
+            cache: Mutex::new(file),
         }
     }
 
     pub fn list(&self) -> Vec<ProviderConfig> {
-        self.cache.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        let cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+        cache.providers.clone()
     }
 
     pub fn get(&self, id: &str) -> Option<ProviderConfig> {
         self.list().into_iter().find(|p| p.id == id)
     }
 
-    /// Adds or replaces a provider by id. Returns the normalised configuration and the one it
-    /// replaced. The cache changes only after the file was written.
+    /// Whether the keychain item under this id must not be read.
+    pub fn is_key_unbound(&self, id: &str) -> bool {
+        let cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+        cache.unbound_keys.iter().any(|unbound| unbound == id)
+    }
+
+    /// The keychain item under this id is the provider's again (a key was typed or it was deleted).
+    pub fn bind_key(&self, id: &str) -> Result<(), AiError> {
+        let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+        if !cache.unbound_keys.iter().any(|unbound| unbound == id) {
+            return Ok(());
+        }
+        let mut next = cache.clone();
+        next.unbound_keys.retain(|unbound| unbound != id);
+        self.commit(&mut cache, next)
+    }
+
+    /// Adds or replaces a provider by id, recording in the same write whether its keychain item is
+    /// unbound. Returns the normalised configuration and the one it replaced.
     pub fn upsert(
         &self,
         config: &ProviderConfig,
+        key_unbound: bool,
     ) -> Result<(ProviderConfig, Option<ProviderConfig>), AiError> {
         let config = validate(config)?;
         let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
-        let previous = cache.iter().find(|p| p.id == config.id).cloned();
-        let mut next: Vec<ProviderConfig> = cache
+        let previous = cache.providers.iter().find(|p| p.id == config.id).cloned();
+        let mut providers: Vec<ProviderConfig> = cache
+            .providers
             .iter()
             .map(|p| {
                 if p.id == config.id {
@@ -68,36 +92,53 @@ impl ProviderStore {
             })
             .collect();
         if previous.is_none() {
-            if next.len() >= MAX_PROVIDERS {
+            if providers.len() >= MAX_PROVIDERS {
                 return Err(AiError::InvalidProvider(format!(
                     "At most {MAX_PROVIDERS} providers can be configured."
                 )));
             }
-            next.push(config.clone());
+            providers.push(config.clone());
         }
-        write_providers(&self.path, &next).map_err(|e| AiError::Storage(e.to_string()))?;
-        *cache = next;
+        let mut unbound_keys = cache.unbound_keys.clone();
+        unbound_keys.retain(|unbound| *unbound != config.id);
+        if key_unbound {
+            unbound_keys.push(config.id.clone());
+        }
+        self.commit(
+            &mut cache,
+            ProvidersFile {
+                providers,
+                unbound_keys,
+            },
+        )?;
         Ok((config, previous))
     }
 
     /// Removes a provider. Returns it, or `None` when there was none.
     pub fn remove(&self, id: &str) -> Result<Option<ProviderConfig>, AiError> {
         let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
-        let Some(position) = cache.iter().position(|p| p.id == id) else {
+        let Some(position) = cache.providers.iter().position(|p| p.id == id) else {
             return Ok(None);
         };
         let mut next = cache.clone();
-        let removed = next.remove(position);
+        let removed = next.providers.remove(position);
+        next.unbound_keys.retain(|unbound| unbound != id);
+        self.commit(&mut cache, next)?;
+        Ok(Some(removed))
+    }
+
+    /// The cache changes only after the file was written.
+    fn commit(&self, cache: &mut ProvidersFile, next: ProvidersFile) -> Result<(), AiError> {
         write_providers(&self.path, &next).map_err(|e| AiError::Storage(e.to_string()))?;
         *cache = next;
-        Ok(Some(removed))
+        Ok(())
     }
 }
 
-fn read_providers(path: &Path) -> Vec<ProviderConfig> {
+fn read_providers(path: &Path) -> ProvidersFile {
     let text = match std::fs::read_to_string(path) {
         Ok(text) => text,
-        Err(_) => return Vec::new(),
+        Err(_) => return ProvidersFile::default(),
     };
     match serde_json::from_str::<ProvidersFile>(&text) {
         Ok(file) => {
@@ -112,7 +153,10 @@ fn read_providers(path: &Path) -> Vec<ProviderConfig> {
                     break;
                 }
             }
-            kept
+            ProvidersFile {
+                providers: kept,
+                unbound_keys: file.unbound_keys,
+            }
         }
         Err(parse) => {
             let aside = path.with_extension("json.bad");
@@ -122,21 +166,18 @@ fn read_providers(path: &Path) -> Vec<ProviderConfig> {
                     aside.display()
                 );
             }
-            Vec::new()
+            ProvidersFile::default()
         }
     }
 }
 
 /// Write to a temporary file, flush it to disk, rename it over the target, then flush the folder, so a
 /// crash leaves the old file or the new one, never half of one.
-fn write_providers(path: &Path, providers: &[ProviderConfig]) -> std::io::Result<()> {
+fn write_providers(path: &Path, contents: &ProvidersFile) -> std::io::Result<()> {
     use std::io::Write;
     let dir = path.parent().unwrap_or_else(|| Path::new("."));
     std::fs::create_dir_all(dir)?;
-    let text = serde_json::to_string_pretty(&ProvidersFile {
-        providers: providers.to_vec(),
-    })
-    .map_err(std::io::Error::other)?;
+    let text = serde_json::to_string_pretty(contents).map_err(std::io::Error::other)?;
     let tmp = path.with_extension("json.tmp");
     {
         let mut file = std::fs::File::create(&tmp)?;
@@ -279,10 +320,10 @@ pub(super) mod tests {
         let path = dir.join("ai-providers.json");
         let store = ProviderStore::load(path.clone());
         store
-            .upsert(&config("one", "https://a.example/v1"))
+            .upsert(&config("one", "https://a.example/v1"), false)
             .unwrap();
         store
-            .upsert(&config("two", "https://b.example/v1"))
+            .upsert(&config("two", "https://b.example/v1"), false)
             .unwrap();
         let again = ProviderStore::load(path);
         assert_eq!(again.list().len(), 2);
@@ -329,7 +370,7 @@ pub(super) mod tests {
         std::fs::write(&blocker, "x").unwrap();
         let store = ProviderStore::load(blocker.join("ai-providers.json"));
         let error = store
-            .upsert(&config("one", "https://a.example"))
+            .upsert(&config("one", "https://a.example"), false)
             .unwrap_err();
         assert!(matches!(error, AiError::Storage(_)));
         assert!(store.list().is_empty());
@@ -341,11 +382,13 @@ pub(super) mod tests {
         let dir = temp_dir("failed-rename");
         let path = dir.join("ai-providers.json");
         let store = ProviderStore::load(path.clone());
-        store.upsert(&config("one", "https://a.example")).unwrap();
+        store
+            .upsert(&config("one", "https://a.example"), false)
+            .unwrap();
         // A directory where the temporary file goes: creating it fails, before the rename.
         std::fs::create_dir(path.with_extension("json.tmp")).unwrap();
         let error = store
-            .upsert(&config("two", "https://b.example"))
+            .upsert(&config("two", "https://b.example"), false)
             .unwrap_err();
         assert!(matches!(error, AiError::Storage(_)));
         assert_eq!(store.list().len(), 1);
@@ -358,12 +401,16 @@ pub(super) mod tests {
         let store = ProviderStore::load(dir.join("ai-providers.json"));
         for n in 0..MAX_PROVIDERS {
             store
-                .upsert(&config(&format!("p{n}"), "https://a.example"))
+                .upsert(&config(&format!("p{n}"), "https://a.example"), false)
                 .unwrap();
         }
-        assert!(store.upsert(&config("extra", "https://a.example")).is_err());
+        assert!(store
+            .upsert(&config("extra", "https://a.example"), false)
+            .is_err());
         // Replacing one still works at the cap.
-        assert!(store.upsert(&config("p0", "https://c.example")).is_ok());
+        assert!(store
+            .upsert(&config("p0", "https://c.example"), false)
+            .is_ok());
     }
 
     #[test]

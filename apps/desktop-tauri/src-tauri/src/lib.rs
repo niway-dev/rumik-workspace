@@ -49,12 +49,19 @@ pub fn run() {
     let app = builder
         // `<audio>` reads saved dictation audio here, with HTTP Range; the asset protocol stays
         // off. The state is managed in `setup`; until then every request is a 404.
-        .register_uri_scheme_protocol(dictation::audio::protocol::SCHEME, |ctx, request| {
-            let state = ctx
-                .app_handle()
-                .try_state::<dictation::audio::protocol::AudioProtocol>();
-            dictation::audio::protocol::serve(state.as_deref(), &request)
-        })
+        .register_asynchronous_uri_scheme_protocol(
+            dictation::audio::protocol::SCHEME,
+            |ctx, request, responder| {
+                let app = ctx.app_handle().clone();
+                dictation::audio::protocol::serve_off_thread(
+                    move || {
+                        let state = app.try_state::<dictation::audio::protocol::AudioProtocol>();
+                        dictation::audio::protocol::serve(state.as_deref(), &request)
+                    },
+                    move |response| responder.respond(response),
+                );
+            },
+        )
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -245,7 +252,11 @@ pub fn run() {
         // not the place to kill the sidecar. A crash skips both: the sidecar's own guards and the
         // next start's orphan reap cover that.
         if let RunEvent::Exit = event {
-            // Dictation first: it feeds the sidecar, which goes next.
+            // The member's AI CLI first: it is a process of its own that nothing else stops.
+            if let Some(ade) = app.try_state::<ade::AdeStore>() {
+                ade.shutdown();
+            }
+            // Dictation next: it feeds the sidecar, which goes after it.
             if let Some(sweep) =
                 app.try_state::<Arc<dictation::audio::scheduler::MaintenanceScheduler>>()
             {

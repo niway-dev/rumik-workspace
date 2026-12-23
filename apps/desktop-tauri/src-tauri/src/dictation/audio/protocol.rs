@@ -337,5 +337,19 @@ pub fn serve(
     reply.into_response()
 }
 
+/// Runs `serve` off the thread the webview asked on (it reads the database and the disk) and
+/// calls `respond` exactly once: with its response, or a 404 when it panicked.
+pub fn serve_off_thread(
+    serve: impl FnOnce() -> tauri::http::Response<Vec<u8>> + Send + 'static,
+    respond: impl FnOnce(tauri::http::Response<Vec<u8>>) + Send + 'static,
+) {
+    tauri::async_runtime::spawn(async move {
+        let response = tauri::async_runtime::spawn_blocking(serve)
+            .await
+            .unwrap_or_else(|_| not_found().into_response());
+        respond(response);
+    });
+}
+
 #[cfg(test)]
 mod tests;

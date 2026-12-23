@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::State;
 
-use super::{Jail, MirrorError, MirrorStore, Retired, Scan, WriteResult};
+use super::{check_doc_path, Jail, MirrorError, MirrorStore, Retired, Scan, WriteResult};
 use crate::replica::manifest::MirrorEntryDto;
 use crate::replica::{profile_file_name, ReplicaError, Replicas};
 
@@ -202,8 +202,13 @@ pub async fn mirror_put_entry(
     profile: MirrorProfileDto,
     entry: MirrorEntryDto,
 ) -> CommandResult<()> {
+    put_entry(&replicas, &profile.key(), &entry)
+}
+
+fn put_entry(replicas: &Replicas, key: &str, entry: &MirrorEntryDto) -> CommandResult<()> {
+    check_doc_path(&entry.rel_path).map_err(mirror_message)?;
     replicas
-        .with(&profile.key(), |store| store.put_mirror_entry(&entry))
+        .with(key, |store| store.put_mirror_entry(entry))
         .map_err(replica_message)
 }
 
@@ -239,6 +244,29 @@ pub(crate) fn retire_files(jail: &Jail, entries: &[MirrorEntryDto]) -> Vec<Retir
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_manifest_entry_must_name_a_document_of_the_mirror() {
+        let replicas = Replicas::default();
+        for bad in [
+            ".config/autostart/x.desktop",
+            "workspace/.hidden.md",
+            "conflicts/a.md",
+        ] {
+            let entry = MirrorEntryDto {
+                doc_id: "d1".into(),
+                scope_key: "team:t1".into(),
+                rel_path: bad.into(),
+                synced_body_rev: 1.0,
+                synced_content_hash: String::new(),
+                last_file_hash: String::new(),
+                last_synced_at: 1.0,
+            };
+            // Refused for the path, before the replica is asked for.
+            let error = put_entry(&replicas, "profile", &entry).unwrap_err();
+            assert!(error.starts_with("Not a document path"), "{bad}: {error}");
+        }
+    }
 
     #[test]
     fn setting_the_same_root_again_is_a_no_op_without_an_open_replica() {

@@ -1,7 +1,9 @@
 //! Live interim previews: emitted during an open phrase, cleared when it closes, and never
 //! ahead of a committed phrase.
 
+use super::meeting::allow_meetings;
 use super::*;
+use crate::dictation::meeting::{Speaker, SystemAudioSupport};
 
 fn partial_config() -> ServiceConfig {
     ServiceConfig {
@@ -139,4 +141,87 @@ fn cancel_stops_a_late_partial_from_being_delivered() {
 
     assert!(r.events.partials().is_empty(), "a late partial is dropped");
     assert!(r.events.segments().is_empty());
+}
+
+/// Long enough for several preview intervals, when the worker is free to decode.
+fn some_intervals() {
+    std::thread::sleep(Duration::from_millis(250));
+}
+
+#[test]
+fn a_failed_preview_turns_previews_off_until_the_next_session() {
+    let r = rig_with(
+        FakeTranscriber::new(vec![
+            Err("no memory".to_string()),
+            ok("final phrase"),
+            ok("next session preview"),
+        ]),
+        true,
+        partial_config(),
+    );
+    r.listen();
+    r.capture.push(&speech(800));
+    wait_for("the failing preview", || r.stt.entered() == 1);
+    r.capture.push(&speech(800));
+    some_intervals();
+    assert_eq!(r.stt.entered(), 1, "the preview is not retried");
+
+    // The committed phrase is still decoded and delivered.
+    r.capture.push(&silence(1_000));
+    r.wait_segments(1);
+    assert_eq!(r.events.segments()[0].text, "final phrase");
+    r.capture.push(&speech(800));
+    some_intervals();
+    assert_eq!(r.stt.entered(), 2, "still off for the rest of the session");
+    assert!(r.events.partials().is_empty());
+    assert!(r.events.notices().is_empty(), "a failed preview is silent");
+
+    r.service.cancel();
+    r.wait_workers_gone();
+    r.listen();
+    r.capture.push(&speech(800));
+    wait_partials(&r, 1);
+    assert_eq!(r.events.partials()[0].text, "next session preview");
+}
+
+/// Both sides talk at once, in slices: one side far ahead would pad the other with silence.
+fn both_speak(r: &Rig, ms: usize) {
+    for _ in 0..ms / 100 {
+        r.capture.push(&speech(100));
+        r.system.push(&speech(100));
+    }
+}
+
+#[test]
+fn a_failed_preview_clears_both_speakers_of_a_meeting() {
+    let r = rig_build_meeting(
+        FakeTranscriber::new(vec![ok("mine"), ok("theirs"), Err("no memory".to_string())]),
+        true,
+        partial_config(),
+        |_| None,
+        Some(SystemAudioSupport::yes()),
+    );
+    allow_meetings(&r);
+    r.service.start_meeting(NOTE, PROFILE).unwrap();
+    both_speak(&r, 800);
+    wait_partials(&r, 2);
+
+    both_speak(&r, 400);
+    wait_partials(&r, 4);
+    some_intervals();
+    assert_eq!(
+        r.stt.entered(),
+        3,
+        "the other speaker is not decoded either"
+    );
+    let partials = r.events.partials();
+    assert_eq!(partials.len(), 4);
+    let cleared: Vec<_> = partials[2..]
+        .iter()
+        .map(|p| (p.speaker, p.text.as_str()))
+        .collect();
+    assert_eq!(
+        cleared,
+        [(Some(Speaker::Me), ""), (Some(Speaker::Them), "")]
+    );
 }

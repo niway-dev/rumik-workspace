@@ -151,8 +151,9 @@ pub enum Step {
 pub struct StreamDecoder {
     kind: ProviderKind,
     buffer: Vec<u8>,
-    /// The `data:` lines of the SSE event being read.
-    data: Vec<String>,
+    /// The `data:` lines of the SSE event being read, joined by `\n` and held to
+    /// [`MAX_LINE_BYTES`]; `None` until the event has one.
+    data: Option<String>,
     closed: bool,
     /// The provider reported a normal finish, but its protocol has no end marker (Gemini, and the
     /// OpenAI servers that omit `[DONE]`).
@@ -164,7 +165,7 @@ impl StreamDecoder {
         Self {
             kind,
             buffer: Vec::new(),
-            data: Vec::new(),
+            data: None,
             closed: false,
             finished: false,
         }
@@ -180,22 +181,27 @@ impl StreamDecoder {
             return steps;
         }
         self.buffer.extend_from_slice(bytes);
-        while let Some(end) = self.buffer.iter().position(|b| *b == b'\n') {
-            let mut line: Vec<u8> = self.buffer.drain(..=end).collect();
-            line.pop();
-            if line.last() == Some(&b'\r') {
-                line.pop();
+        // Taken out so complete lines are read in place and removed once.
+        let mut buffer = std::mem::take(&mut self.buffer);
+        let mut start = 0;
+        while let Some(length) = buffer[start..].iter().position(|b| *b == b'\n') {
+            let line = without_cr(&buffer[start..start + length]);
+            start += length + 1;
+            if line.len() > MAX_LINE_BYTES {
+                self.fail_long_line(&mut steps);
+            } else {
+                self.line(line, &mut steps);
             }
-            self.line(&line, &mut steps);
             if self.closed {
                 return steps;
             }
         }
-        if self.buffer.len() > MAX_LINE_BYTES {
-            self.close_with(
-                &mut steps,
-                Step::Fail("The provider sent a line that is too long.".to_string()),
-            );
+        buffer.drain(..start);
+        // The CR of a CRLF whose LF has not arrived is not part of the line.
+        if without_cr(&buffer).len() > MAX_LINE_BYTES {
+            self.fail_long_line(&mut steps);
+        } else {
+            self.buffer = buffer;
         }
         steps
     }
@@ -211,7 +217,7 @@ impl StreamDecoder {
             let line = std::mem::take(&mut self.buffer);
             self.line(&line, &mut steps);
         }
-        if !self.closed && !self.ndjson() && !self.data.is_empty() {
+        if !self.closed && !self.ndjson() {
             self.dispatch_event(&mut steps);
         }
         if !self.closed {
@@ -228,8 +234,15 @@ impl StreamDecoder {
     fn close_with(&mut self, steps: &mut Vec<Step>, step: Step) {
         self.closed = true;
         self.buffer.clear();
-        self.data.clear();
+        self.data = None;
         steps.push(step);
+    }
+
+    fn fail_long_line(&mut self, steps: &mut Vec<Step>) {
+        self.close_with(
+            steps,
+            Step::Fail("The provider sent a line that is too long.".to_string()),
+        );
     }
 
     fn line(&mut self, line: &[u8], steps: &mut Vec<Step>) {
@@ -243,20 +256,35 @@ impl StreamDecoder {
         if text.is_empty() {
             self.dispatch_event(steps);
         } else if let Some(rest) = text.strip_prefix("data:") {
-            self.data
-                .push(rest.strip_prefix(' ').unwrap_or(rest).to_string());
+            self.data_line(rest.strip_prefix(' ').unwrap_or(rest), steps);
         }
         // Comments (`:`), `event:`, `id:` and `retry:` carry nothing this decoder needs: every
         // provider repeats the event type inside its JSON.
     }
 
-    fn dispatch_event(&mut self, steps: &mut Vec<Step>) {
-        if self.data.is_empty() {
+    fn data_line(&mut self, line: &str, steps: &mut Vec<Step>) {
+        // The `\n` that joins two lines counts too, or empty lines would grow without a limit.
+        let before = self.data.as_ref().map_or(0, |data| data.len() + 1);
+        if before + line.len() > MAX_LINE_BYTES {
+            self.close_with(
+                steps,
+                Step::Fail("The provider sent an event that is too long.".to_string()),
+            );
             return;
         }
-        let data = self.data.join("\n");
-        self.data.clear();
-        self.payload(&data, steps);
+        match &mut self.data {
+            Some(data) => {
+                data.push('\n');
+                data.push_str(line);
+            }
+            None => self.data = Some(line.to_string()),
+        }
+    }
+
+    fn dispatch_event(&mut self, steps: &mut Vec<Step>) {
+        if let Some(data) = self.data.take() {
+            self.payload(&data, steps);
+        }
     }
 
     fn payload(&mut self, data: &str, steps: &mut Vec<Step>) {
@@ -303,6 +331,10 @@ impl StreamDecoder {
             Outcome::Nothing => {}
         }
     }
+}
+
+fn without_cr(line: &[u8]) -> &[u8] {
+    line.strip_suffix(b"\r").unwrap_or(line)
 }
 
 enum Outcome {
@@ -638,6 +670,52 @@ data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"lo\"}]},\"finishReas
         steps.extend(decoder.feed(&vec![b'x'; MAX_LINE_BYTES + 1]));
         assert!(matches!(steps.last(), Some(Step::Fail(_))));
         assert!(decoder.feed(b"more").is_empty());
+    }
+
+    #[test]
+    fn a_complete_line_is_bounded_like_an_unterminated_one() {
+        let at_limit = format!(":{}", "x".repeat(MAX_LINE_BYTES - 1));
+        for ending in ["\n", "\r\n"] {
+            let body = format!("{at_limit}{ending}data: [DONE]{ending}{ending}");
+            for split in [MAX_LINE_BYTES + 1, body.len()] {
+                let (_, end) = outcome(&decode(ProviderKind::Openai, &body, split));
+                assert_eq!(end, Some(Step::Done), "{ending:?} split {split}");
+            }
+        }
+        // One byte over, in one chunk, with its newline: refused before it is processed.
+        let mut decoder = StreamDecoder::new(ProviderKind::Openai);
+        let steps = decoder.feed(format!("{at_limit}x\ndata: [DONE]\n\n").as_bytes());
+        assert_eq!(steps.len(), 1, "{steps:?}");
+        assert!(matches!(steps[0], Step::Fail(_)), "{steps:?}");
+    }
+
+    #[test]
+    fn the_data_lines_of_one_event_are_bounded_with_their_separators() {
+        let json = "{\"choices\":[{\"delta\":{\"content\":\"A\"}}]}";
+        // The joined event is the JSON, one "\n", and the padding.
+        let padding = MAX_LINE_BYTES - json.len() - 1;
+        let event = |extra: usize| {
+            format!(
+                "data: {json}\ndata: {}\n\ndata: [DONE]\n\n",
+                " ".repeat(padding + extra)
+            )
+        };
+        let (text, end) = outcome(&decode(ProviderKind::Openai, &event(0), 4096));
+        assert_eq!((text.as_str(), end), ("A", Some(Step::Done)));
+        let (text, end) = outcome(&decode(ProviderKind::Openai, &event(1), 4096));
+        assert_eq!(text, "");
+        assert!(matches!(end, Some(Step::Fail(_))), "ended {end:?}");
+    }
+
+    #[test]
+    fn a_flood_of_empty_data_lines_fails_without_waiting_for_the_event_to_end() {
+        let mut decoder = StreamDecoder::new(ProviderKind::Openai);
+        let flood = "data:\n".repeat(MAX_LINE_BYTES + 2);
+        let mut steps = Vec::new();
+        for chunk in flood.as_bytes().chunks(4096) {
+            steps.extend(decoder.feed(chunk));
+        }
+        assert!(matches!(steps.as_slice(), [Step::Fail(_)]), "{steps:?}");
     }
 
     #[test]

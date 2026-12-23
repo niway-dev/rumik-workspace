@@ -52,6 +52,8 @@ pub mod fake {
         fail_next: Option<String>,
         /// Runs once, right after the next `start` opened, while no lock is held.
         after_start: Option<Arc<dyn Fn() + Send + Sync>>,
+        /// Runs once, inside the next handle drop, while no lock is held.
+        on_stop: Option<Arc<dyn Fn() + Send + Sync>>,
         live: Live,
     }
 
@@ -105,6 +107,11 @@ pub mod fake {
             lock(&self.state).after_start = Some(Arc::new(hook));
         }
 
+        /// Runs `hook` once, inside the next stop: a test uses it to hold a teardown open.
+        pub fn on_next_stop(&self, hook: impl Fn() + Send + Sync + 'static) {
+            lock(&self.state).on_stop = Some(Arc::new(hook));
+        }
+
         pub fn starts(&self) -> usize {
             lock(&self.state).starts
         }
@@ -130,9 +137,15 @@ pub mod fake {
 
     impl Drop for FakeHandle {
         fn drop(&mut self) {
-            let mut state = lock(&self.state);
-            state.live = Live::default();
-            state.stops += 1;
+            let hook = {
+                let mut state = lock(&self.state);
+                state.live = Live::default();
+                state.stops += 1;
+                state.on_stop.take()
+            };
+            if let Some(hook) = hook {
+                hook();
+            }
         }
     }
 

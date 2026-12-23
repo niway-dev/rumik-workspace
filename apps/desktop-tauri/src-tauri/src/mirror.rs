@@ -45,7 +45,7 @@ const MAX_COMPONENT_BYTES: usize = 255;
 pub const TOP_DIRS: [&str; 3] = ["workspace", "teams", "drafts"];
 /// Where an edited file goes when its doc leaves the mirror.
 pub const CONFLICTS_DIR: &str = "conflicts";
-/// The temporary file a write renames into place; a scan ignores it.
+/// The temporary file a write renames into place; hidden, so a scan ignores it.
 const TMP_SUFFIX: &str = ".rumik-tmp";
 /// Folder inside `conflicts/` that holds a quarantined file whose own path is too deep to mirror.
 const DEEP_CONFLICTS_DIR: &str = "deep";
@@ -183,6 +183,22 @@ fn components(rel: &str) -> Result<Vec<&str>> {
     Ok(parts)
 }
 
+/// A path a document may have: a Markdown file under one of [`TOP_DIRS`] with nothing hidden.
+/// [`Jail::resolve`] alone would also allow `.config/autostart/x.desktop`, so every call that
+/// changes a document's file, or records where it is, passes here first.
+pub fn check_doc_path(rel: &str) -> Result<()> {
+    let parts = components(rel)?;
+    if !TOP_DIRS.contains(&parts[0])
+        || !rel.ends_with(".md")
+        || parts.iter().any(|part| part.starts_with('.'))
+    {
+        return Err(MirrorError::InvalidPath(format!(
+            "Not a document path: {rel:?}"
+        )));
+    }
+    Ok(())
+}
+
 impl Jail {
     /// The jail over `root`, which must be an existing directory.
     pub fn new(root: &Path) -> Result<Self> {
@@ -257,6 +273,7 @@ impl Jail {
     /// Writes `content` to `rel`. `expected` is the raw-bytes hash the file must have right now,
     /// or `None` when the file must not exist: anything else is `Changed` and nothing is written.
     pub fn write(&self, rel: &str, content: &str, expected: Option<&str>) -> Result<WriteResult> {
+        check_doc_path(rel)?;
         if content.len() as u64 > MAX_FILE_BYTES {
             return Err(MirrorError::TooLarge(rel.to_string()));
         }
@@ -318,6 +335,7 @@ impl Jail {
 
     /// Deletes `rel` when its raw-bytes hash is `expected`. A file already gone is not an error.
     pub fn remove(&self, rel: &str, expected: &str) -> Result<()> {
+        check_doc_path(rel)?;
         let path = self.resolve(rel)?;
         match self.read_bytes(rel)? {
             None => Ok(()),
@@ -331,6 +349,7 @@ impl Jail {
     /// Moves `rel` to `conflicts/<rel>` (a numeric suffix when that exists) and returns the new
     /// relative path. Used when a doc leaves the mirror while its file holds an unpublished edit.
     pub fn quarantine(&self, rel: &str) -> Result<Option<String>> {
+        check_doc_path(rel)?;
         let from = self.resolve(rel)?;
         if self.read_bytes(rel)?.is_none() {
             return Ok(None);
@@ -365,6 +384,7 @@ impl Jail {
     /// Retires the file of a manifest entry whose scope was purged: a file that still holds the
     /// exported content is deleted, one with an edit moves to `conflicts/` and stays readable.
     pub fn retire(&self, entry: &MirrorEntryDto) -> Result<Retired> {
+        check_doc_path(&entry.rel_path)?;
         let Some(bytes) = self.read_bytes(&entry.rel_path)? else {
             return Ok(Retired::Missing);
         };
@@ -385,7 +405,11 @@ impl Jail {
     /// reading the folder, never user content, so it needs no precondition.
     pub fn write_team_hint(&self, rel: &str, name: &str) -> Result<()> {
         let parts = components(rel)?;
-        if parts.len() != 3 || parts[0] != "teams" || parts[2] != TEAM_NAME_HINT {
+        if parts.len() != 3
+            || parts[0] != "teams"
+            || parts[1].starts_with('.')
+            || parts[2] != TEAM_NAME_HINT
+        {
             return Err(MirrorError::InvalidPath(format!(
                 "Not a team name hint: {rel:?}"
             )));
@@ -461,7 +485,8 @@ impl Jail {
                 skipped.push(SkippedFile::new(rel, "name is not UTF-8"));
                 continue;
             };
-            if name.ends_with(TMP_SUFFIX) {
+            // Hidden files and folders are not Rumik's; its own temporary files are hidden too.
+            if name.starts_with('.') {
                 continue;
             }
             let child_rel = format!("{rel}/{name}");
