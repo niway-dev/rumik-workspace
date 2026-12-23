@@ -189,6 +189,77 @@ describe("compactTree (a/b)", () => {
   });
 });
 
+describe("buildExplorerSections sort", () => {
+  const folders = [folder("f-b", "Beta"), folder("f-a", "Alpha")];
+  const docs = [
+    doc("d-1", 1, "Apple", { updatedAt: 10 }),
+    doc("d-2", 2, "Mango", { updatedAt: 30 }),
+    doc("d-3", 3, "Zebra", { updatedAt: 20 }),
+    doc("d-4", 4, "Cherry"),
+    doc("d-5", 5, "Banana"),
+    doc("d-6", 6, "Older inside", { folderId: "f-a", updatedAt: 1 }),
+    doc("d-7", 7, "Newer inside", { folderId: "f-a", updatedAt: 2 }),
+  ];
+  const teams = [{ id: "t1", name: "Core", key: "core" }];
+  const grant = (id: string, title: string): DocGrantRow => ({
+    id,
+    docId: id,
+    scopeKey: "team:t1",
+    sourceTeamId: "t2",
+    granteeTeamId: "t1",
+    role: "view",
+    docNumber: 40,
+    docTitle: title,
+    docStatus: "published",
+  });
+  const build = (sort?: "name" | "updated") =>
+    buildExplorerSections({
+      folders,
+      docs,
+      grants: [grant("g-z", "Zulu"), grant("g-a", "Able")],
+      teams,
+      memberId: "m1",
+      ...(sort === undefined ? {} : { sort }),
+    });
+  const workspace = (sort?: "name" | "updated") => build(sort)[0]?.nodes ?? [];
+
+  it("orders docs by name when no sort is asked, as before", () => {
+    expect(names(workspace())).toEqual([
+      "Alpha/",
+      "Beta/",
+      "Apple",
+      "Banana",
+      "Cherry",
+      "Mango",
+      "Zebra",
+    ]);
+    expect(names(workspace("name"))).toEqual(names(workspace()));
+  });
+
+  it("orders docs by last edit, newest first, and keeps the folders first and by name", () => {
+    const nodes = workspace("updated");
+    expect(names(nodes)).toEqual([
+      "Alpha/",
+      "Beta/",
+      "Mango",
+      "Zebra",
+      "Apple",
+      "Banana",
+      "Cherry",
+    ]);
+    const alpha = nodes[0];
+    expect(alpha?.kind === "folder" ? names(alpha.children) : []).toEqual([
+      "Newer inside",
+      "Older inside",
+    ]);
+  });
+
+  it("keeps shared docs by name: a grant carries no edit time", () => {
+    const shared = build("updated").find((section) => section.kind === "shared");
+    expect(names(shared?.nodes ?? [])).toEqual(["Able", "Zulu"]);
+  });
+});
+
 describe("filterTree", () => {
   const tree: TreeNode[] = [
     {

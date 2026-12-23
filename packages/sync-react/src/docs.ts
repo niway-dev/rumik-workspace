@@ -3,7 +3,13 @@
 // key (read from the rows) and by title (`doc_search`, FTS5 on the replica).
 import { useMemo, useState } from "react";
 import type { ILocalStore, LocalRow } from "@rumik/domain/repositories";
-import { buildExplorerSections, docKey, docKeyNumber, docPathLabel } from "@rumik/domain/docs";
+import {
+  buildExplorerSections,
+  docKey,
+  docKeyNumber,
+  docPathLabel,
+  type DocsSort,
+} from "@rumik/domain/docs";
 import { titleWords } from "@rumik/domain/sync";
 import type { DocFolderRow, DocGrantRow, DocRow, ExplorerSection } from "@rumik/domain/docs";
 import { useReplicaSnapshot } from "./hooks";
@@ -157,11 +163,11 @@ const SYNCING: DocsExplorer = { state: "syncing" };
 
 /**
  * The four explorer trees. `teamId` narrows the team sections to one team (a team's Docs); without
- * it every joined team gets its own (Workspace Docs).
+ * it every joined team gets its own (Workspace Docs). `sort` orders the docs of each folder.
  */
-export function useDocsExplorer(options: { teamId?: string } = {}): DocsExplorer {
+export function useDocsExplorer(options: { teamId?: string; sort?: DocsSort } = {}): DocsExplorer {
   const snapshot = useReplicaSnapshot("docs", readDocsSnapshot, DOCS_TABLES);
-  const { teamId } = options;
+  const { teamId, sort } = options;
   return useMemo<DocsExplorer>(() => {
     if (snapshot === undefined || snapshot.state !== "ready") return SYNCING;
     const teams =
@@ -176,6 +182,7 @@ export function useDocsExplorer(options: { teamId?: string } = {}): DocsExplorer
         teams,
         memberId: snapshot.memberId,
         teamNames: snapshot.teamNames,
+        ...(sort === undefined ? {} : { sort }),
       }),
       teams,
       memberTeams: snapshot.teams,
@@ -184,7 +191,7 @@ export function useDocsExplorer(options: { teamId?: string } = {}): DocsExplorer
       grants: snapshot.grants,
       teamNames: snapshot.teamNames,
     };
-  }, [snapshot, teamId]);
+  }, [snapshot, teamId, sort]);
 }
 
 export type DocHit = {
