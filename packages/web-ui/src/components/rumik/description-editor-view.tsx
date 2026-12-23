@@ -19,6 +19,8 @@ import { closeHistory } from "@tiptap/pm/history";
 import { NodeSelection, Selection } from "@tiptap/pm/state";
 import {
   createEditorExtensions,
+  RECORDING_BLOCK_NAME,
+  recordingAttrs,
   type RecordingBlockAttrs,
   type RecordingKind,
   type RecordingLine,
@@ -69,6 +71,7 @@ import {
   setTagClickHandler,
   type TagClickHandler,
 } from "./docs/editor-tag-decorations";
+import { AfterRecordingPlaceholder } from "./after-recording-placeholder";
 import { defaultTriggers, type TriggerDefinition } from "./docs/editor-triggers";
 import type { DocumentCreationFlow } from "./docs/use-document-links";
 import { fileBlockView } from "./file-block-view";
@@ -472,6 +475,18 @@ export type DescriptionEditorViewProps = {
   emptyState?: ReactNode;
   /** Optional. What the document holds, told after the body loads and when it changes. */
   onContentSummaryChange?: (summary: NoteContentSummary) => void;
+  /**
+   * Optional, `page` only. A hint drawn on the empty last paragraph of a note that holds a recording
+   * block, so typing after the transcript has a visible place. Never stored in the body. May change
+   * with the language; an empty text hides it.
+   */
+  afterRecordingPlaceholder?: string;
+  /**
+   * Optional, `page` only. Told when a recording block's title is not what it was: after the body
+   * loads for a block that already exists, and on every edit of a title. A block that goes away
+   * is not told.
+   */
+  onRecordingTitleChange?: (recordingId: string, title: string) => void;
 };
 
 /**
@@ -551,6 +566,8 @@ export function DescriptionEditorView({
   recordingBlock,
   emptyState,
   onContentSummaryChange,
+  afterRecordingPlaceholder,
+  onRecordingTitleChange,
 }: DescriptionEditorViewProps) {
   const readingAttributes = useReadingAttributes();
   const page = presentation === "page";
@@ -558,6 +575,9 @@ export function DescriptionEditorView({
   // so the live guard reads this ref instead of the prop it was configured with.
   const liveRecordingId = useRef<string | null>(null);
   liveRecordingId.current = recordingBlock?.active?.recordingId ?? null;
+  // Read through refs for the same reason: the extensions below are fixed at the first render.
+  const placeholderText = useRef(afterRecordingPlaceholder);
+  placeholderText.current = afterRecordingPlaceholder;
   // The revision and content the editor started from; a save is skipped when nothing changed.
   const loaded = useRef<{ rev: number; json: string } | null>(null);
   const [ready, setReady] = useState(false);
@@ -688,6 +708,7 @@ export function DescriptionEditorView({
           DocsInteractions.configure({ triggers: pageTriggers }),
           // Painted `#tag`s and `@mention`s are decorations: the saved body is untouched.
           DocTagHighlights,
+          AfterRecordingPlaceholder.configure({ text: () => placeholderText.current ?? "" }),
           mentionDirectory === undefined
             ? MemberMentionView
             : MemberMentionView.configure({ directory: mentionDirectory }),
@@ -1568,6 +1589,31 @@ export function DescriptionEditorView({
       if (next === reported) return;
       reported = next;
       summaryListener.current(summary);
+    };
+    report();
+    target.on("transaction", report);
+    return () => {
+      target.off("transaction", report);
+    };
+  }, [editor, ready]);
+  const titleListener = useRef(onRecordingTitleChange);
+  titleListener.current = onRecordingTitleChange;
+  useEffect(() => {
+    if (editor === null || !ready) return;
+    const target: Editor = editor;
+    const told = new Map<string, string>();
+    const report = () => {
+      const listener = titleListener.current;
+      if (listener === undefined) return;
+      target.state.doc.descendants((node) => {
+        if (node.type.name !== RECORDING_BLOCK_NAME) return node.isBlock && !node.isLeaf;
+        const { recordingId, title } = recordingAttrs(node.attrs);
+        if (told.get(recordingId) !== title) {
+          told.set(recordingId, title);
+          listener(recordingId, title);
+        }
+        return false;
+      });
     };
     report();
     target.on("transaction", report);
