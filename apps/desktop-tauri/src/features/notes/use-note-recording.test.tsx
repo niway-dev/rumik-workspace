@@ -137,7 +137,9 @@ describe("title-bar recording segment, microphone and keep rules", () => {
     renderWithProviders(provide(fake, <RecordingSegment onOpenNote={() => {}} />));
     await waitFor(() => expect(fake.listenerCount()).toBe(5));
     act(() => fake.emitState("listening", { mode: "dictation" }));
-    expect(screen.queryByRole("button", { name: /Mute in this recording/ })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Mute in this recording/ }),
+    ).not.toBeInTheDocument();
 
     act(() => fake.emitState("listening", { mode: "meeting" }));
     const mute = screen.getByRole("button", { name: /Mute in this recording/ });
@@ -162,9 +164,7 @@ describe("title-bar recording segment, microphone and keep rules", () => {
     const fake = fakeDictationApi();
     renderWithProviders(provide(fake, <RecordingSegment onOpenNote={() => {}} />));
     await waitFor(() => expect(fake.listenerCount()).toBe(5));
-    act(() =>
-      fake.emitState("listening", { silence: { silentMs: 1_000, stopInMs: 272_000 } }),
-    );
+    act(() => fake.emitState("listening", { silence: { silentMs: 1_000, stopInMs: 272_000 } }));
     expect(screen.getByText(/stops in 04:/)).toBeInTheDocument();
   });
 });
