@@ -1,4 +1,5 @@
 import { isScopeKey, scopeKey } from "@rumik/domain/scope";
+import { neutralizeMentionLabels } from "@rumik/markdown/mentions";
 import type { Doc } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
 import type { Access } from "../lib/guard";
@@ -404,8 +405,10 @@ export type AgentDocUpdateResult = {
   rev: number;
   /** The body's new revision when it was written directly; the next `baseBodyRev`. */
   bodyRev?: number;
-  /** `true` when the body was three-way merged into a live editing session (`bodyRev` is absent: `docs.get` again). */
+  /** `true` when the body was three-way merged into a live editing session (`bodyRev` is absent). */
   merged?: boolean;
+  /** The merged body of a live session, which `docs.get` shows only after materialization. */
+  content?: unknown;
 };
 
 /**
@@ -430,7 +433,7 @@ export async function updateDocForAgent(
     merge: (
       doc: Doc<"docs">,
       input: { baseBodyRev: number; content: unknown; baseContent?: unknown },
-    ) => Promise<unknown>;
+    ) => Promise<{ content: unknown }>;
   },
 ): Promise<AgentDocUpdateResult> {
   if (input.patch === undefined && input.body === undefined) {
@@ -511,10 +514,12 @@ export async function updateDocForAgent(
   // no-op while nobody has edited the same block since (both sides then made the same change);
   // after a later edit of that block it answers `MERGE_CONFLICT` although the first call landed, so
   // the caller re-reads with `docs.get` before it retries.
-  await hooks.merge(row, {
+  const merged = await hooks.merge(row, {
     baseBodyRev: body.baseBodyRev,
     content: body.content,
     ...(body.baseContent === undefined ? {} : { baseContent: body.baseContent }),
   });
-  return { ...result, merged: true };
+  // Scoped and neutralized like `docs.get` (docs/features/docs-bank.md, "Over a live session").
+  if (access.agentKey?.scopes.includes("read") !== true) return { ...result, merged: true };
+  return { ...result, merged: true, content: neutralizeMentionLabels(merged.content) };
 }

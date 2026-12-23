@@ -1,4 +1,5 @@
 import { newLogicalId } from "@rumik/domain/scope";
+import { mentionTextNode, neutralizeMentionLabels } from "@rumik/markdown/mentions";
 import { editorSchema } from "@rumik/markdown/schema";
 import { Node } from "@tiptap/pm/model";
 import { Transform } from "@tiptap/pm/transform";
@@ -385,6 +386,114 @@ describe("mergeIncoming: three-way merge over a live session", () => {
       version: 2,
     });
     expect(steps.steps.length).toBeGreaterThan(0);
+  });
+
+  it("prefers the base the caller supplies over the kept body revision", async () => {
+    const x = await setup();
+    const docId = await x.create(x.alice, x.scopeA, "alpha");
+    const { otEpoch } = await x.alice.mutation(api.docsCollab.enterOt, { ...x.w, docId });
+    const edit = new Transform(Node.fromJSON(editorSchema, doc("alpha")));
+    edit.replaceWith(1, 6, editorSchema.text("ALICE"));
+    await x.alice.mutation(api.docsCollab.submitSteps, {
+      ...x.w,
+      docId,
+      otEpoch,
+      version: 1,
+      clientId: "a",
+      steps: stepsOf(edit),
+    });
+    // Bob resolved against the live text, which `bodies` (rev 1) has not caught up with.
+    const merged = await x.bob.mutation(api.docsCollab.mergeIncoming, {
+      ...x.w,
+      docId,
+      baseBodyRev: 1,
+      baseContent: doc("ALICE"),
+      content: doc("ALICE and BOB"),
+    });
+    expect(merged.content).toEqual(doc("ALICE and BOB"));
+  });
+
+  /** A live doc where an editor typed a paragraph whose mention still carries a name. */
+  async function liveMention(x: Awaited<ReturnType<typeof setup>>) {
+    const docId = await x.create(x.alice, x.scopeA, "alpha");
+    const { otEpoch } = await x.alice.mutation(api.docsCollab.enterOt, { ...x.w, docId });
+    const named = {
+      type: "paragraph",
+      content: [{ ...mentionTextNode(x.s.bob.memberId), text: "@Private Person" }],
+    };
+    const tr = new Transform(Node.fromJSON(editorSchema, doc("alpha")));
+    tr.insert(tr.doc.content.size, editorSchema.nodeFromJSON(named));
+    await x.alice.mutation(api.docsCollab.submitSteps, {
+      ...x.w,
+      docId,
+      otEpoch,
+      version: 1,
+      clientId: "a",
+      steps: stepsOf(tr),
+    });
+    const [alpha] = doc("alpha").content;
+    const read = { type: "doc", content: [alpha, named] };
+    const withFirst = (text: string, ...rest: unknown[]) => ({
+      type: "doc",
+      content: [...doc(text).content, ...rest],
+    });
+    const version = () => x.alice.query(api.docsCollab.latestVersion, { ...x.w, docId, otEpoch });
+    const merge = (baseContent: unknown, content: unknown) =>
+      x.bob.mutation(api.docsCollab.mergeIncoming, {
+        ...x.w,
+        docId,
+        baseBodyRev: 1,
+        baseContent,
+        content,
+      });
+    return { docId, otEpoch, named, read, withFirst, version, merge };
+  }
+
+  it("leaves a named mention it did not touch as the editors have it, with one step", async () => {
+    const x = await setup();
+    const live = await liveMention(x);
+    const before = await live.version();
+    const merged = await live.merge(live.read, live.withFirst("ALPHA", live.named));
+    expect(JSON.stringify(merged.content)).toContain("@Private Person");
+    expect(await live.version()).toBe(before! + 1);
+    // Writing what is already there moves nothing, the label included.
+    await live.merge(merged.content, merged.content);
+    expect(await live.version()).toBe(before! + 1);
+  });
+
+  it("merges when an editor changes a named mention block the incoming write only carries", async () => {
+    const x = await setup();
+    const live = await liveMention(x);
+    const tr = new Transform(Node.fromJSON(editorSchema, live.read));
+    tr.insert(tr.doc.content.size - 1, editorSchema.text(" ping"));
+    await x.alice.mutation(api.docsCollab.submitSteps, {
+      ...x.w,
+      docId: live.docId,
+      otEpoch: live.otEpoch,
+      version: 2,
+      clientId: "a",
+      steps: stepsOf(tr),
+    });
+    const merged = await live.merge(live.read, live.withFirst("ALPHA", live.named));
+    const text = JSON.stringify(merged.content);
+    expect(text).toContain("ALPHA");
+    expect(text).toContain(" ping");
+    expect(text).toContain("@Private Person");
+  });
+
+  it("merges a second write that edits the mention block of the first answer's neutral text", async () => {
+    const x = await setup();
+    const live = await liveMention(x);
+    const first = await live.merge(
+      neutralizeMentionLabels(live.read),
+      neutralizeMentionLabels(live.withFirst("ALPHA", live.named)),
+    );
+    const base = neutralizeMentionLabels(first.content) as { content: { content: unknown[] }[] };
+    const next = structuredClone(base);
+    next.content[1]!.content.push({ type: "text", text: " please review" });
+    const second = await live.merge(base, next);
+    expect(JSON.stringify(second.content)).toContain(" please review");
+    expect(JSON.stringify(second.content)).toContain("ALPHA");
   });
 
   it("returns MERGE_CONFLICT and writes nothing when both sides changed the same block", async () => {

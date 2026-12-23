@@ -1,5 +1,5 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
-import { useState } from "react";
+import { Profiler, useState } from "react";
 import userEvent from "@testing-library/user-event";
 import { getFunctionName } from "convex/server";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -1300,5 +1300,50 @@ describe("DocsScreen: the landing view with no doc open", () => {
     expect(screen.getByRole("button", { name: "New doc" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Import .md" })).toBeDisabled();
     expect(screen.getByText(/You are offline/)).toBeInTheDocument();
+  });
+});
+
+describe("DocsScreen: render isolation", () => {
+  const linkable = (data: Record<string, unknown>, rev: number) =>
+    row(
+      "issues",
+      "i1",
+      TEAM_SCOPE,
+      { number: 3, teamId: TEAM_ID, title: "Elsewhere", statusId: "s1", ...data },
+      rev,
+    );
+  const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 150)));
+
+  it("commits nothing when an unlinked issue changes, and shows one once it links", async () => {
+    const store = await seeded();
+    await store.applyBatch({ upserts: [linkable({}, 1)], deletes: [] });
+    let commits = 0;
+    const { emit } = renderInSync(
+      <Profiler id="docs" onRender={() => (commits += 1)}>
+        <DocsScreen
+          slug="acme"
+          workspaceId="w1"
+          teamKey="CORE"
+          teamId={TEAM_ID}
+          search={{ doc: "d1", tab: "editor" }}
+        />
+      </Profiler>,
+      store,
+    );
+    await editableBody();
+    await settle();
+    const pull = async (data: Record<string, unknown>, rev: number) => {
+      await store.applyBatch({ upserts: [linkable(data, rev)], deletes: [] });
+      await emit();
+      await settle();
+    };
+
+    commits = 0;
+    await pull({ title: "Elsewhere, renamed" }, 2);
+    expect(commits).toBe(0);
+
+    await pull({ specDocId: "d1" }, 3);
+    expect(commits).toBeGreaterThan(0);
+    expect(screen.getAllByText(/NIW-3/).length).toBeGreaterThan(0);
   });
 });
