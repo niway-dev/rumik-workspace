@@ -8,9 +8,9 @@ export const DOCS_TOUR_MARKDOWN = `This is a real doc. Edit anything. The four b
 - [ ] **Add a block**\\
   Type \`/\` on an empty line to insert headings, to-dos, code and tables.
 - [ ] **Link the work**\\
-  Move this doc to the workspace, then open an issue and pick it as its spec. The doc then lists the issue.
+  Open an issue and find its Spec field. Any doc in the workspace or in the issue's team can go there, and the doc then lists the issue.
 - [ ] **Notice the amber**\\
   Amber means private. A private doc is a draft only you can open, for as long as you like.
-- [ ] **Publish it**\\
-  Move it to a team or the workspace when it is ready. It leaves Private.
+- [ ] **Find the Scope menu**\\
+  The Scope menu above moves a doc to a team or the workspace. It cannot come back to Private, so keep this one here.
 `;

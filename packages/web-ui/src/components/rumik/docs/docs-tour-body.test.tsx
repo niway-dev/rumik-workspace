@@ -40,7 +40,7 @@ describe("the tour body", () => {
       "Add a block",
       "Link the work",
       "Notice the amber",
-      "Publish it",
+      "Find the Scope menu",
     ]);
   });
 
