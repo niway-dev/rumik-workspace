@@ -334,11 +334,13 @@ export async function markAllRead(
   } else {
     const candidates = await ctx.db
       .query("notifications")
-      .withIndex("by_ws_scope", (q) =>
-        q.eq("workspaceId", access.workspaceId).eq("scopeKey", scope),
+      .withIndex("by_ws_scope_read_archived", (q) =>
+        q
+          .eq("workspaceId", access.workspaceId)
+          .eq("scopeKey", scope)
+          .eq("readAt", undefined)
+          .eq("archivedAt", undefined),
       )
-      .filter((q) => q.eq(q.field("readAt"), undefined))
-      .filter((q) => q.eq(q.field("archivedAt"), undefined))
       .take(MARK_ALL_SCAN_LIMIT + 1);
     hasMore = candidates.length > MARK_ALL_SCAN_LIMIT;
     unread = candidates

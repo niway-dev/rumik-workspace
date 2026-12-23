@@ -93,6 +93,47 @@ function matchesText(row: Doc<"issues">, prefixes: readonly string[], text: stri
 export type IssuePage = { issues: IssueView[]; nextCursor: string | null };
 
 /**
+ * The next `BATCH` live issues of a team after `from`, in `(sortKey, id)` order: first the rows
+ * tied with the cursor's sort key, then the ones past it. A shorter batch ends the team.
+ */
+async function liveIssuesAfter(
+  ctx: ReadCtx,
+  access: Access,
+  teamId: string,
+  from: Position | null,
+): Promise<Doc<"issues">[]> {
+  const live = () => ctx.db.query("issues");
+  if (from === null) {
+    return await live()
+      .withIndex("by_ws_team_archived_sort_id", (q) =>
+        q.eq("workspaceId", access.workspaceId).eq("teamId", teamId).eq("archivedAt", undefined),
+      )
+      .take(BATCH);
+  }
+  const tied = await live()
+    .withIndex("by_ws_team_archived_sort_id", (q) =>
+      q
+        .eq("workspaceId", access.workspaceId)
+        .eq("teamId", teamId)
+        .eq("archivedAt", undefined)
+        .eq("sortKey", from.sortKey)
+        .gt("id", from.id),
+    )
+    .take(BATCH);
+  if (tied.length === BATCH) return tied;
+  const later = await live()
+    .withIndex("by_ws_team_archived_sort_id", (q) =>
+      q
+        .eq("workspaceId", access.workspaceId)
+        .eq("teamId", teamId)
+        .eq("archivedAt", undefined)
+        .gt("sortKey", from.sortKey),
+    )
+    .take(BATCH - tied.length);
+  return [...tied, ...later];
+}
+
+/**
  * One page of a team's live issues in sort-key order. The cursor is the opaque last position read
  * (`sortKey` and logical id), so a page never repeats or skips a row that stays put. A filter can
  * leave a batch short, so reading continues until `limit` issues match, the team ends, or
@@ -131,37 +172,18 @@ export async function listTeamIssuesPage(
   let exhausted = false;
   let lastScanned: Position | null = after;
   while (matches.length <= limit && scanned < SCAN_CAP && !exhausted) {
-    const from = after;
-    const rows = await ctx.db
-      .query("issues")
-      .withIndex("by_ws_team_sort", (q) => {
-        const base = q.eq("workspaceId", access.workspaceId).eq("teamId", team.id);
-        return from === null ? base : base.gte("sortKey", from.sortKey);
-      })
-      .take(BATCH);
-    // Rows tied on the cursor's sort key come back in a stable order: skip up to the cursor's row.
-    let skipping = from !== null;
-    let fresh = 0;
+    const rows = await liveIssuesAfter(ctx, access, team.id, after);
     for (const row of rows) {
-      if (skipping && from !== null) {
-        if (row.sortKey === from.sortKey) {
-          if (row.id === from.id) skipping = false;
-          continue;
-        }
-        skipping = false;
-      }
-      fresh++;
       scanned++;
       const position = { sortKey: row.sortKey, id: row.id };
       lastScanned = position;
       after = position;
-      if (row.archivedAt !== undefined) continue;
       if (categoryOf !== null && categoryOf.get(row.statusId) !== input.statusCategory) continue;
       if (text !== null && !matchesText(row, prefixes, text)) continue;
       matches.push({ row, position });
       if (matches.length > limit) break;
     }
-    if (rows.length < BATCH || fresh === 0) exhausted = true;
+    if (rows.length < BATCH) exhausted = true;
   }
 
   const page = matches.slice(0, limit);

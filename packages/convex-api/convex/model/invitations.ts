@@ -136,18 +136,27 @@ export async function createInvitation(
 export async function listInvitations(ctx: ReadCtx, access: Access) {
   requireMemberActor(access);
   requireAdmin(access);
-  const rows = (
-    await ctx.sys.db
-      .query("invitations")
-      .withIndex("by_ws_email", (q) => q.eq("workspaceId", access.workspaceId))
-      .collect()
-  ).filter(pending);
+  // Pending only: accepted and revoked invitations accumulate forever. Expired ones stay listed.
+  const rows = await ctx.sys.db
+    .query("invitations")
+    .withIndex("by_ws_accepted_revoked", (q) =>
+      q
+        .eq("workspaceId", access.workspaceId)
+        .eq("acceptedAt", undefined)
+        .eq("revokedAt", undefined),
+    )
+    .collect();
   const now = Date.now();
+  const loaded = new Map<string, Doc<"teams"> | null>();
   const result = [];
   for (const row of rows.sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))) {
     const teams: { teamId: string; name: string; archived: boolean }[] = [];
     for (const teamId of row.teamIds) {
-      const team = await loadTeamById(ctx.db, teamId);
+      let team = loaded.get(teamId);
+      if (team === undefined) {
+        team = await loadTeamById(ctx.db, teamId);
+        loaded.set(teamId, team);
+      }
       if (team === null) continue;
       teams.push({ teamId, name: team.name, archived: team.archivedAt !== undefined });
     }

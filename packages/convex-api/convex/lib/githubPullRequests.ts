@@ -143,21 +143,24 @@ async function upsertRuleState(
   issueId: string,
   existing: readonly Doc<"ruleEvaluationState">[],
   nextTargets: ReadonlyMap<string, string | undefined>,
+  versions: ReadonlyMap<string, number>,
   now: number,
 ): Promise<void> {
   const byRule = new Map(existing.map((row) => [row.ruleId, row]));
   for (const [ruleId, target] of nextTargets) {
     const row = byRule.get(ruleId);
+    const ruleVersion = versions.get(ruleId) ?? 0;
     if (row === undefined) {
       await db.insert("ruleEvaluationState", {
         workspaceId,
         issueId,
         ruleId,
         ...(target === undefined ? {} : { lastTargetStatusId: target }),
+        ruleVersion,
         evaluatedAt: now,
       });
-    } else if (row.lastTargetStatusId !== target) {
-      await db.patch(row._id, { lastTargetStatusId: target, evaluatedAt: now });
+    } else if (row.lastTargetStatusId !== target || (row.ruleVersion ?? 0) !== ruleVersion) {
+      await db.patch(row._id, { lastTargetStatusId: target, ruleVersion, evaluatedAt: now });
     }
   }
 }
@@ -199,21 +202,21 @@ async function evaluateIssue(
       .withIndex("by_ws_team", (q) => q.eq("workspaceId", workspaceId).eq("teamId", issue.teamId))
       .collect()
   ).filter((row) => row.archivedAt === undefined);
-  const rules: EngineRule[] = (
+  const ruleRows = (
     await db
       .query("automationRules")
       .withIndex("by_ws_team", (q) => q.eq("workspaceId", workspaceId).eq("teamId", issue.teamId))
       .collect()
-  )
-    .filter((row) => row.enabled && row.archivedAt === undefined)
-    .map((row) => ({
-      id: row.id,
-      position: row.position,
-      trigger: row.trigger,
-      repoLinkId: row.repoLinkId,
-      targetBranchGlob: row.targetBranchGlob,
-      action: row.action,
-    }));
+  ).filter((row) => row.enabled && row.archivedAt === undefined);
+  const versions = new Map(ruleRows.map((row) => [row.id, row.stateVersion ?? 0]));
+  const rules: EngineRule[] = ruleRows.map((row) => ({
+    id: row.id,
+    position: row.position,
+    trigger: row.trigger,
+    repoLinkId: row.repoLinkId,
+    targetBranchGlob: row.targetBranchGlob,
+    action: row.action,
+  }));
   const statuses = (
     await db
       .query("statuses")
@@ -231,9 +234,14 @@ async function evaluateIssue(
     rules,
     statusesById: new Map(statuses.map((row) => [row.id, { category: row.category }])),
     currentStatusId: issue.statusId,
-    previousTargets: new Map(previous.map((row) => [row.ruleId, row.lastTargetStatusId])),
+    // A row written under an older version of its rule counts as never evaluated.
+    previousTargets: new Map(
+      previous
+        .filter((row) => (row.ruleVersion ?? 0) === versions.get(row.ruleId))
+        .map((row) => [row.ruleId, row.lastTargetStatusId]),
+    ),
   });
-  await upsertRuleState(db, workspaceId, issue.id, previous, result.nextTargets, now);
+  await upsertRuleState(db, workspaceId, issue.id, previous, result.nextTargets, versions, now);
   if (result.nextStatusId === null || result.winningRuleId === null) return false;
 
   const target = statuses.find((row) => row.id === result.nextStatusId)!;
