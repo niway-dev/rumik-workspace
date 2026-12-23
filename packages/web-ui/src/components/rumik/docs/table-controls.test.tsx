@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { EditorContent, type Editor, type JSONContent } from "@tiptap/react";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { Profiler, type ProfilerOnRenderCallback } from "react";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createEditor, mockLayout, paragraph } from "./editor-test-helpers";
 import { TableControls } from "./table-controls";
 
@@ -43,18 +44,51 @@ function layoutTables(): void {
   );
 }
 
-beforeAll(mockLayout);
-afterEach(() => vi.restoreAllMocks());
+/** The animation frames asked for and not run yet. */
+const frames = new Map<number, FrameRequestCallback>();
+let frameId = 0;
+const nextFrame = () =>
+  act(() => {
+    const due = [...frames.values()];
+    frames.clear();
+    for (const run of due) run(0);
+  });
+/** Moves the pointer and lets the frame that looks under it run. */
+function move(target: Element, clientX: number, clientY: number): void {
+  fireEvent.mouseMove(target, { clientX, clientY });
+  nextFrame();
+}
 
-function setup(content: JSONContent[], options: { editable?: boolean } = {}) {
+beforeAll(mockLayout);
+beforeEach(() => {
+  frames.clear();
+  vi.stubGlobal("requestAnimationFrame", (run: FrameRequestCallback) => {
+    frames.set(++frameId, run);
+    return frameId;
+  });
+  vi.stubGlobal("cancelAnimationFrame", (id: number) => frames.delete(id));
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+function setup(
+  content: JSONContent[],
+  options: { editable?: boolean; onRender?: ProfilerOnRenderCallback } = {},
+) {
   layoutTables();
   const editor = createEditor(content, {}, options.editable ?? true);
   render(
     <div>
       <EditorContent editor={editor} />
-      <TableControls editor={editor} />
+      <Profiler id="controls" onRender={options.onRender ?? (() => {})}>
+        <TableControls editor={editor} />
+      </Profiler>
     </div>,
   );
+  // Creating the editor asks for a frame to focus it: these tests focus it themselves.
+  frames.clear();
   return editor;
 }
 
@@ -89,7 +123,7 @@ const status = () => document.querySelector("[data-table-announcer]")?.textConte
 /** Presses a bar's button and moves the pointer by (dx, dy) without releasing it. */
 function drag(button: HTMLElement, dx: number, dy: number): void {
   fireEvent.mouseDown(button, { button: 0, clientX: 10, clientY: 10 });
-  fireEvent.mouseMove(window, { clientX: 10 + dx, clientY: 10 + dy });
+  fireEvent.mouseMove(window, { buttons: 1, clientX: 10 + dx, clientY: 10 + dy });
 }
 const release = () => fireEvent.mouseUp(window);
 const preview = () => document.querySelector("[data-table-preview]");
@@ -118,19 +152,13 @@ describe("table edge controls", () => {
 
   it("shows the bar of the edge the pointer is near", () => {
     const editor = setup([table(["a", "b"], ["1", "2"])]);
-    act(() => {
-      fireEvent.mouseMove(editor.view.dom, { clientX: 40, clientY: TABLE_TOP + 2 * ROW + 6 });
-    });
+    move(editor.view.dom, 40, TABLE_TOP + 2 * ROW + 6);
     expect(rowButton()).not.toBeNull();
     expect(columnButton()).toBeNull();
-    act(() => {
-      fireEvent.mouseMove(editor.view.dom, { clientX: WIDTH + 8, clientY: TABLE_TOP + 10 });
-    });
+    move(editor.view.dom, WIDTH + 8, TABLE_TOP + 10);
     expect(columnButton()).not.toBeNull();
     expect(rowButton()).toBeNull();
-    act(() => {
-      fireEvent.mouseMove(editor.view.dom, { clientX: 500, clientY: 900 });
-    });
+    move(editor.view.dom, 500, 900);
     expect(columnButton()).toBeNull();
   });
 
@@ -222,5 +250,110 @@ describe("table edge controls", () => {
       fireEvent.pointerDown(document.body);
     });
     expect(rowButton()).toBeNull();
+  });
+
+  it.each([
+    ["the window loses focus", () => fireEvent.blur(window)],
+    ["a context menu opens", () => fireEvent.contextMenu(window)],
+    [
+      "the pointer moves with no button held",
+      () => fireEvent.mouseMove(window, { buttons: 0, clientX: 10, clientY: 10 + 3 * ROW }),
+    ],
+  ])("drops a drag when %s, and the bar still works afterwards", (_, interrupt) => {
+    const editor = setup([table(["a"], ["1"])]);
+    enterTable(editor);
+    drag(rowButton()!, 0, 2 * ROW);
+    act(() => {
+      interrupt();
+    });
+    expect(preview()).toBeNull();
+    release();
+    expect(rows(editor)).toHaveLength(2);
+    // No mousedown comes before a key's click: the key itself has to end the suppression.
+    fireEvent.keyDown(rowButton()!, { key: "Enter" });
+    fireEvent.click(rowButton()!);
+    expect(rows(editor)).toHaveLength(3);
+  });
+
+  it("takes the next press after a drag that lost the window", () => {
+    const editor = setup([table(["a"], ["1"])]);
+    enterTable(editor);
+    drag(rowButton()!, 0, 2 * ROW);
+    act(() => {
+      fireEvent.blur(window);
+    });
+    fireEvent.mouseDown(rowButton()!, { button: 0 });
+    release();
+    fireEvent.click(rowButton()!);
+    expect(rows(editor)).toHaveLength(3);
+  });
+
+  it("does not render again for typing in a document with no table", () => {
+    const onRender = vi.fn();
+    const editor = setup([paragraph("plain")], { onRender });
+    act(() => {
+      fireEvent.focus(editor.view.dom);
+      editor.commands.setTextSelection(3);
+    });
+    onRender.mockClear();
+    for (const letter of "typing") {
+      act(() => {
+        editor.commands.insertContent(letter);
+      });
+    }
+    expect(onRender).not.toHaveBeenCalled();
+  });
+
+  it("does not render again for typing that leaves the table's bars where they are", () => {
+    const onRender = vi.fn();
+    const editor = setup([table(["a"], ["1"])], { onRender });
+    enterTable(editor);
+    onRender.mockClear();
+    act(() => {
+      editor.commands.insertContent("more");
+    });
+    expect(onRender).not.toHaveBeenCalled();
+    expect(rowButton()).not.toBeNull();
+  });
+
+  it("follows the editor between read-only and editable", () => {
+    const editor = setup([table(["a"], ["1"])]);
+    enterTable(editor);
+    act(() => editor.setEditable(false));
+    expect(rowButton()).toBeNull();
+    act(() => editor.setEditable(true));
+    enterTable(editor);
+    expect(rowButton()).not.toBeNull();
+  });
+
+  it("reads no layout for a pointer moving over a document with no table", () => {
+    const editor = setup([paragraph("plain")]);
+    const reads = vi.mocked(HTMLElement.prototype.getBoundingClientRect);
+    reads.mockClear();
+    move(editor.view.dom, 40, 40);
+    expect(reads).not.toHaveBeenCalled();
+  });
+
+  it("looks under the pointer once a frame, at the last place it was", () => {
+    const editor = setup([table(["a"], ["1"]), paragraph("between"), table(["b"], ["2"])]);
+    const reads = vi.mocked(HTMLElement.prototype.getBoundingClientRect);
+    reads.mockClear();
+    for (let x = 1; x <= 5; x += 1) {
+      fireEvent.mouseMove(editor.view.dom, { clientX: x, clientY: 900 });
+    }
+    fireEvent.mouseMove(editor.view.dom, { clientX: 40, clientY: TABLE_TOP + 2 * ROW + 6 });
+    expect(reads).not.toHaveBeenCalled();
+    expect(frames.size).toBe(1);
+    nextFrame();
+    expect(rowButton()).not.toBeNull();
+  });
+
+  it("measures the rows of no table the pointer is away from", () => {
+    const editor = setup([table(["a"], ["1"], ["2"], ["3"])]);
+    const reads = vi.mocked(HTMLElement.prototype.getBoundingClientRect);
+    reads.mockClear();
+    move(editor.view.dom, 500, 900);
+    const read = reads.mock.contexts as HTMLElement[];
+    expect(read.filter((element) => element.closest("tr") !== null)).toEqual([]);
   });
 });

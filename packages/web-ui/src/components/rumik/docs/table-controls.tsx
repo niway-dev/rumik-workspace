@@ -20,6 +20,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type MouseEvent as ReactMouseEvent,
 } from "react";
 import {
@@ -74,7 +75,7 @@ export const DEFAULT_TABLE_CONTROLS_LABELS: TableControlsLabels = {
 type Box = { left: number; top: number; right: number; bottom: number };
 
 /** The visible part of a table: a wide one scrolls inside its wrapper. */
-function visibleTable(table: HTMLTableElement) {
+function visibleFrame(table: HTMLTableElement) {
   const own = table.getBoundingClientRect();
   const wrapper = (table.closest(".tableWrapper") ?? table).getBoundingClientRect();
   return {
@@ -84,6 +85,13 @@ function visibleTable(table: HTMLTableElement) {
     bottom: own.bottom,
     /** Under the wrapper's scroll bar, when it has one. */
     foot: Math.max(own.bottom, wrapper.bottom),
+  };
+}
+
+/** The same with every row, and every cell of the first one, to draw the bars and previews. */
+function visibleTable(table: HTMLTableElement) {
+  return {
+    ...visibleFrame(table),
     rows: Array.from(table.rows, (row) => row.getBoundingClientRect()),
     cells: Array.from(table.rows[0]?.cells ?? [], (cell) => cell.getBoundingClientRect()),
   };
@@ -91,25 +99,23 @@ function visibleTable(table: HTMLTableElement) {
 
 type Hover = { table: HTMLTableElement; axes: readonly Axis[] };
 
-/** The table whose last row or column, or the margin past it, is under the pointer. */
+/**
+ * The table whose last row or column, or the margin past it, is under the pointer. Only the table
+ * the pointer is at has its last row and column measured.
+ */
 function hoverAt(editor: Editor, x: number, y: number): Hover | null {
   for (const table of editor.view.dom.querySelectorAll("table")) {
-    const box = visibleTable(table);
-    const lastRow = box.rows[box.rows.length - 1];
-    const lastCell = box.cells[box.cells.length - 1];
+    const box = visibleFrame(table);
+    // Tables follow each other down the page: none after this one can be higher.
+    if (y < box.top) break;
+    if (y > box.foot + REACH || x < box.left || x > box.right + REACH) continue;
+    const firstRow = table.rows[0];
+    const lastRow = table.rows[table.rows.length - 1]?.getBoundingClientRect();
+    const lastCell = firstRow?.cells[firstRow.cells.length - 1]?.getBoundingClientRect();
     if (!lastRow || !lastCell) continue;
     const axes: Axis[] = [];
-    if (x >= box.left && x <= box.right + REACH && y >= lastRow.top && y <= box.foot + REACH) {
-      axes.push("row");
-    }
-    if (
-      y >= box.top &&
-      y <= box.foot + REACH &&
-      x >= Math.min(lastCell.left, box.right - REACH) &&
-      x <= box.right + REACH
-    ) {
-      axes.push("column");
-    }
+    if (y >= lastRow.top) axes.push("row");
+    if (x >= Math.min(lastCell.left, box.right - REACH)) axes.push("column");
     if (axes.length > 0) return { table, axes };
   }
   return null;
@@ -151,6 +157,9 @@ type Layout = {
 
 const signature = (layout: Layout) => JSON.stringify({ ...layout, table: undefined });
 
+const sameLayout = (a: Layout | null, b: Layout | null): boolean =>
+  a === null || b === null ? a === b : a.table === b.table && signature(a) === signature(b);
+
 type Preview = { axis: Axis; delta: number };
 
 type Drag = {
@@ -172,17 +181,18 @@ export function TableControls({
   editor,
   labels = DEFAULT_TABLE_CONTROLS_LABELS,
 }: TableControlsProps) {
-  const [, setVersion] = useState(0);
-  useEffect(() => {
-    if (editor === null) return;
-    // `setEditable` makes no transaction, only this.
-    const bump = () => setVersion((version) => version + 1);
-    editor.on("update", bump);
-    return () => {
-      editor.off("update", bump);
-    };
-  }, [editor]);
-  if (editor === null || !editor.isEditable) return null;
+  // `setEditable` makes no transaction, only `update`. Typing does too, and changes nothing here.
+  const subscribe = useCallback(
+    (changed: () => void) => {
+      editor?.on("update", changed);
+      return () => {
+        editor?.off("update", changed);
+      };
+    },
+    [editor],
+  );
+  const editable = useSyncExternalStore(subscribe, () => editor?.isEditable ?? false);
+  if (editor === null || !editable) return null;
   return <EdgeControls editor={editor} labels={labels} />;
 }
 
@@ -193,12 +203,12 @@ function EdgeControls({ editor, labels }: { editor: Editor; labels: TableControl
   const hover = useRef<Hover | null>(null);
   const drag = useRef<Drag | null>(null);
   const stopDrag = useRef<(() => void) | null>(null);
+  /** The click that ends a drag must not add a row. A new press or key is a new gesture. */
   const suppressClick = useRef(false);
-  const [, setTick] = useState(0);
+  const shown = useRef<Layout | null>(null);
   const [layout, setLayout] = useState<Layout | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [announcement, setAnnouncement] = useState({ id: 0, text: "" });
-  const refresh = useCallback(() => setTick((tick) => tick + 1), []);
   const say = useCallback((text: string) => {
     setAnnouncement((previous) => ({ id: previous.id + 1, text }));
   }, []);
@@ -243,32 +253,28 @@ function EdgeControls({ editor, labels }: { editor: Editor; labels: TableControl
     };
   }
 
-  // Measured after every render, so the bars follow typing, scrolling and resizing.
-  useLayoutEffect(() => {
+  // Renders only when what is drawn changes: this runs on every keystroke and scroll.
+  function sync(): void {
     const next = measure();
-    setLayout((previous) => {
-      if (previous === null || next === null) return next;
-      return previous.table === next.table && signature(previous) === signature(next)
-        ? previous
-        : next;
-    });
+    if (sameLayout(shown.current, next)) return;
+    shown.current = next;
+    setLayout(next);
+  }
+  // `sync` reads only refs and the editor, but it is remade each render: listeners call the last one.
+  const latestSync = useRef(sync);
+  const refresh = useCallback(() => latestSync.current(), []);
+  useLayoutEffect(() => {
+    latestSync.current = sync;
+    sync();
   });
 
   const cancelDrag = useCallback(() => {
     if (drag.current === null) return;
     stopDrag.current?.();
-    // The button is still held: the click its release makes must not add a row.
+    // The button may still be held: the click its release makes must not add a row.
     suppressClick.current = true;
-    window.addEventListener(
-      "mouseup",
-      () => {
-        setTimeout(() => {
-          suppressClick.current = false;
-        }, 0);
-      },
-      { once: true },
-    );
-  }, []);
+    refresh();
+  }, [refresh]);
 
   useEffect(() => {
     const dom = editor.view.dom;
@@ -289,16 +295,24 @@ function EdgeControls({ editor, labels }: { editor: Editor; labels: TableControl
       hover.current = null;
       refresh();
     };
-    const onMouseMove = (event: MouseEvent) => {
-      if (drag.current !== null) return;
-      if (anchorRef.current?.contains(event.target as Node)) return;
-      const next = hoverAt(editor, event.clientX, event.clientY);
+    // One look under the pointer per frame, at where it was last.
+    let pointer: { x: number; y: number } | null = null;
+    let frame: number | null = null;
+    const lookUnderPointer = () => {
+      frame = null;
+      if (pointer === null || drag.current !== null || editor.isDestroyed) return;
+      const next = hoverAt(editor, pointer.x, pointer.y);
       const previous = hover.current;
       if (previous?.table === next?.table && previous?.axes.join() === next?.axes.join()) {
         return;
       }
       hover.current = next;
       refresh();
+    };
+    const onMouseMove = (event: MouseEvent) => {
+      const onControls = anchorRef.current?.contains(event.target as Node) === true;
+      pointer = onControls ? null : { x: event.clientX, y: event.clientY };
+      if (pointer !== null && frame === null) frame = requestAnimationFrame(lookUnderPointer);
     };
     editor.on("transaction", onTransaction);
     editor.on("focus", onFocus);
@@ -319,6 +333,7 @@ function EdgeControls({ editor, labels }: { editor: Editor; labels: TableControl
       window.removeEventListener("resize", refresh);
       dom.removeEventListener("scroll", refresh, true);
       observer?.disconnect();
+      if (frame !== null) cancelAnimationFrame(frame);
       stopDrag.current?.();
     };
   }, [editor, refresh, cancelDrag]);
@@ -338,6 +353,7 @@ function EdgeControls({ editor, labels }: { editor: Editor; labels: TableControl
 
   const onMouseDown = (axis: Axis, event: ReactMouseEvent) => {
     if (event.button !== 0 || drag.current !== null || layout === null) return;
+    suppressClick.current = false;
     // Keeps the caret and the focus where they are.
     event.preventDefault();
     const found = tableOf(editor, layout.table);
@@ -357,6 +373,11 @@ function EdgeControls({ editor, labels }: { editor: Editor; labels: TableControl
     drag.current = held;
 
     const onMove = (moved: MouseEvent) => {
+      // The release never arrived: nothing is held, so nothing is being dragged.
+      if ((moved.buttons & 1) === 0) {
+        cancelDrag();
+        return;
+      }
       const dx = moved.clientX - held.x;
       const dy = moved.clientY - held.y;
       if (!held.moved && Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
@@ -379,6 +400,7 @@ function EdgeControls({ editor, labels }: { editor: Editor; labels: TableControl
       if (held.delta !== 0 && editor.state.doc === held.doc) {
         apply(held.axis, held.pos, held.delta);
       }
+      refresh();
     };
     const onKeyDown = (key: KeyboardEvent) => {
       if (key.key !== "Escape") return;
@@ -391,6 +413,7 @@ function EdgeControls({ editor, labels }: { editor: Editor; labels: TableControl
       window.removeEventListener("mouseup", onUp);
       window.removeEventListener("keydown", onKeyDown, true);
       window.removeEventListener("blur", cancelDrag);
+      window.removeEventListener("contextmenu", cancelDrag);
       stopDrag.current = null;
       drag.current = null;
       setPreview(null);
@@ -400,6 +423,7 @@ function EdgeControls({ editor, labels }: { editor: Editor; labels: TableControl
     window.addEventListener("mouseup", onUp);
     window.addEventListener("keydown", onKeyDown, true);
     window.addEventListener("blur", cancelDrag);
+    window.addEventListener("contextmenu", cancelDrag);
   };
 
   const bar = (axis: Axis, at: Layout) => (
@@ -410,6 +434,9 @@ function EdgeControls({ editor, labels }: { editor: Editor; labels: TableControl
       title={axis === "row" ? labels.addRow : labels.addColumn}
       onMouseDown={(event) => onMouseDown(axis, event)}
       onClick={() => onClick(axis)}
+      onKeyDown={() => {
+        suppressClick.current = false;
+      }}
       style={
         axis === "row"
           ? { left: at.box.left, top: at.box.foot, width: at.box.right - at.box.left }
