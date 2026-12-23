@@ -86,7 +86,7 @@ describe("Docs Explorer panel (AC9, AC4)", () => {
     expect(screen.queryByRole("link", { name: "Workspace" })).not.toBeInTheDocument();
     expect(screen.getAllByRole("heading", { name: "Docs" })).toHaveLength(1);
     expect(screen.getByRole("button", { name: "Search docs" })).toHaveTextContent(
-      shortcutKeysLabel("commandMenu", "web", currentOs()),
+      shortcutKeysLabel("commandMenu", "web", currentOs()) ?? "",
     );
     // One doc is waiting in review.
     expect(screen.getByRole("button", { name: "Inbox, 1 unread" })).toBeInTheDocument();

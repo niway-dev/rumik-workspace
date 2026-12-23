@@ -325,7 +325,7 @@ export type DocsExplorerSidebarProps = {
   /** The Search docs button: the host opens its doc search. ⌘K belongs to the command menu. */
   onOpenSearch?(): void;
   /** The palette's keys as this device writes them, shown on the Search docs button. */
-  searchKeys?: string;
+  searchKeys?: string | null;
   /** `All docs as a table` at the foot. Optional: without it there is no foot. */
   onOpenTable?(): void;
   onSelectDoc(docId: string): void;
@@ -692,7 +692,9 @@ export function DocsExplorerSidebar({
         >
           <Search size={13} aria-hidden />
           <span {...stylex.props(styles.searchLabel)}>Search docs</span>
-          {searchKeys === undefined ? null : <kbd {...stylex.props(styles.keys)}>{searchKeys}</kbd>}
+          {searchKeys === undefined || searchKeys === null ? null : (
+            <kbd {...stylex.props(styles.keys)}>{searchKeys}</kbd>
+          )}
         </button>
       )}
       {inboxCount > 0 || agentsCount > 0 ? (
