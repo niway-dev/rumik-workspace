@@ -163,6 +163,8 @@ export type PaletteContentProps = {
   query: string;
   onQueryChange(query: string): void;
   sections: PaletteSection[];
+  /** The rows answer an earlier query: Enter runs none of them (a click names its row). */
+  pending?: boolean;
   /** Said in place of the list when no section has a row. */
   empty?: ReactNode;
   /** Drawn under the list. */
@@ -185,6 +187,7 @@ export function PaletteContent({
   query,
   onQueryChange,
   sections,
+  pending = false,
   empty,
   footer,
   onClose,
@@ -253,7 +256,7 @@ export function PaletteContent({
               move(-1);
             } else if (event.key === "Enter") {
               event.preventDefault();
-              if (active !== undefined) run(active);
+              if (!pending && active !== undefined) run(active);
             }
           }}
           {...stylex.props(paletteStyles.input)}

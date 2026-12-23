@@ -161,3 +161,28 @@ describe("CommandMenu search results", () => {
     expect(openDoc).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("CommandMenu while a search is being read", () => {
+  it("does not say there are no results until every group has answered", async () => {
+    const pending: MenuResultGroup[] = [{ id: "docs", label: "Docs", rows: [], pending: true }];
+    const answered: MenuResultGroup[] = [{ id: "docs", label: "Docs", rows: [] }];
+    let groups = pending;
+    const useResults = () => groups;
+    const menu = () => (
+      <CommandMenu
+        open
+        onOpenChange={() => {}}
+        commands={[]}
+        shortcuts={[]}
+        useResults={useResults}
+      />
+    );
+    const view = render(menu());
+    await userEvent.setup().keyboard("zzz");
+    expect(screen.queryByText("No results")).toBeNull();
+
+    groups = answered;
+    view.rerender(menu());
+    expect(screen.getByText("No results")).toBeInTheDocument();
+  });
+});

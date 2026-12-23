@@ -23,6 +23,8 @@ type Props = {
   text: string;
   onTextChange(text: string): void;
   hits: DocSearchHit[];
+  /** The hits are not the typed text's yet: say nothing about matches, and Enter opens none. */
+  loading?: boolean;
   /** Listed while the query is empty. */
   recentDocs?: DocSearchHit[];
   onSelect(docId: string): void;
@@ -39,6 +41,7 @@ export function DocSearchDialog({
   text,
   onTextChange,
   hits,
+  loading = false,
   recentDocs = [],
   onSelect,
 }: Props) {
@@ -71,8 +74,9 @@ export function DocSearchDialog({
           query={text}
           onQueryChange={onTextChange}
           sections={sections.filter((section) => section.rows.length > 0)}
+          pending={query !== "" && loading}
           empty={
-            query === "" ? null : (
+            query === "" || loading ? null : (
               <p role="status" {...stylex.props(paletteStyles.empty)}>
                 No doc matches “{query}”.
               </p>

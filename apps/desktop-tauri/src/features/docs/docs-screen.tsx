@@ -183,7 +183,7 @@ export function DesktopDocsScreen({
   // A click on `#tag` in a doc: the Knowledge bank then lists the readable docs that carry it.
   const [tagFilter, setTagFilter] = useState<TagFilter | null>(null);
   const [searchText, setSearchText] = useState("");
-  const hits = useDocSearch(searchText);
+  const { hits, loading: searchLoading } = useDocSearch(searchText);
   const [failure, setFailure] = useState<string | null>(null);
   const [inspectorOpen, setInspectorOpen] = useState(() =>
     typeof window === "undefined" ? true : window.innerWidth >= 960,
@@ -563,7 +563,8 @@ export function DesktopDocsScreen({
             onOpenChange={setSearching}
             text={searchText}
             onTextChange={setSearchText}
-            hits={hits}
+            hits={hits ?? []}
+            loading={searchLoading}
             recentDocs={recent}
             onSelect={(id) => {
               setSearching(false);
@@ -731,7 +732,7 @@ function TableHost({
 }) {
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("");
-  const hits = useDocSearch(query);
+  const { hits } = useDocSearch(query);
   const members = useReplicaRows("members");
   const rows = useMemo<KnowledgeBankRow[]>(() => {
     if (explorer.state !== "ready") return [];
@@ -745,7 +746,9 @@ function TableHost({
         : scopeKey.startsWith("user:")
           ? "Private"
           : (explorer.teams.find((team) => `team:${team.id}` === scopeKey)?.name ?? "Team");
-    const matching = query.trim() === "" ? null : new Set(hits.map((hit) => hit.id));
+    // Until a first answer there is nothing to narrow by.
+    const matching =
+      query.trim() === "" || hits === undefined ? null : new Set(hits.map((hit) => hit.id));
     const tagged =
       tagFilter === null
         ? null
@@ -780,7 +783,13 @@ function TableHost({
         : explorer.grants.filter((grant) => grant.docId === tagFilter.docId)
     )
       .filter((grant) => grant.archivedAt === undefined && shownTeams.has(grant.granteeTeamId))
-      .filter((grant) => needle === "" || grant.docTitle.toLowerCase().includes(needle))
+      // The title, or what the search found: that is how a shared doc is found by its key.
+      .filter(
+        (grant) =>
+          needle === "" ||
+          grant.docTitle.toLowerCase().includes(needle) ||
+          (matching?.has(grant.docId) ?? false),
+      )
       .filter((grant) => !seen.has(grant.docId) && seen.add(grant.docId))
       .map(
         (grant): KnowledgeBankRow => ({
@@ -1114,7 +1123,7 @@ function DocEditor({
   );
   const teamIds = new Set((teams ?? []).map((team) => team.id));
 
-  const run = async (action: () => Promise<void>, done?: string) => {
+  const run = async (action: () => Promise<unknown>, done?: string) => {
     setMessage(null);
     try {
       await action();
@@ -1125,10 +1134,11 @@ function DocEditor({
   };
 
   // Tags show as typed while the write is in flight; a refused write puts them back.
-  const docTags = useOptimisticTags(doc.id, doc.tags, async (tags) => {
-    setMessage(null);
+  // The message is cleared by the member's next edit, not by a queued write: it would hide the
+  // refusal of the write before it.
+  const docTags = useOptimisticTags(doc.id, doc.tags, doc.rev, async (tags) => {
     try {
-      await actions.updateDoc(doc.id, { tags });
+      return (await actions.updateDoc(doc.id, { tags })).rev;
     } catch (error) {
       setMessage(errorMessage(error));
       throw error;
@@ -1273,7 +1283,10 @@ function DocEditor({
               )
             }
             tags={docTags.tags}
-            onTagsChange={docTags.change}
+            onTagsChange={(tags) => {
+              setMessage(null);
+              docTags.change(tags);
+            }}
             inlineTags={liveInlineTags ?? doc.inlineTags}
             onInlineTagClick={(tag) => onTagFilter({ tag, docId: doc.id })}
             readOnly={!canWrite}

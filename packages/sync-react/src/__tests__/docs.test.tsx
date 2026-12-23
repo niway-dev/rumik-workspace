@@ -142,14 +142,14 @@ describe("useDocSearch", () => {
     const { wrapper, seed } = harness();
     const { result } = renderHook(() => useDocSearch("onb"), { wrapper });
     await act(seed);
-    await waitFor(() => expect(result.current.map((hit) => hit.key)).toEqual(["DOC-1"]));
+    await waitFor(() => expect(result.current.hits?.map((hit) => hit.key)).toEqual(["DOC-1"]));
   });
 
   it("returns nothing for an empty query", async () => {
     const { wrapper, seed } = harness();
     const { result } = renderHook(() => useDocSearch("  "), { wrapper });
     await act(seed);
-    expect(result.current).toEqual([]);
+    expect(result.current.hits).toEqual([]);
   });
 
   it.each(["DOC-3", "doc-3", "doc 3", "doc3", "#3", "3"])(
@@ -158,7 +158,7 @@ describe("useDocSearch", () => {
       const { wrapper, seed } = harness();
       const { result } = renderHook(() => useDocSearch(query), { wrapper });
       await act(seed);
-      await waitFor(() => expect(result.current.map((hit) => hit.key)).toEqual(["DOC-3"]));
+      await waitFor(() => expect(result.current.hits?.map((hit) => hit.key)).toEqual(["DOC-3"]));
     },
   );
 
@@ -167,7 +167,7 @@ describe("useDocSearch", () => {
     const { result } = renderHook(() => useDocSearch("doc-9"), { wrapper });
     await act(seed);
     await waitFor(() =>
-      expect(result.current).toEqual([
+      expect(result.current.hits).toEqual([
         { id: "d9", number: 9, key: "DOC-9", title: "Ops policy", scopeKey: "team:X" },
       ]),
     );
@@ -178,7 +178,9 @@ describe("useDocSearch", () => {
     const { result } = renderHook(() => useDocSearch("2"), { wrapper });
     await act(seed);
     await act(() => put("docs", "d7", "ws", { number: 7, title: "2 year plan", updatedAt: 99 }));
-    await waitFor(() => expect(result.current.map((hit) => hit.key)).toEqual(["DOC-2", "DOC-7"]));
+    await waitFor(() =>
+      expect(result.current.hits?.map((hit) => hit.key)).toEqual(["DOC-2", "DOC-7"]),
+    );
   });
 
   it("lists a doc once when its key and its title both match", async () => {
@@ -186,7 +188,7 @@ describe("useDocSearch", () => {
     const { result } = renderHook(() => useDocSearch("7"), { wrapper });
     await act(seed);
     await act(() => put("docs", "d7", "ws", { number: 7, title: "7 wonders" }));
-    await waitFor(() => expect(result.current.map((hit) => hit.key)).toEqual(["DOC-7"]));
+    await waitFor(() => expect(result.current.hits?.map((hit) => hit.key)).toEqual(["DOC-7"]));
   });
 
   it("skips an archived doc and follows a doc that appears later", async () => {
@@ -195,8 +197,46 @@ describe("useDocSearch", () => {
     await act(seed);
     await act(() => put("docs", "d7", "ws", { number: 7, title: "Gone", archivedAt: 5 }));
     await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(result.current).toEqual([]);
+    expect(result.current.hits).toEqual([]);
     await act(() => put("docs", "d8", "ws", { number: 7, title: "Back" }));
-    await waitFor(() => expect(result.current.map((hit) => hit.title)).toEqual(["Back"]));
+    await waitFor(() => expect(result.current.hits?.map((hit) => hit.title)).toEqual(["Back"]));
+  });
+
+  it("says it is loading, not empty, before a query is first answered", async () => {
+    const { wrapper, seed } = harness();
+    const { result } = renderHook(() => useDocSearch("onb"), { wrapper });
+    expect(result.current).toEqual({ hits: undefined, loading: true });
+    await act(seed);
+    await waitFor(() => expect(result.current.loading).toBe(false));
+  });
+
+  it("is not loading for a blank query", () => {
+    const { wrapper } = harness();
+    const { result } = renderHook(() => useDocSearch("  "), { wrapper });
+    expect(result.current).toEqual({ hits: [], loading: false });
+  });
+
+  it("keeps the previous rows while the next query is read", async () => {
+    const { wrapper, seed } = harness();
+    const seen: { query: string; keys: string[] | undefined; loading: boolean }[] = [];
+    const { result, rerender } = renderHook(
+      ({ query }) => {
+        const search = useDocSearch(query);
+        seen.push({ query, keys: search.hits?.map((hit) => hit.key), loading: search.loading });
+        return search;
+      },
+      { wrapper, initialProps: { query: "onb" } },
+    );
+    await act(seed);
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    rerender({ query: "doc-9" });
+    await waitFor(() => expect(result.current.hits?.map((hit) => hit.key)).toEqual(["DOC-9"]));
+
+    expect(seen.find((entry) => entry.query === "doc-9")).toEqual({
+      query: "doc-9",
+      keys: ["DOC-1"],
+      loading: true,
+    });
   });
 });

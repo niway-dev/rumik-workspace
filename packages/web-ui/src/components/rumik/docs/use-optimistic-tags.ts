@@ -3,55 +3,45 @@ import { normalizeDocTags } from "@rumik/domain/docs";
 
 type Edit = { added: string[]; removed: string[] };
 
-/** The edits of one doc that the server has not shown back yet. */
+/** A tag list and the doc revision that holds it. */
+type Saved = { tags: string[]; rev: number };
+
+/** The edits of one doc that the screen's row does not show yet. */
 type Session = {
   docId: string;
-  write: (tags: string[]) => Promise<void>;
-  /** The latest server value seen for this doc. */
-  server: string[];
-  /** The list of the last write that resolved. */
-  confirmed: string[] | null;
-  /** Server values known to be older than `confirmed`: the start, and our earlier writes. */
-  older: Set<string>;
+  write: (tags: string[]) => Promise<number>;
+  /** The latest row seen for this doc. */
+  server: Saved;
+  /** The last write that resolved. */
+  confirmed: Saved | null;
   /** Edits not written yet; the first one is in flight. */
   pending: Edit[];
   writing: boolean;
 };
-
-const key = (tags: readonly string[]) => JSON.stringify(tags);
 
 const apply = (tags: string[], { added, removed }: Edit): string[] => [
   ...tags.filter((tag) => !removed.includes(tag)),
   ...added.filter((tag) => !tags.includes(tag)),
 ];
 
-/**
- * Every write resolved but the synced row has not caught up. A value this client never wrote is
- * someone else's change, and it shows.
- */
-const isAwaitingRow = (session: Session): boolean =>
-  session.confirmed !== null &&
-  key(session.server) !== key(session.confirmed) &&
-  session.older.has(key(session.server));
+const same = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length && a.every((tag, index) => tag === b[index]);
 
-const shownBy = (session: Session): string[] => {
-  if (session.pending.length > 0) {
-    return session.pending.reduce(apply, session.confirmed ?? session.server);
-  }
-  return isAwaitingRow(session) ? session.confirmed! : session.server;
-};
+/** The newest saved list: the last write's until the row reaches its revision, then the row's. */
+const newest = ({ server, confirmed }: Session): string[] =>
+  confirmed !== null && server.rev < confirmed.rev ? confirmed.tags : server.tags;
 
-/** Writes the queued edits one at a time, each over the list the previous write left. */
+const shownBy = (session: Session): string[] => session.pending.reduce(apply, newest(session));
+
+/** Writes the queued edits one at a time, each over the newest saved list. */
 async function drain(session: Session, changed: () => void) {
   session.writing = true;
   while (session.pending.length > 0) {
-    const base = session.confirmed ?? session.server;
+    const base = newest(session);
     const next = apply(base, session.pending[0]!);
-    if (key(next) !== key(base)) {
+    if (!same(next, base)) {
       try {
-        await session.write(next);
-        session.older.add(key(base));
-        session.confirmed = next;
+        session.confirmed = { tags: next, rev: await session.write(next) };
       } catch {
         // `write` reported it. The edit is dropped, so the next one does not carry it.
       }
@@ -65,24 +55,28 @@ async function drain(session: Session, changed: () => void) {
 /**
  * A doc's manual tags as the member last set them, shown before the server answers.
  *
- * `write` receives the whole list and must reject when the write fails; the list then goes back to
- * the last one that was saved. Writes are sent one at a time, so a quick second edit never
- * overwrites the first with a stale list.
+ * `rev` is the revision of the row `tags` come from. `write` receives the whole list, resolves with
+ * the revision that saved it and must reject when the write fails; the list then goes back to the
+ * last one that was saved. Writes are sent one at a time, so a quick second edit never overwrites
+ * the first with a stale list.
  */
 export function useOptimisticTags(
   docId: string,
   tags: readonly string[],
-  write: (tags: string[]) => Promise<void>,
+  rev: number,
+  write: (tags: string[]) => Promise<number>,
 ): { tags: string[]; change(tags: string[]): void } {
   const ref = useRef<Session | null>(null);
   const [, setVersion] = useState(0);
   const changed = () => setVersion((version) => version + 1);
+  const row = (): Saved => ({ tags: normalizeDocTags(tags), rev });
 
   let session = ref.current?.docId === docId ? ref.current : null;
   if (session !== null) {
-    session.server = normalizeDocTags(tags);
+    session.server = row();
     session.write = write;
-    if (!session.writing && session.pending.length === 0 && !isAwaitingRow(session)) {
+    if (session.confirmed !== null && rev >= session.confirmed.rev) session.confirmed = null;
+    if (!session.writing && session.pending.length === 0 && session.confirmed === null) {
       ref.current = null;
       session = null;
     }
@@ -91,7 +85,7 @@ export function useOptimisticTags(
 
   const change = (next: string[]) => {
     const current = ref.current?.docId === docId ? ref.current : null;
-    const before = current === null ? normalizeDocTags(tags) : shownBy(current);
+    const before = current === null ? row().tags : shownBy(current);
     const wanted = normalizeDocTags(next);
     const edit = {
       added: wanted.filter((tag) => !before.includes(tag)),
@@ -101,9 +95,8 @@ export function useOptimisticTags(
     const target = current ?? {
       docId,
       write,
-      server: before,
+      server: row(),
       confirmed: null,
-      older: new Set([key(before)]),
       pending: [],
       writing: false,
     };

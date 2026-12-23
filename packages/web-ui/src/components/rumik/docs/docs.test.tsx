@@ -171,9 +171,9 @@ describe("DocsExplorerSidebar", () => {
     expect(props.onCompactChange).toHaveBeenCalledWith(true);
   });
 
-  it("names the toggle by what it will do when the paths are joined", () => {
+  it("keeps the toggle's name when the paths are joined: the pressed state says which", () => {
     const props = sidebar({ compact: true });
-    const toggle = screen.getByRole("button", { name: "Show every folder" });
+    const toggle = screen.getByRole("button", { name: "Join single-folder paths" });
     expect(toggle).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(toggle);
     expect(props.onCompactChange).toHaveBeenCalledWith(false);
@@ -181,7 +181,7 @@ describe("DocsExplorerSidebar", () => {
 
   it("draws no path toggle when the tree has nothing to join", () => {
     sidebar({ canCompact: false });
-    expect(screen.queryByRole("button", { name: /folder path|every folder/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /single-folder paths/i })).toBeNull();
   });
 
   it("draws the Import button only when the host handles it", () => {

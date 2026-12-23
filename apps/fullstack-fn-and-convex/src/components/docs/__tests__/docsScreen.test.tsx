@@ -168,6 +168,7 @@ const docView = (access: "write" | "view") => ({
   tags: [] as string[],
   ownerMemberId: "m1",
   access,
+  rev: 1,
 });
 
 async function seeded() {
@@ -1150,6 +1151,71 @@ describe("DocsScreen: tags show before the server answers", () => {
     expect(screen.queryByRole("button", { name: "Remove tag launch" })).not.toBeInTheDocument();
     expect(toast.error).toHaveBeenCalled();
   });
+
+  it("keeps a saved tag, and builds on it, while the doc is behind the saved revision", async () => {
+    // The server saved at revision 2; the doc on screen is still at revision 1.
+    const updateDoc = vi.fn(async () => ({ rev: 2 }));
+    h.mutations["docs:updateDoc"] = updateDoc;
+    const user = userEvent.setup();
+    renderScreen(await seeded());
+
+    await user.click(await screen.findByRole("button", { name: "Add tag" }));
+    await user.type(screen.getByRole("textbox", { name: "New tag" }), "launch{Enter}");
+    await waitFor(() => expect(updateDoc).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole("button", { name: "Remove tag launch" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Add tag" }));
+    await user.type(screen.getByRole("textbox", { name: "New tag" }), "infra{Enter}");
+
+    await waitFor(() =>
+      expect(updateDoc).toHaveBeenLastCalledWith(
+        expect.objectContaining({ patch: { tags: ["launch", "infra"] } }),
+      ),
+    );
+    expect(screen.getByRole("button", { name: "Remove tag launch" })).toBeInTheDocument();
+  });
+});
+
+describe("DocsScreen: the Knowledge bank search", () => {
+  it("finds a doc shared with the team by its key", async () => {
+    const store = await seeded();
+    await store.applyBatch({
+      upserts: [
+        row("docGrants", "g1", TEAM_SCOPE, {
+          docId: "d9",
+          sourceTeamId: "t-ops",
+          granteeTeamId: TEAM_ID,
+          role: "view",
+          docNumber: 9,
+          docTitle: "Ops policy",
+          docStatus: "published",
+        }),
+      ],
+      deletes: [],
+    });
+    const user = userEvent.setup();
+    renderInSync(
+      <DocsScreen
+        slug="acme"
+        workspaceId="w1"
+        teamKey="CORE"
+        teamId={TEAM_ID}
+        search={{ doc: undefined, tab: "table" }}
+      />,
+      store,
+    );
+    const table = await screen.findByRole("table");
+    expect(await within(table).findByText("Ops policy")).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText("Search the knowledge bank"), "DOC-9");
+
+    // The table may be swapped for its empty state while the query is typed: read it again.
+    await waitFor(() => {
+      const shown = within(screen.getByRole("table"));
+      expect(shown.queryByText("Runbook")).toBeNull();
+      expect(shown.getByText("Ops policy")).toBeInTheDocument();
+    });
+  });
 });
 
 describe("DocsScreen: the landing view with no doc open", () => {
@@ -1195,6 +1261,36 @@ describe("DocsScreen: the landing view with no doc open", () => {
     await user.click(within(recent).getByRole("button", { name: /Runbook/ }));
     expect(go).toHaveBeenCalledWith({ doc: "d1", tab: "editor" });
     nav.state.go = null;
+  });
+
+  it("asks for nothing later when no explorer is there to answer", async () => {
+    const tree = (withPanel: boolean) => (
+      <CommandRegistryProvider>
+        {withPanel ? <Panel /> : null}
+        <DocsScreen
+          slug="acme"
+          workspaceId="w1"
+          teamKey="CORE"
+          teamId={TEAM_ID}
+          search={{ doc: undefined, tab: "editor" }}
+        />
+      </CommandRegistryProvider>
+    );
+    let mountPanel = () => {};
+    function Harness() {
+      const [withPanel, setWithPanel] = useState(false);
+      mountPanel = () => setWithPanel(true);
+      return tree(withPanel);
+    }
+    const user = userEvent.setup();
+    renderInSync(<Harness />, await seeded());
+
+    await user.click(await screen.findByRole("button", { name: "New doc" }));
+    await user.click(screen.getByRole("button", { name: "Import .md" }));
+    await user.click(screen.getByRole("button", { name: "Search docs" }));
+    act(() => mountPanel());
+
+    expect(asked).toEqual([]);
   });
 
   it("disables New doc and Import offline", async () => {

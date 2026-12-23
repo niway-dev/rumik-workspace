@@ -624,7 +624,7 @@ export function DocsExplorerSidebar({
           <button
             type="button"
             aria-pressed={compact}
-            aria-label={compact ? "Show every folder" : "Join single-folder paths"}
+            aria-label="Join single-folder paths"
             title={compact ? "Show every folder" : "Join single-folder paths"}
             {...stylex.props(styles.iconButton, compact && styles.toggleOn)}
             onClick={() => onCompactChange(!compact)}

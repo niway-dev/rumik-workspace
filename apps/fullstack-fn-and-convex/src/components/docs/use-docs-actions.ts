@@ -110,8 +110,9 @@ export function useDocsActions(workspaceId: string) {
           name: input.name,
         });
       },
+      /** Resolves with the doc's revision after the write. */
       async updateDoc(docId: string, patch: DocPatch) {
-        await updateDoc({ workspaceId, operationId: newLogicalId(), docId, patch });
+        return await updateDoc({ workspaceId, operationId: newLogicalId(), docId, patch });
       },
       async publishDoc(docId: string, toScopeKey: string) {
         await publishDoc({ workspaceId, operationId: newLogicalId(), docId, toScopeKey });

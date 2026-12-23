@@ -105,4 +105,28 @@ describe("DocSearchDialog", () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
     expect(onText).toHaveBeenLastCalledWith("");
   });
+
+  it("neither says nothing matches nor runs an old row while the query is being read", async () => {
+    const onSelect = vi.fn();
+    const props = {
+      open: true,
+      onOpenChange: vi.fn(),
+      onTextChange: vi.fn(),
+      onSelect,
+      text: "release",
+      loading: true,
+    };
+    const user = userEvent.setup();
+    const view = render(<DocSearchDialog {...props} hits={[]} />);
+    await screen.findByRole("dialog", { name: "Search docs" });
+    expect(screen.queryByText(/No doc matches/)).toBeNull();
+
+    // The rows of the query before this one stay, but Enter must not open one of them.
+    view.rerender(<DocSearchDialog {...props} hits={[docs[0]!]} />);
+    await user.type(field(), "{Enter}");
+    expect(onSelect).not.toHaveBeenCalled();
+
+    view.rerender(<DocSearchDialog {...props} loading={false} hits={[]} />);
+    expect(screen.getByText(/No doc matches/)).toBeInTheDocument();
+  });
 });

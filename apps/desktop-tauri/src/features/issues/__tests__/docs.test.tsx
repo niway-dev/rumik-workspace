@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { getFunctionName } from "convex/server";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@rumik/convex-api/convex/_generated/api";
+import { errorMessage } from "@rumik/convex-api/convex/lib/errors";
 import {
   ROWS,
   chooseNew,
@@ -113,6 +114,7 @@ const answer = (ref: unknown, args: unknown) => {
       ownerMemberId: "m1",
       tags: [],
       access: "write",
+      rev: 1,
     };
   }
   if (name === GET_DOC && docId === "d1") {
@@ -125,6 +127,7 @@ const answer = (ref: unknown, args: unknown) => {
       ownerMemberId: "m1",
       tags: [],
       access: "write",
+      rev: 1,
     };
   }
   if (name === GET_BODY) {
@@ -919,5 +922,97 @@ describe("tag filter over unopened docs on the desktop (AC7)", () => {
     for (const hidden of ["Retired plan", "Unrelated", "Ops roadmap"]) {
       expect(within(table).queryByText(hidden)).not.toBeInTheDocument();
     }
+  });
+});
+
+describe("tag writes and the Knowledge bank search on the desktop", () => {
+  async function openOnboarding(updateDoc: (args: unknown) => Promise<unknown>) {
+    const user = userEvent.setup();
+    // The client sends other mutations too (presence): only the doc writes are counted.
+    const mutation = async (ref: unknown, args: unknown) =>
+      getFunctionName(ref as never) === getFunctionName(api.docs.updateDoc) ? updateDoc(args) : {};
+    await renderShell({ store: await seedDocs(), live, mutation: mutation as never });
+    await user.click(await railButton("docs"));
+    await user.click(await (await explorer()).findByRole("button", { name: /Onboarding/ }));
+    await screen.findByRole("textbox", { name: "Doc title" });
+    const addTag = async (tag: string) => {
+      await user.click(screen.getByRole("button", { name: "Add tag" }));
+      await user.type(screen.getByRole("textbox", { name: "New tag" }), `${tag}{Enter}`);
+    };
+    return { addTag };
+  }
+
+  const patches = (updateDoc: { mock: { calls: unknown[][] } }) =>
+    updateDoc.mock.calls.map((call) => (call[0] as { patch?: unknown }).patch);
+
+  it("keeps a saved tag, and builds on it, while the doc is behind the saved revision", async () => {
+    const updateDoc = vi.fn(async (_args: unknown) => ({ rev: 2 }));
+    const { addTag } = await openOnboarding(updateDoc);
+
+    await addTag("launch");
+    await waitFor(() => expect(updateDoc).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole("button", { name: "Remove tag launch" })).toBeInTheDocument();
+    await addTag("infra");
+
+    await waitFor(() =>
+      expect(patches(updateDoc)).toEqual([{ tags: ["launch"] }, { tags: ["launch", "infra"] }]),
+    );
+  });
+
+  it("leaves a refused tag's message readable when the queued write starts", async () => {
+    const settle: { resolve(value: unknown): void; reject(error: Error): void }[] = [];
+    const updateDoc = vi.fn(
+      (_args: unknown) =>
+        new Promise((resolve, reject) => {
+          settle.push({ resolve, reject });
+        }),
+    );
+    const { addTag } = await openOnboarding(updateDoc);
+    await addTag("alpha");
+    await addTag("beta");
+    await waitFor(() => expect(updateDoc).toHaveBeenCalledTimes(1));
+
+    await act(async () => settle[0]!.reject(new Error("the tag was refused")));
+    await waitFor(() => expect(updateDoc).toHaveBeenCalledTimes(2));
+    await act(async () => settle[1]!.resolve({ rev: 2 }));
+    const refused = errorMessage(new Error());
+    expect(screen.getByText(refused)).toBeInTheDocument();
+
+    // The member's next edit clears it.
+    await addTag("gamma");
+    expect(screen.queryByText(refused)).toBeNull();
+  });
+
+  it("finds a doc shared with the team by its key", async () => {
+    const user = userEvent.setup();
+    const store = await seedDocs();
+    await store.applyBatch({
+      upserts: [
+        row("docGrants", "g1", "team:t1", {
+          docId: "d9",
+          sourceTeamId: "t9",
+          granteeTeamId: "t1",
+          role: "view",
+          docNumber: 9,
+          docTitle: "Ops policy",
+          docStatus: "published",
+        }),
+      ],
+      deletes: [],
+    });
+    await renderShell({ store, live });
+    await user.click(await railButton("docs"));
+    await user.click(screen.getByRole("button", { name: "Inbox, 1 unread" }));
+    const table = await screen.findByRole("table");
+    expect(await within(table).findByText("Ops policy")).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText("Search the knowledge bank"), "DOC-9");
+
+    // The table may be swapped for its empty state while the query is typed: read it again.
+    await waitFor(() => {
+      const shown = within(screen.getByRole("table"));
+      expect(shown.queryByText("Onboarding")).toBeNull();
+      expect(shown.getByText("Ops policy")).toBeInTheDocument();
+    });
   });
 });

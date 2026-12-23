@@ -34,6 +34,8 @@ export type DocRow = {
   updatedAt?: number;
   publishedAt?: number;
   archivedAt?: number;
+  /** The doc's revision, as the replica holds it: every change to the doc raises it. */
+  rev?: number;
 };
 
 /** A `docGrants` row: the minimal shell that rides the grantee team's feed. */

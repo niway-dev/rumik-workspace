@@ -47,7 +47,13 @@ export type MenuResult = {
 };
 
 /** A captioned group of results; the menu shows the groups in the order given, above Actions. */
-export type MenuResultGroup = { id: string; label: string; rows: MenuResult[] };
+export type MenuResultGroup = {
+  id: string;
+  label: string;
+  rows: MenuResult[];
+  /** The group is still being read: an empty menu does not say "No results" yet. */
+  pending?: boolean;
+};
 
 /** One row of the shortcuts list at the bottom of the menu. */
 export type MenuShortcut = { label: string; keys: string[] };
@@ -152,7 +158,11 @@ function CommandMenuContent({
       query={query}
       onQueryChange={setQuery}
       sections={sections}
-      empty={<p {...stylex.props(paletteStyles.empty)}>No results</p>}
+      empty={
+        needle !== "" && results.some((group) => group.pending) ? null : (
+          <p {...stylex.props(paletteStyles.empty)}>No results</p>
+        )
+      }
       footer={
         needle === "" && shortcuts.length > 0 ? (
           <section aria-label="Keyboard shortcuts">

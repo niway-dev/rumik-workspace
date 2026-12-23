@@ -13,14 +13,15 @@ type Props = {
 /** "Search documents" in the command menu: key and title search over the replica (works offline). */
 export function DocSearchDialog({ open, onOpenChange, recentDocs, onSelect }: Props) {
   const [text, setText] = useState("");
-  const hits = useDocSearch(text);
+  const { hits, loading } = useDocSearch(text);
   return (
     <DocSearchView
       open={open}
       onOpenChange={onOpenChange}
       text={text}
       onTextChange={setText}
-      hits={hits}
+      hits={hits ?? []}
+      loading={loading}
       recentDocs={recentDocs}
       onSelect={onSelect}
     />
