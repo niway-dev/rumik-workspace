@@ -107,10 +107,11 @@ export async function rebuildDocLinks(
     .query("docLinks")
     .withIndex("by_root", (q) => q.eq("rootId", doc.id))
     .collect();
-  for (const row of previous) await ctx.db.delete(row._id);
-
   const links = extractWikiLinks(content).slice(0, MAX_DOC_LINKS);
-  if (links.length === 0) return;
+  if (links.length === 0) {
+    for (const row of previous) await ctx.db.delete(row._id);
+    return;
+  }
   const workspace = await ctx.db
     .query("workspaces")
     .withIndex("by_logical_id", (q) => q.eq("id", access.workspaceId))
@@ -125,51 +126,101 @@ export async function rebuildDocLinks(
     ...(workspace?.previousPrefixes ?? []),
   ]);
 
+  // Resolve each target number once per call; alias prefixes and repeated numbers share the lookup.
+  const targetIds = new Map<string, Promise<string | null>>();
+  const targetId = (kind: "doc" | "issue", number: number): Promise<string | null> => {
+    const key = `${kind}:${number}`;
+    const cached = targetIds.get(key);
+    if (cached !== undefined) return cached;
+    const lookup = (async () => {
+      const target =
+        kind === "doc"
+          ? await ctx.db
+              .query("docs")
+              .withIndex("by_ws_number", (q) =>
+                q.eq("workspaceId", access.workspaceId).eq("number", number),
+              )
+              .first()
+          : await ctx.db
+              .query("issues")
+              .withIndex("by_ws_number", (q) =>
+                q.eq("workspaceId", access.workspaceId).eq("number", number),
+              )
+              .first();
+      return visible(target)?.id ?? null;
+    })();
+    targetIds.set(key, lookup);
+    return lookup;
+  };
+
+  type DesiredRow = {
+    targetKind: "issue" | "doc" | "ghost";
+    targetKey: string;
+    targetId?: string;
+    label?: string;
+  };
+  const desired: DesiredRow[] = [];
   for (const link of links) {
     let row: {
       targetKind: "issue" | "doc" | "ghost";
-      targetId?: string;
       targetKey: string;
+      targetId?: string;
     } = { targetKind: "ghost", targetKey: link.key };
     if (link.kind === "key") {
       const parsed = parseIssueKey(link.key);
       if (parsed !== null && parsed.prefix === "DOC") {
-        const target = await ctx.db
-          .query("docs")
-          .withIndex("by_ws_number", (q) =>
-            q.eq("workspaceId", access.workspaceId).eq("number", parsed.number),
-          )
-          .first()
-          .then(visible);
+        const id = await targetId("doc", parsed.number);
         row = {
           targetKind: "doc",
           targetKey: link.key,
-          ...(target === null ? {} : { targetId: target.id }),
+          ...(id === null ? {} : { targetId: id }),
         };
       } else if (parsed !== null && knownPrefixes.has(parsed.prefix)) {
-        const target = await ctx.db
-          .query("issues")
-          .withIndex("by_ws_number", (q) =>
-            q.eq("workspaceId", access.workspaceId).eq("number", parsed.number),
-          )
-          .first()
-          .then(visible);
+        const id = await targetId("issue", parsed.number);
         row = {
           targetKind: "issue",
           targetKey: formatIssueKey(parsed.prefix, parsed.number),
-          ...(target === null ? {} : { targetId: target.id }),
+          ...(id === null ? {} : { targetId: id }),
         };
       } else {
         row = { targetKind: "issue", targetKey: link.key };
       }
+    }
+    desired.push({ ...row, ...(link.label === undefined ? {} : { label: link.label }) });
+  }
+
+  const signature = (row: DesiredRow): string =>
+    JSON.stringify([row.targetKind, row.targetKey, row.targetId ?? "", row.label ?? ""]);
+  const unmatched = new Map<string, number>();
+  for (const row of desired)
+    unmatched.set(signature(row), (unmatched.get(signature(row)) ?? 0) + 1);
+  const matched = new Map<string, number>();
+  for (const row of previous) {
+    const key = signature(row);
+    const remaining = unmatched.get(key) ?? 0;
+    if (remaining > 0) {
+      unmatched.set(key, remaining - 1);
+      matched.set(key, (matched.get(key) ?? 0) + 1);
+    } else {
+      await ctx.db.delete(row._id);
+    }
+  }
+  for (const row of desired) {
+    const key = signature(row);
+    const skip = matched.get(key) ?? 0;
+    if (skip > 0) {
+      matched.set(key, skip - 1);
+      continue;
     }
     await ctx.db.insert("docLinks", {
       id: newLogicalId(),
       workspaceId: access.workspaceId,
       rootKind: "doc",
       rootId: doc.id,
-      ...row,
-      ...(link.label === undefined ? {} : { label: link.label }),
+      targetKind: row.targetKind,
+      targetKey: row.targetKey,
+      ...(row.targetId === undefined ? {} : { targetId: row.targetId }),
+      ...(row.label === undefined ? {} : { label: row.label }),
     });
   }
 }
