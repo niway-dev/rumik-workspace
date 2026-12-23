@@ -141,6 +141,9 @@ function setup(
     savingAudio: false,
     error: null,
     elapsedMs: null,
+    micMuted: false,
+    silence: null,
+    pauseStopInMs: null,
     ...extra,
   });
   const emitState = (phase: DictationPhase, extra: Partial<DictationStateChanged> = {}) => {
@@ -693,6 +696,9 @@ describe("DictationController host helpers", () => {
       savingAudio: false,
       error: null,
       elapsedMs: 65_000,
+      micMuted: false,
+      silence: null,
+      pauseStopInMs: null,
     });
     const { sink } = t.sink("n1");
     await t.controller.sync();

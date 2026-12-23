@@ -28,6 +28,8 @@ export type ActiveRecording = {
   elapsedMs?: number;
   /** Epoch ms the current listening stretch began, or null while starting, paused or draining. */
   resumedAt?: number | null;
+  /** Shown as an amber banner on the live card while prolonged silence is warned. */
+  silenceWarning?: string | null;
   /** Set while prolonged silence is warned; epoch ms, `stopAt` null with the automatic stop off. */
   silence?: { since: number; stopAt: number | null } | null;
   /** Epoch ms a paused session stops and saves, or null when it never does. */

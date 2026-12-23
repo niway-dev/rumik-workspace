@@ -28,6 +28,9 @@ export function fakeDictationApi(
     savingAudio: false,
     error: null,
     elapsedMs: 0,
+    micMuted: false,
+    silence: null,
+    pauseStopInMs: null,
   });
   const api = {
     start: vi.fn(async (_noteId: string, _profileKey: string): Promise<unknown> => null),
