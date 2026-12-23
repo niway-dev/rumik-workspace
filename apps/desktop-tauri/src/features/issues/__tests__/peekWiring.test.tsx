@@ -115,6 +115,32 @@ describe("the desktop peek's sub-issues", () => {
     const opened = await screen.findByRole("complementary", { name: "Issue peek" });
     await waitFor(() => expect(titleOf(opened)).toHaveValue("Child task"));
   });
+
+  it("orders the children by fractional sort key code units, not locale", async () => {
+    const user = userEvent.setup();
+    const child = (id: string, title: string, sortKey: string) =>
+      row("issues", id, "team:t1", {
+        teamId: "t1",
+        title,
+        number: 11,
+        statusId: "s-todo",
+        parentIssueId: "i1",
+        sortKey,
+      });
+    const store = await seedStore({
+      rows: [...ROWS, child("i6", "Zed child", "Zz"), child("i7", "Alpha child", "a0")],
+    });
+    await renderShell({ store });
+    const peek = await openPeek(user);
+
+    const section = within(peek).getByRole("region", { name: "Sub-issues" });
+    const buttons = within(section)
+      .getAllByRole("button")
+      .map((button) => button.textContent ?? "");
+    expect(buttons.findIndex((text) => text.includes("Zed child"))).toBeLessThan(
+      buttons.findIndex((text) => text.includes("Alpha child")),
+    );
+  });
 });
 
 describe("creating a project or a label from the desktop peek", () => {

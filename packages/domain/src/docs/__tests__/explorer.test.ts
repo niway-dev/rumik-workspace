@@ -127,6 +127,20 @@ describe("buildExplorerSections", () => {
     const welcome = sections[0]?.nodes[1];
     expect(welcome).toMatchObject({ kind: "doc", id: "d-root", key: "DOC-1", status: "draft" });
   });
+
+  it("orders sibling folders by fractional sort key code units, not locale", () => {
+    const built = buildExplorerSections({
+      folders: [
+        { id: "f-aa", scopeKey: "ws", name: "aa", sortKey: "aa" },
+        { id: "f-aZ", scopeKey: "ws", name: "aZ", sortKey: "aZ" },
+      ],
+      docs: [],
+      grants: [],
+      teams: [],
+      memberId: "m1",
+    });
+    expect(names(built[0]?.nodes ?? [])).toEqual(["aZ/", "aa/"]);
+  });
 });
 
 describe("compactTree (a/b)", () => {

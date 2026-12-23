@@ -121,6 +121,17 @@ describe("toItemView", () => {
     expect(view.priority).toBe(0);
     expect(view).toMatchObject({ statusName: "Unknown", statusCategory: "backlog" });
   });
+
+  it("carries parentIssueId and estimate, null when the row does not set them", () => {
+    expect(toItemView(issue({ parentIssueId: "i0", estimate: 5 }), workspace, ctx)).toMatchObject({
+      parentIssueId: "i0",
+      estimate: 5,
+    });
+    expect(toItemView(issue({}), workspace, ctx)).toMatchObject({
+      parentIssueId: null,
+      estimate: null,
+    });
+  });
 });
 
 describe("withDraftedPatch", () => {
@@ -187,6 +198,18 @@ describe("withDraftedPatch", () => {
       projectId: null,
     });
   });
+
+  it("overlays parentIssueId and estimate when drafted, and keeps them otherwise", () => {
+    const withFields = { ...base, parentIssueId: "i0", estimate: 5 };
+    expect(withDraftedPatch(withFields, { parentIssueId: "i2" }, ctx)).toMatchObject({
+      parentIssueId: "i2",
+      estimate: 5,
+    });
+    expect(withDraftedPatch(withFields, { estimate: null }, ctx)).toMatchObject({
+      parentIssueId: "i0",
+      estimate: null,
+    });
+  });
 });
 
 describe("toIssueLike", () => {
@@ -219,6 +242,17 @@ describe("toIssueLike", () => {
     );
     expect(like).toMatchObject({ createdAt: 10 });
     for (const key of ["projectId", "dueDate", "updatedAt"]) expect(like).not.toHaveProperty(key);
+  });
+
+  it("carries parentIssueId and estimate when present and omits them when null", () => {
+    const like = toIssueLike(
+      toItemView(issue({ parentIssueId: "i0", estimate: 3 }), undefined, ctx),
+      1,
+    );
+    expect(like).toMatchObject({ parentIssueId: "i0", estimate: 3 });
+    const empty = toIssueLike(toItemView(issue({}), undefined, ctx), 1);
+    expect(empty).not.toHaveProperty("parentIssueId");
+    expect(empty).not.toHaveProperty("estimate");
   });
 });
 

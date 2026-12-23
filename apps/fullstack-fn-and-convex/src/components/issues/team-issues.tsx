@@ -6,8 +6,10 @@ import { useEffect, useMemo, useRef, useState, type ComponentProps } from "react
 import { toast } from "sonner";
 import { buildCreateIssueRow, buildUpdateIssueRow } from "@rumik/infra-sync";
 import { newLogicalId, scopeKey } from "@rumik/domain/scope";
+import { compareSortKeys } from "@rumik/domain/sync";
 import {
   AGENT_LEASES_EMPTY,
+  DraftActionError,
   copyIssueBranch,
   viewCountsOf,
   isCopyBranchShortcut,
@@ -543,6 +545,7 @@ function TeamIssuesView({
   tips?: { active: boolean; dismiss: () => void };
 }) {
   const { teamId } = team;
+  const { store } = useSyncEngine();
   const draft = useOpenDraft(workspaceId);
 
   const [draftMode, setDraftMode] = useState(false);
@@ -713,7 +716,7 @@ function TeamIssuesView({
             // A private draft's `update` ops lay over the rows, as everywhere else on this screen.
             .map((issue) => ({ ...issue, ...mergeOps(updateOps, issue.id) }) as IssueLike)
             .filter((issue) => issue.parentIssueId === peekIssue.id)
-            .sort((a, b) => (a.sortKey < b.sortKey ? -1 : a.sortKey > b.sortKey ? 1 : 0))
+            .sort((a, b) => compareSortKeys(a.sortKey, b.sortKey))
             .map((issue) => {
               const status = data.statuses.find((row) => row.id === issue.statusId);
               return {
@@ -916,10 +919,17 @@ function TeamIssuesView({
   const saveEdit = async (issue: IssueLike, patch: Record<string, unknown>) => {
     try {
       if (draftMode) {
+        if (issue.unsynced === true) {
+          throw new DraftActionError("This issue is still syncing. Try again shortly.");
+        }
+        const existing = await store.getRow("issues", issue.id);
+        if (existing === null) {
+          throw new DraftActionError("This issue is not on this device.");
+        }
         await draft.appendUpdate({
           issueId: issue.id,
           teamId: issue.teamId,
-          baseRev: issue.rev,
+          baseRev: existing.rev,
           patch,
         });
       } else {
@@ -980,6 +990,7 @@ function TeamIssuesView({
     readOnly: readOnly || writes === null,
     draftMode,
     unsynced: peekIssue?.unsynced === true,
+    online,
   });
 
   // Archive and move are live changes: the toast says what happened and the peek closes with it.

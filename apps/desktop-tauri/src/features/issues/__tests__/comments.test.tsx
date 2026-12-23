@@ -4,7 +4,7 @@ import { ConvexError } from "convex/values";
 import { getFunctionName } from "convex/server";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@rumik/convex-api/convex/_generated/api";
-import { renderShell, seedStore, WORKSPACE_ID, type FakeComment } from "./harness";
+import { ROWS, renderShell, row, seedStore, WORKSPACE_ID, type FakeComment } from "./harness";
 
 beforeAll(() => {
   Element.prototype.hasPointerCapture = () => false;
@@ -159,6 +159,50 @@ describe("comments in the peek (desktop)", () => {
     expect(within(peek).getAllByText(/hace 3 horas/)).toHaveLength(3);
     expect(within(peek).getByText("Agente")).toBeInTheDocument();
     expect(within(peek).getByText("Este comentario fue eliminado.")).toBeInTheDocument();
+  });
+
+  it("names inactive comment authors and keeps unknown ids as Former member", async () => {
+    const user = userEvent.setup();
+    const store = await seedStore({
+      rows: [
+        ...ROWS,
+        row("members", "m3", "ws", { displayName: "Suspended Sam", status: "suspended" }),
+        row("members", "m4", "ws", { displayName: "Removed Rita", status: "removed" }),
+      ],
+    });
+    await renderShell({
+      store,
+      comments: [
+        comment("c1", { author: { kind: "member", id: "m3" } }),
+        comment("c2", { author: { kind: "member", id: "m4" } }),
+        comment("c3", { author: { kind: "member", id: "gone" } }),
+      ],
+    });
+    const peek = await openPeek(user);
+
+    const items = within(await within(peek).findByRole("list")).getAllByRole("listitem");
+    expect(items[0]).toHaveTextContent("Suspended Sam");
+    expect(items[1]).toHaveTextContent("Removed Rita");
+    expect(items[2]).toHaveTextContent("Former member");
+  });
+
+  it("excludes inactive members from @mention suggestions", async () => {
+    const user = userEvent.setup();
+    const store = await seedStore({
+      rows: [
+        ...ROWS,
+        row("members", "m3", "ws", { displayName: "Suspended Sam", status: "suspended" }),
+        row("members", "m4", "ws", { displayName: "Removed Rita", status: "removed" }),
+      ],
+    });
+    await renderShell({ store });
+    const peek = await openPeek(user);
+
+    await user.type(await within(peek).findByRole("textbox", { name: "Add a comment" }), "@");
+    const list = await screen.findByRole("listbox", { name: "People" });
+    expect(within(list).getByRole("option", { name: "Ada Lovelace" })).toBeInTheDocument();
+    expect(within(list).queryByRole("option", { name: "Suspended Sam" })).not.toBeInTheDocument();
+    expect(within(list).queryByRole("option", { name: "Removed Rita" })).not.toBeInTheDocument();
   });
 
   describe("editing and deleting your own comments", () => {

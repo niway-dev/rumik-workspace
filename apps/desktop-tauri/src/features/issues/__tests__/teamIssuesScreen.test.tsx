@@ -652,3 +652,64 @@ describe("search", () => {
     expect(screen.getByText("Rotate login keys")).toBeInTheDocument();
   });
 });
+
+describe("parent and sub-issue relations", () => {
+  const relations = () => [
+    row("issues", "p1", "team:t1", {
+      teamId: "t1",
+      title: "Parent epic",
+      number: 20,
+      statusId: "s-doing",
+      priority: 0,
+      labelIds: [],
+      sortKey: "a0",
+    }),
+    row("issues", "c1", "team:t1", {
+      teamId: "t1",
+      title: "Done child",
+      number: 21,
+      statusId: "s-done",
+      priority: 0,
+      labelIds: [],
+      sortKey: "a1",
+      parentIssueId: "p1",
+    }),
+    row("issues", "c2", "team:t1", {
+      teamId: "t1",
+      title: "Open child",
+      number: 22,
+      statusId: "s-todo",
+      priority: 0,
+      labelIds: [],
+      sortKey: "a2",
+      parentIssueId: "p1",
+    }),
+  ];
+
+  it("shows the parent chip on cards and sub-issue progress on board and list", async () => {
+    const user = userEvent.setup();
+    const store = await seedStore({
+      rows: [...ROWS.filter((entry) => entry.table !== "issues"), ...relations()],
+    });
+    await renderShell({
+      store,
+      landing: {
+        location: {
+          kind: "team-issues",
+          teamId: "t1",
+          layout: "board",
+          peekIssueId: null,
+        },
+      },
+    });
+
+    const board = await screen.findByRole("region", { name: "Issue board" });
+    // The completed child sits in the collapsed Done strip; the open child's card shows the chip.
+    expect(within(board).getByText("› Parent epic")).toBeInTheDocument();
+    expect(within(board).getByText("1/2")).toBeInTheDocument();
+
+    await user.keyboard("l");
+    await screen.findByRole("heading", { name: "Engineering" });
+    expect(await screen.findByText("1/2")).toBeInTheDocument();
+  });
+});

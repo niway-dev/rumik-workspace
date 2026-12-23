@@ -1,6 +1,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { matchSingleKeyShortcut } from "@rumik/domain/shortcuts";
+import { compareSortKeys } from "@rumik/domain/sync";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { errorData, errorMessage } from "@rumik/convex-api/convex/lib/errors";
 import type { LocalRow } from "@rumik/domain/repositories";
@@ -561,11 +562,15 @@ export function TeamIssuesScreen({
 
   // The peeked issue's own team scope, with the workspace's: the catalogs it can pick from.
   const peekScopeKey = peekRow?.scopeKey ?? null;
+  // Inactive members stay in the list so comments and an existing assignee still show their name;
+  // the pickers and @mentions filter on `status`.
   const peekMembers = useMemo(
     () =>
-      toMemberRows(members ?? [])
-        .filter((member) => member.status === "active")
-        .map(({ memberId, displayName }) => ({ memberId, displayName })),
+      toMemberRows(members ?? []).map(({ memberId, displayName, status }) => ({
+        memberId,
+        displayName,
+        status,
+      })),
     [members],
   );
   const peekLabels = useMemo(
@@ -631,7 +636,7 @@ export function TeamIssuesScreen({
       ? []
       : (teamIssues ?? [])
           .filter((row) => isLive(row) && row.data.parentIssueId === peekItem.id)
-          .sort((a, b) => sortKeyOf(a).localeCompare(sortKeyOf(b)))
+          .sort((a, b) => compareSortKeys(sortKeyOf(a), sortKeyOf(b)))
           .map((row) => {
             const child = withDraftedPatch(
               toItemView(row, workspace, ctx),

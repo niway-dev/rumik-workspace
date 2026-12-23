@@ -109,7 +109,7 @@ Two read pages that every active member opens, separate from Settings (where adm
 - **Role table.** `ROLE_CAPABILITIES` in `@rumik/domain/access` is the one table of actions × owner, admin, member, team lead and agent (each cell `yes`, `no` or `yes` with a condition). A test runs one scenario per row through the model entry points, so the copy cannot drift silently from the rules the server enforces.
 - **Counts** come from the replica and only for warm scopes (`ws`, `user:` and the teams the viewer is in); a team the viewer is not in shows no counts.
 - **Navigation.** On the web the panel header's workspace name link opens the Workspace page; on the desktop the Settings panel's `Workspace` row does. Each team's `Overview` row opens its overview on both apps (`nameLink` and `options.directory` in `workspace-nav.ts`; the desktop resolves the `workspace` and `team` targets to tab kinds); the switcher, grouped by deployment, opens from the rail's top workspace mark on the web and from the title bar on the desktop. The desktop's Overview tab is a different place from the team's issues (`overview:<teamId>` in `dedupKey`). The desktop has no team settings screen: Settings on a team's overview opens the web's.
-- The desktop's writes (join, leave, request, description, members) are live mutations over the sync provider's client, never outbox items; offline they refuse with "This needs a connection." instead of waiting for a reconnect.
+- The web's and desktop's writes (join, leave, request, description, members) are live mutations, never outbox items (on the web through Convex hooks, on the desktop through the sync provider's client); offline both apps refuse with "This needs a connection." instead of waiting for a reconnect.
 
 ## Decisions
 

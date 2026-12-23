@@ -32,7 +32,7 @@ export function CommentsSection({
 }: {
   workspaceId: string | null;
   issueId: string;
-  members: { memberId: string; displayName: string }[];
+  members: { memberId: string; displayName: string; status?: string }[];
   /** The labels `#` offers. */
   labels: { id: string; name: string }[];
   /** The documents `[[` offers: the ones the issue's whole team can read. */
@@ -49,9 +49,13 @@ export function CommentsSection({
     api.comments.listComments,
     workspaceId === null ? "skip" : { workspaceId, rootKind: "issue", rootId: issueId },
   );
-  // Stable while the member rows do not change, so `React.memo(CommentMarkdown)` holds.
+  // Stable while the member rows do not change, so `React.memo(CommentMarkdown)` holds. Inactive
+  // members stay for author names, but never enter `@` mention suggestions.
   const people = useMemo(
-    () => members.map((member) => ({ id: member.memberId, label: member.displayName })),
+    () =>
+      members
+        .filter((member) => member.status === undefined || member.status === "active")
+        .map((member) => ({ id: member.memberId, label: member.displayName })),
     [members],
   );
 
