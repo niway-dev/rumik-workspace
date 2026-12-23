@@ -191,6 +191,14 @@
     height: 0;
     pointer-events: none;
   }
+  /* The hint on a note's empty last paragraph after a recording block (not part of the body). */
+  p.rumik-after-recording::before {
+    color: color-mix(in srgb, currentColor 45%, transparent);
+    content: attr(data-placeholder);
+    float: inline-start;
+    height: 0;
+    pointer-events: none;
+  }
   .rumik-md-image {
     border-radius: 6px;
     cursor: grab;
