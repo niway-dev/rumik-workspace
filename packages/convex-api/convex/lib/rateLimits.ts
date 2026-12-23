@@ -1,7 +1,18 @@
-import { defineRateLimits } from "convex-helpers/server/rateLimit";
+import { defineRateLimits, type RateLimitConfig } from "convex-helpers/server/rateLimit";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
+
+/** One bucket per client IP (hashed) is kept this long: longer than any bucket refills (max 10 min). */
+export const AUTH_BUCKET_RETENTION_MS = 15 * MINUTE;
+
+/** The unauthenticated auth routes' IP-keyed buckets, the only names the daily prune deletes. */
+export const AUTH_RATE_LIMIT_NAMES = [
+  "authSignUp",
+  "authVerificationEmail",
+  "authPasswordReset",
+  "authSignInEmail",
+] as const;
 
 /**
  * Named limits for `convex-helpers/server/rateLimit`; the `rateLimits` table is `serverOnly`.
@@ -26,7 +37,7 @@ const HOUR = 60 * MINUTE;
  * routes on `*.convex.site/api/auth/*` (`lib/authRateLimit.ts`). Sign-up 5 per 10 minutes, the two
  * email-sending routes 3 per 10 minutes, email sign-in 10 per 5 minutes.
  */
-export const { checkRateLimit, rateLimit, resetRateLimit } = defineRateLimits({
+export const RATE_LIMIT_CONFIGS = {
   agentKeyWrites: { kind: "token bucket", rate: 60, period: MINUTE, capacity: 60 },
   agentKeyWritesSoftCap: { kind: "token bucket", rate: 10, period: MINUTE, capacity: 10 },
   invitationCreates: { kind: "token bucket", rate: 30, period: HOUR, capacity: 20 },
@@ -40,4 +51,6 @@ export const { checkRateLimit, rateLimit, resetRateLimit } = defineRateLimits({
   authVerificationEmail: { kind: "token bucket", rate: 3, period: 10 * MINUTE, capacity: 3 },
   authPasswordReset: { kind: "token bucket", rate: 3, period: 10 * MINUTE, capacity: 3 },
   authSignInEmail: { kind: "token bucket", rate: 10, period: 5 * MINUTE, capacity: 10 },
-});
+} as const satisfies Record<string, RateLimitConfig>;
+
+export const { checkRateLimit, rateLimit, resetRateLimit } = defineRateLimits(RATE_LIMIT_CONFIGS);

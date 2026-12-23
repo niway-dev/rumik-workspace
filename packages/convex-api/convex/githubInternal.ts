@@ -12,6 +12,8 @@ const MAX_EVENT_ATTEMPTS = RETRY_BACKOFF_MS.length + 1;
 const RETRY_SCHEDULE_CUSHION_MS = 1_000;
 const DAY_MS = 24 * 60 * 60_000;
 const PRUNE_BATCH = 200;
+const SWEEP_BATCH = 20;
+const TERMINAL_EVENT_STATUSES = ["processed", "failed", "handled_terminal"] as const;
 
 // Internal GitHub functions: the webhook inbox and the installation token cache. Nothing here is
 // public, and none of it is reachable by an agent: the HTTP route and the scheduler are the only
@@ -509,20 +511,35 @@ export const applyInstallationState = internalMutation({
 });
 
 /**
- * Hands every `processing` row whose lease expired back to `pending` and schedules it, 20 at a time
- * (the cron runs again in 10 minutes). The crashed run was counted by `claimEvent`, so a row that
- * has used its six attempts is `failed` for good instead of looping.
+ * Recovers rows whose scheduled run never reached an answer: every `processing` lease that
+ * expired, every stale `pending` row and every overdue `failed` retry (including a rate-limit
+ * wait, even after six attempts). All three candidate sets are read before any row is mutated, so
+ * a row reset to `pending` cannot be picked up twice in one sweep. The cron runs every 10
+ * minutes.
  */
 export const sweepStuckEvents = internalMutation({
   args: {},
   handler: async (ctx): Promise<{ recovered: number; failed: number }> => {
     const now = Date.now();
+    const staleBefore = now - PROCESSING_LEASE_MS;
     const stuck = await ctx.db
       .query("externalEvents")
       .withIndex("by_status_processing", (q) =>
-        q.eq("status", "processing").lt("processingStartedAt", now - PROCESSING_LEASE_MS),
+        q.eq("status", "processing").lt("processingStartedAt", staleBefore),
       )
-      .take(20);
+      .take(SWEEP_BATCH);
+    const stalePending = await ctx.db
+      .query("externalEvents")
+      .withIndex("by_status_received", (q) =>
+        q.eq("status", "pending").lt("receivedAt", staleBefore),
+      )
+      .take(SWEEP_BATCH);
+    const overdueFailed = await ctx.db
+      .query("externalEvents")
+      .withIndex("by_status_nextRetry", (q) =>
+        q.eq("status", "failed").gt("nextRetryAt", undefined).lt("nextRetryAt", staleBefore),
+      )
+      .take(SWEEP_BATCH);
     let recovered = 0;
     let failed = 0;
     for (const row of stuck) {
@@ -540,6 +557,17 @@ export const sweepStuckEvents = internalMutation({
         status: "pending",
         processingStartedAt: undefined,
         nextRetryAt: undefined,
+        receivedAt: now,
+      });
+      await ctx.scheduler.runAfter(0, internal.githubActions.processEvent, { eventId: row._id });
+      recovered++;
+    }
+    for (const row of [...stalePending, ...overdueFailed]) {
+      await ctx.db.patch(row._id, {
+        status: "pending",
+        processingStartedAt: undefined,
+        nextRetryAt: undefined,
+        receivedAt: now,
       });
       await ctx.scheduler.runAfter(0, internal.githubActions.processEvent, { eventId: row._id });
       recovered++;
@@ -734,20 +762,30 @@ export const pruneOldRecords = internalMutation({
     deleted += states.length;
     more ||= states.length === PRUNE_BATCH;
 
-    const events = await ctx.db
-      .query("externalEvents")
-      .withIndex("by_received", (q) => q.lt("receivedAt", now - 30 * DAY_MS))
-      .take(PRUNE_BATCH);
-    // `failed` rows are old enough to have spent every retry: leaving them would also hide the
-    // newer rows behind them in the oldest-first batch.
+    // Only terminal statuses are pruned, queried per status so old `pending` and `processing`
+    // rows can never take the batch and hide finished rows behind them.
+    const cutoff = now - 30 * DAY_MS;
     let finished = 0;
-    for (const row of events) {
-      if (row.status === "pending" || row.status === "processing") continue;
-      await ctx.db.delete(row._id);
-      finished++;
+    let terminalCapHit = false;
+    for (const status of TERMINAL_EVENT_STATUSES) {
+      const remaining = PRUNE_BATCH - finished;
+      if (remaining <= 0) {
+        terminalCapHit = true;
+        break;
+      }
+      const events = await ctx.db
+        .query("externalEvents")
+        .withIndex("by_status_received", (q) => q.eq("status", status).lt("receivedAt", cutoff))
+        .take(remaining);
+      for (const row of events) await ctx.db.delete(row._id);
+      finished += events.length;
+      if (events.length === remaining) {
+        terminalCapHit = true;
+        break;
+      }
     }
     deleted += finished;
-    more ||= events.length === PRUNE_BATCH && finished > 0;
+    more ||= terminalCapHit;
 
     const redeliveries = await ctx.db
       .query("webhookRedeliveries")

@@ -20,6 +20,9 @@ const presence = new Presence(components.presence);
 /** 30 s: the heartbeat interval the spec budgets, so a live session also stays open without typing. */
 export const HEARTBEAT_INTERVAL_MS = 30_000;
 
+/** Offline room entries opportunistically removed by one authorized heartbeat. */
+const MAX_OFFLINE_PRUNE = 10;
+
 export const heartbeat = guardedMutation({
   args: { docId: v.string(), sessionId: v.string() },
   handler: async (ctx, { docId, sessionId }) => {
@@ -33,13 +36,27 @@ export const heartbeat = guardedMutation({
       await extendOtSession(ctx, { ...doc, otSession: doc.otSession }, { writer: false });
     // The component indexes sessions by `sessionId` across every room, so the id it sees is scoped
     // by the verified member and doc: a client-chosen id can never collide with another room's.
-    return await presence.heartbeat(
+    const roomId = presenceRoomId(ctx.access.workspaceId, doc.id);
+    const userId = presenceUserId(ctx.access.member.id, sessionId);
+    const result = await presence.heartbeat(
       ctx,
-      presenceRoomId(ctx.access.workspaceId, doc.id),
-      presenceUserId(ctx.access.member.id, sessionId),
+      roomId,
+      userId,
       `${ctx.access.member.id}:${doc.id}:${sessionId}`,
       HEARTBEAT_INTERVAL_MS,
     );
+    // A disconnected session's presence row is never deleted by the component itself; clear a
+    // bounded number of explicitly offline entries while the caller is authorized. Online rows
+    // (including the caller's) are never touched.
+    const room = await presence.listRoom(ctx, roomId, false);
+    let pruned = 0;
+    for (const entry of room) {
+      if (pruned >= MAX_OFFLINE_PRUNE) break;
+      if (entry.online || entry.userId === userId) continue;
+      await presence.removeRoomUser(ctx, roomId, entry.userId);
+      pruned++;
+    }
+    return result;
   },
 });
 
