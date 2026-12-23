@@ -56,7 +56,6 @@ const CONSTRUCT_LABEL: Record<string, string> = {
   tableExtraCell: "a table row wider than its header",
   taskListMixed: "a list mixing checkboxes and plain items",
   orderedTaskList: "an ordered checkbox list",
-  listItemStart: "a list item that does not start with text",
   codeMeta: "a code fence with extra info",
   codeWithMarks: "inline code inside another mark",
   emptyLink: "a link with no text",
