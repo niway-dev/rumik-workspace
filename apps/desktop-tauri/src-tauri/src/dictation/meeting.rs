@@ -126,11 +126,16 @@ pub struct Chunk {
 /// - A side that runs more than [`MAX_SKEW_FRAMES`] ahead makes the quiet side pad silence up to
 ///   it, so a stream that stalls neither blocks the other nor drifts later.
 /// - [`Self::finish`] pads the shorter side so no frame of either is lost.
+/// - A side closed with [`Self::close_side`] is padded to match every chunk of the other one, so
+///   nothing that side captured is held back for it. A chunk from it reopens it.
 pub struct StereoAligner {
     sides: [Side; 2],
     max_skew: usize,
     /// When the first chunk of either side began.
     origin: Option<Instant>,
+    /// A side whose capture was closed on purpose (a muted microphone): it is silence on the
+    /// shared clock, matched to the other side as that one arrives instead of waited for.
+    absent: [bool; 2],
 }
 
 #[derive(Default)]
@@ -184,6 +189,7 @@ impl StereoAligner {
             sides: [Side::default(), Side::default()],
             max_skew,
             origin: None,
+            absent: [false; 2],
         }
     }
 
@@ -194,11 +200,26 @@ impl StereoAligner {
             let covered = Duration::from_secs_f64(length as f64 / SAMPLE_RATE as f64);
             at.checked_sub(covered).unwrap_or(at)
         });
+        self.absent[speaker.index()] = false;
+        let other_absent = self.absent[speaker.other().index()];
         let (this, other) = split(&mut self.sides, speaker.index());
         // The chunk ends at `at`: whatever it does not cover of the time since the origin is a gap.
         this.pad(Side::missing(origin, at, this.written + length as u64));
         this.put(frames);
         other.pad(Side::missing(origin, at, other.written));
+        if other_absent {
+            other.pad(this.queue.len().saturating_sub(other.queue.len()));
+        }
+    }
+
+    /// Marks `speaker`'s capture as closed: pads it to match what the other side already holds
+    /// and emits every pair, so the open side is never held back. Later chunks of the other side
+    /// keep it matched until a chunk of its own arrives.
+    pub fn close_side(&mut self, speaker: Speaker, out: &mut Vec<f32>) {
+        self.absent[speaker.index()] = true;
+        let (this, other) = split(&mut self.sides, speaker.index());
+        this.pad(other.queue.len().saturating_sub(this.queue.len()));
+        self.emit(out);
     }
 
     /// The silence added to `speaker` since the last call, in frames. It has no chunk of its
@@ -270,6 +291,42 @@ fn split(sides: &mut [Side; 2], index: usize) -> (&mut Side, &mut Side) {
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    #[test]
+    fn a_closed_side_never_holds_the_other_one_back_and_reopens_on_its_own_chunk() {
+        let base = Instant::now();
+        let mut aligner = StereoAligner::new();
+        aligner.push(Speaker::Me, &frames(0.5, 320), base);
+        aligner.push(Speaker::Them, &frames(0.25, 320), base);
+        assert_eq!(drained(&mut aligner).len(), 640);
+
+        let mut out = Vec::new();
+        aligner.close_side(Speaker::Me, &mut out);
+        assert!(out.is_empty());
+        // 20 ms of system audio, well inside the clock tolerance: it still comes out at once.
+        aligner.push(Speaker::Them, &frames(0.75, 320), ms(base, 40));
+        let out = drained(&mut aligner);
+        assert_eq!(out.len(), 640, "no system frame is held back");
+        assert!(out.chunks(2).all(|pair| pair[0] == 0.0 && pair[1] == 0.75));
+
+        // The microphone comes back: its frames pair with the system ones again.
+        aligner.push(Speaker::Me, &frames(0.5, 160), ms(base, 50));
+        aligner.push(Speaker::Them, &frames(0.25, 160), ms(base, 50));
+        let out = drained(&mut aligner);
+        assert_eq!(out.len(), 320);
+        assert!(out.chunks(2).all(|pair| pair[0] == 0.5 && pair[1] == 0.25));
+    }
+
+    #[test]
+    fn closing_a_side_emits_what_the_other_side_already_held() {
+        let base = Instant::now();
+        let mut aligner = StereoAligner::new();
+        aligner.push(Speaker::Them, &frames(0.25, 100), base);
+        let mut out = Vec::new();
+        aligner.close_side(Speaker::Me, &mut out);
+        assert_eq!(out.len(), 200);
+        assert!(out.chunks(2).all(|pair| pair[0] == 0.0 && pair[1] == 0.25));
+    }
 
     fn frames(value: f32, count: usize) -> Vec<f32> {
         vec![value; count]

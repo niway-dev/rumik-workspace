@@ -20,13 +20,51 @@ use std::time::{Duration, Instant};
 
 use super::audio::recorder::RecorderPusher;
 use super::audio::recording::RecordingCell;
-use super::events::{DictationNotice, DictationPhase, SttTranscriptPartial, SttTranscriptSegment};
+use super::events::{
+    DictationLevels, DictationNotice, DictationPhase, SttTranscriptPartial, SttTranscriptSegment,
+};
 use super::meeting::{Chunk, SessionMode, Speaker, StereoAligner};
 use super::segmenter::{Segment, Segmenter};
 use super::service::{lock, Shared, WorkerGuard};
 
 /// How often an idle worker looks at the flags when no audio arrives.
 const POLL: Duration = Duration::from_millis(100);
+
+/// How often the loudness of each source is published: about six times a second.
+const LEVELS_EVERY: Duration = Duration::from_millis(166);
+
+/// The RMS of the received audio, in dBFS, that reads as 0.0 and as 1.0 on the level meter.
+const LEVEL_FLOOR_DB: f64 = -54.0;
+const LEVEL_CEILING_DB: f64 = -14.0;
+
+/// Loudness of the audio received since the last published level: a running sum of squares, so
+/// feeding it neither allocates nor keeps the samples.
+#[derive(Default)]
+struct Meter {
+    sum_squares: f64,
+    count: u64,
+}
+
+impl Meter {
+    fn add(&mut self, frames: &[f32]) {
+        self.sum_squares += frames
+            .iter()
+            .map(|&f| f64::from(f) * f64::from(f))
+            .sum::<f64>();
+        self.count += frames.len() as u64;
+    }
+
+    /// 0..1 from the RMS in dBFS (see [`DictationLevels`]); a window with no audio is 0.0.
+    fn take_level(&mut self) -> f64 {
+        let meter = std::mem::take(self);
+        if meter.count == 0 {
+            return 0.0;
+        }
+        let rms = (meter.sum_squares / meter.count as f64).sqrt();
+        let db = 20.0 * rms.max(1e-9).log10();
+        ((db - LEVEL_FLOOR_DB) / (LEVEL_CEILING_DB - LEVEL_FLOOR_DB)).clamp(0.0, 1.0)
+    }
+}
 
 /// The saved recording of the session: every frame the worker receives is pushed into it too.
 pub(super) struct WorkerAudio {
@@ -71,6 +109,8 @@ pub(super) struct WorkerControl {
 struct ControlState {
     pause_requested: bool,
     paused: bool,
+    /// The service closed the microphone (mute): the worker closes the `Me` side.
+    mic_close_requested: bool,
 }
 
 impl WorkerControl {
@@ -132,6 +172,15 @@ impl WorkerControl {
     pub fn request_pause(&self) {
         self.state().pause_requested = true;
         self.cv.notify_all();
+    }
+
+    pub fn request_mic_close(&self) {
+        self.state().mic_close_requested = true;
+        self.cv.notify_all();
+    }
+
+    fn take_mic_close(&self) -> bool {
+        std::mem::take(&mut self.state().mic_close_requested)
     }
 
     pub fn pause_requested(&self) -> bool {
@@ -230,10 +279,10 @@ pub(super) struct Worker {
     drain_until: Option<Instant>,
     seq: u64,
     decode_failing: bool,
-    /// Neither the microphone nor the system audio was reported speaking since this instant.
-    last_activity: Instant,
-    /// The prolonged-silence warning was published and no speech was detected since.
-    silence_warned: bool,
+    /// Loudness since the last published level, indexed by [`Speaker::index`].
+    meters: [Meter; 2],
+    /// When the levels were last published.
+    levels_at: Instant,
     /// Indexed by [`Speaker::index`]: live preview throttling per speaker.
     partials: [PartialState; 2],
     /// Set by the first preview that fails to decode: no more previews in this session.
@@ -270,8 +319,8 @@ impl Worker {
             drain_until: None,
             seq: 0,
             decode_failing: false,
-            last_activity: Instant::now(),
-            silence_warned: false,
+            meters: [Meter::default(), Meter::default()],
+            levels_at: Instant::now(),
             partials: [PartialState::default(), PartialState::default()],
             partials_off: false,
         }
@@ -302,6 +351,10 @@ impl Worker {
             if !self.current() {
                 return;
             }
+            if self.input.control.take_mic_close() {
+                self.close_mic_side();
+            }
+            self.publish_levels();
             if self.input.control.pause_requested() {
                 self.begin_pause();
                 if !self.current() {
@@ -375,7 +428,10 @@ impl Worker {
                     if self.partials() {
                         continue;
                     }
-                    match self.input.rx.recv_timeout(POLL) {
+                    let until_levels = LEVELS_EVERY
+                        .saturating_sub(self.levels_at.elapsed())
+                        .max(Duration::from_millis(1));
+                    match self.input.rx.recv_timeout(POLL.min(until_levels)) {
                         Ok(chunk) => self.feed(chunk),
                         Err(RecvTimeoutError::Timeout) => {}
                         Err(RecvTimeoutError::Disconnected) => self.closed = true,
@@ -428,8 +484,6 @@ impl Worker {
         if !self.current() {
             return;
         }
-        // A standing silence warning ends with the listening stretch; resuming starts clean.
-        self.silence_warned = false;
         self.input.control.set_paused();
         if self.shared.mark_paused(self.generation) {
             self.paused = true;
@@ -496,10 +550,12 @@ impl Worker {
         }
     }
 
-    /// After a resume the watchdog starts fresh; a standing warning was already cleared by the
-    /// pause.
+    /// After a resume the silence watchdog and the loudness window start fresh.
     fn on_resumed(&mut self) {
-        self.last_activity = Instant::now();
+        // The silence count restarts when the worker handles the resume, whenever that is.
+        self.shared.silence_reset(self.generation, "");
+        self.meters = [Meter::default(), Meter::default()];
+        self.levels_at = Instant::now();
     }
 
     /// Checks the prolonged-silence guard while actively listening. Returns true when it
@@ -508,30 +564,10 @@ impl Worker {
         if self.closed {
             return false;
         }
-        if lock(&self.shared.inner).status.phase != DictationPhase::Listening {
+        let (warn, stop) = self.shared.silence_limits(self.mode);
+        let Some(silent) = self.shared.silence_check(self.generation, warn) else {
             return false;
-        }
-        let now = Instant::now();
-        let silent = now.saturating_duration_since(self.last_activity);
-        let (warn, stop) = match self.mode {
-            SessionMode::Dictation => (
-                self.shared.config.voice_silence_warn,
-                self.shared.config.voice_silence_stop,
-            ),
-            SessionMode::Meeting => (
-                self.shared.config.meeting_silence_warn,
-                self.shared.config.meeting_silence_stop,
-            ),
         };
-        if silent >= warn && !self.silence_warned {
-            self.silence_warned = true;
-            self.notice(
-                "silenceWarning",
-                "No speech has been heard for a while. Check that the microphone is still \
-                 picking up speech."
-                    .to_string(),
-            );
-        }
         if silent >= stop && self.shared.silence_auto_stop() {
             if let Some(stop) = self.shared.worker_stop(self.generation) {
                 // Dropping the handles delivers the resampler tails into the channel first.
@@ -551,14 +587,58 @@ impl Worker {
 
     /// A chunk reported speech: reset the silence anchor and clear a standing warning.
     fn on_speech(&mut self) {
-        self.last_activity = Instant::now();
-        if self.silence_warned {
-            self.silence_warned = false;
-            self.notice(
-                "silenceCleared",
-                "Speech resumed; the silence warning was cleared.".to_string(),
-            );
+        self.shared.silence_reset(
+            self.generation,
+            "Speech resumed; the silence warning was cleared.",
+        );
+    }
+
+    /// The microphone was closed on purpose: the audio it delivered before is taken in, its open
+    /// phrase ends and its live preview clears, and the recording keeps the `Me` channel as
+    /// silence on the shared clock so no `Them` audio waits for it.
+    fn close_mic_side(&mut self) {
+        let still_muted = {
+            let inner = lock(&self.shared.inner);
+            inner.generation == self.generation
+                && inner.session.as_ref().is_some_and(|s| s.mic_muted)
+        };
+        if !still_muted {
+            return;
         }
+        self.intake();
+        if let Some(segment) = self.segmenters[Speaker::Me.index()].flush() {
+            self.enqueue(Speaker::Me, segment);
+        }
+        self.reset_partial_state(Speaker::Me);
+        self.meters[Speaker::Me.index()] = Meter::default();
+        if let Some(aligner) = self.aligner.as_mut() {
+            aligner.close_side(Speaker::Me, &mut self.stereo);
+            self.push_stereo();
+        }
+    }
+
+    /// Publishes how loud each source was since the last time, about six times a second while
+    /// listening. Computed here, never in the audio callback.
+    fn publish_levels(&mut self) {
+        if self.levels_at.elapsed() < LEVELS_EVERY || self.closed {
+            return;
+        }
+        self.levels_at = Instant::now();
+        let me = self.meters[Speaker::Me.index()].take_level();
+        let them = self.meters[Speaker::Them.index()].take_level();
+        let inner = lock(&self.shared.inner);
+        if inner.generation != self.generation || inner.status.phase != DictationPhase::Listening {
+            return;
+        }
+        let Some(session) = inner.session.as_ref() else {
+            return;
+        };
+        let meeting = self.mode == SessionMode::Meeting;
+        self.shared.events.levels(&DictationLevels {
+            session_id: self.session_id.clone(),
+            me: (!session.mic_muted).then_some(me),
+            them: meeting.then_some(them),
+        });
     }
 
     /// Moves everything the capture thread queued into the segmenter, without waiting.
@@ -588,6 +668,7 @@ impl Worker {
 
     fn feed(&mut self, chunk: Chunk) {
         let speaker = chunk.speaker;
+        self.meters[speaker.index()].add(&chunk.frames);
         // The silence each side owes the shared clock: the aligner pads it into the recording and
         // it must reach the speech segmenters too, or a source that goes quiet (a loopback that
         // omits packets while nothing plays) would never end the phrase it was in.
@@ -824,5 +905,43 @@ impl Worker {
             kind: kind.to_string(),
             message,
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Meter;
+
+    fn level(amplitude: f32, frames: usize) -> f64 {
+        let mut meter = Meter::default();
+        meter.add(&vec![amplitude; frames]);
+        meter.take_level()
+    }
+
+    #[test]
+    fn a_window_with_no_audio_reads_zero() {
+        assert_eq!(Meter::default().take_level(), 0.0);
+    }
+
+    #[test]
+    fn a_quiet_room_stays_under_the_quiet_threshold() {
+        assert!(level(0.0005, 2_000) < 0.02);
+        assert!(level(0.002, 2_000) < 0.02);
+    }
+
+    #[test]
+    fn ordinary_speech_lands_between_a_fifth_and_four_fifths() {
+        for rms in [0.03_f32, 0.05, 0.07] {
+            let value = level(rms, 2_000);
+            assert!((0.2..=0.8).contains(&value), "{rms} read {value}");
+        }
+    }
+
+    #[test]
+    fn full_scale_audio_is_clamped_to_one_and_the_window_restarts() {
+        let mut meter = Meter::default();
+        meter.add(&[1.0; 100]);
+        assert_eq!(meter.take_level(), 1.0);
+        assert_eq!(meter.take_level(), 0.0, "taking a level empties the window");
     }
 }

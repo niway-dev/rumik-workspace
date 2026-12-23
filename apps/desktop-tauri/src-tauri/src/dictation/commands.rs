@@ -16,7 +16,7 @@ use tauri::{AppHandle, State};
 use tauri_specta::Event;
 
 use super::events::{
-    DictationEvents, DictationNotice, DictationStateChanged, SttTranscriptPartial,
+    DictationEvents, DictationLevels, DictationNotice, DictationStateChanged, SttTranscriptPartial,
     SttTranscriptSegment,
 };
 use super::meeting::SystemAudioSupport;
@@ -57,6 +57,11 @@ impl DictationEvents for TauriEvents {
         if let Err(error) = event.emit(&self.app) {
             eprintln!("could not emit a dictation notice: {error}");
         }
+    }
+
+    fn levels(&self, event: &DictationLevels) {
+        // Fired several times a second: a failure is not worth a log line each time.
+        let _ = event.emit(&self.app);
     }
 }
 
@@ -186,4 +191,27 @@ pub async fn dictation_cancel(service: State<'_, Arc<DictationService>>) -> Resu
     tauri::async_runtime::spawn_blocking(move || service.cancel())
         .await
         .map_err(|error| error.to_string())
+}
+
+/// Closes (`true`) or reopens (`false`) the microphone of a meeting while the call audio keeps
+/// recording. Meeting only, and only while listening.
+#[tauri::command]
+#[specta::specta]
+pub async fn dictation_set_mic_muted(
+    service: State<'_, Arc<DictationService>>,
+    muted: bool,
+) -> Result<(), String> {
+    let service = Arc::clone(&service);
+    // Closing the microphone can wait up to a second for the audio thread, and reopening it can
+    // take seconds.
+    tauri::async_runtime::spawn_blocking(move || service.set_mic_muted(muted))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+/// The member chose to keep recording: restarts the silence count and clears a standing warning.
+#[tauri::command]
+#[specta::specta]
+pub fn dictation_keep_recording(service: State<'_, Arc<DictationService>>) -> Result<(), String> {
+    service.keep_recording()
 }
