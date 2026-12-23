@@ -81,11 +81,23 @@ export function fakeDictationApi(
       };
       for (const listener of states) listener(state);
     },
-    emitSegment(text: string, noteId = "n1", speaker: SttTranscriptSegment["speaker"] = null) {
-      for (const listener of segments) listener({ sessionId: "s1", noteId, seq: 0, text, speaker });
+    emitSegment(
+      text: string,
+      noteId = "n1",
+      speaker: SttTranscriptSegment["speaker"] = null,
+      startMs: number | null = null,
+    ) {
+      for (const listener of segments)
+        listener({ sessionId: "s1", noteId, seq: 0, text, speaker, startMs });
     },
-    emitPartial(text: string, noteId = "n1", speaker: SttTranscriptPartial["speaker"] = null) {
-      for (const listener of partials) listener({ sessionId: "s1", noteId, text, speaker });
+    emitPartial(
+      text: string,
+      noteId = "n1",
+      speaker: SttTranscriptPartial["speaker"] = null,
+      startMs: number | null = null,
+    ) {
+      for (const listener of partials)
+        listener({ sessionId: "s1", noteId, text, speaker, startMs });
     },
     emitNotice(kind: string, message: string) {
       for (const listener of notices) listener({ sessionId: "s1", kind, message });
@@ -93,7 +105,6 @@ export function fakeDictationApi(
     emitLevels(me: number | null, them: number | null = null, sessionId = "s1") {
       for (const listener of levels) listener({ sessionId, me, them });
     },
-    listenerCount: () =>
-      states.size + segments.size + partials.size + notices.size + levels.size,
+    listenerCount: () => states.size + segments.size + partials.size + notices.size + levels.size,
   };
 }

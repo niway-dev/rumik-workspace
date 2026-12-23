@@ -155,8 +155,12 @@ export type DictationSnapshot = {
   elapsedMs: number;
   /** Epoch ms the current listening stretch began; `null` while starting, paused or draining. */
   resumedAt: number | null;
-  /** The words being heard right now, shown before they are committed as a line. */
-  partial: { speaker: "me" | "them"; text: string } | null;
+  /**
+   * The words being heard right now, shown before they are committed as a line. `atMs` is where
+   * the phrase began on the recording clock (what the recording held before, plus paused time
+   * excluded), the time the finished line will carry; null when the core did not say.
+   */
+  partial: { speaker: "me" | "them"; text: string; atMs: number | null } | null;
   /** The member closed the microphone of this meeting; the call audio keeps recording. */
   micMuted: boolean;
   /** The microphone in use, by its system name. */
@@ -700,7 +704,9 @@ export class DictationController {
     if (this.snapshot.partial !== null) this.update({ partial: null });
     const noteId = this.target ?? segment.noteId;
     this.target = noteId;
-    const elapsedMs = this.activeElapsedMs();
+    // The phrase began where the core says; its own clock is only the fallback, and it reads the
+    // moment the phrase landed, after it was spoken and decoded.
+    const elapsedMs = finiteOrNull(segment.startMs) ?? this.activeElapsedMs();
     const capture = this.capture;
     const items = splitDictationText(segment.text).map((piece, index): Pending => {
       const text = index === 0 ? meetingPhrase(piece, segment.speaker, elapsedMs) : piece;
@@ -736,8 +742,16 @@ export class DictationController {
     const { phase } = this.snapshot;
     if (phase !== "listening" && phase !== "draining") return;
     const text = partial.text.trim();
+    const startMs = finiteOrNull(partial.startMs);
     this.update({
-      partial: text === "" ? null : { speaker: partial.speaker === "them" ? "them" : "me", text },
+      partial:
+        text === ""
+          ? null
+          : {
+              speaker: partial.speaker === "them" ? "them" : "me",
+              text,
+              atMs: startMs === null ? null : this.snapshot.baseMs + Math.max(0, startMs),
+            },
     });
   }
 
@@ -953,4 +967,8 @@ export class DictationController {
     for (const wake of this.idleWaiters) wake();
     this.listeners.clear();
   }
+}
+
+function finiteOrNull(value: number | null | undefined): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
 }

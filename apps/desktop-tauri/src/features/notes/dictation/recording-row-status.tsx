@@ -12,9 +12,20 @@ const styles = stylex.create({
  * editor around it do not render with it.
  */
 export function RecordingRowStatus() {
-  const t = useTranslations("notes");
+  const t = useTranslations("recorder");
   const recording = useActiveRecording();
   if (recording === null) return null;
-  const key = recording.phase === "paused" ? "recordingRowPaused" : "recordingRow";
-  return <span {...stylex.props(styles.row)}>{t(key, { time: recording.clock })}</span>;
+  const state =
+    recording.phase === "paused"
+      ? t("state.paused")
+      : recording.phase === "starting"
+        ? t("state.starting")
+        : recording.phase === "draining"
+          ? t("state.finishing")
+          : t("state.recording");
+  return (
+    <span {...stylex.props(styles.row)}>
+      {state} · {recording.clock}
+    </span>
+  );
 }

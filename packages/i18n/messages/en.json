@@ -763,6 +763,7 @@
     "saveAudioLabel": "Save audio on this device",
     "saveAudioHint": "Ogg Opus, never uploaded, about 15 MB per hour. A recording indicator stays on while audio is being saved.",
     "retentionLabel": "Keep saved audio",
+    "retention7d": "7 days",
     "retention30d": "30 days",
     "retention90d": "90 days",
     "retentionManual": "Until I delete it",

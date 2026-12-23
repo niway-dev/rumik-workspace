@@ -51,19 +51,16 @@ export function DictationNoteStatus({
   const target = snapshot.targetNoteId === noteId;
   const next = snapshot.links.find((link) => link.from === noteId)?.to ?? null;
   const previous = snapshot.links.find((link) => link.to === noteId)?.from ?? null;
-  const status =
-    snapshot.phase === "listening"
-      ? cardShown
-        ? null
-        : meeting
-          ? t("meetingListening")
-          : t("dictationListening")
+  const status = cardShown
+    ? null
+    : snapshot.phase === "listening"
+      ? meeting
+        ? t("meetingListening")
+        : t("dictationListening")
       : snapshot.phase === "paused"
-        ? cardShown
-          ? null
-          : meeting
-            ? t("recording.pausedMeeting")
-            : t("recording.pausedVoice")
+        ? meeting
+          ? t("recording.pausedMeeting")
+          : t("recording.pausedVoice")
         : snapshot.phase === "starting"
           ? meeting
             ? t("meetingStarting")

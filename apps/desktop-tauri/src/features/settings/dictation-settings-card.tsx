@@ -48,6 +48,7 @@ const tauriApi: DictationSettingsApi = {
 };
 
 const RETENTIONS = [
+  { value: "7d", label: "retention7d" },
   { value: "30d", label: "retention30d" },
   { value: "90d", label: "retention90d" },
   { value: "manual", label: "retentionManual" },

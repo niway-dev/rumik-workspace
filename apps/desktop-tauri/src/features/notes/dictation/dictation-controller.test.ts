@@ -164,9 +164,10 @@ function setup(
     sessionId = "s1",
     noteId = "n1",
     speaker: SttTranscriptSegment["speaker"] = null,
+    startMs: number | null = null,
   ) => {
     for (const listener of segmentListeners)
-      listener({ sessionId, noteId, seq: seq++, text, speaker });
+      listener({ sessionId, noteId, seq: seq++, text, speaker, startMs });
   };
   const emitNotice = (kind: string, message: string, sessionId = "s1") => {
     for (const listener of noticeListeners) listener({ sessionId, kind, message });
@@ -179,8 +180,10 @@ function setup(
     sessionId = "s1",
     noteId = "n1",
     speaker: SttTranscriptPartial["speaker"] = null,
+    startMs: number | null = null,
   ) => {
-    for (const listener of partialListeners) listener({ sessionId, noteId, text, speaker });
+    for (const listener of partialListeners)
+      listener({ sessionId, noteId, text, speaker, startMs });
   };
   const sink = (noteId: string, bytes?: number) => {
     const entry = new FakeSink(bytes);
@@ -784,6 +787,20 @@ describe("DictationController recording blocks", () => {
     return { sink, unregister };
   };
 
+  it("stamps the finished line where the core says the phrase began, not when it landed", async () => {
+    const t = setup();
+    const { sink } = blocks(t);
+    t.setClock(10_000);
+    await t.controller.start("n1", "meeting", { recordingId: "rec-1", baseMs: 60_000 });
+    t.emitState("listening", { mode: "meeting" });
+    t.emitState("listening", { mode: "meeting", savingAudio: true });
+    t.setClock(19_500);
+    t.emitSegment("hello", "s1", "n1", "them", 2_500);
+    t.emitState("idle");
+    await t.controller.settled();
+    expect(sink.lines[0]?.line.offsetMs).toBe(62_000);
+  });
+
   it("opens one block once listening, times lines into it and records its length", async () => {
     const t = setup();
     const { sink } = blocks(t);
@@ -934,16 +951,36 @@ describe("DictationController live partial", () => {
     const t = setup();
     t.emitState("listening");
     t.emitPartial("hello ther");
-    expect(t.controller.getSnapshot().partial).toEqual({ speaker: "me", text: "hello ther" });
+    expect(t.controller.getSnapshot().partial).toEqual({
+      speaker: "me",
+      text: "hello ther",
+      atMs: null,
+    });
     t.emitPartial("  ", undefined, undefined, "them");
     expect(t.controller.getSnapshot().partial).toBeNull();
+  });
+
+  it("carries where the phrase began, on the recording clock after what it held before", async () => {
+    const t = setup();
+    await t.controller.start("n1", "meeting", { recordingId: "rec-1", baseMs: 60_000 });
+    t.emitState("listening", { mode: "meeting" });
+    t.emitPartial("good mor", "s1", "n1", "them", 2_500);
+    expect(t.controller.getSnapshot().partial).toEqual({
+      speaker: "them",
+      text: "good mor",
+      atMs: 62_500,
+    });
   });
 
   it("keeps the speaker of a meeting partial", () => {
     const t = setup();
     t.emitState("listening", { mode: "meeting" });
     t.emitPartial(" good morning ", "s1", "n1", "them");
-    expect(t.controller.getSnapshot().partial).toEqual({ speaker: "them", text: "good morning" });
+    expect(t.controller.getSnapshot().partial).toEqual({
+      speaker: "them",
+      text: "good morning",
+      atMs: null,
+    });
   });
 
   it("drops the preview when the words are committed as a line", async () => {

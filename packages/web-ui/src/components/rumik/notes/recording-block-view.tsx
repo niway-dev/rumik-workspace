@@ -21,7 +21,6 @@ import {
   useNow,
 } from "./recording-card-model";
 import {
-  FooterAction,
   PausedClosing,
   SavedFooter,
   SilenceWarning,
@@ -174,6 +173,9 @@ function RecordingBlockView({ node, selected, updateAttributes, editor }: NodeVi
       recordingNow={host.active != null}
       audio={audio}
       {...(player.stereo ? { channels: { mix: player.mix, onChange: player.setMix } } : {})}
+      {...(summarize === undefined
+        ? {}
+        : { summarize: { onRun: () => summarize(attrs.recordingId) } })}
       {...(canRegenerate && attrs.lines.length > 0
         ? {
             regenerate: {
@@ -237,7 +239,7 @@ function RecordingBlockView({ node, selected, updateAttributes, editor }: NodeVi
       ? {
           speaker: active.partial.speaker,
           text: active.partial.text,
-          clock,
+          clock: active.partial.atMs == null ? clock : formatClock(active.partial.atMs),
           caret: phase === "recording",
         }
       : null;
@@ -326,16 +328,7 @@ function RecordingBlockView({ node, selected, updateAttributes, editor }: NodeVi
         {phase === "paused" ? (
           <PausedClosing clock={clock} stopAt={pauseStopAt} now={now} labels={labels} />
         ) : null}
-        {phase === "finished" && (note !== "" || summarize !== undefined) ? (
-          <SavedFooter note={note}>
-            {summarize === undefined ? null : (
-              <FooterAction
-                label={labels.summarize}
-                onClick={() => summarize(attrs.recordingId)}
-              />
-            )}
-          </SavedFooter>
-        ) : null}
+        {phase === "finished" && note !== "" ? <SavedFooter note={note} /> : null}
       </div>
     </NodeViewWrapper>
   );

@@ -736,7 +736,7 @@ export type RejectedItemDto = {
 export type ReplicaErrorDto = { code: "NOT_OPEN"; message: string } | { code: "NEWER_SCHEMA"; message: string } | { code: "BUSY"; message: string } | { code: "FULL"; message: string } | { code: "CORRUPT"; message: string } | { code: "DB"; message: string } | { code: "IO"; message: string } | { code: "JSON"; message: string } | { code: "INVALID"; message: string };
 
 /**  How long saved dictation audio is kept before it is deleted. */
-export type Retention = "30d" | "90d" | "manual";
+export type Retention = "7d" | "30d" | "90d" | "manual";
 
 /**  One phrase recovered from a saved part by re-transcription. */
 export type RetranscribedLine = {
@@ -864,6 +864,11 @@ export type SttTranscriptPartial = {
 	text: string,
 	/**  Who is speaking: always set in a meeting, `None` in plain dictation. */
 	speaker: Speaker | null,
+	/**
+	 *  Where the phrase being spoken began on the recording clock (paused time excluded), in
+	 *  milliseconds. `None` when the preview is cleared.
+	 */
+	startMs: number | null,
 };
 
 /**  One transcribed phrase. Text only: the samples never leave the Rust core. */
@@ -875,6 +880,11 @@ export type SttTranscriptSegment = {
 	text: string,
 	/**  Who said it: always set in a meeting, `None` in plain dictation. */
 	speaker: Speaker | null,
+	/**
+	 *  Where the phrase began on the recording clock (paused time excluded), in milliseconds.
+	 *  The same source as the live preview's `start_ms`, so a line keeps its time when it lands.
+	 */
+	startMs: number | null,
 };
 
 /**
