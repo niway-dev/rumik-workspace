@@ -32,9 +32,9 @@ type Props = { slug: string; workspaceId: string; teamKey?: string };
 
 /**
  * The Docs Explorer, rendered in the shared navigation panel when the rail is on Docs. Inbox is
- * the number of docs waiting in review; Agents is the number of live issue leases. "Search
- * documents" in the command menu searches titles. `⌘\` hides the whole panel (the shell owns that
- * key), and the explorer stays mounted so `C` still creates a doc.
+ * the number of docs waiting in review; Agents is the number of live issue leases. The command
+ * menu searches doc titles. `⌘\` hides the whole panel (the shell owns that key), and the
+ * explorer stays mounted so `C` still creates a doc.
  */
 export function DocsPanel({ slug, workspaceId, teamKey }: Props) {
   const navigate = useNavigate();

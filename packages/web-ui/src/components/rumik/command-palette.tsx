@@ -208,7 +208,6 @@ export type PaletteContentProps = {
   query: string;
   onQueryChange(query: string): void;
   sections: PaletteSection[];
-  /** Said in place of the list when no section has a row. */
   /** Said above the groups, which may still have rows of their own (the create row). */
   notice?: ReactNode;
   /** Drawn under the list, scrolling with it. */
@@ -225,8 +224,7 @@ export type PaletteContentProps = {
 
 /**
  * The content of a palette dialog: a search field over captioned rows. Arrows (or Ctrl+N/P) move
- * the highlight, Enter runs the highlighted row, and the pointer moves the highlight. The command
- * menu and the doc search share it, so they look and behave the same.
+ * the highlight, Enter runs the highlighted row, and the pointer moves the highlight.
  */
 export function PaletteContent({
   title,
