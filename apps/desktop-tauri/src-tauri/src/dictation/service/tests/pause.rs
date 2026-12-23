@@ -694,3 +694,43 @@ fn cancel_while_paused_ends_the_session_and_worker() {
     r.wait_workers_gone();
     assert_eq!(r.capture.starts(), 1, "cancel never reopens a device");
 }
+
+#[test]
+fn shutdown_while_resume_is_opening_the_microphone_returns_and_cancels() {
+    let r = rig(FakeTranscriber::says(&[]));
+    r.listen();
+    r.service.pause().unwrap();
+    r.wait_phase(DictationPhase::Paused);
+
+    // Block `resume` inside the device open, where it holds the retarget serial lock.
+    let gate = Arc::new(Gate::default());
+    let hook_gate = Arc::clone(&gate);
+    let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+    r.capture.after_next_start(move || {
+        entered_tx.send(()).unwrap();
+        hook_gate.wait();
+    });
+    let resume_service = Arc::clone(&r.service);
+    let resume = std::thread::spawn(move || resume_service.resume());
+    entered_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("resume reached the device open");
+
+    let started = Instant::now();
+    r.service.shutdown();
+    assert!(
+        started.elapsed() < Duration::from_secs(1),
+        "shutdown must not wait for the resume serial lock"
+    );
+    assert_eq!(r.phase(), DictationPhase::Idle);
+    assert!(r.service.session_info().is_none());
+    assert!(!r.service.is_active());
+
+    gate.release();
+    let outcome = resume.join().expect("resume thread finishes");
+    assert!(
+        outcome.is_err(),
+        "the interrupted device open was cancelled"
+    );
+    r.wait_workers_gone();
+}

@@ -63,7 +63,9 @@ import {
   useWindowChrome,
 } from "@/features/tabs/window-chrome";
 import { DesktopDocsScreen } from "@/features/docs/docs-screen";
-import { useNoteActionRequests } from "@/features/notes/note-action-bus";
+import { useNoteActionRequests, type OpenNoteRequest } from "@/features/notes/note-action-bus";
+import { useOpenNoteRequests } from "@/features/notes/use-open-note-requests";
+import { useReplicaKey } from "@/features/sync/desktop-sync-provider";
 import { DesktopDictationProvider } from "@/features/notes/dictation/desktop-dictation-provider";
 import { DictationIndicator } from "@/features/notes/dictation/dictation-indicator";
 import { useRecordAction } from "@/features/notes/dictation/use-record-action";
@@ -149,6 +151,7 @@ function ShellLoading() {
  */
 function DesktopShellBody() {
   const chrome = useWindowChrome();
+  const profileKey = useReplicaKey();
   const servers = useServers();
   const activeServer = servers?.profiles.find((profile) => profile.id === servers.activeServerId);
   const scopes = useReplicaScopes();
@@ -306,25 +309,31 @@ function DesktopShellBody() {
     dispatch({ type: "go", location: { kind: "notes", noteId: null }, id: createTabId() });
   }, [registry, dispatch]);
   // An open-note request that arrived before the tabs finished loading waits for them.
-  const [pendingOpenNoteId, setPendingOpenNoteId] = useState<string | null>(null);
+  const [pendingOpenNote, setPendingOpenNote] = useState<OpenNoteRequest | null>(null);
   useEffect(() => {
-    if (tabsState === null || pendingOpenNoteId === null) return;
-    setPendingOpenNoteId(null);
+    if (tabsState === null || pendingOpenNote === null) return;
+    setPendingOpenNote(null);
+    if (profileKey === null || pendingOpenNote.profileKey !== profileKey) return;
+    if (Date.now() >= pendingOpenNote.expiresAtMs) return;
     dispatch({
       type: "go",
-      location: { kind: "notes", noteId: pendingOpenNoteId },
+      location: { kind: "notes", noteId: pendingOpenNote.noteId },
       id: createTabId(),
     });
-  }, [tabsState, pendingOpenNoteId, dispatch]);
+  }, [tabsState, pendingOpenNote, profileKey, dispatch]);
   // Dictation is opt-in: while it is off (the default) `record` opens a new note, as before, and
   // says so; the microphone is never touched without the setting and a press.
   const toggleRecord = useRecordAction({ openNewNote: createNote, recordNewNote: recordNote });
+  useOpenNoteRequests(profileKey);
   // Quick Notes from a global shortcut or a `rumik://notes/*` link, and an open-note request
   // from the tray: `go` focuses the tab already showing that note, else moves this tab to it.
+  // An open note request must belong to the active profile and be within its original expiry.
   useNoteActionRequests((request) => {
     if (typeof request !== "string") {
+      if (profileKey === null || request.profileKey !== profileKey) return;
+      if (Date.now() >= request.expiresAtMs) return;
       if (tabsState === null) {
-        setPendingOpenNoteId(request.noteId);
+        setPendingOpenNote(request);
         return;
       }
       dispatch({

@@ -52,7 +52,6 @@ import { readLastProfile } from "@/features/account/account-storage";
 import { inReplicaOrder } from "@/lib/replica-lifecycle";
 import { signOutServerSession } from "@/features/account/account-actions";
 import { noteActionBus } from "@/features/notes/note-action-bus";
-import { useOpenNoteRequests, type OpenNoteSource } from "@/features/notes/use-open-note-requests";
 import {
   INITIAL_PRE_SESSION_STATE,
   initialScreen,
@@ -85,7 +84,6 @@ export interface ServerSessionProviderProps {
   /** Opens the sign-in loopback listener; defaults to the Rust `oauth_loopback_start` command. */
   startLoopback?: (state: string) => Promise<number>;
   deepLinkSource?: DeepLinkSource;
-  openNoteSource?: OpenNoteSource;
   fetchImpl?: typeof fetch;
   /** Returns the invitation preview; tests inject the network boundary here. */
   previewInvitation?: (convexUrl: string, token: string) => Promise<InvitePreview | null>;
@@ -260,7 +258,6 @@ export function ServerSessionProvider({
   openExternal = defaultOpenExternal,
   startLoopback = defaultStartLoopback,
   deepLinkSource,
-  openNoteSource,
   fetchImpl,
   previewInvitation,
   readUnsyncedCount,
@@ -1100,7 +1097,6 @@ export function ServerSessionProvider({
   );
 
   useDeepLinks((url) => void handleDeepLink(url), deepLinkSource);
-  useOpenNoteRequests(openNoteSource);
 
   // Show "Signed in as {email}" on the Invite screen when the target deployment has a session.
   const inviteScreen = preSession.screen === "invite" ? preSession.invite : null;

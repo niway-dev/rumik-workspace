@@ -235,18 +235,25 @@ enum MenuSlot {
     Separator,
 }
 
+fn status_text(locale: Locale, dictation: &TrayDictation, now: Instant) -> Option<String> {
+    if !is_active_phase(dictation.phase) {
+        return None;
+    }
+    let t = |key: &str| translate(locale, key);
+    let clock = format_clock(elapsed_at(dictation, now));
+    Some(if dictation.phase == DictationPhase::Paused {
+        format!("⏸ {} · {clock}", t("tray.paused"))
+    } else if dictation.silence_warning {
+        format!("⚠ {} · {clock}", t("tray.silenceWarning"))
+    } else {
+        format!("● {} · {clock}", mode_label(locale, dictation.mode))
+    })
+}
+
 fn menu_slots(locale: Locale, dictation: &TrayDictation, now: Instant) -> Vec<MenuSlot> {
     let t = |key: &str| translate(locale, key);
     let mut slots = Vec::new();
-    if is_active_phase(dictation.phase) {
-        let clock = format_clock(elapsed_at(dictation, now));
-        let status = if dictation.phase == DictationPhase::Paused {
-            format!("⏸ {} · {clock}", t("tray.paused"))
-        } else if dictation.silence_warning {
-            format!("⚠ {} · {clock}", t("tray.silenceWarning"))
-        } else {
-            format!("● {} · {clock}", mode_label(locale, dictation.mode))
-        };
+    if let Some(status) = status_text(locale, dictation, now) {
         slots.push(MenuSlot::Status(status));
         if dictation.note_id.is_some() {
             slots.push(MenuSlot::Action {
@@ -281,18 +288,21 @@ fn menu_slots(locale: Locale, dictation: &TrayDictation, now: Instant) -> Vec<Me
     slots
 }
 
-fn build_menu(app: &AppHandle, locale: Locale, slots: &[MenuSlot]) -> Result<Menu<Wry>> {
+fn build_menu(
+    app: &AppHandle,
+    locale: Locale,
+    slots: &[MenuSlot],
+) -> Result<(Menu<Wry>, Option<MenuItem<Wry>>)> {
     let t = |key: &str| translate(locale, key);
     let mut menu = MenuBuilder::new(app);
+    let mut status_item = None;
     for slot in slots {
         menu = match slot {
-            MenuSlot::Status(label) => menu.item(&MenuItem::with_id(
-                app,
-                STATUS_ID,
-                label,
-                false,
-                None::<&str>,
-            )?),
+            MenuSlot::Status(label) => {
+                let item = MenuItem::with_id(app, STATUS_ID, label, false, None::<&str>)?;
+                status_item = Some(item.clone());
+                menu.item(&item)
+            }
             MenuSlot::Action { id, label } => {
                 menu.item(&MenuItem::with_id(app, *id, label, true, None::<&str>)?)
             }
@@ -328,7 +338,7 @@ fn build_menu(app: &AppHandle, locale: Locale, slots: &[MenuSlot]) -> Result<Men
             MenuSlot::Separator => menu.separator(),
         };
     }
-    Ok(menu.build()?)
+    Ok((menu.build()?, status_item))
 }
 
 /// Paints a solid indicator dot into the top-right corner of a copy of the base icon.
@@ -372,6 +382,8 @@ fn badge_icon(base: &Image<'_>, colour: [u8; 4]) -> Image<'static> {
 struct Rendered {
     menu_key: Option<MenuKey>,
     badge: Option<Badge>,
+    status_item: Option<MenuItem<Wry>>,
+    status_text: Option<String>,
 }
 
 struct TrayState {
@@ -410,6 +422,8 @@ impl TrayState {
             rendered: Mutex::new(Rendered {
                 menu_key: Some(menu_key),
                 badge: Some(Badge::Idle),
+                status_item: None,
+                status_text: None,
             }),
             ticker: Mutex::new(None),
             refresh_pending: AtomicBool::new(false),
@@ -424,10 +438,6 @@ impl TrayState {
 
     fn set_locale(&self, locale: Locale) {
         lock(&self.inner).locale = locale;
-    }
-
-    fn note_id(&self) -> Option<String> {
-        lock(&self.inner).dictation.note_id.clone()
     }
 
     /// Stores a published state and returns the ticker transition it requires.
@@ -612,16 +622,37 @@ fn render(app: &AppHandle, state: &TrayState) {
     let now = Instant::now();
     let menu_key = MenuKey::of(&dictation, locale);
     let slots = menu_slots(locale, &dictation, now);
+    let status = status_text(locale, &dictation, now);
     let badge = badge_for(&dictation);
 
     let current_key = lock(&state.rendered).menu_key.clone();
     if current_key.as_ref() != Some(&menu_key) {
         match build_menu(app, locale, &slots) {
-            Ok(menu) => match tray.set_menu(Some(menu)) {
-                Ok(()) => lock(&state.rendered).menu_key = Some(menu_key),
+            Ok((menu, status_item)) => match tray.set_menu(Some(menu)) {
+                Ok(()) => {
+                    let mut rendered = lock(&state.rendered);
+                    rendered.menu_key = Some(menu_key);
+                    rendered.status_item = status_item;
+                    rendered.status_text = status.clone();
+                }
                 Err(error) => eprintln!("could not update the tray menu: {error}"),
             },
             Err(error) => eprintln!("could not build the tray menu: {error}"),
+        }
+    }
+
+    let (status_item, shown_status) = {
+        let rendered = lock(&state.rendered);
+        (rendered.status_item.clone(), rendered.status_text.clone())
+    };
+    if let Some(item) = status_item {
+        if shown_status != status {
+            if let Some(text) = status {
+                match item.set_text(&text) {
+                    Ok(()) => lock(&state.rendered).status_text = Some(text),
+                    Err(error) => eprintln!("could not update the tray status: {error}"),
+                }
+            }
         }
     }
 
@@ -683,61 +714,100 @@ fn run_dictation_action(
     }));
 }
 
-/// Polls `is_active` until false or `timeout` elapses; returns whether it became inactive.
-fn wait_for_idle(
-    timeout: Duration,
+/// Polls `is_active` until false or `deadline`; returns whether it became inactive.
+fn wait_for_idle_until(
+    deadline: Instant,
     mut is_active: impl FnMut() -> bool,
     mut sleep: impl FnMut(Duration),
 ) -> bool {
-    let started = Instant::now();
     while is_active() {
-        if started.elapsed() >= timeout {
+        let now = Instant::now();
+        if now >= deadline {
             return false;
         }
-        sleep(QUIT_POLL);
+        sleep(QUIT_POLL.min(deadline.saturating_duration_since(now)));
     }
     true
 }
 
-fn quit_from_tray(app: &AppHandle) {
-    if let Some(state) = app.try_state::<TrayState>() {
-        if !state.begin_quit() {
-            return;
+/// Runs the blocking half of a tray Quit: `stop` runs on its own detached thread so a stalled
+/// `stop()` (for example waiting on the serial lock held while a device opens) cannot hold the
+/// deadline, then the wait ends when the session is inactive or `deadline` passes, and `exit`
+/// runs once.
+fn run_quit_sequence(
+    deadline: Instant,
+    is_active: impl Fn() -> bool,
+    stop: impl FnOnce() + Send + 'static,
+    exit: impl FnOnce(),
+) {
+    if is_active() {
+        match std::thread::Builder::new()
+            .name("tray-quit-stop".into())
+            .spawn(stop)
+        {
+            Ok(stopper) => {
+                drop(stopper);
+                if !wait_for_idle_until(deadline, is_active, std::thread::sleep) {
+                    eprintln!("dictation did not finish before the quit deadline; exiting anyway");
+                }
+            }
+            Err(error) => {
+                eprintln!("could not start stopping dictation before quitting: {error}");
+            }
         }
     }
-    // The clock stops at the click; the blocking stop and bounded wait run off the main thread.
+    exit();
+}
+
+fn exit_from_tray(app: &AppHandle) {
+    shutdown(app);
+    app.exit(0);
+}
+
+fn quit_from_tray(app: &AppHandle) {
+    let Some(state) = app.try_state::<TrayState>() else {
+        exit_from_tray(app);
+        return;
+    };
+    let deadline = Instant::now() + QUIT_FLUSH_TIMEOUT;
+    if !state.begin_quit() {
+        return;
+    }
+    // The clock stops at the click; the stop and the bounded wait run off the main thread.
     shutdown(app);
     let app = app.clone();
     drop(tauri::async_runtime::spawn_blocking(move || {
-        if let Some(service) = app.try_state::<Arc<DictationService>>() {
-            let service = Arc::clone(&service);
-            if service.is_active() {
-                if let Err(error) = service.stop() {
+        let Some(service) = app
+            .try_state::<Arc<DictationService>>()
+            .map(|service| Arc::clone(&service))
+        else {
+            exit_from_tray(&app);
+            return;
+        };
+        let wait_service = Arc::clone(&service);
+        let stop_service = Arc::clone(&service);
+        let exit_app = app.clone();
+        run_quit_sequence(
+            deadline,
+            move || wait_service.is_active(),
+            move || {
+                if let Err(error) = stop_service.stop() {
                     eprintln!("could not stop dictation before quitting from the tray: {error}");
                 }
-                if !wait_for_idle(
-                    QUIT_FLUSH_TIMEOUT,
-                    || service.is_active(),
-                    std::thread::sleep,
-                ) {
-                    eprintln!(
-                        "dictation did not finish within {} seconds before quitting",
-                        QUIT_FLUSH_TIMEOUT.as_secs()
-                    );
-                }
-            }
-        }
-        shutdown(&app);
-        app.exit(0);
+            },
+            move || exit_from_tray(&exit_app),
+        );
     }));
 }
 
 fn open_recording_note(app: &AppHandle) {
-    let note_id = app
-        .try_state::<TrayState>()
-        .and_then(|state| state.note_id());
-    match note_id {
-        Some(note_id) => crate::window::open_note_in_main_window(app, &note_id),
+    let info = app
+        .try_state::<Arc<DictationService>>()
+        .and_then(|service| service.session_info());
+    match info {
+        Some(info) => {
+            crate::window::open_note_in_main_window(app, &info.note_id, &info.profile_key)
+        }
         None => eprintln!("could not open the recording note from the tray: no note is active"),
     }
 }
@@ -745,7 +815,7 @@ fn open_recording_note(app: &AppHandle) {
 pub fn create(app: &AppHandle, locale: Locale) -> Result<()> {
     let state = TrayState::new(locale, Instant::now());
     let (_, dictation) = state.snapshot();
-    let menu = build_menu(app, locale, &menu_slots(locale, &dictation, Instant::now()))?;
+    let (menu, _) = build_menu(app, locale, &menu_slots(locale, &dictation, Instant::now()))?;
     app.manage(state);
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
         .tooltip(translate(locale, "common.appName"))
@@ -1404,34 +1474,253 @@ mod tests {
     }
 
     #[test]
-    fn safe_quit_waits_boundedly_and_ignores_a_second_click() {
-        let state = TrayState::new(Locale::En, Instant::now());
-        assert!(state.begin_quit());
-        assert!(!state.begin_quit());
+    fn status_text_ticks_while_listening_without_a_phase_change() {
+        let start = Instant::now();
+        let mut listening = at(
+            81_000.0,
+            DictationPhase::Listening,
+            SessionMode::Dictation,
+            Some("n1"),
+        );
+        listening.updated_at = start;
+        assert_eq!(
+            status_text(Locale::En, &listening, start).as_deref(),
+            Some("● Voice · 01:21")
+        );
+        assert_eq!(
+            status_text(Locale::En, &listening, start + Duration::from_secs(1)).as_deref(),
+            Some("● Voice · 01:22")
+        );
+        let paused = TrayDictation {
+            phase: DictationPhase::Paused,
+            ..listening.clone()
+        };
+        assert_eq!(
+            status_text(Locale::En, &paused, start + Duration::from_secs(5)).as_deref(),
+            Some("⏸ Paused · 01:21")
+        );
+        let mut warning = listening;
+        warning.silence_warning = true;
+        assert_eq!(
+            status_text(Locale::En, &warning, start).as_deref(),
+            Some("⚠ Silence · 01:21")
+        );
+        assert_eq!(
+            status_text(
+                Locale::En,
+                &at(0.0, DictationPhase::Idle, SessionMode::Dictation, None),
+                start
+            ),
+            None
+        );
+    }
 
-        assert!(wait_for_idle(
-            Duration::from_secs(5),
-            || false,
-            |_| unreachable!()
-        ));
+    #[test]
+    fn quit_exits_at_the_deadline_even_when_stop_blocks_past_it() {
+        let active = Arc::new(AtomicBool::new(true));
+        let wait_active = Arc::clone(&active);
+        let stop_active = Arc::clone(&active);
+        let release = Arc::new((Mutex::new(false), Condvar::new()));
+        let release_stop = Arc::clone(&release);
+        let (stop_started_tx, stop_started_rx) = std::sync::mpsc::channel();
+        let (stop_done_tx, stop_done_rx) = std::sync::mpsc::channel();
+        let exited = Arc::new(AtomicBool::new(false));
+        let exit_flag = Arc::clone(&exited);
+        let deadline = Instant::now() + Duration::from_millis(80);
+        let started = Instant::now();
 
-        let mut checks = 0;
-        let mut sleeps = 0;
-        assert!(wait_for_idle(
-            Duration::from_secs(5),
-            || {
-                checks += 1;
-                checks < 3
+        run_quit_sequence(
+            deadline,
+            move || wait_active.load(Ordering::SeqCst),
+            move || {
+                stop_started_tx.send(()).unwrap();
+                let (lock, wake) = &*release_stop;
+                let guard = lock.lock().unwrap_or_else(|error| error.into_inner());
+                let _ = wake
+                    .wait_timeout_while(guard, Duration::from_secs(5), |released| !*released)
+                    .unwrap_or_else(|error| error.into_inner());
+                stop_active.store(false, Ordering::SeqCst);
+                stop_done_tx.send(()).unwrap();
             },
-            |_| sleeps += 1,
-        ));
-        assert_eq!(checks, 3);
-        assert_eq!(sleeps, 2);
+            move || exit_flag.store(true, Ordering::SeqCst),
+        );
+        let elapsed = started.elapsed();
 
-        assert!(!wait_for_idle(
-            Duration::from_millis(10),
-            || true,
-            std::thread::sleep
-        ));
+        assert!(exited.load(Ordering::SeqCst), "exit ran at the deadline");
+        assert!(active.load(Ordering::SeqCst), "stop() is still blocked");
+        assert!(
+            elapsed >= Duration::from_millis(70),
+            "waited for the deadline: {elapsed:?}"
+        );
+        assert!(elapsed < Duration::from_secs(1), "bounded: {elapsed:?}");
+        stop_started_rx
+            .recv_timeout(Duration::from_secs(1))
+            .expect("stop started off the waiting thread");
+        assert!(
+            stop_done_rx.try_recv().is_err(),
+            "exit did not wait for the blocked stop()"
+        );
+
+        {
+            let (lock, wake) = &*release;
+            *lock.lock().unwrap_or_else(|error| error.into_inner()) = true;
+            wake.notify_all();
+        }
+        stop_done_rx
+            .recv_timeout(Duration::from_secs(1))
+            .expect("blocked stop() released after the test");
+    }
+
+    #[test]
+    fn quit_waits_for_a_normal_flush_and_runs_stop_off_the_waiting_thread() {
+        let active = Arc::new(AtomicBool::new(true));
+        let wait_active = Arc::clone(&active);
+        let stop_active = Arc::clone(&active);
+        let (stop_tx, stop_rx) = std::sync::mpsc::channel();
+        let (exit_tx, exit_rx) = std::sync::mpsc::channel();
+        let started = Instant::now();
+        run_quit_sequence(
+            Instant::now() + Duration::from_secs(2),
+            move || wait_active.load(Ordering::SeqCst),
+            move || {
+                stop_tx.send(std::thread::current().id()).unwrap();
+                std::thread::sleep(Duration::from_millis(30));
+                stop_active.store(false, Ordering::SeqCst);
+            },
+            move || exit_tx.send(Instant::now()).unwrap(),
+        );
+
+        let exited_at = exit_rx.try_recv().expect("exit ran");
+        let stop_thread = stop_rx.try_recv().expect("stop ran");
+        assert_ne!(stop_thread, std::thread::current().id());
+        assert!(exited_at.duration_since(started) >= Duration::from_millis(25));
+        assert!(!active.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn quit_sequence_stops_a_starting_session() {
+        let active = Arc::new(AtomicBool::new(true));
+        let wait_active = Arc::clone(&active);
+        let stop_active = Arc::clone(&active);
+        let stops = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let stop_count = Arc::clone(&stops);
+        let (exit_tx, exit_rx) = std::sync::mpsc::channel();
+        run_quit_sequence(
+            Instant::now() + Duration::from_secs(2),
+            move || wait_active.load(Ordering::SeqCst),
+            move || {
+                stop_count.fetch_add(1, Ordering::SeqCst);
+                stop_active.store(false, Ordering::SeqCst);
+            },
+            move || exit_tx.send(()).unwrap(),
+        );
+        assert!(exit_rx.try_recv().is_ok());
+        assert_eq!(stops.load(Ordering::SeqCst), 1);
+        assert!(!active.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn quit_sequence_waits_for_a_paused_session_to_drain() {
+        let active = Arc::new(AtomicBool::new(true));
+        let wait_active = Arc::clone(&active);
+        let worker_active = Arc::clone(&active);
+        let started = Instant::now();
+        let (exit_tx, exit_rx) = std::sync::mpsc::channel();
+        run_quit_sequence(
+            Instant::now() + Duration::from_secs(2),
+            move || wait_active.load(Ordering::SeqCst),
+            move || {
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_millis(30));
+                    worker_active.store(false, Ordering::SeqCst);
+                });
+            },
+            move || exit_tx.send(()).unwrap(),
+        );
+        assert!(exit_rx.try_recv().is_ok());
+        assert!(started.elapsed() >= Duration::from_millis(20));
+        assert!(!active.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn quit_sequence_waits_for_a_draining_session() {
+        let active = Arc::new(AtomicBool::new(true));
+        let worker_active = Arc::clone(&active);
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(30));
+            worker_active.store(false, Ordering::SeqCst);
+        });
+        let wait_active = Arc::clone(&active);
+        let stops = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let stop_count = Arc::clone(&stops);
+        let started = Instant::now();
+        let (exit_tx, exit_rx) = std::sync::mpsc::channel();
+        run_quit_sequence(
+            Instant::now() + Duration::from_secs(2),
+            move || wait_active.load(Ordering::SeqCst),
+            move || {
+                stop_count.fetch_add(1, Ordering::SeqCst);
+            },
+            move || exit_tx.send(()).unwrap(),
+        );
+        assert!(exit_rx.try_recv().is_ok());
+        assert!(started.elapsed() >= Duration::from_millis(20));
+        assert_eq!(stops.load(Ordering::SeqCst), 1);
+        assert!(!active.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn quit_sequence_ignores_a_second_click_while_the_first_is_waiting() {
+        let state = Arc::new(TrayState::new(Locale::En, Instant::now()));
+        let active = Arc::new(AtomicBool::new(true));
+        let stop_active = Arc::clone(&active);
+        let stops = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let stop_count = Arc::clone(&stops);
+        let exits = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let exit_count = Arc::clone(&exits);
+        let (started_tx, started_rx) = std::sync::mpsc::channel();
+        let release = Arc::new((Mutex::new(false), Condvar::new()));
+        let release_stop = Arc::clone(&release);
+
+        let first_state = Arc::clone(&state);
+        let handle = std::thread::spawn(move || {
+            if !first_state.begin_quit() {
+                return;
+            }
+            let wait_active = Arc::clone(&active);
+            run_quit_sequence(
+                Instant::now() + Duration::from_secs(2),
+                move || wait_active.load(Ordering::SeqCst),
+                move || {
+                    stop_count.fetch_add(1, Ordering::SeqCst);
+                    started_tx.send(()).unwrap();
+                    let (lock, wake) = &*release_stop;
+                    let guard = lock.lock().unwrap_or_else(|error| error.into_inner());
+                    let _ = wake
+                        .wait_timeout_while(guard, Duration::from_secs(5), |released| !*released)
+                        .unwrap_or_else(|error| error.into_inner());
+                    stop_active.store(false, Ordering::SeqCst);
+                },
+                move || {
+                    exit_count.fetch_add(1, Ordering::SeqCst);
+                },
+            );
+        });
+
+        started_rx
+            .recv_timeout(Duration::from_secs(1))
+            .expect("first quit is waiting");
+        assert!(
+            !state.begin_quit(),
+            "a second click while the first is waiting is ignored"
+        );
+        {
+            let (lock, wake) = &*release;
+            *lock.lock().unwrap_or_else(|error| error.into_inner()) = true;
+            wake.notify_all();
+        }
+        handle.join().expect("first quit finishes");
+        assert_eq!(stops.load(Ordering::SeqCst), 1);
+        assert_eq!(exits.load(Ordering::SeqCst), 1);
     }
 }

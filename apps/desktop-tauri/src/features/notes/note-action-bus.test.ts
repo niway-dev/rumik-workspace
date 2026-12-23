@@ -1,10 +1,21 @@
 import { describe, expect, it, vi } from "vitest";
-import { NOTE_ACTION_DEBOUNCE_MS, NOTE_ACTION_TTL_MS, NoteActionBus } from "./note-action-bus";
+import {
+  NOTE_ACTION_DEBOUNCE_MS,
+  NOTE_ACTION_TTL_MS,
+  NoteActionBus,
+  type OpenNoteRequest,
+} from "./note-action-bus";
 
-function clock() {
-  let now = 1_000;
+function clock(start = 1_000) {
+  let now = start;
   return { now: () => now, advance: (ms: number) => void (now += ms) };
 }
+
+const openNote = (
+  noteId: string,
+  expiresAtMs = 10_000,
+  profileKey = "profile-1",
+): OpenNoteRequest => ({ kind: "openNote", noteId, profileKey, expiresAtMs });
 
 describe("NoteActionBus", () => {
   it("delivers a request to the subscriber", () => {
@@ -89,42 +100,69 @@ describe("NoteActionBus", () => {
     expect(second).toHaveBeenCalledExactlyOnceWith("open");
   });
 
-  it("delivers an open-note request and debounces a repeat of the same note", () => {
+  it("delivers an open-note request with its profile and expiry and debounces the same note", () => {
     const time = clock();
     const bus = new NoteActionBus(time.now);
     const handler = vi.fn();
     bus.subscribe(handler);
-    bus.request({ kind: "openNote", noteId: "n1" });
+    bus.request(openNote("n1"));
     time.advance(NOTE_ACTION_DEBOUNCE_MS - 1);
-    bus.request({ kind: "openNote", noteId: "n1" });
-    expect(handler).toHaveBeenCalledExactlyOnceWith({ kind: "openNote", noteId: "n1" });
+    bus.request(openNote("n1"));
+    expect(handler).toHaveBeenCalledExactlyOnceWith(openNote("n1"));
     time.advance(NOTE_ACTION_DEBOUNCE_MS);
-    bus.request({ kind: "openNote", noteId: "n1" });
+    bus.request(openNote("n1"));
     expect(handler).toHaveBeenCalledTimes(2);
   });
 
-  it("does not debounce opening a different note or mixing with a string action", () => {
+  it("does not debounce a different note, another profile, or a string action", () => {
     const bus = new NoteActionBus(clock().now);
     const handler = vi.fn();
     bus.subscribe(handler);
-    bus.request({ kind: "openNote", noteId: "n1" });
-    bus.request({ kind: "openNote", noteId: "n2" });
+    bus.request(openNote("n1", 10_000, "profile-1"));
+    bus.request(openNote("n2", 10_000, "profile-1"));
+    bus.request(openNote("n2", 10_000, "profile-2"));
     bus.request("open");
-    bus.request({ kind: "openNote", noteId: "n2" });
+    bus.request(openNote("n2", 10_000, "profile-1"));
     expect(handler.mock.calls).toEqual([
-      [{ kind: "openNote", noteId: "n1" }],
-      [{ kind: "openNote", noteId: "n2" }],
+      [openNote("n1", 10_000, "profile-1")],
+      [openNote("n2", 10_000, "profile-1")],
+      [openNote("n2", 10_000, "profile-2")],
       ["open"],
-      [{ kind: "openNote", noteId: "n2" }],
+      [openNote("n2", 10_000, "profile-1")],
     ]);
   });
 
   it("parks an open-note request until a shell subscribes", () => {
     const bus = new NoteActionBus(clock().now);
-    bus.request({ kind: "openNote", noteId: "n3" });
+    bus.request(openNote("n3"));
     bus.request("new");
     const handler = vi.fn();
     bus.subscribe(handler);
     expect(handler).toHaveBeenCalledExactlyOnceWith("new");
+  });
+
+  it("keeps the original expiry of a parked open-note request", () => {
+    const time = clock(1_000);
+    const bus = new NoteActionBus(time.now);
+    bus.request(openNote("n4", 1_500));
+    time.advance(499);
+    const handler = vi.fn();
+    bus.subscribe(handler);
+    expect(handler).toHaveBeenCalledExactlyOnceWith(openNote("n4", 1_500));
+
+    const later = new NoteActionBus(time.now);
+    later.request(openNote("n5", 1_500));
+    time.advance(1);
+    const expired = vi.fn();
+    later.subscribe(expired);
+    expect(expired).not.toHaveBeenCalled();
+  });
+
+  it("drops an open-note request that is already expired", () => {
+    const bus = new NoteActionBus(clock(2_000).now);
+    const handler = vi.fn();
+    bus.subscribe(handler);
+    bus.request(openNote("n6", 2_000));
+    expect(handler).not.toHaveBeenCalled();
   });
 });

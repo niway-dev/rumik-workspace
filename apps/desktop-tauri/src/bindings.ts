@@ -212,10 +212,17 @@ export const commands = {
 	 */
 	hideMainWindow: () => __TAURI_INVOKE<null>("hide_main_window"),
 	/**
-	 *  Drains the parked open-note request, if any. Called once when the renderer
-	 *  starts listening for `OpenNoteRequested`.
+	 *  Returns the parked open-note request, if any, without consuming it. The renderer
+	 *  acknowledges the exact request id after delivering it.
 	 */
-	openNoteTakePending: () => __TAURI_INVOKE<string | null>("open_note_take_pending"),
+	openNotePeekPending: () => __TAURI_INVOKE<{
+	requestId: number | null,
+	noteId: string,
+	profileKey: string,
+	expiresAtMs: number | null,
+} | null>("open_note_peek_pending"),
+	/**  Clears the parked open-note request only when its id is still the current one. */
+	openNoteAckPending: (requestId: number | null) => __TAURI_INVOKE<boolean>("open_note_ack_pending", { requestId }),
 	/**  Arms or disarms the file drop. Takes no path: it only says whether a drop is wanted. */
 	markdownDropArm: (armed: boolean) => __TAURI_INVOKE<void>("markdown_drop_arm", { armed }),
 	/**
@@ -589,9 +596,16 @@ export type OfflineNoteDraftDto = {
 	updatedAt: number | null,
 };
 
-/**  Ask the renderer to show the main window and open this note. */
+/**
+ *  Ask the renderer to show the main window and open this note. `request_id` identifies
+ *  one request across its event and its parked inbox copy; `expires_at_ms` is fixed at
+ *  creation so the Rust inbox and the renderer bus share one deadline.
+ */
 export type OpenNoteRequested = {
+	requestId: number | null,
 	noteId: string,
+	profileKey: string,
+	expiresAtMs: number | null,
 };
 
 export type OutboxItemDto = {
