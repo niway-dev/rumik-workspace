@@ -564,6 +564,8 @@ function DesktopShellBody() {
           model,
           resolve: resolvePanel,
           onUnpinPin: (pinId) => prefs.removePin(pinId),
+          // The docs screen draws the explorer's header: without it the panel titles itself.
+          slotPending: location?.kind === "docs" && (shellLoading || workspace === null),
           footer: (
             <>
               <DesktopPrivateDraftEntry

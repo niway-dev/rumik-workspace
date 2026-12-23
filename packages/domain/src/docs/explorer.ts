@@ -1,5 +1,4 @@
 import { compareSortKeys } from "../sync/sort-key";
-import { titleWords } from "../sync/title-words";
 
 /** A `docFolders` row as the replica holds it (only what the tree needs). */
 export type DocFolderRow = {
@@ -89,8 +88,11 @@ export function docKey(number: number): string {
 const byLabel = (a: { label: string }, b: { label: string }) =>
   a.label.localeCompare(b.label, undefined, { sensitivity: "base" });
 
-/** The folder tree of one scope: folders first (by sort key, then name), then docs (by title). */
-function buildScopeTree(folders: DocFolderRow[], docs: DocRow[]): TreeNode[] {
+/** How the explorer orders the docs of a folder: by title, or by the last edit (newest first). */
+export type DocsSort = "name" | "updated";
+
+/** The folder tree of one scope: folders first (by sort key, then name), then docs (by `sort`). */
+function buildScopeTree(folders: DocFolderRow[], docs: DocRow[], sort: DocsSort): TreeNode[] {
   const liveFolders = folders.filter((folder) => folder.archivedAt === undefined);
   const known = new Set(liveFolders.map((folder) => folder.id));
   const childrenOf = (parent: string | undefined): TreeNode[] => {
@@ -115,6 +117,11 @@ function buildScopeTree(folders: DocFolderRow[], docs: DocRow[]): TreeNode[] {
           ? entry.folderId === undefined || !known.has(entry.folderId)
           : entry.folderId === parent,
       )
+      .sort(
+        (a, b) =>
+          (sort === "updated" ? (b.updatedAt ?? 0) - (a.updatedAt ?? 0) : 0) ||
+          byLabel({ label: a.title }, { label: b.title }),
+      )
       .map(
         (entry): TreeNode => ({
           kind: "doc",
@@ -124,8 +131,7 @@ function buildScopeTree(folders: DocFolderRow[], docs: DocRow[]): TreeNode[] {
           status: entry.status,
           ...(entry.icon === undefined ? {} : { icon: entry.icon }),
         }),
-      )
-      .sort(byLabel);
+      );
     return [...subfolders, ...leaves];
   };
   return childrenOf(undefined);
@@ -140,6 +146,8 @@ export type ExplorerInput = {
   memberId: string;
   /** Names of teams that are not in `teams` (the source side of a grant). */
   teamNames?: Record<string, string>;
+  /** The order of the docs inside each folder. A grant carries no edit time: shared docs stay by name. */
+  sort?: DocsSort;
 };
 
 /**
@@ -148,12 +156,13 @@ export type ExplorerInput = {
  * a draft of another member never appears.
  */
 export function buildExplorerSections(input: ExplorerInput): ExplorerSection[] {
-  const { folders, docs, grants, teams, memberId } = input;
+  const { folders, docs, grants, teams, memberId, sort = "name" } = input;
   const live = docs.filter((entry) => entry.archivedAt === undefined);
   const scoped = (scopeKey: string): TreeNode[] =>
     buildScopeTree(
       folders.filter((folder) => folder.scopeKey === scopeKey),
       live.filter((entry) => entry.scopeKey === scopeKey),
+      sort,
     );
   const sections: ExplorerSection[] = [
     { kind: "workspace", title: "WORKSPACE", scopeKey: "ws", nodes: scoped("ws") },
@@ -257,26 +266,6 @@ export function defaultNewDocSection(
   const drafts = sections.find((section) => section.kind === "drafts");
   const workspace = sections.find((section) => section.kind === "workspace");
   return options.inTeam ? (team ?? drafts ?? workspace) : (drafts ?? workspace ?? team);
-}
-
-const fold = (text: string) => titleWords(text).join(" ");
-
-/**
- * Keeps the docs whose title or key contains the filter (case and diacritics folded) and the
- * folders on the way to them. The same array comes back for an empty filter.
- */
-export function filterTree(nodes: TreeNode[], filter: string): TreeNode[] {
-  const needle = fold(filter);
-  if (needle === "") return nodes;
-  const walk = (list: TreeNode[]): TreeNode[] =>
-    list.flatMap((node): TreeNode[] => {
-      if (node.kind === "folder") {
-        const children = walk(node.children);
-        return children.length === 0 ? [] : [{ ...node, children }];
-      }
-      return fold(node.label).includes(needle) || fold(node.key).includes(needle) ? [node] : [];
-    });
-  return walk(nodes);
 }
 
 export type OutlineItem = { level: number; text: string };

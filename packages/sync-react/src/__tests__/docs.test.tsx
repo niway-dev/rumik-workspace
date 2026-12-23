@@ -128,6 +128,35 @@ describe("useDocsExplorer", () => {
     expect(shared?.nodes[0]).toMatchObject({ sourceLabel: "Ops (shared)" });
   });
 
+  it("orders the docs of a folder by last edit when asked, and follows a change of sort", async () => {
+    const { wrapper, seed, put } = harness();
+    const { result, rerender } = renderHook(
+      ({ sort }: { sort: "name" | "updated" }) => useDocsExplorer({ sort }),
+      { wrapper, initialProps: { sort: "name" } },
+    );
+    await act(seed);
+    await waitFor(() => expect(result.current.state).toBe("ready"));
+    await act(() =>
+      put("docs", "d4", "ws", {
+        number: 4,
+        title: "Zebra",
+        status: "draft",
+        folderId: "f1",
+        ownerMemberId: "M",
+        tags: [],
+        updatedAt: 50,
+      }),
+    );
+    const handbook = () => {
+      if (result.current.state !== "ready") return [];
+      const folder = result.current.sections[0]?.nodes[0];
+      return folder?.kind === "folder" ? folder.children.map((node) => node.label) : [];
+    };
+    await waitFor(() => expect(handbook()).toEqual(["Onboarding guide", "Zebra"]));
+    rerender({ sort: "updated" });
+    expect(handbook()).toEqual(["Zebra", "Onboarding guide"]);
+  });
+
   it("narrows the team sections to one team in a team's Docs", async () => {
     const { wrapper, seed } = harness();
     const { result } = renderHook(() => useDocsExplorer({ teamId: "T" }), { wrapper });

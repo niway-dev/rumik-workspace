@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { DocInspectorDrawer } from "./doc-inspector-drawer";
@@ -58,11 +58,11 @@ const sections: DocsExplorerSectionView[] = [
 function sidebar(overrides: Partial<Parameters<typeof DocsExplorerSidebar>[0]> = {}) {
   const props = {
     sections,
-    filter: "",
-    onFilterChange: vi.fn(),
     compact: false,
     canCompact: true,
     onCompactChange: vi.fn(),
+    sort: "name" as const,
+    onSortChange: vi.fn(),
     backHref: "/w/acme",
     onSelectDoc: vi.fn(),
     onNewDoc: vi.fn(),
@@ -107,6 +107,30 @@ describe("folderIdsAbove", () => {
 });
 
 describe("DocsExplorerSidebar", () => {
+  const draftDoc = {
+    kind: "doc" as const,
+    id: "e",
+    label: "Spec me",
+    key: "DOC-3",
+    status: "draft",
+  };
+  const team = (nodes: DocsExplorerSectionView["nodes"] = []): DocsExplorerSectionView => ({
+    kind: "team",
+    title: "WEB",
+    teamName: "Web",
+    scopeKey: "team:T",
+    nodes,
+  });
+  const withTeam = (nodes?: DocsExplorerSectionView["nodes"]): DocsExplorerSectionView[] => [
+    ...sections.slice(0, 1),
+    team(nodes),
+    ...sections.slice(1),
+  ];
+  const openNewMenu = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(screen.getByRole("button", { name: "New" }));
+    return screen.findByRole("menu");
+  };
+
   it("labels a doc with no title as a muted Untitled", () => {
     sidebar({
       sections: [
@@ -114,7 +138,7 @@ describe("DocsExplorerSidebar", () => {
           kind: "drafts",
           title: "PRIVATE",
           scopeKey: "user:m1",
-          nodes: [{ kind: "doc", id: "e", label: "", key: "DOC-3", status: "draft" }],
+          nodes: [{ ...draftDoc, label: "" }],
         },
       ],
     });
@@ -122,77 +146,272 @@ describe("DocsExplorerSidebar", () => {
   });
 
   it("opens a collapsed folder when the selected doc is inside it", () => {
-    const view = render(
-      <DocsExplorerSidebar
-        sections={sections}
-        filter=""
-        onFilterChange={vi.fn()}
-        compact={false}
-        canCompact={false}
-        onCompactChange={vi.fn()}
-        backHref="/w/acme"
-        onSelectDoc={vi.fn()}
-        onNewDoc={vi.fn()}
-        onCreateFolder={vi.fn()}
-        selectedDocId={null}
-      />,
-    );
+    const props = {
+      sections,
+      compact: false,
+      canCompact: false,
+      onCompactChange: vi.fn(),
+      sort: "name" as const,
+      onSortChange: vi.fn(),
+      onSelectDoc: vi.fn(),
+      onNewDoc: vi.fn(),
+      onCreateFolder: vi.fn(),
+    };
+    const view = render(<DocsExplorerSidebar {...props} selectedDocId={null} />);
     fireEvent.click(screen.getByRole("button", { name: /^Handbook/ }));
     expect(screen.queryByRole("button", { name: /Onboarding/ })).not.toBeInTheDocument();
-    view.rerender(
-      <DocsExplorerSidebar
-        sections={sections}
-        filter=""
-        onFilterChange={vi.fn()}
-        compact={false}
-        canCompact={false}
-        onCompactChange={vi.fn()}
-        backHref="/w/acme"
-        onSelectDoc={vi.fn()}
-        onNewDoc={vi.fn()}
-        onCreateFolder={vi.fn()}
-        selectedDocId="d1"
-      />,
-    );
+    view.rerender(<DocsExplorerSidebar {...props} selectedDocId="d1" />);
     expect(screen.getByRole("button", { name: /Onboarding/ })).toBeInTheDocument();
   });
 
-  it("shows the four sections, ← Workspace, Search docs and the folder path toggle", () => {
-    const props = sidebar({ onOpenSearch: vi.fn() });
+  it("has one header: Docs to the home, the view options and New", () => {
+    const onGoHome = vi.fn();
+    sidebar({ onGoHome });
+    const heading = screen.getByRole("heading", { name: "Docs" });
+    fireEvent.click(within(heading).getByRole("button", { name: "Docs" }));
+    expect(onGoHome).toHaveBeenCalledTimes(1);
+    // No scope or count beside the title: each section says its own.
+    expect(heading.parentElement).toHaveTextContent(/^DocsNew$/);
+    expect(screen.getByRole("button", { name: "Sort and view options" })).toHaveAttribute(
+      "title",
+      "Sort by updated or name",
+    );
+    expect(screen.getByRole("button", { name: "New" })).toHaveAttribute("aria-haspopup", "menu");
     expect(screen.getByRole("link", { name: "Workspace" })).toHaveAttribute("href", "/w/acme");
-    expect(screen.getByRole("button", { name: "Search docs" })).not.toHaveTextContent("⌘K");
-    expect(screen.getByRole("region", { name: "WORKSPACE" })).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "SHARED WITH WEB" })).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "PRIVATE" })).toBeInTheDocument();
-    const toggle = screen.getByRole("button", { name: "Join single-folder paths" });
-    expect(toggle).toHaveAttribute("aria-pressed", "false");
-    expect(toggle).not.toHaveTextContent("a/b");
-    fireEvent.click(toggle);
-    expect(props.onCompactChange).toHaveBeenCalledWith(true);
   });
 
-  it("keeps the toggle's name when the paths are joined: the pressed state says which", () => {
-    const props = sidebar({ compact: true });
-    const toggle = screen.getByRole("button", { name: "Join single-folder paths" });
-    expect(toggle).toHaveAttribute("aria-pressed", "true");
-    fireEvent.click(toggle);
-    expect(props.onCompactChange).toHaveBeenCalledWith(false);
+  it("drops ← Workspace in the panel and keeps a plain Docs title without a home handler", () => {
+    sidebar({ inPanel: true });
+    expect(screen.queryByRole("link", { name: "Workspace" })).toBeNull();
+    expect(screen.getByRole("heading", { name: "Docs" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Docs" })).toBeNull();
   });
 
-  it("draws no path toggle when the tree has nothing to join", () => {
-    sidebar({ canCompact: false });
-    expect(screen.queryByRole("button", { name: /single-folder paths/i })).toBeNull();
+  it("searches from one button that shows the palette's keys: no filter field, no scope pills", () => {
+    const onOpenSearch = vi.fn();
+    sidebar({ onOpenSearch, searchKeys: "⌘K" });
+    const search = screen.getByRole("button", { name: "Search docs" });
+    expect(search).toHaveTextContent("Search docs");
+    expect(search).toHaveTextContent("⌘K");
+    fireEvent.click(search);
+    expect(onOpenSearch).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("searchbox")).toBeNull();
+    expect(screen.queryByRole("tablist")).toBeNull();
   });
 
-  it("draws the Import button only when the host handles it", () => {
-    const props = sidebar();
-    expect(screen.queryByRole("button", { name: "Import" })).toBeNull();
+  it("creates a doc from New where the host says, and names that place", async () => {
+    const user = userEvent.setup();
+    const drafts = sidebar({ newDocScopeKey: "user:M" });
+    let menu = await openNewMenu(user);
+    await user.click(within(menu).getByRole("menuitem", { name: "Doc private draft" }));
+    expect(drafts.onNewDoc).toHaveBeenCalledWith({ scopeKey: "user:M" });
     cleanup();
+
+    const inTeam = sidebar({ sections: withTeam(), newDocScopeKey: "team:T" });
+    menu = await openNewMenu(user);
+    await user.click(within(menu).getByRole("menuitem", { name: "Doc Web" }));
+    expect(inTeam.onNewDoc).toHaveBeenCalledWith({ scopeKey: "team:T" });
+    cleanup();
+
+    sidebar({ newDocScopeKey: "ws" });
+    menu = await openNewMenu(user);
+    expect(within(menu).getByRole("menuitem", { name: "Doc Workspace" })).toBeInTheDocument();
+  });
+
+  it("offers no doc from New until the host knows where it goes", async () => {
+    const user = userEvent.setup();
+    const props = sidebar();
+    const menu = await openNewMenu(user);
+    const item = within(menu).getByRole("menuitem", { name: "Doc" });
+    expect(item).toHaveAttribute("aria-disabled", "true");
+    await user.click(item);
+    expect(props.onNewDoc).not.toHaveBeenCalled();
+  });
+
+  it("offers Import Markdown… in New only when the host handles it", async () => {
+    const user = userEvent.setup();
+    sidebar();
+    let menu = await openNewMenu(user);
+    expect(within(menu).queryByRole("menuitem", { name: "Import Markdown…" })).toBeNull();
+    cleanup();
+
     const onImport = vi.fn();
     sidebar({ onImport });
-    fireEvent.click(screen.getByRole("button", { name: "Import" }));
+    menu = await openNewMenu(user);
+    await user.click(within(menu).getByRole("menuitem", { name: "Import Markdown…" }));
     expect(onImport).toHaveBeenCalledTimes(1);
-    expect(props.onNewDoc).not.toHaveBeenCalled();
+  });
+
+  it("names a folder from New in the open team, else in the drafts", async () => {
+    const user = userEvent.setup();
+    for (const [given, scopeKey] of [
+      [sections, "user:M"],
+      [withTeam(), "team:T"],
+    ] as const) {
+      const props = sidebar({ sections: [...given] });
+      const menu = await openNewMenu(user);
+      await user.click(within(menu).getByRole("menuitem", { name: "Folder" }));
+      fireEvent.change(await screen.findByLabelText("Folder name"), {
+        target: { value: "Notes" },
+      });
+      fireEvent.keyDown(screen.getByLabelText("Folder name"), { key: "Enter" });
+      expect(props.onCreateFolder).toHaveBeenCalledWith({ scopeKey }, "Notes");
+      cleanup();
+    }
+  });
+
+  it("sorts by last edit or by name from the options menu", async () => {
+    const user = userEvent.setup();
+    const props = sidebar();
+    await user.click(screen.getByRole("button", { name: "Sort and view options" }));
+    const menu = await screen.findByRole("menu");
+    expect(within(menu).getByRole("menuitemradio", { name: "Name" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    await user.click(within(menu).getByRole("menuitemradio", { name: "Last edited" }));
+    expect(props.onSortChange).toHaveBeenCalledWith("updated");
+  });
+
+  it("joins single-folder paths from the options menu, and says whether it is on", async () => {
+    const user = userEvent.setup();
+    for (const compact of [false, true]) {
+      const props = sidebar({ compact });
+      await user.click(screen.getByRole("button", { name: "Sort and view options" }));
+      const item = await screen.findByRole("menuitemcheckbox", {
+        name: "Join single-folder paths",
+      });
+      expect(item).toHaveAttribute("aria-checked", String(compact));
+      await user.click(item);
+      expect(props.onCompactChange).toHaveBeenCalledWith(!compact);
+      cleanup();
+    }
+  });
+
+  it("offers no path joining when the tree has nothing to join", async () => {
+    const user = userEvent.setup();
+    sidebar({ canCompact: false });
+    await user.click(screen.getByRole("button", { name: "Sort and view options" }));
+    await screen.findByRole("menu");
+    expect(screen.queryByRole("menuitemcheckbox")).toBeNull();
+  });
+
+  it("lists Private, the teams, the Workspace and Shared with me, with their doc counts", () => {
+    sidebar({ sections: withTeam([draftDoc]) });
+    expect(
+      screen.getAllByRole("region").map((region) => region.getAttribute("aria-label")),
+    ).toEqual(["Private · only you", "Web", "Workspace", "Shared with me"]);
+    const caption = (name: string) =>
+      within(screen.getByRole("region", { name })).getByText(name, { selector: "span[title]" });
+    expect(caption("Web")).toHaveAttribute("title", "Visible to team Web");
+    expect(caption("Workspace")).toHaveAttribute("title", "Visible to everyone in the workspace");
+    expect(caption("Private · only you")).toHaveAttribute("title", "Only you");
+    expect(caption("Web").nextElementSibling).toHaveTextContent("1");
+  });
+
+  it("always shows Private, and says what lands there while it is empty", () => {
+    sidebar();
+    const drafts = screen.getByRole("region", { name: "Private · only you" });
+    expect(
+      within(drafts).getByText("Your drafts land here. Nobody else sees them."),
+    ).toBeInTheDocument();
+  });
+
+  it("folds the empty scopes into one line, with the grammar of its count", () => {
+    sidebar({ sections: withTeam() });
+    expect(screen.queryByRole("region", { name: "Web" })).toBeNull();
+    expect(screen.getByTestId("empty-scopes")).toHaveTextContent(
+      "Web is empty. It shows up when it has something.",
+    );
+    cleanup();
+
+    sidebar({
+      sections: [
+        { kind: "workspace", title: "WORKSPACE", scopeKey: "ws", nodes: [] },
+        team(),
+        { kind: "shared", title: "SHARED WITH WEB", scopeKey: "team:T", nodes: [] },
+        { kind: "drafts", title: "PRIVATE", scopeKey: "user:M", nodes: [] },
+      ],
+    });
+    expect(screen.getByTestId("empty-scopes")).toHaveTextContent(
+      "Web, Workspace and Shared with me are empty. They show up when they have something.",
+    );
+  });
+
+  it("reveals an empty scope by its name, with its actions, so a doc can be made there", async () => {
+    const user = userEvent.setup();
+    const props = sidebar({ sections: withTeam(), onExplainScopes: vi.fn() });
+    await user.click(screen.getByRole("button", { name: "Show Web" }));
+    const region = screen.getByRole("region", { name: "Web" });
+    expect(within(region).getByText("No docs yet.")).toBeInTheDocument();
+    expect(within(region).getByRole("button", { name: "What is Web?" })).toBeInTheDocument();
+    expect(within(region).getByRole("button", { name: "New folder in Web" })).toBeInTheDocument();
+    const add = within(region).getByRole("button", { name: "New doc in Web" });
+    expect(add).toHaveFocus();
+    await user.click(add);
+    expect(props.onNewDoc).toHaveBeenCalledWith({ scopeKey: "team:T" });
+    expect(screen.queryByTestId("empty-scopes")).toBeNull();
+  });
+
+  it("moves the keyboard to a revealed scope once, never again when its section comes back", async () => {
+    const user = userEvent.setup();
+    const props = {
+      compact: false,
+      canCompact: false,
+      onCompactChange: vi.fn(),
+      sort: "name" as const,
+      onSortChange: vi.fn(),
+      onSelectDoc: vi.fn(),
+      onNewDoc: vi.fn(),
+      onCreateFolder: vi.fn(),
+      onOpenSearch: vi.fn(),
+    };
+    const view = render(<DocsExplorerSidebar {...props} sections={withTeam()} />);
+    await user.click(screen.getByRole("button", { name: "Show Web" }));
+    const add = () => screen.getByRole("button", { name: "New doc in Web" });
+    expect(add()).toHaveFocus();
+
+    // The host's trees go away (another team, or still loading) and come back.
+    view.rerender(<DocsExplorerSidebar {...props} sections={[]} />);
+    const search = screen.getByRole("button", { name: "Search docs" });
+    act(() => search.focus());
+    view.rerender(<DocsExplorerSidebar {...props} sections={withTeam()} />);
+
+    expect(add()).not.toHaveFocus();
+    expect(search).toHaveFocus();
+  });
+
+  it("reveals an empty Shared with me without any action to create in it", async () => {
+    const user = userEvent.setup();
+    sidebar({
+      sections: [{ kind: "shared", title: "SHARED WITH WEB", scopeKey: "team:T", nodes: [] }],
+    });
+    await user.click(screen.getByRole("button", { name: "Show Shared with me" }));
+    const region = screen.getByRole("region", { name: "Shared with me" });
+    expect(within(region).getByText("Nothing shared.")).toBeInTheDocument();
+    expect(within(region).queryByRole("button", { name: /^New/ })).toBeNull();
+  });
+
+  it("does not call a scope with only an empty folder empty", () => {
+    sidebar({ sections: withTeam([{ kind: "folder", id: "f9", label: "Plans", children: [] }]) });
+    expect(screen.getByRole("region", { name: "Web" })).toBeInTheDocument();
+    expect(screen.queryByTestId("empty-scopes")).toBeNull();
+  });
+
+  it("draws no section and no quiet line while there are no trees yet", () => {
+    sidebar({ sections: [] });
+    expect(screen.queryByRole("region")).toBeNull();
+    expect(screen.queryByTestId("empty-scopes")).toBeNull();
+  });
+
+  it("opens the docs table from the foot only when the host handles it", () => {
+    sidebar();
+    expect(screen.queryByRole("button", { name: "All docs as a table" })).toBeNull();
+    cleanup();
+    const onOpenTable = vi.fn();
+    sidebar({ onOpenTable });
+    fireEvent.click(screen.getByRole("button", { name: "All docs as a table" }));
+    expect(onOpenTable).toHaveBeenCalledTimes(1);
   });
 
   it("opens a doc, collapses a folder and creates in a section", () => {
@@ -201,11 +420,11 @@ describe("DocsExplorerSidebar", () => {
     expect(props.onSelectDoc).toHaveBeenCalledWith("d1");
     fireEvent.click(screen.getByRole("button", { name: /Handbook/, expanded: true }));
     expect(screen.queryByRole("button", { name: /Onboarding/ })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "New doc in PRIVATE" }));
+    fireEvent.click(screen.getByRole("button", { name: "New doc in Private" }));
     expect(props.onNewDoc).toHaveBeenCalledWith({ scopeKey: "user:M" });
     // A folder is named in an in-app dialog: Enter confirms, Esc cancels, and there is no prompt.
     const prompt = vi.spyOn(window, "prompt");
-    fireEvent.click(screen.getByRole("button", { name: "New folder in WORKSPACE" }));
+    fireEvent.click(screen.getByRole("button", { name: "New folder in Workspace" }));
     const name = screen.getByLabelText("Folder name");
     fireEvent.change(name, { target: { value: "  Specs  " } });
     fireEvent.keyDown(name, { key: "Enter" });
@@ -217,7 +436,7 @@ describe("DocsExplorerSidebar", () => {
   it("cancels a folder name with Escape and ignores an empty one", async () => {
     const props = sidebar();
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "New folder in WORKSPACE" }));
+    await user.click(screen.getByRole("button", { name: "New folder in Workspace" }));
     await user.keyboard("{Enter}");
     expect(props.onCreateFolder).not.toHaveBeenCalled();
     await user.keyboard("Drop me{Escape}");
@@ -237,127 +456,19 @@ describe("DocsExplorerSidebar", () => {
     );
   });
 
-  it("puts the doc key before the title and a Private badge on a draft row", () => {
+  it("puts the doc key before the title and marks a draft's icon as Private", () => {
     sidebar({
-      sections: [
-        {
-          kind: "drafts",
-          title: "PRIVATE",
-          scopeKey: "user:m1",
-          nodes: [{ kind: "doc", id: "e", label: "Spec me", key: "DOC-3", status: "draft" }],
-        },
-      ],
+      sections: [{ kind: "drafts", title: "PRIVATE", scopeKey: "user:m1", nodes: [draftDoc] }],
     });
     const row = screen.getByRole("button", { name: /Spec me/ });
     expect(row.textContent).toMatch(/^DOC-3Spec me/);
-    expect(within(row).getByText("Private")).toBeInTheDocument();
+    expect(within(row).getByRole("img", { name: "Private" })).toBeInTheDocument();
     // A published doc of a team is not private.
     cleanup();
     sidebar();
     expect(
-      within(screen.getByRole("button", { name: /Onboarding/ })).queryByText("Private"),
+      within(screen.getByRole("button", { name: /Onboarding/ })).queryByRole("img"),
     ).not.toBeInTheDocument();
-  });
-
-  it("filters the sections with the scope pills and tags each section", () => {
-    sidebar({
-      sections: [
-        ...sections.slice(0, 1),
-        { kind: "team", title: "WEB", scopeKey: "team:T", nodes: [] },
-        ...sections.slice(1),
-      ],
-    });
-    expect(screen.getByText("workspace")).toBeInTheDocument();
-    expect(screen.getByText("private")).toBeInTheDocument();
-    const pills = screen.getByRole("tablist", { name: "Scope" });
-    for (const label of ["All", "Workspace", "WEB", "Shared", "Private"]) {
-      expect(within(pills).getByRole("tab", { name: label })).toBeInTheDocument();
-    }
-    fireEvent.click(within(pills).getByRole("tab", { name: "Private" }));
-    expect(screen.queryByRole("region", { name: "WORKSPACE" })).not.toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "PRIVATE" })).toBeInTheDocument();
-    fireEvent.click(within(pills).getByRole("tab", { name: "Shared" }));
-    expect(screen.getByRole("region", { name: "SHARED WITH WEB" })).toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "PRIVATE" })).not.toBeInTheDocument();
-  });
-
-  it("shows each scope chip's doc count and says who can see the docs", () => {
-    const doc = (id: string) => ({ kind: "doc" as const, id, label: id, key: id, status: "draft" });
-    const shared = (id: string) => ({
-      kind: "shared" as const,
-      id,
-      label: id,
-      key: id,
-      status: "published",
-      number: 1,
-      role: "view" as const,
-      sourceLabel: "Ops (shared)",
-    });
-    sidebar({
-      sections: [
-        { kind: "workspace", title: "WORKSPACE", scopeKey: "ws", nodes: [doc("a"), doc("b")] },
-        {
-          kind: "team",
-          title: "CORE",
-          scopeKey: "team:C",
-          teamName: "Core",
-          nodes: [doc("c")],
-        },
-        {
-          kind: "shared",
-          title: "SHARED WITH CORE",
-          scopeKey: "team:C",
-          teamName: "Core",
-          nodes: [shared("s1")],
-        },
-        {
-          kind: "shared",
-          title: "SHARED WITH WEB",
-          scopeKey: "team:W",
-          teamName: "Web",
-          nodes: [shared("s2"), shared("s3")],
-        },
-        { kind: "drafts", title: "PRIVATE", scopeKey: "user:M", nodes: [doc("p")] },
-      ],
-    });
-    const pills = screen.getByRole("tablist", { name: "Scope" });
-    const chip = (name: string) => within(pills).getByRole("tab", { name });
-    expect(chip("All")).toHaveTextContent("7");
-    expect(chip("Workspace")).toHaveAttribute("title", "Visible to everyone in the workspace");
-    expect(chip("Workspace")).toHaveTextContent("2");
-    expect(chip("CORE")).toHaveAttribute("title", "Visible to team Core");
-    expect(chip("CORE")).toHaveTextContent("1");
-    expect(chip("Shared")).toHaveAttribute("title", "Shared with Core and Web by other teams");
-    expect(chip("Shared")).toHaveTextContent("3");
-    expect(chip("Private")).toHaveAttribute("title", "Only you");
-    expect(chip("Private")).toHaveTextContent("1");
-    // The header of each section carries the same explanation.
-    const header = (name: string) => screen.getByText(name, { selector: "span[title]" });
-    expect(header("WORKSPACE")).toHaveAttribute("title", "Visible to everyone in the workspace");
-    expect(header("CORE")).toHaveAttribute("title", "Visible to team Core");
-    expect(header("SHARED WITH WEB")).toHaveAttribute("title", "Shared with Web by other teams");
-    expect(header("PRIVATE")).toHaveAttribute("title", "Only you");
-  });
-
-  it("creates from the top buttons in a team, else in the drafts, never first in WORKSPACE", () => {
-    const withoutTeam = sidebar();
-    fireEvent.click(screen.getByRole("button", { name: "Doc" }));
-    expect(withoutTeam.onNewDoc).toHaveBeenCalledWith({ scopeKey: "user:M" });
-    fireEvent.click(screen.getByRole("button", { name: "Folder" }));
-    fireEvent.change(screen.getByLabelText("Folder name"), { target: { value: "Notes" } });
-    fireEvent.keyDown(screen.getByLabelText("Folder name"), { key: "Enter" });
-    expect(withoutTeam.onCreateFolder).toHaveBeenCalledWith({ scopeKey: "user:M" }, "Notes");
-    cleanup();
-
-    const withTeam = sidebar({
-      sections: [
-        ...sections.slice(0, 1),
-        { kind: "team", title: "WEB", scopeKey: "team:T", nodes: [] },
-        ...sections.slice(1),
-      ],
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Doc" }));
-    expect(withTeam.onNewDoc).toHaveBeenCalledWith({ scopeKey: "team:T" });
   });
 
   it("draws a (?) on every section only when the host explains scopes, and it opens that page", () => {
@@ -367,16 +478,20 @@ describe("DocsExplorerSidebar", () => {
 
     const onExplainScopes = vi.fn();
     sidebar({ onExplainScopes });
-    for (const title of ["WORKSPACE", "SHARED WITH WEB", "PRIVATE"]) {
+    for (const [title, name] of [
+      ["Workspace", "Workspace"],
+      ["Shared with me", "Shared with me"],
+      ["Private · only you", "Private"],
+    ]) {
       const region = screen.getByRole("region", { name: title });
-      fireEvent.click(within(region).getByRole("button", { name: `What is ${title}?` }));
+      fireEvent.click(within(region).getByRole("button", { name: `What is ${name}?` }));
     }
     expect(onExplainScopes).toHaveBeenCalledTimes(3);
   });
 
   it("creates nothing in a shared section and marks the selected doc", () => {
     sidebar({ selectedDocId: "d1" });
-    const shared = screen.getByRole("region", { name: "SHARED WITH WEB" });
+    const shared = screen.getByRole("region", { name: "Shared with me" });
     expect(within(shared).queryByRole("button", { name: /New doc/ })).not.toBeInTheDocument();
     expect(within(shared).getByText("Ops (shared) · view")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Onboarding/ })).toHaveAttribute(

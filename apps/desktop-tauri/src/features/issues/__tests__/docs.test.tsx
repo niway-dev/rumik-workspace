@@ -2,7 +2,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { Editor } from "@tiptap/react";
 import { getFunctionName } from "convex/server";
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { errorMessage } from "@rumik/convex-api/convex/lib/errors";
 import {
@@ -72,6 +72,7 @@ beforeEach(() => {
   cache.clear();
   editor.props = null;
 });
+afterEach(() => localStorage.clear());
 
 const USER_SCOPE = "user:m1";
 const SCOPES = ["ws", "team:t1", "team:t2", USER_SCOPE];
@@ -154,6 +155,13 @@ const live = (ref: unknown, args: unknown) => {
 /** The explorer's own rows and buttons: the landing view repeats some of their names. */
 const explorer = async () => within(await panelOf("docs"));
 
+/** The explorer's own `New` menu (the rail has another `New`), then the entry named. */
+const chooseExplorerNew = async (user: ReturnType<typeof userEvent.setup>, entry: string) => {
+  await (await explorer()).findByRole("region", { name: "Workspace" });
+  await user.click((await explorer()).getByRole("button", { name: "New" }));
+  await user.click(await screen.findByRole("menuitem", { name: entry }));
+};
+
 describe("Docs on the desktop (AC9, AC10)", () => {
   it("opens the Docs Explorer from the sidebar over the replica", async () => {
     const user = userEvent.setup();
@@ -161,11 +169,27 @@ describe("Docs on the desktop (AC9, AC10)", () => {
 
     await user.click(await railButton("docs"));
 
-    expect(await screen.findByRole("region", { name: "WORKSPACE" })).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "PRIVATE" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Workspace" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Private · only you" })).toBeInTheDocument();
     expect((await explorer()).getByRole("button", { name: "Search docs" })).toBeInTheDocument();
+    // The explorer owns the one "Docs" header; the panel draws none above it.
+    expect((await explorer()).getAllByRole("heading", { name: "Docs" })).toHaveLength(1);
     // One doc waits in review.
     expect(screen.getByRole("button", { name: "Inbox, 1 unread" })).toBeInTheDocument();
+  });
+
+  const restoredDocsTab = { location: { kind: "docs", docId: null, tab: "editor" } } as const;
+
+  it.each([
+    ["the workspace is still loading", { cursors: [] }],
+    ["there is no workspace", { rows: ROWS.filter((entry) => entry.table !== "workspaces") }],
+  ])("titles the Docs panel itself while %s", async (_case, seed) => {
+    await renderShell({ store: await seedStore(seed), live, landing: restoredDocsTab });
+
+    const panel = await panelOf("docs");
+    expect(await within(panel).findByRole("heading", { name: "Docs" })).toBeInTheDocument();
+    expect(within(panel).getAllByRole("heading", { name: "Docs" })).toHaveLength(1);
+    expect(within(panel).queryByRole("navigation", { name: "Docs explorer" })).toBeNull();
   });
 
   it("swaps the Issues panel for the one Docs Explorer when the Docs area opens", async () => {
@@ -196,8 +220,9 @@ describe("Docs on the desktop (AC9, AC10)", () => {
       }),
     );
 
-    expect(await screen.findByRole("region", { name: "ENG" })).toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "OPS" })).not.toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Engineering" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Operations" })).not.toBeInTheDocument();
+    expect((await explorer()).queryByRole("button", { name: "Show Operations" })).toBeNull();
     expect(
       within(screen.getByRole("navigation", { name: "Breadcrumb" })).getByText("ENG"),
     ).toBeInTheDocument();
@@ -271,7 +296,7 @@ describe("Docs on the desktop (AC9, AC10)", () => {
     await renderShell({ store: await seedDocs(), live, mutation });
     await user.click(await railButton("docs"));
 
-    await user.click(await screen.findByRole("button", { name: "New doc in PRIVATE" }));
+    await user.click(await screen.findByRole("button", { name: "New doc in Private" }));
 
     await waitFor(() => expect(mutation).toHaveBeenCalledTimes(1));
     const [ref, args] = mutation.mock.calls[0] as unknown as [unknown, Record<string, unknown>];
@@ -293,7 +318,7 @@ describe("Docs on the desktop (AC9, AC10)", () => {
     await renderShell({ store: await seedDocs(), live, mutation });
     await user.click(await railButton("docs"));
 
-    await user.click(await screen.findByRole("button", { name: "New folder in WORKSPACE" }));
+    await user.click(await screen.findByRole("button", { name: "New folder in Workspace" }));
     await user.type(await screen.findByRole("textbox", { name: "Folder name" }), "Specs{Enter}");
 
     await waitFor(() => expect(mutation).toHaveBeenCalledTimes(1));
@@ -378,7 +403,7 @@ describe("Docs on the desktop (AC9, AC10)", () => {
     await renderShell({ store: await seedDocs(), live, mutation });
     await user.click(await railButton("docs"));
 
-    await user.click(await screen.findByRole("button", { name: "Import" }));
+    await chooseExplorerNew(user, "Import Markdown…");
     const file = new File(["# Imported plan\n\nBody text"], "plan.md", { type: "text/markdown" });
     await user.upload(await screen.findByLabelText("Choose Markdown files"), file);
     await user.click(await screen.findByRole("button", { name: "Import 1 to drafts" }));
@@ -398,7 +423,7 @@ describe("Docs on the desktop (AC9, AC10)", () => {
     const user = userEvent.setup();
     await renderShell({ store: await seedDocs(), live });
     await user.click(await railButton("docs"));
-    await user.click(await screen.findByRole("button", { name: "Import" }));
+    await chooseExplorerNew(user, "Import Markdown…");
     await screen.findByLabelText("Choose Markdown files");
 
     act(() =>
@@ -415,6 +440,46 @@ describe("Docs on the desktop (AC9, AC10)", () => {
     expect(within(ok).getByText("Dropped doc")).toBeInTheDocument();
     const bad = screen.getByRole("listitem", { name: "bad.md" });
     expect(within(bad).getByText("raw HTML at line 3 (html)")).toBeInTheDocument();
+  });
+
+  it("goes to the Docs home from the title and to the table from the foot", async () => {
+    const user = userEvent.setup();
+    await renderShell({ store: await seedDocs(), live });
+    await user.click(await railButton("docs"));
+    await user.click(await (await explorer()).findByRole("button", { name: /Onboarding/ }));
+    expect(await screen.findByRole("textbox", { name: "Doc title" })).toHaveValue("Onboarding");
+
+    await user.click((await explorer()).getByRole("button", { name: "Docs" }));
+    expect(await screen.findByRole("list", { name: "Recently updated" })).toBeInTheDocument();
+
+    await user.click((await explorer()).getByRole("button", { name: "All docs as a table" }));
+    expect(await screen.findByRole("table")).toBeInTheDocument();
+  });
+
+  it("orders the docs by last edit when asked, and keeps the choice on the device", async () => {
+    const user = userEvent.setup();
+    const store = await seedDocs();
+    await store.applyBatch({
+      upserts: [
+        doc("d4", 4, "ws", "Alpha", { updatedAt: 1 }),
+        doc("d5", 5, "ws", "Zulu", { updatedAt: 2 }),
+      ],
+      deletes: [],
+    });
+    await renderShell({ store, live });
+    await user.click(await railButton("docs"));
+    const workspace = await (await explorer()).findByRole("region", { name: "Workspace" });
+    await within(workspace).findByRole("button", { name: /Zulu/ });
+    const titles = () =>
+      within(workspace)
+        .getAllByRole("button", { name: /Alpha|Zulu/ })
+        .map((button) => (button.textContent?.includes("Alpha") ? "Alpha" : "Zulu"));
+    expect(titles()).toEqual(["Alpha", "Zulu"]);
+
+    await user.click((await explorer()).getByRole("button", { name: "Sort and view options" }));
+    await user.click(await screen.findByRole("menuitemradio", { name: "Last edited" }));
+    expect(titles()).toEqual(["Zulu", "Alpha"]);
+    expect(localStorage.getItem("rumik.docs.sort")).toBe("updated");
   });
 
   it("shows the Knowledge bank table from the Inbox badge", async () => {

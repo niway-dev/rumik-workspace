@@ -197,6 +197,15 @@ describe("AreaPanel", () => {
     expect(screen.getByText("Notes list")).toBeInTheDocument();
   });
 
+  it("leaves the title to a screen that draws its own header, and keeps it for the others", () => {
+    shell("web", "docs");
+    const docs = screen.getByRole("complementary", { name: "Docs" });
+    expect(within(docs).queryByRole("heading", { name: "Docs" })).toBeNull();
+    shell("web", "notes");
+    const notes = screen.getByRole("complementary", { name: "Notes" });
+    expect(within(notes).getByRole("heading", { name: "Notes" })).toBeInTheDocument();
+  });
+
   it("resolves a row to its place", async () => {
     const user = userEvent.setup();
     const onClick = vi.fn();

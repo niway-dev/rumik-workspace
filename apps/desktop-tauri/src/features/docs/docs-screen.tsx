@@ -19,7 +19,6 @@ import {
   defaultNewDocSection,
   docKey,
   extractOutline,
-  filterTree,
   mirrorPathOf,
 } from "@rumik/domain/docs";
 import type { DocRow, ExplorerSection } from "@rumik/domain/docs";
@@ -67,10 +66,13 @@ import {
   MarkdownImportDialog,
   OfflineConflictView,
   consumeNewDocFocus,
+  currentOs,
   markNewDocFocus,
   shortcutCrossOsLabel,
+  shortcutKeysLabel,
   useCommandHandler,
   useCommandRegistry,
+  useDocsTreePreferences,
   OrphanedDraftsNotice,
   type DescriptionEditorHandle,
   type DescriptionEditorPort,
@@ -97,8 +99,6 @@ import { useLinkedIssues } from "./use-linked-issues";
 import { useAdeResolver } from "./use-ade-resolver";
 import { useDocImageUpload, useDocImageUrls } from "./use-doc-images";
 import { useLiveQuery } from "./use-live-query";
-
-const COMPACT_KEY = "rumik.docs.compact";
 
 /** Blocks <-> Markdown for the conflict view: the editor's own dialect. */
 const MERGE_CODEC = { toMarkdown: blocksToMarkdown, toBlocks: markdownToBlocks };
@@ -175,11 +175,10 @@ export function DesktopDocsScreen({
   onOpenAgents,
   panelHost,
 }: Props) {
-  const explorer = useDocsExplorer(teamId === undefined ? {} : { teamId });
+  const { compact, setCompact, sort, setSort } = useDocsTreePreferences();
+  const explorer = useDocsExplorer(teamId === undefined ? { sort } : { teamId, sort });
   const actions = useDocsActions(workspaceId);
   const leases = useReplicaRows("issueLeases");
-  const [filter, setFilter] = useState("");
-  const [compact, setCompact] = useState(() => localStorage.getItem(COMPACT_KEY) === "1");
   // A click on `#tag` in a doc: the Knowledge bank then lists the readable docs that carry it.
   const [tagFilter, setTagFilter] = useState<TagFilter | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -212,8 +211,8 @@ export function DesktopDocsScreen({
     }
   };
 
-  // A new doc is created where the user works (the team on a team's docs, else Drafts), the filter
-  // is cleared so it is not hidden, and the editor focuses its title on arrival.
+  // A new doc is created where the user works (the team on a team's docs, else Drafts), and the
+  // editor focuses its title on arrival.
   // A second press (or click) while the first create is in flight is ignored: one press, one doc.
   const creatingDoc = useRef(false);
   const createDocAt = (target: { scopeKey: string; folderId?: string }) => {
@@ -221,7 +220,6 @@ export function DesktopDocsScreen({
     creatingDoc.current = true;
     void run(async () => {
       try {
-        setFilter("");
         const id = await actions.createDoc(target);
         markNewDocFocus(id);
         onNavigate({ docId: id, tab: "editor" });
@@ -252,18 +250,16 @@ export function DesktopDocsScreen({
 
   const sections = useMemo(() => {
     if (explorer.state !== "ready") return [];
-    return explorer.sections.map((section: ExplorerSection) => {
-      const filtered = filterTree(section.nodes, filter);
-      return { ...section, nodes: compact ? compactTree(filtered) : filtered };
-    });
-  }, [explorer, filter, compact]);
-  // The toggle is drawn only when the tree, or what the filter leaves of it, has a chain to join.
+    if (!compact) return explorer.sections;
+    return explorer.sections.map((section: ExplorerSection) => ({
+      ...section,
+      nodes: compactTree(section.nodes),
+    }));
+  }, [explorer, compact]);
+  // The option is offered only when the tree has a chain to join.
   const canCompact =
     explorer.state === "ready" &&
-    explorer.sections.some(
-      (section) =>
-        canCompactTree(section.nodes) || canCompactTree(filterTree(section.nodes, filter)),
-    );
+    explorer.sections.some((section) => canCompactTree(section.nodes));
   const inboxCount =
     explorer.state === "ready"
       ? explorer.docs.filter((doc) => doc.status === "in_review").length
@@ -413,18 +409,13 @@ export function DesktopDocsScreen({
   const explorerList = (
     <DocsExplorerSidebar
       sections={sections}
-      {...(explorer.state === "ready"
-        ? { headline: { detail: `${teamKey ?? "Workspace"} · ${explorer.docs.length}` } }
-        : {})}
       selectedDocId={docId}
-      filter={filter}
-      onFilterChange={setFilter}
+      onGoHome={() => onNavigate({ docId: null, tab: "editor" })}
       compact={compact}
       canCompact={canCompact}
-      onCompactChange={(value) => {
-        setCompact(value);
-        localStorage.setItem(COMPACT_KEY, value ? "1" : "0");
-      }}
+      onCompactChange={setCompact}
+      sort={sort}
+      onSortChange={setSort}
       // In the shell's panel the rail is the way out and the panel owns width and resize.
       inPanel={panelHost !== undefined}
       backHref="#"
@@ -434,6 +425,8 @@ export function DesktopDocsScreen({
       onOpenAgents={onOpenAgents}
       onOpenInbox={() => onNavigate({ docId, tab: "table" })}
       onOpenSearch={openCommandMenu}
+      searchKeys={shortcutKeysLabel("commandMenu", "desktop", currentOs())}
+      onOpenTable={() => onNavigate({ docId, tab: "table" })}
       onSelectDoc={(id) => onNavigate({ docId: id, tab: "editor" })}
       {...(newDocSection === undefined ? {} : { newDocScopeKey: newDocSection.scopeKey })}
       onNewDoc={createDocAt}

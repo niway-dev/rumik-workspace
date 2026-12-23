@@ -558,12 +558,14 @@ export function DocsScreen({ mirror = false }: { mirror?: boolean }) {
           <DocsExplorerSidebar
             sections={DOC_SECTIONS}
             selectedDocId="d-sync"
-            headline={{ detail: "RMK · 5" }}
-            filter=""
-            onFilterChange={noop}
             compact={false}
             canCompact={false}
             onCompactChange={noop}
+            sort="updated"
+            onSortChange={noop}
+            newDocScopeKey="user:me"
+            searchKeys="⌘K"
+            onOpenTable={noop}
             backHref="#"
             inboxCount={2}
             agentsCount={1}
