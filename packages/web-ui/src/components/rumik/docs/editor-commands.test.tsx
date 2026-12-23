@@ -8,6 +8,7 @@ import {
   mockLayout,
   normalized,
   paragraph,
+  press,
   text,
   typeText,
   types,
@@ -94,13 +95,12 @@ describe("menu commands equal their typed shortcuts", () => {
     }
   });
 
-  it("table inserts a 3 × 3 table with a header row and one paragraph per cell", () => {
+  it("table inserts a 2 × 2 table with a header row and one paragraph per cell", () => {
     const { editor, range } = withTrigger("table");
     runEditorCommand(editor, "table", range);
     const table = blocks(editor).find((node) => node.type === "table");
-    expect(table?.content).toHaveLength(3);
+    expect(table?.content).toHaveLength(2);
     expect(table?.content?.[0]?.content?.map((cell) => cell.type)).toEqual([
-      "tableHeader",
       "tableHeader",
       "tableHeader",
     ]);
@@ -109,6 +109,39 @@ describe("menu commands equal their typed shortcuts", () => {
       for (const cell of row.content ?? [])
         expect(cell.content?.map((n) => n.type)).toEqual(["paragraph"]);
     }
+  });
+
+  it("table puts the caret in the first header cell", () => {
+    const { editor, range } = withTrigger("table");
+    runEditorCommand(editor, "table", range);
+    typeText(editor, "Name");
+    const table = blocks(editor).find((node) => node.type === "table");
+    expect(table?.content?.[0]?.content?.[0]?.content?.[0]?.content?.[0]?.text).toBe("Name");
+  });
+
+  it("Tab moves through the cells, Shift+Tab goes back and Tab in the last cell adds a row", () => {
+    const { editor, range } = withTrigger("table");
+    runEditorCommand(editor, "table", range);
+    const rows = () => blocks(editor).find((node) => node.type === "table")?.content ?? [];
+    const cellIndex = () => {
+      const { $from } = editor.state.selection;
+      return [$from.index(1), $from.index(2)];
+    };
+    for (const expected of [
+      [0, 1],
+      [1, 0],
+      [1, 1],
+    ]) {
+      expect(press(editor, "Tab")).toBe(true);
+      expect(cellIndex()).toEqual(expected);
+    }
+    expect(press(editor, "Tab", { shift: true })).toBe(true);
+    expect(cellIndex()).toEqual([1, 0]);
+    press(editor, "Tab");
+    expect(rows()).toHaveLength(2);
+    expect(press(editor, "Tab")).toBe(true);
+    expect(rows()).toHaveLength(3);
+    expect(cellIndex()).toEqual([2, 0]);
   });
 
   it("callout wraps the block in a note callout", () => {
