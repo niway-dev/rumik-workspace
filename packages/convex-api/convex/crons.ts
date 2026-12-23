@@ -26,6 +26,14 @@ crons.daily(
   internal.githubInternal.pruneOldRecords,
 );
 
+// Auth rate-limit buckets keyed by hashed client address: expired buckets are deleted daily.
+crons.daily(
+  "auth: prune expired rate-limit buckets",
+  { hourUTC: 4, minuteUTC: 5 },
+  internal.authRateLimit.pruneExpiredBuckets,
+  {},
+);
+
 // Attachment garbage: pending uploads over 24 hours, orphaned images over 30 days and unreferenced
 // files over 24 hours (`lib/attachmentGc.ts`).
 crons.daily(

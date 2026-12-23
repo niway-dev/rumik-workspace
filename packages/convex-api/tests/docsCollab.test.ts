@@ -532,6 +532,90 @@ describe("presence (AC13)", () => {
     await x.alice.mutation(api.docsPresence.leave, { ...x.w, sessionToken: result.sessionToken });
     expect((await x.alice.query(api.docsPresence.list, { ...x.w, docId })).sessions).toBe(0);
   });
+
+  it("keeps leave token-only and lets a stale token never drop a reconnected session", async () => {
+    const x = await setup();
+    const docId = await x.create(x.alice, x.scopeA);
+    const first = await x.alice.mutation(api.docsPresence.heartbeat, {
+      ...x.w,
+      docId,
+      sessionId: "session-aaaa1",
+    });
+    await x.alice.mutation(api.docsPresence.leave, { ...x.w, sessionToken: first.sessionToken });
+    expect((await x.alice.query(api.docsPresence.list, { ...x.w, docId })).sessions).toBe(0);
+    const second = await x.alice.mutation(api.docsPresence.heartbeat, {
+      ...x.w,
+      docId,
+      sessionId: "session-aaaa1",
+    });
+    expect(second.sessionToken).not.toBe(first.sessionToken);
+    // Replaying the old token (or a stranger's) cannot disconnect the reconnected session.
+    await x.alice.mutation(api.docsPresence.leave, { ...x.w, sessionToken: first.sessionToken });
+    await x.bob.mutation(api.docsPresence.leave, { ...x.w, sessionToken: first.sessionToken });
+    expect(await x.alice.query(api.docsPresence.list, { ...x.w, docId })).toEqual({
+      sessions: 1,
+      members: [x.s.alice.memberId],
+    });
+  });
+
+  it("boundedly prunes explicitly offline room entries without touching online users", async () => {
+    const x = await setup();
+    const docId = await x.create(x.alice, x.scopeA);
+    const roomId = `${x.w.workspaceId}:${docId}`;
+    const sessionIds = Array.from(
+      { length: 12 },
+      (_, index) => `session-off${String(index).padStart(2, "0")}`,
+    );
+    const tokens: string[] = [];
+    for (const sessionId of sessionIds) {
+      const result = await x.alice.mutation(api.docsPresence.heartbeat, {
+        ...x.w,
+        docId,
+        sessionId,
+      });
+      tokens.push(result.sessionToken);
+    }
+    await x.alice.mutation(api.docsPresence.heartbeat, {
+      ...x.w,
+      docId,
+      sessionId: "session-live1",
+    });
+    for (const sessionToken of tokens) {
+      await x.alice.mutation(api.docsPresence.leave, { ...x.w, sessionToken });
+    }
+    const room = (t: typeof x.t) =>
+      t.query(components.presence.public.listRoom, { roomId, limit: 100 });
+    const before = await room(x.t);
+    expect(before.filter((entry) => !entry.online)).toHaveLength(12);
+    expect(before.filter((entry) => entry.online)).toHaveLength(1);
+
+    await x.bob.mutation(api.docsPresence.heartbeat, {
+      ...x.w,
+      docId,
+      sessionId: "session-bobb1",
+    });
+    const once = await room(x.t);
+    expect(once.filter((entry) => !entry.online)).toHaveLength(2);
+    expect(
+      once
+        .filter((entry) => entry.online)
+        .map((entry) => entry.userId)
+        .sort(),
+    ).toEqual([`${x.s.alice.memberId}:session-live1`, `${x.s.bob.memberId}:session-bobb1`].sort());
+    expect(await x.alice.query(api.docsPresence.list, { ...x.w, docId })).toEqual({
+      sessions: 2,
+      members: [x.s.alice.memberId, x.s.bob.memberId].sort(),
+    });
+
+    await x.bob.mutation(api.docsPresence.heartbeat, {
+      ...x.w,
+      docId,
+      sessionId: "session-bobb1",
+    });
+    const twice = await room(x.t);
+    expect(twice.filter((entry) => !entry.online)).toHaveLength(0);
+    expect(twice.filter((entry) => entry.online)).toHaveLength(2);
+  });
 });
 
 describe("review hardening of layer 7.4", () => {

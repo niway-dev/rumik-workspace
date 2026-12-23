@@ -872,7 +872,9 @@ export default defineSchema({
   })
     .index("by_provider_delivery", ["provider", "deliveryId"])
     .index("by_status_processing", ["status", "processingStartedAt"])
-    .index("by_received", ["receivedAt"]),
+    .index("by_received", ["receivedAt"])
+    .index("by_status_received", ["status", "receivedAt"])
+    .index("by_status_nextRetry", ["status", "nextRetryAt"]),
 
   /** Server-only recovery watermark over GitHub's `/app/hook/deliveries`. */
   webhookDeliveryCursors: defineTable({

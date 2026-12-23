@@ -1,9 +1,12 @@
+import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { newLogicalId } from "@rumik/domain/scope";
 import { api, internal } from "../convex/_generated/api";
 import { bytesToBase64 } from "../convex/lib/githubCrypto";
 import { MAX_ACTIVE_LINKS_PER_ISSUE } from "../convex/lib/githubPullRequests";
-import { newTest, seedWorkspace, type TestConvex } from "./helpers";
+import { PROCESSING_LEASE_MS } from "../convex/lib/githubWebhook";
+import schema from "../convex/schema";
+import { modules, newTest, seedWorkspace, type TestConvex } from "./helpers";
 
 // Layer 9b.3: pull requests re-read from GitHub, linked to issues, and fed to the rule engine
 // (AC8 to AC14). GitHub is a stubbed `fetch` over a small mutable world.
@@ -184,8 +187,10 @@ const putPr = (pr: FakePr) => {
   return pr;
 };
 
-async function seed() {
-  const t = newTest();
+async function seed(options: { transactionLimits?: boolean } = {}) {
+  const t = options.transactionLimits
+    ? convexTest({ schema, modules, transactionLimits: true })
+    : newTest();
   const s = await seedWorkspace(t);
   const olivia = t.withIdentity(s.olivia.identity);
   const alice = t.withIdentity(s.alice.identity);
@@ -1103,6 +1108,113 @@ describe("AC14: backoff, sweeper, redelivery, refresh and pruning", () => {
     expect(rows.find((event) => event._id === spent)?.status).toBe("failed");
   });
 
+  it("recovers a stale pending event and schedules it", async () => {
+    const h = await seed();
+    const issue = await createIssue(h, "A");
+    putPr(makePr(7, { title: `${issue.key} work` }));
+    const staleAt = Date.now() - PROCESSING_LEASE_MS - 1;
+    const eventId = await h.t.run((ctx) =>
+      ctx.db.insert("externalEvents", {
+        provider: "github",
+        deliveryId: "stale-pending",
+        event: "pull_request",
+        action: "opened",
+        installationId: INSTALLATION,
+        repoExternalId: String(REPO_ID),
+        prNumber: 7,
+        status: "pending",
+        attempts: 0,
+        receivedAt: staleAt,
+      }),
+    );
+    const swept = await h.t.mutation(internal.githubInternal.sweepStuckEvents, {});
+    expect(swept).toEqual({ recovered: 1, failed: 0 });
+    const recovered = (await events(h.t)).find((event) => event._id === eventId)!;
+    expect(recovered.status).toBe("pending");
+    expect(recovered.receivedAt).toBeGreaterThan(staleAt);
+    // The scheduled recovery runs the event to completion.
+    await h.t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect((await events(h.t)).find((event) => event._id === eventId)?.status).toBe("processed");
+  });
+
+  it("recovers overdue failed events, including a spent rate-limit wait, past permanent failures", async () => {
+    const h = await seed();
+    const now = Date.now();
+    const insert = (deliveryId: string, nextRetryAt?: number, attempts = 1) =>
+      h.t.run((ctx) =>
+        ctx.db.insert("externalEvents", {
+          provider: "github",
+          deliveryId,
+          event: "pull_request",
+          installationId: INSTALLATION,
+          repoExternalId: String(REPO_ID),
+          prNumber: 7,
+          status: "failed",
+          attempts,
+          receivedAt: now,
+          ...(nextRetryAt === undefined ? {} : { nextRetryAt }),
+        }),
+      );
+    // 25 permanent failures ahead must not take the sweeper's batch.
+    for (let i = 0; i < 25; i++) await insert(`permanent-${i}`);
+    const overdue = await insert("overdue", now - PROCESSING_LEASE_MS - 1, 1);
+    // A rate-limit wait after six attempts still has an explicit next retry.
+    const overdueSpent = await insert("overdue-spent", now - PROCESSING_LEASE_MS - 1, 7);
+    const future = await insert("future", now + PROCESSING_LEASE_MS, 1);
+
+    const swept = await h.t.mutation(internal.githubInternal.sweepStuckEvents, {});
+    expect(swept).toEqual({ recovered: 2, failed: 0 });
+    const rows = await events(h.t);
+    for (const id of [overdue, overdueSpent]) {
+      const row = rows.find((event) => event._id === id)!;
+      expect(row.status).toBe("pending");
+      expect(row.nextRetryAt).toBeUndefined();
+      expect(row.receivedAt).toBeGreaterThan(now);
+    }
+    expect(rows.find((event) => event._id === future)?.status).toBe("failed");
+    expect(rows.find((event) => event._id === future)?.nextRetryAt).toBe(now + PROCESSING_LEASE_MS);
+    expect(rows.filter((event) => event.deliveryId.startsWith("permanent-"))).toHaveLength(25);
+    expect(
+      rows
+        .filter((event) => event.deliveryId.startsWith("permanent-"))
+        .every((row) => row.status === "failed" && row.nextRetryAt === undefined),
+    ).toBe(true);
+  });
+
+  it("a processing reset is not picked up again by an overlapping sweep and claimEvent allows one claim", async () => {
+    const h = await seed();
+    const now = Date.now();
+    const eventId = await h.t.run((ctx) =>
+      ctx.db.insert("externalEvents", {
+        provider: "github",
+        deliveryId: "expired-lease",
+        event: "pull_request",
+        installationId: INSTALLATION,
+        repoExternalId: String(REPO_ID),
+        prNumber: 7,
+        status: "processing",
+        attempts: 1,
+        processingStartedAt: now - PROCESSING_LEASE_MS - 1,
+        receivedAt: now - PROCESSING_LEASE_MS - 1,
+      }),
+    );
+    expect(await h.t.mutation(internal.githubInternal.sweepStuckEvents, {})).toEqual({
+      recovered: 1,
+      failed: 0,
+    });
+    // An overlapping sweep sees the row as freshly pending, not stale: no duplicate schedule.
+    expect(await h.t.mutation(internal.githubInternal.sweepStuckEvents, {})).toEqual({
+      recovered: 0,
+      failed: 0,
+    });
+    const claimed = await h.t.mutation(internal.githubInternal.claimEvent, { eventId });
+    expect(claimed).toMatchObject({ attempts: 2 });
+    const row = (await events(h.t)).find((event) => event._id === eventId)!;
+    expect(row.status).toBe("processing");
+    expect(row.processingStartedAt).toBe(claimed!.leaseStartedAt);
+    expect(await h.t.mutation(internal.githubInternal.claimEvent, { eventId })).toBeNull();
+  });
+
   it("the sixth failed attempt gives up", async () => {
     const h = await seed();
     putPr(makePr(7));
@@ -1269,6 +1381,46 @@ describe("AC14: backoff, sweeper, redelivery, refresh and pruning", () => {
     await h.t.finishAllScheduledFunctions(vi.runAllTimers);
     const left = (await events(h.t)).map((event) => event.deliveryId);
     expect(left).toEqual(["old-pending"]);
+  });
+
+  it("prunes old terminal events even behind 200 older pending rows", async () => {
+    const h = await seed({ transactionLimits: true });
+    const now = Date.now();
+    const oldPending = now - 40 * 24 * 3_600_000;
+    const oldTerminal = now - 35 * 24 * 3_600_000;
+    await h.t.run(async (ctx) => {
+      for (let i = 0; i < 200; i++) {
+        await ctx.db.insert("externalEvents", {
+          provider: "github",
+          deliveryId: `old-pending-${i}`,
+          event: "pull_request",
+          status: "pending",
+          attempts: 0,
+          receivedAt: oldPending,
+        });
+      }
+      for (const status of ["processed", "failed", "handled_terminal"] as const) {
+        await ctx.db.insert("externalEvents", {
+          provider: "github",
+          deliveryId: `old-${status}`,
+          event: "pull_request",
+          status,
+          attempts: 1,
+          receivedAt: oldTerminal,
+          ...(status === "processed" || status === "handled_terminal"
+            ? { processedAt: oldTerminal }
+            : {}),
+        });
+      }
+    });
+    await h.t.mutation(internal.githubInternal.pruneOldRecords, {});
+    await h.t.finishAllScheduledFunctions(vi.runAllTimers);
+    const rows = await events(h.t);
+    expect(rows.filter((row) => row.status === "pending")).toHaveLength(200);
+    expect(rows.filter((row) => row.deliveryId.startsWith("old-"))).toHaveLength(200);
+    expect(
+      rows.some((row) => ["processed", "failed", "handled_terminal"].includes(row.status)),
+    ).toBe(false);
   });
 
   it("refreshing the repository cache is throttled", async () => {

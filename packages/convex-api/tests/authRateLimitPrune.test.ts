@@ -1,0 +1,118 @@
+import { convexTest } from "convex-test";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { internal } from "../convex/_generated/api";
+import { AUTH_RATE_LIMITED_ROUTES } from "../convex/lib/authRateLimit";
+import {
+  AUTH_BUCKET_RETENTION_MS,
+  AUTH_RATE_LIMIT_NAMES,
+  RATE_LIMIT_CONFIGS,
+} from "../convex/lib/rateLimits";
+import schema from "../convex/schema";
+import { modules } from "./helpers";
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+type RateLimitRow = {
+  name: string;
+  key?: string;
+  value: number;
+  ts: number;
+};
+
+const newPruneTest = () => convexTest({ schema, modules, transactionLimits: true });
+
+async function insertBuckets(t: ReturnType<typeof newPruneTest>, rows: RateLimitRow[]) {
+  await t.run(async (ctx) => {
+    for (const row of rows) await ctx.db.insert("rateLimits", row);
+  });
+}
+
+describe("auth rate-limit bucket pruning", () => {
+  it("prunes old buckets for the four auth limits and keeps fresh and unrelated ones", async () => {
+    vi.useFakeTimers();
+    const t = newPruneTest();
+    const now = Date.now();
+    const old = now - AUTH_BUCKET_RETENTION_MS - 1_000;
+    const rows: RateLimitRow[] = [];
+    for (const name of AUTH_RATE_LIMIT_NAMES) {
+      rows.push({ name, key: "old-ip", value: 0, ts: old });
+      rows.push({ name, key: "fresh-ip", value: 0, ts: now - 1_000 });
+      // A bucket that was spent and partially refilled within the retention window stays.
+      rows.push({ name, key: "partial-refill", value: -2, ts: now - 5 * 60_000 });
+    }
+    const unrelated = ["workspaceCreates", "bodySaves", "agentKeyWrites", "attachmentUploads"];
+    for (const name of unrelated) {
+      rows.push({ name, key: "unrelated-key", value: 0, ts: old });
+    }
+    await insertBuckets(t, rows);
+
+    await t.mutation(internal.authRateLimit.pruneExpiredBuckets, {});
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    const left = await t.run((ctx) => ctx.db.query("rateLimits").collect());
+    for (const name of AUTH_RATE_LIMIT_NAMES) {
+      expect(
+        left
+          .filter((row) => row.name === name)
+          .map((row) => row.key)
+          .sort(),
+      ).toEqual(["fresh-ip", "partial-refill"]);
+    }
+    for (const name of unrelated) {
+      expect(left.filter((row) => row.name === name)).toHaveLength(1);
+    }
+  });
+
+  it("advances past a page with zero eligible rows and deletes expired rows on the next page", async () => {
+    vi.useFakeTimers();
+    const t = newPruneTest();
+    const now = Date.now();
+    const freshKeys = Array.from(
+      { length: 200 },
+      (_, index) => `a-${String(index).padStart(3, "0")}`,
+    );
+    const rows: RateLimitRow[] = freshKeys.map((key) => ({
+      name: "authSignUp",
+      key,
+      value: 1,
+      ts: now,
+    }));
+    for (const key of ["z-000", "z-001"]) {
+      rows.push({ name: "authSignUp", key, value: 0, ts: now - AUTH_BUCKET_RETENTION_MS - 1 });
+    }
+    await insertBuckets(t, rows);
+
+    expect(await t.mutation(internal.authRateLimit.pruneExpiredBuckets, {})).toEqual({
+      deleted: 0,
+    });
+    expect(
+      (await t.run((ctx) => ctx.db.query("rateLimits").collect())).filter(
+        (row) => row.name === "authSignUp",
+      ),
+    ).toHaveLength(202);
+
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    const left = await t.run((ctx) => ctx.db.query("rateLimits").collect());
+    expect(left.map((row) => row.key).sort()).toEqual(freshKeys);
+  });
+
+  it("keeps every allowlisted auth limit safe to delete after AUTH_BUCKET_RETENTION_MS", () => {
+    expect([...new Set(AUTH_RATE_LIMITED_ROUTES.map((route) => route.limit))].sort()).toEqual(
+      [...AUTH_RATE_LIMIT_NAMES].sort(),
+    );
+    for (const name of AUTH_RATE_LIMIT_NAMES) {
+      const config = RATE_LIMIT_CONFIGS[name];
+      expect(["token bucket", "fixed window"]).toContain(config.kind);
+      const capacity = config.capacity ?? config.rate;
+      const fullRefillMs =
+        config.kind === "token bucket" ? (capacity / config.rate) * config.period : config.period;
+      const capacityIsRate = capacity === config.rate;
+      // A deleted bucket must always have fully refilled before retention can remove it.
+      expect(capacityIsRate || fullRefillMs <= AUTH_BUCKET_RETENTION_MS).toBe(true);
+      expect(fullRefillMs).toBeLessThanOrEqual(AUTH_BUCKET_RETENTION_MS);
+      expect((config as { reserve?: boolean }).reserve).not.toBe(true);
+    }
+  });
+});
