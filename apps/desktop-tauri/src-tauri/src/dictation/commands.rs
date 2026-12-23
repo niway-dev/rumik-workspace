@@ -1,4 +1,4 @@
-//! The Tauri commands of native dictation: settings, status, four verbs and meeting mode.
+//! The Tauri commands of native dictation: settings, status, the session verbs and meeting mode.
 //!
 //! What they refuse, and why:
 //!
@@ -151,6 +151,29 @@ pub async fn dictation_stop(service: State<'_, Arc<DictationService>>) -> Result
     let service = Arc::clone(&service);
     // Dropping the capture handle can wait up to a second for the audio thread.
     tauri::async_runtime::spawn_blocking(move || service.stop())
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+/// Moves the running session to a paused state: drops the microphone (and system audio in a
+/// meeting), flushes the open phrase, freezes the elapsed clock and keeps the session alive.
+#[tauri::command]
+#[specta::specta]
+pub async fn dictation_pause(service: State<'_, Arc<DictationService>>) -> Result<(), String> {
+    let service = Arc::clone(&service);
+    // Dropping the capture handles can wait up to a second for the audio thread.
+    tauri::async_runtime::spawn_blocking(move || service.pause())
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+/// Reopens the capture for the paused session and resumes it on the same recording block.
+#[tauri::command]
+#[specta::specta]
+pub async fn dictation_resume(service: State<'_, Arc<DictationService>>) -> Result<(), String> {
+    let service = Arc::clone(&service);
+    // Opening a device can take seconds; callers run this off the UI thread.
+    tauri::async_runtime::spawn_blocking(move || service.resume())
         .await
         .map_err(|error| error.to_string())?
 }

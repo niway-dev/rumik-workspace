@@ -58,7 +58,7 @@ import { recordingAudioOf, recordingLabels } from "./note-recording";
 import { useNoteRecording } from "./use-note-recording";
 import { NoteAiPanel, type NoteAiTeam } from "./ai/note-ai-panel";
 import { createDocFromNote } from "./ai/spawn-doc";
-import { createNoteAndDictate } from "./dictation/create-and-dictate";
+import { createNoteAndDictate, recordNoteCommand } from "./dictation/create-and-dictate";
 import { useRecordAction } from "./dictation/use-record-action";
 import { editorSink } from "./dictation/editor-sink";
 import { useDictationActions } from "./dictation/dictation-provider";
@@ -274,7 +274,7 @@ export function DesktopNotesScreen({
   // The note this screen just created: it opens with the caret in the text, ready to capture.
   const [createdId, setCreatedId] = useState<string | null>(null);
   const creating = useRef(false);
-  const { toggleInNote } = useDictationActions();
+  const { toggleInNote, getSnapshot, resume } = useDictationActions();
   const recordingNoteId = useRecordingNoteId();
 
   const create = useCallback(
@@ -304,7 +304,16 @@ export function DesktopNotesScreen({
     [actions, onNavigate, toggleInNote],
   );
   useCommandHandler("new-note", () => void create());
-  useCommandHandler("record-note", () => void create(true));
+  const onRecordNote = useCallback(
+    () =>
+      recordNoteCommand({
+        phase: getSnapshot().phase,
+        resume,
+        recordNewNote: () => void create(true),
+      }),
+    [getSnapshot, resume, create],
+  );
+  useCommandHandler("record-note", onRecordNote);
   // Why the canvas shares the New menu's record path: docs/features/notes.md.
   const recordFromCanvas = useRecordAction({
     openNewNote: () => void create(),
@@ -526,7 +535,12 @@ function NoteView({
   }, [focusOnOpen, bodyReady]);
 
   // While this note is on screen, dictated text lands in its editor (one paragraph per phrase).
-  const { registerSink, stop: stopDictation } = useDictationActions();
+  const {
+    registerSink,
+    stop: stopDictation,
+    pause: pauseDictation,
+    resume: resumeDictation,
+  } = useDictationActions();
   useEffect(
     () =>
       registerSink(
@@ -592,6 +606,8 @@ function NoteView({
       active,
       onRecord: (kind, recordingId) => void record(kind, recordingId),
       onStop: () => void stopDictation(),
+      onPause: () => void pauseDictation(),
+      onResume: () => void resumeDictation(),
       onSummarize: (recordingId) => {
         setAiOpen(true);
         setSummaryRequest((last) => ({ recordingId, nonce: (last?.nonce ?? 0) + 1 }));
@@ -599,7 +615,7 @@ function NoteView({
       audio: recordingAudio,
       labels,
     }),
-    [active, record, stopDictation, recordingAudio, labels],
+    [active, record, stopDictation, pauseDictation, resumeDictation, recordingAudio, labels],
   );
 
   const registry = useTabDirtyRegistry();

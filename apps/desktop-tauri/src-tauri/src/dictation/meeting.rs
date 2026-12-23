@@ -235,6 +235,15 @@ impl StereoAligner {
         self.emit(out);
     }
 
+    /// Ends the current stretch before a pause: emits what is queued, drops the wall-clock anchor
+    /// and forgets the silence counters. The next [`Self::push`] after a resume starts a fresh
+    /// clock, so the paused interval is never filled with synthetic silence.
+    pub fn suspend(&mut self, out: &mut Vec<f32>) {
+        self.finish(out);
+        self.sides = [Side::default(), Side::default()];
+        self.origin = None;
+    }
+
     fn emit(&mut self, out: &mut Vec<f32>) {
         let [me, them] = &mut self.sides;
         let pairs = me.queue.len().min(them.queue.len());
@@ -388,6 +397,32 @@ mod tests {
         let mut again = Vec::new();
         aligner.finish(&mut again);
         assert!(again.is_empty());
+    }
+
+    #[test]
+    fn suspending_and_resuming_starts_a_fresh_clock_with_no_pause_silence() {
+        let base = Instant::now();
+        let mut aligner = StereoAligner::new();
+        aligner.push(Speaker::Me, &frames(1.0, 160), base);
+        aligner.push(Speaker::Them, &frames(0.5, 160), base);
+        let mut out = drained(&mut aligner);
+        assert_eq!(out.len(), 320);
+
+        aligner.suspend(&mut out);
+        assert_eq!(out.len(), 320, "everything before the pause was emitted");
+
+        // Ten minutes later the member resumes: the next chunk starts a new clock.
+        let resume = ms(base, 600_000);
+        aligner.push(Speaker::Me, &frames(0.75, 160), resume);
+        aligner.push(Speaker::Them, &frames(0.25, 160), resume);
+        let resumed = drained(&mut aligner);
+        assert_eq!(
+            resumed.len(),
+            320,
+            "no silence was backfilled for the paused interval"
+        );
+        assert_eq!(resumed[0], 0.75);
+        assert_eq!(resumed[1], 0.25);
     }
 
     #[test]

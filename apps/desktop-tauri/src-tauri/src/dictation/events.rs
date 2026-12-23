@@ -19,6 +19,9 @@ pub enum DictationPhase {
     Starting,
     /// The device is open and audio is being captured.
     Listening,
+    /// Capture is closed and no audio is being recorded; the session stays alive and resumes on
+    /// the same recording block.
+    Paused,
     /// Capture ended; the last phrases are still being transcribed.
     Draining,
     Error,
@@ -41,6 +44,8 @@ pub struct DictationStateChanged {
     /// recorder started, and false again when it ends or fails.
     pub saving_audio: bool,
     pub error: Option<String>,
+    /// Active recording time so far in milliseconds, excluding paused time. `0.0` while idle.
+    pub elapsed_ms: f64,
 }
 
 impl DictationStateChanged {
@@ -53,6 +58,7 @@ impl DictationStateChanged {
             device: None,
             saving_audio: false,
             error: None,
+            elapsed_ms: 0.0,
         }
     }
 }
@@ -90,6 +96,9 @@ pub struct DictationNotice {
     /// `"backlog"` (audio or phrases were skipped), `"decode"` (a phrase could not be
     /// transcribed), `"device"`, `"audio"` (the saved audio could not start, stopped or could not
     /// be finished; dictation goes on) or `"gap"` (a stretch of the saved audio is silent).
+    /// Prolonged-silence kinds: `"silenceWarning"` (no speech past the warning threshold),
+    /// `"silenceCleared"` (speech resumed after a warning) and `"autoStopped"` (the session was
+    /// stopped and saved automatically after prolonged silence or too long paused).
     pub kind: String,
     pub message: String,
 }

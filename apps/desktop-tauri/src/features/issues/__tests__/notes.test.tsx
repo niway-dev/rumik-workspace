@@ -32,6 +32,7 @@ const dictationSettings = (over: Partial<DictationSettings>): DictationSettings 
   retention: "30d",
   meetingEnabled: false,
   meetingConsentAccepted: false,
+  silenceAutoStop: true,
   ...over,
 });
 const para = (text: string) => ({ type: "paragraph", content: [{ type: "text", text }] });

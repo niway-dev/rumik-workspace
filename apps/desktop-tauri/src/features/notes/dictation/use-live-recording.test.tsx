@@ -61,4 +61,46 @@ describe("useLiveRecording", () => {
     expect(live!.partial?.text).toBe("hello there");
     expect(renders).toEqual(before);
   });
+
+  it("keeps the block of a paused session, with its frozen clock and the silence warning", async () => {
+    const fake = fakeDictationApi({ enabled: true });
+    let actions!: DictationActions;
+    let live: ReturnType<typeof useLiveRecording> = null;
+    function Recorded() {
+      live = useLiveRecording("n1");
+      actions = useDictationActions();
+      return null;
+    }
+    installFakeApi();
+    renderWithProviders(
+      <DictationProvider
+        api={fake.api}
+        profileKey={() => "abc.db"}
+        createContinuationNote={async () => "cont"}
+        openNote={() => {}}
+        noteTitle={() => ""}
+        isViewing={() => true}
+        teardownMs={10}
+        stopTimeoutMs={10}
+      >
+        <Recorded />
+      </DictationProvider>,
+    );
+    await waitFor(() => expect(fake.api.status).toHaveBeenCalled());
+    await act(async () => {
+      await actions.recordInNote("n1", "voice");
+    });
+    await act(async () => fake.emitState("listening", { elapsedMs: 1_000 }));
+    await act(async () => fake.emitNotice("silenceWarning", "quiet"));
+    expect(live!.silenceWarning).toBeTruthy();
+    expect(live!.resumedAt).not.toBeNull();
+
+    await act(async () => fake.emitState("paused", { elapsedMs: 2_000 }));
+    expect(live).toMatchObject({
+      phase: "paused",
+      elapsedMs: 2_000,
+      resumedAt: null,
+      silenceWarning: null,
+    });
+  });
 });

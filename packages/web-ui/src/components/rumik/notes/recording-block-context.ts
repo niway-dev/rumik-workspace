@@ -6,12 +6,18 @@ import { createContext } from "react";
 /** The capture session that runs now. */
 export type ActiveRecording = {
   recordingId: string;
-  phase: "starting" | "listening" | "draining";
+  phase: "starting" | "listening" | "paused" | "draining";
   kind: RecordingKind;
   /** Epoch ms this session started. */
   startedAt: number;
   /** What the recording already held before this session. */
   baseMs: number;
+  /** Active recording time before the current listening stretch, excluding pauses. */
+  elapsedMs?: number;
+  /** Epoch ms the current listening stretch began, or null while starting, paused or draining. */
+  resumedAt?: number | null;
+  /** Shown as an amber banner on the live card while prolonged silence is warned. */
+  silenceWarning?: string | null;
   /** The words being heard right now, before they are committed as a line. */
   partial?: { speaker: string; text: string } | null;
 };
@@ -51,6 +57,10 @@ export type RecordingBlockLabels = {
   finishing: string;
   stop: string;
   listening: string;
+  pauseRecording: string;
+  resumeRecording: string;
+  pausedVoice: string;
+  pausedMeeting: string;
   noSpeech: string;
   segments(count: number): string;
   showMore(lines: number, segments: number): string;
@@ -88,6 +98,10 @@ export const DEFAULT_RECORDING_LABELS: RecordingBlockLabels = {
   finishing: "Finishing the last words",
   stop: "Stop",
   listening: "Listening…",
+  pauseRecording: "Pause recording",
+  resumeRecording: "Resume recording",
+  pausedVoice: "Paused · microphone off",
+  pausedMeeting: "Paused · mic and call audio off",
   noSpeech: "No speech was transcribed.",
   segments: (count) => `${count} segments`,
   showMore: (lines, segments) =>
@@ -120,6 +134,8 @@ export type RecordingBlockHost = {
   /** Starts capture into a new recording, or into `recordingId` when given. Desktop only. */
   onRecord?(kind: RecordingKind, recordingId?: string): void;
   onStop?(): void;
+  onPause?(): void;
+  onResume?(): void;
   onSummarize?(recordingId: string): void;
   audio?: RecordingAudio | null;
   labels?: Partial<RecordingBlockLabels>;

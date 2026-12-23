@@ -195,6 +195,13 @@ export const commands = {
 	meetingSupport: () => __TAURI_INVOKE<SystemAudioSupport>("meeting_support"),
 	/**  Ends the capture and still delivers the last phrases; the phase goes `draining`, then `idle`. */
 	dictationStop: () => __TAURI_INVOKE<null>("dictation_stop"),
+	/**
+	 *  Moves the running session to a paused state: drops the microphone (and system audio in a
+	 *  meeting), flushes the open phrase, freezes the elapsed clock and keeps the session alive.
+	 */
+	dictationPause: () => __TAURI_INVOKE<null>("dictation_pause"),
+	/**  Reopens the capture for the paused session and resumes it on the same recording block. */
+	dictationResume: () => __TAURI_INVOKE<null>("dictation_resume"),
 	/**  Discards the session and anything not yet delivered. */
 	dictationCancel: () => __TAURI_INVOKE<null>("dictation_cancel"),
 	noteAudioList: (profileKey: string, noteId: string) => __TAURI_INVOKE<NoteAudioDto[]>("note_audio_list", { profileKey, noteId }),
@@ -337,6 +344,9 @@ export type DictationNotice = {
 	 *  `"backlog"` (audio or phrases were skipped), `"decode"` (a phrase could not be
 	 *  transcribed), `"device"`, `"audio"` (the saved audio could not start, stopped or could not
 	 *  be finished; dictation goes on) or `"gap"` (a stretch of the saved audio is silent).
+	 *  Prolonged-silence kinds: `"silenceWarning"` (no speech past the warning threshold),
+	 *  `"silenceCleared"` (speech resumed after a warning) and `"autoStopped"` (the session was
+	 *  stopped and saved automatically after prolonged silence or too long paused).
 	 */
 	kind: string,
 	message: string,
@@ -348,6 +358,11 @@ export type DictationPhase = "idle" |
 "starting" | 
 /**  The device is open and audio is being captured. */
 "listening" | 
+/**
+ *  Capture is closed and no audio is being recorded; the session stays alive and resumes on
+ *  the same recording block.
+ */
+"paused" | 
 /**  Capture ended; the last phrases are still being transcribed. */
 "draining" | "error";
 
@@ -365,6 +380,11 @@ export type DictationSettings = {
 	meetingEnabled: boolean,
 	/**  The member accepted the participant-consent notice for capturing other people's voices. */
 	meetingConsentAccepted: boolean,
+	/**
+	 *  Stop and save automatically after prolonged silence (and after a long pause). On by default;
+	 *  saved settings without this field also read as on.
+	 */
+	silenceAutoStop?: boolean,
 };
 
 /**  A partial update: a field left out keeps its value. */
@@ -375,6 +395,7 @@ export type DictationSettingsPatch = {
 	retention: Retention | null,
 	meetingEnabled: boolean | null,
 	meetingConsentAccepted: boolean | null,
+	silenceAutoStop: boolean | null,
 };
 
 /**
@@ -398,6 +419,8 @@ export type DictationStateChanged = {
 	 */
 	savingAudio: boolean,
 	error: string | null,
+	/**  Active recording time so far in milliseconds, excluding paused time. `0.0` while idle. */
+	elapsedMs: number | null,
 };
 
 export type DropPhase = 

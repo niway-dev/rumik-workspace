@@ -5,6 +5,7 @@ import { useDictation } from "./dictation-provider";
 
 const styles = stylex.create({
   line: { color: v5.ink2, fontSize: "13px", margin: "8px 0" },
+  paused: { color: v5.dink, fontSize: "13px", fontWeight: 600, margin: "8px 0" },
   error: { color: v5.danger, fontSize: "13px", margin: "8px 0" },
   warning: {
     backgroundColor: v5.dbadge,
@@ -57,13 +58,19 @@ export function DictationNoteStatus({
         : meeting
           ? t("meetingListening")
           : t("dictationListening")
-      : snapshot.phase === "starting"
-        ? meeting
-          ? t("meetingStarting")
-          : t("dictationStarting")
-        : snapshot.phase === "draining"
-          ? t("dictationFinishing")
-          : null;
+      : snapshot.phase === "paused"
+        ? cardShown
+          ? null
+          : meeting
+            ? t("recording.pausedMeeting")
+            : t("recording.pausedVoice")
+        : snapshot.phase === "starting"
+          ? meeting
+            ? t("meetingStarting")
+            : t("dictationStarting")
+          : snapshot.phase === "draining"
+            ? t("dictationFinishing")
+            : null;
   // The notice is about the note that filled up, not the continuation that took over from it.
   const nearLimit =
     previous === null && snapshot.notices.some((entry) => entry.kind === "nearLimit");
@@ -71,7 +78,10 @@ export function DictationNoteStatus({
   return (
     <>
       {target && status !== null ? (
-        <p role="status" {...stylex.props(styles.line)}>
+        <p
+          role="status"
+          {...stylex.props(snapshot.phase === "paused" ? styles.paused : styles.line)}
+        >
           {status}
         </p>
       ) : null}

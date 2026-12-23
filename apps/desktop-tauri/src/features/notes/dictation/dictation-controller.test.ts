@@ -54,6 +54,8 @@ function setup(
     start: vi.fn(async () => {}),
     startMeeting: vi.fn(async () => {}),
     stop: vi.fn(async () => {}),
+    pause: vi.fn(async () => {}),
+    resume: vi.fn(async () => {}),
     retarget: vi.fn(async (_noteId: string) => {
       if ((options.retargetFails ?? 0) > 0) {
         options.retargetFails = (options.retargetFails ?? 0) - 1;
@@ -138,6 +140,7 @@ function setup(
     device: null,
     savingAudio: false,
     error: null,
+    elapsedMs: null,
     ...extra,
   });
   const emitState = (phase: DictationPhase, extra: Partial<DictationStateChanged> = {}) => {
@@ -677,6 +680,35 @@ describe("DictationController host helpers", () => {
     await t.controller.sync();
     expect(t.controller.getSnapshot()).toMatchObject({ phase: "idle", error: null });
   });
+
+  it("continues from a non-zero backend elapsed offset when sync reads a listening session", async () => {
+    const t = setup();
+    t.setClock(10_000);
+    t.api.status.mockResolvedValueOnce({
+      phase: "listening",
+      mode: "meeting",
+      sessionId: "s1",
+      noteId: "n1",
+      device: "Fake microphone",
+      savingAudio: false,
+      error: null,
+      elapsedMs: 65_000,
+    });
+    const { sink } = t.sink("n1");
+    await t.controller.sync();
+    expect(t.controller.getSnapshot()).toMatchObject({
+      phase: "listening",
+      elapsedMs: 65_000,
+      resumedAt: 10_000,
+    });
+
+    t.setClock(15_000);
+    t.emitSegment("after reload", "s1", "n1", "them");
+    await t.controller.settled();
+    expect(t.controller.getSnapshot().partial).toBeNull();
+    expect(t.controller.getSnapshot().notices).toEqual([]);
+    expect(sink.texts).toEqual(["[01:10] Them: after reload"]);
+  });
 });
 
 describe("DictationController recording blocks", () => {
@@ -730,6 +762,29 @@ describe("DictationController recording blocks", () => {
     expect(sink.durations).toEqual([["rec-1", 70_000]]);
     expect(sink.texts).toEqual([]);
     expect(t.controller.getSnapshot().recordingId).toBeNull();
+  });
+
+  it("uses the backend elapsed carried by an Error end and ignores Idle's zero", async () => {
+    const failed = setup();
+    const { sink: failedSink } = blocks(failed);
+    failed.setClock(10_000);
+    await failed.controller.start("n1", "dictation", { recordingId: "rec-1", baseMs: 1_000 });
+    failed.emitState("listening", { elapsedMs: 0 });
+    failed.setClock(20_000);
+    failed.emitState("error", { elapsedMs: 5_000, error: "device lost" });
+    await failed.controller.settled();
+    expect(failedSink.durations).toEqual([["rec-1", 6_000]]);
+
+    const stopped = setup();
+    const { sink: stoppedSink } = blocks(stopped);
+    stopped.setClock(10_000);
+    await stopped.controller.start("n1", "dictation", { recordingId: "rec-2", baseMs: 0 });
+    stopped.emitState("listening", { elapsedMs: 3_000 });
+    stopped.emitState("draining", { elapsedMs: 5_000 });
+    stopped.setClock(80_000);
+    stopped.emitState("idle", { elapsedMs: 0 });
+    await stopped.controller.settled();
+    expect(stoppedSink.durations).toEqual([["rec-2", 5_000]]);
   });
 
   it("writes a paragraph into a note that cannot hold a block", async () => {
@@ -826,5 +881,124 @@ describe("DictationController live partial", () => {
     t.emitState("idle");
     await t.controller.start("n1");
     expect(t.controller.getSnapshot().partial).toBeNull();
+  });
+});
+
+describe("DictationController pause, resume and silence guard", () => {
+  it("surfaces refused pause and resume as dismissible notices, while a session Error stays an error", async () => {
+    const t = setup();
+    await t.controller.pause();
+    expect(t.api.pause).toHaveBeenCalledTimes(1);
+    await t.controller.resume();
+    expect(t.api.resume).toHaveBeenCalledTimes(1);
+
+    t.api.pause.mockRejectedValueOnce(new Error("not listening"));
+    await t.controller.pause();
+    let snapshot = t.controller.getSnapshot();
+    expect(snapshot.error).toBeNull();
+    expect(snapshot.notices).toMatchObject([{ kind: "pauseFailed", message: "not listening" }]);
+    t.controller.dismissNotice(snapshot.notices[0]!.id);
+    expect(t.controller.getSnapshot().notices).toEqual([]);
+
+    t.api.resume.mockRejectedValueOnce(new Error("not paused"));
+    await t.controller.resume();
+    snapshot = t.controller.getSnapshot();
+    expect(snapshot.error).toBeNull();
+    expect(snapshot.notices).toMatchObject([{ kind: "resumeFailed", message: "not paused" }]);
+
+    // A resume that dies instead of being refused publishes a real Error from the backend.
+    t.emitState("paused", { elapsedMs: 1_000 });
+    t.api.resume.mockResolvedValueOnce(undefined);
+    await t.controller.resume();
+    t.emitState("error", { elapsedMs: 1_000, error: "No microphone was found" });
+    snapshot = t.controller.getSnapshot();
+    expect(snapshot.phase).toBe("error");
+    expect(snapshot.error).toBe("No microphone was found");
+  });
+
+  it("tracks the accumulated elapsed offset and freezes it while paused", async () => {
+    const t = setup();
+    t.setClock(1_000);
+    await t.controller.start("n1");
+    t.emitState("starting", { elapsedMs: 0 });
+    t.emitState("listening", { elapsedMs: 0 });
+    expect(t.controller.getSnapshot()).toMatchObject({ elapsedMs: 0, resumedAt: 1_000 });
+
+    t.setClock(4_000);
+    t.emitState("paused", { elapsedMs: 3_000 });
+    expect(t.controller.getSnapshot()).toMatchObject({ elapsedMs: 3_000, resumedAt: null });
+    t.setClock(60_000);
+    expect(t.controller.getSnapshot()).toMatchObject({ elapsedMs: 3_000, resumedAt: null });
+
+    t.emitState("listening", { elapsedMs: 3_000 });
+    expect(t.controller.getSnapshot()).toMatchObject({ elapsedMs: 3_000, resumedAt: 60_000 });
+    t.emitState("draining", { elapsedMs: 3_500 });
+    expect(t.controller.getSnapshot()).toMatchObject({ elapsedMs: 3_500, resumedAt: null });
+    t.emitState("idle");
+    expect(t.controller.getSnapshot()).toMatchObject({ elapsedMs: 0, resumedAt: null });
+  });
+
+  it("times meeting phrases by active time only, excluding the paused interval", async () => {
+    const t = setup();
+    const { sink } = t.sink("n1");
+    t.setClock(1_000);
+    await t.controller.start("n1", "meeting");
+    t.emitState("listening", { mode: "meeting", elapsedMs: 0 });
+    t.setClock(5_000);
+    t.emitSegment("first", "s1", "n1", "me");
+    t.emitState("paused", { mode: "meeting", elapsedMs: 4_000 });
+    t.setClock(65_000);
+    t.emitState("listening", { mode: "meeting", elapsedMs: 4_000 });
+    t.setClock(67_000);
+    t.emitSegment("second", "s1", "n1", "them");
+    await t.controller.settled();
+    expect(sink.texts).toEqual(["[00:04] Me: first", "[00:06] Them: second"]);
+  });
+
+  it("clears the live partial preview as soon as the session is paused", () => {
+    const t = setup();
+    t.emitState("listening");
+    t.emitPartial("words still open");
+    expect(t.controller.getSnapshot().partial).not.toBeNull();
+    t.emitState("paused", { elapsedMs: 1_000 });
+    expect(t.controller.getSnapshot().partial).toBeNull();
+    t.emitPartial("late word");
+    expect(t.controller.getSnapshot().partial).toBeNull();
+  });
+
+  it("removes the silence warning when speech resumes and keeps autoStopped", () => {
+    const t = setup();
+    t.emitState("listening");
+    t.emitNotice("silenceWarning", "silent too long");
+    expect(t.controller.getSnapshot().notices.map((entry) => entry.kind)).toEqual([
+      "silenceWarning",
+    ]);
+    t.emitNotice("silenceCleared", "speech is back");
+    expect(t.controller.getSnapshot().notices).toEqual([]);
+
+    t.emitNotice("silenceWarning", "silent too long");
+    t.emitNotice("autoStopped", "stopped and saved");
+    expect(t.controller.getSnapshot().notices.map((entry) => entry.kind)).toEqual(["autoStopped"]);
+  });
+
+  it("clears the silence warning notice when the session becomes paused", () => {
+    const t = setup();
+    t.emitState("listening", { elapsedMs: 2_000 });
+    t.emitNotice("silenceWarning", "silent too long");
+    expect(t.controller.getSnapshot().notices).toHaveLength(1);
+    t.emitState("paused", { elapsedMs: 2_000 });
+    expect(t.controller.getSnapshot().notices).toEqual([]);
+  });
+
+  it("resumes the paused session on toggle and never starts a new one", async () => {
+    const t = setup();
+    await t.controller.start("n1");
+    t.emitState("listening", { elapsedMs: 0 });
+    t.emitState("paused", { elapsedMs: 1_000 });
+    t.api.start.mockClear();
+    await t.controller.toggle("other-note");
+    expect(t.api.resume).toHaveBeenCalledTimes(1);
+    expect(t.api.start).not.toHaveBeenCalled();
+    expect(t.api.startMeeting).not.toHaveBeenCalled();
   });
 });

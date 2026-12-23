@@ -48,6 +48,7 @@ const NO_CHANGE: DictationSettingsPatch = {
   retention: null,
   meetingEnabled: null,
   meetingConsentAccepted: null,
+  silenceAutoStop: null,
 };
 
 const reasonOf = (error: unknown): string =>
@@ -283,6 +284,24 @@ export function DictationSettingsCard({
           checked={settings.saveAudio}
           disabled={busy}
           onChange={(event) => void write({ saveAudio: event.target.checked })}
+        />
+      </div>
+
+      <div className={styles.row}>
+        <div>
+          <label className={styles.label} htmlFor="dictation-silence-auto-stop">
+            {t("silenceAutoStopLabel")}
+          </label>
+          <p className={styles.hint}>{t("silenceAutoStopHint")}</p>
+        </div>
+        <input
+          id="dictation-silence-auto-stop"
+          type="checkbox"
+          role="switch"
+          className={styles.switch}
+          checked={settings.silenceAutoStop !== false}
+          disabled={busy}
+          onChange={(event) => void write({ silenceAutoStop: event.target.checked })}
         />
       </div>
 

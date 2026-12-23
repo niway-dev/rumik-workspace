@@ -76,6 +76,15 @@ describe("DictationIndicator", () => {
     expect(t.api.stop).toHaveBeenCalledTimes(1);
   });
 
+  it("shows a paused session with an amber dot and no stop-only disappearance, even without the pill", async () => {
+    const t = setup(null);
+    await waitFor(() => expect(t.listenerCount()).toBe(4));
+    act(() => t.emitState("paused", { mode: "meeting", elapsedMs: 2_000 }));
+    const region = await screen.findByRole("status", { name: "Meeting" });
+    expect(region).toHaveTextContent("Paused · mic and call audio off");
+    expect(screen.getByRole("button", { name: "Stop meeting" })).toBeInTheDocument();
+  });
+
   it("shows the Saving audio badge only while a recorder runs", async () => {
     const t = setup(null);
     await waitFor(() => expect(t.listenerCount()).toBe(4));
@@ -94,6 +103,20 @@ describe("DictationIndicator", () => {
     expect(screen.queryByText("Dictating")).toBeNull();
     await user.click(screen.getByRole("button", { name: /Dismiss/ }));
     await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+  });
+
+  it("shows localized pause and resume refusal notices with their reason", async () => {
+    const user = userEvent.setup();
+    const t = setup(null);
+    await waitFor(() => expect(t.listenerCount()).toBe(4));
+    act(() => {
+      t.emitState("paused", { elapsedMs: 1_000 });
+      t.emitNotice("pauseFailed", "not listening");
+    });
+    const text = "Could not pause dictation: not listening";
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: `Dismiss: ${text}` }));
+    expect(screen.queryByText(text)).toBeNull();
   });
 
   it("lists notices from the Rust core and dismisses them one by one", async () => {

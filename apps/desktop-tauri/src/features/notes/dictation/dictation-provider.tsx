@@ -57,6 +57,10 @@ export type DictationActions = {
   meetingAvailability(): Promise<MeetingAvailability>;
   /** Ends capture and resolves once the last phrases are delivered (or after the timeout). */
   stop(): Promise<void>;
+  /** Drops capture and freezes the clock while continuing the same recording later. */
+  pause(): Promise<void>;
+  /** Reopens capture for a paused recording. */
+  resume(): Promise<void>;
   /** A screen shows a note: its editor takes the dictated text while registered. */
   registerSink(noteId: string, sink: DictationSink): () => void;
   dismissNotice(id: number): void;
@@ -92,6 +96,8 @@ const INERT: DictationActions = {
   recordInNote: async () => {},
   meetingAvailability: async () => UNAVAILABLE,
   stop: async () => {},
+  pause: async () => {},
+  resume: async () => {},
   registerSink: () => noop,
   dismissNotice: noop,
   dismissError: noop,
@@ -211,6 +217,8 @@ export function DictationProvider({
         }
       },
       stop: async () => controller?.stop(),
+      pause: async () => controller?.pause(),
+      resume: async () => controller?.resume(),
       registerSink,
       dismissNotice: (id) => controller?.dismissNotice(id),
       dismissError: () => controller?.dismissError(),

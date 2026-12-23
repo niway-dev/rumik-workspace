@@ -31,6 +31,8 @@ export function createTauriDictationApi(): DictationHostApi {
     start: (noteId, profileKey) => commands.dictationStart(noteId, profileKey),
     startMeeting: (noteId, profileKey) => commands.meetingStart(noteId, profileKey),
     stop: () => commands.dictationStop(),
+    pause: () => commands.dictationPause(),
+    resume: () => commands.dictationResume(),
     retarget: (noteId) => commands.dictationRetarget(noteId),
     status: () => commands.dictationStatus(),
     cancel: () => commands.dictationCancel(),

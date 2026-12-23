@@ -27,6 +27,7 @@ export function fakeDictationApi(
     device: null,
     savingAudio: false,
     error: null,
+    elapsedMs: 0,
   });
   const api = {
     start: vi.fn(async (_noteId: string, _profileKey: string): Promise<unknown> => null),
@@ -35,6 +36,8 @@ export function fakeDictationApi(
       async () => options.meeting ?? { enabled: false, supported: true, reason: null },
     ),
     stop: vi.fn(async (): Promise<unknown> => null),
+    pause: vi.fn(async (): Promise<unknown> => null),
+    resume: vi.fn(async (): Promise<unknown> => null),
     retarget: vi.fn(async (_noteId: string): Promise<unknown> => null),
     status: vi.fn(async () => idle()),
     cancel: vi.fn(async (): Promise<unknown> => null),

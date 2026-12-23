@@ -26,9 +26,14 @@ export function useRecordAction({
     void (async () => {
       const { dictation: current } = latest.current;
       const { phase } = current.getSnapshot();
-      // Listening: the press ends it. Nothing else is read or started.
+      // Listening: the press ends it. Paused: it resumes the same session, never a new note.
+      // Nothing else is read or started.
       if (phase === "listening") {
         await current.stop();
+        return;
+      }
+      if (phase === "paused") {
+        await current.resume();
         return;
       }
       if (inTransit(phase)) return;
@@ -37,7 +42,7 @@ export function useRecordAction({
       const { dictation: fresh, openNewNote: open, recordNewNote: record, off } = latest.current;
       // A session may have opened while the setting was read: this press must not start another.
       const after = fresh.getSnapshot().phase;
-      if (after === "listening" || inTransit(after)) return;
+      if (after === "listening" || after === "paused" || inTransit(after)) return;
       if (!enabled) {
         open();
         fresh.notify("off", off);

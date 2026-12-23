@@ -55,6 +55,7 @@ function fake(
     retention: "30d",
     meetingEnabled: false,
     meetingConsentAccepted: false,
+    silenceAutoStop: true,
     ...initial,
   };
   let current = sttStatus;
@@ -70,6 +71,7 @@ function fake(
         retention: patch.retention ?? stored.retention,
         meetingEnabled: (patch.meetingEnabled ?? stored.meetingEnabled) && consent,
         meetingConsentAccepted: consent,
+        silenceAutoStop: patch.silenceAutoStop ?? stored.silenceAutoStop,
       };
       return stored;
     }),
@@ -360,5 +362,49 @@ describe("DictationSettingsCard", () => {
     installFakeApi();
     renderWithProviders(<DictationSettingsCard api={fake().api} pollMs={POLL} />);
     expect(await screen.findByText(/asks for microphone access/)).toBeInTheDocument();
+  });
+
+  it("toggles auto-stop after prolonged silence on and writes the setting", async () => {
+    installFakeApi();
+    const user = userEvent.setup();
+    const f = fake();
+    renderWithProviders(<DictationSettingsCard api={f.api} pollMs={POLL} />);
+    const toggle = await screen.findByRole("switch", {
+      name: "Auto-stop after prolonged silence",
+    });
+    expect(toggle).toBeChecked();
+    expect(screen.getByText(en.dictationSettings.silenceAutoStopHint)).toBeVisible();
+    await user.click(toggle);
+    await waitFor(() =>
+      expect(
+        screen.getByRole("switch", { name: "Auto-stop after prolonged silence" }),
+      ).not.toBeChecked(),
+    );
+    expect(f.api.setSettings).toHaveBeenCalledWith(
+      expect.objectContaining({ silenceAutoStop: false }),
+    );
+    await user.click(screen.getByRole("switch", { name: "Auto-stop after prolonged silence" }));
+    await waitFor(() =>
+      expect(f.api.setSettings).toHaveBeenLastCalledWith(
+        expect.objectContaining({ silenceAutoStop: true }),
+      ),
+    );
+  });
+
+  it("has the silence guard copy in both languages", () => {
+    for (const messages of [en, es]) {
+      expect(messages.dictationSettings.silenceAutoStopLabel.length).toBeGreaterThan(10);
+      expect(messages.dictationSettings.silenceAutoStopHint.length).toBeGreaterThan(40);
+      expect(messages.notes.recording.pauseRecording.length).toBeGreaterThan(3);
+      expect(messages.notes.recording.resumeRecording.length).toBeGreaterThan(3);
+      expect(messages.notes.recording.pausedVoice.length).toBeGreaterThan(3);
+      expect(messages.notes.recording.pausedMeeting.length).toBeGreaterThan(3);
+      expect(messages.notes.recording.silenceWarning.length).toBeGreaterThan(20);
+      expect(messages.dictation.silenceWarning.length).toBeGreaterThan(20);
+      expect(messages.dictation.silenceCleared.length).toBeGreaterThan(10);
+      expect(messages.dictation.autoStopped.length).toBeGreaterThan(10);
+      expect(messages.dictation.pauseFailed).toContain("{reason}");
+      expect(messages.dictation.resumeFailed).toContain("{reason}");
+    }
   });
 });

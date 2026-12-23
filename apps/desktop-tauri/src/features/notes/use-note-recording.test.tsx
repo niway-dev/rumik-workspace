@@ -113,4 +113,20 @@ describe("title-bar recording pill", () => {
     act(() => fake.emitState("idle"));
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
+
+  it("pauses and resumes from the pill and shows the amber paused state", async () => {
+    const fake = fakeDictationApi();
+    renderWithProviders(provide(fake, <RecordingPill onOpenNote={() => {}} />));
+    await waitFor(() => expect(fake.listenerCount()).toBe(4));
+    act(() => fake.emitState("listening", { mode: "meeting", elapsedMs: 2_000 }));
+    await userEvent.click(screen.getByRole("button", { name: "Pause recording" }));
+    expect(fake.api.pause).toHaveBeenCalledTimes(1);
+
+    act(() => fake.emitState("paused", { mode: "meeting", elapsedMs: 2_000, savingAudio: false }));
+    expect(screen.getByText(/Paused/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Resume recording" }));
+    expect(fake.api.resume).toHaveBeenCalledTimes(1);
+    act(() => fake.emitState("idle"));
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
 });

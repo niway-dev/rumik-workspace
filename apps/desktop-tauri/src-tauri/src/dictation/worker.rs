@@ -15,12 +15,12 @@ use std::collections::VecDeque;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use super::audio::recorder::RecorderPusher;
 use super::audio::recording::RecordingCell;
-use super::events::{DictationNotice, SttTranscriptPartial, SttTranscriptSegment};
+use super::events::{DictationNotice, DictationPhase, SttTranscriptPartial, SttTranscriptSegment};
 use super::meeting::{Chunk, SessionMode, Speaker, StereoAligner};
 use super::segmenter::{Segment, Segmenter};
 use super::service::{lock, Shared, WorkerGuard};
@@ -47,10 +47,151 @@ pub(super) struct WorkerInput {
     pub overflowed: Arc<AtomicBool>,
     /// Empty unless `saveAudio` was on and its recorder started.
     pub audio: Arc<AudioSlot>,
+    /// Pause, resume and stop control shared with the service.
+    pub control: Arc<WorkerControl>,
+}
+
+/// Pause/resume control between the service and the worker. The service sets a request and wakes
+/// the worker; the worker marks itself paused after flushing and waits without spinning until a
+/// resume, stop, cancel or paused-timeout wakes it.
+pub(super) struct WorkerControl {
+    state: Mutex<ControlState>,
+    cv: Condvar,
+    /// Test-only rendezvous called just before the paused worker reads the status phase, so a
+    /// regression test can hold `inner` while the worker performs that read.
+    #[cfg(test)]
+    phase_check_hook: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+    /// Test-only rendezvous called after `mark_paused` publishes `Paused`, before the worker
+    /// checks its local paused state.
+    #[cfg(test)]
+    after_mark_paused_hook: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+}
+
+#[derive(Default)]
+struct ControlState {
+    pause_requested: bool,
+    paused: bool,
+}
+
+impl WorkerControl {
+    pub fn new() -> Self {
+        Self {
+            state: Mutex::new(ControlState::default()),
+            cv: Condvar::new(),
+            #[cfg(test)]
+            phase_check_hook: Mutex::new(None),
+            #[cfg(test)]
+            after_mark_paused_hook: Mutex::new(None),
+        }
+    }
+
+    #[cfg(test)]
+    pub fn set_phase_check_hook(&self, hook: Arc<dyn Fn() + Send + Sync>) {
+        *self
+            .phase_check_hook
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some(hook);
+    }
+
+    #[cfg(test)]
+    fn run_phase_check_hook(&self) {
+        let hook = self
+            .phase_check_hook
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+        if let Some(hook) = hook {
+            hook();
+        }
+    }
+
+    #[cfg(test)]
+    pub fn set_after_mark_paused_hook(&self, hook: Arc<dyn Fn() + Send + Sync>) {
+        *self
+            .after_mark_paused_hook
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some(hook);
+    }
+
+    #[cfg(test)]
+    fn run_after_mark_paused_hook(&self) {
+        let hook = self
+            .after_mark_paused_hook
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+        if let Some(hook) = hook {
+            hook();
+        }
+    }
+
+    fn state(&self) -> std::sync::MutexGuard<'_, ControlState> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn request_pause(&self) {
+        self.state().pause_requested = true;
+        self.cv.notify_all();
+    }
+
+    pub fn pause_requested(&self) -> bool {
+        self.state().pause_requested
+    }
+
+    pub fn clear_pause_request(&self) {
+        self.state().pause_requested = false;
+    }
+
+    pub fn set_paused(&self) {
+        self.state().paused = true;
+    }
+
+    pub fn clear_paused(&self) {
+        self.state().paused = false;
+    }
+
+    #[cfg(test)]
+    pub fn is_paused(&self) -> bool {
+        self.state().paused
+    }
+
+    pub fn request_resume(&self) {
+        let mut state = self.state();
+        state.pause_requested = false;
+        state.paused = false;
+        self.cv.notify_all();
+    }
+
+    pub fn wake(&self) {
+        self.cv.notify_all();
+    }
+
+    /// Waits up to `timeout` while paused. Returns true when still paused, false when resumed.
+    fn wait_still_paused(&self, timeout: Duration) -> bool {
+        let state = self.state();
+        if !state.paused {
+            return false;
+        }
+        let (state, _) = self
+            .cv
+            .wait_timeout(state, timeout)
+            .unwrap_or_else(|e| e.into_inner());
+        state.paused
+    }
 }
 
 pub(super) fn lock_slot(slot: &AudioSlot) -> std::sync::MutexGuard<'_, Option<WorkerAudio>> {
     slot.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// What happened while the worker was paused.
+enum PausedWait {
+    /// The service reopened capture and resumed the session.
+    Resumed,
+    /// Stop, cancel or the paused timeout ended the session; finish the normal drain.
+    Close,
+    /// The session's generation is gone; leave without delivering anything.
+    Ended,
 }
 
 /// Live preview bookkeeping for one speaker's open phrase.
@@ -82,10 +223,17 @@ pub(super) struct Worker {
     queue: VecDeque<(Speaker, Segment)>,
     /// The input is complete (stop, or the capture side went away).
     closed: bool,
+    /// The worker itself entered `Paused` and must wait for a resume or stop, independent of
+    /// whether `control.paused` was already cleared by a fast resume.
+    paused: bool,
     /// When a drain started, the time after which the rest is discarded.
     drain_until: Option<Instant>,
     seq: u64,
     decode_failing: bool,
+    /// Neither the microphone nor the system audio was reported speaking since this instant.
+    last_activity: Instant,
+    /// The prolonged-silence warning was published and no speech was detected since.
+    silence_warned: bool,
     /// Indexed by [`Speaker::index`]: live preview throttling per speaker.
     partials: [PartialState; 2],
     /// Set by the first preview that fails to decode: no more previews in this session.
@@ -118,9 +266,12 @@ impl Worker {
             stereo: Vec::new(),
             queue: VecDeque::new(),
             closed: false,
+            paused: false,
             drain_until: None,
             seq: 0,
             decode_failing: false,
+            last_activity: Instant::now(),
+            silence_warned: false,
             partials: [PartialState::default(), PartialState::default()],
             partials_off: false,
         }
@@ -151,6 +302,31 @@ impl Worker {
             if !self.current() {
                 return;
             }
+            if self.input.control.pause_requested() {
+                self.begin_pause();
+                if !self.current() {
+                    return;
+                }
+            }
+            if self.paused {
+                match self.wait_while_paused() {
+                    PausedWait::Resumed => {
+                        self.paused = false;
+                        self.input.control.clear_paused();
+                        self.on_resumed();
+                        continue;
+                    }
+                    PausedWait::Close => {
+                        self.paused = false;
+                        self.input.control.clear_paused();
+                        // The session is stopping or draining; fall through into the normal drain
+                        // and finalize path. The session holds its own sender, so dropping the
+                        // capture handles does not close the channel; the drain ends on the finish
+                        // flag once the dropped handles' resampler tails have arrived.
+                    }
+                    PausedWait::Ended => return,
+                }
+            }
             self.intake();
             if self.closed && self.drain_until.is_none() {
                 self.drain_until = Some(Instant::now() + self.shared.config.drain_deadline);
@@ -168,6 +344,9 @@ impl Worker {
                 if let Some(cell) = cell {
                     self.shared.finish_recording(self.generation, &cell);
                 }
+            }
+            if self.check_silence() {
+                continue;
             }
             match self.queue.pop_front() {
                 Some((speaker, segment)) => {
@@ -203,6 +382,182 @@ impl Worker {
                     }
                 }
             }
+        }
+    }
+
+    /// Hardware pause as seen by the worker: drains the queued audio (including the resampler
+    /// tails delivered when the service dropped the capture handles), flushes every open phrase
+    /// and transcribes it, clears the live previews and suspends the stereo clock. Only then does
+    /// the service publish `Paused`.
+    fn begin_pause(&mut self) {
+        self.input.control.clear_pause_request();
+        if self.input.finish.load(Ordering::SeqCst) {
+            return;
+        }
+        {
+            let inner = lock(&self.shared.inner);
+            if inner.generation != self.generation
+                || inner.status.phase != DictationPhase::Listening
+            {
+                return;
+            }
+        }
+        self.intake();
+        if self.closed || self.input.finish.load(Ordering::SeqCst) {
+            return;
+        }
+        // End the stereo stretch that was already captured: emit whatever pairs are queued and
+        // drop the wall-clock anchor, so resuming never pads the paused interval with silence.
+        if let Some(aligner) = self.aligner.as_mut() {
+            aligner.suspend(&mut self.stereo);
+            self.push_stereo();
+        }
+        for speaker in [Speaker::Me, Speaker::Them] {
+            if let Some(segment) = self.segmenters[speaker.index()].flush() {
+                self.enqueue(speaker, segment);
+            }
+            self.reset_partial_state(speaker);
+        }
+        // Deliver the flushed phrases before reporting Paused; a cancel in between drops them.
+        while let Some((speaker, segment)) = self.queue.pop_front() {
+            if !self.current() {
+                return;
+            }
+            self.decode(speaker, segment);
+        }
+        if !self.current() {
+            return;
+        }
+        // A standing silence warning ends with the listening stretch; resuming starts clean.
+        self.silence_warned = false;
+        self.input.control.set_paused();
+        if self.shared.mark_paused(self.generation) {
+            self.paused = true;
+            #[cfg(test)]
+            self.input.control.run_after_mark_paused_hook();
+        } else {
+            self.input.control.clear_paused();
+        }
+    }
+
+    /// Holds a paused worker without spinning until the service resumes, stops, cancels or the
+    /// paused-timeout auto-stops the session.
+    fn wait_while_paused(&mut self) -> PausedWait {
+        let paused_since = Instant::now();
+        loop {
+            #[cfg(test)]
+            self.input.control.run_phase_check_hook();
+            if !self.current() {
+                return PausedWait::Ended;
+            }
+            if self.input.finish.load(Ordering::SeqCst) {
+                return PausedWait::Close;
+            }
+            // `Listening` for this generation means `resume` published the reopened session; the
+            // worker may observe it before `request_resume` clears the paused flag, so it must
+            // resume rather than treat the session as over. Only `Idle`/`Error` (or a new
+            // generation, checked above) ends a paused worker; `Draining` is a stop to finish.
+            match lock(&self.shared.inner).status.phase {
+                DictationPhase::Paused => {}
+                DictationPhase::Listening => return PausedWait::Resumed,
+                DictationPhase::Draining => return PausedWait::Close,
+                DictationPhase::Starting | DictationPhase::Idle | DictationPhase::Error => {
+                    return PausedWait::Ended;
+                }
+            }
+            let auto_stop = self.shared.silence_auto_stop();
+            let deadline = self.shared.config.paused_auto_stop;
+            if auto_stop && paused_since.elapsed() >= deadline {
+                if let Some(stop) = self.shared.worker_stop_paused(self.generation) {
+                    drop(stop.handle);
+                    drop(stop.system_handle);
+                    stop.finish.store(true, Ordering::SeqCst);
+                    stop.control.wake();
+                    self.input.control.clear_paused();
+                    self.notice(
+                        "autoStopped",
+                        "Dictation stopped automatically after being paused too long.".to_string(),
+                    );
+                    return PausedWait::Close;
+                }
+                continue;
+            }
+            let timeout = if auto_stop {
+                deadline
+                    .saturating_sub(paused_since.elapsed())
+                    .min(POLL)
+                    .max(Duration::from_millis(1))
+            } else {
+                POLL
+            };
+            if !self.input.control.wait_still_paused(timeout) {
+                return PausedWait::Resumed;
+            }
+        }
+    }
+
+    /// After a resume the watchdog starts fresh; a standing warning was already cleared by the
+    /// pause.
+    fn on_resumed(&mut self) {
+        self.last_activity = Instant::now();
+    }
+
+    /// Checks the prolonged-silence guard while actively listening. Returns true when it
+    /// triggered a clean auto-stop, so the loop drains the capture tails first.
+    fn check_silence(&mut self) -> bool {
+        if self.closed {
+            return false;
+        }
+        if lock(&self.shared.inner).status.phase != DictationPhase::Listening {
+            return false;
+        }
+        let now = Instant::now();
+        let silent = now.saturating_duration_since(self.last_activity);
+        let (warn, stop) = match self.mode {
+            SessionMode::Dictation => (
+                self.shared.config.voice_silence_warn,
+                self.shared.config.voice_silence_stop,
+            ),
+            SessionMode::Meeting => (
+                self.shared.config.meeting_silence_warn,
+                self.shared.config.meeting_silence_stop,
+            ),
+        };
+        if silent >= warn && !self.silence_warned {
+            self.silence_warned = true;
+            self.notice(
+                "silenceWarning",
+                "No speech has been heard for a while. Check that the microphone is still \
+                 picking up speech."
+                    .to_string(),
+            );
+        }
+        if silent >= stop && self.shared.silence_auto_stop() {
+            if let Some(stop) = self.shared.worker_stop(self.generation) {
+                // Dropping the handles delivers the resampler tails into the channel first.
+                drop(stop.handle);
+                drop(stop.system_handle);
+                stop.finish.store(true, Ordering::SeqCst);
+                stop.control.wake();
+                self.notice(
+                    "autoStopped",
+                    "Dictation stopped automatically after prolonged silence.".to_string(),
+                );
+                return true;
+            }
+        }
+        false
+    }
+
+    /// A chunk reported speech: reset the silence anchor and clear a standing warning.
+    fn on_speech(&mut self) {
+        self.last_activity = Instant::now();
+        if self.silence_warned {
+            self.silence_warned = false;
+            self.notice(
+                "silenceCleared",
+                "Speech resumed; the silence warning was cleared.".to_string(),
+            );
         }
     }
 
@@ -253,10 +608,18 @@ impl Worker {
             }
         };
         self.segment_silence(speaker, before);
+        let mut spoke = false;
         for segment in self.segmenters[speaker.index()].push(&chunk.frames) {
+            spoke = true;
             self.enqueue(speaker, segment);
         }
+        if self.segmenters[speaker.index()].is_speaking() {
+            spoke = true;
+        }
         self.segment_silence(speaker.other(), after);
+        if spoke {
+            self.on_speech();
+        }
     }
 
     /// Lets `frames` of silence pass in the speech segmenter of `speaker`.
