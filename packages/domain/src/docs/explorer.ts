@@ -1,5 +1,4 @@
 import { compareSortKeys } from "../sync/sort-key";
-import { titleWords } from "../sync/title-words";
 
 /** A `docFolders` row as the replica holds it (only what the tree needs). */
 export type DocFolderRow = {
@@ -267,26 +266,6 @@ export function defaultNewDocSection(
   const drafts = sections.find((section) => section.kind === "drafts");
   const workspace = sections.find((section) => section.kind === "workspace");
   return options.inTeam ? (team ?? drafts ?? workspace) : (drafts ?? workspace ?? team);
-}
-
-const fold = (text: string) => titleWords(text).join(" ");
-
-/**
- * Keeps the docs whose title or key contains the filter (case and diacritics folded) and the
- * folders on the way to them. The same array comes back for an empty filter.
- */
-export function filterTree(nodes: TreeNode[], filter: string): TreeNode[] {
-  const needle = fold(filter);
-  if (needle === "") return nodes;
-  const walk = (list: TreeNode[]): TreeNode[] =>
-    list.flatMap((node): TreeNode[] => {
-      if (node.kind === "folder") {
-        const children = walk(node.children);
-        return children.length === 0 ? [] : [{ ...node, children }];
-      }
-      return fold(node.label).includes(needle) || fold(node.key).includes(needle) ? [node] : [];
-    });
-  return walk(nodes);
 }
 
 export type OutlineItem = { level: number; text: string };

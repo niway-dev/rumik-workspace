@@ -6,7 +6,6 @@ import {
   defaultNewDocSection,
   docKey,
   extractOutline,
-  filterTree,
   recentDocs,
   specDocCandidates,
   type DocFolderRow,
@@ -257,34 +256,6 @@ describe("buildExplorerSections sort", () => {
   it("keeps shared docs by name: a grant carries no edit time", () => {
     const shared = build("updated").find((section) => section.kind === "shared");
     expect(names(shared?.nodes ?? [])).toEqual(["Able", "Zulu"]);
-  });
-});
-
-describe("filterTree", () => {
-  const tree: TreeNode[] = [
-    {
-      kind: "folder",
-      id: "f",
-      label: "Engineering",
-      children: [
-        { kind: "doc", id: "d1", label: "Release checklist", key: "DOC-1", status: "draft" },
-        { kind: "doc", id: "d2", label: "Postmortem", key: "DOC-2", status: "draft" },
-      ],
-    },
-    { kind: "doc", id: "d3", label: "Welcome", key: "DOC-3", status: "draft" },
-  ];
-
-  it("keeps the matching docs and their folders, case and accent insensitive", () => {
-    const out = filterTree(tree, "RELEASE");
-    expect(names(out)).toEqual(["Engineering/"]);
-    const first = out[0];
-    expect(first?.kind === "folder" ? names(first.children) : []).toEqual(["Release checklist"]);
-  });
-
-  it("matches the key too and returns everything for an empty filter", () => {
-    expect(names(filterTree(tree, "doc-3"))).toEqual(["Welcome"]);
-    expect(filterTree(tree, "  ")).toBe(tree);
-    expect(filterTree(tree, "zzz")).toEqual([]);
   });
 });
 
