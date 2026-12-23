@@ -159,6 +159,32 @@ class PushState {
   }
 }
 
+/** Adopts a live merge's returned text at `sentRev` (docs/features/cli.md, "Pushing"). */
+async function adoptLiveMerge(
+  state: PushState,
+  item: ScanItem,
+  sent: { content?: ProseMirrorDoc; operationId: string },
+  sentRev: number,
+  mineHash: string,
+): Promise<PushResult> {
+  const { key } = item.entry!;
+  const merged = (note: string): PushResult => ({
+    path: item.path,
+    key,
+    action: "merged",
+    operationId: sent.operationId,
+    note,
+  });
+  if (sent.content === undefined) {
+    return merged(
+      "merged into the live editing session; the server did not return the merged text, so the file was left as it is (push it again later)",
+    );
+  }
+  const detail = await state.deps.client.docs.get(key);
+  state.refresh({ ...detail, bodyRev: sentRev, content: sent.content }, item.path, mineHash);
+  return merged("merged into the live editing session");
+}
+
 async function pushModified(
   state: PushState,
   item: ScanItem,
@@ -235,13 +261,15 @@ async function pushModified(
         throw error;
       return await resolveConflict(state, item, { error, base, baseRev, patch, mineHash, send });
     }
+    if (sent.merged === true) return await adoptLiveMerge(state, item, sent, baseRev, mineHash);
     const detail = await state.deps.client.docs.get(entry.key);
+    // A live session's stored body may lag what this file holds: take only the properties.
+    if (!bodyChanged && detail.doc.live === true) {
+      state.refresh({ ...detail, bodyRev: baseRev, content: mine.content }, item.path, mineHash);
+      return result("updated", { operationId: sent.operationId });
+    }
     state.refresh(detail, item.path, mineHash);
-    return result(sent.merged === true ? "merged" : "updated", {
-      bodyRev: detail.bodyRev,
-      operationId: sent.operationId,
-      ...(sent.merged === true ? { note: "merged into the live editing session" } : {}),
-    });
+    return result("updated", { bodyRev: detail.bodyRev, operationId: sent.operationId });
   } catch (error) {
     return failure(result, error);
   }
@@ -314,7 +342,7 @@ async function resolveConflict(
       content: ProseMirrorDoc,
       rev: number,
       baseContent: ProseMirrorDoc | undefined,
-    ): Promise<{ merged?: boolean; operationId: string }>;
+    ): Promise<{ merged?: boolean; content?: ProseMirrorDoc; operationId: string }>;
   },
 ): Promise<PushResult> {
   const entry = item.entry!;
@@ -338,6 +366,8 @@ async function resolveConflict(
           theirs.bodyRev,
           theirsContent,
         );
+        if (sent.merged === true)
+          return await adoptLiveMerge(state, item, sent, theirs.bodyRev, ctx.mineHash);
         const detail = await state.deps.client.docs.get(entry.key);
         state.refresh(detail, item.path, ctx.mineHash);
         return {
