@@ -44,7 +44,12 @@ const styles = stylex.create({
     width: { default: null, [NARROW]: "34px" },
   },
   stop: { borderColor: `color-mix(in srgb, ${v5.danger} 50%, transparent)`, color: v5.danger },
-  solid: { backgroundColor: { default: v5.cta, ":hover": v5.cta }, borderColor: "transparent", color: v5.ctaInk, opacity: { default: 1, ":hover": 0.9 } },
+  solid: {
+    backgroundColor: { default: v5.cta, ":hover": v5.cta },
+    borderColor: "transparent",
+    color: v5.ctaInk,
+    opacity: { default: 1, ":hover": 0.9 },
+  },
   pressed: { backgroundColor: v5.ink, borderColor: v5.ink, color: v5.bg },
   disabled: {
     backgroundColor: "transparent",

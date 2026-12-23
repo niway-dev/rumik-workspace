@@ -71,6 +71,7 @@
         "@rumik/application": "workspace:*",
         "@rumik/convex-api": "workspace:*",
         "@rumik/domain": "workspace:*",
+        "@rumik/i18n": "workspace:*",
         "@rumik/infra-sync": "workspace:*",
         "@rumik/markdown": "workspace:*",
         "@rumik/sync-react": "workspace:*",

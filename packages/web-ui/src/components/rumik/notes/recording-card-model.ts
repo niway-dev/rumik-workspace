@@ -56,7 +56,9 @@ export function spanText(
 }
 
 const sameDay = (a: Date, b: Date) =>
-  a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+  a.getFullYear() === b.getFullYear() &&
+  a.getMonth() === b.getMonth() &&
+  a.getDate() === b.getDate();
 
 /** `Jan 22` or `22 ene`: how the language of the labels writes a day without its year. */
 export function shortDate(epoch: number, locale: string): string {

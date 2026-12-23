@@ -78,6 +78,37 @@ describe("WebNotesScreen", () => {
     expect(view.engine.write).not.toHaveBeenCalled();
   });
 
+  it("writes a recording card in the language of the page", async () => {
+    document.cookie = "LOCALE=es;path=/";
+    try {
+      h.body.mockImplementation(() => ({
+        rev: 1,
+        content: {
+          type: "doc",
+          content: [
+            {
+              type: "recordingBlock",
+              attrs: {
+                recordingId: "rec-1",
+                kind: "voice",
+                title: "Planificación",
+                startedAt: NOW,
+                durationMs: 61_000,
+                lines: [{ speaker: "me", text: "Hola equipo", offsetMs: 4000 }],
+              },
+            },
+          ],
+        },
+      }));
+      const store = await seeded([noteRow("n1", "First note", "Ship the notes layer")]);
+      renderInSync(<WebNotesScreen workspaceId="w1" noteId="n1" onNavigate={vi.fn()} />, store);
+      expect(await screen.findByLabelText("Título de la grabación")).toHaveValue("Planificación");
+      expect(screen.queryByLabelText("Recording title")).not.toBeInTheDocument();
+    } finally {
+      document.cookie = "LOCALE=;path=/;max-age=0";
+    }
+  });
+
   it("filters the list through note search", async () => {
     const user = userEvent.setup();
     const store = await seeded([
