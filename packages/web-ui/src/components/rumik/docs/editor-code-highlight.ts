@@ -22,7 +22,21 @@ import {
 } from "@tiptap/pm/state";
 import type { Node as ProseNode } from "@tiptap/pm/model";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
-import { common, createLowlight, type LanguageFn } from "lowlight";
+import bash from "highlight.js/lib/languages/bash";
+import css from "highlight.js/lib/languages/css";
+import diff from "highlight.js/lib/languages/diff";
+import go from "highlight.js/lib/languages/go";
+import graphql from "highlight.js/lib/languages/graphql";
+import javascript from "highlight.js/lib/languages/javascript";
+import json from "highlight.js/lib/languages/json";
+import markdown from "highlight.js/lib/languages/markdown";
+import python from "highlight.js/lib/languages/python";
+import rust from "highlight.js/lib/languages/rust";
+import sql from "highlight.js/lib/languages/sql";
+import typescript from "highlight.js/lib/languages/typescript";
+import xml from "highlight.js/lib/languages/xml";
+import yaml from "highlight.js/lib/languages/yaml";
+import { createLowlight, type LanguageFn } from "lowlight";
 
 /**
  * The one language catalog: it defines the selector order, the labels and which lowlight grammar
@@ -58,15 +72,29 @@ export const HIGHLIGHT_LANGUAGES: readonly CodeLanguageId[] = CODE_LANGUAGE_CATA
   (entry) => entry.id,
 );
 
-const grammar = (name: string): LanguageFn => {
-  const value = common[name];
-  if (value === undefined) throw new Error(`lowlight grammar is missing: ${name}`);
-  return value;
+type GrammarName = NonNullable<(typeof CODE_LANGUAGE_CATALOG)[number]["grammar"]>;
+
+/** Imported one by one: lowlight's `common` set would ship every grammar it lists. */
+const GRAMMARS: Record<GrammarName, LanguageFn> = {
+  bash,
+  css,
+  diff,
+  go,
+  graphql,
+  javascript,
+  json,
+  markdown,
+  python,
+  rust,
+  sql,
+  typescript,
+  xml,
+  yaml,
 };
 
 const LANGUAGE_GRAMMARS: Record<string, LanguageFn> = {};
 for (const entry of CODE_LANGUAGE_CATALOG) {
-  if (entry.grammar !== null) LANGUAGE_GRAMMARS[entry.id] = grammar(entry.grammar);
+  if (entry.grammar !== null) LANGUAGE_GRAMMARS[entry.id] = GRAMMARS[entry.grammar];
 }
 
 const lowlight = createLowlight(LANGUAGE_GRAMMARS);

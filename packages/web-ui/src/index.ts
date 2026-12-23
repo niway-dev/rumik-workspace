@@ -431,7 +431,8 @@ export type { FooterStatus, SyncFooterProps } from "./components/rumik/sync-foot
 export * from "./lib/utils";
 export * from "./lib/normalize-markdown";
 
-import "./styles.css";
+// `./styles.css` is not imported here: each app imports `@rumik/web-ui/styles.css` itself, and a
+// second copy in the library build would inline every font file as base64.
 import "./stylex.css";
 
 // import "./components/markdown-content.css";
