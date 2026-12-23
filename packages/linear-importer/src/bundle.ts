@@ -1,4 +1,12 @@
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+  type Stats,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import type { LinearComment, LinearData, LinearIssue } from "./linear";
 
@@ -69,8 +77,62 @@ function write(dir: string, relative: string, text: string) {
   writeFileSync(path, text);
 }
 
+const BUNDLE_ENTRIES = new Set(["manifest.json", "linear.json", "issues", "comments"]);
+
+function lstatOrNull(path: string): Stats | null {
+  try {
+    return lstatSync(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
+}
+
+function refuse(dir: string, reason: string): never {
+  throw new Error(`Refusing to replace ${dir}: it is not a Linear bundle folder (${reason}).`);
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Only a missing, empty or valid bundle folder may be replaced; nothing is created here. */
+export function assertReplaceableBundleDir(dir: string): void {
+  const info = lstatOrNull(dir);
+  if (info === null) return;
+  if (info.isSymbolicLink()) refuse(dir, "it is a symbolic link");
+  if (!info.isDirectory()) refuse(dir, "it is not a directory");
+  const entries = readdirSync(dir);
+  if (entries.length === 0) return;
+  for (const entry of entries) {
+    if (!BUNDLE_ENTRIES.has(entry)) refuse(dir, `unexpected entry ${entry}`);
+  }
+  for (const name of ["manifest.json", "linear.json"]) {
+    const file = lstatOrNull(join(dir, name));
+    if (file === null || file.isSymbolicLink() || !file.isFile()) {
+      refuse(dir, `${name} is not a regular file`);
+    }
+  }
+  let manifest: unknown;
+  try {
+    manifest = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
+  } catch {
+    refuse(dir, "manifest.json is not JSON");
+  }
+  if (
+    !isObject(manifest) ||
+    typeof manifest.version !== "number" ||
+    typeof manifest.fetchedAt !== "string" ||
+    !Array.isArray(manifest.teamKeys) ||
+    !isObject(manifest.counts)
+  ) {
+    refuse(dir, "manifest.json does not have the bundle shape");
+  }
+}
+
 /** Replaces `dir` with the bundle. */
 export function writeBundle(dir: string, bundle: Bundle): void {
+  assertReplaceableBundleDir(dir);
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
   const issues: StoredIssue[] = bundle.data.issues.map((issue) => {

@@ -47,6 +47,7 @@ describe("diffLines", () => {
 describe("args", () => {
   const specs = {
     team: { type: "string", placeholder: "KEY", description: "" },
+    body: { type: "string", placeholder: "markdown", description: "" },
     all: { type: "boolean", description: "" },
     limit: { type: "string", placeholder: "N", description: "" },
   } as const;
@@ -64,6 +65,40 @@ describe("args", () => {
   });
   it("supports --opt=value", () => {
     expect(parseCommandLine(["--team=CORE"], specs).opts.str("team")).toBe("CORE");
+  });
+  it("accepts dash-leading values that are not known options", () => {
+    expect(parseCommandLine(["--body", "- [ ] task"], specs).opts.str("body")).toBe("- [ ] task");
+    expect(parseCommandLine(["--body", "---\nhr"], specs).opts.str("body")).toBe("---\nhr");
+    expect(parseCommandLine(["--limit", "-5"], specs).opts.str("limit")).toBe("-5");
+    expect(parseCommandLine(["--body", "-"], specs).opts.str("body")).toBe("-");
+  });
+  it("keeps known options, -- and a trailing flag as missing values with a hint", () => {
+    const errorOf = (argv: string[]) => {
+      try {
+        parseCommandLine(argv, specs);
+      } catch (error) {
+        return error as { message: string; field?: string; reason?: string };
+      }
+      throw new Error(`expected ${argv.join(" ")} to fail`);
+    };
+    for (const [argv, field] of [
+      [["--body", "--help"], "body"],
+      [["--team", "--json"], "team"],
+      [["--body", "--"], "body"],
+    ] as const) {
+      const error = errorOf([...argv]);
+      expect(error.reason).toBe("missing_value");
+      expect(error.field).toBe(field);
+      expect(error.message).toContain(`Use --${field}=<value> if the value starts with a dash.`);
+    }
+    const trailing = errorOf(["--body"]);
+    expect(trailing.reason).toBe("missing_value");
+    expect(trailing.field).toBe("body");
+  });
+  it("keeps everything after a bare -- as positionals", () => {
+    const parsed = parseCommandLine(["--", "--body", "- x"], specs);
+    expect(parsed.opts.has("body")).toBe(false);
+    expect(parsed.positionals).toEqual(["--body", "- x"]);
   });
   it("rejects an unknown option as a usage error", () => {
     expect(() => parseCommandLine(["--nope"], specs)).toThrow(/nope/);

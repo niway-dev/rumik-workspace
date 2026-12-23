@@ -68,12 +68,13 @@ const rumik_context = tool({
 const rumik_issues_list = tool({
   name: "rumik_issues_list",
   title: "List issues",
-  description: "Lists the issues of one team, newest first, optionally by status category or text.",
+  description:
+    "Lists the issues of one team in sort-key order, optionally filtered by status category or text.",
   readOnly: true,
   input: {
     teamKey: key("team", "CORE"),
     statusCategory: z.enum(CATEGORIES).optional().describe("Only issues in this status category."),
-    text: z.string().optional().describe("Only issues whose title or description match."),
+    text: z.string().optional().describe("Match a title substring or an exact issue key."),
     limit: z.number().int().min(1).max(100).optional(),
     cursor: z.string().optional().describe("The cursor a previous page ended with."),
   },

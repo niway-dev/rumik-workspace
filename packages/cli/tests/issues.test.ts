@@ -69,10 +69,41 @@ describe("issues list", () => {
     expect(both.code).toBe(2);
   });
 
-  it("says so when nothing matches", async () => {
+  it("says so when nothing matches, keeping the cursor when more pages follow", async () => {
     const env = makeEnv();
     const r = await env.rumik(["issues", "list", "--team", "CORE", "--text", "zzz"]);
     expect(r.out).toContain("No issues match.");
+    const fetch = env.server.fetch;
+    (env.server as unknown as { fetch: typeof fetch }).fetch = async (url, init) => {
+      if (url.endsWith("/agent/v1/issues.list")) {
+        const body = JSON.parse(String(init.body)) as { text?: string };
+        if (body.text === "empty-page") {
+          return new Response(JSON.stringify({ data: { issues: [], nextCursor: "c2" } }), {
+            status: 200,
+          });
+        }
+      }
+      return fetch(url, init);
+    };
+    const next = await env.rumik(["issues", "list", "--team", "CORE", "--text", "empty-page"]);
+    expect(next.out).toContain("No issues match on this page.");
+    expect(next.out).toContain("More: rerun with --cursor c2");
+  });
+
+  it("describes the ordering and text filter accurately", async () => {
+    const env = makeEnv();
+    const r = await env.rumik(["issues", "list", "--help"]);
+    expect(r.out).toContain("sort-key order");
+    expect(r.out).not.toContain("newest numbers first");
+    expect(r.out).toContain("Match title text or exact issue key.");
+  });
+
+  it("treats --team --json as a missing value with the valid teams", async () => {
+    const env = makeEnv();
+    const r = await env.rumik(["issues", "list", "--team", "--json"]);
+    expect(r.code).toBe(2);
+    expect(r.json.error).toMatchObject({ field: "team" });
+    expect(r.json.error.options).toEqual(["CORE", "WEB"]);
   });
 });
 
@@ -280,6 +311,22 @@ describe("issues create", () => {
       "a.md",
     ]);
     expect(r.code).toBe(2);
+  });
+
+  it("accepts a dash-leading --body value", async () => {
+    const env = makeEnv();
+    const r = await env.rumik([
+      "issues",
+      "create",
+      "--team",
+      "CORE",
+      "--title",
+      "T",
+      "--body",
+      "- [ ] task",
+    ]);
+    expect(r.code).toBe(0);
+    expect(env.server.callsTo("issues.create")).toHaveLength(1);
   });
 });
 
@@ -530,6 +577,51 @@ describe("issues update", () => {
     expect(r.err).toContain("In Review");
     expect(env.server.callsTo("issues.update")).toHaveLength(0);
   });
+
+  it("keeps a successful write when refreshing the snapshot fails, with a warning", async () => {
+    const env = makeEnv();
+    await env.rumik(["issues", "start", "CORE-11"]);
+    env.server.failOnce.set(
+      "issues.get",
+      new Response(
+        JSON.stringify({ error: { code: "INTERNAL", message: "read down", data: {} } }),
+        {
+          status: 500,
+        },
+      ),
+    );
+    const human = await env.rumik(["issues", "update", "CORE-11", "--title", "Mine", "--force"]);
+    expect(human.code).toBe(0);
+    expect(human.out).toContain("Updated CORE-11 (rev 3)");
+    expect(human.err).toContain("CORE-11");
+    expect(human.err).toContain("rev 3");
+    expect(human.err).toContain("read down");
+    expect(human.err).toContain("rumik issues diff CORE-11 --accept");
+
+    const jsonEnv = makeEnv();
+    await jsonEnv.rumik(["issues", "start", "CORE-11"]);
+    jsonEnv.server.failOnce.set(
+      "issues.get",
+      new Response(
+        JSON.stringify({ error: { code: "INTERNAL", message: "read down", data: {} } }),
+        {
+          status: 500,
+        },
+      ),
+    );
+    const json = await jsonEnv.rumik([
+      "issues",
+      "update",
+      "CORE-11",
+      "--title",
+      "Mine",
+      "--force",
+      "--json",
+    ]);
+    expect(json.code).toBe(0);
+    expect(json.json).toMatchObject({ key: "CORE-11", rev: 3 });
+    expect(json.err).toContain("rumik issues diff CORE-11 --accept");
+  });
 });
 
 describe("issues history", () => {
@@ -562,6 +654,26 @@ describe("issues history", () => {
     env.server.humanEdit("CORE-11", { priority: 1 });
     const r = await env.rumik(["issues", "history", "CORE-11", "--since-snapshot", "--json"]);
     expect(r.json.activity.map((e: { rev: number }) => e.rev)).toEqual([3]);
+  });
+
+  it("--since-snapshot keeps the baseline cursor across a forced write", async () => {
+    const env = makeEnv();
+    await env.rumik(["issues", "start", "CORE-11"]);
+    env.server.humanEdit("CORE-11", { priority: 4 });
+    const forced = await env.rumik([
+      "issues",
+      "update",
+      "CORE-11",
+      "--title",
+      "Mine",
+      "--force",
+      "--json",
+    ]);
+    expect(forced.code).toBe(0);
+    const r = await env.rumik(["issues", "history", "CORE-11", "--since-snapshot", "--json"]);
+    expect(r.code).toBe(0);
+    expect(env.server.callsTo("issues.activity").at(-1)!.body.sinceRev).toBe(2);
+    expect(r.json.activity.map((e: { rev: number }) => e.rev)).toContain(3);
   });
 
   it("says so when there is no history", async () => {

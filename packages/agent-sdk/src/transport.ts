@@ -29,6 +29,8 @@ export type TransportOptions = {
   /** For tests: a jitter source in [0, 1). */
   random?: () => number;
   signal?: AbortSignal;
+  /** How long one attempt may wait for the response and its body; 30 000 ms by default. */
+  timeoutMs?: number;
 };
 
 const KEY_SHAPE = /^rmk_[A-Za-z0-9_-]{43}$/;
@@ -60,6 +62,43 @@ export function parseRetryAfter(header: string | null): number | undefined {
   if (header === null) return undefined;
   const seconds = Number(header.trim());
   return Number.isFinite(seconds) && seconds >= 0 ? Math.ceil(seconds * 1000) : undefined;
+}
+
+function abortReason(signal: AbortSignal | undefined): unknown {
+  if (signal?.reason !== undefined) return signal.reason;
+  const error = new Error("The operation was aborted.");
+  error.name = "AbortError";
+  return error;
+}
+
+function isAborted(signal: AbortSignal | undefined): boolean {
+  return signal?.aborted === true;
+}
+
+/** Rejects when `signal` aborts even if the underlying promise ignores it. */
+function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) {
+    promise.catch(() => undefined);
+    return Promise.reject(abortReason(signal));
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => {
+      signal.removeEventListener("abort", onAbort);
+      reject(abortReason(signal));
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    if (signal.aborted) onAbort();
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (error) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      },
+    );
+  });
 }
 
 type ErrorBody = { error?: { code?: unknown; message?: unknown; data?: unknown } };
@@ -112,6 +151,7 @@ export class Transport {
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly random: () => number;
   private readonly signal: AbortSignal | undefined;
+  private readonly timeoutMs: number;
 
   constructor(options: TransportOptions) {
     this.baseUrl = normalizeBaseUrl(options.baseUrl);
@@ -131,6 +171,13 @@ export class Transport {
     this.sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
     this.random = options.random ?? Math.random;
     this.signal = options.signal;
+    const timeoutMs = options.timeoutMs ?? 30_000;
+    if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+      throw localError("The request timeout must be a positive number of milliseconds.", {
+        field: "timeoutMs",
+      });
+    }
+    this.timeoutMs = timeoutMs;
   }
 
   /**
@@ -144,40 +191,70 @@ export class Transport {
     const url = `${this.baseUrl}/agent/v1/${name}`;
     const payload = JSON.stringify(body);
     for (let attempt = 0; ; attempt++) {
+      if (isAborted(this.signal)) throw abortReason(this.signal);
       let failure: RumikApiError;
+      const controller = new AbortController();
+      let timedOut = false;
+      const onAbort = () => controller.abort(this.signal?.reason);
+      if (this.signal !== undefined) {
+        this.signal.addEventListener("abort", onAbort, { once: true });
+      }
+      const timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, this.timeoutMs);
       try {
-        const response = await this.doFetch(url, {
-          method: "POST",
-          headers: {
-            authorization: `Bearer ${this.apiKey}`,
-            "content-type": "application/json",
-            "rumik-client": this.client,
-          },
-          body: payload,
-          ...(this.signal === undefined ? {} : { signal: this.signal }),
-        });
-        if (response.ok) return await this.parseData<T>(response);
-        failure = await toApiError(response);
-        if (!RETRYABLE_STATUS.has(response.status)) throw failure;
-      } catch (error) {
-        if (error instanceof RumikApiError) {
-          if (error.status !== 0 && !RETRYABLE_STATUS.has(error.status)) throw error;
-          failure = error;
-        } else if (this.signal?.aborted === true) {
-          throw error;
-        } else {
-          failure = new RumikApiError({
-            code: "NETWORK",
-            message: `Could not reach the server: ${error instanceof Error ? error.message : String(error)}`,
-            status: 0,
-            cause: error,
-          });
+        try {
+          const response = await abortable(
+            this.doFetch(url, {
+              method: "POST",
+              headers: {
+                authorization: `Bearer ${this.apiKey}`,
+                "content-type": "application/json",
+                "rumik-client": this.client,
+              },
+              body: payload,
+              signal: controller.signal,
+            }),
+            controller.signal,
+          );
+          if (response.ok) {
+            return await abortable(this.parseData<T>(response), controller.signal);
+          }
+          failure = await abortable(toApiError(response), controller.signal);
+          if (!RETRYABLE_STATUS.has(response.status)) throw failure;
+        } catch (error) {
+          if (timedOut && !isAborted(this.signal)) {
+            failure = new RumikApiError({
+              code: "NETWORK",
+              message: `Request to ${name} timed out after ${this.timeoutMs} ms.`,
+              status: 0,
+              cause: error,
+            });
+          } else if (error instanceof RumikApiError) {
+            if (error.status !== 0 && !RETRYABLE_STATUS.has(error.status)) throw error;
+            failure = error;
+          } else if (isAborted(this.signal)) {
+            throw error;
+          } else {
+            failure = new RumikApiError({
+              code: "NETWORK",
+              message: `Could not reach the server: ${error instanceof Error ? error.message : String(error)}`,
+              status: 0,
+              cause: error,
+            });
+          }
         }
+      } finally {
+        clearTimeout(timer);
+        if (this.signal !== undefined) this.signal.removeEventListener("abort", onAbort);
       }
       if (attempt >= this.maxRetries) throw failure;
       const wait = this.delayBefore(attempt, failure.retryAfterMs);
       if (wait === null) throw failure;
-      await this.sleep(wait);
+      if (isAborted(this.signal)) throw abortReason(this.signal);
+      const pending = this.sleep(wait);
+      await (this.signal === undefined ? pending : abortable(pending, this.signal));
     }
   }
 

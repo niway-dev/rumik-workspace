@@ -1,3 +1,4 @@
+import { getEventListeners } from "node:events";
 import { describe, expect, it } from "vitest";
 import { RumikApiError, exitCodeFor } from "../src/errors";
 import { Transport, normalizeBaseUrl, parseRetryAfter } from "../src/transport";
@@ -213,5 +214,114 @@ describe("retries", () => {
     expect(parseRetryAfter("1.5")).toBe(1500);
     expect(parseRetryAfter(null)).toBeUndefined();
     expect(parseRetryAfter("Wed, 21 Oct 2026 07:28:00 GMT")).toBeUndefined();
+  });
+});
+
+describe("timeouts and cancellation", () => {
+  it("refuses an invalid timeout", () => {
+    for (const timeoutMs of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      const error = (() => {
+        try {
+          new Transport({ baseUrl: BASE, apiKey: KEY, timeoutMs });
+        } catch (caughtError) {
+          return caughtError as RumikApiError;
+        }
+        throw new Error(`timeoutMs ${String(timeoutMs)} was accepted`);
+      })();
+      expect(error).toMatchObject({ code: "VALIDATION", status: 0, field: "timeoutMs" });
+    }
+  });
+
+  it("times out a hung attempt, then retries and succeeds", async () => {
+    const t = transport(
+      (_call, index) => {
+        if (index === 0) return new Promise<Response>(() => {});
+        return ok({ ok: true });
+      },
+      { timeoutMs: 10 },
+    );
+    expect(await t.transport.call("agent.catalog")).toEqual({ ok: true });
+    expect(t.calls).toHaveLength(2);
+  }, 1000);
+
+  it("times out a stalled response body, then retries", async () => {
+    const t = transport(
+      (_call, index) => {
+        if (index === 0) {
+          return new Response(new ReadableStream({ start() {} }), { status: 200 });
+        }
+        return ok({ ok: true });
+      },
+      { timeoutMs: 10 },
+    );
+    expect(await t.transport.call("agent.catalog")).toEqual({ ok: true });
+    expect(t.calls).toHaveLength(2);
+  }, 1000);
+
+  it("reports a persistent timeout as NETWORK status 0", async () => {
+    const t = transport(() => new Promise<Response>(() => {}), {
+      timeoutMs: 5,
+      retry: { maxRetries: 1 },
+    });
+    const error = await caught(t.transport.call("agent.catalog"));
+    expect(error).toMatchObject({ code: "NETWORK", status: 0 });
+    expect(error.message).toBe("Request to agent.catalog timed out after 5 ms.");
+    expect(t.calls).toHaveLength(2);
+  }, 1000);
+
+  it("stops immediately when the caller aborts, with no retries or leaked listeners", async () => {
+    const controller = new AbortController();
+    let calls = 0;
+    const t = transport(
+      () => {
+        calls += 1;
+        return new Promise<Response>(() => {});
+      },
+      { signal: controller.signal, timeoutMs: 1000 },
+    );
+    const pending = t.transport.call("agent.catalog");
+    while (calls === 0) await Promise.resolve();
+    expect(getEventListeners(controller.signal, "abort")).toHaveLength(1);
+    controller.abort();
+    const error = await pending.catch((caughtError: unknown) => caughtError);
+    expect((error as Error).name).toBe("AbortError");
+    expect(calls).toBe(1);
+    expect(t.waits).toEqual([]);
+    expect(getEventListeners(controller.signal, "abort")).toHaveLength(0);
+  });
+
+  it("does not call the server when the signal is already aborted", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const t = transport(() => ok({}), { signal: controller.signal });
+    const error = await t.transport
+      .call("agent.catalog")
+      .catch((caughtError: unknown) => caughtError);
+    expect((error as Error).name).toBe("AbortError");
+    expect(t.calls).toHaveLength(0);
+    expect(getEventListeners(controller.signal, "abort")).toHaveLength(0);
+  });
+
+  it("aborts during backoff without another attempt", async () => {
+    const controller = new AbortController();
+    let calls = 0;
+    const t = transport(
+      () => {
+        calls += 1;
+        return fail(503, "INTERNAL");
+      },
+      {
+        signal: controller.signal,
+        sleep: async () => {
+          controller.abort();
+        },
+      },
+    );
+    const error = await t.transport
+      .call("agent.catalog")
+      .catch((caughtError: unknown) => caughtError);
+    expect((error as Error).name).toBe("AbortError");
+    expect(calls).toBe(1);
+    expect(getEventListeners(controller.signal, "abort")).toHaveLength(0);
   });
 });

@@ -146,6 +146,40 @@ describe("POST /v1/invoices (AC18, AC19)", () => {
     expect(rows(db, "SELECT 1 FROM invoice_reconciliations")).toEqual([]);
   });
 
+  test.each(["1", "true"])("dry_run=%s returns dry_run and writes nothing", async (value) => {
+    const reply = await call("POST", `/v1/invoices?dry_run=${value}`, { body: invoice() });
+    expect(reply.status).toBe(200);
+    expect(reply.body.outcome).toBe("dry_run");
+    expect(rows(db, "SELECT 1 FROM invoice_reconciliations")).toEqual([]);
+  });
+
+  test.each(["0", "false"])("dry_run=%s reconciles and writes one row", async (value) => {
+    const reply = await call("POST", `/v1/invoices?dry_run=${value}`, { body: invoice() });
+    expect(reply.status).toBe(201);
+    expect(rows(db, "SELECT 1 FROM invoice_reconciliations")).toHaveLength(1);
+  });
+
+  test.each([
+    "?dry-run=1",
+    "?dryRun=1",
+    "?dry_run=yes",
+    "?dry_run=TRUE",
+    "?dry_run=",
+    "?dry_run=on",
+    "?dry_run=2",
+    "?dry_run=1&dry_run=0",
+  ])("rejects %s with 400 and writes nothing", async (query) => {
+    const reply = await call("POST", `/v1/invoices${query}`, { body: invoice() });
+    expect(reply.status).toBe(400);
+    expect(rows(db, "SELECT 1 FROM invoice_reconciliations")).toEqual([]);
+  });
+
+  test("validates the query before reading the body", async () => {
+    const reply = await call("POST", "/v1/invoices?dry_run=bogus", { raw: "{oops" });
+    expect(reply.status).toBe(400);
+    expect(reply.body).toMatchObject({ error: "invalid_dry_run" });
+  });
+
   test.each([
     ["an invalid invoice", invoice({ billing_month: "nope" }), 422, "invalid_invoice"],
     ["an open month", invoice({ billing_month: "2026-12" }), 409, "month_not_closed"],
