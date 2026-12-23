@@ -14,3 +14,5 @@ export * from "./mirror-layout";
 export * from "./tags";
 // The path and key of a doc outside the explorer (the command menu).
 export * from "./path";
+// The "Welcome to Docs" tour body.
+export * from "./tour";
