@@ -29,7 +29,13 @@ vi.mock("@rumik/infra-sync", async (importOriginal) => ({
       return null;
     },
     isOnline: () => true,
-    watchHeads: () => () => {},
+    // Convex answers a new subscription with the current heads, and that answer starts the first
+    // round. A write stored before `engine.start()` ran (a click ahead of React's effects on a busy
+    // machine) is pushed by that round, so a fake that never answers would leave it queued.
+    watchHeads: (onChange) => {
+      const answer = setTimeout(onChange, 0);
+      return () => clearTimeout(answer);
+    },
   }),
 }));
 vi.mock("convex/react", () => ({ useConvex: () => ({}) }));
