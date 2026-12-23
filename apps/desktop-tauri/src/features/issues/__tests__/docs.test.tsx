@@ -1008,7 +1008,12 @@ describe("tag writes and the Knowledge bank search on the desktop", () => {
 
     expect(screen.getByRole("button", { name: "Status: Published" })).toBeInTheDocument();
     expect(inspector.getByText("Published")).toBeInTheDocument();
-    expect(screen.getByText(errorMessage(new Error()))).toBeInTheDocument();
+    const refused = errorMessage(new Error());
+    expect(screen.getByText(refused)).toBeInTheDocument();
+
+    // The member's next pick clears it.
+    await user.click(screen.getByRole("menuitemradio", { name: "In review" }));
+    expect(screen.queryByText(refused)).toBeNull();
   });
 
   it("finds a doc shared with the team by its key", async () => {

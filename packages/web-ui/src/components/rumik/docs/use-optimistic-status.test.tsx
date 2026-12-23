@@ -49,7 +49,6 @@ describe("useOptimisticStatus", () => {
     expect(shown()).toBe("published");
     arrive("published", 2);
     expect(shown()).toBe("published");
-    // Another member's change.
     arrive("deprecated", 3);
     expect(shown()).toBe("deprecated");
   });
