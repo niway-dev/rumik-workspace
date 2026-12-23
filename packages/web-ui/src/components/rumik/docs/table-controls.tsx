@@ -35,8 +35,12 @@ const BOTH: readonly Axis[] = ["row", "column"];
 
 /** How far past an edge the pointer still counts as near it, in px. */
 const REACH = 24;
-/** The thickness of a bar, used to keep the column bar on screen. */
-const BAR = 16;
+/** The thickness of a bar, on a fine and on a coarse pointer. */
+const BAR = 18;
+const COARSE_BAR = 28;
+/** How wide the column bar is here, to keep it on screen. */
+const barWidth = () =>
+  window.matchMedia?.("(pointer: coarse)").matches === true ? COARSE_BAR : BAR;
 /** Movement before a press on a bar is a drag and not a click. */
 const DRAG_THRESHOLD = 4;
 /** The most rows or columns one drag can add. */
@@ -231,7 +235,7 @@ function EdgeControls({ editor, labels }: { editor: Editor; labels: TableControl
         bottom: y(box.bottom),
         foot: y(box.foot),
       },
-      columnLeft: x(Math.min(box.right, window.innerWidth - BAR)),
+      columnLeft: x(Math.min(box.right, window.innerWidth - barWidth())),
       rowTops: box.rows.map((row) => y(row.top)),
       columnLefts: box.cells.map((cell) => x(cell.left)),
       rowStep: Math.round(Math.max(lastRow?.height ?? 0, MIN_ROW_STEP)),
