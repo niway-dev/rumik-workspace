@@ -243,4 +243,43 @@ describe("the command menu and the new issue shortcuts (desktop)", () => {
     await user.keyboard("zz");
     expect(screen.queryByRole("option", { name: /Fix login redirect/ })).toBeNull();
   });
+
+  it("never runs an earlier query's doc while the new search is pending", async () => {
+    const user = userEvent.setup();
+    const store = await seedStore({
+      rows: [
+        ...ROWS,
+        {
+          table: "docs",
+          id: "d3",
+          scopeKey: "ws",
+          rev: 1,
+          data: { id: "d3", number: 3, title: "Tiered sync", status: "draft", tags: [] },
+        },
+      ],
+    });
+    const searchDocs = store.searchDocs.bind(store);
+    let answer = () => {};
+    vi.spyOn(store, "searchDocs").mockImplementation(async (text) => {
+      if (text === "tieredx") await new Promise<void>((resolve) => (answer = resolve));
+      return searchDocs(text);
+    });
+    const shell = await renderShell({ store });
+    await screen.findByRole("button", { name: "Fix login redirect" });
+
+    await user.keyboard("{Control>}k{/Control}");
+    await screen.findByRole("combobox", { name: "Search or jump to…" });
+    await user.keyboard("tiered");
+    await screen.findByRole("option", { name: /Tiered sync/ });
+
+    await user.keyboard("x");
+    expect(screen.queryByRole("option", { name: /Tiered sync/ })).toBeNull();
+    expect(screen.queryByText(/No doc, issue or action is called/)).toBeNull();
+    const before = shell.tabs().active?.location;
+    await user.keyboard("{Enter}");
+    expect(shell.tabs().active?.location).toEqual(before);
+
+    act(() => answer());
+    await screen.findByText("No doc, issue or action is called “tieredx”.");
+  });
 });

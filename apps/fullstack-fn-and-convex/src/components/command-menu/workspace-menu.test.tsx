@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryLocalStore } from "@rumik/infra-sync";
@@ -70,7 +70,7 @@ async function warmStore() {
 const groupNames = () =>
   screen.getAllByRole("group").map((group) => group.getAttribute("aria-label"));
 
-async function openMenu() {
+async function openMenu(store?: MemoryLocalStore) {
   renderInSync(
     <WorkspaceCommandMenu
       slug="niway"
@@ -78,7 +78,7 @@ async function openMenu() {
       onCreateIssue={vi.fn()}
       onNewMenu={vi.fn()}
     />,
-    await warmStore(),
+    store ?? (await warmStore()),
   );
   const user = userEvent.setup();
   await user.keyboard("{Control>}k{/Control}");
@@ -256,5 +256,27 @@ describe("the workspace command menu", () => {
     );
     await userEvent.setup().click(screen.getByRole("button", { name: "Ask" }));
     expect(await screen.findByRole("combobox", { name: "Search or jump to…" })).toBeInTheDocument();
+  });
+
+  it("never runs an earlier query's doc while the new search is pending", async () => {
+    const store = await warmStore();
+    const searchDocs = store.searchDocs.bind(store);
+    let answer = () => {};
+    vi.spyOn(store, "searchDocs").mockImplementation(async (text) => {
+      if (text === "syncx") await new Promise<void>((resolve) => (answer = resolve));
+      return searchDocs(text);
+    });
+    const user = await openMenu(store);
+    await user.keyboard("sync");
+    await screen.findByRole("option", { name: /Tiered sync/ });
+
+    await user.keyboard("x");
+    expect(screen.queryByRole("option", { name: /Tiered sync/ })).toBeNull();
+    expect(screen.queryByText(/No doc, issue or action is called/)).toBeNull();
+    await user.keyboard("{Enter}");
+    expect(navigate).not.toHaveBeenCalled();
+
+    act(() => answer());
+    await screen.findByText("No doc, issue or action is called “syncx”.");
   });
 });
