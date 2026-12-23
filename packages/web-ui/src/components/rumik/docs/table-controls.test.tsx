@@ -1,0 +1,226 @@
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { EditorContent, type Editor, type JSONContent } from "@tiptap/react";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { createEditor, mockLayout, paragraph } from "./editor-test-helpers";
+import { TableControls } from "./table-controls";
+
+const ROW_BUTTON = "Click to add a row, drag to add or remove rows";
+const COLUMN_BUTTON = "Click to add a column, drag to add or remove columns";
+const TABLE_TOP = 100;
+const ROW = 40;
+const WIDTH = 200;
+
+const table = (...rows: string[][]): JSONContent => ({
+  type: "table",
+  content: rows.map((values, row) => ({
+    type: "tableRow",
+    content: values.map((value) => ({
+      type: row === 0 ? "tableHeader" : "tableCell",
+      content: [paragraph(value === "" ? undefined : value)],
+    })),
+  })),
+});
+
+/** jsdom has no layout: tables are 200 wide, rows 40 tall, from y = 100. */
+function layoutTables(): void {
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+    function (this: HTMLElement) {
+      if (this.tagName === "TABLE" || this.classList.contains("tableWrapper")) {
+        const rows = this.querySelectorAll("tr").length;
+        return new DOMRect(0, TABLE_TOP, WIDTH, rows * ROW);
+      }
+      const row = this.closest("tr");
+      const owner = this.closest("table");
+      if (row && owner) {
+        const top = TABLE_TOP + Array.from(owner.querySelectorAll("tr")).indexOf(row) * ROW;
+        if (this === row) return new DOMRect(0, top, WIDTH, ROW);
+        const width = WIDTH / row.children.length;
+        const left = Array.from(row.children).indexOf(this) * width;
+        return new DOMRect(left, top, width, ROW);
+      }
+      return new DOMRect(0, 0, 0, 0);
+    },
+  );
+}
+
+beforeAll(mockLayout);
+afterEach(() => vi.restoreAllMocks());
+
+function setup(content: JSONContent[], options: { editable?: boolean } = {}) {
+  layoutTables();
+  const editor = createEditor(content, {}, options.editable ?? true);
+  render(
+    <div>
+      <EditorContent editor={editor} />
+      <TableControls editor={editor} />
+    </div>,
+  );
+  return editor;
+}
+
+/** Puts the caret in the first cell of the first table and focuses the editor. */
+function enterTable(editor: Editor): void {
+  let pos = -1;
+  editor.state.doc.descendants((node, at) => {
+    if (pos === -1 && node.type.name === "tableHeader") pos = at;
+  });
+  act(() => {
+    fireEvent.focus(editor.view.dom);
+    editor.commands.setTextSelection(pos + 2);
+  });
+}
+
+const rows = (editor: Editor): string[][] => {
+  const found: string[][] = [];
+  editor.state.doc.descendants((node) => {
+    if (node.type.name !== "tableRow") return true;
+    const cells: string[] = [];
+    node.forEach((cell) => cells.push(cell.textContent));
+    found.push(cells);
+    return false;
+  });
+  return found;
+};
+
+const rowButton = () => screen.queryByRole("button", { name: ROW_BUTTON });
+const columnButton = () => screen.queryByRole("button", { name: COLUMN_BUTTON });
+const status = () => document.querySelector("[data-table-announcer]")?.textContent;
+
+/** Presses a bar's button and moves the pointer by (dx, dy) without releasing it. */
+function drag(button: HTMLElement, dx: number, dy: number): void {
+  fireEvent.mouseDown(button, { button: 0, clientX: 10, clientY: 10 });
+  fireEvent.mouseMove(window, { clientX: 10 + dx, clientY: 10 + dy });
+}
+const release = () => fireEvent.mouseUp(window);
+const preview = () => document.querySelector("[data-table-preview]");
+
+describe("table edge controls", () => {
+  it("shows both bars while the caret is in a table", () => {
+    const editor = setup([table(["a", "b"], ["1", "2"]), paragraph("after")]);
+    expect(rowButton()).toBeNull();
+    enterTable(editor);
+    expect(rowButton()).not.toBeNull();
+    expect(columnButton()).not.toBeNull();
+    act(() => {
+      editor.commands.focus("end");
+      editor.commands.setTextSelection(editor.state.doc.content.size - 1);
+    });
+    expect(rowButton()).toBeNull();
+    expect(columnButton()).toBeNull();
+  });
+
+  it("draws nothing in a read-only editor", () => {
+    const editor = setup([table(["a"], ["1"])], { editable: false });
+    enterTable(editor);
+    fireEvent.mouseMove(editor.view.dom, { clientX: 100, clientY: TABLE_TOP + 2 * ROW });
+    expect(document.querySelector("[data-table-controls]")).toBeNull();
+  });
+
+  it("shows the bar of the edge the pointer is near", () => {
+    const editor = setup([table(["a", "b"], ["1", "2"])]);
+    act(() => {
+      fireEvent.mouseMove(editor.view.dom, { clientX: 40, clientY: TABLE_TOP + 2 * ROW + 6 });
+    });
+    expect(rowButton()).not.toBeNull();
+    expect(columnButton()).toBeNull();
+    act(() => {
+      fireEvent.mouseMove(editor.view.dom, { clientX: WIDTH + 8, clientY: TABLE_TOP + 10 });
+    });
+    expect(columnButton()).not.toBeNull();
+    expect(rowButton()).toBeNull();
+    act(() => {
+      fireEvent.mouseMove(editor.view.dom, { clientX: 500, clientY: 900 });
+    });
+    expect(columnButton()).toBeNull();
+  });
+
+  it("adds a row or a column with a click, each as one undo step", () => {
+    const editor = setup([table(["a", "b"], ["1", "2"])]);
+    enterTable(editor);
+    fireEvent.click(rowButton()!);
+    expect(rows(editor)).toEqual([
+      ["a", "b"],
+      ["1", "2"],
+      ["", ""],
+    ]);
+    expect(status()).toBe("Added a row.");
+    fireEvent.click(columnButton()!);
+    expect(rows(editor)[0]).toEqual(["a", "b", ""]);
+    expect(status()).toBe("Added a column.");
+    act(() => {
+      editor.commands.undo();
+    });
+    expect(rows(editor)).toHaveLength(3);
+    expect(rows(editor)[0]).toEqual(["a", "b"]);
+  });
+
+  it("previews a drag without touching the document and writes it once on release", () => {
+    const editor = setup([table(["a"], ["1"])]);
+    enterTable(editor);
+    const before = editor.state.doc;
+    drag(rowButton()!, 0, 3 * ROW);
+    expect(editor.state.doc).toBe(before);
+    expect(preview()?.textContent).toContain("+3 rows");
+    release();
+    // The click that follows the release must not add one more.
+    fireEvent.click(rowButton()!);
+    expect(rows(editor)).toHaveLength(5);
+    expect(preview()).toBeNull();
+    expect(status()).toBe("Added 3 rows.");
+    act(() => {
+      editor.commands.undo();
+    });
+    expect(rows(editor)).toEqual([["a"], ["1"]]);
+  });
+
+  it("removes only empty rows from the end when dragged back", () => {
+    const editor = setup([table(["a"], ["1"], [""], [""])]);
+    enterTable(editor);
+    drag(rowButton()!, 0, -10 * ROW);
+    expect(preview()?.textContent).toContain("−2 rows");
+    release();
+    expect(rows(editor)).toEqual([["a"], ["1"]]);
+    expect(status()).toBe("Removed 2 rows.");
+  });
+
+  it("adds columns with a sideways drag", () => {
+    const editor = setup([table(["a"], ["1"])]);
+    enterTable(editor);
+    drag(columnButton()!, 2 * WIDTH, 0);
+    expect(preview()?.textContent).toContain("+2 columns");
+    release();
+    expect(rows(editor)[0]).toEqual(["a", "", ""]);
+  });
+
+  it("drops the preview on Escape and changes nothing", () => {
+    const editor = setup([table(["a"], ["1"])]);
+    enterTable(editor);
+    const before = editor.state.doc;
+    drag(rowButton()!, 0, 2 * ROW);
+    fireEvent.keyDown(window, { key: "Escape" });
+    release();
+    expect(editor.state.doc).toBe(before);
+    expect(preview()).toBeNull();
+  });
+
+  it("cancels a drag when the document changes under it", () => {
+    const editor = setup([table(["a"], ["1"]), paragraph("after")]);
+    enterTable(editor);
+    drag(rowButton()!, 0, 2 * ROW);
+    act(() => {
+      editor.commands.insertContentAt(editor.state.doc.content.size, paragraph("remote"));
+    });
+    expect(preview()).toBeNull();
+    release();
+    expect(rows(editor)).toHaveLength(2);
+  });
+
+  it("hides the bars when the writer clicks somewhere else", () => {
+    const editor = setup([table(["a"], ["1"])]);
+    enterTable(editor);
+    act(() => {
+      fireEvent.pointerDown(document.body);
+    });
+    expect(rowButton()).toBeNull();
+  });
+});
