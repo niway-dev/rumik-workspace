@@ -200,6 +200,34 @@ describe("DictationNoteStatus", () => {
     expect(await screen.findAllByText("Dictation could not run: device lost")).toHaveLength(1);
   });
 
+  it("says nothing about the state while the recording card is shown, but still reports a failure", async () => {
+    installFakeApi();
+    const fake = fakeDictationApi();
+    renderWithProviders(
+      <DictationProvider
+        api={fake.api}
+        profileKey={() => "abc.db"}
+        createContinuationNote={async () => "cont"}
+        openNote={() => {}}
+        noteTitle={() => ""}
+        isViewing={() => true}
+        teardownMs={10}
+        stopTimeoutMs={10}
+      >
+        <DictationNoteStatus noteId="n1" onOpenNote={() => {}} cardShown />
+      </DictationProvider>,
+    );
+    await waitFor(() => expect(fake.listenerCount()).toBeGreaterThan(0));
+    for (const phase of ["starting", "listening", "paused", "draining"] as const) {
+      for (const mode of ["meeting", "dictation"] as const) {
+        act(() => fake.emitState(phase, { mode }));
+        expect(screen.queryByRole("status")).toBeNull();
+      }
+    }
+    act(() => fake.emitState("error", { error: "device lost" }));
+    expect(await screen.findByText("Dictation could not run: device lost")).toBeTruthy();
+  });
+
   it("links the parts of a note that rolled over", async () => {
     const user = userEvent.setup();
     const onOpenNote = vi.fn();
