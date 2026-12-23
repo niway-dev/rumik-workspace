@@ -2,16 +2,37 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { collab, getVersion } from "prosemirror-collab";
 import { EditorState, type Transaction } from "@tiptap/pm/state";
 import { editorSchema } from "@rumik/markdown/schema";
-import { createOtSyncController, type OtTransport } from "./ot-sync-controller";
+import {
+  createOtSyncController,
+  type OtTerminalFailure,
+  type OtTransport,
+} from "./ot-sync-controller";
 
 const seed = editorSchema.nodeFromJSON({
   type: "doc",
   content: [{ type: "paragraph", content: [{ type: "text", text: "hello" }] }],
 });
 
+const MAX_STEP_BYTES = 65_536;
+const bytes = (text: string) => new TextEncoder().encode(text).byteLength;
+const noSteps: OtTransport["getSteps"] = async (version) => ({
+  steps: [],
+  clientIds: [],
+  version,
+});
+
+/** Text whose insert at position 6 serializes to a step of exactly `size` bytes. */
+function textOfStepBytes(size: number, char: string): string {
+  const state = EditorState.create({ doc: seed });
+  const overhead = bytes(JSON.stringify(state.tr.insertText("a", 6).steps[0]!.toJSON())) - 1;
+  const room = size - overhead;
+  return char.repeat(Math.floor(room / bytes(char))) + "a".repeat(room % bytes(char));
+}
+
 function setup(transport: OtTransport) {
   let state = EditorState.create({ doc: seed, plugins: [collab({ clientID: "a" })] });
   const errors: unknown[] = [];
+  const terminal: OtTerminalFailure[] = [];
   const controller = createOtSyncController({
     schema: editorSchema,
     host: {
@@ -23,12 +44,13 @@ function setup(transport: OtTransport) {
     transport,
     batch: { quietMs: 400, maxWaitMs: 1_000 },
     onError: (error) => errors.push(error),
+    onTerminal: (failure) => terminal.push(failure),
   });
   const type = (text = "x") => {
     state = state.apply(state.tr.insertText(text, 6));
     controller.localChange();
   };
-  return { controller, errors, type, version: () => getVersion(state) };
+  return { controller, errors, terminal, type, version: () => getVersion(state) };
 }
 
 describe("createOtSyncController", () => {
@@ -79,39 +101,101 @@ describe("createOtSyncController", () => {
     expect(submit).toHaveBeenCalledTimes(1);
   });
 
-  it("does not retry a refusal that sending again cannot change", async () => {
-    const submit = vi
-      .fn<OtTransport["submitSteps"]>()
-      .mockRejectedValue({ data: { code: "VALIDATION", message: "too large" } });
-    const { controller, errors, type } = setup({
+  it("latches a refused submit: no retry, no resubmit on later typing, one terminal report", async () => {
+    const refusal = { data: { code: "VALIDATION", message: "too large" } };
+    const submit = vi.fn<OtTransport["submitSteps"]>().mockRejectedValue(refusal);
+    const { controller, errors, terminal, type } = setup({
       submitSteps: submit,
-      getSteps: async (v) => ({ steps: [], clientIds: [], version: v }),
+      getSteps: noSteps,
     });
     type();
     await vi.advanceTimersByTimeAsync(5_000);
+    type();
+    type();
+    await vi.advanceTimersByTimeAsync(5_000);
+    await controller.flushNow();
     expect(submit).toHaveBeenCalledTimes(1);
-    expect(errors).toHaveLength(1);
+    expect(terminal).toEqual([{ kind: "rejected", error: refusal }]);
+    expect(errors).toHaveLength(0);
     controller.dispose();
   });
 
-  it("splits a backlog by bytes so no submit passes the server's cap", async () => {
+  it.each([
+    ["ascii", "y"],
+    ["multibyte", "é"],
+  ])("sends a %s step of exactly 64 KiB and refuses one byte more", async (_name, char) => {
     const sizes: number[] = [];
     const submit = vi.fn<OtTransport["submitSteps"]>(async ({ steps }) => {
-      sizes.push(steps.reduce((total, step) => total + step.length, 0));
+      sizes.push(...steps.map(bytes));
       return { status: "synced" };
     });
-    const { controller, type, version } = setup({
+    const { controller, terminal, type } = setup({ submitSteps: submit, getSteps: noSteps });
+    type(textOfStepBytes(MAX_STEP_BYTES, char));
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(sizes).toEqual([MAX_STEP_BYTES]);
+    expect(terminal).toEqual([]);
+    type(`${textOfStepBytes(MAX_STEP_BYTES, char)}a`);
+    await vi.advanceTimersByTimeAsync(2_000);
+    await controller.flushNow();
+    expect(submit).toHaveBeenCalledTimes(1);
+    expect(terminal).toEqual([{ kind: "step-too-large" }]);
+    controller.dispose();
+  });
+
+  it("sends the steps before an oversized one, then latches without looping", async () => {
+    const submit = vi.fn<OtTransport["submitSteps"]>().mockResolvedValue({ status: "synced" });
+    const { controller, terminal, type, version } = setup({
       submitSteps: submit,
-      getSteps: async (v) => ({ steps: [], clientIds: [], version: v }),
+      getSteps: noSteps,
     });
-    // Three typed chunks of about 120 KB each: together over the 262,144 byte server cap.
-    for (let i = 0; i < 3; i += 1) {
-      type("y".repeat(120_000));
-    }
+    type("small");
+    type("y".repeat(70_000));
+    type("after");
     await vi.advanceTimersByTimeAsync(10_000);
-    expect(version()).toBe(3);
-    expect(Math.max(...sizes)).toBeLessThanOrEqual(262_144);
-    expect(submit.mock.calls.length).toBeGreaterThan(1);
+    type("typing afterwards");
+    await vi.advanceTimersByTimeAsync(10_000);
+    await controller.flushNow();
+    expect(submit).toHaveBeenCalledTimes(1);
+    expect(submit.mock.calls[0]?.[0].steps).toHaveLength(1);
+    expect(version()).toBe(1);
+    expect(terminal).toEqual([{ kind: "step-too-large" }]);
+    controller.dispose();
+  });
+
+  it.each([
+    ["ascii", "y"],
+    ["multibyte", "é"],
+  ])("splits a %s backlog at exactly 262,144 bytes a submit", async (_name, char) => {
+    const batches: number[][] = [];
+    const submit = vi.fn<OtTransport["submitSteps"]>(async ({ steps }) => {
+      batches.push(steps.map(bytes));
+      return { status: "synced" };
+    });
+    const { controller, terminal, type, version } = setup({
+      submitSteps: submit,
+      getSteps: noSteps,
+    });
+    // Four full steps are exactly the batch cap; the fifth does not fit it.
+    for (let i = 0; i < 5; i += 1) type(textOfStepBytes(MAX_STEP_BYTES, char));
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(batches.map((batch) => batch.length)).toEqual([4, 1]);
+    expect(batches[0]!.reduce((a, b) => a + b)).toBe(262_144);
+    expect(version()).toBe(5);
+    expect(terminal).toEqual([]);
+    controller.dispose();
+  });
+
+  it("never sends more than 1,000 steps a submit", async () => {
+    const counts: number[] = [];
+    const submit = vi.fn<OtTransport["submitSteps"]>(async ({ steps }) => {
+      counts.push(steps.length);
+      return { status: "synced" };
+    });
+    const { controller, type, version } = setup({ submitSteps: submit, getSteps: noSteps });
+    for (let i = 0; i < 1_001; i += 1) type();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(counts).toEqual([1_000, 1]);
+    expect(version()).toBe(1_001);
     controller.dispose();
   });
 

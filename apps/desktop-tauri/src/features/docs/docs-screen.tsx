@@ -990,8 +990,8 @@ function DocEditor({
     // session answer is only trusted after a round trip on the current connection.
     connection: client,
     onDiverged: (edit) => {
-      // The text typed alone could not be merged into what the others wrote: keep it as an offline
-      // draft, which the reconnect merge turns into a conflict to review.
+      // The session could not take the typed text (a merge conflict, or a refused change): keep it
+      // as an offline draft, which the reconnect merge publishes or turns into a conflict to review.
       void draftActions
         .save({
           docId: doc.id,
@@ -1003,7 +1003,9 @@ function DocEditor({
         .then(
           () =>
             setMessage(
-              "Your unsaved text conflicts with a collaborator's edit: review the conflict.",
+              edit.reason === "rejected"
+                ? "Your latest text could not be sent to the live session: it is saved as a draft."
+                : "Your unsaved text conflicts with a collaborator's edit: review the conflict.",
             ),
           (error: unknown) => setMessage(errorMessage(error)),
         );

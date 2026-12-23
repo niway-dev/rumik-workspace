@@ -1,7 +1,7 @@
-import type { Schema } from "@tiptap/pm/model";
+import type { Node, Schema } from "@tiptap/pm/model";
 import { getVersion, receiveTransaction, sendableSteps } from "prosemirror-collab";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
-import { Step } from "@tiptap/pm/transform";
+import { Step, Transform } from "@tiptap/pm/transform";
 import { createStepBatcher, DOCS_OT_BATCH, type StepBatcher } from "./step-batcher";
 
 /**
@@ -28,6 +28,12 @@ export type OtTransport = {
 /** What the controller needs of an editor: Tiptap's `editor.state` and `editor.view.dispatch`. */
 export type OtHost = { getState(): EditorState; dispatch(tr: Transaction): void };
 
+/**
+ * The unsent steps can never be sent: one is over the server's step cap, or the server refused the
+ * submit as invalid. The controller stops submitting for good; the text stays in the editor.
+ */
+export type OtTerminalFailure = { kind: "step-too-large" } | { kind: "rejected"; error: unknown };
+
 export type OtSyncStats = { submitCalls: number; getStepsCalls: number; snapshotCalls: number };
 
 export type OtSyncOptions = {
@@ -44,28 +50,44 @@ export type OtSyncOptions = {
   /** Stock parity: a snapshot after 1 s without a sync. */
   snapshotDebounceMs?: number;
   onError?: (error: unknown) => void;
+  /** Called once, instead of `onError`. Left out, the failure goes to `onError`. */
+  onTerminal?: (failure: OtTerminalFailure) => void;
+  /**
+   * The server's document at the version the collab plugin started at. With it, the controller keeps
+   * that document up to date with every step the server accepted (others' and our own, which change
+   * no editor content and so fire no editor update) and reports it to `onConfirmed`.
+   */
+  confirmedDoc?: Node;
+  onConfirmed?: (doc: Node) => void;
 };
 
+// The server's bounds on one submit (`docOt.ts` in `@rumik/convex-api`), in UTF-8 bytes. Past any of
+// them it refuses the submit for ever.
+const MAX_STEP_BYTES = 65_536;
+const MAX_SUBMIT_BYTES = 262_144;
 const MAX_STEPS_PER_SUBMIT = 1_000;
-/** Under the server's 262,144 byte cap per submit, which would refuse the batch for ever. */
-const MAX_SUBMIT_BYTES = 200_000;
 const RETRY_MS = 1_000;
+
+const errorCode = (error: unknown): string | undefined =>
+  (error as { data?: { code?: string } } | null)?.data?.code;
 
 /** A refusal that sending the same steps again cannot change. */
 function isTerminal(error: unknown): boolean {
-  const code = (error as { data?: { code?: string } } | null)?.data?.code;
+  const code = errorCode(error);
   return code === "VALIDATION" || code === "FORBIDDEN" || code === "NOT_FOUND";
 }
 
-/** The steps of one submit: at most the count and the byte caps, and at least one. */
+/** The steps of one submit, within every cap. Empty only when the first step alone is too large. */
 function takeSteps(all: readonly { toJSON(): unknown }[]): string[] {
+  const encoder = new TextEncoder();
   const steps: string[] = [];
-  let bytes = 0;
+  let total = 0;
   for (const step of all.slice(0, MAX_STEPS_PER_SUBMIT)) {
     const text = JSON.stringify(step.toJSON());
-    if (steps.length > 0 && bytes + text.length > MAX_SUBMIT_BYTES) break;
+    const size = encoder.encode(text).byteLength;
+    if (size > MAX_STEP_BYTES || total + size > MAX_SUBMIT_BYTES) break;
     steps.push(text);
-    bytes += text.length;
+    total += size;
   }
   return steps;
 }
@@ -86,6 +108,9 @@ export function createOtSyncController(options: OtSyncOptions): OtSyncController
   const stats: OtSyncStats = { submitCalls: 0, getStepsCalls: 0, snapshotCalls: 0 };
   let serverVersion = 0;
   let disposed = false;
+  /** Latched by `latch`: nothing is submitted any more. */
+  let terminal = false;
+  let confirmed = options.confirmedDoc;
   let snapshotTimer: ReturnType<typeof setTimeout> | undefined;
   let pulling: Promise<void> | undefined;
   /**
@@ -98,8 +123,28 @@ export function createOtSyncController(options: OtSyncOptions): OtSyncController
   let pullTimer: ReturnType<typeof setTimeout> | undefined;
 
   const parse = (steps: string[]) => steps.map((s) => Step.fromJSON(schema, JSON.parse(s)));
+  /** The only place steps the server holds enter the editor, so each is confirmed exactly once. */
   const receive = (steps: string[], clientIds: ClientId[]) => {
-    host.dispatch(receiveTransaction(host.getState(), parse(steps), clientIds));
+    const parsed = parse(steps);
+    let next: Node | undefined;
+    if (confirmed !== undefined) {
+      const transform = new Transform(confirmed);
+      for (const step of parsed) transform.step(step);
+      next = transform.doc;
+    }
+    host.dispatch(receiveTransaction(host.getState(), parsed, clientIds));
+    if (next !== undefined) {
+      confirmed = next;
+      options.onConfirmed?.(next);
+    }
+  };
+
+  const latch = (failure: OtTerminalFailure) => {
+    terminal = true;
+    if (retryTimer !== undefined) clearTimeout(retryTimer);
+    retryTimer = undefined;
+    if (options.onTerminal !== undefined) options.onTerminal(failure);
+    else options.onError?.(failure.kind === "rejected" ? failure.error : failure);
   };
 
   const scheduleSnapshot = () => {
@@ -143,10 +188,14 @@ export function createOtSyncController(options: OtSyncOptions): OtSyncController
   const sync = async () => {
     await catchUp();
     for (;;) {
-      if (disposed) return;
+      if (disposed || terminal) return;
       const sendable = sendableSteps(host.getState());
       if (sendable === null) break;
       const steps = takeSteps(sendable.steps);
+      if (steps.length === 0) {
+        latch({ kind: "step-too-large" });
+        return;
+      }
       stats.submitCalls += 1;
       submitTarget = sendable.version + steps.length;
       let result: SubmitResult;
@@ -156,6 +205,11 @@ export function createOtSyncController(options: OtSyncOptions): OtSyncController
           clientId: sendable.clientID,
           steps,
         });
+      } catch (error) {
+        // Sending the same steps again cannot change this answer, and neither can later typing.
+        if (disposed || errorCode(error) !== "VALIDATION") throw error;
+        latch({ kind: "rejected", error });
+        return;
       } finally {
         submitTarget = 0;
       }
@@ -207,7 +261,7 @@ export function createOtSyncController(options: OtSyncOptions): OtSyncController
     localChange() {
       // A transaction that applied other editors' steps has nothing to send; the editor's update
       // event fires for it too, and syncing then would make every reader submit a snapshot.
-      if (sendableSteps(host.getState()) !== null) batcher.notify();
+      if (!terminal && sendableSteps(host.getState()) !== null) batcher.notify();
     },
     remoteVersion(version) {
       if (version === null || version <= serverVersion || version <= submitTarget) return;
