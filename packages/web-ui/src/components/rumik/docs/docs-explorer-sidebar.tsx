@@ -299,8 +299,6 @@ export type DocsExplorerSectionView = {
 export type DocsExplorerSidebarProps = {
   sections: DocsExplorerSectionView[];
   selectedDocId?: string | null;
-  /** The header: `Docs`, with the workspace name and doc count beside it when known. */
-  headline?: { title?: string; detail?: string };
   /** `Docs` in the header goes to the Docs home (no doc selected). */
   onGoHome?(): void;
   /** Folders whose only child is a folder shown as one `a/b` row. */
@@ -484,11 +482,13 @@ type SectionProps = {
   group: ExplorerGroup;
   /** The member just asked to see this empty scope: the keyboard goes to its `+`. */
   takeFocus: boolean;
+  /** The keyboard is there: a section that mounts again must not take it a second time. */
+  onFocusTaken(): void;
   onExplainScopes: (() => void) | undefined;
   tree: Omit<TreeProps, "nodes" | "scopeKey" | "level" | "writable" | "drafts">;
 };
 
-function Section({ group, takeFocus, onExplainScopes, tree }: SectionProps) {
+function Section({ group, takeFocus, onFocusTaken, onExplainScopes, tree }: SectionProps) {
   const ref = useRef<HTMLElement>(null);
   const writable = group.kind !== "shared";
   const drafts = group.kind === "drafts";
@@ -501,6 +501,7 @@ function Section({ group, takeFocus, onExplainScopes, tree }: SectionProps) {
       section?.querySelector<HTMLElement>("button") ??
       section;
     target?.focus();
+    onFocusTaken();
   }, [takeFocus]);
   return (
     <section ref={ref} tabIndex={-1} aria-label={group.caption} {...stylex.props(styles.section)}>
@@ -581,7 +582,6 @@ function Section({ group, takeFocus, onExplainScopes, tree }: SectionProps) {
 export function DocsExplorerSidebar({
   sections,
   selectedDocId,
-  headline,
   onGoHome,
   compact,
   canCompact,
@@ -673,8 +673,6 @@ export function DocsExplorerSidebar({
         </a>
       )}
       <DocsExplorerHeader
-        title={headline?.title ?? "Docs"}
-        {...(headline?.detail === undefined ? {} : { detail: headline.detail })}
         {...(onGoHome === undefined ? {} : { onGoHome })}
         sort={sort}
         onSortChange={onSortChange}
@@ -735,6 +733,7 @@ export function DocsExplorerSidebar({
             key={group.id}
             group={group}
             takeFocus={justRevealed === group.id}
+            onFocusTaken={() => setJustRevealed(null)}
             onExplainScopes={onExplainScopes}
             tree={{
               selectedDocId,

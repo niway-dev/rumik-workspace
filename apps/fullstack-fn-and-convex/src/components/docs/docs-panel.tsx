@@ -138,9 +138,6 @@ export function DocsPanel({ slug, workspaceId, teamKey }: Props) {
       <DocsExplorerSidebar
         sections={sections}
         selectedDocId={search.doc ?? null}
-        {...(explorer.state === "ready"
-          ? { headline: { detail: `${teamKey ?? "Workspace"} · ${explorer.docs.length}` } }
-          : {})}
         onGoHome={() => void goDocs({})}
         compact={compact}
         canCompact={canCompact}
@@ -150,14 +147,14 @@ export function DocsPanel({ slug, workspaceId, teamKey }: Props) {
         inPanel
         inboxCount={inboxCount}
         agentsCount={agentsCount}
-        onOpenInbox={() => void goDocs({ tab: "table" })}
+        onOpenInbox={() => void goDocs({ doc: search.doc, tab: "table" })}
         onOpenAgents={() => void navigate({ to: "/w/$slug/settings/agents", params: { slug } })}
         onExplainScopes={() =>
           void navigate({ to: "/w/$slug/workspace", params: { slug }, hash: "where-things-live" })
         }
         onOpenSearch={() => void registry?.request("open-command-menu", { wait: false })}
         searchKeys={shortcutKeysLabel("commandMenu", "web", currentOs())}
-        onOpenTable={() => void goDocs({ tab: "table" })}
+        onOpenTable={() => void goDocs({ doc: search.doc, tab: "table" })}
         onSelectDoc={(docId) => void goDocs({ doc: docId, tab: "editor" })}
         {...(newDocSection === undefined ? {} : { newDocScopeKey: newDocSection.scopeKey })}
         onNewDoc={createDocAt}

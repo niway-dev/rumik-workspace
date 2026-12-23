@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { DocInspectorDrawer } from "./doc-inspector-drawer";
@@ -166,11 +166,12 @@ describe("DocsExplorerSidebar", () => {
 
   it("has one header: Docs to the home, the view options and New", () => {
     const onGoHome = vi.fn();
-    sidebar({ onGoHome, headline: { detail: "core · 2" } });
+    sidebar({ onGoHome });
     const heading = screen.getByRole("heading", { name: "Docs" });
     fireEvent.click(within(heading).getByRole("button", { name: "Docs" }));
     expect(onGoHome).toHaveBeenCalledTimes(1);
-    expect(screen.getByText("core · 2")).toBeInTheDocument();
+    // No scope or count beside the title: each section says its own.
+    expect(heading.parentElement).toHaveTextContent(/^DocsNew$/);
     expect(screen.getByRole("button", { name: "Sort and view options" })).toHaveAttribute(
       "title",
       "Sort by updated or name",
@@ -349,6 +350,34 @@ describe("DocsExplorerSidebar", () => {
     await user.click(add);
     expect(props.onNewDoc).toHaveBeenCalledWith({ scopeKey: "team:T" });
     expect(screen.queryByTestId("empty-scopes")).toBeNull();
+  });
+
+  it("moves the keyboard to a revealed scope once, never again when its section comes back", async () => {
+    const user = userEvent.setup();
+    const props = {
+      compact: false,
+      canCompact: false,
+      onCompactChange: vi.fn(),
+      sort: "name" as const,
+      onSortChange: vi.fn(),
+      onSelectDoc: vi.fn(),
+      onNewDoc: vi.fn(),
+      onCreateFolder: vi.fn(),
+      onOpenSearch: vi.fn(),
+    };
+    const view = render(<DocsExplorerSidebar {...props} sections={withTeam()} />);
+    await user.click(screen.getByRole("button", { name: "Show Web" }));
+    const add = () => screen.getByRole("button", { name: "New doc in Web" });
+    expect(add()).toHaveFocus();
+
+    // The host's trees go away (another team, or still loading) and come back.
+    view.rerender(<DocsExplorerSidebar {...props} sections={[]} />);
+    const search = screen.getByRole("button", { name: "Search docs" });
+    act(() => search.focus());
+    view.rerender(<DocsExplorerSidebar {...props} sections={withTeam()} />);
+
+    expect(add()).not.toHaveFocus();
+    expect(search).toHaveFocus();
   });
 
   it("reveals an empty Shared with me without any action to create in it", async () => {

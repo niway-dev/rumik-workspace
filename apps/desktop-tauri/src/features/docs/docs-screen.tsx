@@ -409,9 +409,6 @@ export function DesktopDocsScreen({
   const explorerList = (
     <DocsExplorerSidebar
       sections={sections}
-      {...(explorer.state === "ready"
-        ? { headline: { detail: `${teamKey ?? "Workspace"} · ${explorer.docs.length}` } }
-        : {})}
       selectedDocId={docId}
       onGoHome={() => onNavigate({ docId: null, tab: "editor" })}
       compact={compact}

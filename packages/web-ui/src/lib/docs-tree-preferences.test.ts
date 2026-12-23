@@ -1,11 +1,12 @@
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { useDocsTreePreferences } from "./docs-tree-preferences";
+import { resetDocsTreePreferences, useDocsTreePreferences } from "./docs-tree-preferences";
 
 describe("useDocsTreePreferences", () => {
   beforeEach(() => {
     localStorage.clear();
     vi.restoreAllMocks();
+    resetDocsTreePreferences();
   });
 
   it("starts with every folder shown and docs by name, the order the explorer always had", () => {
@@ -28,6 +29,23 @@ describe("useDocsTreePreferences", () => {
       compact: true,
       sort: "updated",
     });
+  });
+
+  it("follows a choice another tab stored", () => {
+    const { result } = renderHook(() => useDocsTreePreferences());
+    act(() => {
+      localStorage.setItem("rumik.docs.sort", "updated");
+      localStorage.setItem("rumik.docs.compact", "1");
+      window.dispatchEvent(new StorageEvent("storage", { key: "rumik.docs.sort" }));
+      window.dispatchEvent(new StorageEvent("storage", { key: "rumik.docs.compact" }));
+    });
+    expect(result.current).toMatchObject({ compact: true, sort: "updated" });
+  });
+
+  it("reads by name when the stored order is not one it knows", () => {
+    localStorage.setItem("rumik.docs.sort", "size");
+    const { result } = renderHook(() => useDocsTreePreferences());
+    expect(result.current.sort).toBe("name");
   });
 
   it("still applies a choice when storage is blocked", () => {

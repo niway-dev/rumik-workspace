@@ -2,7 +2,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { Editor } from "@tiptap/react";
 import { getFunctionName } from "convex/server";
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { errorMessage } from "@rumik/convex-api/convex/lib/errors";
 import {
@@ -72,6 +72,7 @@ beforeEach(() => {
   cache.clear();
   editor.props = null;
 });
+afterEach(() => localStorage.clear());
 
 const USER_SCOPE = "user:m1";
 const SCOPES = ["ws", "team:t1", "team:t2", USER_SCOPE];
@@ -175,6 +176,20 @@ describe("Docs on the desktop (AC9, AC10)", () => {
     expect((await explorer()).getAllByRole("heading", { name: "Docs" })).toHaveLength(1);
     // One doc waits in review.
     expect(screen.getByRole("button", { name: "Inbox, 1 unread" })).toBeInTheDocument();
+  });
+
+  const restoredDocsTab = { location: { kind: "docs", docId: null, tab: "editor" } } as const;
+
+  it.each([
+    ["the workspace is still loading", { cursors: [] }],
+    ["there is no workspace", { rows: ROWS.filter((entry) => entry.table !== "workspaces") }],
+  ])("titles the Docs panel itself while %s", async (_case, seed) => {
+    await renderShell({ store: await seedStore(seed), live, landing: restoredDocsTab });
+
+    const panel = await panelOf("docs");
+    expect(await within(panel).findByRole("heading", { name: "Docs" })).toBeInTheDocument();
+    expect(within(panel).getAllByRole("heading", { name: "Docs" })).toHaveLength(1);
+    expect(within(panel).queryByRole("navigation", { name: "Docs explorer" })).toBeNull();
   });
 
   it("swaps the Issues panel for the one Docs Explorer when the Docs area opens", async () => {
@@ -465,7 +480,6 @@ describe("Docs on the desktop (AC9, AC10)", () => {
     await user.click(await screen.findByRole("menuitemradio", { name: "Last edited" }));
     expect(titles()).toEqual(["Zulu", "Alpha"]);
     expect(localStorage.getItem("rumik.docs.sort")).toBe("updated");
-    localStorage.clear();
   });
 
   it("shows the Knowledge bank table from the Inbox badge", async () => {

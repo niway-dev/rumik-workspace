@@ -268,6 +268,11 @@ export type AreaPanelProps = {
   slots?: Partial<Record<NonNullable<PanelModel["slot"]>, ReactNode>>;
   /** Above the body: the workspace switcher, when the app has one. */
   header?: ReactNode;
+  /**
+   * The screen that fills the slot is not on screen (still loading, or it cannot be shown), so
+   * its header row is not there: the panel draws the area's title itself.
+   */
+  slotPending?: boolean;
   /** Below the body: the sync state, the getting-started chip. */
   footer?: ReactNode;
   resizeLabel?: string;
@@ -285,6 +290,7 @@ export function AreaPanel({
   resolve,
   slots,
   header,
+  slotPending = false,
   footer,
   resizeLabel = "Resize the panel",
   onUnpinPin,
@@ -298,7 +304,7 @@ export function AreaPanel({
       {...stylex.props(styles.panel)}
     >
       {header}
-      {SLOT_OWNS_HEADER.has(model.slot) ? null : (
+      {SLOT_OWNS_HEADER.has(model.slot) && !slotPending ? null : (
         <h2 {...stylex.props(styles.title)}>{model.title}</h2>
       )}
       {model.slot === null ? (

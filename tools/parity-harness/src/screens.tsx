@@ -558,7 +558,6 @@ export function DocsScreen({ mirror = false }: { mirror?: boolean }) {
           <DocsExplorerSidebar
             sections={DOC_SECTIONS}
             selectedDocId="d-sync"
-            headline={{ detail: "RMK · 5" }}
             compact={false}
             canCompact={false}
             onCompactChange={noop}

@@ -33,16 +33,6 @@ const styles = stylex.create({
     fontFamily: "inherit",
     padding: 0,
   },
-  detail: {
-    color: v5.ink3,
-    flex: "1 1 0",
-    fontFamily: v5.fontMono,
-    fontSize: "10.5px",
-    minWidth: 0,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-  },
   spacer: { flex: "1 1 0" },
   options: {
     alignItems: "center",
@@ -90,9 +80,6 @@ const styles = stylex.create({
 });
 
 export type DocsExplorerHeaderProps = {
-  title: string;
-  /** Quiet text beside the title (the scope and the doc count). */
-  detail?: string;
   /** `Docs` as a button to the Docs home (no doc selected). Without it the title is plain text. */
   onGoHome?(): void;
   sort: DocsSort;
@@ -110,8 +97,6 @@ export type DocsExplorerHeaderProps = {
 
 /** The explorer's one header row: `Docs`, the sort and view options, and the New menu. */
 export function DocsExplorerHeader({
-  title,
-  detail,
   onGoHome,
   sort,
   onSortChange,
@@ -127,18 +112,14 @@ export function DocsExplorerHeader({
     <div {...stylex.props(styles.header)}>
       <h2 {...stylex.props(styles.heading)}>
         {onGoHome === undefined ? (
-          <span {...stylex.props(styles.title)}>{title}</span>
+          <span {...stylex.props(styles.title)}>Docs</span>
         ) : (
           <button type="button" {...stylex.props(styles.home, styles.title)} onClick={onGoHome}>
-            {title}
+            Docs
           </button>
         )}
       </h2>
-      {detail === undefined ? (
-        <span {...stylex.props(styles.spacer)} />
-      ) : (
-        <span {...stylex.props(styles.detail)}>{detail}</span>
-      )}
+      <span {...stylex.props(styles.spacer)} />
       <DropdownMenu>
         <DropdownMenuTrigger
           aria-label="Sort and view options"

@@ -1,5 +1,5 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryLocalStore } from "@rumik/infra-sync";
 import userEvent from "@testing-library/user-event";
 import {
@@ -75,6 +75,10 @@ async function seeded() {
 
 const props = { slug: "acme", workspaceId: "w1" };
 
+// The explorer's order and view choices live on the device: no test leaves one to the next.
+beforeEach(() => localStorage.clear());
+afterEach(() => localStorage.clear());
+
 describe("Docs Explorer panel (AC9, AC4)", () => {
   it("shows one Docs header, Search docs, the Inbox badge and the four scopes, and no back link", async () => {
     renderInSync(<DocsPanel {...props} teamKey="CORE" />, await seeded());
@@ -94,7 +98,7 @@ describe("Docs Explorer panel (AC9, AC4)", () => {
     expect(within(shared).getByText("Ops policy")).toBeInTheDocument();
   });
 
-  it("goes to the Docs home from the title and to the table from the foot", async () => {
+  it("goes to the Docs home from the title and to the table, keeping the open doc", async () => {
     navigate.mockClear();
     search = { doc: "d2" };
     renderInSync(<DocsPanel {...props} teamKey="CORE" />, await seeded());
@@ -103,9 +107,15 @@ describe("Docs Explorer panel (AC9, AC4)", () => {
     expect(navigate).toHaveBeenLastCalledWith(
       expect.objectContaining({ search: { tab: "editor" } }),
     );
+    // The Editor tab must lead back to the doc that was open.
     fireEvent.click(screen.getByRole("button", { name: "All docs as a table" }));
     expect(navigate).toHaveBeenLastCalledWith(
-      expect.objectContaining({ search: { tab: "table" } }),
+      expect.objectContaining({ search: { doc: "d2", tab: "table" } }),
+    );
+    navigate.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "Inbox, 1 unread" }));
+    expect(navigate).toHaveBeenLastCalledWith(
+      expect.objectContaining({ search: { doc: "d2", tab: "table" } }),
     );
     search = {};
   });
@@ -132,7 +142,6 @@ describe("Docs Explorer panel (AC9, AC4)", () => {
     await user.click(await screen.findByRole("menuitemradio", { name: "Last edited" }));
     expect(titles()).toEqual(["Zulu", "Alpha"]);
     expect(localStorage.getItem("rumik.docs.sort")).toBe("updated");
-    localStorage.clear();
   });
 
   it("opens the Workspace page at Where things live from a section's (?) (AC13)", async () => {
