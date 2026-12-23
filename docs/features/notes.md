@@ -278,7 +278,7 @@ continuation note and `rumik-audio:` are Layer 4 (above).
   "in this recording" and "The call still hears you", because Rumik cannot mute the call app. A voice
   note has no Mute: with one source, Pause already means it. _Rejected:_ writing silence while the
   device stays open (it misleads the OS indicator). _Reopen when:_ a voice note gets a second source.
-- **The recording card, the title bar segment and the menu bar read one snapshot.** The controller
+- **The recording card and the title bar segment read one snapshot.** The controller
   publishes phase, clock, mute, partial phrase and the two stop deadlines, all from the Rust core.
   A view only counts the seconds down to a deadline; the core decides when to stop. Levels travel in a separate store, so a meter tick
   redraws the bars and nothing else. _Rejected:_ a state per surface (they drift, and two
