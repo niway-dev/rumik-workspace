@@ -242,6 +242,34 @@ export function recentDocs(docs: DocRow[], limit = 8): DocRow[] {
     .slice(0, limit);
 }
 
+/**
+ * The rows of the Docs home, from the scopes the explorer shows: what was updated last, and what
+ * other members published that is not already one of those.
+ */
+export function docsHome(input: {
+  docs: readonly DocRow[];
+  sections: readonly { scopeKey: string }[];
+  memberId: string;
+}): { recent: DocRow[]; fromTeam: DocRow[] } {
+  const scopes = new Set(input.sections.map((section) => section.scopeKey));
+  const shown = input.docs.filter(
+    (doc) => scopes.has(doc.scopeKey) && doc.archivedAt === undefined,
+  );
+  const recent = recentDocs(shown, 3);
+  const listed = new Set(recent.map((doc) => doc.id));
+  const fromTeam = shown
+    .filter(
+      (doc) =>
+        !doc.scopeKey.startsWith("user:") &&
+        doc.ownerMemberId !== input.memberId &&
+        doc.publishedAt !== undefined &&
+        !listed.has(doc.id),
+    )
+    .sort((a, b) => b.publishedAt! - a.publishedAt! || b.number - a.number)
+    .slice(0, 4);
+  return { recent, fromTeam };
+}
+
 /** Whether `compactTree` would change anything: some folder's only child is a folder. */
 export function canCompactTree(nodes: TreeNode[]): boolean {
   return nodes.some(
