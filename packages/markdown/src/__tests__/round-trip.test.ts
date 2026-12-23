@@ -144,6 +144,165 @@ describe("markdown round trip", () => {
     });
   });
 
+  describe("a list item with an empty first paragraph", () => {
+    const p = (value?: string): JSONContent =>
+      value
+        ? { type: "paragraph", content: [{ type: "text", text: value }] }
+        : { type: "paragraph" };
+    const item = (...content: JSONContent[]): JSONContent => ({ type: "listItem", content });
+    const task = (...content: JSONContent[]): JSONContent => ({
+      type: "taskItem",
+      attrs: { checked: false },
+      content,
+    });
+    const bullets = (...content: JSONContent[]): JSONContent => ({ type: "bulletList", content });
+    const numbers = (start: number, ...content: JSONContent[]): JSONContent => ({
+      type: "orderedList",
+      attrs: { start },
+      content,
+    });
+    const todos = (...content: JSONContent[]): JSONContent => ({ type: "taskList", content });
+    const doc = (...content: JSONContent[]): JSONContent => ({ type: "doc", content });
+    const write = (content: JSONContent) => prosemirrorToMarkdown({ frontmatter: null, content });
+    const keeps = (input: JSONContent, label: string) => {
+      const markdown = write(input);
+      const back = markdownToProsemirror(markdown).content;
+      expect(normalize(back), `${label}: ${JSON.stringify(markdown)}`).toEqual(normalize(input));
+      expect(write(back), label).toBe(markdown);
+    };
+
+    /** What may follow the empty paragraph of an item. */
+    const followers: Record<string, JSONContent[]> = {
+      nothing: [],
+      paragraph: [p("z")],
+      "two paragraphs": [p("y"), p("z")],
+      "checkbox text": [p("[x] a")],
+      heading: [{ type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: "h" }] }],
+      "empty heading": [{ type: "heading", attrs: { level: 1 } }],
+      "heading with a break": [
+        {
+          type: "heading",
+          attrs: { level: 1 },
+          content: [
+            { type: "text", text: "a" },
+            { type: "hardBreak" },
+            { type: "text", text: "b" },
+          ],
+        },
+      ],
+      code: [{ type: "codeBlock", content: [{ type: "text", text: "x\n\ny" }] }],
+      "empty code": [{ type: "codeBlock" }],
+      quote: [{ type: "blockquote", content: [p("q")] }],
+      callout: [{ type: "callout", attrs: { kind: "note", title: "T" }, content: [p("c")] }],
+      rule: [{ type: "horizontalRule" }],
+      table: [
+        {
+          type: "table",
+          content: [{ type: "tableRow", content: [{ type: "tableHeader", content: [p("h")] }] }],
+        },
+      ],
+      file: [
+        {
+          type: "fileBlock",
+          attrs: { src: "attachment:0192a3b4-c5d6-7e8f-9a0b-1c2d3e4f5a6b", name: "f.pdf" },
+        },
+      ],
+      recording: [
+        {
+          type: "recordingBlock",
+          attrs: {
+            recordingId: "r1",
+            kind: "voice",
+            title: "",
+            startedAt: null,
+            durationMs: 0,
+            segments: 1,
+            resumedAt: [],
+            lines: [],
+          },
+        },
+      ],
+      bullets: [bullets(item(p("c")))],
+      "empty bullet": [bullets(item(p()))],
+      "twice empty bullet": [bullets(item(p(), bullets(item(p()))))],
+      "numbers from 3": [numbers(3, item(p("c")))],
+      "empty number": [numbers(1, item(p()))],
+      "empty to-do": [todos(task(p()))],
+      "bullets and a paragraph": [bullets(item(p("c"))), p("z")],
+      "heading and a list": [
+        { type: "heading", attrs: { level: 3 }, content: [{ type: "text", text: "h" }] },
+        bullets(item(p())),
+      ],
+    };
+
+    const lists: Record<string, (content: JSONContent[]) => JSONContent> = {
+      bullet: (content) => bullets(item(p(), ...content)),
+      "bullet between items": (content) =>
+        bullets(item(p("a")), item(p(), ...content), item(p("b"))),
+      "tenth number": (content) => numbers(10, item(p(), ...content)),
+      "to-do": (content) => todos(task(p(), ...content)),
+    };
+
+    /** Where the list may sit: the last two put it right under a line of text. */
+    const places: Record<string, (list: JSONContent) => JSONContent> = {
+      body: (list) => doc(list),
+      quote: (list) => doc({ type: "blockquote", content: [list] }),
+      callout: (list) => doc({ type: "callout", attrs: { kind: "note" }, content: [list] }),
+      "under an empty item": (list) => doc(bullets(item(p(), list))),
+      "under text": (list) => doc(bullets(item(p("a"), list))),
+      "under a to-do": (list) => doc(todos(task(p(), list))),
+    };
+
+    it.each(Object.keys(followers))("keeps %s after it, in every list and place", (name) => {
+      for (const [listName, list] of Object.entries(lists)) {
+        for (const [placeName, place] of Object.entries(places)) {
+          const input = place(list(followers[name]!));
+          editorSchema.nodeFromJSON(input).check();
+          keeps(input, `${listName} in ${placeName}`);
+        }
+      }
+    });
+
+    it.each([
+      ["a nested list", doc(bullets(item(p(), bullets(item(p("c")))))), "-\n  - c\n"],
+      ["an empty item under text", doc(bullets(item(p("a"), bullets(item(p()))))), "- a\n\n  -\n"],
+      [
+        "an empty number under text",
+        doc(bullets(item(p("a"), numbers(1, item(p()))))),
+        "- a\n\n  1.\n",
+      ],
+      [
+        "an empty item under an empty to-do",
+        doc(todos(task(p(), bullets(item(p()))))),
+        "- [ ]\n\n  -\n",
+      ],
+      ["an empty to-do under text", doc(bullets(item(p("a"), todos(task(p()))))), "- a\n  - [ ]\n"],
+    ])("writes %s", (_name, input, markdown) => {
+      expect(write(input)).toBe(markdown);
+      keeps(input, "written");
+    });
+
+    it("drops the other empty paragraphs that would push its content out of the item", () => {
+      const heading = followers.heading![0]!;
+      const input = doc(bullets(item(p(), p(), heading)));
+      expect(write(input)).toBe("-\n  ## h\n");
+      expect(markdownToProsemirror(write(input)).content).toEqual(doc(bullets(item(p(), heading))));
+    });
+
+    it.each([
+      ["a heading on the marker line", "- # h\n", ["paragraph", "heading"]],
+      ["a list on the marker line", "- - a\n", ["paragraph", "bulletList"]],
+      ["text under an empty marker line", "-\n  a\n", ["paragraph", "paragraph"]],
+      ["text on the marker line", "- a\n  b\n", ["paragraph"]],
+      ["a to-do with its text on the next line", "- [x]\n  a\n", ["paragraph"]],
+    ])("imports %s", (_name, md, types) => {
+      const { content } = markdownToProsemirror(md);
+      const first = content.content?.[0]?.content?.[0];
+      expect(first?.content?.map((node) => node.type)).toEqual(types);
+      expect(() => editorSchema.nodeFromJSON(content).check()).not.toThrow();
+    });
+  });
+
   it.each([
     ["italic inside italic", "*a *b* c*\n"],
     ["bold inside bold", "**a **b** c**\n"],
@@ -268,7 +427,6 @@ describe("markdown round trip", () => {
     ["a link definition", "a\n\n[c]: http://x\n", "definition", 3],
     ["a task list with a plain item", "a\n\n- [x] a\n- b\n", "taskListMixed", 3],
     ["an ordered task list", "a\n\n1. [x] a\n2. [ ] b\n", "orderedTaskList", 3],
-    ["a list item that starts with a heading", "a\n\n- # h\n", "listItemStart", 3],
     ["a code fence with an info string", "a\n\n```js title=x\ncode\n```\n", "codeMeta", 3],
     ["inline code inside bold", "a\n\n**b `c`**\n", "codeWithMarks", 3],
     // The callout schema holds neither a table nor another callout.

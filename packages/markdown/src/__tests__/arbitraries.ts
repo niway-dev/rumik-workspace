@@ -19,11 +19,12 @@ import { markRank } from "../schema";
  *   `code` marks only text, and excludes every other mark; a link is not put on a wiki link.
  *   Attributes come from small sets: link `href`s are `https://example.com/<word>`, and an image
  *   `src` is one of two addresses.
- * - Blocks: a list item, a quote and a callout hold only paragraphs and lists (no heading, code
- *   block, rule, or quote inside them, and no table anywhere but the top level); a table cell holds
- *   one paragraph, rows have the same width, and no column is aligned; no empty paragraph, heading
- *   or code block, except the first paragraph of a task item. Two adjacent blocks of one kind never
- *   occur, and a document that opens with a rule and holds another rule is skipped (a Gotcha).
+ * - Blocks: a list item, a quote and a callout hold only paragraphs and lists, and an item whose
+ *   first paragraph is empty may also hold a heading, code block, rule or file block after it; no
+ *   table anywhere but the top level; a table cell holds one paragraph, rows have the same width,
+ *   and no column is aligned; no empty paragraph, heading or code block, except the first paragraph
+ *   of a list item. Two adjacent blocks of one kind never occur, and a document that opens with a
+ *   rule and holds another rule is skipped (a Gotcha).
  */
 
 const TEXT_ALPHABET = [
@@ -214,6 +215,17 @@ const codeBlock: fc.Arbitrary<JSONContent> = fc
 
 const horizontalRule: fc.Arbitrary<JSONContent> = fc.constant({ type: "horizontalRule" });
 
+/** An uploaded file on its own: a name of plain text and an `attachment:` source. */
+const fileBlock: fc.Arbitrary<JSONContent> = fc
+  .tuple(
+    fc
+      .array(fc.constantFrom(...TEXT_ALPHABET), { minLength: 1, maxLength: 12 })
+      .map((chars) => chars.join(""))
+      .filter((name) => name.trim() === name && name !== ""),
+    fc.constantFrom("0192a3b4-c5d6-7e8f-9a0b-1c2d3e4f5a6b", "0192a3b4-c5d6-7e8f-9a0b-aaaaaaaaaaaa"),
+  )
+  .map(([name, id]) => ({ type: "fileBlock", attrs: { src: `attachment:${id}`, name } }));
+
 /** Adjacent blocks of one kind merge in Markdown, so the grammar never places them side by side. */
 const KIND: Record<string, string> = {
   bulletList: "bullet",
@@ -251,18 +263,42 @@ function containerBlocks(
     : rest;
 }
 
+/** The blocks of an item whose first paragraph is empty (see the file header). */
+function emptyOpening(depth: number): fc.Arbitrary<JSONContent[]> {
+  const lists =
+    depth < MAX_LIST_DEPTH
+      ? [bulletList(depth + 1), orderedList(depth + 1), taskList(depth + 1)]
+      : [];
+  const block = fc.oneof(
+    { weight: 2, arbitrary: paragraph },
+    heading,
+    codeBlock,
+    horizontalRule,
+    fileBlock,
+    ...lists.map((arbitrary) => ({ weight: 2, arbitrary })),
+  );
+  return fc
+    .array(block, { maxLength: 2 })
+    .filter(noAdjacentSameKind)
+    .map((others) => [{ type: "paragraph" }, ...others]);
+}
+
 function listItems(depth: number, type: "listItem" | "taskItem"): fc.Arbitrary<JSONContent[]> {
   const item = fc
     .tuple(
-      containerBlocks(depth, 0, 2, true),
-      type === "taskItem" ? fc.boolean() : fc.constant(false),
+      fc.oneof(
+        { weight: 2, arbitrary: containerBlocks(depth, 0, 2, true) },
+        { weight: 1, arbitrary: emptyOpening(depth) },
+      ),
       type === "taskItem" ? fc.boolean() : fc.constant(false),
     )
-    .map(([content, checked, empty]): JSONContent => {
-      // An empty task item is what the editor makes when Enter is pressed in a task list.
-      const blocks = empty ? [{ type: "paragraph" }, ...content.slice(1)] : content;
-      return { type, ...(type === "taskItem" ? { attrs: { checked } } : {}), content: blocks };
-    });
+    .map(
+      ([content, checked]): JSONContent => ({
+        type,
+        ...(type === "taskItem" ? { attrs: { checked } } : {}),
+        content,
+      }),
+    );
   return fc.array(item, { minLength: 1, maxLength: 3 });
 }
 
@@ -310,17 +346,6 @@ const table: fc.Arbitrary<JSONContent> = fc
       })),
     })),
   }));
-
-/** An uploaded file on its own: a name of plain text and an `attachment:` source. Top level only. */
-const fileBlock: fc.Arbitrary<JSONContent> = fc
-  .tuple(
-    fc
-      .array(fc.constantFrom(...TEXT_ALPHABET), { minLength: 1, maxLength: 12 })
-      .map((chars) => chars.join(""))
-      .filter((name) => name.trim() === name && name !== ""),
-    fc.constantFrom("0192a3b4-c5d6-7e8f-9a0b-1c2d3e4f5a6b", "0192a3b4-c5d6-7e8f-9a0b-aaaaaaaaaaaa"),
-  )
-  .map(([name, id]) => ({ type: "fileBlock", attrs: { src: `attachment:${id}`, name } }));
 
 /** Any characters a title, a speaker or a spoken line may hold, escapes and line breaks included. */
 const spoken = fc

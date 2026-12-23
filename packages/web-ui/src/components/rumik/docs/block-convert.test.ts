@@ -221,7 +221,6 @@ describe("turning a block into another type", () => {
       ],
       [quote(tableBlock), "callout", "callout-content"],
       [quote(tableBlock), "code-block", "code-plain-text"],
-      [quote(tableBlock), "bulleted-list", "list-needs-text"],
       [paragraph("a"), "text", "same-type"],
     ];
     for (const [block, target, reason] of cases) {
@@ -273,40 +272,59 @@ describe("a converted list beside another kind of list", () => {
   });
 });
 
-describe("a conversion Markdown could not read back as it stands", () => {
+describe("a list item with no text of its own", () => {
   const empty = paragraph("");
   const nested = list("bulletList", item(paragraph("child")));
 
-  it("lifts the nested items of an item that has no text of its own", () => {
+  it("keeps its nested items under it", () => {
     const todo = list("taskList", task(true, empty, nested));
     const inside: JSONContent[] = [quote(empty, nested), callout(null, empty, nested)];
     for (const source of [todo, ...inside]) {
       for (const target of ["bulleted-list", "numbered-list"] as const) {
         const name = target === "bulleted-list" ? "bullet" : "ordered";
-        expect(first(convert(source, target))).toBe(`${name}(listItem(paragraph(child)))`);
+        expect(first(convert(source, target))).toBe(
+          `${name}(listItem(paragraph(),bullet(listItem(paragraph(child)))))`,
+        );
       }
     }
   });
 
-  it("lifts them out of a bulleted item too, with what followed them", () => {
+  it("keeps what follows it, and the other blocks it holds", () => {
     const source = list("bulletList", item(empty, nested, code("x")), item(paragraph("z")));
     expect(first(convert(source, "numbered-list"))).toBe(
-      "ordered(listItem(paragraph(child),codeBlock(x)),listItem(paragraph(z)))",
+      "ordered(listItem(paragraph(),bullet(listItem(paragraph(child))),codeBlock(x)),listItem(paragraph(z)))",
+    );
+    const tasks = list("taskList", task(false, paragraph("a")), task(false, empty, code("x")));
+    expect(first(convert(tasks, "bulleted-list"))).toBe(
+      "bullet(listItem(paragraph(a)),listItem(paragraph(),codeBlock(x)))",
     );
   });
 
-  it("moves other blocks of an empty item into the item above, or refuses", () => {
-    const source = list("taskList", task(false, paragraph("a")), task(false, empty, code("x")));
-    expect(first(convert(source, "bulleted-list"))).toBe(
-      "bullet(listItem(paragraph(a),codeBlock(x)))",
+  it("holds a block that has no line of text above it", () => {
+    expect(first(convert(quote(tableBlock), "bulleted-list"))).toBe(
+      "bullet(listItem(paragraph(),table(tableRow(tableHeader(paragraph(h))),tableRow(tableCell(paragraph(c))))))",
     );
-    const alone = createEditor([list("taskList", task(false, empty, code("x")))]);
-    expect(conversionRefusal(alone.state.doc, 0, "bulleted-list")).toBe("list-needs-text");
+    const source = callout(null, code("x"), paragraph("a"));
+    expect(first(convert(source, "todo-list"))).toBe(
+      "task(taskItem[ ](paragraph(),codeBlock(x)),taskItem[ ](paragraph(a)))",
+    );
   });
 
-  it("drops an empty item nested right under a line of text", () => {
+  it("stays when it is nested right under a line of text", () => {
     const source = quote(paragraph("a"), list("bulletList", item(empty)));
-    expect(first(convert(source, "todo-list"))).toBe("task(taskItem[ ](paragraph(a)))");
+    expect(first(convert(source, "todo-list"))).toBe(
+      "task(taskItem[ ](paragraph(a),bullet(listItem(paragraph()))))",
+    );
+  });
+});
+
+describe("a conversion Markdown could not read back as it stands", () => {
+  const empty = paragraph("");
+
+  it("drops the empty paragraph an empty item would leave in a quote or a callout", () => {
+    const source = list("bulletList", item(paragraph("x")), item(empty), item(paragraph("y")));
+    expect(first(convert(source, "quote"))).toBe("blockquote(paragraph(x),paragraph(y))");
+    expect(first(convert(source, "callout"))).toBe("callout(paragraph(x),paragraph(y))");
   });
 
   it("drops the empty body of a callout that only has a title", () => {

@@ -193,10 +193,21 @@ function blocks(nodes: readonly RootContent[], place: Place = "body"): JSONConte
   );
 }
 
-function listItemBlocks(item: ListItem): JSONContent[] {
+/**
+ * Whether the item's first paragraph is empty: the schema is `paragraph block*`, and the file says
+ * so by leaving the marker line blank or by starting the item with another block. A to-do item's
+ * checkbox already stands for its first paragraph.
+ */
+function opensEmpty(item: ListItem): boolean {
   const first = item.children[0];
-  // `paragraph block*`: an item may not start with another block.
-  if (first && first.type !== "paragraph") fail("listItemStart", first);
+  if (!first) return false;
+  if (first.type !== "paragraph") return true;
+  if (typeof item.checked === "boolean" || !first.position || !item.position) return false;
+  return first.position.start.line > item.position.start.line;
+}
+
+function listItemBlocks(item: ListItem): JSONContent[] {
+  if (opensEmpty(item)) return [emptyParagraph(), ...blocks(item.children)];
   // The item's first paragraph stays a paragraph: the item needs one to open with.
   return atLeastOneBlock(blocks(item.children, "item-first"));
 }
