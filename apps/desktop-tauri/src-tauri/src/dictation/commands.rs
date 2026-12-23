@@ -66,14 +66,18 @@ pub fn dictation_get_settings(service: State<'_, Arc<DictationService>>) -> Dict
     service.settings()
 }
 
-/// Turning dictation off, or changing the model, ends a running session.
+/// Turning dictation off, or changing the model, ends a running session. Off the main thread: the
+/// write is flushed to disk and ending a session waits for the capture and the recorder.
 #[tauri::command]
 #[specta::specta]
-pub fn dictation_set_settings(
+pub async fn dictation_set_settings(
     service: State<'_, Arc<DictationService>>,
     patch: DictationSettingsPatch,
 ) -> Result<DictationSettings, String> {
-    service.update_settings(patch)
+    let service = Arc::clone(&service);
+    tauri::async_runtime::spawn_blocking(move || service.update_settings(patch))
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]

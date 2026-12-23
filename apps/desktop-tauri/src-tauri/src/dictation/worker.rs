@@ -88,6 +88,8 @@ pub(super) struct Worker {
     decode_failing: bool,
     /// Indexed by [`Speaker::index`]: live preview throttling per speaker.
     partials: [PartialState; 2],
+    /// Set by the first preview that fails to decode: no more previews in this session.
+    partials_off: bool,
 }
 
 impl Worker {
@@ -120,6 +122,7 @@ impl Worker {
             seq: 0,
             decode_failing: false,
             partials: [PartialState::default(), PartialState::default()],
+            partials_off: false,
         }
     }
 
@@ -316,6 +319,9 @@ impl Worker {
     /// Called only with no committed segment queued and the input still open: committed phrases
     /// always win. Returns true when it decoded something, so the loop re-checks the queue first.
     fn partials(&mut self) -> bool {
+        if self.partials_off {
+            return false;
+        }
         let mut decoded = false;
         for speaker in [Speaker::Me, Speaker::Them] {
             let Some(samples) = self.segmenters[speaker.index()].live_snapshot() else {
@@ -332,9 +338,9 @@ impl Worker {
                     >= state
                         .last_samples
                         .saturating_add(self.shared.config.partial_min_new_samples);
-            let due = state.last_at.map_or(true, |at| {
-                at.elapsed() >= self.shared.config.partial_interval
-            });
+            let due = state
+                .last_at
+                .is_none_or(|at| at.elapsed() >= self.shared.config.partial_interval);
             if !enough || !due {
                 continue;
             }
@@ -356,8 +362,15 @@ impl Worker {
                         }
                     }
                 }
-                // An interim peek that cannot decode stays silent; committed phrases report errors.
-                Err(_) => {}
+                // An engine that fails one peek would fail each retry, several times a second. The
+                // previews stop without a notice; committed phrases still report errors.
+                Err(_) => {
+                    self.partials_off = true;
+                    for shown in [Speaker::Me, Speaker::Them] {
+                        self.reset_partial_state(shown);
+                    }
+                    break;
+                }
             }
         }
         decoded

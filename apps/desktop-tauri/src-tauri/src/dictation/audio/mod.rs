@@ -16,10 +16,14 @@
 
 pub mod catalog;
 pub mod cleanup;
+// Rust 1.100 clippy refuses `chunks_exact(2)` here. Remove the allow once it uses `as_chunks`.
+#[allow(clippy::chunks_exact_to_as_chunks)]
 pub mod commands;
 pub mod files;
 pub mod fs;
 pub mod maintenance;
+// Rust 1.100 clippy refuses `chunks_exact(2)` here. Remove the allow once it uses `as_chunks`.
+#[allow(clippy::chunks_exact_to_as_chunks)]
 pub mod ogg_opus;
 pub mod peaks;
 pub mod protocol;

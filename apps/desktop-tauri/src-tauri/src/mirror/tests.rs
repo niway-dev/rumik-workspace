@@ -493,3 +493,62 @@ fn a_file_with_a_250_byte_name_is_written_without_a_name_too_long_temp_file() {
     assert_eq!(fs::read_to_string(root.join(&rel)).unwrap(), "two\n");
     assert_eq!(fs::read_dir(root.join("workspace")).unwrap().count(), 1);
 }
+
+/// Paths the mirror never owns: outside its folders, hidden, or not Markdown.
+const NOT_DOCUMENTS: [&str; 9] = [
+    ".config/autostart/x.desktop",
+    "workspace/.hidden.md",
+    "workspace/.config/x.md",
+    "teams/.t1/a.md",
+    "teams/t1/.team-name",
+    "elsewhere/a.md",
+    "conflicts/workspace/a.md",
+    "workspace/a.desktop",
+    "a.md",
+];
+
+#[test]
+fn only_a_visible_markdown_file_under_the_mirrors_folders_can_be_changed() {
+    let (jail, root) = jail();
+    for bad in NOT_DOCUMENTS {
+        assert!(jail.write(bad, "x", None).is_err(), "{bad}: write");
+        assert!(!root.join(bad).exists(), "{bad}: written");
+
+        let path = root.join(bad);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, "keep").unwrap();
+        let hash = hash_hex(b"keep");
+        assert!(jail.write(bad, "x", Some(&hash)).is_err(), "{bad}: replace");
+        assert!(jail.remove(bad, &hash).is_err(), "{bad}: remove");
+        assert!(jail.quarantine(bad).is_err(), "{bad}: quarantine");
+        assert!(jail.retire(&entry(bad, "keep")).is_err(), "{bad}: retire");
+        assert!(jail.retire(&entry(bad, "other")).is_err(), "{bad}: retire");
+        assert_eq!(fs::read_to_string(&path).unwrap(), "keep", "{bad}");
+    }
+    // An ordinary name that only contains one of the words is a document.
+    jail.write("workspace/elsewhere.md", "x", None).unwrap();
+}
+
+#[test]
+fn a_scan_skips_hidden_files_and_folders() {
+    let (jail, root) = jail();
+    fs::create_dir_all(root.join("workspace/.obsidian")).unwrap();
+    fs::create_dir_all(root.join("teams/t1")).unwrap();
+    fs::write(root.join("workspace/a.md"), "a").unwrap();
+    fs::write(root.join("workspace/.hidden.md"), "x").unwrap();
+    fs::write(root.join("workspace/.obsidian/note.md"), "x").unwrap();
+    fs::write(root.join("teams/t1/.team-name"), "Platform").unwrap();
+    let scan = jail.scan().unwrap();
+    let paths: Vec<_> = scan.files.iter().map(|f| f.path.as_str()).collect();
+    assert_eq!(paths, ["workspace/a.md"]);
+    assert!(scan.skipped.is_empty(), "{:?}", scan.skipped);
+}
+
+#[test]
+fn a_hidden_team_folder_takes_no_name_hint() {
+    let (jail, root) = jail();
+    assert!(jail
+        .write_team_hint("teams/.hidden/.team-name", "x")
+        .is_err());
+    assert!(!root.join("teams").exists());
+}

@@ -516,3 +516,38 @@ fn the_audio_id_shape_is_strict() {
     assert!(audio_id_from_path(&format!("/{}", "a".repeat(64))).is_some());
     assert!(audio_id_from_path(&format!("/{}", "a".repeat(65))).is_none());
 }
+
+/// The response of one [`serve_off_thread`] call; the responder can only run once, so the channel
+/// closes after it.
+fn answered(
+    serve_it: impl FnOnce() -> tauri::http::Response<Vec<u8>> + Send + 'static,
+) -> tauri::http::Response<Vec<u8>> {
+    let (send, responses) = std::sync::mpsc::channel();
+    serve_off_thread(serve_it, move |response| send.send(response).unwrap());
+    responses
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .expect("the request was answered")
+}
+
+fn any_request() -> tauri::http::Request<Vec<u8>> {
+    tauri::http::Request::builder()
+        .uri("rumik-audio://localhost/a1")
+        .body(Vec::new())
+        .unwrap()
+}
+
+#[test]
+fn a_request_is_served_on_another_thread() {
+    let caller = std::thread::current().id();
+    let response = answered(move || {
+        assert_ne!(std::thread::current().id(), caller);
+        serve(None, &any_request())
+    });
+    assert_eq!(response.status(), 404, "no state yet is a 404");
+}
+
+#[test]
+fn a_handler_that_panics_still_answers() {
+    let response = answered(|| panic!("the database is gone"));
+    assert_eq!(response.status(), 404);
+}

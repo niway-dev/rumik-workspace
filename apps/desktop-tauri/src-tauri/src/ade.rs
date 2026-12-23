@@ -10,6 +10,8 @@
 //! - **Tools are disabled** by the preset's flags (verified per CLI, see [`AdePreset`]).
 //! - **An empty temporary working directory** outside any repository, removed afterwards.
 //! - **A hard timeout and a stdout cap.** The child is killed when either is hit.
+//! - **No CLI outlives the app.** Exit cancels every run and waits for it; on Linux the kernel
+//!   also kills the CLI when the app dies without running its exit.
 //! - **Only the configured binary.** The renderer sends a prompt and nothing else; the binary
 //!   must be an absolute path to an executable file named like the preset's CLI.
 //!
@@ -17,9 +19,10 @@
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::mpsc::{sync_channel, Receiver};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -35,6 +38,11 @@ pub const MAX_STDOUT_BYTES: usize = 256 * 1024;
 /// Largest prompt accepted from the renderer: three versions of one block fit far below this.
 pub const MAX_PROMPT_BYTES: usize = 512 * 1024;
 const MAX_STDERR_BYTES: usize = 8 * 1024;
+/// How long the pipe threads get, together, to finish once the CLI is gone. Only a process that
+/// left its group can hold a pipe open that long.
+const DRAIN_TIMEOUT: Duration = Duration::from_millis(500);
+/// How long exit waits for the runs it cancelled to kill their CLI and remove their directory.
+const SHUTDOWN_WAIT: Duration = Duration::from_secs(1);
 
 #[derive(Debug, thiserror::Error)]
 pub enum AdeError {
@@ -135,9 +143,53 @@ pub struct AdeConfig {
 pub struct AdeStore {
     path: PathBuf,
     cache: Mutex<AdeConfig>,
-    /// The cancel flag of the run in flight, if any. One run at a time: starting another cancels
-    /// the one before it, so a Cancel followed by a new request never leaves two CLIs alive.
-    running: Mutex<Option<Arc<AtomicBool>>>,
+    runs: Arc<Runs>,
+}
+
+/// The runs in flight, shared with each run's [`RunGuard`].
+#[derive(Default)]
+struct Runs {
+    state: Mutex<RunState>,
+    finished: Condvar,
+}
+
+#[derive(Default)]
+struct RunState {
+    /// The cancel flag of the newest run. One run at a time: starting another cancels the one
+    /// before it, so a Cancel followed by a new request never leaves two CLIs alive.
+    current: Option<Arc<AtomicBool>>,
+    /// Every run that has not ended yet, the cancelled ones that are still stopping included.
+    active: Vec<Arc<AtomicBool>>,
+    /// Set by exit: no run starts after it.
+    closing: bool,
+}
+
+impl Runs {
+    fn lock(&self) -> MutexGuard<'_, RunState> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+/// One run's registration. It lives with the thread that runs the CLI, not with the call that
+/// waits for it, and ends the run when dropped.
+struct RunGuard {
+    runs: Arc<Runs>,
+    cancel: Arc<AtomicBool>,
+}
+
+impl Drop for RunGuard {
+    fn drop(&mut self) {
+        let mut state = self.runs.lock();
+        state.active.retain(|flag| !Arc::ptr_eq(flag, &self.cancel));
+        if state
+            .current
+            .as_ref()
+            .is_some_and(|current| Arc::ptr_eq(current, &self.cancel))
+        {
+            state.current = None;
+        }
+        self.runs.finished.notify_all();
+    }
 }
 
 impl AdeStore {
@@ -146,37 +198,47 @@ impl AdeStore {
         Self {
             path,
             cache,
-            running: Mutex::new(None),
+            runs: Arc::default(),
         }
     }
 
-    /// Registers a new run and cancels the previous one. The returned flag is the new run's.
-    fn begin_run(&self) -> Arc<AtomicBool> {
-        let mut slot = self.running.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(previous) = slot.take() {
+    /// Registers a new run and cancels the previous one. `None` once [`Self::shutdown`] began.
+    fn begin_run(&self) -> Option<RunGuard> {
+        let mut state = self.runs.lock();
+        if state.closing {
+            return None;
+        }
+        let cancel = Arc::new(AtomicBool::new(false));
+        if let Some(previous) = state.current.replace(Arc::clone(&cancel)) {
             previous.store(true, Ordering::Release);
         }
-        let flag = Arc::new(AtomicBool::new(false));
-        *slot = Some(Arc::clone(&flag));
-        flag
+        state.active.push(Arc::clone(&cancel));
+        Some(RunGuard {
+            runs: Arc::clone(&self.runs),
+            cancel,
+        })
     }
 
     /// Asks the run in flight to stop; its process group is killed within a few milliseconds.
     pub fn cancel_run(&self) {
-        let slot = self.running.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(flag) = slot.as_ref() {
+        if let Some(flag) = self.runs.lock().current.as_ref() {
             flag.store(true, Ordering::Release);
         }
     }
 
-    fn end_run(&self, flag: &Arc<AtomicBool>) {
-        let mut slot = self.running.lock().unwrap_or_else(|e| e.into_inner());
-        if slot
-            .as_ref()
-            .is_some_and(|current| Arc::ptr_eq(current, flag))
-        {
-            *slot = None;
+    /// Cancels every run, refuses new ones and waits (up to a second) for the CLIs to be killed
+    /// and their directories removed. Called once at exit.
+    pub fn shutdown(&self) {
+        let mut state = self.runs.lock();
+        state.closing = true;
+        for flag in &state.active {
+            flag.store(true, Ordering::Release);
         }
+        // A run that is still going past the wait is left to die with the process.
+        let _ = self
+            .runs
+            .finished
+            .wait_timeout_while(state, SHUTDOWN_WAIT, |state| !state.active.is_empty());
     }
 
     pub fn get(&self) -> AdeConfig {
@@ -309,9 +371,9 @@ fn inside_repository(path: &Path) -> bool {
     path.ancestors().any(|dir| dir.join(".git").exists())
 }
 
-/// Kills the child and everything it started: on Unix the child leads its own process group,
-/// so a grandchild that inherited the pipes cannot keep a run alive past its timeout.
-fn kill_tree(child: &mut std::process::Child) {
+/// Kills the child and everything in its process group (on Unix the child leads it), so what it
+/// started does not keep running.
+fn kill_tree(child: &mut Child) {
     kill_group(child);
     let _ = child.kill();
     let _ = child.wait();
@@ -319,7 +381,7 @@ fn kill_tree(child: &mut std::process::Child) {
 
 /// Kills the process group the child leads (Unix only; Windows has no job object here, so a
 /// grandchild that outlives its parent there is not reached).
-fn kill_group(child: &std::process::Child) {
+fn kill_group(child: &Child) {
     #[cfg(unix)]
     {
         let pid = child.id() as libc::pid_t;
@@ -334,30 +396,86 @@ fn kill_group(child: &std::process::Child) {
 }
 
 /// True once the child has exited but not been waited for yet (`waitid` with `WNOWAIT` leaves
-/// the zombie in place). Any error, such as the child already being reaped, reads as false.
+/// the zombie in place).
 #[cfg(unix)]
-fn exited_unreaped(child: &std::process::Child) -> bool {
-    // SAFETY: `siginfo_t` is plain data that `waitid` fills in, and an all-zero value is valid.
-    let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
-    // SAFETY: the pointer is to a live local; `WNOHANG` makes the call return at once.
-    let result = unsafe {
-        libc::waitid(
-            libc::P_PID,
-            child.id() as libc::id_t,
-            &mut info,
-            libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
-        )
-    };
-    if result != 0 {
-        return false;
+fn exited_unreaped(child: &Child) -> std::io::Result<bool> {
+    loop {
+        // SAFETY: `siginfo_t` is plain data that `waitid` fills in, and an all-zero value is
+        // valid.
+        let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+        // SAFETY: the pointer is to a live local; `WNOHANG` makes the call return at once.
+        let result = unsafe {
+            libc::waitid(
+                libc::P_PID,
+                child.id() as libc::id_t,
+                &mut info,
+                libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
+            )
+        };
+        if result != 0 {
+            let error = std::io::Error::last_os_error();
+            if error.kind() == std::io::ErrorKind::Interrupted {
+                continue;
+            }
+            return Err(error);
+        }
+        // `si_pid` stays 0 when no child changed state.
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        // SAFETY: `waitid` filled the union for a child state change.
+        let pid = unsafe { info.si_pid() };
+        #[cfg(not(any(target_os = "linux", target_os = "android")))]
+        let pid = info.si_pid;
+        return Ok(pid != 0);
     }
-    // `si_pid` stays 0 when no child changed state.
-    #[cfg(any(target_os = "linux", target_os = "android"))]
-    // SAFETY: `waitid` filled the union for a child state change.
-    let pid = unsafe { info.si_pid() };
-    #[cfg(not(any(target_os = "linux", target_os = "android")))]
-    let pid = info.si_pid;
-    pid != 0
+}
+
+/// The exit status once the child has exited, `None` while it runs.
+#[cfg(unix)]
+fn try_finish(child: &mut Child) -> std::io::Result<Option<ExitStatus>> {
+    if !exited_unreaped(child)? {
+        return Ok(None);
+    }
+    // What the CLI left behind is killed while its zombie still holds the pid (and so the group
+    // id), which therefore cannot belong to an unrelated process.
+    kill_group(child);
+    child.wait().map(Some)
+}
+
+#[cfg(not(unix))]
+fn try_finish(child: &mut Child) -> std::io::Result<Option<ExitStatus>> {
+    child.try_wait()
+}
+
+/// Has the kernel kill the child when the thread that spawns it dies, which covers an app that
+/// crashes or is killed without running its exit.
+#[cfg(target_os = "linux")]
+fn die_with_parent(command: &mut Command) {
+    use std::os::unix::process::CommandExt;
+    // SAFETY: `getpid` takes nothing and cannot fail.
+    let parent = unsafe { libc::getpid() };
+    // SAFETY: between `fork` and `exec` the closure only makes the `prctl`, `getppid` and
+    // `_exit` system calls: it allocates nothing and takes no lock.
+    unsafe {
+        command.pre_exec(move || {
+            if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL as libc::c_ulong) != 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            // The parent may have died before the request above was in place.
+            if libc::getppid() != parent {
+                libc::_exit(1);
+            }
+            Ok(())
+        });
+    }
+}
+
+/// Runs one blocking pipe job on its own thread; the receiver gets its result.
+fn pipe_thread<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Receiver<T> {
+    let (done, result) = sync_channel(1);
+    std::thread::spawn(move || {
+        let _ = done.send(work());
+    });
+    result
 }
 
 /// Spawns `binary` with `args` in a fresh empty directory, writes `prompt` to its stdin and
@@ -393,6 +511,9 @@ pub fn run_cli_until(
     if prompt.len() > MAX_PROMPT_BYTES {
         return Err(AdeError::PromptTooLarge);
     }
+    if cancel.load(Ordering::Acquire) {
+        return Err(AdeError::Cancelled);
+    }
     let sandbox = Sandbox::create()?;
     let mut command = Command::new(binary);
     command
@@ -408,13 +529,15 @@ pub fn run_cli_until(
         use std::os::unix::process::CommandExt;
         command.process_group(0);
     }
+    #[cfg(target_os = "linux")]
+    die_with_parent(&mut command);
     let mut child = command.spawn().map_err(|e| AdeError::Io(e.to_string()))?;
 
     // The pipes are drained on their own threads so a full pipe never blocks the child, and
     // the prompt is written on a thread so a child that never reads cannot block the timeout.
     let stdin = child.stdin.take();
     let prompt_bytes = prompt.as_bytes().to_vec();
-    let writer = std::thread::spawn(move || {
+    let writer = pipe_thread(move || {
         if let Some(mut stdin) = stdin {
             // A child that exits early closes the pipe; that is not an error of ours.
             let _ = stdin.write_all(&prompt_bytes);
@@ -423,9 +546,9 @@ pub fn run_cli_until(
     let overflow = Arc::new(AtomicBool::new(false));
     let stdout = child.stdout.take();
     let flag = Arc::clone(&overflow);
-    let reader = std::thread::spawn(move || read_capped(stdout, max_stdout, Some(&flag)));
+    let reader = pipe_thread(move || read_capped(stdout, max_stdout, Some(&flag)));
     let stderr = child.stderr.take();
-    let err_reader = std::thread::spawn(move || read_capped(stderr, MAX_STDERR_BYTES, None));
+    let err_reader = pipe_thread(move || read_capped(stderr, MAX_STDERR_BYTES, None));
 
     let started = Instant::now();
     let mut outcome = None;
@@ -440,14 +563,7 @@ pub fn run_cli_until(
             kill_tree(&mut child);
             break None;
         }
-        // A grandchild that kept the pipes open would hold the readers past the timeout. The
-        // group is killed while the exited child is still unreaped: its zombie keeps the pid (and
-        // so the group id) from being handed to an unrelated process before the kill lands.
-        #[cfg(unix)]
-        if exited_unreaped(&child) {
-            kill_group(&child);
-        }
-        match child.try_wait() {
+        match try_finish(&mut child) {
             Ok(Some(status)) => break Some(status),
             Ok(None) => {}
             Err(e) => {
@@ -463,9 +579,13 @@ pub fn run_cli_until(
         }
         std::thread::sleep(Duration::from_millis(10));
     };
-    let out = reader.join().unwrap_or_default();
-    let err = err_reader.join().unwrap_or_default();
-    let _ = writer.join();
+    // One deadline for all three. A thread that misses it is left behind: it ends when the
+    // process holding its pipe does.
+    let deadline = Instant::now() + DRAIN_TIMEOUT;
+    let left = || deadline.saturating_duration_since(Instant::now());
+    let out = reader.recv_timeout(left()).ok();
+    let err = err_reader.recv_timeout(left()).unwrap_or_default();
+    let _ = writer.recv_timeout(left());
 
     if let Some(error) = outcome {
         return Err(error);
@@ -485,6 +605,12 @@ pub fn run_cli_until(
         };
         return Err(AdeError::Failed(detail));
     }
+    // Without the end of the stream, what was printed may be a part of the answer.
+    let Some(out) = out else {
+        return Err(AdeError::Failed(
+            "it left a process running that kept its output open".to_string(),
+        ));
+    };
     let text = String::from_utf8_lossy(&out).into_owned();
     if text.trim().is_empty() {
         return Err(AdeError::EmptyOutput);
@@ -571,9 +697,12 @@ async fn run_task(store: &AdeStore, prompt: String, task: AdeTask) -> Result<Str
     let (Some(preset), Some(path)) = (config.preset, config.binary_path) else {
         return Err(AdeError::NotConfigured.to_string());
     };
-    let cancel = store.begin_run();
-    let flag = Arc::clone(&cancel);
-    let result = tauri::async_runtime::spawn_blocking(move || {
+    let Some(run) = store.begin_run() else {
+        return Err(AdeError::Cancelled.to_string());
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        // The closure owns the run: a caller that stops waiting does not end it early.
+        let run = run;
         let binary = validate_binary(preset, &path)?;
         run_cli_until(
             &binary,
@@ -581,14 +710,12 @@ async fn run_task(store: &AdeStore, prompt: String, task: AdeTask) -> Result<Str
             &prompt,
             task.timeout(),
             MAX_STDOUT_BYTES,
-            &flag,
+            &run.cancel,
         )
     })
-    .await;
-    store.end_run(&cancel);
-    result
-        .map_err(|e| e.to_string())?
-        .map_err(|e| e.to_string())
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
 }
 
 #[cfg(all(test, unix))]
