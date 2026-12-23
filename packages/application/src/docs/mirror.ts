@@ -495,7 +495,12 @@ export async function syncMirror(deps: MirrorDeps, input: MirrorInput): Promise<
 
       if (entry === undefined) {
         const existing = files.get(path);
-        if (existing !== undefined && normalize(existing.content) === normalize(text)) {
+        if (
+          existing !== undefined &&
+          normalize(existing.content) === normalize(text) &&
+          // An export that does not read back as the stored body is not the server's document.
+          sameDocument(doc, body?.content ?? EMPTY_BODY, existing.content)
+        ) {
           // Already on disk, identical (the mirror was turned off and on again, or the manifest was
           // cleared): adopt the file instead of calling it a taken path.
           await remember(path, existing);

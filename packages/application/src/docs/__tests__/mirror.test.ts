@@ -751,6 +751,37 @@ describe("syncMirror: adoption compares with the server's document, not its Mark
     expect(t.disk.get(PATH1)).toBe(t.file);
   });
 
+  const recording = {
+    type: "doc",
+    content: [
+      {
+        type: "codeBlock",
+        attrs: { language: "rumik-recording" },
+        content: [{ type: "text", text: "not a recording" }],
+      },
+    ],
+  };
+
+  it.each([
+    ["the importer refuses", "```rumik-recording\nnot a recording\n```", recording, "importError"],
+    ["whose literal text reads back as a wiki link", "\\[\\[RMK-1]]", body("[[RMK-1]]"), null],
+  ])(
+    "with an empty manifest, never adopts a byte-identical file %s",
+    async (_name, mine, published, refusal) => {
+      const t = await rewritten((text) => text.replace("one", mine), published);
+      expect(t.file).toBe(codec.exportMarkdown(d1, published));
+      t.manifest.clear();
+      const report = await syncMirror(t.deps, t.input);
+      expect(report.attention.map((item) => item.reason)).toEqual(
+        refusal === null ? ["pathTaken"] : [refusal, "pathTaken"],
+      );
+      expect(t.manifest.get(ID1)).toBeUndefined();
+      t.server.set(ID1, { rev: 5, content: body("later") });
+      expect((await syncMirror(t.deps, t.input)).updated).toBe(0);
+      expect(t.disk.get(PATH1)).toBe(t.file);
+    },
+  );
+
   it("adopts past what an editor stores and Markdown cannot write", async () => {
     const published = {
       type: "doc",
