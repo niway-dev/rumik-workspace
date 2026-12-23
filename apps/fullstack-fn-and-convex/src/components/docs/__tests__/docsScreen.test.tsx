@@ -1176,6 +1176,41 @@ describe("DocsScreen: tags show before the server answers", () => {
   });
 });
 
+describe("DocsScreen: the status shows before the server answers", () => {
+  it("changes the chip and Properties while the write is in flight, and goes back when refused", async () => {
+    let refuse: (error: Error) => void = () => {};
+    const updateDoc = vi.fn(
+      () =>
+        new Promise((_resolve, reject) => {
+          refuse = reject;
+        }),
+    );
+    h.mutations["docs:updateDoc"] = updateDoc;
+    const user = userEvent.setup();
+    renderScreen(await seeded());
+
+    await user.click(await screen.findByRole("button", { name: "Status: Draft" }));
+    await user.click(await screen.findByRole("menuitemradio", { name: "Published" }));
+
+    expect(screen.getByRole("button", { name: "Status: Published" })).toBeInTheDocument();
+    const inspector = within(
+      screen.getByRole("complementary", { name: "Inspector", hidden: true }),
+    );
+    expect(inspector.getByText("Published")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(updateDoc).toHaveBeenCalledWith(
+        expect.objectContaining({ patch: { status: "published" } }),
+      ),
+    );
+
+    await act(async () => refuse(new Error("refused")));
+
+    expect(screen.getByRole("button", { name: "Status: Draft" })).toBeInTheDocument();
+    expect(inspector.getByText("Draft")).toBeInTheDocument();
+    expect(toast.error).toHaveBeenCalled();
+  });
+});
+
 describe("DocsScreen: the Knowledge bank search", () => {
   it("finds a doc shared with the team by its key", async () => {
     const store = await seeded();

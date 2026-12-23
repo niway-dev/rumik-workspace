@@ -85,6 +85,7 @@ import {
   tagFilterLabel,
   useDocsEditorMenus,
   useDocumentLinks,
+  useOptimisticStatus,
   useOptimisticTags,
 } from "@rumik/web-ui";
 import { MirrorContext } from "@/features/mirror/mirror-sync-provider";
@@ -1130,9 +1131,18 @@ function DocEditor({
     }
   };
 
-  // Tags show as typed while the write is in flight; a refused write puts them back.
+  // Status and tags show as set while the write is in flight; a refused write puts them back.
   // The message is cleared by the member's next edit, not by a queued write: it would hide the
   // refusal of the write before it.
+  const docStatus = useOptimisticStatus(doc.id, doc.status, doc.rev, async (status) => {
+    try {
+      const patch = { status: status as "draft" | "in_review" | "published" | "deprecated" };
+      return (await actions.updateDoc(doc.id, patch)).rev;
+    } catch (error) {
+      setMessage(errorMessage(error));
+      throw error;
+    }
+  });
   const docTags = useOptimisticTags(doc.id, doc.tags, doc.rev, async (tags) => {
     try {
       return (await actions.updateDoc(doc.id, { tags })).rev;
@@ -1247,14 +1257,11 @@ function DocEditor({
             }}
           />
           <DocPropertiesStrip
-            status={doc.status}
-            onStatusChange={(status) =>
-              void run(() =>
-                actions.updateDoc(doc.id, {
-                  status: status as "draft" | "in_review" | "published" | "deprecated",
-                }),
-              )
-            }
+            status={docStatus.status}
+            onStatusChange={(status) => {
+              setMessage(null);
+              docStatus.change(status);
+            }}
             ownerName={String(ownerName)}
             linkedTicket={
               linked[0] === undefined ? null : { key: linked[0].key, title: linked[0].title }
@@ -1465,8 +1472,8 @@ function DocEditor({
           }}
           properties={{
             status: {
-              label: docStatusLabel(doc.status),
-              published: doc.status === "published",
+              label: docStatusLabel(docStatus.status),
+              published: docStatus.status === "published",
             },
             owner: String(ownerName),
             scope: scopeLabel,
