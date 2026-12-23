@@ -3,6 +3,8 @@ import { useConvex } from "convex/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { newLogicalId } from "@rumik/domain/scope";
+import { I18nProvider, messages, useLocale, useTranslations } from "@rumik/i18n";
+import { detectLocaleWeb, persistLocaleWeb } from "@rumik/i18n/web";
 import { blocksToMarkdown, markdownToBlocks } from "@rumik/markdown";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import {
@@ -40,6 +42,7 @@ import {
 import { errorData, errorMessage } from "@/lib/convex-errors";
 import { formatNoteDate } from "./note-format";
 import { NotesPanelPortal, useNotesPanelHost } from "./notes-panel-host";
+import { recordingLabels } from "./recording-labels";
 import { useWebNoteServer } from "./use-web-note-server";
 
 const MERGE_CODEC = { toMarkdown: blocksToMarkdown, toBlocks: markdownToBlocks };
@@ -209,7 +212,12 @@ const styles = stylex.create({
 });
 
 /** Recordings made on the desktop show their text here; playing and recording stay there. */
-const RECORDING_HOST: RecordingBlockHost = {};
+function useRecordingHost(): RecordingBlockHost {
+  const t = useTranslations("notes");
+  const recorderT = useTranslations("recorder");
+  const locale = useLocale();
+  return useMemo(() => ({ labels: recordingLabels(t, recorderT, locale) }), [t, recorderT, locale]);
+}
 
 const COPY = {
   recordingCount: (count: number) => `${count} recordings`,
@@ -262,7 +270,28 @@ function titleOf(note: NoteRow): string {
   return COPY.untitledFallback(formatNoteDate(note.createdAt));
 }
 
-export function WebNotesScreen({
+/**
+ * The web app has no app-wide i18n provider yet, so the notes screen brings its own: the language
+ * of a recording card's words follows the same cookie and browser language as the other web pages.
+ */
+export function WebNotesScreen(props: {
+  workspaceId: string;
+  noteId: string | null;
+  onNavigate(noteId: string | null): void;
+}) {
+  const [initialLocale] = useState(detectLocaleWeb);
+  return (
+    <I18nProvider
+      initialLocale={initialLocale}
+      messagesByLocale={messages}
+      onLocaleChange={persistLocaleWeb}
+    >
+      <WebNotesScreenBody {...props} />
+    </I18nProvider>
+  );
+}
+
+function WebNotesScreenBody({
   workspaceId,
   noteId,
   onNavigate,
@@ -437,6 +466,7 @@ function WebNoteView({
   const [content, setContent] = useState<NoteContentSummary | null>(null);
   const mergePendingRef = useRef(false);
   const planner = useMemo(() => createNoteBlockMovePlanner(() => mergePendingRef.current), []);
+  const recordingHost = useRecordingHost();
   const isOnline = useSyncStatus().state !== "offline";
   const online = useSettledOnline(isOnline, handle);
   const body = useNoteBody(noteId, server, online);
@@ -634,7 +664,7 @@ function WebNoteView({
           body={{ rev: body.baseRev, content: body.content }}
           readOnly={online && mergePending}
           blockMovePlanner={planner}
-          recordingBlock={RECORDING_HOST}
+          recordingBlock={recordingHost}
           onContentSummaryChange={setContent}
           emptyState={<EmptyNoteStart onWrite={() => void handle.current?.focus()} />}
           onNotify={(text) => setMessage(text)}

@@ -131,6 +131,23 @@ describe("recording methods of the editor", () => {
     expect(note.doc()[0]?.attrs?.durationMs).toBe(9000);
   });
 
+  it("appends a pause to the block without replacing the ones it holds", async () => {
+    const note = setup([recording({ startedAt: 1000, durationMs: 5000 })]);
+    await editable();
+    act(() => {
+      note.handle.current!.updateRecordingBlock("rec-1", {
+        appendPause: { offsetMs: 2000, durationMs: 30_000 },
+      });
+      note.handle.current!.updateRecordingBlock("rec-1", {
+        appendPause: { offsetMs: 4000, durationMs: 5000 },
+      });
+    });
+    expect(note.doc()[0]?.attrs?.pauses).toEqual([
+      { offsetMs: 2000, durationMs: 30_000 },
+      { offsetMs: 4000, durationMs: 5000 },
+    ]);
+  });
+
   it("asks for a retry while the note is read-only", async () => {
     const note = setup([recording({ startedAt: 1000 })], { readOnly: true });
     await screen.findByRole("textbox", { name: "Note body" });
@@ -205,19 +222,21 @@ describe("recording card", () => {
     setup([long], { recordingBlock: { onSummarize, onRecord } });
     await editable();
     expect(screen.queryByText("five")).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Show 2 more lines · 2 segments" }));
+    await userEvent.click(screen.getByRole("button", { name: "Show 2 more lines" }));
     expect(screen.getByText("five")).toBeInTheDocument();
-    expect(screen.getByText("Meeting · Me + Them · 01:05 · 2 segments")).toBeInTheDocument();
+    expect(screen.getByText("01:05")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Summarize" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "More" }));
     await userEvent.click(screen.getByRole("button", { name: "Summarize" }));
     expect(onSummarize).toHaveBeenCalledWith("rec-1");
-    await userEvent.click(screen.getByRole("button", { name: "Continue recording" }));
+    await userEvent.click(screen.getByRole("button", { name: "Continue" }));
     expect(onRecord).toHaveBeenCalledWith("meeting", "rec-1");
   });
 
   it("offers no action the host cannot do", async () => {
     setup([long]);
     await editable();
-    for (const name of ["Summarize", "Continue recording", "Play audio", "Stop"]) {
+    for (const name of ["Summarize", "Continue", "Play audio", "Stop and save"]) {
       expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
     }
   });
@@ -240,7 +259,7 @@ describe("recording card", () => {
     drag(screen.getByDisplayValue("Standup"));
     drag(screen.getByRole("button", { name: "Start recording" }));
     expect(setDragImage).not.toHaveBeenCalled();
-    drag(screen.getByText("Meeting · Me + Them · 01:05 · 2 segments"));
+    drag(screen.getByText("01:05"));
     expect(setDragImage).toHaveBeenCalledTimes(1);
   });
 
@@ -258,7 +277,7 @@ describe("recording card", () => {
     expect(screen.getByText("Listening…")).toBeInTheDocument();
     expect(screen.getByText("six")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Summarize" })).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Stop" }));
+    await userEvent.click(screen.getByRole("button", { name: "Stop and save" }));
     expect(onStop).toHaveBeenCalled();
   });
 
@@ -276,11 +295,11 @@ describe("recording card", () => {
     setup([long], { recordingBlock: { active, onPause } });
     await editable();
     expect(screen.getByText("01:06")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Pause recording" }));
+    await userEvent.click(screen.getByRole("button", { name: "Pause" }));
     expect(onPause).toHaveBeenCalled();
   });
 
-  it("shows a paused session with an amber frozen clock, Resume and Stop and a silence banner", async () => {
+  it("shows a paused session with a frozen clock, Resume, Stop and the closing countdown", async () => {
     const onStop = vi.fn();
     const onResume = vi.fn();
     const onPause = vi.fn();
@@ -292,19 +311,19 @@ describe("recording card", () => {
       baseMs: 60_000,
       elapsedMs: 5_000,
       resumedAt: null,
-      silenceWarning: "No speech heard for a while.",
+      pauseStopAt: Date.now() + 59 * 60_000,
     };
     const { container } = setup([long], {
       recordingBlock: { active, onStop, onResume, onPause },
     });
     await editable();
-    expect(screen.getByText("Paused · mic and call audio off")).toBeInTheDocument();
+    expect(screen.getByText("Paused")).toBeInTheDocument();
     expect(screen.getByText("01:05")).toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent("No speech heard for a while.");
-    expect(screen.queryByRole("button", { name: "Pause recording" })).toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: "Resume recording" }));
+    expect(container.querySelector("[data-recording-paused]")).toHaveTextContent("59 min");
+    expect(screen.queryByRole("button", { name: "Pause" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Resume" }));
     expect(onResume).toHaveBeenCalled();
-    await userEvent.click(screen.getByRole("button", { name: "Stop" }));
+    await userEvent.click(screen.getByRole("button", { name: "Stop and save" }));
     expect(onStop).toHaveBeenCalled();
     const card = container.querySelector("[data-recording-block] > div");
     expect(card?.getAttribute("data-state")).toBe("live");
@@ -338,6 +357,24 @@ describe("recording card", () => {
     );
     await waitFor(() => expect(screen.getByText("Listening…")).toBeInTheDocument());
     expect(screen.queryByText("hello ther")).toBeNull();
+  });
+
+  it("stamps the words being heard with when they started, else with the clock", async () => {
+    const active: NonNullable<RecordingBlockHost["active"]> = {
+      recordingId: "rec-1",
+      phase: "listening",
+      kind: "meeting",
+      startedAt: Date.now(),
+      baseMs: 0,
+      elapsedMs: 86_000,
+      resumedAt: Date.now(),
+      partial: { speaker: "them", text: "hello ther", atMs: 82_000 },
+    };
+    const { container } = setup([long], { recordingBlock: { active } });
+    await editable();
+    const stamp = () => container.querySelector("[data-recording-partial]")?.textContent ?? "";
+    expect(stamp()).toContain("01:22");
+    expect(stamp()).not.toContain("01:26");
   });
 
   it("starts a ready block with the kind chosen on it", async () => {
@@ -434,8 +471,89 @@ describe("recording card with saved audio", () => {
     expect(audio?.getAttribute("preload")).toBe("metadata");
     const slider = await screen.findByRole("slider", { name: "Seek in the audio" });
     expect(slider).toHaveAttribute("aria-valuemin", "0");
-    expect(slider).toHaveAttribute("aria-valuemax", "100");
+    expect(slider).toHaveAttribute("aria-valuemax", "65");
     expect(screen.getByRole("button", { name: "00:13" })).toBeInTheDocument();
+  });
+});
+
+describe("recording card live states", () => {
+  const base = {
+    recordingId: "rec-1",
+    kind: "meeting" as const,
+    startedAt: Date.now(),
+    baseMs: 0,
+  };
+  const live = (over: Record<string, unknown>) =>
+    ({ ...base, phase: "listening", ...over }) as NonNullable<RecordingBlockHost["active"]>;
+
+  it("mutes the mic through the host and disables the button when not recording", async () => {
+    const onMuteMic = vi.fn();
+    const first = setup([recording({})], {
+      recordingBlock: { active: live({ micMuted: false }), onMuteMic, onPause: () => {} },
+    });
+    await editable();
+    await userEvent.click(screen.getByRole("button", { name: /^Mute in this recording/ }));
+    expect(onMuteMic).toHaveBeenCalledWith(true);
+    first.unmount();
+    const second = setup([recording({})], {
+      recordingBlock: { active: live({ phase: "paused", micMuted: true }), onMuteMic },
+    });
+    await editable();
+    expect(second.container.querySelector('[data-recording-control="mute"]')).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+  });
+
+  it("counts the silence down and keeps the recording on request", async () => {
+    const onKeepRecording = vi.fn();
+    const now = Date.now();
+    const { container } = setup([recording({})], {
+      recordingBlock: {
+        active: live({ silence: { since: now - 300_000, stopAt: now + 272_000 } }),
+        onKeepRecording,
+      },
+    });
+    await editable();
+    expect(container.querySelector("[data-recording-silence]")).toHaveTextContent("04:32");
+    await userEvent.click(screen.getByRole("button", { name: "Keep recording" }));
+    expect(onKeepRecording).toHaveBeenCalled();
+  });
+
+  it("offers no Keep button when the host will not stop the recording by itself", async () => {
+    const now = Date.now();
+    setup([recording({})], {
+      recordingBlock: {
+        active: live({ silence: { since: now - 300_000, stopAt: null } }),
+        onKeepRecording: () => {},
+      },
+    });
+    await editable();
+    expect(screen.queryByRole("button", { name: "Keep recording" })).toBeNull();
+  });
+
+  it("says nothing about listening while starting or paused", async () => {
+    setup([recording({})], { recordingBlock: { active: live({ phase: "starting" }) } });
+    await editable();
+    expect(screen.queryByText("Listening…")).toBeNull();
+    expect(screen.getByText(/Speak when/)).toBeInTheDocument();
+  });
+
+  it("shows a pause divider and the day the finished recording was made", async () => {
+    const { container } = setup(
+      [
+        recording({
+          startedAt: Date.now(),
+          durationMs: 90_000,
+          lines: [line("me", "Before", 1000), line("them", "After", 70_000)],
+          pauses: [{ offsetMs: 30_000, durationMs: 120_000 }],
+        }),
+      ],
+      { recordingBlock: { onRecord: () => {} } },
+    );
+    await editable();
+    expect(container.querySelector("[data-recording-pause]")).toHaveTextContent("2 min");
+    expect(screen.getByText(/Today/)).toBeInTheDocument();
   });
 });
 

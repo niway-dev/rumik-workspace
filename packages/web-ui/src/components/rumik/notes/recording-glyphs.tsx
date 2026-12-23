@@ -15,6 +15,7 @@ const LINE_ICONS = {
   callOff: "M2.5 6.2h2.3L8 3.6v8.8L4.8 9.8H2.5z M10.8 6.3l3.4 3.4 M14.2 6.3l-3.4 3.4",
   check: "m3.5 8.5 3 3 6-7",
   more: "M3.5 8h.01 M8 8h.01 M12.5 8h.01",
+  busy: "M8 2.5a5.5 5.5 0 1 1-5.5 5.5",
 } as const;
 
 const SOLID_ICONS = {
@@ -67,7 +68,16 @@ const styles = stylex.create({
   delay: (animationDelay: string) => ({ animationDelay }),
 });
 
-export function RecordingIcon({ name, size = 12 }: { name: RecordingIconName; size?: number }) {
+export function RecordingIcon({
+  name,
+  size = 12,
+  weight = 1.5,
+}: {
+  name: RecordingIconName;
+  size?: number;
+  /** Stroke width of a line icon. */
+  weight?: number;
+}) {
   const box = { "aria-hidden": true, height: size, viewBox: "0 0 16 16", width: size } as const;
   if (name in SOLID_ICONS) {
     return (
@@ -83,7 +93,7 @@ export function RecordingIcon({ name, size = 12 }: { name: RecordingIconName; si
       stroke="currentColor"
       strokeLinecap="round"
       strokeLinejoin="round"
-      strokeWidth="1.5"
+      strokeWidth={weight}
       {...stylex.props(styles.icon)}
     >
       <path d={LINE_ICONS[name as keyof typeof LINE_ICONS]} />

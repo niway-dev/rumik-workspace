@@ -2,7 +2,7 @@ import { useCallback, useRef, useState, type RefObject } from "react";
 import { useTranslations } from "@rumik/i18n";
 import type { DescriptionEditorHandle } from "@rumik/web-ui";
 import { useDictationActions } from "./dictation/dictation-provider";
-import { recordingIn } from "./note-recording";
+import { endedAtOf, recordingIn } from "./note-recording";
 
 export type RecordingRefusal = { message: string; settings: boolean };
 
@@ -44,7 +44,13 @@ export function useNoteRecording(
         recordingId === undefined ? null : recordingIn(handle.current?.getContent(), recordingId);
       await latest.current.recordInNote(noteId, kind, {
         ...(recordingId === undefined ? {} : { recordingId }),
-        ...(existing === null ? {} : { title: existing.title, baseMs: existing.durationMs }),
+        ...(existing === null
+          ? {}
+          : {
+              title: existing.title,
+              baseMs: existing.durationMs,
+              previousEndedAt: endedAtOf(existing),
+            }),
       });
     },
     [noteId, handle, t, tDictation],

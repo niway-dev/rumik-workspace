@@ -145,7 +145,8 @@ describe("DictationSettingsCard", () => {
     expect(screen.getByRole("progressbar", { name: "Install progress" })).toHaveValue(335_000_000);
 
     f.setStatus(status({}, { installed: true }));
-    expect(await screen.findByText("Installed. It runs on this device.")).toBeInTheDocument();
+    expect(await screen.findByText("Runs on this device.")).toBeInTheDocument();
+    expect(screen.getByText("Installed")).toBeInTheDocument();
     expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
     const calls = f.api.status.mock.calls.length;
     await new Promise((resolve) => setTimeout(resolve, POLL * 6));
@@ -193,34 +194,90 @@ describe("DictationSettingsCard", () => {
     expect(screen.getByRole("button", { name: "Resume download" })).toBeInTheDocument();
   });
 
-  it("keeps retention disabled until save audio is on, then writes the mapped value", async () => {
+  it("keeps retention blocked until save audio is on, then writes the mapped value from the keyboard", async () => {
     installFakeApi();
     const user = userEvent.setup();
-    const f = fake({}, status({}, { installed: true }));
+    const f = fake({ enabled: true }, status({}, { installed: true }));
     renderWithProviders(<DictationSettingsCard api={f.api} pollMs={POLL} />);
-    const retention = await screen.findByLabelText("Keep saved audio");
-    expect(retention).toBeDisabled();
+    const retention = await screen.findByRole("button", { name: "Keep saved audio" });
+    expect(retention).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByText(en.dictationSettings.retentionHintOff)).toBeVisible();
     expect(screen.getByText(/never uploaded, about 15 MB per hour/)).toBeInTheDocument();
+    await user.click(retention);
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+
     await user.click(screen.getByRole("switch", { name: "Save audio on this device" }));
-    await waitFor(() => expect(retention).toBeEnabled());
-    await user.selectOptions(retention, "manual");
+    await waitFor(() => expect(retention).not.toHaveAttribute("aria-disabled"));
+    expect(
+      screen.getByText(en.dictationSettings.retention30d, { selector: "button" }),
+    ).toBeVisible();
+    retention.focus();
+    await user.keyboard("{ArrowDown}");
+    expect(screen.getByRole("listbox")).toHaveFocus();
+    await user.keyboard("{ArrowDown}{ArrowDown}{ArrowDown}{Enter}");
     await waitFor(() =>
       expect(f.api.setSettings).toHaveBeenLastCalledWith(
         expect.objectContaining({ retention: "manual", saveAudio: null }),
       ),
     );
-    await user.selectOptions(retention, "90d");
+    expect(await screen.findByText(en.dictationSettings.retentionHintManual)).toBeVisible();
+    expect(retention).toHaveFocus();
+
+    await user.click(retention);
+    await user.click(screen.getByRole("option", { name: "90 days" }));
     await waitFor(() =>
       expect(f.api.setSettings).toHaveBeenLastCalledWith(
         expect.objectContaining({ retention: "90d" }),
       ),
+    );
+    await user.click(retention);
+    await user.click(screen.getByRole("option", { name: "7 days" }));
+    await waitFor(() =>
+      expect(f.api.setSettings).toHaveBeenLastCalledWith(
+        expect.objectContaining({ retention: "7d" }),
+      ),
+    );
+    await user.click(retention);
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+  });
+
+  it("dims the body and blocks turning things on while dictation is off", async () => {
+    installFakeApi();
+    const user = userEvent.setup();
+    const f = fake({ saveAudio: false }, status({}, { installed: true }));
+    renderWithProviders(<DictationSettingsCard api={f.api} pollMs={POLL} />);
+    const save = await screen.findByRole("switch", { name: "Save audio on this device" });
+    expect(save).toHaveAttribute("aria-disabled", "true");
+    await user.click(save);
+    expect(f.api.setSettings).not.toHaveBeenCalled();
+    expect(screen.getByRole("switch", { name: "Dictation" })).toBeEnabled();
+  });
+
+  it("shows the silence limits and Never once auto-stop is off", async () => {
+    installFakeApi();
+    const user = userEvent.setup();
+    const f = fake({ enabled: true });
+    renderWithProviders(<DictationSettingsCard api={f.api} pollMs={POLL} />);
+    const voice = (await screen.findByRole("rowheader", { name: "Voice" })).closest("tr")!;
+    expect(voice).toHaveTextContent("5 min10 min");
+    expect(screen.getByRole("rowheader", { name: "Meeting" }).closest("tr")).toHaveTextContent(
+      "15 min20 min",
+    );
+    expect(screen.getByRole("rowheader", { name: "Paused" }).closest("tr")).toHaveTextContent(
+      "No warning60 min",
+    );
+    await user.click(screen.getByRole("switch", { name: "Auto-stop" }));
+    await waitFor(() => expect(voice).toHaveTextContent("5 minNever"));
+    expect(screen.getByRole("rowheader", { name: "Paused" }).closest("tr")).toHaveTextContent(
+      "No warningNever",
     );
   });
 
   it("shows a failed write in an alert and keeps the switch at the stored value", async () => {
     installFakeApi();
     const user = userEvent.setup();
-    const f = fake({}, status({}, { installed: true }));
+    const f = fake({ enabled: true }, status({}, { installed: true }));
     f.api.setSettings.mockRejectedValueOnce("disk is full");
     renderWithProviders(<DictationSettingsCard api={f.api} pollMs={POLL} />);
     const save = await screen.findByRole("switch", { name: "Save audio on this device" });
@@ -344,7 +401,7 @@ describe("DictationSettingsCard", () => {
       installFakeApi();
       const f = fake({ enabled: false });
       renderWithProviders(<DictationSettingsCard api={f.api} pollMs={POLL} />);
-      expect(await meetingSwitch()).toBeDisabled();
+      expect(await meetingSwitch()).toHaveAttribute("aria-disabled", "true");
       expect(screen.getByText(en.dictationSettings.meetingNeedsDictation)).toBeVisible();
     });
 
@@ -361,29 +418,25 @@ describe("DictationSettingsCard", () => {
   it("mentions the microphone prompt", async () => {
     installFakeApi();
     renderWithProviders(<DictationSettingsCard api={fake().api} pollMs={POLL} />);
-    expect(await screen.findByText(/asks for microphone access/)).toBeInTheDocument();
+    expect(await screen.findByText(/your system asks for it/)).toBeInTheDocument();
   });
 
   it("toggles auto-stop after prolonged silence on and writes the setting", async () => {
     installFakeApi();
     const user = userEvent.setup();
-    const f = fake();
+    const f = fake({ enabled: true });
     renderWithProviders(<DictationSettingsCard api={f.api} pollMs={POLL} />);
-    const toggle = await screen.findByRole("switch", {
-      name: "Auto-stop after prolonged silence",
-    });
+    const toggle = await screen.findByRole("switch", { name: "Auto-stop" });
     expect(toggle).toBeChecked();
     expect(screen.getByText(en.dictationSettings.silenceAutoStopHint)).toBeVisible();
     await user.click(toggle);
     await waitFor(() =>
-      expect(
-        screen.getByRole("switch", { name: "Auto-stop after prolonged silence" }),
-      ).not.toBeChecked(),
+      expect(screen.getByRole("switch", { name: "Auto-stop" })).not.toBeChecked(),
     );
     expect(f.api.setSettings).toHaveBeenCalledWith(
       expect.objectContaining({ silenceAutoStop: false }),
     );
-    await user.click(screen.getByRole("switch", { name: "Auto-stop after prolonged silence" }));
+    await user.click(screen.getByRole("switch", { name: "Auto-stop" }));
     await waitFor(() =>
       expect(f.api.setSettings).toHaveBeenLastCalledWith(
         expect.objectContaining({ silenceAutoStop: true }),
@@ -393,18 +446,18 @@ describe("DictationSettingsCard", () => {
 
   it("has the silence guard copy in both languages", () => {
     for (const messages of [en, es]) {
-      expect(messages.dictationSettings.silenceAutoStopLabel.length).toBeGreaterThan(10);
+      expect(messages.dictationSettings.silenceAutoStopLabel.length).toBeGreaterThan(4);
       expect(messages.dictationSettings.silenceAutoStopHint.length).toBeGreaterThan(40);
       expect(messages.notes.recording.pauseRecording.length).toBeGreaterThan(3);
       expect(messages.notes.recording.resumeRecording.length).toBeGreaterThan(3);
       expect(messages.notes.recording.pausedVoice.length).toBeGreaterThan(3);
       expect(messages.notes.recording.pausedMeeting.length).toBeGreaterThan(3);
-      expect(messages.notes.recording.silenceWarning.length).toBeGreaterThan(20);
-      expect(messages.dictation.silenceWarning.length).toBeGreaterThan(20);
-      expect(messages.dictation.silenceCleared.length).toBeGreaterThan(10);
       expect(messages.dictation.autoStopped.length).toBeGreaterThan(10);
       expect(messages.dictation.pauseFailed).toContain("{reason}");
       expect(messages.dictation.resumeFailed).toContain("{reason}");
+      expect(messages.dictation.muteFailed).toContain("{reason}");
+      expect(messages.dictation.keepFailed).toContain("{reason}");
+      expect(messages.notes.afterRecordingPlaceholder.length).toBeGreaterThan(3);
     }
   });
 });

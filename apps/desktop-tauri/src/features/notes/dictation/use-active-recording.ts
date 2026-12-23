@@ -23,6 +23,12 @@ export function useActiveRecording(): {
   phase: DictationPhase;
   title: string;
   clock: string;
+  /** The member closed the microphone of this meeting. */
+  micMuted: boolean;
+  /** Prolonged silence is warned. */
+  silent: boolean;
+  /** Time until the automatic stop while silent, or null with it off (or no silence). */
+  stopsIn: string | null;
 } | null {
   const noteId = useRecordingNoteId();
   const meeting = useDictationSelector((snapshot) => snapshot.mode === "meeting");
@@ -31,6 +37,8 @@ export function useActiveRecording(): {
   const elapsedMs = useDictationSelector((snapshot) => snapshot.elapsedMs);
   const resumedAt = useDictationSelector((snapshot) => snapshot.resumedAt);
   const baseMs = useDictationSelector((snapshot) => snapshot.baseMs);
+  const micMuted = useDictationSelector((snapshot) => snapshot.micMuted);
+  const silence = useDictationSelector((snapshot) => snapshot.silence);
   const ticking = phase === "listening";
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -49,5 +57,11 @@ export function useActiveRecording(): {
     phase,
     title: title ?? "",
     clock: formatClock(baseMs + live),
+    micMuted,
+    silent: silence !== null,
+    stopsIn:
+      silence === null || silence.stopAt === null
+        ? null
+        : formatClock(Math.ceil(Math.max(0, silence.stopAt - now) / 1000) * 1000),
   };
 }

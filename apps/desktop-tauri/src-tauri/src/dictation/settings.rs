@@ -32,6 +32,8 @@ pub const DEFAULT_MODEL_ID: &str = "parakeet-tdt-0.6b-v3-int8";
 /// How long saved dictation audio is kept before it is deleted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, Type)]
 pub enum Retention {
+    #[serde(rename = "7d")]
+    Days7,
     #[default]
     #[serde(rename = "30d")]
     Days30,
@@ -45,6 +47,7 @@ impl Retention {
     /// Days a saved part is kept; `None` for `manual` (kept until the member deletes it).
     pub fn days(self) -> Option<u32> {
         match self {
+            Self::Days7 => Some(7),
             Self::Days30 => Some(30),
             Self::Days90 => Some(90),
             Self::Manual => None,
@@ -53,6 +56,7 @@ impl Retention {
 
     fn parse(text: &str) -> Option<Self> {
         match text {
+            "7d" => Some(Self::Days7),
             "30d" => Some(Self::Days30),
             "90d" => Some(Self::Days90),
             "manual" => Some(Self::Manual),
@@ -385,7 +389,7 @@ mod tests {
     fn an_unknown_retention_string_falls_back_to_the_default() {
         let dir = temp_dir("retention");
         let path = dir.join("dictation.json");
-        std::fs::write(&path, r#"{"retention":"7d"}"#).unwrap();
+        std::fs::write(&path, r#"{"retention":"1y"}"#).unwrap();
         assert_eq!(
             DictationSettingsStore::load(path).get().retention,
             Retention::Days30

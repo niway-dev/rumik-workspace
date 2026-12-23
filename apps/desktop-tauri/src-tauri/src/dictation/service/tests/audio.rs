@@ -86,6 +86,7 @@ fn a_session_saves_a_part_with_a_row_from_the_start_and_the_real_size_at_the_end
 #[test]
 fn retention_maps_to_an_expiry_and_manual_stores_none() {
     for (retention, expires) in [
+        (Retention::Days7, Some(CREATED_AT + 7 * DAY_MS)),
         (Retention::Days30, Some(CREATED_AT + 30 * DAY_MS)),
         (Retention::Days90, Some(CREATED_AT + 90 * DAY_MS)),
         (Retention::Manual, None),

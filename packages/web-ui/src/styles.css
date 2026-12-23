@@ -1,6 +1,7 @@
 @import "@rumik/tokens/css/theme.css";
 @import "@rumik/tokens/css/reading.css";
 @import "@fontsource-variable/inter";
+@import "@fontsource-variable/inter/wght-italic.css";
 @import "@fontsource-variable/jetbrains-mono";
 @import "@fontsource-variable/source-serif-4";
 
@@ -223,6 +224,14 @@
     padding-inline-start: 12px;
   }
   .rumik-md p.rumik-md-empty::before {
+    color: color-mix(in srgb, currentColor 45%, transparent);
+    content: attr(data-placeholder);
+    float: inline-start;
+    height: 0;
+    pointer-events: none;
+  }
+  /* The hint on a note's empty last paragraph after a recording block (not part of the body). */
+  p.rumik-after-recording::before {
     color: color-mix(in srgb, currentColor 45%, transparent);
     content: attr(data-placeholder);
     float: inline-start;

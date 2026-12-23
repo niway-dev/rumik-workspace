@@ -1,4 +1,5 @@
 import type {
+  DictationLevels,
   DictationNotice,
   DictationPhase,
   DictationStateChanged,
@@ -50,12 +51,15 @@ function setup(
   const segmentListeners = new Set<(segment: SttTranscriptSegment) => void>();
   const partialListeners = new Set<(partial: SttTranscriptPartial) => void>();
   const noticeListeners = new Set<(notice: DictationNotice) => void>();
+  const levelListeners = new Set<(levels: DictationLevels) => void>();
   const api = {
     start: vi.fn(async () => {}),
     startMeeting: vi.fn(async () => {}),
     stop: vi.fn(async () => {}),
     pause: vi.fn(async () => {}),
     resume: vi.fn(async () => {}),
+    setMicMuted: vi.fn(async (_muted: boolean) => {}),
+    keepRecording: vi.fn(async () => {}),
     retarget: vi.fn(async (_noteId: string) => {
       if ((options.retargetFails ?? 0) > 0) {
         options.retargetFails = (options.retargetFails ?? 0) - 1;
@@ -74,6 +78,10 @@ function setup(
     onPartial: (listener) => {
       partialListeners.add(listener);
       return () => partialListeners.delete(listener);
+    },
+    onLevels: (listener) => {
+      levelListeners.add(listener);
+      return () => levelListeners.delete(listener);
     },
     onNotice: (listener) => {
       noticeListeners.add(listener);
@@ -155,20 +163,26 @@ function setup(
     sessionId = "s1",
     noteId = "n1",
     speaker: SttTranscriptSegment["speaker"] = null,
+    startMs: number | null = null,
   ) => {
     for (const listener of segmentListeners)
-      listener({ sessionId, noteId, seq: seq++, text, speaker });
+      listener({ sessionId, noteId, seq: seq++, text, speaker, startMs });
   };
   const emitNotice = (kind: string, message: string, sessionId = "s1") => {
     for (const listener of noticeListeners) listener({ sessionId, kind, message });
+  };
+  const emitLevels = (me: number | null, them: number | null = null, sessionId = "s1") => {
+    for (const listener of levelListeners) listener({ sessionId, me, them });
   };
   const emitPartial = (
     text: string,
     sessionId = "s1",
     noteId = "n1",
     speaker: SttTranscriptPartial["speaker"] = null,
+    startMs: number | null = null,
   ) => {
-    for (const listener of partialListeners) listener({ sessionId, noteId, text, speaker });
+    for (const listener of partialListeners)
+      listener({ sessionId, noteId, text, speaker, startMs });
   };
   const sink = (noteId: string, bytes?: number) => {
     const entry = new FakeSink(bytes);
@@ -188,6 +202,7 @@ function setup(
     emitSegment,
     emitPartial,
     emitNotice,
+    emitLevels,
     sink,
     setClock: (ms: number) => {
       clockMs = ms;
@@ -362,6 +377,29 @@ describe("DictationController meeting mode", () => {
     expect(t.controller.getSnapshot().mode).toBe("meeting");
     t.emitState("idle");
     expect(t.controller.getSnapshot().mode).toBe("dictation");
+  });
+
+  it("keeps the title outside the note in step with the block's title", async () => {
+    const t = setup();
+    await t.controller.start("n1", "meeting", { recordingId: "rec-1", title: "Release planning" });
+    t.emitState("listening", { mode: "meeting" });
+    expect(t.controller.getSnapshot().recordingTitle).toBe("Release planning");
+    const seen = vi.fn();
+    t.controller.subscribe(seen);
+    t.controller.renameRecording("rec-1", "Release planning, platform team");
+    expect(t.controller.getSnapshot().recordingTitle).toBe("Release planning, platform team");
+    expect(seen).toHaveBeenCalledTimes(1);
+    // Another recording's rename, and a repeat of the same title, change nothing.
+    t.controller.renameRecording("rec-2", "Someone else");
+    t.controller.renameRecording("rec-1", "Release planning, platform team");
+    expect(t.controller.getSnapshot().recordingTitle).toBe("Release planning, platform team");
+    expect(seen).toHaveBeenCalledTimes(1);
+    // A cleared title is kept as empty: the segment falls back to the kind's name.
+    t.controller.renameRecording("rec-1", "");
+    expect(t.controller.getSnapshot().recordingTitle).toBe("");
+    t.emitState("idle");
+    t.controller.renameRecording("rec-1", "After the end");
+    expect(t.controller.getSnapshot().recordingTitle).toBeNull();
   });
 
   it("starts plain dictation through the dictation command", async () => {
@@ -732,8 +770,13 @@ describe("DictationController recording blocks", () => {
       this.lines.push({ recordingId: session.recordingId, line });
       return true;
     }
-    updateRecording(recordingId: string, patch: { durationMs: number }) {
-      this.durations.push([recordingId, patch.durationMs]);
+    pauses: [string, { offsetMs: number; durationMs: number }][] = [];
+    updateRecording(
+      recordingId: string,
+      patch: { durationMs?: number; appendPause?: { offsetMs: number; durationMs: number } },
+    ) {
+      if (patch.durationMs !== undefined) this.durations.push([recordingId, patch.durationMs]);
+      if (patch.appendPause !== undefined) this.pauses.push([recordingId, patch.appendPause]);
       return true;
     }
   }
@@ -742,6 +785,20 @@ describe("DictationController recording blocks", () => {
     const unregister = t.controller.registerSink("n1", sink);
     return { sink, unregister };
   };
+
+  it("stamps the finished line where the core says the phrase began, not when it landed", async () => {
+    const t = setup();
+    const { sink } = blocks(t);
+    t.setClock(10_000);
+    await t.controller.start("n1", "meeting", { recordingId: "rec-1", baseMs: 60_000 });
+    t.emitState("listening", { mode: "meeting" });
+    t.emitState("listening", { mode: "meeting", savingAudio: true });
+    t.setClock(19_500);
+    t.emitSegment("hello", "s1", "n1", "them", 2_500);
+    t.emitState("idle");
+    await t.controller.settled();
+    expect(sink.lines[0]?.line.offsetMs).toBe(62_000);
+  });
 
   it("opens one block once listening, times lines into it and records its length", async () => {
     const t = setup();
@@ -768,6 +825,54 @@ describe("DictationController recording blocks", () => {
     expect(sink.durations).toEqual([["rec-1", 70_000]]);
     expect(sink.texts).toEqual([]);
     expect(t.controller.getSnapshot().recordingId).toBeNull();
+  });
+
+  it("records a pause on the block when the session resumes, on the lines' clock", async () => {
+    const t = setup();
+    const { sink } = blocks(t);
+    t.setClock(10_000);
+    await t.controller.start("n1", "meeting", { recordingId: "rec-1", baseMs: 60_000 });
+    t.emitState("listening", { mode: "meeting", elapsedMs: 0 });
+    t.setClock(15_000);
+    t.emitState("paused", { mode: "meeting", elapsedMs: 5_400 });
+    t.setClock(45_000);
+    t.emitState("listening", { mode: "meeting", elapsedMs: 5_400 });
+    await t.controller.settled();
+    expect(sink.pauses).toEqual([["rec-1", { offsetMs: 65_000, durationMs: 30_000 }]]);
+  });
+
+  it("records nothing for a pause that ends in Stop", async () => {
+    const t = setup();
+    const { sink } = blocks(t);
+    await t.controller.start("n1", "meeting", { recordingId: "rec-1", baseMs: 0 });
+    t.emitState("listening", { mode: "meeting", elapsedMs: 0 });
+    t.setClock(5_000);
+    t.emitState("paused", { mode: "meeting", elapsedMs: 5_000 });
+    t.setClock(9_000);
+    t.emitState("idle");
+    await t.controller.settled();
+    expect(sink.pauses).toEqual([]);
+  });
+
+  it("records the gap since the previous end when a recording continues, and skips it when unknown", async () => {
+    const known = setup();
+    const { sink: knownSink } = blocks(known);
+    known.setClock(100_000);
+    await known.controller.start("n1", "meeting", {
+      recordingId: "rec-1",
+      baseMs: 30_500,
+      previousEndedAt: 40_000,
+    });
+    known.emitState("listening", { mode: "meeting", elapsedMs: 0 });
+    await known.controller.settled();
+    expect(knownSink.pauses).toEqual([["rec-1", { offsetMs: 30_000, durationMs: 60_000 }]]);
+
+    const unknown = setup();
+    const { sink: unknownSink } = blocks(unknown);
+    await unknown.controller.start("n1", "meeting", { recordingId: "rec-1", baseMs: 30_000 });
+    unknown.emitState("listening", { mode: "meeting", elapsedMs: 0 });
+    await unknown.controller.settled();
+    expect(unknownSink.pauses).toEqual([]);
   });
 
   it("uses the backend elapsed carried by an Error end and ignores Idle's zero", async () => {
@@ -845,16 +950,36 @@ describe("DictationController live partial", () => {
     const t = setup();
     t.emitState("listening");
     t.emitPartial("hello ther");
-    expect(t.controller.getSnapshot().partial).toEqual({ speaker: "me", text: "hello ther" });
+    expect(t.controller.getSnapshot().partial).toEqual({
+      speaker: "me",
+      text: "hello ther",
+      atMs: null,
+    });
     t.emitPartial("  ", undefined, undefined, "them");
     expect(t.controller.getSnapshot().partial).toBeNull();
+  });
+
+  it("carries where the phrase began, on the recording clock after what it held before", async () => {
+    const t = setup();
+    await t.controller.start("n1", "meeting", { recordingId: "rec-1", baseMs: 60_000 });
+    t.emitState("listening", { mode: "meeting" });
+    t.emitPartial("good mor", "s1", "n1", "them", 2_500);
+    expect(t.controller.getSnapshot().partial).toEqual({
+      speaker: "them",
+      text: "good mor",
+      atMs: 62_500,
+    });
   });
 
   it("keeps the speaker of a meeting partial", () => {
     const t = setup();
     t.emitState("listening", { mode: "meeting" });
     t.emitPartial(" good morning ", "s1", "n1", "them");
-    expect(t.controller.getSnapshot().partial).toEqual({ speaker: "them", text: "good morning" });
+    expect(t.controller.getSnapshot().partial).toEqual({
+      speaker: "them",
+      text: "good morning",
+      atMs: null,
+    });
   });
 
   it("drops the preview when the words are committed as a line", async () => {
@@ -972,28 +1097,82 @@ describe("DictationController pause, resume and silence guard", () => {
     expect(t.controller.getSnapshot().partial).toBeNull();
   });
 
-  it("removes the silence warning when speech resumes and keeps autoStopped", () => {
+  it("anchors the silence band and the pause countdown to the arrival time", () => {
+    const t = setup();
+    t.setClock(10_000);
+    t.emitState("listening", { elapsedMs: 2_000, silence: { silentMs: 4_000, stopInMs: 30_000 } });
+    expect(t.controller.getSnapshot().silence).toEqual({ since: 6_000, stopAt: 40_000 });
+    t.setClock(12_000);
+    t.emitState("listening", { elapsedMs: 4_000, silence: { silentMs: 6_000, stopInMs: null } });
+    expect(t.controller.getSnapshot().silence).toEqual({ since: 6_000, stopAt: null });
+    t.emitState("listening", { elapsedMs: 4_000, silence: null });
+    expect(t.controller.getSnapshot().silence).toBeNull();
+
+    t.emitState("paused", { elapsedMs: 4_000, pauseStopInMs: 60_000 });
+    expect(t.controller.getSnapshot()).toMatchObject({ silence: null, pauseStopAt: 72_000 });
+    t.emitState("listening", { elapsedMs: 4_000 });
+    expect(t.controller.getSnapshot().pauseStopAt).toBeNull();
+  });
+
+  it("never turns the removed silence notices into toasts", () => {
     const t = setup();
     t.emitState("listening");
     t.emitNotice("silenceWarning", "silent too long");
-    expect(t.controller.getSnapshot().notices.map((entry) => entry.kind)).toEqual([
-      "silenceWarning",
-    ]);
-    t.emitNotice("silenceCleared", "speech is back");
     expect(t.controller.getSnapshot().notices).toEqual([]);
-
-    t.emitNotice("silenceWarning", "silent too long");
     t.emitNotice("autoStopped", "stopped and saved");
     expect(t.controller.getSnapshot().notices.map((entry) => entry.kind)).toEqual(["autoStopped"]);
   });
 
-  it("clears the silence warning notice when the session becomes paused", () => {
+  it("carries the microphone state and device into the snapshot", () => {
     const t = setup();
-    t.emitState("listening", { elapsedMs: 2_000 });
-    t.emitNotice("silenceWarning", "silent too long");
-    expect(t.controller.getSnapshot().notices).toHaveLength(1);
-    t.emitState("paused", { elapsedMs: 2_000 });
-    expect(t.controller.getSnapshot().notices).toEqual([]);
+    t.emitState("listening", { mode: "meeting", micMuted: true, device: "USB mic" });
+    expect(t.controller.getSnapshot()).toMatchObject({ micMuted: true, device: "USB mic" });
+  });
+
+  it("forwards mute only for a meeting and reports a failure as a notice", async () => {
+    const t = setup();
+    t.emitState("listening", { mode: "dictation" });
+    await t.controller.setMicMuted(true);
+    expect(t.api.setMicMuted).not.toHaveBeenCalled();
+
+    t.emitState("listening", { mode: "meeting" });
+    await t.controller.setMicMuted(true);
+    expect(t.api.setMicMuted).toHaveBeenCalledWith(true);
+
+    t.api.setMicMuted.mockRejectedValueOnce(new Error("no device"));
+    await t.controller.setMicMuted(false);
+    expect(t.controller.getSnapshot().notices.map((entry) => entry.kind)).toContain("muteFailed");
+  });
+
+  it("keeps the recording going and reports a failure as a notice", async () => {
+    const t = setup();
+    t.emitState("listening");
+    await t.controller.keepRecording();
+    expect(t.api.keepRecording).toHaveBeenCalledTimes(1);
+    t.api.keepRecording.mockRejectedValueOnce(new Error("gone"));
+    await t.controller.keepRecording();
+    expect(t.controller.getSnapshot().notices.map((entry) => entry.kind)).toContain("keepFailed");
+  });
+
+  it("feeds levels to the store without touching the snapshot, and resets them on pause", () => {
+    const t = setup();
+    t.emitState("listening", { mode: "meeting" });
+    const snapshot = t.controller.getSnapshot();
+    let snapshotNotified = 0;
+    let levelNotified = 0;
+    t.controller.subscribe(() => (snapshotNotified += 1));
+    t.controller.levels.subscribe(() => (levelNotified += 1));
+    t.emitLevels(0.4, 0.2);
+    expect(t.controller.levels.getSnapshot()).toEqual({ me: 0.4, them: 0.2 });
+    expect(levelNotified).toBe(1);
+    expect(snapshotNotified).toBe(0);
+    expect(t.controller.getSnapshot()).toBe(snapshot);
+
+    t.emitLevels(0.9, null, "stale");
+    expect(t.controller.levels.getSnapshot()).toEqual({ me: 0.4, them: 0.2 });
+
+    t.emitState("paused", { mode: "meeting", elapsedMs: 1_000 });
+    expect(t.controller.levels.getSnapshot()).toEqual({ me: null, them: null });
   });
 
   it("resumes the paused session on toggle and never starts a new one", async () => {

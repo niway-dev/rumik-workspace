@@ -8,7 +8,7 @@ import { installFakeApi } from "@/test/fake-api";
 import { renderWithProviders } from "@/test/render";
 import { DictationProvider, useDictation } from "./dictation/dictation-provider";
 import { fakeDictationApi } from "./dictation/fake-dictation-api";
-import { RecordingPill } from "./dictation/recording-pill";
+import { RecordingSegment } from "./dictation/recording-segment";
 import { useNoteRecording } from "./use-note-recording";
 
 type Fake = ReturnType<typeof fakeDictationApi>;
@@ -90,7 +90,7 @@ describe("recording from a note", () => {
 
   it("refuses a second recording while one runs", async () => {
     const { fake, view } = setup({ enabled: true });
-    await waitFor(() => expect(fake.listenerCount()).toBe(4));
+    await waitFor(() => expect(fake.listenerCount()).toBe(5));
     act(() => fake.emitState("listening"));
     await act(() => view.result.current.recording.record("voice"));
     expect(view.result.current.recording.refusal?.message).toContain("already running");
@@ -98,17 +98,17 @@ describe("recording from a note", () => {
   });
 });
 
-describe("title-bar recording pill", () => {
+describe("title-bar recording segment", () => {
   it("shows only while a recording runs, leads to its note and stops it", async () => {
     const fake = fakeDictationApi();
     const onOpenNote = vi.fn();
-    renderWithProviders(provide(fake, <RecordingPill onOpenNote={onOpenNote} />));
-    await waitFor(() => expect(fake.listenerCount()).toBe(4));
+    renderWithProviders(provide(fake, <RecordingSegment onOpenNote={onOpenNote} />));
+    await waitFor(() => expect(fake.listenerCount()).toBe(5));
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
     act(() => fake.emitState("listening", { mode: "meeting" }));
-    await userEvent.click(screen.getByRole("button", { name: /Meeting/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Open the note" }));
     expect(onOpenNote).toHaveBeenCalledWith("n1");
-    await userEvent.click(screen.getByRole("button", { name: "Stop recording" }));
+    await userEvent.click(screen.getByRole("button", { name: "Stop and save" }));
     expect(fake.api.stop).toHaveBeenCalled();
     act(() => fake.emitState("idle"));
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
@@ -116,17 +116,55 @@ describe("title-bar recording pill", () => {
 
   it("pauses and resumes from the pill and shows the amber paused state", async () => {
     const fake = fakeDictationApi();
-    renderWithProviders(provide(fake, <RecordingPill onOpenNote={() => {}} />));
-    await waitFor(() => expect(fake.listenerCount()).toBe(4));
+    renderWithProviders(provide(fake, <RecordingSegment onOpenNote={() => {}} />));
+    await waitFor(() => expect(fake.listenerCount()).toBe(5));
     act(() => fake.emitState("listening", { mode: "meeting", elapsedMs: 2_000 }));
-    await userEvent.click(screen.getByRole("button", { name: "Pause recording" }));
+    await userEvent.click(screen.getByRole("button", { name: "Pause" }));
     expect(fake.api.pause).toHaveBeenCalledTimes(1);
 
     act(() => fake.emitState("paused", { mode: "meeting", elapsedMs: 2_000, savingAudio: false }));
-    expect(screen.getByText(/Paused/)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Resume recording" }));
+    expect(screen.getByText("Paused")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Resume" }));
     expect(fake.api.resume).toHaveBeenCalledTimes(1);
     act(() => fake.emitState("idle"));
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+});
+
+describe("title-bar recording segment, microphone and keep rules", () => {
+  it("offers mute only for a meeting, shows it pressed and disables it while paused", async () => {
+    const fake = fakeDictationApi();
+    renderWithProviders(provide(fake, <RecordingSegment onOpenNote={() => {}} />));
+    await waitFor(() => expect(fake.listenerCount()).toBe(5));
+    act(() => fake.emitState("listening", { mode: "dictation" }));
+    expect(
+      screen.queryByRole("button", { name: /Mute in this recording/ }),
+    ).not.toBeInTheDocument();
+
+    act(() => fake.emitState("listening", { mode: "meeting" }));
+    const mute = screen.getByRole("button", { name: /Mute in this recording/ });
+    expect(mute).toHaveAttribute("aria-pressed", "false");
+    await userEvent.click(mute);
+    expect(fake.api.setMicMuted).toHaveBeenCalledWith(true);
+
+    act(() => fake.emitState("listening", { mode: "meeting", micMuted: true }));
+    expect(screen.getByRole("button", { name: "Record my microphone again" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+
+    act(() => fake.emitState("paused", { mode: "meeting", micMuted: false, elapsedMs: 1_000 }));
+    expect(screen.getByRole("button", { name: "The microphone is already off" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+  });
+
+  it("shows the countdown instead of the clock while silent with auto-stop", async () => {
+    const fake = fakeDictationApi();
+    renderWithProviders(provide(fake, <RecordingSegment onOpenNote={() => {}} />));
+    await waitFor(() => expect(fake.listenerCount()).toBe(5));
+    act(() => fake.emitState("listening", { silence: { silentMs: 1_000, stopInMs: 272_000 } }));
+    expect(screen.getByText(/stops in 04:/)).toBeInTheDocument();
   });
 });
