@@ -39,7 +39,7 @@ const styles = stylex.create({
     fontWeight: 600,
     height: "22px",
     letterSpacing: "-0.005em",
-    lineHeight: "normal",
+    lineHeight: "inherit",
     marginBlock: 0,
     marginInline: "-5px 0",
     outlineColor: v5Accent.acc,
