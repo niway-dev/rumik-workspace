@@ -210,7 +210,8 @@ export function RecordingSegment({ onOpenNote }: { onOpenNote(noteId: string): v
       : null;
   const openTip = off === null ? r("tip.open") : r("tip.openOff", { off });
   const title = recording.title || t(meeting ? "recording.meeting" : "recording.voice");
-  const right = silent && stopsIn !== null ? r("stopsInShort", { clock: stopsIn }) : recording.clock;
+  const right =
+    silent && stopsIn !== null ? r("stopsInShort", { clock: stopsIn }) : recording.clock;
   return (
     <div role="group" aria-label={r("state.recording")} {...stylex.props(styles.segment)}>
       <button

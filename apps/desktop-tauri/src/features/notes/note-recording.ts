@@ -27,10 +27,7 @@ export function endedAtOf(recording: RecordingSummary): number | null {
 }
 
 /** The stored title and length of a recording, as the editor's content holds it now. */
-export function recordingIn(
-  content: unknown,
-  recordingId: string,
-): RecordingSummary | null {
+export function recordingIn(content: unknown, recordingId: string): RecordingSummary | null {
   if (typeof content !== "object" || content === null) return null;
   const node = content as {
     type?: unknown;
