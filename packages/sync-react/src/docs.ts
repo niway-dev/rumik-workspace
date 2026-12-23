@@ -203,7 +203,11 @@ export type DocHit = {
 
 const SEARCH_LIMIT = 50;
 
-const fold = (text: string) => titleWords(text).join(" ");
+/** The rule `doc_search` matches a title by: every query word starts some word of the title. */
+function hasWordPrefixes(title: string, words: string[]): boolean {
+  const own = titleWords(title);
+  return words.length > 0 && words.every((word) => own.some((w) => w.startsWith(word)));
+}
 
 /** The team names and folders a doc's path is made of. */
 export async function readDocPlaces(store: ILocalStore) {
@@ -219,23 +223,42 @@ export async function readDocPlaces(store: ILocalStore) {
 
 /**
  * The doc with the typed key first, then the title matches, then the docs shared with the member's
- * teams whose title holds the text; each doc once. A doc the member holds itself is never listed as
+ * teams whose title matches the same way; each doc once. A doc the member holds itself is never listed as
  * shared.
  */
 async function searchDocHits(store: ILocalStore, query: string): Promise<DocHit[]> {
-  const needle = fold(query);
+  const words = titleWords(query);
   const number = docKeyNumber(query);
-  const [docRows, grantRows, byTitle, places] = await Promise.all([
-    store.listRows("docs"),
+  // The whole `docs` table is read only to look a key up: a title is answered by the index.
+  const [docRows, grantRows, byTitle] = await Promise.all([
+    number === undefined ? [] : store.listRows("docs"),
     store.listRows("docGrants"),
     store.searchDocs(query),
-    readDocPlaces(store),
   ]);
-  const own = docRows.map(docRowOf).filter((doc) => doc.archivedAt === undefined);
-  const ownIds = new Set(docRows.map((row) => row.id));
-  const shared = grantRows
+  const matched = grantRows
     .map(grantRowOf)
-    .filter((grant) => grant.archivedAt === undefined && !ownIds.has(grant.docId));
+    .filter(
+      (grant) =>
+        grant.archivedAt === undefined &&
+        (grant.docNumber === number || hasWordPrefixes(grant.docTitle, words)),
+    );
+  // Only the matched grants are checked against the replica. A held doc, archived or not, is
+  // never listed as shared.
+  const held =
+    matched.length === 0
+      ? []
+      : (await store.getRows(matched.map((grant) => ({ table: "docs", id: grant.docId })))).rows;
+  const ownIds = new Set(held.flatMap((row) => (row === null ? [] : [row.id])));
+  const shared = matched.filter((grant) => !ownIds.has(grant.docId));
+
+  const byKey = docRows
+    .map(docRowOf)
+    .filter((doc) => doc.archivedAt === undefined && doc.number === number);
+  const titled = byTitle.map(docRowOf);
+  const needsPlaces = [...byKey, ...titled].some(
+    (doc) => doc.folderId !== undefined || doc.scopeKey.startsWith("team:"),
+  );
+  const places = needsPlaces ? await readDocPlaces(store) : { teams: [], folders: [] };
 
   const hits = new Map<string, DocHit>();
   const addOwn = (doc: DocRow, matchedByKey: boolean) => {
@@ -265,16 +288,11 @@ async function searchDocHits(store: ILocalStore, query: string): Promise<DocHit[
       matchedByKey,
     });
   };
-  if (number !== undefined) {
-    for (const doc of own) if (doc.number === number) addOwn(doc, true);
-    for (const grant of shared) if (grant.docNumber === number) addShared(grant, true);
-  }
-  for (const doc of byTitle.map(docRowOf)) addOwn(doc, false);
-  if (needle !== "") {
-    for (const grant of shared) {
-      if (fold(grant.docTitle).includes(needle)) addShared(grant, false);
-    }
-  }
+  for (const doc of byKey) addOwn(doc, true);
+  for (const grant of shared) if (grant.docNumber === number) addShared(grant, true);
+  for (const doc of titled) addOwn(doc, false);
+  // A grant matched by its key is already listed, so the rest matched by their title.
+  for (const grant of shared) addShared(grant, false);
   return [...hits.values()].slice(0, SEARCH_LIMIT);
 }
 
