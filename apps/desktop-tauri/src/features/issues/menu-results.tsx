@@ -90,8 +90,22 @@ export function useDesktopMenuResults(query: string): MenuResultGroup[] {
 
     if (query === "") {
       return inDocs
-        ? [{ id: "docs", label: "Recent docs", rows: (recentDocs ?? []).map(docRow) }]
-        : [{ id: "issues", label: "Recent issues", rows: (recentIssues ?? []).map(issueRow) }];
+        ? [
+            {
+              id: "docs",
+              label: "Recent docs",
+              pending: recentDocs === undefined,
+              rows: (recentDocs ?? []).map(docRow),
+            },
+          ]
+        : [
+            {
+              id: "issues",
+              label: "Recent issues",
+              pending: recentIssues === undefined,
+              rows: (recentIssues ?? []).map(issueRow),
+            },
+          ];
     }
 
     const docGroup: MenuResultGroup = {

@@ -183,6 +183,30 @@ describe("the workspace command menu", () => {
     });
   });
 
+  it("runs no action on a fast Enter while the recent docs are being read", async () => {
+    route.pathname = DOCS_PATH;
+    const store = await warmStore();
+    const listRows = store.listRows.bind(store);
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    vi.spyOn(store, "listRows").mockImplementation(async (table, options) => {
+      if (table === "docs") await held;
+      return listRows(table, options);
+    });
+    const user = await openMenu(store);
+    expect(screen.getByRole("option", { name: /Create new doc/ })).toHaveAttribute(
+      "aria-selected",
+      "false",
+    );
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("combobox", { name: "Search or jump to…" })).toBeInTheDocument();
+    expect(navigate).not.toHaveBeenCalled();
+
+    act(() => answer());
+    const recent = await screen.findByRole("group", { name: "Recent docs" });
+    expect(within(recent).getAllByRole("option")[0]).toHaveAttribute("aria-selected", "true");
+  });
+
   it("puts the docs first for a typed search in Docs and the issues first elsewhere", async () => {
     const user = await openMenu();
     await user.keyboard("sync");

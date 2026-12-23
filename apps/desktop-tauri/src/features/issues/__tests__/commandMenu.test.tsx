@@ -192,6 +192,29 @@ describe("the command menu and the new issue shortcuts (desktop)", () => {
     expect(screen.queryByRole("group", { name: "Recent docs" })).not.toBeInTheDocument();
   });
 
+  it("runs no action on a fast Enter while the recent issues are being read", async () => {
+    const user = userEvent.setup();
+    const store = await seedStore();
+    await renderShell({ store });
+    await screen.findByRole("button", { name: "Fix login redirect" });
+    const listRows = store.listRows.bind(store);
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    vi.spyOn(store, "listRows").mockImplementation(async (table, options) => {
+      if (table === "issues") await held;
+      return listRows(table, options);
+    });
+
+    await user.keyboard("{Control>}k{/Control}");
+    const field = await screen.findByRole("combobox", { name: "Search or jump to…" });
+    await user.keyboard("{Enter}");
+    expect(field).toBeInTheDocument();
+
+    act(() => answer());
+    const recent = await screen.findByRole("group", { name: "Recent issues" });
+    expect(within(recent).getAllByRole("option")[0]).toHaveAttribute("aria-selected", "true");
+  });
+
   it("creates a private doc with the typed title on Ctrl+Enter and opens it", async () => {
     const user = userEvent.setup();
     const mutation = vi.fn(async () => ({ key: "DOC-12" }));

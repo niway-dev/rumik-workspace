@@ -70,11 +70,25 @@ export function useMenuResults(query: string): MenuResultGroup[] {
 
     if (query === "") {
       if (inDocs) {
-        return [{ id: "docs", label: "Recent docs", rows: (recentDocs ?? []).map(docRow) }];
+        return [
+          {
+            id: "docs",
+            label: "Recent docs",
+            pending: recentDocs === undefined,
+            rows: (recentDocs ?? []).map(docRow),
+          },
+        ];
       }
       const byId = new Map((index ?? []).map((issue) => [issue.id, issue]));
       const recent = (recentIssues ?? []).flatMap((row) => byId.get(row.id) ?? []);
-      return [{ id: "issues", label: "Recent issues", rows: recent.map(issueRow) }];
+      return [
+        {
+          id: "issues",
+          label: "Recent issues",
+          pending: index === undefined || recentIssues === undefined,
+          rows: recent.map(issueRow),
+        },
+      ];
     }
 
     const docGroup: MenuResultGroup = {
