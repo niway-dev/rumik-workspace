@@ -34,8 +34,14 @@ const IDLE: DictationSnapshot = {
   ...NO_RECORDING,
 };
 
-export type Dictation = {
-  snapshot: DictationSnapshot;
+/**
+ * What a screen can do with dictation, plus the way to read its live state. The value never changes
+ * while a session runs, so holding it costs no render per partial transcript.
+ */
+export type DictationActions = {
+  /** The state right now, for a handler: reading it subscribes to nothing. */
+  getSnapshot(): DictationSnapshot;
+  subscribe(listener: () => void): () => void;
   /** Starts dictating into the note, or stops when it is already listening. */
   toggleInNote(noteId: string): Promise<void>;
   /**
@@ -61,6 +67,9 @@ export type Dictation = {
   isEnabled(): Promise<boolean>;
 };
 
+/** The actions with the whole live state: only for what draws live dictation. */
+export type Dictation = DictationActions & { snapshot: DictationSnapshot };
+
 /** What the meeting button needs to know before it offers a meeting. */
 export type MeetingAvailability = {
   /** The member turned meeting mode on (which needs the participant consent). */
@@ -74,8 +83,11 @@ export type MeetingAvailability = {
 const UNAVAILABLE: MeetingAvailability = { enabled: false, supported: false, reason: null };
 
 const noop = () => {};
-const INERT: Dictation = {
-  snapshot: IDLE,
+const subscribeNothing = () => noop;
+const getIdle = () => IDLE;
+const INERT: DictationActions = {
+  getSnapshot: getIdle,
+  subscribe: subscribeNothing,
   toggleInNote: async () => {},
   recordInNote: async () => {},
   meetingAvailability: async () => UNAVAILABLE,
@@ -87,10 +99,28 @@ const INERT: Dictation = {
   isEnabled: async () => false,
 };
 
-const DictationContext = createContext<Dictation>(INERT);
+const DictationContext = createContext<DictationActions>(INERT);
 
 /** Dictation outside a provider (a screen rendered alone) is idle and does nothing. */
-export const useDictation = (): Dictation => useContext(DictationContext);
+export const useDictationActions = (): DictationActions => useContext(DictationContext);
+
+/**
+ * One value of the live state: the caller re-renders only when it changes. `select` must return a
+ * primitive or a part of the snapshot, never an object it builds.
+ */
+export function useDictationSelector<T>(select: (snapshot: DictationSnapshot) => T): T {
+  const { subscribe, getSnapshot } = useDictationActions();
+  return useSyncExternalStore(subscribe, () => select(getSnapshot()));
+}
+
+const wholeSnapshot = (snapshot: DictationSnapshot) => snapshot;
+
+/** The actions and every change of the live state (each partial transcript included). */
+export function useDictation(): Dictation {
+  const actions = useDictationActions();
+  const snapshot = useDictationSelector(wholeSnapshot);
+  return useMemo(() => ({ ...actions, snapshot }), [actions, snapshot]);
+}
 
 export type DictationProviderProps = {
   api: DictationHostApi;
@@ -159,17 +189,16 @@ export function DictationProvider({
     // The controller lives as long as the shell: its ports are read through `ports`.
   }, [api, timers, stopGraceMs, stopTimeoutMs, teardownMs]);
 
-  const snapshot = useSyncExternalStore(
-    controller?.subscribe ?? subscribeNothing,
-    controller?.getSnapshot ?? getIdle,
-  );
   const registerSink = useCallback(
     (noteId: string, sink: DictationSink) => controller?.registerSink(noteId, sink) ?? noop,
     [controller],
   );
-  const value = useMemo<Dictation>(
+  // No snapshot in here: a consumer subscribes to the controller itself, so a partial transcript
+  // never re-renders what only acts on dictation.
+  const value = useMemo<DictationActions>(
     () => ({
-      snapshot,
+      getSnapshot: controller?.getSnapshot ?? getIdle,
+      subscribe: controller?.subscribe ?? subscribeNothing,
       toggleInNote: async (noteId) => controller?.toggle(noteId),
       recordInNote: async (noteId, kind, recording) =>
         controller?.start(noteId, kind === "meeting" ? "meeting" : "dictation", recording),
@@ -195,13 +224,10 @@ export function DictationProvider({
         }
       },
     }),
-    [snapshot, controller, registerSink, api],
+    [controller, registerSink, api],
   );
   return <DictationContext.Provider value={value}>{children}</DictationContext.Provider>;
 }
-
-const subscribeNothing = () => noop;
-const getIdle = () => IDLE;
 
 /** Ends a controller without losing text: stop (bounded), cancel what is left, keep the buffers. */
 async function leave(

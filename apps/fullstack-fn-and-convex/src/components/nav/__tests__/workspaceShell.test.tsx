@@ -12,7 +12,14 @@ import {
 } from "@tanstack/react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryLocalStore } from "@rumik/infra-sync";
-import { TEAM_ID, renderInSync, row, seedWarmTeam } from "../../issues/__tests__/replicaFixtures";
+import {
+  TEAM_ID,
+  TEAM_SCOPE,
+  issueRow,
+  renderInSync,
+  row,
+  seedWarmTeam,
+} from "../../issues/__tests__/replicaFixtures";
 
 /** The queries the shell subscribed to, by name. */
 let usageConfigured = false;
@@ -43,8 +50,8 @@ vi.mock("@rumik/sync-react", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@rumik/sync-react")>();
   return {
     ...actual,
-    useCalendar: () => {
-      const real = actual.useCalendar();
+    useCalendar: (options?: { enabled?: boolean }) => {
+      const real = actual.useCalendar(options);
       return calendarLanes === null ? real : { state: "ready", lanes: calendarLanes };
     },
   };
@@ -57,7 +64,14 @@ const convexClient = vi.hoisted(() => ({
 vi.mock("convex/react", () => ({ useConvex: () => convexClient }));
 vi.mock("@/lib/usage/usage-fns", () => ({ getUsageAvailability: vi.fn() }));
 vi.mock("@/hooks/use-session", () => ({ useSignOut: () => ({ mutateAsync: vi.fn() }) }));
-vi.mock("@/components/sync/sync-footer", () => ({ SyncFooter: () => <div>Sync footer</div> }));
+/** The footer is drawn by the shell itself, so its renders are the shell's. */
+const shell = vi.hoisted(() => ({ renders: 0 }));
+vi.mock("@/components/sync/sync-footer", () => ({
+  SyncFooter: () => {
+    shell.renders += 1;
+    return <div>Sync footer</div>;
+  },
+}));
 vi.mock("@/components/home/getting-started", () => ({
   GettingStartedSidebarChip: () => null,
 }));
@@ -246,7 +260,7 @@ async function mount(
   });
   const rendered = renderInSync(<RouterProvider router={router} />, store);
   await screen.findByRole("navigation", { name: "Areas" });
-  return { router, history, engine: rendered.engine };
+  return { router, history, store, engine: rendered.engine, emit: rendered.emit };
 }
 
 const rail = () => screen.getByRole("navigation", { name: "Areas" });
@@ -820,5 +834,32 @@ describe("the rail's New, Search and account", () => {
     expect(await screen.findByText("ada@example.com")).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "Preferences" })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "Sign out" })).toBeInTheDocument();
+  });
+});
+
+describe("the web shell's render isolation", () => {
+  it("renders again only when an issue change moves an open count", async () => {
+    const { store, emit } = await mount("/w/acme");
+    const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 150)));
+    const pull = async (data: Record<string, unknown>) => {
+      await store.applyBatch({ upserts: [issueRow("i1", 3, data)], deletes: [] });
+      await emit();
+      await settle();
+    };
+    await pull({});
+    await settle();
+
+    shell.renders = 0;
+    await pull({ title: "Renamed" });
+    expect(shell.renders).toBe(0);
+
+    await store.applyBatch({
+      upserts: [
+        row("statuses", "s2", TEAM_SCOPE, { teamId: TEAM_ID, name: "Done", category: "completed" }),
+      ],
+      deletes: [],
+    });
+    await pull({ statusId: "s2" });
+    expect(shell.renders).toBeGreaterThan(0);
   });
 });

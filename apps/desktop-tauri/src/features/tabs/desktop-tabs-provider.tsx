@@ -11,6 +11,7 @@ import {
 } from "react";
 import { useReplicaRows, useReplicaScopes } from "@rumik/sync-react";
 import { useDesktopProfile } from "@/features/sync/desktop-sync-provider";
+import { KeepReplicaWarm } from "@/features/sync/keep-replica-warm";
 import type { DesktopLocation } from "./desktop-location";
 import { createTabDirtyRegistry, type TabDirtyRegistry } from "./tab-dirty-registry";
 import { tabDomId } from "./tab-dom";
@@ -24,6 +25,7 @@ import {
   type TabsState,
 } from "./tabs-reducer";
 import { loadTabs, saveTabs, tabsStorageKey, type DesktopProfile } from "./tabs-storage";
+import { useTabTitleRows } from "./use-tab-title-rows";
 
 /** Where a tab's scrollable list or board was last scrolled. In memory only, never persisted. */
 export type ScrollPosition = { top: number; left: number };
@@ -163,12 +165,9 @@ function ProfileTabs({ profile, children }: { profile: DesktopProfile; children:
   const scopes = useReplicaScopes();
   const workspaces = useReplicaRows("workspaces");
   const teams = useReplicaRows("teams");
-  const issues = useReplicaRows("issues");
   const views = useReplicaRows("views");
-  const docs = useReplicaRows("docs");
-  const notes = useReplicaRows("notes");
 
-  // Opening waits for the replica to answer, so the first frame already has its tab titles.
+  // Opening waits for the replica to answer, so the first frame already has its team names.
   const known = scopes !== undefined && teams !== undefined;
 
   const [state, setState] = useState<TabsState | null>(null);
@@ -319,15 +318,16 @@ function ProfileTabs({ profile, children }: { profile: DesktopProfile; children:
     for (const id of positions.current.keys()) if (!open.has(id)) positions.current.delete(id);
   }, [state]);
 
+  const { issues, docs, notes } = useTabTitleRows(state);
   const warm = useMemo(() => (scopes === undefined ? undefined : new Set(scopes.warm)), [scopes]);
   const { titles, lostTabs } = useMemo(() => {
     const rows = {
       workspace: workspaces?.[0] ?? null,
       teams: teams ?? [],
-      issues: issues ?? [],
+      issues,
       views: views ?? [],
-      docs: docs ?? [],
-      notes: notes ?? [],
+      docs,
+      notes,
       warm,
     };
     const states = (state?.tabs ?? []).map(
@@ -374,5 +374,10 @@ function ProfileTabs({ profile, children }: { profile: DesktopProfile; children:
     ],
   );
 
-  return <DesktopTabsContext.Provider value={api}>{children}</DesktopTabsContext.Provider>;
+  return (
+    <DesktopTabsContext.Provider value={api}>
+      <KeepReplicaWarm />
+      {children}
+    </DesktopTabsContext.Provider>
+  );
 }

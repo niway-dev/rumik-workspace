@@ -4,7 +4,7 @@ import { useLocale, useTranslations } from "@rumik/i18n";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { Button, useChannelMix } from "@rumik/web-ui";
 import { commands, type NoteAudioDto, type RetranscribedLine } from "@/bindings";
-import { useDictation } from "./dictation/dictation-provider";
+import { useDictationSelector } from "./dictation/dictation-provider";
 import {
   CHANNEL_MIXES,
   bucketPeaks,
@@ -223,9 +223,10 @@ export function useNoteAudio(
   profileKey: string | null,
   api: NoteAudioApi = tauriNoteAudioApi,
 ) {
-  const { snapshot } = useDictation();
-  const dictating =
-    snapshot.phase !== "idle" && (snapshot.noteId === noteId || snapshot.targetNoteId === noteId);
+  const dictating = useDictationSelector(
+    (snapshot) =>
+      snapshot.phase !== "idle" && (snapshot.noteId === noteId || snapshot.targetNoteId === noteId),
+  );
   const [parts, setParts] = useState<NoteAudioDto[]>([]);
 
   const refresh = useCallback(async () => {

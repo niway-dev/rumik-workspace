@@ -85,7 +85,8 @@ import { IssuesEmptyState } from "./issues-empty-state";
 import { MyDayScreen } from "./my-day-screen";
 import { useDesktopMenuResults } from "./menu-results";
 import { TeamIssuesScreen, type DraftState } from "./team-issues-screen";
-import { countOpen, lookups, warmTeamsOf } from "./replica-view";
+import { warmTeamsOf } from "./replica-view";
+import { useOpenIssueCounts } from "./use-open-issue-counts";
 
 /** The sync state in the sidebar; with rejected changes it opens the shared rejected drawer. */
 function DesktopSyncFooter() {
@@ -154,8 +155,7 @@ function DesktopShellBody() {
   const scopes = useReplicaScopes();
   const workspaces = useReplicaRows("workspaces");
   const teams = useReplicaRows("teams");
-  const issues = useReplicaRows("issues");
-  const statuses = useReplicaRows("statuses");
+  const openIssueCounts = useOpenIssueCounts();
   const {
     state: tabsState,
     active,
@@ -203,11 +203,6 @@ function DesktopShellBody() {
       : location?.kind === "docs"
         ? (location.teamId ?? null)
         : null;
-
-  const ctx = useMemo(
-    () => lookups({ statuses: statuses ?? [], labels: [], members: [] }),
-    [statuses],
-  );
 
   // The layout is the member's, not the team's: it carries over to the next team.
   const teamLocation = (id: string, peekIssueId: string | null = null): DesktopLocation => ({
@@ -352,17 +347,8 @@ function DesktopShellBody() {
   const { changeset } = useOpenChangeset();
   const { settings, setTheme } = useSettings();
   const openIssues = useMemo(
-    () =>
-      new Map(
-        warmTeams.map((team) => [
-          team.id,
-          countOpen(
-            (issues ?? []).filter((row) => row.scopeKey === `team:${team.id}`),
-            ctx.statusesById,
-          ),
-        ]),
-      ),
-    [warmTeams, issues, ctx],
+    () => new Map(warmTeams.map((team) => [team.id, openIssueCounts.get(team.id) ?? 0])),
+    [warmTeams, openIssueCounts],
   );
   const draftTeamId = changeset?.ops[0]?.targetScopeKey.startsWith("team:")
     ? changeset.ops[0].targetScopeKey.slice("team:".length)

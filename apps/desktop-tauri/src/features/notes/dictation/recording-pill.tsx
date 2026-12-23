@@ -2,7 +2,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useTranslations } from "@rumik/i18n";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { useActiveRecording } from "./use-active-recording";
-import { useDictation } from "./dictation-provider";
+import { useDictationActions } from "./dictation-provider";
 
 const styles = stylex.create({
   pill: {
@@ -47,7 +47,7 @@ const styles = stylex.create({
 /** The running recording in the title bar: it leads back to its note, and stops it. */
 export function RecordingPill({ onOpenNote }: { onOpenNote(noteId: string): void }) {
   const t = useTranslations("notes");
-  const dictation = useDictation();
+  const { stop } = useDictationActions();
   const recording = useActiveRecording();
   if (recording === null) return null;
   const label = recording.title || t(recording.meeting ? "recording.meeting" : "recording.voice");
@@ -67,7 +67,7 @@ export function RecordingPill({ onOpenNote }: { onOpenNote(noteId: string): void
         type="button"
         aria-label={t("stopRecording")}
         title={t("stopRecording")}
-        onClick={() => void dictation.stop()}
+        onClick={() => void stop()}
         {...stylex.props(styles.button)}
       >
         <span aria-hidden="true" {...stylex.props(styles.square)} />
