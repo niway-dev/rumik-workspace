@@ -377,31 +377,35 @@ const installRoutes = (
   login = "acme",
   accountType: "Organization" | "User" = "Organization",
   membership: { state: string; role: string } | null = { state: "active", role: "admin" },
-) => [
-  when("POST", "/login/oauth/access_token", { access_token: "ghu_user_token_secret" }),
-  when("GET", "/user/installations", { installations: [{ id: installationId }] }),
-  when("GET", `/app/installations/${installationId}`, {
-    id: installationId,
-    account: { login, type: accountType },
-  }),
-  ...(accountType === "Organization"
-    ? [
-        membership === null
-          ? when("GET", `/user/memberships/orgs/${login}`, { message: "Forbidden" }, 403)
-          : when("GET", `/user/memberships/orgs/${login}`, membership),
-      ]
-    : []),
-  when("POST", `/app/installations/${installationId}/access_tokens`, {
-    token: "ghs_inst",
-    expires_at: new Date(Date.now() + 3600_000).toISOString(),
-  }),
-  when("GET", "/installation/repositories", {
-    repositories: [
-      { id: 42, full_name: "acme/api", default_branch: "main", private: true },
-      { id: 43, full_name: "acme/web", default_branch: "develop", private: false },
-    ],
-  }),
-];
+  /** The id of the installation's account and of the authorizing user (`GET /user`). */
+  ids: { account?: unknown; user?: unknown } = { account: 7001, user: 7001 },
+) =>
+  [
+    when("POST", "/login/oauth/access_token", { access_token: "ghu_user_token_secret" }),
+    when("GET", "/user/installations", { installations: [{ id: installationId }] }),
+    when("GET", `/app/installations/${installationId}`, {
+      id: installationId,
+      account: { login, type: accountType, id: ids.account },
+    }),
+    ...(accountType === "User" ? [when("GET", "/user", { id: ids.user, login })] : []),
+    ...(accountType === "Organization"
+      ? [
+          membership === null
+            ? when("GET", `/user/memberships/orgs/${login}`, { message: "Forbidden" }, 403)
+            : when("GET", `/user/memberships/orgs/${login}`, membership),
+        ]
+      : []),
+    when("POST", `/app/installations/${installationId}/access_tokens`, {
+      token: "ghs_inst",
+      expires_at: new Date(Date.now() + 3600_000).toISOString(),
+    }),
+    when("GET", "/installation/repositories", {
+      repositories: [
+        { id: 42, full_name: "acme/api", default_branch: "main", private: true },
+        { id: 43, full_name: "acme/web", default_branch: "develop", private: false },
+      ],
+    }),
+  ];
 
 const rawCallback = (
   t: TestConvex,
@@ -493,6 +497,33 @@ describe("AC6: install callback and confirmFlow", () => {
         state: confirmed,
       }),
     ).toEqual({ kind: "install", installationId: "1002", accountLogin: "octocat" });
+  });
+
+  it("binds a personal User installation only for the GitHub user who owns it", async () => {
+    const h = await seed();
+    deployment();
+    envApp();
+
+    for (const [ids, error] of [
+      // A collaborator on the account's repositories reaches the installation too.
+      [{ account: 7001, user: 8002 }, "installation_not_accessible"],
+      [{ user: 7001 }, "installation_unavailable"],
+      [{ account: 0, user: 0 }, "installation_unavailable"],
+      [{ account: -7, user: -7 }, "installation_unavailable"],
+      [{ account: "7001", user: "7001" }, "installation_unavailable"],
+      [{ account: 2 ** 53, user: 2 ** 53 }, "installation_unavailable"],
+      [{ account: 7001 }, "github_unavailable"],
+      [{ account: 7001, user: 0 }, "github_unavailable"],
+      [{ account: 7001, user: "7001" }, "github_unavailable"],
+      [{ account: 7001, user: 2 ** 53 }, "github_unavailable"],
+    ] as const) {
+      const state = await ownerInstall(h);
+      stubGitHub(...installRoutes(1002, "octocat", "User", null, ids));
+      const response = await rawCallback(h.t, state, "installation_id=1002&setup_action=install");
+      expect(new URL(response.headers.get("location")!).searchParams.get("github_error")).toBe(
+        error,
+      );
+    }
   });
 
   it("refuses an unsupported setup_action and a malformed installation id", async () => {

@@ -1,5 +1,5 @@
 import { parseScopeKey, type Actor, type OperationEnvelope } from "@rumik/domain/scope";
-import { ConvexError, v, type Value } from "convex/values";
+import { ConvexError, getDocumentSize, v, type Value } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import { appError } from "./lib/errors";
 import { guardedQuery } from "./lib/guard";
@@ -8,6 +8,10 @@ import { warmScopes } from "./model/sync";
 
 /** Operations per scope and rows per bootstrap page in one call. */
 const PAGE_SIZE = 200;
+/** A `changesetOps` row can be near 1 MiB, and one query reads at most 16 MiB. */
+export const CHANGESET_OPS_BOOTSTRAP_PAGE_SIZE = 8;
+/** The bytes of operations one `syncPull` reads over all scopes, well under the 16 MiB limit. */
+export const MAX_PULL_BYTES = 4 * 1024 * 1024;
 
 export type FeedOp = {
   seq: number;
@@ -107,27 +111,70 @@ export const syncPull = guardedQuery({
       hasMore: boolean;
       needsBootstrap?: true;
     }[] = [];
+    let readBytes = 0;
+    let returned = 0;
     for (const scope of warm) {
       if (!keys.includes(scope)) {
         scopes.push({ scopeKey: scope, ops: [], hasMore: false, needsBootstrap: true });
         continue;
       }
       const cursor = args.cursors[scope]!;
-      const rows = await ctx.sys.db
+      // Budget spent: the scope's sequence says whether it has more, without reading an operation.
+      if (returned > 0 && readBytes >= MAX_PULL_BYTES) {
+        const head = await currentSeq(ctx.sys.db, ctx.access.workspaceId, scope);
+        scopes.push({ scopeKey: scope, ops: [], hasMore: head > cursor });
+        continue;
+      }
+      const ops: FeedOp[] = [];
+      let hasMore = false;
+      for await (const row of ctx.sys.db
         .query("operations")
         .withIndex("by_ws_scope_seq", (q) =>
           q.eq("workspaceId", ctx.access.workspaceId).eq("scopeKey", scope).gt("seq", cursor),
-        )
-        .take(PAGE_SIZE + 1);
-      scopes.push({
-        scopeKey: scope,
-        ops: rows.slice(0, PAGE_SIZE).map(toFeedOp),
-        hasMore: rows.length > PAGE_SIZE,
-      });
+        )) {
+        readBytes += getDocumentSize(row);
+        // The first operation of a call is returned whatever its size, so a cursor always moves.
+        if (ops.length === PAGE_SIZE || (returned > 0 && readBytes > MAX_PULL_BYTES)) {
+          hasMore = true;
+          break;
+        }
+        ops.push(toFeedOp(row));
+        returned += 1;
+      }
+      scopes.push({ scopeKey: scope, ops, hasMore });
     }
     return { kind: "ok" as const, accessVersion: ctx.access.accessVersion, scopes };
   },
 });
+
+type BootstrapPage = { tableIndex: number; cursor: string | null };
+
+/**
+ * Where a bootstrap goes after one page of `tables[page.tableIndex]`; `null` after the last table.
+ * `SplitRequired` means the page may miss rows: the table is not left, and the next page starts at
+ * `splitCursor`, so rows after it are read again rather than skipped.
+ */
+export function nextBootstrapPage(
+  result: {
+    isDone: boolean;
+    continueCursor: string;
+    splitCursor?: string | null;
+    pageStatus?: "SplitRecommended" | "SplitRequired" | null;
+  },
+  page: BootstrapPage,
+  tableCount: number,
+): BootstrapPage | null {
+  const split = result.pageStatus === "SplitRequired";
+  if (split || !result.isDone) {
+    const cursor =
+      split && result.splitCursor && result.splitCursor !== page.cursor
+        ? result.splitCursor
+        : result.continueCursor;
+    return { tableIndex: page.tableIndex, cursor };
+  }
+  const tableIndex = page.tableIndex + 1;
+  return tableIndex < tableCount ? { tableIndex, cursor: null } : null;
+}
 
 export const bootstrapScope = guardedQuery({
   args: {
@@ -161,7 +208,10 @@ export const bootstrapScope = guardedQuery({
         .withIndex("by_ws_scope", (q: any) =>
           q.eq("workspaceId", ctx.access.workspaceId).eq("scopeKey", args.scopeKey),
         )
-        .paginate({ numItems: PAGE_SIZE, cursor: page.cursor });
+        .paginate({
+          numItems: table === "changesetOps" ? CHANGESET_OPS_BOOTSTRAP_PAGE_SIZE : PAGE_SIZE,
+          cursor: page.cursor,
+        });
     } catch (error) {
       // Convex rejects a cursor it did not issue with a plain Error.
       if (page.cursor !== null && !(error instanceof ConvexError)) {
@@ -173,12 +223,7 @@ export const bootstrapScope = guardedQuery({
       table: table as string,
       row: toLogicalRow(table, row as Record<string, unknown>) as Record<string, Value>,
     }));
-    const next = !result.isDone
-      ? { tableIndex: page.tableIndex, cursor: result.continueCursor }
-      : page.tableIndex + 1 < tables.length
-        ? { tableIndex: page.tableIndex + 1, cursor: null }
-        : null;
-    return { startSeq, rows, next };
+    return { startSeq, rows, next: nextBootstrapPage(result, page, tables.length) };
   },
 });
 

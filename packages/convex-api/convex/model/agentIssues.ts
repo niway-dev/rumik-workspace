@@ -440,13 +440,18 @@ async function requireOwnChangeset(
   access: Access,
   changesetId: string,
 ): Promise<boolean> {
-  const ops = await ctx.sys.db
+  // Stops at the `create`, the root's first operation: the later ones carry whole op rows.
+  let created: Doc<"operations"> | undefined;
+  for await (const op of ctx.sys.db
     .query("operations")
     .withIndex("by_ws_root", (q) =>
       q.eq("workspaceId", access.workspaceId).eq("rootId", changesetId),
-    )
-    .collect();
-  const created = ops.find((op) => op.rootKind === "changeset" && op.kind === "create");
+    )) {
+    if (op.rootKind === "changeset" && op.kind === "create") {
+      created = op;
+      break;
+    }
+  }
   if (created === undefined) return false;
   if (created.actor.kind !== "agent" || created.actor.id !== access.actor.id) {
     throw appError("FORBIDDEN", "This agent did not create that changeset", { reason: "agent" });

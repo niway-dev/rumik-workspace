@@ -56,7 +56,8 @@ export type GitHubClientConfig = {
 
 export type GitHubInstallation = {
   id: number;
-  account: { login: string; type: "Organization" | "User" };
+  /** `id` is optional: the response is not validated, so a caller checks it before trusting it. */
+  account: { login: string; type: "Organization" | "User"; id?: number };
   suspended_at: string | null;
 };
 

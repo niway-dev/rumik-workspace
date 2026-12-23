@@ -1,6 +1,6 @@
 import { isLogicalId, newLogicalId, parseScopeKey, scopeKey } from "@rumik/domain/scope";
 import { collectAttachmentReferences } from "@rumik/markdown/attachments";
-import { ConvexError, type Value } from "convex/values";
+import { ConvexError, getDocumentSize, type Value } from "convex/values";
 import type { Doc } from "../_generated/dataModel";
 import { appError, type AppErrorData } from "../lib/errors";
 import type { Access } from "../lib/guard";
@@ -33,6 +33,13 @@ type Status = Changeset["status"];
 
 const MAX_NAME = 120;
 const MAX_OPS = 100;
+/**
+ * The largest op as the feed stores it (the new row plus `opCount`). The `operations` row that
+ * carries it adds its envelope, and Convex caps a document at 1 MiB.
+ */
+export const MAX_CHANGESET_OP_BYTES = 750_000;
+/** The largest sum of a changeset's op rows: publish reads them all in one 16 MiB transaction. */
+export const MAX_CHANGESET_TOTAL_BYTES = 3_000_000;
 const SOURCES = ["app", "cli", "mcp", "file"] as const;
 const STATUSES: readonly Status[] = ["open", "published", "discarded"];
 const ATTACHMENT_SRC = /^attachment:/i;
@@ -485,7 +492,36 @@ export async function appendChangesetOp(
 
   requireLogicalId(input.operationId, "operationId");
   const fields = checkOpShape(input.op);
-  const existing = await opsOf(ctx, changeset.id);
+  const now = Date.now();
+  const newRow = {
+    // Named after the operation, so a client that queued the append can give its optimistic op
+    // row the same id and the feed's row replaces it instead of sitting next to it.
+    id: input.operationId,
+    workspaceId: access.workspaceId,
+    scopeKey: changeset.scopeKey,
+    changesetId: changeset.id,
+    // A number's size does not depend on its value: the real `seq` is set below.
+    seq: 0,
+    createdAt: now,
+    createdBy: changeset.createdBy,
+    ...fields,
+  };
+  const opSize = (row: object) => getDocumentSize(row as Record<string, Value>);
+  if (opSize({ ...newRow, opCount: changeset.opCount + 1 }) > MAX_CHANGESET_OP_BYTES) {
+    throw appError("VALIDATION", "The operation is too large", { field: "op" });
+  }
+
+  // Row by row, stopping at the total cap: a changeset from before the caps can hold more than
+  // one transaction may read.
+  const existing: ChangesetOp[] = [];
+  let totalBytes = opSize(newRow);
+  for await (const row of ctx.db
+    .query("changesetOps")
+    .withIndex("by_changeset_seq", (q) => q.eq("changesetId", changeset.id))) {
+    existing.push(row);
+    totalBytes += opSize(row);
+    if (totalBytes > MAX_CHANGESET_TOTAL_BYTES) break;
+  }
   // An update or archive and a create of one id never share a changeset, whichever comes first.
   if (
     existing.some(
@@ -519,20 +555,15 @@ export async function appendChangesetOp(
     });
   }
 
+  // Last: past the cap `existing` is partial, and the checks above stay the more precise answer.
+  if (totalBytes > MAX_CHANGESET_TOTAL_BYTES) {
+    throw appError("VALIDATION", "The changeset is too large: publish it and start another", {
+      field: "op",
+    });
+  }
+
   const seq = (existing[existing.length - 1]?.seq ?? 0) + 1;
-  const now = Date.now();
-  const opRow = {
-    // Named after the operation, so a client that queued the append can give its optimistic op
-    // row the same id and the feed's row replaces it instead of sitting next to it.
-    id: input.operationId,
-    workspaceId: access.workspaceId,
-    scopeKey: changeset.scopeKey,
-    changesetId: changeset.id,
-    seq,
-    createdAt: now,
-    createdBy: changeset.createdBy,
-    ...fields,
-  };
+  const opRow = { ...newRow, seq };
   await ctx.db.insert("changesetOps", opRow);
   const rev = changeset.rev + 1;
   const opCount = changeset.opCount + 1;

@@ -1,0 +1,384 @@
+import { newLogicalId, scopeKey } from "@rumik/domain/scope";
+import { convexTest } from "convex-test";
+import { getDocumentSize, type Value } from "convex/values";
+import { describe, expect, it } from "vitest";
+import { api } from "../convex/_generated/api";
+import { appendOperationWith } from "../convex/lib/guard";
+import { appendAgentDraftOp } from "../convex/model/agentIssues";
+import { MAX_CHANGESET_OP_BYTES, MAX_CHANGESET_TOTAL_BYTES } from "../convex/model/changesets";
+import {
+  CHANGESET_OPS_BOOTSTRAP_PAGE_SIZE,
+  MAX_PULL_BYTES,
+  nextBootstrapPage,
+} from "../convex/sync";
+import schema from "../convex/schema";
+import { runAsAgent, seedAgent } from "./agentHelpers";
+import { modules, seedWorkspace, type TestConvex } from "./helpers";
+import { countReads } from "./reads";
+
+/** A seeded workspace; `limits` enforces Convex's real per-transaction and document limits. */
+async function setup({ limits = false } = {}) {
+  const t = convexTest({ schema, modules, transactionLimits: limits }) as unknown as TestConvex;
+  const s = await seedWorkspace(t);
+  const w = { workspaceId: s.workspaceId };
+  const alice = t.withIdentity(s.alice.identity);
+  const userScope = scopeKey.user(s.alice.memberId);
+  const teamScope = scopeKey.team(s.teamA);
+
+  const newChangeset = async () => {
+    const changesetId = newLogicalId();
+    await alice.mutation(api.changesets.createChangeset, {
+      ...w,
+      operationId: newLogicalId(),
+      changesetId,
+      name: "A draft",
+    });
+    return changesetId;
+  };
+  const append = (changesetId: string, op: unknown, operationId = newLogicalId()) =>
+    alice.mutation(api.changesets.appendChangesetOp, {
+      ...w,
+      operationId,
+      changesetId,
+      op: op as never,
+    });
+  const heads = () => alice.query(api.sync.syncHeads, w);
+  const pull = (clientAccessVersion: number, cursors: Record<string, number>) =>
+    alice.query(api.sync.syncPull, { ...w, clientAccessVersion, cursors });
+  const bootstrap = (scope: string, page?: { tableIndex: number; cursor: string | null }) =>
+    alice.query(api.sync.bootstrapScope, { ...w, scopeKey: scope, page });
+
+  /** `count` feed operations of about `bytes` each in `scope`, through the real writer. */
+  const seedOps = (scope: string, count: number, bytes: number) =>
+    t.run(async (ctx) => {
+      for (let i = 0; i < count; i++) {
+        await appendOperationWith(
+          ctx.db,
+          s.workspaceId,
+          { kind: "member", id: s.alice.memberId },
+          {
+            kind: "update",
+            scopeKey: scope as `team:${string}`,
+            rootKind: "issue",
+            rootId: newLogicalId(),
+            rootRev: 2,
+            entityKind: "issue",
+            entityId: newLogicalId(),
+            patch: { title: "x".repeat(bytes) },
+          },
+        );
+      }
+    });
+
+  /** `changesetOps` rows written around the caps, as a changeset from before them could hold. */
+  const seedChangesetOps = (changesetId: string, count: number, bytes: number) =>
+    t.run(async (ctx) => {
+      for (let seq = 1; seq <= count; seq++) {
+        const targetId = newLogicalId();
+        await ctx.db.insert("changesetOps", {
+          id: newLogicalId(),
+          workspaceId: s.workspaceId,
+          scopeKey: userScope,
+          changesetId,
+          seq,
+          opType: "create",
+          targetKind: "doc",
+          targetId,
+          targetScopeKey: teamScope,
+          patch: { docId: targetId, title: "Big", contentJson: docJson(bytes) },
+          createdAt: Date.now(),
+          createdBy: { kind: "member", id: s.alice.memberId },
+        });
+      }
+    });
+
+  const rows = () => t.run((ctx) => ctx.db.query("changesetOps").collect());
+
+  return {
+    t,
+    s,
+    w,
+    userScope,
+    teamScope,
+    newChangeset,
+    append,
+    heads,
+    pull,
+    bootstrap,
+    seedOps,
+    seedChangesetOps,
+    rows,
+  };
+}
+
+/** A valid ProseMirror document as JSON text, about `bytes` long. */
+function docJson(bytes: number): string {
+  return JSON.stringify({
+    type: "doc",
+    content: [{ type: "paragraph", content: [{ type: "text", text: "x".repeat(bytes) }] }],
+  });
+}
+
+/** A doc update carrying a body and the body it was edited from, `bytes` each. */
+const docUpdate = (targetScopeKey: string, bytes: number) => ({
+  opType: "update",
+  targetKind: "doc",
+  targetId: newLogicalId(),
+  targetScopeKey,
+  baseRev: 1,
+  patch: { contentJson: docJson(bytes), baseContentJson: docJson(bytes) },
+});
+
+const sizeOf = (value: unknown) => getDocumentSize(value as Record<string, Value>);
+const invalidOp = { data: { code: "VALIDATION", field: "op" } };
+const evidence = (label: string, value: unknown) =>
+  console.log(`[evidence] ${label}: ${JSON.stringify(value)}`);
+
+describe("changeset payload bounds", () => {
+  it("rejects one op over the envelope cap and writes nothing", async () => {
+    const h = await setup();
+    const changesetId = await h.newChangeset();
+
+    await expect(h.append(changesetId, docUpdate(h.teamScope, 400_000))).rejects.toMatchObject(
+      invalidOp,
+    );
+    expect(await h.rows()).toEqual([]);
+
+    await h.append(changesetId, docUpdate(h.teamScope, 370_000));
+    const operations = await h.t.run((ctx) => ctx.db.query("operations").collect());
+    const stored = operations.find((op) => op.entityKind === "changesetOp")!;
+    expect(sizeOf(stored.patch)).toBeLessThanOrEqual(MAX_CHANGESET_OP_BYTES);
+    expect(sizeOf(stored)).toBeLessThan(1 << 20);
+  });
+
+  it("caps the sum of a changeset's ops and still replays an appended one", async () => {
+    const h = await setup({ limits: true });
+    const changesetId = await h.newChangeset();
+    for (let i = 0; i < 3; i++) await h.append(changesetId, docUpdate(h.teamScope, 350_000));
+    const operationId = newLogicalId();
+    const fourth = docUpdate(h.teamScope, 350_000);
+    expect(await h.append(changesetId, fourth, operationId)).toEqual({ seq: 4 });
+
+    await expect(h.append(changesetId, docUpdate(h.teamScope, 350_000))).rejects.toMatchObject(
+      invalidOp,
+    );
+    expect(await h.append(changesetId, fourth, operationId)).toEqual({ seq: 4 });
+    // The cap counts bytes, not ops: a small one still fits.
+    expect(await h.append(changesetId, docUpdate(h.teamScope, 10))).toEqual({ seq: 5 });
+    const total = (await h.rows()).reduce((sum, row) => sum + sizeOf(row), 0);
+    evidence("changeset total bytes", total);
+    expect(total).toBeLessThanOrEqual(MAX_CHANGESET_TOTAL_BYTES);
+  });
+
+  it("refuses an already oversized changeset without reading all of it", async () => {
+    const h = await setup();
+    const changesetId = await h.newChangeset();
+    await h.seedChangesetOps(changesetId, 30, 700_000);
+
+    let rejected: unknown;
+    const { reads } = await countReads(() =>
+      h.append(changesetId, docUpdate(h.teamScope, 10)).catch((error: unknown) => {
+        rejected = error;
+      }),
+    );
+    evidence("append on a 30 x 700 KB changeset, reads", reads);
+    expect(rejected).toMatchObject(invalidOp);
+    expect(reads.bytes).toBeLessThan(MAX_CHANGESET_TOTAL_BYTES + (1 << 20));
+  });
+
+  it("an agent's append reads only the changeset's create operation to check ownership", async () => {
+    const h = await setup();
+    const agent = await seedAgent(h.t, {
+      workspaceId: h.s.workspaceId,
+      memberId: h.s.alice.memberId,
+      teamIds: [h.s.teamA],
+    });
+    const changesetId = newLogicalId();
+    const draft = () => ({
+      operationId: newLogicalId(),
+      changesetId,
+      op: {
+        opType: "create",
+        targetKind: "doc",
+        targetId: newLogicalId(),
+        targetScopeKey: h.teamScope,
+        patch: {} as Record<string, unknown>,
+      },
+    });
+    const appendBig = () => {
+      const input = draft();
+      input.op.patch = { docId: input.op.targetId, title: "Big", contentJson: docJson(500_000) };
+      return runAsAgent(h.t, agent.keyHash, (ctx) => appendAgentDraftOp(ctx, ctx.access, input));
+    };
+    for (let i = 0; i < 4; i++) await appendBig();
+
+    const input = draft();
+    input.op.patch = { docId: input.op.targetId, title: "Small" };
+    const { result, reads } = await countReads(() =>
+      runAsAgent(h.t, agent.keyHash, (ctx) => appendAgentDraftOp(ctx, ctx.access, input)),
+    );
+    evidence("agent append after 4 x 500 KB ops, reads", reads);
+    expect(result).toEqual({ changesetId, opCount: 5 });
+    // The changeset's 2 MB of rows are read once (the append's own checks), not a second time
+    // through their feed operations.
+    expect(reads.bytes).toBeLessThan(2_500_000);
+  });
+});
+
+describe("bootstrapScope on changesetOps", () => {
+  it("pages changeset ops by 8 and drains to next: null", async () => {
+    const h = await setup();
+    const changesetId = await h.newChangeset();
+    await h.seedChangesetOps(changesetId, 20, 600_000);
+
+    const sizes: number[] = [];
+    const ids = new Set<string>();
+    let page: { tableIndex: number; cursor: string | null } | null = {
+      tableIndex: 1,
+      cursor: null,
+    };
+    let firstPage: unknown;
+    while (page !== null && page.tableIndex === 1) {
+      const current: { tableIndex: number; cursor: string | null } = page;
+      const { result, reads } = await countReads(() => h.bootstrap(h.userScope, current));
+      firstPage ??= {
+        rows: result.rows.length,
+        readDocs: reads.docs,
+        readBytes: reads.bytes,
+      };
+      sizes.push(result.rows.length);
+      for (const { row } of result.rows) ids.add(row.id as string);
+      page = result.next;
+    }
+    evidence("first changesetOps bootstrap page", firstPage);
+    expect(sizes).toEqual([CHANGESET_OPS_BOOTSTRAP_PAGE_SIZE, 8, 4]);
+    expect(ids.size).toBe(20);
+    while (page !== null) page = (await h.bootstrap(h.userScope, page)).next;
+  });
+
+  it("drains under the real transaction limits", async () => {
+    const h = await setup({ limits: true });
+    const changesetId = await h.newChangeset();
+    for (let i = 0; i < 6; i++) await h.seedChangesetOps(changesetId, 5, 600_000);
+    let page: { tableIndex: number; cursor: string | null } | undefined;
+    let count = 0;
+    do {
+      const result = await h.bootstrap(h.userScope, page);
+      count += result.rows.filter((row) => row.table === "changesetOps").length;
+      page = result.next ?? undefined;
+    } while (page !== undefined);
+    expect(count).toBe(30);
+  });
+
+  it("never advances past a table on SplitRequired, and resumes before unread rows", () => {
+    const at = { tableIndex: 1, cursor: "a" };
+    const done = { isDone: true, continueCursor: "c", pageStatus: null, splitCursor: null };
+    expect(nextBootstrapPage(done, at, 3)).toEqual({ tableIndex: 2, cursor: null });
+    expect(nextBootstrapPage(done, { tableIndex: 2, cursor: "a" }, 3)).toBeNull();
+    expect(nextBootstrapPage({ ...done, isDone: false }, at, 3)).toEqual({
+      tableIndex: 1,
+      cursor: "c",
+    });
+    expect(nextBootstrapPage({ ...done, pageStatus: "SplitRequired" }, at, 3)).toEqual({
+      tableIndex: 1,
+      cursor: "c",
+    });
+    expect(
+      nextBootstrapPage(
+        { ...done, isDone: false, pageStatus: "SplitRequired", splitCursor: "b" },
+        at,
+        3,
+      ),
+    ).toEqual({ tableIndex: 1, cursor: "b" });
+    // A split cursor that would not move is ignored.
+    expect(
+      nextBootstrapPage(
+        { ...done, isDone: false, pageStatus: "SplitRequired", splitCursor: "a" },
+        at,
+        3,
+      ),
+    ).toEqual({ tableIndex: 1, cursor: "c" });
+  });
+});
+
+describe("syncPull byte budget", () => {
+  /** Pulls until no scope reports more; returns the seqs received per scope and each result. */
+  async function drain(h: Awaited<ReturnType<typeof setup>>, cursors: Record<string, number>) {
+    const { accessVersion } = await h.heads();
+    const seen: Record<string, number[]> = {};
+    const results = [];
+    for (let call = 0; call < 100; call++) {
+      const { result, reads } = await countReads(() => h.pull(accessVersion, cursors));
+      if (result.kind !== "ok") throw new Error("unreachable");
+      results.push({ result, reads });
+      for (const scope of result.scopes) {
+        for (const op of scope.ops) {
+          (seen[scope.scopeKey] ??= []).push(op.seq);
+          cursors[scope.scopeKey] = op.seq;
+        }
+      }
+      if (!result.scopes.some((scope) => scope.hasMore)) return { seen, results, cursors };
+    }
+    throw new Error("the pull never drained");
+  }
+
+  it("splits large ops across pulls, flags the scopes it did not read and drains", async () => {
+    const h = await setup();
+    const start = await h.heads();
+    await h.seedOps("ws", 30, 600_000);
+    await h.seedOps(h.teamScope, 3, 100);
+
+    const { seen, results, cursors } = await drain(h, { ...start.heads });
+    const first = results[0]!;
+    const returned = first.result.scopes.flatMap((scope) => scope.ops);
+    evidence("first pull over 30 x 600 KB ops", {
+      ops: returned.length,
+      returnedBytes: returned.reduce((sum, op) => sum + sizeOf(op), 0),
+      readDocs: first.reads.docs,
+      readBytes: first.reads.bytes,
+      pulls: results.length,
+    });
+
+    const scope = (key: string) => first.result.scopes.find((entry) => entry.scopeKey === key)!;
+    expect(first.result.scopes.map((entry) => entry.scopeKey)).toEqual([
+      "ws",
+      h.userScope,
+      h.teamScope,
+    ]);
+    expect(scope("ws").ops.length).toBeGreaterThan(0);
+    expect(scope("ws").hasMore).toBe(true);
+    // Not read once the budget is spent: the flag comes from the scope's sequence.
+    expect(scope(h.userScope)).toMatchObject({ ops: [], hasMore: false });
+    expect(scope(h.teamScope)).toMatchObject({ ops: [], hasMore: true });
+
+    for (const { reads } of results) expect(reads.bytes).toBeLessThan(MAX_PULL_BYTES + (1 << 20));
+    const final = await h.heads();
+    expect(cursors).toEqual(final.heads);
+    const range = (from: number, to: number) =>
+      Array.from({ length: to - from }, (_, i) => from + i + 1);
+    expect(seen.ws).toEqual(range(start.heads.ws!, final.heads.ws!));
+    expect(seen[h.teamScope]).toEqual(range(start.heads[h.teamScope]!, final.heads[h.teamScope]!));
+  });
+
+  it("answers under the real read limit where 40 large ops exceed it", async () => {
+    const h = await setup({ limits: true });
+    const start = await h.heads();
+    for (let i = 0; i < 8; i++) await h.seedOps(h.userScope, 5, 600_000);
+    const { seen } = await drain(h, { ...start.heads });
+    expect(seen[h.userScope]).toHaveLength(40);
+  });
+
+  it("keeps the 200 op page for small ops", async () => {
+    const h = await setup();
+    const start = await h.heads();
+    await h.seedOps("ws", 200, 10);
+    await h.seedOps(h.teamScope, 201, 10);
+    const result = await h.pull(start.accessVersion, { ...start.heads });
+    if (result.kind !== "ok") throw new Error("unreachable");
+    expect(result.scopes.map((scope) => [scope.ops.length, scope.hasMore])).toEqual([
+      [200, false],
+      [0, false],
+      [200, true],
+    ]);
+  });
+});
