@@ -432,6 +432,7 @@
     "noResults": "Ninguna nota coincide con tu búsqueda.",
     "select": "Ninguna nota seleccionada.",
     "untitledFallback": "Nota · {date}",
+    "afterRecordingPlaceholder": "Sigue escribiendo…",
     "emptyExcerpt": "Nota vacía",
     "titleLabel": "Título de la nota",
     "titlePlaceholder": "Nota · {date}",
@@ -474,8 +475,6 @@
     "meetingUnsupported": "Este equipo no puede capturar el audio de la llamada.",
     "openSettings": "Abrir Ajustes",
     "dismiss": "Cerrar",
-    "recordingRow": "Grabando · {time}",
-    "recordingRowPaused": "En pausa · {time}",
     "openRecording": "Abrir la nota que se está grabando",
     "stopRecording": "Detener grabación",
     "recording": {

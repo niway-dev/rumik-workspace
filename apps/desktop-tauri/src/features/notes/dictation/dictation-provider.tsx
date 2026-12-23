@@ -65,6 +65,8 @@ export type DictationActions = {
   resume(): Promise<void>;
   /** Closes or reopens the microphone of the meeting that runs; the call audio keeps recording. */
   setMicMuted(muted: boolean): Promise<void>;
+  /** The member renamed the block that records: the title bar segment shows the new title. */
+  renameRecording(recordingId: string, title: string): void;
   /** The member is still there: dismisses the silence warning and restarts its countdown. */
   keepRecording(): Promise<void>;
   /** How loud each source is now; a store of its own, so a reading never renders the snapshot. */
@@ -109,6 +111,7 @@ const INERT: DictationActions = {
   pause: async () => {},
   resume: async () => {},
   setMicMuted: async () => {},
+  renameRecording: noop,
   keepRecording: async () => {},
   levels: NO_LEVEL_STORE,
   registerSink: () => noop,
@@ -233,6 +236,7 @@ export function DictationProvider({
       pause: async () => controller?.pause(),
       resume: async () => controller?.resume(),
       setMicMuted: async (muted) => controller?.setMicMuted(muted),
+      renameRecording: (recordingId, title) => controller?.renameRecording(recordingId, title),
       keepRecording: async () => controller?.keepRecording(),
       levels: controller?.levels ?? NO_LEVEL_STORE,
       registerSink,

@@ -379,6 +379,29 @@ describe("DictationController meeting mode", () => {
     expect(t.controller.getSnapshot().mode).toBe("dictation");
   });
 
+  it("keeps the title outside the note in step with the block's title", async () => {
+    const t = setup();
+    await t.controller.start("n1", "meeting", { recordingId: "rec-1", title: "Release planning" });
+    t.emitState("listening", { mode: "meeting" });
+    expect(t.controller.getSnapshot().recordingTitle).toBe("Release planning");
+    const seen = vi.fn();
+    t.controller.subscribe(seen);
+    t.controller.renameRecording("rec-1", "Release planning, platform team");
+    expect(t.controller.getSnapshot().recordingTitle).toBe("Release planning, platform team");
+    expect(seen).toHaveBeenCalledTimes(1);
+    // Another recording's rename, and a repeat of the same title, change nothing.
+    t.controller.renameRecording("rec-2", "Someone else");
+    t.controller.renameRecording("rec-1", "Release planning, platform team");
+    expect(t.controller.getSnapshot().recordingTitle).toBe("Release planning, platform team");
+    expect(seen).toHaveBeenCalledTimes(1);
+    // A cleared title is kept as empty: the segment falls back to the kind's name.
+    t.controller.renameRecording("rec-1", "");
+    expect(t.controller.getSnapshot().recordingTitle).toBe("");
+    t.emitState("idle");
+    t.controller.renameRecording("rec-1", "After the end");
+    expect(t.controller.getSnapshot().recordingTitle).toBeNull();
+  });
+
   it("starts plain dictation through the dictation command", async () => {
     const t = setup();
     await t.controller.start("n1");
