@@ -58,6 +58,7 @@ import {
   issueKeyOf,
   isOtActive,
   loadLiveOtBody,
+  resolveLiveDoc,
   saveBodyOverOt,
   useDocCollab,
   useDocSearch,
@@ -162,10 +163,11 @@ export function DocsScreen({ slug, workspaceId, teamKey, teamId, search }: Props
   const doc =
     search.doc === undefined
       ? undefined
-      : (docQuery.data ??
-        (isOnline || replicaDoc === undefined
-          ? undefined
-          : (replicaDocView(replicaDoc, replicaDraft != null) as unknown as DocViewData)));
+      : resolveLiveDoc(docQuery.data, () =>
+          isOnline || replicaDoc === undefined
+            ? undefined
+            : (replicaDocView(replicaDoc, replicaDraft != null) as unknown as DocViewData),
+        );
 
   // Both are keyed by what the editor shows: another doc, or the same doc after a publish (a new
   // scope and body revision), starts from a fresh revision and a closed Share panel.

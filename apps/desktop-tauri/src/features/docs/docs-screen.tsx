@@ -29,6 +29,7 @@ import {
   issueKeyOf,
   isOtActive,
   loadLiveOtBody,
+  resolveLiveDoc,
   saveBodyOverOt,
   useDocCollab,
   useDocSearch,
@@ -96,7 +97,6 @@ import { MirrorContext } from "@/features/mirror/mirror-sync-provider";
 import { useConvexClient } from "@/features/sync/desktop-sync-provider";
 import { useTabDirtyRegistry } from "@/features/tabs/desktop-tabs-provider";
 import { subscribeMarkdownDrop } from "./native-markdown-drop";
-import { resolveLiveDoc } from "./resolve-live-doc";
 import { useDocsActions } from "./use-docs-actions";
 import { useLinkedIssues } from "./use-linked-issues";
 import { useAdeResolver } from "./use-ade-resolver";

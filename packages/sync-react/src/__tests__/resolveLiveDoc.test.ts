@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { resolveLiveDoc } from "../resolve-live-doc";
+import { resolveLiveDoc } from "../index";
 
 describe("resolveLiveDoc", () => {
   it("shows the live doc without asking the replica", () => {

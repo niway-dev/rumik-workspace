@@ -147,6 +147,7 @@ export {
   useDocSearch,
   useDocsExplorer,
 } from "./docs";
+export { resolveLiveDoc } from "./resolve-live-doc";
 export { useRecentDocs, useRecentIssues } from "./recents";
 export type { RecentDoc } from "./recents";
 export type { DocHit, DocsExplorer, DocsSnapshot } from "./docs";
