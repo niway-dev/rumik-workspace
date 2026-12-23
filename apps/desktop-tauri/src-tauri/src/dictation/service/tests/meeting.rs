@@ -11,7 +11,7 @@ use crate::dictation::audio::test_support::{decode_stereo, goertzel, tone};
 use crate::dictation::meeting::{SessionMode, Speaker, SystemAudioSupport};
 use crate::dictation::settings::MSG_CONSENT_FIRST;
 
-fn meeting_rig(stt: FakeTranscriber) -> Rig {
+pub(super) fn meeting_rig(stt: FakeTranscriber) -> Rig {
     rig_build_meeting(
         stt,
         true,
@@ -33,7 +33,7 @@ pub(super) fn allow_meetings(rig: &Rig) {
 }
 
 impl Rig {
-    fn meet(&self) {
+    pub(super) fn meet(&self) {
         self.service.start_meeting(NOTE, PROFILE).unwrap();
         assert_eq!(self.service.status().phase, DictationPhase::Listening);
     }
@@ -128,7 +128,11 @@ fn a_meeting_opens_both_captures_and_the_status_says_meeting() {
     assert_eq!((r.capture.starts(), r.system.starts()), (1, 1));
     let status = r.service.status();
     assert_eq!(status.mode, SessionMode::Meeting);
-    assert!(status.device.unwrap().contains(" + "), "both devices named");
+    assert_eq!(
+        status.device.as_deref(),
+        Some("Fake microphone"),
+        "the microphone is named"
+    );
     assert!(r.service.meeting_support().supported);
 }
 
@@ -396,13 +400,13 @@ fn retargeting_a_meeting_keeps_both_captures_and_the_mode() {
 
 // ---- the stereo recording ----
 
-struct SavedMeeting {
-    rig: Rig,
+pub(super) struct SavedMeeting {
+    pub(super) rig: Rig,
     catalog: FakeCatalog,
     root: std::path::PathBuf,
 }
 
-fn saving_meeting_rig() -> SavedMeeting {
+pub(super) fn saving_meeting_rig() -> SavedMeeting {
     let catalog = FakeCatalog::default();
     let root = Arc::new(Mutex::new(std::path::PathBuf::new()));
     let (c, slot) = (catalog.clone(), Arc::clone(&root));
@@ -437,7 +441,7 @@ fn saving_meeting_rig() -> SavedMeeting {
 }
 
 impl SavedMeeting {
-    fn part(&self) -> Vec<u8> {
+    pub(super) fn part(&self) -> Vec<u8> {
         std::fs::read(self.root.join(PROFILE).join(NOTE).join("part-0.ogg")).unwrap()
     }
 }

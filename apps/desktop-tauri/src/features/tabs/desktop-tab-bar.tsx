@@ -12,7 +12,7 @@ import { useTranslations } from "@rumik/i18n";
 import { useReplicaRows } from "@rumik/sync-react";
 import { TeamMark } from "@rumik/web-ui";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
-import { RecordingPill } from "@/features/notes/dictation/recording-pill";
+import { RecordingSegment } from "@/features/notes/dictation/recording-segment";
 import type { DesktopLocation } from "./desktop-location";
 import { useDesktopTabs, useTabsDirty } from "./desktop-tabs-provider";
 import { TabContextMenu, type TabMenuAction } from "./tab-context-menu";
@@ -492,7 +492,7 @@ export function DesktopTabBar() {
         </Icon>
       </button>
       <span {...stylex.props(styles.spacer)} />
-      <RecordingPill
+      <RecordingSegment
         onOpenNote={(noteId) =>
           dispatch({ type: "go", location: { kind: "notes", noteId }, id: createTabId() })
         }

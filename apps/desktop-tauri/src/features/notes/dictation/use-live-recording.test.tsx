@@ -62,7 +62,7 @@ describe("useLiveRecording", () => {
     expect(renders).toEqual(before);
   });
 
-  it("keeps the block of a paused session, with its frozen clock and the silence warning", async () => {
+  it("keeps the block of a paused session, with its frozen clock and drops the silence band", async () => {
     const fake = fakeDictationApi({ enabled: true });
     let actions!: DictationActions;
     let live: ReturnType<typeof useLiveRecording> = null;
@@ -91,8 +91,10 @@ describe("useLiveRecording", () => {
       await actions.recordInNote("n1", "voice");
     });
     await act(async () => fake.emitState("listening", { elapsedMs: 1_000 }));
-    await act(async () => fake.emitNotice("silenceWarning", "quiet"));
-    expect(live!.silenceWarning).toBeTruthy();
+    await act(async () =>
+      fake.emitState("listening", { elapsedMs: 1_000, silence: { silentMs: 4_000, stopInMs: null } }),
+    );
+    expect(live!.silence).toMatchObject({ stopAt: null });
     expect(live!.resumedAt).not.toBeNull();
 
     await act(async () => fake.emitState("paused", { elapsedMs: 2_000 }));
@@ -100,7 +102,7 @@ describe("useLiveRecording", () => {
       phase: "paused",
       elapsedMs: 2_000,
       resumedAt: null,
-      silenceWarning: null,
+      silence: null,
     });
   });
 });

@@ -55,6 +55,9 @@ pub mod fake {
         /// Runs once, inside the next handle drop, while no lock is held.
         on_stop: Option<Arc<dyn Fn() + Send + Sync>>,
         live: Live,
+        /// The error sink of the last handle that was dropped: what a late error from a capture
+        /// thread that outlived its handle would call.
+        retired_on_error: Option<ErrorSink>,
     }
 
     /// Clones share one script, so a test keeps a clone while the code under test owns another.
@@ -75,6 +78,19 @@ pub mod fake {
         /// The next `start` fails with `DictationError::Device(message)`.
         pub fn fail_next_start(&self, message: &str) {
             lock(&self.state).fail_next = Some(message.to_string());
+        }
+
+        /// Reports a dead stream to the error sink of the handle that was dropped last, as a
+        /// capture thread that outlived its handle would. Returns false when there is none.
+        pub fn die_after_stop(&self, message: &str) -> bool {
+            let mut state = lock(&self.state);
+            match state.retired_on_error.as_mut() {
+                Some(on_error) => {
+                    on_error(message.to_string());
+                    true
+                }
+                None => false,
+            }
         }
 
         /// Delivers `frames` to the live sink. Returns false when no capture is running.
@@ -139,6 +155,7 @@ pub mod fake {
         fn drop(&mut self) {
             let hook = {
                 let mut state = lock(&self.state);
+                state.retired_on_error = state.live.on_error.take();
                 state.live = Live::default();
                 state.stops += 1;
                 state.on_stop.take()

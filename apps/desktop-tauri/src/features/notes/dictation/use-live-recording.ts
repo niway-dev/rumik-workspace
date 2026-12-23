@@ -1,8 +1,7 @@
 import { useMemo } from "react";
-import { useTranslations } from "@rumik/i18n";
 import type { RecordingBlockHost } from "@rumik/web-ui";
 import type { DictationSnapshot } from "./dictation-controller";
-import { useDictationSelector } from "./dictation-provider";
+import { useDictationActions, useDictationSelector } from "./dictation-provider";
 
 /** One field of the live state while it records into `noteId`, else `null`. */
 function useTargetField<T>(noteId: string, read: (snapshot: DictationSnapshot) => T): T | null {
@@ -16,7 +15,7 @@ function useTargetField<T>(noteId: string, read: (snapshot: DictationSnapshot) =
  * Each field is read on its own, so a session in another note never re-renders the caller.
  */
 export function useLiveRecording(noteId: string): NonNullable<RecordingBlockHost["active"]> | null {
-  const t = useTranslations("notes");
+  const { levels } = useDictationActions();
   const recordingId = useTargetField(noteId, (snapshot) => snapshot.recordingId);
   const phase = useTargetField(noteId, (snapshot) => snapshot.phase);
   const mode = useTargetField(noteId, (snapshot) => snapshot.mode);
@@ -24,9 +23,10 @@ export function useLiveRecording(noteId: string): NonNullable<RecordingBlockHost
   const baseMs = useTargetField(noteId, (snapshot) => snapshot.baseMs);
   const elapsedMs = useTargetField(noteId, (snapshot) => snapshot.elapsedMs);
   const resumedAt = useTargetField(noteId, (snapshot) => snapshot.resumedAt);
-  const silent = useTargetField(noteId, (snapshot) =>
-    snapshot.notices.some((entry) => entry.kind === "silenceWarning"),
-  );
+  const silence = useTargetField(noteId, (snapshot) => snapshot.silence);
+  const pauseStopAt = useTargetField(noteId, (snapshot) => snapshot.pauseStopAt);
+  const micMuted = useTargetField(noteId, (snapshot) => snapshot.micMuted);
+  const micDevice = useTargetField(noteId, (snapshot) => snapshot.device);
   const partial = useTargetField(noteId, (snapshot) => snapshot.partial);
   return useMemo(() => {
     if (recordingId === null || startedAt === null) return null;
@@ -46,8 +46,26 @@ export function useLiveRecording(noteId: string): NonNullable<RecordingBlockHost
       baseMs: baseMs ?? 0,
       elapsedMs: elapsedMs ?? 0,
       resumedAt,
-      silenceWarning: silent ? t("recording.silenceWarning") : null,
+      silence,
+      pauseStopAt,
+      micMuted: micMuted ?? false,
+      micDevice,
+      levels,
       partial,
     };
-  }, [recordingId, phase, mode, startedAt, baseMs, elapsedMs, resumedAt, silent, partial, t]);
+  }, [
+    recordingId,
+    phase,
+    mode,
+    startedAt,
+    baseMs,
+    elapsedMs,
+    resumedAt,
+    silence,
+    pauseStopAt,
+    micMuted,
+    micDevice,
+    levels,
+    partial,
+  ]);
 }

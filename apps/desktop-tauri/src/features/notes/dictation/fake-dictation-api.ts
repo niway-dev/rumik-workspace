@@ -1,5 +1,6 @@
 import { vi } from "vitest";
 import type {
+  DictationLevels,
   DictationNotice,
   DictationPhase,
   DictationStateChanged,
@@ -19,6 +20,7 @@ export function fakeDictationApi(
   const segments = new Set<(segment: SttTranscriptSegment) => void>();
   const partials = new Set<(partial: SttTranscriptPartial) => void>();
   const notices = new Set<(notice: DictationNotice) => void>();
+  const levels = new Set<(levels: DictationLevels) => void>();
   const idle = (): DictationStateChanged => ({
     phase: "idle",
     mode: "dictation",
@@ -28,6 +30,9 @@ export function fakeDictationApi(
     savingAudio: false,
     error: null,
     elapsedMs: 0,
+    micMuted: false,
+    silence: null,
+    pauseStopInMs: null,
   });
   const api = {
     start: vi.fn(async (_noteId: string, _profileKey: string): Promise<unknown> => null),
@@ -38,6 +43,8 @@ export function fakeDictationApi(
     stop: vi.fn(async (): Promise<unknown> => null),
     pause: vi.fn(async (): Promise<unknown> => null),
     resume: vi.fn(async (): Promise<unknown> => null),
+    setMicMuted: vi.fn(async (_muted: boolean): Promise<unknown> => null),
+    keepRecording: vi.fn(async (): Promise<unknown> => null),
     retarget: vi.fn(async (_noteId: string): Promise<unknown> => null),
     status: vi.fn(async () => idle()),
     cancel: vi.fn(async (): Promise<unknown> => null),
@@ -57,6 +64,10 @@ export function fakeDictationApi(
     onNotice: (listener: (notice: DictationNotice) => void) => {
       notices.add(listener);
       return () => notices.delete(listener);
+    },
+    onLevels: (listener: (levels: DictationLevels) => void) => {
+      levels.add(listener);
+      return () => levels.delete(listener);
     },
   } satisfies DictationHostApi;
   return {
@@ -79,6 +90,10 @@ export function fakeDictationApi(
     emitNotice(kind: string, message: string) {
       for (const listener of notices) listener({ sessionId: "s1", kind, message });
     },
-    listenerCount: () => states.size + segments.size + partials.size + notices.size,
+    emitLevels(me: number | null, them: number | null = null, sessionId = "s1") {
+      for (const listener of levels) listener({ sessionId, me, them });
+    },
+    listenerCount: () =>
+      states.size + segments.size + partials.size + notices.size + levels.size,
   };
 }

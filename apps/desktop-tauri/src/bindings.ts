@@ -202,15 +202,15 @@ export const commands = {
 	dictationPause: () => __TAURI_INVOKE<null>("dictation_pause"),
 	/**  Reopens the capture for the paused session and resumes it on the same recording block. */
 	dictationResume: () => __TAURI_INVOKE<null>("dictation_resume"),
-	/**
-	 *  Closes (or reopens) the microphone of a running meeting; the call audio keeps recording.
-	 *  Refused in plain dictation, where pause already does it, and while not recording.
-	 */
-	dictationSetMicMuted: (muted: boolean) => __TAURI_INVOKE<null>("dictation_set_mic_muted", { muted }),
-	/**  The member is still there: clears the silence warning and restarts its countdown. */
-	dictationKeepRecording: () => __TAURI_INVOKE<null>("dictation_keep_recording"),
 	/**  Discards the session and anything not yet delivered. */
 	dictationCancel: () => __TAURI_INVOKE<null>("dictation_cancel"),
+	/**
+	 *  Closes (`true`) or reopens (`false`) the microphone of a meeting while the call audio keeps
+	 *  recording. Meeting only, and only while listening.
+	 */
+	dictationSetMicMuted: (muted: boolean) => __TAURI_INVOKE<null>("dictation_set_mic_muted", { muted }),
+	/**  The member chose to keep recording: restarts the silence count and clears a standing warning. */
+	dictationKeepRecording: () => __TAURI_INVOKE<null>("dictation_keep_recording"),
 	noteAudioList: (profileKey: string, noteId: string) => __TAURI_INVOKE<NoteAudioDto[]>("note_audio_list", { profileKey, noteId }),
 	noteAudioPeaks: (profileKey: string, audioId: string) => __TAURI_INVOKE<number[]>("note_audio_peaks", { profileKey, audioId }),
 	noteAudioPath: (profileKey: string, audioId: string) => __TAURI_INVOKE<string | null>("note_audio_path", { profileKey, audioId }),
@@ -369,12 +369,16 @@ export type DeepLinkReceived = {
 /**
  *  How loud each source is right now, from 0 to 1, a few times per second while `Listening`.
  *  Numbers only, never samples.
+ * 
+ *  Mapping: the RMS of the audio received since the previous event, in dBFS, scaled linearly from
+ *  -54 dBFS (0.0) to -14 dBFS (1.0) and clamped. Ordinary speech at normal gain (about -34 to
+ *  -20 dBFS) lands around 0.5 to 0.85; a quiet room (below -53 dBFS) stays under 0.02.
  */
 export type DictationLevels = {
 	sessionId: string,
-	/**  `null` while the microphone is closed (muted). */
+	/**  `None` while the microphone is closed (muted). */
 	me: number | null,
-	/**  `null` outside a meeting. */
+	/**  `None` outside a meeting. */
 	them: number | null,
 };
 
@@ -464,10 +468,10 @@ export type DictationStateChanged = {
 	elapsedMs: number | null,
 	/**  The member closed the microphone of this meeting; the call audio keeps recording. */
 	micMuted: boolean,
-	/**  Set while the prolonged-silence warning stands, `null` otherwise. */
+	/**  Set while the prolonged-silence warning stands, `None` otherwise. */
 	silence: SilenceGuard | null,
 	/**
-	 *  Milliseconds until a paused session stops and saves, counted from this event. `null` while
+	 *  Milliseconds until a paused session stops and saves, counted from this event. `None` while
 	 *  not paused or with the automatic stop off.
 	 */
 	pauseStopInMs: number | null,
@@ -828,6 +832,14 @@ export type ShortcutsReport = {
 	fallbackRecommended: boolean,
 };
 
+/**  The standing prolonged-silence warning, measured when its event was published. */
+export type SilenceGuard = {
+	/**  How long no speech was heard. */
+	silentMs: number,
+	/**  Milliseconds until the session stops and saves; `None` with the automatic stop off. */
+	stopInMs: number | null,
+};
+
 export type SkippedFile = {
 	path: string,
 	reason: string,
@@ -842,14 +854,6 @@ export type SttStatus = {
 	engine: EngineState,
 	install: InstallStatus | null,
 	catalogProblems: string[],
-};
-
-/**  The standing prolonged-silence warning, measured when its event was published. */
-export type SilenceGuard = {
-	/**  How long no speech was heard. */
-	silentMs: number,
-	/**  Milliseconds until the session stops and saves; `null` with the automatic stop off. */
-	stopInMs: number | null,
 };
 
 /**  Live interim hypothesis for the phrase currently being spoken. Text only. */

@@ -1,4 +1,5 @@
 import type {
+  DictationLevels,
   DictationNotice,
   DictationPhase,
   DictationStateChanged,
@@ -51,12 +52,15 @@ function setup(
   const segmentListeners = new Set<(segment: SttTranscriptSegment) => void>();
   const partialListeners = new Set<(partial: SttTranscriptPartial) => void>();
   const noticeListeners = new Set<(notice: DictationNotice) => void>();
+  const levelListeners = new Set<(levels: DictationLevels) => void>();
   const api = {
     start: vi.fn(async () => {}),
     startMeeting: vi.fn(async () => {}),
     stop: vi.fn(async () => {}),
     pause: vi.fn(async () => {}),
     resume: vi.fn(async () => {}),
+    setMicMuted: vi.fn(async (_muted: boolean) => {}),
+    keepRecording: vi.fn(async () => {}),
     retarget: vi.fn(async (_noteId: string) => {
       if ((options.retargetFails ?? 0) > 0) {
         options.retargetFails = (options.retargetFails ?? 0) - 1;
@@ -75,6 +79,10 @@ function setup(
     onPartial: (listener) => {
       partialListeners.add(listener);
       return () => partialListeners.delete(listener);
+    },
+    onLevels: (listener) => {
+      levelListeners.add(listener);
+      return () => levelListeners.delete(listener);
     },
     onNotice: (listener) => {
       noticeListeners.add(listener);
@@ -142,6 +150,9 @@ function setup(
     savingAudio: false,
     error: null,
     elapsedMs: null,
+    micMuted: false,
+    silence: null,
+    pauseStopInMs: null,
     ...extra,
   });
   const emitState = (phase: DictationPhase, extra: Partial<DictationStateChanged> = {}) => {
@@ -159,6 +170,9 @@ function setup(
   };
   const emitNotice = (kind: string, message: string, sessionId = "s1") => {
     for (const listener of noticeListeners) listener({ sessionId, kind, message });
+  };
+  const emitLevels = (me: number | null, them: number | null = null, sessionId = "s1") => {
+    for (const listener of levelListeners) listener({ sessionId, me, them });
   };
   const emitPartial = (
     text: string,
@@ -186,6 +200,7 @@ function setup(
     emitSegment,
     emitPartial,
     emitNotice,
+    emitLevels,
     sink,
     setClock: (ms: number) => {
       clockMs = ms;
@@ -717,6 +732,9 @@ describe("DictationController host helpers", () => {
       savingAudio: false,
       error: null,
       elapsedMs: 65_000,
+      micMuted: false,
+      silence: null,
+      pauseStopInMs: null,
     });
     const { sink } = t.sink("n1");
     await t.controller.sync();
@@ -750,8 +768,13 @@ describe("DictationController recording blocks", () => {
       this.lines.push({ recordingId: session.recordingId, line });
       return true;
     }
-    updateRecording(recordingId: string, patch: { durationMs: number }) {
-      this.durations.push([recordingId, patch.durationMs]);
+    pauses: [string, { offsetMs: number; durationMs: number }][] = [];
+    updateRecording(
+      recordingId: string,
+      patch: { durationMs?: number; appendPause?: { offsetMs: number; durationMs: number } },
+    ) {
+      if (patch.durationMs !== undefined) this.durations.push([recordingId, patch.durationMs]);
+      if (patch.appendPause !== undefined) this.pauses.push([recordingId, patch.appendPause]);
       return true;
     }
   }
@@ -786,6 +809,54 @@ describe("DictationController recording blocks", () => {
     expect(sink.durations).toEqual([["rec-1", 70_000]]);
     expect(sink.texts).toEqual([]);
     expect(t.controller.getSnapshot().recordingId).toBeNull();
+  });
+
+  it("records a pause on the block when the session resumes, on the lines' clock", async () => {
+    const t = setup();
+    const { sink } = blocks(t);
+    t.setClock(10_000);
+    await t.controller.start("n1", "meeting", { recordingId: "rec-1", baseMs: 60_000 });
+    t.emitState("listening", { mode: "meeting", elapsedMs: 0 });
+    t.setClock(15_000);
+    t.emitState("paused", { mode: "meeting", elapsedMs: 5_400 });
+    t.setClock(45_000);
+    t.emitState("listening", { mode: "meeting", elapsedMs: 5_400 });
+    await t.controller.settled();
+    expect(sink.pauses).toEqual([["rec-1", { offsetMs: 65_000, durationMs: 30_000 }]]);
+  });
+
+  it("records nothing for a pause that ends in Stop", async () => {
+    const t = setup();
+    const { sink } = blocks(t);
+    await t.controller.start("n1", "meeting", { recordingId: "rec-1", baseMs: 0 });
+    t.emitState("listening", { mode: "meeting", elapsedMs: 0 });
+    t.setClock(5_000);
+    t.emitState("paused", { mode: "meeting", elapsedMs: 5_000 });
+    t.setClock(9_000);
+    t.emitState("idle");
+    await t.controller.settled();
+    expect(sink.pauses).toEqual([]);
+  });
+
+  it("records the gap since the previous end when a recording continues, and skips it when unknown", async () => {
+    const known = setup();
+    const { sink: knownSink } = blocks(known);
+    known.setClock(100_000);
+    await known.controller.start("n1", "meeting", {
+      recordingId: "rec-1",
+      baseMs: 30_500,
+      previousEndedAt: 40_000,
+    });
+    known.emitState("listening", { mode: "meeting", elapsedMs: 0 });
+    await known.controller.settled();
+    expect(knownSink.pauses).toEqual([["rec-1", { offsetMs: 30_000, durationMs: 60_000 }]]);
+
+    const unknown = setup();
+    const { sink: unknownSink } = blocks(unknown);
+    await unknown.controller.start("n1", "meeting", { recordingId: "rec-1", baseMs: 30_000 });
+    unknown.emitState("listening", { mode: "meeting", elapsedMs: 0 });
+    await unknown.controller.settled();
+    expect(unknownSink.pauses).toEqual([]);
   });
 
   it("uses the backend elapsed carried by an Error end and ignores Idle's zero", async () => {
@@ -990,28 +1061,82 @@ describe("DictationController pause, resume and silence guard", () => {
     expect(t.controller.getSnapshot().partial).toBeNull();
   });
 
-  it("removes the silence warning when speech resumes and keeps autoStopped", () => {
+  it("anchors the silence band and the pause countdown to the arrival time", () => {
+    const t = setup();
+    t.setClock(10_000);
+    t.emitState("listening", { elapsedMs: 2_000, silence: { silentMs: 4_000, stopInMs: 30_000 } });
+    expect(t.controller.getSnapshot().silence).toEqual({ since: 6_000, stopAt: 40_000 });
+    t.setClock(12_000);
+    t.emitState("listening", { elapsedMs: 4_000, silence: { silentMs: 6_000, stopInMs: null } });
+    expect(t.controller.getSnapshot().silence).toEqual({ since: 6_000, stopAt: null });
+    t.emitState("listening", { elapsedMs: 4_000, silence: null });
+    expect(t.controller.getSnapshot().silence).toBeNull();
+
+    t.emitState("paused", { elapsedMs: 4_000, pauseStopInMs: 60_000 });
+    expect(t.controller.getSnapshot()).toMatchObject({ silence: null, pauseStopAt: 72_000 });
+    t.emitState("listening", { elapsedMs: 4_000 });
+    expect(t.controller.getSnapshot().pauseStopAt).toBeNull();
+  });
+
+  it("never turns the removed silence notices into toasts", () => {
     const t = setup();
     t.emitState("listening");
     t.emitNotice("silenceWarning", "silent too long");
-    expect(t.controller.getSnapshot().notices.map((entry) => entry.kind)).toEqual([
-      "silenceWarning",
-    ]);
-    t.emitNotice("silenceCleared", "speech is back");
     expect(t.controller.getSnapshot().notices).toEqual([]);
-
-    t.emitNotice("silenceWarning", "silent too long");
     t.emitNotice("autoStopped", "stopped and saved");
     expect(t.controller.getSnapshot().notices.map((entry) => entry.kind)).toEqual(["autoStopped"]);
   });
 
-  it("clears the silence warning notice when the session becomes paused", () => {
+  it("carries the microphone state and device into the snapshot", () => {
     const t = setup();
-    t.emitState("listening", { elapsedMs: 2_000 });
-    t.emitNotice("silenceWarning", "silent too long");
-    expect(t.controller.getSnapshot().notices).toHaveLength(1);
-    t.emitState("paused", { elapsedMs: 2_000 });
-    expect(t.controller.getSnapshot().notices).toEqual([]);
+    t.emitState("listening", { mode: "meeting", micMuted: true, device: "USB mic" });
+    expect(t.controller.getSnapshot()).toMatchObject({ micMuted: true, device: "USB mic" });
+  });
+
+  it("forwards mute only for a meeting and reports a failure as a notice", async () => {
+    const t = setup();
+    t.emitState("listening", { mode: "dictation" });
+    await t.controller.setMicMuted(true);
+    expect(t.api.setMicMuted).not.toHaveBeenCalled();
+
+    t.emitState("listening", { mode: "meeting" });
+    await t.controller.setMicMuted(true);
+    expect(t.api.setMicMuted).toHaveBeenCalledWith(true);
+
+    t.api.setMicMuted.mockRejectedValueOnce(new Error("no device"));
+    await t.controller.setMicMuted(false);
+    expect(t.controller.getSnapshot().notices.map((entry) => entry.kind)).toContain("muteFailed");
+  });
+
+  it("keeps the recording going and reports a failure as a notice", async () => {
+    const t = setup();
+    t.emitState("listening");
+    await t.controller.keepRecording();
+    expect(t.api.keepRecording).toHaveBeenCalledTimes(1);
+    t.api.keepRecording.mockRejectedValueOnce(new Error("gone"));
+    await t.controller.keepRecording();
+    expect(t.controller.getSnapshot().notices.map((entry) => entry.kind)).toContain("keepFailed");
+  });
+
+  it("feeds levels to the store without touching the snapshot, and resets them on pause", () => {
+    const t = setup();
+    t.emitState("listening", { mode: "meeting" });
+    const snapshot = t.controller.getSnapshot();
+    let snapshotNotified = 0;
+    let levelNotified = 0;
+    t.controller.subscribe(() => (snapshotNotified += 1));
+    t.controller.levels.subscribe(() => (levelNotified += 1));
+    t.emitLevels(0.4, 0.2);
+    expect(t.controller.levels.getSnapshot()).toEqual({ me: 0.4, them: 0.2 });
+    expect(levelNotified).toBe(1);
+    expect(snapshotNotified).toBe(0);
+    expect(t.controller.getSnapshot()).toBe(snapshot);
+
+    t.emitLevels(0.9, null, "stale");
+    expect(t.controller.levels.getSnapshot()).toEqual({ me: 0.4, them: 0.2 });
+
+    t.emitState("paused", { mode: "meeting", elapsedMs: 1_000 });
+    expect(t.controller.levels.getSnapshot()).toEqual({ me: null, them: null });
   });
 
   it("resumes the paused session on toggle and never starts a new one", async () => {

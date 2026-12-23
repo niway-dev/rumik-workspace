@@ -69,7 +69,7 @@ describe("DictationProvider", () => {
 
   it("resumes a paused session on toggle instead of starting a new one", async () => {
     const t = setup();
-    await waitFor(() => expect(t.listenerCount()).toBe(4));
+    await waitFor(() => expect(t.listenerCount()).toBe(5));
     act(() => {
       t.emitState("listening", { elapsedMs: 1_000 });
       t.emitState("paused", { elapsedMs: 1_000 });
@@ -81,7 +81,7 @@ describe("DictationProvider", () => {
 
   it("hands dictated text to the registered sink", async () => {
     const t = setup();
-    await waitFor(() => expect(t.listenerCount()).toBe(4));
+    await waitFor(() => expect(t.listenerCount()).toBe(5));
     const sink = new Sink();
     let unregister = () => {};
     act(() => {
@@ -104,7 +104,7 @@ describe("DictationProvider", () => {
 
   it("sign-out stops, cancels a session that did not end and disposes", async () => {
     const t = setup();
-    await waitFor(() => expect(t.listenerCount()).toBe(4));
+    await waitFor(() => expect(t.listenerCount()).toBe(5));
     act(() => t.emitState("listening"));
     t.view.unmount();
     await waitFor(() => expect(t.api.cancel).toHaveBeenCalledTimes(1));
@@ -114,7 +114,7 @@ describe("DictationProvider", () => {
 
   it("an idle shell leaving cancels nothing", async () => {
     const t = setup();
-    await waitFor(() => expect(t.listenerCount()).toBe(4));
+    await waitFor(() => expect(t.listenerCount()).toBe(5));
     t.view.unmount();
     await waitFor(() => expect(t.listenerCount()).toBe(0));
     expect(t.api.cancel).not.toHaveBeenCalled();
@@ -123,7 +123,7 @@ describe("DictationProvider", () => {
 
   it("keeps unflushed text by opening its note before the controller is disposed", async () => {
     const t = setup();
-    await waitFor(() => expect(t.listenerCount()).toBe(4));
+    await waitFor(() => expect(t.listenerCount()).toBe(5));
     act(() => {
       t.emitState("listening");
       t.emitSegment("not delivered yet");

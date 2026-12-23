@@ -67,31 +67,68 @@ export type RecordingAudio = {
 };
 
 export type RecordingBlockLabels = {
+  /** BCP 47 tag of the language of the labels; dates and times are written in it. */
+  locale: string;
   meeting: string;
   voice: string;
   titleLabel: string;
   me: string;
   them: string;
-  liveMeeting: string;
-  liveVoice: string;
+  /** State words of the card. */
+  recording: string;
+  paused: string;
   starting: string;
   finishing: string;
-  stop: string;
-  listening: string;
+  saved: string;
+  /** Sources. */
+  mic: string;
+  call: string;
+  micOff: string;
+  callOff: string;
+  /** Buttons. */
   pauseRecording: string;
   resumeRecording: string;
-  pausedVoice: string;
-  pausedMeeting: string;
+  stop: string;
+  mute: string;
+  unmute: string;
+  continueRecording: string;
+  more: string;
+  keepRecording: string;
+  startRecording: string;
+  /** What a hover or a focus on a button says. */
+  tipPause: string;
+  tipPauseMeeting: string;
+  tipResume: string;
+  tipStop: string;
+  tipMute: string;
+  tipUnmute: string;
+  tipMicOff: string;
+  /** Lines of the status row and the body. */
+  openingMic: string;
+  openingMeeting: string;
+  writingLast: string;
+  speakHint: string;
+  listening: string;
   noSpeech: string;
-  segments(count: number): string;
-  showMore(lines: number, segments: number): string;
+  autoStopOff: string;
+  pausedAt(clock: string): string;
+  stopsIn(time: string): string;
+  pauseStopsIn(time: string): string;
+  noSpeechFor(time: string): string;
+  pausedFor(time: string): string;
+  minutes(count: number): string;
+  seconds(count: number): string;
+  today: string;
+  yesterday: string;
+  audioUntil(date: string): string;
+  audioKept: string;
+  /** Transcript. */
+  showMore(lines: number): string;
   collapse: string;
   summarize: string;
-  continueRecording: string;
-  startRecording: string;
+  /** Saved audio. */
   play: string;
   pause: string;
-  audioOptions: string;
   channelLabel: string;
   channelBoth: string;
   channelMe: string;
@@ -108,32 +145,60 @@ export type RecordingBlockLabels = {
 };
 
 export const DEFAULT_RECORDING_LABELS: RecordingBlockLabels = {
+  locale: "en",
   meeting: "Meeting",
   voice: "Voice",
   titleLabel: "Recording title",
   me: "Me",
   them: "Them",
-  liveMeeting: "Mic + call audio · transcribing on this device",
-  liveVoice: "Mic · transcribing on this device",
-  starting: "Starting the microphone",
-  finishing: "Finishing the last words",
+  recording: "Recording",
+  paused: "Paused",
+  starting: "Starting",
+  finishing: "Finishing",
+  saved: "Saved",
+  mic: "Mic",
+  call: "Call audio",
+  micOff: "Microphone off",
+  callOff: "Call audio off",
+  pauseRecording: "Pause",
+  resumeRecording: "Resume",
   stop: "Stop",
+  mute: "Mute",
+  unmute: "Unmute",
+  continueRecording: "Continue",
+  more: "More",
+  keepRecording: "Keep recording",
+  startRecording: "Start recording",
+  tipPause: "Pause and turn the microphone off",
+  tipPauseMeeting: "Pause and turn microphone and call audio off",
+  tipResume: "Resume in this block",
+  tipStop: "Stop and save",
+  tipMute: "Mute in this recording. The call still hears you",
+  tipUnmute: "Record my microphone again",
+  tipMicOff: "The microphone is already off",
+  openingMic: "Opening the microphone",
+  openingMeeting: "Opening microphone and call audio",
+  writingLast: "Microphone off. Writing the last phrases",
+  speakHint: "Speak when it says Recording.",
   listening: "Listening…",
-  pauseRecording: "Pause recording",
-  resumeRecording: "Resume recording",
-  pausedVoice: "Paused · microphone off",
-  pausedMeeting: "Paused · mic and call audio off",
   noSpeech: "No speech was transcribed.",
-  segments: (count) => `${count} segments`,
-  showMore: (lines, segments) =>
-    `Show ${lines} more ${lines === 1 ? "line" : "lines"}${segments > 1 ? ` · ${segments} segments` : ""}`,
+  autoStopOff: "Auto-stop is off, so it keeps recording.",
+  pausedAt: (clock) => `Paused at ${clock}. Nothing is being recorded.`,
+  stopsIn: (time) => `Stops and saves in ${time}.`,
+  pauseStopsIn: (time) => `Stops and saves in ${time}`,
+  noSpeechFor: (time) => `No speech for ${time}.`,
+  pausedFor: (time) => `Paused for ${time}`,
+  minutes: (count) => `${count} min`,
+  seconds: (count) => `${count} s`,
+  today: "Today",
+  yesterday: "Yesterday",
+  audioUntil: (date) => `Audio on this device until ${date}`,
+  audioKept: "Audio on this device",
+  showMore: (lines) => `Show ${lines} more ${lines === 1 ? "line" : "lines"}`,
   collapse: "Collapse transcript",
   summarize: "Summarize",
-  continueRecording: "Continue recording",
-  startRecording: "Start recording",
   play: "Play audio",
   pause: "Pause audio",
-  audioOptions: "Audio options",
   channelLabel: "Playback channels",
   channelBoth: "Both",
   channelMe: "Me",

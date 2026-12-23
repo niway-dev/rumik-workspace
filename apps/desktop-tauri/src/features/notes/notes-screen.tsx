@@ -2,7 +2,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { errorData, errorMessage } from "@rumik/convex-api/convex/lib/errors";
-import { useTranslations } from "@rumik/i18n";
+import { useLocale, useTranslations } from "@rumik/i18n";
 import { newLogicalId } from "@rumik/domain/scope";
 import { blocksToMarkdown, markdownToBlocks } from "@rumik/markdown";
 import {
@@ -540,6 +540,8 @@ function NoteView({
     stop: stopDictation,
     pause: pauseDictation,
     resume: resumeDictation,
+    setMicMuted,
+    keepRecording,
   } = useDictationActions();
   useEffect(
     () =>
@@ -600,7 +602,9 @@ function NoteView({
   const planner = useMemo(() => createNoteBlockMovePlanner(() => mergePendingRef.current), []);
   // The editor rebuilds its recording blocks when this changes identity: only a change of the
   // running recording or of the saved audio may do that, never another render of this view.
-  const labels = useMemo(() => recordingLabels(t), [t]);
+  const recorderT = useTranslations("recorder");
+  const locale = useLocale();
+  const labels = useMemo(() => recordingLabels(t, recorderT, locale), [t, recorderT, locale]);
   const recordingBlock = useMemo<RecordingBlockHost>(
     () => ({
       active,
@@ -608,6 +612,8 @@ function NoteView({
       onStop: () => void stopDictation(),
       onPause: () => void pauseDictation(),
       onResume: () => void resumeDictation(),
+      ...(active?.kind === "meeting" ? { onMuteMic: (muted: boolean) => void setMicMuted(muted) } : {}),
+      onKeepRecording: () => void keepRecording(),
       onSummarize: (recordingId) => {
         setAiOpen(true);
         setSummaryRequest((last) => ({ recordingId, nonce: (last?.nonce ?? 0) + 1 }));
@@ -615,7 +621,17 @@ function NoteView({
       audio: recordingAudio,
       labels,
     }),
-    [active, record, stopDictation, pauseDictation, resumeDictation, recordingAudio, labels],
+    [
+      active,
+      record,
+      stopDictation,
+      pauseDictation,
+      resumeDictation,
+      setMicMuted,
+      keepRecording,
+      recordingAudio,
+      labels,
+    ],
   );
 
   const registry = useTabDirtyRegistry();
