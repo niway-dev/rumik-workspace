@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState, type RefObject } from "react";
 import { useTranslations } from "@rumik/i18n";
 import type { DescriptionEditorHandle } from "@rumik/web-ui";
-import { useDictation } from "./dictation/dictation-provider";
+import { useDictationActions } from "./dictation/dictation-provider";
 import { recordingIn } from "./note-recording";
 
 export type RecordingRefusal = { message: string; settings: boolean };
@@ -16,7 +16,7 @@ export function useNoteRecording(
 ) {
   const t = useTranslations("notes");
   const tDictation = useTranslations("dictation");
-  const dictation = useDictation();
+  const dictation = useDictationActions();
   const latest = useRef(dictation);
   latest.current = dictation;
   const [refusal, setRefusal] = useState<RecordingRefusal | null>(null);
@@ -24,7 +24,7 @@ export function useNoteRecording(
   const record = useCallback(
     async (kind: "voice" | "meeting", recordingId?: string) => {
       setRefusal(null);
-      const { phase } = latest.current.snapshot;
+      const { phase } = latest.current.getSnapshot();
       if (phase !== "idle" && phase !== "error") {
         setRefusal({ message: t("recordingBusy"), settings: false });
         return;
