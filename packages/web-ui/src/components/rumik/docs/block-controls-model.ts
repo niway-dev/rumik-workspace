@@ -138,7 +138,6 @@ const CONVERSION_REFUSALS: Record<string, string> = {
   "code-plain-text": "A code block can only hold plain text.",
   "heading-line-break": "Heading 3 cannot keep a line break.",
   "callout-content": "A callout cannot hold a table, a file, a recording or another callout.",
-  "list-needs-text": "A list item has to start with text.",
 };
 
 const TABLE_REFUSALS: Record<string, string> = {
