@@ -457,7 +457,7 @@ describe("DictationSettingsCard", () => {
       expect(messages.dictation.resumeFailed).toContain("{reason}");
       expect(messages.dictation.muteFailed).toContain("{reason}");
       expect(messages.dictation.keepFailed).toContain("{reason}");
-      expect(messages.notes.recordingRowPaused).toContain("{time}");
+      expect(messages.notes.afterRecordingPlaceholder.length).toBeGreaterThan(3);
     }
   });
 });

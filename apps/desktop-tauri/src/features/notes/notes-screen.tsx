@@ -121,12 +121,17 @@ const styles = stylex.create({
     flexDirection: "column",
     fontFamily: "inherit",
     gap: "2px",
-    padding: "8px",
+    justifyContent: "center",
+    minHeight: "46px",
+    paddingBlock: "0",
+    paddingInline: "8px",
     textAlign: "left",
     width: "100%",
   },
-  // Notes are private: the open one is marked in the private (amber) colors, as the rail marks the area.
-  rowSelected: { backgroundColor: v5.dbadge, color: v5.dink },
+  // The open note is filled neutrally (as on the design board) and, notes being private, its
+  // title is in the private (amber) color, which also marks the note being recorded.
+  rowSelected: { backgroundColor: v5.hov },
+  rowTitleAmber: { color: v5.dink },
   rowTop: { alignItems: "center", display: "flex", gap: "6px", justifyContent: "space-between" },
   rowTitle: {
     fontSize: "13px",
@@ -136,7 +141,7 @@ const styles = stylex.create({
     whiteSpace: "nowrap",
   },
   excerpt: {
-    color: v5.ink3,
+    color: v5.ink2,
     fontSize: "12px",
     overflow: "hidden",
     textOverflow: "ellipsis",
@@ -380,7 +385,14 @@ export function DesktopNotesScreen({
                 {...stylex.props(styles.row, note.id === noteId && styles.rowSelected)}
               >
                 <span {...stylex.props(styles.rowTop)}>
-                  <span {...stylex.props(styles.rowTitle)}>{titleOf(note, fallback)}</span>
+                  <span
+                    {...stylex.props(
+                      styles.rowTitle,
+                      (note.id === noteId || recordingNoteId === note.id) && styles.rowTitleAmber,
+                    )}
+                  >
+                    {titleOf(note, fallback)}
+                  </span>
                   <span {...stylex.props(styles.pill)}>{t(`modes.${note.mode}`)}</span>
                 </span>
                 {recordingNoteId === note.id ? (
@@ -542,6 +554,7 @@ function NoteView({
     resume: resumeDictation,
     setMicMuted,
     keepRecording,
+    renameRecording,
   } = useDictationActions();
   useEffect(
     () =>
@@ -612,7 +625,9 @@ function NoteView({
       onStop: () => void stopDictation(),
       onPause: () => void pauseDictation(),
       onResume: () => void resumeDictation(),
-      ...(active?.kind === "meeting" ? { onMuteMic: (muted: boolean) => void setMicMuted(muted) } : {}),
+      ...(active?.kind === "meeting"
+        ? { onMuteMic: (muted: boolean) => void setMicMuted(muted) }
+        : {}),
       onKeepRecording: () => void keepRecording(),
       onSummarize: (recordingId) => {
         setAiOpen(true);
@@ -902,6 +917,8 @@ function NoteView({
           blockMovePlanner={planner}
           recordingBlock={recordingBlock}
           onContentSummaryChange={setContent}
+          afterRecordingPlaceholder={t("afterRecordingPlaceholder")}
+          onRecordingTitleChange={renameRecording}
           emptyState={
             <EmptyNoteStart
               capture={capture}

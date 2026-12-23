@@ -443,6 +443,7 @@
     "noResults": "No notes match your search.",
     "select": "No note selected.",
     "untitledFallback": "Note · {date}",
+    "afterRecordingPlaceholder": "Keep writing…",
     "emptyExcerpt": "Empty note",
     "titleLabel": "Note title",
     "titlePlaceholder": "Note · {date}",
@@ -485,8 +486,6 @@
     "meetingUnsupported": "This computer cannot capture the call audio.",
     "openSettings": "Open Settings",
     "dismiss": "Dismiss",
-    "recordingRow": "Recording · {time}",
-    "recordingRowPaused": "Paused · {time}",
     "openRecording": "Open the note being recorded",
     "stopRecording": "Stop recording",
     "recording": {
