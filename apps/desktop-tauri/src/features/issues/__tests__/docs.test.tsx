@@ -1425,6 +1425,20 @@ describe("the Welcome to Docs tour on the desktop", () => {
     );
   });
 
+  it("shows no strip above another doc", async () => {
+    tourDocId = "d7";
+    localStorage.setItem(KEY, "d2");
+    await renderShell({
+      store: await seedDocs(),
+      live: liveTour,
+      mutation,
+      landing: restored("d7"),
+    });
+    await boxes();
+    expect(screen.queryByRole("button", { name: "Skip" })).toBeNull();
+    expect(localStorage.getItem(KEY)).toBe("d2");
+  });
+
   it("forgets a tour doc that is gone", async () => {
     localStorage.setItem(KEY, "d5");
     await renderShell({ store: await noDocs(), live: liveTour, landing: restored("d5") });
