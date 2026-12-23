@@ -31,6 +31,11 @@ export const SINK_RETRY_LIMIT = 25;
 export type DictationSink = {
   /** Appends one plain-text paragraph; false when the editor cannot take it right now. */
   appendParagraph(text: string): boolean;
+  /**
+   * Appends one paragraph of runs, each optionally inline code. A sink without it gets the runs
+   * joined as plain text.
+   */
+  appendParagraphParts?(parts: readonly LineRun[]): boolean;
   /** The JSON body size of the note as the editor holds it now. */
   bodyBytes(): number;
   // A sink with these takes a session as a recording block; without them it gets paragraphs.
@@ -39,6 +44,9 @@ export type DictationSink = {
   appendRecordingLine?(line: RecordingLine, session: RecordingSessionTarget): boolean;
   updateRecording?(recordingId: string, patch: { durationMs: number }): boolean;
 };
+
+/** One run of a line the member typed: `code` makes it inline code (the time chip). */
+export type LineRun = { text: string; code?: boolean };
 
 /** Which recording a new session writes into; all of it is optional. */
 export type RecordingStart = {
@@ -148,6 +156,7 @@ type Continuation = { noteId: string; title: string };
 /** One thing waiting for its note: the block of a session, a spoken phrase or a plain line. */
 type Pending =
   | { kind: "open"; session: RecordingSessionTarget }
+  | { kind: "line"; runs: readonly LineRun[] }
   | {
       kind: "phrase";
       /** The paragraph written where a recording block cannot be. */
@@ -174,7 +183,8 @@ const messageOf = (error: unknown): string =>
   error instanceof Error && error.message !== "" ? error.message : String(error);
 
 /** A block waiting to be opened is not worth opening its note for; spoken text is. */
-const hasText = (queue: readonly Pending[]) => queue.some((item) => item.kind === "phrase");
+const hasText = (queue: readonly Pending[]) =>
+  queue.some((item) => item.kind === "phrase" || item.kind === "line");
 
 /**
  * Carries dictated text from the Rust core to the notes. It holds no React: a screen registers a
@@ -516,6 +526,15 @@ export class DictationController {
     this.schedule(noteId);
   }
 
+  /**
+   * Adds a line the member typed to `noteId`, after what is already there. It goes through the
+   * same queue as dictated text, so it lands whether or not the note's editor is mounted now.
+   */
+  appendUserLine(noteId: string, runs: readonly LineRun[]): void {
+    if (this.disposed) return;
+    this.enqueue(noteId, [{ kind: "line", runs }]);
+  }
+
   private enqueue(noteId: string, items: Pending[]): void {
     const queue = this.buffers.get(noteId) ?? [];
     queue.push(...items);
@@ -616,6 +635,15 @@ export class DictationController {
       const item = queue[0]!;
       if (item.kind === "open") {
         if (sink.openRecording !== undefined && !sink.openRecording(item.session)) {
+          this.retryLater(noteId);
+          return;
+        }
+      } else if (item.kind === "line") {
+        const taken =
+          sink.appendParagraphParts !== undefined
+            ? sink.appendParagraphParts(item.runs)
+            : sink.appendParagraph(item.runs.map((run) => run.text).join(""));
+        if (!taken) {
           this.retryLater(noteId);
           return;
         }

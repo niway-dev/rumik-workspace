@@ -233,6 +233,13 @@ export const commands = {
 } | null>("open_note_peek_pending"),
 	/**  Clears the parked open-note request only when its id is still the current one. */
 	openNoteAckPending: (requestId: number | null) => __TAURI_INVOKE<boolean>("open_note_ack_pending", { requestId }),
+	/**
+	 *  The panel reports its content height after rendering a snapshot. The first report while the
+	 *  window is waiting shows it; later ones resize it in place.
+	 */
+	recorderPanelFit: (height: number | null) => __TAURI_INVOKE<void>("recorder_panel_fit", { height }),
+	recorderPanelHide: () => __TAURI_INVOKE<void>("recorder_panel_hide"),
+	recorderPanelAction: (action: PanelAction) => __TAURI_INVOKE<void>("recorder_panel_action", { action }),
 	/**  Arms or disarms the file drop. Takes no path: it only says whether a drop is wanted. */
 	markdownDropArm: (armed: boolean) => __TAURI_INVOKE<void>("markdown_drop_arm", { armed }),
 	/**
@@ -264,6 +271,7 @@ export const events = {
 	dictationStateChanged: makeEvent<DictationStateChanged>("dictation-state-changed"),
 	markdownDrop: makeEvent<MarkdownDrop>("markdown-drop"),
 	openNoteRequested: makeEvent<OpenNoteRequested>("open-note-requested"),
+	recorderPanelVisibility: makeEvent<RecorderPanelVisibility>("recorder-panel-visibility"),
 	settingsChanged: makeEvent<SettingsChanged>("settings-changed"),
 	sttTranscriptPartial: makeEvent<SttTranscriptPartial>("stt-transcript-partial"),
 	sttTranscriptSegment: makeEvent<SttTranscriptSegment>("stt-transcript-segment"),
@@ -649,6 +657,9 @@ export type OutboxItemDto = {
 	attempts: number | null,
 };
 
+/**  The app-level entries of the panel's footer, which only Rust can perform. */
+export type PanelAction = "showWindow" | "quit";
+
 /**  The non-secret configuration of one provider, as `ai-providers.json` stores it. */
 export type ProviderConfig = {
 	id: string,
@@ -687,6 +698,14 @@ export type ProviderView = {
 export type QueueCountsDto = {
 	outbox: number | null,
 	rejected: number | null,
+};
+
+/**
+ *  Emitted whenever the panel starts opening or is hidden. The main window sends its snapshots
+ *  only while the panel is open, and sends one at once when it opens.
+ */
+export type RecorderPanelVisibility = {
+	visible: boolean,
 };
 
 /**

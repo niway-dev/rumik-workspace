@@ -136,6 +136,7 @@
     "recordingMeeting": "Meeting",
     "paused": "Paused",
     "silenceWarning": "Silence",
+    "openRecorder": "Open recorder",
     "openRecordingNote": "Open recording note",
     "pauseRecording": "Pause recording",
     "resumeRecording": "Resume recording",
@@ -963,7 +964,16 @@
       "settings": "Settings",
       "quit": "Quit",
       "saving": "Saving",
-      "submit": "Add"
+      "submit": "Add",
+      "label": "Rumik menu bar panel",
+      "me": "Me",
+      "them": "Them",
+      "voiceOff": "Dictation is off. Turn it on in Settings.",
+      "meetingOff": "Meeting capture is off. Turn it on in Settings.",
+      "meetingUnavailable": "This computer cannot capture call audio.",
+      "failed": "That did not work. Your text is still here.",
+      "noRecents": "No notes yet",
+      "working": "Working on it"
     }
   }
 }

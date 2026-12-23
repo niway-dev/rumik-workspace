@@ -16,6 +16,7 @@ import {
   type DictationSink,
   type DictationSnapshot,
   type DictationTimers,
+  type LineRun,
   type RecordingStart,
 } from "./dictation-controller";
 
@@ -61,6 +62,8 @@ export type DictationActions = {
   pause(): Promise<void>;
   /** Reopens capture for a paused recording. */
   resume(): Promise<void>;
+  /** Adds a line the member typed after what the note holds; it lands even before its editor mounts. */
+  appendUserLine(noteId: string, runs: readonly LineRun[]): void;
   /** A screen shows a note: its editor takes the dictated text while registered. */
   registerSink(noteId: string, sink: DictationSink): () => void;
   dismissNotice(id: number): void;
@@ -98,6 +101,7 @@ const INERT: DictationActions = {
   stop: async () => {},
   pause: async () => {},
   resume: async () => {},
+  appendUserLine: noop,
   registerSink: () => noop,
   dismissNotice: noop,
   dismissError: noop,
@@ -219,6 +223,7 @@ export function DictationProvider({
       stop: async () => controller?.stop(),
       pause: async () => controller?.pause(),
       resume: async () => controller?.resume(),
+      appendUserLine: (noteId, runs) => controller?.appendUserLine(noteId, runs),
       registerSink,
       dismissNotice: (id) => controller?.dismissNotice(id),
       dismissError: () => controller?.dismissError(),

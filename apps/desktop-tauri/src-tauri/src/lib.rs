@@ -12,11 +12,13 @@ mod markdown_drop;
 mod menu;
 mod mirror;
 mod oauth_loopback;
+mod recorder_panel;
 mod replica;
 mod settings;
 mod shortcuts;
 mod stt;
 mod tray;
+mod tray_icon;
 #[cfg(not(debug_assertions))]
 mod updater;
 mod window;
@@ -76,6 +78,7 @@ pub fn run() {
             app.manage(replicas.clone());
             app.manage(deep_link::DeepLinkInbox::default());
             app.manage(window::OpenNoteInbox::default());
+            app.manage(recorder_panel::PanelState::default());
             app.manage(oauth_loopback::LoopbackListeners::default());
             // Debug builds keep sessions in a user-only file: a macOS keychain item is bound to the
             // signature of the binary that wrote it, so each unsigned dev rebuild asked for the
@@ -234,15 +237,23 @@ pub fn run() {
         })
         // Closing the window hides it: the tray stays alive, which is what makes
         // this a background-capable desktop app. Quit lives in the tray menu.
-        .on_window_event(|window, event| match event {
-            WindowEvent::CloseRequested { api, .. } => {
-                api.prevent_close();
-                let _ = window.hide();
-                shortcuts::end_pause(window.app_handle());
+        .on_window_event(|window, event| {
+            // The recorder panel has its own rules (hide on blur, never quit): it must not reach
+            // the main window's close-to-tray and drop handling.
+            if window.label() == recorder_panel::PANEL_WINDOW {
+                recorder_panel::on_window_event(window, event);
+                return;
             }
-            WindowEvent::Focused(false) => shortcuts::end_pause(window.app_handle()),
-            WindowEvent::DragDrop(drag) => markdown_drop::on_drag_drop(window, drag),
-            _ => {}
+            match event {
+                WindowEvent::CloseRequested { api, .. } => {
+                    api.prevent_close();
+                    let _ = window.hide();
+                    shortcuts::end_pause(window.app_handle());
+                }
+                WindowEvent::Focused(false) => shortcuts::end_pause(window.app_handle()),
+                WindowEvent::DragDrop(drag) => markdown_drop::on_drag_drop(window, drag),
+                _ => {}
+            }
         })
         .build(tauri::generate_context!())
         .expect("error while building the tauri application");

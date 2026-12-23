@@ -279,6 +279,9 @@ export type DescriptionFlushResult = "clean" | "saved" | "blocked";
  * `flush()` never throws and never discards text: `"blocked"` means the typed text is still only
  * in the editor (a conflict, a failed save, or offline), so the host must keep the editor or ask.
  */
+/** One run of a paragraph appended from outside the keyboard. */
+export type ParagraphPart = { text: string; code?: boolean };
+
 export type DescriptionEditorHandle = {
   /**
    * Scrolls to the `index`-th heading of the document as it is now (`DocOutlineEntry.index`), and
@@ -302,6 +305,11 @@ export type DescriptionEditorHandle = {
    * read-only. Text that is empty after trimming is a no-op that reports `true`.
    */
   appendParagraph(text: string): boolean;
+  /**
+   * The same append for a paragraph of several runs, each optionally inline code (a time chip
+   * followed by text). Without a code mark in the schema the runs are written as plain text.
+   */
+  appendParagraphParts(parts: readonly ParagraphPart[]): boolean;
   /**
    * Replaces the whole document with `content` (a ProseMirror `doc` JSON) as one undoable step, dirty
    * like typed text and saved right away when the editor is not focused. `false`, doing nothing,
@@ -963,28 +971,40 @@ export function DescriptionEditorView({
   };
   const revealRef = useRef(revealHeading);
   revealRef.current = revealHeading;
-  const appendParagraphRef = useRef<(text: string) => boolean>(() => false);
-  appendParagraphRef.current = (text) => {
+  const appendPartsRef = useRef<(parts: readonly ParagraphPart[]) => boolean>(() => false);
+  appendPartsRef.current = (parts) => {
     const target = editorRef.current;
     if (!target || target.isDestroyed || !target.isEditable || readOnlyRef.current) return false;
-    const body = text.replace(/\s*\n\s*/g, " ").trim();
-    if (body === "") return true;
+    const runs = parts
+      .map((part) => ({ code: part.code === true, text: part.text.replace(/\s*\n\s*/g, " ") }))
+      .filter((part) => part.text.trim() !== "");
+    if (runs.length === 0) return true;
     const { state } = target;
+    const codeMark = state.schema.marks.code;
+    const nodes = runs.map((run, index) => {
+      // Spaces at the edges of the whole paragraph are noise; between runs they are meaning.
+      let text = run.text;
+      if (index === 0) text = text.trimStart();
+      if (index === runs.length - 1) text = text.trimEnd();
+      return state.schema.text(text, run.code && codeMark !== undefined ? [codeMark.create()] : []);
+    });
     const last = state.doc.lastChild;
     const tr = state.tr;
     if (last !== null && last.type.name === "paragraph" && last.content.size === 0) {
       // The empty paragraph at the end is reused: its start is the document end minus its two tokens.
-      tr.insertText(body, state.doc.content.size - 1);
+      tr.insert(state.doc.content.size - 1, nodes);
     } else {
       const paragraph = state.schema.nodes.paragraph;
       if (paragraph === undefined) return false;
-      tr.insert(state.doc.content.size, paragraph.create(null, state.schema.text(body)));
+      tr.insert(state.doc.content.size, paragraph.create(null, nodes));
     }
     target.view.dispatch(tr);
     // Typed text is saved on blur; a dictated line may land while nothing is focused.
     if (!target.isFocused) saveSoon.current();
     return true;
   };
+  const appendParagraphRef = useRef<(text: string) => boolean>(() => false);
+  appendParagraphRef.current = (text) => appendPartsRef.current([{ text: text.trim() }]);
   const replaceContentRef = useRef<(content: unknown) => boolean>(() => false);
   replaceContentRef.current = (content) => {
     const target = editorRef.current;
@@ -1027,6 +1047,7 @@ export function DescriptionEditorView({
       },
       getContent: () => editorRef.current?.getJSON() ?? null,
       appendParagraph: (text) => appendParagraphRef.current(text),
+      appendParagraphParts: (parts) => appendPartsRef.current(parts),
       replaceContent: (content) => replaceContentRef.current(content),
       flush: () => flushRef.current(),
       revealHeading: (index) => revealRef.current(index),

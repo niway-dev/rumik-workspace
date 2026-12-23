@@ -203,6 +203,7 @@ export type {
   DescriptionCollab,
   DescriptionEditorPort,
   DescriptionEditorHandle,
+  ParagraphPart,
   DescriptionEditorViewProps,
   DescriptionFlushResult,
   DescriptionSaveResult,

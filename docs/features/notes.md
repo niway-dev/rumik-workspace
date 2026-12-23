@@ -113,6 +113,16 @@ search, excerpts and Note AI read them.
   summary of that block only. A proposal made from blocks that hold a recording is inserted after
   them and never replaces them.
 
+## Recording from the menu bar
+
+The tray item opens a panel (see [desktop-tauri](desktop-tauri.md#menu-bar-recorder-panel)) that can start a voice or meeting recording, continue a note's recording, and write into the note while it records.
+
+- **Start.** Record voice and Record meeting create a note, open it in a tab and start the recording there, the same path as the toolbar. A tile that cannot run is disabled with its reason (dictation off, meeting audio unavailable).
+- **Add a line at MM:SS.** While a recording runs or is paused, the field appends a paragraph below the recording block: the time as an inline code chip (`00:52`), a space, then the text. The time is the recorded clock when the member started typing the line, so a line typed over ten seconds is stamped where it began. The line goes through the dictation controller's queue and the editor sink: it lands with the note's editor mounted or not, and a failed write is retried like dictated text. The panel keeps the text until the main window confirms.
+- **Quick note.** The idle panel's field creates a private note (title: the first line, up to 80 characters; body: the text) and shows it first in Recent notes.
+- **Just saved.** After a recording ends, the panel shows Saved with the note's title, Continue (which resumes that note's recording) and Open note.
+- **Not verified here:** the flow was tested through unit tests and a harness render on Linux, not in the packaged app and not on macOS.
+
 ## Shortcuts and the Quick Note entry
 
 - **Rust registers, the webview only asks.** `src-tauri/src/shortcuts.rs` reads `shortcuts.json` in
@@ -308,6 +318,8 @@ continuation note and `rumik-audio:` are Layer 4 (above).
 - **A ticket proposal is handed to the issue dialog, never created.** The New issue dialog needs the
   team's statuses, labels and members, which the notes screen lacks. _Rejected:_ creating the issue from
   the note. _Reopen when:_ the notes screen holds team context.
+- **A line added from the panel is stamped with the clock when typing started, and goes through the controller queue.** The member thinks of the moment they heard something, not of the moment they pressed Enter, and the queue already retries a failed write and works without a mounted editor. _Rejected:_ the clock at send time (late by the typing time), a direct editor write from the panel (fails when the note is not open, and bypasses the retry). _Reopen when:_ members ask for the time to be editable before sending.
+- **The time chip is inline code.** It needs no new schema node, survives a copy to Markdown and renders in the web app. The sink falls back to plain text when the schema has no code mark. _Rejected:_ a dedicated timestamp node (a schema change for one feature). _Reopen when:_ a chip must link to the audio position.
 
 ## Gotchas
 

@@ -65,6 +65,7 @@ import { DesktopDocsScreen } from "@/features/docs/docs-screen";
 import { useNoteActionRequests, type OpenNoteRequest } from "@/features/notes/note-action-bus";
 import { useOpenNoteRequests } from "@/features/notes/use-open-note-requests";
 import { useReplicaKey } from "@/features/sync/desktop-sync-provider";
+import { RecorderPanelBridge } from "@/features/recorder-panel/recorder-panel-bridge";
 import { DesktopDictationProvider } from "@/features/notes/dictation/desktop-dictation-provider";
 import { DictationIndicator } from "@/features/notes/dictation/dictation-indicator";
 import { useRecordAction } from "@/features/notes/dictation/use-record-action";
@@ -618,6 +619,7 @@ function DesktopShellBody() {
           shortcuts={desktopShortcuts()}
           useResults={useDesktopMenuResults}
         />
+        <RecorderPanelBridge />
         <DictationIndicator
           pillShown
           onOpenNote={(noteId) =>

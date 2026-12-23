@@ -136,6 +136,7 @@
     "recordingMeeting": "Reunión",
     "paused": "En pausa",
     "silenceWarning": "Silencio",
+    "openRecorder": "Abrir grabadora",
     "openRecordingNote": "Abrir nota grabada",
     "pauseRecording": "Pausar grabación",
     "resumeRecording": "Reanudar grabación",
@@ -963,7 +964,16 @@
       "settings": "Ajustes",
       "quit": "Salir",
       "saving": "Guardando",
-      "submit": "Añadir"
+      "submit": "Añadir",
+      "label": "Panel de la barra de menús de Rumik",
+      "me": "Yo",
+      "them": "Ellos",
+      "voiceOff": "El dictado está desactivado. Actívalo en Ajustes.",
+      "meetingOff": "La captura de reuniones está desactivada. Actívala en Ajustes.",
+      "meetingUnavailable": "Este equipo no puede capturar el audio de la llamada.",
+      "failed": "No funcionó. Tu texto sigue aquí.",
+      "noRecents": "Aún no hay notas",
+      "working": "En ello"
     }
   }
 }

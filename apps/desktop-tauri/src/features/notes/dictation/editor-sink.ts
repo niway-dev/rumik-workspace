@@ -6,6 +6,7 @@ import type { DictationSink } from "./dictation-controller";
 export type DictationEditor = Pick<
   DescriptionEditorHandle,
   | "appendParagraph"
+  | "appendParagraphParts"
   | "getContent"
   | "openRecordingSession"
   | "appendRecordingLine"
@@ -16,6 +17,7 @@ export type DictationEditor = Pick<
 export function editorSink(read: () => DictationEditor | null | undefined): DictationSink {
   return {
     appendParagraph: (text) => read()?.appendParagraph(text) ?? false,
+    appendParagraphParts: (parts) => read()?.appendParagraphParts(parts) ?? false,
     bodyBytes: () => noteBodySize(read()?.getContent()).bodyBytes,
     openRecording: (session) => read()?.openRecordingSession(session) ?? false,
     appendRecordingLine: (line, session) =>

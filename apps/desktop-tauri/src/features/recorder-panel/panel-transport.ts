@@ -1,0 +1,87 @@
+import { emit, listen } from "@tauri-apps/api/event";
+import { commands, events, type PanelAction } from "../../bindings";
+import {
+  PANEL_EVENTS,
+  isReply,
+  isSnapshot,
+  type PanelIntent,
+  type PanelReply,
+  type PanelSnapshot,
+} from "./protocol";
+
+export type Unsubscribe = () => void;
+
+export type PanelLevels = { sessionId: string; me: number | null; them: number | null };
+
+/** Everything the panel window talks to; a test or the design harness hands in a fake. */
+export type PanelTransport = {
+  onSnapshot(listener: (snapshot: PanelSnapshot) => void): Unsubscribe;
+  onReply(listener: (reply: PanelReply) => void): Unsubscribe;
+  onVisibility(listener: (visible: boolean) => void): Unsubscribe;
+  onLevels(listener: (levels: PanelLevels) => void): Unsubscribe;
+  /** Asks the main window for a snapshot. */
+  ready(): void;
+  sendIntent(intent: PanelIntent): void;
+  fit(height: number): void;
+  hide(): void;
+  action(action: PanelAction): void;
+  pause(): Promise<unknown>;
+  resume(): Promise<unknown>;
+  stop(): Promise<unknown>;
+  setMicMuted(muted: boolean): Promise<unknown>;
+  keepRecording(): Promise<unknown>;
+};
+
+function subscribe<T>(
+  start: (handler: (payload: T) => void) => Promise<() => void>,
+  listener: (payload: T) => void,
+): Unsubscribe {
+  let live = true;
+  const pending = start((payload) => {
+    if (live) listener(payload);
+  });
+  return () => {
+    live = false;
+    void pending.then((unlisten) => unlisten());
+  };
+}
+
+export function createTauriPanelTransport(): PanelTransport {
+  return {
+    onSnapshot: (listener) =>
+      subscribe<unknown>(
+        (handler) => listen(PANEL_EVENTS.snapshot, (event) => handler(event.payload)),
+        (payload) => {
+          if (isSnapshot(payload)) listener(payload);
+        },
+      ),
+    onReply: (listener) =>
+      subscribe<unknown>(
+        (handler) => listen(PANEL_EVENTS.reply, (event) => handler(event.payload)),
+        (payload) => {
+          if (isReply(payload)) listener(payload);
+        },
+      ),
+    onVisibility: (listener) =>
+      subscribe<boolean>(
+        (handler) =>
+          events.recorderPanelVisibility.listen((event) => handler(event.payload.visible)),
+        listener,
+      ),
+    onLevels: (listener) =>
+      subscribe<PanelLevels>(
+        (handler) => events.dictationLevels.listen((event) => handler(event.payload)),
+        listener,
+      ),
+    ready: () => void emit(PANEL_EVENTS.ready, null),
+    sendIntent: (intent) => void emit(PANEL_EVENTS.intent, intent),
+    fit: (height) => void commands.recorderPanelFit(height),
+    hide: () => void commands.recorderPanelHide(),
+    action: (action) => void commands.recorderPanelAction(action),
+    pause: () => commands.dictationPause(),
+    resume: () => commands.dictationResume(),
+    stop: () => commands.dictationStop(),
+    setMicMuted: (muted) => commands.dictationSetMicMuted(muted),
+    keepRecording: () => commands.dictationKeepRecording(),
+  };
+}

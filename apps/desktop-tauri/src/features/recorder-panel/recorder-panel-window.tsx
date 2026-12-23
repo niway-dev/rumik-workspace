@@ -1,0 +1,265 @@
+import * as stylex from "@stylexjs/stylex";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { I18nProvider, messages, useTranslations, type Locale } from "@rumik/i18n";
+import { paperTheme, slatePaper } from "@rumik/tokens/v5.stylex";
+import type { RecordingLevelStore } from "@rumik/web-ui";
+import { RecorderPanelView } from "./recorder-panel-view";
+import type { PanelLevels, PanelTransport } from "./panel-transport";
+import {
+  clockAt,
+  type PanelIntentBody,
+  type PanelReply,
+  type PanelSaved,
+  type PanelSnapshot,
+  type PanelTheme,
+} from "./protocol";
+
+const PAPER_CLASSES = (stylex.props(paperTheme, slatePaper).className ?? "")
+  .split(" ")
+  .filter(Boolean);
+
+/** How long an intent waits for the main window before the panel calls it failed. */
+export const REPLY_TIMEOUT_MS = 6_000;
+
+/** The panel paints its own theme from the snapshot; it has no settings of its own. */
+export function applyPanelTheme(theme: PanelTheme): void {
+  document.documentElement.classList.toggle("dark", theme === "dark");
+  if (theme === "dark") document.body.classList.remove(...PAPER_CLASSES);
+  else document.body.classList.add(...PAPER_CLASSES);
+}
+
+function createLevelStore(transport: PanelTransport, sessionId: () => string | null) {
+  let current = { me: null as number | null, them: null as number | null };
+  const listeners = new Set<() => void>();
+  const store: RecordingLevelStore = {
+    getSnapshot: () => current,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  };
+  const feed = (levels: PanelLevels): void => {
+    if (levels.sessionId !== sessionId()) return;
+    current = { me: levels.me, them: levels.them };
+    for (const listener of listeners) listener();
+  };
+  const reset = (): void => {
+    current = { me: null, them: null };
+    for (const listener of listeners) listener();
+  };
+  const stop = transport.onLevels(feed);
+  return { store, reset, stop };
+}
+
+export type RecorderPanelWindowProps = {
+  transport: PanelTransport;
+  frame: "round" | "flush";
+  /** Test seam: the clock the recorded time is read against. */
+  clock?: () => number;
+};
+
+function Panel({ transport, frame, clock = Date.now }: RecorderPanelWindowProps) {
+  const t = useTranslations("recorder");
+  const [snapshot, setSnapshot] = useState<PanelSnapshot | null>(null);
+  const [now, setNow] = useState(clock);
+  const [quick, setQuick] = useState("");
+  const [line, setLine] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const root = useRef<HTMLDivElement>(null);
+  const lineAt = useRef<number | null>(null);
+  const waiting = useRef(new Map<string, (reply: PanelReply) => void>());
+  const snapshotRef = useRef<PanelSnapshot | null>(null);
+  const sessionId = snapshot?.session?.sessionId ?? null;
+  const sessionRef = useRef<string | null>(null);
+  sessionRef.current = sessionId;
+
+  const levels = useMemo(() => createLevelStore(transport, () => sessionRef.current), [transport]);
+  useEffect(() => levels.stop, [levels]);
+  useEffect(() => levels.reset(), [levels, sessionId]);
+
+  useEffect(() => {
+    const stops = [
+      transport.onSnapshot((next) => {
+        const last = snapshotRef.current;
+        if (last !== null && next.seq <= last.seq) return;
+        snapshotRef.current = next;
+        setSnapshot(next);
+      }),
+      transport.onReply((reply) => {
+        const settle = waiting.current.get(reply.requestId);
+        waiting.current.delete(reply.requestId);
+        settle?.(reply);
+      }),
+      transport.onVisibility((visible) => {
+        if (visible) {
+          setError(null);
+          transport.ready();
+        }
+      }),
+    ];
+    transport.ready();
+    return () => {
+      for (const stop of stops) stop();
+    };
+  }, [transport]);
+
+  useEffect(() => {
+    if (snapshot !== null) applyPanelTheme(snapshot.theme);
+  }, [snapshot?.theme]);
+
+  useEffect(() => {
+    // A new recording starts with an empty field; text typed for another would not belong to it.
+    setLine("");
+    lineAt.current = null;
+  }, [sessionId]);
+
+  const running = snapshot?.session?.running ?? false;
+  useEffect(() => {
+    setNow(clock());
+    if (!running) return;
+    const id = window.setInterval(() => setNow(clock()), 250);
+    return () => window.clearInterval(id);
+  }, [running, clock, snapshot?.seq]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === "Escape") transport.hide();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [transport]);
+
+  const lastHeight = useRef(0);
+  const report = useCallback(
+    (force: boolean) => {
+      const element = root.current;
+      if (element === null) return;
+      const height = Math.ceil(element.getBoundingClientRect().height);
+      if (height <= 0 || (!force && height === lastHeight.current)) return;
+      lastHeight.current = height;
+      transport.fit(height);
+    },
+    [transport],
+  );
+  useEffect(() => {
+    const frameId = requestAnimationFrame(() => report(true));
+    return () => cancelAnimationFrame(frameId);
+  }, [report, snapshot]);
+  useEffect(() => {
+    const element = root.current;
+    if (element === null || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => report(false));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [report, snapshot !== null]);
+
+  /** Sends an intent and resolves with whether the main window did it. */
+  const send = useCallback(
+    (body: PanelIntentBody): Promise<boolean> => {
+      const current = snapshotRef.current;
+      if (current === null) return Promise.resolve(false);
+      const requestId = crypto.randomUUID();
+      return new Promise<boolean>((resolve) => {
+        const timer = window.setTimeout(() => {
+          waiting.current.delete(requestId);
+          resolve(false);
+        }, REPLY_TIMEOUT_MS);
+        waiting.current.set(requestId, (reply) => {
+          window.clearTimeout(timer);
+          resolve(reply.ok);
+        });
+        transport.sendIntent({
+          requestId,
+          profileKey: current.profileKey,
+          sessionId: current.session?.sessionId ?? null,
+          body,
+        });
+      });
+    },
+    [transport],
+  );
+
+  const run = useCallback(
+    async (body: PanelIntentBody, onOk?: () => void): Promise<void> => {
+      setError(null);
+      const ok = await send(body);
+      if (ok) {
+        // Opening a note or the settings happens in the main window, which may be hidden.
+        if (body.type === "open-note" || body.type === "open-settings")
+          transport.action("showWindow");
+        onOk?.();
+      } else setError(t("panel.failed"));
+    },
+    [send, t, transport],
+  );
+
+  const direct = useCallback(
+    (action: () => Promise<unknown>): void => {
+      setError(null);
+      action().catch(() => setError(t("panel.failed")));
+    },
+    [t],
+  );
+
+  if (snapshot === null) return <div ref={root} />;
+
+  return (
+    <div ref={root} style={{ width: 344 }}>
+      <RecorderPanelView
+        snapshot={snapshot}
+        now={now}
+        levels={levels.store}
+        quick={quick}
+        line={line}
+        error={error}
+        frame={frame}
+        withShadow={false}
+        onQuickChange={setQuick}
+        onLineChange={(text) => {
+          if (line === "" && text !== "" && snapshot.session !== null) {
+            lineAt.current = clockAt(snapshot.session, clock());
+          }
+          setLine(text);
+        }}
+        onSubmitQuick={() => {
+          if (quick.trim() === "") return;
+          void run({ type: "quick-note", text: quick }, () => setQuick(""));
+        }}
+        onSubmitLine={() => {
+          if (line.trim() === "" || snapshot.session === null) return;
+          const atMs = lineAt.current ?? clockAt(snapshot.session, clock());
+          void run({ type: "add-line", text: line, atMs }, () => {
+            setLine("");
+            lineAt.current = null;
+          });
+        }}
+        onPause={() => direct(() => transport.pause())}
+        onResume={() => direct(() => transport.resume())}
+        onStop={() => direct(() => transport.stop())}
+        onMute={(muted) => direct(() => transport.setMicMuted(muted))}
+        onKeep={() => direct(() => transport.keepRecording())}
+        onOpenNote={(noteId) => void run({ type: "open-note", noteId })}
+        onRecordVoice={() => void run({ type: "record-voice" })}
+        onRecordMeeting={() => void run({ type: "record-meeting" })}
+        onContinue={(saved: PanelSaved) => void run({ type: "continue", noteId: saved.noteId })}
+        onShowWindow={() => transport.action("showWindow")}
+        onOpenSettings={() => void run({ type: "open-settings" })}
+        onQuit={() => transport.action("quit")}
+      />
+    </div>
+  );
+}
+
+/** The panel has no settings of its own: its language arrives with each snapshot. */
+export function RecorderPanelWindow(props: RecorderPanelWindowProps) {
+  const { transport } = props;
+  const follow = useCallback(
+    (apply: (locale: Locale) => void) => transport.onSnapshot((snapshot) => apply(snapshot.locale)),
+    [transport],
+  );
+  return (
+    <I18nProvider initialLocale="en" messagesByLocale={messages} subscribeExternal={follow}>
+      <Panel {...props} />
+    </I18nProvider>
+  );
+}

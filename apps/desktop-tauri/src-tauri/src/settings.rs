@@ -156,7 +156,12 @@ pub fn apply_theme(app: &AppHandle, theme: ThemePreference) {
         // The webview paints the theme background only once it loads; until then (and behind it on
         // a resize) the native window shows this color, so it is never black or white by accident.
         let resolved = native.or_else(|| window.theme().ok());
-        let _ = window.set_background_color(Some(window_background(resolved)));
+        let background = if window.label() == crate::recorder_panel::PANEL_WINDOW {
+            crate::recorder_panel::background(resolved)
+        } else {
+            Some(window_background(resolved))
+        };
+        let _ = window.set_background_color(background);
     }
 }
 

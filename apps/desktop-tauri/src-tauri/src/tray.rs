@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 use tauri::image::Image;
 use tauri::menu::{CheckMenuItem, Menu, MenuBuilder, MenuItem, SubmenuBuilder};
-use tauri::tray::TrayIconBuilder;
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, Wry};
 
 use crate::dictation::events::{DictationPhase, DictationStateChanged};
@@ -27,12 +27,14 @@ use crate::dictation::meeting::SessionMode;
 use crate::dictation::service::DictationService;
 use crate::error::Result;
 use crate::settings::{self, Locale, SettingsPatch};
+use crate::tray_icon::{self, Glyph};
 
 const TRAY_ID: &str = "main";
 const STATUS_ID: &str = "status";
 const SHOW_ID: &str = "show";
 const QUIT_ID: &str = "quit";
 const OPEN_NOTE_ID: &str = "open-note";
+const OPEN_RECORDER_ID: &str = "open-recorder";
 const PAUSE_ID: &str = "pause";
 const RESUME_ID: &str = "resume";
 const STOP_ID: &str = "stop";
@@ -43,9 +45,6 @@ const TICK: Duration = Duration::from_secs(1);
 /// How long tray Quit waits for a stopped session to flush and go `Idle`.
 const QUIT_FLUSH_TIMEOUT: Duration = Duration::from_secs(5);
 const QUIT_POLL: Duration = Duration::from_millis(25);
-
-const BADGE_RECORDING: [u8; 4] = [0xE5, 0x48, 0x4D, 0xFF];
-const BADGE_ATTENTION: [u8; 4] = [0xF5, 0x9E, 0x0B, 0xFF];
 
 const EN: &str = include_str!("../../../../packages/i18n/messages/en.json");
 const ES: &str = include_str!("../../../../packages/i18n/messages/es.json");
@@ -88,9 +87,47 @@ struct TrayDictation {
     updated_at: Instant,
     silence_warning: bool,
     session_id: String,
+    mic_muted: bool,
+    /// The no-speech guard, when the engine reports one. Present means "no speech for a while".
+    silence: Option<SilenceNote>,
+    /// Time left before a paused session is stopped and saved, as of `updated_at`.
+    pause_stop_in_ms: Option<f64>,
+}
+
+/// What the tray needs from the engine's silence guard.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct SilenceNote {
+    /// Time left before the session is stopped and saved, as of `updated_at`; `None` when
+    /// auto-stop is off.
+    stop_in_ms: Option<f64>,
+}
+
+/// The three recorder fields of the shared contract that the engine does not publish yet.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+struct ContractFields {
+    mic_muted: bool,
+    silence: Option<SilenceNote>,
+    pause_stop_in_ms: Option<f64>,
+}
+
+/// The only place that reads the contract's new fields from a published state.
+fn read_contract(_event: &DictationStateChanged) -> ContractFields {
+    // contract: once `DictationStateChanged` carries `mic_muted`, `silence` and
+    // `pause_stop_in_ms`, replace the body with:
+    //   ContractFields {
+    //       mic_muted: _event.mic_muted,
+    //       silence: _event.silence.as_ref().map(|guard| SilenceNote { stop_in_ms: guard.stop_in_ms }),
+    //       pause_stop_in_ms: _event.pause_stop_in_ms,
+    //   }
+    // and rename `_event` to `event`.
+    ContractFields::default()
 }
 
 impl TrayDictation {
+    fn silence_active(&self) -> bool {
+        self.silence.is_some() || self.silence_warning
+    }
+
     fn idle(now: Instant) -> Self {
         Self {
             phase: DictationPhase::Idle,
@@ -100,6 +137,9 @@ impl TrayDictation {
             updated_at: now,
             silence_warning: false,
             session_id: String::new(),
+            mic_muted: false,
+            silence: None,
+            pause_stop_in_ms: None,
         }
     }
 }
@@ -121,33 +161,20 @@ impl MenuKey {
             phase: dictation.phase,
             mode: dictation.mode,
             note_id: dictation.note_id.clone(),
-            silence_warning: dictation.silence_warning,
+            silence_warning: dictation.silence_active(),
             locale,
         }
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Badge {
-    Idle,
-    Recording,
-    Attention,
-}
-
-fn badge_colour(badge: Badge) -> Option<[u8; 4]> {
-    match badge {
-        Badge::Idle => None,
-        Badge::Recording => Some(BADGE_RECORDING),
-        Badge::Attention => Some(BADGE_ATTENTION),
-    }
-}
-
-fn badge_for(dictation: &TrayDictation) -> Badge {
+/// The shape the item shows next to the mark.
+fn glyph_for(dictation: &TrayDictation) -> Glyph {
     match dictation.phase {
-        DictationPhase::Listening if dictation.silence_warning => Badge::Attention,
-        DictationPhase::Listening => Badge::Recording,
-        DictationPhase::Paused | DictationPhase::Draining => Badge::Attention,
-        _ => Badge::Idle,
+        DictationPhase::Listening if dictation.silence_active() => Glyph::Warn,
+        DictationPhase::Listening if dictation.mic_muted => Glyph::MicOff,
+        DictationPhase::Listening => Glyph::Dot,
+        DictationPhase::Paused => Glyph::Pause,
+        _ => Glyph::None,
     }
 }
 
@@ -180,6 +207,18 @@ fn elapsed_at(dictation: &TrayDictation, now: Instant) -> f64 {
     dictation.elapsed_ms + since.as_secs_f64() * 1_000.0
 }
 
+/// Time left before the engine stops and saves, as of `now`: the no-speech countdown while
+/// listening, the paused-too-long one while paused. `None` when no countdown runs.
+fn stop_in_at(dictation: &TrayDictation, now: Instant) -> Option<f64> {
+    let base = match dictation.phase {
+        DictationPhase::Listening => dictation.silence.and_then(|note| note.stop_in_ms),
+        DictationPhase::Paused => dictation.pause_stop_in_ms,
+        _ => None,
+    }?;
+    let since = now.saturating_duration_since(dictation.updated_at);
+    Some((base - since.as_secs_f64() * 1_000.0).max(0.0))
+}
+
 fn fill_template(template: &str, pairs: &[(&str, &str)]) -> String {
     let mut filled = template.to_owned();
     for (name, value) in pairs {
@@ -197,7 +236,7 @@ fn mode_label(locale: Locale, mode: SessionMode) -> String {
 
 fn tooltip_text(locale: Locale, dictation: &TrayDictation, now: Instant) -> String {
     let clock = format_clock(elapsed_at(dictation, now));
-    match dictation.phase {
+    let base = match dictation.phase {
         DictationPhase::Listening | DictationPhase::Draining => fill_template(
             &translate(locale, "tray.tooltipRecording"),
             &[
@@ -209,17 +248,35 @@ fn tooltip_text(locale: Locale, dictation: &TrayDictation, now: Instant) -> Stri
             &translate(locale, "tray.tooltipPaused"),
             &[("clock", &clock)],
         ),
-        _ => translate(locale, "common.appName"),
+        _ => return translate(locale, "common.appName"),
+    };
+    let mut notes = Vec::new();
+    if dictation.phase == DictationPhase::Listening && dictation.mic_muted {
+        notes.push(translate(locale, "recorder.source.micOff"));
+    }
+    if let Some(left) = stop_in_at(dictation, now) {
+        notes.push(fill_template(
+            &translate(locale, "recorder.stopsInShort"),
+            &[("clock", &format_clock(left))],
+        ));
+    }
+    if notes.is_empty() {
+        base
+    } else {
+        format!("{base} · {}", notes.join(" · "))
     }
 }
 
-/// macOS menu bar title: `MM:SS` while recording, `⏸ MM:SS` while paused, none otherwise.
+/// macOS menu bar title: the clock while recording (the stop countdown while no speech is heard
+/// and auto-stop is on), the frozen clock while paused, "Saving" while finishing, none otherwise.
 #[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
-fn title_text(dictation: &TrayDictation, now: Instant) -> Option<String> {
-    let clock = format_clock(elapsed_at(dictation, now));
+fn title_text(locale: Locale, dictation: &TrayDictation, now: Instant) -> Option<String> {
     match dictation.phase {
-        DictationPhase::Listening => Some(clock),
-        DictationPhase::Paused => Some(format!("⏸ {clock}")),
+        DictationPhase::Listening => Some(format_clock(
+            stop_in_at(dictation, now).unwrap_or_else(|| elapsed_at(dictation, now)),
+        )),
+        DictationPhase::Paused => Some(format_clock(elapsed_at(dictation, now))),
+        DictationPhase::Draining => Some(translate(locale, "recorder.panel.saving")),
         _ => None,
     }
 }
@@ -243,17 +300,48 @@ fn status_text(locale: Locale, dictation: &TrayDictation, now: Instant) -> Optio
     let clock = format_clock(elapsed_at(dictation, now));
     Some(if dictation.phase == DictationPhase::Paused {
         format!("⏸ {} · {clock}", t("tray.paused"))
-    } else if dictation.silence_warning {
+    } else if dictation.silence_active() {
         format!("⚠ {} · {clock}", t("tray.silenceWarning"))
     } else {
         format!("● {} · {clock}", mode_label(locale, dictation.mode))
     })
 }
 
-fn menu_slots(locale: Locale, dictation: &TrayDictation, now: Instant) -> Vec<MenuSlot> {
+/// Where a left click on the item goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Surface {
+    /// The recorder panel opens on left click; the menu (right click) holds only the app entries.
+    Panel,
+    /// The platform delivers no tray click events (Linux appindicator), so the menu is the only
+    /// surface: it keeps the recording controls and an entry that opens the panel.
+    Menu,
+}
+
+fn surface() -> Surface {
+    if cfg!(target_os = "linux") {
+        Surface::Menu
+    } else {
+        Surface::Panel
+    }
+}
+
+fn menu_slots(
+    locale: Locale,
+    dictation: &TrayDictation,
+    now: Instant,
+    surface: Surface,
+) -> Vec<MenuSlot> {
     let t = |key: &str| translate(locale, key);
     let mut slots = Vec::new();
-    if let Some(status) = status_text(locale, dictation, now) {
+    if surface == Surface::Menu {
+        slots.push(MenuSlot::Action {
+            id: OPEN_RECORDER_ID,
+            label: t("tray.openRecorder"),
+        });
+        slots.push(MenuSlot::Separator);
+    }
+    let controls = surface == Surface::Menu;
+    if let Some(status) = status_text(locale, dictation, now).filter(|_| controls) {
         slots.push(MenuSlot::Status(status));
         if dictation.note_id.is_some() {
             slots.push(MenuSlot::Action {
@@ -341,47 +429,20 @@ fn build_menu(
     Ok((menu.build()?, status_item))
 }
 
-/// Paints a solid indicator dot into the top-right corner of a copy of the base icon.
-/// Returns the pixels unchanged when they do not match the image dimensions.
-fn paint_badge(rgba: &mut [u8], width: u32, height: u32, colour: [u8; 4]) {
-    if width == 0 || height == 0 {
-        return;
-    }
-    if rgba.len() != width as usize * height as usize * 4 {
-        return;
-    }
-    let min_dim = width.min(height);
-    let radius = (min_dim / 6).max(2) as i32;
-    let margin = 1i32;
-    let cx = width as i32 - radius - margin;
-    let cy = radius + margin;
-    let x0 = (cx - radius).max(0) as u32;
-    let x1 = (cx + radius).min(width as i32 - 1) as u32;
-    let y0 = (cy - radius).max(0) as u32;
-    let y1 = (cy + radius).min(height as i32 - 1) as u32;
-    for y in y0..=y1 {
-        for x in x0..=x1 {
-            let dx = x as i32 - cx;
-            let dy = y as i32 - cy;
-            if dx * dx + dy * dy <= radius * radius {
-                let offset = ((y * width + x) * 4) as usize;
-                rgba[offset..offset + 4].copy_from_slice(&colour);
-            }
-        }
-    }
-}
-
-fn badge_icon(base: &Image<'_>, colour: [u8; 4]) -> Image<'static> {
-    let width = base.width();
-    let height = base.height();
-    let mut rgba = base.rgba().to_vec();
-    paint_badge(&mut rgba, width, height, colour);
-    Image::new_owned(rgba, width, height)
+/// The tray picture for a state: a template image on macOS, the colour icon plus a plate
+/// elsewhere.
+fn icon_for(base: &Image<'_>, glyph: Glyph) -> Image<'static> {
+    let raster = if cfg!(target_os = "macos") {
+        tray_icon::template_icon(glyph)
+    } else {
+        tray_icon::plated_icon(base.rgba(), base.width(), base.height(), glyph)
+    };
+    Image::new_owned(raster.rgba, raster.width, raster.height)
 }
 
 struct Rendered {
     menu_key: Option<MenuKey>,
-    badge: Option<Badge>,
+    glyph: Option<Glyph>,
     status_item: Option<MenuItem<Wry>>,
     status_text: Option<String>,
 }
@@ -421,7 +482,7 @@ impl TrayState {
             }),
             rendered: Mutex::new(Rendered {
                 menu_key: Some(menu_key),
-                badge: Some(Badge::Idle),
+                glyph: Some(Glyph::None),
                 status_item: None,
                 status_text: None,
             }),
@@ -469,6 +530,7 @@ impl TrayState {
             0.0
         };
         let silence_warning = inner.dictation.silence_warning;
+        let contract = read_contract(event);
         inner.dictation = TrayDictation {
             phase: event.phase,
             mode: event.mode,
@@ -477,6 +539,9 @@ impl TrayState {
             updated_at: now,
             silence_warning,
             session_id: event.session_id.clone(),
+            mic_muted: contract.mic_muted,
+            silence: contract.silence,
+            pause_stop_in_ms: contract.pause_stop_in_ms,
         };
         ticker
     }
@@ -621,9 +686,10 @@ fn render(app: &AppHandle, state: &TrayState) {
     let (locale, dictation) = state.snapshot();
     let now = Instant::now();
     let menu_key = MenuKey::of(&dictation, locale);
-    let slots = menu_slots(locale, &dictation, now);
-    let status = status_text(locale, &dictation, now);
-    let badge = badge_for(&dictation);
+    let surface = surface();
+    let slots = menu_slots(locale, &dictation, now, surface);
+    let status = status_text(locale, &dictation, now).filter(|_| surface == Surface::Menu);
+    let glyph = glyph_for(&dictation);
 
     let current_key = lock(&state.rendered).menu_key.clone();
     if current_key.as_ref() != Some(&menu_key) {
@@ -656,21 +722,21 @@ fn render(app: &AppHandle, state: &TrayState) {
         }
     }
 
-    let current_badge = lock(&state.rendered).badge;
-    if current_badge != Some(badge) {
-        let icon = match badge_colour(badge) {
-            Some(colour) => app
-                .default_window_icon()
-                .map(|base| badge_icon(base, colour)),
-            None => app.default_window_icon().cloned(),
-        };
-        if let Some(icon) = icon {
-            match tray.set_icon(Some(icon)) {
-                Ok(()) => lock(&state.rendered).badge = Some(badge),
+    let current_glyph = lock(&state.rendered).glyph;
+    if current_glyph != Some(glyph) {
+        if let Some(base) = app.default_window_icon() {
+            match tray.set_icon(Some(icon_for(base, glyph))) {
+                Ok(()) => {
+                    #[cfg(target_os = "macos")]
+                    if let Err(error) = tray.set_icon_as_template(true) {
+                        eprintln!("could not mark the tray icon as a template: {error}");
+                    }
+                    lock(&state.rendered).glyph = Some(glyph);
+                }
                 Err(error) => eprintln!("could not update the tray icon: {error}"),
             }
-        } else if badge == Badge::Idle {
-            lock(&state.rendered).badge = Some(badge);
+        } else if glyph == Glyph::None {
+            lock(&state.rendered).glyph = Some(glyph);
         }
     }
 
@@ -680,7 +746,7 @@ fn render(app: &AppHandle, state: &TrayState) {
 
     #[cfg(target_os = "macos")]
     {
-        let title = title_text(&dictation, now);
+        let title = title_text(locale, &dictation, now);
         if let Err(error) = tray.set_title(title.as_deref()) {
             eprintln!("could not update the tray title: {error}");
         }
@@ -764,7 +830,7 @@ fn exit_from_tray(app: &AppHandle) {
     app.exit(0);
 }
 
-fn quit_from_tray(app: &AppHandle) {
+pub fn quit_from_tray(app: &AppHandle) {
     let Some(state) = app.try_state::<TrayState>() else {
         exit_from_tray(app);
         return;
@@ -815,15 +881,32 @@ fn open_recording_note(app: &AppHandle) {
 pub fn create(app: &AppHandle, locale: Locale) -> Result<()> {
     let state = TrayState::new(locale, Instant::now());
     let (_, dictation) = state.snapshot();
-    let (menu, _) = build_menu(app, locale, &menu_slots(locale, &dictation, Instant::now()))?;
+    let (menu, _) = build_menu(
+        app,
+        locale,
+        &menu_slots(locale, &dictation, Instant::now(), surface()),
+    )?;
     app.manage(state);
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
         .tooltip(translate(locale, "common.appName"))
         .menu(&menu)
-        .show_menu_on_left_click(true)
+        .show_menu_on_left_click(surface() == Surface::Menu)
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                rect,
+                ..
+            } = event
+            {
+                crate::recorder_panel::toggle_from_tray(tray.app_handle(), rect);
+            }
+        })
         .on_menu_event(|app, event| {
             let id = event.id().as_ref();
-            if id == SHOW_ID {
+            if id == OPEN_RECORDER_ID {
+                crate::recorder_panel::open_from_menu(app);
+            } else if id == SHOW_ID {
                 show_main_window(app);
             } else if id == QUIT_ID {
                 quit_from_tray(app);
@@ -846,7 +929,11 @@ pub fn create(app: &AppHandle, locale: Locale) -> Result<()> {
             }
         });
     if let Some(icon) = app.default_window_icon() {
-        builder = builder.icon(icon.clone());
+        builder = builder.icon(icon_for(icon, Glyph::None));
+    }
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder.icon_as_template(true);
     }
     builder.build(app)?;
     Ok(())
@@ -912,6 +999,16 @@ mod tests {
             updated_at: Instant::now(),
             silence_warning: false,
             session_id: "s1".into(),
+            mic_muted: false,
+            silence: None,
+            pause_stop_in_ms: None,
+        }
+    }
+
+    fn open_recorder() -> MenuSlot {
+        MenuSlot::Action {
+            id: OPEN_RECORDER_ID,
+            label: "Open recorder".into(),
         }
     }
 
@@ -952,6 +1049,10 @@ mod tests {
             for key in [
                 "tray.show",
                 "tray.quit",
+                "tray.openRecorder",
+                "recorder.panel.saving",
+                "recorder.stopsInShort",
+                "recorder.source.micOff",
                 "tray.recordingVoice",
                 "tray.recordingMeeting",
                 "tray.paused",
@@ -1035,7 +1136,10 @@ mod tests {
             tooltip_text(Locale::En, &listening, now),
             "Rumik — Recording Voice (01:21)"
         );
-        assert_eq!(title_text(&listening, now).as_deref(), Some("01:21"));
+        assert_eq!(
+            title_text(Locale::En, &listening, now).as_deref(),
+            Some("01:21")
+        );
 
         let meeting = TrayDictation {
             mode: SessionMode::Meeting,
@@ -1054,7 +1158,10 @@ mod tests {
             tooltip_text(Locale::En, &paused, now),
             "Rumik — Paused (01:21)"
         );
-        assert_eq!(title_text(&paused, now).as_deref(), Some("⏸ 01:21"));
+        assert_eq!(
+            title_text(Locale::En, &paused, now).as_deref(),
+            Some("01:21")
+        );
 
         for phase in [
             DictationPhase::Idle,
@@ -1063,7 +1170,7 @@ mod tests {
         ] {
             let idle = at(0.0, phase, SessionMode::Dictation, None);
             assert_eq!(tooltip_text(Locale::En, &idle, now), "Rumik");
-            assert_eq!(title_text(&idle, now), None);
+            assert_eq!(title_text(Locale::En, &idle, now), None);
         }
         let draining = at(
             81_000.0,
@@ -1071,7 +1178,14 @@ mod tests {
             SessionMode::Dictation,
             Some("n1"),
         );
-        assert_eq!(title_text(&draining, now), None);
+        assert_eq!(
+            title_text(Locale::En, &draining, now).as_deref(),
+            Some("Saving")
+        );
+        assert_eq!(
+            title_text(Locale::Es, &draining, now).as_deref(),
+            Some("Guardando")
+        );
         assert_eq!(
             tooltip_text(Locale::En, &draining, now),
             "Rumik — Recording Voice (01:21)"
@@ -1085,10 +1199,13 @@ mod tests {
             Locale::En,
             &at(0.0, DictationPhase::Idle, SessionMode::Dictation, None),
             now,
+            Surface::Menu,
         );
         assert_eq!(
             slots,
             vec![
+                open_recorder(),
+                MenuSlot::Separator,
                 MenuSlot::Show,
                 MenuSlot::Separator,
                 MenuSlot::Language,
@@ -1110,6 +1227,7 @@ mod tests {
                 Some("n1"),
             ),
             now,
+            Surface::Menu,
         );
         let summary: Vec<String> = slots
             .iter()
@@ -1125,6 +1243,8 @@ mod tests {
         assert_eq!(
             summary,
             vec![
+                "open-recorder:Open recorder",
+                "sep",
                 "status:● Voice · 01:21",
                 "open-note:Open recording note",
                 "pause:Pause recording",
@@ -1148,8 +1268,8 @@ mod tests {
             SessionMode::Meeting,
             Some("n2"),
         );
-        let slots = menu_slots(Locale::En, &paused, now);
-        assert_eq!(slots[0], MenuSlot::Status("⏸ Paused · 01:00".into()));
+        let slots = menu_slots(Locale::En, &paused, now, Surface::Menu);
+        assert_eq!(slots[2], MenuSlot::Status("⏸ Paused · 01:00".into()));
         assert!(slots.contains(&MenuSlot::Action {
             id: RESUME_ID,
             label: "Resume recording".into(),
@@ -1164,8 +1284,8 @@ mod tests {
             SessionMode::Meeting,
             Some("n2"),
         );
-        let slots = menu_slots(Locale::En, &draining, now);
-        assert_eq!(slots[0], MenuSlot::Status("● Meeting · 01:00".into()));
+        let slots = menu_slots(Locale::En, &draining, now, Surface::Menu);
+        assert_eq!(slots[2], MenuSlot::Status("● Meeting · 01:00".into()));
         assert!(slots.contains(&MenuSlot::Action {
             id: STOP_ID,
             label: "Stop recording".into(),
@@ -1189,8 +1309,8 @@ mod tests {
             None,
         );
         warning.silence_warning = true;
-        let slots = menu_slots(Locale::En, &warning, now);
-        assert_eq!(slots[0], MenuSlot::Status("⚠ Silence · 05:00".into()));
+        let slots = menu_slots(Locale::En, &warning, now, Surface::Menu);
+        assert_eq!(slots[2], MenuSlot::Status("⚠ Silence · 05:00".into()));
         assert!(!slots.iter().any(|slot| matches!(
             slot,
             MenuSlot::Action {
@@ -1210,92 +1330,190 @@ mod tests {
             Some("n1"),
         );
         assert_eq!(
-            menu_slots(Locale::Es, &dictation, now)[0],
+            menu_slots(Locale::Es, &dictation, now, Surface::Menu)[2],
             MenuSlot::Status("● Voz · 01:21".into())
         );
         assert_ne!(
-            menu_slots(Locale::Es, &dictation, now),
-            menu_slots(Locale::En, &dictation, now)
+            menu_slots(Locale::Es, &dictation, now, Surface::Menu),
+            menu_slots(Locale::En, &dictation, now, Surface::Menu)
         );
     }
 
-    #[test]
-    fn paints_red_and_amber_badges_onto_a_copy_of_the_icon() {
-        let width = 32u32;
-        let height = 32u32;
-        let base: Vec<u8> = [20u8, 30, 40, 255]
-            .iter()
-            .cycle()
-            .take((width * height * 4) as usize)
-            .copied()
-            .collect();
-        for colour in [BADGE_RECORDING, BADGE_ATTENTION] {
-            let mut painted = base.clone();
-            paint_badge(&mut painted, width, height, colour);
-            assert_eq!(painted.len(), base.len());
-            // The top-right corner carries the solid dot, the rest of the icon is untouched.
-            let radius = (width.min(height) / 6).max(2);
-            let cx = width - radius - 1;
-            let cy = radius + 1;
-            let corner = ((cy * width + cx) * 4) as usize;
-            assert_eq!(&painted[corner..corner + 4], &colour);
-            let untouched = (width * height - 1) * 4;
-            assert_eq!(&painted[0..4], &base[0..4]);
-            assert_eq!(&painted[untouched as usize..], &base[untouched as usize..]);
-        }
+    fn listening_with(edit: impl FnOnce(&mut TrayDictation)) -> TrayDictation {
+        let mut state = at(
+            81_000.0,
+            DictationPhase::Listening,
+            SessionMode::Meeting,
+            Some("n1"),
+        );
+        edit(&mut state);
+        state
     }
 
     #[test]
-    fn badge_painting_tolerates_tiny_or_mismatched_buffers() {
-        for (width, height) in [(0u32, 0u32), (1, 1), (4, 4)] {
-            let mut rgba = vec![7u8; (width * height * 4) as usize];
-            paint_badge(&mut rgba, width, height, BADGE_RECORDING);
-            assert_eq!(rgba.len(), (width * height * 4) as usize);
-        }
-        let mut wrong = vec![7u8; 3];
-        paint_badge(&mut wrong, 32, 32, BADGE_RECORDING);
-        assert_eq!(wrong, vec![7u8; 3]);
-    }
-
-    #[test]
-    fn badge_follows_phase_and_silence_warning() {
-        let listening = |warning| {
-            let mut state = at(
-                0.0,
-                DictationPhase::Listening,
-                SessionMode::Dictation,
-                Some("n1"),
-            );
-            state.silence_warning = warning;
-            state
+    fn the_glyph_follows_the_phase_the_mute_and_the_silence_guard() {
+        assert_eq!(glyph_for(&listening_with(|_| {})), Glyph::Dot);
+        assert_eq!(
+            glyph_for(&listening_with(|state| state.mic_muted = true)),
+            Glyph::MicOff
+        );
+        assert_eq!(
+            glyph_for(&listening_with(|state| state.silence_warning = true)),
+            Glyph::Warn
+        );
+        assert_eq!(
+            glyph_for(&listening_with(|state| {
+                state.silence = Some(SilenceNote { stop_in_ms: None })
+            })),
+            Glyph::Warn
+        );
+        // No speech outranks the mute: the member needs to act on it, a mute is deliberate.
+        assert_eq!(
+            glyph_for(&listening_with(|state| {
+                state.mic_muted = true;
+                state.silence_warning = true;
+            })),
+            Glyph::Warn
+        );
+        let paused = TrayDictation {
+            phase: DictationPhase::Paused,
+            ..listening_with(|_| {})
         };
-        assert_eq!(badge_for(&listening(false)), Badge::Recording);
-        assert_eq!(badge_colour(Badge::Recording), Some(BADGE_RECORDING));
-        assert_eq!(badge_for(&listening(true)), Badge::Attention);
-        assert_eq!(badge_colour(Badge::Attention), Some(BADGE_ATTENTION));
-        assert_eq!(
-            badge_for(&TrayDictation {
-                phase: DictationPhase::Paused,
-                ..listening(false)
-            }),
-            Badge::Attention
-        );
-        assert_eq!(
-            badge_for(&TrayDictation {
-                phase: DictationPhase::Draining,
-                ..listening(false)
-            }),
-            Badge::Attention
-        );
+        assert_eq!(glyph_for(&paused), Glyph::Pause);
         for phase in [
             DictationPhase::Idle,
             DictationPhase::Error,
             DictationPhase::Starting,
+            DictationPhase::Draining,
         ] {
-            let idle = at(0.0, phase, SessionMode::Dictation, None);
-            assert_eq!(badge_for(&idle), Badge::Idle);
-            assert_eq!(badge_colour(Badge::Idle), None);
+            let other = TrayDictation {
+                phase,
+                ..listening_with(|_| {})
+            };
+            assert_eq!(glyph_for(&other), Glyph::None, "{phase:?}");
         }
+    }
+
+    #[test]
+    fn the_title_counts_the_stop_down_while_no_speech_is_heard() {
+        let now = Instant::now();
+        let silent = listening_with(|state| {
+            state.silence = Some(SilenceNote {
+                stop_in_ms: Some(272_000.0),
+            })
+        });
+        assert_eq!(
+            title_text(Locale::En, &silent, now).as_deref(),
+            Some("04:32")
+        );
+        let later = now + Duration::from_secs(2);
+        assert_eq!(
+            title_text(Locale::En, &silent, later).as_deref(),
+            Some("04:30")
+        );
+        let expired = now + Duration::from_secs(900);
+        assert_eq!(
+            title_text(Locale::En, &silent, expired).as_deref(),
+            Some("00:00")
+        );
+        // Auto-stop off: there is nothing to count down, so the clock keeps running.
+        let no_auto_stop =
+            listening_with(|state| state.silence = Some(SilenceNote { stop_in_ms: None }));
+        assert_eq!(
+            title_text(Locale::En, &no_auto_stop, now).as_deref(),
+            Some("01:21")
+        );
+    }
+
+    #[test]
+    fn the_tooltip_names_a_muted_microphone_and_a_pending_stop() {
+        let now = Instant::now();
+        let muted = listening_with(|state| state.mic_muted = true);
+        assert_eq!(
+            tooltip_text(Locale::En, &muted, now),
+            "Rumik — Recording Meeting (01:21) · Microphone off"
+        );
+        let silent = listening_with(|state| {
+            state.silence = Some(SilenceNote {
+                stop_in_ms: Some(60_000.0),
+            })
+        });
+        assert_eq!(
+            tooltip_text(Locale::En, &silent, now),
+            "Rumik — Recording Meeting (01:21) · stops in 01:00"
+        );
+        let paused = TrayDictation {
+            phase: DictationPhase::Paused,
+            pause_stop_in_ms: Some(90_000.0),
+            ..listening_with(|_| {})
+        };
+        assert_eq!(
+            tooltip_text(Locale::En, &paused, now),
+            "Rumik — Paused (01:21) · stops in 01:30"
+        );
+    }
+
+    #[test]
+    fn the_panel_surface_keeps_only_the_app_entries_in_the_menu() {
+        let now = Instant::now();
+        for dictation in [
+            at(0.0, DictationPhase::Idle, SessionMode::Dictation, None),
+            listening_with(|_| {}),
+            TrayDictation {
+                phase: DictationPhase::Paused,
+                ..listening_with(|_| {})
+            },
+        ] {
+            assert_eq!(
+                menu_slots(Locale::En, &dictation, now, Surface::Panel),
+                vec![
+                    MenuSlot::Show,
+                    MenuSlot::Separator,
+                    MenuSlot::Language,
+                    MenuSlot::Separator,
+                    MenuSlot::Quit,
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn the_menu_surface_always_offers_the_recorder_and_translates_it() {
+        let now = Instant::now();
+        let idle = at(0.0, DictationPhase::Idle, SessionMode::Dictation, None);
+        assert_eq!(
+            menu_slots(Locale::Es, &idle, now, Surface::Menu)[0],
+            MenuSlot::Action {
+                id: OPEN_RECORDER_ID,
+                label: "Abrir grabadora".into(),
+            }
+        );
+    }
+
+    #[test]
+    fn the_tray_state_stores_what_the_engine_publishes_and_clears_it_with_the_session() {
+        let state = TrayState::new(Locale::En, Instant::now());
+        let now = Instant::now();
+        state.apply_dictation(
+            &state_event(DictationPhase::Listening, "s1", 0.0, Some("n1")),
+            now,
+        );
+        assert_eq!(glyph_for(&state.snapshot().1), Glyph::Dot);
+        state.set_silence_warning(true);
+        assert_eq!(glyph_for(&state.snapshot().1), Glyph::Warn);
+        state.apply_dictation(
+            &state_event(DictationPhase::Paused, "s1", 5_000.0, None),
+            now,
+        );
+        assert_eq!(glyph_for(&state.snapshot().1), Glyph::Pause);
+        state.apply_dictation(&state_event(DictationPhase::Idle, "", 0.0, None), now);
+        assert_eq!(glyph_for(&state.snapshot().1), Glyph::None);
+    }
+
+    #[test]
+    fn the_contract_adapter_defaults_until_the_engine_publishes_the_fields() {
+        let event = state_event(DictationPhase::Listening, "s1", 0.0, None);
+        assert_eq!(read_contract(&event), ContractFields::default());
     }
 
     #[test]
@@ -1452,7 +1670,7 @@ mod tests {
         assert_eq!(dictation.phase, DictationPhase::Listening);
         assert_eq!(dictation.note_id.as_deref(), Some("n1"));
         assert_eq!(
-            menu_slots(locale, &dictation, now)[0],
+            menu_slots(locale, &dictation, now, Surface::Menu)[2],
             MenuSlot::Status("● Voz · 01:21".into())
         );
     }
