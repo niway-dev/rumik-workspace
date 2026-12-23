@@ -67,7 +67,7 @@ describe("a stamped line", () => {
     editorRef!.commands.setContent({
       type: "doc",
       content: [paragraph(code("75:03"), plain(" long meeting"))],
-    });
+    } as never);
     expect(Array.from(stamps(container)).map((node) => node.textContent)).toEqual(["75:03"]);
   });
 
