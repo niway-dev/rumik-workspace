@@ -916,6 +916,7 @@
       "micOff": "Microphone off",
       "callOff": "Call audio off",
       "callPlays": "What this computer plays",
+      "callPlaysMac": "What this Mac plays",
       "mutedHint": "Off. The call still hears you",
       "pausedHint": "Off while paused",
       "off": "Off"

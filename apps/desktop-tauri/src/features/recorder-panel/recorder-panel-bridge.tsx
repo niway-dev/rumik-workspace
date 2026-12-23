@@ -12,7 +12,7 @@ import { createTabId } from "@/features/tabs/tabs-storage";
 import { useDictationActions } from "../notes/dictation/dictation-provider";
 import { handleIntent, type IntentHost } from "./intent-handler";
 import { SegmentLines } from "./segment-lines";
-import { buildSnapshot, recentsOf, type SessionFacts } from "./snapshot-builder";
+import { buildSnapshot, recentsOf } from "./snapshot-builder";
 import {
   PANEL_EVENTS,
   isIntent,
@@ -28,6 +28,9 @@ const AVAILABILITY_EVERY_MS = 5_000;
 const QUICK_TITLE_MAX = 80;
 
 const DARK = "(prefers-color-scheme: dark)";
+
+/** The scheme the main window shows now; read fresh because a hidden window may miss a change. */
+const currentTheme = (): PanelTheme => (window.matchMedia(DARK).matches ? "dark" : "light");
 
 function useResolvedTheme(): PanelTheme {
   const [dark, setDark] = useState(() => window.matchMedia(DARK).matches);
@@ -48,25 +51,6 @@ const quickDoc = (text: string) => ({
     content: line === "" ? [] : [{ type: "text", text: line }],
   })),
 });
-
-// contract: the three fields below come from `DictationStateChanged`, which the controller does
-// not mirror yet. When it does, read them from its snapshot and drop this listener.
-function factsOf(event: {
-  sessionId: string;
-  device: string | null;
-  micMuted?: boolean;
-  silence?: { silentMs: number; stopInMs: number | null } | null;
-  pauseStopInMs?: number | null;
-}): SessionFacts {
-  return {
-    sessionId: event.sessionId,
-    micDevice: event.device,
-    micMuted: event.micMuted ?? false,
-    silence: event.silence ?? null,
-    pauseStopInMs: event.pauseStopInMs ?? null,
-    receivedAt: Date.now(),
-  };
-}
 
 /**
  * Feeds the menu bar panel. The panel is a thin window; this is its other half, living in the main
@@ -89,7 +73,7 @@ export function RecorderPanelBridge() {
   const [voice, setVoice] = useState<PanelAvailability>({ enabled: false, reason: null });
   const [meeting, setMeeting] = useState<PanelAvailability>({ enabled: false, reason: null });
   const saved = useRef<PanelSaved | null>(null);
-  const facts = useRef<SessionFacts | null>(null);
+  const sessionId = useRef<string | null>(null);
   const lines = useMemo(() => new SegmentLines(), []);
   const recorded = useRef(new Set<string>());
   const seq = useRef(0);
@@ -152,12 +136,12 @@ export function RecorderPanelBridge() {
       seq: ++seq.current,
       profileKey: current.profileKey,
       locale: current.locale,
-      theme: current.theme,
+      theme: currentTheme(),
       now,
       dictation: dictationState,
-      facts: facts.current,
+      sessionId: sessionId.current,
       title,
-      lines: lines.of(facts.current?.sessionId ?? null),
+      lines: lines.of(sessionId.current),
       voice: current.voice,
       meeting: current.meeting,
       saved: saved.current,
@@ -247,8 +231,7 @@ export function RecorderPanelBridge() {
     const stops: Array<Promise<() => void>> = [];
     stops.push(
       events.dictationStateChanged.listen((event) => {
-        if (event.payload.phase === "idle") facts.current = null;
-        else facts.current = factsOf(event.payload);
+        sessionId.current = event.payload.phase === "idle" ? null : event.payload.sessionId;
         sendSoon();
       }),
       events.sttTranscriptSegment.listen((event) => {
@@ -297,8 +280,7 @@ export function RecorderPanelBridge() {
         const dictationState = latest.current.dictation.getSnapshot();
         return {
           profileKey: latest.current.profileKey,
-          sessionId:
-            dictationState.phase === "idle" ? null : (facts.current?.sessionId ?? "session"),
+          sessionId: dictationState.phase === "idle" ? null : (sessionId.current ?? "session"),
           savedNoteId: saved.current?.noteId ?? null,
           voice: latest.current.voice,
           meeting: latest.current.meeting,

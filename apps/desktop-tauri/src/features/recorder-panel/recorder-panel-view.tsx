@@ -1,6 +1,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { useId, type ReactNode } from "react";
 import { useTranslations } from "@rumik/i18n";
+import { isMac } from "@/features/tabs/native-window";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import {
   RecordingDot,
@@ -381,7 +382,7 @@ const styles = stylex.create({
     textAlign: "left",
     width: "100%",
   },
-  recentIcon: { color: v5.dink, flex: "none" },
+  recentIcon: { color: v5.dink, display: "flex", flex: "none" },
   recentAt: { color: v5.ink3, fontSize: "11px" },
   empty: { color: v5.ink3, paddingBlock: "4px", paddingInline: "14px" },
   footer: { alignItems: "center", display: "flex", padding: "6px" },
@@ -699,7 +700,7 @@ function ActiveBody(props: RecorderPanelViewProps & { session: PanelSession }) {
               ? t("source.pausedHint")
               : t("source.mutedHint")
           : callOn
-            ? t("source.callPlays")
+            ? t(isMac() ? "source.callPlaysMac" : "source.callPlays")
             : t("source.pausedHint");
         const icon = isMic ? (on ? "mic" : "micOff") : on ? "call" : "callOff";
         return (

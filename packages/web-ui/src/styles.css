@@ -1,6 +1,7 @@
 @import "@rumik/tokens/css/theme.css";
 @import "@rumik/tokens/css/reading.css";
 @import "@fontsource-variable/inter";
+@import "@fontsource-variable/inter/wght-italic.css";
 @import "@fontsource-variable/jetbrains-mono";
 @import "@fontsource-variable/source-serif-4";
 
@@ -125,6 +126,13 @@
     font-family: var(--reading-code-family);
     font-size: var(--reading-code-size);
     padding: var(--reading-code-padding);
+  }
+  /* A stamped line's time (`editor-stamped-line.tsx`) draws its own chip: the generic code look
+     steps aside under it. */
+  :is(.rumik-md, [data-presentation="page"] .ProseMirror) :not(pre) > code:has(> [data-stamp]) {
+    background: none;
+    border-radius: 0;
+    padding: 0;
   }
   /* The Docs page keeps its line length; wide code and tables scroll inside it. */
   [data-presentation="page"] .ProseMirror {

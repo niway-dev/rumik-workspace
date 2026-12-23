@@ -14,17 +14,6 @@ import {
   type PanelTheme,
 } from "./protocol";
 
-/** What the Rust core reports about the running session beyond the controller's own state. */
-export type SessionFacts = {
-  sessionId: string;
-  micDevice: string | null;
-  micMuted: boolean;
-  silence: { silentMs: number; stopInMs: number | null } | null;
-  pauseStopInMs: number | null;
-  /** Epoch ms the countdowns were read at. */
-  receivedAt: number;
-};
-
 export const RECENT_LIMIT = 4;
 
 const PHASES: Partial<Record<DictationPhase, PanelPhase>> = {
@@ -41,7 +30,8 @@ export type SnapshotInput = {
   theme: PanelTheme;
   now: number;
   dictation: DictationSnapshot;
-  facts: SessionFacts | null;
+  /** The Rust session id, which keys the level feed and every intent; `null` before it is known. */
+  sessionId: string | null;
   /** The title the recording shows: its own, else its note's, else the untitled word. */
   title: string;
   lines: PanelLine[];
@@ -53,32 +43,35 @@ export type SnapshotInput = {
 
 /** The session the panel shows, with every clock read at `now` so the panel only counts forward. */
 export function buildSession(input: SnapshotInput): PanelSession | null {
-  const { dictation, facts, now } = input;
+  const { dictation, now } = input;
   const phase = PHASES[dictation.phase];
   // Idle and error show no session: an error is reported by the main window, not here.
   if (phase === undefined) return null;
   const running = dictation.phase === "listening" && dictation.resumedAt !== null;
   const live = running ? Math.max(0, now - (dictation.resumedAt ?? now)) : 0;
-  const age = facts === null ? 0 : Math.max(0, now - facts.receivedAt);
-  const left = (value: number | null | undefined): number | null =>
-    value === null || value === undefined ? null : Math.max(0, value - age);
   return {
-    sessionId: facts?.sessionId ?? dictation.recordingId ?? "session",
+    sessionId: input.sessionId ?? dictation.recordingId ?? "session",
     recordingId: dictation.recordingId,
     noteId: dictation.targetNoteId ?? dictation.noteId,
     title: input.title,
     mode: dictation.mode === "meeting" ? "meeting" : "voice",
     phase,
-    micMuted: facts?.micMuted ?? false,
+    micMuted: dictation.micMuted,
     silence:
-      facts?.silence == null
+      dictation.silence === null
         ? null
-        : { silentMs: facts.silence.silentMs + age, stopInMs: left(facts.silence.stopInMs) },
-    pauseStopInMs: left(facts?.pauseStopInMs),
+        : {
+            silentMs: Math.max(0, now - dictation.silence.since),
+            stopInMs:
+              dictation.silence.stopAt === null
+                ? null
+                : Math.max(0, dictation.silence.stopAt - now),
+          },
+    pauseStopInMs: dictation.pauseStopAt === null ? null : Math.max(0, dictation.pauseStopAt - now),
     elapsedMs: dictation.baseMs + dictation.elapsedMs + live,
     running,
     receivedAt: now,
-    micDevice: facts?.micDevice ?? null,
+    micDevice: dictation.device,
     lines: input.lines.slice(-2),
     partial: dictation.partial,
   };

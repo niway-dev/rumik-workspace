@@ -916,6 +916,7 @@
       "micOff": "Micrófono apagado",
       "callOff": "Llamada apagada",
       "callPlays": "Lo que suena en este equipo",
+      "callPlaysMac": "Lo que suena en este Mac",
       "mutedHint": "Apagado. La llamada te sigue oyendo",
       "pausedHint": "Apagado durante la pausa",
       "off": "Apagado"

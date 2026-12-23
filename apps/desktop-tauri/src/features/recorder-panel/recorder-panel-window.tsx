@@ -1,7 +1,6 @@
-import * as stylex from "@stylexjs/stylex";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { I18nProvider, messages, useTranslations, type Locale } from "@rumik/i18n";
-import { paperTheme, slatePaper } from "@rumik/tokens/v5.stylex";
+import { applyColorScheme } from "@/app/theme";
 import type { RecordingLevelStore } from "@rumik/web-ui";
 import { RecorderPanelView } from "./recorder-panel-view";
 import type { PanelLevels, PanelTransport } from "./panel-transport";
@@ -14,18 +13,12 @@ import {
   type PanelTheme,
 } from "./protocol";
 
-const PAPER_CLASSES = (stylex.props(paperTheme, slatePaper).className ?? "")
-  .split(" ")
-  .filter(Boolean);
-
 /** How long an intent waits for the main window before the panel calls it failed. */
 export const REPLY_TIMEOUT_MS = 6_000;
 
-/** The panel paints its own theme from the snapshot; it has no settings of its own. */
+/** The panel paints the theme the snapshot names, with the main window's own classes. */
 export function applyPanelTheme(theme: PanelTheme): void {
-  document.documentElement.classList.toggle("dark", theme === "dark");
-  if (theme === "dark") document.body.classList.remove(...PAPER_CLASSES);
-  else document.body.classList.add(...PAPER_CLASSES);
+  applyColorScheme(theme === "dark");
 }
 
 function createLevelStore(transport: PanelTransport, sessionId: () => string | null) {
@@ -47,8 +40,9 @@ function createLevelStore(transport: PanelTransport, sessionId: () => string | n
     current = { me: null, them: null };
     for (const listener of listeners) listener();
   };
-  const stop = transport.onLevels(feed);
-  return { store, reset, stop };
+  /** Listens to the feed; the caller stops it whenever nobody can see the bars. */
+  const listen = (): (() => void) => transport.onLevels(feed);
+  return { store, reset, listen };
 }
 
 export type RecorderPanelWindowProps = {
@@ -74,8 +68,14 @@ function Panel({ transport, frame, clock = Date.now }: RecorderPanelWindowProps)
   sessionRef.current = sessionId;
 
   const levels = useMemo(() => createLevelStore(transport, () => sessionRef.current), [transport]);
-  useEffect(() => levels.stop, [levels]);
+  // The level event fires about six times a second for the whole app. A hidden panel, or one
+  // that shows no recording, listens to none of them.
+  const [shown, setShown] = useState(true);
   useEffect(() => levels.reset(), [levels, sessionId]);
+  useEffect(() => {
+    if (!shown || sessionId === null) return;
+    return levels.listen();
+  }, [levels, shown, sessionId]);
 
   useEffect(() => {
     const stops = [
@@ -91,6 +91,7 @@ function Panel({ transport, frame, clock = Date.now }: RecorderPanelWindowProps)
         settle?.(reply);
       }),
       transport.onVisibility((visible) => {
+        setShown(visible);
         if (visible) {
           setError(null);
           transport.ready();

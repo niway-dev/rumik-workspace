@@ -102,27 +102,6 @@ struct SilenceNote {
     stop_in_ms: Option<f64>,
 }
 
-/// The three recorder fields of the shared contract that the engine does not publish yet.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
-struct ContractFields {
-    mic_muted: bool,
-    silence: Option<SilenceNote>,
-    pause_stop_in_ms: Option<f64>,
-}
-
-/// The only place that reads the contract's new fields from a published state.
-fn read_contract(_event: &DictationStateChanged) -> ContractFields {
-    // contract: once `DictationStateChanged` carries `mic_muted`, `silence` and
-    // `pause_stop_in_ms`, replace the body with:
-    //   ContractFields {
-    //       mic_muted: _event.mic_muted,
-    //       silence: _event.silence.as_ref().map(|guard| SilenceNote { stop_in_ms: guard.stop_in_ms }),
-    //       pause_stop_in_ms: _event.pause_stop_in_ms,
-    //   }
-    // and rename `_event` to `event`.
-    ContractFields::default()
-}
-
 impl TrayDictation {
     fn silence_active(&self) -> bool {
         self.silence.is_some() || self.silence_warning
@@ -530,7 +509,6 @@ impl TrayState {
             0.0
         };
         let silence_warning = inner.dictation.silence_warning;
-        let contract = read_contract(event);
         inner.dictation = TrayDictation {
             phase: event.phase,
             mode: event.mode,
@@ -539,9 +517,11 @@ impl TrayState {
             updated_at: now,
             silence_warning,
             session_id: event.session_id.clone(),
-            mic_muted: contract.mic_muted,
-            silence: contract.silence,
-            pause_stop_in_ms: contract.pause_stop_in_ms,
+            mic_muted: event.mic_muted,
+            silence: event.silence.as_ref().map(|guard| SilenceNote {
+                stop_in_ms: guard.stop_in_ms.map(f64::from),
+            }),
+            pause_stop_in_ms: event.pause_stop_in_ms,
         };
         ticker
     }
@@ -984,6 +964,7 @@ pub fn shutdown(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dictation::events::SilenceGuard;
 
     fn at(
         elapsed_ms: f64,
@@ -1027,6 +1008,9 @@ mod tests {
             saving_audio: false,
             error: None,
             elapsed_ms,
+            mic_muted: false,
+            silence: None,
+            pause_stop_in_ms: None,
         }
     }
 
@@ -1511,9 +1495,24 @@ mod tests {
     }
 
     #[test]
-    fn the_contract_adapter_defaults_until_the_engine_publishes_the_fields() {
-        let event = state_event(DictationPhase::Listening, "s1", 0.0, None);
-        assert_eq!(read_contract(&event), ContractFields::default());
+    fn a_published_state_carries_the_mute_the_silence_guard_and_the_pause_deadline() {
+        let now = Instant::now();
+        let state = TrayState::new(Locale::En, now);
+        let mut event = state_event(DictationPhase::Listening, "s1", 0.0, None);
+        event.mic_muted = true;
+        event.silence = Some(SilenceGuard {
+            silent_ms: 31_000,
+            stop_in_ms: Some(29_000),
+        });
+        state.apply_dictation(&event, now);
+        let stored = lock(&state.inner).dictation.clone();
+        assert!(stored.mic_muted);
+        assert_eq!(stop_in_at(&stored, now), Some(29_000.0));
+        let mut paused = state_event(DictationPhase::Paused, "s1", 0.0, None);
+        paused.pause_stop_in_ms = Some(120_000.0);
+        state.apply_dictation(&paused, now);
+        let stored = lock(&state.inner).dictation.clone();
+        assert_eq!(stop_in_at(&stored, now), Some(120_000.0));
     }
 
     #[test]

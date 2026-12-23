@@ -69,6 +69,7 @@ import {
   setTagClickHandler,
   type TagClickHandler,
 } from "./docs/editor-tag-decorations";
+import { StampedLine } from "./docs/editor-stamped-line";
 import { defaultTriggers, type TriggerDefinition } from "./docs/editor-triggers";
 import type { DocumentCreationFlow } from "./docs/use-document-links";
 import { fileBlockView } from "./file-block-view";
@@ -696,6 +697,7 @@ export function DescriptionEditorView({
           DocsInteractions.configure({ triggers: pageTriggers }),
           // Painted `#tag`s and `@mention`s are decorations: the saved body is untouched.
           DocTagHighlights,
+          StampedLine,
           mentionDirectory === undefined
             ? MemberMentionView
             : MemberMentionView.configure({ directory: mentionDirectory }),

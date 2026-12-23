@@ -152,6 +152,9 @@ describe("snapshot", () => {
     targetNoteId: "n1",
     links: [],
     ...NO_RECORDING,
+    micMuted: true,
+    device: "Mic",
+    silence: { since: FIXTURE_NOW - 310_000, stopAt: FIXTURE_NOW + 50_000 },
     recordingId: "r1",
     recordingTitle: "Sync",
     baseMs: 10_000,
@@ -166,14 +169,7 @@ describe("snapshot", () => {
     theme: "dark" as const,
     now: FIXTURE_NOW,
     dictation: dictation({}),
-    facts: {
-      sessionId: "s1",
-      micDevice: "Mic",
-      micMuted: true,
-      silence: { silentMs: 300_000, stopInMs: 60_000 },
-      pauseStopInMs: null,
-      receivedAt: FIXTURE_NOW - 10_000,
-    },
+    sessionId: "s1",
     title: "Sync",
     lines: [],
     voice: { enabled: true, reason: null },
@@ -469,6 +465,18 @@ describe("panel window", () => {
     expect((input as HTMLInputElement).value).toBe("call Ana");
     fake.reply({ requestId: fake.sent[0]!.requestId, ok: true });
     await waitFor(() => expect((input as HTMLInputElement).value).toBe(""));
+  });
+
+  it("keeps the typed draft when the session changes state under it", async () => {
+    const fake = fakeTransport();
+    mountWindow(fake);
+    fake.push({ ...FIXTURES.recording, seq: 1 });
+    const input = await screen.findByPlaceholderText("Add a line at 01:26");
+    fireEvent.change(input, { target: { value: "call Ana" } });
+    fake.push({ ...FIXTURES.paused, seq: 2 });
+    await waitFor(() => expect(screen.queryByText("Paused")).toBeTruthy());
+    const kept = screen.getByDisplayValue("call Ana") as HTMLInputElement;
+    expect(kept).toBe(input);
   });
 
   it("keeps the typed text and says so when the intent is refused", async () => {

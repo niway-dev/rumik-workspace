@@ -36,6 +36,9 @@ struct Fit {
     x0: f32,
     units: f32,
     scale: f32,
+    /// Pixels of empty glyph box the board draws before the visible shape (its icons are 16-unit
+    /// SVGs with padding; the dot is a bare 8px span with none).
+    lead: usize,
 }
 
 fn fit(glyph: Glyph) -> Option<Fit> {
@@ -45,21 +48,25 @@ fn fit(glyph: Glyph) -> Option<Fit> {
             x0: 4.0,
             units: 8.0,
             scale: 2.0,
+            lead: 0,
         }),
         Glyph::MicOff => Some(Fit {
             x0: 1.0,
             units: 14.0,
             scale: 1.625,
+            lead: 2,
         }),
         Glyph::Pause => Some(Fit {
             x0: 4.0,
             units: 8.0,
             scale: 1.5,
+            lead: 6,
         }),
         Glyph::Warn => Some(Fit {
             x0: 1.0,
             units: 14.0,
             scale: 1.625,
+            lead: 2,
         }),
     }
 }
@@ -166,8 +173,9 @@ fn strokes_of(glyph: Glyph) -> Vec<Vec<Point>> {
     }
 }
 
-/// Gap between the mark and the glyph, and after the glyph (where the title starts), in pixels.
-const GAP: usize = 8;
+/// Gap between the mark and the glyph box (the board's 6px at 2x), and after the glyph (where the
+/// title starts), in pixels.
+const GAP: usize = 12;
 const TRAILING: usize = 4;
 
 /// The macOS template image: black pixels whose alpha is the shape.
@@ -181,7 +189,7 @@ pub fn template_icon(glyph: Glyph) -> Raster {
         + if glyph_width == 0 {
             0
         } else {
-            GAP + glyph_width + TRAILING
+            GAP + placement.as_ref().map_or(0, |f| f.lead) + glyph_width + TRAILING
         };
     let height = MARK_SIZE;
     let mut alpha = vec![0u8; width * height];
@@ -191,7 +199,7 @@ pub fn template_icon(glyph: Glyph) -> Raster {
         }
     }
     if let Some(f) = placement {
-        let left = MARK_SIZE + GAP;
+        let left = MARK_SIZE + GAP + f.lead;
         // The glyph's vertical centre (unit 8) is the canvas centre.
         let top_unit = 8.0 - (height as f32 / 2.0) / f.scale;
         for y in 0..height {
