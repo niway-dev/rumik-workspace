@@ -77,6 +77,26 @@ describe("copy branch name (desktop peek)", () => {
     await waitFor(() => expect(within(peek).getByRole("status")).toHaveTextContent(/started/));
   });
 
+  it("reports that the issue could not be started when its row is gone from the store", async () => {
+    const user = userEvent.setup();
+    localStorage.setItem("rumik.autoStartOnBranchCopy", "true");
+    const { engine, store } = await renderShell();
+    const peek = await openPeek(user, "Write the docs");
+    await store.applyBatch({ upserts: [], deletes: [{ table: "issues", id: "i2" }] });
+
+    await user.click(within(peek).getByRole("button", { name: "Issue actions" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Copy branch name" }));
+
+    await waitFor(async () => expect(await copied()).toBe("feat/rum-8-write-the-docs"));
+    await waitFor(() =>
+      expect(within(peek).getByRole("status")).toHaveTextContent(
+        "Copied feat/rum-8-write-the-docs, but could not start the issue.",
+      ),
+    );
+    expect(within(peek).getByRole("status")).not.toHaveTextContent(/and started/);
+    expect(engine.write).not.toHaveBeenCalled();
+  });
+
   it("with the toggle on, never moves an issue that is already started", async () => {
     const user = userEvent.setup();
     localStorage.setItem("rumik.autoStartOnBranchCopy", "true");

@@ -351,6 +351,40 @@ describe("the peek", () => {
     expect(await within(peek).findByRole("alert")).toHaveTextContent("Could not save the change.");
   });
 
+  it("shows an error and sends no write when the issue row is gone from the store on a priority change", async () => {
+    const user = userEvent.setup();
+    const { engine, store } = await renderShell();
+    await user.click(await issueButton("Write the docs"));
+    const peek = await screen.findByRole("complementary", { name: "Issue peek" });
+    await store.applyBatch({ upserts: [], deletes: [{ table: "issues", id: "i2" }] });
+
+    await user.click(within(peek).getByRole("combobox", { name: /^Priority:/ }));
+    await user.click(await screen.findByRole("option", { name: "Urgent" }));
+
+    expect(await within(peek).findByRole("alert")).toHaveTextContent(
+      "This issue is not on this device.",
+    );
+    expect(engine.write).not.toHaveBeenCalled();
+  });
+
+  it("reverts the title and shows an error when the issue row is gone from the store on a title edit", async () => {
+    const user = userEvent.setup();
+    const { engine, store } = await renderShell();
+    await user.click(await issueButton("Write the docs"));
+    const peek = await screen.findByRole("complementary", { name: "Issue peek" });
+    await store.applyBatch({ upserts: [], deletes: [{ table: "issues", id: "i2" }] });
+
+    const input = within(peek).getByRole("textbox", { name: "Title" });
+    await user.clear(input);
+    await user.type(input, "Unsaved title{Enter}");
+
+    expect(await within(peek).findByRole("alert")).toHaveTextContent(
+      "This issue is not on this device.",
+    );
+    await waitFor(() => expect(input).toHaveValue("Write the docs"));
+    expect(engine.write).not.toHaveBeenCalled();
+  });
+
   it("asks for a body that was not on the device again when the connection returns", async () => {
     const user = userEvent.setup();
     const { engine, setStatus } = await renderShell({ status: { state: "offline" } });

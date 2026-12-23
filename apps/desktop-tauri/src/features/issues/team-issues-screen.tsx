@@ -715,7 +715,11 @@ export function TeamIssuesScreen({
   ): Promise<boolean> => {
     setWriteError(null);
     try {
-      await write(item, patch);
+      const saved = await write(item, patch);
+      if (!saved) {
+        if (workspace !== null) setWriteError("This issue is not on this device.");
+        return false;
+      }
       return true;
     } catch (error) {
       setWriteError(error instanceof DraftEditError ? error.message : "Could not save the change.");
@@ -741,7 +745,8 @@ export function TeamIssuesScreen({
         // An edit in draft mode goes to the private draft, not live: starting is not one of them.
         canWrite: workspace !== null && !draftMode,
         start: async (statusId) => {
-          await write(peekItem, { statusId });
+          const saved = await write(peekItem, { statusId });
+          if (!saved) throw new Error("This issue is not on this device.");
         },
       });
       setNotice(
