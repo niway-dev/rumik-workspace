@@ -113,6 +113,9 @@ export const createAuth = (
     emailAndPassword: {
       enabled: true,
       requireEmailVerification: true,
+      // Revokes every older Better Auth session; already-issued Convex JWTs stay valid until their
+      // 15-minute expiry.
+      revokeSessionsOnPasswordReset: true,
       // Never rejects: a delivery failure must not reveal that the account exists (a 500 for a
       // real account vs the neutral 200 for an unknown one). See `deliverResetPasswordEmail`.
       sendResetPassword: ({ user, url }) =>

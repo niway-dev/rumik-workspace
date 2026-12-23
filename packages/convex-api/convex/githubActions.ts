@@ -8,7 +8,11 @@ import {
   type EventResult,
 } from "./lib/githubClient";
 import { loadGitHubRuntime } from "./lib/githubRuntime";
-import { refreshInstallation, refreshPullRequest } from "./lib/githubSync";
+import {
+  refreshInstallation,
+  refreshPullRequest,
+  syncInstallationReposCache,
+} from "./lib/githubSync";
 
 /** The inbox row `claimEvent` hands a run. */
 export type ClaimedEvent = {
@@ -86,9 +90,10 @@ export const processEvent = internalAction({
 /**
  * Reads the installation's repositories from GitHub into the `installationRepos` cache that
  * `linkRepo` validates against. Scheduled by `confirmFlow` (a new installation) and by
- * `refreshInstallationRepos` (a lead asks). A refusal from GitHub (401, or a 403 that is not a rate
- * limit) marks the installation `degraded` instead of failing the job; anything else throws so the
- * scheduler's own failure log shows it. A success restores a degraded installation.
+ * `refreshInstallationRepos` (a lead asks), and shared with the inline installation webhook sync.
+ * A refusal from GitHub (401, or a 403 that is not a rate limit) marks the installation `degraded`
+ * instead of failing the job; anything else throws so the scheduler's own failure log shows it. A
+ * success restores a degraded installation.
  */
 export const syncInstallationRepos = internalAction({
   args: { installationLogicalId: v.string() },
@@ -99,30 +104,10 @@ export const syncInstallationRepos = internalAction({
     if (installation === null) return;
     const runtime = await loadGitHubRuntime(ctx);
     if (runtime.status !== "ok") return;
-    try {
-      const repositories = await runtime.client.listInstallationRepositories(
-        installation.installationId,
-      );
-      await ctx.runMutation(internal.githubInternal.replaceInstallationRepos, {
-        installationLogicalId,
-        repos: repositories.map((repo) => ({
-          repoExternalId: String(repo.id),
-          repoFullName: repo.full_name,
-          defaultBranch: repo.default_branch,
-          isPrivate: repo.private,
-        })),
-      });
-    } catch (error) {
-      const failure = classifyGitHubError(error, Date.now());
-      if (error instanceof GitHubApiError && failure.kind === "degraded") {
-        await ctx.runMutation(internal.githubInternal.markInstallationDegraded, {
-          installationLogicalId,
-          message: failure.reason,
-        });
-        return;
-      }
-      throw error;
-    }
+    await syncInstallationReposCache(ctx, runtime, {
+      installationLogicalId,
+      installationId: installation.installationId,
+    });
   },
 });
 
@@ -147,7 +132,7 @@ export const redeliverFailedDeliveries = internalAction({
     const since =
       (cursor?.lastCheckedAt ?? startedAt - FIRST_RUN_LOOKBACK_MS) - REDELIVERY_LOOKBACK_MS;
     const knownUpTo = cursor?.lastDeliveryId ?? null;
-    let newest: number | null = null;
+    let newest: string | null = null;
     let redelivered = 0;
     let next: string | undefined;
     // The cursor moves unless the redelivery cap cut the run: then the rest is left for the next
@@ -158,9 +143,10 @@ export const redeliverFailedDeliveries = internalAction({
     pages: for (let page = 0; page < MAX_DELIVERY_PAGES; page++) {
       const { deliveries, next: following } = await runtime.client.listHookDeliveries(next);
       for (const delivery of deliveries) {
-        newest = newest === null ? delivery.id : Math.max(newest, delivery.id);
+        const deliveryId = BigInt(delivery.id);
+        if (newest === null || deliveryId > BigInt(newest)) newest = delivery.id;
         if (
-          (knownUpTo !== null && delivery.id <= knownUpTo) ||
+          (knownUpTo !== null && deliveryId <= BigInt(knownUpTo)) ||
           Date.parse(delivery.delivered_at) < since
         ) {
           break pages;
@@ -248,12 +234,10 @@ export const refreshOpenPullRequests = internalAction({
             const key = `${target.repoExternalId}#${target.number}`;
             if (seen.has(key)) continue;
             seen.add(key);
-            const remaining = runtime.client.rateLimitRemaining();
-            if (
-              refreshed >= MAX_REFRESHES_PER_RUN ||
-              (remaining !== null && remaining <= MIN_RATE_LIMIT_REMAINING)
-            ) {
-              return;
+            if (refreshed >= MAX_REFRESHES_PER_RUN) return;
+            const remaining = runtime.client.rateLimitRemaining(installation.installationId);
+            if (remaining !== null && remaining <= MIN_RATE_LIMIT_REMAINING) {
+              continue installations;
             }
             try {
               const outcome = await refreshPullRequest(ctx, runtime, {
@@ -265,9 +249,13 @@ export const refreshOpenPullRequests = internalAction({
               // would fail the same way, so move on to the next installation.
               if (outcome.kind === "terminal") continue installations;
             } catch (error) {
-              // A rate limit (primary or secondary) ends the run; any other failure is that pull
-              // request's, and tomorrow's run (or its next webhook) tries it again.
-              if (classifyGitHubError(error, Date.now()).kind === "rate_limited") return;
+              // A rate limit on an App-JWT `/app/...` call ends the run; an installation-scoped
+              // one belongs to this installation, so the next installation still gets refreshed.
+              // Any other failure is that pull request's, and tomorrow tries it again.
+              if (classifyGitHubError(error, Date.now()).kind === "rate_limited") {
+                if (error instanceof GitHubApiError && error.path.startsWith("/app/")) return;
+                continue installations;
+              }
             }
             refreshed++;
           }

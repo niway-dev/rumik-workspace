@@ -903,6 +903,8 @@ export default defineSchema({
       v.literal("handled_terminal"),
     ),
     attempts: v.number(),
+    /** Rate-limit answers counted separately from transient `attempts`, capped before giving up. */
+    rateLimitAttempts: v.optional(v.number()),
     /** The start of the 5 minute processing lease; an older lease is recoverable. */
     processingStartedAt: v.optional(v.number()),
     nextRetryAt: v.optional(v.number()),
@@ -921,7 +923,7 @@ export default defineSchema({
     provider: v.literal("github"),
     singletonKey: v.literal("default"),
     lastCheckedAt: v.number(),
-    lastDeliveryId: v.optional(v.number()),
+    lastDeliveryId: v.optional(v.union(v.number(), v.string())),
   }).index("by_provider_singleton", ["provider", "singletonKey"]),
 
   /** Server-only: at most one redelivery per failed `delivery.guid`. */

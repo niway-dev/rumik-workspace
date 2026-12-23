@@ -2,7 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, internal } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
 import { GITHUB_APP_ENV_KEYS, bytesToBase64 } from "../convex/lib/githubCrypto";
-import { eventResultFromError, GitHubApiError } from "../convex/lib/githubClient";
+import {
+  classifyGitHubError,
+  eventResultFromError,
+  GitHubApiError,
+} from "../convex/lib/githubClient";
 import { PROCESSING_LEASE_MS, classifyWebhook, leaseHeld } from "../convex/lib/githubWebhook";
 import { newTest, seedWorkspace, type TestConvex } from "./helpers";
 
@@ -347,6 +351,112 @@ describe("the externalEvents lease", () => {
     );
     expect(await t.mutation(internal.githubInternal.claimEvent, { eventId })).toBeNull();
   });
+
+  it("tracks rate-limit attempts separately, keeping transient attempts and stopping at the cap", async () => {
+    const t = newTest();
+    const eventId = await pendingEvent(t);
+    let claimed = (await t.mutation(internal.githubInternal.claimEvent, { eventId }))!;
+    expect(claimed.attempts).toBe(1);
+    for (let attempt = 1; attempt <= 12; attempt++) {
+      const retryAtMs = Date.now() + 60_000;
+      await t.mutation(internal.githubInternal.markEventResult, {
+        eventId,
+        leaseStartedAt: claimed.leaseStartedAt,
+        result: { kind: "failed", error: "rate", retryAtMs, rateLimited: true },
+      });
+      const row = await t.run((ctx) => ctx.db.get(eventId));
+      expect(row).toMatchObject({
+        status: "failed",
+        attempts: 0,
+        rateLimitAttempts: attempt,
+      });
+      if (attempt < 12) {
+        expect(row?.nextRetryAt).toBe(retryAtMs);
+        vi.advanceTimersByTime(60_001);
+        claimed = (await t.mutation(internal.githubInternal.claimEvent, { eventId }))!;
+        expect(claimed.attempts).toBe(1);
+      } else {
+        expect(row?.nextRetryAt).toBeUndefined();
+        expect(await t.mutation(internal.githubInternal.claimEvent, { eventId })).toBeNull();
+      }
+    }
+  });
+
+  it("a redelivered exhausted event gets a fresh rate-limit retry budget", async () => {
+    const t = newTest();
+    const eventId = await t.run((ctx) =>
+      ctx.db.insert("externalEvents", {
+        provider: "github",
+        deliveryId: "d-rl-redelivered",
+        event: "pull_request",
+        status: "failed",
+        attempts: 0,
+        rateLimitAttempts: 12,
+        receivedAt: Date.now(),
+      }),
+    );
+    const ingested = await t.mutation(internal.githubInternal.ingestWebhook, {
+      deliveryId: "d-rl-redelivered",
+      event: "pull_request",
+      action: "opened",
+    });
+    expect(ingested).toEqual({ deduplicated: false });
+    const pending = await t.run((ctx) => ctx.db.get(eventId));
+    expect(pending?.status).toBe("pending");
+    expect(pending?.rateLimitAttempts).toBeUndefined();
+
+    const claimed = (await t.mutation(internal.githubInternal.claimEvent, { eventId }))!;
+    const retryAtMs = Date.now() + 60_000;
+    await t.mutation(internal.githubInternal.markEventResult, {
+      eventId,
+      leaseStartedAt: claimed.leaseStartedAt,
+      result: { kind: "failed", error: "rate", retryAtMs, rateLimited: true },
+    });
+    const row = await t.run((ctx) => ctx.db.get(eventId));
+    expect(row).toMatchObject({
+      status: "failed",
+      attempts: 0,
+      rateLimitAttempts: 1,
+      nextRetryAt: retryAtMs,
+    });
+  });
+
+  it("normalizes a legacy numeric delivery cursor and never moves it backward", async () => {
+    const t = newTest();
+    await t.run((ctx) =>
+      ctx.db.insert("webhookDeliveryCursors", {
+        provider: "github",
+        singletonKey: "default",
+        lastCheckedAt: 123,
+        lastDeliveryId: 9007199254740991,
+      }),
+    );
+    expect(await t.query(internal.githubInternal.getDeliveryCursor, {})).toEqual({
+      lastCheckedAt: 123,
+      lastDeliveryId: "9007199254740991",
+    });
+
+    await t.mutation(internal.githubInternal.advanceDeliveryCursor, {
+      lastCheckedAt: 200,
+      lastDeliveryId: "9007199254740993",
+    });
+    await t.mutation(internal.githubInternal.advanceDeliveryCursor, {
+      lastCheckedAt: 300,
+      lastDeliveryId: "9007199254740992",
+    });
+    expect(await t.query(internal.githubInternal.getDeliveryCursor, {})).toEqual({
+      lastCheckedAt: 300,
+      lastDeliveryId: "9007199254740993",
+    });
+    await t.mutation(internal.githubInternal.advanceDeliveryCursor, {
+      lastCheckedAt: 400,
+      lastDeliveryId: "9007199254740994",
+    });
+    expect(await t.query(internal.githubInternal.getDeliveryCursor, {})).toEqual({
+      lastCheckedAt: 400,
+      lastDeliveryId: "9007199254740994",
+    });
+  });
 });
 
 // ---- pure helpers --------------------------------------------------------------------------------
@@ -429,6 +539,32 @@ describe("eventResultFromError", () => {
     expect(eventResultFromError(new Error("network"), 1, NOW)).toMatchObject({
       kind: "failed",
       retryAtMs: NOW + 30_000,
+    });
+  });
+
+  it("adds bounded 5-30s jitter to rate-limit retries and marks them rateLimited", () => {
+    const reset = NOW + 120_000;
+    const limited = new GitHubApiError(403, "/x", "0", reset, null, null);
+    const classified = classifyGitHubError(limited, NOW);
+    expect(classified.kind).toBe("rate_limited");
+    const base = classified.kind === "rate_limited" ? classified.retryAtMs : 0;
+    expect(eventResultFromError(limited, 1, NOW, () => 0)).toEqual({
+      kind: "failed",
+      error: "GitHub rate limit",
+      retryAtMs: base + 5_000,
+      rateLimited: true,
+    });
+    expect(eventResultFromError(limited, 1, NOW, () => 0.5)).toEqual({
+      kind: "failed",
+      error: "GitHub rate limit",
+      retryAtMs: base + 17_500,
+      rateLimited: true,
+    });
+    expect(eventResultFromError(limited, 1, NOW, () => 1)).toEqual({
+      kind: "failed",
+      error: "GitHub rate limit",
+      retryAtMs: base + 30_000,
+      rateLimited: true,
     });
   });
 });
