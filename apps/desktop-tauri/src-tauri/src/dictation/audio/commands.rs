@@ -21,10 +21,10 @@ use tauri::State;
 use super::catalog::{replica_key, valid_note_id, AudioPaths};
 use super::files::{delete_part_files, peaks_file_name, resolve_existing};
 use super::fs::{AudioFileSystem, StdAudioFs};
-use super::ogg_opus::decode_ogg_opus_to_pcm16k;
+use super::ogg_opus::{decode_stream, DecodeStreamError};
 use super::recording::now_ms;
 use crate::dictation::events::Transcriber;
-use crate::dictation::segmenter::{Segmenter, SegmenterConfig};
+use crate::dictation::segmenter::{Segment, Segmenter, SegmenterConfig};
 use crate::dictation::service::DictationService;
 use crate::replica::Replicas;
 use crate::stt::service::SttService;
@@ -157,10 +157,10 @@ pub fn audio_file_path(
         .map(|path| path.to_string_lossy().into_owned()))
 }
 
-/// Re-transcribes a saved Ogg Opus part with the current speech model. The decoded audio is cut
-/// into speech phrases and each phrase goes to `transcriber`; a stereo meeting part is split
-/// into its left (`Me`) and right (`Them`) channels. Lines are ordered by their offset in the
-/// part. Refused while a session is live, when the model is not installed, or when the row is
+/// Re-transcribes a saved Ogg Opus part with the current speech model. The audio is decoded and
+/// cut into speech phrases as it is read, and each phrase goes to `transcriber` as soon as it
+/// ends; a stereo meeting part is split into its left (`Me`) and right (`Them`) channels. Lines
+/// are ordered by their offset in the part, `Me` first on a tie. Refused while a session is live, when the model is not installed, or when the row is
 /// missing or deleted; the file is reached only through the same path jail as playback.
 pub fn retranscribe_part(
     replicas: &Replicas,
@@ -191,63 +191,96 @@ pub fn retranscribe_part(
     if size > MAX_RETRANSCRIBE_BYTES {
         return Err("The recording is too large to regenerate.".to_string());
     }
-    let decoded = decode_ogg_opus_to_pcm16k(file).map_err(|e| e.to_string())?;
-    let mut lines = Vec::new();
-    match decoded.channels {
-        1 => transcribe_channel(transcriber, model_id, "me", &decoded.samples, &mut lines)?,
-        2 => {
-            let frames = decoded.samples.len() / 2;
-            let (mut left, mut right) = (Vec::with_capacity(frames), Vec::with_capacity(frames));
-            for pair in decoded.samples.chunks_exact(2) {
-                left.push(pair[0]);
-                right.push(pair[1]);
-            }
-            transcribe_channel(transcriber, model_id, "me", &left, &mut lines)?;
-            transcribe_channel(transcriber, model_id, "them", &right, &mut lines)?;
+    transcribe_audio(file, transcriber, model_id)
+}
+
+/// One side of a recording: its segmenter and the lines transcribed from it so far.
+struct ChannelTranscript<'a> {
+    transcriber: &'a dyn Transcriber,
+    model_id: &'a str,
+    speaker: &'static str,
+    segmenter: Segmenter,
+    lines: Vec<RetranscribedLine>,
+}
+
+impl<'a> ChannelTranscript<'a> {
+    fn new(transcriber: &'a dyn Transcriber, model_id: &'a str, speaker: &'static str) -> Self {
+        Self {
+            transcriber,
+            model_id,
+            speaker,
+            segmenter: Segmenter::new(SegmenterConfig::default()),
+            lines: Vec::new(),
         }
-        other => return Err(format!("Unsupported channel count {other}.")),
     }
+
+    fn push(&mut self, samples: &[f32]) -> Result<(), String> {
+        for segment in self.segmenter.push(samples) {
+            self.transcribe(&segment)?;
+        }
+        Ok(())
+    }
+
+    /// Transcribes the phrase still open and returns every line of this channel.
+    fn finish(mut self) -> Result<Vec<RetranscribedLine>, String> {
+        if let Some(last) = self.segmenter.flush() {
+            self.transcribe(&last)?;
+        }
+        Ok(self.lines)
+    }
+
+    fn transcribe(&mut self, segment: &Segment) -> Result<(), String> {
+        let outcome = self
+            .transcriber
+            .transcribe(self.model_id, &segment.samples)
+            .map_err(|e| e.to_string())?;
+        let text = outcome.text.trim();
+        if !outcome.dropped && !text.is_empty() {
+            self.lines.push(RetranscribedLine {
+                speaker: self.speaker.to_string(),
+                text: text.to_string(),
+                offset_ms: (segment.start_sample as f64 / 16.0).round(),
+            });
+        }
+        Ok(())
+    }
+}
+
+/// Decodes and transcribes together, holding only a page of audio and the open phrases.
+fn transcribe_audio<R: Read + std::io::Seek>(
+    reader: R,
+    transcriber: &dyn Transcriber,
+    model_id: &str,
+) -> Result<Vec<RetranscribedLine>, String> {
+    let mut me = ChannelTranscript::new(transcriber, model_id, "me");
+    let mut them = ChannelTranscript::new(transcriber, model_id, "them");
+    let (mut left, mut right) = (Vec::new(), Vec::new());
+    decode_stream(reader, |chunk, channels| {
+        if channels == 1 {
+            return me.push(chunk);
+        }
+        left.clear();
+        right.clear();
+        for &[l, r] in chunk.as_chunks::<2>().0 {
+            left.push(l);
+            right.push(r);
+        }
+        me.push(&left)?;
+        them.push(&right)
+    })
+    .map_err(|error| match error {
+        DecodeStreamError::Decode(error) => error.to_string(),
+        DecodeStreamError::Sink(error) => error,
+    })?;
+    let mut lines = me.finish()?;
+    lines.extend(them.finish()?);
+    // Stable, so a tie keeps `me` before `them`.
     lines.sort_by(|a, b| {
         a.offset_ms
             .partial_cmp(&b.offset_ms)
             .unwrap_or(std::cmp::Ordering::Equal)
     });
     Ok(lines)
-}
-
-fn transcribe_channel(
-    transcriber: &dyn Transcriber,
-    model_id: &str,
-    speaker: &str,
-    samples: &[f32],
-    out: &mut Vec<RetranscribedLine>,
-) -> Result<(), String> {
-    let mut segmenter = Segmenter::new(SegmenterConfig::default());
-    let mut segments = Vec::new();
-    for chunk in samples.chunks(16_000) {
-        segments.extend(segmenter.push(chunk));
-    }
-    if let Some(last) = segmenter.flush() {
-        segments.push(last);
-    }
-    for segment in segments {
-        let outcome = transcriber
-            .transcribe(model_id, &segment.samples)
-            .map_err(|e| e.to_string())?;
-        if outcome.dropped {
-            continue;
-        }
-        let text = outcome.text.trim();
-        if text.is_empty() {
-            continue;
-        }
-        out.push(RetranscribedLine {
-            speaker: speaker.to_string(),
-            text: text.to_string(),
-            offset_ms: (segment.start_sample as f64 / 16.0).round(),
-        });
-    }
-    Ok(())
 }
 
 /// Deletes the files of every live part of the note and then marks each row deleted, so a part
@@ -388,9 +421,13 @@ mod tests {
     use super::*;
     use crate::dictation::audio::files::part_file_names;
     use crate::dictation::audio::ogg_opus::{AudioChannels, OggOpusWriter};
-    use crate::dictation::audio::test_support::{interleave, part_row, temp_dir, tone};
+    use crate::dictation::audio::test_support::{
+        decode, decode_stereo, goertzel, interleave, part_row, temp_dir, tone,
+    };
     use crate::dictation::events::TranscriptOut;
     use crate::replica::note_audio::NoteAudioRow;
+    use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+    use std::sync::Mutex;
 
     const PROFILE: &str = "0123456789abcdef0123456789abcdef";
 
@@ -740,6 +777,162 @@ mod tests {
         assert_eq!(fake.calls.lock().unwrap().len(), 2);
     }
 
+    /// Answers by what it hears (440 Hz is the microphone, 880 Hz the system), not by call order.
+    #[derive(Default)]
+    struct ToneFake {
+        heard: Mutex<Vec<(&'static str, Vec<f32>)>>,
+    }
+
+    impl ToneFake {
+        /// The phrases heard on one side, in the order they were transcribed.
+        fn phrases(&self, side: &str) -> Vec<Vec<f32>> {
+            self.heard
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|(heard, _)| *heard == side)
+                .map(|(_, samples)| samples.clone())
+                .collect()
+        }
+    }
+
+    impl Transcriber for ToneFake {
+        fn transcribe(&self, _model_id: &str, samples: &[f32]) -> Result<TranscriptOut, String> {
+            let side = if goertzel(samples, 440.0) > goertzel(samples, 880.0) {
+                "me"
+            } else {
+                "them"
+            };
+            self.heard.lock().unwrap().push((side, samples.to_vec()));
+            Ok(TranscriptOut {
+                text: format!("{side} speaking"),
+                dropped: false,
+            })
+        }
+
+        fn model_installed(&self, _model_id: &str) -> bool {
+            true
+        }
+    }
+
+    fn ogg_bytes(channels: AudioChannels, samples: &[f32]) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        let mut writer = OggOpusWriter::with_channels(&mut bytes, 7, channels).unwrap();
+        writer.write(samples).unwrap();
+        writer.finish().unwrap();
+        bytes
+    }
+
+    fn heard_lines(bytes: Vec<u8>, fake: &ToneFake) -> Vec<(String, f64)> {
+        transcribe_audio(std::io::Cursor::new(bytes), fake, "model")
+            .unwrap()
+            .into_iter()
+            .map(|line| (line.speaker, line.offset_ms))
+            .collect()
+    }
+
+    /// The phrases a segmenter cuts from a whole channel at once.
+    fn segments_of(samples: &[f32]) -> Vec<Vec<f32>> {
+        let mut segmenter = Segmenter::new(SegmenterConfig::default());
+        let mut segments = segmenter.push(samples);
+        segments.extend(segmenter.flush());
+        segments
+            .into_iter()
+            .map(|segment| segment.samples)
+            .collect()
+    }
+
+    /// Two phrases, the second cut off by the end of the recording in the middle of a frame.
+    fn open_ended(freq: f32) -> Vec<f32> {
+        let mut samples = tone(freq, 0.6, 0.5);
+        samples.extend(vec![0.0; 16_000]);
+        samples.extend(tone(freq, 0.6, 0.5));
+        samples.extend_from_within(samples.len() - 100..);
+        samples
+    }
+
+    #[test]
+    fn mono_phrases_are_those_of_the_whole_decoded_file_including_the_last_open_one() {
+        let bytes = ogg_bytes(AudioChannels::Mono, &open_ended(440.0));
+        let expected = segments_of(&decode(&bytes).pcm);
+        assert_eq!(expected.len(), 2, "the last one is closed by the flush");
+        let fake = ToneFake::default();
+
+        let lines = heard_lines(bytes, &fake);
+
+        assert_eq!(fake.phrases("me"), expected);
+        assert_eq!(lines.len(), 2);
+    }
+
+    #[test]
+    fn simultaneous_speakers_keep_their_own_audio_and_me_comes_first_on_a_tie() {
+        let bytes = ogg_bytes(
+            AudioChannels::Stereo,
+            &interleave(&open_ended(440.0), &open_ended(880.0)),
+        );
+        let decoded = decode_stereo(&bytes);
+        let fake = ToneFake::default();
+
+        let lines = heard_lines(bytes, &fake);
+
+        assert_eq!(fake.phrases("me"), segments_of(&decoded.left));
+        assert_eq!(fake.phrases("them"), segments_of(&decoded.right));
+        let speakers: Vec<&str> = lines.iter().map(|(who, _)| who.as_str()).collect();
+        assert_eq!(speakers, ["me", "them", "me", "them"]);
+        assert_eq!(lines[0].1, lines[1].1);
+        assert_eq!(lines[2].1, lines[3].1);
+    }
+
+    #[test]
+    fn dropped_and_blank_phrases_make_no_line() {
+        let fake = RetranscribeFake::new(true, &[]);
+        fake.replies.lock().unwrap().extend([
+            Ok(TranscriptOut {
+                text: "noise".to_string(),
+                dropped: true,
+            }),
+            Ok(TranscriptOut {
+                text: "  ".to_string(),
+                dropped: false,
+            }),
+            Ok(TranscriptOut {
+                text: " kept ".to_string(),
+                dropped: false,
+            }),
+        ]);
+        let mut samples = mono_two_phrases();
+        samples.extend(tone(440.0, 0.6, 0.5));
+
+        let lines = transcribe_audio(
+            std::io::Cursor::new(ogg_bytes(AudioChannels::Mono, &samples)),
+            &fake,
+            "model",
+        )
+        .unwrap();
+
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0].text, "kept");
+    }
+
+    #[test]
+    fn a_failing_transcription_stops_the_decoding_with_its_message() {
+        let fake = RetranscribeFake::new(true, &[]);
+        fake.replies
+            .lock()
+            .unwrap()
+            .push_back(Err("the engine died".to_string()));
+
+        let error = transcribe_audio(
+            std::io::Cursor::new(ogg_bytes(AudioChannels::Mono, &mono_two_phrases())),
+            &fake,
+            "model",
+        )
+        .unwrap_err();
+
+        assert_eq!(error, "the engine died");
+        assert_eq!(fake.calls.lock().unwrap().len(), 1);
+    }
+
     #[test]
     fn stereo_retranscribe_splits_channels_and_sorts_by_offset() {
         let rig = Rig::new();
@@ -753,7 +946,7 @@ mod tests {
         assert_eq!(left.len(), right.len());
         let interleaved = interleave(&left, &right);
         write_ogg(&rig, &row, AudioChannels::Stereo, &interleaved);
-        let fake = RetranscribeFake::new(true, &["me late", "them early"]);
+        let fake = ToneFake::default();
 
         let lines = retranscribe_part(
             &rig.replicas,
@@ -771,15 +964,104 @@ mod tests {
             vec![
                 RetranscribedLine {
                     speaker: "them".to_string(),
-                    text: "them early".to_string(),
+                    text: "them speaking".to_string(),
                     offset_ms: 0.0,
                 },
                 RetranscribedLine {
                     speaker: "me".to_string(),
-                    text: "me late".to_string(),
+                    text: "me speaking".to_string(),
                     offset_ms: 800.0,
                 },
             ]
+        );
+    }
+
+    /// Counts the bytes handed out, to see how far into the file a caller has got.
+    struct CountingReader {
+        inner: std::io::Cursor<Vec<u8>>,
+        read: Arc<AtomicU64>,
+    }
+
+    impl Read for CountingReader {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            let n = self.inner.read(buf)?;
+            self.read.fetch_add(n as u64, Ordering::SeqCst);
+            Ok(n)
+        }
+    }
+
+    impl std::io::Seek for CountingReader {
+        fn seek(&mut self, pos: std::io::SeekFrom) -> std::io::Result<u64> {
+            self.inner.seek(pos)
+        }
+    }
+
+    /// Records how much of the file was read at the first phrase, and the longest phrase.
+    struct ProbeFake {
+        read: Arc<AtomicU64>,
+        read_at_first_call: Mutex<Option<u64>>,
+        longest: AtomicUsize,
+        calls: AtomicUsize,
+    }
+
+    impl Transcriber for ProbeFake {
+        fn transcribe(&self, _model_id: &str, samples: &[f32]) -> Result<TranscriptOut, String> {
+            self.read_at_first_call
+                .lock()
+                .unwrap()
+                .get_or_insert(self.read.load(Ordering::SeqCst));
+            self.longest.fetch_max(samples.len(), Ordering::SeqCst);
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            Ok(TranscriptOut {
+                text: "phrase".to_string(),
+                dropped: false,
+            })
+        }
+
+        fn model_installed(&self, _model_id: &str) -> bool {
+            true
+        }
+    }
+
+    #[test]
+    fn the_first_phrase_is_transcribed_long_before_the_file_is_read() {
+        // Thirty phrases on each side of a meeting, 48 s in all.
+        let mut left = Vec::new();
+        let mut right = Vec::new();
+        for _ in 0..30 {
+            left.extend(tone(440.0, 0.6, 0.5));
+            left.extend(vec![0.0; 16_000]);
+            right.extend(tone(880.0, 0.6, 0.5));
+            right.extend(vec![0.0; 16_000]);
+        }
+        let bytes = ogg_bytes(AudioChannels::Stereo, &interleave(&left, &right));
+        let total = bytes.len() as u64;
+
+        let read = Arc::new(AtomicU64::new(0));
+        let fake = ProbeFake {
+            read: Arc::clone(&read),
+            read_at_first_call: Mutex::new(None),
+            longest: AtomicUsize::new(0),
+            calls: AtomicUsize::new(0),
+        };
+        let reader = CountingReader {
+            inner: std::io::Cursor::new(bytes),
+            read,
+        };
+        let lines = transcribe_audio(reader, &fake, "model").unwrap();
+
+        assert_eq!(lines.len(), 60);
+        assert_eq!(fake.calls.load(Ordering::SeqCst), 60);
+        let first = fake.read_at_first_call.lock().unwrap().unwrap();
+        let longest = fake.longest.load(Ordering::SeqCst);
+        println!(
+            "first phrase after {first} of {total} bytes; longest phrase {longest} of {} samples per channel",
+            left.len()
+        );
+        assert!(first < total / 10, "{first} of {total} bytes");
+        assert!(
+            longest <= 8 * 16_000,
+            "a phrase, not the meeting: {longest}"
         );
     }
 
