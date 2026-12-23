@@ -296,7 +296,7 @@ describe("Docs on the desktop (AC9, AC10)", () => {
     await renderShell({ store: await seedDocs(), live, mutation });
     await user.click(await railButton("docs"));
 
-    await user.click(await screen.findByRole("button", { name: "New doc in Private · only you" }));
+    await user.click(await screen.findByRole("button", { name: "New doc in Private" }));
 
     await waitFor(() => expect(mutation).toHaveBeenCalledTimes(1));
     const [ref, args] = mutation.mock.calls[0] as unknown as [unknown, Record<string, unknown>];

@@ -171,7 +171,7 @@ describe("Docs Explorer panel (AC9, AC4)", () => {
       }),
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "New doc in Private · only you" }));
+    fireEvent.click(screen.getByRole("button", { name: "New doc in Private" }));
     await waitFor(() => expect(createDoc).toHaveBeenCalledTimes(1));
     const [args] = createDoc.mock.calls[0] as unknown as [Record<string, unknown>];
     // The doc has no title (the editor shows a placeholder), and the replica is asked to pull so
@@ -190,16 +190,14 @@ describe("Docs Explorer panel (AC9, AC4)", () => {
     const prompt = vi.spyOn(window, "prompt");
     renderInSync(<DocsPanel {...props} teamKey="CORE" />, await seeded());
 
-    fireEvent.click(
-      await screen.findByRole("button", { name: "New folder in Private · only you" }),
-    );
+    fireEvent.click(await screen.findByRole("button", { name: "New folder in Private" }));
     const name = screen.getByLabelText("Folder name");
     // Esc cancels: nothing is created.
     fireEvent.keyDown(name, { key: "Escape" });
     await waitFor(() => expect(screen.queryByLabelText("Folder name")).not.toBeInTheDocument());
     expect(createDoc).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole("button", { name: "New folder in Private · only you" }));
+    fireEvent.click(screen.getByRole("button", { name: "New folder in Private" }));
     fireEvent.change(screen.getByLabelText("Folder name"), { target: { value: " Specs " } });
     fireEvent.keyDown(screen.getByLabelText("Folder name"), { key: "Enter" });
     await waitFor(() => expect(createDoc).toHaveBeenCalledTimes(1));

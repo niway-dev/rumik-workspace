@@ -518,7 +518,7 @@ function Section({ group, takeFocus, onFocusTaken, onExplainScopes, tree }: Sect
               variant="ghost"
               style={styles.quietAction}
               title={group.tip}
-              aria-label={`What is ${group.caption}?`}
+              aria-label={`What is ${group.name}?`}
               onClick={onExplainScopes}
             >
               <CircleHelp size={12} aria-hidden />
@@ -530,8 +530,8 @@ function Section({ group, takeFocus, onFocusTaken, onExplainScopes, tree }: Sect
                 size="icon-xs"
                 variant="ghost"
                 style={styles.quietAction}
-                aria-label={`New folder in ${group.caption}`}
-                title={`New folder in ${group.caption}`}
+                aria-label={`New folder in ${group.name}`}
+                title={`New folder in ${group.name}`}
                 onClick={() => tree.onNewFolder({ scopeKey: group.scopeKey })}
               >
                 <FolderPlus size={13} aria-hidden />
@@ -541,8 +541,8 @@ function Section({ group, takeFocus, onFocusTaken, onExplainScopes, tree }: Sect
                 variant="ghost"
                 style={styles.quietAction}
                 data-section-add=""
-                aria-label={`New doc in ${group.caption}`}
-                title={`New doc in ${group.caption}`}
+                aria-label={`New doc in ${group.name}`}
+                title={`New doc in ${group.name}`}
                 onClick={() => tree.onNewDoc({ scopeKey: group.scopeKey })}
               >
                 <FilePlus size={13} aria-hidden />

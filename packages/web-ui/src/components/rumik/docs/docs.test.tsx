@@ -224,6 +224,7 @@ describe("DocsExplorerSidebar", () => {
     const menu = await openNewMenu(user);
     const item = within(menu).getByRole("menuitem", { name: "Doc" });
     expect(item).toHaveAttribute("aria-disabled", "true");
+    await user.click(item);
     expect(props.onNewDoc).not.toHaveBeenCalled();
   });
 
@@ -419,7 +420,7 @@ describe("DocsExplorerSidebar", () => {
     expect(props.onSelectDoc).toHaveBeenCalledWith("d1");
     fireEvent.click(screen.getByRole("button", { name: /Handbook/, expanded: true }));
     expect(screen.queryByRole("button", { name: /Onboarding/ })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "New doc in Private · only you" }));
+    fireEvent.click(screen.getByRole("button", { name: "New doc in Private" }));
     expect(props.onNewDoc).toHaveBeenCalledWith({ scopeKey: "user:M" });
     // A folder is named in an in-app dialog: Enter confirms, Esc cancels, and there is no prompt.
     const prompt = vi.spyOn(window, "prompt");
@@ -477,9 +478,13 @@ describe("DocsExplorerSidebar", () => {
 
     const onExplainScopes = vi.fn();
     sidebar({ onExplainScopes });
-    for (const title of ["Workspace", "Shared with me", "Private · only you"]) {
+    for (const [title, name] of [
+      ["Workspace", "Workspace"],
+      ["Shared with me", "Shared with me"],
+      ["Private · only you", "Private"],
+    ]) {
       const region = screen.getByRole("region", { name: title });
-      fireEvent.click(within(region).getByRole("button", { name: `What is ${title}?` }));
+      fireEvent.click(within(region).getByRole("button", { name: `What is ${name}?` }));
     }
     expect(onExplainScopes).toHaveBeenCalledTimes(3);
   });
