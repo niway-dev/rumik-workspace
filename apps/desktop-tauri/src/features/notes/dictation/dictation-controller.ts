@@ -460,6 +460,16 @@ export class DictationController {
     }
   }
 
+  /**
+   * The member renamed the block of `recordingId`: the title shown outside the note (the title bar
+   * segment) follows it. Another recording's rename, or none running, changes nothing.
+   */
+  renameRecording(recordingId: string, title: string): void {
+    if (this.disposed || this.snapshot.recordingId !== recordingId) return;
+    if (this.snapshot.recordingTitle === title) return;
+    this.update({ recordingTitle: title });
+  }
+
   /** Tells the session the member is still there; a refusal is a dismissible notice. */
   async keepRecording(): Promise<void> {
     if (this.disposed) return;
