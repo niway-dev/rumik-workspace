@@ -6,11 +6,11 @@ import { CommandMenu, type MenuCommand, type MenuResultGroup } from "./command-m
 
 function setup() {
   const newIssue = vi.fn();
-  const searchDocs = vi.fn();
+  const openSettings = vi.fn();
   const onOpenChange = vi.fn();
   const commands: MenuCommand[] = [
     { id: "new-issue", label: "Create new issue", keys: ["C"], run: newIssue },
-    { id: "search-docs", label: "Search documents", run: searchDocs },
+    { id: "open-settings", label: "Open settings", run: openSettings },
   ];
   render(
     <CommandMenu
@@ -23,7 +23,7 @@ function setup() {
       ]}
     />,
   );
-  return { newIssue, searchDocs, onOpenChange, user: userEvent.setup() };
+  return { newIssue, openSettings, onOpenChange, user: userEvent.setup() };
 }
 
 describe("CommandMenu", () => {
@@ -32,7 +32,7 @@ describe("CommandMenu", () => {
     expect(screen.getByRole("combobox", { name: "Search or jump to…" })).toHaveFocus();
     const options = screen.getAllByRole("option").map((o) => o.textContent);
     expect(options[0]).toMatch(/^Create new issue/);
-    expect(options[1]).toMatch(/^Search documents/);
+    expect(options[1]).toMatch(/^Open settings/);
   });
 
   it("runs the first action on Enter and closes first", async () => {
@@ -46,11 +46,11 @@ describe("CommandMenu", () => {
   });
 
   it("filters by typing and runs the match", async () => {
-    const { user, searchDocs, newIssue } = setup();
-    await user.keyboard("search");
+    const { user, openSettings, newIssue } = setup();
+    await user.keyboard("settings");
     await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(1));
     await user.keyboard("{Enter}");
-    expect(searchDocs).toHaveBeenCalledTimes(1);
+    expect(openSettings).toHaveBeenCalledTimes(1);
     expect(newIssue).not.toHaveBeenCalled();
   });
 
@@ -64,25 +64,25 @@ describe("CommandMenu", () => {
   });
 
   it("runs an action on click", async () => {
-    const { user, searchDocs } = setup();
-    await user.click(screen.getByRole("option", { name: /Search documents/ }));
-    expect(searchDocs).toHaveBeenCalledTimes(1);
+    const { user, openSettings } = setup();
+    await user.click(screen.getByRole("option", { name: /Open settings/ }));
+    expect(openSettings).toHaveBeenCalledTimes(1);
   });
 });
 
 describe("CommandMenu Enter after arrows", () => {
   it("runs the row the arrows moved to", async () => {
-    const { user, searchDocs, newIssue } = setup();
+    const { user, openSettings, newIssue } = setup();
     await user.keyboard("{ArrowDown}{Enter}");
-    expect(searchDocs).toHaveBeenCalledTimes(1);
+    expect(openSettings).toHaveBeenCalledTimes(1);
     expect(newIssue).not.toHaveBeenCalled();
   });
 
   it("runs the first row after going down and back up", async () => {
-    const { user, searchDocs, newIssue } = setup();
+    const { user, openSettings, newIssue } = setup();
     await user.keyboard("{ArrowDown}{ArrowUp}{Enter}");
     expect(newIssue).toHaveBeenCalledTimes(1);
-    expect(searchDocs).not.toHaveBeenCalled();
+    expect(openSettings).not.toHaveBeenCalled();
   });
 });
 
@@ -334,19 +334,20 @@ describe("CommandMenu create row", () => {
 
 describe("CommandMenu pointer and Escape", () => {
   it("highlights the row under the pointer and names it to the field", async () => {
-    const { user, searchDocs } = setup();
-    const option = screen.getByRole("option", { name: /Search documents/ });
+    const { user, openSettings } = setup();
+    const option = screen.getByRole("option", { name: /Open settings/ });
     await user.hover(option);
     expect(option).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("combobox")).toHaveAttribute("aria-activedescendant", option.id);
     await user.keyboard("{Enter}");
-    expect(searchDocs).toHaveBeenCalledTimes(1);
+    expect(openSettings).toHaveBeenCalledTimes(1);
   });
 
   it("closes on Escape", async () => {
     const { user, onOpenChange } = setup();
     await user.keyboard("{Escape}");
-    expect(onOpenChange).toHaveBeenCalledWith(false);
+    // Base UI adds its event details as a second argument.
+    expect(onOpenChange).toHaveBeenCalledWith(false, expect.anything());
   });
 });
 
