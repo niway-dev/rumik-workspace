@@ -22,18 +22,30 @@ export type IntentHost = {
 /** How many answered intents are remembered; a retry follows its first try closely. */
 const REMEMBERED = 32;
 
+const STARTS: ReadonlySet<PanelIntent["body"]["type"]> = new Set([
+  "record-voice",
+  "record-meeting",
+  "continue",
+]);
+
 /**
- * Performs each intent once. The panel stops waiting after a few seconds and lets the member try
- * again with the same request id, while the first try may still be running or may have been done:
- * the retry gets that try's answer. A failed try is forgotten, so its retry really runs.
+ * Keeps a second try from doing a thing twice. The panel stops waiting after a few seconds, while
+ * the first try may still be running or may have been done.
+ *
+ * - A typed text sent again keeps its request id and gets the first try's answer. A failed try is
+ *   forgotten, so its retry really runs.
+ * - A press that starts a recording is a new request every time. It joins the same start only
+ *   while that one is still running, before there is a session for `validateIntent` to see.
  */
 export class IntentRunner {
   private readonly tries = new Map<string, Promise<PanelReply>>();
+  private starting: { key: string; answer: Promise<PanelReply> } | null = null;
 
   run(intent: PanelIntent, host: IntentHost): Promise<PanelReply> {
     const { requestId } = intent;
     const earlier = this.tries.get(requestId);
     if (earlier !== undefined) return earlier;
+    if (STARTS.has(intent.body.type)) return this.start(intent, host);
     const answer = handleIntent(intent, host).then((reply) => {
       if (!reply.ok) this.tries.delete(requestId);
       return reply;
@@ -43,6 +55,21 @@ export class IntentRunner {
       if (this.tries.size <= REMEMBERED) break;
       this.tries.delete(oldest);
     }
+    return answer;
+  }
+
+  private start(intent: PanelIntent, host: IntentHost): Promise<PanelReply> {
+    const { requestId } = intent;
+    const key = JSON.stringify([intent.profileKey, intent.body]);
+    if (this.starting !== null) {
+      return this.starting.key === key
+        ? this.starting.answer.then((reply) => ({ ...reply, requestId }))
+        : Promise.resolve(failed(requestId, "stale-session"));
+    }
+    const answer = handleIntent(intent, host).finally(() => {
+      this.starting = null;
+    });
+    this.starting = { key, answer };
     return answer;
   }
 }

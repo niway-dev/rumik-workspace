@@ -149,6 +149,30 @@ describe("intent handler", () => {
     expect(quickNote).toHaveBeenCalledOnce();
   });
 
+  it("joins a start that is still running, and starts again once it is over", async () => {
+    let finish = (): void => {};
+    const recordVoice = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
+    const recordMeeting = vi.fn(async () => {});
+    const h = host({ context: () => context({ sessionId: null }), recordVoice, recordMeeting });
+    const runner = new IntentRunner();
+    const press = (requestId: string, type: "record-voice" | "record-meeting") =>
+      runner.run(intent({ type }, { requestId, sessionId: null }), h);
+    const first = press("q1", "record-voice");
+    const second = press("q2", "record-voice");
+    expect(await press("q3", "record-meeting")).toMatchObject({ requestId: "q3", ok: false });
+    finish();
+    expect(await first).toEqual({ requestId: "q1", ok: true });
+    expect(await second).toEqual({ requestId: "q2", ok: true });
+    expect(recordVoice).toHaveBeenCalledOnce();
+    expect(recordMeeting).not.toHaveBeenCalled();
+
+    // That recording was stopped: the next press is a new recording.
+    const later = press("q4", "record-voice");
+    finish();
+    expect(await later).toEqual({ requestId: "q4", ok: true });
+    expect(recordVoice).toHaveBeenCalledTimes(2);
+  });
+
   it("really runs the retry of an intent that failed", async () => {
     const quickNote = vi.fn(async () => {});
     quickNote.mockRejectedValueOnce(new Error("disk full"));
@@ -596,6 +620,48 @@ describe("panel window", () => {
       fireEvent.change(input, { target: { value: "buy milk" } });
       fireEvent.keyDown(input, { key: "Enter" });
       expect(fake.sent[2]!.requestId).not.toBe(fake.sent[0]!.requestId);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("sends a text once while its answer is awaited, and a rewritten one as another", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const fake = fakeTransport();
+      mountWindow(fake);
+      fake.push({ ...FIXTURES.idle, seq: 1 });
+      const input = await screen.findByPlaceholderText("Write a quick note");
+      fireEvent.change(input, { target: { value: "buy milk" } });
+      fireEvent.keyDown(input, { key: "Enter" });
+      fireEvent.keyDown(input, { key: "Enter" });
+      expect(fake.sent).toHaveLength(1);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(REPLY_TIMEOUT_MS + 10);
+      });
+      fireEvent.change(input, { target: { value: "" } });
+      fireEvent.change(input, { target: { value: "buy milk" } });
+      fireEvent.keyDown(input, { key: "Enter" });
+      expect(fake.sent[1]!.requestId).not.toBe(fake.sent[0]!.requestId);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("asks for a new recording on every press, also after one got no answer in time", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const fake = fakeTransport();
+      mountWindow(fake);
+      fake.push({ ...FIXTURES.idle, seq: 1 });
+      const tile = await screen.findByRole("button", { name: /Record voice/ });
+      fireEvent.click(tile);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(REPLY_TIMEOUT_MS + 10);
+      });
+      fireEvent.click(tile);
+      expect(fake.sent).toHaveLength(2);
+      expect(fake.sent[1]!.requestId).not.toBe(fake.sent[0]!.requestId);
     } finally {
       vi.useRealTimers();
     }

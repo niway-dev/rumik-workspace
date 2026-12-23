@@ -49,6 +49,9 @@ function createLevelStore(transport: PanelTransport, sessionId: () => string | n
   return { store, reset, listen };
 }
 
+/** The intents that carry text the member typed. */
+type DraftIntent = Extract<PanelIntentBody["type"], "quick-note" | "add-line">;
+
 export type RecorderPanelWindowProps = {
   transport: PanelTransport;
   frame: "round" | "flush";
@@ -66,9 +69,17 @@ function Panel({ transport, frame, clock = Date.now }: RecorderPanelWindowProps)
   const [notReady, setNotReady] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const lineAt = useRef<number | null>(null);
-  const waiting = useRef(new Map<string, (reply: PanelReply) => void>());
-  /** The last intent that got no answer in time: it may still be done, so a retry keeps its id. */
-  const unanswered = useRef<{ key: string; requestId: string } | null>(null);
+  const waiting = useRef(
+    new Map<string, { settle: (reply: PanelReply) => void; answer: Promise<boolean> }>(),
+  );
+  /**
+   * The request id of each typed text, from its first send until it is answered or edited. A send
+   * that got no answer in time may still be done, so sending the same text again keeps its id.
+   */
+  const drafts = useRef<Record<DraftIntent, string | null>>({
+    "quick-note": null,
+    "add-line": null,
+  });
   const snapshotRef = useRef<PanelSnapshot | null>(null);
   const profileRef = useRef<string | null>(null);
   const sessionId = snapshot?.session?.sessionId ?? null;
@@ -107,9 +118,9 @@ function Panel({ transport, frame, clock = Date.now }: RecorderPanelWindowProps)
         setSnapshot(null);
       }),
       transport.onReply((reply) => {
-        const settle = waiting.current.get(reply.requestId);
+        const entry = waiting.current.get(reply.requestId);
         waiting.current.delete(reply.requestId);
-        settle?.(reply);
+        entry?.settle(reply);
       }),
       transport.onVisibility((visible) => {
         shownRef.current = visible;
@@ -200,32 +211,31 @@ function Panel({ transport, frame, clock = Date.now }: RecorderPanelWindowProps)
       const current = snapshotRef.current;
       if (current === null) return Promise.resolve(false);
       const activeSession = current.session?.sessionId ?? null;
-      // A quick note is the same one whether or not a recording started in between.
-      const key = JSON.stringify([
-        current.profileKey,
-        body.type === "quick-note" ? null : activeSession,
-        body,
-      ]);
-      const requestId =
-        unanswered.current?.key === key ? unanswered.current.requestId : crypto.randomUUID();
-      unanswered.current = null;
-      return new Promise<boolean>((resolve) => {
+      const draft = body.type === "quick-note" || body.type === "add-line" ? body.type : null;
+      const requestId = (draft === null ? null : drafts.current[draft]) ?? crypto.randomUUID();
+      const pending = waiting.current.get(requestId);
+      if (pending !== undefined) return pending.answer;
+      if (draft !== null) drafts.current[draft] = requestId;
+      let settle = (_reply: PanelReply): void => {};
+      const answer = new Promise<boolean>((resolve) => {
         const timer = window.setTimeout(() => {
           waiting.current.delete(requestId);
-          unanswered.current = { key, requestId };
           resolve(false);
         }, REPLY_TIMEOUT_MS);
-        waiting.current.set(requestId, (reply) => {
+        settle = (reply) => {
           window.clearTimeout(timer);
+          if (draft !== null && drafts.current[draft] === requestId) drafts.current[draft] = null;
           resolve(reply.ok);
-        });
-        transport.sendIntent({
-          requestId,
-          profileKey: current.profileKey,
-          sessionId: activeSession,
-          body,
-        });
+        };
       });
+      waiting.current.set(requestId, { settle, answer });
+      transport.sendIntent({
+        requestId,
+        profileKey: current.profileKey,
+        sessionId: activeSession,
+        body,
+      });
+      return answer;
     },
     [transport],
   );
@@ -277,8 +287,12 @@ function Panel({ transport, frame, clock = Date.now }: RecorderPanelWindowProps)
         error={error}
         frame={frame}
         withShadow={false}
-        onQuickChange={setQuick}
+        onQuickChange={(text) => {
+          drafts.current["quick-note"] = null;
+          setQuick(text);
+        }}
         onLineChange={(text) => {
+          drafts.current["add-line"] = null;
           if (line === "" && text !== "" && snapshot.session !== null) {
             lineAt.current = clockAt(snapshot.session, clock());
           }
