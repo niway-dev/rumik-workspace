@@ -922,10 +922,10 @@ impl DictationService {
             session.recording = started.as_ref().map(|s| Arc::clone(&s.cell));
             session.audio = audio;
             session.elapsed_ms = 0.0;
-            session.resumed_at = None;
+            session.resumed_at = Some(Instant::now());
         }
-        // `saving_audio` is true only now that the recorder runs. The live clock starts at the
-        // `Listening` event, after the device has opened (the `Starting` stretch is not recorded).
+        // `saving_audio` is true only now that the recorder runs. The live clock starts at this
+        // `Listening` event; `publish_locked` refreshes the offset from the live session.
         let status = DictationStateChanged {
             phase: DictationPhase::Listening,
             mode,
@@ -937,9 +937,6 @@ impl DictationService {
             elapsed_ms: 0.0,
         };
         shared.publish_locked(&mut inner, status);
-        if let Some(session) = inner.session.as_mut() {
-            session.resumed_at = Some(Instant::now());
-        }
         if let Some(message) = audio_error {
             shared.notice_locked(&inner, generation, &session_id, "audio", &message);
         }
@@ -1200,17 +1197,12 @@ impl DictationService {
         };
         session.handle = Some(mic);
         session.system_handle = system;
-        session.resumed_at = None;
-        let elapsed = session.elapsed_ms;
+        session.resumed_at = Some(Instant::now());
         let mut status = inner.status.clone();
         status.phase = DictationPhase::Listening;
         status.device = Some(device);
         status.error = None;
-        status.elapsed_ms = elapsed;
         shared.publish_locked(&mut inner, status);
-        if let Some(session) = inner.session.as_mut() {
-            session.resumed_at = Some(Instant::now());
-        }
         control.request_resume();
         Ok(())
     }

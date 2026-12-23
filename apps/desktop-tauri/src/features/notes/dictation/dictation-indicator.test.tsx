@@ -105,6 +105,20 @@ describe("DictationIndicator", () => {
     await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
   });
 
+  it("shows localized pause and resume refusal notices with their reason", async () => {
+    const user = userEvent.setup();
+    const t = setup(null);
+    await waitFor(() => expect(t.listenerCount()).toBe(4));
+    act(() => {
+      t.emitState("paused", { elapsedMs: 1_000 });
+      t.emitNotice("pauseFailed", "not listening");
+    });
+    const text = "Could not pause dictation: not listening";
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: `Dismiss: ${text}` }));
+    expect(screen.queryByText(text)).toBeNull();
+  });
+
   it("lists notices from the Rust core and dismisses them one by one", async () => {
     const user = userEvent.setup();
     const t = setup(null);

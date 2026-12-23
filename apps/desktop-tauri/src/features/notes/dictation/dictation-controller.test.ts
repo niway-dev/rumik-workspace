@@ -856,7 +856,7 @@ describe("DictationController live partial", () => {
 });
 
 describe("DictationController pause, resume and silence guard", () => {
-  it("calls pause and resume and surfaces a refusal as the session error", async () => {
+  it("surfaces refused pause and resume as dismissible notices, while a session Error stays an error", async () => {
     const t = setup();
     await t.controller.pause();
     expect(t.api.pause).toHaveBeenCalledTimes(1);
@@ -865,10 +865,26 @@ describe("DictationController pause, resume and silence guard", () => {
 
     t.api.pause.mockRejectedValueOnce(new Error("not listening"));
     await t.controller.pause();
-    expect(t.controller.getSnapshot().error).toBe("not listening");
+    let snapshot = t.controller.getSnapshot();
+    expect(snapshot.error).toBeNull();
+    expect(snapshot.notices).toMatchObject([{ kind: "pauseFailed", message: "not listening" }]);
+    t.controller.dismissNotice(snapshot.notices[0]!.id);
+    expect(t.controller.getSnapshot().notices).toEqual([]);
+
     t.api.resume.mockRejectedValueOnce(new Error("not paused"));
     await t.controller.resume();
-    expect(t.controller.getSnapshot().error).toBe("not paused");
+    snapshot = t.controller.getSnapshot();
+    expect(snapshot.error).toBeNull();
+    expect(snapshot.notices).toMatchObject([{ kind: "resumeFailed", message: "not paused" }]);
+
+    // A resume that dies instead of being refused publishes a real Error from the backend.
+    t.emitState("paused", { elapsedMs: 1_000 });
+    t.api.resume.mockResolvedValueOnce(undefined);
+    await t.controller.resume();
+    t.emitState("error", { elapsedMs: 1_000, error: "No microphone was found" });
+    snapshot = t.controller.getSnapshot();
+    expect(snapshot.phase).toBe("error");
+    expect(snapshot.error).toBe("No microphone was found");
   });
 
   it("tracks the accumulated elapsed offset and freezes it while paused", async () => {

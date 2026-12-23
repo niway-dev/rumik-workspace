@@ -61,7 +61,6 @@ export type RecordingBlockLabels = {
   resumeRecording: string;
   pausedVoice: string;
   pausedMeeting: string;
-  silenceWarning: string;
   noSpeech: string;
   segments(count: number): string;
   showMore(lines: number, segments: number): string;
@@ -103,8 +102,6 @@ export const DEFAULT_RECORDING_LABELS: RecordingBlockLabels = {
   resumeRecording: "Resume recording",
   pausedVoice: "Paused · microphone off",
   pausedMeeting: "Paused · mic and call audio off",
-  silenceWarning:
-    "No speech heard for a while. Recording stops automatically if silence continues.",
   noSpeech: "No speech was transcribed.",
   segments: (count) => `${count} segments`,
   showMore: (lines, segments) =>

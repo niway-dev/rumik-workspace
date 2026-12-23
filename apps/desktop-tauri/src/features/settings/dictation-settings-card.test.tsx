@@ -403,6 +403,8 @@ describe("DictationSettingsCard", () => {
       expect(messages.dictation.silenceWarning.length).toBeGreaterThan(20);
       expect(messages.dictation.silenceCleared.length).toBeGreaterThan(10);
       expect(messages.dictation.autoStopped.length).toBeGreaterThan(10);
+      expect(messages.dictation.pauseFailed).toContain("{reason}");
+      expect(messages.dictation.resumeFailed).toContain("{reason}");
     }
   });
 });

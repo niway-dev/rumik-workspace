@@ -735,7 +735,9 @@
     "pausedMeeting": "En pausa · micrófono y audio de llamada apagados",
     "silenceWarning": "No se oye voz desde hace un rato. Comprueba que el micrófono sigue captando voz.",
     "silenceCleared": "Se reanudó la voz; el aviso de silencio se descartó.",
-    "autoStopped": "El dictado se detuvo automáticamente y guardó la sesión."
+    "autoStopped": "El dictado se detuvo automáticamente y guardó la sesión.",
+    "pauseFailed": "No se pudo pausar el dictado: {reason}",
+    "resumeFailed": "No se pudo reanudar el dictado: {reason}"
   },
   "dictationSettings": {
     "title": "Dictado",

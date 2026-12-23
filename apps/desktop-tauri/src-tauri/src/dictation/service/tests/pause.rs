@@ -177,7 +177,11 @@ fn resume_reopens_the_same_session_and_elapsed_excludes_the_paused_interval() {
     assert_eq!(resumed.session_id, first.session_id, "same session");
     assert_eq!(resumed.note_id, first.note_id, "same note");
     assert_eq!(resumed.mode, SessionMode::Dictation);
-    assert_eq!(resumed.elapsed_ms, frozen, "resumes from the paused offset");
+    assert!(
+        resumed.elapsed_ms >= frozen && resumed.elapsed_ms < frozen + 100.0,
+        "resumes from the paused offset (small publish offset allowed): frozen {frozen}, resumed {}",
+        resumed.elapsed_ms
+    );
     assert_eq!(
         r.capture.starts(),
         2,
@@ -296,6 +300,77 @@ fn a_resume_that_wins_while_the_paused_worker_checks_the_phase_keeps_the_worker_
     assert_eq!(service.live_workers(), 0);
     service.shutdown();
     let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_resume_before_the_worker_notices_paused_still_resets_the_silence_watchdog() {
+    let r = rig_with(
+        FakeTranscriber::says(&[]),
+        true,
+        ServiceConfig {
+            voice_silence_warn: Duration::from_millis(50),
+            voice_silence_stop: Duration::from_millis(1_000),
+            ..ServiceConfig::default()
+        },
+    );
+    r.listen();
+    let control = {
+        let inner = lock(&r.service.shared.inner);
+        Arc::clone(&inner.session.as_ref().unwrap().control)
+    };
+    #[derive(Default)]
+    struct Gate {
+        entered: bool,
+        release: bool,
+    }
+    let gate = Arc::new((Mutex::new(Gate::default()), Condvar::new()));
+    let worker_gate = Arc::clone(&gate);
+    control.set_after_mark_paused_hook(Arc::new(move || {
+        let (state, cv) = &*worker_gate;
+        let mut state = state.lock().unwrap_or_else(|e| e.into_inner());
+        state.entered = true;
+        cv.notify_all();
+        while !state.release {
+            state = cv.wait(state).unwrap_or_else(|e| e.into_inner());
+        }
+    }));
+
+    r.service.pause().unwrap();
+    wait_for("the worker after mark_paused", || {
+        gate.0.lock().unwrap_or_else(|e| e.into_inner()).entered
+    });
+    // A fast resume publishes Listening and clears the control flag while the worker is still
+    // blocked right after mark_paused, so it enters its wait loop with control.paused already
+    // false. The watchdog must still be reset when the worker handles that resume.
+    r.service.resume().unwrap();
+    wait_for("listening after resume", || {
+        r.phase() == DictationPhase::Listening
+    });
+    // While the worker is blocked, its last speech timestamp ages past the silence stop deadline.
+    std::thread::sleep(Duration::from_millis(1_150));
+    {
+        let (state, cv) = &*gate;
+        state.lock().unwrap_or_else(|e| e.into_inner()).release = true;
+        cv.notify_all();
+    }
+    wait_for("the silence warning", || {
+        r.events
+            .notices()
+            .iter()
+            .any(|notice| notice.kind == "silenceWarning")
+    });
+    assert_eq!(
+        r.phase(),
+        DictationPhase::Listening,
+        "the watchdog was reset on resume instead of auto-stopping"
+    );
+    assert!(!r
+        .events
+        .notices()
+        .iter()
+        .any(|notice| notice.kind == "autoStopped"));
+    r.service.stop().unwrap();
+    r.wait_phase(DictationPhase::Idle);
 }
 
 #[test]

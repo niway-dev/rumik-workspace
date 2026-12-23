@@ -97,7 +97,8 @@ export type DictationNoticeEntry = {
   id: number;
   /**
    * The Rust kinds (`backlog`, `decode`, `device`, `audio`, `gap`, `silenceWarning`,
-   * `silenceCleared`, `autoStopped`) plus `nearLimit` and `rollover`.
+   * `silenceCleared`, `autoStopped`) plus `nearLimit`, `rollover`, `pauseFailed` and
+   * `resumeFailed`.
    */
   kind: string;
   message: string;
@@ -355,7 +356,8 @@ export class DictationController {
     try {
       await this.ports.api.pause();
     } catch (error) {
-      this.update({ error: messageOf(error) });
+      // A refused pause is a transient, dismissible notice: the session itself is still healthy.
+      this.addNotice("pauseFailed", messageOf(error));
     }
   }
 
@@ -365,7 +367,8 @@ export class DictationController {
     try {
       await this.ports.api.resume();
     } catch (error) {
-      this.update({ error: messageOf(error) });
+      // A refused resume is a dismissible notice; a resume that dies publishes a real Error state.
+      this.addNotice("resumeFailed", messageOf(error));
     }
   }
 

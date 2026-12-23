@@ -7,7 +7,15 @@ import type { DictationNoticeEntry } from "./dictation-controller";
 export function noticeText(
   entry: DictationNoticeEntry,
   t: (
-    key: "offNotice" | "nearLimit" | "silenceWarning" | "silenceCleared" | "autoStopped",
+    key:
+      | "offNotice"
+      | "nearLimit"
+      | "silenceWarning"
+      | "silenceCleared"
+      | "autoStopped"
+      | "pauseFailed"
+      | "resumeFailed",
+    values?: { reason: string },
   ) => string,
 ): string {
   if (entry.kind === "off") return t("offNotice");
@@ -15,5 +23,7 @@ export function noticeText(
   if (entry.kind === "silenceWarning") return t("silenceWarning");
   if (entry.kind === "silenceCleared") return t("silenceCleared");
   if (entry.kind === "autoStopped") return t("autoStopped");
+  if (entry.kind === "pauseFailed") return t("pauseFailed", { reason: entry.message });
+  if (entry.kind === "resumeFailed") return t("resumeFailed", { reason: entry.message });
   return entry.message;
 }

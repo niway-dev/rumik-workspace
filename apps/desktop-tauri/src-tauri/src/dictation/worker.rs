@@ -61,6 +61,10 @@ pub(super) struct WorkerControl {
     /// regression test can hold `inner` while the worker performs that read.
     #[cfg(test)]
     phase_check_hook: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+    /// Test-only rendezvous called after `mark_paused` publishes `Paused`, before the worker
+    /// checks its local paused state.
+    #[cfg(test)]
+    after_mark_paused_hook: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
 }
 
 #[derive(Default)]
@@ -76,6 +80,8 @@ impl WorkerControl {
             cv: Condvar::new(),
             #[cfg(test)]
             phase_check_hook: Mutex::new(None),
+            #[cfg(test)]
+            after_mark_paused_hook: Mutex::new(None),
         }
     }
 
@@ -91,6 +97,26 @@ impl WorkerControl {
     fn run_phase_check_hook(&self) {
         let hook = self
             .phase_check_hook
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+        if let Some(hook) = hook {
+            hook();
+        }
+    }
+
+    #[cfg(test)]
+    pub fn set_after_mark_paused_hook(&self, hook: Arc<dyn Fn() + Send + Sync>) {
+        *self
+            .after_mark_paused_hook
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some(hook);
+    }
+
+    #[cfg(test)]
+    fn run_after_mark_paused_hook(&self) {
+        let hook = self
+            .after_mark_paused_hook
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .take();
@@ -124,6 +150,7 @@ impl WorkerControl {
         self.state().paused = false;
     }
 
+    #[cfg(test)]
     pub fn is_paused(&self) -> bool {
         self.state().paused
     }
@@ -196,6 +223,9 @@ pub(super) struct Worker {
     queue: VecDeque<(Speaker, Segment)>,
     /// The input is complete (stop, or the capture side went away).
     closed: bool,
+    /// The worker itself entered `Paused` and must wait for a resume or stop, independent of
+    /// whether `control.paused` was already cleared by a fast resume.
+    paused: bool,
     /// When a drain started, the time after which the rest is discarded.
     drain_until: Option<Instant>,
     seq: u64,
@@ -234,6 +264,7 @@ impl Worker {
             stereo: Vec::new(),
             queue: VecDeque::new(),
             closed: false,
+            paused: false,
             drain_until: None,
             seq: 0,
             decode_failing: false,
@@ -274,17 +305,20 @@ impl Worker {
                     return;
                 }
             }
-            if self.input.control.is_paused() {
+            if self.paused {
                 match self.wait_while_paused() {
                     PausedWait::Resumed => {
+                        self.paused = false;
                         self.input.control.clear_paused();
                         self.on_resumed();
                         continue;
                     }
                     PausedWait::Close => {
+                        self.paused = false;
                         self.input.control.clear_paused();
-                        // The finish flag or Draining status is already set: fall through into
-                        // the normal drain and finalize path.
+                        // The session is stopping or draining; fall through into the normal drain
+                        // and finalize path, which ends when the finish flag or channel close marks
+                        // the input complete.
                     }
                     PausedWait::Ended => return,
                 }
@@ -393,7 +427,11 @@ impl Worker {
         // A standing silence warning ends with the listening stretch; resuming starts clean.
         self.silence_warned = false;
         self.input.control.set_paused();
-        if !self.shared.mark_paused(self.generation) {
+        if self.shared.mark_paused(self.generation) {
+            self.paused = true;
+            #[cfg(test)]
+            self.input.control.run_after_mark_paused_hook();
+        } else {
             self.input.control.clear_paused();
         }
     }
@@ -454,16 +492,10 @@ impl Worker {
         }
     }
 
-    /// After a resume the watchdog starts fresh and a standing warning is cleared.
+    /// After a resume the watchdog starts fresh; a standing warning was already cleared by the
+    /// pause.
     fn on_resumed(&mut self) {
         self.last_activity = Instant::now();
-        if self.silence_warned {
-            self.silence_warned = false;
-            self.notice(
-                "silenceCleared",
-                "Speech resumed; the silence warning was cleared.".to_string(),
-            );
-        }
     }
 
     /// Checks the prolonged-silence guard while actively listening. Returns true when it

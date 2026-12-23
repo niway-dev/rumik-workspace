@@ -735,7 +735,9 @@
     "pausedMeeting": "Paused · mic and call audio off",
     "silenceWarning": "No speech heard for a while. Check that the microphone is still picking up speech.",
     "silenceCleared": "Speech resumed; the silence warning was cleared.",
-    "autoStopped": "Dictation stopped automatically and saved the session."
+    "autoStopped": "Dictation stopped automatically and saved the session.",
+    "pauseFailed": "Could not pause dictation: {reason}",
+    "resumeFailed": "Could not resume dictation: {reason}"
   },
   "dictationSettings": {
     "title": "Dictation",
