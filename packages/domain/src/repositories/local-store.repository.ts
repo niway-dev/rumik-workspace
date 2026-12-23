@@ -129,7 +129,10 @@ export interface ILocalStore {
    * Archived rows are excluded; `updatedAt` DESC then `id` ASC; at most 50.
    */
   searchIssues(text: string): Promise<LocalRow[]>;
-  /** The same contract over `docs` rows and `doc_search`. */
+  /**
+   * `docs` rows by title only, through `doc_search`, with the same word prefix, archived, order
+   * and limit rules as {@link searchIssues}; a doc is never matched by a key.
+   */
   searchDocs(text: string): Promise<LocalRow[]>;
   /**
    * The same contract over `notes` rows and `note_search`, except that a query word may also be

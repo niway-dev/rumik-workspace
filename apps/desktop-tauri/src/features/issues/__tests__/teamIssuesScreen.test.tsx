@@ -556,6 +556,22 @@ describe("search", () => {
     expect(spy).toHaveBeenCalledWith(query);
   });
 
+  it("matches an identifier once the workspace row syncs, with the query still open", async () => {
+    const user = userEvent.setup();
+    const isWorkspace = (entry: (typeof ROWS)[number]) => entry.table === "workspaces";
+    const store = await seedStore({ rows: ROWS.filter((entry) => !isWorkspace(entry)) });
+    const { refresh } = await renderShell({ store });
+    await issueButton("Fix login redirect");
+    await user.type(search(), "rum-7");
+    expect(await screen.findByText("No issues match.")).toBeInTheDocument();
+
+    await store.applyBatch({ upserts: ROWS.filter(isWorkspace), deletes: [] });
+    await refresh();
+
+    const results = await screen.findByRole("list", { name: "Search results" });
+    expect(within(results).getByText("Fix login redirect")).toBeInTheDocument();
+  });
+
   it("drops archived rows and rows of a scope that is not downloaded from what the store returns", async () => {
     const user = userEvent.setup();
     const { store } = await renderShell();

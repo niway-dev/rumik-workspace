@@ -60,6 +60,8 @@ export function useCurrentIssueSearch(text: string): LocalRow[] | null {
 function useIssueSearchResult(needle: string): IssueSearchResult | null {
   const { store } = useSyncEngine();
   const issues = useReplicaRows("issues");
+  // The store matches identifiers through the workspace row's prefix, which can sync late.
+  const workspaces = useReplicaRows("workspaces");
   const [settled, setSettled] = useState(needle);
   const [found, setFound] = useState<IssueSearchResult | null>(null);
 
@@ -89,7 +91,7 @@ function useIssueSearchResult(needle: string): IssueSearchResult | null {
     return () => {
       current = false;
     };
-  }, [store, active, issues]);
+  }, [store, active, issues, workspaces]);
 
   return needle === "" ? null : found;
 }
