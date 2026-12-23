@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -482,6 +482,34 @@ describe("MembersSettings", () => {
     expect(
       within(removeOffline).getByText(/Any unused invitations they created will stop working\./),
     ).toBeTruthy();
+  });
+
+  it("keeps the confirmation's text and acts once while the dialog animates out", async () => {
+    // jsdom has no animations, so the dialog would unmount at once. One that never finishes keeps
+    // it on screen, as the exit transition does in a browser.
+    const running = { finished: new Promise(() => {}) } as unknown as Animation;
+    const original = Object.getOwnPropertyDescriptor(Element.prototype, "getAnimations");
+    Object.defineProperty(Element.prototype, "getAnimations", {
+      configurable: true,
+      value: () => [running],
+    });
+    try {
+      const props = membersProps();
+      render(<MembersSettings {...props} />);
+      await userEvent.click(screen.getByRole("button", { name: "Actions for Ana Ruiz" }));
+      await userEvent.click(await screen.findByRole("menuitem", { name: "Remove from workspace" }));
+      const dialog = await screen.findByRole("alertdialog");
+      const confirm = within(dialog).getByRole("button", { name: "Remove" });
+      fireEvent.click(confirm);
+      expect(dialog.isConnected).toBe(true);
+      expect(dialog.textContent).toContain("Remove Ana Ruiz from workspace?");
+      expect(confirm.textContent).toBe("Remove");
+      fireEvent.click(confirm);
+      expect(props.onRemove).toHaveBeenCalledTimes(1);
+    } finally {
+      if (original) Object.defineProperty(Element.prototype, "getAnimations", original);
+      else Reflect.deleteProperty(Element.prototype, "getAnimations");
+    }
   });
 
   it("disables Remove on an owner row with an accessible reason while keeping Suspend available", async () => {

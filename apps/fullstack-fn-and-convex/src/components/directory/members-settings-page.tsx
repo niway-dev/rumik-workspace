@@ -84,7 +84,9 @@ export function MembersSettingsPage({
         teams: teamsOf.get(member.memberId) ?? [],
       }))}
       {...(agents === undefined ? {} : { agentCount: agents.length })}
-      invitationsState={invitations.data === undefined ? "loading" : "ready"}
+      invitationsState={
+        invitations.data !== undefined ? "ready" : invitations.isError ? "error" : "loading"
+      }
       invitations={(invitations.data ?? []).map((invitation) => ({
         id: invitation.invitationId,
         email: invitation.email,

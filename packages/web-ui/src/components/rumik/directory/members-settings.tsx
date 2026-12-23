@@ -116,7 +116,6 @@ export type MembersSettingsInvitation = {
   role: "admin" | "member";
   teams: { id: string; key: string }[];
   expired: boolean;
-  /** The member id of who created the invitation. */
   invitedBy: string;
   /** The accept link, when the app can build one. The Copy link action shows only with it. */
   link?: string;
@@ -132,8 +131,8 @@ export type MembersSettingsProps = {
   members: MembersSettingsMember[];
   agentCount?: number;
   invitations: MembersSettingsInvitation[];
-  /** `unavailable` when offline, `loading` before the server query answers. */
-  invitationsState?: "ready" | "loading" | "unavailable";
+  /** `unavailable` when offline, `loading` before the server query answers, `error` when it fails. */
+  invitationsState?: "ready" | "loading" | "unavailable" | "error";
   teamOptions: { id: string; key: string; name: string }[];
   /** The link of the invitation just created, shown once with a Copy button. */
   createdLink?: string | null;
@@ -240,6 +239,12 @@ export function MembersSettings(props: MembersSettingsProps) {
   const idPrefix = useId();
   const [inviteOpen, setInviteOpen] = useState(false);
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
+  // Apart from `pendingAction`, so the dialog keeps its text while it animates out.
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const askToConfirm = (action: PendingAction) => {
+    setPendingAction(action);
+    setConfirmOpen(true);
+  };
   const isOwner = viewerRole === "owner";
   // An ordinary member reads the list; managing people is for owners and admins.
   const canManage = viewerRole === "owner" || viewerRole === "admin";
@@ -329,7 +334,7 @@ export function MembersSettings(props: MembersSettingsProps) {
                             const next = event.target.value as MemberRoleValue;
                             if (next === member.role) return;
                             if (ROLE_RANK[next] < ROLE_RANK[member.role]) {
-                              setPendingAction({
+                              askToConfirm({
                                 kind: "demote",
                                 member,
                                 nextRole: next as "admin" | "member",
@@ -379,7 +384,7 @@ export function MembersSettings(props: MembersSettingsProps) {
                               </DropdownMenuItem>
                             ) : (
                               <DropdownMenuItem
-                                onClick={() => setPendingAction({ kind: "suspend", member })}
+                                onClick={() => askToConfirm({ kind: "suspend", member })}
                               >
                                 Suspend
                               </DropdownMenuItem>
@@ -396,7 +401,7 @@ export function MembersSettings(props: MembersSettingsProps) {
                             ) : (
                               <DropdownMenuItem
                                 variant="destructive"
-                                onClick={() => setPendingAction({ kind: "remove", member })}
+                                onClick={() => askToConfirm({ kind: "remove", member })}
                               >
                                 Remove from workspace
                               </DropdownMenuItem>
@@ -418,6 +423,8 @@ export function MembersSettings(props: MembersSettingsProps) {
               <p {...stylex.props(styles.muted)}>Invitations need a connection to show here.</p>
             ) : props.invitationsState === "loading" ? (
               <p {...stylex.props(styles.muted)}>Loading invitations...</p>
+            ) : props.invitationsState === "error" ? (
+              <p {...stylex.props(styles.muted)}>The invitations could not be loaded.</p>
             ) : props.invitations.length === 0 ? (
               <p {...stylex.props(styles.muted)}>No pending invitation.</p>
             ) : (
@@ -466,10 +473,7 @@ export function MembersSettings(props: MembersSettingsProps) {
         ) : null}
       </div>
 
-      <AlertDialog
-        open={pendingAction !== null}
-        onOpenChange={(open) => (open ? undefined : setPendingAction(null))}
-      >
+      <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{confirmation?.title ?? ""}</AlertDialogTitle>
@@ -480,12 +484,12 @@ export function MembersSettings(props: MembersSettingsProps) {
             <AlertDialogAction
               variant={confirmation?.destructive ? "destructive" : "default"}
               onClick={() => {
-                const action = pendingAction;
-                setPendingAction(null);
-                if (action === null) return;
-                if (action.kind === "remove") props.onRemove(action.member.id);
-                else if (action.kind === "suspend") props.onSuspend(action.member.id);
-                else props.onChangeRole(action.member.id, action.nextRole);
+                if (!confirmOpen || pendingAction === null) return;
+                setConfirmOpen(false);
+                const { kind, member } = pendingAction;
+                if (kind === "remove") props.onRemove(member.id);
+                else if (kind === "suspend") props.onSuspend(member.id);
+                else props.onChangeRole(member.id, pendingAction.nextRole);
               }}
             >
               {confirmation?.confirmLabel ?? "Confirm"}

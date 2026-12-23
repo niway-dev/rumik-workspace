@@ -58,7 +58,6 @@ const FIELD_COPY: Partial<Record<ErrorCode, Record<string, string>>> = {
 
 /**
  * Copy for a code that carries a structured `reason` (`appError(code, message, { reason })`).
- * A reason with no entry here falls through to `FIELD_COPY`, then `ERROR_COPY`.
  */
 const REASON_COPY: Partial<Record<ErrorCode, Record<string, string>>> = {
   CONFLICT: {
