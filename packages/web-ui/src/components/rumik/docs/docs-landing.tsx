@@ -80,7 +80,7 @@ const styles = stylex.create({
     borderRadius: "12px",
     boxShadow: v5.sheen,
     display: "flex",
-    gap: "10px",
+    gap: "12px",
     height: "56px",
     paddingInlineEnd: "10px",
     paddingInlineStart: "18px",
@@ -122,8 +122,8 @@ const styles = stylex.create({
     paddingInline: "14px",
     whiteSpace: "nowrap",
   },
-  // The chips and the reason sit closer to the hero than the blocks do to each other.
-  create: { display: "flex", flexDirection: "column", gap: "10px" },
+  create: { display: "flex", flexDirection: "column", gap: "14px" },
+  lead: { display: "flex", flexDirection: "column", gap: "12px" },
   chips: { alignItems: "center", display: "flex", flexWrap: "wrap", gap: "8px" },
   chip: {
     alignItems: "center",
@@ -149,7 +149,7 @@ const styles = stylex.create({
   },
   cards: {
     display: "grid",
-    gap: "12px",
+    gap: "10px",
     gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 240px), 1fr))",
     listStyle: "none",
     margin: 0,
@@ -169,7 +169,7 @@ const styles = stylex.create({
     padding: "14px",
     width: "100%",
   },
-  where: { alignItems: "center", display: "flex", gap: "7px", minWidth: 0 },
+  where: { alignItems: "center", display: "flex", gap: "8px", minWidth: 0 },
   dot: { borderRadius: "50%", flexShrink: 0, height: "7px", width: "7px" },
   privateDot: { backgroundColor: v5.dink },
   liveDot: { backgroundColor: v5.live },
@@ -190,8 +190,11 @@ const styles = stylex.create({
     alignItems: "center",
     backgroundColor: { default: "transparent", ":hover": v5.hov },
     borderColor: v5.line,
-    borderInlineWidth: 0,
+    // Longhands: a logical shorthand loses to the base `borderWidth`, leaving side borders.
+    borderInlineStartWidth: 0,
+    borderInlineEndWidth: 0,
     borderBlockEndWidth: 0,
+    borderRadius: 0,
     color: v5.ink,
     display: "flex",
     fontSize: "13px",
@@ -254,7 +257,7 @@ const styles = stylex.create({
     display: "flex",
     fontSize: "13px",
     fontWeight: 500,
-    gap: "7px",
+    gap: "8px",
   },
   privateFact: { color: v5.dink },
 });
@@ -367,8 +370,8 @@ function Home(props: DocsLandingProps & { explorer: { state: "ready" } }) {
 
   return (
     <div {...stylex.props(styles.page, styles.home)}>
-      <h1 {...stylex.props(styles.title)}>What are you writing today?</h1>
       <div {...stylex.props(styles.create)}>
+        <h1 {...stylex.props(styles.title)}>What are you writing today?</h1>
         <button
           type="button"
           aria-label="New doc"
@@ -537,9 +540,11 @@ function Zero(props: DocsLandingProps) {
 
   return (
     <div {...stylex.props(styles.page, styles.zero)}>
-      <p {...stylex.props(styles.caption)}>Docs</p>
-      <h1 {...stylex.props(styles.title, styles.zeroTitle)}>Write the first one.</h1>
-      <p {...stylex.props(styles.intro)}>Specs, decisions, the things worth keeping.{starts}</p>
+      <div {...stylex.props(styles.lead)}>
+        <p {...stylex.props(styles.caption)}>Docs</p>
+        <h1 {...stylex.props(styles.title, styles.zeroTitle)}>Write the first one.</h1>
+        <p {...stylex.props(styles.intro)}>Specs, decisions, the things worth keeping.{starts}</p>
+      </div>
       <div {...stylex.props(styles.block)}>
         <p {...stylex.props(styles.caption)}>Start from</p>
         <div {...stylex.props(styles.starts)}>
