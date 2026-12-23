@@ -1,6 +1,7 @@
 import { convexQuery } from "@convex-dev/react-query";
 import { useQuery } from "@tanstack/react-query";
 import { useMutation } from "convex/react";
+import { useMemo } from "react";
 import { toast } from "sonner";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { newLogicalId } from "@rumik/domain/scope";
@@ -50,6 +51,14 @@ export function CommentList({
   const addComment = useMutation(api.comments.addComment);
   const editComment = useMutation(api.comments.editComment);
   const deleteComment = useMutation(api.comments.deleteComment);
+  // Stable while the member rows do not change, so `React.memo(CommentMarkdown)` holds.
+  const people = useMemo(
+    () =>
+      members
+        .filter((member) => member.status === "active")
+        .map((member) => ({ id: member.memberId, label: member.displayName })),
+    [members],
+  );
 
   const now = Date.now();
   return (
@@ -65,9 +74,7 @@ export function CommentList({
           memberId !== null && comment.author.kind === "member" && comment.author.id === memberId,
       }))}
       readOnly={readOnly}
-      people={members
-        .filter((member) => member.status === "active")
-        .map((member) => ({ id: member.memberId, label: member.displayName }))}
+      people={people}
       documents={documents.map((doc) => ({
         id: doc.id,
         label: doc.title === "" ? "Untitled" : doc.title,

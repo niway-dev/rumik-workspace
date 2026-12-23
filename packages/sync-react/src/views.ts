@@ -437,5 +437,5 @@ export function useViewEvalContext(
     }),
     [prefs.memberId, clock, weekStartsOn, statuses, leaseRows],
   );
-  return { ready: prefs.ready, ctx };
+  return useMemo(() => ({ ready: prefs.ready, ctx }), [prefs.ready, ctx]);
 }

@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { useSyncStatus } from "./hooks";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useIsSyncOffline, useSyncPendingCount } from "./hooks";
 
 /** The slice of a board card the move guard reads. */
 export type MoveGuardItem = { draft?: boolean; unsynced?: boolean };
@@ -32,19 +32,19 @@ export function boardMoveBlock(
  * after the write has gone out.
  */
 export function useQueuedMoves(): { queuedIds: ReadonlySet<string>; markQueued(id: string): void } {
-  const status = useSyncStatus();
+  const offline = useIsSyncOffline();
+  const pending = useSyncPendingCount();
   const [queuedIds, setQueued] = useState<ReadonlySet<string>>(new Set());
-  const previous = useRef(status.pending);
+  const previous = useRef(pending);
   useEffect(() => {
-    if (previous.current > 0 && status.pending === 0) setQueued(new Set());
-    previous.current = status.pending;
-  }, [status.pending]);
-  const offline = status.state === "offline";
+    if (previous.current > 0 && pending === 0) setQueued(new Set());
+    previous.current = pending;
+  }, [pending]);
   const markQueued = useCallback(
     (id: string) => {
       if (offline) setQueued((current) => new Set(current).add(id));
     },
     [offline],
   );
-  return { queuedIds, markQueued };
+  return useMemo(() => ({ queuedIds, markQueued }), [queuedIds, markQueued]);
 }

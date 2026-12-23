@@ -1,4 +1,4 @@
-import { useSyncStatus } from "@rumik/sync-react";
+import { useIsSyncOffline } from "@rumik/sync-react";
 import { useSyncExternalStore } from "react";
 
 const subscribe = (notify: () => void) => {
@@ -24,5 +24,6 @@ export const useOnline = () =>
  */
 export function useCanReachServer(): boolean {
   const online = useOnline();
-  return online && useSyncStatus().state !== "offline";
+  const offline = useIsSyncOffline();
+  return online && !offline;
 }

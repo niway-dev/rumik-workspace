@@ -2,33 +2,37 @@ import { act, render, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { MemoryLocalStore } from "@rumik/infra-sync";
-import type { SyncEngine } from "@rumik/application/sync";
+import type { SyncEngine, SyncStatus } from "@rumik/application/sync";
 import type { LocalRow } from "@rumik/domain/repositories";
 import {
   SyncContextProvider,
   issueKeyOf,
+  useIsSyncOffline,
   useRejected,
   useReplicaRows,
   useReplicaScopes,
   useScopeReady,
   useSyncEngine,
+  useSyncPendingCount,
+  useSyncStatusSelector,
   useWarmScope,
 } from "../index";
 
 function fakeEngine(store: MemoryLocalStore) {
   const listeners = new Set<() => void>();
+  let status: SyncStatus = {
+    state: "idle",
+    pending: 0,
+    rejected: 0,
+    skippedOps: 0,
+    lastSyncedAt: null,
+  };
   const engine = {
     subscribe: (listener: () => void) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    getStatus: () => ({
-      state: "idle",
-      pending: 0,
-      rejected: 0,
-      skippedOps: 0,
-      lastSyncedAt: null,
-    }),
+    getStatus: () => status,
     dismissRejected: async (operationId: string) => {
       await store.dismissRejected(operationId);
       listeners.forEach((listener) => listener());
@@ -36,7 +40,10 @@ function fakeEngine(store: MemoryLocalStore) {
     stop: () => {},
     idle: async () => {},
   } as unknown as SyncEngine;
-  return { engine, emit: () => listeners.forEach((listener) => listener()) };
+  const setStatus = (patch: Partial<SyncStatus>) => {
+    status = { ...status, ...patch };
+  };
+  return { engine, emit: () => listeners.forEach((listener) => listener()), setStatus };
 }
 
 const issue = (id: string): LocalRow => ({
@@ -49,18 +56,76 @@ const issue = (id: string): LocalRow => ({
 
 function setup() {
   const store = new MemoryLocalStore();
-  const { engine, emit } = fakeEngine(store);
+  const { engine, emit, setStatus } = fakeEngine(store);
   const wrapper = ({ children }: { children: ReactNode }) => (
     <SyncContextProvider engine={engine} store={store}>
       {children}
     </SyncContextProvider>
   );
-  return { store, engine, emit, wrapper };
+  return { store, engine, emit, setStatus, wrapper };
 }
 
 describe("sync hooks", () => {
   it("throws outside the provider", () => {
     expect(() => renderHook(() => useSyncEngine())).toThrow(/SyncContextProvider/);
+  });
+
+  it("selects only the sync status slice a component reads", () => {
+    const { emit, setStatus, wrapper } = setup();
+    let renders = 0;
+    const { result, unmount } = renderHook(
+      () => {
+        renders += 1;
+        return {
+          offline: useIsSyncOffline(),
+          pending: useSyncPendingCount(),
+          error: useSyncStatusSelector((status) => status.errorCode ?? null),
+        };
+      },
+      { wrapper },
+    );
+    expect(result.current).toEqual({ offline: false, pending: 0, error: null });
+    expect(renders).toBe(1);
+
+    // syncing ↔ idle does not change any slice this render reads: zero new renders.
+    act(() => {
+      setStatus({ state: "syncing" });
+      emit();
+    });
+    act(() => {
+      setStatus({ state: "idle" });
+      emit();
+    });
+    expect(renders).toBe(1);
+
+    act(() => {
+      setStatus({ state: "offline" });
+      emit();
+    });
+    expect(result.current.offline).toBe(true);
+    expect(renders).toBe(2);
+
+    act(() => {
+      setStatus({ state: "syncing", pending: 3 });
+      emit();
+    });
+    expect(result.current).toMatchObject({ offline: false, pending: 3 });
+    expect(renders).toBe(3);
+
+    act(() => {
+      setStatus({ state: "idle", pending: 3, errorCode: "NETWORK" });
+      emit();
+    });
+    expect(result.current).toEqual({ offline: false, pending: 3, error: "NETWORK" });
+    expect(renders).toBe(4);
+
+    // A status object change that leaves every selected slice equal does not render.
+    act(() => {
+      setStatus({ rejected: 2 });
+      emit();
+    });
+    expect(renders).toBe(4);
+    unmount();
   });
 
   it("reads rows after the first read and follows engine events", async () => {

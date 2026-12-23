@@ -12,7 +12,7 @@ import {
   type MouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { BoardGhost, BoardCard } from "./board-card";
+import { BoardGhost, BoardCard, type BoardCardHandlers } from "./board-card";
 import { BoardColumn, InsertionLine } from "./board-column";
 import {
   DRAG_THRESHOLD,
@@ -107,6 +107,9 @@ export type IssueBoardProps = {
 
 type ArrowKey = "ArrowUp" | "ArrowDown" | "ArrowLeft" | "ArrowRight";
 type Ghost = { x: number; y: number; width: number; height: number; outside: boolean };
+/** The rendered ghost only changes when the target's outside state changes; x/y move via the DOM. */
+type GhostBox = { width: number; height: number; outside: boolean };
+type ShownTarget = { statusId: string; index: number; outside: boolean };
 type Press = {
   item: BoardCardItem;
   pointerId: number;
@@ -118,6 +121,11 @@ type Press = {
   height: number;
   started: boolean;
 };
+
+/** Places the drag ghost with one GPU transform; the stylesheet keeps its scale. */
+function placeGhost(element: HTMLDivElement, ghost: Pick<Ghost, "x" | "y">): void {
+  element.style.transform = `translate3d(${ghost.x}px, ${ghost.y}px, 0) scale(1.02)`;
+}
 
 /** `pending` without the given moves; the same map when none of them is the card's current one. */
 function without(
@@ -164,7 +172,7 @@ export function IssueBoard({
   const columnEls = useRef(new Map<string, HTMLElement>());
 
   const [lift, setLift] = useState<Lift | null>(null);
-  const [ghost, setGhost] = useState<Ghost | null>(null);
+  const [ghost, setGhost] = useState<GhostBox | null>(null);
   const [press, setPress] = useState<string | null>(null);
   const [rovingId, setRovingId] = useState<string | null>(null);
   const [flashId, setFlashId] = useState<string | null>(null);
@@ -190,6 +198,9 @@ export function IssueBoard({
   latest.current = { columns, manual, moveBlock, onMove, onRefuse };
   const session = useRef<Press | null>(null);
   const drag = useRef<{ lift: Lift; ghost: Ghost } | null>(null);
+  const ghostRef = useRef<HTMLDivElement | null>(null);
+  const shownTarget = useRef<ShownTarget | null>(null);
+  const cardHandlersRef = useRef<BoardCardHandlers | null>(null);
   const pointer = useRef<{ x: number; y: number } | null>(null);
   const suppressClick = useRef(false);
   const pendingFocus = useRef<string | null>(null);
@@ -308,6 +319,7 @@ export function IssueBoard({
     setLift(null);
     setGhost(null);
     drag.current = null;
+    shownTarget.current = null;
     if (announceCancel) say(`Move cancelled. ${labelOf(item)} stays where it was.`);
     focusCard(item.id);
   };
@@ -324,7 +336,8 @@ export function IssueBoard({
       return { id, left: box.left, right: box.right, top: box.top, bottom: box.bottom };
     });
     const over = columnAt(boardBox, boxes, x, y);
-    const base = drag.current?.lift ?? startLift(latest.current.columns, press.item.id)!;
+    const base = drag.current?.lift ?? startLift(latest.current.columns, press.item.id);
+    if (base === null) return;
     let next = base;
     if (over !== null) {
       const cardEls = [
@@ -341,7 +354,7 @@ export function IssueBoard({
       const index = cardEls.length === 0 ? (others ?? 0) : dropIndexAt(middles, y);
       next = { ...base, statusId: over, index };
     }
-    const nextGhost = {
+    const nextGhost: Ghost = {
       x: x - press.offsetX,
       y: y - press.offsetY,
       width: press.width,
@@ -349,8 +362,38 @@ export function IssueBoard({
       outside: over === null,
     };
     drag.current = { lift: next, ghost: nextGhost };
-    setLift(next);
-    setGhost(nextGhost);
+    if (ghostRef.current !== null) placeGhost(ghostRef.current, nextGhost);
+
+    // The DOM already follows the pointer; React commits only when the drop target changes.
+    const shown = shownTarget.current;
+    if (
+      shown === null ||
+      shown.statusId !== next.statusId ||
+      shown.index !== next.index ||
+      shown.outside !== nextGhost.outside
+    ) {
+      shownTarget.current = {
+        statusId: next.statusId,
+        index: next.index,
+        outside: nextGhost.outside,
+      };
+      setLift(next);
+      setGhost((current) => {
+        if (
+          current !== null &&
+          current.width === press.width &&
+          current.height === press.height &&
+          current.outside === nextGhost.outside
+        ) {
+          return current;
+        }
+        return {
+          width: press.width,
+          height: press.height,
+          outside: nextGhost.outside,
+        };
+      });
+    }
   };
 
   const dragging = ghost !== null;
@@ -382,12 +425,45 @@ export function IssueBoard({
     const onUp = (event: PointerEvent) => {
       const s = session.current;
       if (s === null || event.pointerId !== s.pointerId) return;
+      if (event.type === "pointercancel") {
+        const held = drag.current;
+        end();
+        if (!s.started || held === null) return;
+        setTimeout(() => (suppressClick.current = false), 0);
+        finish(s.item, true);
+        return;
+      }
+      if (s.started) {
+        // The rows may have changed under the drag (replica update, folded column): a gone
+        // source card cancels instead of dropping anything stale.
+        const sourceExists = latest.current.columns.some((column) =>
+          column.items.some((item) => item.id === s.item.id),
+        );
+        if (!sourceExists) {
+          setTimeout(() => (suppressClick.current = false), 0);
+          end();
+          finish(s.item, true);
+          return;
+        }
+        const at =
+          Number.isFinite(event.clientX) && Number.isFinite(event.clientY)
+            ? { x: event.clientX, y: event.clientY }
+            : pointer.current;
+        if (at !== null) {
+          pointer.current = at;
+          // Recompute the slot from the live layout right before resolving the drop.
+          track(at.x, at.y, s);
+        }
+      }
       const held = drag.current;
       end();
-      if (!s.started || held === null) return;
+      if (!s.started) return;
       setTimeout(() => (suppressClick.current = false), 0);
-      // A cancelled pointer (a touch pan, a system gesture) is never a drop.
-      if (held.ghost.outside || event.type === "pointercancel") {
+      if (held === null) {
+        finish(s.item, true);
+        return;
+      }
+      if (held.ghost.outside) {
         finish(s.item, true);
         return;
       }
@@ -585,6 +661,46 @@ export function IssueBoard({
   const pointerDrag = ghost !== null;
   const ghostItem =
     pointerDrag && lift !== null ? allItems.find((i) => i.id === lift.id) : undefined;
+  const setGhostElement = useCallback((element: HTMLDivElement | null) => {
+    ghostRef.current = element;
+    const current = drag.current;
+    // The ghost mounts already positioned, before paint, from the latest pointer coordinates.
+    if (element !== null && current !== null) placeGhost(element, current.ghost);
+  }, []);
+  const cardHandlers = useMemo<BoardCardHandlers>(
+    () => ({
+      open: (item, event) => cardHandlersRef.current!.open(item, event),
+      auxClick: (item, event) => cardHandlersRef.current!.auxClick(item, event),
+      pointerDown: (item, event) => cardHandlersRef.current!.pointerDown(item, event),
+      keyDown: (item, event) => cardHandlersRef.current!.keyDown(item, event),
+      contextMenu: (item, event) => cardHandlersRef.current!.contextMenu(item, event),
+      focus: (item) => cardHandlersRef.current!.focus(item),
+      blur: (item) => cardHandlersRef.current!.blur(item),
+    }),
+    [],
+  );
+  cardHandlersRef.current = {
+    open: (item, event) => {
+      if (suppressClick.current) return;
+      onOpen(item, event);
+    },
+    auxClick: (item, event) => {
+      onAuxClick?.(item, event);
+    },
+    pointerDown: (item, event) => onPointerDown(item, event),
+    keyDown: (item, event) => onKeyDown(item, event),
+    contextMenu: (item, event) => {
+      event.preventDefault();
+      openMenu(item, { left: event.clientX - 12, top: event.clientY - 12 });
+    },
+    focus: (item) => setRovingId(item.id),
+    blur: (item) => {
+      if (lifted === item.id && !pointerDrag) {
+        setLift(null);
+        say(`Move cancelled. ${labelOf(item)} stays where it was.`);
+      }
+    },
+  };
 
   return (
     <>
@@ -640,26 +756,7 @@ export function IssueBoard({
                           flash={item.id === flashId}
                           placeholderHeight={isLifted && pointerDrag ? (ghost?.height ?? 0) : null}
                           describedBy={helpId}
-                          onOpen={(event) => {
-                            if (suppressClick.current) return;
-                            onOpen(item, event);
-                          }}
-                          onAuxClick={
-                            onAuxClick === undefined ? undefined : (e) => onAuxClick(item, e)
-                          }
-                          onPointerDown={(event) => onPointerDown(item, event)}
-                          onKeyDown={(event) => onKeyDown(item, event)}
-                          onContextMenu={(event) => {
-                            event.preventDefault();
-                            openMenu(item, { left: event.clientX - 12, top: event.clientY - 12 });
-                          }}
-                          onFocus={() => setRovingId(item.id)}
-                          onBlur={() => {
-                            if (lifted === item.id && !pointerDrag) {
-                              setLift(null);
-                              say(`Move cancelled. ${labelOf(item)} stays where it was.`);
-                            }
-                          }}
+                          handlers={cardHandlers}
                         />
                       </Fragment>
                     );
@@ -670,7 +767,7 @@ export function IssueBoard({
         })}
       </div>
       {ghostItem === undefined || ghost === null ? null : (
-        <BoardGhost item={ghostItem} x={ghost.x} y={ghost.y} width={ghost.width} />
+        <BoardGhost item={ghostItem} width={ghost.width} ghostRef={setGhostElement} />
       )}
       {menu === null ? null : (
         <MoveMenu

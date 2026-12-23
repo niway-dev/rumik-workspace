@@ -298,4 +298,58 @@ describe("sub-issues", () => {
     fireEvent.click(within(section).getByRole("button", { name: /Child drafted title/ }));
     expect(onSearchChange).toHaveBeenLastCalledWith({ peek: "NIW-2" });
   });
+
+  it("applies a drafted reparent and sortKey before filtering and ordering the children", async () => {
+    const store = new MemoryLocalStore();
+    await seedWarmTeam(
+      store,
+      [
+        issueRow("i1", 1, { title: "Parent", sortKey: "a" }),
+        issueRow("i2", 2, { title: "Leaving child", sortKey: "b", parentIssueId: "i1" }),
+        issueRow("i3", 3, { title: "Joining child", sortKey: "z" }),
+        issueRow("i4", 4, { title: "Staying child", sortKey: "c", parentIssueId: "i1" }),
+      ],
+      USER_SCOPE,
+    );
+    await store.applyBatch({
+      upserts: [
+        row("changesets", "c1", USER_SCOPE, {
+          status: "open",
+          name: "Draft",
+          ownerMemberId: "m1",
+          opCount: 2,
+          updatedAt: 10,
+        }),
+        row("changesetOps", "o1", USER_SCOPE, {
+          changesetId: "c1",
+          seq: 1,
+          targetKind: "issue",
+          opType: "update",
+          targetId: "i2",
+          targetScopeKey: TEAM_SCOPE,
+          baseRev: 1,
+          patch: { parentIssueId: "i3" },
+        }),
+        row("changesetOps", "o2", USER_SCOPE, {
+          changesetId: "c1",
+          seq: 2,
+          targetKind: "issue",
+          opType: "update",
+          targetId: "i3",
+          targetScopeKey: TEAM_SCOPE,
+          baseRev: 1,
+          patch: { parentIssueId: "i1", sortKey: "a0" },
+        }),
+      ],
+      deletes: [],
+    });
+    renderInSync(<TeamIssues {...props()} peek="NIW-1" />, store);
+
+    const section = await screen.findByRole("region", { name: "Sub-issues" });
+    expect(within(section).getByText("Sub-issues · 0 of 2")).toBeVisible();
+    const rows = within(section)
+      .getAllByRole("button")
+      .map((button) => button.textContent);
+    expect(rows).toEqual(["Joining child", "Staying child"]);
+  });
 });

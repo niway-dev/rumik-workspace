@@ -158,6 +158,20 @@ export function memberName(
   return found === undefined ? "Former member" : found.displayName;
 }
 
+type OverlayLookups = {
+  labelsById: ReadonlyMap<string, LabelRow>;
+  membersById: ReadonlyMap<string, MemberRow>;
+};
+
+function memberNameOf(
+  membersById: ReadonlyMap<string, MemberRow>,
+  memberId: string | null | undefined,
+): string | null {
+  if (memberId === undefined || memberId === null) return null;
+  const found = membersById.get(memberId);
+  return found === undefined ? "Former member" : found.displayName;
+}
+
 type Fields = {
   title: string;
   statusId: string;
@@ -172,7 +186,7 @@ type Fields = {
 };
 
 function toItem(
-  input: BoardInput,
+  lookups: OverlayLookups,
   statusById: Map<string, StatusRow>,
   fallbackStatus: StatusRow,
   base: { id: string; issueKey: string | null; sortKey: string; unsynced: boolean },
@@ -189,10 +203,10 @@ function toItem(
     specReview: status.name === SPEC_REVIEW,
     priority: asPriority(fields.priority),
     labels: fields.labelIds.flatMap((labelId) => {
-      const label = input.labels.find((row) => row.id === labelId);
+      const label = lookups.labelsById.get(labelId);
       return label === undefined ? [] : [{ name: label.name, color: label.color }];
     }),
-    assigneeName: memberName(input.members, fields.assigneeMemberId),
+    assigneeName: memberNameOf(lookups.membersById, fields.assigneeMemberId),
     labelIds: fields.labelIds,
     assigneeMemberId: fields.assigneeMemberId,
     projectId: fields.projectId ?? null,
@@ -244,45 +258,63 @@ export function buildBoard(input: BoardInput): BoardColumn[] {
   const statusById = new Map(statuses.map((status) => [status.id, status]));
   const fallback = (input.defaultStatusId && statusById.get(input.defaultStatusId)) || statuses[0]!;
   const scope = `team:${input.teamId}`;
-  const ops = input.ops.filter((op) => op.targetKind === "issue" && op.targetScopeKey === scope);
 
+  // One Map per joined table: first row wins, as `Array.prototype.find` did.
+  const labelsById = new Map<string, LabelRow>();
+  for (const label of input.labels) if (!labelsById.has(label.id)) labelsById.set(label.id, label);
+  const membersById = new Map<string, MemberRow>();
+  for (const member of input.members) {
+    if (!membersById.has(member.memberId)) membersById.set(member.memberId, member);
+  }
+  const lookups: OverlayLookups = { labelsById, membersById };
+
+  // Filter once, sort once: creates keep seq order, and each updated issue gets one merged patch.
+  const relevant = input.ops.filter(
+    (op) => op.targetKind === "issue" && op.targetScopeKey === scope,
+  );
+  relevant.sort((a, b) => a.seq - b.seq);
   const drafts: BoardItem[] = [];
   const createdIds = new Set<string>();
-  for (const op of [...ops].sort((a, b) => a.seq - b.seq)) {
-    if (op.opType !== "create" || createdIds.has(op.targetId) || !isRecord(op.patch)) continue;
-    createdIds.add(op.targetId);
-    const patch = op.patch;
-    const statusId = typeof patch.statusId === "string" ? patch.statusId : fallback.id;
-    drafts.push(
-      toItem(
-        input,
-        statusById,
-        fallback,
-        { id: op.targetId, issueKey: null, sortKey: "", unsynced: false },
-        {
-          title: typeof patch.title === "string" ? patch.title : "",
-          statusId,
-          priority: patch.priority,
-          labelIds: Array.isArray(patch.labelIds) ? (patch.labelIds as string[]) : [],
-          assigneeMemberId:
-            typeof patch.assigneeMemberId === "string" ? patch.assigneeMemberId : null,
-        },
-        { draft: true, edited: false },
-      ),
-    );
+  const touchedIds = new Set<string>();
+  const updatePatches = new Map<string, Record<string, unknown>>();
+  for (const op of relevant) {
+    if (op.opType === "create") {
+      if (createdIds.has(op.targetId) || !isRecord(op.patch)) continue;
+      createdIds.add(op.targetId);
+      const patch = op.patch;
+      const statusId = typeof patch.statusId === "string" ? patch.statusId : fallback.id;
+      drafts.push(
+        toItem(
+          lookups,
+          statusById,
+          fallback,
+          { id: op.targetId, issueKey: null, sortKey: "", unsynced: false },
+          {
+            title: typeof patch.title === "string" ? patch.title : "",
+            statusId,
+            priority: patch.priority,
+            labelIds: Array.isArray(patch.labelIds) ? (patch.labelIds as string[]) : [],
+            assigneeMemberId:
+              typeof patch.assigneeMemberId === "string" ? patch.assigneeMemberId : null,
+          },
+          { draft: true, edited: false },
+        ),
+      );
+    } else if (op.opType === "update") {
+      touchedIds.add(op.targetId);
+      if (!isRecord(op.patch)) continue;
+      const existing = updatePatches.get(op.targetId);
+      if (existing === undefined) updatePatches.set(op.targetId, Object.assign({}, op.patch));
+      else Object.assign(existing, op.patch);
+    }
   }
 
   const overlay = input.issues.map((issue) => {
-    const touched = ops.some((op) => op.opType === "update" && op.targetId === issue.id);
-    const patch = touched
-      ? mergeOps(
-          ops.filter((op) => op.opType === "update"),
-          issue.id,
-        )
-      : {};
-    const has = (key: string) => Object.keys(patch).includes(key);
+    const touched = touchedIds.has(issue.id);
+    const patch = updatePatches.get(issue.id) ?? {};
+    const has = (key: string) => Object.prototype.hasOwnProperty.call(patch, key);
     const item = toItem(
-      input,
+      lookups,
       statusById,
       fallback,
       {
