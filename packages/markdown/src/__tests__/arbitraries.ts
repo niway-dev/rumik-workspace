@@ -215,7 +215,7 @@ const codeBlock: fc.Arbitrary<JSONContent> = fc
 
 const horizontalRule: fc.Arbitrary<JSONContent> = fc.constant({ type: "horizontalRule" });
 
-/** An uploaded file on its own: a name of plain text and an `attachment:` source. At the top level and in an item. */
+/** An uploaded file on its own: a name of plain text and an `attachment:` source. */
 const fileBlock: fc.Arbitrary<JSONContent> = fc
   .tuple(
     fc
@@ -263,10 +263,7 @@ function containerBlocks(
     : rest;
 }
 
-/**
- * The blocks of an item whose first paragraph is empty, which is what the editor makes when Enter
- * is pressed in a list: any block may follow it, or nothing.
- */
+/** The blocks of an item whose first paragraph is empty (see the file header). */
 function emptyOpening(depth: number): fc.Arbitrary<JSONContent[]> {
   const lists =
     depth < MAX_LIST_DEPTH
