@@ -428,6 +428,14 @@ export class DocumentCreationLedger {
     return current.inflight;
   }
 
+  /**
+   * Forget an answered intent, for a caller whose intent is only its details: the same title
+   * asked again is then a new doc. An unanswered intent is kept, so its retry reuses the ids.
+   */
+  release(intentId: string): void {
+    if (this.entries.get(intentId)?.result !== undefined) this.entries.delete(intentId);
+  }
+
   /** The doc an intent created, if its response arrived: what a failed insertion links to. */
   created(intentId: string): DocumentCreateResult | undefined {
     return this.entries.get(intentId)?.result;

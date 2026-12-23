@@ -520,6 +520,7 @@ export {
   DocumentPositionMemory,
   docKeyOf,
   isCreatableTitle,
+  MAX_NEW_DOC_TITLE,
   normalizeTitle,
   planDocumentCreation,
   resolveGhostTitle,
