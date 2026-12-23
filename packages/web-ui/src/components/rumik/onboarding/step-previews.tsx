@@ -1121,7 +1121,6 @@ function AppWindow(props: StepPreviewProps) {
     current,
     openIssues: new Map(panelTeams.length > 0 ? [[panelTeams[0]!.id, 3]] : []),
     isAdmin: true,
-    usage: true,
     homeFilters: true,
   });
   return (

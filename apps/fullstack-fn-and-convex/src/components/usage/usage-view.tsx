@@ -25,6 +25,7 @@ import {
 import {
   PRICES_CHECKED_DATE,
   PRICE_SOURCES,
+  R2_PRICE_CHANGE_NOTE,
   estimateCost,
   formatCostQuantity,
   formatUsd,
@@ -143,7 +144,7 @@ function PricingDisclaimer({ includeR2 }: { includeR2: boolean }) {
       </Muted>
       <Muted>
         {includeR2
-          ? "Not included in this estimate: each provider's included plan amounts, developer seats, R2 operations, and any resource marked “Not measured”. Byte quantities above use decimal units (1 GB = 1,000,000,000 bytes) to match provider billing. Cloudflare R2 Standard storage changes to $0.0185 / GB-month on 2027-01-01 for new subscriptions and 2027-03-15 for existing ones."
+          ? `Not included in this estimate: each provider's included plan amounts, developer seats, R2 operations, and any resource marked “Not measured”. Byte quantities above use decimal units (1 GB = 1,000,000,000 bytes) to match provider billing. ${R2_PRICE_CHANGE_NOTE}`
           : "Not included in this estimate: Convex's included plan amounts, developer seats, and any resource marked “Not measured”. Byte quantities above use decimal units (1 GB = 1,000,000,000 bytes) to match provider billing."}
       </Muted>
     </div>

@@ -131,7 +131,7 @@ export function buildUsageView(response: MeteringUsageResponse): UsageView {
       target.dbReadBytes += row.db_read_bytes;
       target.dbWriteBytes += row.db_write_bytes;
       target.egressBytes += row.egress_bytes;
-      target.actionGbSeconds += row.action_gb_seconds ?? 0;
+      target.actionGbSeconds += row.action_gb_seconds;
     }
     const day = days.get(row.day) ?? { day: row.day, humanCalls: 0, agentCalls: 0 };
     if (actorKey(row.actor_type) === "human") day.humanCalls += row.calls;
@@ -153,7 +153,7 @@ export function buildUsageView(response: MeteringUsageResponse): UsageView {
     target.dbStorageBytes += row.db_storage_bytes;
     target.fileStorageBytes += row.file_storage_bytes;
     target.egressBytes += row.egress_bytes;
-    target.actionGbSeconds += row.action_gb_seconds ?? 0;
+    target.actionGbSeconds += row.action_gb_seconds;
     months.set(row.billing_month, entry);
   }
 

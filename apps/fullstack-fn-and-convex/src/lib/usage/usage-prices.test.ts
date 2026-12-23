@@ -33,10 +33,9 @@ describe("estimateCost", () => {
       actionGbSeconds: 0,
       databaseStorageBytes: 0,
       databaseBandwidthBytes: 0,
-      fileStorageBytes: 0,
       egressBytes: 0,
       attachmentStorageBytes: 0,
-      attachmentStore: "r2",
+      attachmentStore: "convex",
     });
     expect(result.totalUsd).toBe(0);
     expect(result.lines.every((line) => line.measured && line.estimatedCostUsd === 0)).toBe(true);
@@ -56,10 +55,9 @@ describe("estimateCost", () => {
       actionGbSeconds: undefined,
       databaseStorageBytes: Number.NaN,
       databaseBandwidthBytes: -100,
-      fileStorageBytes: Number.POSITIVE_INFINITY,
       egressBytes: null,
-      attachmentStorageBytes: undefined,
-      attachmentStore: "r2",
+      attachmentStorageBytes: Number.POSITIVE_INFINITY,
+      attachmentStore: "convex",
     });
     expect(invalid.totalUsd).toBeNull();
     expect(invalid.lines.every((line) => !line.measured && line.estimatedCostUsd === null)).toBe(
@@ -91,7 +89,6 @@ describe("estimateCost", () => {
     expect(byId.fileStorage?.estimatedCostUsd).toBeCloseTo(3.0, 10);
     expect(byId.databaseStorage?.measured).toBe(false);
     expect(byId.databaseStorage?.estimatedCostUsd).toBeNull();
-    // 2.00 + 0.30 + 1.00 + 3.00 + 1.20 = 7.50
     expect(result.totalUsd).toBeCloseTo(7.5, 10);
   });
 
@@ -101,7 +98,6 @@ describe("estimateCost", () => {
       actionGbSeconds: 3_600,
       databaseStorageBytes: null,
       databaseBandwidthBytes: 5 * DECIMAL_GB,
-      fileStorageBytes: null,
       egressBytes: 10 * DECIMAL_GB,
       attachmentStorageBytes: 100 * DECIMAL_GB,
       attachmentStore: "r2",
@@ -120,7 +116,6 @@ describe("estimateCost", () => {
     expect(byId.fileStorage?.estimatedCostUsd).toBeNull();
     expect(byId.r2Storage?.quantity).toBe(100 * DECIMAL_GB);
     expect(byId.r2Storage?.estimatedCostUsd).toBeCloseTo(1.5, 10);
-    // 2.00 + 0.30 + 1.00 + 1.20 + 1.50 = 6.00
     expect(result.totalUsd).toBeCloseTo(6.0, 10);
   });
 
@@ -179,12 +174,11 @@ describe("estimateCost", () => {
       actionGbSeconds: 1_000 * 3_600,
       databaseStorageBytes: 500 * DECIMAL_GB,
       databaseBandwidthBytes: 2_000 * DECIMAL_GB,
-      fileStorageBytes: 1_000 * DECIMAL_GB,
       egressBytes: 500 * DECIMAL_GB,
       attachmentStorageBytes: 1_000 * DECIMAL_GB,
       attachmentStore: "r2",
     });
-    expect(large.totalUsd).toBeCloseTo(1405, 8);
+    expect(large.totalUsd).toBeCloseTo(1375, 8);
 
     const fractional = estimateCost({
       functionCalls: 500,
@@ -195,7 +189,6 @@ describe("estimateCost", () => {
   });
 
   it("rounds only at display, keeping full precision in intermediate line totals", () => {
-    // Each line costs $0.004 (displays as <$0.01); unrounded sum is $0.016 (displays as $0.02).
     const result = estimateCost({
       functionCalls: 2_000,
       actionGbSeconds: 48,
@@ -229,5 +222,11 @@ describe("display formatters", () => {
     expect(formatDecimalBytes(512_000_000)).toBe("512.00 MB");
     expect(formatDecimalBytes(1_000_000_000)).toBe("1.00 GB");
     expect(formatDecimalBytes(2_500_000_000_000)).toBe("2.50 TB");
+  });
+
+  it("moves to the next unit when rounding reaches 1,000", () => {
+    expect(formatDecimalBytes(999_994)).toBe("999.99 kB");
+    expect(formatDecimalBytes(999_996)).toBe("1.00 MB");
+    expect(formatDecimalBytes(999_996_000)).toBe("1.00 GB");
   });
 });

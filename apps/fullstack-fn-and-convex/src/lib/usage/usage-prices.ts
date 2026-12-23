@@ -5,6 +5,9 @@
 
 export const PRICES_CHECKED_DATE = "2026-12-23";
 
+export const R2_PRICE_CHANGE_NOTE =
+  "Cloudflare R2 Standard storage changes to $0.0185 / GB-month on 2027-01-01 for new subscriptions and 2027-03-15 for existing ones.";
+
 export const PRICE_SOURCES = {
   convex: "https://www.convex.dev/pricing",
   cloudflareR2: "https://developers.cloudflare.com/r2/pricing/",
@@ -95,7 +98,6 @@ export type CostQuantities = {
   actionGbSeconds?: number | null;
   databaseStorageBytes?: number | null;
   databaseBandwidthBytes?: number | null;
-  fileStorageBytes?: number | null;
   egressBytes?: number | null;
   attachmentStorageBytes?: number | null;
   attachmentStore?: AttachmentStore;
@@ -166,27 +168,20 @@ export function estimateCost(quantities: CostQuantities): CostEstimate {
 
   if (quantities.attachmentStore === "convex") {
     lines.push(
-      pricedLine("fileStorage", quantities.attachmentStorageBytes ?? quantities.fileStorageBytes),
+      pricedLine("fileStorage", quantities.attachmentStorageBytes),
       pricedLine("egress", quantities.egressBytes),
     );
   } else if (quantities.attachmentStore === "r2") {
     lines.push(
-      pricedLine("fileStorage", quantities.fileStorageBytes),
+      pricedLine("fileStorage", null),
       pricedLine("egress", quantities.egressBytes),
       pricedLine("r2Storage", quantities.attachmentStorageBytes),
     );
-  } else if (quantities.attachmentStore === null) {
+  } else {
     lines.push(
       pricedLine("egress", quantities.egressBytes),
       unpricedAttachmentLine(quantities.attachmentStorageBytes),
     );
-  } else if (quantities.fileStorageBytes !== undefined) {
-    lines.push(
-      pricedLine("fileStorage", quantities.fileStorageBytes),
-      pricedLine("egress", quantities.egressBytes),
-    );
-  } else {
-    lines.push(pricedLine("egress", quantities.egressBytes), unpricedAttachmentLine(null));
   }
 
   let total = 0;
@@ -223,7 +218,7 @@ export function formatDecimalBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
   let value = bytes;
   let unit = 0;
-  while (value >= 1_000 && unit < DECIMAL_UNITS.length - 1) {
+  while (Number(value.toFixed(2)) >= 1_000 && unit < DECIMAL_UNITS.length - 1) {
     value /= 1_000;
     unit += 1;
   }

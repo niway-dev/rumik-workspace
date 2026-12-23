@@ -151,8 +151,6 @@ export type AreaPanelInput = {
   pins?: readonly { id: string; label: string }[];
   /** Admin-only settings rows (members, integrations, usage) appear for admins on the web. */
   isAdmin?: boolean;
-  /** Usage & Quotas exists only where a metering API is set up. Default true; admins only. */
-  usage?: boolean;
   /** The app has the Sprints screen: each team lists a `Sprints` row. Default true. */
   sprints?: boolean;
   /**
@@ -395,10 +393,8 @@ export function buildAreaPanel(input: AreaPanelInput): PanelModel {
               { kind: "integrations" },
               current,
             ),
+            link("usage", copy.usageAndQuotas, "usage", { kind: "usage" }, current),
           );
-          if (input.usage !== false) {
-            workspace.push(link("usage", copy.usageAndQuotas, "usage", { kind: "usage" }, current));
-          }
         }
       }
       sections.push({ id: "workspace", label: copy.workspace, items: workspace });

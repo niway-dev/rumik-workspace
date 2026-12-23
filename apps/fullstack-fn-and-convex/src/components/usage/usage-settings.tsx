@@ -7,7 +7,6 @@ import type { QuotaSummary, StorageUsageSummary } from "@/lib/usage/usage-model"
 import { TrialQuotaMeter } from "./trial-quota-card";
 import { AttachmentStorageSection, UsageNotice, UsageScreen } from "./usage-view";
 
-/** The data side of Settings → Usage & Quotas: the live quota tier, storage counter and server-read usage. */
 export function UsageSettings({
   slug,
   workspaceId,

@@ -44,19 +44,19 @@ and its surviving decisions land here.
 
 ## Decisions
 
-- **The metering Worker lives in `ee/` of the public repository, not in a private one:** today it
-  only sums usage, nothing is deployed and the license of `ee/` is undecided, so exposing it costs
-  nothing, while a second repository would cost a copy of the tag contract that can drift without
-  any test failing, a second CI with its own deploy secrets, and the single `verify`. Moving it
-  later is cheap: the boundary check guarantees the core does not depend on it, so the move is
-  copying the folder. _Rejected:_ a private repository now. _Rejected:_ a hybrid now, with the
-  public core owning the tag contract and a private repository owning the Worker (the best layout
-  once billing logic exists, but its only real risk, a tag shape that drifts silently, is not worth
-  paying before then). _Reopen when:_ reconciliation or billing logic (layer M4 onwards) is about
-  to land in the Worker, or the license of `ee/` is decided. If reopened, take the hybrid: keep the
-  tag, the egress bench and the read-only census query in the core, move the Worker and the
-  reconciliation to the private repository, and copy a tag fixture into it so its tests fail when
-  the shape changes.
+- **The metering Worker lives in `ee/` of the public repository, not in a private one:** nothing is
+  deployed and the license of `ee/` is undecided, so exposing it costs nothing, while a second
+  repository would cost a copy of the tag contract that can drift without any test failing, a second
+  CI with its own deploy secrets, and the single `verify`. Moving it later is cheap: the boundary
+  check guarantees the core does not depend on it, so the move is copying the folder. _Rejected:_ a
+  private repository now. _Rejected:_ a hybrid now, with the public core owning the tag contract and
+  a private repository owning the Worker (the best layout once billing logic exists, but its only
+  real risk, a tag shape that drifts silently, is not worth paying before then). _Reopen when:_
+  reconciliation or billing logic (layer M4 onwards) is about to land in the Worker, or the license
+  of `ee/` is decided. Reconciliation (M4) has since landed here undeployed, so this is due for
+  review together with the license. If reopened, take the hybrid: keep the tag, the egress bench and
+  the read-only census query in the core, move the Worker and the reconciliation to the private
+  repository, and copy a tag fixture into it so its tests fail when the shape changes.
 - **Public provider list prices live in the MIT web app; internal margins and customer pricing stay
   out of the public repository:** Settings → Usage & Quotas estimates cost from measured quantities
   at public Convex Professional and Cloudflare R2 list rates (checked 2026-12-23 in
