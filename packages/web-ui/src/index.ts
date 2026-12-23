@@ -85,6 +85,8 @@ export {
   useSidebarWidth,
 } from "./lib/sidebar-width-preferences";
 export type { SidebarId } from "./lib/sidebar-width-preferences";
+export { useDocsTreePreferences } from "./lib/docs-tree-preferences";
+export type { DocsTreePreferences } from "./lib/docs-tree-preferences";
 export {
   getPeekLayout,
   PEEK_LAYOUT_STORAGE_KEY,
@@ -501,6 +503,8 @@ export type {
   OfflineConflictResolution,
   OfflineConflictViewProps,
 } from "./components/rumik/docs/offline-conflict-view";
+export { DocsLanding } from "./components/rumik/docs/docs-landing";
+export type { DocsLandingExplorer, DocsLandingProps } from "./components/rumik/docs/docs-landing";
 export { KnowledgeBankTable } from "./components/rumik/docs/knowledge-bank-table";
 export type {
   KnowledgeBankRow,
@@ -527,10 +531,12 @@ export {
   DocumentPositionMemory,
   docKeyOf,
   isCreatableTitle,
+  MAX_NEW_DOC_TITLE,
   normalizeTitle,
   planDocumentCreation,
   resolveGhostTitle,
   searchDocumentLinks,
+  TITLE_CREATE_RETRY_MS,
 } from "./components/rumik/docs/editor-document-links";
 export type {
   CreateDocumentLinksPortOptions,
@@ -578,8 +584,8 @@ export type {
   BlockMovePlanner,
   BlockMoveResolution,
 } from "./components/rumik/docs/block-move-port";
-export { DocSearchDialog } from "./components/rumik/docs/doc-search-dialog";
-export type { DocSearchHit } from "./components/rumik/docs/doc-search-dialog";
+export { useOptimisticStatus } from "./components/rumik/docs/use-optimistic-status";
+export { useOptimisticTags } from "./components/rumik/docs/use-optimistic-tags";
 export { MarkdownImportDialog } from "./components/rumik/docs/markdown-import-dialog";
 export type {
   ImportDestination,

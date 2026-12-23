@@ -1,22 +1,26 @@
 import * as stylex from "@stylexjs/stylex";
 import {
   ArrowLeft,
-  ChevronDown,
-  ChevronRight,
+  CircleHelp,
   FilePlus,
   FileText,
   Folder,
   FolderOpen,
   FolderPlus,
-  Lock,
   Search,
-  CircleHelp,
 } from "lucide-react";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import type { DocsSort } from "@rumik/domain/docs";
+import { v5 } from "@rumik/tokens/v5.stylex";
 import { useSidebarWidth } from "../../../lib/sidebar-width-preferences";
 import { Button } from "../../ui/button";
 import { SidebarResizeHandle } from "../sidebar-resize-handle";
+import { DocsExplorerHeader } from "./docs-explorer-header";
+import {
+  arrangeExplorerSections,
+  emptyScopesLine,
+  type ExplorerGroup,
+} from "./docs-explorer-model";
 import { NewFolderDialog } from "./new-folder-dialog";
 
 const styles = stylex.create({
@@ -26,7 +30,7 @@ const styles = stylex.create({
     display: "flex",
     flex: "0 0 auto",
     flexDirection: "column",
-    gap: "6px",
+    gap: "10px",
     minWidth: 0,
     overflow: "hidden",
     paddingBlock: "10px",
@@ -35,21 +39,58 @@ const styles = stylex.create({
   },
   // Inside the shared panel: the panel owns the width and the resize edge, the explorer fills it.
   inPanel: { flex: "1 1 auto", minHeight: 0, width: "100%" },
-  top: { alignItems: "center", display: "flex", gap: "6px", justifyContent: "space-between" },
   back: {
+    alignSelf: "flex-start",
     backgroundColor: { ":hover": v5.hov, default: "transparent" },
     borderRadius: "6px",
-    borderStyle: "none",
     color: v5.ink2,
-    cursor: "pointer",
-    fontFamily: "inherit",
     fontSize: "12.5px",
     paddingBlock: "5px",
     paddingInline: "8px",
     textDecoration: "none",
   },
-  untitled: { color: v5.ink3 },
-  badges: { alignItems: "center", display: "flex", gap: "4px" },
+  backIcon: { marginRight: "4px", verticalAlign: "-1px" },
+  search: {
+    alignItems: "center",
+    backgroundColor: { ":hover": v5.hov, default: "transparent" },
+    borderColor: v5.line,
+    borderRadius: "8px",
+    borderStyle: "solid",
+    borderWidth: "1px",
+    boxSizing: "border-box",
+    color: v5.ink3,
+    cursor: "pointer",
+    display: "flex",
+    flex: "0 0 auto",
+    fontFamily: "inherit",
+    fontSize: "12.5px",
+    gap: "8px",
+    height: "32px",
+    marginInline: "4px",
+    paddingBlock: 0,
+    paddingLeft: "10px",
+    paddingRight: "8px",
+    textAlign: "left",
+  },
+  searchLabel: {
+    flex: "1 1 auto",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+  keys: {
+    backgroundColor: v5.chip,
+    borderColor: v5.line,
+    borderRadius: "4px",
+    borderStyle: "solid",
+    borderWidth: "1px",
+    color: v5.ink2,
+    flex: "0 0 auto",
+    fontFamily: v5.fontMono,
+    fontSize: "11px",
+    paddingInline: "5px",
+  },
+  badges: { display: "flex", flex: "0 0 auto", gap: "4px", paddingInline: "4px" },
   badge: {
     backgroundColor: v5.chip,
     borderColor: v5.line,
@@ -63,121 +104,73 @@ const styles = stylex.create({
     paddingBlock: "1px",
     paddingInline: "7px",
   },
-  searchRow: { alignItems: "center", display: "flex", gap: "4px" },
-  searchField: {
-    alignItems: "center",
-    backgroundColor: v5.bg,
-    borderColor: v5.line,
-    borderRadius: "6px",
-    borderStyle: "solid",
-    borderWidth: "1px",
-    boxSizing: "border-box",
-    color: v5.ink3,
-    display: "flex",
-    flex: "1 1 auto",
-    gap: "7px",
-    minHeight: "30px",
-    minWidth: 0,
-    paddingInline: "8px",
-  },
-  filter: {
-    backgroundColor: "transparent",
-    borderStyle: "none",
-    color: v5.ink,
-    flex: "1 1 auto",
-    fontFamily: "inherit",
-    fontSize: "12.5px",
-    minWidth: 0,
-    outline: "none",
-    padding: 0,
-  },
-  iconButton: {
-    alignItems: "center",
-    backgroundColor: { ":hover": v5.hov, default: "transparent" },
-    borderColor: v5.line,
-    borderRadius: "6px",
-    borderStyle: "solid",
-    borderWidth: "1px",
-    color: v5.ink2,
-    cursor: "pointer",
-    display: "flex",
-    height: "30px",
-    justifyContent: "center",
-    padding: 0,
-    width: "30px",
-  },
-  headline: { alignItems: "baseline", display: "flex", gap: "8px", paddingInline: "8px" },
-  headlineTitle: { color: v5.ink, fontSize: "15px", fontWeight: 600, letterSpacing: "-0.01em" },
-  pills: { display: "flex", flexWrap: "wrap", gap: "1px", paddingTop: "2px" },
-  pill: {
-    backgroundColor: { ":hover": v5.hov, default: "transparent" },
-    borderRadius: "6px",
-    borderStyle: "none",
-    color: v5.ink2,
-    cursor: "pointer",
-    fontFamily: "inherit",
-    fontSize: "11px",
-    paddingBlock: "3px",
-    paddingInline: "6px",
-  },
-  pillOn: { backgroundColor: v5.hov, color: v5.ink, fontWeight: 500 },
-  pillCount: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "10px", marginLeft: "5px" },
-  tools: { alignItems: "center", display: "flex", gap: "4px" },
-  toggle: {
-    backgroundColor: "transparent",
-    borderColor: v5.line,
-    borderRadius: "6px",
-    borderStyle: "solid",
-    borderWidth: "1px",
-    color: v5.ink2,
-    cursor: "pointer",
-    fontFamily: v5.fontMono,
-    fontSize: "11px",
-    minHeight: "30px",
-    paddingInline: "7px",
-  },
-  toggleOn: { backgroundColor: v5.hov, color: v5.ink },
   body: {
     display: "flex",
     flex: "1 1 auto",
     flexDirection: "column",
-    gap: "10px",
+    gap: "14px",
+    minHeight: 0,
     overflowY: "auto",
+    paddingBlock: "2px",
+  },
+  // `--reveal` shows the quiet actions: on hover, while the keyboard is in them, and on touch.
+  section: {
+    "--reveal": { "@media (hover: none)": "1", ":hover": "1", default: "0" },
+    display: "flex",
+    flex: "0 0 auto",
+    flexDirection: "column",
+    gap: "1px",
   },
   sectionHead: {
+    "--reveal": { ":focus-within": "1", default: null },
     alignItems: "center",
     display: "flex",
-    justifyContent: "space-between",
-    paddingBlock: "4px",
-    paddingInline: "8px",
+    gap: "6px",
+    minHeight: "26px",
+    paddingLeft: "8px",
+    paddingRight: "4px",
   },
-  sectionTitle: {
+  caption: {
     color: v5.ink3,
     fontFamily: v5.fontMono,
     fontSize: "10.5px",
     letterSpacing: "0.08em",
+    minWidth: 0,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
     textTransform: "uppercase",
+    whiteSpace: "nowrap",
   },
-  sectionTag: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "10.5px" },
-  key: { color: v5.ink3, flex: "none", fontFamily: v5.fontMono, fontSize: "10.5px" },
-  icon: { color: v5.ink3, flex: "none" },
-  privateBadge: {
+  captionPrivate: { color: v5.dink },
+  spacer: { flex: "1 1 0" },
+  // Hidden actions take no room, so a narrow panel keeps the caption and the titles whole. They
+  // stay in the tab order. The padding leaves room for the focus ring inside the clip.
+  actions: {
     alignItems: "center",
-    backgroundColor: v5.chip,
-    borderColor: v5.line,
-    borderRadius: "10px",
-    borderStyle: "solid",
-    borderWidth: "1px",
-    color: v5.ink2,
-    display: "inline-flex",
-    flex: "none",
-    fontSize: "10.5px",
-    gap: "3px",
-    paddingBlock: "0px",
-    paddingInline: "6px",
+    display: "flex",
+    flex: "0 0 auto",
+    margin: "-3px",
+    maxWidth: "calc(var(--reveal) * 90px)",
+    opacity: "var(--reveal)",
+    overflow: "clip",
+    padding: "3px",
   },
-  count: { color: v5.ink3, flex: "none", fontFamily: v5.fontMono, fontSize: "11px" },
   row: {
+    "--reveal": {
+      "@media (hover: none)": "1",
+      ":focus-within": "1",
+      ":hover": "1",
+      default: "0",
+    },
+    alignItems: "center",
+    backgroundColor: { ":hover": v5.hov, default: "transparent" },
+    borderRadius: "6px",
+    display: "flex",
+    flex: "0 0 auto",
+    gap: "4px",
+    paddingRight: "4px",
+  },
+  item: {
     alignItems: "center",
     backgroundColor: { ":hover": v5.hov, default: "transparent" },
     borderRadius: "6px",
@@ -186,20 +179,83 @@ const styles = stylex.create({
     color: v5.ink2,
     cursor: "pointer",
     display: "flex",
+    flex: "0 0 auto",
     fontFamily: "inherit",
     fontSize: "13px",
-    gap: "6px",
-    minHeight: "26px",
+    gap: "8px",
+    minHeight: "30px",
     paddingBlock: 0,
     paddingRight: "8px",
     textAlign: "left",
     width: "100%",
   },
-  rowSelected: { backgroundColor: v5.hov, color: v5.ink, fontWeight: 500 },
-  label: { flex: "1 1 auto", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
-  meta: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "10.5px" },
-  empty: { color: v5.ink3, fontSize: "12px", paddingBlock: "2px", paddingInline: "10px" },
-  accent: { color: v5Accent.acc },
+  folderItem: {
+    backgroundColor: "transparent",
+    flex: "1 1 auto",
+    minWidth: 0,
+    paddingRight: "4px",
+  },
+  itemSelected: { backgroundColor: v5.hov, color: v5.ink, fontWeight: 500 },
+  indent: (px: number) => ({ paddingLeft: `${px}px` }),
+  icon: { color: v5.ink3, flex: "none" },
+  privateIcon: { color: v5.dink, display: "flex", flex: "none" },
+  key: { color: v5.ink3, flex: "none", fontFamily: v5.fontMono, fontSize: "10.5px" },
+  label: {
+    flex: "1 1 auto",
+    minWidth: 0,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+  untitled: { color: v5.ink3 },
+  meta: {
+    color: v5.ink3,
+    fontFamily: v5.fontMono,
+    fontSize: "10.5px",
+    maxWidth: "45%",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+  count: { color: v5.ink3, flex: "none", fontFamily: v5.fontMono, fontSize: "10.5px" },
+  quietAction: { color: { ":hover": v5.ink, default: v5.ink2 } },
+  tableLink: { color: { ":hover": v5.ink, default: v5.ink2 }, fontSize: "12px", fontWeight: 400 },
+  empty: {
+    color: v5.ink3,
+    fontSize: "12.5px",
+    lineHeight: 1.5,
+    margin: 0,
+    paddingBlock: "3px 0",
+    paddingInline: "8px",
+  },
+  quiet: {
+    color: v5.ink3,
+    fontSize: "12px",
+    lineHeight: 1.5,
+    margin: 0,
+    paddingInline: "8px",
+  },
+  quietName: {
+    backgroundColor: "transparent",
+    borderStyle: "none",
+    color: { ":hover": v5.ink, default: v5.ink2 },
+    cursor: "pointer",
+    fontFamily: "inherit",
+    fontSize: "inherit",
+    padding: 0,
+    textDecoration: "underline",
+    textDecorationStyle: "dotted",
+    textUnderlineOffset: "3px",
+  },
+  footer: {
+    borderTopColor: v5.line,
+    borderTopStyle: "solid",
+    borderTopWidth: "1px",
+    display: "flex",
+    flex: "0 0 auto",
+    justifyContent: "flex-end",
+    paddingTop: "8px",
+  },
 });
 
 /** A doc row of a tree. Structural: the domain's `TreeNode` is assignable to it. */
@@ -243,13 +299,16 @@ export type DocsExplorerSectionView = {
 export type DocsExplorerSidebarProps = {
   sections: DocsExplorerSectionView[];
   selectedDocId?: string | null;
-  /** The heading line: `Docs`, with the workspace name and doc count beside it when known. */
-  headline?: { title?: string; detail?: string };
-  filter: string;
-  onFilterChange(value: string): void;
-  /** `a/b`: folders with one folder child shown as one row. */
+  /** `Docs` in the header goes to the Docs home (no doc selected). */
+  onGoHome?(): void;
+  /** Folders whose only child is a folder shown as one `a/b` row. */
   compact: boolean;
+  /** The tree has such a chain to join; without one the option is not offered. */
+  canCompact: boolean;
   onCompactChange(value: boolean): void;
+  /** The order of the docs inside each folder; the host builds the trees with it. */
+  sort: DocsSort;
+  onSortChange(value: DocsSort): void;
   /**
    * The explorer is the content of the shared navigation panel: it fills the panel instead of
    * owning a width and a resize edge, and drops `← Workspace` (the rail is the way out).
@@ -265,20 +324,24 @@ export type DocsExplorerSidebarProps = {
   onOpenAgents?(): void;
   /** The Search docs button: the host opens its doc search. ⌘K belongs to the command menu. */
   onOpenSearch?(): void;
+  /** The palette's keys as this device writes them, shown on the Search docs button. */
+  searchKeys?: string | null;
+  /** `All docs as a table` at the foot. Optional: without it there is no foot. */
+  onOpenTable?(): void;
   onSelectDoc(docId: string): void;
   /**
-   * The scope the top `+ Doc` button files into (the header's `New doc` and `C` use the same one).
-   * Absent, it is the open team's section, else the member's drafts, else the workspace.
+   * The scope `New → Doc` files into (the header's `New doc` and `C` use the same one). Absent,
+   * the host does not know it yet and `Doc` is off.
    */
   newDocScopeKey?: string;
-  /** `+ Doc` in a section (`folderId` absent) or on a folder row. */
+  /** `New → Doc`, a section's `+` (`folderId` absent) or a folder row's. */
   onNewDoc(target: { scopeKey: string; folderId?: string }): void;
   /**
    * A folder was named in the in-app dialog (Enter confirms, Esc cancels). `parentFolderId` is set
    * for a folder created inside a folder.
    */
   onCreateFolder(target: { scopeKey: string; parentFolderId?: string }, name: string): void;
-  /** Opens the `.md` import. Optional: without it the `Import` button is not drawn. */
+  /** Opens the `.md` import. Optional: without it `New` has no `Import Markdown…`. */
   onImport?(): void;
   /**
    * The `(?)` beside each section title: it opens the page that explains where docs live
@@ -298,74 +361,12 @@ export function countDocs(nodes: DocTreeNodeView[]): number {
   return total;
 }
 
-const SCOPE_TAGS: Record<DocsExplorerSectionView["kind"], string> = {
-  workspace: "workspace",
-  team: "team",
-  shared: "grants",
-  drafts: "private",
-};
-
-/** Who can see the docs of a section: the tooltip of its chip and of its header. */
-function scopeTip(section: DocsExplorerSectionView): string {
-  const team = section.teamName ?? section.title;
-  if (section.kind === "workspace") return "Visible to everyone in the workspace";
-  if (section.kind === "team") return `Visible to team ${team}`;
-  if (section.kind === "shared") return `Shared with ${team} by other teams`;
-  return "Only you";
-}
-
-/** `A`, `A and B`, `A, B and C`. */
-function listNames(names: string[]): string {
-  if (names.length <= 1) return names.join("");
-  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
-}
-
-type ScopePill = { id: string; label: string; count: number; tip?: string };
-
-/**
- * The scope chips, in section order. Each shows the docs it reveals; the shared sections are one
- * chip (its tip names every team that shares into this one).
- */
-function scopePills(sections: DocsExplorerSectionView[]): ScopePill[] {
-  const pills: ScopePill[] = [
-    {
-      id: "all",
-      label: "All",
-      count: sections.reduce((total, section) => total + countDocs(section.nodes), 0),
-    },
-  ];
-  for (const section of sections) {
-    if (section.kind === "shared") {
-      if (pills.some((pill) => pill.id === "shared")) continue;
-      const shared = sections.filter((entry) => entry.kind === "shared");
-      pills.push({
-        id: "shared",
-        label: "Shared",
-        count: shared.reduce((total, entry) => total + countDocs(entry.nodes), 0),
-        tip: `Shared with ${listNames(shared.map((entry) => entry.teamName ?? entry.title))} by other teams`,
-      });
-      continue;
-    }
-    const label =
-      section.kind === "workspace"
-        ? "Workspace"
-        : section.kind === "team"
-          ? section.title
-          : "Private";
-    pills.push({
-      id: sectionId(section),
-      label,
-      count: countDocs(section.nodes),
-      tip: scopeTip(section),
-    });
-  }
-  return pills;
-}
-
-function sectionId(section: DocsExplorerSectionView): string {
-  return section.kind === "team" || section.kind === "workspace"
-    ? `${section.kind}:${section.scopeKey}`
-    : section.kind;
+/** Where `New → Doc` files, in words: the scope of the section that lists `scopeKey`. */
+function docHintFor(sections: DocsExplorerSectionView[], scopeKey: string): string {
+  const section = sections.find((entry) => entry.scopeKey === scopeKey && entry.kind !== "shared");
+  if (section?.kind === "team") return section.teamName ?? section.title;
+  if (section?.kind === "workspace") return "Workspace";
+  return "private draft";
 }
 
 type TreeProps = {
@@ -380,31 +381,28 @@ type TreeProps = {
   onNewFolder(target: FolderTarget): void;
   /** Rows are read-only (shared docs have no folders to create in). */
   writable: boolean;
-  /** Doc rows of the member's drafts carry a Private badge. */
+  /** Doc rows of the member's drafts are marked private. */
   drafts: boolean;
 };
 
 function Tree(props: TreeProps) {
   const { nodes, scopeKey, level, selectedDocId, collapsed, toggle, onSelectDoc } = props;
+  const indent = 8 + level * 18;
   return (
     <>
       {nodes.map((node) => {
-        const indent = { paddingLeft: `${8 + level * 14}px` };
         if (node.kind === "folder") {
           const open = !collapsed.has(node.id);
           const FolderIcon = open ? FolderOpen : Folder;
-          const Chevron = open ? ChevronDown : ChevronRight;
           return (
             <div key={`folder:${node.id}`}>
-              <div {...stylex.props(styles.tools)}>
+              <div {...stylex.props(styles.row)}>
                 <button
                   type="button"
                   aria-expanded={open}
-                  {...stylex.props(styles.row)}
-                  style={indent}
+                  {...stylex.props(styles.item, styles.folderItem, styles.indent(indent))}
                   onClick={() => toggle(node.id)}
                 >
-                  <Chevron size={11} aria-hidden {...stylex.props(styles.icon)} />
                   <FolderIcon size={14} aria-hidden {...stylex.props(styles.icon)} />
                   <span {...stylex.props(styles.label)}>{node.label}</span>
                   <span
@@ -415,11 +413,13 @@ function Tree(props: TreeProps) {
                   </span>
                 </button>
                 {props.writable ? (
-                  <>
+                  <span {...stylex.props(styles.actions)}>
                     <Button
                       size="icon-xs"
                       variant="ghost"
+                      style={styles.quietAction}
                       aria-label={`New folder in ${node.label}`}
+                      title={`New folder in ${node.label}`}
                       onClick={() => props.onNewFolder({ scopeKey, parentFolderId: node.id })}
                     >
                       <FolderPlus size={13} aria-hidden />
@@ -427,12 +427,14 @@ function Tree(props: TreeProps) {
                     <Button
                       size="icon-xs"
                       variant="ghost"
+                      style={styles.quietAction}
                       aria-label={`New doc in ${node.label}`}
+                      title={`New doc in ${node.label}`}
                       onClick={() => props.onNewDoc({ scopeKey, folderId: node.id })}
                     >
                       <FilePlus size={13} aria-hidden />
                     </Button>
-                  </>
+                  </span>
                 ) : null}
               </div>
               {open ? <Tree {...props} nodes={node.children} level={level + 1} /> : null}
@@ -445,21 +447,25 @@ function Tree(props: TreeProps) {
             key={`${node.kind}:${node.id}`}
             type="button"
             aria-current={selected ? "page" : undefined}
-            {...stylex.props(styles.row, selected && styles.rowSelected)}
-            style={{ ...indent, paddingLeft: `${8 + level * 14 + 11}px` }}
+            {...stylex.props(styles.item, selected && styles.itemSelected, styles.indent(indent))}
             onClick={() => onSelectDoc(node.id)}
           >
-            <FileText size={14} aria-hidden {...stylex.props(styles.icon)} />
+            {props.drafts ? (
+              <span
+                role="img"
+                aria-label="Private"
+                title="Private"
+                {...stylex.props(styles.privateIcon)}
+              >
+                <FileText size={14} aria-hidden />
+              </span>
+            ) : (
+              <FileText size={14} aria-hidden {...stylex.props(styles.icon)} />
+            )}
             <span {...stylex.props(styles.key)}>{node.key}</span>
             <span {...stylex.props(styles.label, node.label === "" && styles.untitled)}>
               {node.label === "" ? "Untitled" : node.label}
             </span>
-            {props.drafts ? (
-              <span {...stylex.props(styles.privateBadge)}>
-                <Lock size={10} aria-hidden />
-                Private
-              </span>
-            ) : null}
             {node.kind === "shared" ? (
               <span {...stylex.props(styles.meta)}>
                 {node.sourceLabel} · {node.role}
@@ -472,21 +478,116 @@ function Tree(props: TreeProps) {
   );
 }
 
+type SectionProps = {
+  group: ExplorerGroup;
+  /** The member just asked to see this empty scope: the keyboard goes to its `+`. */
+  takeFocus: boolean;
+  /** The keyboard is there: a section that mounts again must not take it a second time. */
+  onFocusTaken(): void;
+  onExplainScopes: (() => void) | undefined;
+  tree: Omit<TreeProps, "nodes" | "scopeKey" | "level" | "writable" | "drafts">;
+};
+
+function Section({ group, takeFocus, onFocusTaken, onExplainScopes, tree }: SectionProps) {
+  const ref = useRef<HTMLElement>(null);
+  const writable = group.kind !== "shared";
+  const drafts = group.kind === "drafts";
+  const count = countDocs(group.nodes);
+  useEffect(() => {
+    if (!takeFocus) return;
+    const section = ref.current;
+    const target =
+      section?.querySelector<HTMLElement>("[data-section-add]") ??
+      section?.querySelector<HTMLElement>("button") ??
+      section;
+    target?.focus();
+    onFocusTaken();
+  }, [takeFocus]);
+  return (
+    <section ref={ref} tabIndex={-1} aria-label={group.caption} {...stylex.props(styles.section)}>
+      <div {...stylex.props(styles.sectionHead)}>
+        <span title={group.tip} {...stylex.props(styles.caption, drafts && styles.captionPrivate)}>
+          {group.caption}
+        </span>
+        {count > 0 ? <span {...stylex.props(styles.count)}>{count}</span> : null}
+        <span {...stylex.props(styles.spacer)} />
+        <span {...stylex.props(styles.actions)}>
+          {onExplainScopes === undefined ? null : (
+            <Button
+              size="icon-xs"
+              variant="ghost"
+              style={styles.quietAction}
+              title={group.tip}
+              aria-label={`What is ${group.name}?`}
+              onClick={onExplainScopes}
+            >
+              <CircleHelp size={12} aria-hidden />
+            </Button>
+          )}
+          {writable ? (
+            <>
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                style={styles.quietAction}
+                aria-label={`New folder in ${group.name}`}
+                title={`New folder in ${group.name}`}
+                onClick={() => tree.onNewFolder({ scopeKey: group.scopeKey })}
+              >
+                <FolderPlus size={13} aria-hidden />
+              </Button>
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                style={styles.quietAction}
+                data-section-add=""
+                aria-label={`New doc in ${group.name}`}
+                title={`New doc in ${group.name}`}
+                onClick={() => tree.onNewDoc({ scopeKey: group.scopeKey })}
+              >
+                <FilePlus size={13} aria-hidden />
+              </Button>
+            </>
+          ) : null}
+        </span>
+      </div>
+      {group.nodes.length === 0 ? (
+        <p {...stylex.props(styles.empty)}>
+          {drafts
+            ? "Your drafts land here. Nobody else sees them."
+            : writable
+              ? "No docs yet."
+              : "Nothing shared."}
+        </p>
+      ) : (
+        <Tree
+          {...tree}
+          nodes={group.nodes}
+          scopeKey={group.scopeKey}
+          level={0}
+          writable={writable}
+          drafts={drafts}
+        />
+      )}
+    </section>
+  );
+}
+
 /**
- * The single 256 px Docs Explorer that replaces the global sidebar inside Docs: `← Workspace`,
- * Inbox and Agents badges, a search field, the `a/b` toggle, `Folder` and `Doc` buttons, scope
- * pills and the trees (`WORKSPACE`, one per team, `SHARED WITH <TEAM>`, `PRIVATE`), each with its
- * scope tag. It does no I/O: the host passes the trees and handles every action. A new folder is
- * named in an in-app dialog.
+ * The Docs Explorer that replaces the global sidebar inside Docs: one header (`Docs`, sort and
+ * view options, `New`), a button that opens the palette, and the trees (`Private`, one per team,
+ * `Workspace`, `Shared with me`). Empty scopes fold into one quiet line. It does no I/O: the host
+ * passes the trees and handles every action. A new folder is named in an in-app dialog.
  */
 export function DocsExplorerSidebar({
   sections,
   selectedDocId,
-  headline,
-  filter,
-  onFilterChange,
+  onGoHome,
   compact,
+  canCompact,
   onCompactChange,
+  sort,
+  onSortChange,
   inPanel = false,
   backHref,
   onBack,
@@ -495,6 +596,8 @@ export function DocsExplorerSidebar({
   onOpenInbox,
   onOpenAgents,
   onOpenSearch,
+  searchKeys,
+  onOpenTable,
   onSelectDoc,
   newDocScopeKey,
   onNewDoc,
@@ -505,7 +608,9 @@ export function DocsExplorerSidebar({
 }: DocsExplorerSidebarProps) {
   const ownWidth = useSidebarWidth("docs");
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
-  const [scope, setScope] = useState("all");
+  // Empty scopes the member asked to see, for this session.
+  const [revealed, setRevealed] = useState<ReadonlySet<string>>(new Set());
+  const [justRevealed, setJustRevealed] = useState<string | null>(null);
   const [folderTarget, setFolderTarget] = useState<FolderTarget | null>(null);
   const toggle = (id: string) =>
     setCollapsed((current) => {
@@ -514,16 +619,14 @@ export function DocsExplorerSidebar({
       else next.add(id);
       return next;
     });
-  const filtering = filter.trim() !== "";
-  const pills = useMemo(() => scopePills(sections), [sections]);
-  // A pill whose section is gone (another team) falls back to All.
-  const activeScope = pills.some((pill) => pill.id === scope) ? scope : "all";
-  const visible = sections.filter(
-    (section) =>
-      activeScope === "all" || sectionId(section) === activeScope || activeScope === section.kind,
+  const groups = useMemo(() => arrangeExplorerSections(sections), [sections]);
+  const shown = groups.filter(
+    (group) => group.kind === "drafts" || group.nodes.length > 0 || revealed.has(group.id),
   );
-  // The top buttons create in a team (the open team's, on a team's Docs), else in the member's own
-  // drafts: only an admin may create in `WORKSPACE`, which has its own buttons.
+  const hidden = groups.filter((group) => !shown.includes(group));
+  const line = emptyScopesLine(hidden.map((group) => group.name));
+  // `New → Folder` files in a team (the open team's, on a team's Docs), else in the member's own
+  // drafts: only an admin may create in `Workspace`, which has its own button.
   const firstWritable =
     sections.find((section) => section.kind === "team") ??
     sections.find((section) => section.kind === "drafts") ??
@@ -555,23 +658,51 @@ export function DocsExplorerSidebar({
       {...stylex.props(styles.nav, inPanel && styles.inPanel)}
       style={inPanel ? undefined : { width: ownWidth }}
     >
-      <div {...stylex.props(styles.top)}>
-        {inPanel ? (
-          <span />
-        ) : (
-          <a
-            href={backHref ?? "/"}
-            {...stylex.props(styles.back)}
-            onClick={(event) => {
-              if (onBack === undefined) return;
-              event.preventDefault();
-              onBack();
-            }}
-          >
-            <ArrowLeft size={12} aria-hidden style={{ marginRight: 4, verticalAlign: "-1px" }} />
-            Workspace
-          </a>
-        )}
+      {inPanel ? null : (
+        <a
+          href={backHref ?? "/"}
+          {...stylex.props(styles.back)}
+          onClick={(event) => {
+            if (onBack === undefined) return;
+            event.preventDefault();
+            onBack();
+          }}
+        >
+          <ArrowLeft size={12} aria-hidden {...stylex.props(styles.backIcon)} />
+          Workspace
+        </a>
+      )}
+      <DocsExplorerHeader
+        {...(onGoHome === undefined ? {} : { onGoHome })}
+        sort={sort}
+        onSortChange={onSortChange}
+        compact={compact}
+        canCompact={canCompact}
+        onCompactChange={onCompactChange}
+        {...(newDocScopeKey === undefined ? {} : { docHint: docHintFor(sections, newDocScopeKey) })}
+        onNewDoc={() => {
+          if (newDocScopeKey !== undefined) onNewDoc({ scopeKey: newDocScopeKey });
+        }}
+        {...(firstWritable === undefined
+          ? {}
+          : { onNewFolder: () => setFolderTarget({ scopeKey: firstWritable.scopeKey }) })}
+        {...(onImport === undefined ? {} : { onImport })}
+      />
+      {onOpenSearch === undefined ? null : (
+        <button
+          type="button"
+          aria-label="Search docs"
+          {...stylex.props(styles.search)}
+          onClick={onOpenSearch}
+        >
+          <Search size={13} aria-hidden />
+          <span {...stylex.props(styles.searchLabel)}>Search docs</span>
+          {searchKeys === undefined || searchKeys === null ? null : (
+            <kbd {...stylex.props(styles.keys)}>{searchKeys}</kbd>
+          )}
+        </button>
+      )}
+      {inboxCount > 0 || agentsCount > 0 ? (
         <div {...stylex.props(styles.badges)}>
           {inboxCount > 0 ? (
             <button
@@ -594,175 +725,55 @@ export function DocsExplorerSidebar({
             </button>
           ) : null}
         </div>
-      </div>
-      {/* In the panel the area title already says "Docs": only the scope and count remain. */}
-      {inPanel && headline?.detail === undefined ? null : (
-        <div {...stylex.props(styles.headline)}>
-          {inPanel ? null : (
-            <span {...stylex.props(styles.headlineTitle)}>{headline?.title ?? "Docs"}</span>
-          )}
-          {headline?.detail === undefined ? null : (
-            <span {...stylex.props(styles.meta)}>{headline.detail}</span>
-          )}
-        </div>
-      )}
-      <div {...stylex.props(styles.searchRow)}>
-        <label {...stylex.props(styles.searchField)}>
-          <Search size={13} aria-hidden />
-          <input
-            type="search"
-            aria-label="Filter docs"
-            placeholder="Filter docs…"
-            value={filter}
-            onChange={(event) => onFilterChange(event.target.value)}
-            {...stylex.props(styles.filter)}
-          />
-        </label>
-        {onOpenSearch === undefined ? null : (
-          <button
-            type="button"
-            aria-label="Search docs"
-            title="Search docs"
-            {...stylex.props(styles.iconButton)}
-            onClick={onOpenSearch}
-          >
-            <Search size={13} aria-hidden />
-          </button>
-        )}
-        <button
-          type="button"
-          aria-pressed={compact}
-          aria-label="Compact single-child folders"
-          title="Compact single-child folders (a/b)"
-          {...stylex.props(styles.toggle, compact && styles.toggleOn)}
-          onClick={() => onCompactChange(!compact)}
-        >
-          a/b
-        </button>
-      </div>
-      <div {...stylex.props(styles.tools)}>
-        <Button
-          size="xs"
-          variant="outline"
-          disabled={firstWritable === undefined}
-          onClick={() => firstWritable && setFolderTarget({ scopeKey: firstWritable.scopeKey })}
-        >
-          <FolderPlus size={12} aria-hidden />
-          Folder
-        </Button>
-        <Button
-          size="xs"
-          variant="outline"
-          disabled={newDocScopeKey === undefined && firstWritable === undefined}
-          onClick={() => {
-            const scopeKey = newDocScopeKey ?? firstWritable?.scopeKey;
-            if (scopeKey !== undefined) onNewDoc({ scopeKey });
-          }}
-        >
-          <FilePlus size={12} aria-hidden />
-          Doc
-        </Button>
-        {onImport === undefined ? null : (
-          <Button size="xs" variant="outline" onClick={onImport}>
-            Import
-          </Button>
-        )}
-      </div>
-      {pills.length > 2 ? (
-        <div role="tablist" aria-label="Scope" {...stylex.props(styles.pills)}>
-          {pills.map((pill) => (
-            <button
-              key={pill.id}
-              type="button"
-              role="tab"
-              aria-selected={activeScope === pill.id}
-              title={pill.tip}
-              {...stylex.props(styles.pill, activeScope === pill.id && styles.pillOn)}
-              onClick={() => setScope(pill.id)}
-            >
-              {pill.label}
-              <span aria-hidden {...stylex.props(styles.pillCount)}>
-                {pill.count}
-              </span>
-            </button>
-          ))}
-        </div>
       ) : null}
       {children}
       <div {...stylex.props(styles.body)}>
-        {visible.map((section) => {
-          const writable = section.kind !== "shared";
-          const tip = scopeTip(section);
-          return (
-            <section key={`${section.kind}:${section.scopeKey}`} aria-label={section.title}>
-              <div {...stylex.props(styles.sectionHead)}>
-                <span title={tip} {...stylex.props(styles.sectionTitle)}>
-                  {section.title}
-                  {onExplainScopes === undefined ? null : (
-                    <Button
-                      size="icon-xs"
-                      variant="ghost"
-                      title={tip}
-                      aria-label={`What is ${section.title}?`}
-                      onClick={onExplainScopes}
-                    >
-                      <CircleHelp size={12} aria-hidden />
-                    </Button>
-                  )}
-                </span>
-                <span {...stylex.props(styles.tools)}>
-                  {writable ? (
-                    <>
-                      <Button
-                        size="icon-xs"
-                        variant="ghost"
-                        aria-label={`New folder in ${section.title}`}
-                        onClick={() => setFolderTarget({ scopeKey: section.scopeKey })}
-                      >
-                        <FolderPlus size={13} aria-hidden />
-                      </Button>
-                      <Button
-                        size="icon-xs"
-                        variant="ghost"
-                        aria-label={`New doc in ${section.title}`}
-                        onClick={() => onNewDoc({ scopeKey: section.scopeKey })}
-                      >
-                        <FilePlus size={13} aria-hidden />
-                      </Button>
-                    </>
-                  ) : null}
-                  <span title={tip} {...stylex.props(styles.sectionTag)}>
-                    {SCOPE_TAGS[section.kind]}
-                  </span>
-                </span>
-              </div>
-              {section.nodes.length === 0 ? (
-                <p {...stylex.props(styles.empty)}>
-                  {filtering
-                    ? "No matches."
-                    : section.kind === "shared"
-                      ? "Nothing shared."
-                      : "No docs yet."}
-                </p>
-              ) : (
-                <Tree
-                  nodes={section.nodes}
-                  scopeKey={section.scopeKey}
-                  level={0}
-                  selectedDocId={selectedDocId}
-                  collapsed={collapsed}
-                  toggle={toggle}
-                  onSelectDoc={onSelectDoc}
-                  onNewDoc={onNewDoc}
-                  onNewFolder={setFolderTarget}
-                  writable={writable}
-                  drafts={section.kind === "drafts"}
-                />
-              )}
-            </section>
-          );
-        })}
+        {shown.map((group) => (
+          <Section
+            key={group.id}
+            group={group}
+            takeFocus={justRevealed === group.id}
+            onFocusTaken={() => setJustRevealed(null)}
+            onExplainScopes={onExplainScopes}
+            tree={{
+              selectedDocId,
+              collapsed,
+              toggle,
+              onSelectDoc,
+              onNewDoc,
+              onNewFolder: setFolderTarget,
+            }}
+          />
+        ))}
+        {hidden.length === 0 ? null : (
+          <p data-testid="empty-scopes" {...stylex.props(styles.quiet)}>
+            {hidden.map((group, index) => (
+              <span key={group.id}>
+                {line.join[index]}
+                <button
+                  type="button"
+                  aria-label={`Show ${group.name}`}
+                  {...stylex.props(styles.quietName)}
+                  onClick={() => {
+                    setRevealed((current) => new Set(current).add(group.id));
+                    setJustRevealed(group.id);
+                  }}
+                >
+                  {group.name}
+                </button>
+              </span>
+            ))}
+            {line.tail}
+          </p>
+        )}
       </div>
+      {onOpenTable === undefined ? null : (
+        <div {...stylex.props(styles.footer)}>
+          <Button size="xs" variant="ghost" style={styles.tableLink} onClick={onOpenTable}>
+            All docs as a table
+          </Button>
+        </div>
+      )}
       <NewFolderDialog
         open={folderTarget !== null}
         onOpenChange={(open) => {

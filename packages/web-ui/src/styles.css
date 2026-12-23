@@ -31,9 +31,46 @@
   }
 
   /* Wide code and tables scroll inside the page instead of widening it. */
-  [data-presentation="page"] .ProseMirror :is(pre, .tableWrapper) {
+  [data-presentation="page"] .ProseMirror :is(pre, .tableWrapper),
+  .rumik-md .tableWrapper {
     max-width: 100%;
     overflow-x: auto;
+  }
+
+  /* Tables draw a full grid everywhere rich text renders, so an empty one is visible. The lines and
+     the header fill mix from the text color: the theme's border and muted surfaces are close enough
+     to the page background that a grid drawn with them barely shows. */
+  :where(.rumik-md, [data-presentation="page"] .ProseMirror) table {
+    border-collapse: collapse;
+    width: 100%;
+  }
+  :where(.rumik-md, [data-presentation="page"] .ProseMirror) :is(th, td) {
+    border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+    padding: 6px 10px;
+    text-align: start;
+    vertical-align: top;
+  }
+  :where(.rumik-md, [data-presentation="page"] .ProseMirror) th {
+    background: color-mix(in srgb, currentColor 6%, transparent);
+    font-weight: 600;
+  }
+  /* A cell's `min-width` is ignored by table layout, so its paragraph holds the column open. */
+  :where(.rumik-md, [data-presentation="page"] .ProseMirror) :is(th, td) > p {
+    margin: 0;
+    min-width: 100px;
+  }
+  :where(.rumik-md, [data-presentation="page"] .ProseMirror) .selectedCell {
+    background: color-mix(in srgb, var(--ring) 16%, transparent);
+    box-shadow: inset 0 0 0 1px var(--ring);
+  }
+  @media (forced-colors: active) {
+    :where(.rumik-md, [data-presentation="page"] .ProseMirror) :is(th, td) {
+      border-color: CanvasText;
+    }
+    :where(.rumik-md, [data-presentation="page"] .ProseMirror) .selectedCell {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
   }
 }
 
@@ -153,30 +190,39 @@
     min-height: inherit;
     outline: none;
   }
-  .rumik-md ul[data-type="taskList"] {
+  .rumik-md ul[data-type="taskList"],
+  [data-presentation="page"] .ProseMirror ul[data-type="taskList"] {
     list-style: none;
     padding: 0;
   }
-  .rumik-md ul[data-type="taskList"] li {
+  /* Child selectors: a bulleted or numbered list inside a to-do keeps its own items and markers. */
+  .rumik-md ul[data-type="taskList"] > li,
+  [data-presentation="page"] .ProseMirror ul[data-type="taskList"] > li {
     align-items: flex-start;
     display: flex;
     gap: 8px;
   }
-  .rumik-md ul[data-type="taskList"] li > div {
+  .rumik-md ul[data-type="taskList"] > li > div,
+  [data-presentation="page"] .ProseMirror ul[data-type="taskList"] > li > div {
     flex: 1 1 auto;
+    /* It follows the checkbox in the DOM, not on screen: no gap between blocks. */
+    margin: 0;
     min-width: 0;
   }
   /* The checkbox sits on the first line of its text, whatever the item's length. */
-  .rumik-md ul[data-type="taskList"] li > label {
+  .rumik-md ul[data-type="taskList"] > li > label,
+  [data-presentation="page"] .ProseMirror ul[data-type="taskList"] > li > label {
     display: flex;
     flex: none;
     margin-top: 4px;
     user-select: none;
   }
-  .rumik-md ul[data-type="taskList"] li > label > input {
+  .rumik-md ul[data-type="taskList"] > li > label > input,
+  [data-presentation="page"] .ProseMirror ul[data-type="taskList"] > li > label > input {
     margin: 0;
   }
-  .rumik-md ul[data-type="taskList"] li[data-checked="true"] > div {
+  .rumik-md ul[data-type="taskList"] > li[data-checked="true"] > div,
+  [data-presentation="page"] .ProseMirror ul[data-type="taskList"] > li[data-checked="true"] > div {
     color: color-mix(in srgb, currentColor 55%, transparent);
     text-decoration: line-through;
   }

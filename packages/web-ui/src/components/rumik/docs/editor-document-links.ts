@@ -373,7 +373,15 @@ type LedgerEntry = {
   fingerprint: string;
   inflight?: Promise<DocumentCreateResult>;
   result?: DocumentCreateResult;
+  /** When the last attempt failed without an answer from the server. */
+  failedAt?: number;
 };
+
+/**
+ * How long an unanswered creation by title alone stays a retry. Its only intent is the title, so
+ * without a limit the same title typed hours later would open the earlier doc.
+ */
+export const TITLE_CREATE_RETRY_MS = 5 * 60_000;
 
 const fingerprintOf = (request: DocumentCreateRequest): string =>
   JSON.stringify([cleanNewDocTitle(request.title), request.scopeKey, request.folderId ?? null]);
@@ -396,13 +404,24 @@ export class DocumentCreationLedger {
 
   constructor(private readonly newId: () => string) {}
 
+  /**
+   * `retryWithinMs` is for an intent that is only its details: an unanswered attempt older than
+   * that is forgotten, and the call is a new create. Without it the intent is kept for good.
+   */
   run(
     request: DocumentCreateRequest,
     send: (ids: DocumentCreateIds, request: DocumentCreateRequest) => Promise<DocumentCreateResult>,
     isDefinitive: (error: unknown) => boolean = () => false,
+    retryWithinMs = Infinity,
   ): Promise<DocumentCreateResult> {
     const fingerprint = fingerprintOf(request);
     let entry = this.entries.get(request.intentId);
+    if (entry?.failedAt !== undefined && entry.inflight === undefined) {
+      if (entry.result === undefined && Date.now() - entry.failedAt > retryWithinMs) {
+        this.entries.delete(request.intentId);
+        entry = undefined;
+      }
+    }
     if (entry !== undefined && entry.fingerprint !== fingerprint) {
       return Promise.reject(new DocumentIntentChangedError());
     }
@@ -421,11 +440,20 @@ export class DocumentCreationLedger {
       },
       (error: unknown) => {
         current.inflight = undefined;
+        current.failedAt = Date.now();
         if (isDefinitive(error)) this.entries.delete(request.intentId);
         throw error;
       },
     );
     return current.inflight;
+  }
+
+  /**
+   * Forget an answered intent, for a caller whose intent is only its details: the same title
+   * asked again is then a new doc. An unanswered intent is kept, so its retry reuses the ids.
+   */
+  release(intentId: string): void {
+    if (this.entries.get(intentId)?.result !== undefined) this.entries.delete(intentId);
   }
 
   /** The doc an intent created, if its response arrived: what a failed insertion links to. */

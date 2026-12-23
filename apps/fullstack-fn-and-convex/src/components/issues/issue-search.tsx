@@ -57,24 +57,25 @@ const styles = stylex.create({
 });
 
 /**
- * The issues of every warm scope on this device that match `query`: what the member can read
- * offline. Archived issues are left out.
+ * The issues of every warm scope on this device, ready to search: what the member can read
+ * offline. Archived issues are left out. `undefined` until the replica has answered.
  */
-export function useIssueSearch(query: string): SearchResult[] {
+export function useIssueIndex(): SearchResult[] | undefined {
   const issueRows = useReplicaRows("issues");
   const teamRows = useReplicaRows("teams");
   const statusRows = useReplicaRows("statuses");
   const workspaceRows = useReplicaRows("workspaces");
   const projectRows = useReplicaRows("projects");
 
-  const index = useMemo<SearchResult[]>(() => {
+  return useMemo<SearchResult[] | undefined>(() => {
+    if (issueRows === undefined) return undefined;
     const workspace = workspaceRows?.[0];
     const teamKeys = new Map((teamRows ?? []).map((row) => [row.id, String(row.data.key ?? "")]));
     const statuses = new Map((statusRows ?? []).map((row) => [row.id, toStatusRow(row)]));
     const projects = new Map(
       (projectRows ?? []).filter(isLive).map((row) => [row.id, toProjectRow(row).name]),
     );
-    return (issueRows ?? []).filter(isLive).map((row) => {
+    return issueRows.filter(isLive).map((row) => {
       const issue = toIssueLike(row, workspace);
       return {
         id: issue.id,
@@ -89,8 +90,12 @@ export function useIssueSearch(query: string): SearchResult[] {
       };
     });
   }, [issueRows, teamRows, statusRows, workspaceRows, projectRows]);
+}
 
-  return useMemo(() => searchIssues(index, query), [index, query]);
+/** The issues of `useIssueIndex` that match `query`. */
+export function useIssueSearch(query: string): SearchResult[] {
+  const index = useIssueIndex();
+  return useMemo(() => searchIssues(index ?? [], query), [index, query]);
 }
 
 export function SearchResults({

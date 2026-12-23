@@ -14,11 +14,11 @@ import { errorData, errorMessage } from "@rumik/convex-api/convex/lib/errors";
 import {
   blocksOfDoc,
   buildImportDestinations,
+  canCompactTree,
   compactTree,
   defaultNewDocSection,
   docKey,
   extractOutline,
-  filterTree,
   mirrorPathOf,
 } from "@rumik/domain/docs";
 import type { DocRow, ExplorerSection } from "@rumik/domain/docs";
@@ -52,9 +52,9 @@ import {
   DocsPageEditor,
   DocInspectorDrawer,
   DocPropertiesStrip,
-  DocSearchDialog,
   DocSharePopover,
   DocsExplorerSidebar,
+  DocsLanding,
   DocTitleField,
   DocsScreenLayout,
   docsBreadcrumb,
@@ -66,9 +66,13 @@ import {
   MarkdownImportDialog,
   OfflineConflictView,
   consumeNewDocFocus,
+  currentOs,
   markNewDocFocus,
   shortcutCrossOsLabel,
+  shortcutKeysLabel,
   useCommandHandler,
+  useCommandRegistry,
+  useDocsTreePreferences,
   OrphanedDraftsNotice,
   type DescriptionEditorHandle,
   type DescriptionEditorPort,
@@ -82,6 +86,8 @@ import {
   tagFilterLabel,
   useDocsEditorMenus,
   useDocumentLinks,
+  useOptimisticStatus,
+  useOptimisticTags,
 } from "@rumik/web-ui";
 import { MirrorContext } from "@/features/mirror/mirror-sync-provider";
 import { useConvexClient } from "@/features/sync/desktop-sync-provider";
@@ -93,8 +99,6 @@ import { useLinkedIssues } from "./use-linked-issues";
 import { useAdeResolver } from "./use-ade-resolver";
 import { useDocImageUpload, useDocImageUrls } from "./use-doc-images";
 import { useLiveQuery } from "./use-live-query";
-
-const COMPACT_KEY = "rumik.docs.compact";
 
 /** Blocks <-> Markdown for the conflict view: the editor's own dialect. */
 const MERGE_CODEC = { toMarkdown: blocksToMarkdown, toBlocks: markdownToBlocks };
@@ -171,16 +175,12 @@ export function DesktopDocsScreen({
   onOpenAgents,
   panelHost,
 }: Props) {
-  const explorer = useDocsExplorer(teamId === undefined ? {} : { teamId });
+  const { compact, setCompact, sort, setSort } = useDocsTreePreferences();
+  const explorer = useDocsExplorer(teamId === undefined ? { sort } : { teamId, sort });
   const actions = useDocsActions(workspaceId);
   const leases = useReplicaRows("issueLeases");
-  const [filter, setFilter] = useState("");
-  const [compact, setCompact] = useState(() => localStorage.getItem(COMPACT_KEY) === "1");
-  const [searching, setSearching] = useState(false);
   // A click on `#tag` in a doc: the Knowledge bank then lists the readable docs that carry it.
   const [tagFilter, setTagFilter] = useState<TagFilter | null>(null);
-  const [searchText, setSearchText] = useState("");
-  const hits = useDocSearch(searchText);
   const [failure, setFailure] = useState<string | null>(null);
   const [inspectorOpen, setInspectorOpen] = useState(() =>
     typeof window === "undefined" ? true : window.innerWidth >= 960,
@@ -197,8 +197,10 @@ export function DesktopDocsScreen({
     [explorer],
   );
 
-  // Cmd/Ctrl+K belongs to the shell's command menu, whose "Search documents" lands here.
-  useCommandHandler("search-docs", () => setSearching(true));
+  // "Search docs" (the explorer's button, the landing view) opens the shell's command menu.
+  const commandRegistry = useCommandRegistry();
+  const openCommandMenu = () => void commandRegistry?.request("open-command-menu", { wait: false });
+  useCommandHandler("import-doc", () => setImporting(true));
 
   const run = async (action: () => Promise<void>) => {
     setFailure(null);
@@ -209,8 +211,8 @@ export function DesktopDocsScreen({
     }
   };
 
-  // A new doc is created where the user works (the team on a team's docs, else Drafts), the filter
-  // is cleared so it is not hidden, and the editor focuses its title on arrival.
+  // A new doc is created where the user works (the team on a team's docs, else Drafts), and the
+  // editor focuses its title on arrival.
   // A second press (or click) while the first create is in flight is ignored: one press, one doc.
   const creatingDoc = useRef(false);
   const createDocAt = (target: { scopeKey: string; folderId?: string }) => {
@@ -218,7 +220,6 @@ export function DesktopDocsScreen({
     creatingDoc.current = true;
     void run(async () => {
       try {
-        setFilter("");
         const id = await actions.createDoc(target);
         markNewDocFocus(id);
         onNavigate({ docId: id, tab: "editor" });
@@ -233,13 +234,14 @@ export function DesktopDocsScreen({
       : undefined;
   // `C` and "Create new doc" can arrive before the explorer has loaded: the request waits for it.
   const waitingForNewDoc = useRef(false);
-  useCommandHandler("new-doc", () => {
+  const newDocHere = () => {
     if (newDocSection === undefined) {
       waitingForNewDoc.current = true;
       return;
     }
     createDocAt({ scopeKey: newDocSection.scopeKey });
-  });
+  };
+  useCommandHandler("new-doc", newDocHere);
   useEffect(() => {
     if (!waitingForNewDoc.current || newDocSection === undefined) return;
     waitingForNewDoc.current = false;
@@ -248,11 +250,16 @@ export function DesktopDocsScreen({
 
   const sections = useMemo(() => {
     if (explorer.state !== "ready") return [];
-    return explorer.sections.map((section: ExplorerSection) => {
-      const filtered = filterTree(section.nodes, filter);
-      return { ...section, nodes: compact ? compactTree(filtered) : filtered };
-    });
-  }, [explorer, filter, compact]);
+    if (!compact) return explorer.sections;
+    return explorer.sections.map((section: ExplorerSection) => ({
+      ...section,
+      nodes: compactTree(section.nodes),
+    }));
+  }, [explorer, compact]);
+  // The option is offered only when the tree has a chain to join.
+  const canCompact =
+    explorer.state === "ready" &&
+    explorer.sections.some((section) => canCompactTree(section.nodes));
   const inboxCount =
     explorer.state === "ready"
       ? explorer.docs.filter((doc) => doc.status === "in_review").length
@@ -402,17 +409,13 @@ export function DesktopDocsScreen({
   const explorerList = (
     <DocsExplorerSidebar
       sections={sections}
-      {...(explorer.state === "ready"
-        ? { headline: { detail: `${teamKey ?? "Workspace"} · ${explorer.docs.length}` } }
-        : {})}
       selectedDocId={docId}
-      filter={filter}
-      onFilterChange={setFilter}
+      onGoHome={() => onNavigate({ docId: null, tab: "editor" })}
       compact={compact}
-      onCompactChange={(value) => {
-        setCompact(value);
-        localStorage.setItem(COMPACT_KEY, value ? "1" : "0");
-      }}
+      canCompact={canCompact}
+      onCompactChange={setCompact}
+      sort={sort}
+      onSortChange={setSort}
       // In the shell's panel the rail is the way out and the panel owns width and resize.
       inPanel={panelHost !== undefined}
       backHref="#"
@@ -421,7 +424,9 @@ export function DesktopDocsScreen({
       agentsCount={agentsCount}
       onOpenAgents={onOpenAgents}
       onOpenInbox={() => onNavigate({ docId, tab: "table" })}
-      onOpenSearch={() => setSearching(true)}
+      onOpenSearch={openCommandMenu}
+      searchKeys={shortcutKeysLabel("commandMenu", "desktop", currentOs())}
+      onOpenTable={() => onNavigate({ docId, tab: "table" })}
       onSelectDoc={(id) => onNavigate({ docId: id, tab: "editor" })}
       {...(newDocSection === undefined ? {} : { newDocScopeKey: newDocSection.scopeKey })}
       onNewDoc={createDocAt}
@@ -534,17 +539,6 @@ export function DesktopDocsScreen({
               }
             }}
           />
-          <DocSearchDialog
-            open={searching}
-            onOpenChange={setSearching}
-            text={searchText}
-            onTextChange={setSearchText}
-            hits={hits}
-            onSelect={(id) => {
-              setSearching(false);
-              onNavigate({ docId: id, tab: "editor" });
-            }}
-          />
         </>
       }
     >
@@ -583,9 +577,16 @@ export function DesktopDocsScreen({
           onOpen={(id) => onNavigate({ docId: id, tab: "editor" })}
         />
       ) : docId === null ? (
-        <p {...stylex.props(styles.note)} style={{ padding: "20px 32px" }}>
-          {`Select a doc in the explorer, or create one from New (${shortcutCrossOsLabel("newMenu", "desktop") ?? ""}) → Doc.`}
-        </p>
+        <DocsLanding
+          explorer={explorer}
+          offline={!isOnline}
+          onNewDoc={newDocHere}
+          onImport={() => setImporting(true)}
+          onSearch={openCommandMenu}
+          onOpen={(id) => onNavigate({ docId: id, tab: "editor" })}
+          newMenuKeys={shortcutCrossOsLabel("newMenu", "desktop")}
+          commandMenuKeys={shortcutCrossOsLabel("commandMenu", "desktop")}
+        />
       ) : doc === undefined ? (
         <p {...stylex.props(styles.note)} style={{ padding: "20px 32px" }}>
           Loading…
@@ -699,7 +700,7 @@ function TableHost({
 }) {
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("");
-  const hits = useDocSearch(query);
+  const { hits } = useDocSearch(query);
   const members = useReplicaRows("members");
   const rows = useMemo<KnowledgeBankRow[]>(() => {
     if (explorer.state !== "ready") return [];
@@ -713,7 +714,9 @@ function TableHost({
         : scopeKey.startsWith("user:")
           ? "Private"
           : (explorer.teams.find((team) => `team:${team.id}` === scopeKey)?.name ?? "Team");
-    const matching = query.trim() === "" ? null : new Set(hits.map((hit) => hit.id));
+    // Until a first answer there is nothing to narrow by.
+    const matching =
+      query.trim() === "" || hits === undefined ? null : new Set(hits.map((hit) => hit.id));
     const tagged =
       tagFilter === null
         ? null
@@ -748,7 +751,13 @@ function TableHost({
         : explorer.grants.filter((grant) => grant.docId === tagFilter.docId)
     )
       .filter((grant) => grant.archivedAt === undefined && shownTeams.has(grant.granteeTeamId))
-      .filter((grant) => needle === "" || grant.docTitle.toLowerCase().includes(needle))
+      // The title, or what the search found: that is how a shared doc is found by its key.
+      .filter(
+        (grant) =>
+          needle === "" ||
+          grant.docTitle.toLowerCase().includes(needle) ||
+          (matching?.has(grant.docId) ?? false),
+      )
       .filter((grant) => !seen.has(grant.docId) && seen.add(grant.docId))
       .map(
         (grant): KnowledgeBankRow => ({
@@ -1078,7 +1087,7 @@ function DocEditor({
   );
   const teamIds = new Set((teams ?? []).map((team) => team.id));
 
-  const run = async (action: () => Promise<void>, done?: string) => {
+  const run = async (action: () => Promise<unknown>, done?: string) => {
     setMessage(null);
     try {
       await action();
@@ -1087,6 +1096,27 @@ function DocEditor({
       setMessage(errorMessage(error));
     }
   };
+
+  // Status and tags show as set while the write is in flight; a refused write puts them back.
+  // The message is cleared by the member's next edit, not by a queued write: it would hide the
+  // refusal of the write before it.
+  const docStatus = useOptimisticStatus(doc.id, doc.status, doc.rev, async (status) => {
+    try {
+      const patch = { status: status as "draft" | "in_review" | "published" | "deprecated" };
+      return (await actions.updateDoc(doc.id, patch)).rev;
+    } catch (error) {
+      setMessage(errorMessage(error));
+      throw error;
+    }
+  });
+  const docTags = useOptimisticTags(doc.id, doc.tags, doc.rev, async (tags) => {
+    try {
+      return (await actions.updateDoc(doc.id, { tags })).rev;
+    } catch (error) {
+      setMessage(errorMessage(error));
+      throw error;
+    }
+  });
 
   // Document references (Layer 3): what the writer may link to, from the replica the screen
   // already holds, so a suggestion never reads a doc the viewer cannot read. A writer's click on
@@ -1193,14 +1223,11 @@ function DocEditor({
             }}
           />
           <DocPropertiesStrip
-            status={doc.status}
-            onStatusChange={(status) =>
-              void run(() =>
-                actions.updateDoc(doc.id, {
-                  status: status as "draft" | "in_review" | "published" | "deprecated",
-                }),
-              )
-            }
+            status={docStatus.status}
+            onStatusChange={(status) => {
+              setMessage(null);
+              docStatus.change(status);
+            }}
             ownerName={String(ownerName)}
             linkedTicket={
               linked[0] === undefined ? null : { key: linked[0].key, title: linked[0].title }
@@ -1225,8 +1252,11 @@ function DocEditor({
                 docScopeMove(doc.scopeKey, toScopeKey) === "publish" ? "Published" : "Moved",
               )
             }
-            tags={doc.tags}
-            onTagsChange={(tags) => void run(() => actions.updateDoc(doc.id, { tags }))}
+            tags={docTags.tags}
+            onTagsChange={(tags) => {
+              setMessage(null);
+              docTags.change(tags);
+            }}
             inlineTags={liveInlineTags ?? doc.inlineTags}
             onInlineTagClick={(tag) => onTagFilter({ tag, docId: doc.id })}
             readOnly={!canWrite}
@@ -1408,8 +1438,8 @@ function DocEditor({
           }}
           properties={{
             status: {
-              label: docStatusLabel(doc.status),
-              published: doc.status === "published",
+              label: docStatusLabel(docStatus.status),
+              published: docStatus.status === "published",
             },
             owner: String(ownerName),
             scope: scopeLabel,

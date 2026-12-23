@@ -1,9 +1,11 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { Profiler, useState } from "react";
+import type { Editor } from "@tiptap/react";
 import userEvent from "@testing-library/user-event";
 import { getFunctionName } from "convex/server";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryLocalStore } from "@rumik/infra-sync";
+import { CommandRegistryProvider, useCommandHandler } from "@rumik/web-ui";
 import {
   TEAM_ID,
   TEAM_SCOPE,
@@ -39,7 +41,13 @@ const h = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("@tanstack/react-router", () => ({ useNavigate: () => vi.fn() }));
+vi.mock("@tanstack/react-router", () => ({
+  useNavigate: () => vi.fn(),
+  // Read by the command menu, for the test that renders it beside the screen.
+  useLocation: () => ({ pathname: "/w/acme/team/CORE/docs" }),
+  useParams: () => ({ slug: "acme" }),
+  useSearch: () => ({}),
+}));
 // Navigation is steered by the test: a click on a tag asks the screen to open the Knowledge bank.
 const nav = vi.hoisted(() => {
   const state = {
@@ -118,6 +126,7 @@ vi.mock("@rumik/sync-react", async (importOriginal) => ({
   },
 }));
 
+import { WorkspaceCommandMenu } from "@/components/command-menu/workspace-commands";
 import { DocsScreen } from "../docs-screen";
 
 // The client's own methods read the hoisted test state.
@@ -167,6 +176,7 @@ const docView = (access: "write" | "view") => ({
   tags: [] as string[],
   ownerMemberId: "m1",
   access,
+  rev: 1,
 });
 
 async function seeded() {
@@ -1121,6 +1131,221 @@ function await_editor() {
   return document.querySelector<HTMLElement>('[aria-label="Doc body"]')!;
 }
 
+describe("DocsScreen: tags show before the server answers", () => {
+  it("shows an added tag while the write is in flight, and takes it back when refused", async () => {
+    let refuse: (error: Error) => void = () => {};
+    const updateDoc = vi.fn(
+      () =>
+        new Promise((_resolve, reject) => {
+          refuse = reject;
+        }),
+    );
+    h.mutations["docs:updateDoc"] = updateDoc;
+    const user = userEvent.setup();
+    renderScreen(await seeded());
+
+    await user.click(await screen.findByRole("button", { name: "Add tag" }));
+    await user.type(screen.getByRole("textbox", { name: "New tag" }), "Launch{Enter}");
+
+    expect(screen.getByRole("button", { name: "Remove tag launch" })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(updateDoc).toHaveBeenCalledWith(
+        expect.objectContaining({ patch: { tags: ["launch"] } }),
+      ),
+    );
+
+    await act(async () => refuse(new Error("refused")));
+
+    expect(screen.queryByRole("button", { name: "Remove tag launch" })).not.toBeInTheDocument();
+    expect(toast.error).toHaveBeenCalled();
+  });
+
+  it("keeps a saved tag, and builds on it, while the doc is behind the saved revision", async () => {
+    // The server saved at revision 2; the doc on screen is still at revision 1.
+    const updateDoc = vi.fn(async () => ({ rev: 2 }));
+    h.mutations["docs:updateDoc"] = updateDoc;
+    const user = userEvent.setup();
+    renderScreen(await seeded());
+
+    await user.click(await screen.findByRole("button", { name: "Add tag" }));
+    await user.type(screen.getByRole("textbox", { name: "New tag" }), "launch{Enter}");
+    await waitFor(() => expect(updateDoc).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole("button", { name: "Remove tag launch" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Add tag" }));
+    await user.type(screen.getByRole("textbox", { name: "New tag" }), "infra{Enter}");
+
+    await waitFor(() =>
+      expect(updateDoc).toHaveBeenLastCalledWith(
+        expect.objectContaining({ patch: { tags: ["launch", "infra"] } }),
+      ),
+    );
+    expect(screen.getByRole("button", { name: "Remove tag launch" })).toBeInTheDocument();
+  });
+});
+
+describe("DocsScreen: the status shows before the server answers", () => {
+  it("changes the chip and Properties while the write is in flight, and goes back when refused", async () => {
+    let refuse: (error: Error) => void = () => {};
+    const updateDoc = vi.fn(
+      () =>
+        new Promise((_resolve, reject) => {
+          refuse = reject;
+        }),
+    );
+    h.mutations["docs:updateDoc"] = updateDoc;
+    const user = userEvent.setup();
+    renderScreen(await seeded());
+
+    await user.click(await screen.findByRole("button", { name: "Status: Draft" }));
+    await user.click(await screen.findByRole("menuitemradio", { name: "Published" }));
+
+    expect(screen.getByRole("button", { name: "Status: Published" })).toBeInTheDocument();
+    const inspector = within(
+      screen.getByRole("complementary", { name: "Inspector", hidden: true }),
+    );
+    expect(inspector.getByText("Published")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(updateDoc).toHaveBeenCalledWith(
+        expect.objectContaining({ patch: { status: "published" } }),
+      ),
+    );
+
+    await act(async () => refuse(new Error("refused")));
+
+    expect(screen.getByRole("button", { name: "Status: Draft" })).toBeInTheDocument();
+    expect(inspector.getByText("Draft")).toBeInTheDocument();
+    expect(toast.error).toHaveBeenCalled();
+  });
+});
+
+describe("DocsScreen: the Knowledge bank search", () => {
+  it("finds a doc shared with the team by its key", async () => {
+    const store = await seeded();
+    await store.applyBatch({
+      upserts: [
+        row("docGrants", "g1", TEAM_SCOPE, {
+          docId: "d9",
+          sourceTeamId: "t-ops",
+          granteeTeamId: TEAM_ID,
+          role: "view",
+          docNumber: 9,
+          docTitle: "Ops policy",
+          docStatus: "published",
+        }),
+      ],
+      deletes: [],
+    });
+    const user = userEvent.setup();
+    renderInSync(
+      <DocsScreen
+        slug="acme"
+        workspaceId="w1"
+        teamKey="CORE"
+        teamId={TEAM_ID}
+        search={{ doc: undefined, tab: "table" }}
+      />,
+      store,
+    );
+    const table = await screen.findByRole("table");
+    expect(await within(table).findByText("Ops policy")).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText("Search the knowledge bank"), "DOC-9");
+
+    // The table may be swapped for its empty state while the query is typed: read it again.
+    await waitFor(() => {
+      const shown = within(screen.getByRole("table"));
+      expect(shown.queryByText("Runbook")).toBeNull();
+      expect(shown.getByText("Ops policy")).toBeInTheDocument();
+    });
+  });
+});
+
+describe("DocsScreen: the landing view with no doc open", () => {
+  /** The panel's side of the commands: what the landing asked the explorer to do. */
+  const asked: string[] = [];
+  function Panel() {
+    useCommandHandler("new-doc", () => asked.push("new-doc"));
+    useCommandHandler("import-doc", () => asked.push("import-doc"));
+    useCommandHandler("open-command-menu", () => asked.push("open-command-menu"));
+    return null;
+  }
+  const renderLanding = (store: MemoryLocalStore) =>
+    renderInSync(
+      <CommandRegistryProvider>
+        <Panel />
+        <DocsScreen
+          slug="acme"
+          workspaceId="w1"
+          teamKey="CORE"
+          teamId={TEAM_ID}
+          search={{ doc: undefined, tab: "editor" }}
+        />
+      </CommandRegistryProvider>,
+      store,
+    );
+
+  beforeEach(() => {
+    asked.length = 0;
+  });
+
+  it("runs the explorer's own commands and opens a recent doc", async () => {
+    const go = vi.fn();
+    nav.state.go = go;
+    const user = userEvent.setup();
+    renderLanding(await seeded());
+
+    await user.click(await screen.findByRole("button", { name: "New doc" }));
+    await user.click(screen.getByRole("button", { name: "Import .md" }));
+    await user.click(screen.getByRole("button", { name: "Search docs" }));
+    expect(asked).toEqual(["new-doc", "import-doc", "open-command-menu"]);
+
+    const recent = screen.getByRole("list", { name: "Recently updated" });
+    await user.click(within(recent).getByRole("button", { name: /Runbook/ }));
+    expect(go).toHaveBeenCalledWith({ doc: "d1", tab: "editor" });
+    nav.state.go = null;
+  });
+
+  it("asks for nothing later when no explorer is there to answer", async () => {
+    const tree = (withPanel: boolean) => (
+      <CommandRegistryProvider>
+        {withPanel ? <Panel /> : null}
+        <DocsScreen
+          slug="acme"
+          workspaceId="w1"
+          teamKey="CORE"
+          teamId={TEAM_ID}
+          search={{ doc: undefined, tab: "editor" }}
+        />
+      </CommandRegistryProvider>
+    );
+    let mountPanel = () => {};
+    function Harness() {
+      const [withPanel, setWithPanel] = useState(false);
+      mountPanel = () => setWithPanel(true);
+      return tree(withPanel);
+    }
+    const user = userEvent.setup();
+    renderInSync(<Harness />, await seeded());
+
+    await user.click(await screen.findByRole("button", { name: "New doc" }));
+    await user.click(screen.getByRole("button", { name: "Import .md" }));
+    await user.click(screen.getByRole("button", { name: "Search docs" }));
+    act(() => mountPanel());
+
+    expect(asked).toEqual([]);
+  });
+
+  it("disables New doc and Import offline", async () => {
+    renderLanding(await seeded());
+    await screen.findByRole("button", { name: "New doc" });
+    await setOnline(false);
+    expect(screen.getByRole("button", { name: "New doc" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Import .md" })).toBeDisabled();
+    expect(screen.getByText(/You are offline/)).toBeInTheDocument();
+  });
+});
+
 describe("DocsScreen: render isolation", () => {
   const linkable = (data: Record<string, unknown>, rev: number) =>
     row(
@@ -1163,5 +1388,55 @@ describe("DocsScreen: render isolation", () => {
     await pull({ specDocId: "d1" }, 3);
     expect(commits).toBeGreaterThan(0);
     expect(screen.getAllByText(/NIW-3/).length).toBeGreaterThan(0);
+  });
+});
+
+describe("DocsScreen: Ctrl+K in the body beside the command menu", () => {
+  const bodyWithText = {
+    type: "doc",
+    content: [{ type: "paragraph", content: [{ type: "text", text: "Welcome" }] }],
+  };
+
+  async function openWithFocus(selection: { from: number; to: number }) {
+    h.queries["bodies:getBody"] = { rev: 3, content: bodyWithText };
+    renderInSync(
+      <>
+        <WorkspaceCommandMenu
+          slug="acme"
+          workspaceId="w1"
+          onCreateIssue={vi.fn()}
+          onNewMenu={vi.fn()}
+        />
+        <DocsScreen
+          slug="acme"
+          workspaceId="w1"
+          teamKey="CORE"
+          teamId={TEAM_ID}
+          search={{ doc: "d1", tab: "editor" }}
+        />
+      </>,
+      await seeded(),
+    );
+    const element = await editableBody();
+    await waitFor(() => expect(element).toHaveTextContent("Welcome"));
+    // The editor's own instance, as TipTap hangs it on its element: jsdom has no real selection.
+    const { editor } = element as unknown as { editor: Editor };
+    act(() => {
+      element.focus();
+      editor.commands.setTextSelection(selection);
+    });
+    expect(element).toHaveFocus();
+    await userEvent.setup().keyboard("{Control>}k{/Control}");
+  }
+
+  it("opens the editor's link dialog over selected text, not the command menu", async () => {
+    await openWithFocus({ from: 1, to: 8 });
+    expect(await screen.findByRole("dialog", { name: /link/i })).toBeInTheDocument();
+    expect(document.querySelector("[data-command-menu]")).toBeNull();
+  });
+
+  it("opens the command menu from a caret in plain text", async () => {
+    await openWithFocus({ from: 3, to: 3 });
+    expect(await screen.findByRole("dialog")).toHaveAttribute("data-command-menu");
   });
 });
