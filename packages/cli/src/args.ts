@@ -17,7 +17,7 @@ export const GLOBAL_OPTIONS: OptionSpecs = {
   profile: {
     type: "string",
     placeholder: "name",
-    description: "Use this profile of the config file (or RUMIK_PROFILE).",
+    description: "Use this profile of the config file, ignoring RUMIK_URL and RUMIK_API_KEY.",
   },
   help: { type: "boolean", short: "h", description: "Show this help." },
 };

@@ -11,6 +11,9 @@ import {
 } from "../config";
 import { authError, usageError } from "../errors";
 
+const nonEmpty = (value: string | undefined): string | undefined =>
+  value === undefined || value.trim() === "" ? undefined : value.trim();
+
 const login: Command = {
   path: ["auth", "login"],
   summary: "Store a URL and API key as a profile (verified with agent.whoami first).",
@@ -21,28 +24,61 @@ const login: Command = {
     url: {
       type: "string",
       placeholder: "url",
-      description: "The Convex site URL (or set RUMIK_URL). https only, http for localhost.",
+      description:
+        "The Convex site URL (with --key; or set both RUMIK_URL and RUMIK_API_KEY). https only, http for localhost.",
     },
     key: {
       type: "string",
       placeholder: "key",
-      description: "The agent API key, rmk_ plus 43 characters (or set RUMIK_API_KEY).",
+      description:
+        "The agent API key, rmk_ plus 43 characters (with --url; or set both RUMIK_URL and RUMIK_API_KEY).",
     },
     default: { type: "boolean", description: "Make this profile the default even if another is." },
     "no-verify": { type: "boolean", description: "Store without calling the server." },
   },
   positionals: [],
   async run(ctx) {
-    const url = ctx.opts.str("url") ?? ctx.rt.env.RUMIK_URL;
-    const apiKey = ctx.opts.str("key") ?? ctx.rt.env.RUMIK_API_KEY;
-    if (url === undefined || url.trim() === "" || apiKey === undefined || apiKey.trim() === "") {
-      throw usageError(
-        `Missing ${url === undefined || url.trim() === "" ? "--url" : "--key"}. Pass --url <url> --key <key> (or set RUMIK_URL and RUMIK_API_KEY). Mint a key in Settings > Agents; the URL is your Convex site, https://<deployment>.convex.site.`,
-        { field: url === undefined || url.trim() === "" ? "url" : "key" },
-      );
+    const hasFlagUrl = ctx.opts.has("url");
+    const hasFlagKey = ctx.opts.has("key");
+    const flagUrl = nonEmpty(ctx.opts.str("url"));
+    const flagKey = nonEmpty(ctx.opts.str("key"));
+    let url: string;
+    let apiKey: string;
+    if (hasFlagUrl || hasFlagKey) {
+      if (flagUrl === undefined || flagKey === undefined) {
+        const missing = flagUrl === undefined ? "url" : "key";
+        throw usageError(
+          `Missing --${missing}. Pass both --url <url> and --key <key> together (flags never mix with RUMIK_URL or RUMIK_API_KEY). Mint a key in Settings > Agents; the URL is your Convex site, https://<deployment>.convex.site.`,
+          { field: missing },
+        );
+      }
+      url = flagUrl;
+      apiKey = flagKey;
+    } else {
+      const envUrl = nonEmpty(ctx.rt.env.RUMIK_URL);
+      const envKey = nonEmpty(ctx.rt.env.RUMIK_API_KEY);
+      if (envUrl !== undefined && envKey !== undefined) {
+        url = envUrl;
+        apiKey = envKey;
+      } else if (envUrl !== undefined || envKey !== undefined) {
+        const [setName, missingName, field] =
+          envUrl === undefined
+            ? ["RUMIK_API_KEY", "RUMIK_URL", "url"]
+            : ["RUMIK_URL", "RUMIK_API_KEY", "key"];
+        throw usageError(
+          `${setName} is set without ${missingName}. Set ${missingName} too, unset ${setName}, or pass both --url <url> and --key <key>.`,
+          { field },
+        );
+      } else {
+        throw usageError(
+          "Missing --url and --key. Pass --url <url> --key <key> (or set both RUMIK_URL and RUMIK_API_KEY). Mint a key in Settings > Agents; the URL is your Convex site, https://<deployment>.convex.site.",
+          { field: "url" },
+        );
+      }
     }
-    const normalized = normalizeBaseUrl(url.trim());
-    const profileName = ctx.opts.str("profile") ?? ctx.rt.env.RUMIK_PROFILE ?? DEFAULT_PROFILE;
+    const normalized = normalizeBaseUrl(url);
+    const profileName =
+      ctx.opts.str("profile") ?? nonEmpty(ctx.rt.env.RUMIK_PROFILE) ?? DEFAULT_PROFILE;
     if (!/^[\w.-]+$/.test(profileName)) {
       throw usageError(
         `Profile name "${profileName}" may hold only letters, digits, "_", "-" and ".".`,

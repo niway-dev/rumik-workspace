@@ -157,6 +157,51 @@ describe("doctor", () => {
     expect(env.server.calls).toHaveLength(0);
   });
 
+  it("exits 3 and skips the network when only one env var is set, even with a stored profile", async () => {
+    const env = makeEnv({ env: {} });
+    const key = `rmk_${"d".repeat(43)}`;
+    env.server.validKeys.add(key);
+    expect((await env.rumik(["auth", "login", "--url", BASE, "--key", key])).code).toBe(0);
+    env.server.calls.length = 0;
+
+    env.env.RUMIK_API_KEY = key;
+    const r = await env.rumik(["doctor"]);
+    expect(r.code).toBe(3);
+    expect(r.out).toMatch(/FAIL\s+credentials/);
+    expect(r.out).toContain("RUMIK_URL");
+    expect(r.out + r.err).not.toContain(key);
+    expect(env.server.calls).toHaveLength(0);
+  });
+
+  it("uses the explicit --profile over RUMIK_URL and RUMIK_API_KEY", async () => {
+    const profileUrl = "https://profile-doc.convex.site";
+    const profileKey = `rmk_${"p".repeat(43)}`;
+    const env = makeEnv({ env: {} });
+    env.server.validKeys.add(profileKey);
+    expect(
+      (
+        await env.rumik([
+          "auth",
+          "login",
+          "--url",
+          profileUrl,
+          "--key",
+          profileKey,
+          "--profile",
+          "work",
+        ])
+      ).code,
+    ).toBe(0);
+    env.server.calls.length = 0;
+    env.env.RUMIK_URL = BASE;
+    env.env.RUMIK_API_KEY = `rmk_${"z".repeat(43)}`;
+
+    const r = await env.rumik(["doctor", "--profile", "work"]);
+    expect(r.code).toBe(0);
+    expect(env.server.calls[0]!.url).toBe(`${profileUrl}/agent/v1/agent.whoami`);
+    expect(env.server.calls[0]!.authorization).toBe(`Bearer ${profileKey}`);
+  });
+
   it("reports a malformed key without calling the server", async () => {
     const env = makeEnv({ env: { RUMIK_URL: BASE, RUMIK_API_KEY: "rmk_short" } });
     const r = await env.rumik(["doctor", "--json"]);

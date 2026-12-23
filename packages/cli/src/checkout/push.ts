@@ -133,6 +133,7 @@ class PushState {
       ...(doc.teamKey === undefined ? {} : { teamKey: doc.teamKey }),
       path,
       baseBodyRev: detail.bodyRev,
+      docRev: doc.rev,
       baseHash: hashText(text),
     };
     writeFileAtomic(this.root, basePathOf(doc.key), text);
@@ -235,6 +236,7 @@ async function pushModified(
       String(rev),
       hashText(canonicalBlock(content)),
       JSON.stringify(patch),
+      ...(entry.docRev === undefined ? [] : [String(entry.docRev)]),
     ];
     return await state.deps.client.docs.update(entry.key, {
       operationId: deriveId("rumik-docs-update", ...seed),
@@ -299,6 +301,7 @@ async function propose(
     String(ctx.baseRev),
     hashText(canonicalBlock(mine.content)),
     JSON.stringify(ctx.patch),
+    ...(entry.docRev === undefined ? [] : [String(entry.docRev)]),
   ];
   const changesetId = deriveId(...seed, "changeset");
   try {

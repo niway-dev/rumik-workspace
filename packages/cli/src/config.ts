@@ -78,13 +78,37 @@ const NO_CREDENTIALS =
   "No credentials. Set RUMIK_URL and RUMIK_API_KEY, or run `rumik auth login --url <url> --key <key>`.";
 
 /**
- * Environment over file, `--profile` over the file's default. When `RUMIK_URL` and `RUMIK_API_KEY`
- * are both set (and no profile is named) the file is not even read, so CI and agents never touch disk.
+ * Resolves credentials with an all-or-nothing rule (first match wins, and every source provides
+ * both URL and API key):
+ * 1. Explicit `--profile <name>`: that stored profile only (ignores the environment).
+ * 2. Both `RUMIK_URL` and `RUMIK_API_KEY` set: the environment only (the config file is not read).
+ * 3. Exactly one of `RUMIK_URL` or `RUMIK_API_KEY` set: an error (never falls through to a profile).
+ * 4. `RUMIK_PROFILE`, else the stored default (or sole) profile.
  */
 export function resolveCredentials(rt: Runtime, profileFlag?: string): Credentials {
+  const explicitProfile = nonEmpty(profileFlag);
+  if (profileFlag !== undefined && explicitProfile === undefined) {
+    throw usageError("--profile must not be empty.", { field: "profile" });
+  }
+  if (explicitProfile !== undefined) {
+    const config = readConfig(rt);
+    const names = config === null ? [] : Object.keys(config.profiles);
+    const profile = config?.profiles[explicitProfile];
+    if (profile === undefined) {
+      throw authError(
+        `No profile "${explicitProfile}" in ${configPath(rt)}. Profiles: ${names.length === 0 ? "none" : names.join(", ")}.`,
+      );
+    }
+    return {
+      url: profile.url,
+      apiKey: profile.apiKey,
+      profile: explicitProfile,
+      source: { url: "file", apiKey: "file" },
+    };
+  }
+
   const envUrl = nonEmpty(rt.env.RUMIK_URL);
   const envKey = nonEmpty(rt.env.RUMIK_API_KEY);
-  const named = nonEmpty(profileFlag) ?? nonEmpty(rt.env.RUMIK_PROFILE);
   if (envUrl !== undefined && envKey !== undefined) {
     return {
       url: envUrl,
@@ -93,17 +117,24 @@ export function resolveCredentials(rt: Runtime, profileFlag?: string): Credentia
       source: { url: "env", apiKey: "env" },
     };
   }
+  if (envUrl !== undefined || envKey !== undefined) {
+    const [setName, missingName] =
+      envUrl === undefined ? ["RUMIK_API_KEY", "RUMIK_URL"] : ["RUMIK_URL", "RUMIK_API_KEY"];
+    throw authError(
+      `${setName} is set without ${missingName}. Set ${missingName} too, or unset ${setName} to use a stored profile.`,
+    );
+  }
+
+  const envProfile = nonEmpty(rt.env.RUMIK_PROFILE);
   const config = readConfig(rt);
   if (config === null) {
-    if (envUrl !== undefined || envKey !== undefined) {
-      throw authError(
-        `${envUrl === undefined ? "RUMIK_URL" : "RUMIK_API_KEY"} is missing; set both, or run \`rumik auth login\` to store a profile.`,
-      );
+    if (envProfile !== undefined) {
+      throw authError(`No profile "${envProfile}" in ${configPath(rt)}. Profiles: none.`);
     }
     throw authError(NO_CREDENTIALS);
   }
   const names = Object.keys(config.profiles);
-  const profileName = named ?? config.default ?? (names.length === 1 ? names[0] : undefined);
+  const profileName = envProfile ?? config.default ?? (names.length === 1 ? names[0] : undefined);
   if (profileName === undefined) {
     throw authError(
       names.length === 0
@@ -117,16 +148,11 @@ export function resolveCredentials(rt: Runtime, profileFlag?: string): Credentia
       `No profile "${profileName}" in ${configPath(rt)}. Profiles: ${names.length === 0 ? "none" : names.join(", ")}.`,
     );
   }
-  const url = envUrl ?? profile.url;
-  const apiKey = envKey ?? profile.apiKey;
   return {
-    url,
-    apiKey,
+    url: profile.url,
+    apiKey: profile.apiKey,
     profile: profileName,
-    source: {
-      url: envUrl === undefined ? "file" : "env",
-      apiKey: envKey === undefined ? "file" : "env",
-    },
+    source: { url: "file", apiKey: "file" },
   };
 }
 

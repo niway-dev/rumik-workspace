@@ -378,6 +378,75 @@ describe("docs push", () => {
     expect(server.docs.get("DOC-3")!.doc.title).toBe("Sign-in design");
   });
 
+  it("applies a repeated title change A -> B -> A -> B without swallowing the third push", async () => {
+    const { env, server, dir } = await setup();
+    expect(manifest(dir).docs[0].docRev).toBe(1);
+
+    write(dir, LOGIN, read(dir, LOGIN).replace('title: "Login design"', 'title: "Auth design"'));
+    expect((await env.rumik(["docs", "push", "docs"])).code).toBe(0);
+    expect(server.docs.get("DOC-3")!.doc.title).toBe("Auth design");
+    expect(manifest(dir).docs[0].docRev).toBe(2);
+
+    write(dir, LOGIN, read(dir, LOGIN).replace('title: "Auth design"', 'title: "Login design"'));
+    expect((await env.rumik(["docs", "push", "docs"])).code).toBe(0);
+    expect(server.docs.get("DOC-3")!.doc.title).toBe("Login design");
+    expect(manifest(dir).docs[0].docRev).toBe(3);
+
+    write(dir, LOGIN, read(dir, LOGIN).replace('title: "Login design"', 'title: "Auth design"'));
+    expect((await env.rumik(["docs", "push", "docs"])).code).toBe(0);
+    expect(server.docs.get("DOC-3")!.doc.title).toBe("Auth design");
+    expect(manifest(dir).docs[0].docRev).toBe(4);
+    expect(server.docs.get("DOC-3")!.bodyRev).toBe(1);
+
+    const opIds = updates(env).map((call) => call.body.operationId);
+    expect(opIds).toHaveLength(3);
+    expect(new Set(opIds).size).toBe(3);
+  });
+
+  it("works with an older manifest that has no docRev and replays an interrupted push", async () => {
+    const { env, server, dir } = await setup();
+    const oldManifest = manifest(dir);
+    for (const entry of oldManifest.docs) delete entry.docRev;
+    write(dir, ".rumik-checkout.json", JSON.stringify(oldManifest, null, 2));
+    const savedBase = read(dir, ".rumik-base/DOC-3.md");
+
+    write(dir, LOGIN, savedBase.replace("Use OAuth.", "Use passkeys."));
+    expect((await env.rumik(["docs", "push", "docs"])).code).toBe(0);
+    const first = updates(env)[0]!.body;
+    expect(manifest(dir).docs[0].docRev).toBe(2);
+
+    // Simulate a crash before the old manifest was updated: retrying with the old manifest replays.
+    write(dir, ".rumik-checkout.json", JSON.stringify(oldManifest, null, 2));
+    write(dir, ".rumik-base/DOC-3.md", savedBase);
+    write(dir, LOGIN, savedBase.replace("Use OAuth.", "Use passkeys."));
+    expect((await env.rumik(["docs", "push", "docs"])).code).toBe(0);
+    const retry = updates(env)[1]!.body;
+    expect(retry.operationId).toBe(first.operationId);
+    expect(retry.body.operationId).toBe(first.body.operationId);
+    expect(server.docs.get("DOC-3")!.bodyRev).toBe(2);
+    expect(manifest(dir).docs[0].docRev).toBe(2);
+  });
+
+  it("refreshes docRev on checkout when the remote rev moved without changing the body", async () => {
+    const { env, server, dir } = await setup();
+    // Remote title changed A -> B -> A: bodyRev and text are identical, only doc.rev moved.
+    server.docs.get("DOC-3")!.doc.rev = 5;
+    const r = await env.rumik(["docs", "checkout", "docs", "--doc", "DOC-3", "--json"]);
+    expect(r.code).toBe(0);
+    expect(r.json.results[0].action).toBe("updated");
+    expect(manifest(dir).docs[0].docRev).toBe(5);
+  });
+
+  it("refuses a manifest with a non-integer or negative docRev", async () => {
+    const { env, dir } = await setup();
+    const m = manifest(dir);
+    m.docs[0].docRev = -1;
+    write(dir, ".rumik-checkout.json", JSON.stringify(m));
+    const r = await env.rumik(["docs", "status", "docs"]);
+    expect(r.code).toBe(2);
+    expect(r.err).toContain("docRev");
+  });
+
   it("treats a formatting-only change as nothing to send", async () => {
     const { env, dir } = await setup();
     write(dir, LOGIN, read(dir, LOGIN).replace("# Login\n\nUse", "# Login\n\n\n\nUse"));

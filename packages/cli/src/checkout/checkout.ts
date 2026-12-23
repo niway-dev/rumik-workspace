@@ -118,6 +118,7 @@ function entryOf(detail: DocDetail, path: string, text: string): ManifestEntry {
     ...(doc.teamKey === undefined ? {} : { teamKey: doc.teamKey }),
     path,
     baseBodyRev: detail.bodyRev,
+    docRev: doc.rev,
     baseHash: hashText(text),
   };
 }
@@ -161,7 +162,10 @@ export async function checkoutDocs(
         record("skipped", "it has local changes; push or discard them first");
         continue;
       }
-      const same = hashText(text) === existing.baseHash && detail.bodyRev === existing.baseBodyRev;
+      const same =
+        hashText(text) === existing.baseHash &&
+        detail.bodyRev === existing.baseBodyRev &&
+        doc.rev === existing.docRev;
       if (same) {
         record("unchanged");
         continue;
