@@ -21,8 +21,8 @@ export type DocsSnapshot =
   | { state: "syncing" }
   | {
       state: "ready";
-      /** Every warm scope has a cursor: before that a missing doc may only be not downloaded yet. */
-      complete: boolean;
+      /** Warm scopes with no cursor yet: a doc missing from them may only be not downloaded. */
+      pendingScopes: string[];
       memberId: string;
       /** The warm teams of the viewer. */
       teams: TeamInfo[];
@@ -142,15 +142,19 @@ export async function readDocsSnapshot(store: ILocalStore): Promise<DocsSnapshot
     docs.push(...docRows.map(docRowOf));
     grants.push(...grantRows.map(grantRowOf));
   }
-  const complete = access.scopes.every((scope) => cursors[scope] !== undefined);
-  return { state: "ready", complete, memberId, teams, teamNames, folders, docs, grants };
+  const pendingScopes = access.scopes.filter((scope) => cursors[scope] === undefined);
+  return { state: "ready", pendingScopes, memberId, teams, teamNames, folders, docs, grants };
 }
 
 export type DocsExplorer =
-  | { state: "syncing" }
+  | {
+      state: "syncing";
+      /** The replica has not answered yet, so nothing is known about what it holds. */
+      unread?: true;
+    }
   | {
       state: "ready";
-      /** Every warm scope has a cursor: only then is an empty tree really empty. */
+      /** Every scope this view shows has a cursor: only then is an empty tree really empty. */
       complete: boolean;
       memberId: string;
       sections: ExplorerSection[];
@@ -166,6 +170,7 @@ export type DocsExplorer =
     };
 
 const SYNCING: DocsExplorer = { state: "syncing" };
+const UNREAD: DocsExplorer = { state: "syncing", unread: true };
 
 /**
  * The four explorer trees. `teamId` narrows the team sections to one team (a team's Docs); without
@@ -175,12 +180,16 @@ export function useDocsExplorer(options: { teamId?: string; sort?: DocsSort } = 
   const snapshot = useReplicaSnapshot("docs", readDocsSnapshot, DOCS_TABLES);
   const { teamId, sort } = options;
   return useMemo<DocsExplorer>(() => {
-    if (snapshot === undefined || snapshot.state !== "ready") return SYNCING;
+    if (snapshot === undefined) return UNREAD;
+    if (snapshot.state !== "ready") return SYNCING;
     const teams =
       teamId === undefined ? snapshot.teams : snapshot.teams.filter((team) => team.id === teamId);
     return {
       state: "ready",
-      complete: snapshot.complete,
+      // A team's Docs does not wait for another team.
+      complete: snapshot.pendingScopes.every(
+        (scope) => teamId !== undefined && scope.startsWith("team:") && scope !== `team:${teamId}`,
+      ),
       memberId: snapshot.memberId,
       sections: buildExplorerSections({
         folders: snapshot.folders,
@@ -203,15 +212,16 @@ export function useDocsExplorer(options: { teamId?: string; sort?: DocsSort } = 
 
 /**
  * The display names of the owners the Docs home shows under the team, by member id. Reads only
- * those rows. `undefined` until the first read.
+ * those rows, and nothing when there are none. `undefined` until the first read; after it, the
+ * names it has stay while a new set of owners is read.
  */
 export function useDocOwnerNames(explorer: DocsExplorer): Record<string, string> | undefined {
   const owners =
     explorer.state === "ready"
       ? [...new Set(docsHome(explorer).fromTeam.map((doc) => doc.ownerMemberId))].sort()
       : [];
-  return useReplicaSnapshot(
-    `docowners|${owners.join(",")}`,
+  const found = useReplicaSnapshot(
+    owners.length === 0 ? null : `docowners|${owners.join(",")}`,
     async (store) => {
       const { rows } = await store.getRows(owners.map((id) => ({ table: "members", id })));
       return Object.fromEntries(
@@ -220,6 +230,10 @@ export function useDocOwnerNames(explorer: DocsExplorer): Record<string, string>
     },
     ["members"],
   );
+  const [answered, setAnswered] = useState<Record<string, string>>();
+  const names = owners.length === 0 ? undefined : (found ?? answered);
+  if (names !== answered) setAnswered(names);
+  return names;
 }
 
 export type DocHit = {
