@@ -72,7 +72,6 @@ describe("60 WPM x 5 min typists on a 20 KB document (modelled, not measured on 
       if (editors <= 3) expect(batched.submitSteps / editors / 300).toBeLessThanOrEqual(1);
       expect(batched.submitSteps).toBeLessThan(unbatched.submitSteps);
     }
-    // About 12 s alone but 50 to 75 s in the full run: every fake timer yields to the real event loop.
-    // A second suite on the same machine pushed it past 120 s.
+    // Why 300 s: docs/features/ci-and-release.md, "Heavy suites keep".
   }, 300_000);
 });
