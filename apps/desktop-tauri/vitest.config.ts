@@ -37,6 +37,12 @@ export default defineConfig({
       VITE_WEB_URL: "http://localhost:3004",
     },
     setupFiles: ["./src/test/setup.ts"],
+    // `react-day-picker` loads 945 files, 531 of them date-fns translations nobody uses, and every
+    // test file that imports web-ui paid over a second for it. Vite bundles it once into its cache;
+    // React stays external, so there is still one copy (docs/features/ci-and-release.md, Decisions).
+    deps: {
+      optimizer: { client: { enabled: true, include: ["@rumik/web-ui > react-day-picker"] } },
+    },
     include: ["src/**/*.{test,spec}.{ts,tsx}"],
     server: {
       deps: {

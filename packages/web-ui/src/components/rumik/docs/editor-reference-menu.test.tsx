@@ -170,9 +170,8 @@ function setup(options: SetupOptions = {}) {
 
 async function editor() {
   const node = await screen.findByRole("textbox", { name: "Doc body" });
-  await waitFor(() => expect(node).toHaveAttribute("aria-busy", "false"), { timeout: 1000 }).catch(
-    () => undefined,
-  );
+  // `aria-busy` sits on the wrapper around the textbox, not on the textbox itself.
+  await waitFor(() => expect(node.closest("[aria-busy]")).toHaveAttribute("aria-busy", "false"));
   await waitFor(() => expect(node.getAttribute("contenteditable")).not.toBeNull());
   return node;
 }

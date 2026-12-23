@@ -197,7 +197,10 @@ describe("NewIssueDialog keyboard", () => {
   it("closes an open picker on Esc before the modal", async () => {
     const { user, onOpenChange } = setup();
     await user.click(chip("Priority"));
-    await screen.findByLabelText("Search priority");
+    // Focus moves into the open picker a moment after it renders. An Escape sent before that goes to
+    // the chip, and the picker never sees it.
+    const search = await screen.findByLabelText("Search priority");
+    await waitFor(() => expect(search).toHaveFocus());
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByLabelText("Search priority")).not.toBeInTheDocument());
     expect(onOpenChange).not.toHaveBeenCalledWith(false, expect.anything());
