@@ -101,6 +101,45 @@ describe("createOtSyncController", () => {
     expect(submit).toHaveBeenCalledTimes(1);
   });
 
+  it("catches up after its submit when an older read failed while it was unanswered", async () => {
+    // Another editor's log, up to `head`.
+    const step = JSON.stringify(EditorState.create({ doc: seed }).tr.insertText("o", 1).steps[0]);
+    let head = 1;
+    const serve: OtTransport["getSteps"] = async (v) => ({
+      steps: Array.from({ length: head - v }, () => step),
+      clientIds: Array.from({ length: head - v }, () => "b"),
+      version: head,
+    });
+    let failRead: () => void = () => {};
+    const getSteps = vi.fn<OtTransport["getSteps"]>(serve).mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          failRead = () => reject(new Error("network"));
+        }),
+    );
+    let answer: () => void = () => {};
+    const submit = vi.fn<OtTransport["submitSteps"]>(
+      () =>
+        new Promise((resolve) => {
+          answer = () => resolve({ status: "synced" });
+        }),
+    );
+    const { controller, type, version } = setup({ submitSteps: submit, getSteps });
+    controller.remoteVersion(1);
+    type();
+    await vi.advanceTimersByTimeAsync(1_000);
+    // Ours will be version 2, and someone else writes on top of it before we hear back.
+    head = 3;
+    controller.remoteVersion(3);
+    failRead();
+    await vi.advanceTimersByTimeAsync(0);
+    answer();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(version()).toBe(3);
+    expect(getSteps).toHaveBeenCalledTimes(3);
+    controller.dispose();
+  });
+
   it("latches a refused submit: no retry, no resubmit on later typing, one terminal report", async () => {
     const refusal = { data: { code: "VALIDATION", message: "too large" } };
     const submit = vi.fn<OtTransport["submitSteps"]>().mockRejectedValue(refusal);

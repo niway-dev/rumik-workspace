@@ -11,6 +11,10 @@ import {
   DOCS_OT_WATCH_RETRY_MS,
   type CollabEditorPort,
 } from "./doc-collab-session";
+import { createOtSyncController } from "./ot-sync-controller";
+
+// The real controller, with the factory watched so a test can reach the one a session made.
+vi.mock("./ot-sync-controller", { spy: true });
 
 const doc = (...paragraphs: string[]) => ({
   type: "doc",
@@ -904,6 +908,58 @@ describe("after lost access", () => {
     expect(server.calls.enterOt).toBe(2);
     expect(onFailure).toHaveBeenCalledTimes(1);
     expect(collabPlugins()).toBe(before - 1);
+    session.detach();
+  });
+});
+
+describe("a session that keeps closing", () => {
+  it("is given up on, and a later epoch is still entered", async () => {
+    const { server, editor, session, onFailure, collabPlugins } = await attached();
+    const before = collabPlugins();
+    // Closes again each time it is entered, with no version read in between.
+    for (let i = 0; i < 4; i += 1) {
+      server.reopen();
+      server.fail(inactive());
+      await settle();
+    }
+    expect(server.calls.enterOt).toBe(4);
+    expect(onFailure).toHaveBeenCalledTimes(1);
+    expect(collabPlugins()).toBe(before - 1);
+    expect(await session.flush()).toBe("blocked");
+
+    addParagraph(editor.port, "mine");
+    server.reopen();
+    session.observeEpoch(6);
+    await settle(10_000);
+    expect(server.calls.enterOt).toBe(5);
+    // The re-entry merged the text typed meanwhile and has sent it.
+    expect(await session.flush()).toBe("clean");
+    expect(texts(server.doc())).toEqual(["one", "two", "mine"]);
+    expect(onFailure).toHaveBeenCalledTimes(1);
+    session.detach();
+  });
+});
+
+describe("a refusal while a session is being entered", () => {
+  it("does not go round again for a newer epoch", async () => {
+    const { server, editor, session, onDiverged } = await attached();
+    const enter = gate();
+    server.hold.enter = enter.opened;
+    server.reopen();
+    session.observeEpoch(3);
+    await settle();
+    // Typed with nothing attached: the new session finds it too large as soon as it takes it.
+    addParagraph(editor.port, "x".repeat(70_000));
+    let settling: ReturnType<typeof vi.spyOn> | undefined;
+    onDiverged.mockImplementationOnce(() => {
+      const made = vi.mocked(createOtSyncController).mock.results.at(-1)!;
+      settling = vi.spyOn(made.value as ReturnType<typeof createOtSyncController>, "settle");
+    });
+    enter.open();
+    await settle(10_000);
+    expect(onDiverged).toHaveBeenCalledTimes(1);
+    expect(settling).not.toHaveBeenCalled();
+    expect(await session.flush()).toBe("blocked");
     session.detach();
   });
 });

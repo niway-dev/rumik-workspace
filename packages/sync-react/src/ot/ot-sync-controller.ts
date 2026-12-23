@@ -327,9 +327,11 @@ export function createOtSyncController(options: OtSyncOptions): OtSyncController
       .then((ok) => {
         pulling = undefined;
         // A bump that arrived while this read was in flight asked for steps it did not fetch.
-        // After a failed read, wait before asking again. A held read is resumed by the flush.
-        if (disposed || terminal || settling || submitTarget !== 0) return;
+        // After a failed read, wait before asking again.
+        if (disposed || terminal || settling) return;
         if (serverVersion <= getVersion(host.getState())) return;
+        // Still behind with a submit unanswered: the flush resumes the read once it is answered.
+        if (holdPull()) return;
         if (ok) schedulePull();
         else pullTimer ??= setTimeout(pull, RETRY_MS);
       });

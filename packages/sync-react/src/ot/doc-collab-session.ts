@@ -349,10 +349,13 @@ export async function attachDocCollab(options: DocCollabSessionOptions): Promise
     }
   };
 
-  /** The caller may no longer use the doc: stop everything, and say so once. */
+  /**
+   * Stops everything and says so once. Only lost access is for good: after a session that kept
+   * closing, a newer epoch is still entered.
+   */
   const lose = (error: unknown) => {
     if (lost || disposed) return;
-    lost = true;
+    lost = isAccessLost(error);
     failed = true;
     teardown();
     options.onFailure(error);
@@ -390,7 +393,7 @@ export async function attachDocCollab(options: DocCollabSessionOptions): Promise
         if (disposed || !overtaken || recoveries > MAX_RECOVERIES) throw error;
         continue;
       }
-      if (disposed || lost) break;
+      if (disposed || lost || terminal) break;
       // `closed` is written by the callbacks of the session just entered.
       const signal = closed as { cause: unknown } | undefined;
       if (signal !== undefined) {
