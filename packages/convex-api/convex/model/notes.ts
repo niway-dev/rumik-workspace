@@ -208,17 +208,17 @@ export async function archiveNote(
 /** The caller's live notes, most recently changed first. */
 export async function listNotes(ctx: ReadCtx, access: Access): Promise<NoteView[]> {
   requireMemberActor(access);
+  const scope = scopeKey.user(access.member.id);
+  // The index order is the list's order (`updatedAt`, then `id`, both descending, as the replicas
+  // sort), so the cap reads exactly the rows it returns, however many notes tie.
   const rows = await ctx.db
     .query("notes")
-    .withIndex("by_ws_scope", (q) =>
-      q.eq("workspaceId", access.workspaceId).eq("scopeKey", scopeKey.user(access.member.id)),
+    .withIndex("by_ws_scope_archived_updated_id", (q) =>
+      q.eq("workspaceId", access.workspaceId).eq("scopeKey", scope).eq("archivedAt", undefined),
     )
-    .collect();
-  return rows
-    .filter((row) => row.archivedAt === undefined)
-    .sort((a, b) => b.updatedAt - a.updatedAt || (a.id < b.id ? 1 : -1))
-    .slice(0, MAX_LISTED_NOTES)
-    .map(stripSystem);
+    .order("desc")
+    .take(MAX_LISTED_NOTES);
+  return rows.map(stripSystem);
 }
 
 export async function getNote(

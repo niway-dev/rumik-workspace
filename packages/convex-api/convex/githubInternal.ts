@@ -638,14 +638,55 @@ export const releaseRedelivery = internalMutation({
   },
 });
 
+const RULE_STATE_PRUNE_BATCH = 200;
+
+/**
+ * Deletes a rule's edge memory left behind by an edit (all of it once the rule is archived), one
+ * page per run. It reads the rule's current `stateVersion`, so rows written under the live
+ * definition stay, even when a later edit scheduled another run.
+ */
+export const pruneStaleRuleState = internalMutation({
+  args: { workspaceId: v.string(), ruleId: v.string(), cursor: v.union(v.string(), v.null()) },
+  handler: async (ctx, { workspaceId, ruleId, cursor }): Promise<{ deleted: number }> => {
+    const rule = await ctx.db
+      .query("automationRules")
+      .withIndex("by_logical_id", (q) => q.eq("id", ruleId))
+      .first();
+    const current =
+      rule === null || rule.archivedAt !== undefined ? Infinity : (rule.stateVersion ?? 0);
+    const page = await ctx.db
+      .query("ruleEvaluationState")
+      .withIndex("by_ws_rule", (q) => q.eq("workspaceId", workspaceId).eq("ruleId", ruleId))
+      .paginate({ cursor, numItems: RULE_STATE_PRUNE_BATCH });
+    let deleted = 0;
+    for (const row of page.page) {
+      if ((row.ruleVersion ?? 0) >= current) continue;
+      await ctx.db.delete(row._id);
+      deleted++;
+    }
+    if (!page.isDone) {
+      await ctx.scheduler.runAfter(0, internal.githubInternal.pruneStaleRuleState, {
+        workspaceId,
+        ruleId,
+        cursor: page.continueCursor,
+      });
+    }
+    return { deleted };
+  },
+});
+
 /** Installations whose pull requests are still worth re-reading (not removed, suspended or degraded). */
 export const listActiveInstallations = internalQuery({
   args: {},
   handler: async (ctx) => {
-    const rows = await ctx.db.query("githubInstallations").collect();
-    return rows
-      .filter((row) => row.status === "active")
-      .map((row) => ({ workspaceId: row.workspaceId, installationId: row.installationId }));
+    const rows = await ctx.db
+      .query("githubInstallations")
+      .withIndex("by_status", (q) => q.eq("status", "active"))
+      .collect();
+    return rows.map((row) => ({
+      workspaceId: row.workspaceId,
+      installationId: row.installationId,
+    }));
   },
 });
 

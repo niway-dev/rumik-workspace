@@ -791,27 +791,36 @@ export async function listDocs(
 ): Promise<DocView[]> {
   const scope = await requireDocScope(ctx, access, input.scopeKey);
   if (!canRead(access, scope)) throw appError("FORBIDDEN", "No read access to this scope");
-  const rows =
-    input.folderId === undefined
-      ? await ctx.db
-          .query("docs")
-          .withIndex("by_ws_scope", (q) =>
+  const docs = () => ctx.db.query("docs");
+  const folderId = input.folderId ?? undefined;
+  // Without `includeArchived` the index leaves archived rows out, so they take none of the cap.
+  const query =
+    input.includeArchived === true
+      ? input.folderId === undefined
+        ? docs().withIndex("by_ws_scope", (q) =>
             q.eq("workspaceId", access.workspaceId).eq("scopeKey", scope),
           )
-          .take(MAX_LISTED_DOCS)
-      : await ctx.db
-          .query("docs")
-          .withIndex("by_ws_scope_folder", (q) =>
+        : docs().withIndex("by_ws_scope_folder", (q) =>
+            q.eq("workspaceId", access.workspaceId).eq("scopeKey", scope).eq("folderId", folderId),
+          )
+      : input.folderId === undefined
+        ? docs().withIndex("by_ws_scope_archived_number", (q) =>
             q
               .eq("workspaceId", access.workspaceId)
               .eq("scopeKey", scope)
-              .eq("folderId", input.folderId ?? undefined),
+              .eq("archivedAt", undefined),
           )
-          .take(MAX_LISTED_DOCS);
-  const live = rows
-    .filter((row) => input.includeArchived === true || row.archivedAt === undefined)
-    .sort((a, b) => a.number - b.number);
-  return await Promise.all(live.map((row) => toDocView(ctx, access, row)));
+        : docs().withIndex("by_ws_scope_folder_archived_number", (q) =>
+            q
+              .eq("workspaceId", access.workspaceId)
+              .eq("scopeKey", scope)
+              .eq("folderId", folderId)
+              .eq("archivedAt", undefined),
+          );
+  const rows = await query.take(MAX_LISTED_DOCS);
+  return await Promise.all(
+    rows.sort((a, b) => a.number - b.number).map((row) => toDocView(ctx, access, row)),
+  );
 }
 
 const PAGE_SIZE = 50;

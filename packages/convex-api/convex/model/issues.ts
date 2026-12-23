@@ -45,6 +45,8 @@ const MAX_TITLE = 500;
 const MAX_LABELS = 25;
 const MAX_SORT_KEY = 64;
 const ACTIVITY_LIMIT = 200;
+/** A move is one entry: its `enter` (the `exit` is the same event in the old scope). */
+const ACTIVITY_KINDS = ["create", "update", "archive", "enter"] as const;
 
 export type IssueView = Omit<Issue, "_id" | "_creationTime"> & { key: string };
 
@@ -809,16 +811,24 @@ export async function listTeamIssues(
 ): Promise<IssueView[]> {
   const team = await requireReadableTeam(ctx, access, input.teamId);
   const workspace = await workspaceOf(ctx, access);
-  const rows = await ctx.db
-    .query("issues")
-    .withIndex("by_ws_team_sort", (q) =>
-      q.eq("workspaceId", access.workspaceId).eq("teamId", team.id),
-    )
-    .collect();
-  return rows
-    .filter((row) => input.includeArchived === true || row.archivedAt === undefined)
-    .sort(bySortKey)
-    .map((row) => toIssueView(row, workspace.issuePrefix));
+  const rows =
+    input.includeArchived === true
+      ? await ctx.db
+          .query("issues")
+          .withIndex("by_ws_team_sort", (q) =>
+            q.eq("workspaceId", access.workspaceId).eq("teamId", team.id),
+          )
+          .collect()
+      : await ctx.db
+          .query("issues")
+          .withIndex("by_ws_team_archived_sort_id", (q) =>
+            q
+              .eq("workspaceId", access.workspaceId)
+              .eq("teamId", team.id)
+              .eq("archivedAt", undefined),
+          )
+          .collect();
+  return rows.sort(bySortKey).map((row) => toIssueView(row, workspace.issuePrefix));
 }
 
 export async function getIssueByKey(
@@ -854,24 +864,36 @@ export async function listIssueActivity(
   input: { issueId: string; sinceRev?: number; limit?: number },
 ) {
   const issue = await loadIssue(ctx, access, input.issueId);
-  const ops = await ctx.sys.db
-    .query("operations")
-    .withIndex("by_ws_root", (q) => q.eq("workspaceId", access.workspaceId).eq("rootId", issue.id))
-    .collect();
-  const kept = ops
-    .filter(
-      (op) =>
-        op.rootKind === "issue" &&
-        // A move is one entry: its `enter` (the `exit` is the same event in the old scope).
-        (op.kind === "create" ||
-          op.kind === "update" ||
-          op.kind === "archive" ||
-          op.kind === "enter"),
-    )
-    .filter((op) => input.sinceRev === undefined || (op.rootRev ?? 0) > input.sinceRev)
+  const limit = input.limit ?? ACTIVITY_LIMIT;
+  // One bounded read per history kind: the newest `limit` entries are among the newest `limit`
+  // of each kind, and body and comment saves (`pointer`) are never read.
+  const perKind = await Promise.all(
+    ACTIVITY_KINDS.map((kind) =>
+      ctx.sys.db
+        .query("operations")
+        .withIndex("by_ws_root_kind_rev", (q) => {
+          const ofKind = q
+            .eq("workspaceId", access.workspaceId)
+            .eq("rootId", issue.id)
+            .eq("rootKind", "issue")
+            .eq("kind", kind);
+          return input.sinceRev === undefined ? ofKind : ofKind.gt("rootRev", input.sinceRev);
+        })
+        .order("desc")
+        .take(limit),
+    ),
+  );
+  const kept = perKind
+    .flat()
     // `seq` counts per scope and a move changes the scope: the issue's own `rootRev` orders history.
-    .sort((a, b) => (b.rootRev ?? 0) - (a.rootRev ?? 0) || b.createdAt - a.createdAt)
-    .slice(0, input.limit ?? ACTIVITY_LIMIT);
+    .sort(
+      (a, b) =>
+        (b.rootRev ?? 0) - (a.rootRev ?? 0) ||
+        b.createdAt - a.createdAt ||
+        // The index's own last key, so the cut per kind and the merged order agree.
+        b._creationTime - a._creationTime,
+    )
+    .slice(0, limit);
 
   const names = new Map<string, string>();
   const nameOf = async (actor: { kind: string; id: string }): Promise<string> => {
