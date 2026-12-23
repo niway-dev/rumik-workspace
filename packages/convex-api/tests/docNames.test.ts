@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { normalizeDocTags } from "@rumik/domain/docs";
 import {
   folderNameLower,
   slugFromTitle,
@@ -81,6 +82,11 @@ describe("validateDocTitle and slugFromTitle", () => {
 describe("validateDocTags", () => {
   it("normalizes, deduplicates and keeps order", () => {
     expect(validateDocTags([" Design ", "api", "design"])).toEqual(["design", "api"]);
+  });
+  // The client shows a tag before the server answers, with its own copy of this normalization.
+  it("stores a valid list exactly as the client's normalizeDocTags writes it", () => {
+    const typed = [" HR ", "Onboarding", "hr", "Año_2", "a-b"];
+    expect(validateDocTags(typed)).toEqual(normalizeDocTags(typed));
   });
   it("refuses more than 12 tags, empty tags and long tags", () => {
     expect(code(() => validateDocTags(Array.from({ length: 13 }, (_, i) => `t${i}`)))).toBe(

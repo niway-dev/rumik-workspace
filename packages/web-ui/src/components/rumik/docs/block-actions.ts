@@ -1,6 +1,6 @@
 /**
- * What the block controls do to one top-level block besides moving it: insert below (+), duplicate
- * and delete. Each is one transaction in its own history group, so one undo reverts it. They are
+ * What the block controls do to one top-level block besides moving it: insert below (+), turn into,
+ * duplicate and delete. Each is one transaction in its own history group, so one undo reverts it. They are
  * ordinary edits (an insertion, a deletion), so collaboration handles them like typing; only a
  * reorder needs the planner (`block-move-port.ts`).
  */
@@ -8,6 +8,7 @@ import { closeHistory } from "@tiptap/pm/history";
 import { Fragment, Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Selection, TextSelection } from "@tiptap/pm/state";
 import type { Editor } from "@tiptap/react";
+import { applyConversion, type BlockTarget } from "./block-convert";
 import { blockStartPos, selectionInBlock } from "./block-move-port";
 
 export type BlockActionResult = { ok: true; index: number } | { ok: false; reason: string };
@@ -109,4 +110,25 @@ export function deleteBlock(editor: Editor, index: number): BlockActionResult {
   view.dispatch(tr);
   view.dispatch(closeHistory(view.state.tr));
   return { ok: true, index: next };
+}
+
+/**
+ * Turns block `index`, not the caret's block, into `target`: one transaction in its own history
+ * group, like the other block actions. The reason of a refusal is a `ConversionRefusal`.
+ */
+export function convertBlock(
+  editor: Editor,
+  index: number,
+  target: BlockTarget,
+): BlockActionResult {
+  const invalid = checked(editor, index);
+  if (invalid) return invalid;
+  const { view } = editor;
+  const tr = closeHistory(view.state.tr);
+  const result = applyConversion(tr, index, target);
+  if (!result.ok) return refuse(result.reason);
+  tr.scrollIntoView();
+  view.dispatch(tr);
+  view.dispatch(closeHistory(view.state.tr));
+  return result;
 }

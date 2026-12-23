@@ -1,9 +1,16 @@
 // The data of the Docs explorer: the docs, folders and grants of every warm scope, read once from
-// the replica and shaped into the four trees by the shared domain code, plus the title search
-// (`doc_search`, FTS5 on the replica).
-import { useMemo } from "react";
+// the replica and shaped into the four trees by the shared domain code, plus the doc search by
+// key (read from the rows) and by title (`doc_search`, FTS5 on the replica).
+import { useMemo, useState } from "react";
 import type { ILocalStore, LocalRow } from "@rumik/domain/repositories";
-import { buildExplorerSections, docKey } from "@rumik/domain/docs";
+import {
+  buildExplorerSections,
+  docKey,
+  docKeyNumber,
+  docPathLabel,
+  type DocsSort,
+} from "@rumik/domain/docs";
+import { titleWords } from "@rumik/domain/sync";
 import type { DocFolderRow, DocGrantRow, DocRow, ExplorerSection } from "@rumik/domain/docs";
 import { useReplicaSnapshot } from "./hooks";
 
@@ -58,10 +65,11 @@ export function docRowOf(row: LocalRow): DocRow {
     ...(updatedAt === undefined ? {} : { updatedAt }),
     ...(publishedAt === undefined ? {} : { publishedAt }),
     ...(archivedAt === undefined ? {} : { archivedAt }),
+    rev: row.rev,
   };
 }
 
-function folderRowOf(row: LocalRow): DocFolderRow {
+export function folderRowOf(row: LocalRow): DocFolderRow {
   const { data } = row;
   const parentFolderId = optStr(data.parentFolderId);
   const archivedAt = optNum(data.archivedAt);
@@ -155,11 +163,11 @@ const SYNCING: DocsExplorer = { state: "syncing" };
 
 /**
  * The four explorer trees. `teamId` narrows the team sections to one team (a team's Docs); without
- * it every joined team gets its own (Workspace Docs).
+ * it every joined team gets its own (Workspace Docs). `sort` orders the docs of each folder.
  */
-export function useDocsExplorer(options: { teamId?: string } = {}): DocsExplorer {
+export function useDocsExplorer(options: { teamId?: string; sort?: DocsSort } = {}): DocsExplorer {
   const snapshot = useReplicaSnapshot("docs", readDocsSnapshot, DOCS_TABLES);
-  const { teamId } = options;
+  const { teamId, sort } = options;
   return useMemo<DocsExplorer>(() => {
     if (snapshot === undefined || snapshot.state !== "ready") return SYNCING;
     const teams =
@@ -174,6 +182,7 @@ export function useDocsExplorer(options: { teamId?: string } = {}): DocsExplorer
         teams,
         memberId: snapshot.memberId,
         teamNames: snapshot.teamNames,
+        ...(sort === undefined ? {} : { sort }),
       }),
       teams,
       memberTeams: snapshot.teams,
@@ -182,28 +191,141 @@ export function useDocsExplorer(options: { teamId?: string } = {}): DocsExplorer
       grants: snapshot.grants,
       teamNames: snapshot.teamNames,
     };
-  }, [snapshot, teamId]);
+  }, [snapshot, teamId, sort]);
 }
 
-export type DocHit = { id: string; number: number; key: string; title: string; scopeKey: string };
+export type DocHit = {
+  id: string;
+  number: number;
+  key: string;
+  title: string;
+  scopeKey: string;
+  folderId?: string;
+  /** `Engineering / Specs`; a shared doc says `Shared with me`, never its source team. */
+  path: string;
+  /** Listed from a grant: the member reads it through one of their teams. */
+  shared: boolean;
+  matchedByKey: boolean;
+};
 
-/** Title search over `doc_search` (FTS5 on the replica; offline, prefix match on every word). */
-export function useDocSearch(text: string): DocHit[] {
+const SEARCH_LIMIT = 50;
+
+/** The rule `doc_search` matches a title by: every query word starts some word of the title. */
+function hasWordPrefixes(title: string, words: string[]): boolean {
+  const own = titleWords(title);
+  return words.length > 0 && words.every((word) => own.some((w) => w.startsWith(word)));
+}
+
+/** The team names and folders a doc's path is made of. */
+export async function readDocPlaces(store: ILocalStore) {
+  const [teamRows, folderRows] = await Promise.all([
+    store.listRows("teams", { scopeKey: "ws" }),
+    store.listRows("docFolders"),
+  ]);
+  return {
+    teams: teamRows.map((row) => ({ id: row.id, name: str(row.data.name) })),
+    folders: folderRows.map(folderRowOf).filter((folder) => folder.archivedAt === undefined),
+  };
+}
+
+/**
+ * The doc with the typed key first, then the title matches, then the docs shared with the member's
+ * teams whose title matches the same way; each doc once. A doc the member holds itself is never listed as
+ * shared.
+ */
+async function searchDocHits(store: ILocalStore, query: string): Promise<DocHit[]> {
+  const words = titleWords(query);
+  const number = docKeyNumber(query);
+  // The whole `docs` table is read only to look a key up: a title is answered by the index.
+  const [docRows, grantRows, byTitle] = await Promise.all([
+    number === undefined ? [] : store.listRows("docs"),
+    store.listRows("docGrants"),
+    store.searchDocs(query),
+  ]);
+  const matched = grantRows
+    .map(grantRowOf)
+    .filter(
+      (grant) =>
+        grant.archivedAt === undefined &&
+        (grant.docNumber === number || hasWordPrefixes(grant.docTitle, words)),
+    );
+  // Only the matched grants are checked against the replica. A held doc, archived or not, is
+  // never listed as shared.
+  const held =
+    matched.length === 0
+      ? []
+      : (await store.getRows(matched.map((grant) => ({ table: "docs", id: grant.docId })))).rows;
+  const ownIds = new Set(held.flatMap((row) => (row === null ? [] : [row.id])));
+  const shared = matched.filter((grant) => !ownIds.has(grant.docId));
+
+  const byKey = docRows
+    .map(docRowOf)
+    .filter((doc) => doc.archivedAt === undefined && doc.number === number);
+  const titled = byTitle.map(docRowOf);
+  const needsPlaces = [...byKey, ...titled].some(
+    (doc) => doc.folderId !== undefined || doc.scopeKey.startsWith("team:"),
+  );
+  const places = needsPlaces ? await readDocPlaces(store) : { teams: [], folders: [] };
+
+  const hits = new Map<string, DocHit>();
+  const addOwn = (doc: DocRow, matchedByKey: boolean) => {
+    if (hits.has(doc.id)) return;
+    hits.set(doc.id, {
+      id: doc.id,
+      number: doc.number,
+      key: docKey(doc.number),
+      title: doc.title,
+      scopeKey: doc.scopeKey,
+      ...(doc.folderId === undefined ? {} : { folderId: doc.folderId }),
+      path: docPathLabel(doc, places.teams, places.folders),
+      shared: false,
+      matchedByKey,
+    });
+  };
+  const addShared = (grant: DocGrantRow, matchedByKey: boolean) => {
+    if (hits.has(grant.docId)) return;
+    hits.set(grant.docId, {
+      id: grant.docId,
+      number: grant.docNumber,
+      key: docKey(grant.docNumber),
+      title: grant.docTitle,
+      scopeKey: `team:${grant.sourceTeamId}`,
+      path: "Shared with me",
+      shared: true,
+      matchedByKey,
+    });
+  };
+  for (const doc of byKey) addOwn(doc, true);
+  for (const grant of shared) if (grant.docNumber === number) addShared(grant, true);
+  for (const doc of titled) addOwn(doc, false);
+  // A grant matched by its key is already listed, so the rest matched by their title.
+  for (const grant of shared) addShared(grant, false);
+  return [...hits.values()].slice(0, SEARCH_LIMIT);
+}
+
+const SEARCH_TABLES = ["docs", "docGrants", "docFolders", "teams"] as const;
+
+export type DocSearch = {
+  /** `undefined` until the replica has answered a first query. */
+  hits: DocHit[] | undefined;
+  /** The typed query is still being read: `hits` answer an earlier one, or none. */
+  loading: boolean;
+};
+
+const NO_HITS: DocHit[] = [];
+
+/** Docs whose key or title matches the typed text. Empty text finds nothing. */
+export function useDocSearch(text: string): DocSearch {
   const query = text.trim();
-  const hits = useReplicaSnapshot(
+  const found = useReplicaSnapshot(
     `docsearch|${query}`,
-    async (store) => (query === "" ? [] : (await store.searchDocs(query)).map(docRowOf)),
-    ["docs"],
+    async (store) => (query === "" ? NO_HITS : searchDocHits(store, query)),
+    SEARCH_TABLES,
   );
-  return useMemo(
-    () =>
-      (hits ?? []).map((entry) => ({
-        id: entry.id,
-        number: entry.number,
-        key: docKey(entry.number),
-        title: entry.title,
-        scopeKey: entry.scopeKey,
-      })),
-    [hits],
-  );
+  // The last answered rows stay while the next query is read, so a list does not blink.
+  const [answered, setAnswered] = useState<DocHit[]>();
+  const hits = query === "" ? undefined : (found ?? answered);
+  if (hits !== answered) setAnswered(hits);
+  if (query === "") return { hits: NO_HITS, loading: false };
+  return { hits, loading: found === undefined };
 }

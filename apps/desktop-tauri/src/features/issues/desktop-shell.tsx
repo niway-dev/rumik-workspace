@@ -8,11 +8,19 @@ import {
   useReplicaRows,
   useCalendar,
   useInbox,
+  useIsSyncOffline,
   useMemberPrefs,
   useReplicaScopes,
   useSyncStatus,
 } from "@rumik/sync-react";
 import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
   CommandMenu,
   CommandRegistryProvider,
   NavShell,
@@ -24,6 +32,7 @@ import {
   menuShortcuts,
   PENDING_MS,
   resolveNewIssueTarget,
+  useCommandHandler,
   useCommandRegistry,
   type AreaResolver,
   type MenuShortcut,
@@ -62,6 +71,7 @@ import {
   useWindowChrome,
 } from "@/features/tabs/window-chrome";
 import { DesktopDocsScreen } from "@/features/docs/docs-screen";
+import { useCreatePrivateDoc } from "@/features/docs/use-create-private-doc";
 import { useNoteActionRequests } from "@/features/notes/note-action-bus";
 import { DesktopDictationProvider } from "@/features/notes/dictation/desktop-dictation-provider";
 import { DictationIndicator } from "@/features/notes/dictation/dictation-indicator";
@@ -118,6 +128,21 @@ export function DesktopShell() {
     </CommandRegistryProvider>
   );
 }
+
+/** The plus of the menu's create actions (the desktop app carries no icon library). */
+const PLUS_GLYPH = (
+  <svg
+    width={15}
+    height={15}
+    viewBox="0 0 16 16"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={1.5}
+    strokeLinecap="round"
+  >
+    <path d="M8 3v10M3 8h10" />
+  </svg>
+);
 
 /** The canvas while the replica's first download runs: a title bar and a few rows. */
 const loadingStyles = stylex.create({
@@ -183,6 +208,7 @@ function DesktopShellBody() {
   );
 
   const workspace = workspaces?.[0] ?? null;
+  const privateDoc = useCreatePrivateDoc(workspace?.id ?? "");
 
   const warmTeams = useMemo(() => warmTeamsOf(teams, scopes?.warm), [teams, scopes]);
 
@@ -270,14 +296,6 @@ function DesktopShellBody() {
     const timer = setTimeout(() => setIssueTeamWanted(null), PENDING_MS);
     return () => clearTimeout(timer);
   }, [issueTeamWanted]);
-  const searchDocs = useCallback(() => {
-    if (registry?.request("search-docs") === true) return;
-    dispatch({
-      type: "go",
-      location: { kind: "docs", docId: null, tab: "editor" },
-      id: createTabId(),
-    });
-  }, [registry, dispatch]);
   // "Create new doc" from anywhere: the docs explorer takes the request once it is mounted.
   const createDoc = useCallback(() => {
     if (registry?.request("new-doc") === true) return;
@@ -310,6 +328,9 @@ function DesktopShellBody() {
     else createNote();
   });
   const toggleCommandMenu = useCallback(() => setMenuOpen((open) => !open), []);
+  // A screen's own "Search docs" button opens the same menu.
+  useCommandHandler("open-command-menu", () => setMenuOpen(true));
+  const syncOffline = useIsSyncOffline();
   const [newMenuOpen, setNewMenuOpen] = useState(false);
   const openNewMenu = useCallback(() => setNewMenuOpen(true), []);
   // `C` creates an issue in the team on screen or the member's only warm team; with several
@@ -543,6 +564,8 @@ function DesktopShellBody() {
           model,
           resolve: resolvePanel,
           onUnpinPin: (pinId) => prefs.removePin(pinId),
+          // The docs screen draws the explorer's header: without it the panel titles itself.
+          slotPending: location?.kind === "docs" && (shellLoading || workspace === null),
           footer: (
             <>
               <DesktopPrivateDraftEntry
@@ -576,15 +599,36 @@ function DesktopShellBody() {
         <CommandMenu
           open={menuOpen}
           onOpenChange={setMenuOpen}
+          {...(workspace === null ? {} : { onCreatePrivateDoc: privateDoc.create })}
+          online={!syncOffline}
           commands={[
-            { id: "new-issue", label: "Create new issue", run: () => openNewIssue() },
-            { id: "new-doc", label: "Create new doc", run: createDoc },
-            { id: "new-note", label: "Create new note", run: createNote },
-            { id: "search-docs", label: "Search documents", run: searchDocs },
+            { id: "new-doc", label: "Create new doc", icon: PLUS_GLYPH, run: createDoc },
+            {
+              id: "new-issue",
+              label: "Create new issue",
+              icon: PLUS_GLYPH,
+              keys: ["C"],
+              run: () => openNewIssue(),
+            },
+            { id: "new-note", label: "Create new note", icon: PLUS_GLYPH, run: createNote },
           ]}
           shortcuts={desktopShortcuts()}
           useResults={useDesktopMenuResults}
         />
+        <AlertDialog
+          open={privateDoc.failure !== null}
+          onOpenChange={(open) => (open ? undefined : privateDoc.dismiss())}
+        >
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>The doc was not created</AlertDialogTitle>
+              <AlertDialogDescription role="alert">{privateDoc.failure}</AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Close</AlertDialogCancel>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
         <DictationIndicator
           pillShown
           onOpenNote={(noteId) =>

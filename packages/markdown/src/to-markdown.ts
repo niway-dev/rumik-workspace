@@ -12,7 +12,7 @@ import type {
   TableCell,
   TableRow,
 } from "mdast";
-import type { ConstructName, Handle } from "mdast-util-to-markdown";
+import type { ConstructName, Handle, Join } from "mdast-util-to-markdown";
 import remarkFrontmatter from "remark-frontmatter";
 import remarkGfm from "remark-gfm";
 import remarkStringify from "remark-stringify";
@@ -118,6 +118,15 @@ const strike: Handle & { peek?: () => string } = (node, _parent, state, info) =>
 // `before`/`after` to learn its first character, and that run leaves its encode request behind.
 strike.peek = () => "~";
 
+/** What follows an empty opening paragraph starts on the next line, inside the item. */
+const joinEmptyOpening: Join = (left, _right, parent) =>
+  parent.type === "listItem" &&
+  left === parent.children[0] &&
+  left.type === "paragraph" &&
+  left.children.length === 0
+    ? 0
+    : undefined;
+
 const serializer = unified()
   .use(remarkGfm)
   .use(remarkFrontmatter)
@@ -130,6 +139,7 @@ const serializer = unified()
     listItemIndent: "one",
     incrementListMarker: true,
     handlers: { callout, wikiLink, delete: strike },
+    join: [joinEmptyOpening],
   });
 
 const text = (node: JSONContent): string => node.text ?? (node.content ?? []).map(text).join("");
@@ -266,25 +276,41 @@ function children(node: JSONContent): RootContent[] {
   return (node.content ?? []).map(block);
 }
 
+const isEmptyParagraph = (node: JSONContent | undefined): boolean =>
+  node?.type === "paragraph" && !node.content?.length;
+
 /**
- * A list item stays tight only when it is one paragraph, optionally followed by one list. An
- * ordered list that does not start at 1 cannot interrupt a paragraph (CommonMark), so it needs a
- * blank line before it or its first marker reads as paragraph text.
+ * Whether the item's marker line holds the marker alone. A to-do item writes `[ ]` there. See the
+ * list rows of the dialect table in docs/features/docs-bank.md.
  */
-function isTight(content: readonly JSONContent[]): boolean {
+const opensBlank = (item: JSONContent | undefined): boolean =>
+  item?.type === "listItem" && isEmptyParagraph(item.content?.[0]);
+
+/**
+ * A list item stays tight only when it is one paragraph, optionally followed by one list. Under a
+ * line of text, a list whose first marker is blank, or whose number is not 1, cannot interrupt the
+ * paragraph (CommonMark): it needs a blank line, or it reads as a heading underline or as text.
+ */
+function isTight(item: JSONContent): boolean {
+  const content = item.content ?? [];
   if (content.length <= 1) return true;
   const second = content[1]!;
   if (second.type === "orderedList" && Number(second.attrs?.start ?? 1) !== 1) return false;
+  if (!opensBlank(item) && opensBlank(second.content?.[0])) return false;
   return content.length === 2 && (second.type ?? "").endsWith("List");
 }
 
 function listItem(node: JSONContent, checked?: boolean): ListItem {
-  const content = node.content ?? [];
+  // An item may open with one blank line only: a second one would leave its content outside it.
+  const content = opensBlank(node)
+    ? node.content!.filter((child, index) => index === 0 || !isEmptyParagraph(child))
+    : (node.content ?? []);
+  const item = { ...node, content };
   const result: ListItem = {
     type: "listItem",
-    spread: !isTight(content),
+    spread: !isTight(item),
     ...(checked === undefined ? {} : { checked }),
-    children: children(node) as ListItem["children"],
+    children: children(item) as ListItem["children"],
   };
   const [first] = result.children;
   if (checked !== undefined && first?.type === "paragraph" && first.children.length === 0) {
