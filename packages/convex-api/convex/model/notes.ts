@@ -209,8 +209,8 @@ export async function archiveNote(
 export async function listNotes(ctx: ReadCtx, access: Access): Promise<NoteView[]> {
   requireMemberActor(access);
   const scope = scopeKey.user(access.member.id);
-  const live = () => ctx.db.query("notes");
-  const newest = await live()
+  const notes = () => ctx.db.query("notes");
+  const newest = await notes()
     .withIndex("by_ws_scope_archived_updated", (q) =>
       q.eq("workspaceId", access.workspaceId).eq("scopeKey", scope).eq("archivedAt", undefined),
     )
@@ -221,7 +221,7 @@ export async function listNotes(ctx: ReadCtx, access: Access): Promise<NoteView[
     // The index breaks an `updatedAt` tie by creation time, the list by id: at the cap, read the
     // whole tie so the same notes make the cut.
     const oldest = newest[newest.length - 1]!.updatedAt;
-    const tied = await live()
+    const tied = await notes()
       .withIndex("by_ws_scope_archived_updated", (q) =>
         q
           .eq("workspaceId", access.workspaceId)

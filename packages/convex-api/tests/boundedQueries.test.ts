@@ -9,7 +9,7 @@ import { listDocsForAgent } from "../convex/model/agentDocs";
 import { listTeamIssuesPage } from "../convex/model/agentIssues";
 import { listActivityForAgent } from "../convex/model/agentTracker";
 import { seedAgent } from "./agentHelpers";
-import { modules, seedWorkspace, type TestConvex } from "./helpers";
+import { modules, seedWorkspace } from "./helpers";
 
 // Reads and writes per call, measured with `ctx.meta.getTransactionMetrics()` under the default
 // Convex transaction limits. Each test logs a `[measure]` line. convex-test counts the rows an index

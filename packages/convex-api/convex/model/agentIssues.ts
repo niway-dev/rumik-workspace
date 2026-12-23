@@ -102,15 +102,15 @@ async function liveIssuesAfter(
   teamId: string,
   from: Position | null,
 ): Promise<Doc<"issues">[]> {
-  const live = () => ctx.db.query("issues");
+  const issues = () => ctx.db.query("issues");
   if (from === null) {
-    return await live()
+    return await issues()
       .withIndex("by_ws_team_archived_sort_id", (q) =>
         q.eq("workspaceId", access.workspaceId).eq("teamId", teamId).eq("archivedAt", undefined),
       )
       .take(BATCH);
   }
-  const tied = await live()
+  const tied = await issues()
     .withIndex("by_ws_team_archived_sort_id", (q) =>
       q
         .eq("workspaceId", access.workspaceId)
@@ -121,7 +121,7 @@ async function liveIssuesAfter(
     )
     .take(BATCH);
   if (tied.length === BATCH) return tied;
-  const later = await live()
+  const later = await issues()
     .withIndex("by_ws_team_archived_sort_id", (q) =>
       q
         .eq("workspaceId", access.workspaceId)
