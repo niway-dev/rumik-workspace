@@ -50,7 +50,9 @@ import { isMac } from "@/features/tabs/native-window";
 import { PanelPortal, type PanelHost } from "@/features/nav/panel-portal";
 import { formatNoteDate } from "./note-format";
 import { DictationNoteStatus } from "./dictation/dictation-note-status";
-import { useActiveRecording } from "./dictation/use-active-recording";
+import { RecordingRowStatus } from "./dictation/recording-row-status";
+import { useLiveRecording } from "./dictation/use-live-recording";
+import { useRecordingNoteId } from "./dictation/use-active-recording";
 import { NoteAudioParts, useNoteAudio } from "./note-audio";
 import { recordingAudioOf, recordingLabels } from "./note-recording";
 import { useNoteRecording } from "./use-note-recording";
@@ -59,7 +61,7 @@ import { createDocFromNote } from "./ai/spawn-doc";
 import { createNoteAndDictate, recordNoteCommand } from "./dictation/create-and-dictate";
 import { useRecordAction } from "./dictation/use-record-action";
 import { editorSink } from "./dictation/editor-sink";
-import { useDictation } from "./dictation/dictation-provider";
+import { useDictationActions } from "./dictation/dictation-provider";
 import { useNoteServer } from "./use-note-server";
 
 const MERGE_CODEC = { toMarkdown: blocksToMarkdown, toBlocks: markdownToBlocks };
@@ -227,14 +229,6 @@ const styles = stylex.create({
   spacer: { flex: "1 1 auto" },
   toolbar: { margin: "0 0 12px" },
   refusal: { alignItems: "center", display: "flex", flexWrap: "wrap", gap: "8px" },
-  rowRecording: {
-    alignItems: "center",
-    color: v5.danger,
-    display: "flex",
-    fontSize: "12px",
-    gap: "6px",
-  },
-  dot: { backgroundColor: v5.danger, borderRadius: "999px", height: "7px", width: "7px" },
 });
 
 type Props = {
@@ -280,9 +274,8 @@ export function DesktopNotesScreen({
   // The note this screen just created: it opens with the caret in the text, ready to capture.
   const [createdId, setCreatedId] = useState<string | null>(null);
   const creating = useRef(false);
-  const dictation = useDictation();
-  const toggleInNote = dictation.toggleInNote;
-  const recording = useActiveRecording();
+  const { toggleInNote, getSnapshot, resume } = useDictationActions();
+  const recordingNoteId = useRecordingNoteId();
 
   const create = useCallback(
     async (record = false) => {
@@ -314,11 +307,11 @@ export function DesktopNotesScreen({
   const onRecordNote = useCallback(
     () =>
       recordNoteCommand({
-        phase: dictation.snapshot.phase,
-        resume: () => dictation.resume(),
+        phase: getSnapshot().phase,
+        resume,
         recordNewNote: () => void create(true),
       }),
-    [dictation, create],
+    [getSnapshot, resume, create],
   );
   useCommandHandler("record-note", onRecordNote);
   // Why the canvas shares the New menu's record path: docs/features/notes.md.
@@ -390,11 +383,8 @@ export function DesktopNotesScreen({
                   <span {...stylex.props(styles.rowTitle)}>{titleOf(note, fallback)}</span>
                   <span {...stylex.props(styles.pill)}>{t(`modes.${note.mode}`)}</span>
                 </span>
-                {recording?.noteId === note.id ? (
-                  <span {...stylex.props(styles.rowRecording)}>
-                    <span aria-hidden="true" {...stylex.props(styles.dot)} />
-                    {t("recordingRow", { time: recording.clock })}
-                  </span>
+                {recordingNoteId === note.id ? (
+                  <RecordingRowStatus />
                 ) : (
                   <span {...stylex.props(styles.excerpt)}>{note.excerpt ?? t("emptyExcerpt")}</span>
                 )}
@@ -545,8 +535,12 @@ function NoteView({
   }, [focusOnOpen, bodyReady]);
 
   // While this note is on screen, dictated text lands in its editor (one paragraph per phrase).
-  const dictation = useDictation();
-  const registerSink = dictation.registerSink;
+  const {
+    registerSink,
+    stop: stopDictation,
+    pause: pauseDictation,
+    resume: resumeDictation,
+  } = useDictationActions();
   useEffect(
     () =>
       registerSink(
@@ -579,6 +573,7 @@ function NoteView({
     [audioKey, audioParts, peaks, removeAudio, retranscribe],
   );
   const { record, refusal, dismissRefusal } = useNoteRecording(noteId, handle);
+  const active = useLiveRecording(noteId);
   // Audio no recording block claims can still become one: its transcript is made on this device,
   // and the block takes the part's own start, so the part is claimed by it at once.
   const transcribePart = useCallback(
@@ -603,6 +598,25 @@ function NoteView({
   const [summaryRequest, setSummaryRequest] = useState<{ recordingId: string; nonce: number }>();
   const mergePendingRef = useRef(false);
   const planner = useMemo(() => createNoteBlockMovePlanner(() => mergePendingRef.current), []);
+  // The editor rebuilds its recording blocks when this changes identity: only a change of the
+  // running recording or of the saved audio may do that, never another render of this view.
+  const labels = useMemo(() => recordingLabels(t), [t]);
+  const recordingBlock = useMemo<RecordingBlockHost>(
+    () => ({
+      active,
+      onRecord: (kind, recordingId) => void record(kind, recordingId),
+      onStop: () => void stopDictation(),
+      onPause: () => void pauseDictation(),
+      onResume: () => void resumeDictation(),
+      onSummarize: (recordingId) => {
+        setAiOpen(true);
+        setSummaryRequest((last) => ({ recordingId, nonce: (last?.nonce ?? 0) + 1 }));
+      },
+      audio: recordingAudio,
+      labels,
+    }),
+    [active, record, stopDictation, pauseDictation, resumeDictation, recordingAudio, labels],
+  );
 
   const registry = useTabDirtyRegistry();
   useEffect(
@@ -676,43 +690,6 @@ function NoteView({
   const size: NoteBodySize | null = typed ?? (body.status === "ready" ? body : null);
   const mergePending = merge.hasDraft && online;
   mergePendingRef.current = mergePending;
-  const { snapshot } = dictation;
-  const recordingActive =
-    snapshot.targetNoteId === noteId &&
-    snapshot.recordingId !== null &&
-    snapshot.startedAt !== null &&
-    (snapshot.phase === "starting" ||
-      snapshot.phase === "listening" ||
-      snapshot.phase === "paused" ||
-      snapshot.phase === "draining");
-  const active = recordingActive
-    ? {
-        recordingId: snapshot.recordingId!,
-        phase: snapshot.phase as "starting" | "listening" | "paused" | "draining",
-        kind: snapshot.mode === "meeting" ? ("meeting" as const) : ("voice" as const),
-        startedAt: snapshot.startedAt!,
-        baseMs: snapshot.baseMs,
-        elapsedMs: snapshot.elapsedMs,
-        resumedAt: snapshot.resumedAt,
-        silenceWarning: snapshot.notices.some((entry) => entry.kind === "silenceWarning")
-          ? t("recording.silenceWarning")
-          : null,
-        partial: snapshot.partial,
-      }
-    : null;
-  const recordingBlock: RecordingBlockHost = {
-    active,
-    onRecord: (kind, recordingId) => void record(kind, recordingId),
-    onStop: () => void dictation.stop(),
-    onPause: () => void dictation.pause(),
-    onResume: () => void dictation.resume(),
-    onSummarize: (recordingId) => {
-      setAiOpen(true);
-      setSummaryRequest((last) => ({ recordingId, nonce: (last?.nonce ?? 0) + 1 }));
-    },
-    audio: recordingAudio,
-    labels: recordingLabels(t),
-  };
   const capture = {
     onVoice: () => void record("voice"),
     onMeeting: () => void record("meeting"),

@@ -101,6 +101,13 @@ export type MirrorCodec = {
   }): MirrorClassification[];
   /** The file text of a doc: its frontmatter (with the id), then the body. */
   exportMarkdown(doc: DocRow, content: unknown): string;
+  /**
+   * A file text as the raw frontmatter block (unknown keys included) and the ProseMirror body, or
+   * `null` when the importer cannot read it.
+   */
+  parse(content: string): { frontmatter: string | null; content: unknown } | null;
+  /** Whether a parsed body is the server's stored document, compared as documents. */
+  sameBody(parsed: unknown, stored: unknown): boolean;
 };
 
 export type MirrorServer = {
@@ -291,11 +298,57 @@ export async function syncMirror(deps: MirrorDeps, input: MirrorInput): Promise<
     },
   });
 
+  /**
+   * Whether a file says what the server holds, however it is spelled: the frontmatter the mirror
+   * would write, unknown and reordered keys included, and the stored body itself. An unreadable
+   * file equals nothing.
+   */
+  const sameDocument = (doc: DocRow, stored: unknown, onDisk: string): boolean => {
+    const file = codec.parse(normalize(onDisk));
+    const exported = codec.parse(codec.exportMarkdown(doc, EMPTY_BODY));
+    return (
+      file !== null &&
+      exported !== null &&
+      file.frontmatter === exported.frontmatter &&
+      codec.sameBody(file.content, stored)
+    );
+  };
+
+  /** An edited file the server already agrees with (it was published) is clean again. */
+  const adopt = async (entry: MirrorEntry, file: MirrorFile): Promise<boolean> => {
+    const doc = desired.get(entry.docId)?.doc;
+    // No fetched body (offline): there is nothing to compare with.
+    if (doc === undefined || !fetched.has(entry.docId)) return false;
+    const body = fetched.get(entry.docId) ?? null;
+    try {
+      if (!sameDocument(doc, body?.content ?? EMPTY_BODY, file.content)) return false;
+      if (deps.isScopeActive !== undefined && !(await deps.isScopeActive(doc.scopeKey))) {
+        return true;
+      }
+      // The hashes of the scanned bytes: a write made since then still reads as an edit.
+      const next = {
+        ...entry,
+        scopeKey: doc.scopeKey,
+        syncedBodyRev: body?.rev ?? 0,
+        syncedContentHash: file.contentHash,
+        lastFileHash: file.fileHash,
+        lastSyncedAt: deps.now(),
+      };
+      await manifest.put(next);
+      byDoc.set(entry.docId, next);
+    } catch (error) {
+      attend({ reason: "error", path: file.path, docId: entry.docId, detail: messageOf(error) });
+    }
+    return true;
+  };
+
   const importEdit = async (
     entry: MirrorEntry,
     file: MirrorFile,
     edit: { baseRev: number; doc: { content: unknown }; headRev?: number },
   ) => {
+    // Before the dedup below: a routed file that was published since is adopted, not skipped.
+    if (await adopt(entry, file)) return;
     // The doc's scope now: a draft that was published is a team doc, whatever its file remembers.
     const scopeKey = desired.get(entry.docId)?.doc.scopeKey ?? entry.scopeKey;
     if (mirrorScopeDir(scopeKey)?.kind === "drafts") {
@@ -442,7 +495,12 @@ export async function syncMirror(deps: MirrorDeps, input: MirrorInput): Promise<
 
       if (entry === undefined) {
         const existing = files.get(path);
-        if (existing !== undefined && normalize(existing.content) === normalize(text)) {
+        if (
+          existing !== undefined &&
+          normalize(existing.content) === normalize(text) &&
+          // An export that does not read back as the stored body is not the server's document.
+          sameDocument(doc, body?.content ?? EMPTY_BODY, existing.content)
+        ) {
           // Already on disk, identical (the mirror was turned off and on again, or the manifest was
           // cleared): adopt the file instead of calling it a taken path.
           await remember(path, existing);
@@ -460,22 +518,29 @@ export async function syncMirror(deps: MirrorDeps, input: MirrorInput): Promise<
         attend({ reason: "restored", path, docId: doc.id });
         return;
       }
-      if (file.contentHash !== entry.syncedContentHash) {
-        // Edited. When the server's body already is the edit (it was published), adopt it.
-        if (normalize(text) === normalize(file.content)) {
-          await remember(entry.relPath, file);
-        }
-        return;
-      }
+      // Edited: never written over. Step 1 alone adopts it, so a file the importer refuses, or one
+      // that only looks like the export, is never marked clean.
+      if (file.contentHash !== entry.syncedContentHash) return;
       // Unedited: follow the server. A change of letter case alone stays where it is: on a
       // case-insensitive disk the new spelling is the same file, and a conditional create fails.
       const target = path.toLowerCase() === entry.relPath.toLowerCase() ? entry.relPath : path;
+      // An adopted file spells the same doc its own way: it keeps that until a newer revision.
+      const ownSpelling =
+        rev === entry.syncedBodyRev &&
+        normalize(text) !== normalize(file.content) &&
+        sameDocument(doc, body?.content ?? EMPTY_BODY, file.content);
       if (target !== entry.relPath) {
-        const written = await fs.write(target, text, null);
-        await fs.remove(entry.relPath, file.fileHash);
+        const written = await fs.write(target, ownSpelling ? file.content : text, null);
+        try {
+          await fs.remove(entry.relPath, file.fileHash);
+        } catch (error) {
+          // Edited since the scan: the old file stays and the copy goes, so there are never two.
+          await fs.remove(target, written.fileHash);
+          throw error;
+        }
         await remember(target, written);
         report.updated += 1;
-      } else if (normalize(text) !== normalize(file.content)) {
+      } else if (!ownSpelling && normalize(text) !== normalize(file.content)) {
         await remember(target, await fs.write(target, text, file.fileHash));
         report.updated += 1;
       } else if (rev !== entry.syncedBodyRev) {

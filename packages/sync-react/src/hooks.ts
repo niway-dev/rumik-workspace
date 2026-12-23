@@ -117,6 +117,43 @@ export function useSyncStatus(): SyncStatus {
   return useSyncExternalStore(engine.subscribe, engine.getStatus, engine.getStatus);
 }
 
+/**
+ * One slice of the sync status, re-rendering only while that slice changes. The selector must
+ * return a value comparable with `Object.is` (a primitive or a stable reference): `syncing ↔
+ * idle` ticks leave other slices alone and cause no render.
+ */
+export function useSyncStatusSelector<T>(selector: (status: SyncStatus) => T): T {
+  const { engine } = useSyncEngine();
+  const select = useRef(selector);
+  select.current = selector;
+  const cached = useRef<{ status: SyncStatus; value: T } | null>(null);
+  const getSnapshot = useCallback(() => {
+    const status = engine.getStatus();
+    const next = select.current(status);
+    const previous = cached.current;
+    if (previous !== null && Object.is(previous.value, next)) {
+      if (previous.status !== status) cached.current = { status, value: previous.value };
+      return previous.value;
+    }
+    cached.current = { status, value: next };
+    return next;
+  }, [engine]);
+  return useSyncExternalStore(engine.subscribe, getSnapshot, getSnapshot);
+}
+
+const isOffline = (status: SyncStatus): boolean => status.state === "offline";
+const pendingCount = (status: SyncStatus): number => status.pending;
+
+/** Whether the sync engine reports itself offline, without subscribing to the rest of its status. */
+export function useIsSyncOffline(): boolean {
+  return useSyncStatusSelector(isOffline);
+}
+
+/** How many outbox items are still pending, without subscribing to the rest of the sync status. */
+export function useSyncPendingCount(): number {
+  return useSyncStatusSelector(pendingCount);
+}
+
 const NO_ITEMS: RejectedItem[] = [];
 
 /** Tables whose optimistic rows carry the `pendingOperationId` of the write that made them. */

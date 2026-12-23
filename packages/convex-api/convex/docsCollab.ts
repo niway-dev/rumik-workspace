@@ -1,5 +1,5 @@
 import { ProsemirrorSync } from "@convex-dev/prosemirror-sync";
-import { mergeDocuments } from "@rumik/domain/docs";
+import { canonicalBlock, mergeDocuments } from "@rumik/domain/docs";
 import { newLogicalId } from "@rumik/domain/scope";
 import { neutralizeMentionLabels } from "@rumik/markdown/mentions";
 import { docDiffTransform, editorSchema } from "@rumik/markdown/schema";
@@ -15,6 +15,7 @@ import {
   MATERIALIZE_INTERVAL_MS,
   MAX_BODY_BYTES_OT,
   MAX_CLIENT_ID_LENGTH,
+  MAX_OT_SNAPSHOT_BYTES,
   OT_COMPACT_EVERY_STEPS,
   OT_REVISION_EVERY_MS,
   requireMember,
@@ -308,14 +309,14 @@ export const submitSteps = guardedMutation({
  * applied as steps in this one mutation, as the smallest block
  * replacement so editors' unconfirmed steps rebase over it. A conflict writes nothing.
  * `baseBodyRev` is the body revision the incoming content started from: the current body or a kept
- * `docRevisions` row.
+ * `docRevisions` row, read only when the caller sends no `baseContent`.
  */
 export const mergeIncoming = guardedMutation({
   args: {
     docId: v.string(),
     baseBodyRev: v.number(),
     content: v.any(),
-    /** The text the caller merged against, used only when `baseBodyRev` is no longer kept. */
+    /** The text the caller merged against; it wins over the stored revision `baseBodyRev`. */
     baseContent: v.optional(v.any()),
   },
   handler: async (ctx, { docId, baseBodyRev, content, baseContent }) => {
@@ -346,6 +347,48 @@ function validatedBase(supplied: unknown): unknown {
   return json;
 }
 
+/** The body at `baseBodyRev`: the current one, the empty body (0) or a kept `docRevisions` row. */
+async function storedBase(
+  ctx: MutationCtxLike,
+  docId: string,
+  baseBodyRev: number,
+): Promise<unknown> {
+  const body = await bodyOf(ctx, docId);
+  if (body !== null && body.rev === baseBodyRev) return JSON.parse(body.contentJson);
+  if (baseBodyRev === 0) return EMPTY_DOC;
+  const revision = await ctx.db
+    .query("docRevisions")
+    .withIndex("by_root_body_rev", (q) => q.eq("rootId", docId).eq("bodyRev", baseBodyRev))
+    .first();
+  const payload =
+    revision === null
+      ? null
+      : await ctx.db
+          .query("docRevisionBodies")
+          .withIndex("by_revision", (q) => q.eq("revisionId", revision.id))
+          .first();
+  if (payload !== null) return JSON.parse(payload.contentJson);
+  throw appError("CONFLICT", "The base revision is no longer kept", {
+    reason: "BASE_UNAVAILABLE",
+    currentRev: body?.rev ?? 0,
+  });
+}
+
+/** `merged` with each block that differs from a live one only in mention labels put back as it was. */
+function withLiveLabels(merged: unknown, live: unknown): unknown {
+  const blocksOf = (json: unknown) => (json as { content?: unknown[] }).content ?? [];
+  const asTyped = new Map<string, unknown[]>();
+  for (const block of blocksOf(live)) {
+    const [neutral] = blocksOf(neutralizeMentionLabels({ type: "doc", content: [block] }));
+    const key = canonicalBlock(neutral);
+    asTyped.set(key, [...(asTyped.get(key) ?? []), block]);
+  }
+  return {
+    ...(merged as object),
+    content: blocksOf(merged).map((block) => asTyped.get(canonicalBlock(block))?.shift() ?? block),
+  };
+}
+
 /**
  * The body of `mergeIncoming`, for a caller that has already proved write access to `doc`: a member
  * (`mergeIncoming`) or an agent (`agentDocs.updateDocForAgent`, Decision 12). Three-way merges
@@ -365,34 +408,11 @@ export async function mergeIntoOtSession(
   if (doc.otSession === undefined) {
     throw appError("CONFLICT", "No live OT session", { reason: "OT_INACTIVE" });
   }
-  const body = await bodyOf(ctx, doc.id);
-  let baseContent: unknown;
-  if (body !== null && body.rev === baseBodyRev) baseContent = JSON.parse(body.contentJson);
-  else if (baseBodyRev === 0) baseContent = EMPTY_DOC;
-  else {
-    const revision = await ctx.db
-      .query("docRevisions")
-      .withIndex("by_root_body_rev", (q) => q.eq("rootId", doc.id).eq("bodyRev", baseBodyRev))
-      .first();
-    const payload =
-      revision === null
-        ? null
-        : await ctx.db
-            .query("docRevisionBodies")
-            .withIndex("by_revision", (q) => q.eq("revisionId", revision.id))
-            .first();
-    if (payload !== null) baseContent = JSON.parse(payload.contentJson);
-    else if (suppliedBase !== undefined) {
-      // `bodies.rev` moves every 5 s while people type and only some revisions are kept: the
-      // caller's own copy of the base is as good (the caller may write anything it can edit).
-      baseContent = validatedBase(suppliedBase);
-    } else {
-      throw appError("CONFLICT", "The base revision is no longer kept", {
-        reason: "BASE_UNAVAILABLE",
-        currentRev: body?.rev ?? 0,
-      });
-    }
-  }
+  // Base precedence: docs/features/docs-bank.md, `## Decisions`.
+  const baseContent =
+    suppliedBase === undefined
+      ? await storedBase(ctx, doc.id, baseBodyRev)
+      : validatedBase(suppliedBase);
   let incoming: Node;
   try {
     incoming = Node.fromJSON(editorSchema, neutralizeMentionLabels(content));
@@ -414,14 +434,21 @@ export async function mergeIntoOtSession(
       reason: "OT_UNREADABLE",
     });
   }
-  const result = mergeDocuments(baseContent, incoming.toJSON(), state.doc.toJSON());
+  const live = state.doc.toJSON() as unknown;
+  // All three sides compare with neutral mention labels: a name is not a change.
+  const result = mergeDocuments(
+    neutralizeMentionLabels(baseContent),
+    incoming.toJSON(),
+    neutralizeMentionLabels(live),
+  );
   if (result.status === "conflict") {
     throw appError("CONFLICT", "The changes overlap", {
       reason: "MERGE_CONFLICT",
       conflicts: result.result.conflictCount,
     });
   }
-  const tr = docDiffTransform(state.doc, Node.fromJSON(editorSchema, result.content));
+  const next = Node.fromJSON(editorSchema, withLiveLabels(result.content, live));
+  const tr = docDiffTransform(state.doc, next);
   const mergedDoc = tr === null ? state.doc : tr.doc;
   const mergedJson = mergedDoc.toJSON() as unknown;
   const mergedText = JSON.stringify(mergedJson);
@@ -559,12 +586,19 @@ export const materializeOt = internalMutation({
     }
     // Bound the replay cost of the next read: the log past the latest snapshot stays short.
     if (!closing && version - state.snapshotVersion >= OT_COMPACT_EVERY_STEPS) {
-      await ctx.runMutation(components.prosemirrorSync.lib.submitSnapshot, {
-        id: componentDocId(docId, otEpoch),
-        version,
-        content: contentJson,
-        pruneSnapshots: true,
-      });
+      // The replayed document itself, never the neutralized copy: a label of another length
+      // would shift the positions of every later step.
+      const snapshot = JSON.stringify(state.doc.toJSON());
+      // Too large for one document, the write would roll this whole run back: the log is replayed
+      // from the older snapshot instead.
+      if (new TextEncoder().encode(snapshot).byteLength <= MAX_OT_SNAPSHOT_BYTES) {
+        await ctx.runMutation(components.prosemirrorSync.lib.submitSnapshot, {
+          id: componentDocId(docId, otEpoch),
+          version,
+          content: snapshot,
+          pruneSnapshots: true,
+        });
+      }
     }
 
     if (closing) {

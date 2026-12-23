@@ -35,6 +35,8 @@ export class GitHubApiError extends Error {
     /** `x-ratelimit-reset` as epoch milliseconds, when GitHub sent it. */
     readonly rateLimitResetMs: number | null,
     readonly retryAfterMs: number | null,
+    /** A sanitized `message` from a JSON error body, or `null`. */
+    readonly apiMessage: string | null = null,
   ) {
     super(`GitHub ${status} for ${path}`);
     this.name = "GitHubApiError";
@@ -56,7 +58,8 @@ export type GitHubClientConfig = {
 
 export type GitHubInstallation = {
   id: number;
-  account: { login: string; type: "Organization" | "User" };
+  /** `id` is optional: the response is not validated, so a caller checks it before trusting it. */
+  account: { login: string; type: "Organization" | "User"; id?: number };
   suspended_at: string | null;
 };
 
@@ -95,7 +98,8 @@ export type GitHubReview = {
 
 /** One row of `GET /app/hook/deliveries`: what GitHub recorded about sending a webhook. */
 export type GitHubHookDelivery = {
-  id: number;
+  /** A decimal integer string: GitHub delivery ids can exceed 2^53. */
+  id: string;
   guid: string;
   delivered_at: string;
   redelivery: boolean;
@@ -140,6 +144,16 @@ export function classifyGitHubError(error: unknown, nowMs: number): FailureClass
     return { kind: "retryable", reason: error instanceof Error ? error.message : "network error" };
   }
   if (error.status === 404) return { kind: "terminal", reason: "GitHub answered 404" };
+  // A secondary limit may arrive as a 403 without Retry-After; it is not a degraded App, and the
+  // primary reset header does not describe it, so wait a fixed 60 seconds.
+  if (
+    error.status === 403 &&
+    error.rateLimitRemaining !== "0" &&
+    error.retryAfterMs === null &&
+    /secondary rate limit|abuse detection/i.test(error.apiMessage ?? "")
+  ) {
+    return { kind: "rate_limited", retryAtMs: nowMs + 60_000 };
+  }
   // A primary limit is a 403 with no calls left; a secondary limit is a 403 with `Retry-After`.
   const limited =
     error.status === 429 ||
@@ -178,12 +192,52 @@ function assertInstallationId(installationId: string): void {
   if (!/^\d{1,20}$/.test(installationId)) throw new Error("Invalid GitHub installation id.");
 }
 
+/**
+ * GitHub delivery ids can exceed 2^53, which `JSON.parse` rounds. Walk the JSON text skipping
+ * string literals (respecting backslash escapes), and quote the unquoted integer value of each
+ * object property `"id"` before parsing.
+ */
+function quoteDeliveryIds(text: string): string {
+  let out = "";
+  let i = 0;
+  while (i < text.length) {
+    if (text[i] !== '"') {
+      out += text[i++];
+      continue;
+    }
+    const start = i++;
+    while (i < text.length && text[i] !== '"') {
+      if (text[i] === "\\") i++;
+      i++;
+    }
+    const token = text.slice(start, Math.min(i + 1, text.length));
+    i++;
+    if (token === '"id"') {
+      let j = i;
+      while (j < text.length && /\s/.test(text[j]!)) j++;
+      if (text[j] === ":") {
+        j++;
+        while (j < text.length && /\s/.test(text[j]!)) j++;
+        const digitsStart = j;
+        while (j < text.length && text[j]! >= "0" && text[j]! <= "9") j++;
+        if (j > digitsStart && text[j] !== "." && text[j] !== "e" && text[j] !== "E") {
+          out += `${token}${text.slice(i, digitsStart)}"${text.slice(digitsStart, j)}"`;
+          i = j;
+          continue;
+        }
+      }
+    }
+    out += token;
+  }
+  return out;
+}
+
 export function createGitHubClient(config: GitHubClientConfig) {
   const fetchImpl = config.fetchImpl ?? fetch;
   const now = config.now ?? Date.now;
   let privateKey: Promise<CryptoKey> | undefined;
-  /** `x-ratelimit-remaining` of the last answer that carried it. */
-  let rateLimitRemaining: number | null = null;
+  /** `x-ratelimit-remaining` per installation, updated only by installation-token requests. */
+  const installationQuotas = new Map<string, number>();
 
   const headers = (bearer: string): Record<string, string> => ({
     accept: "application/vnd.github+json",
@@ -196,24 +250,63 @@ export function createGitHubClient(config: GitHubClientConfig) {
     method: "GET" | "POST",
     urlOrPath: string,
     bearer: string,
+    quotaInstallationId?: string,
   ): Promise<Response> {
     const url = urlOrPath.startsWith("/") ? `${GITHUB_API_BASE}${urlOrPath}` : urlOrPath;
     // A `Link` header names the next page; never send a token to a host other than GitHub's API.
     if (!isGitHubApiUrl(url)) throw new Error("Refusing a non-GitHub API URL.");
     const response = await fetchImpl(url, { method, headers: headers(bearer) });
     const remaining = response.headers.get("x-ratelimit-remaining");
-    if (remaining !== null && remaining !== "" && Number.isFinite(Number(remaining))) {
-      rateLimitRemaining = Number(remaining);
+    if (
+      quotaInstallationId !== undefined &&
+      remaining !== null &&
+      remaining !== "" &&
+      Number.isFinite(Number(remaining))
+    ) {
+      installationQuotas.set(quotaInstallationId, Number(remaining));
     }
     if (response.ok) return response;
+    let apiMessage: string | null = null;
+    try {
+      const parsed = (await response.json()) as { message?: unknown } | null;
+      if (typeof parsed?.message === "string") {
+        let cleaned = "";
+        let inControlRun = false;
+        for (const char of parsed.message) {
+          const code = char.charCodeAt(0);
+          if (code < 0x20 || code === 0x7f) {
+            if (!inControlRun) cleaned += " ";
+            inControlRun = true;
+          } else {
+            cleaned += char;
+            inControlRun = false;
+          }
+        }
+        cleaned = cleaned.trim();
+        apiMessage = cleaned === "" ? null : cleaned.slice(0, 200);
+      }
+    } catch {
+      // A non-JSON error body (an HTML 502, say) carries no API message.
+    }
     const reset = Number(response.headers.get("x-ratelimit-reset"));
-    const retryAfter = Number(response.headers.get("retry-after"));
+    const retryAfterHeader = response.headers.get("retry-after");
+    const retryAfterSeconds = Number(retryAfterHeader);
+    const retryAfterDate = retryAfterHeader === null ? NaN : Date.parse(retryAfterHeader);
+    const retryAfterMs =
+      Number.isFinite(retryAfterSeconds) && retryAfterSeconds > 0
+        ? retryAfterSeconds * 1000
+        : retryAfterHeader !== null &&
+            !Number.isFinite(retryAfterSeconds) &&
+            Number.isFinite(retryAfterDate)
+          ? retryAfterDate - now()
+          : null;
     throw new GitHubApiError(
       response.status,
       new URL(url).pathname,
       response.headers.get("x-ratelimit-remaining"),
       Number.isFinite(reset) && reset > 0 ? reset * 1000 : null,
-      Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : null,
+      retryAfterMs,
+      apiMessage,
     );
   }
 
@@ -297,17 +390,19 @@ export function createGitHubClient(config: GitHubClientConfig) {
   }
 
   /** `GET /installation/repositories`, following `Link: rel="next"` up to 10 pages of 100. */
-  async function listInstallationRepositories(installationId: string): Promise<GitHubRepository[]> {
+  async function listInstallationRepositories(
+    installationId: string,
+  ): Promise<{ repos: GitHubRepository[]; truncated: boolean }> {
     return await withInstallationToken(installationId, async (token) => {
       const repositories: GitHubRepository[] = [];
       let next: string | null = "/installation/repositories?per_page=100";
       for (let page = 0; next !== null && page < MAX_REPO_PAGES; page++) {
-        const response = await request("GET", next, token);
+        const response = await request("GET", next, token, installationId);
         const body = (await response.json()) as { repositories: GitHubRepository[] };
         repositories.push(...body.repositories);
         next = nextLink(response.headers.get("link"));
       }
-      return repositories;
+      return { repos: repositories, truncated: next !== null };
     });
   }
 
@@ -323,7 +418,12 @@ export function createGitHubClient(config: GitHubClientConfig) {
     const repo = assertNumericId(repoExternalId, "repository id");
     const number = assertNumericId(prNumber, "pull request number");
     return await withInstallationToken(installationId, async (token) => {
-      const response = await request("GET", `/repositories/${repo}/pulls/${number}`, token);
+      const response = await request(
+        "GET",
+        `/repositories/${repo}/pulls/${number}`,
+        token,
+        installationId,
+      );
       return (await response.json()) as GitHubPullRequest;
     });
   }
@@ -340,7 +440,7 @@ export function createGitHubClient(config: GitHubClientConfig) {
       const reviews: GitHubReview[] = [];
       let next: string | null = `/repositories/${repo}/pulls/${number}/reviews?per_page=100`;
       for (let page = 0; next !== null && page < MAX_REVIEW_PAGES; page++) {
-        const response = await request("GET", next, token);
+        const response = await request("GET", next, token, installationId);
         reviews.push(...((await response.json()) as GitHubReview[]));
         next = nextLink(response.headers.get("link"));
       }
@@ -358,14 +458,17 @@ export function createGitHubClient(config: GitHubClientConfig) {
       cursor ?? "/app/hook/deliveries?per_page=50",
       await appJwt(),
     );
-    return {
-      deliveries: (await response.json()) as GitHubHookDelivery[],
-      next: nextLink(response.headers.get("link")),
-    };
+    const deliveries = JSON.parse(quoteDeliveryIds(await response.text())) as GitHubHookDelivery[];
+    for (const delivery of deliveries) {
+      if (typeof delivery.id !== "string" || !/^\d{1,20}$/.test(delivery.id)) {
+        throw new Error("Invalid GitHub delivery id.");
+      }
+    }
+    return { deliveries, next: nextLink(response.headers.get("link")) };
   }
 
   /** `POST /app/hook/deliveries/{id}/attempts`: asks GitHub to send that delivery again. */
-  async function redeliverHookDelivery(deliveryId: number): Promise<void> {
+  async function redeliverHookDelivery(deliveryId: string | number): Promise<void> {
     const id = assertNumericId(deliveryId, "delivery id");
     await request("POST", `/app/hook/deliveries/${id}/attempts`, await appJwt());
   }
@@ -428,8 +531,9 @@ export function createGitHubClient(config: GitHubClientConfig) {
     listPullRequestReviews,
     listHookDeliveries,
     redeliverHookDelivery,
-    /** The calls GitHub says are left in the current window, from the last answer, or `null` before any. */
-    rateLimitRemaining: (): number | null => rateLimitRemaining,
+    /** The calls GitHub says are left in this installation's window, or `null` before any. */
+    rateLimitRemaining: (installationId?: string): number | null =>
+      installationId === undefined ? null : (installationQuotas.get(installationId) ?? null),
     listUserInstallationIds,
     getAuthenticatedUser,
     getUserOrgMembershipRole,
@@ -442,22 +546,35 @@ export type GitHubClient = ReturnType<typeof createGitHubClient>;
 export type EventResult =
   | { kind: "processed" }
   | { kind: "terminal"; error: string }
-  /** `retryAtMs: null` once the five attempts are spent: the event stays `failed`. */
-  | { kind: "failed"; error: string; retryAtMs: number | null };
+  /** `retryAtMs: null` once the attempts are spent: the event stays `failed`. */
+  | { kind: "failed"; error: string; retryAtMs: number | null; rateLimited?: boolean };
 
 /**
  * Pure. The result of a run that threw `error` on its `attempts`-th try: 404 and a refused App end
- * the event, a rate limit waits for the reset, anything else backs off (spec section 4). The
- * installation's own `degraded` status is applied by the Layer 9b.3 handlers.
+ * the event, a rate limit waits for the reset (plus bounded jitter), anything else backs off (spec
+ * section 4). The installation's own `degraded` status is applied by the Layer 9b.3 handlers.
  */
-export function eventResultFromError(error: unknown, attempts: number, nowMs: number): EventResult {
+export function eventResultFromError(
+  error: unknown,
+  attempts: number,
+  nowMs: number,
+  random: () => number = Math.random,
+): EventResult {
   const failure = classifyGitHubError(error, nowMs);
   switch (failure.kind) {
     case "terminal":
     case "degraded":
       return { kind: "terminal", error: failure.reason };
-    case "rate_limited":
-      return { kind: "failed", error: "GitHub rate limit", retryAtMs: failure.retryAtMs };
+    case "rate_limited": {
+      const unit = Math.min(1, Math.max(0, random()));
+      const jitterMs = 5_000 + Math.round(unit * 25_000);
+      return {
+        kind: "failed",
+        error: "GitHub rate limit",
+        retryAtMs: failure.retryAtMs + jitterMs,
+        rateLimited: true,
+      };
+    }
     case "retryable": {
       const delay = retryDelayMs(attempts);
       return {

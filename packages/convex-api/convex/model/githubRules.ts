@@ -1,6 +1,7 @@
 import { RULE_TRIGGERS, validateBranchGlob } from "@rumik/domain/git";
 import { newLogicalId } from "@rumik/domain/scope";
-import type { GenericDatabaseWriter } from "convex/server";
+import type { GenericDatabaseWriter, Scheduler } from "convex/server";
+import { internal } from "../_generated/api";
 import type { DataModel, Doc } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
 import { insertDefaultRules, teamHasRules } from "../lib/githubDefaultRules";
@@ -10,8 +11,8 @@ import { loadIssue } from "./issues";
 import type { ReadCtx } from "./shared";
 
 type RuleWriteCtx = { db: GenericDatabaseWriter<DataModel> };
-/** Edits and archives also reach the server-owned edge memory, which only `ctx.sys.db` can touch. */
-type RuleEditCtx = RuleWriteCtx & { sys: { db: GenericDatabaseWriter<DataModel> } };
+/** Edits and archives also schedule the cleanup of the server-owned edge memory. */
+type RuleEditCtx = RuleWriteCtx & { scheduler: Scheduler };
 type Rule = Doc<"automationRules">;
 type Action = Rule["action"];
 
@@ -239,15 +240,22 @@ export async function createRule(
 }
 
 /**
- * Forgets what a rule last decided for every issue, so an edited, re-enabled or archived rule is
- * judged afresh instead of being held back by a target it computed under its old definition.
+ * Patches a rule and bumps its `stateVersion`, so what it last decided for any issue no longer
+ * counts and an edited, re-enabled or archived rule is judged afresh. The old rows are deleted in
+ * scheduled batches: a rule can hold one per issue, more than one mutation may write.
  */
-async function resetRuleState(ctx: RuleEditCtx, access: Access, ruleId: string): Promise<void> {
-  const rows = await ctx.sys.db
-    .query("ruleEvaluationState")
-    .withIndex("by_ws_rule", (q) => q.eq("workspaceId", access.workspaceId).eq("ruleId", ruleId))
-    .collect();
-  for (const row of rows) await ctx.sys.db.delete(row._id);
+async function patchRuleAndForget(
+  ctx: RuleEditCtx,
+  access: Access,
+  rule: Rule,
+  fields: Partial<Rule>,
+): Promise<void> {
+  await ctx.db.patch(rule._id, { ...fields, stateVersion: (rule.stateVersion ?? 0) + 1 });
+  await ctx.scheduler.runAfter(0, internal.githubInternal.pruneStaleRuleState, {
+    workspaceId: access.workspaceId,
+    ruleId: rule.id,
+    cursor: null,
+  });
 }
 
 /** Admin or the team's lead: edits a rule. `null` clears the repository or the branch filter. */
@@ -263,14 +271,13 @@ export async function updateRule(
     throw appError("VALIDATION", "patch must change at least one field", { field: "patch" });
   }
   const fields = await validateRuleFields(ctx, access, rule.teamId, patch);
-  await ctx.db.patch(rule._id, {
+  await patchRuleAndForget(ctx, access, rule, {
     ...fields,
     ...(patch.repoLinkId === null && { repoLinkId: undefined }),
     ...(patch.targetBranchGlob === null && { targetBranchGlob: undefined }),
     ...(patch.position !== undefined && { position: validatePosition(patch.position) }),
     updatedAt: Date.now(),
   });
-  await resetRuleState(ctx, access, rule.id);
   return null;
 }
 
@@ -282,8 +289,7 @@ export async function archiveRule(
 ): Promise<null> {
   requireMemberActor(access);
   const rule = await loadRule(ctx, access, input?.ruleId);
-  await ctx.db.patch(rule._id, { archivedAt: Date.now(), updatedAt: Date.now() });
-  await resetRuleState(ctx, access, rule.id);
+  await patchRuleAndForget(ctx, access, rule, { archivedAt: Date.now(), updatedAt: Date.now() });
   return null;
 }
 

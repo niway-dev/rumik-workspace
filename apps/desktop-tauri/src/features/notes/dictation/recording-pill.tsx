@@ -2,7 +2,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useTranslations } from "@rumik/i18n";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { useActiveRecording } from "./use-active-recording";
-import { useDictation } from "./dictation-provider";
+import { useDictationActions } from "./dictation-provider";
 
 const styles = stylex.create({
   pill: {
@@ -72,7 +72,7 @@ const styles = stylex.create({
 /** The running recording in the title bar: it leads back to its note, pauses/resumes and stops it. */
 export function RecordingPill({ onOpenNote }: { onOpenNote(noteId: string): void }) {
   const t = useTranslations("notes");
-  const dictation = useDictation();
+  const { stop, pause, resume } = useDictationActions();
   const recording = useActiveRecording();
   if (recording === null) return null;
   const paused = recording.phase === "paused";
@@ -96,7 +96,7 @@ export function RecordingPill({ onOpenNote }: { onOpenNote(noteId: string): void
           type="button"
           aria-label={t("recording.pauseRecording")}
           title={t("recording.pauseRecording")}
-          onClick={() => void dictation.pause()}
+          onClick={() => void pause()}
           {...stylex.props(styles.button)}
         >
           <span aria-hidden="true" {...stylex.props(styles.glyph, styles.bars)}>
@@ -109,7 +109,7 @@ export function RecordingPill({ onOpenNote }: { onOpenNote(noteId: string): void
           type="button"
           aria-label={t("recording.resumeRecording")}
           title={t("recording.resumeRecording")}
-          onClick={() => void dictation.resume()}
+          onClick={() => void resume()}
           {...stylex.props(styles.button)}
         >
           <span aria-hidden="true" {...stylex.props(styles.glyph)}>
@@ -121,7 +121,7 @@ export function RecordingPill({ onOpenNote }: { onOpenNote(noteId: string): void
         type="button"
         aria-label={t("stopRecording")}
         title={t("stopRecording")}
-        onClick={() => void dictation.stop()}
+        onClick={() => void stop()}
         {...stylex.props(styles.button)}
       >
         <span aria-hidden="true" {...stylex.props(styles.square)} />

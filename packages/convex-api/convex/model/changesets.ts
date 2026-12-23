@@ -1,6 +1,6 @@
 import { isLogicalId, newLogicalId, parseScopeKey, scopeKey } from "@rumik/domain/scope";
 import { collectAttachmentReferences } from "@rumik/markdown/attachments";
-import { ConvexError, type Value } from "convex/values";
+import { ConvexError, getDocumentSize, type Value } from "convex/values";
 import type { Doc } from "../_generated/dataModel";
 import { appError, type AppErrorData } from "../lib/errors";
 import type { Access } from "../lib/guard";
@@ -16,7 +16,6 @@ import {
   type IssuePatch,
 } from "./issues";
 import {
-  getBody,
   MAX_BODY_BYTES,
   MAX_DRAFT_DESCRIPTION_BYTES,
   parseDescriptionJson,
@@ -33,6 +32,30 @@ type Status = Changeset["status"];
 
 const MAX_NAME = 120;
 const MAX_OPS = 100;
+/**
+ * The largest op as the feed stores it (the new row plus `opCount`). A document update keeps its
+ * body and base body (`contentJson` + `baseContentJson`) in this one row, the `operations` row that
+ * carries it adds its envelope, and Convex caps a document at 1 MiB (1,048,576 bytes).
+ */
+export const MAX_CHANGESET_OP_BYTES = 950_000;
+/** The largest sum of a changeset's op rows: publish reads them all in one 16 MiB transaction. */
+export const MAX_CHANGESET_TOTAL_BYTES = 3_000_000;
+/** The most a publish is let to read, estimated: under 16 MiB with room for the small rows. */
+export const MAX_PUBLISH_READ_BYTES = 14_000_000;
+/**
+ * The most documents one publish rewrites, however small: with a full revision history each costs
+ * about 125 of the 4,096 index ranges a transaction may read.
+ */
+export const MAX_CHANGESET_BODY_DOCS = 25;
+/**
+ * A body rewrite reads the body up to four times (measuring, the save, the patch's policy check and
+ * the patch) and the revision it prunes four times too: eight times the larger of the two.
+ */
+const READS_PER_BODY_BYTE = 8;
+/** A small document still reads its row and up to 50 revision rows, twice. */
+const MIN_BODY_CHARGE_BYTES = 4096;
+/** Where `getChangeset` refuses: above the append cap, so an older changeset stays readable. */
+const MAX_CHANGESET_READ_BYTES = 8 * 1024 * 1024;
 const SOURCES = ["app", "cli", "mcp", "file"] as const;
 const STATUSES: readonly Status[] = ["open", "published", "discarded"];
 const ATTACHMENT_SRC = /^attachment:/i;
@@ -60,11 +83,115 @@ async function loadChangeset(ctx: ReadCtx, access: Access, changesetId: string) 
   return row;
 }
 
-async function opsOf(ctx: ReadCtx, changesetId: string): Promise<ChangesetOp[]> {
-  return await ctx.db
+const opSize = (row: object): number => getDocumentSize(row as Record<string, Value>);
+
+/** Whether publishing the op writes a document body. */
+function rewritesBody(op: { targetKind: string; opType: string; patch: unknown }): boolean {
+  return (
+    op.targetKind === "doc" &&
+    op.opType === "update" &&
+    typeof (op.patch as { contentJson?: unknown }).contentJson === "string"
+  );
+}
+
+type SizedOp = Pick<ChangesetOp, "targetKind" | "opType" | "targetId" | "seq" | "patch"> & {
+  baseRev?: number;
+};
+
+/** A rewritten document at the start of a publish: its body `rev` and the op whose body it gets. */
+type Rewrite = { startRev: number; writer: SizedOp };
+
+/**
+ * For one rewrite of `doc`'s body: the body's current `rev`, and the size of the largest row the
+ * rewrite reads. That is the body, the payload of the oldest revision (the one a save over a full
+ * history prunes, possibly far larger than the body) or, over a live session, the payload of the
+ * `baseRev` it merges from. Only those revisions are read: each row costs a policy check.
+ */
+async function bodyRewriteSize(
+  ctx: ReadCtx,
+  doc: Pick<Doc<"docs">, "id" | "otSession">,
+  baseRev: number | undefined,
+): Promise<{ rev: number; bytes: number }> {
+  const body = await ctx.db
+    .query("bodies")
+    .withIndex("by_root", (q) => q.eq("rootId", doc.id))
+    .first();
+  const read = [
+    await ctx.db
+      .query("docRevisions")
+      .withIndex("by_root_epoch_rev", (q) => q.eq("rootId", doc.id))
+      .first(),
+  ];
+  if (doc.otSession !== undefined && baseRev !== undefined && baseRev !== body?.rev) {
+    read.push(
+      await ctx.db
+        .query("docRevisions")
+        .withIndex("by_root_body_rev", (q) => q.eq("rootId", doc.id).eq("bodyRev", baseRev))
+        .first(),
+    );
+  }
+  let bytes = body === null ? 0 : opSize(body);
+  for (const revision of read) {
+    if (revision === null) continue;
+    const payload = await ctx.db
+      .query("docRevisionBodies")
+      .withIndex("by_revision", (q) => q.eq("revisionId", revision.id))
+      .first();
+    if (payload !== null) bytes = Math.max(bytes, opSize(payload));
+  }
+  return { rev: body?.rev ?? 0, bytes };
+}
+
+/**
+ * What publishing `ops` reads: the op rows, and per document whose body they rewrite a multiple of
+ * the largest row involved. `null` past {@link MAX_CHANGESET_BODY_DOCS} documents, or once the bytes
+ * pass {@link MAX_PUBLISH_READ_BYTES}, without reading the other documents. Otherwise each rewritten
+ * document that exists, by `targetId`.
+ */
+async function planRewrites(
+  ctx: ReadCtx,
+  access: Access,
+  ops: SizedOp[],
+): Promise<Map<string, Rewrite> | null> {
+  // A later rewrite of a document replaces an earlier one, as a second file edit does.
+  const writers = new Map(ops.filter(rewritesBody).map((op) => [op.targetId, op]));
+  if (writers.size > MAX_CHANGESET_BODY_DOCS) return null;
+  let bytes = ops.reduce((sum, op) => sum + opSize(op), 0);
+  const rewrites = new Map<string, Rewrite>();
+  for (const [docId, writer] of writers) {
+    if (bytes > MAX_PUBLISH_READ_BYTES) return null;
+    const doc = await ctx.db
+      .query("docs")
+      .withIndex("by_logical_id", (q) => q.eq("id", docId))
+      .first();
+    const size =
+      doc === null || doc.workspaceId !== access.workspaceId
+        ? null
+        : await bodyRewriteSize(ctx, doc, writer.baseRev);
+    bytes += READS_PER_BODY_BYTE * Math.max(size?.bytes ?? 0, MIN_BODY_CHARGE_BYTES);
+    if (size !== null) rewrites.set(docId, { startRev: size.rev, writer });
+  }
+  return bytes > MAX_PUBLISH_READ_BYTES ? null : rewrites;
+}
+
+const tooLargeToRead = () =>
+  appError("VALIDATION", "The changeset is too large: discard it", { field: "changesetId" });
+
+/**
+ * Every op of a changeset, refused once the rows pass `maxBytes`: a changeset from before the caps
+ * can hold more than one transaction may read.
+ */
+async function opsOf(ctx: ReadCtx, changesetId: string, maxBytes: number): Promise<ChangesetOp[]> {
+  const ops: ChangesetOp[] = [];
+  let totalBytes = 0;
+  for await (const row of ctx.db
     .query("changesetOps")
-    .withIndex("by_changeset_seq", (q) => q.eq("changesetId", changesetId))
-    .collect();
+    .withIndex("by_changeset_seq", (q) => q.eq("changesetId", changesetId))) {
+    totalBytes += opSize(row);
+    if (totalBytes > maxBytes) throw tooLargeToRead();
+    ops.push(row);
+  }
+  return ops;
 }
 
 /** The stored operation of an earlier call with this id on this changeset, of the expected entity. */
@@ -485,7 +612,39 @@ export async function appendChangesetOp(
 
   requireLogicalId(input.operationId, "operationId");
   const fields = checkOpShape(input.op);
-  const existing = await opsOf(ctx, changeset.id);
+  const now = Date.now();
+  const newRow = {
+    // Named after the operation, so a client that queued the append can give its optimistic op
+    // row the same id and the feed's row replaces it instead of sitting next to it.
+    id: input.operationId,
+    workspaceId: access.workspaceId,
+    scopeKey: changeset.scopeKey,
+    changesetId: changeset.id,
+    // A number's size does not depend on its value: the real `seq` is set below.
+    seq: 0,
+    createdAt: now,
+    createdBy: changeset.createdBy,
+    ...fields,
+  };
+  if (opSize({ ...newRow, opCount: changeset.opCount + 1 }) > MAX_CHANGESET_OP_BYTES) {
+    throw appError(
+      "VALIDATION",
+      "The operation is too large: a document update carries its body and base body, and Convex caps a stored document at 1 MiB",
+      { field: "op" },
+    );
+  }
+
+  // Row by row, stopping at the total cap: a changeset from before the caps can hold more than
+  // one transaction may read.
+  const existing: ChangesetOp[] = [];
+  let totalBytes = opSize(newRow);
+  for await (const row of ctx.db
+    .query("changesetOps")
+    .withIndex("by_changeset_seq", (q) => q.eq("changesetId", changeset.id))) {
+    existing.push(row);
+    totalBytes += opSize(row);
+    if (totalBytes > MAX_CHANGESET_TOTAL_BYTES) break;
+  }
   // An update or archive and a create of one id never share a changeset, whichever comes first.
   if (
     existing.some(
@@ -519,20 +678,23 @@ export async function appendChangesetOp(
     });
   }
 
+  // Last: past the cap `existing` is partial, and the checks above stay the more precise answer.
+  if (totalBytes > MAX_CHANGESET_TOTAL_BYTES) {
+    throw appError("VALIDATION", "The changeset is too large: publish it and start another", {
+      field: "op",
+    });
+  }
+
   const seq = (existing[existing.length - 1]?.seq ?? 0) + 1;
-  const now = Date.now();
-  const opRow = {
-    // Named after the operation, so a client that queued the append can give its optimistic op
-    // row the same id and the feed's row replaces it instead of sitting next to it.
-    id: input.operationId,
-    workspaceId: access.workspaceId,
-    scopeKey: changeset.scopeKey,
-    changesetId: changeset.id,
-    seq,
-    createdAt: now,
-    createdBy: changeset.createdBy,
-    ...fields,
-  };
+  const opRow = { ...newRow, seq };
+  if ((await planRewrites(ctx, access, [...existing, opRow])) === null) {
+    throw appError(
+      "VALIDATION",
+      "Publishing this changeset would read more than one transaction allows: publish it and start another",
+      { field: "op" },
+    );
+  }
+
   await ctx.db.insert("changesetOps", opRow);
   const rev = changeset.rev + 1;
   const opCount = changeset.opCount + 1;
@@ -608,7 +770,7 @@ export async function getChangeset(ctx: ReadCtx, access: Access, input: { change
     .withIndex("by_logical_id", (q) => q.eq("id", input.changesetId))
     .first();
   if (row === null || row.workspaceId !== access.workspaceId) return null;
-  const ops = await opsOf(ctx, row.id);
+  const ops = await opsOf(ctx, row.id, MAX_CHANGESET_READ_BYTES);
   return { ...stripSystem(row), ops: ops.map(stripSystem) };
 }
 
@@ -686,6 +848,7 @@ async function applyDocOp(
   op: ChangesetOp,
   publishOperationId: string,
   startRevs: Map<string, number>,
+  rewrites: ReadonlyMap<string, Rewrite>,
   hooks: PublishHooks,
 ): Promise<void> {
   if (op.targetScopeKey === "ws" && access.actor.kind === "agent") {
@@ -806,7 +969,21 @@ async function applyDocOp(
   }
   if (body === undefined) return;
 
+  // Several rewrites of one doc: every one is checked, only the last one writes.
+  const { startRev, writer } = rewrites.get(row.id)!;
+  const writes = writer.seq === op.seq;
+  const stale = () =>
+    appError("CONFLICT", "The document changed since the draft was made", {
+      reason: "stale",
+      currentRev: startRev,
+    });
   if (row.otSession !== undefined) {
+    // A live session merges from the writer's base, whatever the body is at by now: an earlier
+    // rewrite is checked by naming that same base.
+    if (!writes) {
+      if (op.baseRev !== writer.baseRev) throw stale();
+      return;
+    }
     if (hooks.mergeIntoOtSession === undefined) {
       throw appError("CONFLICT", "No live OT session merge is available", {
         reason: "OT_INACTIVE",
@@ -820,25 +997,14 @@ async function applyDocOp(
     });
     return;
   }
-  // Several ops on one doc carry the same `baseRev`: compare with the revision the publish started
-  // from, then write over the current one (the later op wins, as a second file edit does).
-  const current = await getBody(ctx, access, { rootKind: "doc", rootId: row.id });
-  const currentRev = current?.rev ?? 0;
-  const startKey = `doc-body:${row.id}`;
-  const startBodyRev = startRevs.get(startKey) ?? currentRev;
-  startRevs.set(startKey, startBodyRev);
-  if (op.baseRev !== startBodyRev) {
-    throw appError("CONFLICT", "The document changed since the draft was made", {
-      reason: "stale",
-      currentRev,
-    });
-  }
+  if (op.baseRev !== startRev) throw stale();
+  if (!writes) return;
   try {
     await saveBody(ctx, access, {
       operationId: newLogicalId(),
       rootKind: "doc",
       rootId: row.id,
-      baseRev: currentRev,
+      baseRev: startRev,
       content: body,
     });
   } catch (error) {
@@ -858,10 +1024,11 @@ async function applyChangesetOp(
   op: ChangesetOp,
   publishOperationId: string,
   startRevs: Map<string, number>,
+  rewrites: ReadonlyMap<string, Rewrite>,
   hooks: PublishHooks,
 ): Promise<void> {
   if (op.targetKind === "doc") {
-    await applyDocOp(ctx, access, changeset, op, publishOperationId, startRevs, hooks);
+    await applyDocOp(ctx, access, changeset, op, publishOperationId, startRevs, rewrites, hooks);
     return;
   }
   if (!canWrite(access, op.targetScopeKey)) {
@@ -949,24 +1116,40 @@ export async function publishChangeset(
   hooks: PublishHooks = {},
 ) {
   const changeset = await loadChangeset(ctx, access, input.changesetId);
-  const ops = await opsOf(ctx, changeset.id);
   const replay = await findChangesetReplay(ctx, access, input.operationId, changeset, {
     kind: "update",
     entityKind: "changeset",
   });
-  if (replay !== null) return await publishedResult(ctx, access, ops);
+  // A published changeset was read whole by the publish that published it.
+  if (replay !== null) {
+    return await publishedResult(ctx, access, await opsOf(ctx, changeset.id, Infinity));
+  }
 
   requireLogicalId(input.operationId, "operationId");
   if (changeset.status !== "open") {
     throw appError("CONFLICT", "The changeset is not open", { reason: changeset.status });
   }
+  const ops = await opsOf(ctx, changeset.id, MAX_CHANGESET_TOTAL_BYTES);
+  if (ops.some((op) => opSize(op) > MAX_CHANGESET_OP_BYTES)) throw tooLargeToRead();
   if (ops.length === 0)
     throw appError("CONFLICT", "The changeset has no operations", { reason: "empty" });
+  // Measured again: a document may have grown since its op was appended.
+  const rewrites = await planRewrites(ctx, access, ops);
+  if (rewrites === null) throw tooLargeToRead();
   // Any throw below rolls the whole mutation back, so nothing is published.
   const startRevs = new Map<string, number>();
   for (const op of ops) {
     try {
-      await applyChangesetOp(ctx, access, changeset, op, input.operationId, startRevs, hooks);
+      await applyChangesetOp(
+        ctx,
+        access,
+        changeset,
+        op,
+        input.operationId,
+        startRevs,
+        rewrites,
+        hooks,
+      );
     } catch (error) {
       throw withOpSeq(error, op.seq);
     }

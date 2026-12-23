@@ -123,11 +123,30 @@ pub struct OggOpusWriter<W: Write> {
 /// Opus packets decoded at [`SAMPLE_RATE`]: 120 ms is the longest legal frame, 1920 samples
 /// per channel at 16 kHz.
 const MAX_OPUS_FRAME_16K: usize = 1_920;
-/// Upper bound on decoded PCM length: four hours at [`SAMPLE_RATE`], so a crafted or corrupted
-/// file cannot grow memory without limit.
-const MAX_DECODED_FRAMES: usize = 4 * 3_600 * SAMPLE_RATE as usize;
+/// The longest recording that decodes: four hours of audible audio at [`SAMPLE_RATE`], so a
+/// crafted or corrupted file cannot run without limit. The codec's padding comes on top of it.
+const MAX_AUDIBLE_FRAMES: u64 = 4 * 3_600 * SAMPLE_RATE as u64;
+/// The most audio [`decode_stream`] holds while it waits for a page position. An Ogg page has at
+/// most 255 packets of at most 120 ms (30.6 s), so a minute means the positions are broken.
+const MAX_HELD_FRAMES: usize = 60 * SAMPLE_RATE as usize;
 
-/// Decoded 16 kHz PCM from a saved Ogg Opus file, ready to segment and transcribe again.
+/// Why [`decode_stream`] stopped.
+#[derive(Debug)]
+pub enum DecodeStreamError<E> {
+    /// The file could not be decoded.
+    Decode(DictationError),
+    /// The chunk callback failed.
+    Sink(E),
+}
+
+impl<E> From<DictationError> for DecodeStreamError<E> {
+    fn from(error: DictationError) -> Self {
+        Self::Decode(error)
+    }
+}
+
+/// A whole decoded file, for the tests that look at all of it at once.
+#[cfg(test)]
 #[derive(Debug, Clone, PartialEq)]
 pub struct DecodedOggAudio {
     /// 1 for mono dictation, 2 for stereo meeting (`Me` left, `Them` right).
@@ -140,29 +159,51 @@ fn malformed(message: impl Into<String>) -> DictationError {
     DictationError::Storage(format!("ogg opus: {}", message.into()))
 }
 
-/// Decodes a saved Ogg Opus stream back to 16 kHz `f32` samples, removing the encoder delay and
-/// clamping to the last granule position so the result matches what was written. Malformed or
-/// truncated files return an error instead of panicking.
-pub fn decode_ogg_opus_to_pcm16k<R: std::io::Read + std::io::Seek>(
+/// Decodes a saved Ogg Opus stream into 16 kHz `f32` chunks, removing the encoder delay and
+/// clamping to the last granule position so the result matches what was written. Returns the
+/// channel count. Malformed or truncated files return an error instead of panicking; chunks
+/// already handed to `on_chunk` stay handed.
+///
+/// `on_chunk` gets whole frames (interleaved when stereo) and the channel count. Only the current
+/// page is held back, so memory does not grow with the length of the file. A granule of `0` or
+/// `u64::MAX` is no position: what it covers waits for the next real one, and is dropped if none
+/// comes. A granule that goes backwards cannot take back audio already handed out.
+pub fn decode_stream<R, E>(
     reader: R,
-) -> DictationResult<DecodedOggAudio> {
+    on_chunk: impl FnMut(&[f32], u8) -> Result<(), E>,
+) -> Result<u8, DecodeStreamError<E>>
+where
+    R: std::io::Read + std::io::Seek,
+{
+    decode_stream_capped(reader, MAX_AUDIBLE_FRAMES, on_chunk)
+}
+
+/// [`decode_stream`] with its length limit as a parameter, so a test can reach it.
+fn decode_stream_capped<R, E>(
+    reader: R,
+    max_audible_frames: u64,
+    mut on_chunk: impl FnMut(&[f32], u8) -> Result<(), E>,
+) -> Result<u8, DecodeStreamError<E>>
+where
+    R: std::io::Read + std::io::Seek,
+{
     let mut reader = PacketReader::new(reader);
     let head = reader
         .read_packet_expected()
         .map_err(|error| malformed(format!("OpusHead: {error}")))?;
     if head.data.len() < 19 || &head.data[..8] != b"OpusHead" {
-        return Err(malformed("missing or short OpusHead"));
+        return Err(malformed("missing or short OpusHead").into());
     }
     let channels = head.data[9];
     if channels != 1 && channels != 2 {
-        return Err(malformed(format!("unsupported channel count {channels}")));
+        return Err(malformed(format!("unsupported channel count {channels}")).into());
     }
     let pre_skip_48k = u16::from_le_bytes([head.data[10], head.data[11]]);
     let tags = reader
         .read_packet_expected()
         .map_err(|error| malformed(format!("OpusTags: {error}")))?;
     if tags.data.len() < 8 || &tags.data[..8] != b"OpusTags" {
-        return Err(malformed("missing or short OpusTags"));
+        return Err(malformed("missing or short OpusTags").into());
     }
 
     let opus_channels = if channels == 1 {
@@ -173,9 +214,37 @@ pub fn decode_ogg_opus_to_pcm16k<R: std::io::Read + std::io::Seek>(
     let mut decoder = Decoder::new(SAMPLE_RATE, opus_channels).map_err(opus_decode_error)?;
     let per_frame = usize::from(channels);
     let mut frame_buf = vec![0f32; MAX_OPUS_FRAME_16K * per_frame];
-    let mut pcm: Vec<f32> = Vec::new();
-    let mut last_granule: Option<u64> = None;
-    let mut decoded_frames: usize = 0;
+
+    let skip = u64::from(pre_skip_48k) / GRANULE_PER_SAMPLE;
+    // The decoded audio also holds the pre-skip and the end of the last packet.
+    let max_decoded = max_audible_frames + skip + MAX_OPUS_FRAME_16K as u64;
+    let mut decoded: u64 = 0;
+    // Frames decoded but not yet released; the first one is frame `base` of the file.
+    let mut held: Vec<f32> = Vec::new();
+    let mut base: u64 = 0;
+    // Where the last real granule says the audio ends, in frames.
+    let mut end: u64 = 0;
+
+    // Hands out what lies before `end`, without the pre-skip, and keeps the rest.
+    let mut release = |held: &mut Vec<f32>, base: &mut u64, end: u64| {
+        let upto = end.min(*base + (held.len() / per_frame) as u64);
+        if upto <= *base {
+            return Ok(());
+        }
+        if upto.saturating_sub(skip) > max_audible_frames {
+            return Err(DecodeStreamError::from(too_long()));
+        }
+        let count = (upto - *base) as usize;
+        let from = skip.saturating_sub(*base).min(count as u64) as usize;
+        if from < count {
+            on_chunk(&held[from * per_frame..count * per_frame], channels)
+                .map_err(DecodeStreamError::Sink)?;
+        }
+        held.drain(..count * per_frame);
+        *base = upto;
+        Ok(())
+    };
+
     while let Some(packet) = reader
         .read_packet()
         .map_err(|error| malformed(format!("audio packet: {error}")))?
@@ -183,28 +252,45 @@ pub fn decode_ogg_opus_to_pcm16k<R: std::io::Read + std::io::Seek>(
         let frames = decoder
             .decode_float(&packet.data, &mut frame_buf, false)
             .map_err(opus_decode_error)?;
-        decoded_frames = decoded_frames.saturating_add(frames);
-        if decoded_frames > MAX_DECODED_FRAMES {
-            return Err(malformed("audio exceeds maximum decoded length"));
+        decoded += frames as u64;
+        if decoded > max_decoded {
+            return Err(too_long().into());
         }
-        pcm.extend_from_slice(&frame_buf[..frames * per_frame]);
+        held.extend_from_slice(&frame_buf[..frames * per_frame]);
         let granule = packet.absgp_page();
         if granule != 0 && granule != u64::MAX {
-            last_granule = Some(granule);
+            end = granule / GRANULE_PER_SAMPLE;
+        }
+        // Only a page's end position is known to be inside the audio, so release there.
+        if packet.last_in_page() {
+            release(&mut held, &mut base, end)?;
+        }
+        if held.len() / per_frame > MAX_HELD_FRAMES {
+            return Err(malformed("too much audio without a page position").into());
         }
     }
+    release(&mut held, &mut base, end)?;
+    Ok(channels)
+}
 
-    let skip_frames = usize::from(pre_skip_48k) / GRANULE_PER_SAMPLE as usize;
-    let granule_frames = last_granule.unwrap_or(0) / GRANULE_PER_SAMPLE;
-    let keep_frames = (granule_frames as usize).saturating_sub(skip_frames);
-    let start = skip_frames.saturating_mul(per_frame).min(pcm.len());
-    let end = start
-        .saturating_add(keep_frames.saturating_mul(per_frame))
-        .min(pcm.len());
-    Ok(DecodedOggAudio {
-        channels,
-        samples: pcm[start..end].to_vec(),
+/// [`decode_stream`] collected into one buffer.
+#[cfg(test)]
+pub fn decode_ogg_opus_to_pcm16k<R: std::io::Read + std::io::Seek>(
+    reader: R,
+) -> DictationResult<DecodedOggAudio> {
+    let mut samples = Vec::new();
+    let channels = decode_stream(reader, |chunk, _| {
+        samples.extend_from_slice(chunk);
+        Ok::<(), DictationError>(())
     })
+    .map_err(|error| match error {
+        DecodeStreamError::Decode(error) | DecodeStreamError::Sink(error) => error,
+    })?;
+    Ok(DecodedOggAudio { channels, samples })
+}
+
+fn too_long() -> DictationError {
+    malformed("audio exceeds maximum decoded length")
 }
 
 fn opus_decode_error(error: opus::Error) -> DictationError {

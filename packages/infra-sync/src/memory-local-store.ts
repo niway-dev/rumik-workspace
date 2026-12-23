@@ -178,7 +178,13 @@ export class MemoryLocalStore implements ILocalStore {
   }
 
   async searchIssues(text: string): Promise<LocalRow[]> {
-    return this.searchTitles("issues", text);
+    const key = text.trim().toLowerCase();
+    const workspaces = [...(this.tables.get("workspaces")?.values() ?? [])];
+    const prefix = workspaces.find((row) => row.scopeKey === "ws")?.data.issuePrefix;
+    return this.searchTitles("issues", text, ({ data: { number } }) => {
+      if (typeof prefix !== "string" || prefix === "" || typeof number !== "number") return false;
+      return `${prefix}-${Math.trunc(number)}`.toLowerCase().startsWith(key);
+    });
   }
 
   async searchDocs(text: string): Promise<LocalRow[]> {
@@ -206,21 +212,20 @@ export class MemoryLocalStore implements ILocalStore {
     return matches.slice(0, SEARCH_LIMIT).map(copy);
   }
 
+  /** `alsoMatches` adds rows the title does not match. */
   private searchTitles(
     table: string,
     text: string,
-    fields: readonly string[] = ["title"],
+    alsoMatches: (row: LocalRow) => boolean = () => false,
   ): LocalRow[] {
     const query = titleWords(text);
     if (query.length === 0) return [];
     const matches = [...(this.tables.get(table)?.values() ?? [])].filter((row) => {
       const { archivedAt } = row.data;
       if (archivedAt !== undefined && archivedAt !== null) return false;
-      const words = fields.flatMap((field) => {
-        const value = row.data[field];
-        return typeof value === "string" ? titleWords(value) : [];
-      });
-      return query.every((q) => words.some((word) => word.startsWith(q)));
+      const { title } = row.data;
+      const words = typeof title === "string" ? titleWords(title) : [];
+      return alsoMatches(row) || query.every((q) => words.some((word) => word.startsWith(q)));
     });
     const updatedAt = (row: LocalRow) =>
       typeof row.data.updatedAt === "number" ? row.data.updatedAt : 0;

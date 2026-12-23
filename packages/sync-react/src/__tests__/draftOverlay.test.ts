@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LocalRow } from "@rumik/domain/repositories";
+import { digest, makeFixture } from "../../scripts/bench-board-overlay";
 import {
   buildBoard,
   draftSummary,
@@ -418,5 +419,18 @@ describe("buildBoard relations", () => {
       [op(1, { targetId: "i-2", patch: { parentIssueId: "i-3" } })],
     );
     expect(find(board, "i-2").parentName).toBe("Live issue");
+  });
+});
+
+describe("buildBoard large fixture parity", () => {
+  it("keeps the exact board output for 1,000 and 5,000 issues with 500 draft ops", () => {
+    for (const [issueCount, expected] of [
+      [1_000, "6eac70eb"],
+      [5_000, "93f7673a"],
+    ] as const) {
+      const board = buildBoard(makeFixture(issueCount));
+      expect(board.flatMap((column) => column.items)).toHaveLength(issueCount + 100);
+      expect(digest(JSON.stringify(board))).toBe(expected);
+    }
   });
 });

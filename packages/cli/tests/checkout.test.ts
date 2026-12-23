@@ -650,6 +650,138 @@ describe("docs push", () => {
     expect(read(dir, SEARCH)).toContain("Index everything first.");
   });
 
+  const searchBase = (dir: string) => read(dir, ".rumik-base/DOC-4.md");
+  const SESSION = "# Search\n\nIndex first.\n\nRank later.\n\nShip it now.";
+
+  it("keeps both sides on disk while the live session is not materialized, push after push", async () => {
+    const { env, server, dir } = await setup();
+    server.typeLive("DOC-4", SESSION);
+    write(dir, SEARCH, read(dir, SEARCH).replace("Index first.", "Index everything first."));
+    const r = await env.rumik(["docs", "push", "docs", "--json"]);
+    expect(r.code).toBe(0);
+    expect(r.json.results[0].action).toBe("merged");
+    expect(r.json.results[0]).not.toHaveProperty("bodyRev");
+    for (const text of [read(dir, SEARCH), searchBase(dir)]) {
+      expect(text).toContain("Index everything first.");
+      expect(text).toContain("Ship it now.");
+    }
+    // The same block again, before anything materialized.
+    write(dir, SEARCH, read(dir, SEARCH).replace("Index everything first.", "Index it all first."));
+    const again = await env.rumik(["docs", "push", "docs", "--json"]);
+    expect(again.code).toBe(0);
+    expect(again.json.results[0].action).toBe("merged");
+    expect(read(dir, SEARCH)).toContain("Index it all first.");
+    expect(read(dir, SEARCH)).toContain("Ship it now.");
+  });
+
+  it.each([
+    ["at the base revision", false],
+    ["past the base revision", true],
+  ])(
+    "keeps the merged body through a metadata-only push while the session's stored body is %s",
+    async (_name, movedOn) => {
+      const { env, server, dir } = await setup();
+      if (movedOn) {
+        server.editDoc("DOC-4", SESSION);
+        server.docs.get("DOC-4")!.doc.live = true;
+      } else server.typeLive("DOC-4", SESSION);
+      write(dir, SEARCH, read(dir, SEARCH).replace("Index first.", "Index everything first."));
+      expect((await env.rumik(["docs", "push", "docs", "--json"])).code).toBe(0);
+      const baseRev = manifest(dir).docs[1].baseBodyRev;
+      write(dir, SEARCH, read(dir, SEARCH).replace("Search design", "Search plan"));
+      const r = await env.rumik(["docs", "push", "docs", "--json"]);
+      expect(r.code).toBe(0);
+      expect(r.json.results[0].action).toBe("updated");
+      for (const text of [read(dir, SEARCH), searchBase(dir)]) {
+        expect(text).toContain("Search plan");
+        expect(text).toContain("Index everything first.");
+        expect(text).toContain("Ship it now.");
+      }
+      expect(r.json.results[0]).not.toHaveProperty("bodyRev");
+      expect(manifest(dir).docs[1].baseBodyRev).toBe(baseRev);
+      const status = await env.rumik(["docs", "status", "docs", "--json"]);
+      expect(status.json.counts).toMatchObject({ clean: 2, modified: 0 });
+    },
+  );
+
+  it("writes the returned merged text when a stale revision is merged into a session", async () => {
+    const { env, server, dir } = await setup();
+    write(dir, SEARCH, read(dir, SEARCH).replace("Index first.", "Index everything first."));
+    // The revision moved, and people started editing live before the CLI sent its local merge.
+    server.editDoc("DOC-4", SESSION);
+    server.docs.get("DOC-4")!.doc.live = true;
+    server.failOnce.set(
+      "docs.update",
+      new Response(
+        JSON.stringify({ error: { code: "CONFLICT", message: "Stale.", data: { currentRev: 2 } } }),
+        { status: 409 },
+      ),
+    );
+    const r = await env.rumik(["docs", "push", "docs", "--json"]);
+    expect(r.code).toBe(0);
+    expect(updates(env)).toHaveLength(2);
+    expect(r.json.results[0].action).toBe("merged");
+    expect(r.json.results[0]).not.toHaveProperty("bodyRev");
+    for (const text of [read(dir, SEARCH), searchBase(dir)]) {
+      expect(text).toContain("Index everything first.");
+      expect(text).toContain("Ship it now.");
+    }
+  });
+
+  it("keeps what was typed after a live merge when the next push follows the session", async () => {
+    const { env, server, dir } = await setup();
+    server.typeLive("DOC-4", "# Search\n\nIndex first.\n\nRank later.\n\nShip it.");
+    // Someone types on, and the session materializes, before the CLI reads the document again.
+    server.afterLiveMerge = (key) => {
+      server.typeLive(
+        key,
+        "# Search\n\nIndex everything first.\n\nRank later.\n\nShip it.\n\nLate note.",
+      );
+      server.materialize(key);
+      server.docs.get(key)!.doc.live = false;
+    };
+    write(dir, SEARCH, read(dir, SEARCH).replace("Index first.", "Index everything first."));
+    expect((await env.rumik(["docs", "push", "docs", "--json"])).code).toBe(0);
+    write(dir, SEARCH, read(dir, SEARCH).replace("Rank later.", "Rank by recency."));
+    const r = await env.rumik(["docs", "push", "docs", "--json"]);
+    expect(r.code).toBe(0);
+    const stored = JSON.stringify(server.docs.get("DOC-4")!.content);
+    expect(stored).toContain("Rank by recency.");
+    expect(stored).toContain("Late note.");
+  });
+
+  it.each([
+    ["on the first send", false],
+    ["after a local merge", true],
+  ])(
+    "leaves the file and base alone when an older server returns no merged text %s",
+    async (_path, stale) => {
+      const { env, server, dir } = await setup();
+      server.omitMergedContent = true;
+      write(dir, SEARCH, read(dir, SEARCH).replace("Index first.", "Index everything first."));
+      if (stale) {
+        server.editDoc("DOC-4", SESSION);
+        server.docs.get("DOC-4")!.doc.live = true;
+        server.failOnce.set(
+          "docs.update",
+          new Response(JSON.stringify({ error: { code: "CONFLICT", message: "Stale." } }), {
+            status: 409,
+          }),
+        );
+      } else server.typeLive("DOC-4", SESSION);
+      const before = { file: read(dir, SEARCH), base: searchBase(dir), manifest: manifest(dir) };
+      const r = await env.rumik(["docs", "push", "docs", "--json"]);
+      expect(r.code).toBe(0);
+      expect(r.json.results[0]).toMatchObject({
+        action: "merged",
+        note: expect.stringContaining("left as it is"),
+      });
+      expect(read(dir, SEARCH)).toBe(before.file);
+      expect(searchBase(dir)).toBe(before.base);
+      expect(manifest(dir)).toEqual(before.manifest);
+    },
+  );
+
   it("keeps going when one file is refused, and exits with that code", async () => {
     const { env, dir } = await setup();
     write(dir, LOGIN, read(dir, LOGIN).replace("Use OAuth.", "Use passkeys."));

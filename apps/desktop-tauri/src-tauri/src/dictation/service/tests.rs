@@ -649,6 +649,44 @@ fn turning_dictation_off_cancels_a_live_session() {
 }
 
 #[test]
+fn a_settings_change_waits_for_the_teardown_of_the_one_before_it() {
+    let r = rig(FakeTranscriber::says(&[]));
+    r.listen();
+    let gate = Arc::new(Gate::default());
+    let (stopping, stopped) = std::sync::mpsc::channel();
+    let held = Arc::clone(&gate);
+    r.capture.on_next_stop(move || {
+        stopping.send(()).unwrap();
+        held.wait();
+    });
+    let set_enabled = |enabled: bool| {
+        let service = Arc::clone(&r.service);
+        let (done, result) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            done.send(service.update_settings(DictationSettingsPatch {
+                enabled: Some(enabled),
+                ..Default::default()
+            }))
+        });
+        result
+    };
+
+    let off = set_enabled(false);
+    stopped.recv_timeout(Duration::from_secs(5)).unwrap();
+    let on = set_enabled(true);
+    assert!(
+        on.recv_timeout(Duration::from_millis(200)).is_err(),
+        "the second change ran while the first was still closing the microphone"
+    );
+    assert!(!r.service.settings().enabled);
+
+    gate.release();
+    let wait = Duration::from_secs(5);
+    assert!(!off.recv_timeout(wait).unwrap().unwrap().enabled);
+    assert!(on.recv_timeout(wait).unwrap().unwrap().enabled);
+}
+
+#[test]
 fn changing_the_model_cancels_a_live_session_but_other_settings_do_not() {
     // No audio store is wired in this rig, so a recorder cannot start whatever the setting says.
     let r = rig(FakeTranscriber::says(&[]));

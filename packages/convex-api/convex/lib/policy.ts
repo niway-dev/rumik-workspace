@@ -626,14 +626,51 @@ export async function loadChildRoot(rawDb: DatabaseReader, row: ChildRow) {
     .first();
 }
 
-/** `ctx.db` rules of one guarded call; `rawDb` is that call's unwrapped `ctx.db` (`child` and `asyncRule` read through it). */
-export function toRules(p: Policy, rawDb: DatabaseReader): Rules<Access, DataModel> {
+/**
+ * `ctx.db` rules of one guarded call; `rawDb` is that call's unwrapped `ctx.db` (`child` and
+ * `asyncRule` read through it). `cacheChildRoots` stays per-query-call only: concurrent child reads
+ * in one read-only query share the in-flight root and doc-grant promises; a mutation must observe
+ * a root that changes mid-write, so it never enables this.
+ */
+export function toRules(
+  p: Policy,
+  rawDb: DatabaseReader,
+  options: { cacheChildRoots?: boolean } = {},
+): Rules<Access, DataModel> {
   const rules: Record<string, object> = {};
   for (const [table, entry] of Object.entries(p) as [string, TablePolicy<never>][]) {
     if (entry.mode === "serverOnly") continue; // no entry: defaultPolicy "deny" applies
     if (entry.mode === "child") {
       const allowed = entry.rootTables;
       const rootTable = (row: ChildRow) => (row.rootKind === "doc" ? "docs" : "issues");
+      const cache = options.cacheChildRoots === true;
+      type ChildRoot = Awaited<ReturnType<typeof loadChildRoot>>;
+      const rootPromises = cache ? new Map<string, Promise<ChildRoot>>() : null;
+      const docReadablePromises = cache
+        ? new WeakMap<Access, Map<string, Promise<boolean>>>()
+        : null;
+      const rootOf = (row: ChildRow): Promise<ChildRoot> => {
+        if (rootPromises === null) return loadChildRoot(rawDb, row);
+        const key = `${row.rootKind}:${row.rootId}`;
+        const cached = rootPromises.get(key);
+        if (cached !== undefined) return cached;
+        const promise = loadChildRoot(rawDb, row);
+        rootPromises.set(key, promise);
+        return promise;
+      };
+      const cachedDocReadable = (a: Access, root: Doc<"docs">): Promise<boolean> => {
+        if (docReadablePromises === null) return docReadable(rawDb, a, root);
+        let byDoc = docReadablePromises.get(a);
+        if (byDoc === undefined) {
+          byDoc = new Map();
+          docReadablePromises.set(a, byDoc);
+        }
+        const cached = byDoc.get(root.id);
+        if (cached !== undefined) return cached;
+        const promise = docReadable(rawDb, a, root);
+        byDoc.set(root.id, promise);
+        return promise;
+      };
       // A denial throws FORBIDDEN (convex-helpers would throw a bare Error on `false`); a missing
       // root denies. The read rule hides the row instead.
       const writable = async (a: Access, row: ChildRow): Promise<true> => {
@@ -652,9 +689,9 @@ export function toRules(p: Policy, rawDb: DatabaseReader): Rules<Access, DataMod
       rules[table] = {
         read: async (a: Access, row: ChildRow) => {
           if (row.workspaceId !== a.workspaceId || !allowed.includes(rootTable(row))) return false;
-          const root = await loadChildRoot(rawDb, row);
+          const root = await rootOf(row);
           if (root === null || root.workspaceId !== a.workspaceId) return false;
-          if (row.rootKind === "doc") return await docReadable(rawDb, a, root as Doc<"docs">);
+          if (row.rootKind === "doc") return await cachedDocReadable(a, root as Doc<"docs">);
           return canRead(a, root.scopeKey);
         },
         insert: writable,

@@ -1,6 +1,11 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { classifyMirrorScan, exportDocMarkdown } from "@rumik/markdown";
+import {
+  classifyMirrorScan,
+  exportDocMarkdown,
+  markdownToProsemirror,
+  sameMirrorBody,
+} from "@rumik/markdown";
 import { docKey, type DocRow } from "@rumik/domain/docs";
 import {
   syncMirror,
@@ -19,6 +24,14 @@ const body = (...texts: string[]) => ({ type: "doc", content: texts.map(para) })
 
 const codec: MirrorCodec = {
   classify: (input) => classifyMirrorScan(input),
+  parse: (content) => {
+    try {
+      return markdownToProsemirror(content);
+    } catch {
+      return null;
+    }
+  },
+  sameBody: sameMirrorBody,
   exportMarkdown: (doc, content) =>
     exportDocMarkdown(
       {
@@ -504,5 +517,299 @@ describe("syncMirror: review regressions", () => {
     const reasons = report.attention.map((item) => item.reason).sort();
     expect(reasons).toEqual(["newDocument", "skipped", "unknownBase"]);
     expect(t.edits).toEqual([]);
+  });
+});
+
+describe("syncMirror: a published edit written with its own Markdown", () => {
+  const bullets = (...texts: string[]) => ({
+    type: "doc",
+    content: [
+      {
+        type: "bulletList",
+        content: texts.map((text) => ({ type: "listItem", content: [para(text)] })),
+      },
+      para("end"),
+    ],
+  });
+
+  /** A mirrored list, then the same edit typed by hand: `*` bullets and extra blank lines. */
+  async function handEdited() {
+    const t = setup([d1], { [ID1]: { rev: 3, content: bullets("one") } });
+    await syncMirror(t.deps, t.input);
+    const exported = t.disk.get(PATH1)!;
+    const mine = exported.replace("- one\n", "* one\n\n* two\n\n\n");
+    expect(mine).not.toBe(exported);
+    t.disk.set(PATH1, mine);
+    const publish = () => t.server.set(ID1, { rev: 4, content: bullets("one", "two") });
+    return { ...t, exported, mine, publish };
+  }
+
+  /** Adopted: clean at the server's revision, left alone, and followed again afterwards. */
+  async function expectAdopted(
+    t: Awaited<ReturnType<typeof handEdited>>,
+    path: string,
+    content: string,
+  ) {
+    expect(t.manifest.get(ID1)).toMatchObject({
+      relPath: path,
+      syncedBodyRev: 4,
+      syncedContentHash: sha(normalize(content)),
+      lastFileHash: sha(content),
+    });
+    const again = await syncMirror(t.deps, t.input);
+    expect(again).toMatchObject({ imported: 0, updated: 0, attention: [] });
+    expect(t.disk.get(path)).toBe(content);
+    t.server.set(ID1, { rev: 5, content: bullets("one", "two", "three") });
+    expect((await syncMirror(t.deps, t.input)).updated).toBe(1);
+    expect(t.disk.get(PATH1)).toContain("- three");
+    expect(t.disk.get(PATH1)).not.toContain("* one");
+  }
+
+  it("adopts a file whose edit was already routed", async () => {
+    const t = await handEdited();
+    expect((await syncMirror(t.deps, t.input)).imported).toBe(1);
+    t.publish();
+    const report = await syncMirror(t.deps, t.input);
+    expect(report).toMatchObject({ imported: 0, updated: 0, attention: [] });
+    expect(t.disk.get(PATH1)).toBe(t.mine);
+    expect(t.edits).toHaveLength(1);
+    await expectAdopted(t, PATH1, t.mine);
+  });
+
+  it("adopts on the first pass, without routing an op", async () => {
+    const t = await handEdited();
+    t.publish();
+    const report = await syncMirror(t.deps, t.input);
+    expect(report).toMatchObject({ imported: 0, updated: 0, attention: [] });
+    expect(t.edits).toEqual([]);
+    await expectAdopted(t, PATH1, t.mine);
+  });
+
+  it("adopts a moved and edited file, keeping its spelling on the way back", async () => {
+    const t = await handEdited();
+    t.publish();
+    t.disk.delete(PATH1);
+    t.disk.set("workspace/elsewhere.md", t.mine);
+    const report = await syncMirror(t.deps, t.input);
+    expect(report).toMatchObject({ imported: 0, attention: [] });
+    expect(t.edits).toEqual([]);
+    expect([...t.disk.keys()]).toEqual([PATH1]);
+    await expectAdopted(t, PATH1, t.mine);
+  });
+
+  it("writes a server metadata change over an adopted file", async () => {
+    const t = await handEdited();
+    t.publish();
+    await syncMirror(t.deps, t.input);
+    const report = await syncMirror(t.deps, {
+      ...t.input,
+      docs: [{ ...d1, status: "published" }],
+    });
+    expect(report.updated).toBe(1);
+    expect(t.disk.get(PATH1)).toContain("status: published");
+  });
+
+  const rejected: [string, (mine: string) => string][] = [
+    ["an edited title", (mine) => mine.replace('title: "Doc 1"', "title: Renamed")],
+    ["an edited status", (mine) => mine.replace("status: draft", "status: published")],
+    ["added tags", (mine) => mine.replace("status: draft", "status: draft\ntags: [mine]")],
+    ["a removed field", (mine) => mine.replace("status: draft\n", "")],
+    ["an unknown YAML field", (mine) => mine.replace("status: draft", "status: draft\nx: 1")],
+    ["removed frontmatter", (mine) => mine.replace(/^---\n[\s\S]*?\n---\n/, "")],
+    ["changed marks", (mine) => mine.replace("* two", "* **two**")],
+  ];
+  it.each(rejected)("does not adopt %s", async (_name, change) => {
+    const t = await handEdited();
+    const mine = change(t.mine);
+    expect(mine).not.toBe(t.mine);
+    t.disk.set(PATH1, mine);
+    t.publish();
+    await syncMirror(t.deps, t.input);
+    expect(t.disk.get(PATH1)).toBe(mine);
+    expect(t.manifest.get(ID1)).toMatchObject({
+      syncedBodyRev: 3,
+      syncedContentHash: sha(t.exported),
+    });
+  });
+
+  it("does not adopt unsupported Markdown", async () => {
+    const t = await handEdited();
+    const mine = `${t.mine}\n<div>raw</div>\n`;
+    t.disk.set(PATH1, mine);
+    t.publish();
+    const report = await syncMirror(t.deps, t.input);
+    expect(report.attention.map((item) => item.reason)).toEqual(["importError"]);
+    expect(t.disk.get(PATH1)).toBe(mine);
+    expect(t.manifest.get(ID1)?.syncedBodyRev).toBe(3);
+  });
+
+  it("does not adopt while offline", async () => {
+    const t = await handEdited();
+    t.publish();
+    t.setOffline(true);
+    await syncMirror(t.deps, t.input);
+    expect(t.disk.get(PATH1)).toBe(t.mine);
+    expect(t.manifest.get(ID1)?.syncedBodyRev).toBe(3);
+  });
+
+  it("does not adopt a different file at a path the manifest does not know", async () => {
+    const t = await handEdited();
+    t.publish();
+    t.manifest.clear();
+    const report = await syncMirror(t.deps, t.input);
+    expect(report.attention.map((item) => item.reason)).toContain("pathTaken");
+    expect(t.disk.get(PATH1)).toBe(t.mine);
+    expect(t.manifest.size).toBe(0);
+  });
+
+  it("never marks an edit made while the pass ran as clean", async () => {
+    const t = await handEdited();
+    t.publish();
+    const later = `${t.mine}\ntyped during the pass\n`;
+    const fetchBody = t.deps.server.fetchBody;
+    t.deps.server.fetchBody = async (docId) => {
+      t.disk.set(PATH1, later);
+      return fetchBody(docId);
+    };
+    await syncMirror(t.deps, t.input);
+    t.deps.server.fetchBody = fetchBody;
+    expect(t.disk.get(PATH1)).toBe(later);
+    expect(t.manifest.get(ID1)?.syncedContentHash).not.toBe(sha(later));
+    const report = await syncMirror(t.deps, t.input);
+    expect(report.imported).toBe(1);
+    expect(t.edits.at(-1)).toMatchObject({ baseRev: 4 });
+    expect(t.disk.get(PATH1)).toBe(later);
+  });
+
+  it("writes no manifest row for a scope purged while the pass ran", async () => {
+    const t = await handEdited();
+    t.publish();
+    let puts = 0;
+    const put = t.deps.manifest.put;
+    t.deps.manifest.put = async (entry) => {
+      puts += 1;
+      await put(entry);
+    };
+    t.deps.isScopeActive = async () => false;
+    await syncMirror(t.deps, t.input);
+    expect(puts).toBe(0);
+    expect(t.edits).toEqual([]);
+  });
+});
+
+describe("syncMirror: adoption compares with the server's document, not its Markdown", () => {
+  /** A mirrored doc, its file rewritten by hand, and the server moved to `published`. */
+  async function rewritten(mine: (exported: string) => string, published: unknown) {
+    const t = setup([d1], { [ID1]: { rev: 3, content: body("one") } });
+    await syncMirror(t.deps, t.input);
+    const exported = t.disk.get(PATH1)!;
+    const file = mine(exported);
+    t.disk.set(PATH1, file);
+    t.server.set(ID1, { rev: 4, content: published });
+    return { ...t, exported, file };
+  }
+
+  it("routes a wiki link the server holds only as literal text", async () => {
+    const t = await rewritten((text) => text.replace("one", "[[RMK-1]]"), body("[[RMK-1]]"));
+    const report = await syncMirror(t.deps, t.input);
+    expect(report.imported).toBe(1);
+    expect(t.edits[0]?.contentJson).toContain('"wikiLink"');
+    expect(t.manifest.get(ID1)).toMatchObject({
+      syncedBodyRev: 3,
+      syncedContentHash: sha(t.exported),
+    });
+    await syncMirror(t.deps, t.input);
+    expect(t.manifest.get(ID1)?.syncedBodyRev).toBe(3);
+    expect(t.disk.get(PATH1)).toBe(t.file);
+  });
+
+  it("never marks a file the importer refuses as clean, even when it equals the export", async () => {
+    // A code block in the recording language exports a fence that does not read back.
+    const published = {
+      type: "doc",
+      content: [
+        {
+          type: "codeBlock",
+          attrs: { language: "rumik-recording" },
+          content: [{ type: "text", text: "not a recording" }],
+        },
+      ],
+    };
+    const t = await rewritten(
+      (text) => text.replace("one", "```rumik-recording\nnot a recording\n```"),
+      published,
+    );
+    expect(t.file).toBe(codec.exportMarkdown(d1, published));
+    const report = await syncMirror(t.deps, t.input);
+    expect(report.attention.map((item) => item.reason)).toEqual(["importError"]);
+    expect(t.manifest.get(ID1)).toMatchObject({
+      syncedBodyRev: 3,
+      syncedContentHash: sha(t.exported),
+    });
+    t.server.set(ID1, { rev: 5, content: body("later") });
+    expect((await syncMirror(t.deps, t.input)).updated).toBe(0);
+    expect(t.disk.get(PATH1)).toBe(t.file);
+  });
+
+  const recording = {
+    type: "doc",
+    content: [
+      {
+        type: "codeBlock",
+        attrs: { language: "rumik-recording" },
+        content: [{ type: "text", text: "not a recording" }],
+      },
+    ],
+  };
+
+  it.each([
+    ["the importer refuses", "```rumik-recording\nnot a recording\n```", recording, "importError"],
+    ["whose literal text reads back as a wiki link", "\\[\\[RMK-1]]", body("[[RMK-1]]"), null],
+  ])(
+    "with an empty manifest, never adopts a byte-identical file %s",
+    async (_name, mine, published, refusal) => {
+      const t = await rewritten((text) => text.replace("one", mine), published);
+      expect(t.file).toBe(codec.exportMarkdown(d1, published));
+      t.manifest.clear();
+      const report = await syncMirror(t.deps, t.input);
+      expect(report.attention.map((item) => item.reason)).toEqual(
+        refusal === null ? ["pathTaken"] : [refusal, "pathTaken"],
+      );
+      expect(t.manifest.get(ID1)).toBeUndefined();
+      t.server.set(ID1, { rev: 5, content: body("later") });
+      expect((await syncMirror(t.deps, t.input)).updated).toBe(0);
+      expect(t.disk.get(PATH1)).toBe(t.file);
+    },
+  );
+
+  it("adopts past what an editor stores and Markdown cannot write", async () => {
+    const published = {
+      type: "doc",
+      content: [para("one"), { type: "paragraph" }, para("two"), { type: "paragraph" }],
+    };
+    const t = await rewritten((text) => text.replace("one\n", "one\n\n\ntwo\n"), published);
+    const report = await syncMirror(t.deps, t.input);
+    expect(report).toMatchObject({ imported: 0, updated: 0, attention: [] });
+    expect(t.manifest.get(ID1)?.syncedBodyRev).toBe(4);
+    expect(t.disk.get(PATH1)).toBe(t.file);
+  });
+
+  it("leaves one file when a moved file is edited while the pass runs", async () => {
+    const t = await rewritten((text) => text.replace("one", "one\n\n\ntwo"), body("one", "two"));
+    t.disk.delete(PATH1);
+    t.disk.set("workspace/elsewhere.md", t.file);
+    const later = `${t.file}\ntyped during the pass\n`;
+    const fetchBody = t.deps.server.fetchBody;
+    t.deps.server.fetchBody = async (docId) => {
+      t.disk.set("workspace/elsewhere.md", later);
+      return fetchBody(docId);
+    };
+    await syncMirror(t.deps, t.input);
+    t.deps.server.fetchBody = fetchBody;
+    expect([...t.disk]).toEqual([["workspace/elsewhere.md", later]]);
+    const report = await syncMirror(t.deps, t.input);
+    expect(report.attention).toEqual([]);
+    expect(report.imported).toBe(1);
+    expect([...t.disk]).toEqual([["workspace/elsewhere.md", later]]);
   });
 });

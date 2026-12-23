@@ -1,15 +1,17 @@
 #!/usr/bin/env bun
 /**
- * Packs `rumik-cli` and/or `rumik-mcp`, extracts each tarball into an isolated temp directory with
- * no `node_modules`, and verifies that:
+ * Packs `rumik-cli` and/or `rumik-mcp` with `npm pack` (what `npm publish` uploads), installs each
+ * tarball by hand into an isolated temp `node_modules` with nothing else in it, and verifies that:
  * 1. Each selected package carries a valid semver version (and matches `--expect-version <v>` when given).
  * 2. Neither tarball ships any `workspace:` or `catalog:` runtime dependency.
  * 3. `rumik-cli` includes `README.md` and `skills/rumik/SKILL.md` and executes `--help` and `skill print` on Node.
  * 4. `rumik-mcp` includes `README.md` and starts cleanly on Node (exiting 1 with its env hint when unset, never a module error).
+ * 5. No `exports` target points to `./src/` or to a file the tarball lacks, and Node can `import()`
+ *    the package by name.
  *
  * Run: `bun run pack:check [--package rumik-cli|rumik-mcp] [--expect-version 0.1.1]`
  */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -21,7 +23,8 @@ type PackedManifest = {
   version?: string;
   bin?: Record<string, string>;
   dependencies?: Record<string, string>;
-  publishConfig?: { access?: string; exports?: Record<string, string> };
+  exports?: unknown;
+  publishConfig?: { access?: string };
 };
 
 export function validatePackedManifest(
@@ -56,6 +59,30 @@ export function validatePackedManifest(
   return problems;
 }
 
+/** Every path an `exports` field can resolve to: strings, condition objects and fallback arrays. */
+function exportTargets(exports: unknown): string[] {
+  if (typeof exports === "string") return [exports];
+  if (exports === null || typeof exports !== "object") return [];
+  return Object.values(exports).flatMap(exportTargets);
+}
+
+export function validateExportTargets(
+  pkg: Pick<PackedManifest, "name" | "exports">,
+  fileExists: (target: string) => boolean,
+): string[] {
+  const targets = exportTargets(pkg.exports);
+  if (targets.length === 0) return [`${pkg.name}: missing "exports"`];
+  return targets.flatMap((target) => {
+    if (target.startsWith("./src/")) {
+      return [`${pkg.name}: exports target "${target}" points to source, not the built package`];
+    }
+    if (!fileExists(target)) {
+      return [`${pkg.name}: exports target "${target}" is missing from the packed tarball`];
+    }
+    return [];
+  });
+}
+
 function run(cmd: string, args: string[], cwd: string) {
   const result = spawnSync(cmd, args, { cwd, encoding: "utf8" });
   return {
@@ -86,30 +113,42 @@ function parseTargetPackages(argv: string[]): TargetPackage[] {
 
 function packAndVerify(
   dir: string,
-  expected: { name: string; binName: string; version?: string; requiredFiles: string[] },
+  expected: {
+    name: string;
+    binName: string;
+    version?: string;
+    requiredFiles: string[];
+    mainExport: string;
+  },
   tempRoot: string,
-): { version: string; tarball: string; dir: string } {
-  const packed = run("bun", ["pm", "pack", "--destination", tempRoot], dir);
+): { version: string; dir: string; consumerDir: string } {
+  const consumerDir = join(tempRoot, expected.binName);
+  const pkgRoot = join(consumerDir, "node_modules", expected.name);
+  mkdirSync(pkgRoot, { recursive: true });
+  const packed = run("npm", ["pack", "--pack-destination", consumerDir], dir);
   if (packed.status !== 0) {
-    throw new Error(`bun pm pack failed in ${dir}:\n${packed.stderr}\n${packed.stdout}`);
+    throw new Error(`npm pack failed in ${dir}:\n${packed.stderr}\n${packed.stdout}`);
   }
-  const tgzMatch = packed.stdout.match(/(\S+\.tgz)/);
-  if (!tgzMatch) {
-    throw new Error(`Could not find tarball path in bun pm pack output:\n${packed.stdout}`);
+  const tarball = readdirSync(consumerDir).find((file) => file.endsWith(".tgz"));
+  if (!tarball) {
+    throw new Error(`npm pack wrote no tarball for ${dir}:\n${packed.stdout}`);
   }
-  const tarball = tgzMatch[1]!;
-  const extractDir = join(tempRoot, expected.binName);
-  mkdirSync(extractDir, { recursive: true });
-  const untar = run("tar", ["-xzf", tarball, "-C", extractDir], tempRoot);
+  const untar = run(
+    "tar",
+    ["-xzf", join(consumerDir, tarball), "-C", pkgRoot, "--strip-components=1"],
+    tempRoot,
+  );
   if (untar.status !== 0) {
     throw new Error(`tar extract failed for ${tarball}: ${untar.stderr}`);
   }
 
-  const pkgRoot = join(extractDir, "package");
   const manifest = JSON.parse(
     readFileSync(join(pkgRoot, "package.json"), "utf8"),
   ) as PackedManifest;
-  const problems = validatePackedManifest(manifest, expected);
+  const problems = [
+    ...validatePackedManifest(manifest, expected),
+    ...validateExportTargets(manifest, (target) => existsSync(join(pkgRoot, target))),
+  ];
   for (const rel of expected.requiredFiles) {
     if (!existsSync(join(pkgRoot, rel))) {
       problems.push(`${expected.name}: missing required packed file "${rel}"`);
@@ -118,7 +157,18 @@ function packAndVerify(
   if (problems.length > 0) {
     throw new Error(`Packed package validation failed:\n  - ${problems.join("\n  - ")}`);
   }
-  return { version: manifest.version!, tarball, dir: pkgRoot };
+  // Import by name from the consumer directory, so Node resolves through `exports`.
+  const name = JSON.stringify(expected.name);
+  const script = `const mod = await import(${name});
+if (typeof mod.${expected.mainExport} !== "function") throw new Error("missing export ${expected.mainExport}");
+import.meta.resolve(${name} + "/bin");`;
+  const imported = run("node", ["--input-type=module", "-e", script], consumerDir);
+  if (imported.status !== 0) {
+    throw new Error(
+      `Isolated Node import() failed for ${expected.name} (exit ${imported.status}):\n${imported.stderr}`,
+    );
+  }
+  return { version: manifest.version!, dir: pkgRoot, consumerDir };
 }
 
 if (import.meta.main) {
@@ -136,6 +186,7 @@ if (import.meta.main) {
           binName: "rumik",
           ...(expectVersion === undefined ? {} : { version: expectVersion }),
           requiredFiles: ["README.md", "dist/bin.mjs", "dist/index.mjs", "skills/rumik/SKILL.md"],
+          mainExport: "run",
         },
         tempRoot,
       );
@@ -162,6 +213,7 @@ if (import.meta.main) {
           binName: "rumik-mcp",
           ...(expectVersion === undefined ? {} : { version: expectVersion }),
           requiredFiles: ["README.md", "dist/bin.mjs", "dist/index.mjs"],
+          mainExport: "createServer",
         },
         tempRoot,
       );

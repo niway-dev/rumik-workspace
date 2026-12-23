@@ -349,20 +349,9 @@ fn decode_to_pcm16k_round_trips_stereo_and_keeps_channels_separate() {
         "decoded {frames} frames vs wrote {}",
         left.len()
     );
-    let left_out: Vec<f32> = decoded
-        .samples
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|p| p[0])
-        .collect();
-    let right_out: Vec<f32> = decoded
-        .samples
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|p| p[1])
-        .collect();
+    let pairs = decoded.samples.as_chunks::<2>().0;
+    let left_out: Vec<f32> = pairs.iter().map(|p| p[0]).collect();
+    let right_out: Vec<f32> = pairs.iter().map(|p| p[1]).collect();
     assert!(goertzel(&left_out, 440.0) > 100.0 * goertzel(&left_out, 880.0));
     assert!(goertzel(&right_out, 880.0) > 100.0 * goertzel(&right_out, 440.0));
 }
@@ -406,7 +395,7 @@ fn decode_to_pcm16k_ignores_the_max_granule_sentinel() {
             writer.write_packet(packet.data, 23, info, granule).unwrap();
         }
     }
-    let decoded = decode_ogg_opus_to_pcm16k(std::io::Cursor::new(repaged)).unwrap();
+    let decoded = assert_parity(&repaged);
     // The sentinel is not a real end position: the previous page's granule (3 s) bounds the
     // output, not the full decoded buffer (one extra packet past that granule).
     assert_eq!(decoded.samples.len(), 47_896);
@@ -449,4 +438,236 @@ fn decode_to_pcm16k_rejects_malformed_and_unknown_headers() {
             .unwrap();
     }
     assert!(decode_ogg_opus_to_pcm16k(std::io::Cursor::new(bad_channels)).is_err());
+}
+
+// ---- streaming decode against the whole-file decode it replaced ----
+
+/// The decoder as it was before it streamed: everything in one buffer, trimmed at the end.
+fn whole_file_decode(bytes: &[u8]) -> DecodedOggAudio {
+    let mut reader = PacketReader::new(std::io::Cursor::new(bytes));
+    let head = reader.read_packet_expected().unwrap();
+    let channels = head.data[9];
+    let pre_skip = u16::from_le_bytes([head.data[10], head.data[11]]);
+    reader.read_packet_expected().unwrap();
+    let opus_channels = if channels == 1 {
+        Channels::Mono
+    } else {
+        Channels::Stereo
+    };
+    let mut decoder = Decoder::new(SAMPLE_RATE, opus_channels).unwrap();
+    let per_frame = usize::from(channels);
+    let mut frame = vec![0f32; MAX_OPUS_FRAME_16K * per_frame];
+    let mut pcm = Vec::new();
+    let mut last_granule = 0;
+    while let Some(packet) = reader.read_packet().unwrap() {
+        let frames = decoder
+            .decode_float(&packet.data, &mut frame, false)
+            .unwrap();
+        pcm.extend_from_slice(&frame[..frames * per_frame]);
+        if packet.absgp_page() != 0 && packet.absgp_page() != u64::MAX {
+            last_granule = packet.absgp_page();
+        }
+    }
+    let skip = usize::from(pre_skip) / 3;
+    let keep = (last_granule as usize / 3).saturating_sub(skip);
+    let start = (skip * per_frame).min(pcm.len());
+    let end = (start + keep * per_frame).min(pcm.len());
+    DecodedOggAudio {
+        channels,
+        samples: pcm[start..end].to_vec(),
+    }
+}
+
+/// Streams `bytes`, checks every chunk is whole frames of at most two pages (one, plus one that
+/// waited for a position), and that together they are sample for sample the whole-file decode.
+fn assert_parity(bytes: &[u8]) -> DecodedOggAudio {
+    let expected = whole_file_decode(bytes);
+    let mut samples = Vec::new();
+    let channels = decode_stream(std::io::Cursor::new(bytes), |chunk, channels| {
+        assert!(!chunk.is_empty());
+        assert_eq!(chunk.len() % usize::from(channels), 0);
+        assert!(chunk.len() <= 2 * 16_000 * usize::from(channels));
+        samples.extend_from_slice(chunk);
+        Ok::<(), ()>(())
+    })
+    .unwrap();
+    assert_eq!(channels, expected.channels);
+    assert_eq!(samples.len(), expected.samples.len());
+    assert!(samples == expected.samples);
+    expected
+}
+
+/// Rewrites a stream page for page, with another pre-skip and other granule positions.
+/// `granule` gets the index of the audio page, the number of audio pages and its old value.
+fn repage(
+    bytes: &[u8],
+    pre_skip: Option<u16>,
+    granule: impl Fn(usize, usize, u64) -> u64,
+) -> Vec<u8> {
+    let mut reader = PacketReader::new(std::io::Cursor::new(bytes));
+    let mut head = reader.read_packet_expected().unwrap().data;
+    if let Some(pre_skip) = pre_skip {
+        head[10..12].copy_from_slice(&pre_skip.to_le_bytes());
+    }
+    let tags = reader.read_packet_expected().unwrap().data;
+    let mut packets = Vec::new();
+    while let Some(packet) = reader.read_packet().unwrap() {
+        packets.push(packet);
+    }
+    let pages = packets.iter().filter(|p| p.last_in_page()).count();
+
+    let mut out = Vec::new();
+    let mut writer = PacketWriter::new(&mut out);
+    for header in [head, tags] {
+        writer
+            .write_packet(header, 1, PacketWriteEndInfo::EndPage, 0)
+            .unwrap();
+    }
+    let mut page = 0;
+    for packet in packets {
+        let ends_page = packet.last_in_page();
+        let info = if packet.last_in_stream() {
+            PacketWriteEndInfo::EndStream
+        } else if ends_page {
+            PacketWriteEndInfo::EndPage
+        } else {
+            PacketWriteEndInfo::NormalPacket
+        };
+        let position = granule(page, pages, packet.absgp_page());
+        writer.write_packet(packet.data, 1, info, position).unwrap();
+        page += usize::from(ends_page);
+    }
+    drop(writer);
+    out
+}
+
+/// 3.5 s of mono tone: four audio pages.
+fn four_pages() -> Vec<u8> {
+    encode(&tone(440.0, 3.5, 0.5), 31).0
+}
+
+#[test]
+fn streaming_matches_the_whole_file_decode_in_mono_and_stereo() {
+    let mono = assert_parity(&encode(&tone(440.0, 3.0, 0.5), 32).0);
+    assert_eq!((mono.channels, mono.samples.len()), (1, 48_000));
+    let stereo = interleave(&tone(440.0, 2.0, 0.5), &tone(880.0, 2.0, 0.5));
+    let stereo = assert_parity(&encode_stereo(&stereo, 33).0);
+    assert_eq!((stereo.channels, stereo.samples.len()), (2, 64_000));
+}
+
+#[test]
+fn streaming_matches_on_empty_files_and_a_partial_final_frame() {
+    assert!(assert_parity(&encode(&[], 34).0).samples.is_empty());
+    assert!(assert_parity(&encode_stereo(&[], 35).0).samples.is_empty());
+    let odd = tone(600.0, 1.00625, 0.5);
+    assert_eq!(assert_parity(&encode(&odd, 36).0).samples.len(), 16_100);
+    let stereo = encode_stereo(&interleave(&odd, &odd), 37).0;
+    assert_eq!(assert_parity(&stereo).samples.len(), 32_200);
+}
+
+#[test]
+fn a_pre_skip_longer_than_a_page_is_dropped_once_across_pages() {
+    // 60 000 granule units are 20 000 frames, a page and a quarter.
+    let bytes = repage(&four_pages(), Some(60_000), |_, _, granule| granule);
+    let decoded = assert_parity(&bytes);
+    assert_eq!(decoded.samples.len(), 56_000 + 104 - 20_000);
+}
+
+#[test]
+fn pages_with_no_position_wait_for_the_next_real_one() {
+    let pages = four_pages();
+    for missing in [0, u64::MAX] {
+        // A middle page without a position: nothing is lost.
+        let middle = repage(
+            &pages,
+            None,
+            |page, _, g| if page == 1 { missing } else { g },
+        );
+        assert_eq!(assert_parity(&middle).samples.len(), 56_000);
+        // The last page without one: the audio ends where the page before it says.
+        let last = repage(
+            &pages,
+            None,
+            |page, count, g| {
+                if page + 1 == count {
+                    missing
+                } else {
+                    g
+                }
+            },
+        );
+        assert_eq!(assert_parity(&last).samples.len(), 48_000 - 104);
+        // No position at all: no audio.
+        let none = repage(&pages, None, |_, _, _| missing);
+        assert!(assert_parity(&none).samples.is_empty());
+    }
+    // A position past what was decoded keeps everything there is.
+    let far = repage(&pages, None, |_, _, _| 1 << 40);
+    assert!(assert_parity(&far).samples.len() >= 56_000);
+}
+
+#[test]
+fn audio_released_before_a_position_goes_backwards_is_kept() {
+    // Page 3 claims to end at 1 s, after pages that already handed out 2 s.
+    let bytes = repage(&four_pages(), None, |page, count, g| {
+        if page + 1 == count {
+            48_000
+        } else {
+            g
+        }
+    });
+    let decoded = decode_ogg_opus_to_pcm16k(std::io::Cursor::new(bytes)).unwrap();
+    assert_eq!(decoded.samples.len(), 48_000 - 104);
+}
+
+#[test]
+fn a_recording_cut_short_keeps_every_complete_page() {
+    let bytes = four_pages();
+    // A crash left no end-of-stream page: cut before each later page.
+    let cuts: Vec<usize> = (0..bytes.len() - 4)
+        .filter(|&at| &bytes[at..at + 4] == b"OggS")
+        .skip(3)
+        .collect();
+    assert_eq!(cuts.len(), 3);
+    for (index, cut) in cuts.into_iter().enumerate() {
+        let decoded = assert_parity(&bytes[..cut]);
+        assert_eq!(decoded.samples.len(), (index + 1) * 16_000 - 104);
+    }
+}
+
+#[test]
+fn too_much_audio_without_a_position_is_refused_instead_of_held() {
+    let bytes = encode(&vec![0.0; 61 * 16_000], 38).0;
+    let bytes = repage(&bytes, None, |_, _, _| 0);
+    let error = decode_ogg_opus_to_pcm16k(std::io::Cursor::new(bytes)).unwrap_err();
+    assert!(error.to_string().contains("page position"), "{error}");
+}
+
+#[test]
+fn the_length_limit_counts_audible_audio_not_codec_padding() {
+    // Decodes more than 3 s of frames (pre-skip and the padded last packet) for 3 s of audio.
+    let bytes = encode(&tone(440.0, 3.0, 0.5), 39).0;
+    let run = |limit| {
+        let mut frames = 0;
+        let result = decode_stream_capped(std::io::Cursor::new(&bytes), limit, |chunk, _| {
+            frames += chunk.len();
+            Ok::<(), ()>(())
+        });
+        (result.is_ok(), frames)
+    };
+    assert_eq!(run(48_000), (true, 48_000));
+    assert!(!run(47_999).0);
+    assert!(!run(16_000).0);
+}
+
+#[test]
+fn a_failing_chunk_callback_stops_the_decoding() {
+    let bytes = four_pages();
+    let mut calls = 0;
+    let result = decode_stream(std::io::Cursor::new(bytes), |_, _| {
+        calls += 1;
+        Err("stop")
+    });
+    assert!(matches!(result, Err(DecodeStreamError::Sink("stop"))));
+    assert_eq!(calls, 1);
 }

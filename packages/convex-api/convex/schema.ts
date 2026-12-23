@@ -146,6 +146,7 @@ export default defineSchema({
     .index("by_logical_id", ["id"])
     .index("by_token_hash", ["tokenHash"])
     .index("by_ws_email", ["workspaceId", "email"])
+    .index("by_ws_accepted_revoked", ["workspaceId", "acceptedAt", "revokedAt"])
     // The sign-up gate asks "does this email hold a live invitation anywhere?" (`email` is stored lowercase).
     .index("by_email", ["email"]),
 
@@ -228,6 +229,8 @@ export default defineSchema({
     .index("by_logical_id", ["id"])
     .index("by_ws_number", ["workspaceId", "number"])
     .index("by_ws_team_sort", ["workspaceId", "teamId", "sortKey"])
+    // Live rows in `(sortKey, id)` order: `archivedAt` absent is an index value of its own.
+    .index("by_ws_team_archived_sort_id", ["workspaceId", "teamId", "archivedAt", "sortKey", "id"])
     .index("by_ws_scope", ["workspaceId", "scopeKey"])
     .index("by_ws_spec_doc", ["workspaceId", "specDocId"])
     .index("by_ws_sprint", ["workspaceId", "sprintId"]),
@@ -286,7 +289,23 @@ export default defineSchema({
     .index("by_logical_id", ["id"])
     .index("by_ws_number", ["workspaceId", "number"])
     .index("by_ws_scope", ["workspaceId", "scopeKey"])
-    .index("by_ws_scope_folder", ["workspaceId", "scopeKey", "folderId"]),
+    .index("by_ws_scope_folder", ["workspaceId", "scopeKey", "folderId"])
+    .index("by_ws_scope_archived_number", ["workspaceId", "scopeKey", "archivedAt", "number"])
+    // The drafts one actor created: all an agent key without `personalScope` may read there.
+    .index("by_ws_scope_creator_archived_number", [
+      "workspaceId",
+      "scopeKey",
+      "createdBy.id",
+      "archivedAt",
+      "number",
+    ])
+    .index("by_ws_scope_folder_archived_number", [
+      "workspaceId",
+      "scopeKey",
+      "folderId",
+      "archivedAt",
+      "number",
+    ]),
 
   // Children of a doc (policy `child`): revision metadata and payload are split so a history list
   // reads metadata only.
@@ -360,7 +379,15 @@ export default defineSchema({
     .index("by_logical_id", ["id"])
     .index("by_ws_scope", ["workspaceId", "scopeKey"])
     .index("by_ws_doc_grantee", ["workspaceId", "docId", "granteeTeamId"])
-    .index("by_ws_doc", ["workspaceId", "docId"]),
+    .index("by_ws_doc", ["workspaceId", "docId"])
+    .index("by_ws_scope_archived_docNumber", ["workspaceId", "scopeKey", "archivedAt", "docNumber"])
+    .index("by_ws_scope_source_archived_docNumber", [
+      "workspaceId",
+      "scopeKey",
+      "sourceScopeKey",
+      "archivedAt",
+      "docNumber",
+    ]),
 
   // Scope `user:<delegatingMemberId>`; not synced in layer 8a (no root kind), so the feed never
   // carries it. Only the delegator reads it (`rule` in `lib/policy.ts`).
@@ -522,7 +549,14 @@ export default defineSchema({
     excerpt: v.optional(v.string()),
   })
     .index("by_logical_id", ["id"])
-    .index("by_ws_scope", ["workspaceId", "scopeKey"]),
+    .index("by_ws_scope", ["workspaceId", "scopeKey"])
+    .index("by_ws_scope_archived_updated_id", [
+      "workspaceId",
+      "scopeKey",
+      "archivedAt",
+      "updatedAt",
+      "id",
+    ]),
 
   /**
    * One Inbox notification for a member, always in `user:<recipientMemberId>`. Written only by
@@ -544,7 +578,8 @@ export default defineSchema({
     readAt: v.optional(v.number()),
   })
     .index("by_logical_id", ["id"])
-    .index("by_ws_scope", ["workspaceId", "scopeKey"]),
+    .index("by_ws_scope", ["workspaceId", "scopeKey"])
+    .index("by_ws_scope_read_archived", ["workspaceId", "scopeKey", "readAt", "archivedAt"]),
 
   // The body of a note, database text like `bodies` (no `workspaceStorage` bytes). Not a root: it
   // never rides the operations feed or a bootstrap, only a `pointer` operation names its head.
@@ -723,7 +758,8 @@ export default defineSchema({
   })
     .index("by_logical_id", ["id"])
     .index("by_ws", ["workspaceId"])
-    .index("by_installation_id", ["installationId"]),
+    .index("by_installation_id", ["installationId"])
+    .index("by_status", ["status"]),
 
   /** Server-only cache of the repositories a workspace's installation can reach. */
   installationRepos: defineTable({
@@ -824,6 +860,8 @@ export default defineSchema({
     ),
     position: v.number(),
     enabled: v.boolean(),
+    /** Bumped by every edit and by archiving; state rows of an older version are stale. */
+    stateVersion: v.optional(v.number()),
     createdBy: actorValidator,
     createdAt: v.number(),
     updatedAt: v.number(),
@@ -838,6 +876,8 @@ export default defineSchema({
     issueId: v.string(),
     ruleId: v.string(),
     lastTargetStatusId: v.optional(v.string()),
+    /** The rule's `stateVersion` this row was evaluated under; absent means 0. */
+    ruleVersion: v.optional(v.number()),
     evaluatedAt: v.number(),
   })
     .index("by_ws_issue_rule", ["workspaceId", "issueId", "ruleId"])
@@ -863,6 +903,8 @@ export default defineSchema({
       v.literal("handled_terminal"),
     ),
     attempts: v.number(),
+    /** Rate-limit answers counted separately from transient `attempts`, capped before giving up. */
+    rateLimitAttempts: v.optional(v.number()),
     /** The start of the 5 minute processing lease; an older lease is recoverable. */
     processingStartedAt: v.optional(v.number()),
     nextRetryAt: v.optional(v.number()),
@@ -872,14 +914,16 @@ export default defineSchema({
   })
     .index("by_provider_delivery", ["provider", "deliveryId"])
     .index("by_status_processing", ["status", "processingStartedAt"])
-    .index("by_received", ["receivedAt"]),
+    .index("by_received", ["receivedAt"])
+    .index("by_status_received", ["status", "receivedAt"])
+    .index("by_status_nextRetry", ["status", "nextRetryAt"]),
 
   /** Server-only recovery watermark over GitHub's `/app/hook/deliveries`. */
   webhookDeliveryCursors: defineTable({
     provider: v.literal("github"),
     singletonKey: v.literal("default"),
     lastCheckedAt: v.number(),
-    lastDeliveryId: v.optional(v.number()),
+    lastDeliveryId: v.optional(v.union(v.number(), v.string())),
   }).index("by_provider_singleton", ["provider", "singletonKey"]),
 
   /** Server-only: at most one redelivery per failed `delivery.guid`. */
@@ -967,5 +1011,14 @@ export default defineSchema({
   })
     .index("by_operation_id", ["operationId"])
     .index("by_ws_scope_seq", ["workspaceId", "scopeKey", "seq"])
-    .index("by_ws_root", ["workspaceId", "rootId"]),
+    .index("by_ws_root", ["workspaceId", "rootId"])
+    // Issue history reads its few kinds without the `pointer` rows of body and comment saves.
+    .index("by_ws_root_kind_rev", [
+      "workspaceId",
+      "rootId",
+      "rootKind",
+      "kind",
+      "rootRev",
+      "createdAt",
+    ]),
 });

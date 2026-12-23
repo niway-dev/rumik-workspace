@@ -72,6 +72,7 @@ import { errorData, errorMessage } from "@/lib/convex-errors";
 import type { DocsSearch } from "@/lib/docs/docs-nav";
 import { useOnline } from "@/lib/docs/use-online";
 import { useDocsNavigate } from "@/lib/docs/use-docs-navigate";
+import { useLinkedIssues } from "@/lib/docs/use-linked-issues";
 
 const styles = stylex.create({
   split: { display: "flex", flex: "1 1 auto", minHeight: 0 },
@@ -665,7 +666,7 @@ function DocEditor({
   const body = useQuery(
     convexQuery(api.bodies.getBody, { workspaceId, rootKind: "doc", rootId: doc.id }),
   );
-  const issues = useReplicaRows("issues");
+  const issues = useLinkedIssues(doc.id);
   const workspaces = useReplicaRows("workspaces");
   const teams = useReplicaRows("teams");
   const members = useReplicaRows("members");
@@ -752,8 +753,8 @@ function DocEditor({
     // session answer is only trusted after a round trip on the current connection.
     connection: convexClient,
     onDiverged: (edit) => {
-      // The text typed alone could not be merged into what the others wrote: keep it as an offline
-      // draft, which the reconnect merge turns into a conflict to review.
+      // The session could not take the typed text (a merge conflict, or a refused change): keep it
+      // as an offline draft, which the reconnect merge publishes or turns into a conflict to review.
       void draftActions
         .save({
           docId: doc.id,
@@ -764,7 +765,11 @@ function DocEditor({
         })
         .then(
           () =>
-            toast("Your unsaved text conflicts with a collaborator's edit: review the conflict."),
+            toast(
+              edit.reason === "rejected"
+                ? "Your latest text could not be sent to the live session: it is saved as a draft."
+                : "Your unsaved text conflicts with a collaborator's edit: review the conflict.",
+            ),
           (error: unknown) => toast.error(errorMessage(error)),
         );
     },
@@ -815,17 +820,13 @@ function DocEditor({
 
   const linked = useMemo(
     () =>
-      (issues ?? [])
-        .filter((row) => row.data.specDocId === doc.id && row.data.archivedAt === undefined)
-        .map((row) => ({
-          id: row.id,
-          key: issueKeyOf(row, workspaces?.[0]) ?? "DRAFT",
-          title: String(row.data.title ?? ""),
-          teamKey: String(
-            (teams ?? []).find((team) => team.id === row.data.teamId)?.data.key ?? "",
-          ),
-        })),
-    [issues, workspaces, teams, doc.id],
+      (issues ?? []).map(({ id, number, title, teamId }) => ({
+        id,
+        key: issueKeyOf({ data: { number } }, workspaces?.[0]) ?? "DRAFT",
+        title,
+        teamKey: String((teams ?? []).find((team) => team.id === teamId)?.data.key ?? ""),
+      })),
+    [issues, workspaces, teams],
   );
 
   const run = async (action: () => Promise<void>, done?: string) => {

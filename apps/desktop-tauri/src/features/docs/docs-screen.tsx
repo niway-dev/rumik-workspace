@@ -89,6 +89,7 @@ import { useTabDirtyRegistry } from "@/features/tabs/desktop-tabs-provider";
 import { subscribeMarkdownDrop } from "./native-markdown-drop";
 import { resolveLiveDoc } from "./resolve-live-doc";
 import { useDocsActions } from "./use-docs-actions";
+import { useLinkedIssues } from "./use-linked-issues";
 import { useAdeResolver } from "./use-ade-resolver";
 import { useDocImageUpload, useDocImageUrls } from "./use-doc-images";
 import { useLiveQuery } from "./use-live-query";
@@ -885,7 +886,7 @@ function DocEditor({
   const actions = useDocsActions(workspaceId);
   const client = useConvexClient();
   const body = useLiveQuery(api.bodies.getBody, { workspaceId, rootKind: "doc", rootId: doc.id });
-  const issues = useReplicaRows("issues");
+  const issues = useLinkedIssues(doc.id);
   const workspaces = useReplicaRows("workspaces");
   const teams = useReplicaRows("teams");
   const members = useReplicaRows("members");
@@ -990,8 +991,8 @@ function DocEditor({
     // session answer is only trusted after a round trip on the current connection.
     connection: client,
     onDiverged: (edit) => {
-      // The text typed alone could not be merged into what the others wrote: keep it as an offline
-      // draft, which the reconnect merge turns into a conflict to review.
+      // The session could not take the typed text (a merge conflict, or a refused change): keep it
+      // as an offline draft, which the reconnect merge publishes or turns into a conflict to review.
       void draftActions
         .save({
           docId: doc.id,
@@ -1003,7 +1004,9 @@ function DocEditor({
         .then(
           () =>
             setMessage(
-              "Your unsaved text conflicts with a collaborator's edit: review the conflict.",
+              edit.reason === "rejected"
+                ? "Your latest text could not be sent to the live session: it is saved as a draft."
+                : "Your unsaved text conflicts with a collaborator's edit: review the conflict.",
             ),
           (error: unknown) => setMessage(errorMessage(error)),
         );
@@ -1067,15 +1070,11 @@ function DocEditor({
 
   const linked = useMemo(
     () =>
-      (issues ?? [])
-        .filter((row) => row.data.specDocId === doc.id && row.data.archivedAt === undefined)
-        .map((row) => ({
-          id: row.id,
-          key: issueKeyOf(row, workspaces?.[0]) ?? "DRAFT",
-          title: String(row.data.title ?? ""),
-          teamId: String(row.data.teamId ?? ""),
-        })),
-    [issues, workspaces, doc.id],
+      (issues ?? []).map(({ number, ...issue }) => ({
+        ...issue,
+        key: issueKeyOf({ data: { number } }, workspaces?.[0]) ?? "DRAFT",
+      })),
+    [issues, workspaces],
   );
   const teamIds = new Set((teams ?? []).map((team) => team.id));
 

@@ -236,6 +236,8 @@ pub(super) struct Worker {
     silence_warned: bool,
     /// Indexed by [`Speaker::index`]: live preview throttling per speaker.
     partials: [PartialState; 2],
+    /// Set by the first preview that fails to decode: no more previews in this session.
+    partials_off: bool,
 }
 
 impl Worker {
@@ -271,6 +273,7 @@ impl Worker {
             last_activity: Instant::now(),
             silence_warned: false,
             partials: [PartialState::default(), PartialState::default()],
+            partials_off: false,
         }
     }
 
@@ -679,6 +682,9 @@ impl Worker {
     /// Called only with no committed segment queued and the input still open: committed phrases
     /// always win. Returns true when it decoded something, so the loop re-checks the queue first.
     fn partials(&mut self) -> bool {
+        if self.partials_off {
+            return false;
+        }
         let mut decoded = false;
         for speaker in [Speaker::Me, Speaker::Them] {
             let Some(samples) = self.segmenters[speaker.index()].live_snapshot() else {
@@ -707,16 +713,26 @@ impl Worker {
             let state = &mut self.partials[idx];
             state.last_samples = buf.len();
             state.last_at = Some(Instant::now());
-            // An interim peek that cannot decode stays silent; committed phrases report errors.
-            if let Ok(out) = result {
-                if !out.dropped {
-                    let text = out.text.trim();
-                    if !text.is_empty() && text != state.last_text {
-                        let text = text.to_string();
-                        state.active = true;
-                        state.last_text = text.clone();
-                        self.emit_partial(speaker, text);
+            match result {
+                Ok(out) => {
+                    if !out.dropped {
+                        let text = out.text.trim();
+                        if !text.is_empty() && text != state.last_text {
+                            let text = text.to_string();
+                            state.active = true;
+                            state.last_text = text.clone();
+                            self.emit_partial(speaker, text);
+                        }
                     }
+                }
+                // An engine that fails one peek would fail each retry, several times a second. The
+                // previews stop without a notice; committed phrases still report errors.
+                Err(_) => {
+                    self.partials_off = true;
+                    for shown in [Speaker::Me, Speaker::Them] {
+                        self.reset_partial_state(shown);
+                    }
+                    break;
                 }
             }
         }

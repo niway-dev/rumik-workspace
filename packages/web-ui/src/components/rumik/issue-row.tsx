@@ -1,4 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
+import { memo } from "react";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { itemEnterStyle, useEnterOnMount } from "../ui/motion";
 import { Avatar } from "./avatar";
@@ -46,7 +47,7 @@ const styles = stylex.create({
 });
 
 /** The v5 list row: priority, key, status glyph, title, badge, labels and avatar. */
-export function IssueRow({
+export const IssueRow = memo(function IssueRow({
   issueKey,
   title,
   statusCategory,
@@ -104,4 +105,4 @@ export function IssueRow({
       <Avatar name={assigneeName} />
     </div>
   );
-}
+});

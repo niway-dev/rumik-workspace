@@ -168,7 +168,10 @@ export const commands = {
 	/**  Stops the sidecar (killing its process tree) and clears a failure. */
 	sttStop: () => __TAURI_INVOKE<null>("stt_stop"),
 	dictationGetSettings: () => __TAURI_INVOKE<DictationSettings>("dictation_get_settings"),
-	/**  Turning dictation off, or changing the model, ends a running session. */
+	/**
+	 *  Turning dictation off, or changing the model, ends a running session. Off the main thread: the
+	 *  write is flushed to disk and ending a session waits for the capture and the recorder.
+	 */
 	dictationSetSettings: (patch: DictationSettingsPatch) => __TAURI_INVOKE<DictationSettings>("dictation_set_settings", { patch }),
 	dictationStatus: () => __TAURI_INVOKE<DictationStateChanged>("dictation_status"),
 	/**  Opens the microphone for a note and returns once it records (or why it does not). */

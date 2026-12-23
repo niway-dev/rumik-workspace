@@ -1,4 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
+import { memo } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { MEMBER_SCHEME, type CommentSuggestion } from "./comment-suggest";
@@ -111,7 +112,9 @@ export type CommentMarkdownProps = {
  * `rel="noopener noreferrer"`) and lists. Raw HTML is shown as text, headings and images are not
  * rendered, and `@` / `[[` / `#` mentions render as chips.
  */
-export function CommentMarkdown({ body, people = [] }: CommentMarkdownProps) {
+const NO_PEOPLE: readonly CommentSuggestion[] = [];
+
+function CommentMarkdownBody({ body, people = NO_PEOPLE }: CommentMarkdownProps) {
   const components: Components = {
     p: ({ children }) => <p {...stylex.props(styles.paragraph)}>{children}</p>,
     ul: ({ children }) => <ul {...stylex.props(styles.list)}>{children}</ul>,
@@ -163,3 +166,9 @@ export function CommentMarkdown({ body, people = [] }: CommentMarkdownProps) {
     </div>
   );
 }
+
+/**
+ * Memoized: a stable `body` and `people` array let a comment body skip `react-markdown` when an
+ * unrelated parent render happens (callers memoize `people` for that).
+ */
+export const CommentMarkdown = memo(CommentMarkdownBody);

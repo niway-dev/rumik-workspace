@@ -335,29 +335,29 @@ export async function archiveDocFolder(
   requireLogicalId(input.operationId, "operationId");
   if (folder.archivedAt !== undefined) return null;
 
-  const children = await ctx.db
+  for await (const child of ctx.db
     .query("docFolders")
     .withIndex("by_ws_scope_parent_name", (q) =>
       q
         .eq("workspaceId", access.workspaceId)
         .eq("scopeKey", folder.scopeKey)
         .eq("parentFolderId", folder.id),
-    )
-    .collect();
-  const docs = await ctx.db
+    )) {
+    if (child.archivedAt === undefined) {
+      throw appError("CONFLICT", "The folder is not empty", { reason: "notEmpty" });
+    }
+  }
+  for await (const doc of ctx.db
     .query("docs")
     .withIndex("by_ws_scope_folder", (q) =>
       q
         .eq("workspaceId", access.workspaceId)
         .eq("scopeKey", folder.scopeKey)
         .eq("folderId", folder.id),
-    )
-    .collect();
-  if (
-    children.some((row) => row.archivedAt === undefined) ||
-    docs.some((row) => row.archivedAt === undefined)
-  ) {
-    throw appError("CONFLICT", "The folder is not empty", { reason: "notEmpty" });
+    )) {
+    if (doc.archivedAt === undefined) {
+      throw appError("CONFLICT", "The folder is not empty", { reason: "notEmpty" });
+    }
   }
 
   const now = Date.now();

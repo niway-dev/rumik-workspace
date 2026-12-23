@@ -42,6 +42,10 @@ export type ItemView = {
   specDocId: string | null;
   /** The sprint the issue is in, or `null` (backlog). */
   sprintId: string | null;
+  /** The issue this one is a sub-issue of, or `null`. */
+  parentIssueId: string | null;
+  /** The issue's point estimate, or `null` when unset. */
+  estimate: number | null;
   sortKey: string;
 };
 
@@ -159,6 +163,8 @@ export function toItemView(
     dueDate: typeof data.dueDate === "string" ? data.dueDate : null,
     specDocId: typeof data.specDocId === "string" ? data.specDocId : null,
     sprintId: typeof data.sprintId === "string" ? data.sprintId : null,
+    parentIssueId: typeof data.parentIssueId === "string" ? data.parentIssueId : null,
+    estimate: typeof data.estimate === "number" ? data.estimate : null,
     sortKey: str(data.sortKey),
   };
 }
@@ -236,6 +242,8 @@ export function toIssueLike(item: ItemView, rev: number): IssueLike {
     ...(item.dueDate === null ? {} : { dueDate: item.dueDate }),
     ...(item.specDocId === null ? {} : { specDocId: item.specDocId }),
     ...(item.sprintId === null ? {} : { sprintId: item.sprintId }),
+    ...(item.parentIssueId === null ? {} : { parentIssueId: item.parentIssueId }),
+    ...(item.estimate === null ? {} : { estimate: item.estimate }),
     ...(item.createdAt === undefined ? {} : { createdAt: item.createdAt }),
     ...(item.updatedAt === undefined ? {} : { updatedAt: item.updatedAt }),
     rev,
@@ -284,6 +292,18 @@ export function withDraftedPatch(
         ? patch.projectId
         : null
       : item.projectId;
+  const parentIssueId =
+    "parentIssueId" in patch
+      ? typeof patch.parentIssueId === "string"
+        ? patch.parentIssueId
+        : null
+      : item.parentIssueId;
+  const estimate =
+    "estimate" in patch
+      ? typeof patch.estimate === "number"
+        ? patch.estimate
+        : null
+      : item.estimate;
   return {
     ...item,
     title: typeof patch.title === "string" ? patch.title : item.title,
@@ -316,6 +336,8 @@ export function withDraftedPatch(
           ? patch.sprintId
           : null
         : item.sprintId,
+    parentIssueId,
+    estimate,
   };
 }
 

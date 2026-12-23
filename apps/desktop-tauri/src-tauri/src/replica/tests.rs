@@ -575,6 +575,111 @@ fn search_orders_and_limits_results() {
     assert_eq!(found[..4], ["c", "a", "b", "z00"]);
 }
 
+fn workspace(prefix: &str) -> LocalRowDto {
+    row(
+        "workspaces",
+        "w1",
+        "ws",
+        json!({ "id": "w1", "issuePrefix": prefix }),
+    )
+}
+
+/// An issue with whatever `number` holds, as the server row or a broken one would.
+fn numbered(id: &str, title: &str, number: serde_json::Value, updated_at: f64) -> LocalRowDto {
+    row(
+        "issues",
+        id,
+        "team:A",
+        json!({ "id": id, "title": title, "number": number, "updatedAt": updated_at }),
+    )
+}
+
+#[test]
+fn search_matches_issue_identifiers_by_prefix() {
+    let mut store = open();
+    let archived = LocalRowDto {
+        data_json: json!({ "title": "Old", "number": 70, "updatedAt": 5, "archivedAt": 3 })
+            .to_string(),
+        ..issue("i5", "team:A", "x", 5.0)
+    };
+    store
+        .apply_batch(&upserts(vec![
+            workspace("RUM"),
+            numbered("i1", "Alpha", json!(7), 5.0),
+            numbered("i2", "Beta", json!(12), 5.0),
+            numbered("i3", "Gamma", json!(1), 5.0),
+            issue("i4", "team:A", "Unnumbered draft", 5.0),
+            archived,
+        ]))
+        .unwrap();
+
+    assert_eq!(search_ids(&store, "RUM-7"), ["i1"]);
+    assert_eq!(search_ids(&store, "rum-7"), ["i1"]);
+    assert_eq!(search_ids(&store, "  Rum-1 "), ["i2", "i3"]);
+    assert!(search_ids(&store, "um-7").is_empty());
+    assert!(search_ids(&store, "rum-999").is_empty());
+}
+
+#[test]
+fn search_reads_identifiers_literally() {
+    let mut store = open();
+    store
+        .apply_batch(&upserts(vec![
+            workspace("RUM"),
+            // `7.0` in the JSON text is still the key `RUM-7`.
+            numbered("i1", "Alpha", json!(7.0), 5.0),
+            numbered("i2", "Beta", json!("7"), 5.0),
+        ]))
+        .unwrap();
+
+    assert_eq!(search_ids(&store, "rum-7"), ["i1"]);
+    for text in [
+        "RUM-%", "RUM-_", "rum%", "rum-\\", "rum-7.0", "-", "---", "\"", "%",
+    ] {
+        assert!(search_ids(&store, text).is_empty(), "{text:?} matched");
+    }
+}
+
+#[test]
+fn search_lists_a_dual_hit_once_and_orders_and_limits_identifier_hits() {
+    let mut store = open();
+    store
+        .apply_batch(&upserts(vec![
+            workspace("RUM"),
+            numbered("d", "RUM 1 report", json!(1), 9.0),
+        ]))
+        .unwrap();
+    assert_eq!(search_ids(&store, "rum-1"), ["d"]);
+
+    let mut rows = vec![
+        numbered("b", "Task", json!(101), 5.0),
+        numbered("a", "Task", json!(102), 5.0),
+        issue("c", "team:A", "rum 1 by title", 12.0),
+    ];
+    for i in 0..60 {
+        rows.push(numbered(&format!("z{i:02}"), "Task", json!(103 + i), 1.0));
+    }
+    store.apply_batch(&upserts(rows)).unwrap();
+
+    let found = search_ids(&store, "rum-1");
+    assert_eq!(found.len(), 50);
+    assert_eq!(found[..5], ["c", "d", "a", "b", "z00"]);
+}
+
+#[test]
+fn search_matches_titles_only_without_an_issue_prefix() {
+    let mut store = open();
+    store
+        .apply_batch(&upserts(vec![numbered("i1", "Alpha", json!(7), 5.0)]))
+        .unwrap();
+    assert!(search_ids(&store, "rum-7").is_empty());
+    assert_eq!(search_ids(&store, "alpha"), ["i1"]);
+
+    store.apply_batch(&upserts(vec![workspace("")])).unwrap();
+    assert!(search_ids(&store, "-7").is_empty());
+    assert_eq!(search_ids(&store, "alpha"), ["i1"]);
+}
+
 #[test]
 fn profiles_use_separate_files() {
     let a = profile_file_name("https://one.convex.cloud", "user-1", "ws-1");

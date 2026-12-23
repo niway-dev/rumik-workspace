@@ -87,9 +87,23 @@ const RECONCILE_STATUS: Record<ReconcileErrorCode, number> = {
 };
 
 async function postInvoice(request: Request, url: URL, deps: ApiDeps): Promise<Response> {
+  for (const key of url.searchParams.keys()) {
+    if (key !== "dry_run")
+      return error(400, "invalid_query", "dry_run is the only query parameter");
+  }
+  const dryRunValues = url.searchParams.getAll("dry_run");
+  if (dryRunValues.length > 1) {
+    return error(400, "invalid_dry_run", "dry_run may only be passed once");
+  }
+  let dryRun = false;
+  if (dryRunValues.length === 1) {
+    const value = dryRunValues[0]!;
+    if (value === "1" || value === "true") dryRun = true;
+    else if (value === "0" || value === "false") dryRun = false;
+    else return error(400, "invalid_dry_run", "dry_run must be 1, true, 0 or false");
+  }
   const body = await readJson(request, MAX_INVOICE_BODY_BYTES);
   if (body instanceof Response) return body;
-  const dryRun = ["1", "true"].includes(url.searchParams.get("dry_run") ?? "");
   try {
     const result = await reconcileMonthlyInvoice(deps.db, body.value, { now: deps.now, dryRun });
     return json(result.outcome === "reconciled" ? 201 : 200, result);

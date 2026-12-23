@@ -218,7 +218,8 @@ impl AiService {
         let (host, local) = origin_of(config.kind, &config.base_url)
             .map(|o| (o.host, o.local))
             .unwrap_or_default();
-        let has_key = self.keys.has(&config.id).unwrap_or(false);
+        let has_key = !self.providers.is_key_unbound(&config.id)
+            && self.keys.has(&config.id).unwrap_or(false);
         ProviderView {
             id: config.id,
             kind: config.kind,
@@ -242,17 +243,30 @@ impl AiService {
     /// Saves a provider. When the kind or the address (scheme, host, port) of an existing provider
     /// changes, its key is deleted first: a key is bound to the server the member typed it for, so
     /// a renderer that could only re-point a provider cannot make the core send the key elsewhere.
+    /// A new id gets the same treatment: an item already under it was typed for another server.
+    /// If the keychain refuses that delete, the provider is saved without reading the item.
     pub fn save_provider(&self, config: &ProviderConfig) -> Result<ProviderView, AiError> {
         let config = validate(config)?;
         let _config = self.config.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(previous) = self.providers.get(&config.id) {
-            let before = origin_of(previous.kind, &previous.base_url)?.identity;
-            let after = origin_of(config.kind, &config.base_url)?.identity;
-            if previous.kind != config.kind || before != after {
-                self.keys.delete(&config.id)?;
+        let unbound = self.providers.is_key_unbound(&config.id);
+        let key_unbound = match self.providers.get(&config.id) {
+            None => self.keys.delete(&config.id).is_err(),
+            Some(previous) => {
+                let before = origin_of(previous.kind, &previous.base_url)?.identity;
+                let after = origin_of(config.kind, &config.base_url)?.identity;
+                if previous.kind == config.kind && before == after {
+                    unbound
+                } else {
+                    match self.keys.delete(&config.id) {
+                        Ok(()) => false,
+                        // Already unread, so re-pointing it cannot send the item anywhere.
+                        Err(_) if unbound => true,
+                        Err(error) => return Err(error),
+                    }
+                }
             }
-        }
-        let (saved, _) = self.providers.upsert(&config)?;
+        };
+        let (saved, _) = self.providers.upsert(&config, key_unbound)?;
         Ok(self.view(saved))
     }
 
@@ -271,6 +285,7 @@ impl AiService {
             .get(provider_id)
             .ok_or_else(|| AiError::UnknownProvider(provider_id.to_string()))?;
         self.keys.set(provider_id, key)?;
+        self.providers.bind_key(provider_id)?;
         Ok(self.view(config))
     }
 
@@ -281,6 +296,7 @@ impl AiService {
             .get(provider_id)
             .ok_or_else(|| AiError::UnknownProvider(provider_id.to_string()))?;
         self.keys.delete(provider_id)?;
+        self.providers.bind_key(provider_id)?;
         Ok(self.view(config))
     }
 
@@ -320,7 +336,11 @@ impl AiService {
             // Checked again here, not only when the file was read: this is the line that sends a key.
             let config = validate(&config)?;
             let origin = origin_of(config.kind, &config.base_url)?;
-            let key = self.keys.get(&config.id)?;
+            let key = if self.providers.is_key_unbound(&config.id) {
+                None
+            } else {
+                self.keys.get(&config.id)?
+            };
             if config.kind.needs_key() && key.is_none() {
                 return Err(AiError::MissingKey);
             }
@@ -524,7 +544,7 @@ mod tests {
     use super::*;
     use crate::ai::store::tests::{config, temp_dir, MemoryBackend};
     use crate::ai::wire::HttpRequest;
-    use crate::auth_session::SecretBackend;
+    use crate::auth_session::{AuthSessionError, SecretBackend};
     use std::sync::Condvar;
     use std::time::Instant;
 
@@ -1179,5 +1199,138 @@ mod tests {
                 assert!(auth.ends_with(key_b), "{url} {auth}");
             }
         }
+    }
+
+    /// A keychain that can refuse to delete, as a locked or restarting secret service does.
+    #[derive(Default)]
+    struct RefusingBackend {
+        inner: MemoryBackend,
+        refuses_delete: AtomicBool,
+    }
+
+    impl SecretBackend for RefusingBackend {
+        fn get(&self, service: &str, account: &str) -> Result<Option<String>, AuthSessionError> {
+            self.inner.get(service, account)
+        }
+        fn set(&self, service: &str, account: &str, value: &str) -> Result<(), AuthSessionError> {
+            self.inner.set(service, account, value)
+        }
+        fn delete(&self, service: &str, account: &str) -> Result<(), AuthSessionError> {
+            if self.refuses_delete.load(Ordering::SeqCst) {
+                return Err(AuthSessionError::Backend("locked".to_string()));
+            }
+            self.inner.delete(service, account)
+        }
+    }
+
+    const ORPHAN: &str = "sk-orphan-from-another-server";
+    const ITEM: (&str, &str) = ("rumik.ai.main", "api-key");
+
+    /// A keychain item left under an id that no provider entry holds any more.
+    fn orphaned(refuses_delete: bool) -> (Arc<RefusingBackend>, std::path::PathBuf) {
+        let backend = Arc::new(RefusingBackend::default());
+        backend.set(ITEM.0, ITEM.1, ORPHAN).unwrap();
+        backend
+            .refuses_delete
+            .store(refuses_delete, Ordering::SeqCst);
+        (backend, temp_dir("orphan"))
+    }
+
+    fn over(
+        dir: &std::path::Path,
+        backend: Arc<RefusingBackend>,
+        script: Script,
+    ) -> (Arc<AiService>, Arc<FakeTransport>) {
+        let transport = FakeTransport::new(script);
+        let service = Arc::new(AiService::new(
+            ProviderStore::load(dir.join("ai-providers.json")),
+            AiKeyStore::with_backend(backend),
+            transport.clone(),
+        ));
+        (service, transport)
+    }
+
+    fn send(service: &Arc<AiService>) -> Result<Arc<RecordingSink>, AiError> {
+        let sink = Arc::new(RecordingSink::default());
+        service.start(
+            StartRequest {
+                request_id: "request-orphan".to_string(),
+                provider_id: "main".to_string(),
+                prompt: "Summarize this note".to_string(),
+            },
+            sink.clone(),
+        )?;
+        Ok(sink)
+    }
+
+    fn headers(transport: &FakeTransport) -> Vec<String> {
+        let seen = transport.seen.lock().unwrap();
+        seen.iter()
+            .flat_map(|(_, headers, _)| headers.clone())
+            .collect()
+    }
+
+    #[test]
+    fn a_new_provider_never_adopts_a_key_left_under_its_id() {
+        let (backend, dir) = orphaned(false);
+        let (service, transport) = over(&dir, backend.clone(), Script::Chunks(sse(&["ok"])));
+        let view = service
+            .save_provider(&config("main", "https://api.example.com/v1"))
+            .unwrap();
+        assert!(!view.has_key);
+        assert_eq!(backend.get(ITEM.0, ITEM.1).unwrap(), None);
+        assert!(matches!(send(&service), Err(AiError::MissingKey)));
+        assert!(headers(&transport).is_empty());
+    }
+
+    #[test]
+    fn a_key_the_keychain_would_not_delete_stays_unread_after_it_recovers() {
+        let (backend, dir) = orphaned(true);
+        let script = Script::Chunks(sse(&["ok"]));
+        let (service, transport) = over(&dir, backend.clone(), script.clone());
+        let view = service
+            .save_provider(&config("main", "https://api.example.com/v1"))
+            .unwrap();
+        assert!(!view.has_key);
+        // Re-pointing it while the keychain still refuses keeps the item unread.
+        service
+            .save_provider(&config("main", "https://other.example.com/v1"))
+            .unwrap();
+
+        backend.refuses_delete.store(false, Ordering::SeqCst);
+        assert!(!service.views()[0].has_key);
+        assert!(matches!(send(&service), Err(AiError::MissingKey)));
+
+        // It is still unread after a restart and another save.
+        let (service, restarted) = over(&dir, backend, script);
+        let view = service
+            .save_provider(&config("main", "https://other.example.com/v1"))
+            .unwrap();
+        assert!(!view.has_key);
+        assert!(matches!(send(&service), Err(AiError::MissingKey)));
+        assert!(headers(&transport).is_empty() && headers(&restarted).is_empty());
+
+        // A key the member types binds the provider again.
+        assert!(service.set_key("main", KEY).unwrap().has_key);
+        send(&service).unwrap().finished();
+        assert!(headers(&restarted).contains(&format!("authorization: Bearer {KEY}")));
+    }
+
+    #[test]
+    fn a_keyless_provider_runs_without_the_key_it_could_not_delete() {
+        let (backend, dir) = orphaned(true);
+        let body = b"{\"message\":{\"content\":\"ok\"},\"done\":true}\n".to_vec();
+        let (service, transport) = over(&dir, backend.clone(), Script::Chunks(vec![body]));
+        let ollama = ProviderConfig {
+            kind: ProviderKind::Ollama,
+            ..config("main", "http://127.0.0.1:11434")
+        };
+        assert!(!service.save_provider(&ollama).unwrap().has_key);
+        backend.refuses_delete.store(false, Ordering::SeqCst);
+        send(&service).unwrap().finished();
+        assert!(!headers(&transport).is_empty());
+        assert!(headers(&transport)
+            .iter()
+            .all(|header| !header.contains(ORPHAN)));
     }
 }

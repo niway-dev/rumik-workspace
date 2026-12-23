@@ -1,4 +1,4 @@
-import { manifestFor, writeBundle, type Manifest } from "./bundle";
+import { assertReplaceableBundleDir, manifestFor, writeBundle, type Manifest } from "./bundle";
 import { fetchLinearData, type LinearClient } from "./linear";
 
 export type PrepareOptions = {
@@ -18,6 +18,7 @@ export type PrepareOptions = {
  * manifest and never exits the process.
  */
 export async function prepareBundle(options: PrepareOptions): Promise<Manifest> {
+  assertReplaceableBundleDir(options.outDir);
   const data = await fetchLinearData(options.linear, {
     teamKeys: options.teamKeys,
     includeClosed: options.includeClosed,

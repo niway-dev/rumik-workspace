@@ -106,4 +106,25 @@ describe("useRecordAction", () => {
     expect(t.openNewNote).not.toHaveBeenCalled();
     expect(t.api.stop).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ["listening", ["listening"]],
+    ["paused", ["listening", "paused"]],
+  ] as const)(
+    "starts no second session when one is %s after the setting was read",
+    async (_, phases) => {
+      const t = setup(true);
+      await waitFor(() => expect(t.api.status).toHaveBeenCalled());
+      let answer!: (enabled: boolean) => void;
+      t.api.isEnabled.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+      act(() => t.get().press());
+      act(() => {
+        for (const phase of phases) t.emitState(phase);
+      });
+      await act(async () => answer(true));
+      expect(t.recordNewNote).not.toHaveBeenCalled();
+      expect(t.openNewNote).not.toHaveBeenCalled();
+      expect(t.api.stop).not.toHaveBeenCalled();
+    },
+  );
 });

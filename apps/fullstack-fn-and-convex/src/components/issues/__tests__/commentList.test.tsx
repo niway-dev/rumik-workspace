@@ -3,11 +3,12 @@ import userEvent from "@testing-library/user-event";
 import { getFunctionName } from "convex/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { addComment, editComment, deleteComment, toastError } = vi.hoisted(() => ({
+const { addComment, editComment, deleteComment, toastError, online } = vi.hoisted(() => ({
   addComment: vi.fn(),
   editComment: vi.fn(),
   deleteComment: vi.fn(),
   toastError: vi.fn(),
+  online: { reachable: true },
 }));
 
 let comments: unknown[] | undefined = [];
@@ -29,6 +30,7 @@ vi.mock("convex/react", () => ({
     })[getFunctionName(ref) as string],
 }));
 vi.mock("sonner", () => ({ toast: { error: toastError, success: vi.fn() } }));
+vi.mock("@/hooks/use-online", () => ({ useCanReachServer: () => online.reachable }));
 
 import { CommentList } from "../comment-list";
 
@@ -36,6 +38,7 @@ const members = [{ memberId: "m1", displayName: "Ada", status: "active" }];
 const NOW = Date.UTC(2026, 11, 12, 12);
 
 beforeEach(() => {
+  online.reachable = true;
   for (const mutation of [addComment, editComment, deleteComment]) {
     mutation.mockReset();
     mutation.mockResolvedValue(undefined);
@@ -180,5 +183,25 @@ describe("CommentList", () => {
     });
     await waitFor(() => expect(toastError).toHaveBeenCalledTimes(1));
     expect(screen.getByText("Delete this comment?")).toBeInTheDocument();
+  });
+
+  it("disables live comment controls offline while keeping the typed draft", async () => {
+    online.reachable = false;
+    renderList(false, "m1");
+    const user = userEvent.setup();
+
+    expect(screen.getByText("You're offline. Comments need a connection.")).toBeInTheDocument();
+    const box = screen.getByLabelText("Add a comment");
+    expect(box).toBeEnabled();
+    await user.type(box, "Written offline");
+    const send = screen.getByRole("button", { name: "Comment" });
+    expect(send).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Edit" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Delete" })).toBeDisabled();
+    await user.click(send);
+    expect(box).toHaveValue("Written offline");
+    expect(addComment).not.toHaveBeenCalled();
+    expect(editComment).not.toHaveBeenCalled();
+    expect(deleteComment).not.toHaveBeenCalled();
   });
 });

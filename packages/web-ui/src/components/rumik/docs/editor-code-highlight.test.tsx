@@ -1,5 +1,19 @@
 import { editorExtensions, prosemirrorToMarkdown } from "@rumik/markdown";
 import { fireEvent } from "@testing-library/react";
+import bash from "highlight.js/lib/languages/bash";
+import css from "highlight.js/lib/languages/css";
+import diff from "highlight.js/lib/languages/diff";
+import go from "highlight.js/lib/languages/go";
+import graphql from "highlight.js/lib/languages/graphql";
+import javascript from "highlight.js/lib/languages/javascript";
+import json from "highlight.js/lib/languages/json";
+import markdown from "highlight.js/lib/languages/markdown";
+import python from "highlight.js/lib/languages/python";
+import rust from "highlight.js/lib/languages/rust";
+import sql from "highlight.js/lib/languages/sql";
+import typescript from "highlight.js/lib/languages/typescript";
+import xml from "highlight.js/lib/languages/xml";
+import yaml from "highlight.js/lib/languages/yaml";
 import { Editor } from "@tiptap/react";
 import { TextSelection } from "@tiptap/pm/state";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -12,12 +26,14 @@ import {
 import { mockLayout, press } from "./editor-test-helpers";
 
 const lowlightCalls = vi.hoisted(() => [] as string[]);
+const registered = vi.hoisted(() => ({}) as Record<string, unknown>);
 
 vi.mock("lowlight", async (importOriginal) => {
   const actual = await importOriginal<typeof import("lowlight")>();
   return {
     ...actual,
     createLowlight: (grammars?: Parameters<typeof actual.createLowlight>[0]) => {
+      Object.assign(registered, grammars);
       const instance = actual.createLowlight(grammars);
       return {
         ...instance,
@@ -117,7 +133,7 @@ describe("lowlight syntax highlighting", () => {
   });
 
   it("leaves an unknown or plain language unhighlighted and keeps it selectable and unchanged", () => {
-    for (const language of ["zig", "ruby"]) {
+    for (const language of ["zig", "ruby", "plain"]) {
       const { editor, element } = make(codeDoc(language, "const value = 42;"));
       expect(element.querySelector('[class*="hljs-"]')).toBeNull();
       expect(element.querySelector("code")?.textContent).toBe("const value = 42;");
@@ -143,6 +159,32 @@ describe("lowlight syntax highlighting", () => {
       expect(lowlightCalls, entry.id).toContain(entry.id);
       expect(element.querySelector('[class*="hljs-"]'), entry.id).not.toBeNull();
     }
+  });
+
+  it("registers only the 14 catalog grammars, each alias sharing its language", () => {
+    const grammars: Record<string, unknown> = {
+      bash,
+      sh: bash,
+      zsh: bash,
+      ts: typescript,
+      tsx: typescript,
+      js: javascript,
+      jsx: javascript,
+      json,
+      sql,
+      md: markdown,
+      python,
+      rust,
+      go,
+      css,
+      html: xml,
+      yaml,
+      diff,
+      graphql,
+    };
+    expect(Object.keys(registered).sort()).toEqual(Object.keys(grammars).sort());
+    for (const [id, grammar] of Object.entries(grammars)) expect(registered[id], id).toBe(grammar);
+    expect(new Set(Object.values(registered)).size).toBe(14);
   });
 
   it("highlights an ordinary sh script without requiring a shell prompt", () => {

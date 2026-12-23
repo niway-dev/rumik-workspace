@@ -285,6 +285,20 @@ export const oauthCallbackHandler = httpAction(async (ctx, request) => {
         if (role !== "admin") {
           return callbackOutcome(open, { github_error: "org_admin_required" });
         }
+      } else {
+        // A personal installation belongs to one GitHub user. A collaborator on its repositories
+        // reaches it too, so only that user may bind it.
+        const ownerId = installation.account.id;
+        if (ownerId === undefined || !Number.isSafeInteger(ownerId) || ownerId <= 0) {
+          return callbackOutcome(open, { github_error: "installation_unavailable" });
+        }
+        const user = await runtime.client.getAuthenticatedUser(userToken);
+        if (!Number.isSafeInteger(user.id) || user.id <= 0) {
+          return callbackOutcome(open, { github_error: "github_unavailable" });
+        }
+        if (user.id !== ownerId) {
+          return callbackOutcome(open, { github_error: "installation_not_accessible" });
+        }
       }
       pendingResult = {
         installationId,

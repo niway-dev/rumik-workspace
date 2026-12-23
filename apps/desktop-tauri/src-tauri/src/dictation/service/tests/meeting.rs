@@ -22,7 +22,7 @@ fn meeting_rig(stt: FakeTranscriber) -> Rig {
 }
 
 /// The member accepted the participant consent and turned meeting mode on.
-fn allow_meetings(rig: &Rig) {
+pub(super) fn allow_meetings(rig: &Rig) {
     rig.service
         .update_settings(DictationSettingsPatch {
             meeting_consent_accepted: Some(true),

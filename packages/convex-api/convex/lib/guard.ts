@@ -639,7 +639,12 @@ function wrapCtx(
   }
   return {
     access,
-    db: wrapDatabaseReader(access, ctx.db, toRules(policy, ctx.db), deny),
+    db: wrapDatabaseReader(
+      access,
+      ctx.db,
+      toRules(policy, ctx.db, { cacheChildRoots: true }),
+      deny,
+    ),
     sys: {
       ...rawLookups(ctx.db, access),
       db: wrapDatabaseReader(access, ctx.db, serverOnlyRules(policy), deny),

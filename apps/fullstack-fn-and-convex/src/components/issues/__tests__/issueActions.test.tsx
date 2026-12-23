@@ -18,11 +18,12 @@ const COLD_ID = "0190a000-0000-7000-8000-000000000003";
 
 /** What each live query answers; `undefined` means "still loading". */
 let live: Record<string, unknown> = {};
-const { mutations, toastSuccess, toastError } = vi.hoisted(() => ({
+const { mutations, toastSuccess, toastError, online } = vi.hoisted(() => ({
   /** One stable mock per mutation name, so a test can read what the screen called. */
   mutations: new Map<string, ReturnType<typeof import("vitest").vi.fn>>(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
+  online: { reachable: true },
 }));
 vi.mock("@tanstack/react-query", () => ({
   useQuery: (options: { queryKey: unknown[] }) => ({
@@ -50,7 +51,9 @@ vi.mock("convex/react", async () => {
   };
 });
 vi.mock("sonner", () => ({ toast: { success: toastSuccess, error: toastError } }));
+vi.mock("@/hooks/use-online", () => ({ useCanReachServer: () => online.reachable }));
 
+import { issueActionsDisabledReason } from "@/lib/issue-actions";
 import { TeamIssues } from "../team-issues";
 
 let onSearchChange = vi.fn();
@@ -66,6 +69,7 @@ const props = () => ({
 
 beforeEach(() => {
   mutations.clear();
+  online.reachable = true;
   onSearchChange = vi.fn();
   live = { "workspaces:getWorkspace": { me: { memberId: "m1" }, branchNameTemplate: null } };
 });
@@ -233,5 +237,58 @@ describe("archive and move from the peek", () => {
     renderInSync(<TeamIssues {...props()} isAdmin peek="NIW-1" />, store);
 
     await expectArchiveOff(userEvent.setup(), "You are not in this team.");
+  });
+
+  it("is disabled offline, with the connection reason", async () => {
+    online.reachable = false;
+    const store = await warmTeams();
+    renderInSync(<TeamIssues {...props()} peek="NIW-1" />, store);
+
+    await expectArchiveOff(
+      userEvent.setup(),
+      "You're offline. Archive and move need a connection.",
+    );
+  });
+});
+
+describe("issueActionsDisabledReason", () => {
+  const base = { readOnly: false, draftMode: false, unsynced: false };
+
+  it("is null when online and no other block applies", () => {
+    expect(issueActionsDisabledReason(base)).toBeNull();
+    expect(issueActionsDisabledReason({ ...base, online: true })).toBeNull();
+  });
+
+  it("returns the offline reason when online is false", () => {
+    expect(issueActionsDisabledReason({ ...base, online: false })).toBe(
+      "You're offline. Archive and move need a connection.",
+    );
+  });
+
+  it("keeps the precedence readOnly, draftMode, unsynced, then offline", () => {
+    expect(
+      issueActionsDisabledReason({
+        readOnly: true,
+        draftMode: true,
+        unsynced: true,
+        online: false,
+      }),
+    ).toBe("You are not in this team.");
+    expect(
+      issueActionsDisabledReason({
+        readOnly: false,
+        draftMode: true,
+        unsynced: true,
+        online: false,
+      }),
+    ).toBe("Archive and move are live changes. Turn off My drafts first.");
+    expect(
+      issueActionsDisabledReason({
+        readOnly: false,
+        draftMode: false,
+        unsynced: true,
+        online: false,
+      }),
+    ).toBe("This issue is still syncing.");
   });
 });

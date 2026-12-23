@@ -1,3 +1,5 @@
 /* Replaced at build time by @stylexjs/postcss-plugin with the atomic CSS of the
-   StyleX sources listed in postcss.config.cjs. Keep this file to the directive. */
+   StyleX sources listed in postcss.config.cjs. Keep this file to the directive and the
+   layer statement: it keeps `reset` below StyleX's layers whichever stylesheet loads first. */
+@layer reset;
 @stylex;

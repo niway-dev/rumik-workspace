@@ -23,8 +23,9 @@
 //!   audio; if the second fails the first is dropped and nothing runs. Either one dying ends the
 //!   whole session as an error, so a status never claims a side that is not captured.
 //!
-//! Lock order, everywhere: `retarget_serial`, then the audio slot, then `inner`. No lock is held
-//! across a capture start, a recorder start or an event callback that re-enters the service.
+//! Lock order, everywhere: `settings_serial`, then `retarget_serial`, then the audio slot, then
+//! `inner`. No lock is held across a capture start, a recorder start or an event callback that
+//! re-enters the service.
 //!
 //! Events are published with the state lock held, which keeps their order; an events
 //! implementation must not call back into the service.
@@ -178,6 +179,8 @@ pub(super) struct Shared {
     /// What saving audio needs; `None` when the app did not wire it.
     pub audio: Option<AudioSaving>,
     live_workers: Arc<AtomicUsize>,
+    /// One settings change at a time, from reading the old value to ending what it revoked.
+    settings_serial: Mutex<()>,
     /// One retarget at a time: each starts a recorder outside the state lock.
     retarget_serial: Mutex<()>,
 }
@@ -522,6 +525,7 @@ impl DictationService {
                 meeting,
                 audio,
                 live_workers: Arc::new(AtomicUsize::new(0)),
+                settings_serial: Mutex::new(()),
                 retarget_serial: Mutex::new(()),
             }),
         }
@@ -566,6 +570,7 @@ impl DictationService {
         &self,
         patch: DictationSettingsPatch,
     ) -> Result<DictationSettings, String> {
+        let _serial = lock(&self.shared.settings_serial);
         let before = self.shared.settings.get();
         let after = self.shared.settings.set(patch)?;
         let meeting_revoked = (before.meeting_enabled && !after.meeting_enabled)

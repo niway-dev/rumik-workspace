@@ -5,6 +5,7 @@ export { REPLICA_V4_SQL } from "./replica-v4.generated";
 export { REPLICA_V5_SQL } from "./replica-v5.generated";
 export { REPLICA_V6_SQL } from "./replica-v6.generated";
 export { plainTextOf, recordingWords } from "./plain-text";
+export { compareSortKeys } from "./sort-key";
 export { titleWords } from "./title-words";
 export {
   NOTIFICATION_BUCKETS,

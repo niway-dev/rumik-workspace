@@ -18,6 +18,8 @@ vi.mock("@rumik/convex-api/convex/_generated/api", () => ({
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => navigate }));
 vi.mock("@rumik/sync-react", () => ({ useCalendar: () => state.calendar }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+const online = vi.hoisted(() => ({ reachable: true }));
+vi.mock("@/hooks/use-online", () => ({ useCanReachServer: () => online.reachable }));
 
 import { CalendarScreen } from "../calendar-screen";
 
@@ -58,6 +60,7 @@ const renderScreen = (sprintId?: string) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
+  online.reachable = true;
   mutations.update.mockResolvedValue({});
   mutations.close.mockResolvedValue({});
 });
@@ -144,5 +147,20 @@ describe("CalendarScreen", () => {
     const dialog = await screen.findByRole("alertdialog");
     await user.click(within(dialog).getByRole("button", { name: "Close sprint" }));
     expect(await screen.findByRole("alert")).toBeInTheDocument();
+  });
+
+  it("refuses a calendar write offline with an error and calls no mutation", async () => {
+    online.reachable = false;
+    const user = userEvent.setup();
+    ready(lane(true, [sprint("s2", 2)]));
+    renderScreen("s2");
+    await user.click(screen.getByRole("button", { name: "Close sprint" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "Close sprint" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "You're offline. Sprint changes need a connection.",
+    );
+    expect(mutations.close).not.toHaveBeenCalled();
   });
 });

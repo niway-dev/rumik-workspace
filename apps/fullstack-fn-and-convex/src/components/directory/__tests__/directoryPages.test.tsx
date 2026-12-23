@@ -1,12 +1,16 @@
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { getFunctionName } from "convex/server";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryLocalStore } from "@rumik/infra-sync";
 import { TEAM_ID, renderInSync, row } from "../../issues/__tests__/replicaFixtures";
 
-const navigate = vi.fn();
-const addTeamMember = vi.fn(async (_args: unknown) => ({}));
-const requestToJoin = vi.fn(async (_args: unknown) => ({}));
+const { navigate, addTeamMember, requestToJoin, toastError, online } = vi.hoisted(() => ({
+  navigate: vi.fn(),
+  addTeamMember: vi.fn(async (_args: unknown) => ({})),
+  requestToJoin: vi.fn(async (_args: unknown) => ({})),
+  toastError: vi.fn(),
+  online: { reachable: true },
+}));
 const OTHER_TEAM = "0190a000-0000-7000-8000-0000000000aa";
 
 vi.mock("@tanstack/react-router", () => ({
@@ -26,10 +30,18 @@ vi.mock("convex/react", () => ({
   },
 }));
 vi.mock("@/lib/docs/use-online", () => ({ useOnline: () => true }));
-vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
+vi.mock("@/hooks/use-online", () => ({ useCanReachServer: () => online.reachable }));
+vi.mock("sonner", () => ({ toast: { error: toastError, success: vi.fn() } }));
 
 import { TeamOverviewRoutePage } from "../team-overview-route-page";
 import { WorkspaceDirectoryPage } from "../workspace-directory-page";
+
+beforeEach(() => {
+  online.reachable = true;
+  toastError.mockReset();
+  requestToJoin.mockClear();
+  addTeamMember.mockClear();
+});
 
 /** A warm `ws` scope: the viewer (an admin, or an ordinary member) in CORE, and a second team. */
 async function seeded(viewerRole: "admin" | "member") {
@@ -111,5 +123,24 @@ describe("a team overview of the web app (AC12)", () => {
       await seeded("member"),
     );
     expect(await screen.findByText("Team not found")).toBeInTheDocument();
+  });
+
+  it("refuses a live directory action offline with a toast and calls no mutation", async () => {
+    online.reachable = false;
+    renderInSync(
+      <TeamOverviewRoutePage slug="acme" workspaceId="w1" teamKey="OPS" />,
+      await seeded("member"),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: /Request to join/i }));
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith("This needs a connection."));
+    expect(requestToJoin).not.toHaveBeenCalled();
+  });
+
+  it("refuses a workspace join request offline without calling the mutation", async () => {
+    online.reachable = false;
+    renderInSync(<WorkspaceDirectoryPage slug="acme" workspaceId="w1" />, await seeded("member"));
+    fireEvent.click(await screen.findByRole("button", { name: "Request to join" }));
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith("This needs a connection."));
+    expect(requestToJoin).not.toHaveBeenCalled();
   });
 });

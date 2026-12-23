@@ -542,6 +542,36 @@ describe("search", () => {
     expect(within(results).getByRole("img", { name: "Open" })).toBeInTheDocument();
   });
 
+  it.each(["RUM-7", "rum-7"])("finds an issue by its identifier %s", async (query) => {
+    const user = userEvent.setup();
+    const { store } = await renderShell();
+    await issueButton("Fix login redirect");
+    const spy = vi.spyOn(store, "searchIssues");
+
+    await user.type(search(), query);
+
+    const results = await screen.findByRole("list", { name: "Search results" });
+    expect(within(results).getByText("Fix login redirect")).toBeInTheDocument();
+    expect(within(results).queryByText("Rotate login keys")).not.toBeInTheDocument();
+    expect(spy).toHaveBeenCalledWith(query);
+  });
+
+  it("matches an identifier once the workspace row syncs, with the query still open", async () => {
+    const user = userEvent.setup();
+    const isWorkspace = (entry: (typeof ROWS)[number]) => entry.table === "workspaces";
+    const store = await seedStore({ rows: ROWS.filter((entry) => !isWorkspace(entry)) });
+    const { refresh } = await renderShell({ store });
+    await issueButton("Fix login redirect");
+    await user.type(search(), "rum-7");
+    expect(await screen.findByText("No issues match.")).toBeInTheDocument();
+
+    await store.applyBatch({ upserts: ROWS.filter(isWorkspace), deletes: [] });
+    await refresh();
+
+    const results = await screen.findByRole("list", { name: "Search results" });
+    expect(within(results).getByText("Fix login redirect")).toBeInTheDocument();
+  });
+
   it("drops archived rows and rows of a scope that is not downloaded from what the store returns", async () => {
     const user = userEvent.setup();
     const { store } = await renderShell();
@@ -650,5 +680,66 @@ describe("search", () => {
 
     expect(screen.queryByText("Fix login redirect")).not.toBeInTheDocument();
     expect(screen.getByText("Rotate login keys")).toBeInTheDocument();
+  });
+});
+
+describe("parent and sub-issue relations", () => {
+  const relations = () => [
+    row("issues", "p1", "team:t1", {
+      teamId: "t1",
+      title: "Parent epic",
+      number: 20,
+      statusId: "s-doing",
+      priority: 0,
+      labelIds: [],
+      sortKey: "a0",
+    }),
+    row("issues", "c1", "team:t1", {
+      teamId: "t1",
+      title: "Done child",
+      number: 21,
+      statusId: "s-done",
+      priority: 0,
+      labelIds: [],
+      sortKey: "a1",
+      parentIssueId: "p1",
+    }),
+    row("issues", "c2", "team:t1", {
+      teamId: "t1",
+      title: "Open child",
+      number: 22,
+      statusId: "s-todo",
+      priority: 0,
+      labelIds: [],
+      sortKey: "a2",
+      parentIssueId: "p1",
+    }),
+  ];
+
+  it("shows the parent chip on cards and sub-issue progress on board and list", async () => {
+    const user = userEvent.setup();
+    const store = await seedStore({
+      rows: [...ROWS.filter((entry) => entry.table !== "issues"), ...relations()],
+    });
+    await renderShell({
+      store,
+      landing: {
+        location: {
+          kind: "team-issues",
+          teamId: "t1",
+          layout: "board",
+          peekIssueId: null,
+        },
+      },
+    });
+
+    const board = await screen.findByRole("region", { name: "Issue board" });
+    // The completed child sits in the collapsed Done strip; the open child's card shows the chip.
+    expect(within(board).getByText("› Parent epic")).toBeInTheDocument();
+    expect(within(board).getByText("1/2")).toBeInTheDocument();
+
+    await user.keyboard("l");
+    await screen.findByRole("heading", { name: "Engineering" });
+    expect(await screen.findByText("1/2")).toBeInTheDocument();
   });
 });

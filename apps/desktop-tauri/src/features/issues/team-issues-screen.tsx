@@ -1,6 +1,7 @@
 import * as stylex from "@stylexjs/stylex";
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { matchSingleKeyShortcut } from "@rumik/domain/shortcuts";
+import { compareSortKeys } from "@rumik/domain/sync";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { errorData, errorMessage } from "@rumik/convex-api/convex/lib/errors";
 import type { LocalRow } from "@rumik/domain/repositories";
@@ -27,7 +28,9 @@ import {
   useQueuedMoves,
   useScopeReady,
   useSyncEngine,
-  useSyncStatus,
+  useIsSyncOffline,
+  useSyncPendingCount,
+  type DraftOp,
   currentSprint,
   useTeamSprints,
   useTeamViews,
@@ -119,10 +122,73 @@ type CardItem = Pick<
     edited?: boolean;
   };
 
+/**
+ * One issue row with stable callbacks, so `IssueRow`'s memo holds when the screen re-renders for
+ * search typing or a sync-status change.
+ */
+const IssueRowView = memo(function IssueRowView({
+  item,
+  selected,
+  lease,
+  openId,
+  openInNewTab,
+}: {
+  item: CardItem;
+  selected: boolean;
+  lease: ReturnType<typeof leaseChipOf>;
+  openId(id: string): void;
+  openInNewTab(id: string): void;
+}) {
+  const itemRef = useRef(item);
+  itemRef.current = item;
+  const openRef = useRef(openId);
+  openRef.current = openId;
+  const newTabRef = useRef(openInNewTab);
+  newTabRef.current = openInNewTab;
+  const handleOpen = useCallback((event?: MouseEvent<HTMLElement>) => {
+    const current = itemRef.current;
+    if (current.draft) return;
+    if (event !== undefined && (event.metaKey || event.ctrlKey)) newTabRef.current(current.id);
+    else openRef.current(current.id);
+  }, []);
+  const handleAuxClick = useCallback((event: MouseEvent<HTMLElement>) => {
+    const current = itemRef.current;
+    if (current.draft || event.button !== 1) return;
+    event.preventDefault();
+    newTabRef.current(current.id);
+  }, []);
+  return (
+    <IssueRow
+      issueKey={item.issueKey}
+      title={item.title}
+      statusCategory={item.statusCategory}
+      statusName={item.statusName}
+      priority={item.priority}
+      labels={item.labels}
+      assigneeName={item.assigneeName}
+      specReview={item.specReview}
+      unsynced={item.unsynced}
+      createdAt={item.createdAt}
+      project={item.project}
+      parentName={item.parentName}
+      subIssues={item.subIssues}
+      draft={item.draft ?? false}
+      edited={item.edited ?? false}
+      selected={selected}
+      lease={lease}
+      onOpen={handleOpen}
+      onAuxClick={handleAuxClick}
+    />
+  );
+});
+
 /** A drafted edit that cannot be queued, with copy the member can read. */
 class DraftEditError extends Error {}
 
 type Layout = "list" | "board" | "calendar";
+
+/** Stable empty draft ops: a screen without a draft must not re-run its board memo on every render. */
+const EMPTY_OPS: DraftOp[] = [];
 
 /** The private-draft state every tab shares. */
 export type DraftState = {
@@ -291,7 +357,7 @@ export function TeamIssuesScreen({
   const [newIssueStatusId, setNewIssueStatusId] = useState<string | null>(null);
   const [autoStart, setAutoStart] = useAutoStartOnBranchCopy();
   const found = useIssueSearch(text);
-  const online = useSyncStatus().state !== "offline";
+  const online = !useIsSyncOffline();
   const draft = useDesktopDraft(workspace?.id ?? null);
   const uploadImage = useImageUpload(workspace?.id ?? null, teamId);
   const imageUploads = useMemo(
@@ -299,7 +365,7 @@ export function TeamIssuesScreen({
     [uploadImage, online],
   );
   const draftAvailable = workspace !== null && draft.userScope !== null;
-  const ops = draft.changeset?.ops ?? [];
+  const ops = draft.changeset?.ops ?? EMPTY_OPS;
   const updateOps = useMemo(() => ops.filter((op) => op.opType === "update"), [ops]);
 
   // The listeners live for the screen's life; they read the latest callbacks through these refs.
@@ -421,7 +487,7 @@ export function TeamIssuesScreen({
   );
   const rows = useMemo(
     () => viewRows(cards, views, teamId, viewNames),
-    [cards, views, teamId, viewNames],
+    [cards, views.filters, views.display, views.newer, views.evalState, teamId, viewNames],
   );
   const tabCounts = useMemo(
     () => viewCountsOf(cards, views.evalState, teamId, viewNames),
@@ -450,6 +516,19 @@ export function TeamIssuesScreen({
 
   // The chip ticks on its own, but the set of live leases is recomputed with the replica rows.
   const leases = useMemo(() => leasesByIssue(leaseRows ?? [], Date.now()), [leaseRows]);
+  const leasesById = useMemo(
+    () => new Map([...leases].map(([id, lease]) => [id, leaseChipOf(lease)] as const)),
+    [leases],
+  );
+  const openRef = useRef(onPeekChange);
+  openRef.current = onPeekChange;
+  const openId = useCallback((id: string) => openRef.current(id), []);
+  const newTabRef = useRef(onOpenIssueInNewTab);
+  newTabRef.current = onOpenIssueInNewTab;
+  const openInNewTabId = useCallback((id: string) => newTabRef.current(id), []);
+  const focusRef = useRef(onFocusIssue);
+  focusRef.current = onFocusIssue;
+  const focusIssueId = useCallback((id: string) => focusRef.current(id), []);
 
   // The peek can open a search result of another team, so it resolves against every issue.
   const peekRow = peekId === null ? undefined : (allIssues ?? []).find((row) => row.id === peekId);
@@ -483,11 +562,15 @@ export function TeamIssuesScreen({
 
   // The peeked issue's own team scope, with the workspace's: the catalogs it can pick from.
   const peekScopeKey = peekRow?.scopeKey ?? null;
+  // Inactive members stay in the list so comments and an existing assignee still show their name;
+  // the pickers and @mentions filter on `status`.
   const peekMembers = useMemo(
     () =>
-      toMemberRows(members ?? [])
-        .filter((member) => member.status === "active")
-        .map(({ memberId, displayName }) => ({ memberId, displayName })),
+      toMemberRows(members ?? []).map(({ memberId, displayName, status }) => ({
+        memberId,
+        displayName,
+        status,
+      })),
     [members],
   );
   const peekLabels = useMemo(
@@ -553,7 +636,7 @@ export function TeamIssuesScreen({
       ? []
       : (teamIssues ?? [])
           .filter((row) => isLive(row) && row.data.parentIssueId === peekItem.id)
-          .sort((a, b) => sortKeyOf(a).localeCompare(sortKeyOf(b)))
+          .sort((a, b) => compareSortKeys(sortKeyOf(a), sortKeyOf(b)))
           .map((row) => {
             const child = withDraftedPatch(
               toItemView(row, workspace, ctx),
@@ -874,10 +957,10 @@ export function TeamIssuesScreen({
   );
 
   // Publish and Discard are live mutations: the server re-checks every op, so they never queue.
-  const status = useSyncStatus();
+  const pendingSyncs = useSyncPendingCount();
   const draftBlockedReason = !online
     ? "You're offline. Publish and Discard need a connection."
-    : status.pending > 0
+    : pendingSyncs > 0
       ? "Your changes are still syncing. Try again in a moment."
       : null;
   const runDraftAction = async (action: () => Promise<unknown>, done: string) => {
@@ -999,40 +1082,24 @@ export function TeamIssuesScreen({
     }
   };
 
-  // Board and list clicks stay in the tab; a result of the search focuses the tab that shows the
-  // issue; mod-click and middle click always open another tab.
-  const itemProps = (item: CardItem, fromSearch = false) => ({
-    lease: leaseChipOf(leases.get(item.id)),
-    issueKey: item.issueKey,
-    title: item.title,
-    statusCategory: item.statusCategory,
-    statusName: item.statusName,
-    priority: item.priority,
-    labels: item.labels,
-    assigneeName: item.assigneeName,
-    specReview: item.specReview,
-    unsynced: item.unsynced,
-    createdAt: item.createdAt,
-    project: item.project,
-    parentName: item.parentName,
-    subIssues: item.subIssues,
-    draft: item.draft ?? false,
-    edited: item.edited ?? false,
-    selected: item.id === peekId,
-    // A draft create has no row to peek at yet: clicking it must not select it, close a peek or
-    // open a tab.
-    onOpen: (event?: MouseEvent<HTMLElement>) => {
-      if (item.draft) return;
-      if (event !== undefined && (event.metaKey || event.ctrlKey)) onOpenIssueInNewTab(item.id);
-      else if (fromSearch) onFocusIssue(item.id);
-      else open(item.id);
-    },
-    onAuxClick: (event: MouseEvent<HTMLElement>) => {
-      if (item.draft || event.button !== 1) return;
-      event.preventDefault();
-      onOpenIssueInNewTab(item.id);
-    },
-  });
+  // The list rows: a status group's rows are memoized as a stable group array so search typing
+  // does not recreate every `IssueRow` element.
+  const listGroups = useMemo(
+    () => listGroupsOf(rows.status === "ready" ? rows.groups : []),
+    [rows],
+  );
+  const renderListRow = useCallback(
+    (item: BoardItem) => (
+      <IssueRowView
+        item={item}
+        selected={item.id === peekId}
+        lease={leasesById.get(item.id) ?? null}
+        openId={openId}
+        openInNewTab={openInNewTabId}
+      />
+    ),
+    [leasesById, peekId, openId, openInNewTabId],
+  );
 
   let body;
   if (warm === false) {
@@ -1045,7 +1112,10 @@ export function TeamIssuesScreen({
         workspace={workspace}
         ctx={ctx}
         teamKeyOf={teamKeyOf}
-        itemProps={itemProps}
+        leasesById={leasesById}
+        peekId={peekId}
+        openId={focusIssueId}
+        openInNewTab={openInNewTabId}
       />
     );
   } else if (ready !== true || teamIssues === undefined) {
@@ -1134,9 +1204,9 @@ export function TeamIssuesScreen({
         {...stylex.props(styles.scroll)}
       >
         <SharedIssueList
-          groups={listGroupsOf(rows.groups)}
+          groups={listGroups}
           onAdd={canCreate ? (statusId) => openNewIssue(statusId) : undefined}
-          renderRow={(item) => <IssueRow {...itemProps(item)} />}
+          renderRow={renderListRow}
         />
       </div>
     );
@@ -1333,14 +1403,20 @@ function SearchResults({
   workspace,
   ctx,
   teamKeyOf,
-  itemProps,
+  leasesById,
+  peekId,
+  openId,
+  openInNewTab,
 }: {
   found: LocalRow[] | null;
   ready: string[];
   workspace: LocalRow | null;
   ctx: ReturnType<typeof lookups>;
   teamKeyOf: Map<string, string>;
-  itemProps: (item: CardItem, fromSearch?: boolean) => Parameters<typeof IssueRow>[0];
+  leasesById: Map<string, ReturnType<typeof leaseChipOf>>;
+  peekId: string | null;
+  openId(id: string): void;
+  openInNewTab(id: string): void;
 }) {
   if (!ready.some((scope) => scope.startsWith("team:"))) {
     return <p {...stylex.props(styles.message)}>Still downloading your issues…</p>;
@@ -1358,7 +1434,13 @@ function SearchResults({
             {teamKeyOf.get(item.teamId) ?? row.scopeKey.replace("team:", "")}
           </span>
           <div {...stylex.props(styles.resultRow)}>
-            <IssueRow {...itemProps(item, true)} />
+            <IssueRowView
+              item={item}
+              selected={item.id === peekId}
+              lease={leasesById.get(item.id) ?? null}
+              openId={openId}
+              openInNewTab={openInNewTab}
+            />
           </div>
         </li>
       ))}

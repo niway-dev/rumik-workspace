@@ -1,9 +1,12 @@
+import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { newLogicalId } from "@rumik/domain/scope";
 import { api, internal } from "../convex/_generated/api";
 import { bytesToBase64 } from "../convex/lib/githubCrypto";
 import { MAX_ACTIVE_LINKS_PER_ISSUE } from "../convex/lib/githubPullRequests";
-import { newTest, seedWorkspace, type TestConvex } from "./helpers";
+import { PROCESSING_LEASE_MS } from "../convex/lib/githubWebhook";
+import schema from "../convex/schema";
+import { modules, newTest, seedWorkspace, type TestConvex } from "./helpers";
 
 // Layer 9b.3: pull requests re-read from GitHub, linked to issues, and fed to the rule engine
 // (AC8 to AC14). GitHub is a stubbed `fetch` over a small mutable world.
@@ -44,7 +47,11 @@ type World = {
   failing: Map<string, { status: number; headers?: Record<string, string> }>;
   installation: { status: number; suspendedAt: string | null };
   deliveries: { id: number; guid: string; status_code: number; delivered_at: string }[];
+  deliveriesRaw?: string;
   redelivered: number[];
+  redeliveredIds: string[];
+  rateLimitedTokens: Set<string>;
+  remainingByToken: Map<string, string>;
 };
 
 let pem: string;
@@ -83,14 +90,20 @@ function stubGitHub() {
       const url = new URL(typeof input === "string" ? input : input.toString());
       const method = init?.method ?? "GET";
       requests.push(`${method} ${url.pathname}`);
+      const auth = new Headers(init?.headers).get("authorization") ?? "";
       const failure = world.failing.get(url.pathname);
       if (failure !== undefined) return json({ message: "no" }, failure.status, failure.headers);
-      if (
-        method === "POST" &&
-        url.pathname === `/app/installations/${INSTALLATION}/access_tokens`
-      ) {
+      if (world.rateLimitedTokens.has(auth) && url.pathname.startsWith("/repositories/")) {
+        return json({ message: "You have exceeded a secondary rate limit" }, 403);
+      }
+      const mint = /^\/app\/installations\/(\d+)\/access_tokens$/.exec(url.pathname);
+      if (method === "POST" && mint !== null) {
+        const id = mint[1]!;
         return json({
-          token: `ghs_token_${++mintedTokens}`,
+          token:
+            id === INSTALLATION
+              ? `ghs_token_${++mintedTokens}`
+              : `ghs_token_${id}_${++mintedTokens}`,
           expires_at: new Date(Date.now() + 3_600_000).toISOString(),
         });
       }
@@ -99,10 +112,26 @@ function stubGitHub() {
           ? json({ id: Number(INSTALLATION), suspended_at: world.installation.suspendedAt })
           : json({}, world.installation.status);
       }
-      if (url.pathname === "/app/hook/deliveries") return json(world.deliveries);
+      if (url.pathname === "/installation/repositories") {
+        return json({
+          repositories: [
+            { id: REPO_ID, full_name: REPO_NAME, default_branch: "main", private: true },
+          ],
+        });
+      }
+      if (url.pathname === "/app/hook/deliveries") {
+        if (world.deliveriesRaw !== undefined) {
+          return new Response(world.deliveriesRaw, {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          });
+        }
+        return json(world.deliveries);
+      }
       const redeliver = /^\/app\/hook\/deliveries\/(\d+)\/attempts$/.exec(url.pathname);
       if (method === "POST" && redeliver !== null) {
         world.redelivered.push(Number(redeliver[1]));
+        world.redeliveredIds.push(redeliver[1]!);
         return json({}, 202);
       }
       const review = new RegExp(`^/repositories/${REPO_ID}/pulls/(\\d+)/reviews$`).exec(
@@ -112,7 +141,13 @@ function stubGitHub() {
       const pull = new RegExp(`^/repositories/${REPO_ID}/pulls/(\\d+)$`).exec(url.pathname);
       if (pull !== null) {
         const found = world.prs.get(Number(pull[1]));
-        return found === undefined ? json({}, 404) : json(found);
+        if (found === undefined) return json({}, 404);
+        const remaining = world.remainingByToken.get(auth);
+        return json(
+          found,
+          200,
+          remaining === undefined ? {} : { "x-ratelimit-remaining": remaining },
+        );
       }
       return json({}, 404);
     }),
@@ -142,6 +177,9 @@ beforeEach(async () => {
     installation: { status: 200, suspendedAt: null },
     deliveries: [],
     redelivered: [],
+    redeliveredIds: [],
+    rateLimitedTokens: new Set(),
+    remainingByToken: new Map(),
   };
   configureEnv();
   stubGitHub();
@@ -184,8 +222,10 @@ const putPr = (pr: FakePr) => {
   return pr;
 };
 
-async function seed() {
-  const t = newTest();
+async function seed(options: { transactionLimits?: boolean } = {}) {
+  const t = options.transactionLimits
+    ? convexTest({ schema, modules, transactionLimits: true })
+    : newTest();
   const s = await seedWorkspace(t);
   const olivia = t.withIdentity(s.olivia.identity);
   const alice = t.withIdentity(s.alice.identity);
@@ -1103,6 +1143,113 @@ describe("AC14: backoff, sweeper, redelivery, refresh and pruning", () => {
     expect(rows.find((event) => event._id === spent)?.status).toBe("failed");
   });
 
+  it("recovers a stale pending event and schedules it", async () => {
+    const h = await seed();
+    const issue = await createIssue(h, "A");
+    putPr(makePr(7, { title: `${issue.key} work` }));
+    const staleAt = Date.now() - PROCESSING_LEASE_MS - 1;
+    const eventId = await h.t.run((ctx) =>
+      ctx.db.insert("externalEvents", {
+        provider: "github",
+        deliveryId: "stale-pending",
+        event: "pull_request",
+        action: "opened",
+        installationId: INSTALLATION,
+        repoExternalId: String(REPO_ID),
+        prNumber: 7,
+        status: "pending",
+        attempts: 0,
+        receivedAt: staleAt,
+      }),
+    );
+    const swept = await h.t.mutation(internal.githubInternal.sweepStuckEvents, {});
+    expect(swept).toEqual({ recovered: 1, failed: 0 });
+    const recovered = (await events(h.t)).find((event) => event._id === eventId)!;
+    expect(recovered.status).toBe("pending");
+    expect(recovered.receivedAt).toBeGreaterThan(staleAt);
+    // The scheduled recovery runs the event to completion.
+    await h.t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect((await events(h.t)).find((event) => event._id === eventId)?.status).toBe("processed");
+  });
+
+  it("recovers overdue failed events, including a spent rate-limit wait, past permanent failures", async () => {
+    const h = await seed();
+    const now = Date.now();
+    const insert = (deliveryId: string, nextRetryAt?: number, attempts = 1) =>
+      h.t.run((ctx) =>
+        ctx.db.insert("externalEvents", {
+          provider: "github",
+          deliveryId,
+          event: "pull_request",
+          installationId: INSTALLATION,
+          repoExternalId: String(REPO_ID),
+          prNumber: 7,
+          status: "failed",
+          attempts,
+          receivedAt: now,
+          ...(nextRetryAt === undefined ? {} : { nextRetryAt }),
+        }),
+      );
+    // 25 permanent failures ahead must not take the sweeper's batch.
+    for (let i = 0; i < 25; i++) await insert(`permanent-${i}`);
+    const overdue = await insert("overdue", now - PROCESSING_LEASE_MS - 1, 1);
+    // A rate-limit wait after six attempts still has an explicit next retry.
+    const overdueSpent = await insert("overdue-spent", now - PROCESSING_LEASE_MS - 1, 7);
+    const future = await insert("future", now + PROCESSING_LEASE_MS, 1);
+
+    const swept = await h.t.mutation(internal.githubInternal.sweepStuckEvents, {});
+    expect(swept).toEqual({ recovered: 2, failed: 0 });
+    const rows = await events(h.t);
+    for (const id of [overdue, overdueSpent]) {
+      const row = rows.find((event) => event._id === id)!;
+      expect(row.status).toBe("pending");
+      expect(row.nextRetryAt).toBeUndefined();
+      expect(row.receivedAt).toBeGreaterThan(now);
+    }
+    expect(rows.find((event) => event._id === future)?.status).toBe("failed");
+    expect(rows.find((event) => event._id === future)?.nextRetryAt).toBe(now + PROCESSING_LEASE_MS);
+    expect(rows.filter((event) => event.deliveryId.startsWith("permanent-"))).toHaveLength(25);
+    expect(
+      rows
+        .filter((event) => event.deliveryId.startsWith("permanent-"))
+        .every((row) => row.status === "failed" && row.nextRetryAt === undefined),
+    ).toBe(true);
+  });
+
+  it("a processing reset is not picked up again by an overlapping sweep and claimEvent allows one claim", async () => {
+    const h = await seed();
+    const now = Date.now();
+    const eventId = await h.t.run((ctx) =>
+      ctx.db.insert("externalEvents", {
+        provider: "github",
+        deliveryId: "expired-lease",
+        event: "pull_request",
+        installationId: INSTALLATION,
+        repoExternalId: String(REPO_ID),
+        prNumber: 7,
+        status: "processing",
+        attempts: 1,
+        processingStartedAt: now - PROCESSING_LEASE_MS - 1,
+        receivedAt: now - PROCESSING_LEASE_MS - 1,
+      }),
+    );
+    expect(await h.t.mutation(internal.githubInternal.sweepStuckEvents, {})).toEqual({
+      recovered: 1,
+      failed: 0,
+    });
+    // An overlapping sweep sees the row as freshly pending, not stale: no duplicate schedule.
+    expect(await h.t.mutation(internal.githubInternal.sweepStuckEvents, {})).toEqual({
+      recovered: 0,
+      failed: 0,
+    });
+    const claimed = await h.t.mutation(internal.githubInternal.claimEvent, { eventId });
+    expect(claimed).toMatchObject({ attempts: 2 });
+    const row = (await events(h.t)).find((event) => event._id === eventId)!;
+    expect(row.status).toBe("processing");
+    expect(row.processingStartedAt).toBe(claimed!.leaseStartedAt);
+    expect(await h.t.mutation(internal.githubInternal.claimEvent, { eventId })).toBeNull();
+  });
+
   it("the sixth failed attempt gives up", async () => {
     const h = await seed();
     putPr(makePr(7));
@@ -1234,6 +1381,121 @@ describe("AC14: backoff, sweeper, redelivery, refresh and pruning", () => {
     expect(pullFetches()).toBe(1);
   });
 
+  it("syncs repositories inline so a failed installation event retries through the inbox", async () => {
+    const h = await seed();
+    world.failing.set("/installation/repositories", { status: 502 });
+    const row = await process(h, 0, "installation", "created");
+    expect(row.status).toBe("failed");
+    expect(row.nextRetryAt).toBeGreaterThan(Date.now());
+    expect(requests).toContain("GET /installation/repositories");
+    const installation = await h.t.run((ctx) => ctx.db.query("githubInstallations").first());
+    expect(installation?.status).toBe("active");
+  });
+
+  it("keeps cached repositories the capped repository listing did not reach", async () => {
+    const h = await seed();
+    await h.t.run((ctx) =>
+      ctx.db.insert("installationRepos", {
+        workspaceId: h.s.workspaceId,
+        installationLogicalId: h.installationLogicalId,
+        repoExternalId: "99",
+        repoFullName: "acme/old",
+        defaultBranch: "main",
+        isPrivate: true,
+        syncedAt: Date.now(),
+      }),
+    );
+    const repo = {
+      repoExternalId: String(REPO_ID),
+      repoFullName: "acme/renamed",
+      defaultBranch: "main",
+      isPrivate: true,
+    };
+    await h.t.mutation(internal.githubInternal.replaceInstallationRepos, {
+      installationLogicalId: h.installationLogicalId,
+      repos: [repo],
+      truncated: true,
+    });
+    let rows = await h.t.run((ctx) => ctx.db.query("installationRepos").collect());
+    expect(rows.map((row) => row.repoExternalId).sort()).toEqual([String(REPO_ID), "99"]);
+    expect(rows.find((row) => row.repoExternalId === String(REPO_ID))?.repoFullName).toBe(
+      "acme/renamed",
+    );
+
+    await h.t.mutation(internal.githubInternal.replaceInstallationRepos, {
+      installationLogicalId: h.installationLogicalId,
+      repos: [repo],
+    });
+    rows = await h.t.run((ctx) => ctx.db.query("installationRepos").collect());
+    expect(rows.map((row) => row.repoExternalId)).toEqual([String(REPO_ID)]);
+  });
+
+  it("redelivers a 64-bit delivery id exactly and keeps the cursor exact", async () => {
+    const h = await seed();
+    const recent = new Date(Date.now() - 60_000).toISOString();
+    world.deliveriesRaw = `[{"id":9007199254740993,"guid":"g-big","delivered_at":"${recent}","redelivery":false,"status_code":502,"event":"push"},{"id":9007199254740992,"guid":"g-small","delivered_at":"${recent}","redelivery":false,"status_code":502,"event":"push"}]`;
+    await h.t.action(internal.githubActions.redeliverFailedDeliveries, {});
+    expect(world.redeliveredIds).toEqual(["9007199254740993", "9007199254740992"]);
+    const cursor = await h.t.query(internal.githubInternal.getDeliveryCursor, {});
+    expect(cursor?.lastDeliveryId).toBe("9007199254740993");
+  });
+
+  it("the daily refresh tracks quota per installation instead of sharing one counter", async () => {
+    const h = await twoOpenPullRequests();
+    await h.t.run((ctx) =>
+      ctx.db.insert("githubInstallations", {
+        id: newLogicalId(),
+        workspaceId: h.s.workspaceId,
+        provider: "github",
+        installationId: "2002",
+        accountLogin: "acme",
+        accountType: "Organization",
+        status: "active",
+        installedByMemberId: h.s.olivia.memberId,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      }),
+    );
+    // Installation 1001's first successful read reports a low quota: only its own remaining
+    // pull requests are skipped; installation 2002 still refreshes both.
+    world.remainingByToken.set("Bearer ghs_token_1", "10");
+    await h.t.action(internal.githubActions.refreshOpenPullRequests, {});
+    expect(pullFetches()).toBe(3);
+  });
+
+  it("the daily refresh moves on to the next installation when one is rate limited", async () => {
+    const h = await seed();
+    const a = await createIssue(h, "A");
+    putPr(makePr(7, { title: `${a.key} work` }));
+    await process(h, 7);
+    await h.t.run((ctx) =>
+      ctx.db.insert("githubInstallations", {
+        id: newLogicalId(),
+        workspaceId: h.s.workspaceId,
+        provider: "github",
+        installationId: "2002",
+        accountLogin: "acme",
+        accountType: "Organization",
+        status: "active",
+        installedByMemberId: h.s.olivia.memberId,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      }),
+    );
+    putPr(
+      makePr(7, {
+        title: `${a.key} work`,
+        state: "closed",
+        merged: true,
+        merged_at: new Date(Date.now()).toISOString(),
+      }),
+    );
+    world.rateLimitedTokens.add("Bearer ghs_token_1");
+    vi.advanceTimersByTime(60_000);
+    await h.t.action(internal.githubActions.refreshOpenPullRequests, {});
+    expect(await statusOf(h, a.issueId)).toBe(h.byName("Done"));
+  });
+
   it("the daily refresh skips a degraded installation instead of hammering it", async () => {
     const h = await twoOpenPullRequests();
     for (const number of [7, 8]) {
@@ -1269,6 +1531,46 @@ describe("AC14: backoff, sweeper, redelivery, refresh and pruning", () => {
     await h.t.finishAllScheduledFunctions(vi.runAllTimers);
     const left = (await events(h.t)).map((event) => event.deliveryId);
     expect(left).toEqual(["old-pending"]);
+  });
+
+  it("prunes old terminal events even behind 200 older pending rows", async () => {
+    const h = await seed({ transactionLimits: true });
+    const now = Date.now();
+    const oldPending = now - 40 * 24 * 3_600_000;
+    const oldTerminal = now - 35 * 24 * 3_600_000;
+    await h.t.run(async (ctx) => {
+      for (let i = 0; i < 200; i++) {
+        await ctx.db.insert("externalEvents", {
+          provider: "github",
+          deliveryId: `old-pending-${i}`,
+          event: "pull_request",
+          status: "pending",
+          attempts: 0,
+          receivedAt: oldPending,
+        });
+      }
+      for (const status of ["processed", "failed", "handled_terminal"] as const) {
+        await ctx.db.insert("externalEvents", {
+          provider: "github",
+          deliveryId: `old-${status}`,
+          event: "pull_request",
+          status,
+          attempts: 1,
+          receivedAt: oldTerminal,
+          ...(status === "processed" || status === "handled_terminal"
+            ? { processedAt: oldTerminal }
+            : {}),
+        });
+      }
+    });
+    await h.t.mutation(internal.githubInternal.pruneOldRecords, {});
+    await h.t.finishAllScheduledFunctions(vi.runAllTimers);
+    const rows = await events(h.t);
+    expect(rows.filter((row) => row.status === "pending")).toHaveLength(200);
+    expect(rows.filter((row) => row.deliveryId.startsWith("old-"))).toHaveLength(200);
+    expect(
+      rows.some((row) => ["processed", "failed", "handled_terminal"].includes(row.status)),
+    ).toBe(false);
   });
 
   it("refreshing the repository cache is throttled", async () => {

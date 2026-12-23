@@ -6,8 +6,10 @@ import { useEffect, useMemo, useRef, useState, type ComponentProps } from "react
 import { toast } from "sonner";
 import { buildCreateIssueRow, buildUpdateIssueRow } from "@rumik/infra-sync";
 import { newLogicalId, scopeKey } from "@rumik/domain/scope";
+import { compareSortKeys } from "@rumik/domain/sync";
 import {
   AGENT_LEASES_EMPTY,
+  DraftActionError,
   copyIssueBranch,
   viewCountsOf,
   isCopyBranchShortcut,
@@ -90,6 +92,7 @@ import {
   publishErrorMessage,
   type BoardColumn,
   type BoardItem,
+  type DraftOp,
   type IssueLike,
   type LabelRow,
   type MemberRow,
@@ -114,6 +117,9 @@ export type SearchChange = {
   peek?: string | undefined;
   view?: string | undefined;
 };
+
+/** Stable empty draft ops: a screen without a draft must not re-run its board memo on every render. */
+const EMPTY_OPS: DraftOp[] = [];
 
 export type TeamIssuesProps = {
   workspaceId: string;
@@ -539,6 +545,7 @@ function TeamIssuesView({
   tips?: { active: boolean; dismiss: () => void };
 }) {
   const { teamId } = team;
+  const { store } = useSyncEngine();
   const draft = useOpenDraft(workspaceId);
 
   const [draftMode, setDraftMode] = useState(false);
@@ -553,7 +560,8 @@ function TeamIssuesView({
   const [tipStep, setTipStep] = useState<1 | 2>(1);
   const results = useIssueSearch(query);
 
-  const ops = draft.changeset?.ops ?? [];
+  const ops = draft.changeset?.ops ?? EMPTY_OPS;
+  const updateOps = useMemo(() => updateOpsOf(ops), [ops]);
 
   const columns = useMemo(
     () =>
@@ -583,20 +591,43 @@ function TeamIssuesView({
 
   // What the screen shows: the replica's saved views filter, group and order the rows; the live
   // admin view keeps the plain status columns.
-  const statusGroups: ViewGroup<BoardItem>[] = columns.map(({ status, items }) => ({
-    key: `status:${status.id}`,
-    label: status.name,
-    category: status.category,
-    items,
-  }));
-  const cardItems = columns.flatMap((column) => column.items);
-  const viewNames = { statuses: data.statuses, members: data.members, projects: data.projects };
-  const rows: ViewRows =
-    views === null
-      ? { status: "ready", groups: statusGroups, count: 0 }
-      : viewRows(cardItems, views, teamId, viewNames);
-  const tabCounts =
-    views === null ? undefined : viewCountsOf(cardItems, views.evalState, teamId, viewNames);
+  const statusGroups = useMemo<ViewGroup<BoardItem>[]>(
+    () =>
+      columns.map(({ status, items }) => ({
+        key: `status:${status.id}`,
+        label: status.name,
+        category: status.category,
+        items,
+      })),
+    [columns],
+  );
+  const cardItems = useMemo(() => columns.flatMap((column) => column.items), [columns]);
+  const viewNames = useMemo(
+    () => ({ statuses: data.statuses, members: data.members, projects: data.projects }),
+    [data.statuses, data.members, data.projects],
+  );
+  const rows = useMemo<ViewRows>(
+    () =>
+      views === null
+        ? { status: "ready", groups: statusGroups, count: 0 }
+        : viewRows(cardItems, views, teamId, viewNames),
+    [
+      views === null,
+      views?.filters,
+      views?.display,
+      views?.newer,
+      views?.evalState,
+      statusGroups,
+      cardItems,
+      teamId,
+      viewNames,
+    ],
+  );
+  const tabCounts = useMemo(
+    () =>
+      views === null ? undefined : viewCountsOf(cardItems, views.evalState, teamId, viewNames),
+    [views === null, views?.evalState, cardItems, teamId, viewNames],
+  );
   const boardOffered = views === null || views.display.groupBy === "status";
   // The calendar needs the viewer's zone and week start, which the live admin view does not read.
   const calendarOffered = views !== null;
@@ -609,13 +640,16 @@ function TeamIssuesView({
         ? layout
         : "list";
   // The board keeps every status as a column, with the rows the view matched.
-  const boardColumns: BoardColumn[] =
-    rows.status === "ready" && views !== null
-      ? columns.map(({ status }) => ({
-          status,
-          items: rows.groups.find((group) => group.key === `status:${status.id}`)?.items ?? [],
-        }))
-      : columns;
+  const boardColumns = useMemo<BoardColumn[]>(
+    () =>
+      rows.status === "ready" && views !== null
+        ? columns.map(({ status }) => ({
+            status,
+            items: rows.groups.find((group) => group.key === `status:${status.id}`)?.items ?? [],
+          }))
+        : columns,
+    [rows, views === null, columns],
+  );
   const emptyText =
     views === null
       ? undefined
@@ -671,31 +705,36 @@ function TeamIssuesView({
   const hasNext = peekIndex !== -1 && peekIndex < visibleTokens.length - 1;
 
   // The children of the open issue, joined with their statuses. A child in another team is not
-  // among the rows this screen reads, so it is not listed.
-  const subIssues: SubIssue[] =
-    peekIssue == null
-      ? []
-      : data.issues
-          // A private draft's `update` ops lay over the rows, as everywhere else on this screen.
-          .map((issue) => ({ ...issue, ...mergeOps(updateOpsOf(ops), issue.id) }) as IssueLike)
-          .filter((issue) => issue.parentIssueId === peekIssue.id)
-          .sort((a, b) => (a.sortKey < b.sortKey ? -1 : a.sortKey > b.sortKey ? 1 : 0))
-          .map((issue) => {
-            const status = data.statuses.find((row) => row.id === issue.statusId);
-            return {
-              id: issue.id,
-              token: openTokenOf({
+  // among the rows this screen reads, so it is not listed. Memoized so a search keystroke or a
+  // sync tick does not rebuild the peek's list; the drafted overlay runs before the filter/sort,
+  // so a drafted reparent or reorder is part of the result.
+  const subIssues = useMemo<SubIssue[]>(
+    () =>
+      peekIssue == null
+        ? []
+        : data.issues
+            // A private draft's `update` ops lay over the rows, as everywhere else on this screen.
+            .map((issue) => ({ ...issue, ...mergeOps(updateOps, issue.id) }) as IssueLike)
+            .filter((issue) => issue.parentIssueId === peekIssue.id)
+            .sort((a, b) => compareSortKeys(a.sortKey, b.sortKey))
+            .map((issue) => {
+              const status = data.statuses.find((row) => row.id === issue.statusId);
+              return {
                 id: issue.id,
-                issueKey: issue.key,
-                unsynced: issue.unsynced === true,
-              }),
-              key: issue.unsynced === true || issue.key === null ? "DRAFT" : issue.key,
-              title: issue.title,
-              statusName: status?.name ?? "",
-              statusCategory: status?.category ?? "unstarted",
-              specReview: status?.name === "Spec Review",
-            };
-          });
+                token: openTokenOf({
+                  id: issue.id,
+                  issueKey: issue.key,
+                  unsynced: issue.unsynced === true,
+                }),
+                key: issue.unsynced === true || issue.key === null ? "DRAFT" : issue.key,
+                title: issue.title,
+                statusName: status?.name ?? "",
+                statusCategory: status?.category ?? "unstarted",
+                specReview: status?.name === "Spec Review",
+              };
+            }),
+    [peekIssue, data.issues, data.statuses, updateOps],
+  );
   const [autoStart, setAutoStart] = useAutoStartOnBranchCopy();
 
   // The chip hides itself at expiry; the Release action must not outlive it either.
@@ -880,10 +919,17 @@ function TeamIssuesView({
   const saveEdit = async (issue: IssueLike, patch: Record<string, unknown>) => {
     try {
       if (draftMode) {
+        if (issue.unsynced === true) {
+          throw new DraftActionError("This issue is still syncing. Try again shortly.");
+        }
+        const existing = await store.getRow("issues", issue.id);
+        if (existing === null) {
+          throw new DraftActionError("This issue is not on this device.");
+        }
         await draft.appendUpdate({
           issueId: issue.id,
           teamId: issue.teamId,
-          baseRev: issue.rev,
+          baseRev: existing.rev,
           patch,
         });
       } else {
@@ -944,6 +990,7 @@ function TeamIssuesView({
     readOnly: readOnly || writes === null,
     draftMode,
     unsynced: peekIssue?.unsynced === true,
+    online,
   });
 
   // Archive and move are live changes: the toast says what happened and the peek closes with it.
@@ -983,7 +1030,6 @@ function TeamIssuesView({
   }
 
   const summary = ops.length > 0 ? draftSummary(ops) : null;
-  const updateOps = updateOpsOf(ops);
   const peekEdited = peekIssue != null && updateOps.some((op) => op.targetId === peekIssue.id);
   const drafted = peekIssue != null && peekEdited ? mergeOps(updateOps, peekIssue.id) : {};
 
