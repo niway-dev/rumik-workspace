@@ -150,19 +150,27 @@ function CommandMenuContent({
   const needle = query.trim();
 
   const results = useResults(needle);
-  const pending = results.some((group) => group.pending === true);
 
-  const found: PaletteSection[] = results
-    .filter((group) => group.rows.length > 0)
-    .map((group) => ({
-      id: group.id,
-      label: group.label,
-      rows: group.rows.map((row) => ({
-        ...row,
-        key: `${group.id}:${row.id}`,
-        highlight: needle,
-      })),
-    }));
+  // A row under a group that has not answered is passive: rows may still arrive above it, so a
+  // fast Enter must not run it. Arrows and the pointer still reach it.
+  let pending = false;
+  const found: PaletteSection[] = [];
+  for (const group of results) {
+    const passive = pending;
+    if (group.rows.length > 0) {
+      found.push({
+        id: group.id,
+        label: group.label,
+        rows: group.rows.map((row) => ({
+          ...row,
+          key: `${group.id}:${row.id}`,
+          highlight: needle,
+          passive,
+        })),
+      });
+    }
+    pending = pending || group.pending === true;
+  }
   const actions = commands
     .filter((command) => needle === "" || matchesWords(command.label, needle))
     .map(
@@ -170,6 +178,7 @@ function CommandMenuContent({
         ...command,
         key: `actions:${command.id}`,
         highlight: needle,
+        passive: pending,
       }),
     );
   const noMatch = needle !== "" && !pending && found.length === 0 && actions.length === 0;
@@ -184,8 +193,7 @@ function CommandMenuContent({
           private: true,
           keys: [currentOs() === "mac" ? "⌘↵" : "Ctrl+↵"],
           ...(online ? {} : { path: "Creating a doc needs a connection.", disabled: true }),
-          // Last of the actions, so it is the default only when nothing else is listed; not while
-          // a search may still bring a row.
+          // Last of the actions, so it is the default only when nothing else is listed.
           passive: pending,
           run: () => onCreatePrivateDoc(needle),
         };

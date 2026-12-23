@@ -377,3 +377,42 @@ describe("CommandMenu while a search is being read", () => {
     );
   });
 });
+
+describe("CommandMenu while a group above is still being read", () => {
+  const issue = row("Sync engine retries");
+  // Docs first and not answered yet, as on the web in Docs; the issue index answers at once.
+  const groups = (): MenuResultGroup[] => [
+    { id: "docs", label: "Docs", rows: [], pending: true },
+    { id: "issues", label: "Issues", rows: [issue] },
+  ];
+
+  it("highlights no row under it, so a fast Enter runs nothing until arrows choose", async () => {
+    issue.run.mockClear();
+    const { user, newDoc, create } = setupPalette({ groups });
+    await user.keyboard("new{Enter}");
+    expect(selected()).toBeNull();
+    expect(issue.run).not.toHaveBeenCalled();
+    expect(newDoc).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+    await user.keyboard("{ArrowDown}{Enter}");
+    expect(issue.run).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves an action unchosen too, and runs it once the pointer chooses it", async () => {
+    const { user, newDoc } = setupPalette({ groups: () => groups().slice(0, 1) });
+    await user.keyboard("new{Enter}");
+    expect(newDoc).not.toHaveBeenCalled();
+    await user.hover(screen.getByRole("option", { name: /Create new doc/ }));
+    await user.keyboard("{Enter}");
+    expect(newDoc).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the rows above it runnable by a plain Enter", async () => {
+    issue.run.mockClear();
+    const { user } = setupPalette({ groups: () => [...groups()].reverse() });
+    await user.keyboard("sync");
+    expect(selected()).toHaveTextContent("Sync engine retries");
+    await user.keyboard("{Enter}");
+    expect(issue.run).toHaveBeenCalledTimes(1);
+  });
+});
