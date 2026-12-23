@@ -8,6 +8,7 @@ import {
   docKey,
   docKeyNumber,
   docPathLabel,
+  docsHome,
   type DocsSort,
 } from "@rumik/domain/docs";
 import { titleWords } from "@rumik/domain/sync";
@@ -20,6 +21,8 @@ export type DocsSnapshot =
   | { state: "syncing" }
   | {
       state: "ready";
+      /** Every warm scope has a cursor: before that a missing doc may only be not downloaded yet. */
+      complete: boolean;
       memberId: string;
       /** The warm teams of the viewer. */
       teams: TeamInfo[];
@@ -139,13 +142,16 @@ export async function readDocsSnapshot(store: ILocalStore): Promise<DocsSnapshot
     docs.push(...docRows.map(docRowOf));
     grants.push(...grantRows.map(grantRowOf));
   }
-  return { state: "ready", memberId, teams, teamNames, folders, docs, grants };
+  const complete = access.scopes.every((scope) => cursors[scope] !== undefined);
+  return { state: "ready", complete, memberId, teams, teamNames, folders, docs, grants };
 }
 
 export type DocsExplorer =
   | { state: "syncing" }
   | {
       state: "ready";
+      /** Every warm scope has a cursor: only then is an empty tree really empty. */
+      complete: boolean;
       memberId: string;
       sections: ExplorerSection[];
       /** The teams the explorer shows: one on a team's Docs, every joined team otherwise. */
@@ -174,6 +180,7 @@ export function useDocsExplorer(options: { teamId?: string; sort?: DocsSort } = 
       teamId === undefined ? snapshot.teams : snapshot.teams.filter((team) => team.id === teamId);
     return {
       state: "ready",
+      complete: snapshot.complete,
       memberId: snapshot.memberId,
       sections: buildExplorerSections({
         folders: snapshot.folders,
@@ -192,6 +199,27 @@ export function useDocsExplorer(options: { teamId?: string; sort?: DocsSort } = 
       teamNames: snapshot.teamNames,
     };
   }, [snapshot, teamId, sort]);
+}
+
+/**
+ * The display names of the owners the Docs home shows under the team, by member id. Reads only
+ * those rows. `undefined` until the first read.
+ */
+export function useDocOwnerNames(explorer: DocsExplorer): Record<string, string> | undefined {
+  const owners =
+    explorer.state === "ready"
+      ? [...new Set(docsHome(explorer).fromTeam.map((doc) => doc.ownerMemberId))].sort()
+      : [];
+  return useReplicaSnapshot(
+    `docowners|${owners.join(",")}`,
+    async (store) => {
+      const { rows } = await store.getRows(owners.map((id) => ({ table: "members", id })));
+      return Object.fromEntries(
+        rows.flatMap((row) => (row === null ? [] : [[row.id, str(row.data.displayName)]])),
+      );
+    },
+    ["members"],
+  );
 }
 
 export type DocHit = {

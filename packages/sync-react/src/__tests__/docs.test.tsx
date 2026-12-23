@@ -6,6 +6,7 @@ import type { SyncEngine } from "@rumik/application/sync";
 import type { LocalRow } from "@rumik/domain/repositories";
 import {
   SyncContextProvider,
+  useDocOwnerNames,
   useDocSearch,
   useDocsExplorer,
   useRecentDocs,
@@ -169,6 +170,51 @@ describe("useDocsExplorer", () => {
       "SHARED WITH WEB",
       "PRIVATE",
     ]);
+  });
+});
+
+describe("what the Docs home reads", () => {
+  it("is not complete until every warm scope has a cursor", async () => {
+    const { wrapper, seed, store } = harness({ ready: ["ws", "user:M", "team:T"] });
+    const { result } = renderHook(() => useDocsExplorer(), { wrapper });
+    await act(seed);
+    await waitFor(() => expect(result.current.state).toBe("ready"));
+    expect(result.current).toMatchObject({ complete: false });
+    await act(async () => {
+      await store.applyBatch({ upserts: [], deletes: [], cursor: { scopeKey: "team:U", seq: 1 } });
+      await seed();
+    });
+    await waitFor(() => expect(result.current).toMatchObject({ complete: true }));
+  });
+
+  it("names only the owners of the docs listed under the team, without reading the members table", async () => {
+    const context = harness();
+    const listRows = vi.spyOn(context.store, "listRows");
+    const { result } = renderHook(() => useDocOwnerNames(useDocsExplorer()), {
+      wrapper: context.wrapper,
+    });
+    await act(context.seed);
+    await act(async () => {
+      await context.put("members", "O", "ws", { displayName: "Lina Mora" });
+      await context.put("members", "Z", "ws", { displayName: "Not Listed" });
+      await context.put("docs", "d7", "ws", {
+        number: 7,
+        title: "Launch",
+        ownerMemberId: "O",
+        publishedAt: 5,
+      });
+      // Three newer edits take the cards, so the published doc is listed under the team.
+      for (const number of [10, 11, 12]) {
+        await context.put("docs", `d${number}`, "ws", {
+          number,
+          title: `Mine ${number}`,
+          ownerMemberId: "M",
+          updatedAt: number,
+        });
+      }
+    });
+    await waitFor(() => expect(result.current).toEqual({ O: "Lina Mora" }));
+    expect(listRows.mock.calls.map(([table]) => table)).not.toContain("members");
   });
 });
 
