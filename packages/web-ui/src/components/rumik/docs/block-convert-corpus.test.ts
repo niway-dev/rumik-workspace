@@ -153,22 +153,20 @@ describe("every accepted conversion over a corpus of blocks", () => {
     expect(sources.filter((source) => source.faithful).length).toBeGreaterThan(400);
   });
 
-  it("opens again, and unchanged when the source did", () => {
+  // One test per target: the whole corpus in one test runs past the time limit on a slow machine.
+  it.each([...BLOCK_TARGETS])("to %s: opens again, and unchanged when the source did", (target) => {
     const broken: string[] = [];
     for (const { name, doc, faithful } of sources) {
-      for (const target of BLOCK_TARGETS) {
-        const state = EditorState.create({ doc });
-        const tr = state.tr;
-        if (!applyConversion(tr, 1, target).ok) continue;
-        tr.doc.check();
-        const result = tr.doc.toJSON() as JSONContent;
-        const back = reopened(result);
-        if (typeof back === "string") broken.push(`${name} -> ${target}: ${back}`);
-        else if (faithful && JSON.stringify(back) !== JSON.stringify(normal(result))) {
-          broken.push(
-            `${name} -> ${target}: changed ${JSON.stringify(prosemirrorToMarkdown({ frontmatter: null, content: result }))}`,
-          );
-        }
+      const tr = EditorState.create({ doc }).tr;
+      if (!applyConversion(tr, 1, target).ok) continue;
+      tr.doc.check();
+      const result = tr.doc.toJSON() as JSONContent;
+      const back = reopened(result);
+      if (typeof back === "string") broken.push(`${name}: ${back}`);
+      else if (faithful && JSON.stringify(back) !== JSON.stringify(normal(result))) {
+        broken.push(
+          `${name}: changed ${JSON.stringify(prosemirrorToMarkdown({ frontmatter: null, content: result }))}`,
+        );
       }
     }
     expect(`${broken.length} broken\n${broken.slice(0, 60).join("\n")}`).toBe("0 broken\n");
