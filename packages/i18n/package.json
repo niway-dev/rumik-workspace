@@ -10,7 +10,6 @@
   "type": "module",
   "main": "./dist/index.mjs",
   "module": "./dist/index.mjs",
-  "types": "./dist/index.d.mts",
   "exports": {
     ".": "./src/index.ts",
     "./web": "./src/web.ts",
@@ -31,7 +30,7 @@
   },
   "scripts": {
     "build": "tsdown",
-    "check-types": "bun ../../scripts/tsc7.ts --noEmit",
+    "check-types": "tsc --noEmit",
     "test": "vitest run",
     "lint": "oxlint src"
   },

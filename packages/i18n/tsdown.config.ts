@@ -13,8 +13,10 @@ export default defineConfig({
   outDir: "dist",
   clean: true,
   sourcemap: true,
-  dts: true,
-  external: ["react", "use-intl"],
+  // No declarations: consumers resolve `exports` to `src`, and TypeScript 7's declaration emit
+  // cannot type the JSON catalogs these entries import.
+  dts: false,
+  deps: { neverBundle: ["react", "use-intl"] },
   target: "es2022",
   treeshake: true,
   minify: false,

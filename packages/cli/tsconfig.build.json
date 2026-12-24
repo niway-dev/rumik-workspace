@@ -1,0 +1,11 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "rootDir": "../.." },
+  "include": [
+    "src/**/*",
+    "../agent-sdk/src/**/*",
+    "../domain/src/**/*",
+    "../linear-importer/src/**/*",
+    "../markdown/src/**/*"
+  ]
+}

@@ -52,9 +52,6 @@ export default defineConfig({
   // TypeScript settings
   dts: true, // Generate .d.ts files
 
-  // External dependencies (don't bundle these)
-  external: [],
-
   // Target environment
   target: "es2022",
 
