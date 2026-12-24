@@ -165,8 +165,9 @@ export async function checkoutDocs(
       const same =
         hashText(text) === existing.baseHash &&
         detail.bodyRev === existing.baseBodyRev &&
-        doc.rev === existing.docRev;
+        (existing.docRev === undefined || doc.rev === existing.docRev);
       if (same) {
+        manifest = withEntry(manifest, { ...existing, docRev: doc.rev });
         record("unchanged");
         continue;
       }

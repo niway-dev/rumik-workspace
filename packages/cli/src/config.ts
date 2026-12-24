@@ -77,14 +77,7 @@ export function writeConfig(rt: Runtime, config: ConfigFile): string {
 const NO_CREDENTIALS =
   "No credentials. Set RUMIK_URL and RUMIK_API_KEY, or run `rumik auth login --url <url> --key <key>`.";
 
-/**
- * Resolves credentials with an all-or-nothing rule (first match wins, and every source provides
- * both URL and API key):
- * 1. Explicit `--profile <name>`: that stored profile only (ignores the environment).
- * 2. Both `RUMIK_URL` and `RUMIK_API_KEY` set: the environment only (the config file is not read).
- * 3. Exactly one of `RUMIK_URL` or `RUMIK_API_KEY` set: an error (never falls through to a profile).
- * 4. `RUMIK_PROFILE`, else the stored default (or sole) profile.
- */
+/** Order of precedence and the all-or-nothing rule: docs/features/cli.md, Decisions. */
 export function resolveCredentials(rt: Runtime, profileFlag?: string): Credentials {
   const explicitProfile = nonEmpty(profileFlag);
   if (profileFlag !== undefined && explicitProfile === undefined) {

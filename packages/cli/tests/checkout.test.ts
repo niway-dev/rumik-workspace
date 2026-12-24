@@ -415,7 +415,6 @@ describe("docs push", () => {
     const first = updates(env)[0]!.body;
     expect(manifest(dir).docs[0].docRev).toBe(2);
 
-    // Simulate a crash before the old manifest was updated: retrying with the old manifest replays.
     write(dir, ".rumik-checkout.json", JSON.stringify(oldManifest, null, 2));
     write(dir, ".rumik-base/DOC-3.md", savedBase);
     write(dir, LOGIN, savedBase.replace("Use OAuth.", "Use passkeys."));
@@ -425,6 +424,20 @@ describe("docs push", () => {
     expect(retry.body.operationId).toBe(first.body.operationId);
     expect(server.docs.get("DOC-3")!.bodyRev).toBe(2);
     expect(manifest(dir).docs[0].docRev).toBe(2);
+  });
+
+  it("keeps untouched documents unchanged on the first checkout after an upgrade and records docRev", async () => {
+    const { env, dir } = await setup();
+    const oldManifest = manifest(dir);
+    for (const entry of oldManifest.docs) delete entry.docRev;
+    write(dir, ".rumik-checkout.json", JSON.stringify(oldManifest, null, 2));
+    const r = await env.rumik(["docs", "checkout", "docs", "--doc", "DOC-3", "--json"]);
+    expect(r.code).toBe(0);
+    expect(r.json.results.map((result: { action: string }) => result.action)).toEqual([
+      "unchanged",
+    ]);
+    const entry = manifest(dir).docs.find((doc: { key: string }) => doc.key === "DOC-3");
+    expect(entry.docRev).toBe(1);
   });
 
   it("refreshes docRev on checkout when the remote rev moved without changing the body", async () => {
