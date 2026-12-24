@@ -21,8 +21,9 @@ use tauri::image::Image;
 use tauri::menu::{CheckMenuItem, Menu, MenuBuilder, MenuItem, SubmenuBuilder};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, Wry};
+use tauri_specta::Event;
 
-use crate::dictation::events::{DictationPhase, DictationStateChanged};
+use crate::dictation::events::{DictationNotice, DictationPhase, DictationStateChanged};
 use crate::dictation::meeting::SessionMode;
 use crate::dictation::service::DictationService;
 use crate::error::Result;
@@ -747,21 +748,86 @@ pub fn show_main_window(app: &AppHandle) {
     }
 }
 
-fn run_dictation_action(
-    app: &AppHandle,
-    action: &'static str,
-    run: fn(&DictationService) -> std::result::Result<(), String>,
-) {
-    let Some(service) = app.try_state::<Arc<DictationService>>() else {
-        eprintln!(
-            "could not {action} dictation from the tray: the dictation service is not running"
-        );
-        return;
-    };
-    let service = Arc::clone(&service);
+/// A recording control of the tray menu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TrayCommand {
+    Pause,
+    Resume,
+    Stop,
+}
+
+impl TrayCommand {
+    fn run(self, service: &DictationService) -> std::result::Result<(), String> {
+        match self {
+            Self::Pause => service.pause(),
+            Self::Resume => service.resume(),
+            Self::Stop => service.stop(),
+        }
+    }
+
+    /// The notice kind the main window translates (`noticeText` in the renderer).
+    fn notice_kind(self) -> &'static str {
+        match self {
+            Self::Pause => "pauseFailed",
+            Self::Resume => "resumeFailed",
+            Self::Stop => "stopFailed",
+        }
+    }
+
+    /// Whether `phase` already is what the member asked for, so a refusal has nothing to tell: a
+    /// menu opened a moment ago can offer Pause for a session that has just stopped by itself.
+    fn is_satisfied_by(self, phase: DictationPhase) -> bool {
+        let capturing = matches!(phase, DictationPhase::Starting | DictationPhase::Listening);
+        match self {
+            Self::Pause => !capturing,
+            Self::Resume => capturing,
+            Self::Stop => !capturing && phase != DictationPhase::Paused,
+        }
+    }
+}
+
+/// What to tell the member when a tray command was refused, or `None` when there is nothing.
+fn failure_notice(
+    command: TrayCommand,
+    session_id: String,
+    outcome: std::result::Result<(), String>,
+    phase_after: DictationPhase,
+) -> Option<DictationNotice> {
+    let message = outcome.err()?;
+    eprintln!("a tray recording command failed ({command:?}): {message}");
+    (!command.is_satisfied_by(phase_after)).then(|| DictationNotice {
+        session_id,
+        kind: command.notice_kind().to_owned(),
+        message,
+    })
+}
+
+/// Runs a recording control off the main thread. The menu has closed by the time it fails and the
+/// main window may be hidden, so a failure opens that window with a notice: the member must not
+/// believe the microphone is off while it still records.
+fn run_dictation_command(app: &AppHandle, command: TrayCommand) {
+    let app = app.clone();
     drop(tauri::async_runtime::spawn_blocking(move || {
-        if let Err(error) = run(&service) {
-            eprintln!("could not {action} dictation from the tray: {error}");
+        let service = app
+            .try_state::<Arc<DictationService>>()
+            .map(|service| Arc::clone(&service));
+        let notice = match service {
+            Some(service) => {
+                // Read first: a resume that dies ends the session.
+                let session_id = service.status().session_id;
+                let outcome = command.run(&service);
+                failure_notice(command, session_id, outcome, service.status().phase)
+            }
+            None => {
+                eprintln!("a tray recording command failed ({command:?}): no dictation service");
+                None
+            }
+        };
+        if let Some(notice) = notice {
+            show_main_window(&app);
+            if let Err(error) = notice.emit(&app) {
+                eprintln!("could not show the failed tray command: {error}");
+            }
         }
     }));
 }
@@ -860,7 +926,10 @@ fn open_recording_note(app: &AppHandle) {
         Some(info) => {
             crate::window::open_note_in_main_window(app, &info.note_id, &info.profile_key)
         }
-        None => eprintln!("could not open the recording note from the tray: no note is active"),
+        None => {
+            eprintln!("could not open the recording note from the tray: no note is active");
+            show_main_window(app);
+        }
     }
 }
 
@@ -899,11 +968,11 @@ pub fn create(app: &AppHandle, locale: Locale) -> Result<()> {
             } else if id == OPEN_NOTE_ID {
                 open_recording_note(app);
             } else if id == PAUSE_ID {
-                run_dictation_action(app, "pause", |service| service.pause());
+                run_dictation_command(app, TrayCommand::Pause);
             } else if id == RESUME_ID {
-                run_dictation_action(app, "resume", |service| service.resume());
+                run_dictation_command(app, TrayCommand::Resume);
             } else if id == STOP_ID {
-                run_dictation_action(app, "stop", |service| service.stop());
+                run_dictation_command(app, TrayCommand::Stop);
             } else if let Some(code) = id.strip_prefix(LOCALE_PREFIX) {
                 let patch = SettingsPatch {
                     locale: Some(Locale::normalize(code)),
@@ -1323,6 +1392,41 @@ mod tests {
             menu_slots(Locale::Es, &dictation, now, Surface::Menu),
             menu_slots(Locale::En, &dictation, now, Surface::Menu)
         );
+    }
+
+    #[test]
+    fn a_refused_tray_command_becomes_a_notice_for_the_main_window() {
+        let refused = || Err("the device is busy".to_string());
+        for (command, phase_after, kind) in [
+            (TrayCommand::Pause, DictationPhase::Listening, "pauseFailed"),
+            (TrayCommand::Resume, DictationPhase::Paused, "resumeFailed"),
+            // The device did not reopen, so the session ended.
+            (TrayCommand::Resume, DictationPhase::Error, "resumeFailed"),
+            (TrayCommand::Stop, DictationPhase::Listening, "stopFailed"),
+            (TrayCommand::Stop, DictationPhase::Paused, "stopFailed"),
+        ] {
+            let notice = failure_notice(command, "s1".into(), refused(), phase_after)
+                .unwrap_or_else(|| panic!("{command:?} in {phase_after:?} tells the member"));
+            assert_eq!(notice.kind, kind);
+            assert_eq!(notice.session_id, "s1");
+            assert_eq!(notice.message, "the device is busy");
+        }
+    }
+
+    #[test]
+    fn a_tray_command_says_nothing_when_it_worked_or_was_already_done() {
+        let quiet = |command, outcome, phase| {
+            assert!(
+                failure_notice(command, "s1".into(), outcome, phase).is_none(),
+                "{command:?} in {phase:?}"
+            );
+        };
+        quiet(TrayCommand::Stop, Ok(()), DictationPhase::Draining);
+        let late = || Err("too late".to_string());
+        quiet(TrayCommand::Pause, late(), DictationPhase::Paused);
+        quiet(TrayCommand::Pause, late(), DictationPhase::Idle);
+        quiet(TrayCommand::Resume, late(), DictationPhase::Listening);
+        quiet(TrayCommand::Stop, late(), DictationPhase::Idle);
     }
 
     fn listening_with(edit: impl FnOnce(&mut TrayDictation)) -> TrayDictation {

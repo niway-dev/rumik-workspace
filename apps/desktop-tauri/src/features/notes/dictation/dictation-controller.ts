@@ -123,9 +123,10 @@ export type DictationControllerPorts = {
 export type DictationNoticeEntry = {
   id: number;
   /**
-   * The Rust kinds (`backlog`, `decode`, `device`, `audio`, `gap`, `autoStopped`) plus
-   * `nearLimit`, `rollover`, `pauseFailed`, `resumeFailed`, `muteFailed` and `keepFailed`. The
-   * silence warning is state (`silence`), never a notice.
+   * The Rust kinds (`backlog`, `decode`, `device`, `audio`, `gap`, `autoStopped`, and
+   * `pauseFailed`, `resumeFailed`, `stopFailed` from the tray menu) plus `nearLimit`, `rollover`,
+   * `pauseFailed`, `resumeFailed`, `muteFailed` and `keepFailed`. The silence warning is state
+   * (`silence`), never a notice.
    */
   kind: string;
   message: string;

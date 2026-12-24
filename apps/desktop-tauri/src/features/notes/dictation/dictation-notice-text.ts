@@ -13,6 +13,7 @@ export function noticeText(
       | "autoStopped"
       | "pauseFailed"
       | "resumeFailed"
+      | "stopFailed"
       | "muteFailed"
       | "keepFailed",
     values?: { reason: string },
@@ -23,6 +24,7 @@ export function noticeText(
   if (entry.kind === "autoStopped") return t("autoStopped");
   if (entry.kind === "pauseFailed") return t("pauseFailed", { reason: entry.message });
   if (entry.kind === "resumeFailed") return t("resumeFailed", { reason: entry.message });
+  if (entry.kind === "stopFailed") return t("stopFailed", { reason: entry.message });
   if (entry.kind === "muteFailed") return t("muteFailed", { reason: entry.message });
   if (entry.kind === "keepFailed") return t("keepFailed", { reason: entry.message });
   return entry.message;
