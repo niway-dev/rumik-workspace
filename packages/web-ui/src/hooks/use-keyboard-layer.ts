@@ -26,8 +26,8 @@ export type KeyboardLayerOptions = {
   /** Closes the layer. In a confirmation it must mean Cancel. */
   onEscape(): void;
   /**
-   * Where focus goes on close. Needed when the layer replaced its trigger, which then no longer
-   * exists; read after the closed screen is drawn. Without it, focus goes to the opener.
+   * Where focus goes on close when the opener no longer exists: the layer replaced it, or it sat
+   * in a menu that closed. Read after the closed screen is drawn.
    */
   returnFocus?(): HTMLElement | null | undefined;
 };
@@ -70,8 +70,10 @@ export function useKeyboardLayer<T extends HTMLElement>({
       queueMicrotask(() => {
         // Focus that went somewhere on purpose stays there.
         if (document.activeElement !== null && document.activeElement !== document.body) return;
-        const target = returnTo.current?.() ?? opener.current;
-        if (target instanceof HTMLElement && target.isConnected) target.focus();
+        const from = opener.current;
+        const alive = from !== null && from !== document.body && from.isConnected;
+        const target = alive ? from : returnTo.current?.();
+        if (target instanceof HTMLElement) target.focus();
       });
     };
   }, [open]);

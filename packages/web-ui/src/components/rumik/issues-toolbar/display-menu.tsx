@@ -1,11 +1,11 @@
 import * as stylex from "@stylexjs/stylex";
 import { SlidersHorizontal } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { Button } from "../../ui/button";
 import { Input } from "../../ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "../../ui/popover";
-import { isPlainEscape } from "../../../hooks/use-keyboard-layer";
+import { useKeyboardLayer } from "../../../hooks/use-keyboard-layer";
 import { ViewVisibilityChoice, type ViewVisibility } from "./view-visibility";
 
 const styles = stylex.create({
@@ -155,6 +155,17 @@ export function DisplayMenu({
       setBusy(false);
     }
   };
+  const cancelSave = () => {
+    setMode("idle");
+    setName("");
+    setError(null);
+  };
+  const body = useRef<HTMLDivElement>(null);
+  const saveLayer = useKeyboardLayer<HTMLDivElement>({
+    open: open && mode === "save",
+    onEscape: cancelSave,
+    returnFocus: () => body.current?.querySelector<HTMLElement>("[data-save-as-new]"),
+  });
   const submitName = () => {
     if (busy) return;
     const cleaned = name.trim();
@@ -193,7 +204,7 @@ export function DisplayMenu({
         <span>Display</span>
       </PopoverTrigger>
       <PopoverContent align="end" sideOffset={8} aria-label="View settings" style={styles.popup}>
-        <div {...stylex.props(styles.body)}>
+        <div ref={body} {...stylex.props(styles.body)}>
           <div {...stylex.props(styles.section)}>
             <span {...stylex.props(styles.sectionLabel)}>Grouping</span>
             <div role="radiogroup" aria-label="Grouping">
@@ -292,12 +303,18 @@ export function DisplayMenu({
                       setMode("save");
                     }}
                     style={styles.full}
+                    data-save-as-new=""
                   >
                     Save as new view
                   </Button>
                 ) : null}
                 {mode === "save" && canSaveAsNew && onSaveAsNew ? (
-                  <div {...stylex.props(styles.saveForm)}>
+                  <div
+                    role="group"
+                    aria-label="Save as new view"
+                    {...saveLayer}
+                    {...stylex.props(styles.saveForm)}
+                  >
                     <Input
                       aria-label="New view name"
                       maxLength={80}
@@ -307,14 +324,6 @@ export function DisplayMenu({
                       onChange={(event) => setName(event.target.value)}
                       onKeyDown={(event) => {
                         if (event.key === "Enter" && !event.nativeEvent.isComposing) submitName();
-                        if (isPlainEscape(event)) {
-                          // The first Escape cancels the form; the next one closes the menu.
-                          event.preventDefault();
-                          event.stopPropagation();
-                          setMode("idle");
-                          setName("");
-                          setError(null);
-                        }
                       }}
                     />
                     {canShare ? (
@@ -324,16 +333,7 @@ export function DisplayMenu({
                       <Button size="sm" disabled={busy} onClick={submitName}>
                         Save
                       </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={busy}
-                        onClick={() => {
-                          setMode("idle");
-                          setName("");
-                          setError(null);
-                        }}
-                      >
+                      <Button size="sm" variant="outline" disabled={busy} onClick={cancelSave}>
                         Cancel
                       </Button>
                     </div>

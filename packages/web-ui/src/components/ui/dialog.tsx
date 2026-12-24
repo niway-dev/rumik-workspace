@@ -156,9 +156,10 @@ const DialogContent = ({
   children,
   showCloseButton = true,
   style,
+  ref,
   ...props
 }: DialogContentProps) => {
-  const { popupProps, probe } = useDialogFocus();
+  const { popupProps, probe } = useDialogFocus(ref);
   return (
     <DialogPortal>
       <DialogOverlay />

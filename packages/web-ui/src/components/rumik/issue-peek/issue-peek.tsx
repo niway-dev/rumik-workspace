@@ -316,6 +316,8 @@ export function IssuePeekTitle({
             event.preventDefault();
             event.currentTarget.blur();
           } else if (isPlainEscape(event) && draft !== title) {
+            // The web app mounts React on `document` and listens there too: only a prevented event tells it.
+            event.preventDefault();
             event.stopPropagation();
             setDraft(title);
           }

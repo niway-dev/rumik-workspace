@@ -39,19 +39,25 @@ function OpenerProbe({ onOpeners }: { onOpeners(openers: HTMLElement[]): void })
 
 type FinalFocus = () => HTMLElement | boolean;
 
-/** Spread `popupProps` on the popup and render `probe` inside it. */
-export function useDialogFocus(): {
+/** Spread `popupProps` on the popup, after the caller's own ref, and render `probe` inside it. */
+export function useDialogFocus(callerRef?: React.Ref<HTMLElement>): {
   popupProps: { ref: React.RefCallback<HTMLElement>; finalFocus: FinalFocus };
   probe: React.ReactNode;
 } {
   const popup = React.useRef<HTMLElement | null>(null);
   const openers = React.useRef<HTMLElement[]>([]);
 
-  const ref = React.useCallback((element: HTMLElement | null) => {
-    if (element === null) return;
-    popup.current = element;
-    openersOf.set(element, openers.current);
-  }, []);
+  const ref = React.useCallback(
+    (element: HTMLElement | null) => {
+      if (element !== null) {
+        popup.current = element;
+        openersOf.set(element, openers.current);
+      }
+      if (typeof callerRef === "function") return callerRef(element);
+      if (callerRef != null) callerRef.current = element;
+    },
+    [callerRef],
+  );
 
   const finalFocus = React.useCallback((): HTMLElement | boolean => {
     const active = document.activeElement;

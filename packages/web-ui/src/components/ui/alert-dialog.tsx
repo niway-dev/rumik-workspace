@@ -236,9 +236,10 @@ const AlertDialogContent = ({
   size = "default",
   style,
   children,
+  ref,
   ...props
 }: AlertDialogContentProps) => {
-  const { popupProps, probe } = useDialogFocus();
+  const { popupProps, probe } = useDialogFocus(ref);
   return (
     <AlertDialogPortal>
       <AlertDialogOverlay />

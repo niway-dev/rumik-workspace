@@ -534,6 +534,28 @@ const rows: Row[] = [
     "packages/web-ui/src/components/rumik/issues-toolbar/display-menu.tsx",
   ],
   [
+    "save the display as a view",
+    <DisplayMenu
+      groupBy="status"
+      orderBy="manual"
+      onChange={noop}
+      canSaveAsNew
+      onSaveAsNew={done}
+    />,
+    {
+      trigger: () =>
+        screen.queryByRole("button", { name: "Save as new view" }) ??
+        screen.getByRole("button", { name: "Display" }),
+      open: async (user) => {
+        await user.keyboard("{Enter}");
+        (await screen.findByRole("button", { name: "Save as new view" })).focus();
+        await user.keyboard("{Enter}");
+      },
+      overlay: () => screen.queryByRole("group", { name: "Save as new view" }),
+    },
+    "packages/web-ui/src/components/rumik/issues-toolbar/display-menu.tsx",
+  ],
+  [
     "archive a view",
     viewActions,
     {

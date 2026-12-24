@@ -13,7 +13,7 @@ const ACCEPTED: [rule: string, selector: string][] = [
   // Base UI's focus guards carry a role only for WebKit; jsdom reports itself as WebKit.
   ["aria-command-name", "[data-base-ui-focus-guard]"],
   // A desktop tab has its close button beside it, out of the tab order; Delete closes from the tab.
-  ["aria-required-children", '[role="tablist"]'],
+  ["aria-required-children", '[role="tablist"][aria-orientation="horizontal"]'],
   // A mention's stored text is hidden and the member's name is drawn just before the link.
   ["link-name", 'a[href^="https://mention.rumik.invalid/"]'],
 ];

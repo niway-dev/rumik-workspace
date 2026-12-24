@@ -197,9 +197,10 @@ const SheetContent = ({
   side = "right",
   showCloseButton = true,
   style,
+  ref,
   ...props
 }: SheetContentProps) => {
-  const { popupProps, probe } = useDialogFocus();
+  const { popupProps, probe } = useDialogFocus(ref);
   return (
     <SheetPortal>
       <SheetOverlay />
