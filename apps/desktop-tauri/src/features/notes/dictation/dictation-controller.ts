@@ -1,4 +1,5 @@
 import type {
+  DictationLevels,
   DictationNotice,
   DictationPhase,
   DictationStateChanged,
@@ -7,7 +8,7 @@ import type {
   SttTranscriptSegment,
 } from "@/bindings";
 import { newLogicalId } from "@rumik/domain/scope";
-import type { RecordingKind, RecordingLine } from "@rumik/markdown";
+import type { RecordingBlockAttrs, RecordingKind, RecordingLine } from "@rumik/markdown";
 import type { RecordingSessionTarget } from "@rumik/web-ui";
 import {
   continuationTitle,
@@ -15,6 +16,7 @@ import {
   continuedInParagraph,
   partOf,
 } from "./continuation";
+import { LevelStore } from "./level-store";
 import { fitsHardLimit, planDictationAppend, splitDictationText } from "./rollover";
 import { meetingPhrase } from "./speaker-label";
 
@@ -27,18 +29,32 @@ export const SINK_RETRY_MS = 200;
 /** Tries before a refusing sink is left to the grace timer: about 5 s. */
 export const SINK_RETRY_LIMIT = 25;
 
+/** An interruption of a recording, on the clock its lines use. */
+export type RecordingPause = RecordingBlockAttrs["pauses"][number];
+
 /** What a note on screen offers the controller (the note editor behind the screen). */
 export type DictationSink = {
   /** Appends one plain-text paragraph; false when the editor cannot take it right now. */
   appendParagraph(text: string): boolean;
+  /**
+   * Appends one paragraph of runs, each optionally inline code. A sink without it gets the runs
+   * joined as plain text.
+   */
+  appendParagraphParts?(parts: readonly LineRun[]): boolean;
   /** The JSON body size of the note as the editor holds it now. */
   bodyBytes(): number;
   // A sink with these takes a session as a recording block; without them it gets paragraphs.
   // Each answers false when the editor cannot take the change right now.
   openRecording?(session: RecordingSessionTarget): boolean;
   appendRecordingLine?(line: RecordingLine, session: RecordingSessionTarget): boolean;
-  updateRecording?(recordingId: string, patch: { durationMs: number }): boolean;
+  updateRecording?(
+    recordingId: string,
+    patch: { durationMs?: number; appendPause?: RecordingPause },
+  ): boolean;
 };
+
+/** One run of a line the member typed: `code` makes it inline code (the time chip). */
+export type LineRun = { text: string; code?: boolean };
 
 /** Which recording a new session writes into; all of it is optional. */
 export type RecordingStart = {
@@ -47,6 +63,11 @@ export type RecordingStart = {
   title?: string;
   /** What the recording already holds, so new lines are timed after it. */
   baseMs?: number;
+  /**
+   * Epoch ms the continued recording last stopped capturing, when the block can tell. With it, the
+   * gap until this session listens is kept as a pause; without it, none is.
+   */
+  previousEndedAt?: number | null;
 };
 
 /** The generated commands and events, as the controller uses them. */
@@ -55,6 +76,14 @@ export type DictationApi = {
   /** Meeting mode: the microphone as `Me` and the system audio as `Them`. */
   startMeeting(noteId: string, profileKey: string): Promise<unknown>;
   stop(): Promise<unknown>;
+  /** Drops capture handles and freezes the session while keeping the same recording. */
+  pause(): Promise<unknown>;
+  /** Reopens capture for a paused session on the same recording. */
+  resume(): Promise<unknown>;
+  /** Closes or reopens the microphone of a running meeting; the call audio keeps recording. */
+  setMicMuted(muted: boolean): Promise<unknown>;
+  /** The member is still there: clears the silence warning and restarts its countdown. */
+  keepRecording(): Promise<unknown>;
   retarget(noteId: string): Promise<unknown>;
   status(): Promise<DictationStateChanged>;
   onStateChanged(listener: (state: DictationStateChanged) => void): () => void;
@@ -62,6 +91,8 @@ export type DictationApi = {
   /** The words being heard right now, before they are committed as a segment. Optional. */
   onPartial?(listener: (partial: SttTranscriptPartial) => void): () => void;
   onNotice(listener: (notice: DictationNotice) => void): () => void;
+  /** How loud each source is, several times per second. Optional. */
+  onLevels?(listener: (levels: DictationLevels) => void): () => void;
 };
 
 export type DictationTimers = {
@@ -91,7 +122,11 @@ export type DictationControllerPorts = {
 
 export type DictationNoticeEntry = {
   id: number;
-  /** The Rust kinds (`backlog`, `decode`, `device`, `audio`, `gap`) plus `nearLimit` and `rollover`. */
+  /**
+   * The Rust kinds (`backlog`, `decode`, `device`, `audio`, `gap`, `autoStopped`) plus
+   * `nearLimit`, `rollover`, `pauseFailed`, `resumeFailed`, `muteFailed` and `keepFailed`. The
+   * silence warning is state (`silence`), never a notice.
+   */
   kind: string;
   message: string;
 };
@@ -116,8 +151,28 @@ export type DictationSnapshot = {
   startedAt: number | null;
   /** What the recording held before the running session. */
   baseMs: number;
-  /** The words being heard right now, shown before they are committed as a line. */
-  partial: { speaker: "me" | "them"; text: string } | null;
+  /** Active recording time before the current listening stretch, excluding paused time. */
+  elapsedMs: number;
+  /** Epoch ms the current listening stretch began; `null` while starting, paused or draining. */
+  resumedAt: number | null;
+  /**
+   * The words being heard right now, shown before they are committed as a line. `atMs` is where
+   * the phrase began on the recording clock (what the recording held before, plus paused time
+   * excluded), the time the finished line will carry; null when the core did not say.
+   */
+  partial: { speaker: "me" | "them"; text: string; atMs: number | null } | null;
+  /** The member closed the microphone of this meeting; the call audio keeps recording. */
+  micMuted: boolean;
+  /** The microphone in use, by its system name. */
+  device: string | null;
+  /**
+   * Prolonged silence is warned: `since` and `stopAt` are epoch ms on this machine's clock, taken
+   * from the event's relative values when it arrived, so a screen counts down by itself. `stopAt`
+   * is null with the automatic stop off.
+   */
+  silence: { since: number; stopAt: number | null } | null;
+  /** Epoch ms a paused session stops and saves, or null when it never does. */
+  pauseStopAt: number | null;
 };
 
 /** No recording: the part of the snapshot that describes one, at rest. */
@@ -126,7 +181,13 @@ export const NO_RECORDING = {
   recordingTitle: null,
   startedAt: null,
   baseMs: 0,
+  elapsedMs: 0,
+  resumedAt: null,
   partial: null,
+  micMuted: false,
+  device: null,
+  silence: null,
+  pauseStopAt: null,
 } satisfies Partial<DictationSnapshot>;
 
 type Continuation = { noteId: string; title: string };
@@ -134,6 +195,7 @@ type Continuation = { noteId: string; title: string };
 /** One thing waiting for its note: the block of a session, a spoken phrase or a plain line. */
 type Pending =
   | { kind: "open"; session: RecordingSessionTarget }
+  | { kind: "line"; runs: readonly LineRun[] }
   | {
       kind: "phrase";
       /** The paragraph written where a recording block cannot be. */
@@ -149,6 +211,12 @@ type Capture = {
   seen: boolean;
   /** It reached `listening`: it has a block and a duration. */
   listened: boolean;
+  /** Epoch ms capture last stopped (a pause, the stop), or null while it runs. */
+  stoppedAt: number | null;
+  /** Where the pause that now stands began; it is a pause only if the session resumes. */
+  pausedFrom: { at: number; offsetMs: number } | null;
+  /** Epoch ms the recording last stopped capturing before this session, when it is known. */
+  previousEndedAt: number | null;
 };
 
 const defaultTimers: DictationTimers = {
@@ -160,7 +228,8 @@ const messageOf = (error: unknown): string =>
   error instanceof Error && error.message !== "" ? error.message : String(error);
 
 /** A block waiting to be opened is not worth opening its note for; spoken text is. */
-const hasText = (queue: readonly Pending[]) => queue.some((item) => item.kind === "phrase");
+const hasText = (queue: readonly Pending[]) =>
+  queue.some((item) => item.kind === "phrase" || item.kind === "line");
 
 /**
  * Carries dictated text from the Rust core to the notes. It holds no React: a screen registers a
@@ -189,6 +258,15 @@ export class DictationController {
   private readonly buffers = new Map<string, Pending[]>();
   /** Recording durations a closed note could not take yet. */
   private readonly pendingDurations = new Map<string, Map<string, number>>();
+  /** Pauses a closed note could not take yet. */
+  private readonly pendingPauses = new Map<
+    string,
+    Array<{ recordingId: string; pause: RecordingPause }>
+  >();
+  /** When each recording of this run last stopped capturing. */
+  private readonly endedAt = new Map<string, number>();
+  /** How loud each source is; apart from the snapshot, so a reading renders only the bars. */
+  readonly levels = new LevelStore();
   private capture: Capture | null = null;
   /** A start command is running: a second press must not replace its recording. */
   private opening = false;
@@ -208,7 +286,6 @@ export class DictationController {
   private readonly stopTimeoutMs: number;
   private readonly now: () => number;
   private session: string | null = null;
-  private sessionStartedAt: number | null = null;
   private target: string | null = null;
   private chain: Promise<void> = Promise.resolve();
   private graceTimer: unknown = null;
@@ -227,6 +304,9 @@ export class DictationController {
       ...(ports.api.onPartial === undefined
         ? []
         : [ports.api.onPartial((partial) => this.onPartial(partial))]),
+      ...(ports.api.onLevels === undefined
+        ? []
+        : [ports.api.onLevels((levels) => this.onLevels(levels))]),
     ];
   }
 
@@ -296,7 +376,6 @@ export class DictationController {
     // The next state event names the new session; until then no old id may reject its segments.
     this.session = null;
     const startedAt = this.now();
-    this.sessionStartedAt = startedAt;
     const kind: RecordingKind = mode === "meeting" ? "meeting" : "voice";
     const session: RecordingSessionTarget = {
       recordingId: recording.recordingId ?? newLogicalId(),
@@ -305,7 +384,18 @@ export class DictationController {
       startedAt,
     };
     const baseMs = recording.baseMs ?? 0;
-    this.capture = { session, baseMs, seen: false, listened: false };
+    this.capture = {
+      session,
+      baseMs,
+      seen: false,
+      listened: false,
+      stoppedAt: null,
+      pausedFrom: null,
+      previousEndedAt:
+        recording.recordingId === undefined || baseMs <= 0
+          ? null
+          : (this.endedAt.get(recording.recordingId) ?? recording.previousEndedAt ?? null),
+    };
     this.update({
       error: null,
       noteId,
@@ -315,6 +405,8 @@ export class DictationController {
       recordingTitle: session.title,
       startedAt,
       baseMs,
+      elapsedMs: 0,
+      resumedAt: null,
       partial: null,
     });
     try {
@@ -323,7 +415,6 @@ export class DictationController {
         ? this.ports.api.startMeeting(noteId, profileKey)
         : this.ports.api.start(noteId, profileKey));
     } catch (error) {
-      this.sessionStartedAt = null;
       this.capture = null;
       this.update({
         error: messageOf(error),
@@ -334,6 +425,58 @@ export class DictationController {
       });
     } finally {
       this.opening = false;
+    }
+  }
+
+  /** Drops capture and freezes the clock while keeping the same recording session. */
+  async pause(): Promise<void> {
+    if (this.disposed) return;
+    try {
+      await this.ports.api.pause();
+    } catch (error) {
+      // A refused pause is a transient, dismissible notice: the session itself is still healthy.
+      this.addNotice("pauseFailed", messageOf(error));
+    }
+  }
+
+  /** Reopens capture for the paused session on the same recording. */
+  async resume(): Promise<void> {
+    if (this.disposed) return;
+    try {
+      await this.ports.api.resume();
+    } catch (error) {
+      // A refused resume is a dismissible notice; a resume that dies publishes a real Error state.
+      this.addNotice("resumeFailed", messageOf(error));
+    }
+  }
+
+  /** Closes or reopens the microphone of a running meeting; a refusal is a dismissible notice. */
+  async setMicMuted(muted: boolean): Promise<void> {
+    if (this.disposed || this.snapshot.mode !== "meeting") return;
+    try {
+      await this.ports.api.setMicMuted(muted);
+    } catch (error) {
+      this.addNotice("muteFailed", messageOf(error));
+    }
+  }
+
+  /**
+   * The member renamed the block of `recordingId`: the title shown outside the note (the title bar
+   * segment) follows it. Another recording's rename, or none running, changes nothing.
+   */
+  renameRecording(recordingId: string, title: string): void {
+    if (this.disposed || this.snapshot.recordingId !== recordingId) return;
+    if (this.snapshot.recordingTitle === title) return;
+    this.update({ recordingTitle: title });
+  }
+
+  /** Tells the session the member is still there; a refusal is a dismissible notice. */
+  async keepRecording(): Promise<void> {
+    if (this.disposed) return;
+    try {
+      await this.ports.api.keepRecording();
+    } catch (error) {
+      this.addNotice("keepFailed", messageOf(error));
     }
   }
 
@@ -350,10 +493,11 @@ export class DictationController {
     await this.chain;
   }
 
-  /** Idle (or a failed session) starts on `noteId`, listening stops, anything else is ignored. */
+  /** Idle (or a failed session) starts on `noteId`, listening stops, paused resumes. */
   async toggle(noteId?: string): Promise<void> {
     const { phase } = this.snapshot;
     if (phase === "listening") return this.stop();
+    if (phase === "paused") return this.resume();
     if (this.isStartable() && noteId !== undefined) return this.start(noteId);
   }
 
@@ -390,13 +534,49 @@ export class DictationController {
 
   // --- events from the Rust core ---
 
+  /** Active recording time so far, excluding paused time: the frozen offset plus the live stretch. */
+  private activeElapsedMs(): number {
+    const { elapsedMs, resumedAt, phase } = this.snapshot;
+    return (
+      elapsedMs +
+      (phase === "listening" && resumedAt !== null ? Math.max(0, this.now() - resumedAt) : 0)
+    );
+  }
+
   private onState(state: DictationStateChanged): void {
     if (this.disposed) return;
     if (state.sessionId !== "" && state.sessionId !== this.session) {
       this.session = state.sessionId;
       this.target = state.noteId ?? this.target;
     }
+    const now = this.now();
+    const previous = this.snapshot;
+    const previousLive =
+      previous.elapsedMs +
+      (previous.resumedAt !== null ? Math.max(0, now - previous.resumedAt) : 0);
+    const reported =
+      typeof state.elapsedMs === "number" && Number.isFinite(state.elapsedMs)
+        ? state.elapsedMs
+        : null;
     const ended = state.phase === "idle" || state.phase === "error";
+    const clearsPartial = ended || state.phase === "paused";
+    // Elapsed active time excludes paused stretches: `Paused`/`Draining` reports a frozen offset,
+    // a resumed `Listening` reports the offset to continue from, and `idle` ends the stretch.
+    let elapsedMs: number;
+    let resumedAt: number | null = null;
+    if (state.phase === "listening") {
+      elapsedMs = reported ?? (previous.phase === "listening" ? previousLive : 0);
+      resumedAt = now;
+    } else if (state.phase === "starting") {
+      elapsedMs = reported ?? 0;
+    } else if (state.phase === "paused" || state.phase === "draining") {
+      elapsedMs = reported ?? previousLive;
+    } else if (state.phase === "error") {
+      // An Error event can carry the backend's measured active time; Idle always reports 0.
+      elapsedMs = reported ?? previousLive;
+    } else {
+      elapsedMs = previousLive;
+    }
     this.update({
       phase: state.phase,
       mode: state.mode,
@@ -404,17 +584,77 @@ export class DictationController {
       savingAudio: state.savingAudio,
       error: state.error ?? (state.phase === "starting" ? null : this.snapshot.error),
       targetNoteId: this.target,
-      ...(ended ? { partial: null } : {}),
+      elapsedMs: ended ? 0 : elapsedMs,
+      resumedAt: ended ? null : resumedAt,
+      ...(clearsPartial ? { partial: null } : {}),
+      micMuted: !ended && state.micMuted === true,
+      device: ended ? null : (state.device ?? null),
+      silence:
+        ended || state.phase === "paused" || !state.silence
+          ? null
+          : {
+              since: now - state.silence.silentMs,
+              stopAt: state.silence.stopInMs === null ? null : now + state.silence.stopInMs,
+            },
+      pauseStopAt:
+        state.phase === "paused" && typeof state.pauseStopInMs === "number"
+          ? now + state.pauseStopInMs
+          : null,
     });
-    this.followCapture(state.phase, ended);
+    // Sources are closed outside a listening stretch: their bars read `null`.
+    if (state.phase !== "listening") this.levels.reset();
+    this.trackPause(previous.phase, state.phase, now);
+    this.followCapture(state.phase, ended, elapsedMs);
     if (ended) {
       for (const wake of this.idleWaiters) wake();
       this.armGrace();
     }
   }
 
+  /**
+   * A pause that ends in a resume is kept on the block, timed on the clock its lines use. One that
+   * ends in Stop is not: the session just ended.
+   */
+  private trackPause(from: DictationPhase, to: DictationPhase, now: number): void {
+    const capture = this.capture;
+    if (capture === null || !capture.listened) return;
+    if (to === "listening") {
+      const pausedFrom = capture.pausedFrom;
+      capture.pausedFrom = null;
+      capture.stoppedAt = null;
+      if (from === "paused" && pausedFrom !== null) {
+        this.addPause(capture, pausedFrom.offsetMs, now - pausedFrom.at);
+      }
+      return;
+    }
+    if (from === "listening") capture.stoppedAt = now;
+    if (to === "paused" && from !== "paused") {
+      capture.pausedFrom = {
+        at: now,
+        offsetMs: capture.baseMs + this.snapshot.elapsedMs,
+      };
+    } else if (to !== "paused") {
+      capture.pausedFrom = null;
+    }
+  }
+
+  private addPause(capture: Capture, offsetMs: number, durationMs: number): void {
+    const noteId = this.target;
+    if (noteId === null) return;
+    const queue = this.pendingPauses.get(noteId) ?? [];
+    queue.push({
+      recordingId: capture.session.recordingId,
+      pause: {
+        offsetMs: Math.floor(Math.max(0, offsetMs) / 1000) * 1000,
+        durationMs: Math.round(Math.max(0, durationMs)),
+      },
+    });
+    this.pendingPauses.set(noteId, queue);
+    this.schedule(noteId);
+  }
+
   /** Opens the block once the session listens, and records its length once it ends. */
-  private followCapture(phase: DictationPhase, ended: boolean): void {
+  private followCapture(phase: DictationPhase, ended: boolean, endedElapsedMs: number): void {
     const capture = this.capture;
     if (capture === null) return;
     const noteId = this.target;
@@ -423,20 +663,34 @@ export class DictationController {
       if (phase !== "listening" || capture.listened || noteId === null) return;
       capture.listened = true;
       this.enqueue(noteId, [{ kind: "open", session: capture.session }]);
+      // Continuing a recording: the time since it last stopped is a pause of the block.
+      if (capture.previousEndedAt !== null) {
+        this.addPause(capture, capture.baseMs, this.now() - capture.previousEndedAt);
+      }
       return;
     }
     // An `idle` told before the session was ever reported is the previous state, not its end.
     if (!capture.seen && phase !== "error") return;
     this.capture = null;
     this.update(NO_RECORDING);
+    this.levels.reset();
+    if (capture.listened) {
+      this.endedAt.set(capture.session.recordingId, capture.stoppedAt ?? this.now());
+    }
     if (!capture.listened || noteId === null) return;
     const durations = this.pendingDurations.get(noteId) ?? new Map<string, number>();
-    durations.set(
-      capture.session.recordingId,
-      capture.baseMs + Math.max(0, this.now() - capture.session.startedAt),
-    );
+    durations.set(capture.session.recordingId, capture.baseMs + Math.max(0, endedElapsedMs));
     this.pendingDurations.set(noteId, durations);
     this.schedule(noteId);
+  }
+
+  /**
+   * Adds a line the member typed to `noteId`, after what is already there. It goes through the
+   * same queue as dictated text, so it lands whether or not the note's editor is mounted now.
+   */
+  appendUserLine(noteId: string, runs: readonly LineRun[]): void {
+    if (this.disposed) return;
+    this.enqueue(noteId, [{ kind: "line", runs }]);
   }
 
   private enqueue(noteId: string, items: Pending[]): void {
@@ -448,6 +702,8 @@ export class DictationController {
 
   private onNotice(notice: DictationNotice): void {
     if (this.disposed || this.isStale(notice.sessionId)) return;
+    // The silence warning is state (`silence`), drawn on the card and the title bar.
+    if (notice.kind === "silenceWarning" || notice.kind === "silenceCleared") return;
     this.addNotice(notice.kind, notice.message);
   }
 
@@ -458,8 +714,9 @@ export class DictationController {
     if (this.snapshot.partial !== null) this.update({ partial: null });
     const noteId = this.target ?? segment.noteId;
     this.target = noteId;
-    const elapsedMs =
-      this.sessionStartedAt === null ? 0 : Math.max(0, this.now() - this.sessionStartedAt);
+    // The phrase began where the core says; its own clock is only the fallback, and it reads the
+    // moment the phrase landed, after it was spoken and decoded.
+    const elapsedMs = finiteOrNull(segment.startMs) ?? this.activeElapsedMs();
     const capture = this.capture;
     const items = splitDictationText(segment.text).map((piece, index): Pending => {
       const text = index === 0 ? meetingPhrase(piece, segment.speaker, elapsedMs) : piece;
@@ -472,6 +729,12 @@ export class DictationController {
       return { kind: "phrase", text, recording: { line, session: capture.session } };
     });
     if (items.length > 0) this.enqueue(noteId, items);
+  }
+
+  private onLevels(levels: DictationLevels): void {
+    if (this.disposed || this.isStale(levels.sessionId)) return;
+    if (this.snapshot.phase !== "listening") return;
+    this.levels.set({ me: levels.me, them: levels.them });
   }
 
   /** A session id that is not the current one belongs to a session that was replaced. */
@@ -489,8 +752,16 @@ export class DictationController {
     const { phase } = this.snapshot;
     if (phase !== "listening" && phase !== "draining") return;
     const text = partial.text.trim();
+    const startMs = finiteOrNull(partial.startMs);
     this.update({
-      partial: text === "" ? null : { speaker: partial.speaker === "them" ? "them" : "me", text },
+      partial:
+        text === ""
+          ? null
+          : {
+              speaker: partial.speaker === "them" ? "them" : "me",
+              text,
+              atMs: startMs === null ? null : this.snapshot.baseMs + Math.max(0, startMs),
+            },
     });
   }
 
@@ -527,6 +798,15 @@ export class DictationController {
       const item = queue[0]!;
       if (item.kind === "open") {
         if (sink.openRecording !== undefined && !sink.openRecording(item.session)) {
+          this.retryLater(noteId);
+          return;
+        }
+      } else if (item.kind === "line") {
+        const taken =
+          sink.appendParagraphParts !== undefined
+            ? sink.appendParagraphParts(item.runs)
+            : sink.appendParagraph(item.runs.map((run) => run.text).join(""));
+        if (!taken) {
           this.retryLater(noteId);
           return;
         }
@@ -578,6 +858,7 @@ export class DictationController {
   }
 
   private deliverDurations(noteId: string, sink: DictationSink): void {
+    this.deliverPauses(noteId, sink);
     const durations = this.pendingDurations.get(noteId);
     if (durations === undefined) return;
     if (sink.updateRecording !== undefined) {
@@ -590,6 +871,22 @@ export class DictationController {
       }
     }
     this.pendingDurations.delete(noteId);
+  }
+
+  private deliverPauses(noteId: string, sink: DictationSink): void {
+    const pauses = this.pendingPauses.get(noteId);
+    if (pauses === undefined) return;
+    if (sink.updateRecording !== undefined) {
+      while (pauses.length > 0) {
+        const { recordingId, pause } = pauses[0]!;
+        if (!sink.updateRecording(recordingId, { appendPause: pause })) {
+          this.retryLater(noteId);
+          return;
+        }
+        pauses.shift();
+      }
+    }
+    this.pendingPauses.delete(noteId);
   }
 
   private retryLater(noteId: string): void {
@@ -680,4 +977,8 @@ export class DictationController {
     for (const wake of this.idleWaiters) wake();
     this.listeners.clear();
   }
+}
+
+function finiteOrNull(value: number | null | undefined): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
 }

@@ -29,7 +29,11 @@ vi.mock("@rumik/infra-sync", async (importOriginal) => ({
       return null;
     },
     isOnline: () => true,
-    watchHeads: () => () => {},
+    // Answers on subscribe, as Convex does (docs/features/scoped-sync.md, The client engine).
+    watchHeads: (onChange) => {
+      const answer = setTimeout(onChange, 0);
+      return () => clearTimeout(answer);
+    },
   }),
 }));
 vi.mock("convex/react", () => ({ useConvex: () => ({}) }));

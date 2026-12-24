@@ -368,6 +368,13 @@ const recordingBlock: fc.Arbitrary<JSONContent> = fc
     durationMs: fc.integer({ min: 0, max: 36_000_000 }),
     segments: fc.integer({ min: 1, max: 9 }),
     resumedAt: fc.array(epoch, { maxLength: 3 }),
+    pauses: fc.array(
+      fc.record({
+        offsetMs: fc.integer({ min: 0, max: 36_000_000 }),
+        durationMs: fc.integer({ min: 0, max: 36_000_000 }),
+      }),
+      { maxLength: 3 },
+    ),
     lines: fc.array(
       fc.record({
         speaker: fc.oneof(fc.constantFrom("me", "them", "ME", "THEM", "Lucía: QA", ""), spoken),

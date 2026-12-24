@@ -1,7 +1,7 @@
 ---
 title: Environment configuration (Varlock and Infisical)
 description: Varlock declares, validates and delivers environment variables from a committed schema; Infisical holds every value, and its dev environment fills local development
-lastVerified: 2026-12-22
+lastVerified: 2026-12-23
 paths:
   - .infisical.json
   - apps/fullstack-fn-and-convex/.env.schema
@@ -136,4 +136,4 @@ Rotation:
 - **The Infisical CLI hangs without a session:** any command can start a browser login flow and wait. The scripts check the session first with a short timeout; a hand-run `infisical` command has no such guard.
 - **Dummy values for a local boot must differ and be long:** Varlock stops with "DETECTED LEAKED SENSITIVE CONFIG" when two sensitive values are equal or very short, so a throwaway `.env` made of `x` or `test` placeholders fails before the app starts. Give each key its own random 20-character string.
 - **The desktop app is pullable only once it ships `apps/desktop-tauri/.env.example`;** until then `env:pull` and `setup` skip it.
-- `pr-validation.yml` does not run `env:check`; see [ci-and-release](ci-and-release.md).
+- `env:check` is part of `verify:pr`, so every non-draft pull request runs it on a clean install; see [ci-and-release](ci-and-release.md).

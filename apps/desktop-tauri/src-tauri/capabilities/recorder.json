@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "recorder",
+  "description": "What the recorder panel may do. The panel is a thin view: it listens to the main window's snapshots and emits typed intents back through events, and the app's own commands (pause, resume, stop, hide) are callable by every window. It gets no window, path, shell or other plugin permission.",
+  "windows": ["recorder"],
+  "permissions": ["core:event:default"]
+}

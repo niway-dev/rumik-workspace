@@ -274,6 +274,24 @@ describe("ROLE_CAPABILITIES", () => {
     expect(Object.keys(SCENARIOS).sort()).toEqual(ROLE_CAPABILITIES.map((row) => row.id).sort());
   });
 
+  it("act-on-owner lets an owner suspend directly and requires demoting before removing", async () => {
+    const row = ROLE_CAPABILITIES.find((entry) => entry.id === "act-on-owner")!;
+    expect(row.cells.owner).toEqual({
+      can: true,
+      condition: "never the last owner; change role before removing",
+    });
+
+    const env = await setup();
+    const otherOwnerId = await env.freshMember("owner");
+    await expect(
+      env.as("owner").mutation(api.members.removeMember, { ...env.w, memberId: otherOwnerId }),
+    ).rejects.toMatchObject({ data: { code: "CONFLICT", reason: "demoteFirst" } });
+    await env
+      .as("owner")
+      .mutation(api.members.updateMemberRole, { ...env.w, memberId: otherOwnerId, role: "admin" });
+    await env.as("owner").mutation(api.members.removeMember, { ...env.w, memberId: otherOwnerId });
+  });
+
   it.each(ROLE_CAPABILITIES.map((row): [string, RoleCapability] => [row.id, row]))(
     "%s matches what the server enforces",
     async (_id, row) => {

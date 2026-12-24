@@ -30,6 +30,7 @@ const styles = stylex.create({
     width: "9px",
   },
   dotIdle: { backgroundColor: v5.ink3 },
+  dotPaused: { backgroundColor: v5.dink },
   strong: { fontWeight: 600 },
   link: {
     backgroundColor: "transparent",
@@ -109,7 +110,8 @@ export function DictationIndicator({
       : note.title.trim() === ""
         ? tNotes("titlePlaceholder", { date: formatNoteDate(note.createdAt) })
         : note.title;
-  const running = phase === "starting" || phase === "listening" || phase === "draining";
+  const running =
+    phase === "starting" || phase === "listening" || phase === "paused" || phase === "draining";
   // Nothing to say (idle, or an error the member dismissed): no empty bar.
   if (!running && error === null && notices.length === 0) return null;
   // The pill already says a session runs and stops it: this bar would only repeat it.
@@ -119,11 +121,15 @@ export function DictationIndicator({
       ? meeting
         ? t("meetingCapturing")
         : t("dictating")
-      : phase === "starting"
-        ? t("starting")
-        : phase === "draining"
-          ? t("finishing")
-          : null;
+      : phase === "paused"
+        ? meeting
+          ? t("pausedMeeting")
+          : t("pausedVoice")
+        : phase === "starting"
+          ? t("starting")
+          : phase === "draining"
+            ? t("finishing")
+            : null;
 
   return (
     <div
@@ -137,7 +143,10 @@ export function DictationIndicator({
         <>
           <span
             aria-hidden="true"
-            {...stylex.props(styles.dot, phase !== "listening" && styles.dotIdle)}
+            {...stylex.props(
+              styles.dot,
+              phase === "paused" ? styles.dotPaused : phase !== "listening" && styles.dotIdle,
+            )}
           />
           <span {...stylex.props(styles.strong)}>{label}</span>
           {shownId === null ? null : (

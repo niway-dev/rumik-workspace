@@ -2,7 +2,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { errorData, errorMessage } from "@rumik/convex-api/convex/lib/errors";
-import { useTranslations } from "@rumik/i18n";
+import { useLocale, useTranslations } from "@rumik/i18n";
 import { newLogicalId } from "@rumik/domain/scope";
 import { blocksToMarkdown, markdownToBlocks } from "@rumik/markdown";
 import {
@@ -58,7 +58,7 @@ import { recordingAudioOf, recordingLabels } from "./note-recording";
 import { useNoteRecording } from "./use-note-recording";
 import { NoteAiPanel, type NoteAiTeam } from "./ai/note-ai-panel";
 import { createDocFromNote } from "./ai/spawn-doc";
-import { createNoteAndDictate } from "./dictation/create-and-dictate";
+import { createNoteAndDictate, recordNoteCommand } from "./dictation/create-and-dictate";
 import { useRecordAction } from "./dictation/use-record-action";
 import { editorSink } from "./dictation/editor-sink";
 import { useDictationActions } from "./dictation/dictation-provider";
@@ -121,12 +121,17 @@ const styles = stylex.create({
     flexDirection: "column",
     fontFamily: "inherit",
     gap: "2px",
-    padding: "8px",
+    justifyContent: "center",
+    minHeight: "46px",
+    paddingBlock: "0",
+    paddingInline: "8px",
     textAlign: "left",
     width: "100%",
   },
-  // Notes are private: the open one is marked in the private (amber) colors, as the rail marks the area.
-  rowSelected: { backgroundColor: v5.dbadge, color: v5.dink },
+  // The open note is filled neutrally (as on the design board) and, notes being private, its
+  // title is in the private (amber) color, which also marks the note being recorded.
+  rowSelected: { backgroundColor: v5.hov },
+  rowTitleAmber: { color: v5.dink },
   rowTop: { alignItems: "center", display: "flex", gap: "6px", justifyContent: "space-between" },
   rowTitle: {
     fontSize: "13px",
@@ -136,7 +141,7 @@ const styles = stylex.create({
     whiteSpace: "nowrap",
   },
   excerpt: {
-    color: v5.ink3,
+    color: v5.ink2,
     fontSize: "12px",
     overflow: "hidden",
     textOverflow: "ellipsis",
@@ -274,7 +279,7 @@ export function DesktopNotesScreen({
   // The note this screen just created: it opens with the caret in the text, ready to capture.
   const [createdId, setCreatedId] = useState<string | null>(null);
   const creating = useRef(false);
-  const { toggleInNote } = useDictationActions();
+  const { toggleInNote, getSnapshot, resume } = useDictationActions();
   const recordingNoteId = useRecordingNoteId();
 
   const create = useCallback(
@@ -304,7 +309,16 @@ export function DesktopNotesScreen({
     [actions, onNavigate, toggleInNote],
   );
   useCommandHandler("new-note", () => void create());
-  useCommandHandler("record-note", () => void create(true));
+  const onRecordNote = useCallback(
+    () =>
+      recordNoteCommand({
+        phase: getSnapshot().phase,
+        resume,
+        recordNewNote: () => void create(true),
+      }),
+    [getSnapshot, resume, create],
+  );
+  useCommandHandler("record-note", onRecordNote);
   // Why the canvas shares the New menu's record path: docs/features/notes.md.
   const recordFromCanvas = useRecordAction({
     openNewNote: () => void create(),
@@ -371,7 +385,14 @@ export function DesktopNotesScreen({
                 {...stylex.props(styles.row, note.id === noteId && styles.rowSelected)}
               >
                 <span {...stylex.props(styles.rowTop)}>
-                  <span {...stylex.props(styles.rowTitle)}>{titleOf(note, fallback)}</span>
+                  <span
+                    {...stylex.props(
+                      styles.rowTitle,
+                      (note.id === noteId || recordingNoteId === note.id) && styles.rowTitleAmber,
+                    )}
+                  >
+                    {titleOf(note, fallback)}
+                  </span>
                   <span {...stylex.props(styles.pill)}>{t(`modes.${note.mode}`)}</span>
                 </span>
                 {recordingNoteId === note.id ? (
@@ -526,7 +547,15 @@ function NoteView({
   }, [focusOnOpen, bodyReady]);
 
   // While this note is on screen, dictated text lands in its editor (one paragraph per phrase).
-  const { registerSink, stop: stopDictation } = useDictationActions();
+  const {
+    registerSink,
+    stop: stopDictation,
+    pause: pauseDictation,
+    resume: resumeDictation,
+    setMicMuted,
+    keepRecording,
+    renameRecording,
+  } = useDictationActions();
   useEffect(
     () =>
       registerSink(
@@ -586,12 +615,20 @@ function NoteView({
   const planner = useMemo(() => createNoteBlockMovePlanner(() => mergePendingRef.current), []);
   // The editor rebuilds its recording blocks when this changes identity: only a change of the
   // running recording or of the saved audio may do that, never another render of this view.
-  const labels = useMemo(() => recordingLabels(t), [t]);
+  const recorderT = useTranslations("recorder");
+  const locale = useLocale();
+  const labels = useMemo(() => recordingLabels(t, recorderT, locale), [t, recorderT, locale]);
   const recordingBlock = useMemo<RecordingBlockHost>(
     () => ({
       active,
       onRecord: (kind, recordingId) => void record(kind, recordingId),
       onStop: () => void stopDictation(),
+      onPause: () => void pauseDictation(),
+      onResume: () => void resumeDictation(),
+      ...(active?.kind === "meeting"
+        ? { onMuteMic: (muted: boolean) => void setMicMuted(muted) }
+        : {}),
+      onKeepRecording: () => void keepRecording(),
       onSummarize: (recordingId) => {
         setAiOpen(true);
         setSummaryRequest((last) => ({ recordingId, nonce: (last?.nonce ?? 0) + 1 }));
@@ -599,7 +636,17 @@ function NoteView({
       audio: recordingAudio,
       labels,
     }),
-    [active, record, stopDictation, recordingAudio, labels],
+    [
+      active,
+      record,
+      stopDictation,
+      pauseDictation,
+      resumeDictation,
+      setMicMuted,
+      keepRecording,
+      recordingAudio,
+      labels,
+    ],
   );
 
   const registry = useTabDirtyRegistry();
@@ -870,6 +917,8 @@ function NoteView({
           blockMovePlanner={planner}
           recordingBlock={recordingBlock}
           onContentSummaryChange={setContent}
+          afterRecordingPlaceholder={t("afterRecordingPlaceholder")}
+          onRecordingTitleChange={renameRecording}
           emptyState={
             <EmptyNoteStart
               capture={capture}

@@ -195,8 +195,22 @@ export const commands = {
 	meetingSupport: () => __TAURI_INVOKE<SystemAudioSupport>("meeting_support"),
 	/**  Ends the capture and still delivers the last phrases; the phase goes `draining`, then `idle`. */
 	dictationStop: () => __TAURI_INVOKE<null>("dictation_stop"),
+	/**
+	 *  Moves the running session to a paused state: drops the microphone (and system audio in a
+	 *  meeting), flushes the open phrase, freezes the elapsed clock and keeps the session alive.
+	 */
+	dictationPause: () => __TAURI_INVOKE<null>("dictation_pause"),
+	/**  Reopens the capture for the paused session and resumes it on the same recording block. */
+	dictationResume: () => __TAURI_INVOKE<null>("dictation_resume"),
 	/**  Discards the session and anything not yet delivered. */
 	dictationCancel: () => __TAURI_INVOKE<null>("dictation_cancel"),
+	/**
+	 *  Closes (`true`) or reopens (`false`) the microphone of a meeting while the call audio keeps
+	 *  recording. Meeting only, and only while listening.
+	 */
+	dictationSetMicMuted: (muted: boolean) => __TAURI_INVOKE<null>("dictation_set_mic_muted", { muted }),
+	/**  The member chose to keep recording: restarts the silence count and clears a standing warning. */
+	dictationKeepRecording: () => __TAURI_INVOKE<null>("dictation_keep_recording"),
 	noteAudioList: (profileKey: string, noteId: string) => __TAURI_INVOKE<NoteAudioDto[]>("note_audio_list", { profileKey, noteId }),
 	noteAudioPeaks: (profileKey: string, audioId: string) => __TAURI_INVOKE<number[]>("note_audio_peaks", { profileKey, audioId }),
 	noteAudioPath: (profileKey: string, audioId: string) => __TAURI_INVOKE<string | null>("note_audio_path", { profileKey, audioId }),
@@ -207,6 +221,25 @@ export const commands = {
 	 *  button does too; the renderer calls it when the last tab is closed.
 	 */
 	hideMainWindow: () => __TAURI_INVOKE<null>("hide_main_window"),
+	/**
+	 *  Returns the parked open-note request, if any, without consuming it. The renderer
+	 *  acknowledges the exact request id after delivering it.
+	 */
+	openNotePeekPending: () => __TAURI_INVOKE<{
+	requestId: number | null,
+	noteId: string,
+	profileKey: string,
+	expiresAtMs: number | null,
+} | null>("open_note_peek_pending"),
+	/**  Clears the parked open-note request only when its id is still the current one. */
+	openNoteAckPending: (requestId: number | null) => __TAURI_INVOKE<boolean>("open_note_ack_pending", { requestId }),
+	/**
+	 *  The panel reports its content height after rendering a snapshot. The first report while the
+	 *  window is waiting shows it; later ones resize it in place.
+	 */
+	recorderPanelFit: (height: number | null) => __TAURI_INVOKE<void>("recorder_panel_fit", { height }),
+	recorderPanelHide: () => __TAURI_INVOKE<void>("recorder_panel_hide"),
+	recorderPanelAction: (action: PanelAction) => __TAURI_INVOKE<void>("recorder_panel_action", { action }),
 	/**  Arms or disarms the file drop. Takes no path: it only says whether a drop is wanted. */
 	markdownDropArm: (armed: boolean) => __TAURI_INVOKE<void>("markdown_drop_arm", { armed }),
 	/**
@@ -233,9 +266,12 @@ export const events = {
 	aiStreamChunk: makeEvent<AiStreamChunk>("ai-stream-chunk"),
 	closeTabRequested: makeEvent<CloseTabRequested>("close-tab-requested"),
 	deepLinkReceived: makeEvent<DeepLinkReceived>("deep-link-received"),
+	dictationLevels: makeEvent<DictationLevels>("dictation-levels"),
 	dictationNotice: makeEvent<DictationNotice>("dictation-notice"),
 	dictationStateChanged: makeEvent<DictationStateChanged>("dictation-state-changed"),
 	markdownDrop: makeEvent<MarkdownDrop>("markdown-drop"),
+	openNoteRequested: makeEvent<OpenNoteRequested>("open-note-requested"),
+	recorderPanelVisibility: makeEvent<RecorderPanelVisibility>("recorder-panel-visibility"),
 	settingsChanged: makeEvent<SettingsChanged>("settings-changed"),
 	sttTranscriptPartial: makeEvent<SttTranscriptPartial>("stt-transcript-partial"),
 	sttTranscriptSegment: makeEvent<SttTranscriptSegment>("stt-transcript-segment"),
@@ -330,6 +366,22 @@ export type DeepLinkReceived = {
 	url: string,
 };
 
+/**
+ *  How loud each source is right now, from 0 to 1, a few times per second while `Listening`.
+ *  Numbers only, never samples.
+ * 
+ *  Mapping: the RMS of the audio received since the previous event, in dBFS, scaled linearly from
+ *  -54 dBFS (0.0) to -14 dBFS (1.0) and clamped. Ordinary speech at normal gain (about -34 to
+ *  -20 dBFS) lands around 0.5 to 0.85; a quiet room (below -53.2 dBFS) stays under 0.02.
+ */
+export type DictationLevels = {
+	sessionId: string,
+	/**  `None` while the microphone is closed (muted). */
+	me: number | null,
+	/**  `None` outside a meeting. */
+	them: number | null,
+};
+
 /**  Something the member should see that is not a failure of the whole session. */
 export type DictationNotice = {
 	sessionId: string,
@@ -337,6 +389,9 @@ export type DictationNotice = {
 	 *  `"backlog"` (audio or phrases were skipped), `"decode"` (a phrase could not be
 	 *  transcribed), `"device"`, `"audio"` (the saved audio could not start, stopped or could not
 	 *  be finished; dictation goes on) or `"gap"` (a stretch of the saved audio is silent).
+	 *  Prolonged-silence kinds: `"silenceWarning"` (no speech past the warning threshold),
+	 *  `"silenceCleared"` (speech resumed after a warning) and `"autoStopped"` (the session was
+	 *  stopped and saved automatically after prolonged silence or too long paused).
 	 */
 	kind: string,
 	message: string,
@@ -348,6 +403,11 @@ export type DictationPhase = "idle" |
 "starting" | 
 /**  The device is open and audio is being captured. */
 "listening" | 
+/**
+ *  Capture is closed and no audio is being recorded; the session stays alive and resumes on
+ *  the same recording block.
+ */
+"paused" | 
 /**  Capture ended; the last phrases are still being transcribed. */
 "draining" | "error";
 
@@ -365,6 +425,11 @@ export type DictationSettings = {
 	meetingEnabled: boolean,
 	/**  The member accepted the participant-consent notice for capturing other people's voices. */
 	meetingConsentAccepted: boolean,
+	/**
+	 *  Stop and save automatically after prolonged silence (and after a long pause). On by default;
+	 *  saved settings without this field also read as on.
+	 */
+	silenceAutoStop?: boolean,
 };
 
 /**  A partial update: a field left out keeps its value. */
@@ -375,6 +440,7 @@ export type DictationSettingsPatch = {
 	retention: Retention | null,
 	meetingEnabled: boolean | null,
 	meetingConsentAccepted: boolean | null,
+	silenceAutoStop: boolean | null,
 };
 
 /**
@@ -391,6 +457,7 @@ export type DictationStateChanged = {
 	/**  Empty while idle. */
 	sessionId: string,
 	noteId: string | null,
+	/**  The microphone's name, in a meeting too: the system audio has no name of its own here. */
 	device: string | null,
 	/**
 	 *  A recorder is running and its audio is being saved on this device. True only after the
@@ -398,6 +465,17 @@ export type DictationStateChanged = {
 	 */
 	savingAudio: boolean,
 	error: string | null,
+	/**  Active recording time so far in milliseconds, excluding paused time. `0.0` while idle. */
+	elapsedMs: number | null,
+	/**  The member closed the microphone of this meeting; the call audio keeps recording. */
+	micMuted: boolean,
+	/**  Set while the prolonged-silence warning stands, `None` otherwise. */
+	silence: SilenceGuard | null,
+	/**
+	 *  Milliseconds until a paused session stops and saves, counted from this event. `None` while
+	 *  not paused or with the automatic stop off.
+	 */
+	pauseStopInMs: number | null,
 };
 
 export type DropPhase = 
@@ -563,6 +641,18 @@ export type OfflineNoteDraftDto = {
 	updatedAt: number | null,
 };
 
+/**
+ *  Ask the renderer to show the main window and open this note. `request_id` identifies
+ *  one request across its event and its parked inbox copy; `expires_at_ms` is fixed at
+ *  creation so the Rust inbox and the renderer bus share one deadline.
+ */
+export type OpenNoteRequested = {
+	requestId: number | null,
+	noteId: string,
+	profileKey: string,
+	expiresAtMs: number | null,
+};
+
 export type OutboxItemDto = {
 	operationId: string,
 	fn: string,
@@ -571,6 +661,9 @@ export type OutboxItemDto = {
 	createdAt: number | null,
 	attempts: number | null,
 };
+
+/**  The app-level entries of the panel's footer, which only Rust can perform. */
+export type PanelAction = "showWindow" | "quit";
 
 /**  The non-secret configuration of one provider, as `ai-providers.json` stores it. */
 export type ProviderConfig = {
@@ -613,6 +706,14 @@ export type QueueCountsDto = {
 };
 
 /**
+ *  Emitted whenever the panel starts opening or is hidden. The main window sends its snapshots
+ *  only while the panel is open, and sends one at once when it opens.
+ */
+export type RecorderPanelVisibility = {
+	visible: boolean,
+};
+
+/**
  *  An outbox item the server refused or a purge removed. The fields are written out
  *  instead of flattened so the generated TypeScript stays a plain object type.
  */
@@ -636,7 +737,7 @@ export type RejectedItemDto = {
 export type ReplicaErrorDto = { code: "NOT_OPEN"; message: string } | { code: "NEWER_SCHEMA"; message: string } | { code: "BUSY"; message: string } | { code: "FULL"; message: string } | { code: "CORRUPT"; message: string } | { code: "DB"; message: string } | { code: "IO"; message: string } | { code: "JSON"; message: string } | { code: "INVALID"; message: string };
 
 /**  How long saved dictation audio is kept before it is deleted. */
-export type Retention = "30d" | "90d" | "manual";
+export type Retention = "7d" | "30d" | "90d" | "manual";
 
 /**  One phrase recovered from a saved part by re-transcription. */
 export type RetranscribedLine = {
@@ -732,6 +833,14 @@ export type ShortcutsReport = {
 	fallbackRecommended: boolean,
 };
 
+/**  The standing prolonged-silence warning, measured when its event was published. */
+export type SilenceGuard = {
+	/**  How long no speech was heard. */
+	silentMs: number,
+	/**  Milliseconds until the session stops and saves; `None` with the automatic stop off. */
+	stopInMs: number | null,
+};
+
 export type SkippedFile = {
 	path: string,
 	reason: string,
@@ -756,6 +865,11 @@ export type SttTranscriptPartial = {
 	text: string,
 	/**  Who is speaking: always set in a meeting, `None` in plain dictation. */
 	speaker: Speaker | null,
+	/**
+	 *  Where the phrase being spoken began on the recording clock (paused time excluded), in
+	 *  milliseconds. `None` when the preview is cleared.
+	 */
+	startMs: number | null,
 };
 
 /**  One transcribed phrase. Text only: the samples never leave the Rust core. */
@@ -767,6 +881,11 @@ export type SttTranscriptSegment = {
 	text: string,
 	/**  Who said it: always set in a meeting, `None` in plain dictation. */
 	speaker: Speaker | null,
+	/**
+	 *  Where the phrase began on the recording clock (paused time excluded), in milliseconds.
+	 *  The same source as the live preview's `start_ms`, so a line keeps its time when it lands.
+	 */
+	startMs: number | null,
 };
 
 /**

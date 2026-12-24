@@ -1,9 +1,22 @@
 import * as stylex from "@stylexjs/stylex";
 import { useEffect } from "react";
-import { paperTheme } from "@rumik/tokens/v5.stylex";
+import { paperTheme, slatePaper } from "@rumik/tokens/v5.stylex";
 
-/** The StyleX class names of the paper (light) theme, as separate tokens for `classList`. */
-const PAPER_CLASSES = (stylex.props(paperTheme).className ?? "").split(" ").filter(Boolean);
+/**
+ * The StyleX class names of the paper (light) theme and its slate accent, as separate tokens for
+ * `classList`. The accent is not a setting yet: when it becomes one, this is the one place that
+ * picks the classes, for the main window and the recorder panel alike.
+ */
+export const PAPER_CLASSES = (stylex.props(paperTheme, slatePaper).className ?? "")
+  .split(" ")
+  .filter(Boolean);
+
+/** Puts the resolved color scheme on the document; the main window and the panel share it. */
+export function applyColorScheme(dark: boolean): void {
+  document.documentElement.classList.toggle("dark", dark);
+  if (dark) document.body.classList.remove(...PAPER_CLASSES);
+  else document.body.classList.add(...PAPER_CLASSES);
+}
 
 /**
  * Applies the resolved color scheme in two places: the `.dark` class that `@rumik/tokens` keys the
@@ -22,9 +35,7 @@ export function ThemeEffect() {
     const query = window.matchMedia("(prefers-color-scheme: dark)");
 
     const apply = (): void => {
-      document.documentElement.classList.toggle("dark", query.matches);
-      if (query.matches) document.body.classList.remove(...PAPER_CLASSES);
-      else document.body.classList.add(...PAPER_CLASSES);
+      applyColorScheme(query.matches);
     };
 
     apply();

@@ -140,7 +140,13 @@ export type {
   ViewRows,
   ViewVisibility,
 } from "./team-views";
-export { docRowOf, readDocsSnapshot, useDocSearch, useDocsExplorer } from "./docs";
+export {
+  docRowOf,
+  readDocsSnapshot,
+  useDocOwnerNames,
+  useDocSearch,
+  useDocsExplorer,
+} from "./docs";
 export { useRecentDocs, useRecentIssues } from "./recents";
 export type { RecentDoc } from "./recents";
 export type { DocHit, DocsExplorer, DocsSnapshot } from "./docs";

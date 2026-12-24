@@ -10,9 +10,12 @@ export function useSyncEngine(): SyncContextValue {
   return value;
 }
 
-/** One reader key as an external store: `undefined` until the first read. */
+/**
+ * One reader key as an external store: `undefined` until the first read. A `null` key reads and
+ * subscribes to nothing, for a hook that has nothing to ask.
+ */
 export function useReaderKey<T>(
-  key: string,
+  key: string | null,
   read: () => Promise<T>,
   tables?: readonly string[],
 ): T | undefined {
@@ -26,6 +29,7 @@ export function useReaderKey<T>(
   latestTables.current = tables;
   const subscribe = useCallback(
     (listener: () => void) => {
+      if (key === null) return () => {};
       const off = reader.subscribe(listener);
       const frozen = latest.current;
       const release = reader.acquire(key, () => frozen(), latestTables.current);
@@ -38,7 +42,7 @@ export function useReaderKey<T>(
   );
   return useSyncExternalStore(
     subscribe,
-    () => reader.get(key) as T | undefined,
+    () => (key === null ? undefined : (reader.get(key) as T | undefined)),
     () => undefined,
   );
 }
@@ -51,12 +55,12 @@ export function useReaderKey<T>(
  * serves every holder of the key. `undefined` until the first read.
  */
 export function useReplicaSnapshot<T>(
-  key: string,
+  key: string | null,
   read: (store: ILocalStore) => Promise<T>,
   tables?: readonly string[],
 ) {
   const { store } = useSyncEngine();
-  return useReaderKey(`snapshot|${key}`, () => read(store), tables);
+  return useReaderKey(key === null ? null : `snapshot|${key}`, () => read(store), tables);
 }
 
 /**

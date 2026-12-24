@@ -83,7 +83,19 @@ fn the_status_names_the_new_note_and_keeps_the_device() {
     assert_eq!(after.session_id, before.session_id);
     assert_eq!(r.service.session_info().unwrap().note_id, NEXT);
     let last = r.events.all().into_iter().last().unwrap();
-    assert_eq!(last, crate::dictation::events::fake::Recorded::State(after));
+    let crate::dictation::events::fake::Recorded::State(published) = &last else {
+        panic!("the last event is a state");
+    };
+    let mut normalized = after.clone();
+    normalized.elapsed_ms = published.elapsed_ms;
+    assert_eq!(
+        last,
+        crate::dictation::events::fake::Recorded::State(normalized)
+    );
+    assert!(
+        after.elapsed_ms >= published.elapsed_ms,
+        "status() reports the live elapsed clock at or after the published event"
+    );
     assert_eq!(r.capture.starts(), 1, "the microphone was not reopened");
     assert_eq!(r.capture.stops(), 0);
 }

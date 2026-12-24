@@ -31,6 +31,10 @@ export function createTauriDictationApi(): DictationHostApi {
     start: (noteId, profileKey) => commands.dictationStart(noteId, profileKey),
     startMeeting: (noteId, profileKey) => commands.meetingStart(noteId, profileKey),
     stop: () => commands.dictationStop(),
+    pause: () => commands.dictationPause(),
+    resume: () => commands.dictationResume(),
+    setMicMuted: (muted) => commands.dictationSetMicMuted(muted),
+    keepRecording: () => commands.dictationKeepRecording(),
     retarget: (noteId) => commands.dictationRetarget(noteId),
     status: () => commands.dictationStatus(),
     cancel: () => commands.dictationCancel(),
@@ -50,5 +54,6 @@ export function createTauriDictationApi(): DictationHostApi {
     onSegment: (listener) => subscribe(events.sttTranscriptSegment, listener),
     onPartial: (listener) => subscribe(events.sttTranscriptPartial, listener),
     onNotice: (listener) => subscribe(events.dictationNotice, listener),
+    onLevels: (listener) => subscribe(events.dictationLevels, listener),
   };
 }

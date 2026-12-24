@@ -41,6 +41,29 @@ fn continuous_speech_emits_a_partial_before_the_phrase_closes() {
 }
 
 #[test]
+fn the_preview_and_the_finished_phrase_carry_the_same_start_on_the_recording_clock() {
+    let r = rig_with(
+        FakeTranscriber::says(&["interim preview", "final phrase"]),
+        true,
+        partial_config(),
+    );
+    r.listen();
+    r.capture.push(&silence(1_000));
+    r.capture.push(&speech(700));
+    wait_partials(&r, 1);
+    let preview = r.events.partials()[0].start_ms;
+    // One second in, minus the 200 ms of audio kept before the onset.
+    assert_eq!(preview, Some(800.0));
+
+    r.capture.push(&silence(1_000));
+    r.wait_segments(1);
+    assert_eq!(r.events.segments()[0].start_ms, preview);
+    let cleared = r.events.partials().into_iter().last().unwrap();
+    assert_eq!(cleared.text, "");
+    assert_eq!(cleared.start_ms, None, "a cleared preview has no start");
+}
+
+#[test]
 fn closing_the_phrase_emits_the_final_segment_and_clears_the_partial() {
     let r = rig_with(
         FakeTranscriber::says(&["interim preview", "final phrase"]),

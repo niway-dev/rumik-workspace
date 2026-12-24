@@ -1,4 +1,4 @@
-//! The Tauri commands of native dictation: settings, status, four verbs and meeting mode.
+//! The Tauri commands of native dictation: settings, status, the session verbs and meeting mode.
 //!
 //! What they refuse, and why:
 //!
@@ -12,16 +12,16 @@
 
 use std::sync::Arc;
 
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, EventTarget, State};
 use tauri_specta::Event;
 
-use super::events::{
-    DictationEvents, DictationNotice, DictationStateChanged, SttTranscriptPartial,
+use crate::dictation::events::{
+    DictationEvents, DictationLevels, DictationNotice, DictationStateChanged, SttTranscriptPartial,
     SttTranscriptSegment,
 };
-use super::meeting::SystemAudioSupport;
-use super::service::DictationService;
-use super::settings::{DictationSettings, DictationSettingsPatch};
+use crate::dictation::meeting::SystemAudioSupport;
+use crate::dictation::service::DictationService;
+use crate::dictation::settings::{DictationSettings, DictationSettingsPatch};
 
 /// Publishes the dictation events to every window.
 pub struct TauriEvents {
@@ -36,6 +36,10 @@ impl TauriEvents {
 
 impl DictationEvents for TauriEvents {
     fn state(&self, event: &DictationStateChanged) {
+        // The service lock is held while this runs. The tray stores a copy and
+        // schedules its own render; it never calls back into the service or blocks
+        // on the main thread.
+        crate::tray::sync_dictation(&self.app, event);
         if let Err(error) = event.emit(&self.app) {
             eprintln!("could not emit the dictation state: {error}");
         }
@@ -54,8 +58,25 @@ impl DictationEvents for TauriEvents {
     }
 
     fn notice(&self, event: &DictationNotice) {
+        match event.kind.as_str() {
+            "silenceWarning" => crate::tray::sync_silence_warning(&self.app, true),
+            "silenceCleared" => crate::tray::sync_silence_warning(&self.app, false),
+            _ => {}
+        }
         if let Err(error) = event.emit(&self.app) {
             eprintln!("could not emit a dictation notice: {error}");
+        }
+    }
+
+    fn levels(&self, event: &DictationLevels) {
+        // Fired several times a second: a failure is not worth a log line each time. The hidden
+        // recorder panel gets none of them; it listens again once it opens.
+        let _ = event.emit_to(&self.app, EventTarget::labeled(crate::window::MAIN_WINDOW));
+        if crate::recorder_panel::is_open(&self.app) {
+            let _ = event.emit_to(
+                &self.app,
+                EventTarget::labeled(crate::recorder_panel::PANEL_WINDOW),
+            );
         }
     }
 }
@@ -155,6 +176,29 @@ pub async fn dictation_stop(service: State<'_, Arc<DictationService>>) -> Result
         .map_err(|error| error.to_string())?
 }
 
+/// Moves the running session to a paused state: drops the microphone (and system audio in a
+/// meeting), flushes the open phrase, freezes the elapsed clock and keeps the session alive.
+#[tauri::command]
+#[specta::specta]
+pub async fn dictation_pause(service: State<'_, Arc<DictationService>>) -> Result<(), String> {
+    let service = Arc::clone(&service);
+    // Dropping the capture handles can wait up to a second for the audio thread.
+    tauri::async_runtime::spawn_blocking(move || service.pause())
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+/// Reopens the capture for the paused session and resumes it on the same recording block.
+#[tauri::command]
+#[specta::specta]
+pub async fn dictation_resume(service: State<'_, Arc<DictationService>>) -> Result<(), String> {
+    let service = Arc::clone(&service);
+    // Opening a device can take seconds; callers run this off the UI thread.
+    tauri::async_runtime::spawn_blocking(move || service.resume())
+        .await
+        .map_err(|error| error.to_string())?
+}
+
 /// Discards the session and anything not yet delivered.
 #[tauri::command]
 #[specta::specta]
@@ -163,4 +207,27 @@ pub async fn dictation_cancel(service: State<'_, Arc<DictationService>>) -> Resu
     tauri::async_runtime::spawn_blocking(move || service.cancel())
         .await
         .map_err(|error| error.to_string())
+}
+
+/// Closes (`true`) or reopens (`false`) the microphone of a meeting while the call audio keeps
+/// recording. Meeting only, and only while listening.
+#[tauri::command]
+#[specta::specta]
+pub async fn dictation_set_mic_muted(
+    service: State<'_, Arc<DictationService>>,
+    muted: bool,
+) -> Result<(), String> {
+    let service = Arc::clone(&service);
+    // Closing the microphone can wait up to a second for the audio thread, and reopening it can
+    // take seconds.
+    tauri::async_runtime::spawn_blocking(move || service.set_mic_muted(muted))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+/// The member chose to keep recording: restarts the silence count and clears a standing warning.
+#[tauri::command]
+#[specta::specta]
+pub fn dictation_keep_recording(service: State<'_, Arc<DictationService>>) -> Result<(), String> {
+    service.keep_recording()
 }

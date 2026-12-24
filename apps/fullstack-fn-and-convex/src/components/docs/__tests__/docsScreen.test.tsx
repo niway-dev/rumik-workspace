@@ -3,9 +3,11 @@ import { Profiler, useState } from "react";
 import type { Editor } from "@tiptap/react";
 import userEvent from "@testing-library/user-event";
 import { getFunctionName } from "convex/server";
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { DOCS_TOUR_MARKDOWN } from "@rumik/domain/docs";
 import { MemoryLocalStore } from "@rumik/infra-sync";
-import { CommandRegistryProvider, useCommandHandler } from "@rumik/web-ui";
+import { markdownToProsemirror } from "@rumik/markdown";
+import { CommandRegistryProvider, resetDocsTour, useCommandHandler } from "@rumik/web-ui";
 import {
   TEAM_ID,
   TEAM_SCOPE,
@@ -1270,39 +1272,45 @@ describe("DocsScreen: the landing view with no doc open", () => {
     useCommandHandler("open-command-menu", () => asked.push("open-command-menu"));
     return null;
   }
-  const renderLanding = (store: MemoryLocalStore) =>
+  const screenWith = (teamScope: boolean) => (
+    <DocsScreen
+      slug="acme"
+      workspaceId="w1"
+      {...(teamScope ? { teamKey: "CORE", teamId: TEAM_ID } : {})}
+      search={{ doc: undefined, tab: "editor" }}
+    />
+  );
+  const renderLanding = (store: MemoryLocalStore, teamScope = true) =>
     renderInSync(
       <CommandRegistryProvider>
         <Panel />
-        <DocsScreen
-          slug="acme"
-          workspaceId="w1"
-          teamKey="CORE"
-          teamId={TEAM_ID}
-          search={{ doc: undefined, tab: "editor" }}
-        />
+        {screenWith(teamScope)}
       </CommandRegistryProvider>,
       store,
     );
+  const recentList = () => screen.getByRole("list", { name: "Pick up where you left off" });
 
   beforeEach(() => {
     asked.length = 0;
   });
 
-  it("runs the explorer's own commands and opens a recent doc", async () => {
+  it("runs the explorer's own commands, opens a recent doc and the table", async () => {
     const go = vi.fn();
     nav.state.go = go;
     const user = userEvent.setup();
     renderLanding(await seeded());
 
     await user.click(await screen.findByRole("button", { name: "New doc" }));
-    await user.click(screen.getByRole("button", { name: "Import .md" }));
+    await user.click(screen.getByRole("button", { name: "Import Markdown" }));
     await user.click(screen.getByRole("button", { name: "Search docs" }));
     expect(asked).toEqual(["new-doc", "import-doc", "open-command-menu"]);
 
-    const recent = screen.getByRole("list", { name: "Recently updated" });
-    await user.click(within(recent).getByRole("button", { name: /Runbook/ }));
-    expect(go).toHaveBeenCalledWith({ doc: "d1", tab: "editor" });
+    const card = within(recentList()).getByRole("button", { name: /Runbook/ });
+    expect(card).toHaveTextContent("Core");
+    await user.click(card);
+    expect(go).toHaveBeenLastCalledWith({ doc: "d1", tab: "editor" });
+    await user.click(screen.getByRole("button", { name: "All docs" }));
+    expect(go).toHaveBeenLastCalledWith({ tab: "table" });
     nav.state.go = null;
   });
 
@@ -1310,13 +1318,7 @@ describe("DocsScreen: the landing view with no doc open", () => {
     const tree = (withPanel: boolean) => (
       <CommandRegistryProvider>
         {withPanel ? <Panel /> : null}
-        <DocsScreen
-          slug="acme"
-          workspaceId="w1"
-          teamKey="CORE"
-          teamId={TEAM_ID}
-          search={{ doc: undefined, tab: "editor" }}
-        />
+        {screenWith(true)}
       </CommandRegistryProvider>
     );
     let mountPanel = () => {};
@@ -1329,11 +1331,127 @@ describe("DocsScreen: the landing view with no doc open", () => {
     renderInSync(<Harness />, await seeded());
 
     await user.click(await screen.findByRole("button", { name: "New doc" }));
-    await user.click(screen.getByRole("button", { name: "Import .md" }));
+    await user.click(screen.getByRole("button", { name: "Import Markdown" }));
     await user.click(screen.getByRole("button", { name: "Search docs" }));
     act(() => mountPanel());
 
     expect(asked).toEqual([]);
+  });
+
+  it("says where the new doc is filed: the team on team docs, private otherwise", async () => {
+    const { unmount } = renderLanding(await seeded());
+    expect(await screen.findByRole("button", { name: "New doc" })).toHaveAccessibleDescription(
+      "starts in Core",
+    );
+    unmount();
+
+    renderLanding(await seeded(), false);
+    expect(await screen.findByRole("button", { name: "New doc" })).toHaveAccessibleDescription(
+      "starts private",
+    );
+  });
+
+  it("names no target while the team in the address has no id, so none is guessed", async () => {
+    renderInSync(
+      <CommandRegistryProvider>
+        <DocsScreen
+          slug="acme"
+          workspaceId="w1"
+          teamKey="CORE"
+          search={{ doc: undefined, tab: "editor" }}
+        />
+      </CommandRegistryProvider>,
+      await seeded(),
+    );
+    const create = await screen.findByRole("button", { name: "New doc" });
+    expect(create).not.toHaveAccessibleDescription();
+    expect(screen.queryByText(/^starts /)).toBeNull();
+  });
+
+  it("moves its relative times once a minute while it stays open", async () => {
+    vi.useFakeTimers({ now: Date.now(), toFake: ["Date", "setInterval", "clearInterval"] });
+    try {
+      const store = await seeded();
+      await store.applyBatch({
+        upserts: [
+          row("docs", "d1", TEAM_SCOPE, {
+            number: 1,
+            title: "Runbook",
+            status: "draft",
+            ownerMemberId: "m1",
+            tags: [],
+            updatedAt: Date.now(),
+          }),
+        ],
+        deletes: [],
+      });
+      renderLanding(store);
+      expect(await screen.findByText("Edited just now")).toBeInTheDocument();
+      await act(async () => {
+        vi.advanceTimersByTime(60_000);
+      });
+      expect(screen.getByText("Edited 1 min ago")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("lists what others published, with their name", async () => {
+    const store = await seeded();
+    await store.applyBatch({
+      upserts: [
+        row("members", "m2", "ws", { displayName: "Lina Mora" }),
+        ...["d2", "d3", "d4"].map((id, index) =>
+          row("docs", id, TEAM_SCOPE, {
+            number: index + 2,
+            title: `Mine ${id}`,
+            status: "draft",
+            ownerMemberId: "m1",
+            tags: [],
+            updatedAt: Date.now(),
+          }),
+        ),
+        row("docs", "d9", "ws", {
+          number: 9,
+          title: "Launch checklist",
+          status: "published",
+          ownerMemberId: "m2",
+          tags: [],
+          updatedAt: 1,
+          publishedAt: Date.now(),
+        }),
+      ],
+      deletes: [],
+    });
+    renderLanding(store);
+
+    const theirs = await screen.findByRole("list", { name: "New from your team" });
+    expect(within(theirs).getByRole("button", { name: /Launch checklist/ })).toBeInTheDocument();
+    expect(await within(theirs).findByTitle("Lina Mora")).toHaveTextContent("LM");
+  });
+
+  it("invites the first doc only once every scope answered", async () => {
+    const store = new MemoryLocalStore();
+    await store.setAccessState({ accessVersion: 1, scopes: ["ws", TEAM_SCOPE, "user:m1"] });
+    await store.applyBatch({
+      upserts: [row("teams", TEAM_ID, "ws", { key: team.key, name: team.name })],
+      deletes: [],
+      cursor: { scopeKey: "ws", seq: 1 },
+    });
+    await store.applyBatch({ upserts: [], deletes: [], cursor: { scopeKey: "user:m1", seq: 0 } });
+    const { emit } = renderLanding(store);
+
+    expect(await screen.findByText("Loading docs…")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Write the first one." })).toBeNull();
+
+    await store.applyBatch({ upserts: [], deletes: [], cursor: { scopeKey: TEAM_SCOPE, seq: 1 } });
+    await emit();
+    expect(
+      await screen.findByRole("heading", { name: "Write the first one." }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/New docs here are filed in Core\./)).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("button", { name: /^Blank page/ }));
+    expect(asked).toEqual(["new-doc"]);
   });
 
   it("disables New doc and Import offline", async () => {
@@ -1341,8 +1459,242 @@ describe("DocsScreen: the landing view with no doc open", () => {
     await screen.findByRole("button", { name: "New doc" });
     await setOnline(false);
     expect(screen.getByRole("button", { name: "New doc" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Import .md" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Import Markdown" })).toBeDisabled();
     expect(screen.getByText(/You are offline/)).toBeInTheDocument();
+  });
+});
+
+describe("DocsScreen: the Welcome to Docs tour", () => {
+  const KEY = "rumik.docs.tour.w1.m1";
+  const tourContent = () => markdownToProsemirror(DOCS_TOUR_MARKDOWN).content;
+  const createWithBody = vi.fn();
+  const asked: string[] = [];
+  function Panel() {
+    useCommandHandler("new-doc", () => asked.push("new-doc"));
+    return null;
+  }
+  const renderTour = (store: MemoryLocalStore, docId?: string) =>
+    renderInSync(
+      <CommandRegistryProvider>
+        <Panel />
+        <DocsScreen
+          slug="acme"
+          workspaceId="w1"
+          teamKey="CORE"
+          teamId={TEAM_ID}
+          search={{ doc: docId, tab: "editor" }}
+        />
+      </CommandRegistryProvider>,
+      store,
+    );
+  /** A workspace with no doc at all, every scope answered. */
+  async function noDocs(complete = true) {
+    const store = new MemoryLocalStore();
+    await seedWarmTeam(store, []);
+    await store.setAccessState({ accessVersion: 2, scopes: ["ws", TEAM_SCOPE, "user:m1"] });
+    await store.applyBatch({
+      upserts: [row("teams", TEAM_ID, "ws", { key: team.key, name: team.name })],
+      deletes: [],
+      ...(complete ? { cursor: { scopeKey: "user:m1", seq: 0 } } : {}),
+    });
+    return store;
+  }
+  const hero = () =>
+    screen.findByRole("button", { name: /Start with a doc that shows you around/ });
+  const boxes = async () => {
+    const editor = await editableBody();
+    return within(editor).getAllByRole("checkbox");
+  };
+  const progress = () => screen.getByText(/of 4$/, { selector: '[role="status"]' });
+  const openTour = async () => {
+    const answers = h.queries;
+    answers["bodies:getBody"] = { rev: 1, content: tourContent() };
+    localStorage.setItem(KEY, "d1");
+    const view = renderTour(await seeded(), "d1");
+    await boxes();
+    return view;
+  };
+
+  beforeEach(() => {
+    localStorage.clear();
+    resetDocsTour();
+    asked.length = 0;
+    nav.state.go = null;
+    createWithBody.mockReset().mockImplementation(async () => ({ docId: "d9", rev: 1 }));
+    h.mutations["docs:createDocWithBody"] = (args) => createWithBody(args);
+  });
+  afterEach(() => {
+    localStorage.clear();
+    resetDocsTour();
+    nav.state.go = null;
+  });
+
+  it("creates the tour in private drafts and opens it", async () => {
+    const go = vi.fn();
+    nav.state.go = go;
+    const { engine } = renderTour(await noDocs());
+
+    await userEvent.setup().click(await hero());
+    await waitFor(() => expect(go).toHaveBeenCalledTimes(1));
+    const [args] = createWithBody.mock.calls[0] as [Record<string, unknown>];
+    expect(args).toMatchObject({
+      workspaceId: "w1",
+      scopeKey: "user:m1",
+      title: "Welcome to Docs",
+      content: tourContent(),
+    });
+    expect(go).toHaveBeenCalledWith({ doc: args.docId, tab: "editor" });
+    expect(engine.syncOnce).toHaveBeenCalled();
+    expect(localStorage.getItem(KEY)).toBe(args.docId);
+  });
+
+  it("makes one doc from a double press", async () => {
+    createWithBody.mockImplementation(() => new Promise(() => undefined));
+    renderTour(await noDocs());
+    const button = await hero();
+    await userEvent.setup().dblClick(button);
+    expect(createWithBody).toHaveBeenCalledTimes(1);
+    expect(button).toBeDisabled();
+  });
+
+  it("does not pull back a member who left for the table while the doc was made", async () => {
+    const go = vi.fn();
+    nav.state.go = go;
+    let answer: () => void = () => undefined;
+    createWithBody.mockImplementation(
+      () => new Promise((resolve) => (answer = () => resolve({ docId: "d9", rev: 1 }))),
+    );
+    let leave: () => void = () => undefined;
+    function Screen() {
+      const [tab, setTab] = useState<"editor" | "table">("editor");
+      leave = () => setTab("table");
+      return (
+        <DocsScreen
+          slug="acme"
+          workspaceId="w1"
+          teamKey="CORE"
+          teamId={TEAM_ID}
+          search={{ doc: undefined, tab }}
+        />
+      );
+    }
+    const { engine } = renderInSync(
+      <CommandRegistryProvider>
+        <Screen />
+      </CommandRegistryProvider>,
+      await noDocs(),
+    );
+    await userEvent.setup().click(await hero());
+
+    act(() => leave());
+    await act(async () => answer());
+
+    await waitFor(() => expect(engine.syncOnce).toHaveBeenCalled());
+    await act(async () => {});
+    expect(go).not.toHaveBeenCalled();
+    const [args] = createWithBody.mock.calls[0] as [Record<string, unknown>];
+    expect(localStorage.getItem(KEY)).toBe(args.docId);
+  });
+
+  it("replays the same write on a retry after an error", async () => {
+    createWithBody.mockRejectedValueOnce(new Error("The connection dropped."));
+    renderTour(await noDocs());
+    const user = userEvent.setup();
+    await user.click(await hero());
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    await user.click(await hero());
+    await waitFor(() => expect(createWithBody).toHaveBeenCalledTimes(2));
+    const [[first], [second]] = createWithBody.mock.calls as [
+      [Record<string, unknown>],
+      [Record<string, unknown>],
+    ];
+    expect(second).toEqual(first);
+  });
+
+  it("cannot start offline", async () => {
+    renderTour(await noDocs());
+    const button = await hero();
+    await setOnline(false);
+    expect(button).toBeDisabled();
+    expect(button).toHaveAccessibleDescription(/You are offline/);
+    await userEvent.setup().click(button);
+    expect(createWithBody).not.toHaveBeenCalled();
+  });
+
+  it("counts the ticked boxes above the tour doc", async () => {
+    await openTour();
+    expect(progress()).toHaveTextContent("0 of 4");
+    const user = userEvent.setup();
+    const [first, second] = await boxes();
+    await user.click(first!);
+    await user.click(second!);
+    expect(progress()).toHaveTextContent("2 of 4");
+  });
+
+  it("hides for good on Skip", async () => {
+    const view = await openTour();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Skip the tour" }));
+    expect(screen.queryByRole("button", { name: "Skip the tour" })).toBeNull();
+    expect(localStorage.getItem(KEY)).toBeNull();
+    view.unmount();
+    renderTour(await seeded(), "d1");
+    await boxes();
+    expect(screen.queryByRole("button", { name: "Skip the tour" })).toBeNull();
+  });
+
+  it("closes with Write your own at four of four", async () => {
+    await openTour();
+    const user = userEvent.setup();
+    expect(screen.queryByText("That is all of Docs.")).toBeNull();
+    for (const box of await boxes()) await user.click(box);
+    expect(screen.getByText("That is all of Docs.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Write your own" }));
+    expect(asked).toEqual(["new-doc"]);
+    await user.click(screen.getByRole("button", { name: "Keep this doc" }));
+    expect(screen.queryByText("That is all of Docs.")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Skip the tour" })).toBeNull();
+  });
+
+  it.each(["Skip the tour", "Keep this doc"])(
+    "leaves the focus in the doc's text after %s",
+    async (name) => {
+      await openTour();
+      const user = userEvent.setup();
+      for (const box of await boxes()) await user.click(box);
+      screen.getByRole("button", { name }).focus();
+      await user.keyboard("{Enter}");
+      expect(screen.queryByRole("button", { name: "Skip the tour" })).toBeNull();
+      expect(document.activeElement).toBe(await editableBody());
+    },
+  );
+
+  it("shows no strip above another doc", async () => {
+    localStorage.setItem(KEY, "d2");
+    h.queries["bodies:getBody"] = { rev: 1, content: tourContent() };
+    renderTour(await seeded(), "d1");
+    await boxes();
+    expect(screen.queryByRole("button", { name: "Skip the tour" })).toBeNull();
+    expect(localStorage.getItem(KEY)).toBe("d2");
+  });
+
+  it("forgets a tour doc that is gone", async () => {
+    localStorage.setItem(KEY, "d5");
+    h.queries["docs:getDoc"] = null;
+    renderTour(await noDocs(), "d5");
+    await waitFor(() => expect(localStorage.getItem(KEY)).toBeNull());
+  });
+
+  it("does not forget the tour while the replica is still loading", async () => {
+    localStorage.setItem(KEY, "d5");
+    h.queries["docs:getDoc"] = null;
+    const store = await noDocs(false);
+    const { emit } = renderTour(store, "d5");
+    await act(async () => {});
+    await emit();
+    expect(localStorage.getItem(KEY)).toBe("d5");
+    await store.applyBatch({ upserts: [], deletes: [], cursor: { scopeKey: "user:m1", seq: 0 } });
+    await emit();
+    await waitFor(() => expect(localStorage.getItem(KEY)).toBeNull());
   });
 });
 

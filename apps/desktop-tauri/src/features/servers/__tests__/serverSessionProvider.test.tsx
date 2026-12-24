@@ -12,7 +12,7 @@ import { createPendingOAuthStore } from "@/lib/deep-link";
 import { createServerProfile, type ServerProfile } from "@/lib/server-profile";
 import { createServerRegistry, type RegistryStorage } from "@/lib/server-registry";
 import { createServerRuntimeManager, type ServerRuntime } from "@/lib/server-runtime";
-import { noteActionBus } from "@/features/notes/note-action-bus";
+import { noteActionBus, type NoteRequest } from "@/features/notes/note-action-bus";
 import { ServerSessionProvider } from "../server-session-provider";
 import { PreSessionScreens } from "../pre-session-screens";
 import { useServers } from "../servers-context";
@@ -1171,7 +1171,7 @@ describe("identity refresh and legacy profiles", () => {
 
 describe("rumik://notes links", () => {
   it("hands a Quick Notes action to the note action bus without contacting the server", async () => {
-    const seen: string[] = [];
+    const seen: NoteRequest[] = [];
     const stop = noteActionBus.subscribe((action) => seen.push(action));
     try {
       const { links, fetchCalls } = setup({ profiles: [cloud] });

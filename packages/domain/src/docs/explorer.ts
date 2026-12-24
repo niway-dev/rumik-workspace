@@ -242,6 +242,43 @@ export function recentDocs(docs: DocRow[], limit = 8): DocRow[] {
     .slice(0, limit);
 }
 
+type DocsHome = { recent: DocRow[]; fromTeam: DocRow[] };
+
+/** One pass per explorer value: the home and the owner names both ask, on every render. */
+const homes = new WeakMap<object, DocsHome>();
+
+/**
+ * The rows of the Docs home, from the scopes the explorer shows: what was updated last, and what
+ * other members published that is not already one of those. `input` is read as immutable.
+ */
+export function docsHome(input: {
+  docs: readonly DocRow[];
+  sections: readonly { scopeKey: string }[];
+  memberId: string;
+}): DocsHome {
+  const known = homes.get(input);
+  if (known !== undefined) return known;
+  const scopes = new Set(input.sections.map((section) => section.scopeKey));
+  const shown = input.docs.filter(
+    (doc) => scopes.has(doc.scopeKey) && doc.archivedAt === undefined,
+  );
+  const recent = recentDocs(shown, 3);
+  const listed = new Set(recent.map((doc) => doc.id));
+  const fromTeam = shown
+    .filter(
+      (doc) =>
+        !doc.scopeKey.startsWith("user:") &&
+        doc.ownerMemberId !== input.memberId &&
+        doc.publishedAt !== undefined &&
+        !listed.has(doc.id),
+    )
+    .sort((a, b) => b.publishedAt! - a.publishedAt! || b.number - a.number)
+    .slice(0, 4);
+  const home = { recent, fromTeam };
+  homes.set(input, home);
+  return home;
+}
+
 /** Whether `compactTree` would change anything: some folder's only child is a folder. */
 export function canCompactTree(nodes: TreeNode[]): boolean {
   return nodes.some(

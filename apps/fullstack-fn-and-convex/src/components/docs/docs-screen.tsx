@@ -7,7 +7,13 @@ import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } fro
 import { toast } from "sonner";
 import * as stylex from "@stylexjs/stylex";
 import { api } from "@rumik/convex-api/convex/_generated/api";
-import { blocksOfDoc, docKey, extractOutline, type DocRow } from "@rumik/domain/docs";
+import {
+  blocksOfDoc,
+  defaultNewDocSection,
+  docKey,
+  extractOutline,
+  type DocRow,
+} from "@rumik/domain/docs";
 import { newLogicalId } from "@rumik/domain/scope";
 import {
   DocsPageEditor,
@@ -41,10 +47,13 @@ import {
   tagFilterLabel,
   useDocsEditorMenus,
   useDocumentLinks,
+  DocsTourDone,
+  DocsTourStrip,
+  useDocsTourStart,
+  useForgetGoneDocsTour,
   useCommandRegistry,
   useOptimisticStatus,
   useOptimisticTags,
-  type DocsLandingExplorer,
 } from "@rumik/web-ui";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { blocksToMarkdown, markdownToBlocks } from "@rumik/markdown";
@@ -57,8 +66,10 @@ import {
   useDocCollab,
   useDocSearch,
   useDocAudience,
+  useDocOwnerNames,
   useDocsExplorer,
   useLoadedBodies,
+  useMinuteNow,
   mergeReviewCopy,
   type MergeReviewCopy,
   useDocProposals,
@@ -69,6 +80,7 @@ import {
   useReplicaRows,
   useSettledOnline,
   useSoloMovePlanner,
+  useSyncEngine,
 } from "@rumik/sync-react";
 
 import { useDocsActions } from "@/components/docs/use-docs-actions";
@@ -159,6 +171,13 @@ export function DocsScreen({ slug, workspaceId, teamKey, teamId, search }: Props
         (isOnline || replicaDoc === undefined
           ? undefined
           : (replicaDocView(replicaDoc, replicaDraft != null) as unknown as DocViewData)));
+
+  useForgetGoneDocsTour({
+    workspaceId,
+    explorer,
+    docId: search.doc,
+    gone: docQuery.data === null || doc?.archivedAt !== undefined,
+  });
 
   // Both are keyed by what the editor shows: another doc, or the same doc after a publish (a new
   // scope and body revision), starts from a fresh revision and a closed Share panel.
@@ -350,9 +369,13 @@ export function DocsScreen({ slug, workspaceId, teamKey, teamId, search }: Props
         />
       ) : search.doc === undefined ? (
         <Landing
+          workspaceId={workspaceId}
           explorer={explorer}
+          {...(teamKey === undefined ? {} : { teamKey })}
+          {...(teamId === undefined ? {} : { teamId })}
           offline={!isOnline}
           onOpen={(docId) => void goDocs({ doc: docId, tab: "editor" })}
+          onOpenTable={() => void goDocs({ tab: "table" })}
         />
       ) : doc === undefined ? (
         <p {...stylex.props(styles.note)} style={{ padding: "20px 32px" }}>
@@ -394,16 +417,46 @@ export function DocsScreen({ slug, workspaceId, teamKey, teamId, search }: Props
 }
 
 /** The view with no doc open. Its actions are commands the Docs panel beside the screen runs. */
-function Landing(props: {
-  explorer: DocsLandingExplorer;
+function Landing({
+  teamKey,
+  teamId,
+  workspaceId,
+  ...props
+}: {
+  workspaceId: string;
+  explorer: ReturnType<typeof useDocsExplorer>;
+  teamKey?: string;
+  teamId?: string;
   offline: boolean;
   onOpen(docId: string): void;
+  onOpenTable(): void;
 }) {
   const registry = useCommandRegistry();
   const os = currentOs();
+  const memberNames = useDocOwnerNames(props.explorer);
+  const now = useMinuteNow();
+  const actions = useDocsActions(workspaceId);
+  const { engine } = useSyncEngine();
+  const tour = useDocsTourStart({
+    workspaceId,
+    memberId: props.explorer.state === "ready" ? props.explorer.memberId : undefined,
+    create: actions.importDoc,
+    sync: () => engine.syncOnce(),
+    open: props.onOpen,
+    message: errorMessage,
+  });
+  // The panel's own guard: a team key without its id would name the first joined team.
+  const createTarget =
+    props.explorer.state === "ready" && (teamKey === undefined || teamId !== undefined)
+      ? defaultNewDocSection(props.explorer.sections, { inTeam: teamKey !== undefined })
+      : undefined;
   return (
     <DocsLanding
       {...props}
+      now={now}
+      {...(createTarget === undefined ? {} : { createTarget })}
+      {...(memberNames === undefined ? {} : { memberNames })}
+      {...(tour === undefined ? {} : { tour })}
       onNewDoc={() => void registry?.request("new-doc", { wait: false })}
       onImport={() => void registry?.request("import-doc", { wait: false })}
       onSearch={() => void registry?.request("open-command-menu", { wait: false })}
@@ -764,6 +817,13 @@ function DocEditor({
   // Live collaboration (Layer 7.4): presence, and OT once a second editor is here. Only for a doc
   // this member can edit, while online and with no offline draft waiting for its merge.
   const [port, setPort] = useState<DescriptionEditorPort | null>(null);
+  const tourProgress = {
+    workspaceId,
+    memberId: explorer.state === "ready" ? explorer.memberId : undefined,
+    docId: doc.id,
+    port,
+    rev,
+  };
   // The headings and inline `#tags` of the text in the editor, as typed.
   const [liveOutline, setLiveOutline] = useState<DocOutlineEntry[] | null>(null);
   const [activeHeading, setActiveHeading] = useState<number | null>(null);
@@ -983,6 +1043,7 @@ function DocEditor({
     <div {...stylex.props(styles.split)}>
       <div {...stylex.props(styles.main)}>
         <div {...stylex.props(styles.canvas)}>
+          <DocsTourStrip {...tourProgress} />
           <DocTitleField
             ref={titleRef}
             aria-label="Doc title"
@@ -1176,6 +1237,7 @@ function DocEditor({
               return data;
             }}
           />
+          <DocsTourDone {...tourProgress} />
           {links.dialog}
           {menus.dialog}
         </div>

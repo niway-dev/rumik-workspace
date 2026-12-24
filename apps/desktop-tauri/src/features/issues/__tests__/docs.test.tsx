@@ -5,6 +5,9 @@ import { getFunctionName } from "convex/server";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { errorMessage } from "@rumik/convex-api/convex/lib/errors";
+import { DOCS_TOUR_MARKDOWN } from "@rumik/domain/docs";
+import { markdownToProsemirror } from "@rumik/markdown";
+import { resetDocsTour } from "@rumik/web-ui";
 import {
   ROWS,
   chooseNew,
@@ -31,6 +34,13 @@ vi.mock("@/features/docs/native-markdown-drop", () => ({
 vi.mock("@/features/settings/settings-page", () => ({
   SettingsPage: () => <p>device settings</p>,
 }));
+
+// The minute clock (`useMinuteNow`, tested with its package), moved ahead by a test.
+const clock = vi.hoisted(() => ({ ahead: 0 }));
+vi.mock("@rumik/sync-react", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@rumik/sync-react")>();
+  return { ...original, useMinuteNow: () => original.useMinuteNow() + clock.ahead };
+});
 
 // `menus.onTagFilter` is the filter callback the screen gave the menus; `editor.props` is what it
 // handed the Docs editor on its last render (the real editor still renders).
@@ -377,10 +387,13 @@ describe("Docs on the desktop (AC9, AC10)", () => {
     const view = await renderShell({ store: await seedDocs(), live, mutation });
     await user.click(await railButton("docs"));
 
-    const recent = await screen.findByRole("list", { name: "Recently updated" });
+    const recent = await screen.findByRole("list", { name: "Pick up where you left off" });
     expect(within(recent).getAllByRole("button")).toHaveLength(3);
+    expect(screen.getByRole("button", { name: "New doc" })).toHaveAccessibleDescription(
+      "starts private",
+    );
 
-    await user.click(screen.getByRole("button", { name: "Import .md" }));
+    await user.click(screen.getByRole("button", { name: "Import Markdown" }));
     expect(await screen.findByLabelText("Choose Markdown files")).toBeInTheDocument();
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -395,6 +408,91 @@ describe("Docs on the desktop (AC9, AC10)", () => {
     const [ref, args] = mutation.mock.calls[0] as unknown as [unknown, Record<string, unknown>];
     expect(getFunctionName(ref as never)).toBe(getFunctionName(api.docs.createDoc));
     expect(args).toMatchObject({ scopeKey: USER_SCOPE, untitled: true });
+  });
+
+  it("says the new doc starts in the team when the home is scoped to one", async () => {
+    const user = userEvent.setup();
+    const mutation = vi.fn(async () => ({}));
+    const shell = await renderShell({ store: await seedDocs(), live, mutation });
+    await screen.findByRole("heading", { name: "Engineering" });
+    act(() =>
+      shell.tabs().dispatch({
+        type: "go",
+        id: "docs-eng",
+        location: { kind: "docs", docId: null, tab: "editor", teamId: "t1" },
+      }),
+    );
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "New doc" })).toHaveAccessibleDescription(
+        "starts in Engineering",
+      ),
+    );
+    await user.click(screen.getByRole("button", { name: "New doc" }));
+    await waitFor(() => expect(mutation).toHaveBeenCalledTimes(1));
+    const [, args] = mutation.mock.calls[0] as unknown as [unknown, Record<string, unknown>];
+    expect(args).toMatchObject({ scopeKey: "team:t1" });
+  });
+
+  it("lists what others published with their name, and opens the table from All docs", async () => {
+    const user = userEvent.setup();
+    const store = await seedDocs();
+    await store.applyBatch({
+      upserts: [
+        doc("d1", 1, "ws", "Onboarding", { folderId: "f1", updatedAt: 3 }),
+        doc("d2", 2, "team:t1", "Engineering runbook", { updatedAt: 2 }),
+        doc("d3", 3, USER_SCOPE, "Private notes", { status: "draft", updatedAt: 1 }),
+        doc("d9", 9, "ws", "Launch checklist", { ownerMemberId: "m2", publishedAt: Date.now() }),
+      ],
+      deletes: [],
+    });
+    await renderShell({ store, live });
+    await user.click(await railButton("docs"));
+
+    const theirs = await screen.findByRole("list", { name: "New from your team" });
+    expect(within(theirs).getByRole("button", { name: /Launch checklist/ })).toBeInTheDocument();
+    expect(await within(theirs).findByTitle("Grace Hopper")).toHaveTextContent("GH");
+
+    await user.click(screen.getByRole("button", { name: "All docs" }));
+    expect(await screen.findByRole("table")).toBeInTheDocument();
+  });
+
+  it("reads its relative times off the minute clock", async () => {
+    const user = userEvent.setup();
+    const store = await seedDocs();
+    await store.applyBatch({
+      upserts: [doc("d1", 1, "ws", "Onboarding", { folderId: "f1", updatedAt: Date.now() })],
+      deletes: [],
+    });
+    // Ahead of `Date.now()`, so a landing that reads the time itself cannot show it.
+    clock.ahead = 5 * 60_000;
+    try {
+      await renderShell({ store, live });
+      await user.click(await railButton("docs"));
+      expect(await screen.findByText("Edited 5 min ago")).toBeInTheDocument();
+    } finally {
+      clock.ahead = 0;
+    }
+  });
+
+  it("invites the first doc only once every scope answered", async () => {
+    const store = await seedStore({
+      scopes: SCOPES,
+      cursors: ["ws", "team:t1", USER_SCOPE],
+      rows: [...ROWS, row("memberPrefs", "m1", USER_SCOPE, { memberId: "m1" })],
+    });
+    const shell = await renderShell({ store, live });
+    await userEvent.setup().click(await railButton("docs"));
+
+    expect(await screen.findByText("Loading docs…")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Write the first one." })).toBeNull();
+
+    await store.applyBatch({ upserts: [], deletes: [], cursor: { scopeKey: "team:t2", seq: 1 } });
+    await shell.refresh();
+    expect(
+      await screen.findByRole("heading", { name: "Write the first one." }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Blank page/ })).toBeEnabled();
   });
 
   it("imports a .md file picked in the dialog as a private draft with its body", async () => {
@@ -450,7 +548,9 @@ describe("Docs on the desktop (AC9, AC10)", () => {
     expect(await screen.findByRole("textbox", { name: "Doc title" })).toHaveValue("Onboarding");
 
     await user.click((await explorer()).getByRole("button", { name: "Docs" }));
-    expect(await screen.findByRole("list", { name: "Recently updated" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("list", { name: "Pick up where you left off" }),
+    ).toBeInTheDocument();
 
     await user.click((await explorer()).getByRole("button", { name: "All docs as a table" }));
     expect(await screen.findByRole("table")).toBeInTheDocument();
@@ -1151,5 +1251,251 @@ describe("tag writes and the Knowledge bank search on the desktop", () => {
       expect(shown.queryByText("Onboarding")).toBeNull();
       expect(shown.getByText("Ops policy")).toBeInTheDocument();
     });
+  });
+});
+
+describe("the Welcome to Docs tour on the desktop", () => {
+  const KEY = "rumik.docs.tour.w1.m1";
+  const tourContent = () => markdownToProsemirror(DOCS_TOUR_MARKDOWN).content;
+  /** The tour doc the server answers for, once a test says which id it is. */
+  let tourDocId = "";
+  const mutation = vi.fn(async (_ref: unknown, _args: unknown): Promise<unknown> => ({}));
+  const calls = () =>
+    mutation.mock.calls.map(([ref, args]) => ({
+      name: getFunctionName(ref as never),
+      args: args as Record<string, unknown>,
+    }));
+  const creates = () =>
+    calls().filter((call) => call.name === getFunctionName(api.docs.createDocWithBody));
+
+  const answerTour = (ref: unknown, args: unknown) => {
+    const name = getFunctionName(ref as never);
+    const { docId, rootId } = args as { docId?: string; rootId?: string };
+    if (name === GET_DOC && docId === "d5") return null;
+    if (name === GET_DOC && docId === tourDocId) {
+      return {
+        id: docId,
+        key: "DOC-7",
+        title: "Welcome to Docs",
+        status: "draft",
+        scopeKey: USER_SCOPE,
+        ownerMemberId: "m1",
+        tags: [],
+        access: "write",
+        rev: 1,
+      };
+    }
+    if (name === GET_BODY && rootId === tourDocId) return { rev: 1, content: tourContent() };
+    return answer(ref, args);
+  };
+  const liveTour = (ref: unknown, args: unknown) => {
+    const key = `${getFunctionName(ref as never)}|${JSON.stringify(args)}`;
+    if (!cache.has(key)) cache.set(key, answerTour(ref, args));
+    return cache.get(key);
+  };
+
+  const noDocs = () =>
+    seedStore({
+      scopes: SCOPES,
+      rows: [...ROWS, row("memberPrefs", "m1", USER_SCOPE, { memberId: "m1" })],
+    });
+  const openDocs = async (store: Awaited<ReturnType<typeof noDocs>>) => {
+    const shell = await renderShell({ store, live: liveTour, mutation });
+    await userEvent.setup().click(await railButton("docs"));
+    return shell;
+  };
+  const hero = () =>
+    screen.findByRole("button", { name: /Start with a doc that shows you around/ });
+  const restored = (docId: string) =>
+    ({ location: { kind: "docs", docId, tab: "editor" } }) as const;
+  const boxes = async () => {
+    const body = await screen.findByRole("textbox", { name: "Doc body" });
+    await waitFor(() => expect(body).toHaveAttribute("contenteditable", "true"));
+    return within(body).getAllByRole("checkbox");
+  };
+  const progress = () => screen.getByText(/of 4$/, { selector: '[role="status"]' });
+  const openTour = async () => {
+    tourDocId = "d7";
+    localStorage.setItem(KEY, "d7");
+    const shell = await renderShell({
+      store: await seedDocs(),
+      live: liveTour,
+      mutation,
+      landing: restored("d7"),
+    });
+    await boxes();
+    return shell;
+  };
+
+  beforeEach(() => {
+    resetDocsTour();
+    tourDocId = "";
+    mutation.mockReset().mockImplementation(async (_ref, args) => {
+      tourDocId = (args as { docId?: string }).docId ?? tourDocId;
+      return {};
+    });
+  });
+  afterEach(() => resetDocsTour());
+
+  it("creates the tour in private drafts, opens it and shows its progress", async () => {
+    const shell = await openDocs(await noDocs());
+    await userEvent.setup().click(await hero());
+
+    await boxes();
+    expect(creates()).toHaveLength(1);
+    expect(creates()[0]!.args).toMatchObject({
+      workspaceId: WORKSPACE_ID,
+      scopeKey: USER_SCOPE,
+      title: "Welcome to Docs",
+      content: tourContent(),
+    });
+    expect(shell.engine.syncOnce).toHaveBeenCalled();
+    expect(localStorage.getItem(KEY)).toBe(creates()[0]!.args.docId);
+    expect(progress()).toHaveTextContent("0 of 4");
+  });
+
+  it("makes one doc from a double press", async () => {
+    mutation.mockImplementation(() => new Promise(() => undefined));
+    await openDocs(await noDocs());
+    const button = await hero();
+    await userEvent.setup().dblClick(button);
+    expect(creates()).toHaveLength(1);
+    expect(button).toBeDisabled();
+  });
+
+  it("does not pull back a member who left for Issues while the doc was made", async () => {
+    let answer: () => void = () => undefined;
+    mutation.mockImplementation((_ref, args) => {
+      tourDocId = (args as { docId: string }).docId;
+      return new Promise((resolve) => (answer = () => resolve({})));
+    });
+    const shell = await openDocs(await noDocs());
+    const user = userEvent.setup();
+    await user.click(await hero());
+
+    await user.click(await railButton("issues"));
+    await act(async () => answer());
+
+    await waitFor(() => expect(shell.engine.syncOnce).toHaveBeenCalled());
+    await act(async () => {});
+    expect(screen.queryByRole("textbox", { name: "Doc body" })).toBeNull();
+    expect(screen.queryByRole("textbox", { name: "Doc title" })).toBeNull();
+    expect(localStorage.getItem(KEY)).toBe(tourDocId);
+  });
+
+  it("replays the same write on a retry after an error", async () => {
+    mutation.mockRejectedValueOnce(new Error("The connection dropped."));
+    await openDocs(await noDocs());
+    const user = userEvent.setup();
+    await user.click(await hero());
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    await user.click(await hero());
+    await waitFor(() => expect(creates()).toHaveLength(2));
+    expect(creates()[1]!.args).toEqual(creates()[0]!.args);
+  });
+
+  it("cannot start offline", async () => {
+    const shell = await openDocs(await noDocs());
+    const button = await hero();
+    await act(async () => shell.setStatus({ state: "offline" }));
+    expect(button).toBeDisabled();
+    expect(button).toHaveAccessibleDescription(/You are offline/);
+    await userEvent.setup().click(button);
+    expect(mutation).not.toHaveBeenCalled();
+  });
+
+  it("counts the ticked boxes, and hides for good on Skip", async () => {
+    const shell = await openTour();
+    const user = userEvent.setup();
+    expect(progress()).toHaveTextContent("0 of 4");
+    const [first, second] = await boxes();
+    await user.click(first!);
+    await user.click(second!);
+    expect(progress()).toHaveTextContent("2 of 4");
+
+    await user.click(screen.getByRole("button", { name: "Skip the tour" }));
+    expect(screen.queryByRole("button", { name: "Skip the tour" })).toBeNull();
+    expect(localStorage.getItem(KEY)).toBeNull();
+    await user.click((await boxes())[2]!);
+    await shell.refresh();
+    expect(screen.queryByRole("button", { name: "Skip the tour" })).toBeNull();
+  });
+
+  it("closes with Write your own or Keep this doc at four of four", async () => {
+    await openTour();
+    const user = userEvent.setup();
+    expect(screen.queryByText("That is all of Docs.")).toBeNull();
+    for (const box of await boxes()) await user.click(box);
+    expect(screen.getByText("That is all of Docs.")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Keep this doc" }));
+    expect(screen.queryByText("That is all of Docs.")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Skip the tour" })).toBeNull();
+    expect(localStorage.getItem(KEY)).toBeNull();
+  });
+
+  it("starts another doc from Write your own", async () => {
+    await openTour();
+    const user = userEvent.setup();
+    for (const box of await boxes()) await user.click(box);
+    mutation.mockClear();
+    await user.click(screen.getByRole("button", { name: "Write your own" }));
+    await waitFor(() =>
+      expect(calls().map((call) => call.name)).toContain(getFunctionName(api.docs.createDoc)),
+    );
+  });
+
+  it.each(["Skip the tour", "Keep this doc"])(
+    "leaves the focus in the doc's text after %s",
+    async (name) => {
+      // The ticks are saved: the server answers with the new body revision.
+      let rev = 1;
+      mutation.mockImplementation(async () => ({ rev: ++rev }));
+      await openTour();
+      const user = userEvent.setup();
+      for (const box of await boxes()) await user.click(box);
+      screen.getByRole("button", { name }).focus();
+      await user.keyboard("{Enter}");
+      expect(screen.queryByRole("button", { name: "Skip the tour" })).toBeNull();
+      expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Doc body" }));
+    },
+  );
+
+  it("shows no strip above another doc", async () => {
+    tourDocId = "d7";
+    localStorage.setItem(KEY, "d2");
+    await renderShell({
+      store: await seedDocs(),
+      live: liveTour,
+      mutation,
+      landing: restored("d7"),
+    });
+    await boxes();
+    expect(screen.queryByRole("button", { name: "Skip the tour" })).toBeNull();
+    expect(localStorage.getItem(KEY)).toBe("d2");
+  });
+
+  it("forgets a tour doc that is gone", async () => {
+    localStorage.setItem(KEY, "d5");
+    await renderShell({ store: await noDocs(), live: liveTour, landing: restored("d5") });
+    expect(await screen.findByText("Doc not found, or you cannot read it.")).toBeInTheDocument();
+    await waitFor(() => expect(localStorage.getItem(KEY)).toBeNull());
+  });
+
+  it("does not forget the tour while the replica is still loading", async () => {
+    localStorage.setItem(KEY, "d5");
+    const store = await seedStore({
+      scopes: SCOPES,
+      cursors: ["ws", "team:t1", "team:t2"],
+      rows: [...ROWS, row("memberPrefs", "m1", USER_SCOPE, { memberId: "m1" })],
+    });
+    const shell = await renderShell({ store, live: liveTour, landing: restored("d5") });
+    expect(await screen.findByText("Doc not found, or you cannot read it.")).toBeInTheDocument();
+    await shell.refresh();
+    expect(localStorage.getItem(KEY)).toBe("d5");
+
+    await store.applyBatch({ upserts: [], deletes: [], cursor: { scopeKey: USER_SCOPE, seq: 1 } });
+    await shell.refresh();
+    await waitFor(() => expect(localStorage.getItem(KEY)).toBeNull());
   });
 });

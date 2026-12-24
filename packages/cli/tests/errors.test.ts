@@ -54,6 +54,12 @@ describe("exit codes", () => {
     expect(none.server.calls).toHaveLength(0);
     const badKey = makeEnv({ env: { RUMIK_URL: BASE, RUMIK_API_KEY: `rmk_${"q".repeat(43)}` } });
     expect((await badKey.rumik(["whoami"])).code).toBe(3);
+    const partialEnv = makeEnv({ unset: ["RUMIK_URL"] });
+    const partial = await partialEnv.rumik(["whoami"]);
+    expect(partial.code).toBe(3);
+    expect(partial.err).toContain("RUMIK_URL");
+    expect(partial.err).not.toContain(KEY);
+    expect(partialEnv.server.calls).toHaveLength(0);
     const server = new FakeServer();
     server.scopes = ["read"];
     const scoped = makeEnv({ server });
@@ -215,6 +221,9 @@ describe("--json errors", () => {
     const env = makeEnv({ env: { RUMIK_URL: BASE, RUMIK_API_KEY: `rmk_${"q".repeat(43)}` } });
     const r = await env.rumik(["whoami", "--json"]);
     expect(r.out + r.err).not.toContain("q".repeat(43));
+    const partial = await makeEnv({ unset: ["RUMIK_URL"] }).rumik(["whoami", "--json"]);
+    expect(partial.code).toBe(3);
+    expect(partial.out + partial.err).not.toContain(KEY);
     const ok = await makeEnv().rumik(["doctor", "--json"]);
     expect(ok.out + ok.err).not.toContain(KEY);
   });

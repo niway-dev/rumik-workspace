@@ -122,6 +122,16 @@ describe("lastOwner", () => {
     await olivia.mutation(api.members.reactivateMember, { workspaceId, memberId: oliviaId });
     expect(await operationCount(t)).toBe(before);
 
+    // A suspended owner still cannot be removed directly: demote first, then remove.
+    await expect(
+      olivia.mutation(api.members.removeMember, { workspaceId, memberId: OWEN_ID }),
+    ).rejects.toMatchObject({ data: { code: "CONFLICT", reason: "demoteFirst" } });
+    await olivia.mutation(api.members.updateMemberRole, {
+      workspaceId,
+      memberId: OWEN_ID,
+      role: "admin",
+    });
+
     // A removed member: reactivate, suspend, role change and remove are NOT_FOUND.
     await olivia.mutation(api.members.removeMember, { workspaceId, memberId: OWEN_ID });
     expect((await memberRow(t, OWEN_ID))?.status).toBe("removed");

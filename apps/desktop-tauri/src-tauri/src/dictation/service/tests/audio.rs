@@ -86,6 +86,7 @@ fn a_session_saves_a_part_with_a_row_from_the_start_and_the_real_size_at_the_end
 #[test]
 fn retention_maps_to_an_expiry_and_manual_stores_none() {
     for (retention, expires) in [
+        (Retention::Days7, Some(CREATED_AT + 7 * DAY_MS)),
         (Retention::Days30, Some(CREATED_AT + 30 * DAY_MS)),
         (Retention::Days90, Some(CREATED_AT + 90 * DAY_MS)),
         (Retention::Manual, None),
@@ -226,6 +227,73 @@ fn a_disk_that_fails_mid_session_stops_the_saving_flag_and_not_the_text() {
 }
 
 #[test]
+fn a_mid_session_status_update_keeps_the_live_elapsed_clock() {
+    // Turning saving off closes the part and republishes Listening; elapsed must stay live.
+    let a = audio_rig(Options {
+        texts: vec!["after the switch"; 3],
+        ..Options::default()
+    });
+    a.listen();
+    a.capture.push(&speech(1_500));
+    a.wait_audio_written(NOTE, 0);
+    std::thread::sleep(Duration::from_millis(30));
+    a.service
+        .update_settings(DictationSettingsPatch {
+            save_audio: Some(false),
+            ..Default::default()
+        })
+        .unwrap();
+    let status = a.service.status();
+    assert!(!status.saving_audio);
+    assert_eq!(status.phase, DictationPhase::Listening);
+    assert!(
+        status.elapsed_ms > 0.0,
+        "closing the part must not reset elapsed_ms: {}",
+        status.elapsed_ms
+    );
+    let before_stop = status.elapsed_ms;
+    a.service.stop().unwrap();
+    a.wait_phase(DictationPhase::Idle);
+    let draining = a
+        .states()
+        .into_iter()
+        .rfind(|state| state.phase == DictationPhase::Draining)
+        .expect("stop published Draining");
+    assert!(
+        draining.elapsed_ms >= before_stop,
+        "the clock kept moving after the setting change: {before_stop} -> {}",
+        draining.elapsed_ms
+    );
+}
+
+#[test]
+fn a_recorder_failure_mid_session_keeps_the_live_elapsed_clock() {
+    let a = audio_rig(Options {
+        fs: FlakyFs {
+            fail_after_headers: true,
+            ..FlakyFs::default()
+        },
+        texts: vec!["after the failure"; 4],
+        ..Options::default()
+    });
+    a.listen();
+    assert!(a.service.status().saving_audio);
+    std::thread::sleep(Duration::from_millis(30));
+    for _ in 0..25 {
+        a.capture.push(&speech(100));
+    }
+    a.wait_saving(false);
+    assert_eq!(a.service.status().phase, DictationPhase::Listening);
+    assert!(
+        a.service.status().elapsed_ms > 0.0,
+        "a recorder failure must not reset elapsed_ms: {}",
+        a.service.status().elapsed_ms
+    );
+    a.service.stop().unwrap();
+    a.wait_phase(DictationPhase::Idle);
+}
+
+#[test]
 fn a_slow_disk_raises_one_gap_notice_and_the_part_still_finishes() {
     let gate = Arc::new(Gate::default());
     let a = audio_rig(Options {
@@ -318,7 +386,13 @@ fn an_old_session_never_touches_the_status_or_rows_of_a_newer_one() {
     wait_for("the old part to be finished", || {
         a.catalog.finished.lock().unwrap().contains(&old_id)
     });
-    assert_eq!(a.service.status(), new_status);
+    let after = a.service.status();
+    // `status()` refreshes the live elapsed clock, so compare everything else and let the clock
+    // advance rather than requiring a bit-identical timestamp.
+    let mut normalized = after;
+    normalized.elapsed_ms = new_status.elapsed_ms;
+    assert_eq!(normalized, new_status);
+    assert!(a.service.status().elapsed_ms >= new_status.elapsed_ms);
     assert_eq!(*a.catalog.finished.lock().unwrap(), [old_id]);
     assert!(a.events.notices().is_empty());
     let new_row = &a.catalog.rows()[1];

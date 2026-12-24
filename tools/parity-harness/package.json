@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "vite",
     "shoot": "bun shoot.ts",
-    "check-types": "tsc --noEmit"
+    "check-types": "bun ../../scripts/tsc7.ts --noEmit"
   },
   "dependencies": {
     "@rumik/sync-react": "workspace:*",

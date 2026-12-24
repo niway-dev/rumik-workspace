@@ -15,6 +15,7 @@ use crate::dictation::events as dictation_events;
 use crate::markdown_drop;
 use crate::mirror::commands as mirror;
 use crate::oauth_loopback;
+use crate::recorder_panel;
 use crate::replica::commands as replica;
 use crate::settings;
 use crate::shortcuts;
@@ -104,13 +105,22 @@ pub fn builder() -> Builder<tauri::Wry> {
             dictation::meeting_start,
             dictation::meeting_support,
             dictation::dictation_stop,
+            dictation::dictation_pause,
+            dictation::dictation_resume,
             dictation::dictation_cancel,
+            dictation::dictation_set_mic_muted,
+            dictation::dictation_keep_recording,
             note_audio::note_audio_list,
             note_audio::note_audio_peaks,
             note_audio::note_audio_path,
             note_audio::note_audio_delete,
             note_audio::note_audio_retranscribe,
             window::hide_main_window,
+            window::open_note_peek_pending,
+            window::open_note_ack_pending,
+            recorder_panel::recorder_panel_fit,
+            recorder_panel::recorder_panel_hide,
+            recorder_panel::recorder_panel_action,
             markdown_drop::markdown_drop_arm,
             deep_link::deep_link_take_pending,
             deep_link::open_external_url,
@@ -119,12 +129,15 @@ pub fn builder() -> Builder<tauri::Wry> {
         .events(collect_events![
             settings::SettingsChanged,
             window::CloseTabRequested,
+            window::OpenNoteRequested,
+            recorder_panel::RecorderPanelVisibility,
             deep_link::DeepLinkReceived,
             markdown_drop::MarkdownDrop,
             dictation_events::DictationStateChanged,
             dictation_events::SttTranscriptSegment,
             dictation_events::SttTranscriptPartial,
             dictation_events::DictationNotice,
+            dictation_events::DictationLevels,
             ai_service::AiStreamChunk
         ])
         // A failed command rejects the promise, like any async call.

@@ -10,6 +10,7 @@ export const KEY = `rmk_${"a".repeat(43)}`;
 export const BASE = "https://fake.convex.site";
 
 export type Call = {
+  url: string;
   route: string;
   body: Json;
   authorization: string | null;
@@ -42,6 +43,7 @@ const STATUSES = [
 ];
 
 export class FakeServer {
+  validKeys = new Set<string>([KEY]);
   scopes: string[] = ["read", "drafts:write", "publish", "lease"];
   keyExpiresAt: number | undefined;
   now = Date.UTC(2026, 11, 17, 10, 0, 0);
@@ -74,6 +76,7 @@ export class FakeServer {
     const headers = new Headers(init.headers as Record<string, string>);
     const body = init.body === undefined ? {} : (JSON.parse(init.body as string) as Json);
     this.calls.push({
+      url,
       route,
       body,
       authorization: headers.get("authorization"),
@@ -84,7 +87,12 @@ export class FakeServer {
       this.failOnce.delete(route);
       return canned;
     }
-    if (headers.get("authorization") !== `Bearer ${KEY}`) {
+    const auth = headers.get("authorization");
+    if (
+      auth === null ||
+      !auth.startsWith("Bearer ") ||
+      !this.validKeys.has(auth.slice("Bearer ".length))
+    ) {
       return this.error(401, "UNAUTHENTICATED", "The API key is not valid.");
     }
     const spec = ROUTES[route as RouteName];

@@ -175,7 +175,15 @@ export type {
   RecordingAudioPart,
   RecordingBlockHost,
   RecordingBlockLabels,
+  RecordingLevels,
+  RecordingLevelStore,
 } from "./components/rumik/notes/recording-block-context";
+export {
+  RecordingDot,
+  RecordingIcon,
+  RecordingLevelBars,
+} from "./components/rumik/notes/recording-glyphs";
+export type { RecordingIconName } from "./components/rumik/notes/recording-glyphs";
 export { assignAudioParts, formatClock } from "./components/rumik/notes/recording-model";
 export type { NoteContentSummary } from "./components/rumik/notes/recording-model";
 export type {
@@ -197,6 +205,7 @@ export type {
   DescriptionCollab,
   DescriptionEditorPort,
   DescriptionEditorHandle,
+  ParagraphPart,
   DescriptionEditorViewProps,
   DescriptionFlushResult,
   DescriptionSaveResult,
@@ -496,6 +505,10 @@ export type {
 } from "./components/rumik/docs/offline-conflict-view";
 export { DocsLanding } from "./components/rumik/docs/docs-landing";
 export type { DocsLandingExplorer, DocsLandingProps } from "./components/rumik/docs/docs-landing";
+export { DocsTourDone, DocsTourStrip } from "./components/rumik/docs/docs-tour";
+export type { DocsTourProgressProps } from "./components/rumik/docs/docs-tour";
+export { resetDocsTour, useDocsTourStart, useForgetGoneDocsTour } from "./lib/docs-tour";
+export type { DocsTourHost, DocsTourIds, DocsTourStart } from "./lib/docs-tour";
 export { KnowledgeBankTable } from "./components/rumik/docs/knowledge-bank-table";
 export type {
   KnowledgeBankRow,

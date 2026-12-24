@@ -76,9 +76,11 @@ here):
 - **`bun run verify` is the one definition of green:** lint, format check, `env:check`, package
   builds, type-check, tests. The Lefthook pre-push runs it (plus the Tauri app's `verify:rust` when a push
   touches its Rust core or the i18n catalogs), and the desktop release workflow runs the same
-  commands in a Linux `verify` job that the macOS job `needs:`. `pr-validation.yml` runs `verify`
-  on every non-draft pull request (drafts skip it; release-please opens its release pull request as
-  a draft, so mark it "Ready for review" before merging). `ci-desktop-tauri.yml` is
+  commands in a Linux `verify` job that the macOS job `needs:`. `verify` is `verify:pr` (everything
+  but the tests) plus `test`. `pr-validation.yml` runs `verify:pr` on every non-draft pull request
+  and the full `verify` on a release pull request (drafts skip it; release-please opens its release
+  pull request as a draft, so mark it "Ready for review" before merging); `test-main.yml` runs the
+  full `verify` after each merge to `main`, without blocking. `ci-desktop-tauri.yml` is
   `workflow_dispatch`, `release-desktop-tauri.yml` maintains its own release-please PR (`desktop-tauri-v*`) and chains the macOS release build, and
   `release.yml` calls `deploy-production.yml` after a release is cut. See
   `docs/features/ci-and-release.md`.
@@ -90,6 +92,11 @@ here):
   `convex`, which broke a clean-CI `tsc` while local `verify` passed.
   `scripts/check-dependency-singletons.ts` (in `verify`, or `bun run deps:check`) enforces it. The
   Bun version lives only in `packageManager`; workflows read it with `bun-version-file`.
+- **`check-types` runs TypeScript 7, builds run 5.9 (sharp gotcha):** the catalog's `typescript`
+  stays `5.9.3` because tsdown and `vite-plugin-dts` need its JS API; every `check-types` script
+  calls `bun ../../scripts/tsc7.ts` (the root alias `typescript-7`). A new package copies that
+  script, never a bare `tsc`. No `baseUrl` in a tsconfig: 7 removed it. Decision in
+  `docs/features/ci-and-release.md`.
 - **Tauri bindings are generated and committed:** `apps/desktop-tauri/src/bindings.ts` comes from
   the Rust command signatures (tauri-specta). After changing a command, run `bun run bindings` in
   that app and commit the result; `ci-desktop-tauri.yml` fails on a stale file. The tauri-specta

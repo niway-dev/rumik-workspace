@@ -1,6 +1,7 @@
 @import "@rumik/tokens/css/theme.css";
 @import "@rumik/tokens/css/reading.css";
 @import "@fontsource-variable/inter";
+@import "@fontsource-variable/inter/wght-italic.css";
 @import "@fontsource-variable/jetbrains-mono";
 @import "@fontsource-variable/source-serif-4";
 
@@ -163,6 +164,13 @@
     font-size: var(--reading-code-size);
     padding: var(--reading-code-padding);
   }
+  /* A stamped line's time (`editor-stamped-line.tsx`) draws its own chip: the generic code look
+     steps aside under it. */
+  :is(.rumik-md, [data-presentation="page"] .ProseMirror) :not(pre) > code:has(> [data-stamp]) {
+    background: none;
+    border-radius: 0;
+    padding: 0;
+  }
   /* The Docs page keeps its line length; wide code and tables scroll inside it. */
   [data-presentation="page"] .ProseMirror {
     max-width: var(--reading-measure);
@@ -223,6 +231,14 @@
     padding-inline-start: 12px;
   }
   .rumik-md p.rumik-md-empty::before {
+    color: color-mix(in srgb, currentColor 45%, transparent);
+    content: attr(data-placeholder);
+    float: inline-start;
+    height: 0;
+    pointer-events: none;
+  }
+  /* The hint on a note's empty last paragraph after a recording block (not part of the body). */
+  p.rumik-after-recording::before {
     color: color-mix(in srgb, currentColor 45%, transparent);
     content: attr(data-placeholder);
     float: inline-start;

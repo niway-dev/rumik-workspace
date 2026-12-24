@@ -56,9 +56,56 @@ describe("useLiveRecording", () => {
     const before = { ...renders };
 
     await act(async () => fake.emitPartial("hello"));
-    expect(live!.partial).toEqual({ speaker: "me", text: "hello" });
+    expect(live!.partial).toEqual({ speaker: "me", text: "hello", atMs: null });
     await act(async () => fake.emitPartial("hello there"));
     expect(live!.partial?.text).toBe("hello there");
     expect(renders).toEqual(before);
+  });
+
+  it("keeps the block of a paused session, with its frozen clock and drops the silence band", async () => {
+    const fake = fakeDictationApi({ enabled: true });
+    let actions!: DictationActions;
+    let live: ReturnType<typeof useLiveRecording> = null;
+    function Recorded() {
+      live = useLiveRecording("n1");
+      actions = useDictationActions();
+      return null;
+    }
+    installFakeApi();
+    renderWithProviders(
+      <DictationProvider
+        api={fake.api}
+        profileKey={() => "abc.db"}
+        createContinuationNote={async () => "cont"}
+        openNote={() => {}}
+        noteTitle={() => ""}
+        isViewing={() => true}
+        teardownMs={10}
+        stopTimeoutMs={10}
+      >
+        <Recorded />
+      </DictationProvider>,
+    );
+    await waitFor(() => expect(fake.api.status).toHaveBeenCalled());
+    await act(async () => {
+      await actions.recordInNote("n1", "voice");
+    });
+    await act(async () => fake.emitState("listening", { elapsedMs: 1_000 }));
+    await act(async () =>
+      fake.emitState("listening", {
+        elapsedMs: 1_000,
+        silence: { silentMs: 4_000, stopInMs: null },
+      }),
+    );
+    expect(live!.silence).toMatchObject({ stopAt: null });
+    expect(live!.resumedAt).not.toBeNull();
+
+    await act(async () => fake.emitState("paused", { elapsedMs: 2_000 }));
+    expect(live).toMatchObject({
+      phase: "paused",
+      elapsedMs: 2_000,
+      resumedAt: null,
+      silence: null,
+    });
   });
 });

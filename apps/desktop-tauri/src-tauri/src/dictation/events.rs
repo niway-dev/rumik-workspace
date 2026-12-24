@@ -19,6 +19,9 @@ pub enum DictationPhase {
     Starting,
     /// The device is open and audio is being captured.
     Listening,
+    /// Capture is closed and no audio is being recorded; the session stays alive and resumes on
+    /// the same recording block.
+    Paused,
     /// Capture ended; the last phrases are still being transcribed.
     Draining,
     Error,
@@ -36,11 +39,47 @@ pub struct DictationStateChanged {
     /// Empty while idle.
     pub session_id: String,
     pub note_id: Option<String>,
+    /// The microphone's name, in a meeting too: the system audio has no name of its own here.
     pub device: Option<String>,
     /// A recorder is running and its audio is being saved on this device. True only after the
     /// recorder started, and false again when it ends or fails.
     pub saving_audio: bool,
     pub error: Option<String>,
+    /// Active recording time so far in milliseconds, excluding paused time. `0.0` while idle.
+    pub elapsed_ms: f64,
+    /// The member closed the microphone of this meeting; the call audio keeps recording.
+    pub mic_muted: bool,
+    /// Set while the prolonged-silence warning stands, `None` otherwise.
+    pub silence: Option<SilenceGuard>,
+    /// Milliseconds until a paused session stops and saves, counted from this event. `None` while
+    /// not paused or with the automatic stop off.
+    pub pause_stop_in_ms: Option<f64>,
+}
+
+/// The standing prolonged-silence warning, measured when its event was published.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SilenceGuard {
+    /// How long no speech was heard.
+    pub silent_ms: u32,
+    /// Milliseconds until the session stops and saves; `None` with the automatic stop off.
+    pub stop_in_ms: Option<u32>,
+}
+
+/// How loud each source is right now, from 0 to 1, a few times per second while `Listening`.
+/// Numbers only, never samples.
+///
+/// Mapping: the RMS of the audio received since the previous event, in dBFS, scaled linearly from
+/// -54 dBFS (0.0) to -14 dBFS (1.0) and clamped. Ordinary speech at normal gain (about -34 to
+/// -20 dBFS) lands around 0.5 to 0.85; a quiet room (below -53.2 dBFS) stays under 0.02.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, Event)]
+#[serde(rename_all = "camelCase")]
+pub struct DictationLevels {
+    pub session_id: String,
+    /// `None` while the microphone is closed (muted).
+    pub me: Option<f64>,
+    /// `None` outside a meeting.
+    pub them: Option<f64>,
 }
 
 impl DictationStateChanged {
@@ -53,6 +92,10 @@ impl DictationStateChanged {
             device: None,
             saving_audio: false,
             error: None,
+            elapsed_ms: 0.0,
+            mic_muted: false,
+            silence: None,
+            pause_stop_in_ms: None,
         }
     }
 }
@@ -68,6 +111,9 @@ pub struct SttTranscriptSegment {
     pub text: String,
     /// Who said it: always set in a meeting, `None` in plain dictation.
     pub speaker: Option<Speaker>,
+    /// Where the phrase began on the recording clock (paused time excluded), in milliseconds.
+    /// The same source as the live preview's `start_ms`, so a line keeps its time when it lands.
+    pub start_ms: Option<f64>,
 }
 
 /// Live interim hypothesis for the phrase currently being spoken. Text only.
@@ -80,6 +126,9 @@ pub struct SttTranscriptPartial {
     pub text: String,
     /// Who is speaking: always set in a meeting, `None` in plain dictation.
     pub speaker: Option<Speaker>,
+    /// Where the phrase being spoken began on the recording clock (paused time excluded), in
+    /// milliseconds. `None` when the preview is cleared.
+    pub start_ms: Option<f64>,
 }
 
 /// Something the member should see that is not a failure of the whole session.
@@ -90,6 +139,9 @@ pub struct DictationNotice {
     /// `"backlog"` (audio or phrases were skipped), `"decode"` (a phrase could not be
     /// transcribed), `"device"`, `"audio"` (the saved audio could not start, stopped or could not
     /// be finished; dictation goes on) or `"gap"` (a stretch of the saved audio is silent).
+    /// Prolonged-silence kinds: `"silenceWarning"` (no speech past the warning threshold),
+    /// `"silenceCleared"` (speech resumed after a warning) and `"autoStopped"` (the session was
+    /// stopped and saved automatically after prolonged silence or too long paused).
     pub kind: String,
     pub message: String,
 }
@@ -101,6 +153,7 @@ pub trait DictationEvents: Send + Sync {
     fn segment(&self, event: &SttTranscriptSegment);
     fn partial(&self, event: &SttTranscriptPartial);
     fn notice(&self, event: &DictationNotice);
+    fn levels(&self, event: &DictationLevels);
 }
 
 /// A decoded phrase. A `dropped` one was rejected by the silence or minimum-voice gate.
@@ -135,6 +188,9 @@ pub mod fake {
     #[derive(Clone, Default)]
     pub struct RecordingEvents {
         log: Arc<Mutex<Vec<Recorded>>>,
+        /// Kept apart from `log`: levels arrive on a timer and must not disturb the order
+        /// assertions over the other events.
+        levels: Arc<Mutex<Vec<DictationLevels>>>,
     }
 
     impl RecordingEvents {
@@ -172,6 +228,13 @@ pub mod fake {
                 .collect()
         }
 
+        pub fn level_events(&self) -> Vec<DictationLevels> {
+            self.levels
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone()
+        }
+
         pub fn phases(&self) -> Vec<DictationPhase> {
             self.all()
                 .into_iter()
@@ -202,6 +265,12 @@ pub mod fake {
         }
         fn notice(&self, event: &DictationNotice) {
             self.push(Recorded::Notice(event.clone()));
+        }
+        fn levels(&self, event: &DictationLevels) {
+            self.levels
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push(event.clone());
         }
     }
 }

@@ -1,7 +1,7 @@
 ---
 title: Notes
 description: Private quick notes in the member's own `user:` scope, with no `DOC-N`, offline drafts that merge on reconnect, Notes on web and desktop, dictation, cached-body search and the AI tools on a note
-lastVerified: 2026-12-21
+lastVerified: 2026-12-23
 paths:
   - packages/convex-api/convex/notes.ts
   - packages/convex-api/convex/model/notes.ts
@@ -96,11 +96,13 @@ search, excerpts and Note AI read them.
   the focus or is an undo step. A block deleted while its session runs is made again by the next line.
   A sink that cannot hold blocks gets the old paragraphs, and a session the controller did not start
   (a reloaded webview) does too.
-- **Live and finished.** The live card has a red border, a timer and **Stop**. A finished card shows
+- **Live and finished.** The live card has a red border, a timer, **Pause** while listening and
+  **Stop**; paused it shows an amber border and static amber dot, the frozen clock, **Resume** and
+  **Stop**, and clears the live partial preview. A finished card shows
   time, speakers and length, the transcript (four lines, then **Show N more lines**), **Summarize**,
   **Continue recording** and, on the device that has the audio, play with `Both` / `Me` / `Them` and
-  the waveform. The title bar shows `label MM:SS` with Stop while a recording runs, and the list row
-  of its note says `Recording`.
+  the waveform. The title bar shows `label MM:SS` while a recording runs, `Paused · …` with Resume
+  while paused, and Stop; the list row of its note says `Recording`.
 - **Which audio is whose.** The local audio catalog has no recording id. A block keeps the start time
   of each of its sessions (`startedAt`, then `resumedAt`), and a part belongs to the recording whose
   session started last before the part did (`assignAudioParts`). Parts no block claims (flat
@@ -110,6 +112,16 @@ search, excerpts and Note AI read them.
 - **Note AI.** **Formalize** in the toolbar opens the panel; **Summarize** on a card asks for a
   summary of that block only. A proposal made from blocks that hold a recording is inserted after
   them and never replaces them.
+
+## Recording from the menu bar
+
+The tray item opens a panel (see [desktop-tauri](desktop-tauri.md#menu-bar-recorder-panel)) that can start a voice or meeting recording, continue a note's recording, and write into the note while it records.
+
+- **Start.** Record voice and Record meeting create a note, open it in a tab and start the recording there, the same path as the toolbar. A tile that cannot run is disabled with its reason (dictation off, meeting audio unavailable).
+- **Add a line at MM:SS.** While a recording runs or is paused, the field appends a paragraph below the recording block: the time as an inline code chip (`00:52`), a space, then the text. The time is the recorded clock when the member started typing the line, so a line typed over ten seconds is stamped where it began. The line goes through the dictation controller's queue and the editor sink: it lands with the note's editor mounted or not, and a failed write is retried like dictated text. The panel keeps the text until the main window confirms.
+- **Quick note.** The idle panel's field creates a private note (title: the first line, up to 80 characters; body: the text) and shows it first in Recent notes.
+- **Just saved.** After a recording ends, the panel shows Saved with the note's title, Continue (which resumes that note's recording) and Open note.
+- **Not verified here:** the flow was tested through unit tests and a harness render on Linux, not in the packaged app and not on macOS.
 
 ## Shortcuts and the Quick Note entry
 
@@ -147,7 +159,9 @@ search, excerpts and Note AI read them.
   is not a keydown): the press is taken and does nothing.
 - **Quick Note entry.** `new` creates a note through the normal create path and opens it with the
   editor focused (`DescriptionEditorHandle.focus()`); `open` shows the Notes screen. `record` opens
-  toggles dictation (below); with dictation off it opens a new note and says so.
+  toggles dictation (below); with dictation off it opens a new note and says so, and while a
+  session is paused it resumes that session instead of creating a new note. The `record-note`
+  command and the Notes empty-canvas record action follow the same paused-resumes rule.
 - **In-app New note shortcut (desktop).** `new-note` is a desktop-only registry row
   (`Cmd/Ctrl+Shift+N`), listed in the desktop command menu and shown as a keycap on the Notes panel
   and empty-canvas **New note** buttons. `useDesktopShortcuts` maps it to the shell's `newNote`
@@ -160,9 +174,11 @@ search, excerpts and Note AI read them.
 Opt-in and off by default: Settings turns Dictation on, installs the model (about 670 MB, once) and shows the audio options. Then the `record` shortcut or link creates a note and starts listening; pressing it again stops. Spoken sentences arrive as lines of the session's recording block, in order.
 
 - **Size.** From 85% of the 512 KiB cap the note shows a notice; before the cap the controller creates `<title> (part N)`, links the two notes with plain `Continued in:` / `Continued from:` lines and keeps listening, so nothing spoken is dropped. A single segment larger than the cap is split into paragraphs of at most 16 KiB.
-- **Where text lands.** The note being dictated registers a sink with the controller; with no sink (the note is not on screen) text is buffered in memory and the note is opened 3 s after stopping so it lands. Quitting during a session cancels it: text not yet written is lost (known limit). Signing out or switching server stops the session within a bounded wait, cancels what is left and opens the notes that still hold buffered text, but the buffer is dropped with the controller, so text that no editor has taken by then is lost too (known limit).
-- **Audio.** With "Save audio on this device" on, each session writes Ogg Opus parts under `note-audio/<profile>/<noteId>/` and the note shows a player per part (`rumik-audio:` ranges), a waveform and Delete audio (text stays). Parts expire after 30 days, 90 days or never (Settings); a global indicator says "Saving audio" while one is written. Nothing is uploaded or synced.
+- **Where text lands.** The note being dictated registers a sink with the controller; with no sink (the note is not on screen) text is buffered in memory and the note is opened 3 s after stopping so it lands. Quitting during a session cancels it: text not yet written is lost (known limit). The tray's Quit stops first and waits up to 5 s from the click for the session to drain, so the last phrases and saved audio can finish before exit; the macOS app-menu Quit and OS shutdown still cancel through `RunEvent::Exit`. Signing out or switching server stops the session within a bounded wait, cancels what is left and opens the notes that still hold buffered text, but the buffer is dropped with the controller, so text that no editor has taken by then is lost too (known limit).
+- **Audio.** With "Save audio on this device" on, each session writes Ogg Opus parts under `note-audio/<profile>/<noteId>/` and the note shows a player per part (`rumik-audio:` ranges), a waveform and Delete audio (text stays). Parts expire after 7 days, 30 days, 90 days or never (Settings); the expiry is stamped when the part is created, so a change applies to new recordings only; a global indicator says "Saving audio" while one is written. Nothing is uploaded or synced.
 - **Limits.** Dictation needs the Layer 3 model and an engine compiled into the build (Linux x64, macOS arm64 and Windows x64; x86_64 macOS has none and reports "not supported"). The engine is a local worker process that talks to the app over pipes only, with no network port (see [desktop-tauri](desktop-tauri.md#local-speech-recognition-layer-3)). Meeting mode (system audio) is the next section.
+- **Pause and resume.** `dictation_pause` while `Listening` drops the microphone handle (and the system-audio capture in a meeting) before publishing `DictationPhase::Paused`, so the OS microphone indicator turns off and no frames are captured or written while paused; the worker drains the queued resampler tails, flushes the open phrase, delivers it, clears partial previews and any standing silence warning before `Paused`. `dictation_resume` reopens the same capture (checking cancel, the switches and meeting consent again under the state lock after the microphone opens and before system capture starts) on the same `sessionId`, `noteId` and recording block; if the device cannot reopen the session ends cleanly in `Error`. Stop and resume are serialized: a Stop pressed while a resume is still opening its devices waits for that resume to finish opening, then tears the captures down and finalizes. Elapsed active time excludes paused stretches in `DictationStateChanged.elapsedMs` and in the UI clocks and phrase timestamps (status updates refresh the live offset from the session, so a recorder failure or turning saving off never resets it), and `StereoAligner` resets its clock on suspend so resuming a paused meeting never backfills the pause as silence. `dictation_stop` while paused finalizes the saved audio and goes `Idle`, and `Continue recording` works normally from there. A record press while paused resumes the paused session from every entry point — the Quick Note `record` shortcut, a `record-note` command request, the Notes canvas action and `toggle` — and never creates a new note.
+- **Prolonged-silence guard.** The Rust worker watches for speech while `Listening`: voice sessions warn with a `silenceWarning` notice after 5 minutes of silence and cleanly auto-stop and save with `autoStopped` after 10 minutes; meeting sessions warn after 15 and stop after 20. Speech resets the watchdog and emits `silenceCleared`, and pausing clears a standing warning in both the worker state and the UI. A session left `Paused` auto-stops after 60 minutes. Settings > Dictation has **Auto-stop after prolonged silence** (on by default; old saved settings without the field read as on) and turning it off disables both the silence auto-stop and the paused timeout while the neutral warning ("check that the microphone is still picking up speech") still appears. The live card shows an inline amber warning banner, and the notices are localized in `en` and `es`. **Limit:** the guard detects silence, not non-speech sound — sustained loud non-speech noise keeps the RMS segmenter in `is_speaking()`, so the watchdog treats it as speech and never warns or stops. This is the approved detector's limit, not replaced here. _Reopen when:_ members report forgotten recordings kept alive by sustained background noise, or the segmenter gains a non-speech noise classifier.
 
 ## AI tools on a note (Layer 5)
 
@@ -193,7 +209,7 @@ The AI tools panel has a **Run with** selector: the AI CLI of Layer 5 (default) 
 Opt-in twice and off by default: Settings > Dictation holds a **Meeting mode** switch that needs dictation on and shows a participant consent notice first (_Tell everyone in the meeting that you are transcribing it_). Accepting writes the consent and turns the mode on; **Withdraw consent** turns it off and ends a running meeting. With the mode on, **Meeting** on a note starts one: the microphone is `Me`, the sound this computer plays is `Them`, and each phrase lands in the recording block with its speaker (stored as `me` or `them`, written `ME` or `THEM` in Markdown, shown in the app language). **Stop** drains the last phrases like dictation does.
 
 - **Consent is checked in Rust, not only in the UI.** `meeting_start` refuses while consent or the mode is missing, and checks again under the state lock, so a revoke that races a start cannot slip through. Revoking either ends a running meeting but never a plain dictation.
-- **Stereo audio.** With "Save audio on this device" on, a meeting writes one stereo Ogg Opus part per session: `Me` on the left, `Them` on the right (catalog `channel_mode` `stereo`, 48 kbps), the two sides paired on one clock (a side that holds more than 200 ms less audio than the clock says gets silence where the gap is, at the start or in the middle, so a loopback that omits packets while nothing plays never shifts the later audio, shortens the file or stalls the other side). The same silence is fed to that side's speech segmenter, so a phrase that ends in a source that then goes quiet still ends. The recording indicator and the player work as for dictation. A stereo part's player shows a compact `Both` / `Me` / `Them` control (`NoteAudioDto.channelMode === "stereo"`): it routes the `<audio>` element through Web Audio (`MediaElementAudioSourceNode`, `ChannelSplitterNode(2)`, left/right `GainNode`s, `ChannelMergerNode(2)`) so `Me` sends the left channel to both ears and mutes right while `Them` does the reverse; `Both` keeps each side on its own ear. The element uses `crossOrigin="anonymous"` and the `rumik-audio:` protocol answers CORS (`Access-Control-Allow-Origin: *`, plus an `OPTIONS` preflight), because a cross-origin media element without CORS approval outputs silence through Web Audio. Without `AudioContext` the control is hidden and the plain player plays both channels.
+- **Stereo audio.** With "Save audio on this device" on, a meeting writes one stereo Ogg Opus part per session: `Me` on the left, `Them` on the right (catalog `channel_mode` `stereo`, 48 kbps), the two sides paired on one clock (a side that holds more than 200 ms less audio than the clock says gets silence where the gap is, at the start or in the middle, so a loopback that omits packets while nothing plays never shifts the later audio, shortens the file or stalls the other side). Pausing ends the captured stretch and resets the aligner clock, so the paused interval is never written as synthetic silence on resume. The same silence is fed to that side's speech segmenter, so a phrase that ends in a source that then goes quiet still ends. The recording indicator and the player work as for dictation. A stereo part's player shows a compact `Both` / `Me` / `Them` control (`NoteAudioDto.channelMode === "stereo"`): it routes the `<audio>` element through Web Audio (`MediaElementAudioSourceNode`, `ChannelSplitterNode(2)`, left/right `GainNode`s, `ChannelMergerNode(2)`) so `Me` sends the left channel to both ears and mutes right while `Them` does the reverse; `Both` keeps each side on its own ear. The element uses `crossOrigin="anonymous"` and the `rumik-audio:` protocol answers CORS (`Access-Control-Allow-Origin: *`, plus an `OPTIONS` preflight), because a cross-origin media element without CORS approval outputs silence through Web Audio. Without `AudioContext` the control is hidden and the plain player plays both channels.
 - **Phrase timestamps.** Every line of a recording carries its offset in the recording, shown as `MM:SS` (total minutes, e.g. `75:03`), from the controller's injectable clock. Where a paragraph is written instead (see Recording as a block), a meeting phrase reads `[MM:SS] Me: ...` and plain dictation stays unlabelled.
 - **One session, two captures.** The microphone starts first, then the system audio; if the second fails the first is closed and the error is shown. If the system capture dies mid-meeting the whole meeting ends as an error rather than silently becoming a one-sided note. A note never mixes a dictation and a meeting (`start` on the other mode is refused).
 - **Where system audio comes from.** Linux: the default sink's monitor through cpal's PulseAudio host (works over PipeWire's pulse server). macOS 14.6 or later: Core Audio loopback of the default output; older macOS shows why the button is missing. Windows: WASAPI loopback of the default output. `meeting_support` reports which, and the UI shows the reason instead of a button that would fail.
@@ -254,11 +270,30 @@ continuation note and `rumik-audio:` are Layer 4 (above).
 - **Notes move blocks with a local solo planner, online or not.** A note has one author and no OT
   session, so only a pending offline merge (read-only) turns moves off. _Rejected:_ the docs planner,
   which needs a confirmed socket. _Reopen when:_ notes get live collaboration.
-- **No Pause, no floating capture window, no record shortcuts of its own.** The Rust core has no
-  pause, and the design's chords are taken by paste-plain and reload, so the menu shows `/voice` and
-  `/meeting`. _Rejected:_ a Pause button that only hides text. _Reopen when:_ the engine can pause,
-  or the owner asks for the capture window.
+- **Hardware Pause, a prolonged-silence guard and the active tray live in the Rust core; no floating capture window or record shortcuts of their own yet.** `DictationPhase::Paused` closes the microphone (and system audio in a meeting) and flushes the open phrase before publishing `Paused`; `dictation_resume` reopens capture on the same session and block with `StereoAligner` clock reset so the paused stretch is never backfilled as silence, and elapsed time excludes pauses in Rust and the UI. Record presses while paused resume that session rather than creating a note. Voice warns at 5 minutes and auto-stops at 10, meetings warn at 15 and auto-stop at 20, a session left paused auto-stops at 60, and Settings can turn auto-stop off. The design's menu chords are still taken by paste-plain and reload, so the menu shows `/voice` and `/meeting`. While a session runs the tray icon tells its state by shape, with the clock in the macOS menu bar title and in the tooltip on Windows; the controls are in the panel the item opens, and only on Linux, which sends no tray clicks, also in its menu (status line, Open recording note, Pause / Resume, Stop). Tray Quit stops the recording and flushes it for up to 5 s from the click before exit (see [desktop-tauri](desktop-tauri.md#recording-tray)); the floating capture window is a later layer and is not in this branch. _Rejected:_ a Pause button that only hides or mutes text while capture stays open (it misleads the OS microphone indicator and wastes power), and a JavaScript silence timer that background webviews throttle. _Reopen when:_ the floating widget layer needs shared controls, the engine changes its pause model, the owner changes the silence policy, or sustained non-speech noise in real recordings keeps a forgotten session alive through the RMS segmenter.
 
+- **Mute belongs to a meeting only, and it closes the microphone device.** The Rust core drops the
+  microphone capture while the call audio, the clock and the session go on, so the OS indicator turns
+  off and no muted audio is stored; pausing and resuming keeps the member's choice. The button says
+  "in this recording" and "The call still hears you", because Rumik cannot mute the call app. A voice
+  note has no Mute: with one source, Pause already means it. _Rejected:_ writing silence while the
+  device stays open (it misleads the OS indicator). _Reopen when:_ a voice note gets a second source.
+- **The recording card, the title bar segment and the menu bar recorder read one snapshot.** The controller
+  publishes phase, clock, mute, partial phrase and the two stop deadlines, all from the Rust core.
+  A view only counts the seconds down to a deadline; the core decides when to stop. Levels travel in a separate store, so a meter tick
+  redraws the bars and nothing else. _Rejected:_ a state per surface (they drift, and two
+  countdowns could disagree). _Reopen when:_ a surface needs data the snapshot
+  cannot hold.
+- **The design's app frame is a sketch, not a spec.** The recording surfaces match the design; the
+  rail, note search, editor toolbar and mode pills stay as they are, and the notes list keeps the
+  excerpt on its second line where the design draws a date or the audio length. The excerpt tells two
+  notes apart better, and a length would need a new synced field. Only the note being recorded swaps
+  its excerpt for the phase and clock. _Rejected:_ copying the frame (it removes working controls).
+  _Reopen when:_ the shell itself is redesigned.
+- **The web keeps its own copy of the recording labels.** An app cannot import from another app, so
+  `recording-labels.ts` exists in both and a test fails when their bodies differ. _Rejected:_ a new
+  shared package for one function. _Reopen when:_ a third app draws the card, or web grows a second
+  translated screen.
 - **Notes on web use the shared data layer and a thin web screen, not the desktop screen.** The web
   `/w/$slug/notes` route and `WebNotesScreen` wire `useNotes`, `useNoteSearch`, `useNoteBody`,
   `useNoteActions`, `useOfflineNoteDrafts` and the Convex note functions to the shared page editor;
@@ -305,12 +340,18 @@ continuation note and `rumik-audio:` are Layer 4 (above).
 - **A ticket proposal is handed to the issue dialog, never created.** The New issue dialog needs the
   team's statuses, labels and members, which the notes screen lacks. _Rejected:_ creating the issue from
   the note. _Reopen when:_ the notes screen holds team context.
+- **A line added from the panel is stamped with the clock when typing started, and goes through the controller queue.** The member thinks of the moment they heard something, not of the moment they pressed Enter, and the queue already retries a failed write and works without a mounted editor. _Rejected:_ the clock at send time (late by the typing time), a direct editor write from the panel (fails when the note is not open, and bypasses the retry). _Reopen when:_ members ask for the time to be editable before sending.
+- **The time chip is inline code.** It needs no new schema node, survives a copy to Markdown and renders in the web app. The sink falls back to plain text when the schema has no code mark. _Rejected:_ a dedicated timestamp node (a schema change for one feature). _Reopen when:_ a chip must link to the audio position.
 
 ## Gotchas
 
 - **An app build from before `recordingBlock` does not know the node.** Its editor can load such a
   note as empty or without the block, and saving from it would drop the recording. Every client that
   edits notes, and Convex, must run the new schema; there is no version gate.
+- **An app build from before the `pauses` header does not read a recording that has one.** Its
+  Markdown reader refuses an unknown header (`UnsupportedMarkdownError`), so a merge or import of that
+  note from Markdown fails there instead of dropping text. A recording with no pause writes no header
+  and is not affected.
 - Recording audio matched by start time assumes the device clock did not jump back between sessions.
 - A note created on device A and never opened online on device B shows title and excerpt in search, but
   its body is neither searchable nor editable offline there until fetched once online (`unavailable`).

@@ -32,6 +32,8 @@ pub const DEFAULT_MODEL_ID: &str = "parakeet-tdt-0.6b-v3-int8";
 /// How long saved dictation audio is kept before it is deleted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, Type)]
 pub enum Retention {
+    #[serde(rename = "7d")]
+    Days7,
     #[default]
     #[serde(rename = "30d")]
     Days30,
@@ -45,6 +47,7 @@ impl Retention {
     /// Days a saved part is kept; `None` for `manual` (kept until the member deletes it).
     pub fn days(self) -> Option<u32> {
         match self {
+            Self::Days7 => Some(7),
             Self::Days30 => Some(30),
             Self::Days90 => Some(90),
             Self::Manual => None,
@@ -53,12 +56,17 @@ impl Retention {
 
     fn parse(text: &str) -> Option<Self> {
         match text {
+            "7d" => Some(Self::Days7),
             "30d" => Some(Self::Days30),
             "90d" => Some(Self::Days90),
             "manual" => Some(Self::Manual),
             _ => None,
         }
     }
+}
+
+fn default_silence_auto_stop() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -75,6 +83,10 @@ pub struct DictationSettings {
     pub meeting_enabled: bool,
     /// The member accepted the participant-consent notice for capturing other people's voices.
     pub meeting_consent_accepted: bool,
+    /// Stop and save automatically after prolonged silence (and after a long pause). On by default;
+    /// saved settings without this field also read as on.
+    #[serde(default = "default_silence_auto_stop")]
+    pub silence_auto_stop: bool,
 }
 
 impl Default for DictationSettings {
@@ -86,6 +98,7 @@ impl Default for DictationSettings {
             retention: Retention::default(),
             meeting_enabled: false,
             meeting_consent_accepted: false,
+            silence_auto_stop: default_silence_auto_stop(),
         }
     }
 }
@@ -100,6 +113,7 @@ pub struct DictationSettingsPatch {
     pub retention: Option<Retention>,
     pub meeting_enabled: Option<bool>,
     pub meeting_consent_accepted: Option<bool>,
+    pub silence_auto_stop: Option<bool>,
 }
 
 /// The file steps of a write, behind a trait so a test can fail one of them.
@@ -186,6 +200,7 @@ impl DictationSettingsStore {
             retention: patch.retention.unwrap_or(cache.retention),
             meeting_enabled: meeting_enabled && consent,
             meeting_consent_accepted: consent,
+            silence_auto_stop: patch.silence_auto_stop.unwrap_or(cache.silence_auto_stop),
         };
         if next == *cache {
             return Ok(next);
@@ -259,6 +274,9 @@ fn read(path: &Path) -> DictationSettings {
             .unwrap_or(defaults.retention),
         meeting_enabled: meeting_enabled && consent,
         meeting_consent_accepted: consent,
+        silence_auto_stop: value["silenceAutoStop"]
+            .as_bool()
+            .unwrap_or(defaults.silence_auto_stop),
     }
 }
 
@@ -371,7 +389,7 @@ mod tests {
     fn an_unknown_retention_string_falls_back_to_the_default() {
         let dir = temp_dir("retention");
         let path = dir.join("dictation.json");
-        std::fs::write(&path, r#"{"retention":"7d"}"#).unwrap();
+        std::fs::write(&path, r#"{"retention":"1y"}"#).unwrap();
         assert_eq!(
             DictationSettingsStore::load(path).get().retention,
             Retention::Days30
@@ -540,6 +558,39 @@ mod tests {
             })
             .unwrap();
         assert!(!after.meeting_enabled && !after.meeting_consent_accepted);
+    }
+
+    #[test]
+    fn silence_auto_stop_defaults_on_and_old_saved_json_still_loads() {
+        let dir = temp_dir("silence-default");
+        let path = dir.join("dictation.json");
+        // A file written before the field existed has no `silenceAutoStop`.
+        std::fs::write(
+            &path,
+            r#"{"enabled":true,"saveAudio":true,"retention":"90d"}"#,
+        )
+        .unwrap();
+        let store = DictationSettingsStore::load(path.clone());
+        let settings = store.get();
+        assert!(settings.enabled && settings.save_audio);
+        assert!(settings.silence_auto_stop, "missing field reads as on");
+        // The serde shape without the field also loads (wire / older payloads).
+        let parsed: DictationSettings = serde_json::from_str(
+            r#"{"enabled":true,"modelId":"m","saveAudio":false,"retention":"30d","meetingEnabled":false,"meetingConsentAccepted":false}"#,
+        )
+        .unwrap();
+        assert!(parsed.silence_auto_stop);
+
+        store
+            .set(DictationSettingsPatch {
+                silence_auto_stop: Some(false),
+                ..Default::default()
+            })
+            .unwrap();
+        let again = DictationSettingsStore::load(path).get();
+        assert!(!again.silence_auto_stop);
+        let text = std::fs::read_to_string(dir.join("dictation.json")).unwrap();
+        assert!(text.contains("\"silenceAutoStop\": false"), "{text}");
     }
 
     #[test]

@@ -256,7 +256,10 @@ mod audio_rig;
 mod consent;
 mod meeting;
 mod partial;
+mod pause;
+mod recording_controls;
 mod retarget;
+mod silence;
 
 #[test]
 fn start_is_refused_while_dictation_is_off_by_default() {

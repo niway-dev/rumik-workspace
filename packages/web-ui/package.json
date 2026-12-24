@@ -27,7 +27,7 @@
     "build": "vite build",
     "build:ui": "vite build",
     "build:watch": "vite build --watch",
-    "check-types": "tsc --noEmit",
+    "check-types": "bun ../../scripts/tsc7.ts --noEmit",
     "test": "vitest run"
   },
   "dependencies": {
