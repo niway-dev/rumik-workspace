@@ -339,7 +339,10 @@ export function NoteAudioParts({
           variant="outline"
           disabled={dictating}
           title={dictating ? t("deleteBusy") : undefined}
-          onClick={() => setConfirming(true)}
+          onClick={() => {
+            setFailure(null);
+            setConfirming(true);
+          }}
         >
           {t("delete")}
         </Button>

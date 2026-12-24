@@ -997,7 +997,6 @@ describe("account gate forgets the profile on sign-out", () => {
     ).toBeInTheDocument();
     expect(clear).not.toHaveBeenCalled();
 
-    // Escape is Cancel: nothing is removed.
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     const account = () => screen.getByRole("button", { name: "Account" });

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import * as stylex from "@stylexjs/stylex";
 import { useTranslations } from "@rumik/i18n";
 import { useDictationSelector } from "./dictation-provider";
@@ -28,25 +28,33 @@ export function RecordingAnnouncer() {
   const phase = useDictationSelector((snapshot) => snapshot.phase);
   const silenceStopAt = useDictationSelector((snapshot) => snapshot.silence?.stopAt ?? null);
   const pauseStopAt = useDictationSelector((snapshot) => snapshot.pauseStopAt);
-  const [text, setText] = useState("");
+  const [message, setMessage] = useState({ id: 0, text: "" });
+  // A new id draws a new element, so the same warning is read again the second time.
+  const say = useCallback(
+    (text: string) => setMessage((previous) => ({ id: previous.id + 1, text })),
+    [],
+  );
   const last = useRef<"off" | "recording" | "paused">("off");
 
   useEffect(() => {
-    // `starting` and `draining` are steps of the state before and after them.
     if (phase === "starting" || phase === "draining") return;
     const next = phase === "listening" ? "recording" : phase === "paused" ? "paused" : "off";
     const before = last.current;
     last.current = next;
     if (next === before) return;
-    if (next === "off") setText(t("stopped"));
-    else if (next === "paused") setText(t("paused"));
-    else setText(before === "paused" ? t("resumed") : t("started"));
-  }, [phase, t]);
+    if (next === "off") say(t("stopped"));
+    else if (next === "paused") say(t("paused"));
+    else say(before === "paused" ? t("resumed") : t("started"));
+  }, [phase, say, t]);
 
+  // Every event recomputes the stop time by some milliseconds: only a warning that begins is said.
+  const warned = useRef(false);
   useEffect(() => {
-    if (silenceStopAt === null) return;
-    setText(t("silence", { minutes: minutesUntil(silenceStopAt) }));
-  }, [silenceStopAt, t]);
+    const before = warned.current;
+    warned.current = silenceStopAt !== null;
+    if (silenceStopAt === null || before) return;
+    say(t("silence", { minutes: minutesUntil(silenceStopAt) }));
+  }, [silenceStopAt, say, t]);
 
   const stopAt = silenceStopAt ?? pauseStopAt;
   useEffect(() => {
@@ -54,13 +62,13 @@ export function RecordingAnnouncer() {
     const wait = stopAt - Date.now() - MINUTE_MS;
     // Less than a minute was left when it was warned: that warning already said so.
     if (wait <= 0) return;
-    const id = window.setTimeout(() => setText(t("lastMinute")), wait);
+    const id = window.setTimeout(() => say(t("lastMinute")), wait);
     return () => window.clearTimeout(id);
-  }, [stopAt, t]);
+  }, [stopAt, say, t]);
 
   return (
     <p aria-live="polite" data-recording-announcer="" {...stylex.props(styles.hidden)}>
-      {text}
+      {message.text === "" ? null : <span key={message.id}>{message.text}</span>}
     </p>
   );
 }

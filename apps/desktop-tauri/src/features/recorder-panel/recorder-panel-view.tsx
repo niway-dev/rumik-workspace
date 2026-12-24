@@ -652,7 +652,7 @@ function ActiveBody(props: RecorderPanelViewProps & { session: PanelSession }) {
             {recording ? <RecordingDot still={silent} /> : null}
             {paused ? <RecordingIcon name="pause" size={11} /> : null}
             {starting || finishing ? <BusyGlyph /> : null}
-            {stateWord}
+            <span aria-hidden="true">{stateWord}</span>
             <span aria-live="polite" {...stylex.props(styles.srOnly)}>
               {spoken}
             </span>

@@ -28,8 +28,12 @@ const SITES = [
 /** Overlays without a contract row, and what covers each instead. */
 export type Exceptions = Record<string, { sites: number; reason: string }>;
 
+/** Strings are matched first and kept, so the `/*` of a glob or the `//` of a URL opens nothing. */
 const stripComments = (code: string) =>
-  code.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
+  code.replace(
+    /("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\\n]|\\.)*`)|\/\*[\s\S]*?\*\/|(?<!:)\/\/.*$/gm,
+    (_match, text: string | undefined) => text ?? "",
+  );
 
 /** How many overlays a file draws. */
 export function countSites(code: string): number {

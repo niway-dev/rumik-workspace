@@ -52,3 +52,8 @@ test("a stale exception or contract fails", () => {
     `${FILE}: its exception is out of date.`,
   ]);
 });
+
+test("a glob or a URL in a string does not hide the code after it", () => {
+  const code = `const a = "apps/*/src"; const b = 'https://x.dev'; <DialogContent /> /* end */`;
+  expect(countSites(code)).toBe(1);
+});
