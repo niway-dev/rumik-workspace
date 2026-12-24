@@ -6,14 +6,16 @@ import { api } from "@rumik/convex-api/convex/_generated/api";
 import { errorData, errorMessage } from "@rumik/convex-api/convex/lib/errors";
 import type { LocalRow } from "@rumik/domain/repositories";
 import { newLogicalId } from "@rumik/domain/scope";
-import { buildCreateIssueRow, buildUpdateIssueRow, lastSortKey } from "@rumik/infra-sync";
 import { isTeamOnlyFilter } from "@rumik/domain/views";
 import {
   AGENT_LEASES_EMPTY,
+  ISSUE_WRITE_REASON_COPY,
   buildBoard,
   copyIssueBranch,
+  createIssueWrites,
   listGroupsOf,
   type BoardItem,
+  type IssueWriteCallbacks,
   viewCountsOf,
   DraftActionError,
   draftSummary,
@@ -181,9 +183,6 @@ const IssueRowView = memo(function IssueRowView({
     />
   );
 });
-
-/** A drafted edit that cannot be queued, with copy the member can read. */
-class DraftEditError extends Error {}
 
 type Layout = "list" | "board" | "calendar";
 
@@ -674,57 +673,41 @@ export function TeamIssuesScreen({
     }
   };
 
-  /** `false` when nothing was written (no workspace row, or the issue is not on this device). */
-  const write = async (
-    item: Pick<ItemView, "id" | "unsynced" | "teamId">,
-    patch: IssuePatch,
-  ): Promise<boolean> => {
-    // Without the workspace row there is no workspace id to send: the server would reject it.
-    if (workspace === null) return false;
-    const existing = await store.getRow("issues", item.id);
-    if (existing === null) return false;
-    if (draftMode) {
-      if (item.unsynced)
-        throw new DraftEditError("This issue is still syncing. Try again shortly.");
-      await draft.appendUpdate({
-        issueId: item.id,
-        teamId: item.teamId,
-        baseRev: existing.rev,
-        patch,
-      });
-      return true;
-    }
-    const categories = new Map(
-      (statusRows ?? [])
-        .filter((row) => row.scopeKey === existing.scopeKey && isLive(row))
-        .map(toStatusView)
-        .map((status) => [status.id, status.category]),
-    );
-    await engine.write({
-      fn: "issues:updateIssue",
-      args: { workspaceId: workspace.id, issueId: item.id, patch },
-      scopeKey: existing.scopeKey,
-      optimistic: buildUpdateIssueRow(existing, patch, Date.now(), (id) => categories.get(id)),
-    });
-    return true;
-  };
-  /** `false` when the change could not be saved: the peek puts a typed title back then. */
+  const writes = createIssueWrites({
+    engine,
+    store,
+    draft,
+    server: {
+      moveIssue: (args) => client.mutation(api.issues.moveIssue, args),
+    },
+    workspaceId: workspace?.id ?? null,
+    teamId,
+    scopeKey,
+    defaultStatusId: teamDefaultStatusId,
+    statusRows: statusRows ?? [],
+    memberId: "",
+    newId: newLogicalId,
+  });
+
   const change = async (
     item: Pick<ItemView, "id" | "unsynced" | "teamId">,
     patch: IssuePatch,
   ): Promise<boolean> => {
     setWriteError(null);
-    try {
-      const saved = await write(item, patch);
-      if (!saved) {
-        if (workspace !== null) setWriteError("This issue is not on this device.");
-        return false;
-      }
-      return true;
-    } catch (error) {
-      setWriteError(error instanceof DraftEditError ? error.message : "Could not save the change.");
-      return false;
-    }
+    const callbacks: IssueWriteCallbacks = {
+      onNotQueued: (reason) => {
+        if (reason === "missing-issue" || reason === "unsynced") {
+          setWriteError(ISSUE_WRITE_REASON_COPY[reason]);
+        }
+      },
+      onError: (error) =>
+        setWriteError(
+          error instanceof DraftActionError ? error.message : "Could not save the change.",
+        ),
+    };
+    return draftMode
+      ? writes.updateDraft(item, patch, callbacks)
+      : writes.update(item, patch, callbacks);
   };
 
   // The same `formatBranchName` as the web, CLI and MCP. A DRAFT issue has no key, so no branch yet.
@@ -745,8 +728,8 @@ export function TeamIssuesScreen({
         // An edit in draft mode goes to the private draft, not live: starting is not one of them.
         canWrite: workspace !== null && !draftMode,
         start: async (statusId) => {
-          const saved = await write(peekItem, { statusId });
-          if (!saved) throw new Error("This issue is not on this device.");
+          const saved = await writes.update(peekItem, { statusId });
+          if (!saved) throw new Error(ISSUE_WRITE_REASON_COPY["missing-issue"]);
         },
       });
       setNotice(
@@ -795,35 +778,21 @@ export function TeamIssuesScreen({
   const archivePeeked = async () => {
     if (peekItem === null || workspace === null) return;
     setWriteError(null);
-    try {
-      const existing = await store.getRow("issues", peekItem.id);
-      if (existing === null) throw new Error("This issue is not on this device.");
-      const now = Date.now();
-      await engine.write({
-        fn: "issues:archiveIssue",
-        args: { workspaceId: workspace.id, issueId: peekItem.id },
-        scopeKey: existing.scopeKey,
-        optimistic: buildUpdateIssueRow(existing, { archivedAt: now }, now),
-      });
-      onPeekChange(null);
-    } catch (error) {
-      setWriteError(errorMessage(error));
-    }
+    const archived = await writes.archive(peekItem, {
+      onNotQueued: (reason) => {
+        if (reason === "missing-issue") setWriteError(ISSUE_WRITE_REASON_COPY[reason]);
+      },
+      onError: (error) => setWriteError(errorMessage(error)),
+    });
+    if (archived) onPeekChange(null);
   };
   const movePeeked = async (toTeamId: string) => {
     if (peekItem === null || workspace === null) return;
     setWriteError(null);
-    try {
-      await client.mutation(api.issues.moveIssue, {
-        workspaceId: workspace.id,
-        operationId: newLogicalId(),
-        issueId: peekItem.id,
-        toTeamId,
-      });
-      onPeekChange(null);
-    } catch (error) {
-      setWriteError(errorMessage(error));
-    }
+    const moved = await writes.move(peekItem, toTeamId, {
+      onError: (error) => setWriteError(errorMessage(error)),
+    });
+    if (moved) onPeekChange(null);
   };
 
   const team = teamRow;
@@ -884,75 +853,15 @@ export function TeamIssuesScreen({
     [members],
   );
 
-  // The row shows at once as `DRAFT` and the outbox sends it when online. The optimistic row's
-  // author stays blank: the replica holds no user id, so it cannot tell which member is the
-  // caller, and the server's row replaces this one on arrival.
   const submitNewIssue = async (values: NewIssueValues, asDraft: boolean) => {
     setNewIssue((prev) => ({ ...prev, error: null }));
-    if (asDraft) {
-      try {
-        await draft.appendCreate({
-          operationId: values.operationId,
-          issueId: values.issueId,
-          teamId,
-          patch: {
-            issueId: values.issueId,
-            teamId,
-            title: values.title,
-            statusId: values.statusId,
-            priority: values.priority,
-            labelIds: values.labelIds,
-            ...(values.assigneeMemberId === null
-              ? {}
-              : { assigneeMemberId: values.assigneeMemberId }),
-            ...(values.projectId === null ? {} : { projectId: values.projectId }),
-            ...(values.sprintId === null ? {} : { sprintId: values.sprintId }),
-            ...(values.descriptionJson === null ? {} : { descriptionJson: values.descriptionJson }),
-          },
-        });
-      } catch (error) {
-        setNewIssue((prev) => ({ ...prev, error: "Could not add to your draft. Try again." }));
-        throw error;
-      }
-      return;
-    }
-    if (workspace === null) {
-      setNewIssue((prev) => ({ ...prev, error: "Could not create the issue. Try again." }));
-      throw new Error("no workspace to create the issue in");
-    }
-    const input = {
-      issueId: values.issueId,
-      teamId,
-      title: values.title,
-      statusId: values.statusId,
-      priority: values.priority,
-      labelIds: values.labelIds,
-      ...(values.assigneeMemberId === null ? {} : { assigneeMemberId: values.assigneeMemberId }),
-      ...(values.projectId === null ? {} : { projectId: values.projectId }),
-      ...(values.sprintId === null ? {} : { sprintId: values.sprintId }),
-      ...(values.descriptionJson === null ? {} : { descriptionJson: values.descriptionJson }),
-    };
-    const categories = new Map(teamStatuses.map((status) => [status.id, status.category]));
-    try {
-      const optimistic = buildCreateIssueRow(input, {
-        now: Date.now(),
-        memberId: "",
-        // From the store, not the last render: two creates in a row must not share a position.
-        lastSortKey: lastSortKey((await store.listRows("issues", { scopeKey })).filter(isLive)),
-        defaultStatusId,
-        categoryOf: (id) => categories.get(id),
-      });
-      await engine.write({
-        fn: "issues:createIssue",
-        // The client's sort key goes to the server, so the row keeps the position the user saw.
-        args: { workspaceId: workspace.id, ...input, sortKey: optimistic.data.sortKey },
-        scopeKey,
-        optimistic,
-        operationId: values.operationId,
-      });
-    } catch (error) {
-      setNewIssue((prev) => ({ ...prev, error: "Could not create the issue. Try again." }));
-      throw error;
+    const saved = asDraft ? await writes.createDraft(values) : await writes.create(values);
+    if (!saved) {
+      const message = asDraft
+        ? "Could not add to your draft. Try again."
+        : "Could not create the issue. Try again.";
+      setNewIssue((prev) => ({ ...prev, error: message }));
+      throw new Error(message);
     }
   };
   const open = (id: string) => onPeekChange(id);
@@ -1027,22 +936,37 @@ export function TeamIssuesScreen({
         : [],
     [rows, queuedIds],
   );
+  const writeMove = async (
+    item: { id: string; unsynced?: boolean; teamId: string },
+    patch: IssuePatch,
+  ) => {
+    setMoveError(null);
+    let message: string | null = null;
+    const callbacks: IssueWriteCallbacks = {
+      onNotQueued: (reason) => {
+        if (reason === "unsynced") message = ISSUE_WRITE_REASON_COPY[reason];
+      },
+      onError: (error) => {
+        if (error instanceof DraftActionError) message = error.message;
+      },
+    };
+    const saved = draftMode
+      ? await writes.updateDraft(item, patch, callbacks)
+      : await writes.update(item, patch, callbacks);
+    if (!saved) {
+      const text = message ?? "Could not move the issue. Try again.";
+      setMoveError(text);
+      throw new Error(text);
+    }
+  };
+
   const calendar = useIssueCalendar({
     items: calendarItems,
     today: views.evalState.ctx.today,
     weekStartsOn: views.evalState.ctx.weekStartsOn,
     write: async (item, patch) => {
-      setMoveError(null);
-      try {
-        const saved = await write({ id: item.id, unsynced: item.unsynced === true, teamId }, patch);
-        if (!saved) throw new Error("The move was not written.");
-        markQueued(item.id);
-      } catch (error) {
-        setMoveError(
-          error instanceof DraftEditError ? error.message : "Could not move the issue. Try again.",
-        );
-        throw error;
-      }
+      await writeMove({ id: item.id, unsynced: item.unsynced === true, teamId }, patch);
+      markQueued(item.id);
     },
   });
   // The issues the screen lists, in the order it shows them: what `J` and `K` step through.
@@ -1073,23 +997,12 @@ export function TeamIssuesScreen({
   };
   stepPeekRef.current = stepPeek;
 
-  // Rejects whenever the move was not written: the board then puts the card back in its column
-  // (it holds a finished drop over the rows until they show it, see `IssueBoard`).
   const moveCard = async (move: BoardMove) => {
-    setMoveError(null);
-    try {
-      const saved = await write(
-        { id: move.item.id, unsynced: move.item.unsynced === true, teamId },
-        patchOf(move),
-      );
-      if (!saved) throw new Error("The move was not written.");
-      if (!draftMode) markQueued(move.item.id);
-    } catch (error) {
-      setMoveError(
-        error instanceof DraftEditError ? error.message : "Could not move the issue. Try again.",
-      );
-      throw error;
-    }
+    await writeMove(
+      { id: move.item.id, unsynced: move.item.unsynced === true, teamId },
+      patchOf(move),
+    );
+    if (!draftMode) markQueued(move.item.id);
   };
 
   // The list rows: a status group's rows are memoized as a stable group array so search typing
