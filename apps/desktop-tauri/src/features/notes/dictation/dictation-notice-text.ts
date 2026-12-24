@@ -13,16 +13,21 @@ export function noticeText(
       | "autoStopped"
       | "pauseFailed"
       | "resumeFailed"
+      | "stopFailed"
+      | "noAnswer"
       | "muteFailed"
       | "keepFailed",
     values?: { reason: string },
   ) => string,
 ): string {
+  // The tray sends no message when a control got no answer in time.
+  const reason = entry.message === "" ? t("noAnswer") : entry.message;
   if (entry.kind === "off") return t("offNotice");
   if (entry.kind === "nearLimit") return t("nearLimit");
   if (entry.kind === "autoStopped") return t("autoStopped");
-  if (entry.kind === "pauseFailed") return t("pauseFailed", { reason: entry.message });
-  if (entry.kind === "resumeFailed") return t("resumeFailed", { reason: entry.message });
+  if (entry.kind === "pauseFailed") return t("pauseFailed", { reason });
+  if (entry.kind === "resumeFailed") return t("resumeFailed", { reason });
+  if (entry.kind === "stopFailed") return t("stopFailed", { reason });
   if (entry.kind === "muteFailed") return t("muteFailed", { reason: entry.message });
   if (entry.kind === "keepFailed") return t("keepFailed", { reason: entry.message });
   return entry.message;

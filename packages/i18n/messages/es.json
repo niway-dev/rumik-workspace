@@ -745,6 +745,8 @@
     "autoStopped": "El dictado se detuvo automáticamente y guardó la sesión.",
     "pauseFailed": "No se pudo pausar el dictado: {reason}",
     "resumeFailed": "No se pudo reanudar el dictado: {reason}",
+    "stopFailed": "No se pudo detener la grabación, así que puede seguir activa: {reason}",
+    "noAnswer": "el micrófono todavía no responde. Puede que igual se aplique cuando responda",
     "muteFailed": "No se pudo cambiar el micrófono: {reason}",
     "keepFailed": "No se pudo mantener la grabación: {reason}"
   },
@@ -993,6 +995,7 @@
       "meetingOff": "La captura de reuniones está desactivada. Actívala en Ajustes.",
       "meetingUnavailable": "Este equipo no puede capturar el audio de la llamada.",
       "failed": "No funcionó. Tu texto sigue aquí.",
+      "controlFailed": "No funcionó. Comprueba si la grabación sigue activa.",
       "noRecents": "Aún no hay notas",
       "working": "En ello",
       "notReady": "Abre Rumik para empezar a grabar."

@@ -641,6 +641,113 @@ describe("panel window", () => {
     }
   });
 
+  it("says so when Stop is refused", async () => {
+    const fake = fakeTransport();
+    vi.mocked(fake.transport.stop).mockRejectedValue(new Error("no"));
+    mountWindow(fake);
+    fake.push({ ...FIXTURES.recording, seq: 1 });
+    fireEvent.click(await screen.findByRole("button", { name: /^Stop/ }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("still on");
+  });
+
+  it("says so when Stop never answers, also after the panel was hidden meanwhile", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const fake = fakeTransport();
+      let finish = (): void => {};
+      vi.mocked(fake.transport.stop).mockReturnValue(
+        new Promise<void>((resolve) => {
+          finish = () => resolve();
+        }),
+      );
+      mountWindow(fake);
+      fake.push({ ...FIXTURES.recording, seq: 1 });
+      fireEvent.click(await screen.findByRole("button", { name: /^Stop/ }));
+      fake.show(false);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(REPLY_TIMEOUT_MS + 10);
+      });
+      fake.show(true);
+      expect(screen.getByRole("alert")).toHaveTextContent("still on");
+      // The microphone answered at last, so the recording did stop.
+      await act(async () => finish());
+      expect(screen.queryByRole("alert")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the error of the last control when an older one answers late", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const fake = fakeTransport();
+      let finishPause = (): void => {};
+      vi.mocked(fake.transport.pause).mockReturnValue(
+        new Promise<void>((resolve) => {
+          finishPause = () => resolve();
+        }),
+      );
+      vi.mocked(fake.transport.stop).mockRejectedValue(new Error("no"));
+      mountWindow(fake);
+      fake.push({ ...FIXTURES.recording, seq: 1 });
+      fireEvent.click(await screen.findByRole("button", { name: /^Pause/ }));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(REPLY_TIMEOUT_MS + 10);
+      });
+      fireEvent.click(screen.getByRole("button", { name: /^Stop/ }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("still on");
+      await act(async () => finishPause());
+      expect(screen.getByRole("alert")).toHaveTextContent("still on");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("says that Stop got no answer also when another control worked meanwhile", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const fake = fakeTransport();
+      vi.mocked(fake.transport.stop).mockReturnValue(new Promise<void>(() => {}));
+      mountWindow(fake);
+      fake.push({ ...FIXTURES.recording, seq: 1 });
+      fireEvent.click(await screen.findByRole("button", { name: /^Stop/ }));
+      fireEvent.click(screen.getByRole("button", { name: /^Pause/ }));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(REPLY_TIMEOUT_MS + 10);
+      });
+      expect(screen.getByRole("alert")).toHaveTextContent("still on");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the error of a failed note when an older control answers late", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const fake = fakeTransport();
+      let finish = (): void => {};
+      vi.mocked(fake.transport.pause).mockReturnValue(
+        new Promise<void>((resolve) => {
+          finish = () => resolve();
+        }),
+      );
+      mountWindow(fake);
+      fake.push({ ...FIXTURES.recording, seq: 1 });
+      fireEvent.click(await screen.findByRole("button", { name: /^Pause/ }));
+      const line = screen.getByRole("textbox");
+      fireEvent.change(line, { target: { value: "A line" } });
+      fireEvent.keyDown(line, { key: "Enter" });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(REPLY_TIMEOUT_MS + 10);
+      });
+      expect(screen.getByRole("alert")).toHaveTextContent("still on");
+      await act(async () => finish());
+      expect(screen.getByRole("alert")).not.toHaveTextContent("still on");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("sends a text once while its answer is awaited, and a rewritten one as another", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
