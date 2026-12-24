@@ -1,6 +1,6 @@
 const PACKAGED_DESKTOP_ORIGINS = ["tauri://localhost", "http://tauri.localhost"] as const;
 const DEV_DESKTOP_ORIGIN = "http://localhost:1420";
-const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 function isLoopbackSiteUrl(siteUrl: string | undefined): boolean {
   const raw = siteUrl?.trim();

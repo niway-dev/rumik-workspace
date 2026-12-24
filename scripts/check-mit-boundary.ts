@@ -118,8 +118,6 @@ const safeRealpath = (path: string): string => {
 
 /** Returns one message per violation; empty when the boundary holds. */
 export function findBoundaryViolations(repoRoot: string): string[] {
-  // Canonicalize the root so comparing `safeRealpath(file)` against it holds when the checkout
-  // (or an ancestor like macOS `/var` -> `/private/var`) is reached through a symlink.
   const root = safeRealpath(repoRoot);
   const names = eePackageNames(root);
   const violations: string[] = [];

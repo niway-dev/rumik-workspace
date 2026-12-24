@@ -667,7 +667,6 @@ function ShareHost(props: {
   const [error, setError] = useState<string | null>(null);
   const sourceTeamId = sourceScopeKey.slice("team:".length);
   const active = (grants ?? []).filter((grant) => grant.archivedAt === undefined);
-  // The sharing list is only known online and once it has loaded; the scope part needs no server.
   const audience = useDocAudience(
     { scopeKey: sourceScopeKey },
     { grants: online && grants !== undefined ? active : undefined },
