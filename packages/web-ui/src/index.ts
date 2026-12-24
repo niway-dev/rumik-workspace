@@ -495,10 +495,7 @@ export type {
   OrphanedDraftItem,
   OrphanedDraftsCopy,
 } from "./components/rumik/docs/orphaned-drafts-notice";
-export {
-  OrphanedDocDrafts,
-  exportOrphanedDocDraft,
-} from "./components/rumik/docs/orphaned-doc-drafts";
+export { OrphanedDocDrafts } from "./components/rumik/docs/orphaned-doc-drafts";
 export type {
   OrphanedDocDraftRow,
   OrphanedDocDraftsProps,

@@ -66,14 +66,18 @@ export function buildKnowledgeBankRows({
       }),
     );
   const needle = query.trim().toLowerCase();
+  // The grants to the teams shown here, once per doc: a doc granted to two of the member's teams
+  // (or also owned by one of them) is one row, and `key={row.id}` must stay unique.
   const seen = new Set(own.map((row) => row.id));
   const shownTeams = new Set(explorer.teams.map((team) => team.id));
+  // A shared row carries no synced tags, except when the writer clicked `#tag` inside that doc.
   const shared = (
     tagFilter === null
       ? explorer.grants
       : explorer.grants.filter((grant) => grant.docId === tagFilter.docId)
   )
     .filter((grant) => grant.archivedAt === undefined && shownTeams.has(grant.granteeTeamId))
+    // The title, or what the search found: that is how a shared doc is found by its key.
     .filter(
       (grant) =>
         needle === "" ||

@@ -49,6 +49,7 @@ export function buildDocumentLinkInput(
     docs: explorer.state === "ready" ? explorer.docs : [],
     folders: explorer.state === "ready" ? explorer.folders : [],
     grants: explorer.state === "ready" ? explorer.grants : [],
+    // The replica holds a grant only in the feed of a team the viewer belongs to.
     teamIds: explorer.state === "ready" ? explorer.grants.map((grant) => grant.granteeTeamId) : [],
     teamNames: explorer.state === "ready" ? explorer.teamNames : {},
     scopeLabel: (scopeKey) => docScopeLabel(scopeKey, explorer),

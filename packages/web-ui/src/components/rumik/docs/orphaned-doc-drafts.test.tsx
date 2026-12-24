@@ -2,9 +2,22 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { OrphanedDocDrafts, exportOrphanedDocDraft } from "./orphaned-doc-drafts";
 
+const originalCreateObjectURL = Object.getOwnPropertyDescriptor(URL, "createObjectURL");
+const originalRevokeObjectURL = Object.getOwnPropertyDescriptor(URL, "revokeObjectURL");
+
+function restoreUrlProperty(
+  name: "createObjectURL" | "revokeObjectURL",
+  descriptor: PropertyDescriptor | undefined,
+) {
+  if (descriptor === undefined) delete (URL as unknown as Record<string, unknown>)[name];
+  else Object.defineProperty(URL, name, descriptor);
+}
+
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
+  restoreUrlProperty("createObjectURL", originalCreateObjectURL);
+  restoreUrlProperty("revokeObjectURL", originalRevokeObjectURL);
 });
 
 const sampleContent = {
@@ -45,7 +58,16 @@ describe("OrphanedDocDrafts", () => {
       return "blob:doc-42";
     });
     const revokeObjectURL = vi.fn();
-    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL, revokeObjectURL }));
+    Object.defineProperty(URL, "createObjectURL", {
+      configurable: true,
+      writable: true,
+      value: createObjectURL,
+    });
+    Object.defineProperty(URL, "revokeObjectURL", {
+      configurable: true,
+      writable: true,
+      value: revokeObjectURL,
+    });
 
     const downloads: string[] = [];
     const click = vi

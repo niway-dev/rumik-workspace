@@ -1,6 +1,6 @@
 import { blocksOfDoc } from "@rumik/domain/docs";
 import { blocksToMarkdown } from "@rumik/markdown";
-import { OrphanedDraftsNotice, type OrphanedDraftsCopy } from "./orphaned-drafts-notice";
+import { OrphanedDraftsNotice } from "./orphaned-drafts-notice";
 
 export type OrphanedDocDraftRow = { docId: string; draftContent: unknown };
 
@@ -8,7 +8,6 @@ export type OrphanedDocDraftsProps = {
   drafts: readonly OrphanedDocDraftRow[] | undefined;
   onDiscard(docId: string): void;
   onExport?(draft: OrphanedDocDraftRow): void;
-  copy?: OrphanedDraftsCopy;
 };
 
 export function exportOrphanedDocDraft(draft: OrphanedDocDraftRow): void {
@@ -28,12 +27,10 @@ export function OrphanedDocDrafts({
   drafts,
   onDiscard,
   onExport = exportOrphanedDocDraft,
-  copy,
 }: OrphanedDocDraftsProps) {
   if (drafts === undefined || drafts.length === 0) return null;
   return (
     <OrphanedDraftsNotice
-      {...(copy === undefined ? {} : { copy })}
       items={drafts.map((draft) => ({
         docId: draft.docId,
         label: `Offline edits of doc ${draft.docId}`,
