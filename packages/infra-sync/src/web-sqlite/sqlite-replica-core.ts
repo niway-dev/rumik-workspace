@@ -690,6 +690,15 @@ export class SqliteReplicaCore implements ILocalStore {
     });
   }
 
+  async rebaseOfflineDraft(docId: string, baseContent: unknown): Promise<void> {
+    this.writeWithBodyRelief(() => {
+      this.db.run("UPDATE offline_doc_drafts SET base_content_json = ? WHERE doc_id = ?", [
+        JSON.stringify(baseContent),
+        docId,
+      ]);
+    });
+  }
+
   async getOfflineDraft(docId: string): Promise<OfflineDocDraft | null> {
     const record = this.db.one<DraftRecord>(
       `SELECT ${DRAFT_COLUMNS} FROM offline_doc_drafts WHERE doc_id = ?`,
@@ -744,6 +753,15 @@ export class SqliteReplicaCore implements ILocalStore {
          VALUES (?, ?, ?, ?, ?, ?)`,
         [draft.noteId, draft.scopeKey, baseBodyRev, baseContent, draftContent, updatedAt],
       );
+    });
+  }
+
+  async rebaseOfflineNoteDraft(noteId: string, baseContent: unknown): Promise<void> {
+    this.writeWithBodyRelief(() => {
+      this.db.run("UPDATE offline_note_drafts SET base_content = ? WHERE note_id = ?", [
+        JSON.stringify(baseContent),
+        noteId,
+      ]);
     });
   }
 

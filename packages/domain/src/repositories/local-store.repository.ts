@@ -161,6 +161,11 @@ export interface ILocalStore {
    * put replaces only the draft and `updatedAt`.
    */
   putOfflineDraft(draft: OfflineDocDraft): Promise<void>;
+  /**
+   * Replaces only the merge base of a stored doc draft, once the text it holds was published up to
+   * `baseContent`. The draft's own text is never touched; a missing draft is not an error.
+   */
+  rebaseOfflineDraft(docId: string, baseContent: unknown): Promise<void>;
   /** `null` when the doc has no draft. */
   getOfflineDraft(docId: string): Promise<OfflineDocDraft | null>;
   /** Every draft, or the ones of one scope; oldest first. */
@@ -172,6 +177,8 @@ export interface ILocalStore {
    * later put replaces only the draft and `updatedAt`.
    */
   putOfflineNoteDraft(draft: OfflineNoteDraft): Promise<void>;
+  /** The twin of {@link rebaseOfflineDraft} for a note draft. */
+  rebaseOfflineNoteDraft(noteId: string, baseContent: unknown): Promise<void>;
   /** `null` when the note has no draft. */
   getOfflineNoteDraft(noteId: string): Promise<OfflineNoteDraft | null>;
   /** Every note draft, or the ones of one scope; oldest first. */

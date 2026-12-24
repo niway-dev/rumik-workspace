@@ -1,5 +1,6 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { expectNoAxeViolations } from "@rumik/web-ui/testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mutations = vi.hoisted(() => ({ update: vi.fn(), close: vi.fn() }));
@@ -66,6 +67,12 @@ beforeEach(() => {
 });
 
 describe("CalendarScreen", () => {
+  it("has no axe violations", async () => {
+    ready(lane(true, [sprint("s2", 2)]));
+    renderScreen();
+    await expectNoAxeViolations(document.body);
+  });
+
   it("waits for the replica before drawing lanes", () => {
     state.calendar = { state: "syncing" };
     renderScreen();

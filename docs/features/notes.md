@@ -60,7 +60,9 @@ are described below.
   saves straight to the server only when online, with no draft and no queued create, within the cap;
   otherwise the whole text goes to the draft. `reconcileOfflineNoteDraft` waits for a queued create,
   then fast-forwards when the server head equals the base, or runs the doc 3-way block merge when the
-  server is ahead; overlapping edits open the same conflict view docs use.
+  server is ahead; overlapping edits open the same conflict view docs use. Text written while that save
+  was on its way is published by another pass of the same call, as in docs, instead of waiting as a
+  draft for the next reconnect.
 - **UI.** The web screen (`apps/fullstack-fn-and-convex/src/components/notes/notes-screen.tsx`, route
   `/w/$slug/notes`) and the desktop screen (`apps/desktop-tauri/src/features/notes`) share the
   `@rumik/sync-react` hooks and the `@rumik/web-ui` page editor: list with search (the list draws in

@@ -266,6 +266,23 @@ describe("text typed while a publish waits for the network", () => {
     };
     await expect(reconcileOfflineDraft(t.deps, "d1")).rejects.toThrow("offline");
     expect((await t.store.getOfflineDraft("d1"))?.draftContent).toEqual(newer);
+    // The next reconnect merges against the text that did reach the server, not against itself.
+    t.deps.saveBody = save;
+    expect(await reconcileOfflineDraft(t.deps, "d1")).toMatchObject({ status: "published" });
+    expect(t.remote()?.content).toEqual(newer);
+  });
+
+  it("does not collide with the member's own resolution after a resolved merge", async () => {
+    const t = setup({ rev: 2, content: doc("a", "B by a teammate", "c") });
+    await t.ready;
+    const outcome = await reconcileOfflineDraft(t.deps, "d1");
+    if (outcome.status !== "conflict") throw new Error("expected a conflict");
+    const current = (await t.store.getOfflineDraft("d1"))!;
+    const extended = doc("a", "B edited offline and then some", "c");
+    await t.store.putOfflineDraft({ ...current, draftContent: extended, updatedAt: 11 });
+    await publishResolvedMerge(t.deps, outcome.conflict, { 0: [p("B edited offline")] });
+    expect(await reconcileOfflineDraft(t.deps, "d1")).toMatchObject({ status: "published" });
+    expect(t.remote()?.content).toEqual(extended);
   });
 
   it("is kept by a resolved merge", async () => {

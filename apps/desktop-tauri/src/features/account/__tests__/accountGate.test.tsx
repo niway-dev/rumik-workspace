@@ -1,5 +1,6 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
+import { expectOverlayContract } from "@rumik/web-ui/testing";
 import type { ReactNode } from "react";
 import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -996,7 +997,27 @@ describe("account gate forgets the profile on sign-out", () => {
     ).toBeInTheDocument();
     expect(clear).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole("button", { name: "Remove anyway" }));
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    const account = () => screen.getByRole("button", { name: "Account" });
+    await expectOverlayContract({
+      source: "apps/desktop-tauri/src/features/account/account-menu.tsx",
+      user,
+      trigger: account,
+      overlay: () => screen.queryByRole("menu"),
+    });
+    await expectOverlayContract({
+      source: "apps/desktop-tauri/src/features/account/account-menu.tsx",
+      user,
+      trigger: account,
+      open: async () => user.click(await menuItem(user, "Sign out and remove local data")),
+      overlay: () => screen.queryByRole("alertdialog"),
+      modal: true,
+    });
+    expect(clear).not.toHaveBeenCalled();
+    await user.click(await menuItem(user, "Sign out and remove local data"));
+
+    await user.click(await screen.findByRole("button", { name: "Remove anyway" }));
     await waitFor(() => expect(clear).toHaveBeenCalledTimes(1));
     expect(screen.getByRole("button", { name: "Remove anyway" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();

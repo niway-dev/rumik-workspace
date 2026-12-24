@@ -814,6 +814,17 @@ impl ReplicaStore {
         })
     }
 
+    /// Replaces only the merge base of a stored draft; its text stays. A missing draft is not an error.
+    pub fn rebase_offline_draft(&mut self, doc_id: &str, base_content_json: &str) -> Result<()> {
+        self.with_durable_tx(|tx| {
+            tx.execute(
+                "UPDATE offline_doc_drafts SET base_content_json = ?2 WHERE doc_id = ?1",
+                params![doc_id, base_content_json],
+            )?;
+            Ok(())
+        })
+    }
+
     pub fn get_offline_draft(&self, doc_id: &str) -> Result<Option<OfflineDraftDto>> {
         Ok(self
             .conn
@@ -862,6 +873,21 @@ impl ReplicaStore {
                     draft.draft_content_json,
                     updated_at
                 ],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// The twin of [`Self::rebase_offline_draft`] for a note draft.
+    pub fn rebase_offline_note_draft(
+        &mut self,
+        note_id: &str,
+        base_content_json: &str,
+    ) -> Result<()> {
+        self.with_durable_tx(|tx| {
+            tx.execute(
+                "UPDATE offline_note_drafts SET base_content = ?2 WHERE note_id = ?1",
+                params![note_id, base_content_json],
             )?;
             Ok(())
         })

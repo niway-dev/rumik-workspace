@@ -1,5 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { expectNoAxeViolations } from "@rumik/web-ui/testing";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryLocalStore } from "@rumik/infra-sync";
 import type { LocalRow } from "@rumik/domain/repositories";
@@ -57,6 +58,15 @@ beforeEach(() => {
 });
 
 describe("WebNotesScreen", () => {
+  it("has no axe violations", async () => {
+    const store = await seeded([
+      noteRow("n1", "First note", "Ship the notes layer", { updatedAt: NOW }),
+    ]);
+    renderInSync(<WebNotesScreen workspaceId="w1" noteId="n1" onNavigate={vi.fn()} />, store);
+    await screen.findByRole("textbox", { name: "Note body" });
+    await expectNoAxeViolations(document.body);
+  });
+
   it("lists notes, marks the open one and shows the private badge, title and editor", async () => {
     const store = await seeded([
       noteRow("n1", "First note", "Ship the notes layer", { updatedAt: NOW }),

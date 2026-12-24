@@ -1,5 +1,6 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { expectNoAxeViolations } from "@rumik/web-ui/testing";
 import { getFunctionName } from "convex/server";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@rumik/convex-api/convex/_generated/api";
@@ -112,6 +113,12 @@ async function openWorkspacePage() {
 }
 
 describe("the Workspace page tab", () => {
+  it("has no axe violations", async () => {
+    await open({ role: "member" });
+    await openWorkspacePage();
+    await expectNoAxeViolations(document.body);
+  });
+
   it("opens from the Settings panel and reads the replica", async () => {
     const view = await open({ role: "member" });
     await openWorkspacePage();

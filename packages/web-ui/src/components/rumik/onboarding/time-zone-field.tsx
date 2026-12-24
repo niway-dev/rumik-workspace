@@ -151,7 +151,7 @@ export function TimeZoneField({ id, value, deviceZone, onValueChange }: TimeZone
       />
       <ComboboxContent>
         <ComboboxEmpty>No time zone matches.</ComboboxEmpty>
-        <ComboboxList>
+        <ComboboxList aria-label="Time zones">
           {(section: OffsetSection) => (
             <ComboboxGroup key={section.value} items={section.items}>
               <ComboboxGroupLabel>

@@ -1,15 +1,19 @@
 name: PR Validation
 
 # Tier: every non-draft pull request (docs/features/ci-and-release.md; hub: monorepos/release-gated-verification.md).
-# Reopened after the v0.1.0 release gate failed on a clean Ubuntu install that the Lefthook
-# pre-push (`bun run verify` on the owner's machine) had passed: a warm local node_modules
-# hid a duplicate dependency instance. Draft pull requests skip the job, so a draft spends no
-# minutes; marking a pull request "Ready for review" runs it. release-please opens its release
-# pull request as a draft (release-please-config.json), so the release is verified before
-# its tag is cut.
+# A normal pull request runs `bun run verify:pr` (lint, format check, env:check, package builds,
+# type-check) plus the web build, on a clean Ubuntu install: the install-shaped failures the
+# owner's warm pre-push cannot see (the v0.1.0 duplicate `convex` instance) surface here, in
+# about 2.5 minutes instead of 11. The tests run on `main` after each merge (test-main.yml)
+# and in the Lefthook pre-push.
 #
-# Return to dispatch-only when the pre-push runs on a clean install (a fresh clone or a
-# container) and so can catch what this job catches.
+# A release pull request (`release-please--branches--*`) runs the full `bun run verify` when it
+# is marked "Ready for review": its merge cuts a tag and ships, so it gets the whole gate first.
+# release-please opens it as a draft (release-please-config.json), and drafts skip the job.
+# A manual dispatch also runs the full `verify`.
+#
+# Return to the full `verify` on every pull request when a test failure reaches `main` that a
+# pull request would have caught, often enough to cost more than the minutes it saves.
 
 on:
   pull_request:
@@ -25,6 +29,10 @@ jobs:
     name: Validate PR
     if: github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
+    env:
+      # The script to run: the full gate for a release pull request or a dispatch, the light one
+      # otherwise. Both are defined in package.json, never here.
+      VERIFY_SCRIPT: ${{ (github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release-please--branches--')) && 'verify' || 'verify:pr' }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -44,21 +52,23 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-bun-
 
-      - name: Cache turbo outputs
-        uses: actions/cache@v4
+      # Restore only: test-main.yml saves a fresh Turbo cache after each merge to `main`, and a
+      # pull request can read caches of its base branch. A pull request saving its own entry would
+      # be read by nobody else and would push main's entries out of the 10 GB quota.
+      - name: Restore turbo outputs from main
+        uses: actions/cache/restore@v4
         with:
           path: .turbo
-          key: ${{ runner.os }}-turbo-${{ hashFiles('bun.lock', 'turbo.json') }}
+          key: ${{ runner.os }}-turbo-main-
           restore-keys: |
-            ${{ runner.os }}-turbo-
+            ${{ runner.os }}-turbo-main-
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      # The one definition of green: lint, format check, env:check, package builds,
-      # type-check and tests. Change the checks in the script, never here.
-      - name: Verify
-        run: bun run verify
+      # Change the checks in the scripts, never here.
+      - name: Verify (${{ env.VERIFY_SCRIPT }})
+        run: bun run "$VERIFY_SCRIPT"
 
       - name: Build app
         working-directory: apps/fullstack-fn-and-convex

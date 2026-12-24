@@ -1,5 +1,9 @@
-/** Fills `bytes` with cryptographically secure random values (Web Crypto; no Node, no browser APIs). */
-export type RandomFill = (bytes: Uint8Array) => Uint8Array;
+/**
+ * Fills `bytes` with cryptographically secure random values (Web Crypto; no Node, no browser APIs).
+ * The buffer is an `ArrayBuffer`, not a `SharedArrayBuffer`: the DOM's `getRandomValues` accepts
+ * only that, and TypeScript 7 checks it.
+ */
+export type RandomFill = (bytes: Uint8Array<ArrayBuffer>) => Uint8Array<ArrayBuffer>;
 
 const webCryptoFill: RandomFill = (bytes) => globalThis.crypto.getRandomValues(bytes);
 

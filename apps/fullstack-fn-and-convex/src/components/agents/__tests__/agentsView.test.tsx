@@ -1,5 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { expectNoAxeViolations, expectOverlayContract } from "@rumik/web-ui/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   AgentsView,
@@ -53,6 +54,11 @@ function setup(overrides: Partial<Parameters<typeof AgentsView>[0]> = {}) {
 afterEach(() => vi.restoreAllMocks());
 
 describe("agents", () => {
+  it("has no axe violations", async () => {
+    setup();
+    await expectNoAxeViolations(document.body);
+  });
+
   it("creates an agent from its trimmed name and clears the field", async () => {
     const { onCreate } = setup();
     const input = screen.getByLabelText("Agent name");
@@ -80,6 +86,38 @@ describe("agents", () => {
 });
 
 describe("minting a key", () => {
+  it("keeps the keyboard contract, and Escape mints nothing", async () => {
+    const { onMint } = setup();
+    await expectOverlayContract({
+      source: "apps/fullstack-fn-and-convex/src/components/agents/agents-view.tsx",
+      trigger: () => screen.getByRole("button", { name: "Mint key" }),
+      overlay: () => screen.queryByRole("dialog"),
+      modal: true,
+    });
+    expect(onMint).not.toHaveBeenCalled();
+  });
+
+  it("asks before Escape closes a new key that was not copied", async () => {
+    const user = userEvent.setup();
+    setup();
+    await user.click(screen.getByRole("button", { name: "Mint key" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Mint key" }));
+    await screen.findByLabelText("New key");
+
+    await user.keyboard("{Escape}");
+    const question = await screen.findByRole("alertdialog", {
+      name: "Close without copying the key?",
+    });
+    await user.keyboard("{Escape}");
+    await vi.waitFor(() => expect(question).not.toBeInTheDocument());
+    expect(screen.getByLabelText("New key")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Copy" }));
+    await user.keyboard("{Escape}");
+    await vi.waitFor(() => expect(screen.queryByLabelText("New key")).not.toBeInTheDocument());
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
   it("defaults to read, drafts:write and lease, all teams, no personal scope and 90 days", async () => {
     const { onMint } = setup();
     await userEvent.click(screen.getByRole("button", { name: "Mint key" }));
