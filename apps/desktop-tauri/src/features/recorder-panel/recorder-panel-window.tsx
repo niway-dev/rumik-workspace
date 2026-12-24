@@ -58,6 +58,8 @@ export type RecorderPanelWindowProps = {
   clock?: () => number;
 };
 
+const NO_FAILURES: ReadonlySet<symbol> = new Set();
+
 function Panel({ transport, frame, clock = Date.now }: RecorderPanelWindowProps) {
   const t = useTranslations("recorder");
   const [snapshot, setSnapshot] = useState<PanelSnapshot | null>(null);
@@ -67,8 +69,8 @@ function Panel({ transport, frame, clock = Date.now }: RecorderPanelWindowProps)
   const [error, setError] = useState<string | null>(null);
   /** A control failed while the panel was hidden: the error waits for the next time it opens. */
   const missedError = useRef(false);
-  /** The error on screen belongs to the last control pressed. */
-  const lastControl = useRef(0);
+  /** The controls that failed, or got no answer yet, since the last press. */
+  const [failed, setFailed] = useState<ReadonlySet<symbol>>(NO_FAILURES);
   const [notReady, setNotReady] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const lineAt = useRef<number | null>(null);
@@ -126,7 +128,8 @@ function Panel({ transport, frame, clock = Date.now }: RecorderPanelWindowProps)
         shownRef.current = visible;
         setShown(visible);
         if (visible) {
-          if (!missedError.current) setError(null);
+          setError(null);
+          if (!missedError.current) setFailed(NO_FAILURES);
           missedError.current = false;
           transport.ready();
         }
@@ -244,6 +247,7 @@ function Panel({ transport, frame, clock = Date.now }: RecorderPanelWindowProps)
   const run = useCallback(
     async (body: PanelIntentBody, onOk?: () => void): Promise<void> => {
       setError(null);
+      setFailed(NO_FAILURES);
       const ok = await send(body);
       if (ok) {
         // Opening a note or the settings happens in the main window, which may be hidden.
@@ -255,32 +259,28 @@ function Panel({ transport, frame, clock = Date.now }: RecorderPanelWindowProps)
     [send, t, transport],
   );
 
-  const direct = useCallback(
-    (action: () => Promise<unknown>): void => {
-      const control = ++lastControl.current;
-      const fail = (): void => {
-        if (control !== lastControl.current) return;
-        if (!shownRef.current) missedError.current = true;
-        setError(t("panel.controlFailed"));
-      };
-      missedError.current = false;
-      setError(null);
-      // A control behind a microphone that does not finish opening never answers.
-      let late = false;
-      const timer = window.setTimeout(() => {
-        late = true;
-        fail();
-      }, REPLY_TIMEOUT_MS);
-      action()
-        .then(() => {
-          if (!late || control !== lastControl.current) return;
-          missedError.current = false;
-          setError(null);
-        }, fail)
-        .finally(() => window.clearTimeout(timer));
-    },
-    [t],
-  );
+  const direct = useCallback((action: () => Promise<unknown>): void => {
+    const control = Symbol("control");
+    const fail = (): void => {
+      if (!shownRef.current) missedError.current = true;
+      setFailed((before) => new Set(before).add(control));
+    };
+    missedError.current = false;
+    setError(null);
+    setFailed(NO_FAILURES);
+    // A control behind a microphone that does not finish opening never answers.
+    const timer = window.setTimeout(fail, REPLY_TIMEOUT_MS);
+    action()
+      .then(() => {
+        setFailed((before) => {
+          if (!before.has(control)) return before;
+          const rest = new Set(before);
+          rest.delete(control);
+          return rest;
+        });
+      }, fail)
+      .finally(() => window.clearTimeout(timer));
+  }, []);
 
   if (snapshot === null) {
     return (
@@ -304,7 +304,8 @@ function Panel({ transport, frame, clock = Date.now }: RecorderPanelWindowProps)
         levels={levels.store}
         quick={quick}
         line={line}
-        error={error}
+        // A recording that may still be on matters more than a note that was not saved.
+        error={failed.size > 0 ? t("panel.controlFailed") : error}
         frame={frame}
         withShadow={false}
         onQuickChange={(text) => {

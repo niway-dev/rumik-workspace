@@ -687,6 +687,51 @@ describe("panel window", () => {
     }
   });
 
+  it("says that Stop got no answer also when another control worked meanwhile", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const fake = fakeTransport();
+      vi.mocked(fake.transport.stop).mockReturnValue(new Promise<void>(() => {}));
+      mountWindow(fake);
+      fake.push({ ...FIXTURES.recording, seq: 1 });
+      fireEvent.click(await screen.findByRole("button", { name: /^Stop/ }));
+      fireEvent.click(screen.getByRole("button", { name: /^Pause/ }));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(REPLY_TIMEOUT_MS + 10);
+      });
+      expect(screen.getByRole("alert")).toHaveTextContent("still on");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the error of a failed note when an older control answers late", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const fake = fakeTransport();
+      let finish = (): void => {};
+      vi.mocked(fake.transport.pause).mockReturnValue(
+        new Promise<void>((resolve) => {
+          finish = () => resolve();
+        }),
+      );
+      mountWindow(fake);
+      fake.push({ ...FIXTURES.recording, seq: 1 });
+      fireEvent.click(await screen.findByRole("button", { name: /^Pause/ }));
+      const line = screen.getByRole("textbox");
+      fireEvent.change(line, { target: { value: "A line" } });
+      fireEvent.keyDown(line, { key: "Enter" });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(REPLY_TIMEOUT_MS + 10);
+      });
+      expect(screen.getByRole("alert")).toHaveTextContent("still on");
+      await act(async () => finish());
+      expect(screen.getByRole("alert")).not.toHaveTextContent("still on");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("sends a text once while its answer is awaited, and a rewritten one as another", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
