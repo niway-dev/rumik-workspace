@@ -264,16 +264,36 @@ export function UnpublishedDocRows({
   const discardBtnsRef = useRef(new Map<string, HTMLButtonElement>());
   const prevConfirmingRef = useRef<string | null>(confirmingDocId);
   const rowsRef = useRef(new Map<string, HTMLDivElement>());
-  /** The row whose Publish or Discard may remove it, and its place in the list. */
+  /**
+   * The row whose Publish or Discard may remove it, and its place in the list. Forgotten when the
+   * action fails or the member does anything else, so a later removal never moves their focus.
+   */
   const actedRef = useRef<{ docId: string; index: number } | null>(null);
 
   useEffect(() => {
+    const forget = () => {
+      actedRef.current = null;
+    };
+    document.addEventListener("pointerdown", forget, true);
+    document.addEventListener("keydown", forget, true);
+    return () => {
+      document.removeEventListener("pointerdown", forget, true);
+      document.removeEventListener("keydown", forget, true);
+    };
+  }, []);
+
+  useEffect(() => {
     const acted = actedRef.current;
-    if (acted === null || items.some((item) => item.docId === acted.docId)) return;
+    if (acted === null) return;
+    if (items.some((item) => item.docId === acted.docId)) {
+      const failed = busyDocId !== acted.docId && errorFor?.(acted.docId) !== undefined;
+      if (failed) actedRef.current = null;
+      return;
+    }
     actedRef.current = null;
     const next = items[Math.min(acted.index, items.length - 1)];
     if (next !== undefined) focusFirstButton(rowsRef.current.get(next.docId));
-  }, [items]);
+  }, [items, busyDocId, errorFor]);
 
   useEffect(() => {
     const prev = prevConfirmingRef.current;
@@ -507,17 +527,23 @@ export function UnpublishedStrip({
     }
   }, [visible, summaryText]);
 
+  const barRef = useRef<HTMLDivElement>(null);
+  const trayRef = useRef<HTMLElement>(null);
+  const focusWasInTrayRef = useRef(false);
   useEffect(() => {
-    if (!visible || list.length <= 1) setTrayOpen(false);
+    if (visible && list.length > 1) return;
+    focusWasInTrayRef.current = trayRef.current?.contains(document.activeElement) ?? false;
+    setTrayOpen(false);
   }, [visible, list.length]);
 
-  const barRef = useRef<HTMLDivElement>(null);
   const prevTrayOpenRef = useRef(trayOpen);
   useEffect(() => {
     const closed = prevTrayOpenRef.current && !trayOpen;
     prevTrayOpenRef.current = trayOpen;
-    // Down to one document the tray closes by itself, with the focus inside it.
-    if (closed && list.length === 1) focusFirstButton(barRef.current);
+    if (!closed) return;
+    // Down to one document the tray closes by itself; focus inside it goes to the bar.
+    if (list.length === 1 && focusWasInTrayRef.current) focusFirstButton(barRef.current);
+    focusWasInTrayRef.current = false;
   }, [trayOpen, list.length]);
 
   const onlyConfirming = visible && only !== null && confirmingDocId === only.docId;
@@ -567,7 +593,11 @@ export function UnpublishedStrip({
           {...stylex.props(styles.footer)}
         >
           {trayOpen ? (
-            <section aria-label="Documents with unpublished changes" {...stylex.props(styles.tray)}>
+            <section
+              ref={trayRef}
+              aria-label="Documents with unpublished changes"
+              {...stylex.props(styles.tray)}
+            >
               <header {...stylex.props(styles.trayHead)}>Only you can see these changes</header>
               <UnpublishedDocRows
                 items={list}

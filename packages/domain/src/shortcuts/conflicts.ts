@@ -90,7 +90,6 @@ function chordStartConflicts(
         );
       if (bare === undefined || bare.length === 0) continue;
       const ids = [...new Set([...bare.map((o) => o.id), definition.id])];
-      if (ids.length < 2) continue;
       seen.add(first);
       found.push({ app, os, signature: first, ids });
     }
