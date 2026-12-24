@@ -7,13 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } fro
 import { toast } from "sonner";
 import * as stylex from "@stylexjs/stylex";
 import { api } from "@rumik/convex-api/convex/_generated/api";
-import {
-  blocksOfDoc,
-  defaultNewDocSection,
-  docKey,
-  extractOutline,
-  type DocRow,
-} from "@rumik/domain/docs";
+import { defaultNewDocSection, extractOutline } from "@rumik/domain/docs";
 import { newLogicalId } from "@rumik/domain/scope";
 import {
   DocsPageEditor,
@@ -35,15 +29,14 @@ import {
   locateDoc,
   KnowledgeBankTable,
   OfflineConflictView,
-  OrphanedDraftsNotice,
-  type KnowledgeBankRow,
-  type DocumentLinkInput,
+  OrphanedDocDrafts,
+  buildDocumentLinkInput,
+  buildKnowledgeBankRows,
+  docScopeLabel,
   type TagFilter,
   consumeNewDocFocus,
   describeDocAudience,
   docsInScopes,
-  mergeDocTags,
-  tagFilterDocIds,
   tagFilterLabel,
   useDocsEditorMenus,
   useDocumentLinks,
@@ -55,10 +48,12 @@ import { v5 } from "@rumik/tokens/v5.stylex";
 import { blocksToMarkdown, markdownToBlocks } from "@rumik/markdown";
 import {
   audienceCopy,
+  buildLinkedIssues,
+  buildTeamsByMember,
   createConvexDocCollabApi,
-  issueKeyOf,
   isOtActive,
   loadLiveOtBody,
+  replicaDocView,
   resolveLiveDoc,
   saveBodyOverOt,
   useDocCollab,
@@ -447,38 +442,10 @@ function Landing({
 function OrphanedDrafts() {
   const orphans = useOrphanedDrafts();
   const actions = useOfflineDraftActions();
-  if (orphans === undefined || orphans.length === 0) return null;
-  return (
-    <OrphanedDraftsNotice
-      items={orphans.map((draft) => ({
-        docId: draft.docId,
-        label: `Offline edits of doc ${draft.docId}`,
-      }))}
-      onExport={(docId) => {
-        const draft = orphans.find((entry) => entry.docId === docId);
-        if (draft === undefined) return;
-        const blob = new Blob([blocksToMarkdown(blocksOfDoc(draft.draftContent))], {
-          type: "text/markdown",
-        });
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement("a");
-        link.href = url;
-        link.download = `${docId}.md`;
-        link.click();
-        // WebKit starts the download after the click returns: revoking at once aborts it.
-        setTimeout(() => URL.revokeObjectURL(url), 1_000);
-      }}
-      onDiscard={(docId) => void actions.discard(docId)}
-    />
-  );
+  return <OrphanedDocDrafts drafts={orphans} onDiscard={(docId) => void actions.discard(docId)} />;
 }
 
 type DocViewData = NonNullable<FunctionReturnType<typeof api.docs.getDoc>>;
-
-/** The doc as the replica knows it, when the live read is not available (offline). */
-function replicaDocView(row: DocRow, canEdit: boolean) {
-  return { ...row, key: docKey(row.number), access: canEdit ? "write" : "view" };
-}
 
 function ShareHost(props: {
   workspaceId: string;
@@ -563,82 +530,10 @@ function TableHost({
   const [status, setStatus] = useState("");
   const { hits } = useDocSearch(query);
   const members = useReplicaRows("members");
-  const rows = useMemo<KnowledgeBankRow[]>(() => {
-    if (explorer.state !== "ready") return [];
-    const scopes = new Set(explorer.sections.map((section) => section.scopeKey));
-    const names = new Map(
-      (members ?? []).map((row) => [row.id, String(row.data.displayName ?? "")]),
-    );
-    const scopeLabel = (scopeKey: string) =>
-      scopeKey === "ws"
-        ? "Workspace"
-        : scopeKey.startsWith("user:")
-          ? "Private"
-          : (explorer.teams.find((team) => `team:${team.id}` === scopeKey)?.name ?? "Team");
-    // Until a first answer there is nothing to narrow by.
-    const matching =
-      query.trim() === "" || hits === undefined ? null : new Set(hits.map((hit) => hit.id));
-    const tagged =
-      tagFilter === null
-        ? null
-        : tagFilterDocIds(docsInScopes(explorer.docs, explorer.sections), tagFilter);
-    const own = explorer.docs
-      .filter((entry) => scopes.has(entry.scopeKey))
-      .filter((entry) => tagged === null || tagged.has(entry.id))
-      .filter((entry) => matching === null || matching.has(entry.id))
-      .map(
-        (entry): KnowledgeBankRow => ({
-          id: entry.id,
-          key: docKey(entry.number),
-          title: entry.title,
-          status: entry.status,
-          scopeLabel: scopeLabel(entry.scopeKey),
-          ownerName: names.get(entry.ownerMemberId) ?? "",
-          tags: mergeDocTags(entry.tags, entry.inlineTags ?? []).map((item) =>
-            !item.manual && item.inline ? `#${item.tag}` : item.tag,
-          ),
-          ...(entry.updatedAt === undefined ? {} : { updatedAt: entry.updatedAt }),
-        }),
-      );
-    const needle = query.trim().toLowerCase();
-    // The grants to the teams shown here, once per doc: a doc granted to two of the member's teams
-    // (or also owned by one of them) is one row, and `key={row.id}` must stay unique.
-    const seen = new Set(own.map((row) => row.id));
-    const shownTeams = new Set(explorer.teams.map((team) => team.id));
-    // A shared row carries no synced tags, except when the writer clicked `#tag` inside that doc.
-    const shared = (
-      tagFilter === null
-        ? explorer.grants
-        : explorer.grants.filter((grant) => grant.docId === tagFilter.docId)
-    )
-      .filter((grant) => grant.archivedAt === undefined && shownTeams.has(grant.granteeTeamId))
-      // The title, or what the search found: that is how a shared doc is found by its key.
-      .filter(
-        (grant) =>
-          needle === "" ||
-          grant.docTitle.toLowerCase().includes(needle) ||
-          (matching?.has(grant.docId) ?? false),
-      )
-      .filter((grant) => !seen.has(grant.docId) && seen.add(grant.docId))
-      .map(
-        (grant): KnowledgeBankRow => ({
-          id: grant.docId,
-          key: docKey(grant.docNumber),
-          title: grant.docTitle,
-          status: grant.docStatus,
-          scopeLabel: scopeLabel(`team:${grant.granteeTeamId}`),
-          ownerName: "",
-          tags:
-            tagFilter !== null && grant.docId === tagFilter.docId
-              ? [tagFilterLabel(tagFilter)]
-              : [],
-          sharedFrom: explorer.teamNames[grant.sourceTeamId] ?? "Team",
-        }),
-      );
-    return [...own, ...shared]
-      .filter((row) => status === "" || row.status === status)
-      .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
-  }, [explorer, hits, members, query, status, tagFilter]);
+  const rows = useMemo(
+    () => buildKnowledgeBankRows({ explorer, members, hits, query, status, tagFilter }),
+    [explorer, hits, members, query, status, tagFilter],
+  );
   return (
     <div {...stylex.props(styles.main)}>
       {tagFilter === null ? null : (
@@ -860,15 +755,7 @@ function DocEditor({
   useEffect(() => onLive({ active: collab.active, sessions }), [onLive, collab.active, sessions]);
   const ownerName =
     (members ?? []).find((row) => row.id === doc.ownerMemberId)?.data.displayName ?? "";
-  const scopeLabel =
-    doc.scopeKey === "ws"
-      ? "Workspace"
-      : isDraft
-        ? "Private"
-        : ((explorer.state === "ready"
-            ? (explorer.teams.find((team) => `team:${team.id}` === doc.scopeKey)?.name ??
-              explorer.teamNames[doc.scopeKey.slice("team:".length)])
-            : undefined) ?? "Team");
+  const scopeLabel = docScopeLabel(doc.scopeKey, explorer);
 
   const scopeOptions = useMemo(
     () => (explorer.state === "ready" ? buildDocScopeOptions({ teams: explorer.memberTeams }) : []),
@@ -876,13 +763,7 @@ function DocEditor({
   );
 
   const linked = useMemo(
-    () =>
-      (issues ?? []).map(({ id, number, title, teamId }) => ({
-        id,
-        key: issueKeyOf({ data: { number } }, workspaces?.[0]) ?? "DRAFT",
-        title,
-        teamKey: String((teams ?? []).find((team) => team.id === teamId)?.data.key ?? ""),
-      })),
+    () => buildLinkedIssues(issues, workspaces?.[0], teams),
     [issues, workspaces, teams],
   );
 
@@ -917,32 +798,16 @@ function DocEditor({
   // Document references (Layer 3): what the writer may link to, from the replica the screen
   // already holds, so a suggestion never reads a doc the viewer cannot read. A writer's click on
   // `[[Ghost Title]]` finds the doc, asks when several match, and creates one only on confirmation.
-  const linkScopeLabel = (scopeKey: string): string =>
-    scopeKey === "ws"
-      ? "Workspace"
-      : scopeKey.startsWith("user:")
-        ? "Private"
-        : ((explorer.state === "ready"
-            ? explorer.teamNames[scopeKey.slice("team:".length)]
-            : undefined) ?? "Team");
-  const linkInput = useMemo<DocumentLinkInput>(
-    () => ({
-      source: {
-        docId: doc.id,
-        scopeKey: doc.scopeKey,
-        ...(doc.folderId === undefined ? {} : { folderId: doc.folderId }),
-      },
-      docs: explorer.state === "ready" ? explorer.docs : [],
-      folders: explorer.state === "ready" ? explorer.folders : [],
-      grants: explorer.state === "ready" ? explorer.grants : [],
-      // The replica holds a grant only in the feed of a team the viewer belongs to.
-      teamIds:
-        explorer.state === "ready" ? explorer.grants.map((grant) => grant.granteeTeamId) : [],
-      teamNames: explorer.state === "ready" ? explorer.teamNames : {},
-      scopeLabel: linkScopeLabel,
-    }),
-    // `linkScopeLabel` reads only `explorer`.
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  const linkInput = useMemo(
+    () =>
+      buildDocumentLinkInput(
+        {
+          id: doc.id,
+          scopeKey: doc.scopeKey,
+          ...(doc.folderId === undefined ? {} : { folderId: doc.folderId }),
+        },
+        explorer,
+      ),
     [doc.id, doc.scopeKey, doc.folderId, explorer],
   );
   // `#` tags, `@` people and the `/` Web link, from what the replica already holds.
@@ -950,25 +815,7 @@ function DocEditor({
     () => (explorer.state === "ready" ? docsInScopes(explorer.docs, explorer.sections) : undefined),
     [explorer],
   );
-  const teamsByMember = useMemo(() => {
-    const teamNameById = new Map<string, string>();
-    for (const row of teams ?? []) {
-      const name = row.data.name;
-      if (typeof name === "string" && name !== "") teamNameById.set(row.id, name);
-    }
-    const map = new Map<string, string[]>();
-    for (const row of teamMembers ?? []) {
-      const memberId = row.data.memberId;
-      const teamId = row.data.teamId;
-      if (typeof memberId !== "string" || typeof teamId !== "string") continue;
-      const teamName = teamNameById.get(teamId);
-      if (teamName === undefined) continue;
-      const list = map.get(memberId);
-      if (list === undefined) map.set(memberId, [teamName]);
-      else if (!list.includes(teamName)) list.push(teamName);
-    }
-    return map;
-  }, [teams, teamMembers]);
+  const teamsByMember = useMemo(() => buildTeamsByMember(teams, teamMembers), [teams, teamMembers]);
   const menus = useDocsEditorMenus({
     docId: doc.id,
     members,

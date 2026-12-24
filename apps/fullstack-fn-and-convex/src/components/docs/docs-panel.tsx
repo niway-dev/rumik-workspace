@@ -1,12 +1,7 @@
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import {
-  buildImportDestinations,
-  canCompactTree,
-  compactTree,
-  defaultNewDocSection,
-} from "@rumik/domain/docs";
+import { buildImportDestinations, canCompactTree, compactTree } from "@rumik/domain/docs";
 import type { ExplorerSection } from "@rumik/domain/docs";
 import { newLogicalId } from "@rumik/domain/scope";
 import {
@@ -19,7 +14,7 @@ import {
   useCommandRegistry,
   useDocsTreePreferences,
 } from "@rumik/web-ui";
-import { useDocsExplorer, useReplicaRows } from "@rumik/sync-react";
+import { useDocsExplorer, useNewDocFlow, useReplicaRows } from "@rumik/sync-react";
 
 import { useDocsActions } from "@/components/docs/use-docs-actions";
 import { errorMessage } from "@/lib/convex-errors";
@@ -66,43 +61,16 @@ export function DocsPanel({ slug, workspaceId, teamKey }: Props) {
     }
   };
 
-  // A new doc is created where the user works (the team on a team's docs, else Drafts), and the
-  // editor focuses its title on arrival.
-  // A second press (or click) while the first create is in flight is ignored: one press, one doc.
-  const creatingDoc = useRef(false);
-  const createDocAt = (target: { scopeKey: string; folderId?: string }) => {
-    if (creatingDoc.current) return;
-    creatingDoc.current = true;
-    void run(async () => {
-      try {
-        const docId = await actions.createDoc(target);
-        markNewDocFocus(docId);
-        await goDocs({ doc: docId, tab: "editor" });
-      } finally {
-        creatingDoc.current = false;
-      }
-    });
-  };
-  // On a team's docs the explorer lists every team until the open one resolves; a section is only
-  // picked once it is filtered to that team, so a doc never lands in another team by accident.
-  const newDocSection =
-    explorer.state === "ready" && (teamKey === undefined || teamId !== undefined)
-      ? defaultNewDocSection(explorer.sections, { inTeam: teamKey !== undefined })
-      : undefined;
-  // `C` and "Create new doc" can arrive before the explorer has loaded: the request waits for it.
-  const waitingForNewDoc = useRef(false);
-  useCommandHandler("new-doc", () => {
-    if (newDocSection === undefined) {
-      waitingForNewDoc.current = true;
-      return;
-    }
-    createDocAt({ scopeKey: newDocSection.scopeKey });
+  const newDoc = useNewDocFlow({
+    explorer,
+    ...(teamId === undefined ? {} : { teamId }),
+    ...(teamKey === undefined ? {} : { teamKey }),
+    createDoc: actions.createDoc,
+    markFocus: markNewDocFocus,
+    onCreated: (docId) => goDocs({ doc: docId, tab: "editor" }),
+    onError: (error) => toast.error(errorMessage(error)),
   });
-  useEffect(() => {
-    if (!waitingForNewDoc.current || newDocSection === undefined) return;
-    waitingForNewDoc.current = false;
-    createDocAt({ scopeKey: newDocSection.scopeKey });
-  }, [newDocSection?.scopeKey]);
+  useCommandHandler("new-doc", newDoc.createHere);
 
   const sections = useMemo(() => {
     if (explorer.state !== "ready") return [];
@@ -156,8 +124,8 @@ export function DocsPanel({ slug, workspaceId, teamKey }: Props) {
         searchKeys={shortcutKeysLabel("commandMenu", "web", currentOs())}
         onOpenTable={() => void goDocs({ doc: search.doc, tab: "table" })}
         onSelectDoc={(docId) => void goDocs({ doc: docId, tab: "editor" })}
-        {...(newDocSection === undefined ? {} : { newDocScopeKey: newDocSection.scopeKey })}
-        onNewDoc={createDocAt}
+        {...(newDoc.section === undefined ? {} : { newDocScopeKey: newDoc.section.scopeKey })}
+        onNewDoc={newDoc.createAt}
         onCreateFolder={(target, name) => void run(() => actions.createFolder({ ...target, name }))}
         onImport={() => setImporting(true)}
       />
