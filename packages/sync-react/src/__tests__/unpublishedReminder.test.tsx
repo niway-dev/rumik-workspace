@@ -11,12 +11,15 @@ import {
   mergeReviewCopy,
   queueUnpublishedReview,
   useUnpublishedDocsSummary,
+  serializeOnStore,
+  useOfflineDraftActions,
   useUnpublishedReviewGuard,
 } from "../index";
 import {
   readUnpublishedEntries,
   summarizeUnpublishedDocs,
   unpublishedOriginCopy,
+  useConsumeUnpublishedReview,
   useUnpublishedDocActions,
 } from "../unpublished-docs";
 
@@ -185,9 +188,36 @@ describe("unpublished reminder summary, copy and actions", () => {
     });
   });
 
-  it("skips reading docs, grants, access, cursors, outbox and rejected when there are no drafts", async () => {
+  it.each([
+    { name: "there are no drafts", rows: [] },
+    {
+      name: "the open changeset holds no doc edit",
+      rows: [
+        row("changesets", "cs1", USER_SCOPE, { status: "open", source: "app" }),
+        row("changesetOps", "op1", USER_SCOPE, {
+          changesetId: "cs1",
+          opType: "update",
+          targetKind: "issue",
+          targetId: "i1",
+        }),
+      ],
+    },
+    {
+      name: "the changeset with the doc edit is archived",
+      rows: [
+        row("changesets", "cs1", USER_SCOPE, { status: "open", source: "app", archivedAt: 5 }),
+        row("changesetOps", "op1", USER_SCOPE, {
+          changesetId: "cs1",
+          opType: "update",
+          targetKind: "doc",
+          targetId: "d1",
+        }),
+      ],
+    },
+  ])("reads only drafts when $name", async ({ rows }) => {
     const base = new MemoryLocalStore();
     await seedBase(base);
+    await base.applyBatch({ upserts: rows, deletes: [] });
     const reads: string[] = [];
     const countingStore = new Proxy(base, {
       get(target, prop, receiver) {
@@ -796,5 +826,47 @@ describe("unpublished reminder summary, copy and actions", () => {
     });
     rerender({ workspaceId: "w2", locationKey: "/docs?doc=d9", activeDocId: "d9" });
     expect(consumeUnpublishedReview("w2", "d1")).toBeNull();
+  });
+
+  it("keeps a review queued for another doc until that doc opens", () => {
+    const onReview = vi.fn();
+    const { rerender } = renderHook(
+      ({ docId }: { docId: string }) => useConsumeUnpublishedReview("w1", docId, onReview),
+      { initialProps: { docId: "d1" } },
+    );
+    queueUnpublishedReview({ workspaceId: "w1", docId: "d2", origin: "file", changesetId: "cs2" });
+    expect(onReview).not.toHaveBeenCalled();
+
+    rerender({ docId: "d2" });
+    expect(onReview).toHaveBeenCalledTimes(1);
+    expect(onReview).toHaveBeenCalledWith(expect.objectContaining({ changesetId: "cs2" }));
+  });
+
+  it("stores offline text while a publish is still waiting for the network", async () => {
+    const store = new MemoryLocalStore();
+    await seedBase(store);
+    const { wrapper } = createHarness(store);
+    const { result } = renderHook(() => useOfflineDraftActions(), { wrapper });
+
+    let finishPublish = () => {};
+    const publishing = serializeOnStore(
+      store,
+      () => new Promise<void>((resolve) => (finishPublish = resolve)),
+    );
+    void result.current.save({
+      docId: "d1",
+      scopeKey: "ws",
+      baseBodyRev: 1,
+      baseContent: doc("Base"),
+      draftContent: doc("Typed after the connection dropped"),
+    });
+
+    await waitFor(async () =>
+      expect((await store.getOfflineDraft("d1"))?.draftContent).toEqual(
+        doc("Typed after the connection dropped"),
+      ),
+    );
+    finishPublish();
+    await publishing;
   });
 });

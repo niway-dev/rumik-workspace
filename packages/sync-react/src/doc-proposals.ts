@@ -252,7 +252,6 @@ export function docProposalsOf(
 const PROPOSALS_TABLES = ["changesets", "changesetOps", "$rejected"] as const;
 const NO_PROPOSALS: DocProposalView[] = [];
 
-/** Every open doc body draft/proposal in the replica, newest first, plus whether the replica snapshot has loaded. */
 export function useAllDocProposalsState(): { proposals: DocProposalView[]; loaded: boolean } {
   const snapshot = useReplicaSnapshot(
     "all-doc-proposals",

@@ -103,6 +103,7 @@ export function useOfflineNoteMerge(options: OfflineNoteMergeOptions): OfflineDo
   });
   const backend: MergeBackend = {
     hasDraft: draft !== null && draft !== undefined,
+    draftLoaded: draft !== undefined,
     reconcile: () => reconcileOfflineNoteDraft(mergeDeps(), noteId),
     publish: (conflict, resolutions) =>
       publishResolvedNoteMerge(mergeDeps(), conflict, resolutions),

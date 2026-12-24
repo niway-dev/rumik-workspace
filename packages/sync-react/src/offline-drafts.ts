@@ -28,6 +28,22 @@ export function useOrphanedDrafts(): OfflineDocDraft[] | undefined {
   return useReaderKey(orphansKey(), () => engine.listOrphanedDrafts());
 }
 
+const draftQueues = new WeakMap<object, object>();
+
+/**
+ * One queue per store for reads and writes of offline drafts. It is not the store's own queue
+ * (`serializeOnStore`), which a publish holds while it waits for the network: text typed meanwhile
+ * must reach the disk at once. A task may only touch the local store, never the network.
+ */
+export function serializeOfflineDrafts<T>(store: object, task: () => Promise<T>): Promise<T> {
+  let queue = draftQueues.get(store);
+  if (queue === undefined) {
+    queue = {};
+    draftQueues.set(store, queue);
+  }
+  return serializeOnStore(queue, task);
+}
+
 export type OfflineDraftActions = {
   /**
    * Stores the text typed offline. The first save of a doc fixes the body it started from
@@ -47,7 +63,7 @@ export function useOfflineDraftActions(now: () => number = Date.now): OfflineDra
   const { store, reader } = useSyncEngine();
   const save = useCallback(
     (input: Omit<OfflineDocDraft, "updatedAt">, options?: { shouldWrite?: () => boolean }) =>
-      serializeOnStore(store, async () => {
+      serializeOfflineDrafts(store, async () => {
         if (options?.shouldWrite !== undefined && !options.shouldWrite()) return false;
         const existing = await store.getOfflineDraft(input.docId);
         const ts = now();
@@ -61,7 +77,7 @@ export function useOfflineDraftActions(now: () => number = Date.now): OfflineDra
   );
   const discard = useCallback(
     (docId: string) =>
-      serializeOnStore(store, async () => {
+      serializeOfflineDrafts(store, async () => {
         await store.deleteOfflineDraft(docId);
         reader.touch([OFFLINE_DRAFTS_TABLE]);
       }),

@@ -32,7 +32,7 @@ import {
   type MergeReviewCopy,
   type OfflineDocMerge,
 } from "./offline-doc-merge";
-import { useOfflineDraftActions } from "./offline-drafts";
+import { serializeOfflineDrafts, useOfflineDraftActions } from "./offline-drafts";
 import { serializeOnStore } from "./replica-draft";
 import type { SyncContextValue } from "./sync-context";
 
@@ -458,10 +458,6 @@ export function useConsumeUnpublishedReview(
         pendingReview = null;
         return;
       }
-      if (pendingReview !== null && pendingReview.docId !== docId) {
-        pendingReview = null;
-        return;
-      }
       const taken = consumeUnpublishedReview(workspaceId, docId);
       if (taken !== null) onReviewRef.current(taken);
     };
@@ -580,13 +576,14 @@ export async function discardOfflineDraftChecked(input: {
   reader: SyncContextValue["reader"];
   docId: string;
   expectedUpdatedAt?: number;
-  onBeforeDelete?: () => void;
+  /** Runs right after the delete, before any queued save of the same draft. */
+  onDeleted?: () => void;
 }): Promise<
   | { discarded: true; stale?: false }
   | { discarded: false; stale?: false }
   | { discarded: false; stale: true; latestUpdatedAt: number }
 > {
-  return serializeOnStore(input.store, async () => {
+  const discardNow = async () => {
     const current = await input.store.getOfflineDraft(input.docId);
     if (current === null) return { discarded: false as const };
     if (input.expectedUpdatedAt !== undefined && current.updatedAt !== input.expectedUpdatedAt) {
@@ -596,11 +593,13 @@ export async function discardOfflineDraftChecked(input: {
         latestUpdatedAt: current.updatedAt,
       };
     }
-    input.onBeforeDelete?.();
     await input.store.deleteOfflineDraft(input.docId);
+    input.onDeleted?.();
     input.reader.touch(["$offlineDrafts"]);
     return { discarded: true as const };
-  });
+  };
+  // The outer queue waits for a publish of this draft that is already under way.
+  return serializeOnStore(input.store, () => serializeOfflineDrafts(input.store, discardNow));
 }
 
 export function useDocDraftActions(options: UseDocDraftActionsOptions): DocDraftActions {
@@ -937,7 +936,11 @@ export function useUnpublishedDocActions(
             throw new Error("You're offline. Publishing needs a connection.");
           }
           const outcome = await reconcileOfflineDraft(
-            { store, ...optionsRef.current.deps },
+            {
+              store,
+              serializeDrafts: (task) => serializeOfflineDrafts(store, task),
+              ...optionsRef.current.deps,
+            },
             item.docId,
           );
           if (outcome.status === "conflict") {
@@ -988,7 +991,7 @@ export function useUnpublishedDocActions(
         return;
       }
       draftActions.cancelDiscard();
-      const draft = await serializeOnStore(store, () => store.getOfflineDraft(item.docId));
+      const draft = await serializeOfflineDrafts(store, () => store.getOfflineDraft(item.docId));
       setPendingOfflineDiscard({ docId: item.docId, updatedAt: draft?.updatedAt ?? null });
     },
     [store, draftActions, clearOfflineError],
@@ -1402,9 +1405,14 @@ export function useDocUnpublishedBanner(
   });
 
   useEffect(() => {
-    if (autoOpenReview === null || autoOpenReview.docId !== docId || !online) return;
+    if (autoOpenReview === null || autoOpenReview.docId !== docId) return;
     if (autoOpenReview.origin === "offline") {
-      if (merge.reviewing && merge.source === "draft") {
+      // The draft is gone: forget the request, or a later conflict would open by itself.
+      if (replicaDraft === null) {
+        setAutoOpenReview(null);
+        return;
+      }
+      if (online && merge.reviewing && merge.source === "draft") {
         setConflictsOpen(true);
         setAutoOpenReview(null);
       }
@@ -1414,7 +1422,11 @@ export function useDocUnpublishedBanner(
       autoOpenReview.changesetId === null
         ? null
         : (docProposals.find((entry) => entry.changesetId === autoOpenReview.changesetId) ?? null);
-    if (target === null) return;
+    if (target === null) {
+      if (proposalsLoaded) setAutoOpenReview(null);
+      return;
+    }
+    if (!online) return;
     setAutoOpenReview(null);
     if (
       merge.reviewing &&
@@ -1429,6 +1441,8 @@ export function useDocUnpublishedBanner(
     autoOpenReview,
     docId,
     online,
+    replicaDraft,
+    proposalsLoaded,
     merge.reviewing,
     merge.source,
     merge.proposalChangesetId,
@@ -1573,7 +1587,7 @@ export function useDocUnpublishedBanner(
             reader,
             docId: doc.id,
             ...(target.updatedAt === null ? {} : { expectedUpdatedAt: target.updatedAt }),
-            onBeforeDelete: () => {
+            onDeleted: () => {
               discardTokenRef.current += 1;
             },
           })

@@ -572,6 +572,7 @@ function DesktopShellBody() {
         footer={
           <DesktopUnpublishedStrip
             workspaceId={workspace?.id ?? ""}
+            locationKey={JSON.stringify(location)}
             onHome={location?.kind === "home"}
             activeDocId={activeDocId}
             onOpenDoc={(docId) =>

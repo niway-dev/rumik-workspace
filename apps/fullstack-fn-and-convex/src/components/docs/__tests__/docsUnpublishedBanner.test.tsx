@@ -351,6 +351,65 @@ describe("DocsScreen unpublished banner and review handoff", () => {
     expect(nextEditor).toHaveTextContent("Server body");
   });
 
+  it("still saves offline text after a discard that failed", async () => {
+    const user = userEvent.setup();
+    h.online = false;
+    const store = await seeded();
+    await store.putOfflineDraft({
+      docId: "d1",
+      scopeKey: TEAM_SCOPE,
+      baseBodyRev: 3,
+      baseContent: doc("Server body"),
+      draftContent: doc("Initial offline draft"),
+      updatedAt: 1_000,
+    });
+    vi.spyOn(store, "deleteOfflineDraft").mockRejectedValueOnce(new Error("Disk locked"));
+
+    renderScreen(store);
+    const banner = await screen.findByRole("region", { name: "Unpublished changes" });
+    await user.click(within(banner).getByRole("button", { name: "Discard" }));
+    await user.click(await within(banner).findByRole("button", { name: "Discard my draft" }));
+    expect(await within(banner).findByRole("alert")).toHaveTextContent("Disk locked");
+
+    const editor = await screen.findByRole("textbox", { name: "Doc body" });
+    await waitFor(() => expect(editor).toHaveAttribute("contenteditable", "true"));
+    await user.click(editor);
+    await user.keyboard(" kept typing");
+    fireEvent.blur(editor);
+    await waitFor(async () =>
+      expect(JSON.stringify((await store.getOfflineDraft("d1"))?.draftContent)).toContain(
+        "kept typing",
+      ),
+    );
+  });
+
+  it("does not open a later review by itself when the draft it was asked for is gone", async () => {
+    const store = await seeded();
+    queueUnpublishedReview({
+      workspaceId: "w1",
+      docId: "d1",
+      origin: "offline",
+      changesetId: null,
+    });
+    const { emit } = renderScreen(store);
+    await screen.findByRole("textbox", { name: "Doc body" });
+
+    h.convexQueries["bodies:getBody"] = () => ({ rev: 4, content: doc("Teammate body") });
+    await act(async () => {
+      await store.putOfflineDraft({
+        docId: "d1",
+        scopeKey: TEAM_SCOPE,
+        baseBodyRev: 3,
+        baseContent: doc("Server body"),
+        draftContent: doc("A later offline edit"),
+        updatedAt: 2_000,
+      });
+      emit();
+    });
+    expect(await screen.findByRole("tab", { name: /conflict/i })).toBeInTheDocument();
+    expect(screen.queryByText("Teammate body")).not.toBeInTheDocument();
+  });
+
   it("keeps the non-editable offline note visible alongside a file draft banner", async () => {
     h.online = false;
     h.queries["bodies:getBody"] = undefined;

@@ -187,7 +187,19 @@ describe("unpublishedActionState table", () => {
       },
     },
     {
-      name: "noAccess offline blocks discard for file, allows discard for offline",
+      name: "noAccess offline blocks discard for a file draft",
+      input: { origin: "file", state: "noAccess", online: false },
+      expected: {
+        blocked: true,
+        syncing: false,
+        publishDisabled: true,
+        reviewDisabled: true,
+        discardDisabled: true,
+        statusNote: "Can't be published",
+      },
+    },
+    {
+      name: "noAccess offline allows discard for an offline draft",
       input: { origin: "offline", state: "noAccess", online: false },
       expected: {
         blocked: true,
@@ -427,6 +439,38 @@ describe("UnpublishedStrip", () => {
     fireEvent.keyDown(planBtn, { key: "Escape" });
     expect(screen.queryByRole("region", { name: "Documents with unpublished changes" })).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Review" }));
+  });
+
+  it("cancels a pending confirmation with the first Escape and closes the tray with the second", () => {
+    const onCancelDiscard = vi.fn();
+    const strip = (confirmingDocId: string | null) => (
+      <UnpublishedStrip
+        items={[item("d1", { title: "Plan Q1" }), item("d2", { title: "API spec" })]}
+        online
+        nowMs={120_000}
+        formatAgo={() => "2m"}
+        confirmingDocId={confirmingDocId}
+        onOpen={vi.fn()}
+        onReview={vi.fn()}
+        onPublish={vi.fn()}
+        onDiscard={vi.fn()}
+        onConfirmDiscard={vi.fn()}
+        onCancelDiscard={onCancelDiscard}
+        onCopyText={vi.fn()}
+        onHideForToday={vi.fn()}
+      />
+    );
+    const { rerender } = render(strip(null));
+    fireEvent.click(screen.getByRole("button", { name: "Review" }));
+    rerender(strip("d1"));
+    const tray = screen.getByRole("region", { name: "Documents with unpublished changes" });
+    fireEvent.keyDown(within(tray).getByRole("button", { name: "Cancel" }), { key: "Escape" });
+    expect(onCancelDiscard).toHaveBeenCalledTimes(1);
+    expect(tray).toBeInTheDocument();
+
+    rerender(strip(null));
+    fireEvent.keyDown(tray, { key: "Escape" });
+    expect(tray).not.toBeInTheDocument();
   });
 
   it("moves focus into confirmation on Discard and back to Discard on Cancel in rows and single-doc strip", async () => {

@@ -25,7 +25,7 @@ import {
 } from "@rumik/domain/docs";
 import { isAgentProposal, type DocProposalSource, type DocProposalView } from "./doc-proposals";
 import { useSyncEngine } from "./hooks";
-import { useOfflineDraft, useOfflineDraftActions } from "./offline-drafts";
+import { serializeOfflineDrafts, useOfflineDraft, useOfflineDraftActions } from "./offline-drafts";
 
 export type ConflictHunkView =
   | {
@@ -91,7 +91,6 @@ export type OfflineDocMerge = {
   reviewing: boolean;
   /** Where the open merge came from; `null` while none is open. */
   source: "draft" | "proposal" | null;
-  /** The changeset id of the open proposal while `source` is `proposal`, else `null`. */
   proposalChangesetId: string | null;
   /** The changeset source (`file`, `app`, `cli`, `mcp`) while `source` is `proposal`. */
   proposalSource: DocProposalSource | undefined;
@@ -191,6 +190,8 @@ function staleNotice(kept: number): string {
  */
 export type MergeBackend = {
   hasDraft: boolean;
+  /** False until the draft was read: before that, `hasDraft: false` says nothing. */
+  draftLoaded: boolean;
   reconcile(): Promise<OfflineNoteReconcile>;
   publish(
     conflict: OfflineConflict,
@@ -217,11 +218,16 @@ export function useOfflineDocMerge(options: OfflineDocMergeOptions): OfflineDocM
   const optionsRef = useRef(options);
   optionsRef.current = options;
   const mergeDeps = useCallback(
-    (): OfflineMergeDeps => ({ store, ...optionsRef.current.deps }),
+    (): OfflineMergeDeps => ({
+      store,
+      serializeDrafts: (task) => serializeOfflineDrafts(store, task),
+      ...optionsRef.current.deps,
+    }),
     [store],
   );
   const backend: MergeBackend = {
     hasDraft: draft !== null && draft !== undefined,
+    draftLoaded: draft !== undefined,
     reconcile: () => reconcileOfflineDraft(mergeDeps(), docId),
     publish: (conflict, resolutions, publishOptions) =>
       publishResolvedMerge(mergeDeps(), conflict, resolutions, publishOptions),
@@ -253,6 +259,9 @@ export function useOfflineMergeSession(
   const [proposalError, setProposalError] = useState<string | undefined>(undefined);
   const optionsRef = useRef(options);
   optionsRef.current = options;
+  // Bumped when a resolved merge left a newer draft: `hasDraft` stays true, so nothing else would
+  // start the next reconcile.
+  const [newerDraftRound, setNewerDraftRound] = useState(0);
   const running = useRef(false);
   // Bumped when the doc changes or the hook unmounts: an async result of an older doc is dropped.
   const generation = useRef(0);
@@ -364,7 +373,7 @@ export function useOfflineMergeSession(
       } else {
         staleCarryOver.current = null;
         clearSession();
-        // The draft is gone (published or empty): tell the readers.
+        // The draft was published or was empty: tell the readers.
         backendRef.current.refresh();
         if (outcome.status === "published") optionsRef.current.onPublished?.(outcome.rev);
       }
@@ -394,7 +403,7 @@ export function useOfflineMergeSession(
     };
   }, [docId, clearSession, abortProposals]);
 
-  const { hasDraft, retryKey } = backend;
+  const { hasDraft, draftLoaded, retryKey } = backend;
   // A new connection is a new chance for a reconcile that failed.
   useEffect(() => {
     setReconcileError(undefined);
@@ -402,7 +411,7 @@ export function useOfflineMergeSession(
   }, [online]);
   useEffect(() => {
     if (online && hasDraft && conflict === null && reconcileError === undefined) void reconcile();
-  }, [online, hasDraft, conflict, reconcile, reconcileError, retryKey]);
+  }, [online, hasDraft, conflict, reconcile, reconcileError, retryKey, newerDraftRound]);
 
   // Only agent proposals (`cli`, `mcp`) open the review by themselves; own drafts wait for a click.
   const proposal = options.proposal ?? null;
@@ -457,10 +466,10 @@ export function useOfflineMergeSession(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [online, hasDraft, conflict, autoProposalKey, proposalError, docId, openWithCarryOver]);
   useEffect(() => {
-    if (!hasDraft && conflict !== null && activeProposal === null) {
+    if (draftLoaded && !hasDraft && conflict !== null && activeProposal === null) {
       clearSession();
     }
-  }, [hasDraft, conflict, activeProposal, clearSession]);
+  }, [draftLoaded, hasDraft, conflict, activeProposal, clearSession]);
   // An auto-opened agent proposal that went away (discarded, published elsewhere) closes its review.
   const proposalsLoaded = options.proposalsLoaded !== false;
   useEffect(() => {
@@ -629,6 +638,7 @@ export function useOfflineMergeSession(
         clearSession();
         backendRef.current.refresh();
         optionsRef.current.onPublished?.(outcome.rev);
+        if (outcome.newerDraft === true) setNewerDraftRound((round) => round + 1);
         // The proposal is spent: its changeset goes, so it does not open again on the next visit.
         if (published !== null) {
           try {

@@ -3,7 +3,11 @@ import userEvent from "@testing-library/user-event";
 import { getFunctionName } from "convex/server";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { openProposal } from "@rumik/application/docs";
-import { clearUnpublishedReview, queueUnpublishedReview } from "@rumik/sync-react";
+import {
+  clearUnpublishedReview,
+  consumeUnpublishedReview,
+  queueUnpublishedReview,
+} from "@rumik/sync-react";
 import { ROWS, renderShell, row, seedStore } from "./harness";
 
 const para = (text: string) => ({ type: "paragraph", content: [{ type: "text", text }] });
@@ -100,6 +104,22 @@ describe("Desktop unpublished reminder (badge, strip, Home and Docs handoff)", (
     expect(screen.queryByRole("complementary", { name: "Unpublished changes" })).toBeNull();
     expect(screen.getByTestId("rail-docs-badge")).toHaveTextContent("1");
     expect(shell.tabs().active?.location.kind).toBe("team-issues");
+  });
+
+  it("drops a review whose doc never opened when moving between two areas without a doc", async () => {
+    const user = userEvent.setup();
+    const store = await seedStore({ scopes: SCOPES, rows: ROWS });
+    const shell = await renderShell({ landing: { teamId: "t1" }, store });
+    await user.click(await screen.findByTestId("rail-issues"));
+    queueUnpublishedReview({
+      workspaceId: "w1",
+      docId: "missing",
+      origin: "offline",
+      changesetId: null,
+    });
+    await user.click(screen.getByTestId("rail-inbox"));
+    await waitFor(() => expect(shell.tabs().active?.location.kind).toBe("inbox"));
+    expect(consumeUnpublishedReview("w1", "missing")).toBeNull();
   });
 
   it("publishes from Home cleanly and opens conflict review in DesktopDocsScreen without saving", async () => {
@@ -220,7 +240,7 @@ describe("Desktop unpublished reminder (badge, strip, Home and Docs handoff)", (
     expect(screen.getByRole("main")).toHaveTextContent("Teammate edit");
   });
 
-  it("opens DesktopDocsScreen merge view from Review handoff and keeps an agent proposal handoff open while proposals load", async () => {
+  it("opens DesktopDocsScreen merge view from Review handoff", async () => {
     const user = userEvent.setup();
     const store = await seedStore({
       scopes: SCOPES,

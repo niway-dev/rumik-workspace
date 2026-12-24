@@ -520,6 +520,10 @@ export function UnpublishedStrip({
             if (trayOpen && event.key === "Escape") {
               event.preventDefault();
               event.stopPropagation();
+              if (confirmingDocId !== null) {
+                onCancelDiscard();
+                return;
+              }
               setTrayOpen(false);
               reviewBtnRef.current?.focus();
             }

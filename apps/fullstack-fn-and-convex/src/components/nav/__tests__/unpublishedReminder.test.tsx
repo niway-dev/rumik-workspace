@@ -352,7 +352,7 @@ describe("Web unpublished reminder (badge, strip, Home and shell render isolatio
     expect(h.shellRenders).toBe(rendersBeforeTyping);
   });
 
-  it("preserves Hide for today across reload while replica loads, prunes published docs, and shows again if re-edited (item 1)", async () => {
+  it("preserves Hide for today across reload while replica loads, prunes published docs, and shows again if re-edited", async () => {
     hideUnpublishedReminderForToday(window.localStorage, "w1", ["d1", "d2"], new Date());
 
     const { store, emit } = await mountWebShell("/w/acme/team/CORE/issues", [
