@@ -331,6 +331,27 @@ describe("DocsScreen: offline edits and reconnect", () => {
     expect(await screen.findByRole("textbox", { name: "Doc title" })).toHaveValue("Runbook");
     expect(await body()).toHaveTextContent("Saved offline");
   });
+
+  it("shows the unavailable message when getDoc answers null instead of staying on Loading", async () => {
+    const store = await seeded();
+    h.online = true;
+    h.queries["docs:getDoc"] = null;
+    renderScreen(store);
+
+    expect(await screen.findByText("Doc not found, or you cannot read it.")).toBeInTheDocument();
+    expect(screen.queryByText("Loading…")).not.toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Doc body" })).not.toBeInTheDocument();
+  });
+
+  it("stays on Loading while getDoc has not answered yet online", async () => {
+    const store = await seeded();
+    h.online = true;
+    h.queries["docs:getDoc"] = undefined;
+    renderScreen(store);
+
+    expect(await screen.findByText("Loading…")).toBeInTheDocument();
+    expect(screen.queryByText("Doc not found, or you cannot read it.")).not.toBeInTheDocument();
+  });
 });
 
 describe("DocsScreen: doc draft and agent proposal review", () => {

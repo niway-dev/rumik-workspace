@@ -1,7 +1,7 @@
 import { register } from "@convex-dev/better-auth/test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAuth } from "../convex/auth";
-import { desktopBridgeOrigin } from "../convex/lib/desktopOrigins";
+import { desktopBridgeOrigin, desktopOrigins } from "../convex/lib/desktopOrigins";
 import { newTest } from "./helpers";
 
 function preflight(origin: string) {
@@ -17,11 +17,12 @@ function preflight(origin: string) {
   });
 }
 
-// Literals, not `DESKTOP_ORIGINS`: the webview origins are a contract with Tauri.
-const TAURI_ORIGINS = ["tauri://localhost", "http://tauri.localhost", "http://localhost:1420"];
+const PACKAGED_ORIGINS = ["tauri://localhost", "http://tauri.localhost"];
+const DEV_ORIGIN = "http://localhost:1420";
+const TAURI_ORIGINS = [...PACKAGED_ORIGINS, DEV_ORIGIN];
 
 describe("auth accepts the desktop origins", () => {
-  it("allows every Tauri origin, with the cookie header", async () => {
+  it("allows every Tauri origin on a loopback SITE_URL, with the cookie header", async () => {
     for (const origin of TAURI_ORIGINS) {
       const res = await preflight(origin);
       expect(res.headers.get("access-control-allow-origin")).toBe(origin);
@@ -42,6 +43,32 @@ describe("auth accepts the desktop origins", () => {
   });
 });
 
+describe("desktopOrigins", () => {
+  it.each([
+    "http://localhost:3004",
+    "http://127.0.0.1:3004",
+    "http://[::1]:3004",
+    "https://localhost:3004",
+    "http://LOCALHOST:3004/",
+  ])("includes the dev origin for loopback SITE_URL %j", (siteUrl) => {
+    expect(desktopOrigins(siteUrl)).toEqual(TAURI_ORIGINS);
+  });
+
+  it.each([
+    "https://app.rumik.dev",
+    "http://localhost.evil.com",
+    "http://evil.localhost",
+    "http://127.0.0.1.evil.com",
+    "file://localhost/app",
+    "not a url",
+    "",
+    "   ",
+    undefined,
+  ])("returns only the packaged origins for %j without throwing", (siteUrl) => {
+    expect(desktopOrigins(siteUrl)).toEqual(PACKAGED_ORIGINS);
+  });
+});
+
 describe("Google sign-in redirect target for the desktop", () => {
   afterEach(() => vi.unstubAllEnvs());
 
@@ -58,6 +85,23 @@ describe("Google sign-in redirect target for the desktop", () => {
       ...TAURI_ORIGINS,
       "https://happy-otter-123.convex.site",
     ]);
+  });
+
+  it("omits the dev origin from trustedOrigins on a production SITE_URL", () => {
+    vi.stubEnv("SITE_URL", "https://app.rumik.dev");
+    vi.stubEnv("CONVEX_SITE_URL", "https://happy-otter-123.convex.site");
+    const { options } = createAuth({} as never, { optionsOnly: true });
+    expect(options.trustedOrigins).toEqual([
+      "https://app.rumik.dev",
+      ...PACKAGED_ORIGINS,
+      "https://happy-otter-123.convex.site",
+    ]);
+  });
+
+  it("does not throw when SITE_URL is absent in optionsOnly mode", () => {
+    vi.stubEnv("SITE_URL", "");
+    vi.stubEnv("CONVEX_SITE_URL", "");
+    expect(createAuth({} as never, { optionsOnly: true }).options.trustedOrigins).toEqual([]);
   });
 
   it("trusts no custom scheme", () => {

@@ -87,6 +87,24 @@ export function buildDocAudience(input: {
 
 const SYNCING: DocAudience = { state: "syncing" };
 
+export type DocAudienceCopy = { line: string; note?: string };
+
+export function audienceCopy(
+  audience: DocAudience,
+  options: {
+    online: boolean;
+    describe: (ready: Extract<DocAudience, { state: "ready" }>) => { line: string };
+  },
+): DocAudienceCopy | null {
+  if (audience.state !== "ready") return null;
+  return {
+    line: options.describe(audience).line,
+    ...(!options.online && audience.sharingUnavailable && audience.kind === "team"
+      ? { note: "The sharing list needs a connection." }
+      : {}),
+  };
+}
+
 /**
  * The audience of `doc`. `grants` is the result of `docGrants:listDocGrants` for the doc
  * (`undefined` offline or while loading): the hook never asks the server itself.

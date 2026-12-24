@@ -1263,6 +1263,67 @@ describe("tag writes and the Knowledge bank search on the desktop", () => {
   });
 });
 
+describe("desktop share popover audience", () => {
+  const LIST_GRANTS = getFunctionName(api.docGrants.listDocGrants);
+  const LIST_TEAMS = getFunctionName(api.teams.listTeams);
+
+  const seedTeamDoc = async () => {
+    const store = await seedDocs();
+    await store.applyBatch({
+      upserts: [
+        row("teamMembers", "tm1", "ws", { teamId: "t1", memberId: "m1", role: "member" }),
+        row("teamMembers", "tm2", "ws", { teamId: "t1", memberId: "m2", role: "member" }),
+      ],
+      deletes: [],
+    });
+    return store;
+  };
+
+  it("shows who can see the doc online, including active team members and granted teams", async () => {
+    const user = userEvent.setup();
+    const store = await seedTeamDoc();
+    const grants = [{ id: "g1", granteeTeamId: "t2", role: "view" as const }];
+    const teams = [
+      { teamId: "t1", name: "Engineering" },
+      { teamId: "t2", name: "Operations" },
+    ];
+    const liveWithGrants = (ref: unknown, args: unknown) => {
+      const name = getFunctionName(ref as never);
+      if (name === LIST_GRANTS) return grants;
+      if (name === LIST_TEAMS) return teams;
+      return live(ref, args);
+    };
+    await renderShell({ store, live: liveWithGrants });
+    await user.click(await railButton("docs"));
+    await user.click(
+      await (await explorer()).findByRole("button", { name: /Engineering runbook/ }),
+    );
+    await user.click(await screen.findByRole("button", { name: "Share" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Share doc" });
+    const audience = await within(dialog).findByRole("region", { name: "Who can see this" });
+    expect(audience).toHaveTextContent(
+      "Members of ENG (2) · admins can read · shared with OPS (view)",
+    );
+  });
+
+  it("shows the scope part and offline sharing note when offline", async () => {
+    const user = userEvent.setup();
+    const store = await seedTeamDoc();
+    await renderShell({ store, live, status: { state: "offline" } });
+    await user.click(await railButton("docs"));
+    await user.click(
+      await (await explorer()).findByRole("button", { name: /Engineering runbook/ }),
+    );
+    await user.click(await screen.findByRole("button", { name: "Share" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Share doc" });
+    const audience = await within(dialog).findByRole("region", { name: "Who can see this" });
+    expect(audience).toHaveTextContent("Members of ENG (2) · admins can read");
+    expect(audience).toHaveTextContent("The sharing list needs a connection.");
+  });
+});
+
 describe("the Welcome to Docs tour on the desktop", () => {
   const KEY = "rumik.docs.tour.w1.m1";
   const tourContent = () => markdownToProsemirror(DOCS_TOUR_MARKDOWN).content;
