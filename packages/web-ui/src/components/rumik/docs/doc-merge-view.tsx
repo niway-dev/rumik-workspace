@@ -699,7 +699,9 @@ function ChoiceCard({
   };
 
   return (
+    // Clicking the card is a mouse shortcut for its "Keep" button, which the keyboard uses.
     <div
+      role="presentation"
       onMouseDown={handleMouseDown}
       onClick={handleClick}
       {...stylex.props(styles.opt, disabled ? styles.optDisabled : styles.optInteractive)}
@@ -1008,6 +1010,8 @@ export function DocMergeView({
   return (
     <div
       ref={rootRef}
+      role="region"
+      aria-labelledby={`${baseId}-title`}
       tabIndex={-1}
       onKeyDown={handleKeyDown}
       data-slot="doc-merge-view"
@@ -1022,7 +1026,7 @@ export function DocMergeView({
               <span aria-hidden="true"> / </span>
             </>
           ) : null}
-          <span {...stylex.props(styles.crumbTitle)}>
+          <span id={`${baseId}-title`} {...stylex.props(styles.crumbTitle)}>
             {conflicts.length === 0 ? "Review changes" : "Choose what stays"}
           </span>
         </div>
@@ -1305,7 +1309,6 @@ export function DocMergeView({
                   data-resolved="true"
                   data-active={isActive ? "true" : undefined}
                   onFocus={() => setActiveId(hunk.id)}
-                  onClick={() => setActiveId(hunk.id)}
                   {...stylex.props(styles.cfDone)}
                 >
                   <div {...stylex.props(styles.cfDoneBody)}>
@@ -1360,7 +1363,6 @@ export function DocMergeView({
                 data-conflict-id={hunk.id}
                 data-active={isActive ? "true" : undefined}
                 onFocus={() => setActiveId(hunk.id)}
-                onClick={() => setActiveId(hunk.id)}
                 {...stylex.props(styles.cf, isActive && styles.cfActive)}
               >
                 <h3 id={headingId} {...stylex.props(styles.cfHeader)}>
