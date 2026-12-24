@@ -388,7 +388,6 @@ async function resolveConflict(
         };
       } catch (error) {
         if (!(error instanceof RumikApiError)) throw error;
-        // Publish mode was turned on since the first write.
         if (error.isPublishMode) {
           return await propose(state, item, {
             base,

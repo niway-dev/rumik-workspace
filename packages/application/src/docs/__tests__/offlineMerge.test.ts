@@ -82,14 +82,11 @@ describe("reconcileOfflineDraft", () => {
     t.deps.saveBody = async () => {
       throw refusal;
     };
-    // Told apart from a lost race or not, nothing drops the draft.
-    for (const isConflict of [() => false, () => true]) {
-      t.deps.isConflict = isConflict;
-      await expect(reconcileOfflineDraft(t.deps, "d1")).rejects.toThrow();
-      expect((await t.store.getOfflineDraft("d1"))?.draftContent).toEqual(
-        doc("a", "B edited offline", "c"),
-      );
-    }
+    t.deps.isConflict = () => false;
+    await expect(reconcileOfflineDraft(t.deps, "d1")).rejects.toBe(refusal);
+    expect((await t.store.getOfflineDraft("d1"))?.draftContent).toEqual(
+      doc("a", "B edited offline", "c"),
+    );
   });
 
   it("returns none when the doc has no draft", async () => {

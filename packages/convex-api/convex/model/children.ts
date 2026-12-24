@@ -303,7 +303,6 @@ export function parseDescriptionJson(
   }
 }
 
-/** The `bodySaves` bucket of the caller, or `RATE_LIMITED`. */
 export async function requireBodySaveQuota(ctx: WriteCtx, access: Access): Promise<void> {
   const now = Date.now();
   // `rateLimits` is server only, so the bucket is written through `ctx.sys.db`.

@@ -17,6 +17,7 @@ import { newTest, seedWorkspace, type TestConvex } from "./helpers";
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllEnvs();
 });
 
 type Json = Record<string, any>;
@@ -94,7 +95,6 @@ async function setup() {
   };
   const setMode = (who: typeof alice, docId: string, mode: "live" | "publish") =>
     who.mutation(api.docs.setDocEditMode, { ...op(), docId, mode });
-  /** A doc in team A, with a body, already in publish mode. */
   const publishDocIn = async (...text: string[]) => {
     const docId = await create(alice, scopeA, ...(text.length === 0 ? ["one"] : text));
     await setMode(alice, docId, "publish");
@@ -221,7 +221,6 @@ describe("docs:setDocEditMode", () => {
           .at(-1)!,
     );
     expect(last.patch).toMatchObject({ editMode: null });
-    // The body is untouched both ways.
     expect(await x.body(x.alice, docId)).toMatchObject({ rev: 1, content: doc("one") });
   });
 
@@ -309,7 +308,6 @@ describe("docs:setDocEditMode", () => {
     expect(closed?.otSession).toBeUndefined();
     expect(closed?.otEpoch).toBe(otEpoch + 1);
     expect(closed?.inlineTags).toEqual(["latetag"]);
-    // The next keystroke of whoever was typing is refused.
     expect(
       await errorOf(() =>
         x.alice.mutation(api.docsCollab.submitSteps, {
@@ -322,7 +320,6 @@ describe("docs:setDocEditMode", () => {
         }),
       ),
     ).toMatchObject({ code: "CONFLICT", reason: "OT_INACTIVE" });
-    // The job the old session scheduled writes nothing.
     await x.t.finishAllScheduledFunctions(vi.runAllTimers);
     expect((await x.body(x.alice, docId))?.rev).toBe(2);
 
@@ -552,7 +549,6 @@ describe("changesets:saveDocDraft", () => {
     expect(await x.alice.query(api.changesets.getChangeset, { ...x.w, changesetId })).toMatchObject(
       { status: "open", source: "app", opCount: 1 },
     );
-    // The published body never moved.
     expect((await x.body(x.alice, docId))?.content).toEqual(doc("one", "bob published"));
   });
 
@@ -579,7 +575,6 @@ describe("changesets:saveDocDraft", () => {
       patch: { contentJson: json("one", "v2"), baseContentJson: json("one") },
       savedAt: second.savedAt,
     });
-    // A first load reads the rows themselves.
     const scopeKey = `user:${x.s.alice.memberId}`;
     let page: { tableIndex: number; cursor: string | null } | null = null;
     const rows: Json[] = [];
@@ -617,7 +612,6 @@ describe("changesets:saveDocDraft", () => {
     }
     expect(await x.operations()).toBe(before);
     expect((await x.changesetOps(changesetId))[0]!.patch.contentJson).toBe(json("one", "laptop"));
-    // A draft the caller believes exists but does not: the same answer.
     expect(
       await errorOf(() =>
         x.saveDraft(x.alice, docId, newLogicalId(), { expectedSavedAt: first.savedAt }),
@@ -961,10 +955,11 @@ describe("images in a draft", () => {
     x.t.run(async (ctx) => (await ctx.db.query("attachments").collect()).map((a) => a.id));
 
   it("keeps a pending image older than 24 hours while its author's open draft names it", async () => {
+    vi.stubEnv("BETTER_AUTH_SECRET", "test-secret-for-attachments");
     const x = await setup();
     const docId = await x.publishDocIn();
     const kept = await pending(x, x.s.alice.memberId, docId);
-    const unnamed = await pending(x, x.s.alice.memberId, docId);
+    await pending(x, x.s.alice.memberId, docId);
     const othersUpload = await pending(x, x.s.bob.memberId, docId);
     const changesetId = newLogicalId();
     await x.saveDraft(x.alice, docId, changesetId, {
@@ -979,15 +974,17 @@ describe("images in a draft", () => {
 
     await collect(x);
     expect(await ids(x)).toEqual([kept]);
-    expect(await ids(x)).not.toContain(unnamed);
-    // Teammates get no URL for it.
-    const bobs = await x.bob.query(api.attachments.resolveUrls, {
-      ...x.w,
-      rootKind: "doc",
-      rootId: docId,
-      window: Math.floor(Date.now() / HOUR),
-    });
-    expect(bobs.urls[kept]).toBeUndefined();
+    const urlsFor = async (who: typeof x.alice) => {
+      const { urls } = await who.query(api.attachments.resolveUrls, {
+        ...x.w,
+        rootKind: "doc",
+        rootId: docId,
+        window: Math.floor(Date.now() / HOUR),
+      });
+      return urls;
+    };
+    expect((await urlsFor(x.alice))[kept]).toBeDefined();
+    expect((await urlsFor(x.bob))[kept]).toBeUndefined();
 
     await x.alice.mutation(api.changesets.discardChangeset, { ...x.op(), changesetId });
     await collect(x);
@@ -1015,6 +1012,44 @@ describe("images in a draft", () => {
     const left = await ids(x);
     expect(left).not.toContain(garbage);
     expect(left).toHaveLength(101);
+  });
+
+  it("keeps an image whose drafts are too large to read in one pass, and reaches the garbage behind it", async () => {
+    const x = await setup();
+    const docId = await x.publishDocIn();
+    const unchecked = await pending(x, x.s.alice.memberId, docId);
+    const first = newLogicalId();
+    await x.saveDraft(x.alice, docId, first);
+    await x.t.run(async (ctx) => {
+      const changeset = await ctx.db
+        .query("changesets")
+        .withIndex("by_logical_id", (q) => q.eq("id", first))
+        .unique();
+      const draft = await ctx.db
+        .query("changesetOps")
+        .withIndex("by_changeset_seq", (q) => q.eq("changesetId", first))
+        .unique();
+      const { _id, _creationTime, ...changesetRow } = changeset!;
+      const { _id: _opId, _creationTime: _opCreated, ...opRow } = draft!;
+      for (let i = 0; i < 12; i += 1) {
+        const id = newLogicalId();
+        await ctx.db.insert("changesets", { ...changesetRow, id });
+        await ctx.db.insert("changesetOps", {
+          ...opRow,
+          id: newLogicalId(),
+          changesetId: id,
+          patch: { contentJson: "x".repeat(900_000) },
+        });
+      }
+    });
+    vi.useFakeTimers();
+    vi.advanceTimersByTime(1000);
+    const garbage = await pending(x, x.s.bob.memberId, docId);
+    await collect(x);
+    await x.t.finishAllScheduledFunctions(vi.runAllTimers);
+    const left = await ids(x);
+    expect(left).toContain(unchecked);
+    expect(left).not.toContain(garbage);
   });
 
   it("drops the pending image of a draft that no longer names it", async () => {

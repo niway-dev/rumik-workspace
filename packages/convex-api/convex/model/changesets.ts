@@ -820,7 +820,6 @@ export async function discardChangeset(
   return null;
 }
 
-/** A draft's text as a body save would store it. */
 function draftJson(text: string, field: string): string {
   const parsed: unknown = JSON.parse(parseDescriptionJson(text, field));
   return JSON.stringify(neutralizeMentionLabels(parsed));

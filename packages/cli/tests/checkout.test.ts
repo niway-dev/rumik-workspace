@@ -676,7 +676,6 @@ describe("docs push", () => {
     const [result] = r.json.results;
     expect(result).toMatchObject({ key: "DOC-3", action: "proposed" });
     expect(result.note).toContain("needs a person to publish changes");
-    // The refused call applied nothing, so the proposal carries the properties too.
     const [sent] = server.proposals.get(result.changesetId)!;
     expect(sent!.patch).toMatchObject({ status: "published" });
     expect(sent!.patch.contentJson).toContain("passkeys");

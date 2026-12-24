@@ -343,7 +343,6 @@ describe("writing documents", () => {
     );
     expect(r.text).toContain("nothing was written to the document");
     const [sent] = m.callsTo("drafts.create");
-    // The refused call applied nothing, so the proposal carries the properties too.
     expect(sent!.body.op.patch).toMatchObject({ title: "Sign in" });
     expect(sent!.body.op.patch.contentJson).toContain("passkeys");
   });
