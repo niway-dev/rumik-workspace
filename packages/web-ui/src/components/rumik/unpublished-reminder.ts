@@ -83,6 +83,36 @@ export function clearHiddenUnpublishedReminder(
   }
 }
 
+export function syncHiddenUnpublishedReminder(
+  storage: Pick<Storage, "setItem" | "removeItem"> | null | undefined,
+  workspaceId: string,
+  state: HiddenUnpublishedReminder | null,
+  currentDocIds: readonly string[],
+  now: Date,
+): HiddenUnpublishedReminder | null {
+  if (state === null) return null;
+  if (currentDocIds.length === 0 || state.day !== localDayKey(now)) {
+    clearHiddenUnpublishedReminder(storage, workspaceId);
+    return null;
+  }
+  const currentSet = new Set(currentDocIds);
+  const pruned = state.docIds.filter((id) => currentSet.has(id));
+  if (pruned.length === 0) {
+    clearHiddenUnpublishedReminder(storage, workspaceId);
+    return null;
+  }
+  if (pruned.length === state.docIds.length) return state;
+  const next: HiddenUnpublishedReminder = { day: state.day, docIds: pruned };
+  if (storage !== null && storage !== undefined && workspaceId !== "") {
+    try {
+      storage.setItem(hiddenReminderStorageKey(workspaceId), JSON.stringify(next));
+    } catch {
+      // Ignore storage quota / private mode failures.
+    }
+  }
+  return next;
+}
+
 export function isUnpublishedReminderHidden(
   state: HiddenUnpublishedReminder | null,
   currentDocIds: readonly string[],
@@ -97,16 +127,79 @@ export function isUnpublishedReminderHidden(
   return true;
 }
 
+export type UnpublishedActionStateInput = {
+  origin: UnpublishedReminderOrigin;
+  state: UnpublishedReminderState;
+  archived?: boolean;
+  online: boolean;
+  busy?: boolean;
+  merging?: boolean;
+};
+
+export type UnpublishedActionState = {
+  blocked: boolean;
+  syncing: boolean;
+  publishDisabled: boolean;
+  reviewDisabled: boolean;
+  discardDisabled: boolean;
+  publishReason: string | undefined;
+  statusNote: string | null;
+};
+
+export function unpublishedActionState(input: UnpublishedActionStateInput): UnpublishedActionState {
+  const blocked = input.state === "noAccess" || input.archived === true;
+  const syncing = !blocked && input.state === "syncing";
+  const busy = input.busy === true;
+  const merging = input.merging === true;
+  const offlineBlocked = !input.online;
+
+  // Review loads the server head to diff against, so Review / See changes needs a connection
+  // for every origin (including offline drafts).
+  const publishDisabled = blocked || busy || syncing || merging || offlineBlocked;
+  const reviewDisabled = blocked || busy || syncing || merging || offlineBlocked;
+  const discardDisabled =
+    busy || syncing || merging || (offlineBlocked && input.origin !== "offline");
+
+  const publishReason = blocked
+    ? undefined
+    : syncing
+      ? "Still syncing. Try again in a moment."
+      : merging
+        ? "Merging your offline edits…"
+        : offlineBlocked
+          ? "You're offline. Publishing needs a connection."
+          : undefined;
+
+  const statusNote = blocked
+    ? "Can't be published"
+    : syncing
+      ? "Still syncing"
+      : merging
+        ? "Merging…"
+        : offlineBlocked
+          ? "Offline — reconnect to publish"
+          : null;
+
+  return {
+    blocked,
+    syncing,
+    publishDisabled,
+    reviewDisabled,
+    discardDisabled,
+    publishReason,
+    statusNote,
+  };
+}
+
 export function shouldShowUnpublishedStrip(input: {
   items: readonly Pick<UnpublishedReminderItem, "docId">[];
   onHome: boolean;
   inMergeScreen: boolean;
-  inOnboarding: boolean;
   activeDocId: string | null;
   hiddenForToday: boolean;
 }): boolean {
   if (input.items.length === 0) return false;
-  if (input.onHome || input.inMergeScreen || input.inOnboarding || input.hiddenForToday) {
+  if (input.onHome || input.inMergeScreen || input.hiddenForToday) {
     return false;
   }
   if (

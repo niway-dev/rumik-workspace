@@ -7,7 +7,6 @@ export type NavShellProps = {
   rail: RailProps;
   panel: AreaPanelProps;
   children: ReactNode;
-  /** In-layout footer rendered after `<main>` (e.g. the unpublished changes strip). */
   footer?: ReactNode;
   /** Fill the parent's height instead of the viewport's: for an app that has chrome above the shell. */
   fill?: boolean;

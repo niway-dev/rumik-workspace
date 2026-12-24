@@ -78,25 +78,15 @@ export { Rail, RAIL_WIDTH, type AreaResolver, type RailProps } from "./component
 export { AreaPanel, type AreaPanelProps, type PanelResolver } from "./components/rumik/area-panel";
 export { NavShell, type NavShellProps } from "./components/rumik/nav-shell";
 export {
-  clearHiddenUnpublishedReminder,
   hiddenReminderStorageKey,
   hideUnpublishedReminderForToday,
   isUnpublishedReminderHidden,
-  localDayKey,
   readHiddenUnpublishedReminder,
   shouldShowUnpublishedStrip,
-  stripVisibleItems,
+  syncHiddenUnpublishedReminder,
   type HiddenUnpublishedReminder,
-  type UnpublishedReminderItem,
-  type UnpublishedReminderOrigin,
-  type UnpublishedReminderState,
 } from "./components/rumik/unpublished-reminder";
-export {
-  UnpublishedDocRows,
-  UnpublishedStrip,
-  type UnpublishedDocRowsProps,
-  type UnpublishedStripProps,
-} from "./components/rumik/unpublished-strip";
+export { UnpublishedStrip } from "./components/rumik/unpublished-strip";
 export * from "./lib/shortcuts";
 export * from "./lib/navigation";
 export {
@@ -406,7 +396,6 @@ export type {
   HomeLinks,
   HomeLinkSlot,
   HomeListFilter,
-  HomeUnpublishedSectionProps,
   HomeViewProps,
 } from "./components/rumik/home-view";
 export type {

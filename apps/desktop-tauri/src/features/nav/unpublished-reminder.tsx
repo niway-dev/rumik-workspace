@@ -4,24 +4,21 @@ import {
   useIsMergeScreenOpen,
   useIsSyncOffline,
   useMinuteNow,
-  useUnpublishedDocActions,
   useUnpublishedDocsSummary,
+  useUnpublishedReminderSection,
+  useUnpublishedReviewGuard,
 } from "@rumik/sync-react";
 import {
   UnpublishedStrip,
-  clearHiddenUnpublishedReminder,
   hiddenReminderStorageKey,
   hideUnpublishedReminderForToday,
   isUnpublishedReminderHidden,
   readHiddenUnpublishedReminder,
   shouldShowUnpublishedStrip,
+  syncHiddenUnpublishedReminder,
   type HiddenUnpublishedReminder,
 } from "@rumik/web-ui";
-import {
-  copyDocBodyMarkdown,
-  toUnpublishedReminderItems,
-  useDocMergeDeps,
-} from "@/features/docs/use-doc-merge-deps";
+import { useConvexClient } from "@/features/sync/desktop-sync-provider";
 
 /**
  * Leaf that subscribes to the unpublished document count and hands the shell only the integer,
@@ -44,15 +41,20 @@ export function DesktopUnpublishedStrip({
   activeDocId: string | null;
   onOpenDoc(docId: string): void;
 }) {
-  const summary = useUnpublishedDocsSummary();
+  const client = useConvexClient();
   const inMergeScreen = useIsMergeScreenOpen();
   const online = !useIsSyncOffline();
   const nowMs = useMinuteNow();
-  const { deps, discardChangeset } = useDocMergeDeps(workspaceId);
   const storage = typeof window === "undefined" ? null : window.localStorage;
   const [hiddenState, setHiddenState] = useState<HiddenUnpublishedReminder | null>(() =>
     readHiddenUnpublishedReminder(storage, workspaceId),
   );
+
+  useUnpublishedReviewGuard({
+    workspaceId,
+    locationKey: `${onHome ? "home" : "other"}|${activeDocId ?? ""}`,
+    activeDocId,
+  });
 
   useEffect(() => {
     setHiddenState(readHiddenUnpublishedReminder(storage, workspaceId));
@@ -67,66 +69,42 @@ export function DesktopUnpublishedStrip({
     return () => window.removeEventListener("storage", onStorage);
   }, [storage, workspaceId]);
 
+  const { summary, sectionProps } = useUnpublishedReminderSection({
+    client,
+    workspaceId,
+    online,
+    onOpenDoc,
+  });
+
   const docIds = useMemo(() => summary.docs.map((entry) => entry.docId), [summary.docs]);
   useEffect(() => {
-    if (docIds.length === 0 && hiddenState !== null) {
-      clearHiddenUnpublishedReminder(storage, workspaceId);
-      setHiddenState(null);
-    }
-  }, [docIds.length, hiddenState, storage, workspaceId]);
-
-  const actions = useUnpublishedDocActions({
-    online,
-    deps,
-    discardChangeset,
-    onOpenDoc,
-    onCopyContent: copyDocBodyMarkdown,
-  });
+    if (!summary.loaded || hiddenState === null) return;
+    const next = syncHiddenUnpublishedReminder(
+      storage,
+      workspaceId,
+      hiddenState,
+      docIds,
+      new Date(nowMs),
+    );
+    if (next !== hiddenState) setHiddenState(next);
+  }, [summary.loaded, docIds, hiddenState, nowMs, storage, workspaceId]);
 
   const hiddenForToday = isUnpublishedReminderHidden(hiddenState, docIds, new Date(nowMs));
   const show = shouldShowUnpublishedStrip({
     items: summary.docs,
     onHome,
     inMergeScreen,
-    inOnboarding: false,
     activeDocId,
     hiddenForToday,
   });
 
-  const items = useMemo(() => toUnpublishedReminderItems(summary.docs), [summary.docs]);
-  if (!show) return null;
-
-  const byId = new Map(summary.docs.map((entry) => [entry.docId, entry]));
-
   return (
     <UnpublishedStrip
-      items={items}
+      {...sectionProps}
       activeDocId={activeDocId}
-      online={online}
+      hidden={!show}
       nowMs={nowMs}
       formatAgo={formatAgo}
-      busyDocId={actions.busyDocId}
-      confirmingDocId={actions.pendingDiscardDocId}
-      errorFor={actions.errorFor}
-      onOpen={onOpenDoc}
-      onReview={(docId) => {
-        const entry = byId.get(docId);
-        if (entry !== undefined) actions.review(entry);
-      }}
-      onPublish={(docId) => {
-        const entry = byId.get(docId);
-        if (entry !== undefined) void actions.publish(entry);
-      }}
-      onDiscard={(docId) => {
-        const entry = byId.get(docId);
-        if (entry !== undefined) void actions.discard(entry);
-      }}
-      onConfirmDiscard={() => void actions.confirmDiscard()}
-      onCancelDiscard={actions.cancelDiscard}
-      onCopyText={(docId) => {
-        const entry = byId.get(docId);
-        if (entry !== undefined) void actions.copyText(entry);
-      }}
       onHideForToday={() => {
         setHiddenState(
           hideUnpublishedReminderForToday(storage, workspaceId, docIds, new Date(nowMs)),

@@ -8,8 +8,7 @@ import {
   useMinuteNow,
   useNotes,
   useReplicaRows,
-  useUnpublishedDocActions,
-  useUnpublishedDocsSummary,
+  useUnpublishedReminderSection,
   type HomeDoc,
   type HomeIssue,
 } from "@rumik/sync-react";
@@ -25,12 +24,8 @@ import {
   type HomeViewNote,
   type HomeViewNotification,
 } from "@rumik/web-ui";
+import { useConvexClient } from "@/features/sync/desktop-sync-provider";
 import { isMac } from "@/features/tabs/native-window";
-import {
-  copyDocBodyMarkdown,
-  toUnpublishedReminderItems,
-  useDocMergeDeps,
-} from "@/features/docs/use-doc-merge-deps";
 
 const GREETING_KEY = {
   morning: "greetingMorning",
@@ -85,23 +80,13 @@ export function DesktopHomeScreen({
   const workspaces = useReplicaRows("workspaces");
   const workspaceId = workspaces?.[0]?.id ?? "";
   const online = !useIsSyncOffline();
-  const unpublishedSummary = useUnpublishedDocsSummary();
-  const { deps: mergeDeps, discardChangeset } = useDocMergeDeps(workspaceId);
-  const unpublishedActions = useUnpublishedDocActions({
+  const client = useConvexClient();
+  const { sectionProps: unpublishedSection } = useUnpublishedReminderSection({
+    client,
+    workspaceId,
     online,
-    deps: mergeDeps,
-    discardChangeset,
     onOpenDoc: (docId) => actions.openDoc(docId, null),
-    onCopyContent: copyDocBodyMarkdown,
   });
-  const unpublishedItems = useMemo(
-    () => toUnpublishedReminderItems(unpublishedSummary.docs),
-    [unpublishedSummary.docs],
-  );
-  const unpublishedById = useMemo(
-    () => new Map(unpublishedSummary.docs.map((entry) => [entry.docId, entry])),
-    [unpublishedSummary.docs],
-  );
 
   const copy = useMemo<HomeCopy>(
     () => ({
@@ -248,32 +233,7 @@ export function DesktopHomeScreen({
       onOpenDoc={openDoc}
       onOpenNote={(note) => actions.openNote(note.id)}
       onNewNote={actions.newNote}
-      unpublished={{
-        items: unpublishedItems,
-        online,
-        busyDocId: unpublishedActions.busyDocId,
-        confirmingDocId: unpublishedActions.pendingDiscardDocId,
-        errorFor: unpublishedActions.errorFor,
-        onOpen: (docId) => actions.openDoc(docId, null),
-        onReview: (docId) => {
-          const entry = unpublishedById.get(docId);
-          if (entry !== undefined) unpublishedActions.review(entry);
-        },
-        onPublish: (docId) => {
-          const entry = unpublishedById.get(docId);
-          if (entry !== undefined) void unpublishedActions.publish(entry);
-        },
-        onDiscard: (docId) => {
-          const entry = unpublishedById.get(docId);
-          if (entry !== undefined) void unpublishedActions.discard(entry);
-        },
-        onConfirmDiscard: () => void unpublishedActions.confirmDiscard(),
-        onCancelDiscard: unpublishedActions.cancelDiscard,
-        onCopyText: (docId) => {
-          const entry = unpublishedById.get(docId);
-          if (entry !== undefined) void unpublishedActions.copyText(entry);
-        },
-      }}
+      unpublished={unpublishedSection}
       onOpenSprint={(teamKey) => {
         const teamId = teamIdOf(teamKey);
         if (teamId !== null) actions.openSprints(teamId);

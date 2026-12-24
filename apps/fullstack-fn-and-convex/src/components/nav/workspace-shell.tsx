@@ -551,7 +551,6 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
             slug={slug}
             workspaceId={workspaceId}
             onHome={isHomePage}
-            inOnboarding={pathname.startsWith("/onboarding")}
             activeDocId={activeDocId}
           />
         }

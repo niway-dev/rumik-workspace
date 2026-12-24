@@ -3,7 +3,11 @@ import { FilePenLine, Lock } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { Button } from "../../ui/button";
-import type { UnpublishedReminderOrigin } from "../unpublished-reminder";
+import {
+  unpublishedActionState,
+  type UnpublishedReminderOrigin,
+  type UnpublishedReminderState,
+} from "../unpublished-reminder";
 
 const styles = stylex.create({
   root: {
@@ -75,6 +79,17 @@ const styles = stylex.create({
     gap: "8px",
     justifyContent: "space-between",
   },
+  secondaryRow: {
+    alignItems: "center",
+    borderTopColor: v5.line,
+    borderTopStyle: "solid",
+    borderTopWidth: "1px",
+    display: "flex",
+    flexWrap: "wrap",
+    gap: "8px",
+    justifyContent: "space-between",
+    paddingTop: "8px",
+  },
   error: { color: v5.danger, fontSize: "12.5px", margin: 0 },
 });
 
@@ -95,80 +110,61 @@ function useCopiedFeedback() {
   return { copiedId, markCopied };
 }
 
-const DEFAULT_ORIGIN_DETAIL: Record<UnpublishedReminderOrigin, string> = {
-  file: "Edited in a file.",
-  app: "Edited here.",
-  offline: "Edited offline.",
-  agent: "Proposed by an agent.",
-};
+export type DocDraftBannerProps =
+  | {
+      errorOnly: true;
+      error?: string;
+      canRetry?: boolean;
+      onRetry?(): void;
+    }
+  | {
+      errorOnly?: false;
+      origin: UnpublishedReminderOrigin;
+      state: UnpublishedReminderState;
+      archived?: boolean;
+      online: boolean;
+      busy?: boolean;
+      merging?: boolean;
+      confirmingDiscard?: boolean;
+      detail: string;
+      confirmMessage: string;
+      confirmLabel: string;
+      error?: string;
+      canRetry?: boolean;
+      onRetry?(): void;
+      onPublish?(): void;
+      onReview?(): void;
+      onDiscard?(): void;
+      onConfirmDiscard?(): void;
+      onCancelDiscard?(): void;
+      onCopyText?(): void;
+      secondaryAction?: {
+        text: string;
+        label: string;
+        disabled?: boolean;
+        onAction(): void;
+      };
+    };
 
-const DEFAULT_CONFIRM_MESSAGE: Record<UnpublishedReminderOrigin, string> = {
-  file: "Discard this draft? The Markdown file on your computer keeps your text.",
-  app: "Discard this draft? Your unpublished edits will be removed.",
-  offline: "Discard your offline edits? Your unsaved changes on this device will be removed.",
-  agent: "Reject this proposal? The agent's changes will be discarded.",
-};
-
-const DEFAULT_CONFIRM_LABEL: Record<UnpublishedReminderOrigin, string> = {
-  file: "Discard draft",
-  app: "Discard draft",
-  offline: "Discard my draft",
-  agent: "Reject proposal",
-};
-
-export type DocDraftBannerProps = {
-  origin: UnpublishedReminderOrigin;
-  state: "ready" | "syncing" | "noAccess";
-  archived?: boolean;
-  online: boolean;
-  busy?: boolean;
-  merging?: boolean;
-  confirmingDiscard?: boolean;
-  /** Optional origin-specific detail line (e.g. from `mergeReviewCopy`). */
-  detail?: string;
-  /** Optional origin-specific discard confirmation message (e.g. from `mergeReviewCopy`). */
-  confirmMessage?: string;
-  /** Optional origin-specific confirm button label (e.g. from `mergeReviewCopy`). */
-  confirmLabel?: string;
-  error?: string;
-  canRetry?: boolean;
-  /** Renders only the error + optional retry action (e.g. failed post-publish discard). */
-  errorOnly?: boolean;
-  onRetry?(): void;
-  onPublish?(): void;
-  onReview?(): void;
-  onDiscard?(): void;
-  onConfirmDiscard?(): void;
-  onCancelDiscard?(): void;
-  onCopyText?(): void;
-};
-
-export function DocDraftBanner({
-  origin,
-  state,
-  archived = false,
-  online,
-  busy = false,
-  merging = false,
-  confirmingDiscard = false,
-  detail,
-  confirmMessage,
-  confirmLabel,
-  error,
-  canRetry = false,
-  errorOnly = false,
-  onRetry,
-  onPublish,
-  onReview,
-  onDiscard,
-  onConfirmDiscard,
-  onCancelDiscard,
-  onCopyText,
-}: DocDraftBannerProps) {
+export function DocDraftBanner(props: DocDraftBannerProps) {
   const { copiedId, markCopied } = useCopiedFeedback();
+  const discardBtnRef = useRef<HTMLButtonElement>(null);
+  const cancelBtnRef = useRef<HTMLButtonElement>(null);
+  const confirmingDiscard = props.errorOnly === true ? false : props.confirmingDiscard === true;
+  const prevConfirmingRef = useRef(confirmingDiscard);
 
-  if (errorOnly) {
-    if (error === undefined) return null;
+  useEffect(() => {
+    const prev = prevConfirmingRef.current;
+    prevConfirmingRef.current = confirmingDiscard;
+    if (confirmingDiscard && !prev) {
+      cancelBtnRef.current?.focus();
+    } else if (!confirmingDiscard && prev) {
+      discardBtnRef.current?.focus();
+    }
+  }, [confirmingDiscard]);
+
+  if (props.errorOnly === true) {
+    if (props.error === undefined) return null;
     return (
       <section
         aria-label="Unpublished changes"
@@ -176,10 +172,10 @@ export function DocDraftBanner({
       >
         <div {...stylex.props(styles.errorRow)}>
           <p role="alert" {...stylex.props(styles.error)}>
-            {error}
+            {props.error}
           </p>
-          {canRetry && onRetry !== undefined ? (
-            <Button size="sm" variant="outline" onClick={onRetry}>
+          {props.canRetry && props.onRetry !== undefined ? (
+            <Button size="sm" variant="outline" onClick={props.onRetry}>
               Try again
             </Button>
           ) : null}
@@ -188,51 +184,45 @@ export function DocDraftBanner({
     );
   }
 
-  const blocked = state === "noAccess" || archived;
-  const syncing = !blocked && state === "syncing";
-  const publishDisabled = busy || !online || syncing || merging;
-  const reviewDisabled = busy || !online || syncing || merging;
-  const discardDisabled = busy || syncing || (!online && origin !== "offline");
-  const publishReason = syncing
-    ? "Still syncing. Try again in a moment."
-    : merging
-      ? "Merging your offline edits…"
-      : !online
-        ? "You're offline. Publishing needs a connection."
-        : undefined;
+  const {
+    origin,
+    state,
+    archived = false,
+    online,
+    busy = false,
+    merging = false,
+    detail,
+    confirmMessage,
+    confirmLabel,
+    error,
+    canRetry = false,
+    onRetry,
+    onPublish,
+    onReview,
+    onDiscard,
+    onConfirmDiscard,
+    onCancelDiscard,
+    onCopyText,
+    secondaryAction,
+  } = props;
 
+  const action = unpublishedActionState({ origin, state, archived, online, busy, merging });
   const heading = confirmingDiscard
-    ? (confirmMessage ?? DEFAULT_CONFIRM_MESSAGE[origin])
+    ? confirmMessage
     : "You have unpublished changes in this document";
-
-  const detailLine = confirmingDiscard
-    ? null
-    : blocked
-      ? archived
-        ? "This doc is archived, so these changes can't be published."
-        : "You no longer have edit access to this doc, so these changes can't be published."
-      : syncing
-        ? origin === "file"
-          ? "Edited in a file. Your changes are still syncing."
-          : "Your changes are still syncing."
-        : merging
-          ? (detail ?? "Merging your offline edits…")
-          : !online
-            ? `${DEFAULT_ORIGIN_DETAIL[origin]} You're offline. Publishing${origin === "offline" ? "" : " or discarding"} needs a connection.`
-            : (detail ?? DEFAULT_ORIGIN_DETAIL[origin]);
 
   return (
     <section aria-label="Unpublished changes" {...stylex.props(styles.root)}>
       <div {...stylex.props(styles.row)}>
         <div {...stylex.props(styles.lead)}>
-          {blocked ? (
+          {action.blocked ? (
             <Lock size={15} aria-hidden {...stylex.props(styles.icon)} />
           ) : (
             <FilePenLine size={15} aria-hidden {...stylex.props(styles.icon)} />
           )}
           <div {...stylex.props(styles.copy)}>
             <p {...stylex.props(styles.heading)}>{heading}</p>
-            {detailLine === null ? null : <p {...stylex.props(styles.text)}>{detailLine}</p>}
+            {confirmingDiscard ? null : <p {...stylex.props(styles.text)}>{detail}</p>}
           </div>
         </div>
         <div {...stylex.props(styles.actions)}>
@@ -241,16 +231,22 @@ export function DocDraftBanner({
               <Button
                 size="sm"
                 variant="destructive"
-                disabled={discardDisabled}
+                disabled={action.discardDisabled}
                 onClick={onConfirmDiscard}
               >
-                {confirmLabel ?? DEFAULT_CONFIRM_LABEL[origin]}
+                {confirmLabel}
               </Button>
-              <Button size="sm" variant="ghost" disabled={busy} onClick={onCancelDiscard}>
+              <Button
+                ref={cancelBtnRef}
+                size="sm"
+                variant="ghost"
+                disabled={busy}
+                onClick={onCancelDiscard}
+              >
                 Cancel
               </Button>
             </>
-          ) : blocked ? (
+          ) : action.blocked ? (
             <>
               {onCopyText === undefined ? null : (
                 <Button
@@ -265,7 +261,13 @@ export function DocDraftBanner({
                 </Button>
               )}
               {onDiscard === undefined ? null : (
-                <Button size="sm" variant="ghost" disabled={discardDisabled} onClick={onDiscard}>
+                <Button
+                  ref={discardBtnRef}
+                  size="sm"
+                  variant="ghost"
+                  disabled={action.discardDisabled}
+                  onClick={onDiscard}
+                >
                   Discard
                 </Button>
               )}
@@ -273,20 +275,31 @@ export function DocDraftBanner({
           ) : (
             <>
               {onDiscard === undefined ? null : (
-                <Button size="sm" variant="ghost" disabled={discardDisabled} onClick={onDiscard}>
+                <Button
+                  ref={discardBtnRef}
+                  size="sm"
+                  variant="ghost"
+                  disabled={action.discardDisabled}
+                  onClick={onDiscard}
+                >
                   Discard
                 </Button>
               )}
               {onReview === undefined ? null : (
-                <Button size="sm" variant="outline" disabled={reviewDisabled} onClick={onReview}>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={action.reviewDisabled}
+                  onClick={onReview}
+                >
                   See changes
                 </Button>
               )}
               {onPublish === undefined ? null : (
-                <span title={publishReason}>
+                <span title={action.publishReason}>
                   <Button
                     size="sm"
-                    disabled={publishDisabled}
+                    disabled={action.publishDisabled}
                     onClick={onPublish}
                     {...stylex.props(styles.pubBtn)}
                   >
@@ -298,6 +311,19 @@ export function DocDraftBanner({
           )}
         </div>
       </div>
+      {!confirmingDiscard && secondaryAction !== undefined ? (
+        <div {...stylex.props(styles.secondaryRow)}>
+          <p {...stylex.props(styles.text)}>{secondaryAction.text}</p>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={secondaryAction.disabled}
+            onClick={secondaryAction.onAction}
+          >
+            {secondaryAction.label}
+          </Button>
+        </div>
+      ) : null}
       {error === undefined ? null : (
         <div {...stylex.props(styles.errorRow)}>
           <p role="alert" {...stylex.props(styles.error)}>
@@ -343,6 +369,20 @@ export function UnpublishedNoAccessBanner({
   onCancelDiscard,
 }: UnpublishedNoAccessBannerProps) {
   const { copiedId, markCopied } = useCopiedFeedback();
+  const cancelBtnRef = useRef<HTMLButtonElement>(null);
+  const discardBtnsRef = useRef(new Map<string, HTMLButtonElement>());
+  const prevConfirmingRef = useRef<string | null>(confirmingKey);
+
+  useEffect(() => {
+    const prev = prevConfirmingRef.current;
+    prevConfirmingRef.current = confirmingKey;
+    if (confirmingKey !== null && confirmingKey !== prev) {
+      cancelBtnRef.current?.focus();
+    } else if (confirmingKey === null && prev !== null) {
+      discardBtnsRef.current.get(prev)?.focus();
+    }
+  }, [confirmingKey]);
+
   if (items.length === 0) return null;
   return (
     <section
@@ -370,7 +410,13 @@ export function UnpublishedNoAccessBanner({
                   >
                     Discard draft
                   </Button>
-                  <Button size="sm" variant="ghost" disabled={busy} onClick={onCancelDiscard}>
+                  <Button
+                    ref={cancelBtnRef}
+                    size="sm"
+                    variant="ghost"
+                    disabled={busy}
+                    onClick={onCancelDiscard}
+                  >
                     Cancel
                   </Button>
                 </>
@@ -387,6 +433,10 @@ export function UnpublishedNoAccessBanner({
                     {copiedId === item.key ? "Copied" : "Copy text"}
                   </Button>
                   <Button
+                    ref={(node) => {
+                      if (node === null) discardBtnsRef.current.delete(item.key);
+                      else discardBtnsRef.current.set(item.key, node);
+                    }}
                     size="sm"
                     variant="ghost"
                     disabled={busy || !online}

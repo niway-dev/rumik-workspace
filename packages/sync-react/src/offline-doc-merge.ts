@@ -75,6 +75,8 @@ export type OfflineDocMergeOptions = {
    * one; `useDocProposals` lists them). It opens through the same view as an offline conflict.
    */
   proposal?: DocProposalView | null;
+  /** False while the replica's proposal snapshot has not loaded yet, so a handoff session is not closed prematurely. */
+  proposalsLoaded?: boolean;
   /**
    * Discards the proposal's changeset: after it was published, or when the member rejects it.
    * `stale` means a newer edit arrived meanwhile, so nothing was discarded.
@@ -89,6 +91,8 @@ export type OfflineDocMerge = {
   reviewing: boolean;
   /** Where the open merge came from; `null` while none is open. */
   source: "draft" | "proposal" | null;
+  /** The changeset id of the open proposal while `source` is `proposal`, else `null`. */
+  proposalChangesetId: string | null;
   /** The changeset source (`file`, `app`, `cli`, `mcp`) while `source` is `proposal`. */
   proposalSource: DocProposalSource | undefined;
   /** The proposal's changeset name while `source` is `proposal`. */
@@ -452,16 +456,23 @@ export function useOfflineMergeSession(
     // `autoProposalKey` stands for the proposal: a newer one reopens, a rewritten one does not loop.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [online, hasDraft, conflict, autoProposalKey, proposalError, docId, openWithCarryOver]);
+  useEffect(() => {
+    if (!hasDraft && conflict !== null && activeProposal === null) {
+      clearSession();
+    }
+  }, [hasDraft, conflict, activeProposal, clearSession]);
   // An auto-opened agent proposal that went away (discarded, published elsewhere) closes its review.
+  const proposalsLoaded = options.proposalsLoaded !== false;
   useEffect(() => {
     if (
+      proposalsLoaded &&
       activeProposal !== null &&
       isAgentProposal(activeProposal) &&
       autoProposal?.changesetId !== activeProposal.changesetId
     ) {
       clearSession();
     }
-  }, [activeProposal, autoProposal, clearSession]);
+  }, [proposalsLoaded, activeProposal, autoProposal, clearSession]);
 
   const hunks = useMemo<ConflictHunkView[]>(() => {
     if (conflict === null) return [];
@@ -695,6 +706,7 @@ export function useOfflineMergeSession(
     hasDraft,
     reviewing: conflict !== null,
     source: conflict === null ? null : activeForDoc === null ? "draft" : "proposal",
+    proposalChangesetId: activeForDoc?.changesetId ?? null,
     proposalSource: activeForDoc?.source,
     proposalName: activeForDoc?.name,
     proposalMetaKeys: activeForDoc?.metaKeys ?? [],

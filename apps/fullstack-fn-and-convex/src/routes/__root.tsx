@@ -105,7 +105,7 @@ function RootDocument() {
               <Outlet />
             </div>
           </div>
-          <Toaster richColors position="top-center" />
+          <Toaster richColors offset={{ bottom: 76 }} mobileOffset={{ bottom: 96 }} />
           <TanStackRouterDevtools position="bottom-left" />
           <ReactQueryDevtools position="bottom" buttonPosition="bottom-right" />
           <Scripts />

@@ -9,9 +9,10 @@ import {
   createRoute,
   createRouter,
 } from "@tanstack/react-router";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryLocalStore } from "@rumik/infra-sync";
-import { consumeUnpublishedReview } from "@rumik/sync-react";
+import { clearUnpublishedReview, consumeUnpublishedReview } from "@rumik/sync-react";
+import { hideUnpublishedReminderForToday, readHiddenUnpublishedReminder } from "@rumik/web-ui";
 import { TEAM_ID, renderInSync, row, seedWarmTeam } from "../../issues/__tests__/replicaFixtures";
 
 const h = vi.hoisted(() => ({
@@ -135,10 +136,15 @@ async function mountWebShell(initialPath: string, extraRows: ReturnType<typeof r
 
 beforeEach(() => {
   vi.clearAllMocks();
+  clearUnpublishedReview();
   h.online = true;
   h.shellRenders = 0;
   h.liveBodies = {};
   window.localStorage.clear();
+});
+
+afterEach(() => {
+  clearUnpublishedReview();
 });
 
 describe("Web unpublished reminder (badge, strip, Home and shell render isolation)", () => {
@@ -180,10 +186,10 @@ describe("Web unpublished reminder (badge, strip, Home and shell render isolatio
       "Docs (1 document with unpublished changes)",
     );
     const strip = await screen.findByRole("complementary", { name: "Unpublished changes" });
-    expect(within(strip).getByRole("status")).toHaveTextContent(/Plan Q1/);
+    expect(within(strip).getByText(/Plan Q1/)).toBeInTheDocument();
+    expect(document.querySelector('[aria-live="polite"]')).toHaveTextContent(/Plan Q1/);
     expect(within(strip).getByRole("button", { name: "Publish" })).toBeEnabled();
 
-    // Hidden on Home (where the Home section lives).
     await act(() =>
       router.navigate({ to: "/w/$slug" as never, params: { slug: "acme" } as never }),
     );
@@ -192,7 +198,6 @@ describe("Web unpublished reminder (badge, strip, Home and shell render isolatio
     ).toBeInTheDocument();
     expect(screen.queryByRole("complementary", { name: "Unpublished changes" })).toBeNull();
 
-    // Hidden on the sole doc it is about.
     await act(() =>
       router.navigate({
         to: "/w/$slug/docs" as never,
@@ -203,7 +208,6 @@ describe("Web unpublished reminder (badge, strip, Home and shell render isolatio
     await screen.findByText("Docs screen");
     expect(screen.queryByRole("complementary", { name: "Unpublished changes" })).toBeNull();
 
-    // Back on Issues: Hide for today hides the strip, badge stays.
     await act(() =>
       router.navigate({
         to: "/w/$slug/team/$teamKey/issues" as never,
@@ -283,12 +287,13 @@ describe("Web unpublished reminder (badge, strip, Home and shell render isolatio
     const publishButtons = within(section).getAllByRole("button", { name: "Publish" });
     expect(publishButtons).toHaveLength(2);
 
-    // Clean publish saves and discards changeset.
     await user.click(publishButtons[0]!);
     await waitFor(() => expect(h.saveBody).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(h.discardChangeset).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(within(section).getAllByRole("button", { name: "Publish" })).toHaveLength(1),
+    );
 
-    // Conflict publish saves NOTHING and navigates to doc with queued conflict review.
     h.saveBody.mockClear();
     h.discardChangeset.mockClear();
     await user.click(within(section).getByRole("button", { name: "Publish" }));
@@ -296,7 +301,8 @@ describe("Web unpublished reminder (badge, strip, Home and shell render isolatio
     expect(router.state.location.search).toMatchObject({ doc: "d2", tab: "editor" });
     expect(h.saveBody).not.toHaveBeenCalled();
     expect(h.discardChangeset).not.toHaveBeenCalled();
-    expect(consumeUnpublishedReview("d2")).toMatchObject({
+    expect(consumeUnpublishedReview("w1", "d2")).toMatchObject({
+      workspaceId: "w1",
       docId: "d2",
       changesetId: "cs2",
       conflict: expect.objectContaining({ docId: "d2" }),
@@ -344,5 +350,69 @@ describe("Web unpublished reminder (badge, strip, Home and shell render isolatio
     await act(() => new Promise<void>((resolve) => setTimeout(resolve, 60)));
 
     expect(h.shellRenders).toBe(rendersBeforeTyping);
+  });
+
+  it("preserves Hide for today across reload while replica loads, prunes published docs, and shows again if re-edited (item 1)", async () => {
+    hideUnpublishedReminderForToday(window.localStorage, "w1", ["d1", "d2"], new Date());
+
+    const { store, emit } = await mountWebShell("/w/acme/team/CORE/issues", [
+      row("docs", "d1", "ws", {
+        number: 1,
+        title: "Plan Q1",
+        status: "published",
+        ownerMemberId: "m1",
+        tags: [],
+      }),
+      row("docs", "d2", "ws", {
+        number: 2,
+        title: "Spec Q2",
+        status: "published",
+        ownerMemberId: "m1",
+        tags: [],
+      }),
+      row("changesets", "cs1", "user:m1", {
+        status: "open",
+        source: "file",
+        name: "DOC-1 Plan Q1",
+        updatedAt: Date.now() - 60_000,
+      }),
+      row("changesetOps", "op1", "user:m1", {
+        changesetId: "cs1",
+        seq: 1,
+        opType: "update",
+        targetKind: "doc",
+        targetId: "d1",
+        targetScopeKey: "ws",
+        baseRev: 1,
+        createdAt: Date.now() - 60_000,
+        patch: {
+          contentJson: JSON.stringify(docBody("Mine")),
+          baseContentJson: JSON.stringify(docBody("Base")),
+        },
+      }),
+    ]);
+
+    expect(await screen.findByTestId("rail-docs-badge")).toHaveTextContent("1");
+    expect(screen.queryByRole("complementary", { name: "Unpublished changes" })).toBeNull();
+    await waitFor(() =>
+      expect(readHiddenUnpublishedReminder(window.localStorage, "w1")?.docIds).toEqual(["d1"]),
+    );
+
+    await act(async () => {
+      await store.putOfflineDraft({
+        docId: "d2",
+        scopeKey: "ws",
+        baseBodyRev: 1,
+        baseContent: docBody("Base"),
+        draftContent: docBody("New offline edit"),
+        updatedAt: Date.now(),
+      });
+      emit();
+    });
+
+    expect(await screen.findByTestId("rail-docs-badge")).toHaveTextContent("2");
+    expect(
+      await screen.findByRole("complementary", { name: "Unpublished changes" }),
+    ).toBeInTheDocument();
   });
 });

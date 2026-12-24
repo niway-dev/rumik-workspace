@@ -1,18 +1,24 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SyncEngine } from "@rumik/application/sync";
-import type { LocalRow } from "@rumik/domain/repositories";
+import type { ILocalStore, LocalRow } from "@rumik/domain/repositories";
 import { MemoryLocalStore } from "@rumik/infra-sync";
 import {
   SyncContextProvider,
+  clearUnpublishedReview,
   consumeUnpublishedReview,
   mergeReviewCopy,
+  queueUnpublishedReview,
+  useUnpublishedDocsSummary,
+  useUnpublishedReviewGuard,
+} from "../index";
+import {
+  readUnpublishedEntries,
   summarizeUnpublishedDocs,
   unpublishedOriginCopy,
   useUnpublishedDocActions,
-  useUnpublishedDocsSummary,
-} from "../index";
+} from "../unpublished-docs";
 
 const USER_SCOPE = "user:m1";
 const TEAM_A = "team:t1";
@@ -72,6 +78,9 @@ async function seedBase(store: MemoryLocalStore, scopes = ["ws", USER_SCOPE, TEA
 }
 
 describe("unpublished reminder summary, copy and actions", () => {
+  beforeEach(() => clearUnpublishedReview());
+  afterEach(() => clearUnpublishedReview());
+
   it("counts by origin and collapses one document with two origins into one document", () => {
     const summary = summarizeUnpublishedDocs([
       {
@@ -118,6 +127,95 @@ describe("unpublished reminder summary, copy and actions", () => {
       origins: ["file", "offline"],
       canOpen: true,
     });
+  });
+
+  it("prefers an actionable entry over a newer syncing or noAccess entry on the same document", () => {
+    const summary = summarizeUnpublishedDocs([
+      {
+        docId: "d1",
+        title: "Plan Q1",
+        origin: "file",
+        changesetId: "cs-syncing",
+        savedAt: 500,
+        state: "syncing",
+      },
+      {
+        docId: "d1",
+        title: "Plan Q1",
+        origin: "offline",
+        changesetId: null,
+        savedAt: 400,
+        state: "ready",
+      },
+      {
+        docId: "d2",
+        title: "Unavailable document",
+        origin: "file",
+        changesetId: "cs-blocked",
+        savedAt: 350,
+        state: "noAccess",
+        unreadable: true,
+      },
+      {
+        docId: "d2",
+        title: "Accessible spec",
+        origin: "agent",
+        changesetId: "cs-ready",
+        savedAt: 300,
+        state: "ready",
+      },
+    ]);
+
+    expect(summary.docs[0]).toMatchObject({
+      docId: "d1",
+      origin: "offline",
+      changesetId: null,
+      state: "ready",
+      savedAt: 500,
+      origins: ["offline", "file"],
+    });
+    expect(summary.docs[1]).toMatchObject({
+      docId: "d2",
+      title: "Accessible spec",
+      origin: "agent",
+      changesetId: "cs-ready",
+      state: "ready",
+      canOpen: true,
+      origins: ["agent", "file"],
+    });
+  });
+
+  it("skips reading docs, grants, access, cursors, outbox and rejected when there are no drafts", async () => {
+    const base = new MemoryLocalStore();
+    await seedBase(base);
+    const reads: string[] = [];
+    const countingStore = new Proxy(base, {
+      get(target, prop, receiver) {
+        if (prop === "listRows") {
+          return (table: string, filter?: { scopeKey?: string }) => {
+            reads.push(`listRows:${table}`);
+            return target.listRows(table, filter);
+          };
+        }
+        if (
+          prop === "listOfflineDrafts" ||
+          prop === "getAccessState" ||
+          prop === "getCursors" ||
+          prop === "listOutbox" ||
+          prop === "listRejected"
+        ) {
+          return (...args: unknown[]) => {
+            reads.push(String(prop));
+            return (target[prop] as (...a: unknown[]) => unknown)(...args);
+          };
+        }
+        return Reflect.get(target, prop, receiver);
+      },
+    }) as ILocalStore;
+
+    const entries = await readUnpublishedEntries(countingStore);
+    expect(entries).toEqual([]);
+    expect(reads).toEqual(["listRows:changesets", "listRows:changesetOps", "listOfflineDrafts"]);
   });
 
   it("hides the title of a document the member can no longer read", async () => {
@@ -199,7 +297,6 @@ describe("unpublished reminder summary, copy and actions", () => {
     const initialDocsRef = result.current.docs;
     const rendersAfterLoad = renders;
 
-    // Simulate repeated offline typing autosaves within the same minute and online doc metadata ticks.
     for (let step = 2; step <= 6; step += 1) {
       await act(async () => {
         await store.putOfflineDraft({
@@ -343,6 +440,7 @@ describe("unpublished reminder summary, copy and actions", () => {
       () => {
         const summary = useUnpublishedDocsSummary();
         const actions = useUnpublishedDocActions({
+          workspaceId: "w1",
           online: true,
           deps: {
             loadBody: async (id) =>
@@ -362,14 +460,13 @@ describe("unpublished reminder summary, copy and actions", () => {
 
     await waitFor(() => expect(result.current.summary.count).toBe(2));
 
-    // Clean publish saves and discards changeset.
     await act(async () => {
       await result.current.actions.publish(result.current.summary.docs[0]!);
     });
     expect(saveBody).toHaveBeenCalledTimes(1);
     expect(discardChangeset).toHaveBeenCalledWith("cs1");
 
-    // Conflict publish saves NOTHING, queues review handoff, and navigates to the doc.
+    await waitFor(() => expect(result.current.summary.count).toBe(1));
     saveBody.mockClear();
     discardChangeset.mockClear();
     await act(async () => {
@@ -378,10 +475,326 @@ describe("unpublished reminder summary, copy and actions", () => {
     expect(saveBody).not.toHaveBeenCalled();
     expect(discardChangeset).not.toHaveBeenCalled();
     expect(onOpenDoc).toHaveBeenCalledWith("d2");
-    expect(consumeUnpublishedReview("d2")).toMatchObject({
+    expect(consumeUnpublishedReview("w1", "d2")).toMatchObject({
+      workspaceId: "w1",
       docId: "d2",
       changesetId: "cs2",
       conflict: expect.objectContaining({ docId: "d2" }),
     });
+  });
+
+  it("opens review instead of saving when publishing an agent proposal with property changes", async () => {
+    const store = new MemoryLocalStore();
+    await seedBase(store);
+    await store.applyBatch({
+      upserts: [
+        row("docs", "d1", "ws", {
+          number: 1,
+          title: "Launch plan",
+          status: "published",
+          ownerMemberId: "m1",
+          tags: [],
+        }),
+        row("changesets", "cs-agent", USER_SCOPE, {
+          status: "open",
+          source: "cli",
+          name: "docs push: DOC-1",
+          updatedAt: 300,
+        }),
+        row("changesetOps", "op-agent", USER_SCOPE, {
+          changesetId: "cs-agent",
+          seq: 1,
+          opType: "update",
+          targetKind: "doc",
+          targetId: "d1",
+          targetScopeKey: "ws",
+          baseRev: 1,
+          createdAt: 300,
+          patch: {
+            title: "Renamed by agent",
+            contentJson: JSON.stringify(doc("Agent body")),
+            baseContentJson: JSON.stringify(doc("Base")),
+          },
+        }),
+      ],
+      deletes: [],
+    });
+
+    const saveBody = vi.fn(async () => ({ rev: 2 }));
+    const discardChangeset = vi.fn(async () => {});
+    const onOpenDoc = vi.fn();
+    const { wrapper } = createHarness(store);
+
+    const { result } = renderHook(
+      () => {
+        const summary = useUnpublishedDocsSummary();
+        const actions = useUnpublishedDocActions({
+          workspaceId: "w1",
+          online: true,
+          deps: {
+            loadBody: async () => ({ rev: 1, content: doc("Base") }),
+            saveBody,
+            isConflict: () => false,
+          },
+          discardChangeset,
+          onOpenDoc,
+        });
+        return { summary, actions };
+      },
+      { wrapper },
+    );
+
+    await waitFor(() => expect(result.current.summary.count).toBe(1));
+    await act(async () => {
+      await result.current.actions.publish(result.current.summary.docs[0]!);
+    });
+
+    expect(saveBody).not.toHaveBeenCalled();
+    expect(discardChangeset).not.toHaveBeenCalled();
+    expect(onOpenDoc).toHaveBeenCalledWith("d1");
+    expect(consumeUnpublishedReview("w1", "d1")).toMatchObject({
+      workspaceId: "w1",
+      docId: "d1",
+      changesetId: "cs-agent",
+      draft: expect.objectContaining({ metaKeys: ["title"] }),
+      conflict: expect.objectContaining({ docId: "d1" }),
+    });
+  });
+
+  it("reports each document id accurately when two publishes run concurrently", async () => {
+    const store = new MemoryLocalStore();
+    await seedBase(store);
+    await store.applyBatch({
+      upserts: [
+        row("docs", "d1", "ws", {
+          number: 1,
+          title: "Doc A",
+          status: "published",
+          ownerMemberId: "m1",
+          tags: [],
+        }),
+        row("docs", "d2", "ws", {
+          number: 2,
+          title: "Doc B",
+          status: "published",
+          ownerMemberId: "m1",
+          tags: [],
+        }),
+        row("changesets", "cs1", USER_SCOPE, {
+          status: "open",
+          source: "file",
+          name: "DOC-1",
+          updatedAt: 200,
+        }),
+        row("changesetOps", "op1", USER_SCOPE, {
+          changesetId: "cs1",
+          seq: 1,
+          opType: "update",
+          targetKind: "doc",
+          targetId: "d1",
+          targetScopeKey: "ws",
+          baseRev: 1,
+          createdAt: 200,
+          patch: {
+            contentJson: JSON.stringify(doc("A edit")),
+            baseContentJson: JSON.stringify(doc("Base A")),
+          },
+        }),
+        row("changesets", "cs2", USER_SCOPE, {
+          status: "open",
+          source: "file",
+          name: "DOC-2",
+          updatedAt: 100,
+        }),
+        row("changesetOps", "op2", USER_SCOPE, {
+          changesetId: "cs2",
+          seq: 1,
+          opType: "update",
+          targetKind: "doc",
+          targetId: "d2",
+          targetScopeKey: "ws",
+          baseRev: 1,
+          createdAt: 100,
+          patch: {
+            contentJson: JSON.stringify(doc("B edit")),
+            baseContentJson: JSON.stringify(doc("Base B")),
+          },
+        }),
+      ],
+      deletes: [],
+    });
+
+    let releaseFirst: (() => void) | null = null;
+    const saveBody = vi.fn(async (input: { docId: string }) => {
+      if (input.docId === "d1") {
+        await new Promise<void>((resolve) => {
+          releaseFirst = resolve;
+        });
+        return { rev: 11 };
+      }
+      return { rev: 22 };
+    });
+    const onPublished = vi.fn();
+    const { wrapper } = createHarness(store);
+
+    const { result } = renderHook(
+      () => {
+        const summary = useUnpublishedDocsSummary();
+        const actions = useUnpublishedDocActions({
+          workspaceId: "w1",
+          online: true,
+          deps: {
+            loadBody: async (id) => ({ rev: 1, content: doc(id === "d1" ? "Base A" : "Base B") }),
+            saveBody,
+            isConflict: () => false,
+          },
+          discardChangeset: async () => {},
+          onOpenDoc: vi.fn(),
+          onPublished,
+        });
+        return { summary, actions };
+      },
+      { wrapper },
+    );
+
+    await waitFor(() => expect(result.current.summary.count).toBe(2));
+    const [itemA, itemB] = result.current.summary.docs;
+
+    let firstPromise: Promise<void> | undefined;
+    let secondPromise: Promise<void> | undefined;
+    await act(async () => {
+      firstPromise = result.current.actions.publish(itemA!);
+      await waitFor(() => expect(releaseFirst).not.toBeNull());
+      secondPromise = result.current.actions.publish(itemB!);
+      releaseFirst!();
+      await Promise.all([firstPromise, secondPromise]);
+    });
+
+    expect(onPublished).toHaveBeenCalledTimes(2);
+    expect(onPublished).toHaveBeenNthCalledWith(1, "d1", 11);
+    expect(onPublished).toHaveBeenNthCalledWith(2, "d2", 22);
+  });
+
+  it("refuses offline discard when the draft changed after confirmation opened and succeeds on second confirm", async () => {
+    const store = new MemoryLocalStore();
+    await seedBase(store);
+    await store.applyBatch({
+      upserts: [
+        row("docs", "d1", "ws", {
+          number: 1,
+          title: "Runbook",
+          status: "published",
+          ownerMemberId: "m1",
+          tags: [],
+        }),
+      ],
+      deletes: [],
+    });
+    await store.putOfflineDraft({
+      docId: "d1",
+      scopeKey: "ws",
+      baseBodyRev: 1,
+      baseContent: doc("Base"),
+      draftContent: doc("Offline v1"),
+      updatedAt: 1_000,
+    });
+
+    const { wrapper } = createHarness(store);
+    const { result } = renderHook(
+      () => {
+        const summary = useUnpublishedDocsSummary();
+        const actions = useUnpublishedDocActions({
+          workspaceId: "w1",
+          online: false,
+          deps: {
+            loadBody: async () => ({ rev: 1, content: doc("Base") }),
+            saveBody: async () => ({ rev: 2 }),
+            isConflict: () => false,
+          },
+          discardChangeset: async () => {},
+          onOpenDoc: vi.fn(),
+        });
+        return { summary, actions };
+      },
+      { wrapper },
+    );
+
+    await waitFor(() => expect(result.current.summary.count).toBe(1));
+
+    await act(async () => {
+      await result.current.actions.discard(result.current.summary.docs[0]!);
+    });
+    expect(result.current.actions.pendingDiscardDocId).toBe("d1");
+
+    await store.putOfflineDraft({
+      docId: "d1",
+      scopeKey: "ws",
+      baseBodyRev: 1,
+      baseContent: doc("Base"),
+      draftContent: doc("Offline v2"),
+      updatedAt: 2_000,
+    });
+
+    await act(async () => {
+      await result.current.actions.confirmDiscard();
+    });
+
+    expect(await store.getOfflineDraft("d1")).not.toBeNull();
+    expect(result.current.actions.pendingDiscardDocId).toBe("d1");
+    expect(result.current.actions.errorFor("d1")).toBe(
+      "This draft changed after you asked to discard it. Confirm again to discard the newer edits.",
+    );
+
+    await act(async () => {
+      await result.current.actions.confirmDiscard();
+    });
+
+    expect(await store.getOfflineDraft("d1")).toBeNull();
+    expect(result.current.actions.pendingDiscardDocId).toBeNull();
+  });
+
+  it("keys pending review by workspace and drops it when another workspace or doc opens", () => {
+    queueUnpublishedReview({
+      workspaceId: "w1",
+      docId: "d1",
+      origin: "file",
+      changesetId: "cs1",
+    });
+
+    expect(consumeUnpublishedReview("w2", "d1")).toBeNull();
+    expect(consumeUnpublishedReview("w1", "d1")).toMatchObject({
+      workspaceId: "w1",
+      docId: "d1",
+      changesetId: "cs1",
+    });
+
+    queueUnpublishedReview({
+      workspaceId: "w1",
+      docId: "d1",
+      origin: "file",
+      changesetId: "cs1",
+    });
+    const { rerender } = renderHook(
+      (props: { workspaceId: string; locationKey: string; activeDocId: string | null }) =>
+        useUnpublishedReviewGuard(props),
+      {
+        initialProps: {
+          workspaceId: "w1",
+          locationKey: "/issues",
+          activeDocId: null as string | null,
+        },
+      },
+    );
+    rerender({ workspaceId: "w2", locationKey: "/issues", activeDocId: null });
+    expect(consumeUnpublishedReview("w1", "d1")).toBeNull();
+
+    queueUnpublishedReview({
+      workspaceId: "w2",
+      docId: "d1",
+      origin: "file",
+      changesetId: "cs1",
+    });
+    rerender({ workspaceId: "w2", locationKey: "/docs?doc=d9", activeDocId: "d9" });
+    expect(consumeUnpublishedReview("w2", "d1")).toBeNull();
   });
 });

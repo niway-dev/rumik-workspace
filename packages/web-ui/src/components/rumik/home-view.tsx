@@ -128,7 +128,7 @@ export type HomeCopy = HomeBlockCopy & {
   quickNoteTitle: string;
   quickNoteBody: string;
   quickNoteAction: string;
-  unpublishedTitle?: string;
+  unpublishedTitle: string;
 };
 
 export type HomeUnpublishedSectionProps = Omit<
@@ -186,7 +186,6 @@ export type HomeViewProps<
   onNewNote?: () => void;
   /** Shown between the quick actions and the blocks: the Getting started card, when there is one. */
   banner?: ReactNode;
-  /** Unpublished document changes; hidden completely when absent or empty. */
   unpublished?: HomeUnpublishedSectionProps;
 };
 
@@ -252,10 +251,7 @@ export function HomeView<I extends HomeViewIssue, D extends HomeViewDoc>(
         <div {...stylex.props(styles.columns)}>
           <div {...stylex.props(styles.column)}>
             {!loading && props.unpublished !== undefined && props.unpublished.items.length > 0 ? (
-              <HomeBlock
-                title={copy.unpublishedTitle ?? "Don't forget to publish"}
-                count={props.unpublished.items.length}
-              >
+              <HomeBlock title={copy.unpublishedTitle} count={props.unpublished.items.length}>
                 <Panel amber>
                   <UnpublishedDocRows
                     {...props.unpublished}

@@ -1,28 +1,25 @@
-import { useNavigate } from "@tanstack/react-router";
+import { useLocation, useNavigate } from "@tanstack/react-router";
+import { useConvex } from "convex/react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import {
   formatAgo,
   useIsMergeScreenOpen,
   useMinuteNow,
-  useUnpublishedDocActions,
   useUnpublishedDocsSummary,
+  useUnpublishedReminderSection,
+  useUnpublishedReviewGuard,
 } from "@rumik/sync-react";
 import {
   UnpublishedStrip,
-  clearHiddenUnpublishedReminder,
   hiddenReminderStorageKey,
   hideUnpublishedReminderForToday,
   isUnpublishedReminderHidden,
   readHiddenUnpublishedReminder,
   shouldShowUnpublishedStrip,
+  syncHiddenUnpublishedReminder,
   type HiddenUnpublishedReminder,
 } from "@rumik/web-ui";
-import {
-  copyDocBodyMarkdown,
-  toUnpublishedReminderItems,
-  useDocMergeDeps,
-} from "@/lib/docs/use-doc-merge-deps";
 import { useOnline } from "@/lib/docs/use-online";
 
 /**
@@ -39,25 +36,34 @@ export function WebUnpublishedStrip({
   slug,
   workspaceId,
   onHome,
-  inOnboarding,
   activeDocId,
 }: {
   slug: string;
   workspaceId: string;
   onHome: boolean;
-  inOnboarding: boolean;
   activeDocId: string | null;
 }) {
+  const convex = useConvex();
   const navigate = useNavigate();
-  const summary = useUnpublishedDocsSummary();
+  const location = useLocation();
   const inMergeScreen = useIsMergeScreenOpen();
   const online = useOnline();
   const nowMs = useMinuteNow();
-  const { deps, discardChangeset } = useDocMergeDeps(workspaceId);
   const storage = typeof window === "undefined" ? null : window.localStorage;
   const [hiddenState, setHiddenState] = useState<HiddenUnpublishedReminder | null>(() =>
     readHiddenUnpublishedReminder(storage, workspaceId),
   );
+
+  const locSearch = (location.search ?? {}) as { doc?: unknown; tab?: unknown };
+  const locationDocId =
+    locSearch.tab !== "table" && typeof locSearch.doc === "string" && locSearch.doc !== ""
+      ? locSearch.doc
+      : null;
+  useUnpublishedReviewGuard({
+    workspaceId,
+    locationKey: `${location.pathname}|${location.searchStr ?? ""}`,
+    activeDocId: locationDocId,
+  });
 
   useEffect(() => {
     setHiddenState(readHiddenUnpublishedReminder(storage, workspaceId));
@@ -72,80 +78,55 @@ export function WebUnpublishedStrip({
     return () => window.removeEventListener("storage", onStorage);
   }, [storage, workspaceId]);
 
-  const docIds = useMemo(() => summary.docs.map((entry) => entry.docId), [summary.docs]);
-  useEffect(() => {
-    if (docIds.length === 0 && hiddenState !== null) {
-      clearHiddenUnpublishedReminder(storage, workspaceId);
-      setHiddenState(null);
-    }
-  }, [docIds.length, hiddenState, storage, workspaceId]);
-
   const openDoc = useCallback(
-    (docId: string) => {
-      void navigate({
+    (docId: string) =>
+      navigate({
         to: "/w/$slug/docs",
         params: { slug },
         search: { doc: docId, tab: "editor" },
-      });
-    },
+      }),
     [navigate, slug],
   );
 
-  const actions = useUnpublishedDocActions({
+  const { summary, sectionProps } = useUnpublishedReminderSection({
+    client: convex,
+    workspaceId,
     online,
-    deps,
-    discardChangeset,
     onOpenDoc: openDoc,
     onPublished: () => {
       toast.success("Your draft was published");
     },
-    onCopyContent: copyDocBodyMarkdown,
   });
+
+  const docIds = useMemo(() => summary.docs.map((entry) => entry.docId), [summary.docs]);
+  useEffect(() => {
+    if (!summary.loaded || hiddenState === null) return;
+    const next = syncHiddenUnpublishedReminder(
+      storage,
+      workspaceId,
+      hiddenState,
+      docIds,
+      new Date(nowMs),
+    );
+    if (next !== hiddenState) setHiddenState(next);
+  }, [summary.loaded, docIds, hiddenState, nowMs, storage, workspaceId]);
 
   const hiddenForToday = isUnpublishedReminderHidden(hiddenState, docIds, new Date(nowMs));
   const show = shouldShowUnpublishedStrip({
     items: summary.docs,
     onHome,
     inMergeScreen,
-    inOnboarding,
     activeDocId,
     hiddenForToday,
   });
 
-  const items = useMemo(() => toUnpublishedReminderItems(summary.docs), [summary.docs]);
-  if (!show) return null;
-
-  const byId = new Map(summary.docs.map((entry) => [entry.docId, entry]));
-
   return (
     <UnpublishedStrip
-      items={items}
+      {...sectionProps}
       activeDocId={activeDocId}
-      online={online}
+      hidden={!show}
       nowMs={nowMs}
       formatAgo={formatAgo}
-      busyDocId={actions.busyDocId}
-      confirmingDocId={actions.pendingDiscardDocId}
-      errorFor={actions.errorFor}
-      onOpen={openDoc}
-      onReview={(docId) => {
-        const entry = byId.get(docId);
-        if (entry !== undefined) actions.review(entry);
-      }}
-      onPublish={(docId) => {
-        const entry = byId.get(docId);
-        if (entry !== undefined) void actions.publish(entry);
-      }}
-      onDiscard={(docId) => {
-        const entry = byId.get(docId);
-        if (entry !== undefined) void actions.discard(entry);
-      }}
-      onConfirmDiscard={() => void actions.confirmDiscard()}
-      onCancelDiscard={actions.cancelDiscard}
-      onCopyText={(docId) => {
-        const entry = byId.get(docId);
-        if (entry !== undefined) void actions.copyText(entry);
-      }}
       onHideForToday={() => {
         setHiddenState(
           hideUnpublishedReminderForToday(storage, workspaceId, docIds, new Date(nowMs)),

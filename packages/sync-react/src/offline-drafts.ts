@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import type { OfflineDocDraft } from "@rumik/domain/repositories";
 import { useReaderKey, useSyncEngine } from "./hooks";
+import { serializeOnStore } from "./replica-draft";
 import { draftsKey, orphansKey } from "./replica-reader";
 
 const OFFLINE_DRAFTS_TABLE = "$offlineDrafts";
@@ -32,7 +33,10 @@ export type OfflineDraftActions = {
    * Stores the text typed offline. The first save of a doc fixes the body it started from
    * (`baseBodyRev`, `baseContent`); later saves only replace `draftContent`.
    */
-  save(input: Omit<OfflineDocDraft, "updatedAt">): Promise<void>;
+  save(
+    input: Omit<OfflineDocDraft, "updatedAt">,
+    options?: { shouldWrite?: () => boolean },
+  ): Promise<boolean>;
   /** Removes a draft: after a publish, or when the member discards it. */
   discard(docId: string): Promise<void>;
   /** Tells the readers a draft was removed by someone else (the merge deleted it already). */
@@ -42,17 +46,25 @@ export type OfflineDraftActions = {
 export function useOfflineDraftActions(now: () => number = Date.now): OfflineDraftActions {
   const { store, reader } = useSyncEngine();
   const save = useCallback(
-    async (input: Omit<OfflineDocDraft, "updatedAt">) => {
-      await store.putOfflineDraft({ ...input, updatedAt: now() });
-      reader.touch([OFFLINE_DRAFTS_TABLE]);
-    },
+    (input: Omit<OfflineDocDraft, "updatedAt">, options?: { shouldWrite?: () => boolean }) =>
+      serializeOnStore(store, async () => {
+        if (options?.shouldWrite !== undefined && !options.shouldWrite()) return false;
+        const existing = await store.getOfflineDraft(input.docId);
+        const ts = now();
+        const updatedAt =
+          existing !== null && ts <= existing.updatedAt ? existing.updatedAt + 1 : ts;
+        await store.putOfflineDraft({ ...input, updatedAt });
+        reader.touch([OFFLINE_DRAFTS_TABLE]);
+        return true;
+      }),
     [store, reader, now],
   );
   const discard = useCallback(
-    async (docId: string) => {
-      await store.deleteOfflineDraft(docId);
-      reader.touch([OFFLINE_DRAFTS_TABLE]);
-    },
+    (docId: string) =>
+      serializeOnStore(store, async () => {
+        await store.deleteOfflineDraft(docId);
+        reader.touch([OFFLINE_DRAFTS_TABLE]);
+      }),
     [store, reader],
   );
   const refresh = useCallback(() => reader.touch([OFFLINE_DRAFTS_TABLE]), [reader]);

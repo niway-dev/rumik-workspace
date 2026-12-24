@@ -1,20 +1,27 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   DocDraftBanner,
   HomeView,
   NavShell,
   UnpublishedStrip,
-  clearHiddenUnpublishedReminder,
   hideUnpublishedReminderForToday,
   isUnpublishedReminderHidden,
   readHiddenUnpublishedReminder,
   shouldShowUnpublishedStrip,
+  syncHiddenUnpublishedReminder,
   type HomeCopy,
-  type UnpublishedReminderItem,
 } from "../../index";
 import { buildAreaPanel } from "../../lib/navigation/area-panel";
+import {
+  clearHiddenUnpublishedReminder,
+  unpublishedActionState,
+  type UnpublishedActionStateInput,
+  type UnpublishedReminderItem,
+} from "./unpublished-reminder";
+import { UnpublishedDocRows } from "./unpublished-strip";
 
 const item = (
   docId: string,
@@ -55,6 +62,7 @@ const HOME_COPY: HomeCopy = {
   quickNoteTitle: "Quick note",
   quickNoteBody: "Jot something down.",
   quickNoteAction: "New note",
+  unpublishedTitle: "Don't forget to publish",
   draftKey: "DRAFT",
   untitledDoc: "Untitled",
   untitledNote: "Untitled note",
@@ -75,15 +83,144 @@ const HOME_COPY: HomeCopy = {
     status_changed: "changed the status",
     agent_lease: "updated an agent lease",
   },
-  unpublishedTitle: "Don't forget to publish",
 };
 
 beforeEach(() => {
   window.localStorage.clear();
 });
 
+describe("unpublishedActionState table", () => {
+  const cases: Array<{
+    name: string;
+    input: UnpublishedActionStateInput;
+    expected: {
+      blocked: boolean;
+      syncing: boolean;
+      publishDisabled: boolean;
+      reviewDisabled: boolean;
+      discardDisabled: boolean;
+      statusNote: string | null;
+    };
+  }> = [
+    {
+      name: "file ready online",
+      input: { origin: "file", state: "ready", online: true },
+      expected: {
+        blocked: false,
+        syncing: false,
+        publishDisabled: false,
+        reviewDisabled: false,
+        discardDisabled: false,
+        statusNote: null,
+      },
+    },
+    {
+      name: "file ready offline",
+      input: { origin: "file", state: "ready", online: false },
+      expected: {
+        blocked: false,
+        syncing: false,
+        publishDisabled: true,
+        reviewDisabled: true,
+        discardDisabled: true,
+        statusNote: "Offline — reconnect to publish",
+      },
+    },
+    {
+      name: "offline draft ready offline allows discard only",
+      input: { origin: "offline", state: "ready", online: false },
+      expected: {
+        blocked: false,
+        syncing: false,
+        publishDisabled: true,
+        reviewDisabled: true,
+        discardDisabled: false,
+        statusNote: "Offline — reconnect to publish",
+      },
+    },
+    {
+      name: "offline draft merging disables publish, review and discard",
+      input: { origin: "offline", state: "ready", online: true, merging: true },
+      expected: {
+        blocked: false,
+        syncing: false,
+        publishDisabled: true,
+        reviewDisabled: true,
+        discardDisabled: true,
+        statusNote: "Merging…",
+      },
+    },
+    {
+      name: "syncing disables publish, review and discard",
+      input: { origin: "file", state: "syncing", online: true },
+      expected: {
+        blocked: false,
+        syncing: true,
+        publishDisabled: true,
+        reviewDisabled: true,
+        discardDisabled: true,
+        statusNote: "Still syncing",
+      },
+    },
+    {
+      name: "busy disables publish, review and discard",
+      input: { origin: "app", state: "ready", online: true, busy: true },
+      expected: {
+        blocked: false,
+        syncing: false,
+        publishDisabled: true,
+        reviewDisabled: true,
+        discardDisabled: true,
+        statusNote: null,
+      },
+    },
+    {
+      name: "noAccess online blocks publish/review but allows discard",
+      input: { origin: "file", state: "noAccess", online: true },
+      expected: {
+        blocked: true,
+        syncing: false,
+        publishDisabled: true,
+        reviewDisabled: true,
+        discardDisabled: false,
+        statusNote: "Can't be published",
+      },
+    },
+    {
+      name: "noAccess offline blocks discard for file, allows discard for offline",
+      input: { origin: "offline", state: "noAccess", online: false },
+      expected: {
+        blocked: true,
+        syncing: false,
+        publishDisabled: true,
+        reviewDisabled: true,
+        discardDisabled: false,
+        statusNote: "Can't be published",
+      },
+    },
+    {
+      name: "archived treats item as blocked",
+      input: { origin: "agent", state: "ready", archived: true, online: true },
+      expected: {
+        blocked: true,
+        syncing: false,
+        publishDisabled: true,
+        reviewDisabled: true,
+        discardDisabled: false,
+        statusNote: "Can't be published",
+      },
+    },
+  ];
+
+  for (const { name, input, expected } of cases) {
+    it(name, () => {
+      expect(unpublishedActionState(input)).toMatchObject(expected);
+    });
+  }
+});
+
 describe("Hide for today (injected clock, per device and per workspace)", () => {
-  it("hides until local midnight and comes back when a new document joins", () => {
+  it("hides until local midnight, prunes removed docs, and comes back when a new document joins", () => {
     const beforeMidnight = new Date(2026, 11, 23, 23, 59, 0);
     const sameDayLater = new Date(2026, 11, 23, 23, 59, 59);
     const nextLocalDay = new Date(2026, 11, 24, 0, 0, 1);
@@ -94,12 +231,20 @@ describe("Hide for today (injected clock, per device and per workspace)", () => 
 
     expect(isUnpublishedReminderHidden(savedWs1, ["d1", "d2"], sameDayLater)).toBe(true);
     expect(isUnpublishedReminderHidden(savedWs1, ["d1"], sameDayLater)).toBe(true);
-    // Different workspace is unaffected.
     expect(isUnpublishedReminderHidden(savedWs2, ["d1", "d2"], sameDayLater)).toBe(false);
-    // A new document joining the list brings it back immediately.
     expect(isUnpublishedReminderHidden(savedWs1, ["d1", "d2", "d3"], sameDayLater)).toBe(false);
-    // Crossing local midnight brings it back.
     expect(isUnpublishedReminderHidden(savedWs1, ["d1", "d2"], nextLocalDay)).toBe(false);
+
+    const pruned = syncHiddenUnpublishedReminder(
+      window.localStorage,
+      "ws-1",
+      savedWs1,
+      ["d1"],
+      sameDayLater,
+    );
+    expect(pruned?.docIds).toEqual(["d1"]);
+    expect(readHiddenUnpublishedReminder(window.localStorage, "ws-1")?.docIds).toEqual(["d1"]);
+    expect(isUnpublishedReminderHidden(pruned, ["d1", "d2"], sameDayLater)).toBe(false);
 
     clearHiddenUnpublishedReminder(window.localStorage, "ws-1");
     expect(readHiddenUnpublishedReminder(window.localStorage, "ws-1")).toBeNull();
@@ -107,7 +252,7 @@ describe("Hide for today (injected clock, per device and per workspace)", () => 
 });
 
 describe("Strip hiding rules", () => {
-  it("hides when empty, on Home, in merge screen, in onboarding, and in the sole document it is about", () => {
+  it("hides when empty, on Home, in merge screen, hidden for today, and in the sole document it is about", () => {
     const one = [item("d1")];
     const two = [item("d1"), item("d2")];
 
@@ -116,7 +261,6 @@ describe("Strip hiding rules", () => {
         items: [],
         onHome: false,
         inMergeScreen: false,
-        inOnboarding: false,
         activeDocId: null,
         hiddenForToday: false,
       }),
@@ -126,7 +270,6 @@ describe("Strip hiding rules", () => {
         items: one,
         onHome: true,
         inMergeScreen: false,
-        inOnboarding: false,
         activeDocId: null,
         hiddenForToday: false,
       }),
@@ -136,7 +279,6 @@ describe("Strip hiding rules", () => {
         items: one,
         onHome: false,
         inMergeScreen: true,
-        inOnboarding: false,
         activeDocId: null,
         hiddenForToday: false,
       }),
@@ -146,17 +288,6 @@ describe("Strip hiding rules", () => {
         items: one,
         onHome: false,
         inMergeScreen: false,
-        inOnboarding: true,
-        activeDocId: null,
-        hiddenForToday: false,
-      }),
-    ).toBe(false);
-    expect(
-      shouldShowUnpublishedStrip({
-        items: one,
-        onHome: false,
-        inMergeScreen: false,
-        inOnboarding: false,
         activeDocId: "d1",
         hiddenForToday: false,
       }),
@@ -166,19 +297,16 @@ describe("Strip hiding rules", () => {
         items: one,
         onHome: false,
         inMergeScreen: false,
-        inOnboarding: false,
         activeDocId: null,
         hiddenForToday: true,
       }),
     ).toBe(false);
 
-    // Shown on another doc, or when viewing one of two unpublished docs.
     expect(
       shouldShowUnpublishedStrip({
         items: one,
         onHome: false,
         inMergeScreen: false,
-        inOnboarding: false,
         activeDocId: "d99",
         hiddenForToday: false,
       }),
@@ -188,7 +316,6 @@ describe("Strip hiding rules", () => {
         items: two,
         onHome: false,
         inMergeScreen: false,
-        inOnboarding: false,
         activeDocId: "d1",
         hiddenForToday: false,
       }),
@@ -197,97 +324,170 @@ describe("Strip hiding rules", () => {
 });
 
 describe("UnpublishedStrip", () => {
-  it("names a single doc with Publish, Review and Hide for today, and announces politely once", async () => {
+  it("mounts the live region empty while hidden, announces on appearance, stays quiet on updates, and clears when hidden", async () => {
     const user = userEvent.setup();
     const onPublish = vi.fn();
     const onReview = vi.fn();
     const onHide = vi.fn();
-    const { rerender } = render(
-      <UnpublishedStrip
-        items={[item("d1", { title: "Launch plan" })]}
-        online
-        nowMs={61_000}
-        formatAgo={() => "1m"}
-        onOpen={vi.fn()}
-        onReview={onReview}
-        onPublish={onPublish}
-        onDiscard={vi.fn()}
-        onConfirmDiscard={vi.fn()}
-        onCancelDiscard={vi.fn()}
-        onCopyText={vi.fn()}
-        onHideForToday={onHide}
-      />,
-    );
+    const baseProps = {
+      items: [item("d1", { title: "Launch plan" })],
+      online: true,
+      nowMs: 61_000,
+      formatAgo: () => "1m",
+      onOpen: vi.fn(),
+      onReview,
+      onPublish,
+      onDiscard: vi.fn(),
+      onConfirmDiscard: vi.fn(),
+      onCancelDiscard: vi.fn(),
+      onCopyText: vi.fn(),
+      onHideForToday: onHide,
+    };
 
-    const status = screen.getByRole("status");
-    const firstAnnouncement = status.textContent;
+    const { container, rerender } = render(<UnpublishedStrip {...baseProps} hidden />);
+    expect(screen.queryByRole("complementary", { name: "Unpublished changes" })).toBeNull();
+    const live = () => container.querySelector('[aria-live="polite"]');
+    expect(live()).toHaveTextContent("");
+
+    rerender(<UnpublishedStrip {...baseProps} hidden={false} />);
+    const firstAnnouncement = live()?.textContent;
     expect(firstAnnouncement).toContain("Launch plan");
     expect(screen.getByRole("button", { name: "Publish" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Review" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Hide for today" })).toBeEnabled();
 
-    // Changing visible text while still shown does NOT update the live region announcement.
     rerender(
       <UnpublishedStrip
+        {...baseProps}
+        hidden={false}
         items={[item("d1", { title: "Launch plan renamed" })]}
-        online
         nowMs={121_000}
         formatAgo={() => "2m"}
-        onOpen={vi.fn()}
-        onReview={onReview}
-        onPublish={onPublish}
-        onDiscard={vi.fn()}
-        onConfirmDiscard={vi.fn()}
-        onCancelDiscard={vi.fn()}
-        onCopyText={vi.fn()}
-        onHideForToday={onHide}
       />,
     );
-    expect(screen.getByRole("status").textContent).toBe(firstAnnouncement);
+    expect(live()?.textContent).toBe(firstAnnouncement);
 
     await user.click(screen.getByRole("button", { name: "Publish" }));
     expect(onPublish).toHaveBeenCalledWith("d1");
     await user.click(screen.getByRole("button", { name: "Hide for today" }));
     expect(onHide).toHaveBeenCalledTimes(1);
+
+    rerender(<UnpublishedStrip {...baseProps} hidden />);
+    expect(screen.queryByRole("complementary", { name: "Unpublished changes" })).toBeNull();
+    expect(live()).toHaveTextContent("");
   });
 
-  it("shows count and newest title for multiple docs, opens tray on Review and closes on Escape", async () => {
+  it("excludes activeDocId from both summary and tray, handles Escape only inside the strip, and returns focus to Review", async () => {
     const user = userEvent.setup();
-    render(
-      <UnpublishedStrip
-        items={[
-          item("d1", { title: "Support guide" }),
-          item("d2", { title: "Plan Q1", origin: "offline", originLabel: "Edited offline" }),
-          item("d3", { title: "API spec", origin: "agent", originLabel: "Proposed by an agent" }),
-        ]}
-        online
-        nowMs={120_000}
-        formatAgo={() => "2m"}
-        onOpen={vi.fn()}
-        onReview={vi.fn()}
-        onPublish={vi.fn()}
-        onDiscard={vi.fn()}
-        onConfirmDiscard={vi.fn()}
-        onCancelDiscard={vi.fn()}
-        onCopyText={vi.fn()}
-        onHideForToday={vi.fn()}
-      />,
+    const { container } = render(
+      <div>
+        <button type="button">Outside dialog</button>
+        <UnpublishedStrip
+          items={[
+            item("d1", { title: "Open doc" }),
+            item("d2", { title: "Plan Q1", origin: "offline", originLabel: "Edited offline" }),
+            item("d3", { title: "API spec", origin: "agent", originLabel: "Proposed by an agent" }),
+          ]}
+          activeDocId="d1"
+          online
+          nowMs={120_000}
+          formatAgo={() => "2m"}
+          onOpen={vi.fn()}
+          onReview={vi.fn()}
+          onPublish={vi.fn()}
+          onDiscard={vi.fn()}
+          onConfirmDiscard={vi.fn()}
+          onCancelDiscard={vi.fn()}
+          onCopyText={vi.fn()}
+          onHideForToday={vi.fn()}
+        />
+      </div>,
     );
 
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "You have 3 documents with unpublished changes",
+    expect(container.querySelector('[aria-live="polite"]')).toHaveTextContent(
+      "You have 2 other documents with unpublished changes",
     );
-    expect(screen.getByText(/Support guide/)).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Review" }));
+    const reviewBtn = screen.getByRole("button", { name: "Review" });
+    await user.click(reviewBtn);
+
     const tray = screen.getByRole("region", { name: "Documents with unpublished changes" });
+    expect(within(tray).queryByText("Open doc")).toBeNull();
     expect(within(tray).getByText("Plan Q1")).toBeInTheDocument();
     expect(within(tray).getByText("API spec")).toBeInTheDocument();
 
-    fireEvent.keyDown(document, { key: "Escape" });
+    const outside = screen.getByRole("button", { name: "Outside dialog" });
+    outside.focus();
+    fireEvent.keyDown(outside, { key: "Escape" });
+    expect(
+      screen.getByRole("region", { name: "Documents with unpublished changes" }),
+    ).toBeInTheDocument();
+
+    const planBtn = within(tray).getByRole("button", { name: "Plan Q1" });
+    planBtn.focus();
+    fireEvent.keyDown(planBtn, { key: "Escape" });
     expect(screen.queryByRole("region", { name: "Documents with unpublished changes" })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Review" }));
   });
 
-  it("disables Publish offline and omits Publish for noAccess docs", () => {
+  it("moves focus into confirmation on Discard and back to Discard on Cancel in rows and single-doc strip", async () => {
+    const user = userEvent.setup();
+
+    function SingleStripHarness() {
+      const [confirming, setConfirming] = useState<string | null>(null);
+      return (
+        <UnpublishedStrip
+          items={[item("d-gone", { title: "Locked doc", state: "noAccess", canOpen: false })]}
+          online
+          nowMs={60_000}
+          formatAgo={() => "1m"}
+          confirmingDocId={confirming}
+          onOpen={vi.fn()}
+          onReview={vi.fn()}
+          onPublish={vi.fn()}
+          onDiscard={setConfirming}
+          onConfirmDiscard={vi.fn()}
+          onCancelDiscard={() => setConfirming(null)}
+          onCopyText={vi.fn()}
+          onHideForToday={vi.fn()}
+        />
+      );
+    }
+
+    const { unmount } = render(<SingleStripHarness />);
+    await user.click(screen.getByRole("button", { name: "Discard" }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Cancel" }));
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Discard" }));
+    unmount();
+
+    function RowsHarness() {
+      const [confirming, setConfirming] = useState<string | null>(null);
+      return (
+        <UnpublishedDocRows
+          items={[item("d1", { title: "Plan Q1" })]}
+          online
+          nowMs={60_000}
+          formatAgo={() => "1m"}
+          confirmingDocId={confirming}
+          onOpen={vi.fn()}
+          onReview={vi.fn()}
+          onPublish={vi.fn()}
+          onDiscard={setConfirming}
+          onConfirmDiscard={vi.fn()}
+          onCancelDiscard={() => setConfirming(null)}
+          onCopyText={vi.fn()}
+        />
+      );
+    }
+
+    render(<RowsHarness />);
+    await user.click(screen.getByRole("button", { name: "Discard" }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Cancel" }));
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Discard" }));
+  });
+
+  it("disables Publish offline with a reason outside the narrow-hidden metadata span and omits Publish for noAccess docs", () => {
     const { rerender } = render(
       <UnpublishedStrip
         items={[item("d1", { title: "Launch plan" })]}
@@ -305,7 +505,10 @@ describe("UnpublishedStrip", () => {
       />,
     );
     expect(screen.getByRole("button", { name: "Publish" })).toBeDisabled();
-    expect(screen.getByText(/offline/i)).toBeInTheDocument();
+    const reasonEl = screen.getByText(/Offline — reconnect to publish/i);
+    const metaEl = screen.getByText(/Edited in a file/i);
+    expect(reasonEl).not.toBe(metaEl);
+    expect(metaEl.contains(reasonEl)).toBe(false);
 
     rerender(
       <UnpublishedStrip
@@ -424,6 +627,8 @@ describe("NavShell footer, Rail badge, HomeView section and unified DocDraftBann
         state="ready"
         online
         detail="An agent proposed changes to this doc (docs push: DOC-1)."
+        confirmMessage="Reject this proposal? The agent's changes will be discarded."
+        confirmLabel="Reject proposal"
         error="Could not open the proposal yet."
         canRetry
         onRetry={onRetry}
