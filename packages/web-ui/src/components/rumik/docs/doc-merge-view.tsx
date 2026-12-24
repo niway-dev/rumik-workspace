@@ -699,7 +699,6 @@ function ChoiceCard({
   };
 
   return (
-    // Clicking the card is a mouse shortcut for its "Keep" button, which the keyboard uses.
     <div
       role="presentation"
       onMouseDown={handleMouseDown}
