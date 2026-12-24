@@ -252,8 +252,7 @@ export function docProposalsOf(
 const PROPOSALS_TABLES = ["changesets", "changesetOps", "$rejected"] as const;
 const NO_PROPOSALS: DocProposalView[] = [];
 
-/** Every open doc body draft/proposal in the replica, newest first. */
-export function useAllDocProposals(): DocProposalView[] {
+export function useAllDocProposalsState(): { proposals: DocProposalView[]; loaded: boolean } {
   const snapshot = useReplicaSnapshot(
     "all-doc-proposals",
     async (store) => {
@@ -272,7 +271,15 @@ export function useAllDocProposals(): DocProposalView[] {
     },
     PROPOSALS_TABLES,
   );
-  return snapshot ?? NO_PROPOSALS;
+  return useMemo(
+    () => ({ proposals: snapshot ?? NO_PROPOSALS, loaded: snapshot !== undefined }),
+    [snapshot],
+  );
+}
+
+/** Every open doc body draft/proposal in the replica, newest first. */
+export function useAllDocProposals(): DocProposalView[] {
+  return useAllDocProposalsState().proposals;
 }
 
 /** The doc drafts and agent proposals waiting on `docId`, from the replica; empty while unsynced. */

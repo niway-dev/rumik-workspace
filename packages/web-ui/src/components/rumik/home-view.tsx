@@ -26,6 +26,7 @@ import {
   type HomeViewSprint,
 } from "./home-blocks";
 import { PageHeader } from "./page-header";
+import { UnpublishedDocRows, type UnpublishedDocRowsProps } from "./unpublished-strip";
 
 const styles = stylex.create({
   page: {
@@ -127,7 +128,13 @@ export type HomeCopy = HomeBlockCopy & {
   quickNoteTitle: string;
   quickNoteBody: string;
   quickNoteAction: string;
+  unpublishedTitle: string;
 };
+
+export type HomeUnpublishedSectionProps = Omit<
+  UnpublishedDocRowsProps,
+  "nowMs" | "formatAgo" | "firstHasNoBorder"
+>;
 
 /** The greeting block, once there is data to say it with. */
 export type HomeIntro = { dateLabel: string; greeting: string; summary: string };
@@ -179,6 +186,7 @@ export type HomeViewProps<
   onNewNote?: () => void;
   /** Shown between the quick actions and the blocks: the Getting started card, when there is one. */
   banner?: ReactNode;
+  unpublished?: HomeUnpublishedSectionProps;
 };
 
 /** A copy string with one `{key}` marker, split around it for the key cap. */
@@ -242,6 +250,18 @@ export function HomeView<I extends HomeViewIssue, D extends HomeViewDoc>(
 
         <div {...stylex.props(styles.columns)}>
           <div {...stylex.props(styles.column)}>
+            {!loading && props.unpublished !== undefined && props.unpublished.items.length > 0 ? (
+              <HomeBlock title={copy.unpublishedTitle} count={props.unpublished.items.length}>
+                <Panel amber>
+                  <UnpublishedDocRows
+                    {...props.unpublished}
+                    nowMs={props.nowMs}
+                    formatAgo={props.formatAgo}
+                    firstHasNoBorder
+                  />
+                </Panel>
+              </HomeBlock>
+            ) : null}
             {loading ? (
               <SkeletonBlock
                 title={copy.listTitle[props.filter]}

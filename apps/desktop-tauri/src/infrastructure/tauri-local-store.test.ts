@@ -183,6 +183,12 @@ function installFakeReplica(): { calls: Call[]; open: Map<string, MemoryLocalSto
       case "replica_put_offline_draft":
         await store.putOfflineDraft(draftFromDto(args.draft as OfflineDraftDto));
         return null;
+      case "replica_rebase_offline_draft":
+        await store.rebaseOfflineDraft(
+          args.docId as string,
+          JSON.parse(args.baseContentJson as string),
+        );
+        return null;
       case "replica_get_offline_draft": {
         const draft = await store.getOfflineDraft(args.docId as string);
         return draft === null ? null : draftToDto(draft);
@@ -199,6 +205,12 @@ function installFakeReplica(): { calls: Call[]; open: Map<string, MemoryLocalSto
         return null;
       case "replica_put_offline_note_draft":
         await store.putOfflineNoteDraft(noteDraftFromDto(args.draft as OfflineNoteDraftDto));
+        return null;
+      case "replica_rebase_offline_note_draft":
+        await store.rebaseOfflineNoteDraft(
+          args.noteId as string,
+          JSON.parse(args.baseContentJson as string),
+        );
         return null;
       case "replica_get_offline_note_draft": {
         const draft = await store.getOfflineNoteDraft(args.noteId as string);

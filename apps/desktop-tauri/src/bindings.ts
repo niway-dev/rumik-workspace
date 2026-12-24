@@ -66,6 +66,7 @@ export const commands = {
 	replicaListPendingHydration: (profileKey: string) => __TAURI_INVOKE<RootKeyDto[]>("replica_list_pending_hydration", { profileKey }),
 	replicaGetChildHead: (profileKey: string, rootId: string, child: string) => __TAURI_INVOKE<number | null>("replica_get_child_head", { profileKey, rootId, child }),
 	replicaPutOfflineDraft: (profileKey: string, draft: OfflineDraftDto) => __TAURI_INVOKE<null>("replica_put_offline_draft", { profileKey, draft }),
+	replicaRebaseOfflineDraft: (profileKey: string, docId: string, baseContentJson: string) => __TAURI_INVOKE<null>("replica_rebase_offline_draft", { profileKey, docId, baseContentJson }),
 	replicaGetOfflineDraft: (profileKey: string, docId: string) => __TAURI_INVOKE<{
 	docId: string,
 	scopeKey: string,
@@ -79,6 +80,7 @@ export const commands = {
 } | null) => __TAURI_INVOKE<OfflineDraftDto[]>("replica_list_offline_drafts", { profileKey, filter }),
 	replicaDeleteOfflineDraft: (profileKey: string, docId: string) => __TAURI_INVOKE<null>("replica_delete_offline_draft", { profileKey, docId }),
 	replicaPutOfflineNoteDraft: (profileKey: string, draft: OfflineNoteDraftDto) => __TAURI_INVOKE<null>("replica_put_offline_note_draft", { profileKey, draft }),
+	replicaRebaseOfflineNoteDraft: (profileKey: string, noteId: string, baseContentJson: string) => __TAURI_INVOKE<null>("replica_rebase_offline_note_draft", { profileKey, noteId, baseContentJson }),
 	replicaGetOfflineNoteDraft: (profileKey: string, noteId: string) => __TAURI_INVOKE<{
 	noteId: string,
 	scopeKey: string,

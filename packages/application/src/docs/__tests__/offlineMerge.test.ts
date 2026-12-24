@@ -210,6 +210,83 @@ describe("reconcileOfflineDraft", () => {
   });
 });
 
+describe("text typed while a publish waits for the network", () => {
+  const newer = doc("a", "B edited offline and typed further", "c");
+
+  it.each([
+    ["the head did not move", { rev: 1, content: doc("a", "b", "c") }, newer],
+    [
+      "a teammate edited another block",
+      { rev: 2, content: doc("a", "b", "c by a teammate") },
+      doc("a", "B edited offline and typed further", "c by a teammate"),
+    ],
+  ])("is published by the same reconcile when %s", async (_name, head, expected) => {
+    const t = setup(head);
+    await t.ready;
+    const save = t.deps.saveBody;
+    t.deps.saveBody = async (input) => {
+      if (t.saves.length === 0) {
+        const current = (await t.store.getOfflineDraft("d1"))!;
+        await t.store.putOfflineDraft({ ...current, draftContent: newer, updatedAt: 11 });
+      }
+      return save(input);
+    };
+    expect(await reconcileOfflineDraft(t.deps, "d1")).toMatchObject({
+      status: "published",
+      rev: head.rev + 2,
+    });
+    expect(t.saves).toHaveLength(2);
+    expect(t.remote()?.content).toEqual(expected);
+    expect(await t.store.getOfflineDraft("d1")).toBeNull();
+  });
+
+  it("stays as the draft when the second save cannot reach the server", async () => {
+    const t = setup({ rev: 1, content: doc("a", "b", "c") });
+    await t.ready;
+    const save = t.deps.saveBody;
+    t.deps.saveBody = async (input) => {
+      if (t.saves.length > 0) throw new Error("offline");
+      const current = (await t.store.getOfflineDraft("d1"))!;
+      await t.store.putOfflineDraft({ ...current, draftContent: newer, updatedAt: 11 });
+      return save(input);
+    };
+    await expect(reconcileOfflineDraft(t.deps, "d1")).rejects.toThrow("offline");
+    expect((await t.store.getOfflineDraft("d1"))?.draftContent).toEqual(newer);
+    // The next reconnect merges against the text that did reach the server, not against itself.
+    t.deps.saveBody = save;
+    expect(await reconcileOfflineDraft(t.deps, "d1")).toMatchObject({ status: "published" });
+    expect(t.remote()?.content).toEqual(newer);
+  });
+
+  it("does not collide with the member's own resolution after a resolved merge", async () => {
+    const t = setup({ rev: 2, content: doc("a", "B by a teammate", "c") });
+    await t.ready;
+    const outcome = await reconcileOfflineDraft(t.deps, "d1");
+    if (outcome.status !== "conflict") throw new Error("expected a conflict");
+    const current = (await t.store.getOfflineDraft("d1"))!;
+    const extended = doc("a", "B edited offline and then some", "c");
+    await t.store.putOfflineDraft({ ...current, draftContent: extended, updatedAt: 11 });
+    await publishResolvedMerge(t.deps, outcome.conflict, { 0: [p("B edited offline")] });
+    expect(await reconcileOfflineDraft(t.deps, "d1")).toMatchObject({ status: "published" });
+    expect(t.remote()?.content).toEqual(extended);
+  });
+
+  it("is kept by a resolved merge", async () => {
+    const t = setup({ rev: 2, content: doc("a", "B by a teammate", "c") });
+    await t.ready;
+    const outcome = await reconcileOfflineDraft(t.deps, "d1");
+    if (outcome.status !== "conflict") throw new Error("expected a conflict");
+    const current = (await t.store.getOfflineDraft("d1"))!;
+    await t.store.putOfflineDraft({ ...current, draftContent: newer, updatedAt: 11 });
+    expect(await publishResolvedMerge(t.deps, outcome.conflict, { 0: [p("mine")] })).toEqual({
+      status: "published",
+      rev: 3,
+      newerDraft: true,
+    });
+    expect((await t.store.getOfflineDraft("d1"))?.draftContent).toEqual(newer);
+  });
+});
+
 describe("publishResolvedMerge", () => {
   async function conflicted() {
     const t = setup({ rev: 3, content: doc("a", "B by a teammate", "c") });
@@ -262,7 +339,7 @@ describe("openProposal", () => {
     expect(conflict.result.conflictCount).toBe(0);
     expect(conflict.theirsRev).toBe(2);
     expect(t.saves).toEqual([]);
-    const outcome = await publishResolvedMerge(t.deps, conflict, {});
+    const outcome = await publishResolvedMerge(t.deps, conflict, {}, { keepOfflineDraft: true });
     expect(outcome).toEqual({ status: "published", rev: 3 });
     expect(JSON.stringify(t.remote()?.content)).toContain("B proposed");
     expect(JSON.stringify(t.remote()?.content)).toContain("c extended");

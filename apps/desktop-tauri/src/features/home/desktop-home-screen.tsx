@@ -4,8 +4,11 @@ import {
   formatAgo,
   useHome,
   useInbox,
+  useIsSyncOffline,
   useMinuteNow,
   useNotes,
+  useReplicaRows,
+  useUnpublishedReminderSection,
   type HomeDoc,
   type HomeIssue,
 } from "@rumik/sync-react";
@@ -21,6 +24,7 @@ import {
   type HomeViewNote,
   type HomeViewNotification,
 } from "@rumik/web-ui";
+import { useConvexClient } from "@/features/sync/desktop-sync-provider";
 import { isMac } from "@/features/tabs/native-window";
 
 const GREETING_KEY = {
@@ -73,6 +77,16 @@ export function DesktopHomeScreen({
   const nowMs = useMinuteNow();
 
   const notes = useNotes();
+  const workspaces = useReplicaRows("workspaces");
+  const workspaceId = workspaces?.[0]?.id ?? "";
+  const online = !useIsSyncOffline();
+  const client = useConvexClient();
+  const { sectionProps: unpublishedSection } = useUnpublishedReminderSection({
+    client,
+    workspaceId,
+    online,
+    onOpenDoc: (docId) => actions.openDoc(docId, null),
+  });
 
   const copy = useMemo<HomeCopy>(
     () => ({
@@ -111,6 +125,7 @@ export function DesktopHomeScreen({
       quickNoteTitle: t("quickNoteTitle"),
       quickNoteBody: t("quickNoteBody"),
       quickNoteAction: t("quickNoteAction"),
+      unpublishedTitle: t("unpublishedTitle"),
       draftKey: t("draftKey"),
       untitledDoc: t("untitledDoc"),
       untitledNote: t("untitledNote"),
@@ -218,6 +233,7 @@ export function DesktopHomeScreen({
       onOpenDoc={openDoc}
       onOpenNote={(note) => actions.openNote(note.id)}
       onNewNote={actions.newNote}
+      unpublished={unpublishedSection}
       onOpenSprint={(teamKey) => {
         const teamId = teamIdOf(teamKey);
         if (teamId !== null) actions.openSprints(teamId);

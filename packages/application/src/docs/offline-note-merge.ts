@@ -25,7 +25,10 @@ import type { Block } from "@rumik/domain/docs";
 export const CREATE_NOTE_FN = "notes:createNote";
 
 export type OfflineNoteMergeDeps = {
-  store: Pick<ILocalStore, "getOfflineNoteDraft" | "deleteOfflineNoteDraft" | "listOutbox">;
+  store: Pick<
+    ILocalStore,
+    "getOfflineNoteDraft" | "deleteOfflineNoteDraft" | "rebaseOfflineNoteDraft" | "listOutbox"
+  >;
   /** The server's current body of the note (`notes:getNoteBody`). Rejects when offline. */
   loadBody(noteId: string): Promise<RemoteBody>;
   /** `notes:saveNoteBody` over revision `baseRev`; rejects with a conflict when the body moved. */
@@ -51,34 +54,16 @@ function asDraft(draft: OfflineNoteDraft | null): OfflineDocDraft | null {
 }
 
 /**
- * The doc merge's dependencies, over the note draft store and the note functions. The doc merge
- * deletes a draft by id after the network save returns; a member who kept typing during that wait
- * has a newer draft by then, so the delete here removes only the draft that was read (same text and
- * timestamp) and leaves a newer one for the next reconcile. The check and the delete are two calls,
- * so a write between them can still lose: the window is one store round trip, not a network save.
+ * The doc merge's dependencies, over the note draft store and the note functions. Note saves have
+ * no queue, so a write between the merge's last read of a draft and its delete or rebase can still lose: the
+ * window is one store round trip, not a network save.
  */
 function docDepsOf(deps: OfflineNoteMergeDeps): OfflineMergeDeps {
-  const seen = new Map<string, OfflineNoteDraft>();
   return {
     store: {
-      getOfflineDraft: async (id) => {
-        const draft = await deps.store.getOfflineNoteDraft(id);
-        if (draft !== null) seen.set(id, draft);
-        return asDraft(draft);
-      },
-      deleteOfflineDraft: async (id) => {
-        const read = seen.get(id);
-        const current = await deps.store.getOfflineNoteDraft(id);
-        if (
-          read !== undefined &&
-          current !== null &&
-          (current.updatedAt !== read.updatedAt ||
-            JSON.stringify(current.draftContent) !== JSON.stringify(read.draftContent))
-        ) {
-          return;
-        }
-        await deps.store.deleteOfflineNoteDraft(id);
-      },
+      getOfflineDraft: async (id) => asDraft(await deps.store.getOfflineNoteDraft(id)),
+      deleteOfflineDraft: (id) => deps.store.deleteOfflineNoteDraft(id),
+      rebaseOfflineDraft: (id, base) => deps.store.rebaseOfflineNoteDraft(id, base),
     },
     loadBody: (id) => deps.loadBody(id),
     saveBody: ({ docId, ...rest }) => deps.saveBody({ noteId: docId, ...rest }),

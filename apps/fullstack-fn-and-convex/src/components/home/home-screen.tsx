@@ -1,7 +1,9 @@
 import { convexQuery } from "@convex-dev/react-query";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useMemo } from "react";
+import { useConvex } from "convex/react";
+import { useCallback, useMemo } from "react";
+import { toast } from "sonner";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import {
   HomeView,
@@ -25,12 +27,14 @@ import {
   useMinuteNow,
   useNoteActions,
   useNotes,
+  useUnpublishedReminderSection,
   type HomeDoc,
   type HomeIssue,
 } from "@rumik/sync-react";
 
 import { useOpenNewIssue } from "@/components/command-menu/workspace-commands";
 import { useWebNoteServer } from "@/components/notes/use-web-note-server";
+import { useOnline } from "@/lib/docs/use-online";
 
 const GREETINGS = {
   morning: "Good morning",
@@ -88,6 +92,7 @@ const COPY: HomeCopy = {
   quickNoteTitle: "Quick note",
   quickNoteBody: "Capture a thought before it gets away. It stays private.",
   quickNoteAction: "New note",
+  unpublishedTitle: "Don't forget to publish",
   draftKey: "DRAFT",
   untitledDoc: "Untitled",
   untitledNote: "Untitled note",
@@ -131,6 +136,26 @@ export function HomeScreen({
   );
 
   const nowMs = useMinuteNow();
+  const online = useOnline();
+  const convex = useConvex();
+  const openUnpublishedDoc = useCallback(
+    (docId: string) =>
+      navigate({
+        to: "/w/$slug/docs",
+        params: { slug },
+        search: { doc: docId, tab: "editor" },
+      }),
+    [navigate, slug],
+  );
+  const { sectionProps: unpublishedSection } = useUnpublishedReminderSection({
+    client: convex,
+    workspaceId,
+    online,
+    onOpenDoc: openUnpublishedDoc,
+    onPublished: () => {
+      toast.success("Your draft was published");
+    },
+  });
 
   const openIssue = (issue: HomeIssue) =>
     void navigate({
@@ -249,6 +274,7 @@ export function HomeScreen({
       onOpenNote={openNote}
       onNewNote={newNote}
       onOpenSprint={openSprint}
+      unpublished={unpublishedSection}
       banner={
         <GettingStartedSection
           slug={slug}

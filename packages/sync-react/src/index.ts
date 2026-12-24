@@ -194,7 +194,18 @@ export {
   useDocProposals,
 } from "./doc-proposals";
 export type { DocProposalSource, DocProposalView } from "./doc-proposals";
-export { useDocDraftActions, useUnpublishedDocs } from "./unpublished-docs";
+export {
+  clearUnpublishedReview,
+  consumeUnpublishedReview,
+  queueUnpublishedReview,
+  useDocDraftActions,
+  useDocUnpublishedBanner,
+  useIsMergeScreenOpen,
+  useUnpublishedDocs,
+  useUnpublishedDocsSummary,
+  useUnpublishedReminderSection,
+  useUnpublishedReviewGuard,
+} from "./unpublished-docs";
 export type {
   DocDraftActions,
   UnpublishedDocEntry,

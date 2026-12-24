@@ -63,7 +63,7 @@ describe("reconcileOfflineNoteDraft", () => {
     expect(await t.store.getOfflineNoteDraft("n1")).toBeNull();
   });
 
-  it("keeps a newer draft written while the older one was being published", async () => {
+  it("publishes a newer draft written while the older one was being published", async () => {
     const t = setup({ rev: 1, content: doc("a", "b", "c") });
     await t.ready;
     const newer = doc("a", "b spoken offline", "c", "typed during the save");
@@ -82,9 +82,13 @@ describe("reconcileOfflineNoteDraft", () => {
       return saved;
     };
 
-    await reconcileOfflineNoteDraft(t.deps, "n1");
+    expect(await reconcileOfflineNoteDraft(t.deps, "n1")).toMatchObject({
+      status: "published",
+      rev: 3,
+    });
 
-    expect((await t.store.getOfflineNoteDraft("n1"))?.draftContent).toEqual(newer);
+    expect(t.remote()?.content).toEqual(newer);
+    expect(await t.store.getOfflineNoteDraft("n1")).toBeNull();
   });
 
   it("saves a note created offline over revision 0", async () => {

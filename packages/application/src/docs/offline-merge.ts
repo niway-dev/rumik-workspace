@@ -27,7 +27,12 @@ import {
 export type RemoteBody = { rev: number; content: unknown } | null;
 
 export type OfflineMergeDeps = {
-  store: Pick<ILocalStore, "getOfflineDraft" | "deleteOfflineDraft">;
+  store: Pick<ILocalStore, "getOfflineDraft" | "deleteOfflineDraft" | "rebaseOfflineDraft">;
+  /**
+   * Runs a short read and write of the draft with no editor save in between. Without it a save that
+   * lands between the two is lost.
+   */
+  serializeDrafts?<T>(task: () => Promise<T>): Promise<T>;
   /** The server's current body. Rejects when offline. */
   loadBody(docId: string): Promise<RemoteBody>;
   loadBodyAt?(docId: string, bodyRev: number): Promise<RemoteBody>;
@@ -91,44 +96,76 @@ function sameBlocks(a: unknown, b: unknown): boolean {
 }
 
 /**
+ * Deletes the draft of `docId` only while it still holds `handled`, the text that was just dealt
+ * with. A member can keep typing during the network save: that newer text stays as the draft, now
+ * based on `handled` so a later merge does not collide with it, and the answer is false.
+ */
+async function dropHandledDraft(
+  deps: Pick<OfflineMergeDeps, "store" | "serializeDrafts">,
+  docId: string,
+  handled: unknown,
+): Promise<boolean> {
+  const drop = async (): Promise<boolean> => {
+    const current = await deps.store.getOfflineDraft(docId);
+    if (current === null) return true;
+    if (!sameBlocks(current.draftContent, handled)) {
+      await deps.store.rebaseOfflineDraft(docId, handled);
+      return false;
+    }
+    await deps.store.deleteOfflineDraft(docId);
+    return true;
+  };
+  return deps.serializeDrafts === undefined ? drop() : deps.serializeDrafts(drop);
+}
+
+/**
  * Reconciles the offline draft of `docId` with the server's body. It never throws for a lost
  * race more than {@link MAX_ATTEMPTS} times, when the server cannot be reached, or when it refuses
  * for another reason; the draft stays untouched, so the call can simply be repeated on the next
  * reconnect.
+ *
+ * Text typed while a save was on its way is published by another pass of the same call, merged
+ * against the text just published: against the draft's first base it would collide with itself.
  */
 export async function reconcileOfflineDraft(
   deps: OfflineMergeDeps,
   docId: string,
 ): Promise<OfflineReconcile> {
-  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+  let published: Extract<OfflineReconcile, { status: "published" }> | null = null;
+  let lostRaces = 0;
+  while (lostRaces < MAX_ATTEMPTS) {
     const draft = await deps.store.getOfflineDraft(docId);
-    if (draft === null) return { status: "none" };
+    if (draft === null) return published ?? { status: "none" };
     // Typed over and back to the starting text: there is nothing to publish.
     if (sameBlocks(draft.baseContent, draft.draftContent)) {
-      await deps.store.deleteOfflineDraft(docId);
-      return { status: "none" };
+      if (!(await dropHandledDraft(deps, docId, draft.draftContent))) continue;
+      return published ?? { status: "none" };
     }
     const remote = await deps.loadBody(docId);
     const theirsRev = remote?.rev ?? 0;
     const theirs = remote?.content ?? EMPTY_DOC;
 
-    if (theirsRev === draft.baseBodyRev) {
-      const saved = await saveOrOverlap(deps, draft, theirsRev, draft.draftContent, theirs);
-      if (saved === "lost") continue;
-      if ("conflict" in saved) return { status: "conflict", conflict: saved.conflict };
-      await deps.store.deleteOfflineDraft(docId);
-      return { status: "published", mode: "fast-forward", rev: saved.rev };
+    let content = draft.draftContent;
+    const fastForward = theirsRev === draft.baseBodyRev;
+    if (!fastForward) {
+      const merge = mergeDocuments(draft.baseContent, draft.draftContent, theirs);
+      if (merge.status !== "clean") {
+        return { status: "conflict", conflict: conflictOf(draft, theirsRev, theirs, merge.result) };
+      }
+      content = merge.content;
     }
-
-    const merge = mergeDocuments(draft.baseContent, draft.draftContent, theirs);
-    if (merge.status === "clean") {
-      const saved = await saveOrOverlap(deps, draft, theirsRev, merge.content, theirs);
-      if (saved === "lost") continue;
-      if ("conflict" in saved) return { status: "conflict", conflict: saved.conflict };
-      await deps.store.deleteOfflineDraft(docId);
-      return { status: "published", mode: "merged", rev: saved.rev };
+    const saved = await saveOrOverlap(deps, draft, theirsRev, content, theirs);
+    if (saved === "lost") {
+      lostRaces += 1;
+      continue;
     }
-    return { status: "conflict", conflict: conflictOf(draft, theirsRev, theirs, merge.result) };
+    if ("conflict" in saved) return { status: "conflict", conflict: saved.conflict };
+    published = {
+      status: "published",
+      mode: fastForward ? "fast-forward" : "merged",
+      rev: saved.rev,
+    };
+    if (await dropHandledDraft(deps, docId, draft.draftContent)) return published;
   }
   // Three lost races in a row: the draft is still there, so the next trigger retries.
   throw new Error("The doc keeps changing; try again in a moment.");
@@ -359,7 +396,8 @@ async function saveOrLose(
 }
 
 export type PublishResolved =
-  | { status: "published"; rev: number }
+  /** `newerDraft`: the draft changed since the conflict was opened; it is still there to reconcile. */
+  | { status: "published"; rev: number; newerDraft?: true }
   /** A teammate saved while the member was resolving: reconcile again for the new conflicts. */
   | { status: "stale" };
 
@@ -387,6 +425,7 @@ export async function publishResolvedMerge(
     conflict.theirs,
   );
   if (saved === "lost") return { status: "stale" };
-  if (options.keepOfflineDraft !== true) await deps.store.deleteOfflineDraft(conflict.docId);
-  return { status: "published", rev: saved.rev };
+  if (options.keepOfflineDraft === true) return { status: "published", rev: saved.rev };
+  const dropped = await dropHandledDraft(deps, conflict.docId, conflict.mine);
+  return { status: "published", rev: saved.rev, ...(dropped ? {} : { newerDraft: true }) };
 }

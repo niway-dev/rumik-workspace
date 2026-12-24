@@ -281,7 +281,8 @@
     "assignedToMe": "Assigned to me",
     "createdByMe": "Created by me",
     "pins": "Pins",
-    "unreadCount": "{count} unread"
+    "unreadCount": "{count} unread",
+    "unpublishedDocsCount": "{count, plural, one {# document with unpublished changes} other {# documents with unpublished changes}}"
   },
   "home": {
     "welcomeBack": "Welcome back",
@@ -314,6 +315,7 @@
     "quickNoteTitle": "Quick note",
     "quickNoteBody": "Capture a thought before it gets away. It stays private.",
     "quickNoteAction": "New note",
+    "unpublishedTitle": "Don't forget to publish",
     "draftKey": "DRAFT",
     "untitledDoc": "Untitled",
     "untitledNote": "Untitled note",

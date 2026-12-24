@@ -84,6 +84,98 @@ describe("useOfflineDocMerge", () => {
     expect(await store.getOfflineDraft("d1")).toBeNull();
   });
 
+  it("publishes the text typed while the first save was on its way", async () => {
+    const { store, wrapper } = harness();
+    await store.putOfflineDraft(draft(doc("A", "B edited")));
+    let head = { rev: 1, content: doc("A", "B") as unknown };
+    const newer = doc("A", "B edited and typed further");
+    const saveBody = vi.fn(async (input: { content: unknown }) => {
+      if (head.rev === 1) await store.putOfflineDraft({ ...draft(newer), updatedAt: 2 });
+      head = { rev: head.rev + 1, content: input.content };
+      return { rev: head.rev };
+    });
+    renderHook(
+      () =>
+        useOfflineDocMerge({
+          docId: "d1",
+          online: true,
+          codec,
+          deps: { loadBody: async () => head, saveBody, isConflict: () => false },
+        }),
+      { wrapper },
+    );
+    await waitFor(() => expect(head).toEqual({ rev: 3, content: newer }));
+    await waitFor(async () => expect(await store.getOfflineDraft("d1")).toBeNull());
+  });
+
+  it("reconciles the newer draft that a resolved merge left behind", async () => {
+    const { store, wrapper } = harness();
+    await store.putOfflineDraft(draft(doc("A", "B mine")));
+    let head = { rev: 2, content: doc("A", "B theirs") as unknown };
+    const { result } = renderHook(
+      () =>
+        useOfflineDocMerge({
+          docId: "d1",
+          online: true,
+          codec,
+          deps: {
+            loadBody: async () => head,
+            saveBody: async (input: { content: unknown }) => {
+              head = { rev: head.rev + 1, content: input.content };
+              return { rev: head.rev };
+            },
+            isConflict: () => false,
+          },
+        }),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.conflictCount).toBe(1));
+    // Another window of the app stored more text while this one was resolving.
+    await store.putOfflineDraft({ ...draft(doc("A", "B mine and more")), updatedAt: 2 });
+    act(() => result.current.resolve(0, { source: "theirs", text: "B theirs" }));
+    await act(async () => result.current.publish());
+    await waitFor(() =>
+      expect(result.current.hunks).toContainEqual(
+        expect.objectContaining({ kind: "conflict", mine: "B mine and more" }),
+      ),
+    );
+    expect(await store.getOfflineDraft("d1")).not.toBeNull();
+  });
+
+  it("keeps a handed-off offline conflict open while the draft is still being read", async () => {
+    const { store, wrapper } = harness();
+    const stored = draft(doc("A", "B mine"));
+    let finishRead = () => {};
+    vi.spyOn(store, "getOfflineDraft").mockImplementation(
+      () => new Promise((resolve) => (finishRead = () => resolve(stored))),
+    );
+    const { result } = renderHook(
+      () =>
+        useOfflineDocMerge({
+          docId: "d1",
+          online: true,
+          codec,
+          deps: { loadBody: async () => null, saveBody: vi.fn(), isConflict: () => false },
+        }),
+      { wrapper },
+    );
+    act(() =>
+      result.current.openReview(null, {
+        docId: "d1",
+        scopeKey: "ws",
+        theirsRev: 2,
+        base: stored.baseContent,
+        mine: stored.draftContent,
+        theirs: doc("A", "B theirs"),
+        result: { hunks: [], conflictCount: 0 },
+      }),
+    );
+    expect(result.current.reviewing).toBe(true);
+    await act(async () => finishRead());
+    expect(result.current.hasDraft).toBe(true);
+    expect(result.current.reviewing).toBe(true);
+  });
+
   it("does not reconcile while offline", async () => {
     const { store, wrapper } = harness();
     await store.putOfflineDraft(draft(doc("A", "B edited")));

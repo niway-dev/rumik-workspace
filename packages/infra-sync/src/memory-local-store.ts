@@ -293,6 +293,11 @@ export class MemoryLocalStore implements ILocalStore {
     this.offlineDrafts.set(draft.docId, next);
   }
 
+  async rebaseOfflineDraft(id: string, baseContent: unknown): Promise<void> {
+    const existing = this.offlineDrafts.get(id);
+    if (existing !== undefined) this.offlineDrafts.set(id, copy({ ...existing, baseContent }));
+  }
+
   async getOfflineDraft(docId: string): Promise<OfflineDocDraft | null> {
     const draft = this.offlineDrafts.get(docId);
     return draft === undefined ? null : copy(draft);
@@ -318,6 +323,11 @@ export class MemoryLocalStore implements ILocalStore {
       next.baseContent = copy(existing.baseContent);
     }
     this.offlineNoteDrafts.set(draft.noteId, next);
+  }
+
+  async rebaseOfflineNoteDraft(id: string, baseContent: unknown): Promise<void> {
+    const existing = this.offlineNoteDrafts.get(id);
+    if (existing !== undefined) this.offlineNoteDrafts.set(id, copy({ ...existing, baseContent }));
   }
 
   async getOfflineNoteDraft(noteId: string): Promise<OfflineNoteDraft | null> {

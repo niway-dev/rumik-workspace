@@ -106,6 +106,10 @@ const styles = stylex.create({
     borderWidth: "1px",
     overflow: "hidden",
   },
+  panelAmber: {
+    borderColor: v5.dline,
+    borderStyle: "dashed",
+  },
   groupHead: {
     alignItems: "center",
     color: v5.ink2,
@@ -278,8 +282,8 @@ export function HomeBlock({
   );
 }
 
-export function Panel({ children }: { children: ReactNode }) {
-  return <div {...stylex.props(styles.panel)}>{children}</div>;
+export function Panel({ amber = false, children }: { amber?: boolean; children: ReactNode }) {
+  return <div {...stylex.props(styles.panel, amber && styles.panelAmber)}>{children}</div>;
 }
 
 /** The empty state of a block: it says what is missing and what to do next. */

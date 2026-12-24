@@ -1,5 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { DocDraftBanner, UnpublishedNoAccessBanner } from "./doc-draft-banner";
 
@@ -8,6 +9,9 @@ describe("DocDraftBanner", () => {
     origin: "file" as const,
     state: "ready" as const,
     online: true,
+    detail: "Edited in a file.",
+    confirmMessage: "Discard this draft? The Markdown file on your computer keeps your text.",
+    confirmLabel: "Discard draft",
     onPublish: vi.fn(),
     onReview: vi.fn(),
     onDiscard: vi.fn(),
@@ -16,53 +20,114 @@ describe("DocDraftBanner", () => {
     onCopyText: vi.fn(),
   });
 
-  it("shows Publish, Review and Discard for a ready file draft", async () => {
+  it("shows Publish, See changes and Discard for a ready file draft", async () => {
     const user = userEvent.setup();
     const props = baseProps();
     render(<DocDraftBanner {...props} />);
-    expect(screen.getByText(/unpublished edits from your Markdown file/i)).toBeInTheDocument();
+    expect(screen.getByText("You have unpublished changes in this document")).toBeInTheDocument();
+    expect(screen.getByText("Edited in a file.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Publish" }));
-    await user.click(screen.getByRole("button", { name: "Review" }));
+    await user.click(screen.getByRole("button", { name: "See changes" }));
     await user.click(screen.getByRole("button", { name: "Discard" }));
     expect(props.onPublish).toHaveBeenCalledTimes(1);
     expect(props.onReview).toHaveBeenCalledTimes(1);
     expect(props.onDiscard).toHaveBeenCalledTimes(1);
   });
 
-  it("asks for confirmation with file-specific copy when confirmingDiscard is true", async () => {
+  it("asks for confirmation, moves focus into confirmation and back on Cancel", async () => {
     const user = userEvent.setup();
-    const props = baseProps();
-    const { rerender } = render(<DocDraftBanner {...props} confirmingDiscard />);
+    const onConfirm = vi.fn();
+
+    function BannerHarness() {
+      const [confirming, setConfirming] = useState(false);
+      return (
+        <DocDraftBanner
+          {...baseProps()}
+          confirmingDiscard={confirming}
+          onDiscard={() => setConfirming(true)}
+          onConfirmDiscard={onConfirm}
+          onCancelDiscard={() => setConfirming(false)}
+        />
+      );
+    }
+
+    render(<BannerHarness />);
+    await user.click(screen.getByRole("button", { name: "Discard" }));
     expect(
       screen.getByText("Discard this draft? The Markdown file on your computer keeps your text."),
     ).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Discard draft" }));
-    await user.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(props.onConfirmDiscard).toHaveBeenCalledTimes(1);
-    expect(props.onCancelDiscard).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Cancel" }));
 
-    rerender(<DocDraftBanner {...props} origin="app" confirmingDiscard />);
-    expect(
-      screen.getByText("Discard this draft? Your unpublished edits will be removed."),
-    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Discard" }));
+
+    await user.click(screen.getByRole("button", { name: "Discard" }));
+    await user.click(screen.getByRole("button", { name: "Discard draft" }));
+    expect(onConfirm).toHaveBeenCalledTimes(1);
   });
 
-  it("disables actions while syncing or offline", () => {
-    const { rerender } = render(<DocDraftBanner {...baseProps()} state="syncing" />);
-    expect(screen.getByText(/still syncing/i)).toBeInTheDocument();
+  it("disables actions while syncing, merging or offline", () => {
+    const { rerender } = render(
+      <DocDraftBanner
+        {...baseProps()}
+        state="syncing"
+        detail="Edited in a file. Your changes are still syncing."
+      />,
+    );
     expect(screen.getByRole("button", { name: "Publish" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Review" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "See changes" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Discard" })).toBeDisabled();
 
-    rerender(<DocDraftBanner {...baseProps()} online={false} />);
-    expect(screen.getByText(/You're offline/i)).toBeInTheDocument();
+    rerender(
+      <DocDraftBanner
+        {...baseProps()}
+        origin="offline"
+        merging
+        detail="Merging your offline edits…"
+        confirmMessage="Discard your offline edits? Your unsaved changes on this device will be removed."
+        confirmLabel="Discard my draft"
+      />,
+    );
     expect(screen.getByRole("button", { name: "Publish" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "See changes" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Discard" })).toBeDisabled();
+
+    rerender(
+      <DocDraftBanner
+        {...baseProps()}
+        origin="offline"
+        merging
+        confirmingDiscard
+        detail="Merging your offline edits…"
+        confirmMessage="Discard your offline edits? Your unsaved changes on this device will be removed."
+        confirmLabel="Discard my draft"
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Discard my draft" })).toBeDisabled();
+
+    rerender(
+      <DocDraftBanner
+        {...baseProps()}
+        online={false}
+        detail="Edited in a file. You're offline. Publishing or discarding needs a connection."
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Publish" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "See changes" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Discard" })).toBeDisabled();
   });
 
   it("offers Copy text and Discard when access was lost or the doc is archived", async () => {
     const user = userEvent.setup();
     const props = baseProps();
-    render(<DocDraftBanner {...props} state="noAccess" archived />);
+    render(
+      <DocDraftBanner
+        {...props}
+        state="noAccess"
+        archived
+        detail="This doc is archived, so these changes can't be published."
+      />,
+    );
     expect(screen.getByText(/archived/i)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Publish" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Copy text" }));

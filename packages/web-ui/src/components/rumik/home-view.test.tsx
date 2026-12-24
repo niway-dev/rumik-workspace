@@ -25,6 +25,7 @@ const COPY: HomeCopy = {
   quickNoteTitle: "Quick note",
   quickNoteBody: "Jot something down.",
   quickNoteAction: "New note",
+  unpublishedTitle: "Don't forget to publish",
   draftKey: "DRAFT",
   untitledDoc: "Untitled",
   untitledNote: "Untitled note",
