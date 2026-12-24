@@ -65,6 +65,8 @@ function Panel({ transport, frame, clock = Date.now }: RecorderPanelWindowProps)
   const [quick, setQuick] = useState("");
   const [line, setLine] = useState("");
   const [error, setError] = useState<string | null>(null);
+  /** A control failed while the panel was hidden: the error waits for the next time it opens. */
+  const missedError = useRef(false);
   const [notReady, setNotReady] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const lineAt = useRef<number | null>(null);
@@ -122,7 +124,8 @@ function Panel({ transport, frame, clock = Date.now }: RecorderPanelWindowProps)
         shownRef.current = visible;
         setShown(visible);
         if (visible) {
-          setError(null);
+          if (!missedError.current) setError(null);
+          missedError.current = false;
           transport.ready();
         }
       }),
@@ -252,8 +255,25 @@ function Panel({ transport, frame, clock = Date.now }: RecorderPanelWindowProps)
 
   const direct = useCallback(
     (action: () => Promise<unknown>): void => {
+      const fail = (): void => {
+        if (!shownRef.current) missedError.current = true;
+        setError(t("panel.controlFailed"));
+      };
+      missedError.current = false;
       setError(null);
-      action().catch(() => setError(t("panel.failed")));
+      // A control behind a microphone that does not finish opening never answers.
+      let late = false;
+      const timer = window.setTimeout(() => {
+        late = true;
+        fail();
+      }, REPLY_TIMEOUT_MS);
+      action()
+        .then(() => {
+          if (!late) return;
+          missedError.current = false;
+          setError(null);
+        }, fail)
+        .finally(() => window.clearTimeout(timer));
     },
     [t],
   );

@@ -46,9 +46,10 @@ const TICK: Duration = Duration::from_secs(1);
 /// How long tray Quit waits for a stopped session to flush and go `Idle`.
 const QUIT_FLUSH_TIMEOUT: Duration = Duration::from_secs(5);
 const QUIT_POLL: Duration = Duration::from_millis(25);
-/// As long as the recorder panel waits for the same commands (`REPLY_TIMEOUT_MS`).
+/// As long as the recorder panel waits for the same controls (`REPLY_TIMEOUT_MS`).
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(6);
-const MSG_NO_ANSWER: &str = "the microphone is not answering";
+/// A notice without a message: the renderer says in the member's language that nothing answered.
+const MSG_NO_ANSWER: &str = "";
 
 const EN: &str = include_str!("../../../../packages/i18n/messages/en.json");
 const ES: &str = include_str!("../../../../packages/i18n/messages/es.json");
@@ -795,7 +796,7 @@ fn failure_notice(
     phase_after: DictationPhase,
 ) -> Option<DictationNotice> {
     let message = outcome.err()?;
-    eprintln!("a tray recording command failed ({command:?}): {message}");
+    eprintln!("a tray recording command failed ({command:?}): {message:?}");
     (!command.is_satisfied_by(phase_after)).then(|| DictationNotice {
         session_id,
         kind: command.notice_kind().to_owned(),
@@ -833,11 +834,10 @@ fn run_dictation_command(app: &AppHandle, command: TrayCommand) {
             eprintln!("a tray recording command failed ({command:?}): no dictation service");
             return;
         };
-        let session_id = service.status().session_id;
         let runner = Arc::clone(&service);
         let outcome = run_with_timeout(COMMAND_TIMEOUT, move || command.run(&runner));
-        let phase_after = service.status().phase;
-        if let Some(notice) = failure_notice(command, session_id, outcome, phase_after) {
+        let after = service.status();
+        if let Some(notice) = failure_notice(command, after.session_id, outcome, after.phase) {
             show_main_window(&app);
             if let Err(error) = notice.emit(&app) {
                 eprintln!("could not show the failed tray command: {error}");
@@ -1420,6 +1420,8 @@ mod tests {
             (TrayCommand::Resume, DictationPhase::Idle, "resumeFailed"),
             (TrayCommand::Stop, DictationPhase::Listening, "stopFailed"),
             (TrayCommand::Stop, DictationPhase::Paused, "stopFailed"),
+            (TrayCommand::Pause, DictationPhase::Starting, "pauseFailed"),
+            (TrayCommand::Stop, DictationPhase::Starting, "stopFailed"),
         ] {
             let notice = failure_notice(command, "s1".into(), refused(), phase_after)
                 .unwrap_or_else(|| panic!("{command:?} in {phase_after:?} tells the member"));

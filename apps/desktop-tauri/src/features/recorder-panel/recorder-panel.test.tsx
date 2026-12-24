@@ -625,6 +625,42 @@ describe("panel window", () => {
     }
   });
 
+  it("says so when Stop is refused", async () => {
+    const fake = fakeTransport();
+    vi.mocked(fake.transport.stop).mockRejectedValue(new Error("no"));
+    mountWindow(fake);
+    fake.push({ ...FIXTURES.recording, seq: 1 });
+    fireEvent.click(await screen.findByRole("button", { name: /^Stop/ }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("still on");
+  });
+
+  it("says so when Stop never answers, also after the panel was hidden meanwhile", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const fake = fakeTransport();
+      let finish = (): void => {};
+      vi.mocked(fake.transport.stop).mockReturnValue(
+        new Promise<void>((resolve) => {
+          finish = () => resolve();
+        }),
+      );
+      mountWindow(fake);
+      fake.push({ ...FIXTURES.recording, seq: 1 });
+      fireEvent.click(await screen.findByRole("button", { name: /^Stop/ }));
+      fake.show(false);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(REPLY_TIMEOUT_MS + 10);
+      });
+      fake.show(true);
+      expect(screen.getByRole("alert")).toHaveTextContent("still on");
+      // The microphone answered at last, so the recording did stop.
+      await act(async () => finish());
+      expect(screen.queryByRole("alert")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("sends a text once while its answer is awaited, and a rewritten one as another", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {

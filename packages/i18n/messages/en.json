@@ -737,6 +737,7 @@
     "pauseFailed": "Could not pause dictation: {reason}",
     "resumeFailed": "Could not resume dictation: {reason}",
     "stopFailed": "Could not stop the recording, so it may still be running: {reason}",
+    "noAnswer": "the microphone is not answering",
     "muteFailed": "Could not change the microphone: {reason}",
     "keepFailed": "Could not keep the recording going: {reason}"
   },
@@ -985,6 +986,7 @@
       "meetingOff": "Meeting capture is off. Turn it on in Settings.",
       "meetingUnavailable": "This computer cannot capture call audio.",
       "failed": "That did not work. Your text is still here.",
+      "controlFailed": "That did not work. Check whether the recording is still on.",
       "noRecents": "No notes yet",
       "working": "Working on it",
       "notReady": "Open Rumik to start recording."
