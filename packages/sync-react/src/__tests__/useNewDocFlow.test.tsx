@@ -167,4 +167,43 @@ describe("useNewDocFlow", () => {
     expect(createDoc).toHaveBeenCalledTimes(2);
     expect(onCreated).toHaveBeenCalledWith("doc-ok");
   });
+
+  it("reports errors and releases the guard when onBeforeCreate throws", async () => {
+    const failure = new Error("before failed");
+    const onBeforeCreate = vi.fn().mockImplementationOnce(() => {
+      throw failure;
+    });
+    const createDoc = vi.fn(async () => "doc-after");
+    const onError = vi.fn();
+    const onCreated = vi.fn();
+    const markFocus = vi.fn();
+
+    const { result } = renderHook(() =>
+      useNewDocFlow({
+        explorer: readyExplorer(defaultSections),
+        createDoc,
+        onBeforeCreate,
+        onCreated,
+        onError,
+        markFocus,
+      }),
+    );
+
+    await act(async () => {
+      result.current.createAt({ scopeKey: "user:m1" });
+      await Promise.resolve();
+    });
+
+    expect(onError).toHaveBeenCalledWith(failure);
+    expect(createDoc).not.toHaveBeenCalled();
+
+    await act(async () => {
+      result.current.createAt({ scopeKey: "user:m1" });
+      await Promise.resolve();
+    });
+
+    expect(createDoc).toHaveBeenCalledTimes(1);
+    expect(markFocus).toHaveBeenCalledWith("doc-after");
+    expect(onCreated).toHaveBeenCalledWith("doc-after");
+  });
 });

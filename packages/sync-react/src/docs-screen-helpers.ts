@@ -86,6 +86,20 @@ export type NewDocFlow = {
   createHere(): void;
 };
 
+// On a team's docs the explorer lists every team until the open one resolves; a section is only
+// picked once it is filtered to that team, so a doc never lands in another team by accident.
+export function resolveNewDocSection(
+  explorer: DocsExplorer,
+  options: { teamId?: string; teamKey?: string } = {},
+): ExplorerSection | undefined {
+  const { teamId, teamKey } = options;
+  if (explorer.state !== "ready") return undefined;
+  if (teamKey !== undefined && teamId === undefined) return undefined;
+  return defaultNewDocSection(explorer.sections, {
+    inTeam: teamKey !== undefined || teamId !== undefined,
+  });
+}
+
 export function useNewDocFlow({
   explorer,
   teamId,
@@ -96,25 +110,25 @@ export function useNewDocFlow({
   onError,
   markFocus,
 }: UseNewDocFlowOptions): NewDocFlow {
+  // A second press (or click) while the first create is in flight is ignored: one press, one doc.
   const creating = useRef(false);
+  // `C` and "Create new doc" can arrive before the explorer has loaded: the request waits for it.
   const waiting = useRef(false);
   const latest = useRef({ createDoc, onCreated, onBeforeCreate, onError, markFocus });
   latest.current = { createDoc, onCreated, onBeforeCreate, onError, markFocus };
 
-  const inTeam = teamKey !== undefined || teamId !== undefined;
-  const teamReady = teamKey === undefined || teamId !== undefined;
-  const section =
-    explorer.state === "ready" && teamReady
-      ? defaultNewDocSection(explorer.sections, { inTeam })
-      : undefined;
+  const section = resolveNewDocSection(explorer, {
+    ...(teamId === undefined ? {} : { teamId }),
+    ...(teamKey === undefined ? {} : { teamKey }),
+  });
   const scopeKey = section?.scopeKey;
 
   const createAt = useCallback((target: NewDocTarget) => {
     if (creating.current) return;
     creating.current = true;
-    latest.current.onBeforeCreate?.();
     void (async () => {
       try {
+        latest.current.onBeforeCreate?.();
         const docId = await latest.current.createDoc(target);
         latest.current.markFocus(docId);
         await latest.current.onCreated(docId);

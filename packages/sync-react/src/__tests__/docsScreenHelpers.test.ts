@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { LocalRow } from "@rumik/domain/repositories";
-import { buildLinkedIssues, buildTeamsByMember } from "../index";
+import {
+  buildLinkedIssues,
+  buildTeamsByMember,
+  resolveNewDocSection,
+  type DocsExplorer,
+} from "../index";
 
 const row = (table: string, id: string, data: Record<string, unknown>): LocalRow => ({
   table,
@@ -54,5 +59,37 @@ describe("buildTeamsByMember", () => {
 
   it("handles undefined replica rows", () => {
     expect(buildTeamsByMember(undefined, undefined).size).toBe(0);
+  });
+});
+
+describe("resolveNewDocSection", () => {
+  const ready: DocsExplorer = {
+    state: "ready",
+    complete: true,
+    memberId: "m1",
+    sections: [
+      { kind: "drafts", title: "Private", scopeKey: "user:m1", nodes: [] },
+      { kind: "team", title: "CORE", teamName: "Core", scopeKey: "team:t1", nodes: [] },
+      { kind: "workspace", title: "Workspace", scopeKey: "ws", nodes: [] },
+    ],
+    teams: [{ id: "t1", key: "CORE", name: "Core" }],
+    memberTeams: [{ id: "t1", key: "CORE", name: "Core" }],
+    docs: [],
+    folders: [],
+    grants: [],
+    teamNames: { t1: "Core" },
+  };
+
+  it("returns undefined while syncing or when teamKey is set without teamId", () => {
+    expect(resolveNewDocSection({ state: "syncing" })).toBeUndefined();
+    expect(resolveNewDocSection(ready, { teamKey: "CORE" })).toBeUndefined();
+  });
+
+  it("picks Private in workspace docs and the team section once teamId is known", () => {
+    expect(resolveNewDocSection(ready)?.scopeKey).toBe("user:m1");
+    expect(resolveNewDocSection(ready, { teamId: "t1" })?.scopeKey).toBe("team:t1");
+    expect(resolveNewDocSection(ready, { teamKey: "CORE", teamId: "t1" })?.scopeKey).toBe(
+      "team:t1",
+    );
   });
 });

@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } fro
 import { toast } from "sonner";
 import * as stylex from "@stylexjs/stylex";
 import { api } from "@rumik/convex-api/convex/_generated/api";
-import { defaultNewDocSection, extractOutline } from "@rumik/domain/docs";
+import { extractOutline } from "@rumik/domain/docs";
 import { newLogicalId } from "@rumik/domain/scope";
 import {
   DocsPageEditor,
@@ -59,6 +59,7 @@ import {
   loadLiveOtBody,
   replicaDocView,
   resolveLiveDoc,
+  resolveNewDocSection,
   saveBodyOverOt,
   useDocCollab,
   useDocSearch,
@@ -443,11 +444,10 @@ function Landing({
     open: props.onOpen,
     message: errorMessage,
   });
-  // The panel's own guard: a team key without its id would name the first joined team.
-  const createTarget =
-    props.explorer.state === "ready" && (teamKey === undefined || teamId !== undefined)
-      ? defaultNewDocSection(props.explorer.sections, { inTeam: teamKey !== undefined })
-      : undefined;
+  const createTarget = resolveNewDocSection(props.explorer, {
+    ...(teamId === undefined ? {} : { teamId }),
+    ...(teamKey === undefined ? {} : { teamKey }),
+  });
   return (
     <DocsLanding
       {...props}

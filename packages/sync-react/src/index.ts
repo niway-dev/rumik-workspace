@@ -152,6 +152,7 @@ export {
   buildLinkedIssues,
   buildTeamsByMember,
   replicaDocView,
+  resolveNewDocSection,
   useNewDocFlow,
 } from "./docs-screen-helpers";
 export type {
