@@ -372,7 +372,7 @@ describe("DocsScreen: doc draft and agent proposal review", () => {
     await user.click(screen.getByRole("button", { name: "Review conflicts" }));
 
     expect(await screen.findByText(/You edited this doc offline/)).toBeInTheDocument();
-    for (const keep of screen.queryAllByRole("button", { name: /Published version/ })) {
+    for (const keep of screen.queryAllByRole("button", { name: /published version/i })) {
       await user.click(keep);
     }
     await user.click(screen.getByRole("button", { name: "Publish" }));
@@ -619,7 +619,7 @@ describe("DocsScreen: doc draft and agent proposal review", () => {
     expect(saveBody).not.toHaveBeenCalled();
     expect(discard).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole("button", { name: /Your draft/ }));
+    await user.click(screen.getByRole("button", { name: /your draft/i }));
     await user.click(screen.getByRole("button", { name: "Publish" }));
     await waitFor(() => expect(saveBody).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(discard).toHaveBeenCalledTimes(1));

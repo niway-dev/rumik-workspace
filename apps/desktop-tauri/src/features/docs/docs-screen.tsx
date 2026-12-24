@@ -630,7 +630,7 @@ export function DesktopDocsScreen({
         </>
       }
     >
-      {showConflicts ? (
+      {showConflicts && review !== null ? (
         <DocMergeView
           title={doc?.title || undefined}
           hunks={merge.hunks}
@@ -656,7 +656,7 @@ export function DesktopDocsScreen({
           publishing={merge.publishing}
           publishError={merge.publishError}
           onPublish={() => void merge.publish()}
-          labels={review ?? undefined}
+          labels={review}
           onClose={() => setConflictsOpen(false)}
           onDiscardDraft={() => {
             setConflictsOpen(false);

@@ -17,6 +17,7 @@ import {
   ProposalRejectedError,
   proposeResolution,
   type Block,
+  type ConflictReason,
   type ConflictResolver,
   type MarkdownCodec,
   type MergeResult,
@@ -274,18 +275,33 @@ export function useOfflineMergeSession(
     setPublishError(undefined);
   }, [abortProposals]);
 
+  const openWithCarryOver = useCallback(
+    (opened: OfflineConflict, target: DocProposalView | null) => {
+      abortProposals();
+      const pending = staleCarryOver.current;
+      staleCarryOver.current = null;
+      setSession(opened);
+      setActiveProposal(target);
+      setErrors({});
+      setProposals({});
+      if (pending !== null && pending.docId === docId) {
+        const carried = carryOverResolutions(pending.previous, pending.resolutions, opened.result);
+        setResolutions(carried.resolutions);
+        setPublishError(staleNotice(carried.kept));
+      } else {
+        setResolutions({});
+      }
+    },
+    [abortProposals, docId],
+  );
+
   const openReview = useCallback(
     (target: DocProposalView, opened: OfflineConflict) => {
       staleCarryOver.current = null;
-      abortProposals();
-      setSession(opened);
-      setActiveProposal(target);
-      setResolutions({});
-      setErrors({});
-      setProposals({});
+      openWithCarryOver(opened, target);
       setPublishError(undefined);
     },
-    [abortProposals],
+    [openWithCarryOver],
   );
 
   // A proposal whose review closed but whose changeset discard failed: Try again retries it.
@@ -340,28 +356,7 @@ export function useOfflineMergeSession(
       if (outcome.status === "waiting") return;
       if (outcome.status === "conflict") {
         // Proposals of an earlier conflict must not attach to the hunks of this one.
-        abortProposals();
-        const pendingCarry = staleCarryOver.current;
-        staleCarryOver.current = null;
-        if (pendingCarry !== null && pendingCarry.docId === docId) {
-          const carried = carryOverResolutions(
-            pendingCarry.previous,
-            pendingCarry.resolutions,
-            outcome.conflict.result,
-          );
-          setSession(outcome.conflict);
-          setActiveProposal(null);
-          setResolutions(carried.resolutions);
-          setErrors({});
-          setProposals({});
-          setPublishError(staleNotice(carried.kept));
-        } else {
-          setSession(outcome.conflict);
-          setActiveProposal(null);
-          setResolutions({});
-          setErrors({});
-          setProposals({});
-        }
+        openWithCarryOver(outcome.conflict, null);
       } else {
         staleCarryOver.current = null;
         clearSession();
@@ -372,6 +367,7 @@ export function useOfflineMergeSession(
     } catch (error) {
       // Offline again, or the doc keeps changing: the draft is still there for the next trigger.
       if (generation.current === started) {
+        staleCarryOver.current = null;
         setReconcileError(
           error instanceof Error ? error.message : "Could not merge your offline edits yet.",
         );
@@ -379,7 +375,7 @@ export function useOfflineMergeSession(
     } finally {
       if (generation.current === started) running.current = false;
     }
-  }, [docId, clearSession, abortProposals, proposalError]);
+  }, [docId, clearSession, openWithCarryOver, proposalError]);
 
   // Another doc (or none): drop the session of the previous one and let the new one reconcile.
   useEffect(() => {
@@ -443,31 +439,11 @@ export function useOfflineMergeSession(
     )
       .then((opened) => {
         if (generation.current !== started) return;
-        abortProposals();
-        const pendingCarry = staleCarryOver.current;
-        staleCarryOver.current = null;
-        if (pendingCarry !== null && pendingCarry.docId === docId) {
-          const carried = carryOverResolutions(
-            pendingCarry.previous,
-            pendingCarry.resolutions,
-            opened.result,
-          );
-          setSession(opened);
-          setActiveProposal(autoProposal);
-          setResolutions(carried.resolutions);
-          setErrors({});
-          setProposals({});
-          setPublishError(staleNotice(carried.kept));
-        } else {
-          setSession(opened);
-          setActiveProposal(autoProposal);
-          setResolutions({});
-          setErrors({});
-          setProposals({});
-        }
+        openWithCarryOver(opened, autoProposal);
       })
       .catch((error: unknown) => {
         if (generation.current !== started) return;
+        staleCarryOver.current = null;
         setProposalError(
           error instanceof Error ? error.message : "Could not open the proposal yet.",
         );
@@ -477,7 +453,7 @@ export function useOfflineMergeSession(
       });
     // `autoProposalKey` stands for the proposal: a newer one reopens, a rewritten one does not loop.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [online, hasDraft, conflict, autoProposalKey, proposalError, docId, abortProposals]);
+  }, [online, hasDraft, conflict, autoProposalKey, proposalError, docId, openWithCarryOver]);
   // An auto-opened agent proposal that went away (discarded, published elsewhere) closes its review.
   useEffect(() => {
     if (
@@ -626,18 +602,15 @@ export function useOfflineMergeSession(
           )
             .then((reopened) => {
               if (generation.current !== started) return;
-              staleCarryOver.current = null;
-              const carried = carryOverResolutions(
-                previousResult,
-                previousResolutions,
-                reopened.result,
-              );
-              setSession(reopened);
-              setActiveProposal(staleTarget);
-              setResolutions(carried.resolutions);
-              setPublishError(staleNotice(carried.kept));
+              openWithCarryOver(reopened, staleTarget);
             })
-            .catch(() => {});
+            .catch(() => {
+              if (generation.current !== started) return;
+              staleCarryOver.current = null;
+              setPublishError(
+                "The document changed and could not be reloaded yet. Your draft is still saved—open it again to review.",
+              );
+            });
         }
       } else {
         const published = activeProposal;
@@ -674,7 +647,17 @@ export function useOfflineMergeSession(
     } finally {
       if (generation.current === started) setPublishing(false);
     }
-  }, [conflict, publishing, resolutions, codec, clearSession, proposalId, activeProposal, docId]);
+  }, [
+    conflict,
+    publishing,
+    resolutions,
+    codec,
+    clearSession,
+    openWithCarryOver,
+    proposalId,
+    activeProposal,
+    docId,
+  ]);
 
   const discardDraft = useCallback(async () => {
     staleCarryOver.current = null;
@@ -765,36 +748,36 @@ export function useSettledOnline(
   return online && settled;
 }
 
-/** What the merge screen says for the open review: an offline conflict, own draft, or agent proposal. */
 export type MergeReviewCopy = {
-  /** The header tab, e.g. `Offline Conflict (2)` or `Agent proposal`. */
   tabLabel: string;
-  /** The note under the editor that opens the review. */
   banner: string;
-  /** The banner's button. */
   action: string;
-  /** The card that holds the member's (or agent's) side. */
   mineTitle: string;
-  /** The card that holds the currently published document. */
   theirsTitle: string;
-  /** Margin mark for blocks auto-merged from the member (or agent). */
   autoMineLabel: string;
-  /** Margin mark for blocks auto-merged from the team. */
   autoTheirsLabel: string;
-  /** Margin mark for blocks changed identically by both sides. */
   autoBothLabel: string;
-  /** Collapsed label for blocks deleted by the member (or agent). */
   deletedMineLabel: string;
-  /** Collapsed label for blocks deleted by the team. */
   deletedTheirsLabel: string;
-  /** Collapsed label for blocks deleted by both sides. */
   deletedBothLabel: string;
-  /** The discard button. */
+  reasonLabels: Record<ConflictReason, string>;
   discardLabel: string;
-  /** Confirmation prompt shown inline before discarding. */
   discardConfirmMessage: string;
-  /** Replaces the screen's intro line; `undefined` keeps the offline-conflict one. */
-  intro: string | undefined;
+  intro: string;
+};
+
+const MEMBER_REASON_LABELS: Record<ConflictReason, string> = {
+  "modify-modify": "Both of you edited this section",
+  "delete-modify": "One side deleted what the other edited",
+  "insert-insert": "Both of you added different text here",
+  ambiguous: "Repeated blocks could not be matched automatically",
+};
+
+const AGENT_REASON_LABELS: Record<ConflictReason, string> = {
+  "modify-modify": "The agent and your team edited this section",
+  "delete-modify": "One side deleted what the other edited",
+  "insert-insert": "The agent and your team added different text here",
+  ambiguous: "Repeated blocks could not be matched automatically",
 };
 
 const PROPERTY_NAMES: Record<string, string> = {
@@ -822,10 +805,12 @@ export function mergeReviewCopy(
       deletedMineLabel: "Deleted by you",
       deletedTheirsLabel: "Deleted by your team",
       deletedBothLabel: "Deleted by both",
+      reasonLabels: MEMBER_REASON_LABELS,
       discardLabel: "Discard my draft",
       discardConfirmMessage:
         "Discard your offline edits? Your unsaved changes on this device will be removed.",
-      intro: undefined,
+      intro:
+        "You edited this doc offline while someone else saved it. Choose what stays, then publish.",
     };
   }
   if (merge.proposalSource === "file") {
@@ -841,6 +826,7 @@ export function mergeReviewCopy(
       deletedMineLabel: "Deleted by you",
       deletedTheirsLabel: "Deleted by your team",
       deletedBothLabel: "Deleted by both",
+      reasonLabels: MEMBER_REASON_LABELS,
       discardLabel: "Discard draft",
       discardConfirmMessage:
         "Discard this draft? The Markdown file on your computer keeps your text.",
@@ -861,6 +847,7 @@ export function mergeReviewCopy(
       deletedMineLabel: "Deleted by you",
       deletedTheirsLabel: "Deleted by your team",
       deletedBothLabel: "Deleted by both",
+      reasonLabels: MEMBER_REASON_LABELS,
       discardLabel: "Discard draft",
       discardConfirmMessage: "Discard this draft? Your unpublished edits will be removed.",
       intro: "You drafted changes to this doc. Choose what stays, then publish the merged doc.",
@@ -888,6 +875,7 @@ export function mergeReviewCopy(
     deletedMineLabel: "Deleted by agent",
     deletedTheirsLabel: "Deleted by your team",
     deletedBothLabel: "Deleted by both",
+    reasonLabels: AGENT_REASON_LABELS,
     discardLabel: "Reject proposal",
     discardConfirmMessage: "Reject this proposal? The agent's changes will be discarded.",
     intro: `An agent proposed this change from an earlier copy of the doc. Choose what stays, then publish the merged doc.${also}`,

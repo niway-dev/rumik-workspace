@@ -1,13 +1,12 @@
 import * as stylex from "@stylexjs/stylex";
-import { FileText, Film, Mic } from "lucide-react";
+import { Mic } from "lucide-react";
 import { Fragment, memo, type ReactNode } from "react";
 import type { Block } from "@rumik/domain/docs";
 import { attachmentIdOf } from "@rumik/markdown";
 import { isMentionHref } from "@rumik/markdown/mentions";
 import { v5 } from "@rumik/tokens/v5.stylex";
-import { Button } from "../../ui/button";
 import { attachmentTypeOfName, type AttachmentFileInfo } from "../description-images";
-import { formatFileSize } from "../file-block-view";
+import { FileBlockPresentation } from "../file-block-view";
 
 const styles = stylex.create({
   callout: {
@@ -134,6 +133,36 @@ const styles = stylex.create({
     fontSize: "11px",
     marginRight: "6px",
   },
+  unknownBlock: {
+    backgroundColor: v5.chip,
+    borderColor: v5.line2,
+    borderRadius: "6px",
+    borderStyle: "dashed",
+    borderWidth: "1px",
+    color: v5.ink3,
+    fontSize: "12.5px",
+    fontStyle: "italic",
+    marginBlock: "6px",
+    paddingBlock: "6px",
+    paddingInline: "10px",
+  },
+  unknownInline: {
+    backgroundColor: v5.chip,
+    borderColor: v5.line2,
+    borderRadius: "4px",
+    borderStyle: "dashed",
+    borderWidth: "1px",
+    color: v5.ink3,
+    fontSize: "12px",
+    fontStyle: "italic",
+    paddingBlock: "1px",
+    paddingInline: "5px",
+  },
+  unknownMark: {
+    borderBottomColor: v5.line2,
+    borderBottomStyle: "dashed",
+    borderBottomWidth: "1px",
+  },
 });
 
 export type DocBlocksAttachments = {
@@ -146,7 +175,6 @@ export type DocBlocksAttachments = {
 export type DocBlocksViewProps = {
   blocks: readonly Block[];
   attachments?: DocBlocksAttachments;
-  /** Optional counterpart blocks used to highlight differing words in a single plain paragraph. */
   highlightAgainst?: readonly Block[];
 };
 
@@ -176,7 +204,6 @@ function plainParagraphText(blocks: readonly Block[]): string | null {
   return out;
 }
 
-/** Word-level LCS highlight for a single plain paragraph compared against its counterpart. */
 function renderWordDiff(text: string, other: string): ReactNode {
   const a = text.split(/(\s+)/);
   const b = other.split(/(\s+)/);
@@ -276,6 +303,15 @@ function renderMarks(content: ReactNode, marks: readonly PmMark[] | undefined): 
         break;
       }
       default:
+        result = (
+          <span
+            data-unknown-mark={mark.type}
+            title="Formatting that cannot be shown here"
+            {...stylex.props(styles.unknownMark)}
+          >
+            {result}
+          </span>
+        );
         break;
     }
   }
@@ -328,58 +364,17 @@ function renderFileBlock(node: PmNode, attachments: DocBlocksAttachments | undef
   const name = rawName || info?.fileName || "File";
   const contentType = info?.contentType ?? attachmentTypeOfName(name) ?? "";
   const isVideo = contentType.startsWith("video/");
+  const kindClass = url !== undefined && isVideo ? "rumik-md-file--video" : "rumik-md-file--card";
 
-  if (url !== undefined && isVideo) {
-    return (
-      <div className="rumik-md-file rumik-md-file--video">
-        <video controls preload="metadata" src={url} aria-label={name} />
-        <div className="rumik-md-file__caption">{name}</div>
-      </div>
-    );
-  }
-
-  const status =
-    url !== undefined
-      ? null
-      : attachments?.offline
-        ? "Needs a connection"
-        : attachments?.loading
-          ? "Loading…"
-          : "This file is not available";
-  const details = [info === undefined ? null : formatFileSize(info.size), status].filter(
-    (part): part is string => part !== null,
-  );
   return (
-    <div className="rumik-md-file rumik-md-file--card">
-      <div role="group" aria-label={name} className="rumik-md-file__card">
-        <span className="rumik-md-file__icon" aria-hidden="true">
-          {isVideo ? <Film size={18} /> : <FileText size={18} />}
-        </span>
-        <span className="rumik-md-file__text">
-          <span className="rumik-md-file__name">{name}</span>
-          {details.length === 0 ? null : (
-            <span className="rumik-md-file__details">{details.join(" · ")}</span>
-          )}
-        </span>
-        {url === undefined ? null : (
-          <span className="rumik-md-file__actions">
-            <Button
-              variant="ghost"
-              size="sm"
-              render={<a href={url} target="_blank" rel="noreferrer noopener" />}
-            >
-              Open
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              render={<a href={url} download={name} target="_blank" rel="noreferrer noopener" />}
-            >
-              Download
-            </Button>
-          </span>
-        )}
-      </div>
+    <div className={`rumik-md-file ${kindClass}`}>
+      <FileBlockPresentation
+        name={name}
+        url={url}
+        info={info}
+        offline={attachments?.offline ?? false}
+        loading={attachments?.loading ?? false}
+      />
     </div>
   );
 }
@@ -444,11 +439,15 @@ function renderInline(
         );
       }
       default:
-        if (typeof node.text === "string") return <Fragment key={index}>{node.text}</Fragment>;
-        if (Array.isArray(node.content)) {
-          return <Fragment key={index}>{renderInline(node.content, attachments)}</Fragment>;
-        }
-        return null;
+        return (
+          <span
+            key={index}
+            data-unknown-inline={node.type ?? "unknown"}
+            {...stylex.props(styles.unknownInline)}
+          >
+            Item that cannot be shown here
+          </span>
+        );
     }
   });
 }
@@ -593,17 +592,16 @@ function renderBlock(
       return <Fragment key={key}>{renderFileBlock(node, attachments)}</Fragment>;
     case "recordingBlock":
       return <Fragment key={key}>{renderRecordingBlock(node)}</Fragment>;
-    default: {
-      if (Array.isArray(node.content)) {
-        return (
-          <div key={key}>
-            {node.content.map((child, idx) => renderBlock(child, idx, attachments))}
-          </div>
-        );
-      }
-      if (typeof node.text === "string") return <p key={key}>{node.text}</p>;
-      return null;
-    }
+    default:
+      return (
+        <div
+          key={key}
+          data-unknown-block={node.type ?? "unknown"}
+          {...stylex.props(styles.unknownBlock)}
+        >
+          Block that cannot be shown here
+        </div>
+      );
   }
 }
 

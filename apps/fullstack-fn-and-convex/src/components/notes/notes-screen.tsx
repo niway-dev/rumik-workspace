@@ -539,7 +539,7 @@ function WebNoteView({
   mergePendingRef.current = mergePending;
   const recordings = content?.recordings.length ?? 0;
 
-  if (conflictsOpen && merge.reviewing) {
+  if (conflictsOpen && merge.reviewing && review !== null) {
     return (
       <DocMergeView
         title={title || note.title || undefined}
@@ -552,7 +552,7 @@ function WebNoteView({
         publishing={merge.publishing}
         publishError={merge.publishError}
         onPublish={() => void merge.publish()}
-        labels={review ?? undefined}
+        labels={review}
         onClose={() => setConflictsOpen(false)}
         onDiscardDraft={() => {
           setConflictsOpen(false);

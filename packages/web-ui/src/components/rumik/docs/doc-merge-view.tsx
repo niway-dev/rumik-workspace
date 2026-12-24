@@ -18,6 +18,8 @@ import {
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
+  type ReactNode,
 } from "react";
 import type { Block, ConflictReason, StableOrigin } from "@rumik/domain/docs";
 import { matchSingleKeyShortcut, type ShortcutRef } from "@rumik/domain/shortcuts";
@@ -328,8 +330,8 @@ const styles = stylex.create({
   },
   opt: {
     alignItems: "stretch",
-    backgroundColor: { ":hover": v5Accent.accSoft, default: v5.bg },
-    borderColor: { ":hover": v5Accent.acc, default: v5.line2 },
+    backgroundColor: v5.bg,
+    borderColor: v5.line2,
     borderRadius: "8px",
     borderStyle: "solid",
     borderWidth: "1px",
@@ -343,20 +345,58 @@ const styles = stylex.create({
     paddingInline: "11px",
     textAlign: "left",
   },
+  optInteractive: {
+    backgroundColor: { ":hover": v5Accent.accSoft, default: v5.bg },
+    borderColor: { ":hover": v5Accent.acc, default: v5.line2 },
+  },
+  optDisabled: {
+    cursor: "default",
+    opacity: 0.72,
+  },
   optHeader: {
     alignItems: "center",
     color: v5.ink2,
     display: "flex",
+    flexWrap: "wrap",
     fontSize: "12px",
-    gap: "6px",
+    gap: "6px 8px",
     justifyContent: "space-between",
     marginBottom: "8px",
     width: "100%",
+  },
+  optTitle: {
+    color: v5.ink2,
+    fontSize: "12px",
+    fontWeight: 500,
+  },
+  keepBtn: {
+    alignItems: "center",
+    backgroundColor: { ":hover": v5.hov, default: v5.surf },
+    borderColor: v5.line2,
+    borderRadius: "6px",
+    borderStyle: "solid",
+    borderWidth: "1px",
+    color: v5.ink,
+    cursor: { ":disabled": "not-allowed", default: "pointer" },
+    display: "inline-flex",
+    fontFamily: "inherit",
+    fontSize: "11.5px",
+    fontWeight: 500,
+    gap: "2px",
+    lineHeight: 1.3,
+    opacity: { ":disabled": 0.5, default: 1 },
+    paddingBlock: "3px",
+    paddingInline: "7px",
+    whiteSpace: "nowrap",
   },
   optContent: {
     color: v5.ink,
     minWidth: 0,
     width: "100%",
+  },
+  preFallback: {
+    margin: 0,
+    whiteSpace: "pre-wrap",
   },
   deleteCard: {
     alignItems: "center",
@@ -463,12 +503,8 @@ const styles = stylex.create({
 
 export type ConflictReasonKind = ConflictReason;
 
-const REASON_LABEL: Record<ConflictReasonKind, string> = {
-  "modify-modify": "Both of you edited this section",
-  "delete-modify": "One side deleted what the other edited",
-  "insert-insert": "Both of you added different text here",
-  ambiguous: "Repeated blocks could not be matched automatically",
-};
+const INTERACTIVE_SELECTOR =
+  "a, button, input, textarea, select, video, audio, summary, details, [role='button'], [role='link']";
 
 const MERGE_SHORTCUT_KEYS: readonly ShortcutRef[] = [
   "mergeChoosePublished",
@@ -512,17 +548,18 @@ export type DocMergeProposal =
   | { status: "ready"; summary: [string, string]; text: string };
 
 export type DocMergeLabels = {
-  mineTitle?: string;
-  theirsTitle?: string;
-  autoMineLabel?: string;
-  autoTheirsLabel?: string;
-  autoBothLabel?: string;
-  deletedMineLabel?: string;
-  deletedTheirsLabel?: string;
-  deletedBothLabel?: string;
-  discardLabel?: string;
-  discardConfirmMessage?: string;
-  intro?: string;
+  mineTitle: string;
+  theirsTitle: string;
+  autoMineLabel: string;
+  autoTheirsLabel: string;
+  autoBothLabel: string;
+  deletedMineLabel: string;
+  deletedTheirsLabel: string;
+  deletedBothLabel: string;
+  reasonLabels: Record<ConflictReasonKind, string>;
+  discardLabel: string;
+  discardConfirmMessage: string;
+  intro: string;
 };
 
 export type DocMergeViewProps = {
@@ -543,7 +580,7 @@ export type DocMergeViewProps = {
   onPublish(): void;
   onDiscardDraft?(): void;
   onClose?(): void;
-  labels?: DocMergeLabels;
+  labels: DocMergeLabels;
 };
 
 type UndoEntry = { id: number; previous: DocMergeResolution | undefined };
@@ -630,11 +667,66 @@ function DeletedStableHunk({
   );
 }
 
-/**
- * Full-document merge review screen: renders the document in reading form with margin marks for
- * auto-merged changes, collapsed disclosures for one-sided deletions, and inline side-by-side
- * choices for every conflict.
- */
+function ChoiceCard({
+  title,
+  keyHint,
+  disabled,
+  onSelect,
+  children,
+}: {
+  title: string;
+  keyHint: "1" | "2";
+  disabled: boolean;
+  onSelect: () => void;
+  children: ReactNode;
+}) {
+  const startedInteractiveRef = useRef(false);
+
+  const handleMouseDown = (event: ReactMouseEvent<HTMLDivElement>) => {
+    const target = event.target instanceof Element ? event.target : null;
+    startedInteractiveRef.current = target?.closest(INTERACTIVE_SELECTOR) !== null;
+  };
+
+  const handleClick = (event: ReactMouseEvent<HTMLDivElement>) => {
+    const startedInteractive = startedInteractiveRef.current;
+    startedInteractiveRef.current = false;
+    if (disabled || startedInteractive) return;
+    const target = event.target instanceof Element ? event.target : null;
+    if (target?.closest(INTERACTIVE_SELECTOR) !== null) return;
+    const selection = window.getSelection?.();
+    if (selection !== null && selection !== undefined && selection.toString().length > 0) return;
+    onSelect();
+  };
+
+  return (
+    <div
+      onMouseDown={handleMouseDown}
+      onClick={handleClick}
+      {...stylex.props(styles.opt, disabled ? styles.optDisabled : styles.optInteractive)}
+    >
+      <div {...stylex.props(styles.optHeader)}>
+        <span {...stylex.props(styles.optTitle)}>{title}</span>
+        <button
+          type="button"
+          disabled={disabled}
+          aria-label={`Keep ${title.toLowerCase()}`}
+          onClick={(event) => {
+            event.stopPropagation();
+            onSelect();
+          }}
+          {...stylex.props(styles.keepBtn)}
+        >
+          Keep this version
+          <kbd aria-hidden="true" {...stylex.props(styles.kbd)}>
+            {keyHint}
+          </kbd>
+        </button>
+      </div>
+      <div {...stylex.props(styles.optContent)}>{children}</div>
+    </div>
+  );
+}
+
 export function DocMergeView({
   title,
   hunks,
@@ -656,21 +748,20 @@ export function DocMergeView({
   const os = currentOs();
   const modSymbol = os === "mac" ? "⌘" : "Ctrl+";
 
-  const mineTitle = labels?.mineTitle ?? "Your offline edits";
-  const theirsTitle = labels?.theirsTitle ?? "Published version";
-  const autoMineLabel = labels?.autoMineLabel ?? "From you";
-  const autoTheirsLabel = labels?.autoTheirsLabel ?? "From your team";
-  const autoBothLabel = labels?.autoBothLabel ?? "Changed by both";
-  const deletedMineLabel = labels?.deletedMineLabel ?? "Deleted by you";
-  const deletedTheirsLabel = labels?.deletedTheirsLabel ?? "Deleted by your team";
-  const deletedBothLabel = labels?.deletedBothLabel ?? "Deleted by both";
-  const discardLabel = labels?.discardLabel ?? "Discard my draft";
-  const discardConfirmMessage =
-    labels?.discardConfirmMessage ??
-    "Discard your offline edits? Your unsaved changes on this device will be removed.";
-  const intro =
-    labels?.intro ??
-    "You edited this doc offline while someone else saved it. Choose what stays, then publish.";
+  const {
+    mineTitle,
+    theirsTitle,
+    autoMineLabel,
+    autoTheirsLabel,
+    autoBothLabel,
+    deletedMineLabel,
+    deletedTheirsLabel,
+    deletedBothLabel,
+    reasonLabels,
+    discardLabel,
+    discardConfirmMessage,
+    intro,
+  } = labels;
 
   const conflicts = useMemo(
     () =>
@@ -695,7 +786,6 @@ export function DocMergeView({
   const sectionRefs = useRef(new Map<number, HTMLElement>());
   const pendingFocusRef = useRef<number | "publish" | null>(null);
 
-  // Keep activeId valid when conflicts change (e.g. after a stale save recomputes the merge).
   useEffect(() => {
     setActiveId((current) => {
       if (current !== null && conflictIds.includes(current)) return current;
@@ -753,27 +843,30 @@ export function DocMergeView({
 
   const choose = useCallback(
     (id: number, resolution: DocMergeResolution) => {
+      if (publishing) return;
       setUndoStack((stack) => [...stack, { id, previous: resolutions[id] }]);
       setEditingId(null);
       advanceFocusAfterChoice(id);
       onResolve(id, resolution);
     },
-    [resolutions, onResolve, advanceFocusAfterChoice],
+    [publishing, resolutions, onResolve, advanceFocusAfterChoice],
   );
 
   const reopenConflict = useCallback(
     (id: number) => {
+      if (publishing) return;
       const previous = resolutions[id];
       setUndoStack((stack) => [...stack, { id, previous }]);
       setActiveId(id);
       pendingFocusRef.current = id;
       onClearResolution(id);
     },
-    [resolutions, onClearResolution],
+    [publishing, resolutions, onClearResolution],
   );
 
   const startEditing = useCallback(
     (hunk: Extract<DocMergeHunk, { kind: "conflict" }>) => {
+      if (publishing) return;
       const existing = resolutions[hunk.id];
       const initial =
         existing === undefined
@@ -785,11 +878,11 @@ export function DocMergeView({
       setEditDraft(initial);
       setEditingId(hunk.id);
     },
-    [resolutions],
+    [publishing, resolutions],
   );
 
   const undoLast = useCallback(() => {
-    if (undoStack.length === 0) return;
+    if (publishing || undoStack.length === 0) return;
     const last = undoStack[undoStack.length - 1]!;
     setUndoStack((stack) => stack.slice(0, -1));
     setEditingId(null);
@@ -797,7 +890,7 @@ export function DocMergeView({
     pendingFocusRef.current = last.id;
     if (last.previous === undefined) onClearResolution(last.id);
     else onResolve(last.id, last.previous);
-  }, [undoStack, onClearResolution, onResolve]);
+  }, [publishing, undoStack, onClearResolution, onResolve]);
 
   const activeIndex = activeId === null ? -1 : conflictIds.indexOf(activeId);
 
@@ -814,6 +907,7 @@ export function DocMergeView({
 
   const handleKeyDown = useCallback(
     (event: ReactKeyboardEvent<HTMLDivElement>) => {
+      if (publishing) return;
       if (event.key === "Escape") {
         if (editingId !== null) {
           event.preventDefault();
@@ -840,14 +934,6 @@ export function DocMergeView({
       });
       if (matched === null) return;
 
-      if (matched === "merge-undo") {
-        if (undoStack.length > 0) {
-          event.preventDefault();
-          event.stopPropagation();
-          undoLast();
-        }
-        return;
-      }
       if (matched === "merge-next") {
         event.preventDefault();
         event.stopPropagation();
@@ -858,6 +944,18 @@ export function DocMergeView({
         event.preventDefault();
         event.stopPropagation();
         stepConflict(-1);
+        return;
+      }
+      if (event.repeat) {
+        event.preventDefault();
+        return;
+      }
+      if (matched === "merge-undo") {
+        if (undoStack.length > 0) {
+          event.preventDefault();
+          event.stopPropagation();
+          undoLast();
+        }
         return;
       }
 
@@ -880,6 +978,7 @@ export function DocMergeView({
       }
     },
     [
+      publishing,
       editingId,
       confirmingDiscard,
       os,
@@ -969,7 +1068,7 @@ export function DocMergeView({
                 variant="outline"
                 style={styles.secondaryBtn}
                 aria-label="Undo last choice"
-                disabled={undoStack.length === 0}
+                disabled={publishing || undoStack.length === 0}
                 onClick={undoLast}
               >
                 <Undo2 size={13} aria-hidden="true" />
@@ -1142,7 +1241,7 @@ export function DocMergeView({
                 >
                   <h3 id={headingId} {...stylex.props(styles.cfHeader)}>
                     <AlertTriangle size={14} aria-hidden="true" />
-                    Conflict {conflictIndex + 1} of {conflicts.length} · {REASON_LABEL[hunk.reason]}
+                    Conflict {conflictIndex + 1} of {conflicts.length} · {reasonLabels[hunk.reason]}
                   </h3>
                   <label htmlFor={taId} {...stylex.props(styles.editLabel)}>
                     Write how this section should read
@@ -1150,6 +1249,7 @@ export function DocMergeView({
                   <textarea
                     id={taId}
                     ref={textareaRef}
+                    disabled={publishing}
                     value={editDraft}
                     onChange={(event) => setEditDraft(event.target.value)}
                     {...stylex.props(styles.textarea)}
@@ -1164,6 +1264,7 @@ export function DocMergeView({
                       type="button"
                       size="sm"
                       style={styles.publishBtn}
+                      disabled={publishing}
                       onClick={() => choose(hunk.id, { source: "edited", text: editDraft })}
                     >
                       Use this text
@@ -1172,6 +1273,7 @@ export function DocMergeView({
                       type="button"
                       size="sm"
                       variant="ghost"
+                      disabled={publishing}
                       onClick={() => {
                         pendingFocusRef.current = hunk.id;
                         setEditingId(null);
@@ -1208,7 +1310,7 @@ export function DocMergeView({
                       {chosenLabelOf(resolution.source, mineTitle)}
                     </h3>
                     {chosenBlocks === null ? (
-                      <pre style={{ margin: 0, whiteSpace: "pre-wrap" }}>{resolution.text}</pre>
+                      <pre {...stylex.props(styles.preFallback)}>{resolution.text}</pre>
                     ) : chosenBlocks.length === 0 ? (
                       <div {...stylex.props(styles.deletedChosen)}>
                         <Trash2 size={13} aria-hidden="true" />
@@ -1227,6 +1329,7 @@ export function DocMergeView({
                     type="button"
                     size="sm"
                     variant="ghost"
+                    disabled={publishing}
                     onClick={(event) => {
                       event.stopPropagation();
                       reopenConflict(hunk.id);
@@ -1255,7 +1358,7 @@ export function DocMergeView({
               >
                 <h3 id={headingId} {...stylex.props(styles.cfHeader)}>
                   <AlertTriangle size={14} aria-hidden="true" />
-                  Conflict {conflictIndex + 1} of {conflicts.length} · {REASON_LABEL[hunk.reason]}
+                  Conflict {conflictIndex + 1} of {conflicts.length} · {reasonLabels[hunk.reason]}
                 </h3>
 
                 <div
@@ -1263,59 +1366,45 @@ export function DocMergeView({
                   aria-label={`Choices for conflict ${conflictIndex + 1}`}
                   {...stylex.props(styles.two)}
                 >
-                  <button
-                    type="button"
-                    onClick={() => choose(hunk.id, { source: "theirs", text: hunk.theirs })}
-                    {...stylex.props(styles.opt)}
+                  <ChoiceCard
+                    title={theirsTitle}
+                    keyHint="1"
+                    disabled={publishing}
+                    onSelect={() => choose(hunk.id, { source: "theirs", text: hunk.theirs })}
                   >
-                    <span {...stylex.props(styles.optHeader)}>
-                      <span>{theirsTitle}</span>
-                      <kbd aria-hidden="true" {...stylex.props(styles.kbd)}>
-                        1
-                      </kbd>
-                    </span>
-                    <span {...stylex.props(styles.optContent)}>
-                      {hunk.theirsBlocks.length === 0 ? (
-                        <span {...stylex.props(styles.deleteCard)}>
-                          <Trash2 size={14} aria-hidden="true" />
-                          Delete this text
-                        </span>
-                      ) : (
-                        <DocBlocksView
-                          blocks={hunk.theirsBlocks}
-                          highlightAgainst={hunk.mineBlocks}
-                          attachments={attachments}
-                        />
-                      )}
-                    </span>
-                  </button>
+                    {hunk.theirsBlocks.length === 0 ? (
+                      <span {...stylex.props(styles.deleteCard)}>
+                        <Trash2 size={14} aria-hidden="true" />
+                        Delete this text
+                      </span>
+                    ) : (
+                      <DocBlocksView
+                        blocks={hunk.theirsBlocks}
+                        highlightAgainst={hunk.mineBlocks}
+                        attachments={attachments}
+                      />
+                    )}
+                  </ChoiceCard>
 
-                  <button
-                    type="button"
-                    onClick={() => choose(hunk.id, { source: "mine", text: hunk.mine })}
-                    {...stylex.props(styles.opt)}
+                  <ChoiceCard
+                    title={mineTitle}
+                    keyHint="2"
+                    disabled={publishing}
+                    onSelect={() => choose(hunk.id, { source: "mine", text: hunk.mine })}
                   >
-                    <span {...stylex.props(styles.optHeader)}>
-                      <span>{mineTitle}</span>
-                      <kbd aria-hidden="true" {...stylex.props(styles.kbd)}>
-                        2
-                      </kbd>
-                    </span>
-                    <span {...stylex.props(styles.optContent)}>
-                      {hunk.mineBlocks.length === 0 ? (
-                        <span {...stylex.props(styles.deleteCard)}>
-                          <Trash2 size={14} aria-hidden="true" />
-                          Delete this text
-                        </span>
-                      ) : (
-                        <DocBlocksView
-                          blocks={hunk.mineBlocks}
-                          highlightAgainst={hunk.theirsBlocks}
-                          attachments={attachments}
-                        />
-                      )}
-                    </span>
-                  </button>
+                    {hunk.mineBlocks.length === 0 ? (
+                      <span {...stylex.props(styles.deleteCard)}>
+                        <Trash2 size={14} aria-hidden="true" />
+                        Delete this text
+                      </span>
+                    ) : (
+                      <DocBlocksView
+                        blocks={hunk.mineBlocks}
+                        highlightAgainst={hunk.theirsBlocks}
+                        attachments={attachments}
+                      />
+                    )}
+                  </ChoiceCard>
                 </div>
 
                 {basePreview !== "" ? (
@@ -1331,6 +1420,7 @@ export function DocMergeView({
                     size="sm"
                     variant="outline"
                     style={styles.secondaryBtn}
+                    disabled={publishing}
                     onClick={() => choose(hunk.id, { source: "both", text: "" })}
                   >
                     Keep both
@@ -1343,6 +1433,7 @@ export function DocMergeView({
                     size="sm"
                     variant="outline"
                     style={styles.secondaryBtn}
+                    disabled={publishing}
                     onClick={() => startEditing(hunk)}
                   >
                     Write my own
@@ -1356,7 +1447,7 @@ export function DocMergeView({
                       size="sm"
                       variant="outline"
                       style={styles.secondaryBtn}
-                      disabled={proposal?.status === "running"}
+                      disabled={publishing || proposal?.status === "running"}
                       onClick={() => resolver.onRun(hunk.id)}
                     >
                       {resolver.label}
@@ -1397,9 +1488,7 @@ export function DocMergeView({
                             return parsed !== null && parsed.length > 0 ? (
                               <DocBlocksView blocks={parsed} attachments={attachments} />
                             ) : (
-                              <pre style={{ margin: 0, whiteSpace: "pre-wrap" }}>
-                                {proposal.text}
-                              </pre>
+                              <pre {...stylex.props(styles.preFallback)}>{proposal.text}</pre>
                             );
                           })()}
                         </div>
@@ -1408,6 +1497,7 @@ export function DocMergeView({
                             type="button"
                             size="sm"
                             style={styles.publishBtn}
+                            disabled={publishing}
                             onClick={() => choose(hunk.id, { source: "ade", text: proposal.text })}
                           >
                             Use this suggestion

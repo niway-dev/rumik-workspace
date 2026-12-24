@@ -6,7 +6,6 @@ import type {
   KeyEventLike,
   ShortcutApp,
   ShortcutOs,
-  ShortcutScope,
   ShortcutSpec,
 } from "./types";
 
@@ -123,8 +122,6 @@ export type PureShortcutMatcherOptions = {
   os: ShortcutOs;
   /** The table to read; the shared catalog by default. A custom table is checked for conflicts. */
   table?: readonly ShortcutSpec[];
-  /** Restrict matching to entries in these scopes. */
-  scopes?: readonly ShortcutScope[];
   now?: () => number;
   isSuppressed?: (event: KeyEventLike, bare: boolean) => boolean;
 };
@@ -135,12 +132,11 @@ type Entry = { id: string; binding: Binding };
 export function createPureShortcutMatcher(
   options: PureShortcutMatcherOptions,
 ): PureShortcutMatcher {
-  const { app, os, scopes, now = Date.now, isSuppressed } = options;
+  const { app, os, now = Date.now, isSuppressed } = options;
   const table: readonly ShortcutSpec[] = options.table ?? SHORTCUT_LIST;
   if (options.table !== undefined) assertNoConflicts(table);
   const entries: Entry[] = [];
   for (const definition of table) {
-    if (scopes !== undefined && !scopes.includes(definition.scope)) continue;
     for (const row of definition.rows) {
       if (row.native === true) continue;
       if (row.apps !== undefined && !row.apps.includes(app)) continue;

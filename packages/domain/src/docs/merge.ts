@@ -23,7 +23,6 @@ export type Block = Record<string, unknown>;
 /** Why a hunk needs a decision. */
 export type ConflictReason = "modify-modify" | "delete-modify" | "insert-insert" | "ambiguous";
 
-/** Who produced a stable (non-conflicting) hunk. */
 export type StableOrigin = "unchanged" | "mine" | "theirs" | "both";
 
 export type MergeHunk =

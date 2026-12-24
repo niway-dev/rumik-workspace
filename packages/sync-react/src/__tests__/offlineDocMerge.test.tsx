@@ -604,9 +604,6 @@ describe("useOfflineDocMerge: rich hunks, keep both, and stale carry-over", () =
       draftContent: doc("Top mine", "Mid", "First mine", "Sep", "Second mine"),
       updatedAt: 1,
     });
-    // Initially only First and Second conflict (Top is auto-merged mine).
-    // On stale save, teammate edits Top (creating a new conflict at index 0, shifting First to index 1)
-    // and edits Second again (changing Second's conflict content, so Second's choice must be dropped).
     let head = {
       rev: 2,
       content: doc("Top", "Mid", "First theirs", "Sep", "Second theirs"),
@@ -644,11 +641,84 @@ describe("useOfflineDocMerge: rich hunks, keep both, and stale carry-over", () =
     });
     await act(() => result.current.publish());
     await waitFor(() => expect(result.current.conflictCount).toBe(3));
-    // Index 0 is now Top (unresolved), index 1 is First (carried over!), index 2 is Second v2 (dropped!).
     expect(result.current.resolutions[0]).toBeUndefined();
     expect(result.current.resolutions[1]).toEqual({ source: "mine", text: "First mine" });
     expect(result.current.resolutions[2]).toBeUndefined();
     expect(result.current.publishError).toMatch(/changed/i);
     expect(result.current.publishError).toMatch(/kept/i);
+  });
+
+  it("reports a failed reopen after a stale own-draft save, clears stale carry-over, and keeps the draft", async () => {
+    const { wrapper } = harness();
+    const onDiscardProposal = vi.fn(async () => {});
+    const ownProposal = {
+      changesetId: "cs-file",
+      opId: "op-file",
+      name: "DOC-1 Plan",
+      source: "file" as const,
+      docId: "d1",
+      scopeKey: "ws",
+      baseRev: 1,
+      content: doc("A mine"),
+      baseContent: doc("A"),
+      metaKeys: [],
+      savedAt: 1,
+      updatedAt: 1,
+    };
+    const initialConflict = {
+      docId: "d1",
+      scopeKey: "ws",
+      theirsRev: 2,
+      base: doc("A"),
+      mine: doc("A mine"),
+      theirs: doc("A theirs"),
+      result: {
+        hunks: [
+          {
+            kind: "conflict" as const,
+            id: 0,
+            reason: "modify-modify" as const,
+            base: [para("A")],
+            mine: [para("A mine")],
+            theirs: [para("A theirs")],
+          },
+        ],
+        conflictCount: 1,
+      },
+    };
+    const loadBody = vi.fn(async () => {
+      throw new Error("Network offline");
+    });
+    const { result } = renderHook(
+      () =>
+        useOfflineDocMerge({
+          docId: "d1",
+          online: true,
+          codec,
+          onDiscardProposal,
+          deps: {
+            loadBody,
+            saveBody: async () => {
+              throw new Error("CONFLICT");
+            },
+            isConflict: (error) => (error as Error).message === "CONFLICT",
+          },
+        }),
+      { wrapper },
+    );
+
+    act(() => result.current.openReview(ownProposal, initialConflict));
+    act(() => result.current.resolve(0, { source: "mine", text: "A mine" }));
+    await act(() => result.current.publish());
+
+    await waitFor(() =>
+      expect(result.current.publishError).toMatch(/draft is still saved.*open it again/i),
+    );
+    expect(result.current.reviewing).toBe(false);
+    expect(onDiscardProposal).not.toHaveBeenCalled();
+
+    // A later unrelated open must not inherit the cleared stale carry-over.
+    act(() => result.current.openReview(ownProposal, initialConflict));
+    expect(result.current.resolutions).toEqual({});
   });
 });

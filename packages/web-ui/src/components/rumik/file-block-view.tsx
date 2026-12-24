@@ -3,7 +3,11 @@ import { FileText, Film } from "lucide-react";
 import { useContext, useState } from "react";
 import { attachmentIdOf } from "@rumik/markdown";
 import { Button } from "../ui/button";
-import { ImageUrlsContext, attachmentTypeOfName } from "./description-images";
+import {
+  ImageUrlsContext,
+  attachmentTypeOfName,
+  type AttachmentFileInfo,
+} from "./description-images";
 
 /** `1.4 MB`, `820 KB`: the size a file card shows. */
 export function formatFileSize(bytes: number): string {
@@ -15,28 +19,30 @@ export function formatFileSize(bytes: number): string {
   return `${(megabytes / 1024).toFixed(1)} GB`;
 }
 
-/**
- * A file of a body (`[name](attachment:<id>)` alone in its paragraph). A video that can play shows
- * in a native player; every other file, and a video the browser cannot play, shows as a card with
- * its name, its size, Open and Download. Without a URL the card says why: the device is offline
- * ("Needs a connection"), the links have not arrived, or the file is gone. The size lives in the
- * attachment's row, not in the body, so a card without a row shows the name alone.
- */
-function FileBlockView({ node, selected }: NodeViewProps) {
-  const src = String(node.attrs.src ?? "");
-  const id = attachmentIdOf(src);
-  const { urlFor, fileFor, offline, loading } = useContext(ImageUrlsContext);
+export type FileBlockPresentationProps = {
+  name: string;
+  url: string | undefined;
+  info: AttachmentFileInfo | undefined;
+  offline: boolean;
+  loading: boolean;
+  editable?: boolean;
+};
+
+export function FileBlockPresentation({
+  name,
+  url,
+  info,
+  offline,
+  loading,
+  editable = false,
+}: FileBlockPresentationProps) {
   const [unplayable, setUnplayable] = useState<string | null>(null);
-  const url = id === null ? undefined : urlFor(id);
-  const info = id === null ? undefined : fileFor(id);
-  const name = String(node.attrs.name ?? "") || info?.fileName || "File";
   const type = info?.contentType ?? attachmentTypeOfName(name) ?? "";
   const video = type.startsWith("video/");
-  const wrapper = `rumik-md-file${selected ? " rumik-md-file--selected" : ""}`;
 
   if (url !== undefined && video && unplayable !== url) {
     return (
-      <NodeViewWrapper className={`${wrapper} rumik-md-file--video`}>
+      <>
         <video
           controls
           preload="metadata"
@@ -44,10 +50,14 @@ function FileBlockView({ node, selected }: NodeViewProps) {
           aria-label={name}
           onError={() => setUnplayable(url)}
         />
-        <div className="rumik-md-file__caption" contentEditable={false} data-drag-handle="">
+        <div
+          className="rumik-md-file__caption"
+          contentEditable={editable ? false : undefined}
+          data-drag-handle={editable ? "" : undefined}
+        >
           {name}
         </div>
-      </NodeViewWrapper>
+      </>
     );
   }
 
@@ -64,37 +74,77 @@ function FileBlockView({ node, selected }: NodeViewProps) {
     video && url !== undefined ? "This video cannot be played here" : null,
     status,
   ].filter((part): part is string => part !== null);
+
   return (
-    <NodeViewWrapper className={`${wrapper} rumik-md-file--card`} data-drag-handle="">
-      <div role="group" aria-label={name} className="rumik-md-file__card" contentEditable={false}>
-        <span className="rumik-md-file__icon" aria-hidden="true">
-          {video ? <Film size={18} /> : <FileText size={18} />}
-        </span>
-        <span className="rumik-md-file__text">
-          <span className="rumik-md-file__name">{name}</span>
-          {details.length === 0 ? null : (
-            <span className="rumik-md-file__details">{details.join(" · ")}</span>
-          )}
-        </span>
-        {url === undefined ? null : (
-          <span className="rumik-md-file__actions">
-            <Button
-              variant="ghost"
-              size="sm"
-              render={<a href={url} target="_blank" rel="noreferrer noopener" />}
-            >
-              Open
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              render={<a href={url} download={name} target="_blank" rel="noreferrer noopener" />}
-            >
-              Download
-            </Button>
-          </span>
+    <div
+      role="group"
+      aria-label={name}
+      className="rumik-md-file__card"
+      contentEditable={editable ? false : undefined}
+    >
+      <span className="rumik-md-file__icon" aria-hidden="true">
+        {video ? <Film size={18} /> : <FileText size={18} />}
+      </span>
+      <span className="rumik-md-file__text">
+        <span className="rumik-md-file__name">{name}</span>
+        {details.length === 0 ? null : (
+          <span className="rumik-md-file__details">{details.join(" · ")}</span>
         )}
-      </div>
+      </span>
+      {url === undefined ? null : (
+        <span className="rumik-md-file__actions">
+          <Button
+            variant="ghost"
+            size="sm"
+            render={<a href={url} target="_blank" rel="noreferrer noopener" />}
+          >
+            Open
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            render={<a href={url} download={name} target="_blank" rel="noreferrer noopener" />}
+          >
+            Download
+          </Button>
+        </span>
+      )}
+    </div>
+  );
+}
+
+/**
+ * A file of a body (`[name](attachment:<id>)` alone in its paragraph). A video that can play shows
+ * in a native player; every other file, and a video the browser cannot play, shows as a card with
+ * its name, its size, Open and Download. Without a URL the card says why: the device is offline
+ * ("Needs a connection"), the links have not arrived, or the file is gone. The size lives in the
+ * attachment's row, not in the body, so a card without a row shows the name alone.
+ */
+function FileBlockView({ node, selected }: NodeViewProps) {
+  const src = String(node.attrs.src ?? "");
+  const id = attachmentIdOf(src);
+  const { urlFor, fileFor, offline, loading } = useContext(ImageUrlsContext);
+  const url = id === null ? undefined : urlFor(id);
+  const info = id === null ? undefined : fileFor(id);
+  const name = String(node.attrs.name ?? "") || info?.fileName || "File";
+  const type = info?.contentType ?? attachmentTypeOfName(name) ?? "";
+  const video = type.startsWith("video/");
+  const wrapper = `rumik-md-file${selected ? " rumik-md-file--selected" : ""}`;
+  const kindClass = url !== undefined && video ? "rumik-md-file--video" : "rumik-md-file--card";
+
+  return (
+    <NodeViewWrapper
+      className={`${wrapper} ${kindClass}`}
+      data-drag-handle={url !== undefined && video ? undefined : ""}
+    >
+      <FileBlockPresentation
+        name={name}
+        url={url}
+        info={info}
+        offline={offline}
+        loading={loading}
+        editable
+      />
     </NodeViewWrapper>
   );
 }

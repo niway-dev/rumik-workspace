@@ -325,7 +325,6 @@ describe("mergeDocuments", () => {
   });
 });
 
-/** Copy of the pre-origin merge algorithm to prove `resolveMerge` stays byte-identical. */
 function legacyMergeAndResolve(
   base: Block[],
   mine: Block[],

@@ -95,7 +95,7 @@ describe("every shortcut in the table is matched on the platforms it is defined 
               const matcher = createShortcutMatcher({
                 app,
                 os,
-                scopes: [definition.scope],
+                table: [definition],
               });
               const result = matcher.match(
                 press(key, {
