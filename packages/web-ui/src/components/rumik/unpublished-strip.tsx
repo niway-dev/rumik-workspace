@@ -264,10 +264,7 @@ export function UnpublishedDocRows({
   const discardBtnsRef = useRef(new Map<string, HTMLButtonElement>());
   const prevConfirmingRef = useRef<string | null>(confirmingDocId);
   const rowsRef = useRef(new Map<string, HTMLDivElement>());
-  /**
-   * The row whose Publish or Discard may remove it, and its place in the list. Forgotten when the
-   * action fails or the member does anything else, so a later removal never moves their focus.
-   */
+  /** The row whose Publish or Discard may remove it, and its place in the list. */
   const actedRef = useRef<{ docId: string; index: number } | null>(null);
 
   useEffect(() => {
@@ -541,7 +538,6 @@ export function UnpublishedStrip({
     const closed = prevTrayOpenRef.current && !trayOpen;
     prevTrayOpenRef.current = trayOpen;
     if (!closed) return;
-    // Down to one document the tray closes by itself; focus inside it goes to the bar.
     if (list.length === 1 && focusWasInTrayRef.current) focusFirstButton(barRef.current);
     focusWasInTrayRef.current = false;
   }, [trayOpen, list.length]);
