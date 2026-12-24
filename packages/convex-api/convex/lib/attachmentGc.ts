@@ -87,7 +87,6 @@ export async function collectAttachmentGarbage(
     return open;
   };
   const drafts = new Map<string, string[]>();
-  /** `null` when the pass ran out of budget before it read them all. */
   const draftsOf = async (workspaceId: string, memberId: string, docId: string) => {
     const key = `${memberId}:${docId}`;
     const known = drafts.get(key);

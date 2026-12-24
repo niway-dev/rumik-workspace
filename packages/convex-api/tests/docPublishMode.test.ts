@@ -1044,8 +1044,10 @@ describe("images in a draft", () => {
     });
     vi.useFakeTimers();
     vi.advanceTimersByTime(1000);
+    await x.saveDraft(x.bob, docId, newLogicalId());
     const garbage = await pending(x, x.s.bob.memberId, docId);
     await collect(x);
+    expect(await ids(x)).toContain(garbage);
     await x.t.finishAllScheduledFunctions(vi.runAllTimers);
     const left = await ids(x);
     expect(left).toContain(unchecked);
