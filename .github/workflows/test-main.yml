@@ -1,0 +1,78 @@
+name: Test main
+
+# Tier: every merge to `main` (docs/features/ci-and-release.md; hub: monorepos/release-gated-verification.md).
+# Runs the full `bun run verify`, tests included, on the merged commit. It blocks nothing: a
+# normal pull request runs only `verify:pr`, so this is where a test failure that slipped past
+# the pre-push shows up, before a release pull request is marked ready. Runs one at a time and
+# never cancels a run in progress: each merge's result is kept, and while one runs GitHub keeps
+# only the newest waiting run.
+#
+# It also saves the Turbo cache that pull requests restore (pr-validation.yml), so a pull
+# request starts from the latest `main` instead of a cache saved once per lockfile.
+#
+# Remove when every pull request runs the full `verify` again.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: test-main
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify main
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
+      - name: Cache bun dependencies
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-
+
+      # The newest entry with this prefix wins. A new entry per run is the point here: Turbo's
+      # outputs change with every merge, and an entry, once saved, can never be updated.
+      - name: Restore turbo outputs
+        uses: actions/cache/restore@v4
+        with:
+          path: .turbo
+          key: ${{ runner.os }}-turbo-main-${{ github.run_id }}
+          restore-keys: |
+            ${{ runner.os }}-turbo-main-
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Verify
+        run: bun run verify
+
+      # Each run restores the last entry and adds to it, and Turbo never deletes a local entry, so
+      # entries written more than 7 days ago go (tar keeps their original time on restore). One
+      # still in use is written again by the next run that misses it.
+      - name: Prune old turbo outputs
+        if: ${{ !cancelled() }}
+        run: find .turbo -type f -mtime +7 -delete 2>/dev/null || true
+
+      # Saved even when a test fails: Turbo stores only the tasks that passed, and those still
+      # spare the next run and every pull request their work.
+      - name: Save turbo outputs
+        if: ${{ !cancelled() }}
+        uses: actions/cache/save@v4
+        with:
+          path: .turbo
+          key: ${{ runner.os }}-turbo-main-${{ github.run_id }}
