@@ -494,7 +494,7 @@ describe("unpublished reminder summary, copy and actions", () => {
       await result.current.actions.publish(result.current.summary.docs[0]!);
     });
     expect(saveBody).toHaveBeenCalledTimes(1);
-    expect(discardChangeset).toHaveBeenCalledWith("cs1");
+    expect(discardChangeset).toHaveBeenCalledWith("cs1", expect.any(Number));
 
     await waitFor(() => expect(result.current.summary.count).toBe(1));
     saveBody.mockClear();
@@ -868,5 +868,122 @@ describe("unpublished reminder summary, copy and actions", () => {
     );
     finishPublish();
     await publishing;
+  });
+
+  const metaKey = "rumik:privateDraft:w1:d1";
+  const docRow = row("docs", "d1", "ws", {
+    number: 1,
+    title: "Launch plan",
+    status: "published",
+    ownerMemberId: "m1",
+    tags: [],
+  });
+
+  async function renderActions({ appDraft = false, privateText = false }) {
+    const store = new MemoryLocalStore();
+    await seedBase(store);
+    await store.applyBatch({
+      upserts: appDraft
+        ? [
+            docRow,
+            row("changesets", "cs-app", USER_SCOPE, {
+              status: "open",
+              source: "app",
+              name: "DOC-1 Launch plan",
+              updatedAt: 100,
+            }),
+            row("changesetOps", "op-app", USER_SCOPE, {
+              changesetId: "cs-app",
+              seq: 1,
+              opType: "update",
+              targetKind: "doc",
+              targetId: "d1",
+              targetScopeKey: "ws",
+              baseRev: 1,
+              createdAt: 100,
+              patch: {
+                contentJson: JSON.stringify(doc("Older text on the server")),
+                baseContentJson: JSON.stringify(doc("Base")),
+              },
+            }),
+          ]
+        : [docRow],
+      deletes: [],
+    });
+    await store.putOfflineDraft({
+      docId: "d1",
+      scopeKey: "ws",
+      baseBodyRev: 1,
+      baseContent: doc("Base"),
+      draftContent: doc("Typed here"),
+      updatedAt: 200,
+    });
+    if (privateText) localStorage.setItem(metaKey, JSON.stringify({ held: true, ref: null }));
+    else localStorage.removeItem(metaKey);
+
+    const saveBody = vi.fn(async () => ({ rev: 2 }));
+    const onOpenDoc = vi.fn();
+    const { wrapper } = createHarness(store);
+    const { result } = renderHook(
+      () => ({
+        summary: useUnpublishedDocsSummary(),
+        actions: useUnpublishedDocActions({
+          workspaceId: "w1",
+          online: true,
+          deps: {
+            loadBody: async () => ({ rev: 1, content: doc("Base") }),
+            saveBody,
+            isConflict: () => false,
+          },
+          discardChangeset: async () => {},
+          onOpenDoc,
+        }),
+      }),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.summary.count).toBe(1));
+    return { store, result, saveBody, onOpenDoc };
+  }
+
+  it("says the person asked for it when publishing offline edits", async () => {
+    const { result, saveBody } = await renderActions({});
+
+    await act(async () => {
+      await result.current.actions.publish(result.current.summary.docs[0]!);
+    });
+
+    expect(saveBody).toHaveBeenCalledWith(expect.objectContaining({ publish: true }));
+  });
+
+  it.each([{ appDraft: false }, { appDraft: true }])(
+    "opens the doc instead of publishing while private text is only on this device (%o)",
+    async ({ appDraft }) => {
+      const { store, result, saveBody, onOpenDoc } = await renderActions({
+        appDraft,
+        privateText: true,
+      });
+
+      await act(async () => {
+        await result.current.actions.publish(result.current.summary.docs[0]!);
+      });
+
+      expect(saveBody).not.toHaveBeenCalled();
+      expect(onOpenDoc).toHaveBeenCalledWith("d1");
+      expect(await store.getOfflineDraft("d1")).not.toBeNull();
+    },
+  );
+
+  it("forgets that the text was private when it is discarded from Home", async () => {
+    const { store, result } = await renderActions({ privateText: true });
+
+    await act(async () => {
+      await result.current.actions.discard(result.current.summary.docs[0]!);
+    });
+    await act(async () => {
+      await result.current.actions.confirmDiscard();
+    });
+
+    expect(await store.getOfflineDraft("d1")).toBeNull();
+    expect(localStorage.getItem(metaKey)).toBeNull();
   });
 });

@@ -3,6 +3,7 @@ import { PanelRight, Pencil, Share2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { Button } from "../../ui/button";
+import { DocEditModeMenu, type DocEditModeControl } from "./doc-edit-mode-menu";
 
 const styles = stylex.create({
   bar: {
@@ -12,8 +13,10 @@ const styles = stylex.create({
     borderBottomWidth: "1px",
     boxSizing: "border-box",
     display: "flex",
+    flexShrink: 0,
     gap: "12px",
     minHeight: "44px",
+    paddingBlock: "6px",
     paddingInline: "16px",
   },
   crumbs: {
@@ -58,7 +61,13 @@ const styles = stylex.create({
   tabActive: { backgroundColor: v5.hov, color: v5.ink, fontWeight: 500 },
   tabCount: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "11px", marginLeft: "6px" },
   spacer: { flex: "1 1 auto" },
-  actions: { alignItems: "center", display: "flex", gap: "8px" },
+  actions: {
+    alignItems: "center",
+    display: "flex",
+    flexWrap: "wrap",
+    gap: "8px",
+    justifyContent: "flex-end",
+  },
   pill: {
     alignItems: "center",
     borderColor: v5.line,
@@ -107,6 +116,10 @@ export type DocsHeaderBarProps = {
   conflictsLabel?: string;
   /** The open doc is a private draft (`user:` scope): show that only the member can see it. */
   privateDraft?: boolean;
+  /** How edits of a shared doc reach other people. Absent for a private doc. */
+  editMode?: DocEditModeControl;
+  /** In publish mode, where the member's typed text is. */
+  draftStatus?: "saving" | "saved" | null;
   onShare?(): void;
   shareDisabled?: boolean;
   /** `Publish`, or `Unpublish`-style text when the host wants it. */
@@ -133,6 +146,8 @@ export function DocsHeaderBar({
   editCount = 0,
   conflictsLabel,
   privateDraft = false,
+  editMode,
+  draftStatus,
   onShare,
   shareDisabled = false,
   publishLabel = "Publish",
@@ -180,6 +195,16 @@ export function DocsHeaderBar({
               Private draft
             </span>
           ) : null}
+          {editMode?.mode === "publish" ? (
+            <span title="How edits are shared" {...stylex.props(styles.pill)}>
+              Publish when ready
+            </span>
+          ) : null}
+          {draftStatus == null ? null : (
+            <span role="status" {...stylex.props(styles.pill)}>
+              {draftStatus === "saving" ? "Saving to your draft…" : "Saved in your draft"}
+            </span>
+          )}
           {revision == null ? null : (
             <span title="Body revision" {...stylex.props(styles.pill)}>
               r{revision}
@@ -201,6 +226,7 @@ export function DocsHeaderBar({
             </Button>
           )}
           {sharePanel}
+          {editMode === undefined ? null : <DocEditModeMenu {...editMode} />}
           <Button
             size="icon-sm"
             variant="ghost"

@@ -790,7 +790,7 @@ export async function getChangeset(ctx: ReadCtx, access: Access, input: { change
 export async function discardChangeset(
   ctx: WriteCtx,
   access: Access,
-  input: { operationId: string; changesetId: string },
+  input: { operationId: string; changesetId: string; expectedSavedAt?: number },
 ): Promise<null> {
   const changeset = await loadChangeset(ctx, access, input.changesetId);
   const replay = await findChangesetReplay(ctx, access, input.operationId, changeset, {
@@ -801,6 +801,16 @@ export async function discardChangeset(
   requireLogicalId(input.operationId, "operationId");
   if (changeset.status !== "open") {
     throw appError("CONFLICT", "The changeset is not open", { reason: changeset.status });
+  }
+  if (input.expectedSavedAt !== undefined) {
+    // `saveDocDraft` rewrites its op in place, so the op id alone does not show newer text.
+    const ops = await ctx.db
+      .query("changesetOps")
+      .withIndex("by_changeset_seq", (q) => q.eq("changesetId", changeset.id))
+      .take(2);
+    if (ops.length === 1 && (ops[0]!.savedAt ?? 0) > input.expectedSavedAt) {
+      throw appError("CONFLICT", "The draft was saved somewhere else", { reason: "DRAFT_MOVED" });
+    }
   }
   const now = Date.now();
   const rev = changeset.rev + 1;

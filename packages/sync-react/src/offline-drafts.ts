@@ -110,3 +110,13 @@ export function useLoadedBodies(current: { rev: number; content: unknown } | nul
     [],
   );
 }
+
+/** What a sign-out that empties the replica deletes for good, as a sentence. */
+export function unsyncedLossText(pending: number, drafts: number): string {
+  const changes = `${pending} ${pending === 1 ? "change has" : "changes have"} not synced`;
+  if (drafts === 0) return `${changes} and will be lost.`;
+  const local = `${drafts} ${drafts === 1 ? "doc draft is" : "doc drafts are"} only on this device`;
+  return pending === 0
+    ? `${local} and will be lost.`
+    : `${changes} and ${local}. They will be lost.`;
+}

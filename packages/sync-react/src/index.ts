@@ -185,6 +185,7 @@ export {
   useOfflineDraftActions,
   useOfflineDrafts,
   useOrphanedDrafts,
+  unsyncedLossText,
 } from "./offline-drafts";
 export type { OfflineDraftActions } from "./offline-drafts";
 export {
@@ -214,6 +215,20 @@ export type {
   UseDocDraftActionsOptions,
 } from "./unpublished-docs";
 export { mergeReviewCopy, useOfflineDocMerge, useSettledOnline } from "./offline-doc-merge";
+export {
+  DRAFT_FORKED_NOTICE,
+  DRAFT_NOT_COPIED_NOTICE,
+  useDocPrivateDraft,
+  usePrivateDraftEditor,
+  editModeRefusal,
+  editorBodyOf,
+} from "./private-draft";
+export type {
+  DocPrivateDraft,
+  DocPrivateDraftDoc,
+  TypedDraft,
+  UseDocPrivateDraftOptions,
+} from "./private-draft";
 export type {
   ConflictHunkView,
   ConflictProposalView,

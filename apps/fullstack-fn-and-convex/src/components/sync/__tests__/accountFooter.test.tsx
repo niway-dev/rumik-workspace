@@ -6,8 +6,11 @@ import type { SyncEngine } from "@rumik/application/sync";
 import { SyncContextProvider } from "@rumik/sync-react";
 import { AccountFooter, SIGN_OUT_FAILED, unsyncedWarning } from "../account-footer";
 
-function setup(pending: number, onSignOut: () => Promise<void> = async () => {}) {
-  const store = new MemoryLocalStore();
+function setup(
+  pending: number,
+  onSignOut: () => Promise<void> = async () => {},
+  store = new MemoryLocalStore(),
+) {
   const clear = vi.spyOn(store, "clear");
   // The real engine returns the same object until its status changes; a new one per call would loop.
   const status = { state: "idle", pending, rejected: 0, skippedOps: 0, lastSyncedAt: null };
@@ -63,6 +66,33 @@ describe("sign out", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Sign out" }));
     await act(async () => {});
     expect(alert).toHaveBeenCalledWith(SIGN_OUT_FAILED);
+  });
+
+  it("asks first when a doc draft is only on this device", async () => {
+    const store = new MemoryLocalStore();
+    await store.putOfflineDraft({
+      docId: "d1",
+      scopeKey: "ws",
+      baseBodyRev: 1,
+      baseContent: {},
+      draftContent: {},
+      updatedAt: 1,
+    });
+    const { signOut } = setup(0, async () => {}, store);
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    await act(async () => {});
+    await userEvent.click(await screen.findByRole("button", { name: "Sign out" }));
+    expect(confirm).toHaveBeenCalledWith(unsyncedWarning(0, 1));
+    expect(signOut).not.toHaveBeenCalled();
+  });
+
+  it("words the warning for drafts, alone and with changes", () => {
+    expect(unsyncedWarning(0, 1)).toBe(
+      "1 doc draft is only on this device and will be lost. Sign out anyway?",
+    );
+    expect(unsyncedWarning(2, 2)).toBe(
+      "2 changes have not synced and 2 doc drafts are only on this device. They will be lost. Sign out anyway?",
+    );
   });
 
   it("words the warning for one change and for many", () => {

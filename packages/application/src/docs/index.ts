@@ -3,6 +3,7 @@ export {
   publishDraftProposal,
   publishResolvedMerge,
   reconcileOfflineDraft,
+  sameBlocks,
 } from "./offline-merge";
 export type {
   DocProposal,
@@ -19,6 +20,13 @@ export {
   reconcileOfflineNoteDraft,
 } from "./offline-note-merge";
 export type { OfflineNoteMergeDeps, OfflineNoteReconcile } from "./offline-note-merge";
+export {
+  copyDocDraft,
+  createCopySchedule,
+  DRAFT_COPY_GAP_MS,
+  DRAFT_COPY_IDLE_MS,
+} from "./private-draft";
+export type { CopySchedule, DraftCopyDeps, ServerDraftRef } from "./private-draft";
 export { syncMirror } from "./mirror";
 export type {
   FileEditInput,

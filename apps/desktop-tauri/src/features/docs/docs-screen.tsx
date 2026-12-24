@@ -27,11 +27,16 @@ import {
   buildLinkedIssues,
   buildTeamsByMember,
   createConvexDocCollabApi,
+  editModeRefusal,
+  editorBodyOf,
   isOtActive,
   replicaDocView,
   resolveLiveDoc,
   useDocAudience,
   useDocCollab,
+  useDocPrivateDraft,
+  type DocPrivateDraft,
+  usePrivateDraftEditor,
   useDocSearch,
   useDocOwnerNames,
   useDocUnpublishedBanner,
@@ -316,6 +321,20 @@ export function DesktopDocsScreen({
     [editorKey],
   );
   const live = editorKey !== null && liveState?.key === editorKey ? liveState : null;
+  const publishedBody = useLiveQuery(
+    api.bodies.getBody,
+    doc ? { workspaceId, rootKind: "doc" as const, rootId: doc.id } : "skip",
+  );
+  const publishedRev = (publishedBody as { rev: number } | null | undefined)?.rev;
+  const privateDraft = useDocPrivateDraft({
+    client,
+    workspaceId,
+    doc: doc ?? null,
+    online,
+    ...(publishedRev === undefined ? {} : { publishedRev }),
+    editor: editorHandle,
+    onNotify: setFailure,
+  });
   const {
     merge,
     review,
@@ -341,6 +360,8 @@ export function DesktopDocsScreen({
       setFailure(null);
     },
     onMergeEpoch: () => setMergeEpoch((epoch) => epoch + 1),
+    privateDraft,
+    ...(publishedRev === undefined ? {} : { publishedRev }),
   });
   const mergeFiles = useDocImageUrls(
     workspaceId,
@@ -411,6 +432,24 @@ export function DesktopDocsScreen({
           onNavigate({ docId, tab });
         },
         ...(doc && doc.scopeKey.startsWith("user:") ? { privateDraft: true } : {}),
+        ...(location.tab === "editor" && doc && !doc.scopeKey.startsWith("user:")
+          ? {
+              draftStatus: privateDraft.status,
+              editMode: {
+                mode: doc.editMode === "publish" ? ("publish" as const) : ("live" as const),
+                onChange: (mode: "live" | "publish") =>
+                  void run(async () => {
+                    await client.mutation(api.docs.setDocEditMode, {
+                      workspaceId,
+                      operationId: newLogicalId(),
+                      docId: doc.id,
+                      mode,
+                    });
+                  }),
+                ...editModeRefusal(doc, online),
+              },
+            }
+          : {}),
         ...(location.tab === "editor" && doc
           ? {
               revision: rev ?? 0,
@@ -557,7 +596,7 @@ export function DesktopDocsScreen({
         </p>
       ) : (
         <DocEditor
-          key={`${editorKey}|${mergeEpoch}`}
+          key={`${editorKey}|${mergeEpoch}|${privateDraft.epoch}`}
           workspaceId={workspaceId}
           doc={doc}
           liveServerDoc={doc === liveDoc}
@@ -575,8 +614,9 @@ export function DesktopDocsScreen({
           onOpenIssue={onOpenIssue}
           handleRef={editorHandle}
           discardTokenRef={discardTokenRef}
-          mergePending={merge.hasDraft && online}
-          hasOfflineDraft={merge.hasDraft}
+          privateDraft={privateDraft}
+          mergePending={merge.hasDraft && online && !privateDraft.active}
+          hasOfflineDraft={merge.hasDraft && !privateDraft.active}
           unpublishedBanner={
             draftBannerProps === null ? null : <DocDraftBanner {...draftBannerProps} />
           }
@@ -752,6 +792,7 @@ function DocEditor({
   onOpenIssue,
   handleRef,
   discardTokenRef,
+  privateDraft,
   mergePending,
   hasOfflineDraft,
   unpublishedBanner,
@@ -779,6 +820,8 @@ function DocEditor({
   /** The editor's handle, shared with the screen so it can flush before a merge. */
   handleRef: RefObject<DescriptionEditorHandle | null>;
   discardTokenRef: RefObject<number>;
+  /** While `active`, the editor writes to the member's private draft, never to the body. */
+  privateDraft: DocPrivateDraft;
   /** Online with an offline draft not merged yet: the editor waits for the merge. */
   mergePending: boolean;
   hasOfflineDraft: boolean;
@@ -832,12 +875,9 @@ function DocEditor({
   // Offline edits stay on screen until a reconnect merge publishes them.
   // While the draft is still being read (`undefined`) nothing loads: the editor takes its first
   // body once, and the server's copy would hide the offline text that is about to arrive.
-  const bodyData =
-    draft === undefined
-      ? undefined
-      : draft === null
-        ? serverBody
-        : { rev: draft.baseBodyRev, content: draft.draftContent };
+  // A private draft shows over the published body.
+  const isPrivate = privateDraft.active;
+  const bodyData = editorBodyOf(draft, privateDraft, serverBody);
   const loadedRev = bodyData === undefined ? undefined : (bodyData?.rev ?? 0);
   useEffect(() => {
     if (loadedRev !== undefined && rev === null) onRev(loadedRev);
@@ -850,7 +890,11 @@ function DocEditor({
   // Offline editing needs a body that was loaded online: its text is the merge base.
   const offlineEditable = !online && doc.access === "write" && bodyData !== undefined;
   const readOnlyBody =
-    doc.access === "view" || (!online && !offlineEditable) || (online && mergePending);
+    doc.access === "view" ||
+    (!online && !offlineEditable) ||
+    (online && mergePending) ||
+    !privateDraft.ready ||
+    privateDraft.publishing;
   // Images are a live call (an upload, a signed URL): offline the page says so and shows alt text.
   const uploadImage = useDocImageUpload(workspaceId);
   const resolvedFiles = useDocImageUrls(workspaceId, doc.id, !online);
@@ -887,12 +931,13 @@ function DocEditor({
   const collab = useDocCollab({
     api: collabApi,
     port,
+    // A private draft never joins a live session: only presence, so it shows who has the doc open.
     enabled:
       doc.access !== "view" &&
       doc.archivedAt === undefined &&
       online &&
-      !mergePending &&
-      draft === null,
+      (isPrivate || (!mergePending && draft === null)),
+    liveEditing: !isPrivate,
     otSessionEpoch: doc.otSession?.epoch,
     // Only the live query's own answer says "no session": a replica copy is "unknown".
     otSessionKnown: liveServerDoc,
@@ -900,6 +945,14 @@ function DocEditor({
     // session answer is only trusted after a round trip on the current connection.
     connection: client,
     onDiverged: (edit) => {
+      if (isPrivate) {
+        void privateDraft.save({
+          content: edit.content,
+          rev: edit.baseRev,
+          publishedBase: edit.baseContent,
+        });
+        return;
+      }
       // The session could not take the typed text (a merge conflict, or a refused change): keep it
       // as an offline draft, which the reconnect merge publishes or turns into a conflict to review.
       void draftActions
@@ -920,7 +973,17 @@ function DocEditor({
           (error: unknown) => setMessage(errorMessage(error)),
         );
     },
-    onFailure: (error) => setMessage(`Live collaboration stopped: ${errorMessage(error)}`),
+    onFailure: (error) => {
+      if (isPrivate || errorData(error)?.reason === "PUBLISH_MODE") return;
+      setMessage(`Live collaboration stopped: ${errorMessage(error)}`);
+    },
+  });
+
+  const keepPrivate = usePrivateDraftEditor({
+    draft: privateDraft,
+    port,
+    editor: handle,
+    publishedAt: loadedBodies.contentOf,
   });
 
   // Block moves are solo-only. `canMoveSolo()` is true only for a mounted, enabled (online, writer,
@@ -1130,7 +1193,9 @@ function DocEditor({
             </p>
           ) : !hasOfflineDraft ? (
             <p {...stylex.props(styles.note)}>
-              You are offline: your edits stay on this device and merge when you reconnect.
+              {isPrivate
+                ? "You are offline: your edits stay on this device until you publish them."
+                : "You are offline: your edits stay on this device and merge when you reconnect."}
             </p>
           ) : null}
           {unpublishedBanner}
@@ -1184,6 +1249,7 @@ function DocEditor({
               }
               onNotify={(text) => setMessage(text)}
               onSave={async ({ content, baseRev }) => {
+                if (isPrivate) return keepPrivate(content, baseRev);
                 if (!online || (draft !== null && draft !== undefined)) {
                   // Offline, or a draft is still waiting for its merge: keep the text on this
                   // device. The first save fixes the merge base.
@@ -1231,6 +1297,10 @@ function DocEditor({
                   return { status: "saved", rev: result.rev };
                 } catch (error) {
                   if (isOtActive(error)) return { status: "failed" };
+                  // The mode changed before this screen heard of it: the text is a draft, no error.
+                  if (errorData(error)?.reason === "PUBLISH_MODE") {
+                    return keepPrivate(content, baseRev);
+                  }
                   if (errorData(error)?.code === "CONFLICT") return { status: "conflict" };
                   setMessage(errorMessage(error));
                   return { status: "failed" };

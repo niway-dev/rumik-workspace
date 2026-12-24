@@ -46,12 +46,19 @@ export type OfflineMergeDeps = {
     baseRev: number;
     content: unknown;
     baseContent?: unknown;
+    /** A person pressed Publish. Without it a doc in publish mode refuses the save. */
+    publish?: true;
   }): Promise<{ rev: number }>;
   /**
    * True for the rejection `saveBody` raises when `baseRev` is no longer the current one: a lost
    * race, worth another attempt. An overlap with live editors is not one, and must return false.
    */
   isConflict(error: unknown): boolean;
+  /**
+   * True for the rejection `saveBody` raises when the doc only changes by publishing and the save
+   * did not say `publish`: the draft stays where it is.
+   */
+  isHeld?(error: unknown): boolean;
   /**
    * True for the rejection `saveBody` raises when the draft overlaps what live editors wrote and
    * the server saved nothing (a live session holds text the stored body does not have yet). The
@@ -80,6 +87,8 @@ export type OfflineConflict = {
 
 export type OfflineReconcile =
   | { status: "none" }
+  /** The doc only changes by publishing: nothing was saved and the draft is still there. */
+  | { status: "held" }
   | { status: "published"; mode: "fast-forward" | "merged"; rev: number }
   | { status: "conflict"; conflict: OfflineConflict };
 
@@ -89,7 +98,8 @@ const MAX_ATTEMPTS = 3;
 /** An empty document: what a doc with no body yet is. */
 const EMPTY_DOC = { type: "doc", content: [{ type: "paragraph" }] };
 
-function sameBlocks(a: unknown, b: unknown): boolean {
+/** Whether two documents hold the same blocks, however their JSON is written. */
+export function sameBlocks(a: unknown, b: unknown): boolean {
   const left = blocksOfDoc(a).map(canonicalBlock);
   const right = blocksOfDoc(b).map(canonicalBlock);
   return left.length === right.length && left.every((block, index) => block === right[index]);
@@ -129,6 +139,8 @@ async function dropHandledDraft(
 export async function reconcileOfflineDraft(
   deps: OfflineMergeDeps,
   docId: string,
+  /** `publish`: a person pressed Publish. A reconnect leaves it out. */
+  intent: { publish?: boolean } = {},
 ): Promise<OfflineReconcile> {
   let published: Extract<OfflineReconcile, { status: "published" }> | null = null;
   let publishedDraft: unknown;
@@ -156,7 +168,13 @@ export async function reconcileOfflineDraft(
       }
       content = merge.content;
     }
-    const saved = await saveOrOverlap(deps, draft, theirsRev, content, theirs);
+    let saved: Awaited<ReturnType<typeof saveOrOverlap>>;
+    try {
+      saved = await saveOrOverlap(deps, draft, theirsRev, content, theirs, intent.publish);
+    } catch (error) {
+      if (deps.isHeld?.(error) !== true) throw error;
+      return published ?? { status: "held" };
+    }
     if (saved === "lost") {
       lostRaces += 1;
       continue;
@@ -280,7 +298,7 @@ async function saveProposalOrOverlap(
   baseContent: unknown,
 ): Promise<{ rev: number } | "lost" | { conflict: OfflineConflict }> {
   try {
-    return await saveOrLose(deps, proposal.docId, baseRev, content, baseContent);
+    return await saveOrLose(deps, proposal.docId, baseRev, content, baseContent, true);
   } catch (error) {
     if (deps.isOverlap?.(error) !== true || deps.loadLiveBody === undefined) throw error;
     const live = await deps.loadLiveBody(proposal.docId);
@@ -370,9 +388,10 @@ async function saveOrOverlap(
   baseRev: number,
   content: unknown,
   baseContent: unknown,
+  publish: boolean | undefined,
 ): Promise<{ rev: number } | "lost" | { conflict: OfflineConflict }> {
   try {
-    return await saveOrLose(deps, draft.docId, baseRev, content, baseContent);
+    return await saveOrLose(deps, draft.docId, baseRev, content, baseContent, publish);
   } catch (error) {
     if (deps.isOverlap?.(error) !== true || deps.loadLiveBody === undefined) throw error;
     const live = await deps.loadLiveBody(draft.docId);
@@ -389,9 +408,16 @@ async function saveOrLose(
   baseRev: number,
   content: unknown,
   baseContent: unknown,
+  publish: boolean | undefined,
 ): Promise<{ rev: number } | "lost"> {
   try {
-    return await deps.saveBody({ docId, baseRev, content, baseContent });
+    return await deps.saveBody({
+      docId,
+      baseRev,
+      content,
+      baseContent,
+      ...(publish === true ? { publish: true as const } : {}),
+    });
   } catch (error) {
     if (deps.isConflict(error)) return "lost";
     throw error;
@@ -426,6 +452,7 @@ export async function publishResolvedMerge(
     conflict.theirsRev,
     docOfBlocks(outcome.blocks),
     conflict.theirs,
+    true,
   );
   if (saved === "lost") return { status: "stale" };
   if (options.keepOfflineDraft === true) return { status: "published", rev: saved.rev };

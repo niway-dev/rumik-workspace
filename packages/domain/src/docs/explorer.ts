@@ -35,6 +35,8 @@ export type DocRow = {
   archivedAt?: number;
   /** The doc's revision, as the replica holds it: every change to the doc raises it. */
   rev?: number;
+  /** `publish`: the body only changes by publishing. Absent is live. */
+  editMode?: "publish";
 };
 
 /** A `docGrants` row: the minimal shell that rides the grantee team's feed. */

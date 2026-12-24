@@ -1,5 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
-import { useSyncStatus } from "@rumik/sync-react";
+import { unsyncedLossText, useOfflineDrafts, useSyncStatus } from "@rumik/sync-react";
 import { Button } from "@rumik/web-ui";
 
 import { SyncFooter } from "./sync-footer";
@@ -12,9 +12,9 @@ const styles = stylex.create({
   signOut: { flexShrink: 0 },
 });
 
-/** The warning shown before sign-out when the outbox still holds changes: sign-out deletes them. */
-export function unsyncedWarning(pending: number): string {
-  return `${pending} ${pending === 1 ? "change has" : "changes have"} not synced and will be lost. Sign out anyway?`;
+/** The warning shown before sign-out when work is only on this device: sign-out deletes it. */
+export function unsyncedWarning(pending: number, drafts = 0): string {
+  return `${unsyncedLossText(pending, drafts)} Sign out anyway?`;
 }
 
 /** Shown when ending the session failed: nothing was deleted and the member is still signed in. */
@@ -25,14 +25,15 @@ type Props = { email: string; onSignOut(): Promise<void> };
 
 /**
  * The sidebar footer: the sync state, the account and Sign out. A reload keeps the queued changes
- * (the OPFS replica), but signing out deletes them with the replica, so the member confirms first. The
+ * and doc drafts (the OPFS replica), but signing out deletes them, so the member confirms first. The
  * next member on this browser never reads this one's rows or queue.
  */
 export function AccountFooter({ email, onSignOut }: Props) {
   const { pending } = useSyncStatus();
+  const drafts = useOfflineDrafts()?.length ?? 0;
 
   const signOut = async () => {
-    if (pending > 0 && !window.confirm(unsyncedWarning(pending))) return;
+    if (pending + drafts > 0 && !window.confirm(unsyncedWarning(pending, drafts))) return;
     try {
       await onSignOut();
     } catch {

@@ -17,6 +17,7 @@ import { copyDocBodyMarkdown, useDocMergeDeps, type DocMergeClient } from "./doc
 import { docRowOf } from "./docs";
 import { selectDocScreenDrafts } from "./docs-screen-helpers";
 import {
+  CHANGED_DURING_DISCARD,
   allDocProposalsOf,
   discardedChangesetsOf,
   finishChangesetDoc,
@@ -33,6 +34,7 @@ import {
   type OfflineDocMerge,
 } from "./offline-doc-merge";
 import { serializeOfflineDrafts, useOfflineDraftActions } from "./offline-drafts";
+import { forgetPrivateText, hasPrivateText, type DocPrivateDraft } from "./private-draft";
 import { serializeOnStore } from "./replica-draft";
 import type { SyncContextValue } from "./sync-context";
 
@@ -524,7 +526,7 @@ export function useIsMergeScreenOpen(): boolean {
 export type UseDocDraftActionsOptions = {
   online: boolean;
   deps: Omit<OfflineMergeDeps, "store">;
-  discardChangeset(changesetId: string): Promise<void>;
+  discardChangeset(changesetId: string, expectedSavedAt?: number): Promise<void>;
   onOpenReview(draft: DocProposalView, conflict: OfflineConflict): void;
   onPublished?(rev: number): void;
 };
@@ -567,9 +569,6 @@ async function latestProposalOf(
     discardedChangesetsOf(store),
   ).find((entry) => entry.changesetId === changesetId && entry.docId === docId);
 }
-
-export const CHANGED_DURING_DISCARD =
-  "This draft changed after you asked to discard it. Confirm again to discard the newer edits.";
 
 export async function discardOfflineDraftChecked(input: {
   store: SyncContextValue["store"];
@@ -697,7 +696,8 @@ export function useDocDraftActions(options: UseDocDraftActionsOptions): DocDraft
               changesetId: current.changesetId,
               docId: current.docId,
               opId: current.opId,
-              discardChangeset: (id) => optionsRef.current.discardChangeset(id),
+              savedAt: current.savedAt,
+              discardChangeset: (id, savedAt) => optionsRef.current.discardChangeset(id, savedAt),
             });
           } catch (discardError) {
             const message = `The draft was published, but it could not be discarded: ${
@@ -788,7 +788,8 @@ export function useDocDraftActions(options: UseDocDraftActionsOptions): DocDraft
           changesetId: target.changesetId,
           docId: target.docId,
           opId: target.opId,
-          discardChangeset: (id) => optionsRef.current.discardChangeset(id),
+          savedAt: target.savedAt,
+          discardChangeset: (id, savedAt) => optionsRef.current.discardChangeset(id, savedAt),
         });
         if (result.stale === true) {
           const refreshed = await latestProposalOf(store, target.changesetId, target.docId);
@@ -830,7 +831,7 @@ export type UseUnpublishedDocActionsOptions = {
   workspaceId: string;
   online: boolean;
   deps: Omit<OfflineMergeDeps, "store">;
-  discardChangeset(changesetId: string): Promise<void>;
+  discardChangeset(changesetId: string, expectedSavedAt?: number): Promise<void>;
   onOpenDoc(docId: string): boolean | void | Promise<boolean | void>;
   onPublished?(docId: string, rev: number): void;
   onCopyContent?(content: unknown): void;
@@ -915,6 +916,15 @@ export function useUnpublishedDocActions(
   const publish = useCallback(
     async (item: UnpublishedDocSummary) => {
       clearOfflineError(item.docId);
+      // Newer text than any server draft may sit here: the doc takes it there before a publish.
+      if (
+        (item.changesetId === null || item.origin === "app") &&
+        hasPrivateText(optionsRef.current.workspaceId, item.docId) &&
+        (await serializeOfflineDrafts(store, () => store.getOfflineDraft(item.docId))) !== null
+      ) {
+        await optionsRef.current.onOpenDoc(item.docId);
+        return;
+      }
       if (item.changesetId !== null) {
         const proposal = await latestProposalOf(store, item.changesetId, item.docId);
         if (proposal === undefined) return;
@@ -942,6 +952,7 @@ export function useUnpublishedDocActions(
               ...optionsRef.current.deps,
             },
             item.docId,
+            { publish: true },
           );
           if (outcome.status === "conflict") {
             openForReview({
@@ -1022,6 +1033,7 @@ export function useUnpublishedDocActions(
           }));
           return;
         }
+        forgetPrivateText(optionsRef.current.workspaceId, target.docId);
         setPendingOfflineDiscard(null);
       } catch (failure) {
         const message =
@@ -1236,6 +1248,9 @@ export type DocUnpublishedBannerProps =
       };
     };
 
+const NEWER_VERSION_NOTE =
+  "A newer version was published. Your draft is safe and will be merged when you publish.";
+
 export type DocUnpublishedNoAccessBannerProps = {
   items: { key: string; title: string }[];
   online: boolean;
@@ -1287,6 +1302,10 @@ export type UseDocUnpublishedBannerOptions = {
   resolver?: ConflictResolver;
   onPublished(rev: number, source: "draft" | "proposal"): void;
   onMergeEpoch(): void;
+  /** The open doc's private draft. While it holds text, the banner is about it. */
+  privateDraft?: DocPrivateDraft;
+  /** The revision of the published body, to say when a draft is behind it. */
+  publishedRev?: number;
 };
 
 export type DocUnpublishedBannerState = {
@@ -1305,6 +1324,8 @@ export function useDocUnpublishedBanner(
 ): DocUnpublishedBannerState {
   const { client, workspaceId, docId, doc, replicaDraft, online, inEditorTab, codec, resolver } =
     options;
+  const { privateDraft, publishedRev } = options;
+  const isPrivate = privateDraft?.active === true;
   const { store, reader, engine } = useSyncEngine();
   const optionsRef = useRef(options);
   optionsRef.current = options;
@@ -1319,6 +1340,7 @@ export function useDocUnpublishedBanner(
   } | null>(null);
   const [offlineDiscardError, setOfflineDiscardError] = useState<string | undefined>(undefined);
   const [offlineDiscarding, setOfflineDiscarding] = useState(false);
+  const [confirmingPrivate, setConfirmingPrivate] = useState<string | null>(null);
 
   const conflictsOpen = conflictsFor !== null && conflictsFor === docId;
   const setConflictsOpen = useCallback(
@@ -1343,7 +1365,7 @@ export function useDocUnpublishedBanner(
     proposal: agentProposal,
     proposalsLoaded,
     // A published or rejected proposal is spent: discard its changeset once its last doc is done.
-    onDiscardProposal: (changesetId, opId) =>
+    onDiscardProposal: (changesetId, opId, savedAt) =>
       serializeOnStore(store, () =>
         finishChangesetDoc({
           store,
@@ -1352,6 +1374,7 @@ export function useDocUnpublishedBanner(
           changesetId,
           docId: docId ?? "",
           ...(opId === undefined ? {} : { opId }),
+          ...(savedAt === undefined ? {} : { savedAt }),
           discardChangeset,
         }),
       ),
@@ -1363,6 +1386,8 @@ export function useDocUnpublishedBanner(
       optionsRef.current.onPublished(next, mergeSourceRef.current);
     },
     deps: mergeDeps,
+    // A private draft is published by a person, never by a reconnect.
+    autoMerge: !isPrivate,
   });
   mergeSourceRef.current = merge.source === "proposal" ? "proposal" : "draft";
 
@@ -1389,6 +1414,7 @@ export function useDocUnpublishedBanner(
     setPendingOfflineDiscard(null);
     setOfflineDiscardError(undefined);
     setAutoOpenReview(null);
+    setConfirmingPrivate(null);
   }, [docId]);
 
   useConsumeUnpublishedReview(workspaceId, docId, (handoff) => {
@@ -1407,8 +1433,9 @@ export function useDocUnpublishedBanner(
   useEffect(() => {
     if (autoOpenReview === null || autoOpenReview.docId !== docId) return;
     if (autoOpenReview.origin === "offline") {
-      // The draft is gone: forget the request, or a later conflict would open by itself.
-      if (replicaDraft === null) {
+      // The draft is gone, or only a person publishes it: forget the request, or a later conflict
+      // would open by itself.
+      if (replicaDraft === null || isPrivate) {
         setAutoOpenReview(null);
         return;
       }
@@ -1436,9 +1463,15 @@ export function useDocUnpublishedBanner(
       setConflictsOpen(true);
       return;
     }
-    void draftActions.review(target).catch(() => {});
+    const open =
+      privateDraft?.active === true && privateDraft.serverDraft?.changesetId === target.changesetId
+        ? privateDraft.withServerDraft(draftActions.review)
+        : draftActions.review(target);
+    void open.catch(() => {});
   }, [
     autoOpenReview,
+    isPrivate,
+    privateDraft,
     docId,
     online,
     replicaDraft,
@@ -1535,7 +1568,83 @@ export function useDocUnpublishedBanner(
             },
           };
 
-    if (merge.hasDraft) {
+    const heldDraft =
+      privateDraft !== undefined &&
+      privateDraft.active &&
+      (privateDraft.device != null || privateDraft.serverDraft !== null)
+        ? privateDraft
+        : null;
+
+    if (heldDraft !== null) {
+      const { device, serverDraft } = heldDraft;
+      const originCopy = unpublishedOriginCopy("app");
+      const state: UnpublishedDocState = doc.access === "view" ? "noAccess" : "ready";
+      const key = serverDraft === null ? null : `${serverDraft.changesetId}:${serverDraft.docId}`;
+      const reviewing =
+        merge.reviewing &&
+        merge.source === "proposal" &&
+        merge.proposalChangesetId === serverDraft?.changesetId;
+      const baseRev = device?.baseBodyRev ?? serverDraft?.baseRev;
+      const behind =
+        baseRev !== undefined &&
+        baseRev !== null &&
+        publishedRev !== undefined &&
+        baseRev < publishedRev;
+      const displayedError =
+        heldDraft.error ?? draftActions.errorFor(key) ?? (reviewing ? mergeError : undefined);
+      banner = {
+        origin: "app",
+        state,
+        archived,
+        online,
+        busy: heldDraft.publishing || draftActions.busy,
+        confirmingDiscard: confirmingPrivate === doc.id,
+        detail:
+          behind && state === "ready" && !archived
+            ? NEWER_VERSION_NOTE
+            : bannerDetailOf({
+                origin: "app",
+                state,
+                archived,
+                online,
+                merging: false,
+                originLabel: originCopy.originLabel,
+                readyDetail:
+                  reviewing && review !== null ? review.banner : `${originCopy.originLabel}.`,
+              }),
+        confirmMessage: originCopy.discardConfirmMessage,
+        confirmLabel: originCopy.discardLabel,
+        ...(displayedError === undefined ? {} : { error: displayedError }),
+        onPublish: () => void heldDraft.withServerDraft(draftActions.publish).catch(() => {}),
+        onReview: () => void heldDraft.withServerDraft(draftActions.review).catch(() => {}),
+        onDiscard: () => setConfirmingPrivate(doc.id),
+        onConfirmDiscard: () =>
+          void heldDraft
+            .discard()
+            .then(() => setConfirmingPrivate(null))
+            .catch(() => {}),
+        onCancelDiscard: () => setConfirmingPrivate(null),
+        onCopyText: () =>
+          copyDocBodyMarkdown(device != null ? device.draftContent : serverDraft?.content),
+        ...(agentProposal === null
+          ? {}
+          : {
+              secondaryAction: {
+                text: "An agent also proposed changes to this document.",
+                label: "Review agent proposal",
+                disabled:
+                  !online ||
+                  draftActions.busy ||
+                  heldDraft.publishing ||
+                  agentProposalState === "syncing",
+                onAction: () => {
+                  if (reviewingAgentProposal) setConflictsOpen(true);
+                  else void draftActions.review(agentProposal).catch(() => {});
+                },
+              },
+            }),
+      };
+    } else if (merge.hasDraft && !isPrivate) {
       const offlineCopy =
         reviewingOffline && review !== null ? review : unpublishedOriginCopy("offline");
       const merging = online && !reviewingOffline && mergeError === undefined;

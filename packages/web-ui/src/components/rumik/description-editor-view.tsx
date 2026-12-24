@@ -1146,9 +1146,21 @@ export function DescriptionEditorView({
       registerPlugin: (plugin) => editor.registerPlugin(plugin),
       unregisterPlugin: (key) => editor.unregisterPlugin(key),
       onUpdate: (listener) => {
-        editor.on("update", listener);
+        // `setEditable` also emits `update`, with a transaction that changes nothing: taking it for
+        // typing would write a private draft back while it is being published.
+        const changed = ({
+          transaction,
+          appendedTransactions,
+        }: {
+          transaction: { docChanged: boolean };
+          appendedTransactions: { docChanged: boolean }[];
+        }) => {
+          if (transaction.docChanged || appendedTransactions.some((tr) => tr.docChanged))
+            listener();
+        };
+        editor.on("update", changed);
         return () => {
-          editor.off("update", listener);
+          editor.off("update", changed);
         };
       },
       getLoaded: () =>

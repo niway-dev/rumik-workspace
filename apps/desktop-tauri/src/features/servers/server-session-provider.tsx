@@ -99,7 +99,7 @@ const defaultOpenExternal = async (url: string): Promise<void> => {
 const defaultStartLoopback = (state: string): Promise<number> => commands.oauthLoopbackStart(state);
 
 /**
- * Opens the profile's last replica, counts its outbox and closes it. A read failure counts as one
+ * Opens the profile's last replica, counts its outbox and doc drafts and closes it. A read failure counts as one
  * unknown unsynced change so removal still asks before wiping data; the Rust replica holds one
  * open profile at a time, so callers run this one profile after another, never in parallel.
  */
@@ -112,7 +112,9 @@ async function defaultReadUnsyncedCount(profile: ServerProfile): Promise<number>
       try {
         key = await commands.replicaOpen(profile.convexUrl, last.userId, last.workspaceId);
         const items = await commands.replicaListOutbox(key);
-        return items.length;
+        // A doc draft that was never published or copied exists nowhere else.
+        const drafts = await commands.replicaListOfflineDrafts(key, null);
+        return items.length + drafts.length;
       } finally {
         if (key !== null) await commands.replicaClose(key).catch(() => undefined);
       }

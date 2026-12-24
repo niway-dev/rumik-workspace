@@ -619,6 +619,33 @@ describe("changesets:saveDocDraft", () => {
     ).toMatchObject({ reason: "DRAFT_MOVED" });
   });
 
+  it("is not discarded by a caller that saw an older save", async () => {
+    const x = await setup();
+    const docId = await x.publishDocIn();
+    const changesetId = newLogicalId();
+    const first = await x.saveDraft(x.alice, docId, changesetId);
+    const second = await x.saveDraft(x.alice, docId, changesetId, {
+      expectedSavedAt: first.savedAt,
+      contentJson: json("one", "laptop"),
+    });
+    const discard = (expectedSavedAt: number) =>
+      x.alice.mutation(api.changesets.discardChangeset, {
+        ...x.op(),
+        changesetId,
+        expectedSavedAt,
+      });
+    expect(await errorOf(() => discard(first.savedAt))).toMatchObject({
+      code: "CONFLICT",
+      reason: "DRAFT_MOVED",
+    });
+    expect((await x.changesetOps(changesetId))[0]!.patch.contentJson).toBe(json("one", "laptop"));
+    expect(
+      await x.saveDraft(x.alice, docId, changesetId, { expectedSavedAt: second.savedAt }),
+    ).toMatchObject({ changesetId });
+    const [op] = await x.changesetOps(changesetId);
+    await discard(op!.savedAt!);
+  });
+
   it("replays the same operationId with the same answer and writes nothing", async () => {
     const x = await setup();
     const docId = await x.publishDocIn();

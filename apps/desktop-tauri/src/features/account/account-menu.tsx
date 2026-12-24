@@ -1,6 +1,11 @@
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
-import { useSyncEngine, useSyncStatus } from "@rumik/sync-react";
+import {
+  unsyncedLossText,
+  useOfflineDrafts,
+  useSyncEngine,
+  useSyncStatus,
+} from "@rumik/sync-react";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import {
   AlertDialog,
@@ -43,7 +48,7 @@ const styles = stylex.create({
  * The account control at the foot of the rail: the avatar opens who is signed in, Preferences in
  * the browser, and the two sign-out actions. Both sign-out actions drop the cached profile so the
  * next offline launch opens nothing; only "remove local data" empties the replica first, and asks
- * first when changes are unsynced. Outside the gate there is no profile to close, so it renders
+ * first when changes are unsynced or a doc draft is only here. Outside the gate there is no profile to close, so it renders
  * nothing.
  */
 export function AccountMenu({ preferencesUrl }: { preferencesUrl?: string }) {
@@ -51,6 +56,7 @@ export function AccountMenu({ preferencesUrl }: { preferencesUrl?: string }) {
   const identity = useAccountIdentity();
   const { signOutLocal } = useSyncEngine();
   const { pending } = useSyncStatus();
+  const drafts = useOfflineDrafts()?.length ?? 0;
   const profile = useDesktopProfileOrNull();
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -94,7 +100,7 @@ export function AccountMenu({ preferencesUrl }: { preferencesUrl?: string }) {
           </DropdownMenuItem>
           <DropdownMenuItem
             disabled={busy}
-            onClick={() => (pending > 0 ? setConfirming(true) : void removeLocal())}
+            onClick={() => (pending + drafts > 0 ? setConfirming(true) : void removeLocal())}
           >
             Sign out and remove local data
           </DropdownMenuItem>
@@ -105,7 +111,7 @@ export function AccountMenu({ preferencesUrl }: { preferencesUrl?: string }) {
           <AlertDialogHeader>
             <AlertDialogTitle>Remove local data?</AlertDialogTitle>
             <AlertDialogDescription role="alert">
-              {pending} {pending === 1 ? "change has" : "changes have"} not synced and will be lost.
+              {unsyncedLossText(pending, drafts)}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

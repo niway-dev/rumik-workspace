@@ -835,6 +835,25 @@ describe("the rail's New, Search and account", () => {
     expect(screen.getByRole("menuitem", { name: "Preferences" })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "Sign out" })).toBeInTheDocument();
   });
+
+  it("warns before signing out while a document holds text that was never sent", async () => {
+    const user = userEvent.setup();
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const { store } = await mount("/w/acme");
+    await store.putOfflineDraft({
+      docId: "d1",
+      scopeKey: TEAM_SCOPE,
+      baseBodyRev: 1,
+      baseContent: "before",
+      draftContent: "after",
+      updatedAt: 1,
+    });
+    await user.click(within(rail()).getByRole("button", { name: "Account" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Sign out" }));
+    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+    expect(confirm.mock.calls[0]?.[0]).toMatch(/Sign out anyway\?$/);
+    confirm.mockRestore();
+  });
 });
 
 describe("the web shell's render isolation", () => {

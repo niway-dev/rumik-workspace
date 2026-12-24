@@ -118,6 +118,32 @@ describe("useDocCollab", () => {
     expect(live.detach).toHaveBeenCalledTimes(1);
   });
 
+  it("only shows presence when live editing is off, whoever else is in the doc", async () => {
+    const { api, publish } = fakeApi();
+    const { result } = renderHook(() =>
+      useDocCollab(options(api, { liveEditing: false, otSessionEpoch: 3 })),
+    );
+    await publish({ sessions: 2, members: ["m1", "m2"] });
+    expect(api.heartbeat).toHaveBeenCalled();
+    expect(attach).not.toHaveBeenCalled();
+    expect(result.current.presence?.sessions).toBe(2);
+    expect(result.current.active).toBe(false);
+  });
+
+  it("detaches when live editing is switched off under an attached session", async () => {
+    const { api } = fakeApi();
+    const live = session();
+    attach.mockResolvedValue(live);
+    const { result, rerender } = renderHook(
+      ({ liveEditing }) => useDocCollab(options(api, { otSessionEpoch: 3, liveEditing })),
+      { initialProps: { liveEditing: true } },
+    );
+    await waitFor(() => expect(result.current.active).toBe(true));
+    rerender({ liveEditing: false });
+    await waitFor(() => expect(live.detach).toHaveBeenCalled());
+    expect(result.current.active).toBe(false);
+  });
+
   it("reports a failed attach", async () => {
     const { api } = fakeApi();
     attach.mockRejectedValue(new Error("boom"));

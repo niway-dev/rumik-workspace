@@ -10,6 +10,7 @@ import {
   type OfflineConflict,
   type OfflineMergeDeps,
   type OfflineNoteReconcile,
+  type OfflineReconcile,
   type PublishResolved,
 } from "@rumik/application/docs";
 import {
@@ -64,6 +65,8 @@ export type OfflineDocMergeOptions = {
   deps: Omit<OfflineMergeDeps, "store">;
   /** Reconcile runs only while this is true. */
   online: boolean;
+  /** `false` while the draft must not merge by itself (a doc in publish mode). Default `true`. */
+  autoMerge?: boolean;
   /** Blocks <-> Markdown, supplied by the app (`@rumik/markdown`). */
   codec: MarkdownCodec;
   /** Present on Desktop with a configured CLI. */
@@ -81,7 +84,11 @@ export type OfflineDocMergeOptions = {
    * Discards the proposal's changeset: after it was published, or when the member rejects it.
    * `stale` means a newer edit arrived meanwhile, so nothing was discarded.
    */
-  onDiscardProposal?(changesetId: string, opId?: string): Promise<{ stale?: boolean } | void>;
+  onDiscardProposal?(
+    changesetId: string,
+    opId?: string,
+    savedAt?: number,
+  ): Promise<{ stale?: boolean } | void>;
 };
 
 export type OfflineDocMerge = {
@@ -192,7 +199,7 @@ export type MergeBackend = {
   hasDraft: boolean;
   /** False until the draft was read: before that, `hasDraft: false` says nothing. */
   draftLoaded: boolean;
-  reconcile(): Promise<OfflineNoteReconcile>;
+  reconcile(): Promise<OfflineReconcile | OfflineNoteReconcile>;
   publish(
     conflict: OfflineConflict,
     resolutions: Record<number, Block[]>,
@@ -365,8 +372,9 @@ export function useOfflineMergeSession(
     try {
       const outcome = await backendRef.current.reconcile();
       if (generation.current !== started) return;
-      // A queued `notes:createNote` has not committed yet: the draft waits for the retry key.
-      if (outcome.status === "waiting") return;
+      // Waiting: a queued `notes:createNote` has not committed yet. Held: the doc is in publish
+      // mode, so the draft stays private.
+      if (outcome.status === "waiting" || outcome.status === "held") return;
       if (outcome.status === "conflict") {
         // Proposals of an earlier conflict must not attach to the hunks of this one.
         openWithCarryOver(outcome.conflict, null);
@@ -408,9 +416,11 @@ export function useOfflineMergeSession(
     setReconcileError(undefined);
     setProposalError(undefined);
   }, [online]);
+  const autoMerge = options.autoMerge !== false;
   useEffect(() => {
+    if (!autoMerge) return;
     if (online && hasDraft && conflict === null && reconcileError === undefined) void reconcile();
-  }, [online, hasDraft, conflict, reconcile, reconcileError, retryKey, newerDraftRound]);
+  }, [autoMerge, online, hasDraft, conflict, reconcile, reconcileError, retryKey, newerDraftRound]);
 
   // Only agent proposals (`cli`, `mcp`) open the review by themselves; own drafts wait for a click.
   const proposal = options.proposal ?? null;
@@ -641,7 +651,11 @@ export function useOfflineMergeSession(
         // The proposal is spent: its changeset goes, so it does not open again on the next visit.
         if (published !== null) {
           try {
-            await optionsRef.current.onDiscardProposal?.(published.changesetId, published.opId);
+            await optionsRef.current.onDiscardProposal?.(
+              published.changesetId,
+              published.opId,
+              published.savedAt,
+            );
             failedDiscard.current = null;
           } catch (error) {
             failedDiscard.current = {
@@ -690,6 +704,7 @@ export function useOfflineMergeSession(
         const result = await optionsRef.current.onDiscardProposal?.(
           rejected.changesetId,
           rejected.opId,
+          rejected.savedAt,
         );
         failedDiscard.current = null;
         if (result?.stale === true) {
@@ -807,6 +822,11 @@ const PROPERTY_NAMES: Record<string, string> = {
   status: "status",
 };
 
+const nextStep = (conflictCount: number) =>
+  conflictCount > 0
+    ? "Choose what stays, then publish the merged doc."
+    : "Nothing overlaps: check the changes, then publish.";
+
 export function mergeReviewCopy(
   merge: Pick<OfflineDocMerge, "source" | "conflictCount" | "proposalMetaKeys"> & {
     proposalName?: string;
@@ -853,8 +873,7 @@ export function mergeReviewCopy(
       discardLabel: "Discard draft",
       discardConfirmMessage:
         "Discard this draft? The Markdown file on your computer keeps your text.",
-      intro:
-        "You edited this doc in a Markdown file. Choose what stays, then publish the merged doc.",
+      intro: `You edited this doc in a Markdown file. ${nextStep(merge.conflictCount)}`,
     };
   }
   if (merge.proposalSource === "app") {
@@ -874,7 +893,7 @@ export function mergeReviewCopy(
       reasonLabels: MEMBER_REASON_LABELS,
       discardLabel: "Discard draft",
       discardConfirmMessage: "Discard this draft? Your unpublished edits will be removed.",
-      intro: "You drafted changes to this doc. Choose what stays, then publish the merged doc.",
+      intro: `You drafted changes to this doc. ${nextStep(merge.conflictCount)}`,
     };
   }
   const properties = merge.proposalMetaKeys.map((key) => PROPERTY_NAMES[key] ?? key);
@@ -903,6 +922,6 @@ export function mergeReviewCopy(
     reasonLabels: AGENT_REASON_LABELS,
     discardLabel: "Reject proposal",
     discardConfirmMessage: "Reject this proposal? The agent's changes will be discarded.",
-    intro: `An agent proposed this change from an earlier copy of the doc. Choose what stays, then publish the merged doc.${also}`,
+    intro: `An agent proposed this change from an earlier copy of the doc. ${nextStep(merge.conflictCount)}${also}`,
   };
 }

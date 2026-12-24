@@ -123,7 +123,7 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
     }
   }, [noteActions, navigate, slug]);
   const [notesHost, setNotesHost] = useState<HTMLElement | null>(null);
-  const { signOutLocal } = useSyncEngine();
+  const { store, signOutLocal } = useSyncEngine();
   const { pending } = useSyncStatus();
   const signOut = useSignOut(signOutLocal);
   const { data: user } = useQuery(convexQuery(api.auth.getCurrentUser, {}));
@@ -476,7 +476,9 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
   };
 
   const onSignOut = async () => {
-    if (pending > 0 && !window.confirm(unsyncedWarning(pending))) return;
+    // Read on demand: subscribing would render the whole shell on every draft write.
+    const drafts = (await store.listOfflineDrafts()).length;
+    if (pending + drafts > 0 && !window.confirm(unsyncedWarning(pending, drafts))) return;
     try {
       await signOut.mutateAsync();
     } catch {

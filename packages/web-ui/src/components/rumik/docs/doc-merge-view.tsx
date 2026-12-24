@@ -1017,7 +1017,9 @@ export function DocMergeView({
               <span aria-hidden="true"> / </span>
             </>
           ) : null}
-          <span {...stylex.props(styles.crumbTitle)}>Choose what stays</span>
+          <span {...stylex.props(styles.crumbTitle)}>
+            {conflicts.length === 0 ? "Review changes" : "Choose what stays"}
+          </span>
         </div>
 
         <span

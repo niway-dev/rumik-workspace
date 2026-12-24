@@ -1,0 +1,134 @@
+import * as stylex from "@stylexjs/stylex";
+import { MoreHorizontal } from "lucide-react";
+import { useState } from "react";
+import { v5 } from "@rumik/tokens/v5.stylex";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "../../ui/alert-dialog";
+import { Button } from "../../ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "../../ui/dropdown-menu";
+
+const styles = stylex.create({
+  menu: { maxWidth: "min(320px, calc(100vw - 24px))" },
+  option: { display: "flex", flexDirection: "column", gap: "2px", whiteSpace: "normal" },
+  hint: { color: v5.ink3, fontSize: "11.5px" },
+  reason: { color: v5.ink2, fontSize: "12px", margin: 0, padding: "6px 8px" },
+});
+
+export type DocEditMode = "live" | "publish";
+
+export type DocEditModeControl = {
+  mode: DocEditMode;
+  /** Called after the person confirms. */
+  onChange(mode: DocEditMode): void;
+  /** Why this person cannot change it now; the options are then disabled. */
+  disabledReason?: string;
+};
+
+const MODES: { mode: DocEditMode; name: string; hint: string }[] = [
+  { mode: "live", name: "Live", hint: "Everyone sees changes as you type" },
+  {
+    mode: "publish",
+    name: "Publish when ready",
+    hint: "Your edits stay private until you publish them",
+  },
+];
+
+const CONFIRMATION: Record<DocEditMode, { title: string; description: string; action: string }> = {
+  publish: {
+    title: "Publish when ready?",
+    description:
+      "People editing now stop seeing each other type: their next edits stay private until they publish them.",
+    action: "Turn on",
+  },
+  live: {
+    title: "Switch to Live?",
+    description:
+      "People editing now see each other type again; drafts stay private until their authors publish them.",
+    action: "Switch to Live",
+  },
+};
+
+/** The document menu: "How edits are shared", with a confirmation for either change. */
+export function DocEditModeMenu({ mode, onChange, disabledReason }: DocEditModeControl) {
+  const [pending, setPending] = useState<DocEditMode | null>(null);
+  const confirmation = pending === null ? null : CONFIRMATION[pending];
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={<Button size="icon-sm" variant="ghost" />}
+          aria-label="Document options"
+          title="Document options"
+        >
+          <MoreHorizontal size={14} aria-hidden />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" {...stylex.props(styles.menu)}>
+          <DropdownMenuGroup>
+            <DropdownMenuLabel>How edits are shared</DropdownMenuLabel>
+            <DropdownMenuRadioGroup
+              value={mode}
+              onValueChange={(next) => {
+                if (next !== mode) setPending(next as DocEditMode);
+              }}
+            >
+              {MODES.map((entry) => (
+                <DropdownMenuRadioItem
+                  key={entry.mode}
+                  value={entry.mode}
+                  disabled={disabledReason !== undefined}
+                >
+                  <span {...stylex.props(styles.option)}>
+                    <span>{entry.name}</span>
+                    <span {...stylex.props(styles.hint)}>{entry.hint}</span>
+                  </span>
+                </DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
+          </DropdownMenuGroup>
+          {disabledReason === undefined ? null : (
+            <p {...stylex.props(styles.reason)}>{disabledReason}</p>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <AlertDialog
+        open={pending !== null}
+        onOpenChange={(open) => (open ? undefined : setPending(null))}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{confirmation?.title ?? ""}</AlertDialogTitle>
+            <AlertDialogDescription>{confirmation?.description ?? ""}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel autoFocus>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                const target = pending;
+                setPending(null);
+                if (target !== null) onChange(target);
+              }}
+            >
+              {confirmation?.action ?? ""}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  );
+}

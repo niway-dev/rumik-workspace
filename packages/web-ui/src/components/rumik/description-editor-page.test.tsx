@@ -500,3 +500,38 @@ describe("Docs outline reveal", () => {
     await waitFor(() => expect(screen.queryByTestId("empty-page-hint")).toBeNull());
   });
 });
+
+describe("the editor port", () => {
+  it("reports typed text to its listeners, and not a switch to read-only and back", async () => {
+    const user = userEvent.setup();
+    const onCollabPort = vi.fn<(port: DescriptionEditorPort | null) => void>();
+    const view = (readOnly: boolean) => (
+      <DescriptionEditorView
+        presentation="page"
+        heading={null}
+        ariaLabel="Doc body"
+        body={{ rev: 3, content: body(paragraph("Intro")) }}
+        onSave={async () => ({ status: "saved", rev: 4 })}
+        onReload={async () => undefined}
+        onNotify={() => {}}
+        onCollabPort={onCollabPort}
+        readOnly={readOnly}
+      />
+    );
+    const { rerender } = render(view(false));
+    const root = await editor();
+    const port = onCollabPort.mock.calls.at(-1)?.[0] as DescriptionEditorPort;
+    const changed = vi.fn();
+    port.onUpdate(changed);
+
+    rerender(view(true));
+    await waitFor(() => expect(root).toHaveAttribute("contenteditable", "false"));
+    rerender(view(false));
+    await waitFor(() => expect(root).toHaveAttribute("contenteditable", "true"));
+    expect(changed).not.toHaveBeenCalled();
+
+    await user.click(root);
+    await user.keyboard("x");
+    expect(changed).toHaveBeenCalled();
+  });
+});
