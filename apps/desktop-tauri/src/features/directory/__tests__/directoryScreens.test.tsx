@@ -305,10 +305,36 @@ describe("Members in Settings", () => {
     expect(screen.queryByRole("button", { name: /Actions for/ })).not.toBeInTheDocument();
   });
 
-  it("changes a role, suspends and removes through the server's mutations", async () => {
+  it("changes a role, suspends and removes through the server's mutations with confirmation", async () => {
     const mutation = vi.fn(async () => ({}));
-    await open({ role: "owner", mutation });
+    const pendingInvitations = [
+      {
+        invitationId: "i1",
+        email: "one@acme.test",
+        role: "member",
+        teams: [],
+        expired: false,
+        invitedBy: "m2",
+      },
+      {
+        invitationId: "i2",
+        email: "two@acme.test",
+        role: "member",
+        teams: [],
+        expired: false,
+        invitedBy: "m2",
+      },
+    ];
+    await open({
+      role: "owner",
+      mutation,
+      liveOverride: (name) =>
+        name === getFunctionName(api.invitations.listInvitations)
+          ? pendingInvitations
+          : ANSWERS[name],
+    });
     await openSettings();
+    // Raising a role fires immediately.
     fireEvent.change(screen.getByLabelText("Role of Grace Hopper"), { target: { value: "admin" } });
     await waitFor(() =>
       expect(mutation).toHaveBeenCalledWith(api.members.updateMemberRole, {
@@ -317,22 +343,75 @@ describe("Members in Settings", () => {
         role: "admin",
       }),
     );
+
+    // Suspend asks for confirmation; Cancel writes nothing.
     await userEvent.click(screen.getByRole("button", { name: "Actions for Grace Hopper" }));
     await userEvent.click(await screen.findByRole("menuitem", { name: "Suspend" }));
+    const cancelDialog = await screen.findByRole("alertdialog");
+    expect(
+      within(cancelDialog).getByText(/2 unused invitations they created will stop working\./),
+    ).toBeInTheDocument();
+    await userEvent.click(within(cancelDialog).getByRole("button", { name: "Cancel" }));
+    expect(mutation).toHaveBeenCalledTimes(1);
+
+    await userEvent.click(screen.getByRole("button", { name: "Actions for Grace Hopper" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Suspend" }));
+    await userEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Suspend" }),
+    );
     await waitFor(() =>
       expect(mutation).toHaveBeenCalledWith(api.members.suspendMember, {
         workspaceId: WORKSPACE_ID,
         memberId: "m2",
       }),
     );
+
     await userEvent.click(screen.getByRole("button", { name: "Actions for Grace Hopper" }));
     await userEvent.click(await screen.findByRole("menuitem", { name: "Remove from workspace" }));
+    const removeDialog = await screen.findByRole("alertdialog");
+    expect(
+      within(removeDialog).getByText(/2 unused invitations they created will stop working\./),
+    ).toBeInTheDocument();
+    await userEvent.click(within(removeDialog).getByRole("button", { name: "Remove" }));
     await waitFor(() =>
       expect(mutation).toHaveBeenCalledWith(api.members.removeMember, {
         workspaceId: WORKSPACE_ID,
         memberId: "m2",
       }),
     );
+  });
+
+  it("uses unknown-count copy offline and disables Remove on an owner row", async () => {
+    const mutation = vi.fn(async () => ({}));
+    const store = await seedStore({
+      scopes: SCOPES,
+      rows: [
+        ...rows("owner"),
+        row("members", "m3", "ws", { displayName: "Owen Owner", status: "active", role: "owner" }),
+      ],
+    });
+    renderShell({
+      store,
+      landing: "home",
+      live: (ref) => ANSWERS[getFunctionName(ref as never)],
+      mutation,
+      status: { state: "offline" },
+    });
+    await openSettings();
+
+    await userEvent.click(screen.getByRole("button", { name: "Actions for Grace Hopper" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Remove from workspace" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(
+      within(dialog).getByText(/Any unused invitations they created will stop working\./),
+    ).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(mutation).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole("button", { name: "Actions for Owen Owner" }));
+    const removeOwner = await screen.findByRole("menuitem", { name: "Remove from workspace" });
+    expect(removeOwner).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByText("Change this owner's role first.")).toBeInTheDocument();
   });
 
   it("invites by email and shows the v2 link on Rumik's public join page", async () => {

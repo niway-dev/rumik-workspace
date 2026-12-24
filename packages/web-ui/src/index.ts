@@ -524,6 +524,10 @@ export type {
 } from "./components/rumik/docs/offline-conflict-view";
 export { DocsLanding } from "./components/rumik/docs/docs-landing";
 export type { DocsLandingExplorer, DocsLandingProps } from "./components/rumik/docs/docs-landing";
+export { DocsTourDone, DocsTourStrip } from "./components/rumik/docs/docs-tour";
+export type { DocsTourProgressProps } from "./components/rumik/docs/docs-tour";
+export { resetDocsTour, useDocsTourStart, useForgetGoneDocsTour } from "./lib/docs-tour";
+export type { DocsTourHost, DocsTourIds, DocsTourStart } from "./lib/docs-tour";
 export { KnowledgeBankTable } from "./components/rumik/docs/knowledge-bank-table";
 export type {
   KnowledgeBankRow,

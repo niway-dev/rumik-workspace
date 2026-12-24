@@ -104,9 +104,7 @@ describe("recording block pauses", () => {
     expect(parsed).toEqual({ ok: false, line: 2 });
   });
 
-  it("is refused whole by a reader that predates the header", () => {
-    // An older reader knows no `pauses` key, and refuses every unknown key; its parse failure names
-    // the header line, the same result an unknown key gives today.
+  it("refuses the whole fence on an unknown header, as an older build does with `pauses`", () => {
     const parsed = parseRecordingBlock("id: r1\nkind: voice\nfuture: 1\n---");
     expect(parsed).toEqual({ ok: false, line: 2 });
     expect(() =>

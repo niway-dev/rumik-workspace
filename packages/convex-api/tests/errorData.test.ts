@@ -37,6 +37,23 @@ describe("errorData", () => {
     expect(errorCopy("CONFLICT", "taken", "slug")).toBe("This URL is already in use.");
   });
 
+  it("words a conflict by its reason without changing other conflicts", () => {
+    const demoteFirst = appError("CONFLICT", "raw", { reason: "demoteFirst" });
+    expect(errorData(demoteFirst)).toEqual({
+      code: "CONFLICT",
+      message: "raw",
+      reason: "demoteFirst",
+    });
+    expect(errorMessage(demoteFirst)).toBe("Change this owner's role first, then remove them.");
+    expect(errorCopy("CONFLICT", "raw", undefined, undefined, undefined, "demoteFirst")).toBe(
+      "Change this owner's role first, then remove them.",
+    );
+
+    const unknownReason = appError("CONFLICT", "taken", { reason: "other" });
+    expect(errorMessage(unknownReason)).toBe("That name or key is already taken.");
+    expect(errorMessage(appError("CONFLICT", "taken"))).toBe("That name or key is already taken.");
+  });
+
   it("ignores a field that is not a string", () => {
     const bad = appError("CONFLICT", "taken", { field: 3 });
     expect(errorData(bad)).toEqual({ code: "CONFLICT", message: "taken" });

@@ -118,16 +118,18 @@ const safeRealpath = (path: string): string => {
 
 /** Returns one message per violation; empty when the boundary holds. */
 export function findBoundaryViolations(repoRoot: string): string[] {
-  const root = safeRealpath(repoRoot);
-  const names = eePackageNames(root);
+  const names = eePackageNames(repoRoot);
+  // A symlink's target is a real path, so compare it with the real root: on macOS the temp folder
+  // (and any checkout reached through a link) has a different real path.
+  const realRoot = safeRealpath(repoRoot);
   const violations: string[] = [];
   for (const mitRoot of MIT_ROOTS) {
-    const dir = join(root, mitRoot);
+    const dir = join(repoRoot, mitRoot);
     if (!existsSync(dir) || !statSync(dir).isDirectory()) continue;
     for (const file of walk(dir)) {
-      const shown = relative(root, file);
+      const shown = relative(repoRoot, file);
       if (lstatSync(file).isSymbolicLink()) {
-        const target = relative(root, safeRealpath(file));
+        const target = relative(realRoot, safeRealpath(file));
         if (target === EE_ROOT || target.startsWith(`${EE_ROOT}${sep}`))
           violations.push(`${shown}: is a symlink into ee/ (${target})`);
       } else if (file.endsWith(`${sep}package.json`)) {
@@ -138,14 +140,14 @@ export function findBoundaryViolations(repoRoot: string): string[] {
           for (const [dep, value] of Object.entries(deps)) {
             if (isEePackage(dep, names))
               violations.push(`${shown}: ${field} lists the ee package ${dep}`);
-            else if (typeof value === "string" && depValueReachesEe(root, file, value, names))
+            else if (typeof value === "string" && depValueReachesEe(repoRoot, file, value, names))
               violations.push(`${shown}: ${field}.${dep} points at ee code (${value})`);
           }
         }
       } else if (TSCONFIG_FILE.test(file)) {
         for (const match of readFileSync(file, "utf8").matchAll(QUOTED)) {
           const specifier = match[1] as string;
-          if (reachesEe(root, file, specifier, names))
+          if (reachesEe(repoRoot, file, specifier, names))
             violations.push(
               `${shown}: references "${specifier}", which is commercial code under ee/`,
             );
@@ -154,7 +156,7 @@ export function findBoundaryViolations(repoRoot: string): string[] {
         const text = readFileSync(file, "utf8");
         for (const match of [...text.matchAll(SPECIFIER), ...text.matchAll(REFERENCE)]) {
           const specifier = match[2] as string;
-          if (reachesEe(root, file, specifier, names)) {
+          if (reachesEe(repoRoot, file, specifier, names)) {
             violations.push(`${shown}: imports "${specifier}", which is commercial code under ee/`);
           }
         }

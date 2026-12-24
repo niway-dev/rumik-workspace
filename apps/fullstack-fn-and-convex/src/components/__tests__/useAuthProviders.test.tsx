@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ providersQuery: vi.fn() }));
@@ -19,11 +19,13 @@ function Probe() {
 }
 
 afterEach(() => {
+  vi.useRealTimers();
   mocks.providersQuery.mockReset();
 });
 
 describe("useAuthProviders", () => {
   it("settles a stalled probe after its deadline instead of leaving loading open", async () => {
+    vi.useFakeTimers();
     mocks.providersQuery.mockReturnValue(new Promise(() => {}));
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
@@ -32,6 +34,9 @@ describe("useAuthProviders", () => {
       </QueryClientProvider>,
     );
     expect(screen.getByText("true|false")).toBeInTheDocument();
-    expect(await screen.findByText("false|false", {}, { timeout: 6_000 })).toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(4_900));
+    expect(screen.getByText("true|false")).toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(200));
+    expect(screen.getByText("false|false")).toBeInTheDocument();
   });
 });

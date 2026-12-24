@@ -2,7 +2,7 @@
 export const GUIDE = `rumik - command line for Rumik, built for coding agents.
 Add --json for deterministic JSON on stdout (warnings go to stderr). Exit codes: 0 ok, 1 error, 2 bad input, 3 auth/permission, 4 conflict.
 
-SETUP    rumik auth login --url https://<deployment>.convex.site --key rmk_...   (or env RUMIK_URL + RUMIK_API_KEY)
+SETUP    rumik auth login --url https://<deployment>.convex.site --key rmk_...   (or both RUMIK_URL and RUMIK_API_KEY; --profile wins)
 CHECK    rumik doctor | rumik whoami | rumik context --json     (teams, statuses, labels, projects; errors list valid names)
 
 WORKFLOW on an issue

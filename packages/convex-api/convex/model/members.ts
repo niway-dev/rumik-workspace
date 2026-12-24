@@ -16,6 +16,7 @@ type WriteCtx = {
     appendOperation: (op: AppendOperationInput) => Promise<unknown>;
     bumpAccessVersion: (memberId: string) => Promise<number>;
     revokeAgentKeysOfMember: (memberId: string) => Promise<number>;
+    revokeInvitationsOfMember: (memberId: string, options?: { role?: "admin" }) => Promise<number>;
   };
 };
 
@@ -100,6 +101,11 @@ export async function updateMemberRole(
     await assertKeepsAnOwner(ctx, access.workspaceId, target.id, "demote");
   }
   await changeMember(ctx, target, { role: input.role });
+  if (input.role === "member") {
+    await ctx.sys.revokeInvitationsOfMember(target.id);
+  } else if (target.role === "owner" && input.role === "admin") {
+    await ctx.sys.revokeInvitationsOfMember(target.id, { role: "admin" });
+  }
   return null;
 }
 
@@ -114,8 +120,9 @@ export async function suspendMember(
   if (target.status === "suspended") return null;
   await assertKeepsAnOwner(ctx, access.workspaceId, target.id, "suspend");
   await changeMember(ctx, target, { status: "suspended" });
-  // The incident switch: reactivating the member never brings these keys back.
+  // The incident switch: reactivating the member never brings these keys or invitations back.
   await ctx.sys.revokeAgentKeysOfMember(target.id);
+  await ctx.sys.revokeInvitationsOfMember(target.id);
   return null;
 }
 
@@ -145,8 +152,14 @@ export async function removeMember(
   const target = await loadLiveMember(ctx, access, input.memberId);
   requireMayActOn(access, target);
   await assertKeepsAnOwner(ctx, access.workspaceId, target.id, "remove");
+  if (target.role === "owner") {
+    throw appError("CONFLICT", "Change this owner's role first, then remove them.", {
+      reason: "demoteFirst",
+    });
+  }
   await changeMember(ctx, target, { status: "removed" });
   await ctx.sys.revokeAgentKeysOfMember(target.id);
+  await ctx.sys.revokeInvitationsOfMember(target.id);
 
   const rows = await ctx.db
     .query("teamMembers")
