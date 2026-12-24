@@ -170,6 +170,38 @@ describe("applyPage matches applyOp one by one", () => {
     });
   }
 
+  it("ends with the row a first load reads when a draft's op is replaced in place", async () => {
+    // `changesets:saveDocDraft` saved twice: the whole row, then only what changed.
+    const made = {
+      id: "op1",
+      changesetId: "c1",
+      seq: 1,
+      createdAt: 100,
+      savedAt: 100,
+      baseRev: 3,
+      patch: { contentJson: "one", baseContentJson: "base" },
+    };
+    const feed = (seq: number, patch: Record<string, unknown>) =>
+      op({
+        seq,
+        scopeKey: "user:m1",
+        rootKind: "changeset",
+        rootId: "c1",
+        entityKind: "changesetOp",
+        entityId: "op1",
+        rootRev: seq,
+        patch,
+      });
+    const replaced = { patch: { contentJson: "two", baseContentJson: "base" }, savedAt: 900 };
+    const state = await same(
+      [],
+      [{ scopeKey: "user:m1", ops: [feed(1, made), feed(2, replaced)] }],
+    );
+    expect(state.rows.changesetOps).toEqual([
+      expect.objectContaining({ data: { ...made, ...replaced } }),
+    ]);
+  });
+
   describe("child heads", () => {
     const pointer = (seq: number, child: string, headRev: number) =>
       issueOp({ seq, kind: "pointer", patch: { child, headRev } });

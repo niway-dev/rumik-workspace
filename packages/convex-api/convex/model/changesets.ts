@@ -1,5 +1,6 @@
 import { isLogicalId, newLogicalId, parseScopeKey, scopeKey } from "@rumik/domain/scope";
 import { collectAttachmentReferences } from "@rumik/markdown/attachments";
+import { neutralizeMentionLabels } from "@rumik/markdown/mentions";
 import { ConvexError, getDocumentSize, type Value } from "convex/values";
 import type { Doc } from "../_generated/dataModel";
 import { appError, type AppErrorData } from "../lib/errors";
@@ -19,10 +20,20 @@ import {
   MAX_BODY_BYTES,
   MAX_DRAFT_DESCRIPTION_BYTES,
   parseDescriptionJson,
+  requireBodySaveQuota,
   saveBody,
 } from "./children";
+import { requireMemberActor } from "./access";
 import { requireDocScope } from "./docFolders";
-import { applyDocCreate, archiveDoc, docKey, moveDoc, updateDoc, type DocPatch } from "./docs";
+import {
+  applyDocCreate,
+  archiveDoc,
+  docKey,
+  loadDoc,
+  moveDoc,
+  updateDoc,
+  type DocPatch,
+} from "./docs";
 import { findReplay, requireLogicalId, stripSystem, type ReadCtx, type WriteCtx } from "./shared";
 import { loadTeam } from "./teams";
 
@@ -60,6 +71,8 @@ const SOURCES = ["app", "cli", "mcp", "file"] as const;
 const STATUSES: readonly Status[] = ["open", "published", "discarded"];
 const ATTACHMENT_SRC = /^attachment:/i;
 const OP_TYPES = ["create", "update", "archive"] as const;
+/** The base of a draft on a doc that had no body (`baseRev: 0`). */
+const EMPTY_DOC_JSON = JSON.stringify({ type: "doc", content: [{ type: "paragraph" }] });
 
 export type ChangesetOpInput = {
   opType: string;
@@ -807,6 +820,181 @@ export async function discardChangeset(
   return null;
 }
 
+/** A draft's text as a body save would store it. */
+function draftJson(text: string, field: string): string {
+  const parsed: unknown = JSON.parse(parseDescriptionJson(text, field));
+  return JSON.stringify(neutralizeMentionLabels(parsed));
+}
+
+/**
+ * The editor's own draft of a doc: an `app` changeset with one `update` op, created by the first
+ * call and replaced in place by the next ones, which keep the first `baseRev` and base text.
+ * `expectedSavedAt` is the `savedAt` (else `createdAt`) the caller last saw, so two devices never
+ * overwrite each other. Any other changeset is left alone.
+ */
+export async function saveDocDraft(
+  ctx: WriteCtx,
+  access: Access,
+  input: {
+    operationId: string;
+    changesetId: string;
+    docId: string;
+    baseRev: number;
+    contentJson: string;
+    baseContentJson?: string;
+    expectedSavedAt?: number;
+  },
+): Promise<{ changesetId: string; savedAt: number }> {
+  requireMemberActor(access);
+  const doc = await loadDoc(ctx, access, input.docId);
+  if (!(await ctx.sys.canWriteDoc(doc.id))) {
+    throw appError("FORBIDDEN", "No write access to this document");
+  }
+  const scope = scopeKey.user(access.member.id);
+  const result = (savedAt: number) => ({ changesetId: input.changesetId, savedAt });
+  const replay = await findReplay(ctx, access, input.operationId, {
+    kind: "update",
+    rootKind: "changeset",
+    rootId: input.changesetId,
+    scopeKey: scope,
+  });
+  if (replay !== null) return result((replay.patch as { savedAt: number }).savedAt);
+
+  requireLogicalId(input.operationId, "operationId");
+  requireLogicalId(input.changesetId, "changesetId");
+  if (doc.scopeKey.startsWith("user:")) {
+    throw appError("VALIDATION", "A private document has no drafts", { field: "docId" });
+  }
+  if (doc.archivedAt !== undefined) throw appError("CONFLICT", "The document is archived");
+  if (!Number.isInteger(input.baseRev) || input.baseRev < 0) {
+    throw appError("VALIDATION", "baseRev must be an integer of 0 or more", { field: "baseRev" });
+  }
+  const contentJson = draftJson(input.contentJson, "contentJson");
+  const baseContentJson =
+    input.baseContentJson !== undefined
+      ? draftJson(input.baseContentJson, "baseContentJson")
+      : input.baseRev === 0
+        ? EMPTY_DOC_JSON
+        : undefined;
+
+  // Only the caller's own row is visible here; another member's id must not be taken twice.
+  const stored = await ctx.db
+    .query("changesets")
+    .withIndex("by_logical_id", (q) => q.eq("id", input.changesetId))
+    .first();
+  if (
+    stored === null
+      ? await ctx.sys.docIdUsed("changeset", input.changesetId)
+      : stored.workspaceId !== access.workspaceId
+  ) {
+    throw appError("NOT_FOUND", "Changeset not found");
+  }
+  const moved = () =>
+    appError("CONFLICT", "The draft was saved somewhere else", { reason: "DRAFT_MOVED" });
+  let previous: ChangesetOp | undefined;
+  if (stored === null) {
+    if (input.expectedSavedAt !== undefined) throw moved();
+  } else {
+    if (stored.status !== "open") {
+      throw appError("CONFLICT", "The changeset is not open", { reason: stored.status });
+    }
+    const ops = await ctx.db
+      .query("changesetOps")
+      .withIndex("by_changeset_seq", (q) => q.eq("changesetId", stored.id))
+      .take(2);
+    previous = ops[0];
+    if (
+      stored.source !== "app" ||
+      stored.createdBy.kind !== "member" ||
+      ops.length !== 1 ||
+      previous === undefined ||
+      previous.opType !== "update" ||
+      previous.targetKind !== "doc" ||
+      previous.targetId !== doc.id
+    ) {
+      throw appError("CONFLICT", "This changeset is not a draft of the document", {
+        reason: "NOT_A_DRAFT",
+      });
+    }
+    if (input.expectedSavedAt !== (previous.savedAt ?? previous.createdAt)) throw moved();
+  }
+  await requireBodySaveQuota(ctx, access);
+
+  if (previous === undefined) {
+    await createChangeset(ctx, access, {
+      operationId: newLogicalId(),
+      changesetId: input.changesetId,
+      name: doc.title.trim().slice(0, MAX_NAME) || "Draft",
+    });
+  }
+  const changeset = await loadChangeset(ctx, access, input.changesetId);
+
+  const now = Date.now();
+  // Always later than the one it replaces, so `expectedSavedAt` tells two saves apart.
+  const savedAt =
+    previous === undefined ? now : Math.max(now, (previous.savedAt ?? previous.createdAt) + 1);
+  const keptBase =
+    previous === undefined
+      ? baseContentJson
+      : (previous.patch as { baseContentJson?: string }).baseContentJson;
+  const row =
+    previous === undefined
+      ? {
+          id: input.operationId,
+          workspaceId: access.workspaceId,
+          scopeKey: changeset.scopeKey,
+          changesetId: changeset.id,
+          seq: 1,
+          createdAt: now,
+          createdBy: changeset.createdBy,
+          opType: "update" as const,
+          targetKind: "doc" as const,
+          targetId: doc.id,
+          targetScopeKey: doc.scopeKey,
+          baseRev: input.baseRev,
+          patch: {},
+        }
+      : previous;
+  const patch: Record<string, unknown> = {
+    ...(row.patch as Record<string, unknown>),
+    contentJson,
+    ...(keptBase === undefined ? {} : { baseContentJson: keptBase }),
+  };
+  const next = { ...row, targetScopeKey: doc.scopeKey, savedAt, patch };
+  if (opSize({ ...next, opCount: 1 }) > MAX_CHANGESET_OP_BYTES) delete patch.baseContentJson;
+
+  const rev = changeset.rev + 1;
+  if (previous === undefined) {
+    await ctx.db.insert("changesetOps", next);
+    await ctx.db.patch(changeset._id, { opCount: 1, rev, updatedAt: now });
+  } else {
+    // A doc that moved since the last save is published where it now is.
+    await ctx.db.patch(previous._id, { patch, savedAt, targetScopeKey: doc.scopeKey });
+    await ctx.db.patch(changeset._id, { rev, updatedAt: now });
+  }
+  await ctx.sys.appendOperation({
+    operationId: input.operationId,
+    source: changeset.source,
+    kind: "update",
+    scopeKey: scope,
+    rootKind: "changeset",
+    rootId: changeset.id,
+    rootRev: rev,
+    entityKind: "changesetOp",
+    entityId: row.id,
+    // A replacement sends only what changed: the replica merges keys and takes `patch` whole.
+    patch:
+      previous === undefined
+        ? { ...next, opCount: 1 }
+        : {
+            patch,
+            savedAt,
+            ...(doc.scopeKey === previous.targetScopeKey ? {} : { targetScopeKey: doc.scopeKey }),
+          },
+  });
+  return result(savedAt);
+}
+
 /** Rethrows an `appError` with the failing op's `seq`, keeping its code, message and extra fields. */
 function withOpSeq(error: unknown, opSeq: number, extra: Record<string, Value> = {}): unknown {
   if (!(error instanceof ConvexError)) return error;
@@ -1012,6 +1200,7 @@ async function applyDocOp(
       rootId: row.id,
       baseRev: startRev,
       content: body,
+      publish: true,
     });
   } catch (error) {
     if (appCodeOf(error)?.code === "CONFLICT" && appCodeOf(error)?.reason === "OT_ACTIVE") {

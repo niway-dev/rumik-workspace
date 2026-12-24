@@ -174,6 +174,9 @@ export function docMarkdown(detail: DocDetail & { markdown: string }): string {
     `- Tags: ${doc.tags.join(", ") || "none"}`,
     `- Scope: ${doc.scopeKey}${doc.teamKey === undefined ? "" : ` (team ${doc.teamKey})`}`,
     `- Access: ${doc.access}${doc.live ? ", being edited live" : ""}`,
+    ...(doc.editMode === "publish"
+      ? ["- Publish mode: your body edits are saved as a proposal for a person to publish"]
+      : []),
     `- Body revision: ${detail.bodyRev} (pass it as \`baseBodyRev\` to change the body)`,
     ``,
     `## Body`,

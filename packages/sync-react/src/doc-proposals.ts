@@ -212,7 +212,9 @@ export function allDocProposalsOf(
       const content = parseJson(patch.contentJson);
       if (content === undefined) continue;
       const baseContent = parseJson(patch.baseContentJson);
-      const savedAt = typeof op.data.createdAt === "number" ? op.data.createdAt : updatedAt;
+      // A draft saved again keeps its `createdAt`: `savedAt` is when its text was last written.
+      const stamp = op.data.savedAt ?? op.data.createdAt;
+      const savedAt = typeof stamp === "number" ? stamp : updatedAt;
       out.push({
         changesetId: row.id,
         opId: op.id,

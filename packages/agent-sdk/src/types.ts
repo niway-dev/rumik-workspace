@@ -139,6 +139,8 @@ export type DocView = {
   tags: string[];
   access: string;
   live: boolean;
+  /** Set when the body only changes when a person publishes it; absent means live. */
+  editMode?: "publish";
   teamKey?: string;
   icon?: string;
   [field: string]: unknown;

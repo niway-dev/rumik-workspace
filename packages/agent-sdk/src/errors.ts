@@ -79,6 +79,11 @@ export class RumikApiError extends Error {
     return this.code === "CONFLICT" && this.reason === "MERGE_CONFLICT";
   }
 
+  /** A body write refused because only a person publishes this document: propose it instead. */
+  get isPublishMode(): boolean {
+    return this.code === "FORBIDDEN" && this.reason === "PUBLISH_MODE";
+  }
+
   /** The fields a script can rely on, without the stack. Undefined fields are left out. */
   toJSON(): Record<string, unknown> {
     const out: Record<string, unknown> = { code: this.code, message: this.message };

@@ -558,6 +558,11 @@ export class FakeServer {
         if (replay !== undefined) return replay;
         const row = this.docRow(body.key);
         let merged: unknown;
+        if (body.body !== undefined && row.doc.editMode === "publish") {
+          throw this.error(403, "FORBIDDEN", "This document needs a person to publish changes", {
+            reason: "PUBLISH_MODE",
+          });
+        }
         if (body.body !== undefined) {
           if (row.doc.live) {
             // A live editing session: the server merges three ways over the session's text and

@@ -357,14 +357,22 @@ export const reconcileDoc = internalMutation({
  * rows it deleted are removed by `deleteR2Objects`, because a mutation cannot call R2.
  */
 export const collectGarbage = internalMutation({
-  args: { after: v.optional(v.number()) },
+  args: { after: v.optional(v.number()), pendingAfter: v.optional(v.number()) },
   handler: async (ctx, args) => {
-    const { r2Keys, ...result } = await collectAttachmentGarbage(ctx, Date.now(), args.after ?? 0);
+    const { r2Keys, ...result } = await collectAttachmentGarbage(
+      ctx,
+      Date.now(),
+      args.after ?? 0,
+      args.pendingAfter ?? 0,
+    );
     if (r2Keys.length > 0) {
       await ctx.scheduler.runAfter(0, internal.attachments.deleteR2Objects, { keys: r2Keys });
     }
     if (result.more) {
-      await ctx.scheduler.runAfter(0, internal.attachments.collectGarbage, { after: result.after });
+      await ctx.scheduler.runAfter(0, internal.attachments.collectGarbage, {
+        after: result.after,
+        pendingAfter: result.pendingAfter,
+      });
     }
     return { ...result, r2Objects: r2Keys.length };
   },

@@ -68,6 +68,18 @@ export const moveDoc = guardedMutation({
     }),
 });
 
+export const setDocEditMode = guardedMutation({
+  args: {
+    operationId: v.string(),
+    docId: v.string(),
+    mode: v.union(v.literal("live"), v.literal("publish")),
+  },
+  handler: (ctx, args) =>
+    model.setDocEditMode(ctx, ctx.access, args, {
+      endLiveSession: () => flushOtSession(ctx, args.docId),
+    }),
+});
+
 export const archiveDoc = guardedMutation({
   args: { operationId: v.string(), docId: v.string() },
   handler: (ctx, args) =>
