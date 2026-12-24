@@ -611,6 +611,58 @@ describe("UnpublishedStrip", () => {
     expect(screen.getByRole("button", { name: "Review" })).toHaveFocus();
   });
 
+  describe("a document that leaves the list without the member's action", () => {
+    const strip = (ids: string[], error?: string) => (
+      <UnpublishedStrip
+        items={ids.map((id) => item(id))}
+        online
+        nowMs={60_000}
+        formatAgo={() => "1m"}
+        errorFor={(docId) => (docId === "d2" ? error : undefined)}
+        onOpen={vi.fn()}
+        onReview={vi.fn()}
+        onPublish={vi.fn()}
+        onDiscard={vi.fn()}
+        onConfirmDiscard={vi.fn()}
+        onCancelDiscard={vi.fn()}
+        onCopyText={vi.fn()}
+        onHideForToday={vi.fn()}
+      />
+    );
+    const dropFocus = () => act(() => (document.activeElement as HTMLElement | null)?.blur());
+
+    it("does not take the focus after a Publish that failed", async () => {
+      const user = userEvent.setup();
+      const { rerender } = render(strip(["d1", "d2", "d3"]));
+      await user.click(screen.getByRole("button", { name: "Review" }));
+      await user.click(screen.getAllByRole("button", { name: "Publish" })[1]!);
+      rerender(strip(["d1", "d2", "d3"], "Could not publish"));
+      dropFocus();
+      rerender(strip(["d1", "d3"]));
+      expect(document.body).toHaveFocus();
+    });
+
+    it("does not take the focus once the member clicked somewhere else", async () => {
+      const user = userEvent.setup();
+      const { rerender } = render(strip(["d1", "d2", "d3"]));
+      await user.click(screen.getByRole("button", { name: "Review" }));
+      await user.click(screen.getAllByRole("button", { name: "Publish" })[1]!);
+      await user.click(document.body);
+      rerender(strip(["d1", "d3"]));
+      expect(document.body).toHaveFocus();
+    });
+
+    it("does not take the focus when the tray closes by itself", async () => {
+      const user = userEvent.setup();
+      const { rerender } = render(strip(["d1", "d2"]));
+      await user.click(screen.getByRole("button", { name: "Review" }));
+      dropFocus();
+      rerender(strip(["d1"]));
+      expect(screen.queryByRole("region")).toBeNull();
+      expect(document.body).toHaveFocus();
+    });
+  });
+
   it("disables Publish offline with a reason outside the narrow-hidden metadata span and omits Publish for noAccess docs", () => {
     const { rerender } = render(
       <UnpublishedStrip
