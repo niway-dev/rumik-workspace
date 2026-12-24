@@ -635,6 +635,25 @@ describe("closing with something written", () => {
     expect(onOpenChange).not.toHaveBeenCalled();
   });
 
+  it("asks from the X too", async () => {
+    const { user, onOpenChange } = setup();
+    await user.type(await screen.findByPlaceholderText(/title/i), "Fix the login");
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(question()).not.toBeNull());
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
+  it("forgets the question when its owner closes the dialog", async () => {
+    const { user, update } = setup();
+    await user.type(await screen.findByPlaceholderText(/title/i), "Fix the login");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(question()).not.toBeNull());
+    update({ open: false });
+    update({ open: true });
+    await screen.findByPlaceholderText(/title/i);
+    expect(question()).toBeNull();
+  });
+
   it("closes once Discard is chosen", async () => {
     const { user, onOpenChange } = setup();
     await user.type(await screen.findByPlaceholderText(/title/i), "Fix the login");

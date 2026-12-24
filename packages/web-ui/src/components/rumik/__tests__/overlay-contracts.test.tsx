@@ -56,7 +56,6 @@ beforeAll(() => {
   Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
 });
 
-/** A button that opens an overlay its caller controls. */
 function Opener({
   children,
 }: {

@@ -274,6 +274,10 @@ export function NewIssueDialog(props: NewIssueDialogProps) {
   // A title or description the person wrote. Escape, the X and a press outside then ask first.
   const typed = useRef(false);
   const [confirming, setConfirming] = useState(false);
+  // The owner can close the dialog while the question is open: the next issue starts without it.
+  useEffect(() => {
+    if (!props.open) setConfirming(false);
+  }, [props.open]);
   return (
     <Dialog
       open={props.open}

@@ -85,7 +85,6 @@ export function MoveMenu({ columns, currentStatusId, manual, x, y, onChoose, onC
     ];
     const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
     if (event.key === "Tab") {
-      // Tab leaves a menu: close it, so it does not stay open behind the focus.
       onClose();
     } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
