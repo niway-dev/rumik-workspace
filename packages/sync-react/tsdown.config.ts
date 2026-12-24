@@ -14,7 +14,7 @@ export default defineConfig({
 
   dts: true,
 
-  external: ["react"],
+  deps: { neverBundle: ["react"] },
 
   target: "es2022",
 

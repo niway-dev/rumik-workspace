@@ -23,8 +23,6 @@ export default defineConfig({
 
   dts: true,
 
-  external: [],
-
   target: "es2022",
 
   treeshake: true,

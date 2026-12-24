@@ -12,7 +12,6 @@ export default defineConfig({
   clean: true,
   sourcemap: true,
   dts: true,
-  external: [],
   target: "es2022",
   treeshake: true,
   minify: false,

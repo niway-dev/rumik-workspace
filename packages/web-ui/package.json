@@ -25,10 +25,10 @@
     "./testing": "./src/testing/index.ts"
   },
   "scripts": {
-    "build": "vite build",
+    "build": "vite build && tsdown",
     "build:ui": "vite build",
     "build:watch": "vite build --watch",
-    "check-types": "bun ../../scripts/tsc7.ts --noEmit",
+    "check-types": "tsc --noEmit",
     "test": "vitest run"
   },
   "dependencies": {
@@ -72,9 +72,9 @@
     "jsdom": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
+    "tsdown": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",
-    "vite-plugin-dts": "^4.5.4",
     "vite-plugin-lib-inject-css": "^2.2.2",
     "vitest": "catalog:"
   },

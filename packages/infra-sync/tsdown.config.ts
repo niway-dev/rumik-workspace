@@ -21,7 +21,7 @@ export default defineConfig({
   dts: true,
 
   // `testing.ts` imports the test runner of the package that calls it: never bundle it.
-  external: ["vitest"],
+  deps: { neverBundle: ["vitest"] },
 
   target: "es2022",
 

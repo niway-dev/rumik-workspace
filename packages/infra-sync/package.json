@@ -14,8 +14,6 @@
     "src"
   ],
   "type": "module",
-  "main": "./dist/index.mjs",
-  "module": "./dist/index.mjs",
   "types": "./dist/index.d.mts",
   "exports": {
     ".": "./src/index.ts",
@@ -35,7 +33,7 @@
     "build": "tsdown",
     "dev:watch": "tsdown --watch",
     "clean": "rm -rf dist",
-    "check-types": "bun ../../scripts/tsc7.ts --noEmit",
+    "check-types": "tsc --noEmit",
     "lint": "oxlint src",
     "lint:fix": "oxlint --fix src",
     "test": "vitest run"

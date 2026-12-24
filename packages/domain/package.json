@@ -58,7 +58,7 @@
     "dev:watch": "tsdown --watch",
     "clean": "rm -rf dist",
     "sql:generate": "bun src/sync/generate-replica-sql.ts",
-    "check-types": "bun ../../scripts/tsc7.ts --noEmit",
+    "check-types": "tsc --noEmit",
     "lint": "oxlint src",
     "lint:fix": "oxlint --fix src",
     "test": "vitest run"

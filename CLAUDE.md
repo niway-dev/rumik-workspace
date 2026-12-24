@@ -92,11 +92,10 @@ here):
   `convex`, which broke a clean-CI `tsc` while local `verify` passed.
   `scripts/check-dependency-singletons.ts` (in `verify`, or `bun run deps:check`) enforces it. The
   Bun version lives only in `packageManager`; workflows read it with `bun-version-file`.
-- **`check-types` runs TypeScript 7, builds run 5.9 (sharp gotcha):** the catalog's `typescript`
-  stays `5.9.3` because tsdown and `vite-plugin-dts` need its JS API; every `check-types` script
-  calls `bun ../../scripts/tsc7.ts` (the root alias `typescript-7`). A new package copies that
-  script, never a bare `tsc`. No `baseUrl` in a tsconfig: 7 removed it. Decision in
-  `docs/features/ci-and-release.md`.
+- **TypeScript 7 has no JS API (sharp gotcha):** the catalog's `typescript` is the native 7.x, for
+  type checks and builds. A tool that imports `typescript` as a library (`vite-plugin-dts`, for
+  one) fails at config load; emit declarations with `tsdown` instead. No `baseUrl` in a tsconfig:
+  7 removed it. See `docs/features/ci-and-release.md`.
 - **Tauri bindings are generated and committed:** `apps/desktop-tauri/src/bindings.ts` comes from
   the Rust command signatures (tauri-specta). After changing a command, run `bun run bindings` in
   that app and commit the result; `ci-desktop-tauri.yml` fails on a stale file. The tauri-specta
