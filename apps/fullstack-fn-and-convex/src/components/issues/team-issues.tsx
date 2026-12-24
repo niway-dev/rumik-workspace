@@ -331,8 +331,6 @@ function ReplicaTeam(props: TeamIssuesProps) {
     defaultStatusId: team.defaultStatusId,
     statusRows: statusRows ?? [],
     memberId,
-    // Before `getWorkspace` answers there is no member id: an optimistic row with a blank author
-    // would stay in the replica after the server stamped the real one.
     requireMemberId: true,
     newId: newLogicalId,
   });
