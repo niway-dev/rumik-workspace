@@ -13,6 +13,12 @@ import {
   team,
 } from "./replicaFixtures";
 
+const { toastSuccess, toastError } = vi.hoisted(() => ({
+  toastSuccess: vi.fn(),
+  toastError: vi.fn(),
+}));
+vi.mock("sonner", () => ({ toast: { success: toastSuccess, error: toastError } }));
+
 /** What each live query answers; `undefined` means "still loading". */
 let live: Record<string, unknown> = {};
 vi.mock("@tanstack/react-query", () => ({
@@ -127,6 +133,24 @@ describe("copy branch name (web peek)", () => {
     expect(item.fn).toBe("issues:updateIssue");
     expect(item.args).toEqual({ workspaceId: "w1", issueId: "i1", patch: { statusId: "s2" } });
     expect(await copied()).toBe("feat/niw-1-sign-in-on-desktop");
+  });
+
+  it("reports that the issue could not be started when the write rejects", async () => {
+    const user = userEvent.setup();
+    localStorage.setItem("rumik.autoStartOnBranchCopy", "true");
+    const store = await warmTeam();
+    const { engine } = renderInSync(<TeamIssues {...props} peek="NIW-1" />, store);
+    engine.write.mockRejectedValueOnce(new Error("disk full"));
+
+    await copyFromMenu(user);
+
+    await waitFor(async () => expect(await copied()).toBe("feat/niw-1-sign-in-on-desktop"));
+    await waitFor(() =>
+      expect(toastError).toHaveBeenCalledWith(
+        "Copied feat/niw-1-sign-in-on-desktop, but could not start the issue",
+      ),
+    );
+    expect(toastSuccess).not.toHaveBeenCalled();
   });
 
   it("with the toggle on, never moves an issue that is already started", async () => {

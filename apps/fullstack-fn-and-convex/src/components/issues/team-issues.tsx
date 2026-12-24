@@ -4,13 +4,13 @@ import { useMutation } from "convex/react";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { toast } from "sonner";
-import { buildCreateIssueRow, buildUpdateIssueRow } from "@rumik/infra-sync";
 import { newLogicalId, scopeKey } from "@rumik/domain/scope";
 import { compareSortKeys } from "@rumik/domain/sync";
 import {
   AGENT_LEASES_EMPTY,
-  DraftActionError,
+  ISSUE_WRITE_REASON_COPY,
   copyIssueBranch,
+  createIssueWrites,
   viewCountsOf,
   isCopyBranchShortcut,
   leasesByIssue,
@@ -26,6 +26,8 @@ import {
   boardMoveBlock,
   calendarMoveBlock,
   useIssueCalendar,
+  type IssueWriteResult,
+  type IssueWrites,
   type TeamViewsState,
   type ViewRows,
   useTeamSprints,
@@ -79,7 +81,7 @@ import { PeekDrawer } from "@/components/issues/peek-drawer";
 import { useBoardTips } from "@/components/home/getting-started";
 import { useWebCreatableProjectAndLabel } from "@/components/issues/use-creatable-project-label";
 import { Notice } from "@/components/page";
-import { useOpenDraft } from "@/hooks/use-draft";
+import { useOpenDraft, type OpenDraft } from "@/hooks/use-draft";
 import { useImageUpload } from "@/hooks/use-issue-images";
 import { useCanReachServer } from "@/hooks/use-online";
 import { errorMessage } from "@/lib/convex-errors";
@@ -101,7 +103,6 @@ import {
 } from "@/lib/issue-board";
 import {
   isLive,
-  lastSortKey,
   toIssueLike,
   toLabelRow,
   toMemberRow,
@@ -178,15 +179,6 @@ type TeamData = {
   memberId: string;
 };
 
-type Writes = {
-  create(values: NewIssueValues): Promise<void>;
-  update(issue: IssueLike, patch: Record<string, unknown>): Promise<void>;
-  /** Queued through the outbox like an edit: the issue leaves the replica's live rows at once. */
-  archive(issue: IssueLike): Promise<void>;
-  /** A live mutation: the server moves the issue and the feed removes it from this team. */
-  move(issue: IssueLike, toTeamId: string): Promise<void>;
-};
-
 /** The sprint a new issue starts in, as the dialog's Sprint chip takes it. */
 function currentSprintChip(
   sprints: Parameters<typeof currentSprint>[0],
@@ -254,6 +246,7 @@ function ReplicaTeam(props: TeamIssuesProps) {
   const teamSprints = useTeamSprints(team.teamId);
   const me = useQuery(convexQuery(api.workspaces.getWorkspace, { workspaceId }));
   const moveIssue = useMutation(api.issues.moveIssue);
+  const draft = useOpenDraft(workspaceId);
 
   const loading =
     ready !== true ||
@@ -326,79 +319,22 @@ function ReplicaTeam(props: TeamIssuesProps) {
     me.data,
   ]);
 
-  const statusesRef = useRef(data.statuses);
-  statusesRef.current = data.statuses;
   const memberId = me.data?.me.memberId ?? "";
 
-  const categoryOf = (statusId: string) =>
-    statusesRef.current.find((status) => status.id === statusId)?.category;
-
-  // Before `getWorkspace` answers there is no member id: an optimistic row with a blank author
-  // would stay in the replica after the server stamped the real one.
-  const requireMemberId = () => {
-    if (memberId === "") throw new Error("Still loading your account. Try again in a moment.");
-  };
-
-  const writes: Writes = {
-    async create(values) {
-      requireMemberId();
-      const input = {
-        issueId: values.issueId,
-        teamId: team.teamId,
-        title: values.title,
-        statusId: values.statusId,
-        priority: values.priority,
-        labelIds: values.labelIds,
-        ...(values.assigneeMemberId === null ? {} : { assigneeMemberId: values.assigneeMemberId }),
-        ...(values.projectId === null ? {} : { projectId: values.projectId }),
-        ...(values.sprintId === null ? {} : { sprintId: values.sprintId }),
-        ...(values.descriptionJson === null ? {} : { descriptionJson: values.descriptionJson }),
-      };
-      const optimistic = buildCreateIssueRow(input, {
-        now: Date.now(),
-        memberId,
-        // From the store, not the last render: two creates in a row must not share a position.
-        lastSortKey: lastSortKey(
-          (await store.listRows("issues", { scopeKey: scope })).filter(isLive),
-        ),
-        defaultStatusId: team.defaultStatusId,
-        categoryOf,
-      });
-      await engine.write({
-        fn: "issues:createIssue",
-        // The client's sort key goes to the server, so the row keeps the position the user saw.
-        args: { workspaceId, ...input, sortKey: optimistic.data.sortKey },
-        scopeKey: scope,
-        optimistic,
-      });
-    },
-    async update(issue, patch) {
-      // From the store, not the last render: an edit right after another must build on its row.
-      const existing = await store.getRow("issues", issue.id);
-      if (existing === null) throw new Error("This issue is not on this device.");
-      await engine.write({
-        fn: "issues:updateIssue",
-        args: { workspaceId, issueId: issue.id, patch },
-        scopeKey: scope,
-        optimistic: buildUpdateIssueRow(existing, patch, Date.now(), categoryOf),
-      });
-    },
-    async archive(issue) {
-      const existing = await store.getRow("issues", issue.id);
-      if (existing === null) throw new Error("This issue is not on this device.");
-      const now = Date.now();
-      await engine.write({
-        fn: "issues:archiveIssue",
-        args: { workspaceId, issueId: issue.id },
-        scopeKey: scope,
-        // The replica's live filter drops a row with `archivedAt`.
-        optimistic: buildUpdateIssueRow(existing, { archivedAt: now }, now, categoryOf),
-      });
-    },
-    async move(issue, toTeamId) {
-      await moveIssue({ workspaceId, operationId: newLogicalId(), issueId: issue.id, toTeamId });
-    },
-  };
+  const writes = createIssueWrites({
+    engine,
+    store,
+    draft,
+    server: { moveIssue: (args) => moveIssue(args) },
+    workspaceId,
+    teamId: team.teamId,
+    scopeKey: scope,
+    defaultStatusId: team.defaultStatusId,
+    statusRows: statusRows ?? [],
+    memberId,
+    requireMemberId: true,
+    newId: newLogicalId,
+  });
 
   const views = useTeamViews({
     team,
@@ -418,6 +354,7 @@ function ReplicaTeam(props: TeamIssuesProps) {
     <TeamIssuesView
       {...props}
       data={data}
+      draft={draft}
       writes={writes}
       readOnly={false}
       warm
@@ -480,7 +417,17 @@ function LiveTeam(props: TeamIssuesProps) {
       scope,
     ],
   );
-  return <TeamIssuesView {...props} data={data} writes={null} readOnly warm={false} views={null} />;
+  return (
+    <TeamIssuesView
+      {...props}
+      data={data}
+      draft={null}
+      writes={null}
+      readOnly
+      warm={false}
+      views={null}
+    />
+  );
 }
 
 // ---- the screen -----------------------------------------------------------------------------
@@ -530,6 +477,7 @@ function TeamIssuesView({
   onOpenIssue,
   onOpenSprint,
   data,
+  draft,
   writes,
   readOnly,
   warm,
@@ -537,7 +485,8 @@ function TeamIssuesView({
   tips,
 }: TeamIssuesProps & {
   data: TeamData;
-  writes: Writes | null;
+  draft: OpenDraft | null;
+  writes: IssueWrites | null;
   readOnly: boolean;
   warm: boolean;
   /** `null` for the admin's read-only live view: no switcher, no filter bar. */
@@ -546,8 +495,6 @@ function TeamIssuesView({
   tips?: { active: boolean; dismiss: () => void };
 }) {
   const { teamId } = team;
-  const { store } = useSyncEngine();
-  const draft = useOpenDraft(workspaceId);
 
   const [draftMode, setDraftMode] = useState(false);
   const [dialog, setDialog] = useState<{ open: boolean; statusId: string | null }>({
@@ -561,7 +508,7 @@ function TeamIssuesView({
   const [tipStep, setTipStep] = useState<1 | 2>(1);
   const results = useIssueSearch(query);
 
-  const ops = draft.changeset?.ops ?? EMPTY_OPS;
+  const ops = draft?.changeset?.ops ?? EMPTY_OPS;
   const updateOps = useMemo(() => updateOpsOf(ops), [ops]);
 
   const columns = useMemo(
@@ -786,8 +733,15 @@ function TeamIssuesView({
         autoStart,
         // A read-only admin copies without error; edits into a private draft are not live moves.
         canWrite: writes !== null && !readOnly && !draftMode,
-        start: (statusId) =>
-          writes === null ? Promise.resolve() : writes.update(issue, { statusId }),
+        start: async (statusId) => {
+          if (writes === null) return;
+          const result = await writes.update(issue, { statusId });
+          if (!result.ok) {
+            throw result.reason === "failed"
+              ? result.error
+              : new Error(ISSUE_WRITE_REASON_COPY[result.reason]);
+          }
+        },
       });
       if (result.startError !== undefined) {
         toast.error(`Copied ${result.name}, but could not start the issue`);
@@ -883,64 +837,40 @@ function TeamIssuesView({
     [uploadImage, online],
   );
 
-  const submitNewIssue = async (values: NewIssueValues, asDraft: boolean) => {
-    try {
-      if (asDraft) {
-        await draft.appendCreate({
-          operationId: values.operationId,
-          issueId: values.issueId,
-          teamId,
-          patch: {
-            issueId: values.issueId,
-            teamId,
-            title: values.title,
-            statusId: values.statusId,
-            priority: values.priority,
-            labelIds: values.labelIds,
-            ...(values.assigneeMemberId === null
-              ? {}
-              : { assigneeMemberId: values.assigneeMemberId }),
-            ...(values.projectId === null ? {} : { projectId: values.projectId }),
-            ...(values.sprintId === null ? {} : { sprintId: values.sprintId }),
-            ...(values.descriptionJson === null ? {} : { descriptionJson: values.descriptionJson }),
-          },
-        });
-        toast.success("Added to your private draft");
-      } else {
-        if (writes === null) throw new Error("This team is read-only for you.");
-        await writes.create(values);
-        toast.success("Issue created");
-      }
-    } catch (error) {
-      toast.error(draftErrorMessage(error));
-      throw error;
+  const runWriteOrThrow = async (
+    runWrite: () => Promise<IssueWriteResult>,
+    formatError: (error: unknown) => string = draftErrorMessage,
+  ) => {
+    const result = await runWrite();
+    if (!result.ok) {
+      const message =
+        result.reason === "failed"
+          ? formatError(result.error)
+          : ISSUE_WRITE_REASON_COPY[result.reason];
+      toast.error(message);
+      throw result.reason === "failed" ? result.error : new Error(message);
     }
   };
 
-  const saveEdit = async (issue: IssueLike, patch: Record<string, unknown>) => {
-    try {
-      if (draftMode) {
-        if (issue.unsynced === true) {
-          throw new DraftActionError("This issue is still syncing. Try again shortly.");
-        }
-        const existing = await store.getRow("issues", issue.id);
-        if (existing === null) {
-          throw new DraftActionError("This issue is not on this device.");
-        }
-        await draft.appendUpdate({
-          issueId: issue.id,
-          teamId: issue.teamId,
-          baseRev: existing.rev,
-          patch,
-        });
-      } else {
-        if (writes === null) throw new Error("This team is read-only for you.");
-        await writes.update(issue, patch);
-      }
-    } catch (error) {
-      toast.error(draftErrorMessage(error));
-      throw error;
+  const submitNewIssue = async (values: NewIssueValues, asDraft: boolean) => {
+    if (writes === null) {
+      const message = "This team is read-only for you.";
+      toast.error(message);
+      throw new Error(message);
     }
+    await runWriteOrThrow(() => (asDraft ? writes.createDraft(values) : writes.create(values)));
+    toast.success(asDraft ? "Added to your private draft" : "Issue created");
+  };
+
+  const saveEdit = async (issue: IssueLike, patch: Record<string, unknown>) => {
+    if (writes === null) {
+      const message = "This team is read-only for you.";
+      toast.error(message);
+      throw new Error(message);
+    }
+    await runWriteOrThrow(() =>
+      draftMode ? writes.updateDraft(issue, patch) : writes.update(issue, patch),
+    );
   };
 
   // A board move is one `updateIssue` patch: `{ statusId, sortKey }` in manual order, `{ statusId }`
@@ -995,15 +925,22 @@ function TeamIssuesView({
   });
 
   // Archive and move are live changes: the toast says what happened and the peek closes with it.
-  const runIssueAction = async (action: (live: Writes) => Promise<void>, success: string) => {
+  const runIssueAction = async (
+    action: (live: IssueWrites) => Promise<IssueWriteResult>,
+    success: string,
+  ) => {
     if (writes === null || actionsDisabledReason !== null) return;
-    try {
-      await action(writes);
-      toast.success(success);
-      setSearch({ peek: undefined });
-    } catch (error) {
-      toast.error(errorMessage(error));
+    const result = await action(writes);
+    if (!result.ok) {
+      toast.error(
+        result.reason === "failed"
+          ? errorMessage(result.error)
+          : ISSUE_WRITE_REASON_COPY[result.reason],
+      );
+      return;
     }
+    toast.success(success);
+    setSearch({ peek: undefined });
   };
 
   const run = async (
@@ -1282,7 +1219,7 @@ function TeamIssuesView({
               />
             )}
           </div>
-          {readOnly ? null : (
+          {readOnly || draft === null ? null : (
             <DraftBar
               name={draft.changeset?.name ?? null}
               summary={summary}
