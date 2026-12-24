@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ROWS, renderShell, row, seedStore } from "./harness";
 
 beforeAll(() => {
@@ -95,6 +95,25 @@ describe("copy branch name (desktop peek)", () => {
     );
     expect(within(peek).getByRole("status")).not.toHaveTextContent(/and started/);
     expect(engine.write).not.toHaveBeenCalled();
+  });
+
+  it("reports that the issue could not be started when the write rejects", async () => {
+    const user = userEvent.setup();
+    localStorage.setItem("rumik.autoStartOnBranchCopy", "true");
+    const { engine } = await renderShell();
+    const peek = await openPeek(user, "Write the docs");
+    vi.mocked(engine.write).mockRejectedValueOnce(new Error("disk full"));
+
+    await user.click(within(peek).getByRole("button", { name: "Issue actions" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Copy branch name" }));
+
+    await waitFor(async () => expect(await copied()).toBe("feat/rum-8-write-the-docs"));
+    await waitFor(() =>
+      expect(within(peek).getByRole("status")).toHaveTextContent(
+        "Copied feat/rum-8-write-the-docs, but could not start the issue.",
+      ),
+    );
+    expect(within(peek).getByRole("status")).not.toHaveTextContent(/and started/);
   });
 
   it("with the toggle on, never moves an issue that is already started", async () => {

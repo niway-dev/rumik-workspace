@@ -24,6 +24,17 @@ export {
   useReplicaDraft,
 } from "./replica-draft";
 export type { DraftServer, DraftTarget, OpenChangesetView, ReplicaDraft } from "./replica-draft";
+export { ISSUE_WRITE_REASON_COPY, createIssueWrites } from "./issue-writes";
+export type {
+  CreateIssueWritesInput,
+  IssueCreateValues,
+  IssueDraftWriter,
+  IssueWriteNotQueuedReason,
+  IssueWriteResult,
+  IssueWriteServer,
+  IssueWriteTarget,
+  IssueWrites,
+} from "./issue-writes";
 export { MOVE_REFUSALS, boardMoveBlock, useQueuedMoves } from "./board-moves";
 export type { MoveGuardItem } from "./board-moves";
 export {
