@@ -25,6 +25,8 @@ import {
   type DescriptionEditorPort,
   type DocOutlineEntry,
   DocDraftBanner,
+  type DocSplitControl,
+  DocSplitDialog,
   DocInspectorDrawer,
   DocPropertiesStrip,
   DocSharePopover,
@@ -76,6 +78,7 @@ import {
   editorBodyOf,
   type DocPrivateDraft,
   useDocSearch,
+  useDocSplit,
   useDocAudience,
   useDocOwnerNames,
   useDocUnpublishedBanner,
@@ -270,6 +273,20 @@ export function DocsScreen({ slug, workspaceId, teamKey, teamId, search }: Props
     privateDraft,
     ...(publishedRev === undefined ? {} : { publishedRev }),
   });
+  const split = useDocSplit({
+    client: convex,
+    workspaceId,
+    doc: doc ?? null,
+    online,
+    memberId: explorer.state === "ready" ? explorer.memberId : undefined,
+    editor: editorHandle,
+    flushDevice: privateDraft.flushDevice,
+    onSplit: ({ rev: next, count }) => {
+      setRevState({ key: editorKey ?? "", rev: next });
+      setMergeEpoch((epoch) => epoch + 1);
+      toast.success(`Split into ${count} documents`);
+    },
+  });
   const mergeFiles = useDocImageUrls(
     workspaceId,
     doc?.id ?? "",
@@ -339,6 +356,7 @@ export function DocsScreen({ slug, workspaceId, teamKey, teamId, search }: Props
               },
             }
           : {}),
+        ...(search.tab === "editor" && doc ? { split: split.action } : {}),
         ...(canShare ? { onShare: () => setSharingFor(sharing ? null : editorKey) } : {}),
         inspectorOpen,
         onToggleInspector: () => setInspectorOpen((open) => !open),
@@ -359,6 +377,7 @@ export function DocsScreen({ slug, workspaceId, teamKey, teamId, search }: Props
           <OrphanedDrafts />
         </>
       }
+      overlays={<DocSplitDialog {...split.dialog} />}
     >
       {showConflicts && review !== null ? (
         <DocMergeView
@@ -429,6 +448,7 @@ export function DocsScreen({ slug, workspaceId, teamKey, teamId, search }: Props
           privateDraft={privateDraft}
           mergePending={merge.hasDraft && online && !privateDraft.active}
           hasOfflineDraft={merge.hasDraft && !privateDraft.active}
+          split={split.action}
           unpublishedBanner={
             draftBannerProps === null ? null : <DocDraftBanner {...draftBannerProps} />
           }
@@ -626,6 +646,7 @@ function DocEditor({
   mergePending,
   hasOfflineDraft,
   unpublishedBanner,
+  split,
 }: {
   slug: string;
   workspaceId: string;
@@ -656,6 +677,7 @@ function DocEditor({
   mergePending: boolean;
   hasOfflineDraft: boolean;
   unpublishedBanner?: ReactNode;
+  split: DocSplitControl;
 }) {
   const navigate = useNavigate();
   const actions = useDocsActions(workspaceId);
@@ -1014,6 +1036,7 @@ function DocEditor({
             members={members}
             blockMovePlanner={movePlanner}
             serverOversized={doc.otSession?.oversized === true}
+            split={split}
             images={images}
             body={bodyData}
             readOnly={readOnlyBody}

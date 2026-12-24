@@ -463,6 +463,7 @@ export type {
   DocsExplorerSectionView,
   DocsExplorerSidebarProps,
 } from "./components/rumik/docs/docs-explorer-sidebar";
+export { DocSplitDialog } from "./components/rumik/docs/doc-split-dialog";
 export { NewFolderDialog } from "./components/rumik/docs/new-folder-dialog";
 export type { NewFolderDialogProps } from "./components/rumik/docs/new-folder-dialog";
 export { DocTitleField } from "./components/rumik/docs/doc-title-field";
@@ -471,6 +472,7 @@ export { DocsScreenLayout } from "./components/rumik/docs/docs-screen-layout";
 export type { DocsScreenLayoutProps } from "./components/rumik/docs/docs-screen-layout";
 export { docsBreadcrumb, locateDoc } from "./components/rumik/docs/docs-explorer-model";
 export type { LocatedDoc } from "./components/rumik/docs/docs-explorer-model";
+export type { DocSplitControl } from "./components/rumik/docs/doc-edit-mode-menu";
 export { DocsHeaderBar } from "./components/rumik/docs/docs-header-bar";
 export type { DocsHeaderBarProps, DocsTab } from "./components/rumik/docs/docs-header-bar";
 export {

@@ -132,6 +132,8 @@ export async function createDocFolder(
     parentFolderId?: string;
     name: string;
   },
+  /** With `otherName`, a taken name is not refused: the next one it gives is tried. */
+  options: { otherName?: (attempt: number) => string } = {},
 ): Promise<{ folderId: string; rev: number }> {
   const scope = await requireDocScope(ctx, access, input.scopeKey);
   requireFolderWrite(access, scope);
@@ -145,7 +147,7 @@ export async function createDocFolder(
   requireLogicalId(input.operationId, "operationId");
   requireLogicalId(input.folderId, "folderId");
 
-  const name = validateFolderName(input.name);
+  let name = validateFolderName(input.name);
   if (input.parentFolderId !== undefined) {
     const parent = await loadFolder(ctx, access, input.parentFolderId);
     if (parent.scopeKey !== scope || parent.archivedAt !== undefined) {
@@ -163,10 +165,12 @@ export async function createDocFolder(
   if (await ctx.sys.docIdUsed("docFolder", input.folderId)) {
     throw appError("CONFLICT", "folderId is already used", { field: "folderId" });
   }
-  if (
-    (await siblingNamed(ctx, access, scope, input.parentFolderId, folderNameLower(name))) !== null
-  ) {
-    throw appError("CONFLICT", "A folder with this name already exists here", { field: "name" });
+  const taken = () => siblingNamed(ctx, access, scope, input.parentFolderId, folderNameLower(name));
+  for (let attempt = 2; (await taken()) !== null; attempt += 1) {
+    if (options.otherName === undefined) {
+      throw appError("CONFLICT", "A folder with this name already exists here", { field: "name" });
+    }
+    name = validateFolderName(options.otherName(attempt));
   }
 
   const now = Date.now();

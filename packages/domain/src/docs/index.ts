@@ -18,3 +18,5 @@ export * from "./path";
 export * from "./tour";
 // Shared body size measurement and thresholds for docs and notes.
 export * from "./body-size";
+// "Split into documents": the sections of a document, shared by the clients and the server.
+export * from "./split";

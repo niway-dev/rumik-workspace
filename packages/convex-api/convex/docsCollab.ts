@@ -710,11 +710,13 @@ export const materializeOt = internalMutation({
  * `OT_UNREADABLE`; `materializeOt` closes such a session on its next run, so a retry works) or is
  * over the body cap (`VALIDATION`), so a rejected flush never costs anyone's edits. `forPublish`
  * skips the revision and the links: the publish deletes the draft's revisions and rebuilds the links.
+ * `maxBytes` is the largest text written: a split takes more than the body cap, because it cuts the
+ * body down in the same mutation.
  */
 export async function flushOtSession(
   ctx: MutationCtxLike,
   docId: string,
-  options: { forPublish?: boolean } = {},
+  options: { forPublish?: boolean; maxBytes?: number } = {},
 ): Promise<void> {
   const doc = await loadDoc(ctx, ctx.access, docId);
   const session = doc.otSession;
@@ -732,7 +734,9 @@ export async function flushOtSession(
     // neutralize it here exactly as `materializeOt` does.
     const json = neutralizeMentionLabels(state.doc.toJSON()) as unknown;
     const contentJson = JSON.stringify(json);
-    if (new TextEncoder().encode(contentJson).byteLength > MAX_BODY_BYTES_OT) {
+    if (
+      new TextEncoder().encode(contentJson).byteLength > (options.maxBytes ?? MAX_BODY_BYTES_OT)
+    ) {
       throw appError("VALIDATION", "This document is over the size limit. Make it smaller first.", {
         field: "content",
       });

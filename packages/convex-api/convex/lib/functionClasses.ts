@@ -63,6 +63,7 @@ export const FUNCTION_CLASSES: Record<string, FunctionClass> = {
   "docs:publishDoc": "governance",
   // Publish mode decides whether edits reach the team and agents at all.
   "docs:setDocEditMode": "governance",
+  "docs:splitDoc": "governance",
   "docGrants:grantToTeam": "governance",
   "docGrants:revokeDocGrant": "governance",
   // Saved views and preferences are a member's own settings (never an agent's); every write is
@@ -391,6 +392,7 @@ export const FUNCTION_CLASSES: Record<string, FunctionClass> = {
   "model/docs:moveDoc": "content",
   "model/docs:publishDoc": "governance",
   "model/docs:setDocEditMode": "governance",
+  "model/docs:splitDoc": "governance",
   "model/docs:publishAgentDoc": "content",
   "model/docs:getDoc": "content",
   "model/docs:listDocs": "content",

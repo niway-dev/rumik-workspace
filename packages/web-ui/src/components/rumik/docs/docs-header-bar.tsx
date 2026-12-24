@@ -3,7 +3,11 @@ import { PanelRight, Pencil, Share2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { Button } from "../../ui/button";
-import { DocEditModeMenu, type DocEditModeControl } from "./doc-edit-mode-menu";
+import {
+  DocEditModeMenu,
+  type DocEditModeControl,
+  type DocSplitControl,
+} from "./doc-edit-mode-menu";
 
 const styles = stylex.create({
   bar: {
@@ -118,6 +122,8 @@ export type DocsHeaderBarProps = {
   privateDraft?: boolean;
   /** How edits of a shared doc reach other people. Absent for a private doc. */
   editMode?: DocEditModeControl;
+  /** "Split into documents" for the open doc. */
+  split?: DocSplitControl;
   /** In publish mode, where the member's typed text is. */
   draftStatus?: "saving" | "saved" | null;
   onShare?(): void;
@@ -147,6 +153,7 @@ export function DocsHeaderBar({
   conflictsLabel,
   privateDraft = false,
   editMode,
+  split,
   draftStatus,
   onShare,
   shareDisabled = false,
@@ -226,7 +233,12 @@ export function DocsHeaderBar({
             </Button>
           )}
           {sharePanel}
-          {editMode === undefined ? null : <DocEditModeMenu {...editMode} />}
+          {editMode === undefined && split === undefined ? null : (
+            <DocEditModeMenu
+              {...(editMode === undefined ? {} : { editMode })}
+              {...(split === undefined ? {} : { split })}
+            />
+          )}
           <Button
             size="icon-sm"
             variant="ghost"

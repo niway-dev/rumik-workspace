@@ -225,6 +225,8 @@ export {
   editorBodyOf,
 } from "./private-draft";
 export { forgetAllPrivateText } from "./private-draft-mark";
+export { useDocSplit } from "./doc-split";
+export type { DocSplitDoc } from "./doc-split";
 export type {
   DocPrivateDraft,
   DocPrivateDraftDoc,

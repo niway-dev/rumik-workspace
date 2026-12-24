@@ -1,4 +1,5 @@
 import { v } from "convex/values";
+import { MAX_OT_SNAPSHOT_BYTES } from "./lib/docOt";
 import { docStatusValidator } from "./lib/validators";
 import { guardedMutation, guardedQuery } from "./lib/guard";
 import { flushOtSession, wakeParkedOtSession } from "./docsCollab";
@@ -77,6 +78,23 @@ export const setDocEditMode = guardedMutation({
   handler: (ctx, args) =>
     model.setDocEditMode(ctx, ctx.access, args, {
       endLiveSession: () => flushOtSession(ctx, args.docId),
+    }),
+});
+
+/** "Split into documents": the original cut by its headings, in one mutation. */
+export const splitDoc = guardedMutation({
+  args: {
+    operationId: v.string(),
+    docId: v.string(),
+    baseRev: v.number(),
+    folderId: v.string(),
+    sections: v.array(
+      v.object({ from: v.number(), to: v.number(), docId: v.string(), title: v.string() }),
+    ),
+  },
+  handler: (ctx, args) =>
+    model.splitDoc(ctx, ctx.access, args, {
+      endLiveSession: () => flushOtSession(ctx, args.docId, { maxBytes: MAX_OT_SNAPSHOT_BYTES }),
     }),
 });
 

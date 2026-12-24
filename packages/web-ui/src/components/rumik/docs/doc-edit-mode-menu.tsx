@@ -17,6 +17,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuGroup,
+  DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
@@ -37,6 +38,13 @@ export type DocEditModeControl = {
   /** Called after the person confirms. */
   onChange(mode: DocEditMode): void;
   /** Why this person cannot change it now; the options are then disabled. */
+  disabledReason?: string;
+};
+
+export type DocSplitControl = {
+  /** Opens "Split into documents". */
+  onSplit(): void;
+  /** Why this person cannot split it now; the action is then disabled. */
   disabledReason?: string;
 };
 
@@ -64,9 +72,19 @@ const CONFIRMATION: Record<DocEditMode, { title: string; description: string; ac
   },
 };
 
-export function DocEditModeMenu({ mode, onChange, disabledReason }: DocEditModeControl) {
+/** The "Document options" menu: how edits are shared (a shared doc) and splitting the doc. */
+export function DocEditModeMenu({
+  editMode,
+  split,
+}: {
+  editMode?: DocEditModeControl;
+  split?: DocSplitControl;
+}) {
   const [pending, setPending] = useState<DocEditMode | null>(null);
   const confirmation = pending === null ? null : CONFIRMATION[pending];
+  // A reason that blocks both the sharing choice and the split is said once, under both.
+  const splitReason =
+    split?.disabledReason === editMode?.disabledReason ? undefined : split?.disabledReason;
   return (
     <>
       <DropdownMenu>
@@ -78,30 +96,47 @@ export function DocEditModeMenu({ mode, onChange, disabledReason }: DocEditModeC
           <MoreHorizontal size={14} aria-hidden />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" {...stylex.props(styles.menu)}>
-          <DropdownMenuGroup>
-            <DropdownMenuLabel>How edits are shared</DropdownMenuLabel>
-            <DropdownMenuRadioGroup
-              value={mode}
-              onValueChange={(next) => {
-                if (next !== mode) setPending(next as DocEditMode);
-              }}
-            >
-              {MODES.map((entry) => (
-                <DropdownMenuRadioItem
-                  key={entry.mode}
-                  value={entry.mode}
-                  disabled={disabledReason !== undefined}
+          {editMode === undefined ? null : (
+            <>
+              <DropdownMenuGroup>
+                <DropdownMenuLabel>How edits are shared</DropdownMenuLabel>
+                <DropdownMenuRadioGroup
+                  value={editMode.mode}
+                  onValueChange={(next) => {
+                    if (next !== editMode.mode) setPending(next as DocEditMode);
+                  }}
                 >
-                  <span {...stylex.props(styles.option)}>
-                    <span>{entry.name}</span>
-                    <span {...stylex.props(styles.hint)}>{entry.hint}</span>
-                  </span>
-                </DropdownMenuRadioItem>
-              ))}
-            </DropdownMenuRadioGroup>
-          </DropdownMenuGroup>
-          {disabledReason === undefined ? null : (
-            <p {...stylex.props(styles.reason)}>{disabledReason}</p>
+                  {MODES.map((entry) => (
+                    <DropdownMenuRadioItem
+                      key={entry.mode}
+                      value={entry.mode}
+                      disabled={editMode.disabledReason !== undefined}
+                    >
+                      <span {...stylex.props(styles.option)}>
+                        <span>{entry.name}</span>
+                        <span {...stylex.props(styles.hint)}>{entry.hint}</span>
+                      </span>
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuGroup>
+            </>
+          )}
+          {split === undefined ? null : (
+            <DropdownMenuItem
+              disabled={split.disabledReason !== undefined}
+              onClick={() => split.onSplit()}
+            >
+              <span {...stylex.props(styles.option)}>
+                <span>Split into documents</span>
+                <span {...stylex.props(styles.hint)}>
+                  {splitReason ?? "One document per main heading"}
+                </span>
+              </span>
+            </DropdownMenuItem>
+          )}
+          {editMode?.disabledReason === undefined ? null : (
+            <p {...stylex.props(styles.reason)}>{editMode.disabledReason}</p>
           )}
         </DropdownMenuContent>
       </DropdownMenu>
@@ -120,7 +155,7 @@ export function DocEditModeMenu({ mode, onChange, disabledReason }: DocEditModeC
               onClick={() => {
                 const target = pending;
                 setPending(null);
-                if (target !== null) onChange(target);
+                if (target !== null) editMode?.onChange(target);
               }}
             >
               {confirmation?.action ?? ""}

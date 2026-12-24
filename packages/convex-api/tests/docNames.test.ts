@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { normalizeDocTags } from "@rumik/domain/docs";
 import {
+  folderNameFromTitle,
   folderNameLower,
   slugFromTitle,
   validateDocIcon,
@@ -104,5 +105,27 @@ describe("validateDocIcon", () => {
   });
   it.each(["", "two words", "x".repeat(33), "📘📘", "Bad_Token"])("refuses %j", (icon) => {
     expect(code(() => validateDocIcon(icon))).toBe("VALIDATION");
+  });
+});
+
+describe("folderNameFromTitle", () => {
+  it.each([
+    ["Harbor handbook", "Harbor handbook"],
+    ["a/b\\c", "a-b-c"],
+    ["line\nbreak", "line-break"],
+    [" .env. ", "env"],
+    ["CON", "Folder CON"],
+    ["nul.txt", "Folder nul.txt"],
+    ["...", "Untitled"],
+    ["x".repeat(120), "x".repeat(80)],
+    [`${"x".repeat(79)}📘`, "x".repeat(79)],
+  ])("names %j a folder the rules accept", (title, name) => {
+    expect(folderNameFromTitle(title)).toBe(name);
+    expect(validateFolderName(folderNameFromTitle(title))).toBe(name);
+  });
+
+  it("numbers a later attempt within the length limit", () => {
+    expect(folderNameFromTitle("Handbook", 2)).toBe("Handbook (2)");
+    expect(folderNameFromTitle("x".repeat(120), 2)).toBe(`${"x".repeat(76)} (2)`);
   });
 });
