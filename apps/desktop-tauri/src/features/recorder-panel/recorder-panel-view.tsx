@@ -606,7 +606,7 @@ function ActiveBody(props: RecorderPanelViewProps & { session: PanelSession }) {
   // The warning on screen counts down; a screen reader hears it once, when it starts.
   const spokenMinutes = useMemo(
     () => Math.max(1, Math.round((session.silence?.stopInMs ?? 0) / 60_000)),
-    [silent],
+    [silent, session.silence?.stopInMs != null],
   );
   const spoken =
     silent && session.silence?.stopInMs != null

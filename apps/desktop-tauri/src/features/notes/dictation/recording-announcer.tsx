@@ -57,14 +57,21 @@ export function RecordingAnnouncer() {
   }, [silenceStopAt, say, t]);
 
   const stopAt = silenceStopAt ?? pauseStopAt;
+  const reason = silenceStopAt !== null ? "silence" : pauseStopAt !== null ? "pause" : null;
+  // The same recomputing would say the last minute twice: it is said once for each wait.
+  const lastMinuteOf = useRef<typeof reason>(null);
   useEffect(() => {
-    if (stopAt === null) return;
+    if (lastMinuteOf.current !== reason) lastMinuteOf.current = null;
+    if (stopAt === null || lastMinuteOf.current !== null) return;
     const wait = stopAt - Date.now() - MINUTE_MS;
     // Less than a minute was left when it was warned: that warning already said so.
     if (wait <= 0) return;
-    const id = window.setTimeout(() => say(t("lastMinute")), wait);
+    const id = window.setTimeout(() => {
+      lastMinuteOf.current = reason;
+      say(t("lastMinute"));
+    }, wait);
     return () => window.clearTimeout(id);
-  }, [stopAt, say, t]);
+  }, [reason, stopAt, say, t]);
 
   return (
     <p aria-live="polite" data-recording-announcer="" {...stylex.props(styles.hidden)}>

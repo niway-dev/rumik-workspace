@@ -80,5 +80,10 @@ describe("the warning that it will stop by itself", () => {
     expect(t.region).toHaveTextContent("5 minutes");
     act(() => void vi.advanceTimersByTime(2_000));
     expect(t.region).toHaveTextContent(/one minute|1 minute/i);
+    const said = t.region.firstElementChild;
+    // An event that arrives a little late moves the stop time forward.
+    act(() => t.emitState("listening", silent(60_500)));
+    act(() => void vi.advanceTimersByTime(2_000));
+    expect(t.region.firstElementChild).toBe(said);
   });
 });

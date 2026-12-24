@@ -36,6 +36,7 @@ vi.mock("@/features/account/account-gate", () => ({
     }, []);
     return (
       <div data-testid="shell">
+        <button data-workspace-switcher-trigger="">Workspace</button>
         <label>
           Editor text
           <textarea
@@ -239,6 +240,19 @@ describe("join links over a signed-in shell", () => {
       overlay: () => document.querySelector<HTMLElement>("[data-pre-session-overlay]"),
     });
     expect(registry.getSnapshot().profiles).toHaveLength(1);
+  });
+
+  it("returns focus to the workspace switcher when the menu item that opened it is gone", async () => {
+    const { links } = await setup();
+    const item = document.body.appendChild(document.createElement("button"));
+    item.focus();
+    await links.emit(`rumik://join#happy-otter-123/${TOKEN}`);
+    item.remove();
+    await screen.findByRole("heading", { name: "Join Rumik Core on Rumik" });
+    const overlay = document.querySelector("[data-pre-session-overlay]");
+    await waitFor(() => expect(overlay).toContainElement(document.activeElement as HTMLElement));
+    await userEvent.setup().keyboard("{Escape}");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Workspace" })).toHaveFocus());
   });
 
   it("does not remount the shell and writes no identity, registry or keychain data", async () => {

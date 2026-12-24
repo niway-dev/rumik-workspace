@@ -42,6 +42,8 @@ test("a new overlay without a contract fails, and a contract settles it", () => 
 test("only a test that runs the contract counts", () => {
   expect(contractSources(`const source = "${FILE}";`)).toEqual([]);
   expect(contractSources(contract(FILE))).toEqual([FILE]);
+  expect(contractSources(`${contract(FILE)} readFileSync("${TEST}");`)).toEqual([FILE]);
+  expect(contractSources(`expectOverlayContract(row);\n  [\n    "${FILE}",\n  ],`)).toEqual([FILE]);
 });
 
 test("a stale exception or contract fails", () => {

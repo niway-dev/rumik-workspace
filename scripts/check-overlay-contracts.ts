@@ -44,11 +44,13 @@ export function countSites(code: string): number {
   return shared + Math.max(roles, layers);
 }
 
-/** The files a test names, once per contract, when it runs the overlay contract. */
+/** The files a test names as `source`, or alone on the line of a table row: once per contract. */
 export function contractSources(code: string): string[] {
   const source = stripComments(code);
   if (!source.includes("expectOverlayContract")) return [];
-  return [...source.matchAll(/["'`]((?:packages|apps)\/[^"'`]+\.tsx)["'`]/g)].map((m) => m[1]!);
+  const named =
+    /(?:\bsource:\s*|^[ \t]*(?=\S+,?[ \t]*$))["'`]((?:packages|apps)\/[^"'`]+\.tsx)["'`]/gm;
+  return [...source.matchAll(named)].map((match) => match[1]!);
 }
 
 export function findProblems(files: ReadonlyMap<string, string>, exceptions: Exceptions): string[] {

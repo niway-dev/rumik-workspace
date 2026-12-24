@@ -78,6 +78,8 @@ function AppBody({
       if (typed.current || (servers?.profiles.length ?? 0) === 0) return;
       servers?.backToPrevious();
     },
+    // "Add a workspace" opens this from a menu that closes with it.
+    returnFocus: () => document.querySelector<HTMLElement>("[data-workspace-switcher-trigger]"),
   });
   if (!showsPreSessionOverlay) typed.current = false;
   return (
