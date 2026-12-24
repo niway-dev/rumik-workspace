@@ -148,6 +148,20 @@ export {
   useDocsExplorer,
 } from "./docs";
 export { resolveLiveDoc } from "./resolve-live-doc";
+export {
+  buildLinkedIssues,
+  buildTeamsByMember,
+  replicaDocView,
+  useNewDocFlow,
+} from "./docs-screen-helpers";
+export type {
+  LinkedIssueSource,
+  LinkedIssueView,
+  NewDocFlow,
+  NewDocTarget,
+  ReplicaDocView,
+  UseNewDocFlowOptions,
+} from "./docs-screen-helpers";
 export { useRecentDocs, useRecentIssues } from "./recents";
 export type { RecentDoc } from "./recents";
 export type { DocHit, DocsExplorer, DocsSnapshot } from "./docs";
