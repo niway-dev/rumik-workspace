@@ -39,6 +39,7 @@ pub struct DictationStateChanged {
     /// Empty while idle.
     pub session_id: String,
     pub note_id: Option<String>,
+    /// The microphone's name, in a meeting too: the system audio has no name of its own here.
     pub device: Option<String>,
     /// A recorder is running and its audio is being saved on this device. True only after the
     /// recorder started, and false again when it ends or fails.
@@ -70,7 +71,7 @@ pub struct SilenceGuard {
 ///
 /// Mapping: the RMS of the audio received since the previous event, in dBFS, scaled linearly from
 /// -54 dBFS (0.0) to -14 dBFS (1.0) and clamped. Ordinary speech at normal gain (about -34 to
-/// -20 dBFS) lands around 0.5 to 0.85; a quiet room (below -53 dBFS) stays under 0.02.
+/// -20 dBFS) lands around 0.5 to 0.85; a quiet room (below -53.2 dBFS) stays under 0.02.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, Event)]
 #[serde(rename_all = "camelCase")]
 pub struct DictationLevels {
