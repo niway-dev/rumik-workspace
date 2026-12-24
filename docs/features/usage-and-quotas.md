@@ -120,8 +120,10 @@ workspace with `workspaceId`), `workspaceStorage:recount` (rebuilds a counter fr
   throttling and file storage are separate products and one should switch on without the other).
   _Reopen when:_ the counter drifts in production often enough that `recount` is a routine job.
 - **Show estimated cost at public Convex and Cloudflare list prices in Settings → Usage & Quotas:**
-  self-hosters need to do their own math, and the prices are public; every figure is labeled as an
-  estimate ("Estimated cost", never a bill), unknown quantities show "Not measured" instead of $0,
+  self-hosters need to do their own math, and the prices are public (Convex Professional overage and
+  Cloudflare R2 Standard, US East, USD); providers bill in decimal GB, so byte math divides by 1e9,
+  not 1024³; every figure is labeled as an estimate ("Estimated cost", never a bill); an unknown
+  quantity or rate has a `null` cost, shown as "Not measured" and left out of the total, never $0;
   and attachment storage comes once from `workspaceStorage` (including when the metering Worker is
   not configured). _Rejected:_ quantities only. _Reopen when:_ Rumik sells a hosted plan whose price
   differs from the provider's.

@@ -1,7 +1,4 @@
-/**
- * Public Convex Professional overage and Cloudflare R2 Standard list prices (US East, USD).
- * Providers bill in decimal GB (1 GB = 1,000,000,000 bytes), so byte math divides by 1e9, not 1024^3.
- */
+/** Price basis, decimal GB and unknown quantities: `docs/features/usage-and-quotas.md`, Decisions. */
 
 export const PRICES_CHECKED_DATE = "2026-12-23";
 
@@ -110,7 +107,6 @@ export type CostLine = {
   unitLabel: string;
   measured: boolean;
   quantity: number | null;
-  /** Null when the quantity or store rate is unknown, so it is omitted from the total instead of counted as $0. */
   estimatedCostUsd: number | null;
 };
 
