@@ -219,7 +219,8 @@ const styles = stylex.create({
   },
   chipSelected: { borderColor: v5Accent.acc },
   chipLocked: { cursor: "default" },
-  chipDimmed: { opacity: 0.55 },
+  // A color, not opacity: the title must stay readable.
+  chipDimmed: { backgroundColor: { ":hover": v5.hov, default: v5.col }, color: v5.ink3 },
   chipHeld: { opacity: 0.35 },
   chipDraft: { borderColor: v5.dline, borderStyle: "dashed" },
   chipKey: { color: v5.ink3, flexShrink: 0, fontFamily: v5.fontMono, fontSize: "10.5px" },

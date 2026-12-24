@@ -1,5 +1,6 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { expectNoAxeViolations, expectOverlayContract } from "@rumik/web-ui/testing";
 import { getFunctionName } from "convex/server";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@rumik/convex-api/convex/_generated/api";
@@ -78,6 +79,29 @@ const saves = (mutation: ReturnType<typeof vi.fn>) =>
   mutation.mock.calls.filter(([ref]) => getFunctionName(ref as never) === SAVE_BODY);
 
 describe("Notes on the desktop (Layer 1)", () => {
+  it("has no axe violations", async () => {
+    const user = userEvent.setup();
+    await renderShell({ store: await seedNotes(), live });
+    const list = await openNotes(user);
+    await user.click(within(list).getByRole("button", { name: /Standup/ }));
+    await screen.findByRole("button", { name: "Note actions" });
+    await expectNoAxeViolations(document.body);
+  });
+
+  it("keeps the keyboard contract of the note actions menu", async () => {
+    const user = userEvent.setup();
+    await renderShell({ store: await seedNotes(), live });
+    const list = await openNotes(user);
+    await user.click(within(list).getByRole("button", { name: /Standup/ }));
+    await screen.findByRole("button", { name: "Note actions" });
+    await expectOverlayContract({
+      source: "apps/desktop-tauri/src/features/notes/notes-screen.tsx",
+      user,
+      trigger: () => screen.getByRole("button", { name: "Note actions" }),
+      overlay: () => screen.queryByRole("menu"),
+    });
+  });
+
   it("lists the live notes newest edit first and filters them by search", async () => {
     const user = userEvent.setup();
     await renderShell({ store: await seedNotes(), live });

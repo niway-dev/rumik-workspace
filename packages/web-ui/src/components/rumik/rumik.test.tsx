@@ -67,6 +67,7 @@ describe("SidebarItem", () => {
   });
 
   it("does not put type on a rendered anchor without href", () => {
+    // oxlint-disable-next-line jsx-a11y/anchor-is-valid -- the case under test has no href.
     render(<SidebarItem label="Docs" render={<a data-testid="anchor" />} />);
     expect(screen.getByTestId("anchor")).not.toHaveAttribute("type");
   });

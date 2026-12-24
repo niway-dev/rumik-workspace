@@ -79,5 +79,6 @@ bun run dev:desktop-tauri  # needs the Rust toolchain and Tauri's system librari
 - `bun run check-types`: type-check · `bun run test`: tests
 - `bun run lint` / `bun run format`: lint / format
 - `bun run verify`: the one definition of green (lint, format check, env check, package builds,
-  types, tests); the Lefthook pre-push runs it
+  types, tests); the Lefthook pre-push runs it. `bun run verify:pr` is the same without the tests,
+  the check every pull request runs
 - `bun run bundle:desktop-tauri`: build the desktop bundle

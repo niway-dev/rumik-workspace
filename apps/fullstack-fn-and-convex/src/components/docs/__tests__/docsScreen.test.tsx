@@ -2,6 +2,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import { Profiler, useState } from "react";
 import type { Editor } from "@tiptap/react";
 import userEvent from "@testing-library/user-event";
+import { expectNoAxeViolations } from "@rumik/web-ui/testing";
 import { getFunctionName } from "convex/server";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { DOCS_TOUR_MARKDOWN } from "@rumik/domain/docs";
@@ -260,6 +261,12 @@ beforeEach(() => {
 });
 
 describe("DocsScreen: offline edits and reconnect", () => {
+  it("has no axe violations", async () => {
+    renderScreen(await seeded());
+    await editableBody();
+    await expectNoAxeViolations(document.body);
+  });
+
   it("writes unblurred offline text into the draft on reconnect, then merges it three ways", async () => {
     const store = await seeded();
     // The server moved on while the member was offline: a second paragraph, rev 4.

@@ -14,7 +14,6 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true,
     "types": ["bun", "vite/client"],
-    "baseUrl": ".",
     "paths": {
       "@/*": ["../../packages/web-ui/src/*"]
     }

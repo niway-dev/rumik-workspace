@@ -11,7 +11,7 @@
   },
   "scripts": {
     "import": "varlock run -- bun src/cli.ts",
-    "check-types": "tsc --noEmit",
+    "check-types": "bun ../../scripts/tsc7.ts --noEmit",
     "test": "vitest run"
   },
   "dependencies": {
