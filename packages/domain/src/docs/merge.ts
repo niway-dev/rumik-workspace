@@ -239,22 +239,36 @@ function alignSingleSide(
     }
     return id;
   };
+  const baseIds = base.map(idOf);
+  const sideIds = sideBlocks.map(idOf);
+  const shortest = Math.min(baseIds.length, sideIds.length);
+  let head = 0;
+  while (head < shortest && baseIds[head] === sideIds[head]) head += 1;
+  let tail = 0;
+  while (tail < shortest - head && baseIds.at(-1 - tail) === sideIds.at(-1 - tail)) tail += 1;
+  const baseEnd = base.length - tail;
+  const sideEnd = sideBlocks.length - tail;
+  const changedSide = sideBlocks.slice(head, sideEnd);
+
+  const hunks: MergeHunk[] = [];
+  pushStable(hunks, sideBlocks.slice(0, head), "unchanged");
   const alignment = align(
     origin === "theirs" ? "theirs" : "mine",
-    base.map(idOf),
-    sideBlocks.map(idOf),
-    sideBlocks,
+    baseIds.slice(head, baseEnd),
+    sideIds.slice(head, sideEnd),
+    changedSide,
   );
   if (alignment === "too-large") {
-    const hunks: MergeHunk[] = [];
-    pushStable(hunks, sideBlocks, origin, sideBlocks.length === 0 ? base : undefined);
+    pushStable(hunks, changedSide, origin);
+    pushStable(hunks, sideBlocks.slice(sideEnd), "unchanged");
     return { hunks, conflictCount: 0 };
   }
-  const hunks: MergeHunk[] = [];
-  let cursorBase = 0;
-  let cursorSide = 0;
+  let cursorBase = head;
+  let cursorSide = head;
   for (const region of alignment.regions) {
-    const unchangedLen = region.bs - cursorBase;
+    const start = head + region.bs;
+    const end = head + region.be;
+    const unchangedLen = start - cursorBase;
     if (unchangedLen > 0) {
       pushStable(hunks, sideBlocks.slice(cursorSide, cursorSide + unchangedLen), "unchanged");
     }
@@ -262,9 +276,9 @@ function alignSingleSide(
       hunks,
       region.repl,
       origin,
-      region.repl.length === 0 ? base.slice(region.bs, region.be) : undefined,
+      region.repl.length === 0 ? base.slice(start, end) : undefined,
     );
-    cursorBase = region.be;
+    cursorBase = end;
     cursorSide += unchangedLen + region.repl.length;
   }
   if (cursorSide < sideBlocks.length) {

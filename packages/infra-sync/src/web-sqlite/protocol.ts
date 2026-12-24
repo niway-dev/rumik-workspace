@@ -41,10 +41,12 @@ export const RPC_METHODS = [
   "dismissRejected",
   "listPendingHydration",
   "putOfflineDraft",
+  "rebaseOfflineDraft",
   "getOfflineDraft",
   "listOfflineDrafts",
   "deleteOfflineDraft",
   "putOfflineNoteDraft",
+  "rebaseOfflineNoteDraft",
   "getOfflineNoteDraft",
   "listOfflineNoteDrafts",
   "deleteOfflineNoteDraft",
@@ -130,10 +132,12 @@ export function tablesChangedBy(
     case "dismissRejected":
       return [META_TABLES.rejected];
     case "putOfflineDraft":
+    case "rebaseOfflineDraft":
     case "replaceOfflineDraft":
     case "deleteOfflineDraft":
       return [META_TABLES.offlineDrafts];
     case "putOfflineNoteDraft":
+    case "rebaseOfflineNoteDraft":
     case "replaceOfflineNoteDraft":
     case "deleteOfflineNoteDraft":
       return [META_TABLES.offlineNoteDrafts];

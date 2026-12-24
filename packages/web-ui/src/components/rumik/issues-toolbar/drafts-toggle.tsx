@@ -1,4 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
+import { motion } from "@rumik/tokens/motion.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 
 const styles = stylex.create({
@@ -33,7 +34,7 @@ const styles = stylex.create({
     insetBlockStart: "2px",
     insetInlineStart: "2px",
     position: "absolute",
-    transitionDuration: "120ms",
+    transitionDuration: { default: "120ms", [motion.reducedMotion]: "0s" },
     transitionProperty: "inset-inline-start",
     width: "8px",
   },

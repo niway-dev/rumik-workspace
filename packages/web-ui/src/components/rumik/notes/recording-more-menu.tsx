@@ -134,7 +134,7 @@ export function MoreMenu(props: MoreMenuProps) {
           />
         }
       />
-      <PopoverContent align="end" style={styles.panel}>
+      <PopoverContent align="end" aria-label={labels.more} style={styles.panel}>
         {channels === undefined ? null : (
           <div role="group" aria-label={labels.channelLabel} {...stylex.props(styles.group)}>
             {CHANNEL_MIXES.map((entry) => (

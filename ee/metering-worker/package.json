@@ -6,7 +6,7 @@
   "license": "UNLICENSED",
   "type": "module",
   "scripts": {
-    "check-types": "tsc --noEmit",
+    "check-types": "bun ../../scripts/tsc7.ts --noEmit",
     "test": "vitest run",
     "env:generate": "varlock codegen",
     "deploy": "varlock-wrangler deploy"

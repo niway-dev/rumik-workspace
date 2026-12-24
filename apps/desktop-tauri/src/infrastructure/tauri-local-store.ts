@@ -96,10 +96,12 @@ export type ReplicaCommands = Pick<
   | "replicaListPendingHydration"
   | "replicaGetChildHead"
   | "replicaPutOfflineDraft"
+  | "replicaRebaseOfflineDraft"
   | "replicaGetOfflineDraft"
   | "replicaListOfflineDrafts"
   | "replicaDeleteOfflineDraft"
   | "replicaPutOfflineNoteDraft"
+  | "replicaRebaseOfflineNoteDraft"
   | "replicaGetOfflineNoteDraft"
   | "replicaListOfflineNoteDrafts"
   | "replicaDeleteOfflineNoteDraft"
@@ -403,6 +405,11 @@ export class TauriLocalStore implements ILocalStore {
     this.changed("putOfflineDraft", [draft]);
   }
 
+  async rebaseOfflineDraft(docId: string, baseContent: unknown): Promise<void> {
+    await this.native.replicaRebaseOfflineDraft(this.key, docId, JSON.stringify(baseContent));
+    this.changed("rebaseOfflineDraft", [docId, baseContent]);
+  }
+
   async getOfflineDraft(docId: string): Promise<OfflineDocDraft | null> {
     const dto = await this.native.replicaGetOfflineDraft(this.key, docId);
     return dto === null ? null : toDraft(dto);
@@ -431,6 +438,11 @@ export class TauriLocalStore implements ILocalStore {
       updatedAt: draft.updatedAt,
     });
     this.changed("putOfflineNoteDraft", [draft]);
+  }
+
+  async rebaseOfflineNoteDraft(noteId: string, baseContent: unknown): Promise<void> {
+    await this.native.replicaRebaseOfflineNoteDraft(this.key, noteId, JSON.stringify(baseContent));
+    this.changed("rebaseOfflineNoteDraft", [noteId, baseContent]);
   }
 
   async getOfflineNoteDraft(noteId: string): Promise<OfflineNoteDraft | null> {

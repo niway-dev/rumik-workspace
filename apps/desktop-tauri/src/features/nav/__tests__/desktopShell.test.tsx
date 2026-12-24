@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { expectNoAxeViolations } from "@rumik/web-ui/testing";
 import { ConvexError } from "convex/values";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { areasForApp } from "@rumik/web-ui";
@@ -70,6 +71,12 @@ const open = async (options: Parameters<typeof renderShell>[0] = {}) => {
 };
 
 describe("the rail and panel sit inside the window chrome (AC6)", () => {
+  it("has no axe violations", async () => {
+    await open();
+    await panelOf("issues");
+    await expectNoAxeViolations(document.body);
+  });
+
   it("draws the rail and the panel below the tab bar", async () => {
     await open();
     const strip = screen.getByRole("tablist", { name: "Workspace tabs" }).closest("header")!;

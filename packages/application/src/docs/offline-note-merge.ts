@@ -25,7 +25,10 @@ import type { Block } from "@rumik/domain/docs";
 export const CREATE_NOTE_FN = "notes:createNote";
 
 export type OfflineNoteMergeDeps = {
-  store: Pick<ILocalStore, "getOfflineNoteDraft" | "deleteOfflineNoteDraft" | "listOutbox">;
+  store: Pick<
+    ILocalStore,
+    "getOfflineNoteDraft" | "deleteOfflineNoteDraft" | "rebaseOfflineNoteDraft" | "listOutbox"
+  >;
   /** The server's current body of the note (`notes:getNoteBody`). Rejects when offline. */
   loadBody(noteId: string): Promise<RemoteBody>;
   /** `notes:saveNoteBody` over revision `baseRev`; rejects with a conflict when the body moved. */
@@ -52,7 +55,7 @@ function asDraft(draft: OfflineNoteDraft | null): OfflineDocDraft | null {
 
 /**
  * The doc merge's dependencies, over the note draft store and the note functions. Note saves have
- * no queue, so a write between the merge's last read of a draft and its delete can still lose: the
+ * no queue, so a write between the merge's last read of a draft and its delete or rebase can still lose: the
  * window is one store round trip, not a network save.
  */
 function docDepsOf(deps: OfflineNoteMergeDeps): OfflineMergeDeps {
@@ -60,6 +63,7 @@ function docDepsOf(deps: OfflineNoteMergeDeps): OfflineMergeDeps {
     store: {
       getOfflineDraft: async (id) => asDraft(await deps.store.getOfflineNoteDraft(id)),
       deleteOfflineDraft: (id) => deps.store.deleteOfflineNoteDraft(id),
+      rebaseOfflineDraft: (id, base) => deps.store.rebaseOfflineNoteDraft(id, base),
     },
     loadBody: (id) => deps.loadBody(id),
     saveBody: ({ docId, ...rest }) => deps.saveBody({ noteId: docId, ...rest }),

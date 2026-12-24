@@ -218,6 +218,12 @@ function useCopiedKey() {
   return { copiedId, markCopied };
 }
 
+/** Moves focus into `node`, only when the element that held it is gone. */
+function focusFirstButton(node: HTMLElement | null | undefined) {
+  if (document.activeElement !== null && document.activeElement !== document.body) return;
+  node?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
+}
+
 export type UnpublishedDocRowsProps = {
   items: readonly UnpublishedReminderItem[];
   online: boolean;
@@ -257,6 +263,17 @@ export function UnpublishedDocRows({
   const cancelBtnRef = useRef<HTMLButtonElement>(null);
   const discardBtnsRef = useRef(new Map<string, HTMLButtonElement>());
   const prevConfirmingRef = useRef<string | null>(confirmingDocId);
+  const rowsRef = useRef(new Map<string, HTMLDivElement>());
+  /** The row whose Publish or Discard may remove it, and its place in the list. */
+  const actedRef = useRef<{ docId: string; index: number } | null>(null);
+
+  useEffect(() => {
+    const acted = actedRef.current;
+    if (acted === null || items.some((item) => item.docId === acted.docId)) return;
+    actedRef.current = null;
+    const next = items[Math.min(acted.index, items.length - 1)];
+    if (next !== undefined) focusFirstButton(rowsRef.current.get(next.docId));
+  }, [items]);
 
   useEffect(() => {
     const prev = prevConfirmingRef.current;
@@ -284,6 +301,10 @@ export function UnpublishedDocRows({
         return (
           <div
             key={item.docId}
+            ref={(node) => {
+              if (node === null) rowsRef.current.delete(item.docId);
+              else rowsRef.current.set(item.docId, node);
+            }}
             {...stylex.props(styles.rowWrap, firstHasNoBorder && index === 0 && styles.rowFirst)}
           >
             {confirming ? (
@@ -294,7 +315,10 @@ export function UnpublishedDocRows({
                     size="sm"
                     variant="destructive"
                     disabled={action.discardDisabled}
-                    onClick={onConfirmDiscard}
+                    onClick={() => {
+                      actedRef.current = { docId: item.docId, index };
+                      onConfirmDiscard();
+                    }}
                   >
                     {item.discardConfirmLabel}
                   </Button>
@@ -373,7 +397,10 @@ export function UnpublishedDocRows({
                         <Button
                           size="sm"
                           disabled={action.publishDisabled}
-                          onClick={() => onPublish(item.docId)}
+                          onClick={() => {
+                            actedRef.current = { docId: item.docId, index };
+                            onPublish(item.docId);
+                          }}
                           {...stylex.props(styles.pubBtn)}
                         >
                           Publish
@@ -484,6 +511,15 @@ export function UnpublishedStrip({
     if (!visible || list.length <= 1) setTrayOpen(false);
   }, [visible, list.length]);
 
+  const barRef = useRef<HTMLDivElement>(null);
+  const prevTrayOpenRef = useRef(trayOpen);
+  useEffect(() => {
+    const closed = prevTrayOpenRef.current && !trayOpen;
+    prevTrayOpenRef.current = trayOpen;
+    // Down to one document the tray closes by itself, with the focus inside it.
+    if (closed && list.length === 1) focusFirstButton(barRef.current);
+  }, [trayOpen, list.length]);
+
   const onlyConfirming = visible && only !== null && confirmingDocId === only.docId;
   const prevOnlyConfirmingRef = useRef(onlyConfirming);
   useEffect(() => {
@@ -558,7 +594,7 @@ export function UnpublishedStrip({
             </section>
           ) : null}
 
-          <div {...stylex.props(styles.bar)}>
+          <div ref={barRef} {...stylex.props(styles.bar)}>
             {only !== null && onlyAction !== null && onlyConfirming ? (
               <>
                 <p {...stylex.props(styles.confirmText)}>{only.discardConfirmMessage}</p>

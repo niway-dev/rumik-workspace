@@ -1,5 +1,6 @@
 import type { LocalRow } from "@rumik/domain/repositories";
 import {
+  isLive,
   issueKeyOf,
   type IssueLeaseView,
   type IssueLike,
@@ -85,7 +86,7 @@ export function warmTeamsOf(
     .sort((a, b) => String(a.data.key ?? "").localeCompare(String(b.data.key ?? "")));
 }
 
-export const isLive = (row: LocalRow): boolean => row.data.archivedAt === undefined;
+export { isLive };
 
 export function toStatusView(row: LocalRow): StatusView {
   const category = CATEGORY_ORDER.find((value) => value === row.data.category) ?? "backlog";

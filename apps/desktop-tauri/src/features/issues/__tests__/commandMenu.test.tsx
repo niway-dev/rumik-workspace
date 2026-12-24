@@ -1,5 +1,6 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { expectOverlayContract } from "@rumik/web-ui/testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ROWS,
@@ -235,6 +236,30 @@ describe("the command menu and the new issue shortcuts (desktop)", () => {
     await waitFor(() =>
       expect(shell.tabs().active?.location).toMatchObject({ kind: "docs", docId: input.docId }),
     );
+  });
+
+  it("says why a private doc was not created, with the keyboard contract", async () => {
+    const user = userEvent.setup();
+    const mutation = vi.fn(async () => {
+      throw new Error("refused");
+    });
+    const store = await seedStore({ scopes: ["ws", "team:t1", "team:t2", "user:m1"] });
+    await renderShell({ store, mutation });
+    await screen.findByRole("button", { name: "Fix login redirect" });
+    await expectOverlayContract({
+      source: "apps/desktop-tauri/src/features/issues/desktop-shell.tsx",
+      user,
+      trigger: () => screen.getByRole("button", { name: "Fix login redirect" }),
+      open: async () => {
+        await user.keyboard("{Control>}k{/Control}");
+        await screen.findByRole("combobox", { name: "Search or jump to…" });
+        await user.keyboard("Fresh idea");
+        await screen.findByRole("option", { name: /Create “Fresh idea” as a new private doc/ });
+        await user.keyboard("{Control>}{Enter}{/Control}");
+      },
+      overlay: () => screen.queryByRole("alertdialog", { name: "The doc was not created" }),
+      modal: true,
+    });
   });
 
   it("says why the create row does nothing while offline", async () => {

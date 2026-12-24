@@ -7,9 +7,9 @@
   "scripts": {
     "dev": "tauri dev",
     "dev:renderer": "bun ../../scripts/require-env.ts .env && vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "bun ../../scripts/tsc7.ts --noEmit && vite build",
     "bundle": "tauri build",
-    "check-types": "tsc --noEmit",
+    "check-types": "bun ../../scripts/tsc7.ts --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:rust": "cargo test --manifest-path src-tauri/Cargo.toml",

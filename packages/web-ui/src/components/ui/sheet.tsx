@@ -8,6 +8,7 @@ import * as React from "react";
 
 import { colors, radius } from "@/lib/tokens.stylex";
 import { customClassName } from "@/lib/utils.stylex";
+import { useDialogFocus } from "@/components/ui/dialog-focus";
 import { overlayMotion } from "@/components/ui/motion";
 import { Button } from "@/components/ui/button";
 
@@ -196,39 +197,45 @@ const SheetContent = ({
   side = "right",
   showCloseButton = true,
   style,
+  ref,
   ...props
-}: SheetContentProps) => (
-  <SheetPortal>
-    <SheetOverlay />
-    <SheetPrimitive.Popup
-      data-slot="sheet-content"
-      data-side={side}
-      className={(state) =>
-        stylex.props(
-          styles.content,
-          sideStyles[side],
-          ...overlayMotion(`sheet-${side}`, state.transitionStatus),
-          customClassName(className),
-          style,
-        ).className
-      }
-      {...props}
-    >
-      {children}
-      {showCloseButton && (
-        <SheetPrimitive.Close
-          data-slot="sheet-close"
-          render={
-            <Button variant="ghost" size="icon-sm" style={styles.closeButton}>
-              <XIcon />
-              <span {...stylex.props(styles.srOnly)}>Close</span>
-            </Button>
-          }
-        />
-      )}
-    </SheetPrimitive.Popup>
-  </SheetPortal>
-);
+}: SheetContentProps) => {
+  const { popupProps, probe } = useDialogFocus(ref);
+  return (
+    <SheetPortal>
+      <SheetOverlay />
+      <SheetPrimitive.Popup
+        {...popupProps}
+        data-slot="sheet-content"
+        data-side={side}
+        className={(state) =>
+          stylex.props(
+            styles.content,
+            sideStyles[side],
+            ...overlayMotion(`sheet-${side}`, state.transitionStatus),
+            customClassName(className),
+            style,
+          ).className
+        }
+        {...props}
+      >
+        {probe}
+        {children}
+        {showCloseButton && (
+          <SheetPrimitive.Close
+            data-slot="sheet-close"
+            render={
+              <Button variant="ghost" size="icon-sm" style={styles.closeButton}>
+                <XIcon />
+                <span {...stylex.props(styles.srOnly)}>Close</span>
+              </Button>
+            }
+          />
+        )}
+      </SheetPrimitive.Popup>
+    </SheetPortal>
+  );
+};
 
 type SheetHeaderProps = Omit<React.ComponentProps<"div">, "style"> & {
   className?: string;

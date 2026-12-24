@@ -83,14 +83,13 @@ export type IssueWrites = {
 const isStatusCategory = (value: unknown): value is StatusCategory =>
   (STATUS_CATEGORIES as readonly unknown[]).includes(value);
 
-function isLiveRow(row: LocalRow): boolean {
-  return row.data.archivedAt === undefined;
-}
+/** An archived row is gone from every screen. */
+export const isLive = (row: LocalRow): boolean => row.data.archivedAt === undefined;
 
 function categoryOfScope(statusRows: readonly LocalRow[], targetScopeKey: string): CategoryOf {
   const categories = new Map<string, string>();
   for (const row of statusRows) {
-    if (row.scopeKey !== targetScopeKey || !isLiveRow(row)) continue;
+    if (row.scopeKey !== targetScopeKey || !isLive(row)) continue;
     const raw = row.data.category;
     categories.set(row.id, isStatusCategory(raw) ? raw : "backlog");
   }
@@ -135,8 +134,7 @@ export function createIssueWrites(deps: CreateIssueWritesInput): IssueWrites {
       if (requireMemberId && memberId === "") return { ok: false, reason: "no-member" };
       const input = toCreateIssueInput(teamId, values);
       try {
-        // From the store, not the last render: two creates in a row must not share a position.
-        const existingIssues = (await store.listRows("issues", { scopeKey })).filter(isLiveRow);
+        const existingIssues = (await store.listRows("issues", { scopeKey })).filter(isLive);
         const optimistic = buildCreateIssueRow(input, {
           now: now(),
           memberId,

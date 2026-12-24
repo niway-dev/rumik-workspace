@@ -1,4 +1,12 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,6 +20,7 @@ import {
   readHiddenUnpublishedReminder,
   shouldShowUnpublishedStrip,
   syncHiddenUnpublishedReminder,
+  useHiddenUnpublishedReminder,
   type HomeCopy,
 } from "../../index";
 import { buildAreaPanel } from "../../lib/navigation/area-panel";
@@ -260,6 +269,33 @@ describe("Hide for today (injected clock, per device and per workspace)", () => 
 
     clearHiddenUnpublishedReminder(window.localStorage, "ws-1");
     expect(readHiddenUnpublishedReminder(window.localStorage, "ws-1")).toBeNull();
+  });
+});
+
+describe("useHiddenUnpublishedReminder", () => {
+  beforeEach(() => window.localStorage.clear());
+  const now = new Date(2026, 11, 24, 10).getTime();
+  const setup = (workspaceId: string, docIds: string[]) =>
+    renderHook((props) => useHiddenUnpublishedReminder(props), {
+      initialProps: { workspaceId, docIds, loaded: true, nowMs: now },
+    });
+
+  it("hides for today and shows again when a new document joins", () => {
+    const { result, rerender } = setup("w1", ["d1"]);
+    expect(result.current.hiddenForToday).toBe(false);
+    act(() => result.current.hideForToday());
+    expect(result.current.hiddenForToday).toBe(true);
+    rerender({ workspaceId: "w1", docIds: ["d1", "d2"], loaded: true, nowMs: now });
+    expect(result.current.hiddenForToday).toBe(false);
+  });
+
+  it("keeps what another workspace hid when the workspace changes without a remount", () => {
+    hideUnpublishedReminderForToday(window.localStorage, "w2", ["e1"], new Date(now));
+    const { result, rerender } = setup("w1", ["d1"]);
+    act(() => result.current.hideForToday());
+    rerender({ workspaceId: "w2", docIds: ["e1"], loaded: true, nowMs: now });
+    expect(result.current.hiddenForToday).toBe(true);
+    expect(readHiddenUnpublishedReminder(window.localStorage, "w2")?.docIds).toEqual(["e1"]);
   });
 });
 
@@ -529,6 +565,50 @@ describe("UnpublishedStrip", () => {
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Cancel" }));
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Discard" }));
+  });
+
+  it("moves focus to the row that takes the place of one published or discarded", async () => {
+    const user = userEvent.setup();
+
+    function Harness() {
+      const [ids, setIds] = useState(["d1", "d2", "d3"]);
+      const [confirming, setConfirming] = useState<string | null>(null);
+      const drop = (docId: string) => setIds((all) => all.filter((id) => id !== docId));
+      return (
+        <UnpublishedStrip
+          items={ids.map((id) => item(id))}
+          online
+          nowMs={60_000}
+          formatAgo={() => "1m"}
+          confirmingDocId={confirming}
+          onOpen={vi.fn()}
+          onReview={vi.fn()}
+          onPublish={drop}
+          onDiscard={setConfirming}
+          onConfirmDiscard={() => {
+            // The row leaves a moment after its confirmation closes, as it does with the replica.
+            const docId = confirming!;
+            setConfirming(null);
+            setTimeout(() => drop(docId), 0);
+          }}
+          onCancelDiscard={() => setConfirming(null)}
+          onCopyText={vi.fn()}
+          onHideForToday={vi.fn()}
+        />
+      );
+    }
+
+    render(<Harness />);
+    await user.click(screen.getByRole("button", { name: "Review" }));
+    await user.click(screen.getAllByRole("button", { name: "Discard" })[0]!);
+    await user.click(screen.getByRole("button", { name: "Discard draft" }));
+    await waitFor(() => expect(screen.queryByText("Doc d1")).toBeNull());
+    expect(screen.getByRole("button", { name: "Doc d2" })).toHaveFocus();
+
+    // One document left: the tray closes and the bar takes the focus.
+    await user.click(screen.getAllByRole("button", { name: "Publish" })[1]!);
+    await waitFor(() => expect(screen.queryByText("Doc d3")).toBeNull());
+    expect(screen.getByRole("button", { name: "Review" })).toHaveFocus();
   });
 
   it("disables Publish offline with a reason outside the narrow-hidden metadata span and omits Publish for noAccess docs", () => {

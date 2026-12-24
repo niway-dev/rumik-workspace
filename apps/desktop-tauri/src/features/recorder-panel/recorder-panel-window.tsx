@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { I18nProvider, messages, useTranslations, type Locale } from "@rumik/i18n";
 import { applyColorScheme } from "@/app/theme";
-import type { RecordingLevelStore } from "@rumik/web-ui";
+import { isPlainEscape, type RecordingLevelStore } from "@rumik/web-ui";
 import { RecorderPanelNotReady, RecorderPanelView } from "./recorder-panel-view";
 import type { PanelLevels, PanelTransport } from "./panel-transport";
 import {
@@ -58,6 +58,8 @@ export type RecorderPanelWindowProps = {
   clock?: () => number;
 };
 
+const NO_FAILURES: ReadonlySet<symbol> = new Set();
+
 function Panel({ transport, frame, clock = Date.now }: RecorderPanelWindowProps) {
   const t = useTranslations("recorder");
   const [snapshot, setSnapshot] = useState<PanelSnapshot | null>(null);
@@ -65,6 +67,10 @@ function Panel({ transport, frame, clock = Date.now }: RecorderPanelWindowProps)
   const [quick, setQuick] = useState("");
   const [line, setLine] = useState("");
   const [error, setError] = useState<string | null>(null);
+  /** A control failed while the panel was hidden: the error waits for the next time it opens. */
+  const missedError = useRef(false);
+  /** The controls that failed, or got no answer yet, since the last press. */
+  const [failed, setFailed] = useState<ReadonlySet<symbol>>(NO_FAILURES);
   const [notReady, setNotReady] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const lineAt = useRef<number | null>(null);
@@ -123,6 +129,8 @@ function Panel({ transport, frame, clock = Date.now }: RecorderPanelWindowProps)
         setShown(visible);
         if (visible) {
           setError(null);
+          if (!missedError.current) setFailed(NO_FAILURES);
+          missedError.current = false;
           transport.ready();
         }
       }),
@@ -171,7 +179,7 @@ function Panel({ transport, frame, clock = Date.now }: RecorderPanelWindowProps)
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
-      if (event.key === "Escape") transport.hide();
+      if (isPlainEscape(event)) transport.hide();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -239,6 +247,7 @@ function Panel({ transport, frame, clock = Date.now }: RecorderPanelWindowProps)
   const run = useCallback(
     async (body: PanelIntentBody, onOk?: () => void): Promise<void> => {
       setError(null);
+      setFailed(NO_FAILURES);
       const ok = await send(body);
       if (ok) {
         // Opening a note or the settings happens in the main window, which may be hidden.
@@ -250,13 +259,28 @@ function Panel({ transport, frame, clock = Date.now }: RecorderPanelWindowProps)
     [send, t, transport],
   );
 
-  const direct = useCallback(
-    (action: () => Promise<unknown>): void => {
-      setError(null);
-      action().catch(() => setError(t("panel.failed")));
-    },
-    [t],
-  );
+  const direct = useCallback((action: () => Promise<unknown>): void => {
+    const control = Symbol("control");
+    const fail = (): void => {
+      if (!shownRef.current) missedError.current = true;
+      setFailed((before) => new Set(before).add(control));
+    };
+    missedError.current = false;
+    setError(null);
+    setFailed(NO_FAILURES);
+    // A control behind a microphone that does not finish opening never answers.
+    const timer = window.setTimeout(fail, REPLY_TIMEOUT_MS);
+    action()
+      .then(() => {
+        setFailed((before) => {
+          if (!before.has(control)) return before;
+          const rest = new Set(before);
+          rest.delete(control);
+          return rest;
+        });
+      }, fail)
+      .finally(() => window.clearTimeout(timer));
+  }, []);
 
   if (snapshot === null) {
     return (
@@ -280,7 +304,8 @@ function Panel({ transport, frame, clock = Date.now }: RecorderPanelWindowProps)
         levels={levels.store}
         quick={quick}
         line={line}
-        error={error}
+        // A recording that may still be on matters more than a note that was not saved.
+        error={failed.size > 0 ? t("panel.controlFailed") : error}
         frame={frame}
         withShadow={false}
         onQuickChange={(text) => {

@@ -1926,6 +1926,22 @@ fn a_second_put_keeps_the_base_and_replaces_the_draft() {
 }
 
 #[test]
+fn a_rebase_replaces_only_the_base_of_a_draft() {
+    let mut store = open();
+    store
+        .put_offline_draft(&draft("d1", "ws", 2.0, 20.0))
+        .unwrap();
+    let base = doc("published").to_string();
+    store.rebase_offline_draft("d1", &base).unwrap();
+    store.rebase_offline_draft("missing", &base).unwrap();
+    assert!(store.rebase_offline_draft("d1", "{not json").is_err());
+    let mut expected = draft("d1", "ws", 2.0, 20.0);
+    expected.base_content_json = base;
+    assert_eq!(store.get_offline_draft("d1").unwrap(), Some(expected));
+    assert_eq!(store.get_offline_draft("missing").unwrap(), None);
+}
+
+#[test]
 fn purge_scope_keeps_offline_drafts() {
     let mut store = open();
     store
@@ -2407,6 +2423,22 @@ fn a_second_note_put_keeps_the_base_and_replaces_the_draft() {
     assert_eq!(kept.base_content_json, doc("base").to_string());
     assert_eq!(kept.draft_content_json, doc("later").to_string());
     assert_eq!(kept.updated_at, 30.0);
+}
+
+#[test]
+fn a_note_rebase_replaces_only_the_base_of_a_draft() {
+    let mut store = open();
+    store
+        .put_offline_note_draft(&note_draft("n1", "user:m1", 2.0, 20.0))
+        .unwrap();
+    let base = doc("published").to_string();
+    store.rebase_offline_note_draft("n1", &base).unwrap();
+    store.rebase_offline_note_draft("missing", &base).unwrap();
+    assert!(store.rebase_offline_note_draft("n1", "{not json").is_err());
+    let mut expected = note_draft("n1", "user:m1", 2.0, 20.0);
+    expected.base_content_json = base;
+    assert_eq!(store.get_offline_note_draft("n1").unwrap(), Some(expected));
+    assert_eq!(store.get_offline_note_draft("missing").unwrap(), None);
 }
 
 #[test]

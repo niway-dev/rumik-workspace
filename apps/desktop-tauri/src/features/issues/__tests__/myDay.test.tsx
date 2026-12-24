@@ -1,5 +1,6 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { expectNoAxeViolations } from "@rumik/web-ui/testing";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ROWS, panelOf, railButton, renderShell, row, seedStore } from "./harness";
 
@@ -34,6 +35,14 @@ const openHomeRow = async (user: ReturnType<typeof userEvent.setup>, name: strin
 };
 
 describe("Today and This week on the desktop", () => {
+  it("has no axe violations", async () => {
+    const user = userEvent.setup();
+    await renderShell({ store: await seedMember() });
+    await openHomeRow(user, "Today");
+    await screen.findByRole("button", { name: "Fix login redirect" });
+    await expectNoAxeViolations(document.body);
+  });
+
   it("opens from the sidebar and lists the viewer's issues (AC17)", async () => {
     const user = userEvent.setup();
     await renderShell({ store: await seedMember() });

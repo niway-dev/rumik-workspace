@@ -199,6 +199,7 @@ export function EditorPicker({
         const rowsView = rows.map((option) => {
           const active = option.id === activeId;
           return (
+            // oxlint-disable-next-line jsx-a11y/click-events-have-key-events -- the editor drives the list.
             <div
               key={option.id}
               id={optionDomId(id, option.id)}

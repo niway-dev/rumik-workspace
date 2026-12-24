@@ -600,6 +600,28 @@ describe("mergeBlocks: stable origins and deletions", () => {
     ).toEqual(["unchanged", "theirs", "unchanged", "theirs"]);
   });
 
+  it("marks only the changed block of a one-sided edit in a document too large to align whole", () => {
+    const large = Array.from({ length: 3_000 }, (_, i) => p(`line ${i}`));
+    const edited = large.with(1_500, p("edited"));
+    for (const [mine, theirs, origin] of [
+      [edited, large, "mine"],
+      [large, edited, "theirs"],
+      [edited, edited, "both"],
+    ] as const) {
+      const { hunks, conflictCount } = mergeBlocks(large, mine, theirs);
+      expect(conflictCount).toBe(0);
+      expect(
+        hunks.map((hunk) =>
+          hunk.kind === "stable" ? [hunk.origin, hunk.blocks.length] : "conflict",
+        ),
+      ).toEqual([
+        ["unchanged", 1_500],
+        [origin, 1],
+        ["unchanged", 1_499],
+      ]);
+    }
+  });
+
   it("marks identical edits by both sides as both", () => {
     const both = [h("Plan"), p("alpha"), p("beta shared"), p("gamma")];
     const result = mergeBlocks(base, both, both);

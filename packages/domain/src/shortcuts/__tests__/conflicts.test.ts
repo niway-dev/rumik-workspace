@@ -116,6 +116,20 @@ describe("conflict detection", () => {
     expect(() => assertNoConflicts(table)).toThrow(/bare-g and go/);
   });
 
+  it("checks every chord that starts with the same key, whatever scope the first one has", () => {
+    const table: ShortcutSpec[] = [
+      { ...spec("bare-g", "g"), scope: "merge" },
+      { ...chord("issues-go", ["g", "i"]), scope: "issues" },
+      chord("global-go", ["g", "h"]),
+    ];
+    expect(findShortcutConflicts(table)).toContainEqual({
+      app: "web",
+      os: "mac",
+      signature: "g",
+      ids: ["bare-g", "global-go"],
+    });
+  });
+
   it("lets a chord start on a key another app or a modifier chord uses", () => {
     const table: ShortcutSpec[] = [
       spec("mod-g", "g", { mod: true }),

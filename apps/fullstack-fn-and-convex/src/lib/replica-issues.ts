@@ -1,5 +1,5 @@
 import type { LocalRow } from "@rumik/domain/repositories";
-import { issueKeyOf, type IssueLeaseView } from "@rumik/sync-react";
+import { isLive, issueKeyOf, type IssueLeaseView } from "@rumik/sync-react";
 import type { LeaseChipProps } from "@rumik/web-ui";
 
 import type { IssueLike, LabelRow, MemberRow, StatusRow } from "@/lib/issue-board";
@@ -36,8 +36,7 @@ export function toProjectRow(row: LocalRow): { id: string; name: string } {
   return { id: row.id, name: str(row.data.name) };
 }
 
-/** An archived row is gone from every screen. */
-export const isLive = (row: LocalRow): boolean => row.data.archivedAt === undefined;
+export { isLive };
 
 /**
  * The slice of an issue row the screens read. `key` is `null` while the workspace row is missing
