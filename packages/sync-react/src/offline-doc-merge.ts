@@ -373,7 +373,6 @@ export function useOfflineMergeSession(
       } else {
         staleCarryOver.current = null;
         clearSession();
-        // The draft was published or was empty: tell the readers.
         backendRef.current.refresh();
         if (outcome.status === "published") optionsRef.current.onPublished?.(outcome.rev);
       }
