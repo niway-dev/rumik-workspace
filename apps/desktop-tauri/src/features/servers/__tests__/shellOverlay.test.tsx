@@ -1,5 +1,6 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { expectOverlayContract } from "@rumik/web-ui/testing";
 import type { ConvexReactClient } from "convex/react";
 import { useEffect, useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -226,6 +227,18 @@ describe("join links over a signed-in shell", () => {
     const sameEditor = screen.getByLabelText("Editor text");
     expect(sameEditor).toBe(editor);
     expect(sameEditor).toHaveValue("unsaved draft");
+  });
+
+  it("keeps the keyboard contract: Escape is Back, and focus returns to the editor", async () => {
+    const { links, registry } = await setup();
+    // Not `modal`: the shell below is `inert`, which jsdom's Tab does not honor.
+    await expectOverlayContract({
+      source: "apps/desktop-tauri/src/app/app.tsx",
+      trigger: () => screen.getByLabelText("Editor text"),
+      open: () => links.emit(`rumik://join#happy-otter-123/${TOKEN}`),
+      overlay: () => document.querySelector<HTMLElement>("[data-pre-session-overlay]"),
+    });
+    expect(registry.getSnapshot().profiles).toHaveLength(1);
   });
 
   it("does not remount the shell and writes no identity, registry or keychain data", async () => {

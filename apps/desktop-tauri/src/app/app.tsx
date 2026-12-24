@@ -1,3 +1,5 @@
+import { useRef } from "react";
+import { useKeyboardLayer } from "@rumik/web-ui";
 import {
   AccountGate,
   type GateAuthClient,
@@ -67,6 +69,17 @@ function AppBody({
   const preSessionScreen = servers?.preSession.screen ?? "signin";
   const showsChooser = preSessionScreen === "choose";
   const showsPreSessionOverlay = preSessionScreen === "join" || preSessionScreen === "invite";
+  const typed = useRef(false);
+  const overlay = useKeyboardLayer<HTMLDivElement>({
+    open: showsPreSessionOverlay,
+    onEscape: () => {
+      // Same as the card's Back, which only exists with a workspace to go back to. Something typed
+      // or pasted here is not saved anywhere, so then only Back itself leaves.
+      if (typed.current || (servers?.profiles.length ?? 0) === 0) return;
+      servers?.backToPrevious();
+    },
+  });
+  if (!showsPreSessionOverlay) typed.current = false;
   return (
     <main className={settingsOpen ? styles.main : styles.mainFull}>
       {/*
@@ -117,6 +130,9 @@ function AppBody({
                   preSessionScreen === "invite" ? "Workspace invitation" : "Join a workspace"
                 }
                 data-pre-session-overlay=""
+                tabIndex={-1}
+                onInput={() => (typed.current = true)}
+                {...overlay}
               >
                 <PreSessionScreens />
               </div>

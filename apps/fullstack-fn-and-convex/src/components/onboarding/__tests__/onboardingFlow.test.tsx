@@ -1,5 +1,6 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { expectNoAxeViolations } from "@rumik/web-ui/testing";
 import { getFunctionName } from "convex/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -69,6 +70,11 @@ describe("OnboardingFlow", () => {
     mutations["memberPrefs:updateMemberPrefs"] = vi.fn().mockResolvedValue(null);
     navigate.mockReset();
     toastError.mockReset();
+  });
+
+  it("has no axe violations", async () => {
+    render(<OnboardingFlow sessionName="Ada" />);
+    await expectNoAxeViolations(document.body);
   });
 
   it("derives the URL, the prefix and the first team from the names", async () => {

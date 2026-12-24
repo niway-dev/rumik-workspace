@@ -1,5 +1,6 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { expectNoAxeViolations } from "@rumik/web-ui/testing";
 import type { Editor } from "@tiptap/react";
 import { getFunctionName } from "convex/server";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -173,6 +174,14 @@ const chooseExplorerNew = async (user: ReturnType<typeof userEvent.setup>, entry
 };
 
 describe("Docs on the desktop (AC9, AC10)", () => {
+  it("has no axe violations", async () => {
+    const user = userEvent.setup();
+    await renderShell({ store: await seedDocs(), live });
+    await user.click(await railButton("docs"));
+    await screen.findByRole("region", { name: "Workspace" });
+    await expectNoAxeViolations(document.body);
+  });
+
   it("opens the Docs Explorer from the sidebar over the replica", async () => {
     const user = userEvent.setup();
     await renderShell({ store: await seedDocs(), live });

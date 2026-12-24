@@ -1,4 +1,5 @@
 import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { expectNoAxeViolations } from "@rumik/web-ui/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryLocalStore } from "@rumik/infra-sync";
 import type { LocalRow } from "@rumik/domain/repositories";
@@ -52,6 +53,14 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("InboxScreen", () => {
+  it("has no axe violations", async () => {
+    const store = new MemoryLocalStore();
+    await seed(store, [notification("a", { preview: "Please look" })]);
+    renderInSync(<InboxScreen slug="acme" />, store);
+    await screen.findByText("Issue a");
+    await expectNoAxeViolations(document.body);
+  });
+
   it("shows notifications and opens the issue in its team's peek", async () => {
     const store = new MemoryLocalStore();
     await seed(store, [notification("a", { preview: "Please look" })]);

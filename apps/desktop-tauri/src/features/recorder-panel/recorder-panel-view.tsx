@@ -1,5 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
-import { useId, type ReactNode } from "react";
+import { useId, useMemo, type ReactNode } from "react";
 import { useTranslations } from "@rumik/i18n";
 import { isMac } from "@/features/tabs/native-window";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
@@ -162,6 +162,15 @@ const styles = stylex.create({
   labels: { display: "inline-grid", textAlign: "left" },
   label: { gridArea: "1 / 1" },
   hidden: { visibility: "hidden" },
+  srOnly: {
+    clip: "rect(0 0 0 0)",
+    height: "1px",
+    margin: "-1px",
+    overflow: "hidden",
+    position: "absolute",
+    whiteSpace: "nowrap",
+    width: "1px",
+  },
   tip: {
     alignItems: "center",
     backgroundColor: v5.surf,
@@ -572,6 +581,7 @@ export function RecorderPanelView(props: RecorderPanelViewProps) {
 
 function ActiveBody(props: RecorderPanelViewProps & { session: PanelSession }) {
   const t = useTranslations("recorder");
+  const tAnnounce = useTranslations("dictation.announce");
   const { session, now, levels } = props;
   const id = useId();
   const recording = session.phase === "recording";
@@ -593,6 +603,15 @@ function ActiveBody(props: RecorderPanelViewProps & { session: PanelSession }) {
       : starting
         ? t("state.starting")
         : t("state.finishing");
+  // The warning on screen counts down; a screen reader hears it once, when it starts.
+  const spokenMinutes = useMemo(
+    () => Math.max(1, Math.round((session.silence?.stopInMs ?? 0) / 60_000)),
+    [silent],
+  );
+  const spoken =
+    silent && session.silence?.stopInMs != null
+      ? tAnnounce("silence", { minutes: spokenMinutes })
+      : stateWord;
   const pauseDisabled = starting || finishing;
   const pauseWord = paused ? t("action.resume") : t("action.pause");
   const pauseTip = paused ? t("tip.resume") : meeting ? t("tip.pauseMeeting") : t("tip.pause");
@@ -634,6 +653,9 @@ function ActiveBody(props: RecorderPanelViewProps & { session: PanelSession }) {
             {paused ? <RecordingIcon name="pause" size={11} /> : null}
             {starting || finishing ? <BusyGlyph /> : null}
             {stateWord}
+            <span aria-live="polite" {...stylex.props(styles.srOnly)}>
+              {spoken}
+            </span>
           </span>
           {session.noteId !== null ? (
             <button
@@ -693,7 +715,7 @@ function ActiveBody(props: RecorderPanelViewProps & { session: PanelSession }) {
       </div>
 
       {silent ? (
-        <div role="status" {...stylex.props(styles.warn)}>
+        <div {...stylex.props(styles.warn)}>
           <span {...stylex.props(styles.warnIcon)}>
             <RecordingIcon name="warn" size={14} />
           </span>
