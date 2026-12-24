@@ -1,6 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
 import { radii } from "@rumik/tokens/radii.stylex";
-import { v5 } from "@rumik/tokens/v5.stylex";
+import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { StatusGlyph, type StatusCategory } from "./status-glyph";
 
 const styles = stylex.create({
@@ -38,7 +38,8 @@ const styles = stylex.create({
     fontSize: "13px",
     gap: "8px",
     minHeight: "22px",
-    outline: "none",
+    outline: { default: "none", ":focus-visible": `2px solid ${v5Accent.acc}` },
+    outlineOffset: "-2px",
     paddingInline: 0,
     textAlign: "start",
     width: "100%",

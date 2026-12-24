@@ -1,5 +1,6 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { expectOverlayContract } from "@rumik/web-ui/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { NoteAudioDto } from "@/bindings";
 import { installFakeApi } from "@/test/fake-api";
@@ -271,6 +272,19 @@ describe("NoteAudio", () => {
       t.view.container.querySelector("audio")?.dispatchEvent(new Event("error"));
     });
     expect(await screen.findByText("This audio is no longer available.")).toBeInTheDocument();
+  });
+
+  it("keeps the keyboard contract of the delete question, and Escape deletes nothing", async () => {
+    const audio = fakeAudio([part()]);
+    setup(audio);
+    await screen.findByRole("button", { name: "Delete audio" });
+    await expectOverlayContract({
+      source: "apps/desktop-tauri/src/features/notes/note-audio.tsx",
+      trigger: () => screen.getByRole("button", { name: "Delete audio" }),
+      overlay: () => screen.queryByRole("alertdialog"),
+      modal: true,
+    });
+    expect(audio.api.remove).not.toHaveBeenCalled();
   });
 
   it("confirms before deleting, says the text is kept, then refreshes the list", async () => {

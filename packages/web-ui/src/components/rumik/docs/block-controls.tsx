@@ -65,6 +65,7 @@ import { commandLabel } from "./editor-commands";
 import { computePopupPlacement, type PopupPlacement } from "./editor-popup-position";
 import { COMMAND_ICONS } from "./editor-suggestions";
 import { caretInTable, editTable, tableEditRefusal, type TableEdit } from "./table-edits";
+import { isPlainEscape } from "../../../hooks/use-keyboard-layer";
 
 const ROW_HEIGHT = 24;
 const DRAG_THRESHOLD_PX = 4;
@@ -139,6 +140,8 @@ const styles = stylex.create({
     width: "min(220px, calc(100vw - 16px))",
     zIndex: 50,
   },
+  // The notes below the items are not menu items, so they stay outside `role="menu"`.
+  menuItems: { display: "flex", flexDirection: "column", flexShrink: 0 },
   item: {
     alignItems: "center",
     backgroundColor: { default: "transparent", ":hover": v5.hov, ":focus": v5.hov },
@@ -823,6 +826,7 @@ export function BlockControls({
   };
 
   const onMenuKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    const escape = isPlainEscape(event);
     const focused = itemRefs.current.findIndex((item) => item === document.activeElement);
     const last = items.length - 1;
     if (event.key === "ArrowDown") {
@@ -840,11 +844,11 @@ export function BlockControls({
     } else if (event.key === "ArrowRight" && items[focused]?.opens) {
       event.preventDefault();
       items[focused].run();
-    } else if (menu?.page === "types" && (event.key === "ArrowLeft" || event.key === "Escape")) {
+    } else if (menu?.page === "types" && (event.key === "ArrowLeft" || escape)) {
       event.preventDefault();
       event.stopPropagation();
       showPage("root", "turn");
-    } else if (event.key === "Escape") {
+    } else if (escape) {
       event.preventDefault();
       event.stopPropagation();
       closeMenu(true);
@@ -944,13 +948,7 @@ export function BlockControls({
       {menu !== null && editable ? (
         <div
           ref={menuRef}
-          id={menuId}
-          role="menu"
-          aria-labelledby={menu.page === "root" ? handleId : undefined}
-          aria-label={menu.page === "types" ? text.turnInto : undefined}
-          aria-orientation="vertical"
           data-block-menu=""
-          onKeyDown={onMenuKeyDown}
           style={{
             left: placement?.left ?? 0,
             top: placement?.top ?? 0,
@@ -959,44 +957,54 @@ export function BlockControls({
           }}
           {...stylex.props(styles.menu)}
         >
-          {items.map((item, index) => (
-            <button
-              key={item.id}
-              ref={(element) => {
-                itemRefs.current[index] = element;
-              }}
-              type="button"
-              role={item.checked === undefined ? "menuitem" : "menuitemradio"}
-              data-block-menu-item={item.id}
-              aria-checked={item.checked}
-              aria-haspopup={item.opens ? "menu" : undefined}
-              aria-disabled={item.disabled ? "true" : undefined}
-              aria-describedby={item.reason ? reasonId(item.reason) : undefined}
-              onClick={() => activate(item)}
-              {...stylex.props(
-                styles.item,
-                item.disabled && !item.checked && styles.itemDisabled,
-                item.id === "delete" && styles.itemDanger,
-              )}
-            >
-              {item.id === "back" ? (
-                <span aria-hidden="true" {...stylex.props(styles.itemIcon)}>
-                  <ChevronLeft size={14} />
-                </span>
-              ) : null}
-              {item.icon ? (
-                <span aria-hidden="true" {...stylex.props(styles.itemIcon)}>
-                  <item.icon size={14} />
-                </span>
-              ) : null}
-              {item.label}
-              {item.opens || item.checked ? (
-                <span aria-hidden="true" {...stylex.props(styles.itemIcon, styles.itemEnd)}>
-                  {item.opens ? <ChevronRight size={14} /> : <Check size={14} />}
-                </span>
-              ) : null}
-            </button>
-          ))}
+          <div
+            id={menuId}
+            role="menu"
+            aria-labelledby={menu.page === "root" ? handleId : undefined}
+            aria-label={menu.page === "types" ? text.turnInto : undefined}
+            aria-orientation="vertical"
+            onKeyDown={onMenuKeyDown}
+            {...stylex.props(styles.menuItems)}
+          >
+            {items.map((item, index) => (
+              <button
+                key={item.id}
+                ref={(element) => {
+                  itemRefs.current[index] = element;
+                }}
+                type="button"
+                role={item.checked === undefined ? "menuitem" : "menuitemradio"}
+                data-block-menu-item={item.id}
+                aria-checked={item.checked}
+                aria-haspopup={item.opens ? "menu" : undefined}
+                aria-disabled={item.disabled ? "true" : undefined}
+                aria-describedby={item.reason ? reasonId(item.reason) : undefined}
+                onClick={() => activate(item)}
+                {...stylex.props(
+                  styles.item,
+                  item.disabled && !item.checked && styles.itemDisabled,
+                  item.id === "delete" && styles.itemDanger,
+                )}
+              >
+                {item.id === "back" ? (
+                  <span aria-hidden="true" {...stylex.props(styles.itemIcon)}>
+                    <ChevronLeft size={14} />
+                  </span>
+                ) : null}
+                {item.icon ? (
+                  <span aria-hidden="true" {...stylex.props(styles.itemIcon)}>
+                    <item.icon size={14} />
+                  </span>
+                ) : null}
+                {item.label}
+                {item.opens || item.checked ? (
+                  <span aria-hidden="true" {...stylex.props(styles.itemIcon, styles.itemEnd)}>
+                    {item.opens ? <ChevronRight size={14} /> : <Check size={14} />}
+                  </span>
+                ) : null}
+              </button>
+            ))}
+          </div>
           {menuIsHeading && menu.page === "root" ? (
             <p role="note" data-block-heading-note="" {...stylex.props(styles.note)}>
               {text.headingMovesAlone}

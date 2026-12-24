@@ -249,8 +249,8 @@ const ComboboxInput = ({
         {...props}
       />
       {children}
-      {showClear ? <ComboboxClear /> : null}
-      {showTrigger && !showClear ? <ComboboxTrigger /> : null}
+      {showClear ? <ComboboxClear aria-label="Clear" /> : null}
+      {showTrigger && !showClear ? <ComboboxTrigger aria-label="Show options" /> : null}
     </div>
   );
 };

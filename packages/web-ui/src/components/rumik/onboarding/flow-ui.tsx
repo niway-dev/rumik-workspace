@@ -251,7 +251,6 @@ export function TextField({
               .join(" ") || undefined
           }
           // The flow moves focus to each step's first field on purpose: the step is the whole page.
-          // oxlint-disable-next-line jsx-a11y/no-autofocus
           autoFocus={autoFocus}
           onChange={(event) => onChange(event.target.value)}
           {...stylex.props(field.input, upper && field.upper)}

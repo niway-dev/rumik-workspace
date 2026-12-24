@@ -31,7 +31,7 @@
   },
   "scripts": {
     "build": "tsdown",
-    "check-types": "tsc --noEmit",
+    "check-types": "bun ../../scripts/tsc7.ts --noEmit",
     "test": "vitest run",
     "lint": "oxlint src"
   },

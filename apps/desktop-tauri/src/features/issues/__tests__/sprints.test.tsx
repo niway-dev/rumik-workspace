@@ -1,6 +1,7 @@
 import { getFunctionName } from "convex/server";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { expectNoAxeViolations } from "@rumik/web-ui/testing";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { ROWS, renderShell, row, seedStore } from "./harness";
@@ -49,6 +50,14 @@ async function openSprints(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe("Sprints on the desktop", () => {
+  it("has no axe violations", async () => {
+    const user = userEvent.setup();
+    await renderShell({ store: await seed("lead") });
+    await openSprints(user);
+    await screen.findByText("Sprint 1");
+    await expectNoAxeViolations(document.body);
+  });
+
   it("lists the team's sprints from the replica, with its issue count", async () => {
     const user = userEvent.setup();
     await renderShell({ store: await seed("lead") });
