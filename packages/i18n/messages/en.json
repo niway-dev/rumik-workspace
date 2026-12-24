@@ -714,6 +714,14 @@
     "fallbackConflictBody": "Choose another combination, or bind these links to keys in your system's keyboard settings."
   },
   "dictation": {
+    "announce": {
+      "started": "Recording started",
+      "paused": "Recording paused",
+      "resumed": "Recording resumed",
+      "stopped": "Recording stopped",
+      "silence": "No speech heard. The recording stops by itself in {minutes, plural, one {# minute} other {# minutes}}.",
+      "lastMinute": "The recording stops by itself in 1 minute."
+    },
     "regionLabel": "Dictation",
     "dictating": "Dictating",
     "starting": "Starting the microphone",

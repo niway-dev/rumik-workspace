@@ -406,6 +406,7 @@
         "@types/node": "^22.14.1",
         "@types/react": "catalog:",
         "@vitejs/plugin-react": "catalog:",
+        "axe-core": "catalog:",
         "jsdom": "catalog:",
         "react": "catalog:",
         "react-dom": "catalog:",
@@ -439,6 +440,7 @@
         "@types/react": "catalog:",
         "@types/react-dom": "catalog:",
         "@vitejs/plugin-react": "catalog:",
+        "axe-core": "catalog:",
         "playwright-core": "1.57.0",
         "typescript": "catalog:",
         "vite": "catalog:",
@@ -478,6 +480,7 @@
     "@types/react-dom": "19.2.3",
     "@varlock/cloudflare-integration": "1.6.4",
     "@vitejs/plugin-react": "5.1.2",
+    "axe-core": "4.14.1",
     "better-auth": "1.7.29",
     "convex": "1.51.0",
     "convex-helpers": "0.1.139",
@@ -1376,6 +1379,8 @@
     "atomically": ["atomically@1.7.0", "", {}, "sha512-Xcz9l0z7y9yQ9rdDaxlmaI4uJHf/T8g9hOEzJcsEqX2SjCj4J20uK7+ldkDHMbpJDK76wF7xEIgxc/vSlsfw5w=="],
 
     "aws4fetch": ["aws4fetch@1.0.20", "", {}, "sha512-/djoAN709iY65ETD6LKCtyyEI04XIBP5xVvfmNxsEP0uJB5tyaGBztSryRr4HqMStr9R06PisQE7m9zDTXKu6g=="],
+
+    "axe-core": ["axe-core@4.14.1", "", {}, "sha512-FHfa+lmNjQZfJz1q8wKqIDwC6DExcHt/pkjNQb09a3NPjCKg2rhu5qb2S4r76ASyFNNtuFooJpZe37OgudVGtQ=="],
 
     "babel-dead-code-elimination": ["babel-dead-code-elimination@1.0.12", "", { "dependencies": { "@babel/core": "^7.23.7", "@babel/parser": "^7.23.6", "@babel/traverse": "^7.23.7", "@babel/types": "^7.23.6" } }, "sha512-GERT7L2TiYcYDtYk1IpD+ASAYXjKbLTDPhBtYj7X1NuRMDTMtAx9kyBenub1Ev41lo91OHCKdmP+egTDmfQ7Ig=="],
 

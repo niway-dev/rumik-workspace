@@ -167,7 +167,7 @@ describe("the / menu on the Docs page", () => {
       expect.arrayContaining([expect.stringContaining("Heading 1")]),
     );
     expect(options.every((option) => /Heading/.test(option.textContent ?? ""))).toBe(true);
-    expect(root).toHaveAttribute("aria-expanded", "true");
+    expect(root).toHaveAttribute("aria-haspopup", "listbox");
     expect(list).toBeInTheDocument();
 
     await user.keyboard("{ArrowDown}{Enter}");
@@ -287,7 +287,7 @@ describe("Markdown typing on the Docs page", () => {
     await user.keyboard("/head");
     expect(screen.queryByRole("listbox")).toBeNull();
     expect(root.textContent).toBe("/head");
-    expect(root).not.toHaveAttribute("aria-expanded");
+    expect(root).not.toHaveAttribute("aria-haspopup");
     // Escape still leaves the field, as the issue peek relies on.
     await user.keyboard("{Escape}");
     expect(document.activeElement).not.toBe(root);

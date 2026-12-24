@@ -21,7 +21,8 @@
       "development": "./src/index.ts",
       "import": "./dist/index.es.js"
     },
-    "./styles.css": "./src/styles.css"
+    "./styles.css": "./src/styles.css",
+    "./testing": "./src/testing/index.ts"
   },
   "scripts": {
     "build": "vite build",
@@ -67,6 +68,7 @@
     "@types/node": "^22.14.1",
     "@types/react": "catalog:",
     "@vitejs/plugin-react": "catalog:",
+    "axe-core": "catalog:",
     "jsdom": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
