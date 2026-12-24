@@ -112,7 +112,7 @@ export const ROLE_CAPABILITIES: readonly RoleCapability[] = [
     id: "act-on-owner",
     action: "Suspend or remove an owner",
     cells: {
-      owner: yes("never the last owner"),
+      owner: yes("never the last owner; change role before removing"),
       admin: NO,
       member: NO,
       lead: NO,

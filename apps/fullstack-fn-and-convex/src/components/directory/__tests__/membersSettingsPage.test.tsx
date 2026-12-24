@@ -1,16 +1,19 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { getFunctionName } from "convex/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /** The Convex function names every live query was asked for, with their args. */
 const asked: { name: string; args: unknown }[] = [];
-const { createInvitation, updateMemberRole, toastError, online } = vi.hoisted(() => ({
-  createInvitation: vi.fn(async (_args: unknown) => ({ token: "tok" })),
-  updateMemberRole: vi.fn(async (_args: unknown) => ({})),
-  toastError: vi.fn(),
-  online: { reachable: true },
-}));
+const { createInvitation, updateMemberRole, removeMember, toastError, online, failing } =
+  vi.hoisted(() => ({
+    createInvitation: vi.fn(async (_args: unknown) => ({ token: "tok" })),
+    updateMemberRole: vi.fn(async (_args: unknown) => ({})),
+    removeMember: vi.fn(async (_args: unknown) => ({})),
+    toastError: vi.fn(),
+    online: { reachable: true },
+    failing: new Set<string>(),
+  }));
 
 const ME = "m-me";
 const data: Record<string, unknown> = {
@@ -34,6 +37,15 @@ const data: Record<string, unknown> = {
       role: "member",
       teams: [{ teamId: "t1", name: "Core" }],
       expired: false,
+      invitedBy: "m2",
+    },
+    {
+      invitationId: "i2",
+      email: "second@acme.test",
+      role: "member",
+      teams: [{ teamId: "t1", name: "Core" }],
+      expired: false,
+      invitedBy: "m2",
     },
   ],
 };
@@ -42,16 +54,22 @@ vi.mock("@tanstack/react-query", () => ({
   useQuery: (options: { queryKey: unknown[]; enabled?: boolean }) => {
     const name = getFunctionName(options.queryKey[1] as never);
     asked.push({ name, args: options.queryKey[2] });
-    return { data: options.enabled === false ? undefined : data[name], error: null };
+    if (failing.has(name)) return { data: undefined, error: new Error("failed"), isError: true };
+    return {
+      data: options.enabled === false ? undefined : data[name],
+      error: null,
+      isError: false,
+    };
   },
 }));
 vi.mock("convex/react", () => ({
-  useMutation: (reference: never) =>
-    getFunctionName(reference) === "invitations:createInvitation"
-      ? createInvitation
-      : getFunctionName(reference) === "members:updateMemberRole"
-        ? updateMemberRole
-        : vi.fn(async () => ({})),
+  useMutation: (reference: never) => {
+    const name = getFunctionName(reference);
+    if (name === "invitations:createInvitation") return createInvitation;
+    if (name === "members:updateMemberRole") return updateMemberRole;
+    if (name === "members:removeMember") return removeMember;
+    return vi.fn(async () => ({}));
+  },
 }));
 vi.mock("@rumik/sync-react", () => ({
   useWorkspaceDirectory: () => ({ state: "syncing" }),
@@ -70,9 +88,11 @@ import { MembersSettingsPage } from "../members-settings-page";
 
 beforeEach(() => {
   online.reachable = true;
+  failing.clear();
   toastError.mockReset();
   createInvitation.mockClear();
   updateMemberRole.mockClear();
+  removeMember.mockClear();
 });
 
 describe("MembersSettingsPage keeps today's role gates (AC15)", () => {
@@ -120,5 +140,31 @@ describe("MembersSettingsPage keeps today's role gates (AC15)", () => {
     await user.selectOptions(screen.getByLabelText("Role of Bo Member"), "admin");
     expect(toastError).toHaveBeenCalledWith("This needs a connection.");
     expect(updateMemberRole).not.toHaveBeenCalled();
+  });
+
+  it("says the invitations could not load when their query fails, instead of loading forever", () => {
+    failing.add("invitations:listInvitations");
+    render(<MembersSettingsPage workspaceId="w1" role="admin" />);
+    expect(screen.getByText("The invitations could not be loaded.")).toBeInTheDocument();
+    expect(screen.queryByText("Loading invitations...")).not.toBeInTheDocument();
+  });
+
+  it("maps invitedBy into the remove confirmation dialog and disables Remove on an owner row", async () => {
+    const user = userEvent.setup();
+    render(<MembersSettingsPage workspaceId="w1" role="owner" />);
+
+    await user.click(screen.getByRole("button", { name: "Actions for Bo Member" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Remove from workspace" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(
+      within(dialog).getByText(/2 unused invitations they created will stop working\./),
+    ).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(removeMember).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Actions for Olga Owner" }));
+    const removeOwner = await screen.findByRole("menuitem", { name: "Remove from workspace" });
+    expect(removeOwner).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByText("Change this owner's role first.")).toBeInTheDocument();
   });
 });

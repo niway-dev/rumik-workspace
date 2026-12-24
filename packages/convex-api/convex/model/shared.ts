@@ -35,6 +35,7 @@ export type WriteCtx = {
     teamCanReadDoc: (docId: string, teamId: string) => Promise<boolean>;
     clearUnreadableSpecDocLinks: (docId: string) => Promise<number>;
     revokeAgentKeysOfMember: (memberId: string) => Promise<number>;
+    revokeInvitationsOfMember: (memberId: string, options?: { role?: "admin" }) => Promise<number>;
     sprintHasIssues: (sprintId: string) => Promise<boolean>;
     insertNotification: (row: Omit<Doc<"notifications">, "_id" | "_creationTime">) => Promise<void>;
   };
