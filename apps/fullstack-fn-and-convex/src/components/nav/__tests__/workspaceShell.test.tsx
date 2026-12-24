@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { expectNoAxeViolations } from "@rumik/web-ui/testing";
 import { getFunctionName } from "convex/server";
 import { useEffect } from "react";
 import {
@@ -280,6 +281,11 @@ beforeEach(() => {
 });
 
 describe("the web rail shell (AC2)", () => {
+  it("has no axe violations", async () => {
+    await mount("/w/acme");
+    await expectNoAxeViolations(document.body);
+  });
+
   it("shows the workspace switcher, then Home, Inbox, Issues, Docs, Notes and Calendar, then New, Search, Settings and the account", async () => {
     await mount("/w/acme");
     const names = Array.from(rail().querySelectorAll("a, button")).map((el) =>

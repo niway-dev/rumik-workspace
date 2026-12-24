@@ -1,6 +1,6 @@
 import { useCallback } from "react";
 import { toast } from "sonner";
-import { Button, Input } from "@rumik/web-ui";
+import { Button, Input, isPlainEnter } from "@rumik/web-ui";
 
 import { errorMessage } from "@/lib/convex-errors";
 
@@ -34,7 +34,7 @@ export function NameEditor(props: {
         value={draft}
         onChange={(event) => onChange(event.target.value)}
         onKeyDown={(event) => {
-          if (event.key === "Enter" && dirty) {
+          if (isPlainEnter(event) && dirty) {
             event.preventDefault();
             onSave();
           }

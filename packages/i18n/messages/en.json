@@ -720,6 +720,7 @@
       "resumed": "Recording resumed",
       "stopped": "Recording stopped",
       "silence": "No speech heard. The recording stops by itself in {minutes, plural, one {# minute} other {# minutes}}.",
+      "silenceNoStop": "No speech heard. The recording keeps going.",
       "lastMinute": "The recording stops by itself in 1 minute."
     },
     "regionLabel": "Dictation",

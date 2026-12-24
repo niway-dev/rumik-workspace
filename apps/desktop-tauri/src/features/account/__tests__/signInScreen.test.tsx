@@ -1,5 +1,6 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { expectNoAxeViolations } from "@rumik/web-ui/testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkspaceSignInIdentity } from "@rumik/web-ui";
 import { ServersContext, type ServersApi } from "@/features/servers/servers-context";
@@ -85,6 +86,12 @@ beforeEach(() => {
 });
 
 describe("sign-in screen", () => {
+  it("has no axe violations", async () => {
+    renderScreen();
+    await screen.findAllByRole("heading");
+    await expectNoAxeViolations(document.body);
+  });
+
   it("renders the shared Cloud-default copy and signs in with typed credentials", async () => {
     const { props } = renderScreen({
       identity: { ...identity, name: "Rumik Cloud" },

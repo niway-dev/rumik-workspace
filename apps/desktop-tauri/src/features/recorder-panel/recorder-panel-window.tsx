@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { I18nProvider, messages, useTranslations, type Locale } from "@rumik/i18n";
 import { applyColorScheme } from "@/app/theme";
-import type { RecordingLevelStore } from "@rumik/web-ui";
+import { isPlainEscape, type RecordingLevelStore } from "@rumik/web-ui";
 import { RecorderPanelNotReady, RecorderPanelView } from "./recorder-panel-view";
 import type { PanelLevels, PanelTransport } from "./panel-transport";
 import {
@@ -171,7 +171,7 @@ function Panel({ transport, frame, clock = Date.now }: RecorderPanelWindowProps)
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
-      if (event.key === "Escape") transport.hide();
+      if (isPlainEscape(event)) transport.hide();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

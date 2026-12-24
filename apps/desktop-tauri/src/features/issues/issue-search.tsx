@@ -1,5 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
+import { isPlainEscape } from "@rumik/web-ui";
 import type { LocalRow } from "@rumik/domain/repositories";
 import { useReplicaRows, useSyncEngine } from "@rumik/sync-react";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
@@ -129,7 +130,7 @@ export function SearchField({
       value={value}
       onChange={(event) => onChange(event.target.value)}
       onKeyDown={(event) => {
-        if (event.key === "Escape" && value !== "") {
+        if (isPlainEscape(event) && value !== "") {
           event.stopPropagation();
           onChange("");
         }

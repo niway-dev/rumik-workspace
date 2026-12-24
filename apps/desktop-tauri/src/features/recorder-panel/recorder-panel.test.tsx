@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { I18nProvider, messages } from "@rumik/i18n";
 import { FIXTURES, FIXTURE_NOW, type FixtureName } from "./fixtures";
@@ -424,9 +424,9 @@ describe("panel states", () => {
 
   it("no speech warns with the countdown and keeps recording on request", () => {
     const h = renderView("no-speech");
-    const status = screen.getByRole("status");
-    expect(status.textContent).toMatch(/04:32/);
-    fireEvent.click(within(status).getByRole("button", { name: "Keep recording" }));
+    // The countdown on screen ticks every second; only the spoken summary is a live region.
+    expect(screen.getByText(/04:32/).closest("[aria-live]")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Keep recording" }));
     expect(h.onKeep).toHaveBeenCalledOnce();
   });
 
@@ -493,6 +493,22 @@ function mountWindow(fake: Fake) {
 }
 
 describe("panel window", () => {
+  it("reads the no-speech warning also when the automatic stop is off", async () => {
+    const fake = fakeTransport();
+    mountWindow(fake);
+    fake.push({ ...FIXTURES.recording, seq: 1 });
+    await screen.findByRole("button", { name: /^Stop/ });
+    const live = document.querySelector("[aria-live]");
+    expect(live).toHaveTextContent("Recording");
+    const { session } = FIXTURES["no-speech"];
+    fake.push({
+      ...FIXTURES["no-speech"],
+      session: { ...session!, silence: { silentMs: 300_000, stopInMs: null } },
+      seq: 2,
+    });
+    expect(live).toHaveTextContent("No speech heard. The recording keeps going.");
+  });
+
   it("asks for a snapshot on mount and draws nothing before it arrives", () => {
     const fake = fakeTransport();
     mountWindow(fake);
@@ -578,7 +594,7 @@ describe("panel window", () => {
     const input = await screen.findByPlaceholderText("Add a line at 01:26");
     fireEvent.change(input, { target: { value: "call Ana" } });
     fake.push({ ...FIXTURES.paused, seq: 2 });
-    await waitFor(() => expect(screen.queryByText("Paused")).toBeTruthy());
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Resume" })).toBeTruthy());
     const kept = screen.getByDisplayValue("call Ana") as HTMLInputElement;
     expect(kept).toBe(input);
   });
