@@ -182,7 +182,10 @@ function mergeProposalBlocks(base: unknown | null, mine: unknown, theirs: unknow
   if (base !== null) return mergeBlocks(blocksOfDoc(base), mineBlocks, theirsBlocks);
   if (sameBlocks(mine, theirs)) {
     return {
-      hunks: theirsBlocks.length === 0 ? [] : [{ kind: "stable", blocks: [...theirsBlocks] }],
+      hunks:
+        theirsBlocks.length === 0
+          ? []
+          : [{ kind: "stable", origin: "unchanged", blocks: [...theirsBlocks] }],
       conflictCount: 0,
     };
   }

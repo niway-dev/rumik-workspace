@@ -116,6 +116,20 @@ describe("conflict detection", () => {
     expect(() => assertNoConflicts(table)).toThrow(/bare-g and go/);
   });
 
+  it("checks every chord that starts with the same key, whatever scope the first one has", () => {
+    const table: ShortcutSpec[] = [
+      { ...spec("bare-g", "g"), scope: "merge" },
+      { ...chord("issues-go", ["g", "i"]), scope: "issues" },
+      chord("global-go", ["g", "h"]),
+    ];
+    expect(findShortcutConflicts(table)).toContainEqual({
+      app: "web",
+      os: "mac",
+      signature: "g",
+      ids: ["bare-g", "global-go"],
+    });
+  });
+
   it("lets a chord start on a key another app or a modifier chord uses", () => {
     const table: ShortcutSpec[] = [
       spec("mod-g", "g", { mod: true }),
@@ -142,5 +156,25 @@ describe("conflict detection", () => {
   it("ignores shift on a bare key, since it only types the capital", () => {
     const table = [spec("a", "c"), spec("b", "c", { shift: true })];
     expect(findShortcutConflicts(table).length).toBeGreaterThan(0);
+  });
+
+  it("allows the same key on mutually exclusive screen scopes, but rejects overlapping scopes", () => {
+    const exclusive: ShortcutSpec[] = [
+      { ...spec("issue-next", "j"), scope: "issues" },
+      { ...spec("merge-next", "j"), scope: "merge" },
+    ];
+    expect(findShortcutConflicts(exclusive)).toEqual([]);
+
+    const overlapping: ShortcutSpec[] = [
+      { ...spec("doc-key", "x"), scope: "docs" },
+      { ...spec("merge-key", "x"), scope: "merge" },
+    ];
+    expect(findShortcutConflicts(overlapping).length).toBeGreaterThan(0);
+
+    const globalOverlap: ShortcutSpec[] = [
+      { ...spec("global-key", "x"), scope: "global" },
+      { ...spec("merge-key", "x"), scope: "merge" },
+    ];
+    expect(findShortcutConflicts(globalOverlap).length).toBeGreaterThan(0);
   });
 });

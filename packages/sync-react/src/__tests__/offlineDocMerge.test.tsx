@@ -501,3 +501,264 @@ describe("useOfflineDocMerge with an agent proposal", () => {
     await waitFor(() => expect(result.current.source).toBe("proposal"));
   });
 });
+
+describe("useOfflineDocMerge: rich hunks, keep both, and stale carry-over", () => {
+  it("exposes stable origins, deleted blocks, and conflict block arrays", async () => {
+    const { store, wrapper } = harness();
+    await store.putOfflineDraft({
+      docId: "d1",
+      scopeKey: "ws",
+      baseBodyRev: 1,
+      baseContent: doc("Keep", "Drop me", "Mid", "Clash"),
+      draftContent: doc("Keep", "Mid", "Clash mine", "Added by me"),
+      updatedAt: 1,
+    });
+    const { result } = renderHook(
+      () =>
+        useOfflineDocMerge({
+          docId: "d1",
+          online: true,
+          codec,
+          deps: {
+            loadBody: async () => ({
+              rev: 2,
+              content: doc("Keep", "Drop me", "Mid", "Clash theirs"),
+            }),
+            saveBody: vi.fn(async () => ({ rev: 3 })),
+            isConflict: () => false,
+          },
+        }),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.conflictCount).toBe(1));
+    expect(result.current.hunks).toEqual([
+      expect.objectContaining({ kind: "stable", origin: "unchanged", blocks: [para("Keep")] }),
+      expect.objectContaining({
+        kind: "stable",
+        origin: "mine",
+        blocks: [],
+        deleted: [para("Drop me")],
+      }),
+      expect.objectContaining({ kind: "stable", origin: "unchanged", blocks: [para("Mid")] }),
+      expect.objectContaining({
+        kind: "conflict",
+        id: 0,
+        baseBlocks: [para("Clash")],
+        mineBlocks: [para("Clash mine"), para("Added by me")],
+        theirsBlocks: [para("Clash theirs")],
+      }),
+    ]);
+  });
+
+  it("resolves source 'both' directly from blocks (theirs then mine) without passing through Markdown", async () => {
+    const { store, wrapper } = harness();
+    const specialTheirs = { type: "customAtom", attrs: { token: "t-1" } };
+    const specialMine = { type: "customAtom", attrs: { token: "m-2" } };
+    await store.putOfflineDraft({
+      docId: "d1",
+      scopeKey: "ws",
+      baseBodyRev: 1,
+      baseContent: { type: "doc", content: [para("Base")] },
+      draftContent: { type: "doc", content: [specialMine] },
+      updatedAt: 1,
+    });
+    const saveBody = vi.fn(async () => ({ rev: 3 }));
+    const strictCodec: MarkdownCodec = {
+      toMarkdown: () => "",
+      toBlocks: () => {
+        throw new Error("must not call toBlocks for source: both");
+      },
+    };
+    const { result } = renderHook(
+      () =>
+        useOfflineDocMerge({
+          docId: "d1",
+          online: true,
+          codec: strictCodec,
+          deps: {
+            loadBody: async () => ({ rev: 2, content: { type: "doc", content: [specialTheirs] } }),
+            saveBody,
+            isConflict: () => false,
+          },
+        }),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.conflictCount).toBe(1));
+    act(() => result.current.resolve(0, { source: "both", text: "" }));
+    await act(() => result.current.publish());
+    expect(saveBody).toHaveBeenCalledWith({
+      docId: "d1",
+      baseRev: 2,
+      content: { type: "doc", content: [specialTheirs, specialMine] },
+      baseContent: expect.anything(),
+    });
+  });
+
+  it("keeps choices for unchanged conflicts matched by content after a stale save, even if indices shift", async () => {
+    const { store, wrapper } = harness();
+    await store.putOfflineDraft({
+      docId: "d1",
+      scopeKey: "ws",
+      baseBodyRev: 1,
+      baseContent: doc("Top", "Mid", "First", "Sep", "Second"),
+      draftContent: doc("Top mine", "Mid", "First mine", "Sep", "Second mine"),
+      updatedAt: 1,
+    });
+    let head = {
+      rev: 2,
+      content: doc("Top", "Mid", "First theirs", "Sep", "Second theirs"),
+    };
+    let firstSave = true;
+    const saveBody = vi.fn(async () => {
+      if (firstSave) {
+        firstSave = false;
+        head = {
+          rev: 3,
+          content: doc("Top theirs", "Mid", "First theirs", "Sep", "Second theirs v2"),
+        };
+        throw new Error("CONFLICT");
+      }
+      return { rev: 4 };
+    });
+    const { result } = renderHook(
+      () =>
+        useOfflineDocMerge({
+          docId: "d1",
+          online: true,
+          codec,
+          deps: {
+            loadBody: async () => head,
+            saveBody,
+            isConflict: (error) => (error as Error).message === "CONFLICT",
+          },
+        }),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.conflictCount).toBe(2));
+    act(() => {
+      result.current.resolve(0, { source: "mine", text: "First mine" });
+      result.current.resolve(1, { source: "theirs", text: "Second theirs" });
+    });
+    await act(() => result.current.publish());
+    await waitFor(() => expect(result.current.conflictCount).toBe(3));
+    expect(result.current.resolutions[0]).toBeUndefined();
+    expect(result.current.resolutions[1]).toEqual({ source: "mine", text: "First mine" });
+    expect(result.current.resolutions[2]).toBeUndefined();
+    expect(result.current.publishError).toMatch(/changed/i);
+    expect(result.current.publishError).toMatch(/kept/i);
+  });
+
+  it("keeps the choices when the reload after a stale save fails and is retried", async () => {
+    const { store, wrapper } = harness();
+    await store.putOfflineDraft({
+      ...draft(doc("A mine", "Mid", "B mine")),
+      baseContent: doc("A", "Mid", "B"),
+    });
+    let head = { rev: 2, content: doc("A theirs", "Mid", "B theirs") };
+    let offline = false;
+    const { result } = renderHook(
+      () =>
+        useOfflineDocMerge({
+          docId: "d1",
+          online: true,
+          codec,
+          deps: {
+            loadBody: async () => {
+              if (offline) throw new Error("Network down");
+              return head;
+            },
+            saveBody: async () => {
+              head = { rev: 3, content: doc("A theirs", "Mid", "B theirs again") };
+              offline = true;
+              throw new Error("CONFLICT");
+            },
+            isConflict: (error) => (error as Error).message === "CONFLICT",
+          },
+        }),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.conflictCount).toBe(2));
+    act(() => {
+      result.current.resolve(0, { source: "mine", text: "A mine" });
+      result.current.resolve(1, { source: "mine", text: "B mine" });
+    });
+    await act(() => result.current.publish());
+    await waitFor(() => expect(result.current.reconcileError).toBe("Network down"));
+
+    offline = false;
+    await act(() => result.current.reconcile());
+    await waitFor(() => expect(result.current.conflictCount).toBe(2));
+    expect(result.current.resolutions).toEqual({ 0: { source: "mine", text: "A mine" } });
+    expect(result.current.publishError).toMatch(/kept/i);
+  });
+
+  it("reports a failed reopen after a stale own-draft save and keeps the draft", async () => {
+    const { wrapper } = harness();
+    const onDiscardProposal = vi.fn(async () => {});
+    const ownProposal = {
+      changesetId: "cs-file",
+      opId: "op-file",
+      name: "DOC-1 Plan",
+      source: "file" as const,
+      docId: "d1",
+      scopeKey: "ws",
+      baseRev: 1,
+      content: doc("A mine"),
+      baseContent: doc("A"),
+      metaKeys: [],
+      savedAt: 1,
+      updatedAt: 1,
+    };
+    const initialConflict = {
+      docId: "d1",
+      scopeKey: "ws",
+      theirsRev: 2,
+      base: doc("A"),
+      mine: doc("A mine"),
+      theirs: doc("A theirs"),
+      result: {
+        hunks: [
+          {
+            kind: "conflict" as const,
+            id: 0,
+            reason: "modify-modify" as const,
+            base: [para("A")],
+            mine: [para("A mine")],
+            theirs: [para("A theirs")],
+          },
+        ],
+        conflictCount: 1,
+      },
+    };
+    const loadBody = vi.fn(async () => {
+      throw new Error("Network offline");
+    });
+    const { result } = renderHook(
+      () =>
+        useOfflineDocMerge({
+          docId: "d1",
+          online: true,
+          codec,
+          onDiscardProposal,
+          deps: {
+            loadBody,
+            saveBody: async () => {
+              throw new Error("CONFLICT");
+            },
+            isConflict: (error) => (error as Error).message === "CONFLICT",
+          },
+        }),
+      { wrapper },
+    );
+
+    act(() => result.current.openReview(ownProposal, initialConflict));
+    act(() => result.current.resolve(0, { source: "mine", text: "A mine" }));
+    await act(() => result.current.publish());
+
+    await waitFor(() =>
+      expect(result.current.publishError).toMatch(/draft is still saved.*open it again/i),
+    );
+    expect(result.current.reviewing).toBe(false);
+    expect(onDiscardProposal).not.toHaveBeenCalled();
+  });
+});

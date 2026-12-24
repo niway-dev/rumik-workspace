@@ -378,11 +378,11 @@ describe("DocsScreen: doc draft and agent proposal review", () => {
     expect(screen.getByRole("tab", { name: "Offline conflict 1" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Review conflicts" }));
 
-    expect(await screen.findByText(/You edited this doc offline/)).toBeInTheDocument();
-    for (const keep of screen.queryAllByRole("button", { name: "Keep Theirs" })) {
+    expect(await screen.findByText(/You edited this offline/)).toBeInTheDocument();
+    for (const keep of screen.queryAllByRole("button", { name: /published version/i })) {
       await user.click(keep);
     }
-    await user.click(screen.getByRole("button", { name: "Accept Merge & Publish" }));
+    await user.click(screen.getByRole("button", { name: "Publish" }));
     await waitFor(() => expect(saveBody).toHaveBeenCalledTimes(1));
     const saved = saveBody.mock.calls[0]![0] as { baseRev: number; content: unknown };
     expect(saved.baseRev).toBe(4);
@@ -431,10 +431,8 @@ describe("DocsScreen: doc draft and agent proposal review", () => {
       await screen.findByText("An agent proposed changes to this doc (docs push: DOC-1)."),
     ).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Review proposal" }));
-    expect(
-      await screen.findByText("No conflicts: publishing applies the merged doc"),
-    ).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Accept Merge & Publish" }));
+    expect(await screen.findByText("No conflicts: ready to publish")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Publish" }));
 
     await waitFor(() => expect(saveBody).toHaveBeenCalledTimes(1));
     expect(JSON.stringify(saveBody.mock.calls[0]![0].content)).toContain("Proposed");
@@ -458,6 +456,8 @@ describe("DocsScreen: doc draft and agent proposal review", () => {
 
     await user.click(await screen.findByRole("button", { name: "Review proposal" }));
     await user.click(await screen.findByRole("button", { name: "Reject proposal" }));
+    const confirmRegion = await screen.findByRole("region", { name: "Confirm discard" });
+    await user.click(within(confirmRegion).getByRole("button", { name: "Reject proposal" }));
     await waitFor(() => expect(discard).toHaveBeenCalledTimes(1));
     expect(discard).toHaveBeenCalledWith(
       expect.objectContaining({ workspaceId: "w1", changesetId: "cs1" }),
@@ -477,7 +477,7 @@ describe("DocsScreen: doc draft and agent proposal review", () => {
     renderScreen(store);
 
     await user.click(await screen.findByRole("button", { name: "Review proposal" }));
-    await user.click(screen.getByRole("button", { name: "Accept Merge & Publish" }));
+    await user.click(screen.getByRole("button", { name: "Publish" }));
     await waitFor(() => expect(saveBody).toHaveBeenCalledTimes(1));
     expect(
       await screen.findByText(
@@ -509,7 +509,7 @@ describe("DocsScreen: doc draft and agent proposal review", () => {
     renderScreen(store);
 
     await user.click(await screen.findByRole("button", { name: "Review proposal" }));
-    await user.click(await screen.findByRole("button", { name: "Accept Merge & Publish" }));
+    await user.click(await screen.findByRole("button", { name: "Publish" }));
     await waitFor(() => expect(saveBody).toHaveBeenCalledTimes(1));
     expect(
       await screen.findByText(
@@ -626,8 +626,8 @@ describe("DocsScreen: doc draft and agent proposal review", () => {
     expect(saveBody).not.toHaveBeenCalled();
     expect(discard).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole("button", { name: "Keep Mine" }));
-    await user.click(screen.getByRole("button", { name: "Accept Merge & Publish" }));
+    await user.click(screen.getByRole("button", { name: /your draft/i }));
+    await user.click(screen.getByRole("button", { name: "Publish" }));
     await waitFor(() => expect(saveBody).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(discard).toHaveBeenCalledTimes(1));
     expect(toast.success).toHaveBeenCalledWith("Your draft was published");

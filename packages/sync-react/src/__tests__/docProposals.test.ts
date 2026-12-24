@@ -129,33 +129,107 @@ describe("docProposalsOf", () => {
 });
 
 describe("mergeReviewCopy", () => {
-  it("keeps the offline-conflict wording for a draft", () => {
+  it("names offline edits, published version, margin labels, reasons, intro and discard confirmation for a draft", () => {
     const copy = mergeReviewCopy({
       source: "draft",
       conflictCount: 2,
       proposalName: undefined,
       proposalMetaKeys: [],
     });
-    expect(copy).toMatchObject({
+    expect(copy).toEqual({
       tabLabel: "Offline Conflict (2)",
+      banner: "Your offline edits conflict with changes from your team.",
       action: "Review conflicts",
-      mineTitle: "Your offline draft",
+      mineTitle: "Your offline edits",
+      theirsTitle: "Published version",
+      autoMineLabel: "From you",
+      autoTheirsLabel: "From your team",
+      autoBothLabel: "Changed by both",
+      deletedMineLabel: "Deleted by you",
+      deletedTheirsLabel: "Deleted by your team",
+      deletedBothLabel: "Deleted by both",
+      reasonLabels: {
+        "modify-modify": "Both of you edited this section",
+        "delete-modify": "One side deleted what the other edited",
+        "insert-insert": "Both of you added different text here",
+        ambiguous: "Repeated blocks could not be matched automatically",
+      },
       discardLabel: "Discard my draft",
-      intro: undefined,
+      discardConfirmMessage:
+        "Discard your offline edits? Your unsaved changes on this device will be removed.",
+      intro:
+        "You edited this offline while someone else saved it. Choose what stays, then publish.",
     });
   });
 
-  it("names the proposal and the property edits that publishing does not apply", () => {
+  it("names file and app drafts with source-specific discard confirmation", () => {
+    const fileCopy = mergeReviewCopy({
+      source: "proposal",
+      proposalSource: "file",
+      conflictCount: 1,
+      proposalName: "DOC-1 Plan",
+      proposalMetaKeys: [],
+    });
+    expect(fileCopy).toMatchObject({
+      tabLabel: "File draft (1)",
+      mineTitle: "Your draft",
+      theirsTitle: "Published version",
+      autoMineLabel: "From you",
+      autoTheirsLabel: "From your team",
+      autoBothLabel: "Changed by both",
+      deletedMineLabel: "Deleted by you",
+      deletedTheirsLabel: "Deleted by your team",
+      deletedBothLabel: "Deleted by both",
+      discardConfirmMessage:
+        "Discard this draft? The Markdown file on your computer keeps your text.",
+    });
+
+    const appCopy = mergeReviewCopy({
+      source: "proposal",
+      proposalSource: "app",
+      conflictCount: 0,
+      proposalName: "DOC-1 Plan",
+      proposalMetaKeys: [],
+    });
+    expect(appCopy).toMatchObject({
+      tabLabel: "Doc draft",
+      mineTitle: "Your draft",
+      theirsTitle: "Published version",
+      discardConfirmMessage: "Discard this draft? Your unpublished edits will be removed.",
+    });
+  });
+
+  it("names the proposal, agent labels, reasons, unapplied property edits, and discard confirmation for an agent proposal", () => {
     const copy = mergeReviewCopy({
       source: "proposal",
+      proposalSource: "cli",
       conflictCount: 0,
       proposalName: "docs push: DOC-4",
       proposalMetaKeys: ["title", "tags"],
     });
-    expect(copy.tabLabel).toBe("Agent proposal");
-    expect(copy.banner).toBe("An agent proposed changes to this doc (docs push: DOC-4).");
-    expect(copy.intro).toContain("title, tags");
-    expect(copy.discardLabel).toBe("Reject proposal");
+    expect(copy).toEqual({
+      tabLabel: "Agent proposal",
+      banner: "An agent proposed changes to this doc (docs push: DOC-4).",
+      action: "Review proposal",
+      mineTitle: "Agent proposal",
+      theirsTitle: "Published version",
+      autoMineLabel: "From agent",
+      autoTheirsLabel: "From your team",
+      autoBothLabel: "Changed by both",
+      deletedMineLabel: "Deleted by agent",
+      deletedTheirsLabel: "Deleted by your team",
+      deletedBothLabel: "Deleted by both",
+      reasonLabels: {
+        "modify-modify": "The agent and your team edited this section",
+        "delete-modify": "One side deleted what the other edited",
+        "insert-insert": "The agent and your team added different text here",
+        ambiguous: "Repeated blocks could not be matched automatically",
+      },
+      discardLabel: "Reject proposal",
+      discardConfirmMessage: "Reject this proposal? The agent's changes will be discarded.",
+      intro:
+        "An agent proposed this change from an earlier copy of the doc. Choose what stays, then publish the merged doc. It also proposes a change to the title, tags, which publishing here does not apply.",
+    });
     expect(
       mergeReviewCopy({
         source: "proposal",

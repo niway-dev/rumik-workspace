@@ -33,7 +33,7 @@ import {
   EmptyNoteStart,
   Keys,
   NoteToolbar,
-  OfflineConflictView,
+  DocMergeView,
   OrphanedDraftsNotice,
   Skeleton,
   shortcutKeys,
@@ -729,9 +729,10 @@ function NoteView({
   // The blocks play their own part of the audio; what no block claims keeps the note's player.
   const claimed = new Set(assignAudioParts(content?.recordings ?? [], audio.parts).keys());
 
-  if (conflictsOpen && merge.reviewing) {
+  if (conflictsOpen && merge.reviewing && review !== null) {
     return (
-      <OfflineConflictView
+      <DocMergeView
+        title={title || note.title || undefined}
         hunks={merge.hunks}
         resolutions={merge.resolutions}
         errors={merge.errors}
@@ -741,9 +742,8 @@ function NoteView({
         publishing={merge.publishing}
         publishError={merge.publishError}
         onPublish={() => void merge.publish()}
-        intro={review?.intro}
-        mineTitle={review?.mineTitle}
-        discardLabel={review?.discardLabel}
+        labels={review}
+        onClose={() => setConflictsOpen(false)}
         onDiscardDraft={() => {
           setConflictsOpen(false);
           void merge.discardDraft().then(() => setMergeEpoch((epoch) => epoch + 1));

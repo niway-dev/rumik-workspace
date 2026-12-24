@@ -522,14 +522,16 @@ export type {
   KnowledgeBankExplorerInput,
   KnowledgeBankExplorerReady,
 } from "./components/rumik/docs/knowledge-bank-rows";
-export { OfflineConflictView } from "./components/rumik/docs/offline-conflict-view";
+export { DocMergeView } from "./components/rumik/docs/doc-merge-view";
 export type {
   ConflictReasonKind,
-  OfflineConflictHunkView,
-  OfflineConflictProposal,
-  OfflineConflictResolution,
-  OfflineConflictViewProps,
-} from "./components/rumik/docs/offline-conflict-view";
+  DocMergeHunk,
+  DocMergeLabels,
+  DocMergeProposal,
+  DocMergeResolution,
+  DocMergeViewProps,
+} from "./components/rumik/docs/doc-merge-view";
+export type { DocBlocksAttachments } from "./components/rumik/docs/doc-blocks-view";
 export { DocsLanding } from "./components/rumik/docs/docs-landing";
 export type { DocsLandingExplorer, DocsLandingProps } from "./components/rumik/docs/docs-landing";
 export { DocsTourDone, DocsTourStrip } from "./components/rumik/docs/docs-tour";

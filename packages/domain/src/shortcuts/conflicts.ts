@@ -1,7 +1,29 @@
-import type { Binding, ShortcutApp, ShortcutOs, ShortcutSpec } from "./types";
+import type { Binding, ShortcutApp, ShortcutOs, ShortcutScope, ShortcutSpec } from "./types";
 
 export const APPS: readonly ShortcutApp[] = ["web", "desktop"];
 export const OSES: readonly ShortcutOs[] = ["mac", "other"];
+
+/**
+ * Two scopes can conflict when they can be active at the same time. Global/navigation/tabs/dialog
+ * overlap everything; `"docs"` and `"merge"` overlap because the merge view renders inside Docs;
+ * `"issues"` is mutually exclusive with `"docs"` and `"merge"`.
+ */
+export function scopesCanOverlap(a: ShortcutScope, b: ShortcutScope): boolean {
+  if (a === b) return true;
+  if (
+    a === "global" ||
+    b === "global" ||
+    a === "navigation" ||
+    b === "navigation" ||
+    a === "tabs" ||
+    b === "tabs" ||
+    a === "dialog" ||
+    b === "dialog"
+  ) {
+    return true;
+  }
+  return (a === "docs" && b === "merge") || (a === "merge" && b === "docs");
+}
 
 export type ShortcutConflict = {
   app: ShortcutApp;
@@ -50,7 +72,7 @@ function chordStartConflicts(
   table: readonly ShortcutSpec[],
   app: ShortcutApp,
   os: ShortcutOs,
-  owners: ReadonlyMap<string, ReadonlySet<string>>,
+  owners: ReadonlyMap<string, readonly ShortcutSpec[]>,
 ): ShortcutConflict[] {
   const found: ShortcutConflict[] = [];
   const seen = new Set<string>();
@@ -61,11 +83,15 @@ function chordStartConflicts(
       if (row.binding.type !== "sequence") continue;
       const first = row.binding.keys[0]?.toLowerCase();
       if (first === undefined || seen.has(first)) continue;
+      const bare = owners
+        .get(first)
+        ?.filter(
+          (owner) => owner.id !== definition.id && scopesCanOverlap(owner.scope, definition.scope),
+        );
+      if (bare === undefined || bare.length === 0) continue;
+      const ids = [...new Set([...bare.map((o) => o.id), definition.id])];
       seen.add(first);
-      const bare = owners.get(first);
-      if (bare === undefined) continue;
-      const ids = [...new Set([...bare, definition.id])];
-      if (ids.length > 1) found.push({ app, os, signature: first, ids });
+      found.push({ app, os, signature: first, ids });
     }
   }
   return found;
@@ -76,20 +102,30 @@ export function findShortcutConflicts(table: readonly ShortcutSpec[]): ShortcutC
   const conflicts: ShortcutConflict[] = [];
   for (const app of APPS) {
     for (const os of OSES) {
-      const owners = new Map<string, Set<string>>();
+      const owners = new Map<string, ShortcutSpec[]>();
       for (const definition of table) {
         for (const row of definition.rows) {
           if (row.apps !== undefined && !row.apps.includes(app)) continue;
           if (row.os !== undefined && row.os !== os) continue;
           for (const signature of signaturesOf(row.binding, os)) {
-            const ids = owners.get(signature) ?? new Set<string>();
-            ids.add(definition.id);
-            owners.set(signature, ids);
+            const list = owners.get(signature) ?? [];
+            if (!list.some((existing) => existing.id === definition.id)) list.push(definition);
+            owners.set(signature, list);
           }
         }
       }
-      for (const [signature, ids] of owners) {
-        if (ids.size > 1) conflicts.push({ app, os, signature, ids: [...ids] });
+      for (const [signature, list] of owners) {
+        if (list.length < 2) continue;
+        const clashing = new Set<string>();
+        for (let i = 0; i < list.length; i += 1) {
+          for (let j = i + 1; j < list.length; j += 1) {
+            if (scopesCanOverlap(list[i]!.scope, list[j]!.scope)) {
+              clashing.add(list[i]!.id);
+              clashing.add(list[j]!.id);
+            }
+          }
+        }
+        if (clashing.size > 1) conflicts.push({ app, os, signature, ids: [...clashing] });
       }
       conflicts.push(...chordStartConflicts(table, app, os, owners));
     }

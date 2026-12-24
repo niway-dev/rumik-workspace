@@ -675,6 +675,34 @@
         "label": "Hide the docs sidebar (on docs)",
         "description": "Show or hide the docs sidebar"
       },
+      "mergeChoosePublished": {
+        "label": "Choose published version",
+        "description": "Keep the published version for the active conflict"
+      },
+      "mergeChooseMine": {
+        "label": "Choose your version",
+        "description": "Keep your version for the active conflict"
+      },
+      "mergeChooseBoth": {
+        "label": "Keep both versions",
+        "description": "Keep the published version followed by yours for the active conflict"
+      },
+      "mergeWriteOwn": {
+        "label": "Write my own",
+        "description": "Write custom text for the active conflict"
+      },
+      "mergeNext": {
+        "label": "Next conflict",
+        "description": "Move to the next conflict in the merge review"
+      },
+      "mergePrevious": {
+        "label": "Previous conflict",
+        "description": "Move to the previous conflict in the merge review"
+      },
+      "mergeUndo": {
+        "label": "Undo merge choice",
+        "description": "Undo the last conflict choice"
+      },
       "close": {
         "label": "Close",
         "description": "Close the active dialog, menu or peek"

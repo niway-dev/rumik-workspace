@@ -80,7 +80,7 @@ import {
   locateDoc,
   KnowledgeBankTable,
   MarkdownImportDialog,
-  OfflineConflictView,
+  DocMergeView,
   consumeNewDocFocus,
   currentOs,
   describeDocAudience,
@@ -453,6 +453,11 @@ export function DesktopDocsScreen({
   const ownDraftKey = ownDraft === null ? null : `${ownDraft.changesetId}:${ownDraft.docId}`;
   const review = merge.reviewing ? mergeReviewCopy(merge) : null;
   const showConflicts = conflictsOpen && merge.reviewing && location.tab === "editor";
+  const mergeFiles = useDocImageUrls(
+    workspaceId,
+    doc?.id ?? "",
+    !online || doc === undefined || doc === null || !showConflicts,
+  );
   const canShare =
     location.tab === "editor" &&
     doc !== undefined &&
@@ -625,8 +630,9 @@ export function DesktopDocsScreen({
         </>
       }
     >
-      {showConflicts ? (
-        <OfflineConflictView
+      {showConflicts && review !== null ? (
+        <DocMergeView
+          title={doc?.title || undefined}
           hunks={merge.hunks}
           resolutions={merge.resolutions}
           errors={merge.errors}
@@ -639,19 +645,19 @@ export function DesktopDocsScreen({
                   onRun: merge.runResolver,
                 }
           }
+          attachments={{
+            urls: mergeFiles?.urls,
+            files: mergeFiles?.files,
+            offline: !online,
+            loading: online && mergeFiles === undefined,
+          }}
           onResolve={merge.resolve}
           onClearResolution={merge.clearResolution}
           publishing={merge.publishing}
           publishError={merge.publishError}
           onPublish={() => void merge.publish()}
-          intro={review?.intro}
-          mineTitle={review?.mineTitle}
-          discardLabel={review?.discardLabel}
-          discardConfirmMessage={review?.discardConfirmMessage}
-          confirmDiscard={
-            merge.source === "proposal" &&
-            (merge.proposalSource === "file" || merge.proposalSource === "app")
-          }
+          labels={review}
+          onClose={() => setConflictsOpen(false)}
           onDiscardDraft={() => {
             setConflictsOpen(false);
             void merge.discardDraft().then(() => setMergeEpoch((epoch) => epoch + 1));

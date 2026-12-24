@@ -324,3 +324,391 @@ describe("mergeDocuments", () => {
     expect(merged.status === "clean" ? merged.content : null).toEqual(doc(p("mine")));
   });
 });
+
+function legacyMergeAndResolve(
+  base: Block[],
+  mine: Block[],
+  theirs: Block[],
+  pick: (conflictId: number, hunk: { base: Block[]; mine: Block[]; theirs: Block[] }) => Block[],
+): { conflictCount: number; blocks: Block[] } {
+  const same = (a: Block[], b: Block[]) =>
+    a.length === b.length && a.every((block, i) => canonicalBlock(block) === canonicalBlock(b[i]));
+  if (same(mine, base) || same(mine, theirs)) return { conflictCount: 0, blocks: [...theirs] };
+  if (same(theirs, base)) return { conflictCount: 0, blocks: [...mine] };
+
+  type Region = {
+    side: "mine" | "theirs";
+    bs: number;
+    be: number;
+    repl: Block[];
+    ambiguous: boolean;
+  };
+  const ids = new Map<string, number>();
+  const idOf = (block: Block) => {
+    const key = canonicalBlock(block);
+    let id = ids.get(key);
+    if (id === undefined) {
+      id = ids.size;
+      ids.set(key, id);
+    }
+    return id;
+  };
+  const alignSide = (
+    side: "mine" | "theirs",
+    baseIds: number[],
+    sideIds: number[],
+    sideBlocks: Block[],
+  ): Region[] => {
+    const n = baseIds.length;
+    const m = sideIds.length;
+    const width = m + 1;
+    const F = new Int32Array((n + 1) * width);
+    const G = new Int32Array((n + 1) * width);
+    for (let i = 1; i <= n; i += 1) {
+      for (let j = 1; j <= m; j += 1) {
+        F[i * width + j] =
+          baseIds[i - 1] === sideIds[j - 1]
+            ? (F[(i - 1) * width + j - 1] as number) + 1
+            : Math.max(F[(i - 1) * width + j] as number, F[i * width + j - 1] as number);
+      }
+    }
+    for (let i = n - 1; i >= 0; i -= 1) {
+      for (let j = m - 1; j >= 0; j -= 1) {
+        G[i * width + j] =
+          baseIds[i] === sideIds[j]
+            ? (G[(i + 1) * width + j + 1] as number) + 1
+            : Math.max(G[(i + 1) * width + j] as number, G[i * width + j + 1] as number);
+      }
+    }
+    const total = F[n * width + m] as number;
+    const candidates: number[][] = Array.from({ length: n }, () => []);
+    const sideTouched = Array.from({ length: m }, () => false);
+    for (let i = 0; i < n; i += 1) {
+      for (let j = 0; j < m; j += 1) {
+        if (
+          baseIds[i] === sideIds[j] &&
+          (F[i * width + j] as number) + 1 + (G[(i + 1) * width + j + 1] as number) === total
+        ) {
+          candidates[i]!.push(j);
+          sideTouched[j] = true;
+        }
+      }
+    }
+    const skippable = (i: number) => {
+      for (let j = 0; j <= m; j += 1) {
+        if ((F[i * width + j] as number) + (G[(i + 1) * width + j] as number) === total)
+          return true;
+      }
+      return false;
+    };
+    const stableSide = Array.from({ length: n }, () => -1);
+    const ambiguousBase = Array.from({ length: n }, () => false);
+    const ambiguousSide = sideTouched.slice();
+    for (let i = 0; i < n; i += 1) {
+      const found = candidates[i]!;
+      if (found.length === 0) continue;
+      if (found.length === 1 && !skippable(i)) {
+        stableSide[i] = found[0]!;
+        ambiguousSide[found[0]!] = false;
+      } else {
+        ambiguousBase[i] = true;
+      }
+    }
+    const regions: Region[] = [];
+    let prevBase = -1;
+    let prevSide = -1;
+    const close = (nextBase: number, nextSide: number) => {
+      const bs = prevBase + 1;
+      const ss = prevSide + 1;
+      if (bs === nextBase && ss === nextSide) return;
+      let ambiguous = false;
+      for (let i = bs; i < nextBase; i += 1) ambiguous ||= ambiguousBase[i]!;
+      for (let j = ss; j < nextSide; j += 1) ambiguous ||= ambiguousSide[j]!;
+      regions.push({ side, bs, be: nextBase, repl: sideBlocks.slice(ss, nextSide), ambiguous });
+    };
+    for (let i = 0; i < n; i += 1) {
+      const j = stableSide[i]!;
+      if (j < 0) continue;
+      close(i, j);
+      prevBase = i;
+      prevSide = j;
+    }
+    close(n, m);
+    return regions;
+  };
+  const baseIds = base.map(idOf);
+  const regions = [
+    ...alignSide("mine", baseIds, mine.map(idOf), mine),
+    ...alignSide("theirs", baseIds, theirs.map(idOf), theirs),
+  ];
+  const parent = regions.map((_, i) => i);
+  const find = (i: number): number => {
+    let r = i;
+    while (parent[r] !== r) r = parent[r]!;
+    parent[i] = r;
+    return r;
+  };
+  const union = (a: number, b: number) => {
+    const ra = find(a);
+    const rb = find(b);
+    if (ra !== rb) parent[Math.max(ra, rb)] = Math.min(ra, rb);
+  };
+  const baseCounts = new Map<string, number>();
+  for (const block of base)
+    baseCounts.set(canonicalBlock(block), (baseCounts.get(canonicalBlock(block)) ?? 0) + 1);
+  for (const side of ["mine", "theirs"] as const) {
+    const own = regions.flatMap((region, index) =>
+      region.side === side ? [{ region, index }] : [],
+    );
+    const removedBy = new Map<string, number>();
+    for (const { region, index } of own) {
+      for (const block of base.slice(region.bs, region.be))
+        removedBy.set(canonicalBlock(block), index);
+    }
+    for (const { region, index } of own) {
+      for (const block of region.repl) {
+        const key = canonicalBlock(block);
+        const from = removedBy.get(key);
+        if (from !== undefined && from !== index && baseCounts.get(key) === 1) union(from, index);
+      }
+    }
+  }
+  const overlaps = (a: { start: number; end: number }, b: { start: number; end: number }) => {
+    if (a.start === a.end && b.start === b.end) return a.start === b.start;
+    if (a.start === a.end) return b.start < a.start && a.start < b.end;
+    if (b.start === b.end) return a.start < b.start && b.start < a.end;
+    return a.start < b.end && b.start < a.end;
+  };
+  const intervalOf = (members: number[]) => ({
+    start: Math.min(...members.map((i) => regions[i]!.bs)),
+    end: Math.max(...members.map((i) => regions[i]!.be)),
+  });
+  const touchesAnchor = (first: number[], second: number[]) =>
+    first.some((l) =>
+      second.some((r) =>
+        overlaps(
+          { start: regions[l]!.bs, end: regions[l]!.be },
+          { start: regions[r]!.bs, end: regions[r]!.be },
+        ),
+      ),
+    );
+  const membersOf = () => {
+    const map = new Map<number, number[]>();
+    regions.forEach((_, i) => {
+      const r = find(i);
+      map.set(r, [...(map.get(r) ?? []), i]);
+    });
+    return map;
+  };
+  for (let changed = true; changed; ) {
+    changed = false;
+    const entries = [...membersOf().entries()];
+    for (let a = 0; a < entries.length; a += 1) {
+      for (let b = a + 1; b < entries.length; b += 1) {
+        if (
+          find(entries[a]![0]) !== find(entries[b]![0]) &&
+          (overlaps(intervalOf(entries[a]![1]), intervalOf(entries[b]![1])) ||
+            touchesAnchor(entries[a]![1], entries[b]![1]))
+        ) {
+          union(entries[a]![0], entries[b]![0]);
+          changed = true;
+        }
+      }
+    }
+  }
+  const apply = (start: number, end: number, list: Region[]) => {
+    const out: Block[] = [];
+    let cursor = start;
+    for (const region of [...list].sort((a, b) => a.bs - b.bs || a.be - b.be)) {
+      out.push(...base.slice(cursor, region.bs), ...region.repl);
+      cursor = region.be;
+    }
+    out.push(...base.slice(cursor, end));
+    return out;
+  };
+  const groups = [...membersOf().values()]
+    .map((m) => ({ interval: intervalOf(m), members: m.map((i) => regions[i]!) }))
+    .sort((a, b) => a.interval.start - b.interval.start || a.interval.end - b.interval.end);
+  const out: Block[] = [];
+  let cursor = 0;
+  let nextId = 0;
+  for (const group of groups) {
+    const { start, end } = group.interval;
+    out.push(...base.slice(cursor, start));
+    cursor = Math.max(cursor, end);
+    const mineRegions = group.members.filter((r) => r.side === "mine");
+    const theirsRegions = group.members.filter((r) => r.side === "theirs");
+    const mineBlocks = apply(start, end, mineRegions);
+    const theirsBlocks = apply(start, end, theirsRegions);
+    const ambiguous = group.members.some((r) => r.ambiguous);
+    if ((mineRegions.length === 0 || theirsRegions.length === 0) && !ambiguous) {
+      out.push(...(mineRegions.length === 0 ? theirsBlocks : mineBlocks));
+      continue;
+    }
+    if (mineRegions.length > 0 && theirsRegions.length > 0 && same(mineBlocks, theirsBlocks)) {
+      out.push(...mineBlocks);
+      continue;
+    }
+    out.push(
+      ...pick(nextId, { base: base.slice(start, end), mine: mineBlocks, theirs: theirsBlocks }),
+    );
+    nextId += 1;
+  }
+  out.push(...base.slice(cursor));
+  return { conflictCount: nextId, blocks: out };
+}
+
+describe("mergeBlocks: stable origins and deletions", () => {
+  const base = [h("Plan"), p("alpha"), p("beta"), p("gamma")];
+
+  it("marks untouched blocks as unchanged and one-sided edits with their origin", () => {
+    const mine = [h("Plan"), p("alpha v2"), p("beta"), p("gamma")];
+    const theirs = [h("Plan"), p("alpha"), p("beta"), p("gamma v2")];
+    const result = mergeBlocks(base, mine, theirs);
+    expect(result.conflictCount).toBe(0);
+    expect(
+      result.hunks.map((hunk) =>
+        hunk.kind === "stable" ? { origin: hunk.origin, count: hunk.blocks.length } : "conflict",
+      ),
+    ).toEqual([
+      { origin: "unchanged", count: 1 },
+      { origin: "mine", count: 1 },
+      { origin: "unchanged", count: 1 },
+      { origin: "theirs", count: 1 },
+    ]);
+  });
+
+  it("aligns even when one side equals base so only changed blocks are marked", () => {
+    const mine = [h("Plan"), p("alpha"), p("beta edited"), p("gamma"), p("added")];
+    const result = mergeBlocks(base, mine, base);
+    expect(result.conflictCount).toBe(0);
+    expect(
+      result.hunks.map((hunk) =>
+        hunk.kind === "stable" ? { origin: hunk.origin, blocks: texts(hunk.blocks) } : "conflict",
+      ),
+    ).toEqual([
+      { origin: "unchanged", blocks: texts([h("Plan"), p("alpha")]) },
+      { origin: "mine", blocks: texts([p("beta edited")]) },
+      { origin: "unchanged", blocks: texts([p("gamma")]) },
+      { origin: "mine", blocks: texts([p("added")]) },
+    ]);
+
+    const theirsOnly = mergeBlocks(base, base, mine);
+    expect(theirsOnly.conflictCount).toBe(0);
+    expect(
+      theirsOnly.hunks.map((hunk) => (hunk.kind === "stable" ? hunk.origin : "conflict")),
+    ).toEqual(["unchanged", "theirs", "unchanged", "theirs"]);
+  });
+
+  it("marks only the changed block of a one-sided edit in a document too large to align whole", () => {
+    const large = Array.from({ length: 3_000 }, (_, i) => p(`line ${i}`));
+    const edited = large.with(1_500, p("edited"));
+    for (const [mine, theirs, origin] of [
+      [edited, large, "mine"],
+      [large, edited, "theirs"],
+      [edited, edited, "both"],
+    ] as const) {
+      const { hunks, conflictCount } = mergeBlocks(large, mine, theirs);
+      expect(conflictCount).toBe(0);
+      expect(
+        hunks.map((hunk) =>
+          hunk.kind === "stable" ? [hunk.origin, hunk.blocks.length] : "conflict",
+        ),
+      ).toEqual([
+        ["unchanged", 1_500],
+        [origin, 1],
+        ["unchanged", 1_499],
+      ]);
+    }
+  });
+
+  it("marks identical edits by both sides as both", () => {
+    const both = [h("Plan"), p("alpha"), p("beta shared"), p("gamma")];
+    const result = mergeBlocks(base, both, both);
+    expect(result.conflictCount).toBe(0);
+    expect(
+      result.hunks.map((hunk) =>
+        hunk.kind === "stable" ? { origin: hunk.origin, count: hunk.blocks.length } : "conflict",
+      ),
+    ).toEqual([
+      { origin: "unchanged", count: 2 },
+      { origin: "both", count: 1 },
+      { origin: "unchanged", count: 1 },
+    ]);
+  });
+
+  it("keeps deleted blocks on empty stable hunks without changing resolveMerge output", () => {
+    const mine = [h("Plan"), p("alpha"), p("gamma")];
+    const result = mergeBlocks(base, mine, base);
+    expect(result.conflictCount).toBe(0);
+    const deletedHunk = result.hunks.find(
+      (hunk) => hunk.kind === "stable" && hunk.blocks.length === 0,
+    );
+    expect(deletedHunk).toEqual({
+      kind: "stable",
+      origin: "mine",
+      blocks: [],
+      deleted: [p("beta")],
+    });
+    const resolved = resolveMerge(result, {});
+    expect(resolved.status === "resolved" ? texts(resolved.blocks) : []).toEqual(texts(mine));
+
+    const theirsDeleted = mergeBlocks(
+      base,
+      [h("Plan"), p("alpha v2"), p("beta"), p("gamma")],
+      [h("Plan"), p("alpha"), p("gamma")],
+    );
+    const theirsDelHunk = theirsDeleted.hunks.find(
+      (hunk) => hunk.kind === "stable" && hunk.blocks.length === 0,
+    );
+    expect(theirsDelHunk).toEqual({
+      kind: "stable",
+      origin: "theirs",
+      blocks: [],
+      deleted: [p("beta")],
+    });
+  });
+
+  it("produces byte-identical resolveMerge output across randomized three-way cases", () => {
+    let seed = 4242;
+    const random = () => {
+      seed = (seed * 1664525 + 1013904223) % 4294967296;
+      return seed / 4294967296;
+    };
+    const mutate = (src: Block[], tag: string) =>
+      src.flatMap((block, i) => {
+        const roll = random();
+        if (roll < 0.15) return [];
+        if (roll < 0.3) return [p(`${tag}-${i}`)];
+        if (roll < 0.42) return [block, p(`${tag}-ins-${i}`)];
+        return [block];
+      });
+
+    for (let round = 0; round < 120; round += 1) {
+      const size = Math.floor(random() * 10);
+      const b = Array.from({ length: size }, (_, i) => (random() < 0.2 ? p("TBD") : p(`b${i}`)));
+      const mode = round % 5;
+      const m = mode === 0 ? b : mutate(b, `m${round}`);
+      const t = mode === 1 ? b : mode === 2 ? m : mutate(b, `t${round}`);
+
+      const result = mergeBlocks(b, m, t);
+      const pick = (_id: number, hunk: { base: Block[]; mine: Block[]; theirs: Block[] }) =>
+        round % 3 === 0
+          ? hunk.mine
+          : round % 3 === 1
+            ? hunk.theirs
+            : [...hunk.theirs, ...hunk.mine];
+      const resolutions: Record<number, Block[]> = {};
+      for (const hunk of result.hunks) {
+        if (hunk.kind === "conflict") resolutions[hunk.id] = pick(hunk.id, hunk);
+      }
+      const outcome = resolveMerge(result, resolutions);
+      expect(outcome.status).toBe("resolved");
+      const expected = legacyMergeAndResolve(b, m, t, pick);
+      expect(result.conflictCount).toBe(expected.conflictCount);
+      expect(JSON.stringify(outcome.status === "resolved" ? outcome.blocks : null)).toBe(
+        JSON.stringify(expected.blocks),
+      );
+    }
+  });
+});
