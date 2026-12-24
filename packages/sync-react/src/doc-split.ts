@@ -136,8 +136,8 @@ export function useDocSplit(options: UseDocSplitOptions) {
   const round = useRef(0);
   const latest = useRef(options);
   latest.current = options;
-  /** The server has the split: closing the dialog would no longer stop it. */
-  const sent = useRef(false);
+  /** The round whose split the server has: closing that dialog would no longer stop it. */
+  const sent = useRef<number | null>(null);
 
   const docId = doc?.id;
   useEffect(() => {
@@ -221,7 +221,7 @@ export function useDocSplit(options: UseDocSplitOptions) {
         return patch({ busy: false, problem: CHANGED, sections: found.sections });
       }
       if (round.current !== mine) return;
-      sent.current = true;
+      sent.current = mine;
       const { rev } = await latest.current.client.mutation(ref.splitDoc, {
         workspaceId,
         operationId: newLogicalId(),
@@ -237,7 +237,7 @@ export function useDocSplit(options: UseDocSplitOptions) {
     } catch (error) {
       patch({ busy: false, problem: refusalOf(error) });
     } finally {
-      sent.current = false;
+      if (sent.current === mine) sent.current = null;
     }
   };
 
@@ -256,7 +256,7 @@ export function useDocSplit(options: UseDocSplitOptions) {
       shared: shown?.shared ?? false,
       busy: shown?.busy ?? false,
       onOpenChange: (next: boolean) => {
-        if (next || (sent.current && latest.current.online)) return;
+        if (next || (sent.current === round.current && latest.current.online)) return;
         round.current += 1;
         setDialog(null);
       },

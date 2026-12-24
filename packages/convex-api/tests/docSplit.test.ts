@@ -9,7 +9,8 @@ import { convexTest } from "convex-test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../convex/_generated/api";
 import schema from "../convex/schema";
-import { seedAgent } from "./agentHelpers";
+import { splitDoc } from "../convex/model/docs";
+import { runAsAgent, seedAgent } from "./agentHelpers";
 import { modules, seedWorkspace, type TestConvex } from "./helpers";
 
 // "Split into documents" (docs/features/docs-bank.md): `docs:splitDoc` cuts the stored body by its
@@ -469,7 +470,7 @@ describe("docs:splitDoc", () => {
     }
   });
 
-  it("is not reachable with an agent key", async () => {
+  it("refuses an agent, by route and in the model", async () => {
     const x = await setup();
     const docId = await x.create(x.alice, x.scopeA, BODY);
     await x.alice.mutation(api.docs.setDocEditMode, { ...x.op(), docId, mode: "publish" });
@@ -486,6 +487,13 @@ describe("docs:splitDoc", () => {
       body: JSON.stringify({ ...args, operationId }),
     });
     expect(response.status).toBe(404);
+    expect(
+      await errorOf(() =>
+        runAsAgent(x.t, agent.keyHash, (ctx) =>
+          splitDoc(ctx, ctx.access, x.request(BODY, docId, 1)),
+        ),
+      ),
+    ).toMatchObject({ code: "FORBIDDEN", reason: "agent" });
     expect((await x.body(x.alice, docId)).rev).toBe(1);
   });
 });

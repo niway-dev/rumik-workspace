@@ -347,6 +347,26 @@ describe("useDocSplit", () => {
     expect(split.onSplit).not.toHaveBeenCalled();
   });
 
+  it("lets another doc's dialog close while an earlier split is on its way", async () => {
+    const split = await setup();
+    await split.open();
+    const { hold, release } = held();
+    const answer = split.calls.push;
+    split.calls.push = (...args) => {
+      split.server.hold = hold;
+      return answer.apply(split.calls, args);
+    };
+    await split.confirm();
+    await waitFor(() => expect(split.calls).toHaveLength(1));
+    split.hook.rerender({ doc: { ...DOC, id: "d2" } });
+    split.server.hold = Promise.resolve();
+    await split.open();
+    expect(split.hook.result.current.dialog.open).toBe(true);
+    await close(split);
+    expect(split.hook.result.current.dialog.open).toBe(false);
+    await release();
+  });
+
   it("does not come back when its doc is opened again", async () => {
     const split = await setup();
     await split.open();
