@@ -348,6 +348,7 @@ describe("useSettledOnline", () => {
 describe("useOfflineDocMerge with an agent proposal", () => {
   const proposal = (over: Record<string, unknown> = {}) => ({
     changesetId: "cs1",
+    opId: "op1",
     name: "docs push: DOC-4",
     source: "cli" as const,
     docId: "d1",
@@ -393,7 +394,7 @@ describe("useOfflineDocMerge with an agent proposal", () => {
       await result.current.publish();
     });
     expect(saveBody).toHaveBeenCalledTimes(1);
-    expect(onDiscardProposal).toHaveBeenCalledWith("cs1");
+    expect(onDiscardProposal).toHaveBeenCalledWith("cs1", "op1");
     expect(onPublished).toHaveBeenCalledWith(3);
     // The proposal is spent: it does not open again while its changeset is still in the replica.
     expect(result.current.reviewing).toBe(false);
@@ -446,7 +447,7 @@ describe("useOfflineDocMerge with an agent proposal", () => {
     await act(async () => {
       await result.current.discardDraft();
     });
-    expect(onDiscardProposal).toHaveBeenCalledWith("cs1");
+    expect(onDiscardProposal).toHaveBeenCalledWith("cs1", "op1");
     expect(result.current.reviewing).toBe(false);
     expect(await store.getOfflineDraft("other")).not.toBeNull();
   });

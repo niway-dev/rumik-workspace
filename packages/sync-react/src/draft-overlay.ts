@@ -446,10 +446,10 @@ const pendingOperationOf = (row: LocalRow): string | null =>
 
 /**
  * Which open changesets a reader considers. `app` is the issue draft: a changeset whose source is
- * `app` (or absent) and that holds no doc op, so a stale doc edit never blocks publishing issue
- * drafts. `file` is the desktop mirror's per-document changeset: when `docId` is given, only an
- * open `file` changeset whose live ops all target that doc matches (an old mixed changeset is
- * never reused). Left out, every open changeset counts.
+ * not `file` and that holds no live doc op (`publishChangeset` refuses a doc op, so a draft that
+ * holds one could never be published). `file` is the desktop mirror's per-document changeset: when
+ * `docId` is given, only an open `file` changeset whose live ops all target that doc matches (an
+ * old mixed changeset is never reused). Left out, every open changeset counts.
  */
 export type OpenChangesetKind = "app" | "file";
 
@@ -477,8 +477,7 @@ export function openChangesetOf(
     typeof row.data.updatedAt === "number" ? row.data.updatedAt : 0;
   const matches = (row: LocalRow): boolean => {
     if (kind === undefined) return true;
-    const source = row.data.source;
-    const isFile = source === "file";
+    const isFile = row.data.source === "file";
     if (kind === "file") {
       if (!isFile) return false;
       if (docId === undefined) return true;
@@ -490,8 +489,6 @@ export function openChangesetOf(
     }
     return (
       !isFile &&
-      source !== "cli" &&
-      source !== "mcp" &&
       !ops.some((op) => op.data.changesetId === row.id && alive(op) && op.data.targetKind === "doc")
     );
   };

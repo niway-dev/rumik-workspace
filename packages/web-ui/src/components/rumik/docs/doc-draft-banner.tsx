@@ -88,7 +88,9 @@ export function DocDraftBanner({
   const disabled = busy || !online || syncing;
 
   const message = confirmingDiscard
-    ? "Discard this draft? Your unpublished edits will be removed."
+    ? origin === "file"
+      ? "Discard this draft? The Markdown file on your computer keeps your text."
+      : "Discard this draft? Your unpublished edits will be removed."
     : blocked
       ? archived
         ? "This doc is archived, so this draft can't be published."
@@ -165,7 +167,6 @@ export function DocDraftBanner({
 export type UnpublishedNoAccessItem = {
   key: string;
   title: string;
-  origin: "file" | "app" | "agent";
 };
 
 export type UnpublishedNoAccessBannerProps = {

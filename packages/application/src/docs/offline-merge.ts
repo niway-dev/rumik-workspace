@@ -30,10 +30,6 @@ export type OfflineMergeDeps = {
   store: Pick<ILocalStore, "getOfflineDraft" | "deleteOfflineDraft">;
   /** The server's current body. Rejects when offline. */
   loadBody(docId: string): Promise<RemoteBody>;
-  /**
-   * The server's body at `bodyRev` (current or kept revision), or `null` when pruned or
-   * unavailable. Used when a changeset op has `baseRev` without an inline `baseContentJson`.
-   */
   loadBodyAt?(docId: string, bodyRev: number): Promise<RemoteBody>;
   /**
    * Saves `content` over revision `baseRev`; rejects with a conflict when the body moved.
@@ -138,11 +134,9 @@ export async function reconcileOfflineDraft(
   throw new Error("The doc keeps changing; try again in a moment.");
 }
 
-/** A change parked in a changeset: the text it was written from (if known) and the text it proposes. */
 export type DocProposal = {
   docId: string;
   scopeKey: string;
-  /** The body revision the op was written from; `null` when unknown (`unknownBase`). */
   baseRev?: number | null;
   baseContent: unknown;
   content: unknown;
@@ -264,97 +258,38 @@ async function saveProposalOrOverlap(
   }
 }
 
-/**
- * Publishes an own doc draft: merges against the live body and saves when nothing overlaps,
- * otherwise returns the conflict for review without saving. If the server already holds the exact
- * merged text (e.g. retrying after a failed discard), saves nothing and returns the current rev.
- */
 export async function publishDraftProposal(
   deps: Omit<OfflineMergeDeps, "store">,
   proposal: DocProposal,
 ): Promise<PublishDraftOutcome> {
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-    const remote = await deps.loadBody(proposal.docId);
+    const [remote, live] = await Promise.all([
+      deps.loadBody(proposal.docId),
+      deps.loadLiveBody?.(proposal.docId) ?? Promise.resolve(null),
+    ]);
     const theirsRev = remote?.rev ?? 0;
-    const theirs = remote?.content ?? EMPTY_DOC;
-    const base = await resolveProposalBase(deps, proposal, remote, null);
+    const theirs = live?.content ?? remote?.content ?? EMPTY_DOC;
+    const base = await resolveProposalBase(deps, proposal, remote, live);
     const result = mergeProposalBlocks(base, proposal.content, theirs);
 
     if (result.conflictCount > 0) {
-      const live = (await deps.loadLiveBody?.(proposal.docId)) ?? null;
-      const target = live?.content ?? theirs;
-      const finalBase =
-        live === null ? base : await resolveProposalBase(deps, proposal, remote, live);
-      const finalResult =
-        live === null ? result : mergeProposalBlocks(finalBase, proposal.content, target);
-      if (finalResult.conflictCount > 0) {
-        return {
-          status: "conflict",
-          conflict: {
-            docId: proposal.docId,
-            scopeKey: proposal.scopeKey,
-            theirsRev,
-            base: finalBase,
-            mine: proposal.content,
-            theirs: target,
-            result: finalResult,
-          },
-        };
-      }
-      const resolvedLive = resolveMerge(finalResult, {});
-      const mergedLive = docOfBlocks(resolvedLive.status === "resolved" ? resolvedLive.blocks : []);
-      if (sameBlocks(mergedLive, target)) return { status: "published", rev: theirsRev };
-      const savedLive = await saveProposalOrOverlap(
-        deps,
-        proposal,
-        finalBase,
-        theirsRev,
-        mergedLive,
-        target,
-      );
-      if (savedLive === "lost") continue;
-      if ("conflict" in savedLive) return { status: "conflict", conflict: savedLive.conflict };
-      return { status: "published", rev: savedLive.rev };
+      return {
+        status: "conflict",
+        conflict: {
+          docId: proposal.docId,
+          scopeKey: proposal.scopeKey,
+          theirsRev,
+          base,
+          mine: proposal.content,
+          theirs,
+          result,
+        },
+      };
     }
 
     const resolved = resolveMerge(result, {});
     const merged = docOfBlocks(resolved.status === "resolved" ? resolved.blocks : []);
-    if (sameBlocks(merged, theirs)) {
-      // Check for a live OT session that has moved past the stored body before skipping the write.
-      const live = (await deps.loadLiveBody?.(proposal.docId)) ?? null;
-      if (live === null || sameBlocks(merged, live.content)) {
-        return { status: "published", rev: theirsRev };
-      }
-      const liveBase = await resolveProposalBase(deps, proposal, remote, live);
-      const liveResult = mergeProposalBlocks(liveBase, proposal.content, live.content);
-      if (liveResult.conflictCount > 0) {
-        return {
-          status: "conflict",
-          conflict: {
-            docId: proposal.docId,
-            scopeKey: proposal.scopeKey,
-            theirsRev,
-            base: liveBase,
-            mine: proposal.content,
-            theirs: live.content,
-            result: liveResult,
-          },
-        };
-      }
-      const resolvedLive = resolveMerge(liveResult, {});
-      const mergedLive = docOfBlocks(resolvedLive.status === "resolved" ? resolvedLive.blocks : []);
-      const savedLive = await saveProposalOrOverlap(
-        deps,
-        proposal,
-        liveBase,
-        theirsRev,
-        mergedLive,
-        live.content,
-      );
-      if (savedLive === "lost") continue;
-      if ("conflict" in savedLive) return { status: "conflict", conflict: savedLive.conflict };
-      return { status: "published", rev: savedLive.rev };
-    }
+    if (sameBlocks(merged, theirs)) return { status: "published", rev: theirsRev };
 
     const saved = await saveProposalOrOverlap(deps, proposal, base, theirsRev, merged, theirs);
     if (saved === "lost") continue;

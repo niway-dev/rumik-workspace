@@ -1,14 +1,18 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
-import type { SyncEngine } from "@rumik/application/sync";
-import type { LocalRow } from "@rumik/domain/repositories";
+import { createSyncEngine, type SyncEngine } from "@rumik/application/sync";
+import type { ISyncTransport, LocalRow } from "@rumik/domain/repositories";
 import { MemoryLocalStore } from "@rumik/infra-sync";
 import {
+  appendToOpenChangeset,
+  finishChangesetDoc,
+  serializeOnStore,
   SyncContextProvider,
   useDocDraftActions,
   useDocProposals,
   useOfflineDocMerge,
+  useSyncEngine,
   useUnpublishedDocs,
   type DocProposalView,
 } from "../index";
@@ -165,7 +169,6 @@ describe("useUnpublishedDocs", () => {
         docOpRow("op-arch", "cs-arch", "d-arch", "ws", doc("archived edit"), { createdAt: 150 }),
         csRow("cs-view", "file", { name: "DOC-5 Read-only guide", updatedAt: 120 }),
         docOpRow("op-view", "cs-view", "d-view", TEAM_B, doc("view edit"), { createdAt: 120 }),
-        // Issue draft must not appear.
         csRow("cs-issue", "app", { name: "Issue draft", updatedAt: 999 }),
         row("changesetOps", "op-issue", USER_SCOPE, {
           changesetId: "cs-issue",
@@ -177,7 +180,6 @@ describe("useUnpublishedDocs", () => {
           baseRev: 1,
           patch: { title: "Renamed issue" },
         }),
-        // Syncing file draft still in outbox.
         csRow("cs-syncing", "file", {
           name: "DOC-1 Launch plan",
           updatedAt: 500,
@@ -203,7 +205,6 @@ describe("useUnpublishedDocs", () => {
       createdAt: 500,
       attempts: 0,
     });
-    // Offline draft for a shared doc (listed) and a private doc (excluded).
     await store.putOfflineDraft({
       docId: "d-ws",
       scopeKey: "ws",
@@ -225,8 +226,6 @@ describe("useUnpublishedDocs", () => {
     const { result } = renderHook(() => useUnpublishedDocs(), { wrapper });
     await waitFor(() => expect(result.current.length).toBeGreaterThan(0));
 
-    // One entry per (docId, origin), newest first:
-    // d-ws|file keeps cs-syncing (500, syncing) over cs-file (200).
     expect(result.current).toEqual([
       {
         docId: "d-ws",
@@ -374,14 +373,12 @@ describe("useDocDraftActions", () => {
     await waitFor(() => expect(result.current.proposals).toHaveLength(1));
     const draft = result.current.proposals[0]!;
 
-    // Discard asks first and does not call server until confirmed.
     act(() => result.current.actions.discard(draft));
     expect(result.current.actions.pendingDiscard?.changesetId).toBe("cs1");
     expect(discardChangeset).not.toHaveBeenCalled();
     act(() => result.current.actions.cancelDiscard());
     expect(result.current.actions.pendingDiscard).toBeNull();
 
-    // Clean merge saves directly and discards changeset after save.
     await act(async () => {
       const outcome = await result.current.actions.publish(draft);
       expect(outcome).toEqual({ status: "published", rev: 3 });
@@ -393,17 +390,20 @@ describe("useDocDraftActions", () => {
     expect(onOpenReview).not.toHaveBeenCalled();
     expect(onPublished).toHaveBeenCalledWith(3);
 
-    // Overlap opens review and never saves.
     saveBody.mockClear();
     discardChangeset.mockClear();
     head = { rev: 4, content: doc("A", "B theirs", "C") };
+    const overlapDraft: DocProposalView = { ...draft, changesetId: "cs1-overlap" };
     await act(async () => {
-      const outcome = await result.current.actions.publish(draft);
+      const outcome = await result.current.actions.publish(overlapDraft);
       expect(outcome.status).toBe("conflict");
     });
     expect(saveBody).not.toHaveBeenCalled();
     expect(discardChangeset).not.toHaveBeenCalled();
-    expect(onOpenReview).toHaveBeenCalledWith(draft, expect.objectContaining({ docId: "d1" }));
+    expect(onOpenReview).toHaveBeenCalledWith(
+      overlapDraft,
+      expect.objectContaining({ docId: "d1" }),
+    );
   });
 
   it("handles teammate saving in between, failed discard retry, live/oversized session refusal, body-less doc, and old mixed changeset", async () => {
@@ -432,17 +432,15 @@ describe("useDocDraftActions", () => {
           ownerMemberId: "m1",
           tags: [],
         }),
-        // Old mixed changeset holding d1 and d2.
         csRow("cs-mix", "file", { name: "File edits 2026-12-01" }),
         docOpRow("op-m1", "cs-mix", "d1", "ws", doc("A", "B1"), {
           seq: 1,
           baseContent: doc("A", "B"),
         }),
-        docOpRow("op-m2", "cs-mix", "d2", "ws", doc("X", "Y1"), {
+        docOpRow("op-m2", "cs-mix", "d2", "ws", doc("W", "X", "Y1"), {
           seq: 2,
-          baseContent: doc("X", "Y"),
+          baseContent: doc("W", "X", "Y"),
         }),
-        // Body-less doc with unknownBase (no baseRev, no baseContent).
         csRow("cs-empty", "file", { name: "DOC-3 Empty" }),
         row("changesetOps", "op-empty", USER_SCOPE, {
           changesetId: "cs-empty",
@@ -462,9 +460,10 @@ describe("useDocDraftActions", () => {
 
     const bodies = new Map<string, { rev: number; content: unknown } | null>([
       ["d1", { rev: 1, content: doc("A", "B") }],
-      ["d2", { rev: 1, content: doc("X", "Y") }],
+      ["d2", { rev: 1, content: doc("W", "X", "Y") }],
       ["d-empty", null],
     ]);
+    let liveBodyD2: { content: unknown } | null = null;
     let failFirstSaveConflict = true;
     let failDiscardOnce = false;
     let refuseOversized = false;
@@ -478,6 +477,7 @@ describe("useDocDraftActions", () => {
         }
         const next = { rev: baseRev + 1, content };
         bodies.set(docId, next);
+        if (docId === "d2" && liveBodyD2 !== null) liveBodyD2 = { content };
         return { rev: next.rev };
       },
     );
@@ -499,6 +499,7 @@ describe("useDocDraftActions", () => {
           online: true,
           deps: {
             loadBody: async (id) => bodies.get(id) ?? null,
+            loadLiveBody: async (id) => (id === "d2" ? liveBodyD2 : null),
             saveBody,
             isConflict: (err) => Boolean((err as { conflict?: boolean })?.conflict),
           },
@@ -512,14 +513,12 @@ describe("useDocDraftActions", () => {
 
     await waitFor(() => expect(result.current.list).toHaveLength(3));
 
-    // 1. Body-less doc publishes cleanly when server still has no body.
     await act(async () => {
       const outcome = await result.current.actions.publish(result.current.dEmpty[0]!);
       expect(outcome).toEqual({ status: "published", rev: 1 });
     });
     expect(discardChangeset).toHaveBeenCalledWith("cs-empty");
 
-    // 2. Old mixed changeset: publishing d1 (with teammate saving in between!) saves d1 and does NOT discard cs-mix.
     discardChangeset.mockClear();
     await act(async () => {
       const outcome = await result.current.actions.publish(result.current.d1[0]!);
@@ -528,7 +527,7 @@ describe("useDocDraftActions", () => {
     expect(bodies.get("d1")?.content).toEqual(doc("A", "B1", "C teammate"));
     expect(discardChangeset).not.toHaveBeenCalled();
 
-    // 3. Oversized refusal keeps d2's draft listed and does NOT discard cs-mix.
+    liveBodyD2 = { content: doc("W live", "X", "Y") };
     refuseOversized = true;
     await act(async () => {
       await expect(result.current.actions.publish(result.current.d2[0]!)).rejects.toThrow(
@@ -538,17 +537,15 @@ describe("useDocDraftActions", () => {
     expect(discardChangeset).not.toHaveBeenCalled();
     refuseOversized = false;
 
-    // 4. Handling d2 (the last doc of cs-mix) calls discardChangeset; if discard fails, retrying changes nothing on server and succeeds.
     failDiscardOnce = true;
     await act(async () => {
       await expect(result.current.actions.publish(result.current.d2[0]!)).rejects.toThrow(
         /could not be discarded/,
       );
     });
-    expect(bodies.get("d2")).toEqual({ rev: 2, content: doc("X", "Y1") });
+    expect(bodies.get("d2")).toEqual({ rev: 2, content: doc("W live", "X", "Y1") });
     expect(discardChangeset).toHaveBeenCalledTimes(1);
 
-    // Retry publish: server already equals merged text, so saveBody is NOT called again, and discard succeeds.
     saveBody.mockClear();
     await act(async () => {
       const outcome = await result.current.actions.publish(result.current.d2[0]!);
@@ -584,6 +581,7 @@ describe("useDocDraftActions", () => {
 
     const prunedDraft: DocProposalView = {
       changesetId: "cs-old",
+      opId: "op-old",
       name: "DOC-1",
       source: "file",
       docId: "d1",
@@ -603,6 +601,34 @@ describe("useDocDraftActions", () => {
     expect(onOpenReview).toHaveBeenCalledWith(
       prunedDraft,
       expect.objectContaining({ result: expect.objectContaining({ conflictCount: 1 }) }),
+    );
+
+    onOpenReview.mockClear();
+    const unknownBaseDraft: DocProposalView = {
+      changesetId: "cs-unknown",
+      opId: "op-unknown",
+      name: "DOC-1",
+      source: "file",
+      docId: "d1",
+      scopeKey: "ws",
+      baseRev: null,
+      content: doc("my first draft"),
+      baseContent: null,
+      metaKeys: [],
+      savedAt: 2,
+      updatedAt: 2,
+    };
+    await act(async () => {
+      const outcome = await result.current.publish(unknownBaseDraft);
+      expect(outcome.status).toBe("conflict");
+    });
+    expect(saveBody).not.toHaveBeenCalled();
+    expect(onOpenReview).toHaveBeenCalledWith(
+      unknownBaseDraft,
+      expect.objectContaining({
+        base: null,
+        result: expect.objectContaining({ conflictCount: 1 }),
+      }),
     );
   });
 
@@ -642,7 +668,6 @@ describe("useDocDraftActions", () => {
     const mergedIntoOt: unknown[] = [];
     const saveBody = vi.fn(async ({ docId, content }: { docId: string; content: unknown }) => {
       if (docId === "d-grant") {
-        // Simulate saveBodyOverOt succeeding via live OT session mergeIncoming.
         mergedIntoOt.push(content);
         return { rev: 2 };
       }
@@ -663,6 +688,8 @@ describe("useDocDraftActions", () => {
               id === "d-stale"
                 ? { rev: 2, content: doc("A", "B theirs") }
                 : { rev: 2, content: doc("Hello", "Original") },
+            loadLiveBody: async (id) =>
+              id === "d-grant" ? { content: doc("Hello", "Original", "Live editor line") } : null,
             saveBody,
             isConflict: () => false,
           },
@@ -680,19 +707,17 @@ describe("useDocDraftActions", () => {
       state: "ready",
     });
 
-    // Stale file overlaps -> opens review and stays undiscarded.
     await act(async () => {
       const outcome = await result.current.actions.publish(result.current.stale[0]!);
       expect(outcome.status).toBe("conflict");
     });
     expect(discardChangeset).not.toHaveBeenCalled();
 
-    // The other file (an edit-granted doc over a live session) still publishes independently!
     await act(async () => {
       const outcome = await result.current.actions.publish(result.current.grant[0]!);
       expect(outcome).toEqual({ status: "published", rev: 2 });
     });
-    expect(mergedIntoOt).toEqual([doc("Hello", "Grant edit")]);
+    expect(mergedIntoOt).toEqual([doc("Hello", "Grant edit", "Live editor line")]);
     expect(discardChangeset).toHaveBeenCalledWith("cs-grant");
   });
 
@@ -703,6 +728,7 @@ describe("useDocDraftActions", () => {
     const onOpenReview = vi.fn();
     const discardChangeset = vi.fn(async () => {});
     const overlapErr = Object.assign(new Error("The changes overlap"), { overlap: true });
+    let liveReads = 0;
 
     const { result } = renderHook(
       () =>
@@ -715,7 +741,10 @@ describe("useDocDraftActions", () => {
             },
             isConflict: () => false,
             isOverlap: (err) => err === overlapErr,
-            loadLiveBody: async () => ({ content: doc("A", "B live editor") }),
+            loadLiveBody: async () => {
+              liveReads += 1;
+              return liveReads === 1 ? null : { content: doc("A", "B live editor") };
+            },
           },
           discardChangeset,
           onOpenReview,
@@ -725,6 +754,7 @@ describe("useDocDraftActions", () => {
 
     const draft: DocProposalView = {
       changesetId: "cs-ot",
+      opId: "op-ot",
       name: "DOC-1",
       source: "file",
       docId: "d1",
@@ -745,5 +775,364 @@ describe("useDocDraftActions", () => {
       draft,
       expect.objectContaining({ theirs: doc("A", "B live editor") }),
     );
+  });
+
+  it("refreshes useDocProposals when one doc of a legacy mixed changeset is handled", async () => {
+    const store = new MemoryLocalStore();
+    await seedBase(store);
+    await store.applyBatch({
+      upserts: [
+        csRow("cs-mix", "file", { name: "File edits 2026-12-01" }),
+        docOpRow("op-d1", "cs-mix", "d1", "ws", doc("A", "B1"), {
+          seq: 1,
+          baseContent: doc("A", "B"),
+        }),
+        docOpRow("op-d2", "cs-mix", "d2", "ws", doc("X", "Y1"), {
+          seq: 2,
+          baseContent: doc("X", "Y"),
+        }),
+      ],
+      deletes: [],
+    });
+    const { wrapper } = createHarness(store);
+    const discardChangeset = vi.fn(async () => {});
+
+    const { result } = renderHook(
+      () => {
+        const d1 = useDocProposals("d1");
+        const d2 = useDocProposals("d2");
+        const actions = useDocDraftActions({
+          online: true,
+          deps: {
+            loadBody: async (id) =>
+              id === "d1" ? { rev: 1, content: doc("A", "B") } : { rev: 1, content: doc("X", "Y") },
+            saveBody: async () => ({ rev: 2 }),
+            isConflict: () => false,
+          },
+          discardChangeset,
+          onOpenReview: vi.fn(),
+        });
+        return { d1, d2, actions };
+      },
+      { wrapper },
+    );
+
+    await waitFor(() => {
+      expect(result.current.d1).toHaveLength(1);
+      expect(result.current.d2).toHaveLength(1);
+    });
+
+    await act(async () => {
+      await result.current.actions.publish(result.current.d1[0]!);
+    });
+
+    expect(discardChangeset).not.toHaveBeenCalled();
+    await waitFor(() => expect(result.current.d1).toEqual([]), { timeout: 300 });
+    expect(result.current.d2).toHaveLength(1);
+  });
+
+  it("does not discard a changeset when a newer op arrives during merge review", async () => {
+    const store = new MemoryLocalStore();
+    await seedBase(store);
+    await store.applyBatch({
+      upserts: [
+        csRow("cs1", "file", { name: "DOC-1 Launch" }),
+        docOpRow("op-1", "cs1", "d1", "ws", doc("A", "B v1"), {
+          seq: 1,
+          createdAt: 100,
+          baseContent: doc("A", "B"),
+        }),
+      ],
+      deletes: [],
+    });
+    const { wrapper } = createHarness(store);
+    const saveBody = vi.fn(async () => ({ rev: 3 }));
+    const discardChangeset = vi.fn(async () => {});
+    const deps = {
+      loadBody: async () => ({ rev: 2, content: doc("A", "B theirs") }),
+      saveBody,
+      isConflict: () => false,
+    };
+
+    const { result } = renderHook(
+      () => {
+        const sync = useSyncEngine();
+        const proposals = useDocProposals("d1");
+        const merge = useOfflineDocMerge({
+          docId: "d1",
+          online: true,
+          codec,
+          deps,
+          onDiscardProposal: async (changesetId: string, opId?: string) => {
+            await serializeOnStore(sync.store, () =>
+              finishChangesetDoc({
+                store: sync.store,
+                reader: sync.reader,
+                engine: sync.engine,
+                changesetId,
+                docId: "d1",
+                ...(opId === undefined ? {} : { opId }),
+                discardChangeset,
+              }),
+            );
+          },
+        });
+        const actions = useDocDraftActions({
+          online: true,
+          deps,
+          discardChangeset,
+          onOpenReview: (draft, conflict) => merge.openReview(draft, conflict),
+        });
+        return { sync, proposals, merge, actions };
+      },
+      { wrapper },
+    );
+
+    await waitFor(() => expect(result.current.proposals).toHaveLength(1));
+    await act(async () => {
+      await result.current.actions.review(result.current.proposals[0]!);
+    });
+    expect(result.current.merge.reviewing).toBe(true);
+
+    await act(async () => {
+      await store.applyBatch({
+        upserts: [
+          docOpRow("op-2", "cs1", "d1", "ws", doc("A", "B v2"), {
+            seq: 2,
+            createdAt: 200,
+            baseContent: doc("A", "B"),
+          }),
+        ],
+        deletes: [],
+      });
+      result.current.sync.reader.touch(["changesetOps"]);
+    });
+
+    act(() => result.current.merge.resolve(0, { source: "mine", text: "B v1" }));
+    await act(async () => {
+      await result.current.merge.publish();
+    });
+
+    expect(saveBody).toHaveBeenCalledTimes(1);
+    expect(discardChangeset).not.toHaveBeenCalled();
+    await waitFor(() => expect(result.current.proposals[0]?.content).toEqual(doc("A", "B v2")));
+  });
+
+  it("refuses to discard and asks again when a newer op arrives while discard confirmation is open", async () => {
+    const store = new MemoryLocalStore();
+    await seedBase(store);
+    await store.applyBatch({
+      upserts: [
+        csRow("cs1", "file", { name: "DOC-1 Launch" }),
+        docOpRow("op-1", "cs1", "d1", "ws", doc("v1"), { seq: 1, createdAt: 100 }),
+      ],
+      deletes: [],
+    });
+    const { wrapper } = createHarness(store);
+    const discardChangeset = vi.fn(async () => {});
+
+    const { result } = renderHook(
+      () => {
+        const proposals = useDocProposals("d1");
+        const actions = useDocDraftActions({
+          online: true,
+          deps: {
+            loadBody: async () => ({ rev: 1, content: doc("base") }),
+            saveBody: vi.fn(),
+            isConflict: () => false,
+          },
+          discardChangeset,
+          onOpenReview: vi.fn(),
+        });
+        return { proposals, actions };
+      },
+      { wrapper },
+    );
+
+    await waitFor(() => expect(result.current.proposals).toHaveLength(1));
+    act(() => result.current.actions.discard(result.current.proposals[0]!));
+    expect(result.current.actions.pendingDiscard?.changesetId).toBe("cs1");
+
+    await store.applyBatch({
+      upserts: [docOpRow("op-2", "cs1", "d1", "ws", doc("v2"), { seq: 2, createdAt: 200 })],
+      deletes: [],
+    });
+
+    await act(async () => {
+      await result.current.actions.confirmDiscard().catch(() => {});
+    });
+
+    expect(discardChangeset).not.toHaveBeenCalled();
+    expect(result.current.actions.pendingDiscard?.content).toEqual(doc("v2"));
+    expect(result.current.actions.errorFor("cs1:d1")).toMatch(/changed/i);
+    expect(result.current.actions.errorFor("cs-other:d2")).toBeUndefined();
+
+    await act(async () => {
+      await result.current.actions.confirmDiscard();
+    });
+    expect(discardChangeset).toHaveBeenCalledWith("cs1");
+    expect(result.current.actions.pendingDiscard).toBeNull();
+  });
+
+  it("publishes the newest op from the store when a newer op is written while publish waits in serializeOnStore", async () => {
+    const store = new MemoryLocalStore();
+    await seedBase(store);
+    await store.applyBatch({
+      upserts: [
+        csRow("cs1", "file", { name: "DOC-1 Launch" }),
+        docOpRow("op-1", "cs1", "d1", "ws", doc("A", "B v1"), {
+          seq: 1,
+          createdAt: 100,
+          baseContent: doc("A", "B"),
+        }),
+      ],
+      deletes: [],
+    });
+    const { wrapper } = createHarness(store);
+    const saveBody = vi.fn(async () => ({ rev: 2 }));
+    const discardChangeset = vi.fn(async () => {});
+
+    const { result } = renderHook(
+      () => {
+        const proposals = useDocProposals("d1");
+        const actions = useDocDraftActions({
+          online: true,
+          deps: {
+            loadBody: async () => ({ rev: 1, content: doc("A", "B") }),
+            saveBody,
+            isConflict: () => false,
+          },
+          discardChangeset,
+          onOpenReview: vi.fn(),
+        });
+        return { proposals, actions };
+      },
+      { wrapper },
+    );
+
+    await waitFor(() => expect(result.current.proposals).toHaveLength(1));
+    const staleDraft = result.current.proposals[0]!;
+
+    let releaseLock!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      releaseLock = resolve;
+    });
+    const blocker = serializeOnStore(store, async () => {
+      await gate;
+      await store.applyBatch({
+        upserts: [
+          docOpRow("op-2", "cs1", "d1", "ws", doc("A", "B v2"), {
+            seq: 2,
+            createdAt: 200,
+            baseContent: doc("A", "B"),
+          }),
+        ],
+        deletes: [],
+      });
+    });
+
+    let publishPromise!: Promise<unknown>;
+    act(() => {
+      publishPromise = result.current.actions.publish(staleDraft);
+    });
+    releaseLock();
+    await blocker;
+    await act(async () => {
+      await publishPromise;
+    });
+
+    expect(saveBody).toHaveBeenCalledWith(expect.objectContaining({ content: doc("A", "B v2") }));
+    expect(discardChangeset).toHaveBeenCalledWith("cs1");
+  });
+
+  it("never reuses or lists a discarded changeset when engine.syncOnce fails after discardChangeset succeeds", async () => {
+    const store = new MemoryLocalStore();
+    await seedBase(store);
+    await store.applyBatch({
+      upserts: [
+        row("docs", "d1", "ws", {
+          number: 1,
+          title: "Launch",
+          status: "draft",
+          ownerMemberId: "m1",
+          tags: [],
+        }),
+        csRow("cs1", "file", { name: "DOC-1 Launch" }),
+        docOpRow("op-1", "cs1", "d1", "ws", doc("v1"), {
+          seq: 1,
+          createdAt: 100,
+          baseContent: doc("base"),
+        }),
+      ],
+      deletes: [],
+    });
+    const failingTransport: ISyncTransport = {
+      pull: async () => {
+        throw new Error("pull failed");
+      },
+      bootstrap: async () => ({ startSeq: 0, rows: [], next: null }),
+      fetchRoot: async () => ({ kind: "gone" }),
+      query: async () => null,
+      call: async () => {},
+      isOnline: () => true,
+      watchHeads: () => () => {},
+    };
+    const engine = createSyncEngine({ store, transport: failingTransport, now: () => 200 });
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <SyncContextProvider engine={engine} store={store}>
+        {children}
+      </SyncContextProvider>
+    );
+    const discardChangeset = vi.fn(async () => {});
+
+    const { result } = renderHook(
+      () => {
+        const proposals = useDocProposals("d1");
+        const unpublished = useUnpublishedDocs();
+        const actions = useDocDraftActions({
+          online: true,
+          deps: {
+            loadBody: async () => ({ rev: 1, content: doc("base") }),
+            saveBody: async () => ({ rev: 2 }),
+            isConflict: () => false,
+          },
+          discardChangeset,
+          onOpenReview: vi.fn(),
+        });
+        return { proposals, unpublished, actions };
+      },
+      { wrapper },
+    );
+
+    await waitFor(() => expect(result.current.proposals).toHaveLength(1));
+    await act(async () => {
+      await result.current.actions.publish(result.current.proposals[0]!);
+    });
+
+    expect(discardChangeset).toHaveBeenCalledWith("cs1");
+    await waitFor(() => expect(result.current.proposals).toEqual([]), { timeout: 300 });
+    expect(result.current.unpublished).toEqual([]);
+
+    await appendToOpenChangeset(
+      { engine, store, workspaceId: "w1", userScope: USER_SCOPE },
+      "op-next",
+      {
+        opType: "update",
+        targetKind: "doc",
+        targetId: "d1",
+        targetScopeKey: "ws",
+        baseRev: 2,
+        patch: { contentJson: JSON.stringify(doc("v2")) },
+      },
+      { source: "file", docId: "d1", name: "DOC-1 Launch" },
+    );
+
+    const outbox = await store.listOutbox();
+    expect(outbox.map((item) => item.fn)).toEqual([
+      "changesets:createChangeset",
+      "changesets:appendChangesetOp",
+    ]);
+    const appendedArgs = outbox[1]?.args as { changesetId?: string } | undefined;
+    expect(appendedArgs?.changesetId).not.toBe("cs1");
   });
 });

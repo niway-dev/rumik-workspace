@@ -380,13 +380,32 @@ describe("openChangesetOf", () => {
       docOp("o-cli", "cli-cs", "d1"),
     ];
 
-    // Issue draft ignores file, cli, and any changeset holding a doc op.
     expect(openChangesetOf(rows, ops, new Set(), "app")?.changesetId).toBe("issue-cs");
-    // File draft for d1 reuses only doc1-cs (ignores issue-cs, doc2-cs, mixed-cs, cli-cs).
     expect(openChangesetOf(rows, ops, new Set(), "file", "d1")?.changesetId).toBe("doc1-cs");
     expect(openChangesetOf(rows, ops, new Set(), "file", "d2")?.changesetId).toBe("doc2-cs");
-    // A third doc has no matching file changeset yet.
     expect(openChangesetOf(rows, ops, new Set(), "file", "d3")).toBeNull();
+  });
+
+  it("keeps an issue-only cli changeset as the open app draft and ignores rejected doc ops", () => {
+    const rows = [
+      changeset("cli-issue-cs", { source: "cli", updatedAt: 20 }),
+      changeset("app-rejected-doc-cs", { source: "app", updatedAt: 10 }),
+    ];
+    const ops = [
+      opRow("o-cli-issue", "cli-issue-cs", 1, { targetKind: "issue", targetId: "i1" }),
+      opRow("o-app-issue", "app-rejected-doc-cs", 1, { targetKind: "issue", targetId: "i2" }),
+      opRow("o-app-doc-bad", "app-rejected-doc-cs", 2, {
+        targetKind: "doc",
+        targetId: "d1",
+        pendingOperationId: "bad-doc-op",
+        patch: { contentJson: "{}" },
+      }),
+    ];
+
+    expect(openChangesetOf(rows, ops, new Set(), "app")?.changesetId).toBe("cli-issue-cs");
+    expect(openChangesetOf([rows[1]!], ops, new Set(["bad-doc-op"]), "app")?.changesetId).toBe(
+      "app-rejected-doc-cs",
+    );
   });
 });
 

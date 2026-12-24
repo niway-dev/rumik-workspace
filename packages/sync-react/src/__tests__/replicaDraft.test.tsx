@@ -199,7 +199,6 @@ describe("useReplicaDraft", () => {
       },
     });
 
-    // Two edited files make two separate changesets named after their documents.
     await appendToOpenChangeset(target, "op-d1-a", fileOp("d1", "First v1"), {
       source: "file",
       docId: "d1",
@@ -210,21 +209,28 @@ describe("useReplicaDraft", () => {
       docId: "d2",
       name: "DOC-2 Runbook",
     });
-    // A second save of d1 adds to d1's own changeset instead of creating a third one.
     await appendToOpenChangeset(target, "op-d1-b", fileOp("d1", "First v2"), {
       source: "file",
       docId: "d1",
       name: "DOC-1 Launch plan",
     });
+    await appendToOpenChangeset(target, "op-issue-1", {
+      opType: "create",
+      targetKind: "issue",
+      targetId: "i1",
+      targetScopeKey: "team:t1",
+      patch: { issueId: "i1", teamId: "t1", title: "Issue draft" },
+    });
 
     const changesets = await store.listRows("changesets", { scopeKey: USER_SCOPE });
     const ops = await store.listRows("changesetOps", { scopeKey: USER_SCOPE });
-    expect(changesets.map((row) => row.data.name).sort()).toEqual([
-      "DOC-1 Launch plan",
-      "DOC-2 Runbook",
-    ]);
     const cs1 = changesets.find((row) => row.data.name === "DOC-1 Launch plan")!;
     const cs2 = changesets.find((row) => row.data.name === "DOC-2 Runbook")!;
+    const csIssue = changesets.find((row) => row.id !== cs1.id && row.id !== cs2.id)!;
+    expect(changesets).toHaveLength(3);
+    expect(cs1.data.source).toBe("file");
+    expect(cs2.data.source).toBe("file");
+    expect(csIssue.data.source).toBe("app");
     expect(
       ops
         .filter((row) => row.data.changesetId === cs1.id)
@@ -238,12 +244,18 @@ describe("useReplicaDraft", () => {
         .filter((row) => row.data.changesetId === cs2.id)
         .map((row) => [row.data.targetId, row.data.seq]),
     ).toEqual([["d2", 1]]);
-    // Offline/queued edits sit in the outbox in order.
+    expect(
+      ops
+        .filter((row) => row.data.changesetId === csIssue.id)
+        .map((row) => [row.data.targetKind, row.data.targetId, row.data.seq]),
+    ).toEqual([["issue", "i1", 1]]);
     expect((await store.listOutbox()).map((item) => item.fn)).toEqual([
       "changesets:createChangeset",
       "changesets:appendChangesetOp",
       "changesets:createChangeset",
       "changesets:appendChangesetOp",
+      "changesets:appendChangesetOp",
+      "changesets:createChangeset",
       "changesets:appendChangesetOp",
     ]);
   });

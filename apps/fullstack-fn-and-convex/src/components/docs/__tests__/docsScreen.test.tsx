@@ -563,33 +563,68 @@ describe("DocsScreen: doc draft and agent proposal review", () => {
     h.mutations["changesets:discardChangeset"] = () => discard();
     h.convexQueries["bodies:getBody"] = () => ({ rev: 3, content: doc("Loaded") });
     const user = userEvent.setup();
-    renderScreen(store);
+    const { unmount } = renderScreen(store);
 
-    // Own file draft waits for a click: no auto-opened tab.
     expect(
       await screen.findByText(/unpublished edits from your Markdown file/i),
     ).toBeInTheDocument();
     expect(screen.queryByRole("tab", { name: /File draft/i })).not.toBeInTheDocument();
 
-    // Discard asks first.
     await user.click(screen.getByRole("button", { name: "Discard" }));
-    expect(screen.getByText(/Discard this draft\?/i)).toBeInTheDocument();
+    expect(
+      screen.getByText("Discard this draft? The Markdown file on your computer keeps your text."),
+    ).toBeInTheDocument();
     expect(discard).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "Cancel" }));
 
-    // Clean Publish saves directly and discards the changeset.
     await user.click(screen.getByRole("button", { name: "Publish" }));
     await waitFor(() => expect(saveBody).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(discard).toHaveBeenCalledTimes(1));
+    expect(toast.success).toHaveBeenCalledWith("Your draft was published");
 
-    // On overlap, Publish opens the review view instead of saving.
+    unmount();
     saveBody.mockClear();
     discard.mockClear();
+    vi.mocked(toast.success).mockClear();
+    const overlapStore = await seeded();
+    await overlapStore.applyBatch({
+      upserts: [
+        row("changesets", "cs-file-2", "user:m1", {
+          status: "open",
+          source: "file",
+          name: "DOC-1 Runbook",
+          updatedAt: 20,
+        }),
+        row("changesetOps", "op-file-2", "user:m1", {
+          changesetId: "cs-file-2",
+          seq: 1,
+          opType: "update",
+          targetKind: "doc",
+          targetId: "d1",
+          targetScopeKey: TEAM_SCOPE,
+          baseRev: 3,
+          createdAt: 20,
+          patch: {
+            contentJson: JSON.stringify(doc("Loaded from file 2")),
+            baseContentJson: JSON.stringify(doc("Loaded")),
+          },
+        }),
+      ],
+      deletes: [],
+    });
     h.convexQueries["bodies:getBody"] = () => ({ rev: 4, content: doc("Loaded by teammate") });
-    await user.click(screen.getByRole("button", { name: "Publish" }));
+    renderScreen(overlapStore);
+    await user.click(await screen.findByRole("button", { name: "Publish" }));
     expect(await screen.findByRole("tab", { name: "File draft (1)" })).toBeInTheDocument();
     expect(saveBody).not.toHaveBeenCalled();
     expect(discard).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Keep Mine" }));
+    await user.click(screen.getByRole("button", { name: "Accept Merge & Publish" }));
+    await waitFor(() => expect(saveBody).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(discard).toHaveBeenCalledTimes(1));
+    expect(toast.success).toHaveBeenCalledWith("Your draft was published");
+    expect(toast.success).not.toHaveBeenCalledWith("Your offline edits were merged and published");
   });
 
   it("offers Copy text and Discard when an own draft's doc is archived", async () => {

@@ -165,6 +165,8 @@ export type OfflineConflictViewProps = {
   onDiscardDraft?(): void;
   /** When true, clicking discard asks inline before calling `onDiscardDraft`. */
   confirmDiscard?: boolean;
+  /** Inline confirmation copy shown when `confirmDiscard` is armed. */
+  discardConfirmMessage?: string;
   /** The discard button's text (default `Discard my draft`). */
   discardLabel?: string;
   /** Replaces the opening line, e.g. for an agent's proposal. */
@@ -368,6 +370,7 @@ export function OfflineConflictView({
   onPublish,
   onDiscardDraft,
   confirmDiscard = false,
+  discardConfirmMessage = "Discard this draft? Your unpublished edits will be removed.",
   discardLabel = "Discard my draft",
   intro = "You edited this doc offline while someone else saved it. Choose what each block should say, then publish the merged doc.",
   mineTitle = "Your offline draft",
@@ -405,9 +408,11 @@ export function OfflineConflictView({
       )}
       <div {...stylex.props(styles.footer)}>
         <span {...stylex.props(styles.progress)}>
-          {conflicts.length === 0
-            ? "No conflicts: publishing applies the merged doc"
-            : `${resolved} of ${conflicts.length} ${conflicts.length === 1 ? "conflict" : "conflicts"} resolved`}
+          {confirmDiscard && confirmingDiscard
+            ? discardConfirmMessage
+            : conflicts.length === 0
+              ? "No conflicts: publishing applies the merged doc"
+              : `${resolved} of ${conflicts.length} ${conflicts.length === 1 ? "conflict" : "conflicts"} resolved`}
         </span>
         <div {...stylex.props(styles.actions)}>
           {onDiscardDraft === undefined ? null : confirmDiscard && confirmingDiscard ? (

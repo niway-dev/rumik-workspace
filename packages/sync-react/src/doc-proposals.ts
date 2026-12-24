@@ -1,11 +1,11 @@
 // Document changes parked in private changesets: agent proposals (`cli`, `mcp`) and the member's
 // own drafts (`file`, `app`). All ride the member's `user:<id>` scope and sync to the replica.
-// Nothing here writes to the server; legacy mixed changesets track already-handled docs per store
-// so a changeset is only discarded once its last document has been handled.
+// Legacy mixed changesets track already-handled docs per store so a changeset is only discarded
+// once its last document has been handled.
 import { useMemo } from "react";
 import type { ILocalStore, LocalRow } from "@rumik/domain/repositories";
 import type { SyncContextValue } from "./sync-context";
-import { useRejected, useReplicaRows, useSyncEngine } from "./hooks";
+import { useReplicaSnapshot } from "./hooks";
 
 export type DocProposalSource = "app" | "file" | "cli" | "mcp";
 
@@ -14,6 +14,7 @@ const SOURCES = new Set<string>(["app", "file", "cli", "mcp"]);
 /** One body change parked in a changeset for a doc, as the replica holds it. */
 export type DocProposalView = {
   changesetId: string;
+  opId: string;
   /** The changeset's name, e.g. `DOC-12 Launch plan` or `docs push: DOC-4 Search design`. */
   name: string;
   source: DocProposalSource;
@@ -52,10 +53,24 @@ function parseJson(text: unknown): unknown | undefined {
 
 const mixedKey = (changesetId: string, docId: string) => `${changesetId}:${docId}`;
 const handledMixed = new WeakMap<object, Set<string>>();
+const discardedChangesets = new WeakMap<object, Set<string>>();
 const EMPTY_SET: ReadonlySet<string> = new Set();
 
 export function handledMixedDocsOf(store: object): ReadonlySet<string> {
   return handledMixed.get(store) ?? EMPTY_SET;
+}
+
+export function discardedChangesetsOf(store: object): ReadonlySet<string> {
+  return discardedChangesets.get(store) ?? EMPTY_SET;
+}
+
+function markChangesetDiscarded(store: object, changesetId: string): void {
+  let set = discardedChangesets.get(store);
+  if (set === undefined) {
+    set = new Set();
+    discardedChangesets.set(store, set);
+  }
+  set.add(changesetId);
 }
 
 function markMixedDocHandled(store: object, changesetId: string, docId: string): void {
@@ -78,7 +93,8 @@ function clearHandledMixedChangeset(store: object, changesetId: string): void {
 
 /**
  * Finishes one document inside a changeset without ever losing another document in a legacy mixed
- * changeset: discards the changeset on the server only once its last unhandled target is done.
+ * changeset or a newer op appended while this doc was being published/reviewed: discards the
+ * changeset on the server only once its last unhandled target is done and no newer live op exists.
  */
 export async function finishChangesetDoc(input: {
   store: ILocalStore;
@@ -86,9 +102,10 @@ export async function finishChangesetDoc(input: {
   engine: SyncContextValue["engine"];
   changesetId: string;
   docId: string;
+  opId?: string;
   discardChangeset(changesetId: string): Promise<void>;
-}): Promise<{ discarded: boolean }> {
-  const { store, reader, engine, changesetId, docId, discardChangeset } = input;
+}): Promise<{ discarded: boolean; stale?: boolean }> {
+  const { store, reader, engine, changesetId, docId, opId, discardChangeset } = input;
   const [opRows, rejectedItems] = await Promise.all([
     store.listRows("changesetOps"),
     store.listRejected(),
@@ -99,6 +116,26 @@ export async function finishChangesetDoc(input: {
     const waiting = pendingOperationOf(row);
     return waiting === null || !rejected.has(waiting);
   };
+  if (opId !== undefined) {
+    const docOps = opRows.filter((op) => {
+      if (
+        op.data.changesetId !== changesetId ||
+        !alive(op) ||
+        op.data.targetKind !== "doc" ||
+        op.data.opType !== "update" ||
+        String(op.data.targetId ?? "") !== docId
+      ) {
+        return false;
+      }
+      const patch = (op.data.patch ?? {}) as Record<string, unknown>;
+      return parseJson(patch.contentJson) !== undefined;
+    });
+    docOps.sort((a, b) => Number(b.data.seq ?? 0) - Number(a.data.seq ?? 0));
+    const latest = docOps[0];
+    if (latest !== undefined && latest.id !== opId) {
+      return { discarded: false, stale: true };
+    }
+  }
   const remainingOthers = new Set<string>();
   for (const op of opRows) {
     if (op.data.changesetId !== changesetId || !alive(op)) continue;
@@ -114,7 +151,9 @@ export async function finishChangesetDoc(input: {
     return { discarded: false };
   }
   await discardChangeset(changesetId);
+  markChangesetDiscarded(store, changesetId);
   clearHandledMixedChangeset(store, changesetId);
+  reader.touch(["changesets", "changesetOps"]);
   await engine.syncOnce().catch(() => {});
   return { discarded: true };
 }
@@ -122,13 +161,15 @@ export async function finishChangesetDoc(input: {
 /**
  * Every open doc `update` body entry across all open changesets (`app`, `file`, `cli`, `mcp`),
  * one entry per `(changesetId, docId)`, newest first. Rows whose queued write was refused are
- * omitted (matching `openChangesetOf`), as are docs already handled inside a legacy mixed changeset.
+ * omitted (matching `openChangesetOf`), as are docs already handled inside a legacy mixed changeset
+ * or changesets already discarded on the server while awaiting the next sync pull.
  */
 export function allDocProposalsOf(
   changesets: readonly LocalRow[],
   ops: readonly LocalRow[],
   rejected: ReadonlySet<string> = EMPTY_SET,
   handledMixedKeys: ReadonlySet<string> = EMPTY_SET,
+  discardedIds: ReadonlySet<string> = EMPTY_SET,
 ): DocProposalView[] {
   const alive = (row: LocalRow) => {
     const waiting = pendingOperationOf(row);
@@ -137,7 +178,14 @@ export function allDocProposalsOf(
   const out: DocProposalView[] = [];
   for (const row of changesets) {
     const source = row.data.source;
-    if (row.data.status !== "open" || row.data.archivedAt !== undefined || !alive(row)) continue;
+    if (
+      row.data.status !== "open" ||
+      row.data.archivedAt !== undefined ||
+      discardedIds.has(row.id) ||
+      !alive(row)
+    ) {
+      continue;
+    }
     if (typeof source !== "string" || !SOURCES.has(source)) continue;
     const byDoc = new Map<string, LocalRow[]>();
     for (const op of ops) {
@@ -167,6 +215,7 @@ export function allDocProposalsOf(
       const savedAt = typeof op.data.createdAt === "number" ? op.data.createdAt : updatedAt;
       out.push({
         changesetId: row.id,
+        opId: op.id,
         name: typeof row.data.name === "string" ? row.data.name : "",
         source: source as DocProposalSource,
         docId,
@@ -193,33 +242,37 @@ export function docProposalsOf(
   docId: string,
   rejected: ReadonlySet<string> = EMPTY_SET,
   handledMixedKeys: ReadonlySet<string> = EMPTY_SET,
+  discardedIds: ReadonlySet<string> = EMPTY_SET,
 ): DocProposalView[] {
-  return allDocProposalsOf(changesets, ops, rejected, handledMixedKeys).filter(
+  return allDocProposalsOf(changesets, ops, rejected, handledMixedKeys, discardedIds).filter(
     (entry) => entry.docId === docId,
   );
 }
 
+const PROPOSALS_TABLES = ["changesets", "changesetOps", "$rejected"] as const;
+const NO_PROPOSALS: DocProposalView[] = [];
+
 /** Every open doc body draft/proposal in the replica, newest first. */
 export function useAllDocProposals(): DocProposalView[] {
-  const { store } = useSyncEngine();
-  const changesets = useReplicaRows("changesets");
-  const ops = useReplicaRows("changesetOps");
-  const rejected = useRejected();
-  const rejectedIds = useMemo(
-    () => new Set(rejected.items.map((item) => item.operationId)),
-    [rejected.items],
+  const snapshot = useReplicaSnapshot(
+    "all-doc-proposals",
+    async (store) => {
+      const [changesets, ops, rejected] = await Promise.all([
+        store.listRows("changesets"),
+        store.listRows("changesetOps"),
+        store.listRejected(),
+      ]);
+      return allDocProposalsOf(
+        changesets,
+        ops,
+        new Set(rejected.map((item) => item.operationId)),
+        handledMixedDocsOf(store),
+        discardedChangesetsOf(store),
+      );
+    },
+    PROPOSALS_TABLES,
   );
-  // Read on every render after `reader.touch(["changesets", "changesetOps"])` refreshes rows.
-  const handled = handledMixedDocsOf(store);
-  return useMemo(
-    () =>
-      changesets === undefined || ops === undefined
-        ? []
-        : allDocProposalsOf(changesets, ops, rejectedIds, handled),
-    // `handled` is mutated in place before `reader.touch`, so `changesets`/`ops` re-run this memo
-    // when mixed-doc state changes.
-    [changesets, ops, rejectedIds, handled],
-  );
+  return snapshot ?? NO_PROPOSALS;
 }
 
 /** The doc drafts and agent proposals waiting on `docId`, from the replica; empty while unsynced. */

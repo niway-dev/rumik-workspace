@@ -7,6 +7,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ReactNode,
   type RefObject,
 } from "react";
 import { api } from "@rumik/convex-api/convex/_generated/api";
@@ -34,6 +35,7 @@ import {
   resolveLiveDoc,
   saveBodyOverOt,
   selectDocScreenDrafts,
+  serializeOnStore,
   useAllDocProposals,
   useDocAudience,
   useDocCollab,
@@ -404,15 +406,18 @@ export function DesktopDocsScreen({
   const merge = useOfflineDocMerge({
     proposal: agentProposal,
     // A published or rejected proposal is spent: discard its changeset once its last doc is done.
-    onDiscardProposal: async (changesetId) => {
-      await finishChangesetDoc({
-        store,
-        reader,
-        engine,
-        changesetId,
-        docId: docId ?? "",
-        discardChangeset,
-      });
+    onDiscardProposal: async (changesetId, opId) => {
+      await serializeOnStore(store, () =>
+        finishChangesetDoc({
+          store,
+          reader,
+          engine,
+          changesetId,
+          docId: docId ?? "",
+          ...(opId === undefined ? {} : { opId }),
+          discardChangeset,
+        }),
+      );
     },
     docId: docId ?? "",
     online,
@@ -551,14 +556,14 @@ export function DesktopDocsScreen({
           <UnpublishedNoAccessBanner
             items={noAccessDrafts}
             online={online}
-            busy={draftActions.busy}
-            confirmingKey={pendingDiscardKey}
-            error={
-              pendingDiscardKey !== null &&
-              noAccessDrafts.some((item) => item.key === pendingDiscardKey)
-                ? draftActions.error
-                : undefined
+            busy={
+              draftActions.busyKey !== null &&
+              noAccessDrafts.some((item) => item.key === draftActions.busyKey)
             }
+            confirmingKey={pendingDiscardKey}
+            error={noAccessDrafts
+              .map((item) => draftActions.errorFor(item.key))
+              .find((message) => message !== undefined)}
             onCopyText={(key) => {
               const found = noAccessDrafts.find((item) => item.key === key);
               if (found !== undefined) copyDraftText(found.proposal.content);
@@ -643,6 +648,7 @@ export function DesktopDocsScreen({
           intro={review?.intro}
           mineTitle={review?.mineTitle}
           discardLabel={review?.discardLabel}
+          discardConfirmMessage={review?.discardConfirmMessage}
           confirmDiscard={
             merge.source === "proposal" &&
             (merge.proposalSource === "file" || merge.proposalSource === "app")
@@ -711,9 +717,9 @@ export function DesktopDocsScreen({
                 state={doc.access === "view" ? "noAccess" : ownDraftState}
                 archived={doc.archivedAt !== undefined}
                 online={online}
-                busy={draftActions.busy}
+                busy={draftActions.busyKey === ownDraftKey}
                 confirmingDiscard={pendingDiscardKey !== null && pendingDiscardKey === ownDraftKey}
-                error={draftActions.error}
+                error={draftActions.errorFor(ownDraftKey)}
                 onPublish={() => void draftActions.publish(ownDraft).catch(() => {})}
                 onReview={() => void draftActions.review(ownDraft).catch(() => {})}
                 onDiscard={() => draftActions.discard(ownDraft)}
@@ -933,7 +939,7 @@ function DocEditor({
   onRetryMerge(): void;
   review: MergeReviewCopy | null;
   onOpenConflicts(): void;
-  ownDraftBanner?: import("react").ReactNode;
+  ownDraftBanner?: ReactNode;
 }) {
   const actions = useDocsActions(workspaceId);
   const client = useConvexClient();

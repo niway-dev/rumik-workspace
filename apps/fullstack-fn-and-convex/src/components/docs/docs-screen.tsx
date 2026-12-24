@@ -3,7 +3,15 @@ import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useConvex, useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { toast } from "sonner";
 import * as stylex from "@stylexjs/stylex";
 import { api } from "@rumik/convex-api/convex/_generated/api";
@@ -65,6 +73,7 @@ import {
   resolveNewDocSection,
   saveBodyOverOt,
   selectDocScreenDrafts,
+  serializeOnStore,
   useAllDocProposals,
   useDocCollab,
   useDocDraftActions,
@@ -295,18 +304,22 @@ export function DocsScreen({ slug, workspaceId, teamKey, teamId, search }: Props
     }),
     [convex, workspaceId, saveBodyMutation],
   );
+  const reviewingOwnDraft = useRef(false);
   const merge = useOfflineDocMerge({
     proposal: agentProposal,
     // A published or rejected proposal is spent: discard its changeset once its last doc is done.
-    onDiscardProposal: async (changesetId) => {
-      await finishChangesetDoc({
-        store,
-        reader,
-        engine,
-        changesetId,
-        docId: openDocId ?? "",
-        discardChangeset,
-      });
+    onDiscardProposal: async (changesetId, opId) => {
+      await serializeOnStore(store, () =>
+        finishChangesetDoc({
+          store,
+          reader,
+          engine,
+          changesetId,
+          docId: openDocId ?? "",
+          ...(opId === undefined ? {} : { opId }),
+          discardChangeset,
+        }),
+      );
     },
     docId: openDocId ?? "",
     online,
@@ -314,10 +327,17 @@ export function DocsScreen({ slug, workspaceId, teamKey, teamId, search }: Props
     onPublished: (next) => {
       setRevState({ key: editorKey ?? "", rev: next });
       setMergeEpoch((epoch) => epoch + 1);
-      toast.success("Your offline edits were merged and published");
+      toast.success(
+        reviewingOwnDraft.current
+          ? "Your draft was published"
+          : "Your offline edits were merged and published",
+      );
     },
     deps: mergeDeps,
   });
+  reviewingOwnDraft.current =
+    merge.source === "proposal" &&
+    (merge.proposalSource === "file" || merge.proposalSource === "app");
   const draftActions = useDocDraftActions({
     online,
     deps: mergeDeps,
@@ -409,14 +429,14 @@ export function DocsScreen({ slug, workspaceId, teamKey, teamId, search }: Props
           <UnpublishedNoAccessBanner
             items={noAccessDrafts}
             online={online}
-            busy={draftActions.busy}
-            confirmingKey={pendingDiscardKey}
-            error={
-              pendingDiscardKey !== null &&
-              noAccessDrafts.some((item) => item.key === pendingDiscardKey)
-                ? draftActions.error
-                : undefined
+            busy={
+              draftActions.busyKey !== null &&
+              noAccessDrafts.some((item) => item.key === draftActions.busyKey)
             }
+            confirmingKey={pendingDiscardKey}
+            error={noAccessDrafts
+              .map((item) => draftActions.errorFor(item.key))
+              .find((message) => message !== undefined)}
             onCopyText={(key) => {
               const found = noAccessDrafts.find((item) => item.key === key);
               if (found !== undefined) copyDraftText(found.proposal.content);
@@ -445,6 +465,7 @@ export function DocsScreen({ slug, workspaceId, teamKey, teamId, search }: Props
           intro={review?.intro}
           mineTitle={review?.mineTitle}
           discardLabel={review?.discardLabel}
+          discardConfirmMessage={review?.discardConfirmMessage}
           confirmDiscard={
             merge.source === "proposal" &&
             (merge.proposalSource === "file" || merge.proposalSource === "app")
@@ -511,9 +532,9 @@ export function DocsScreen({ slug, workspaceId, teamKey, teamId, search }: Props
                 state={doc.access === "view" ? "noAccess" : ownDraftState}
                 archived={doc.archivedAt !== undefined}
                 online={online}
-                busy={draftActions.busy}
+                busy={draftActions.busyKey === ownDraftKey}
                 confirmingDiscard={pendingDiscardKey !== null && pendingDiscardKey === ownDraftKey}
-                error={draftActions.error}
+                error={draftActions.errorFor(ownDraftKey)}
                 onPublish={() => void draftActions.publish(ownDraft).catch(() => {})}
                 onReview={() => void draftActions.review(ownDraft).catch(() => {})}
                 onDiscard={() => draftActions.discard(ownDraft)}
@@ -751,7 +772,7 @@ function DocEditor({
   onRetryMerge(): void;
   review: MergeReviewCopy | null;
   onOpenConflicts(): void;
-  ownDraftBanner?: import("react").ReactNode;
+  ownDraftBanner?: ReactNode;
 }) {
   const navigate = useNavigate();
   const actions = useDocsActions(workspaceId);

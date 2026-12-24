@@ -13,6 +13,7 @@ import type { LocalRow, OfflineDocDraft, OutboxItem } from "@rumik/domain/reposi
 import { docRowOf } from "./docs";
 import {
   allDocProposalsOf,
+  discardedChangesetsOf,
   finishChangesetDoc,
   handledMixedDocsOf,
   type DocProposalSource,
@@ -20,6 +21,7 @@ import {
 } from "./doc-proposals";
 import { useReplicaSnapshot, useSyncEngine } from "./hooks";
 import { serializeOnStore } from "./replica-draft";
+import type { SyncContextValue } from "./sync-context";
 
 export type UnpublishedDocOrigin = "file" | "app" | "agent" | "offline";
 export type UnpublishedDocState = "ready" | "syncing" | "noAccess";
@@ -62,6 +64,7 @@ export type BuildUnpublishedDocsInput = {
   outbox: readonly OutboxItem[];
   rejected: ReadonlySet<string>;
   handledMixedKeys?: ReadonlySet<string>;
+  discardedChangesetIds?: ReadonlySet<string>;
 };
 
 function isChangesetSyncing(
@@ -136,7 +139,6 @@ export function buildUnpublishedDocs(input: BuildUnpublishedDocsInput): Unpublis
     }
     if (warmScopes === null) return true;
     if (!warmScopes.has(scopeKey)) return false;
-    // The scope finished bootstrapping and the doc is absent: moved away or no longer accessible.
     return input.cursors[scopeKey] === undefined;
   };
 
@@ -146,6 +148,7 @@ export function buildUnpublishedDocs(input: BuildUnpublishedDocsInput): Unpublis
     input.ops,
     input.rejected,
     input.handledMixedKeys,
+    input.discardedChangesetIds,
   )) {
     const liveDoc = docsById.get(proposal.docId);
     if (proposal.scopeKey.startsWith("user:") || liveDoc?.scopeKey.startsWith("user:") === true) {
@@ -226,6 +229,7 @@ export function useUnpublishedDocs(): UnpublishedDocEntry[] {
         outbox,
         rejected: new Set(rejected.map((item) => item.operationId)),
         handledMixedKeys: handledMixedDocsOf(store),
+        discardedChangesetIds: discardedChangesetsOf(store),
       });
     },
     UNPUBLISHED_TABLES,
@@ -250,17 +254,59 @@ export type DocDraftActions = {
   confirmDiscard(): Promise<void>;
   cancelDiscard(): void;
   busy: boolean;
-  error: string | undefined;
-  clearError(): void;
+  busyKey: string | null;
+  errorFor(key: string | null | undefined): string | undefined;
+  clearError(key?: string): void;
 };
+
+const draftKeyOf = (draft: Pick<DocProposalView, "changesetId" | "docId">) =>
+  `${draft.changesetId}:${draft.docId}`;
+
+async function latestProposalOf(
+  store: SyncContextValue["store"],
+  changesetId: string,
+  docId: string,
+): Promise<DocProposalView | undefined> {
+  const [changesets, ops, rejected] = await Promise.all([
+    store.listRows("changesets"),
+    store.listRows("changesetOps"),
+    store.listRejected(),
+  ]);
+  return allDocProposalsOf(
+    changesets,
+    ops,
+    new Set(rejected.map((item) => item.operationId)),
+    handledMixedDocsOf(store),
+    discardedChangesetsOf(store),
+  ).find((entry) => entry.changesetId === changesetId && entry.docId === docId);
+}
+
+const CHANGED_DURING_DISCARD =
+  "This draft changed after you asked to discard it. Confirm again to discard the newer edits.";
 
 export function useDocDraftActions(options: UseDocDraftActionsOptions): DocDraftActions {
   const { store, reader, engine } = useSyncEngine();
   const optionsRef = useRef(options);
   optionsRef.current = options;
   const [pendingDiscard, setPendingDiscard] = useState<DocProposalView | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | undefined>(undefined);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+
+  const setKeyError = useCallback((key: string, message: string) => {
+    setErrors((current) => ({ ...current, [key]: message }));
+  }, []);
+
+  const clearError = useCallback((key?: string) => {
+    if (key === undefined) {
+      setErrors({});
+      return;
+    }
+    setErrors((current) => {
+      if (!(key in current)) return current;
+      const { [key]: _drop, ...rest } = current;
+      return rest;
+    });
+  }, []);
 
   const ensureChangesetSynced = useCallback(
     async (changesetId: string) => {
@@ -281,22 +327,27 @@ export function useDocDraftActions(options: UseDocDraftActionsOptions): DocDraft
   const publish = useCallback(
     (draft: DocProposalView): Promise<PublishDraftOutcome> =>
       serializeOnStore(store, async () => {
-        setBusy(true);
-        setError(undefined);
+        const key = draftKeyOf(draft);
+        setBusyKey(key);
+        clearError(key);
         try {
           if (!optionsRef.current.online) {
             throw new Error("You're offline. Publish and Discard need a connection.");
           }
+          if (discardedChangesetsOf(store).has(draft.changesetId)) {
+            throw new Error("This draft was already discarded.");
+          }
           await ensureChangesetSynced(draft.changesetId);
+          const current = (await latestProposalOf(store, draft.changesetId, draft.docId)) ?? draft;
           const outcome = await publishDraftProposal(optionsRef.current.deps, {
-            docId: draft.docId,
-            scopeKey: draft.scopeKey,
-            baseRev: draft.baseRev,
-            baseContent: draft.baseContent,
-            content: draft.content,
+            docId: current.docId,
+            scopeKey: current.scopeKey,
+            baseRev: current.baseRev,
+            baseContent: current.baseContent,
+            content: current.content,
           });
           if (outcome.status === "conflict") {
-            optionsRef.current.onOpenReview(draft, outcome.conflict);
+            optionsRef.current.onOpenReview(current, outcome.conflict);
             return outcome;
           }
           optionsRef.current.onPublished?.(outcome.rev);
@@ -307,94 +358,123 @@ export function useDocDraftActions(options: UseDocDraftActionsOptions): DocDraft
               store,
               reader,
               engine,
-              changesetId: draft.changesetId,
-              docId: draft.docId,
+              changesetId: current.changesetId,
+              docId: current.docId,
+              opId: current.opId,
               discardChangeset: (id) => optionsRef.current.discardChangeset(id),
             });
           } catch (discardError) {
             const message = `The draft was published, but it could not be discarded: ${
               discardError instanceof Error ? discardError.message : "unknown error"
             }`;
-            setError(message);
+            setKeyError(key, message);
             throw new Error(message);
           }
           return outcome;
         } catch (failure) {
           const message =
             failure instanceof Error ? failure.message : "Could not publish the draft.";
-          setError(message);
+          setKeyError(key, message);
           throw failure;
         } finally {
-          setBusy(false);
+          setBusyKey((current) => (current === key ? null : current));
         }
       }),
-    [store, reader, engine, ensureChangesetSynced],
+    [store, reader, engine, ensureChangesetSynced, clearError, setKeyError],
   );
 
-  const review = useCallback(async (draft: DocProposalView) => {
-    setBusy(true);
-    setError(undefined);
-    try {
-      if (!optionsRef.current.online) {
-        throw new Error("You're offline. Review needs a connection.");
-      }
-      const conflict = await openProposal(optionsRef.current.deps, {
-        docId: draft.docId,
-        scopeKey: draft.scopeKey,
-        baseRev: draft.baseRev,
-        baseContent: draft.baseContent,
-        content: draft.content,
-      });
-      optionsRef.current.onOpenReview(draft, conflict);
-    } catch (failure) {
-      const message = failure instanceof Error ? failure.message : "Could not open the draft.";
-      setError(message);
-      throw failure;
-    } finally {
-      setBusy(false);
-    }
-  }, []);
+  const review = useCallback(
+    (draft: DocProposalView) =>
+      serializeOnStore(store, async () => {
+        const key = draftKeyOf(draft);
+        setBusyKey(key);
+        clearError(key);
+        try {
+          if (!optionsRef.current.online) {
+            throw new Error("You're offline. Review needs a connection.");
+          }
+          const current = (await latestProposalOf(store, draft.changesetId, draft.docId)) ?? draft;
+          const conflict = await openProposal(optionsRef.current.deps, {
+            docId: current.docId,
+            scopeKey: current.scopeKey,
+            baseRev: current.baseRev,
+            baseContent: current.baseContent,
+            content: current.content,
+          });
+          optionsRef.current.onOpenReview(current, conflict);
+        } catch (failure) {
+          const message = failure instanceof Error ? failure.message : "Could not open the draft.";
+          setKeyError(key, message);
+          throw failure;
+        } finally {
+          setBusyKey((current) => (current === key ? null : current));
+        }
+      }),
+    [store, clearError, setKeyError],
+  );
 
-  const discard = useCallback((draft: DocProposalView) => {
-    setError(undefined);
-    setPendingDiscard(draft);
-  }, []);
+  const discard = useCallback(
+    (draft: DocProposalView) => {
+      clearError(draftKeyOf(draft));
+      setPendingDiscard(draft);
+    },
+    [clearError],
+  );
 
   const cancelDiscard = useCallback(() => {
-    setPendingDiscard(null);
-  }, []);
+    setPendingDiscard((current) => {
+      if (current !== null) clearError(draftKeyOf(current));
+      return null;
+    });
+  }, [clearError]);
 
   const confirmDiscard = useCallback(async () => {
     const target = pendingDiscard;
     if (target === null) return;
+    const key = draftKeyOf(target);
     await serializeOnStore(store, async () => {
-      setBusy(true);
-      setError(undefined);
+      setBusyKey(key);
+      clearError(key);
       try {
         if (!optionsRef.current.online) {
           throw new Error("You're offline. Publish and Discard need a connection.");
         }
         await ensureChangesetSynced(target.changesetId);
-        await finishChangesetDoc({
+        const latest = await latestProposalOf(store, target.changesetId, target.docId);
+        if (latest !== undefined && latest.opId !== target.opId) {
+          setPendingDiscard(latest);
+          throw new Error(CHANGED_DURING_DISCARD);
+        }
+        const result = await finishChangesetDoc({
           store,
           reader,
           engine,
           changesetId: target.changesetId,
           docId: target.docId,
+          opId: target.opId,
           discardChangeset: (id) => optionsRef.current.discardChangeset(id),
         });
+        if (result.stale === true) {
+          const refreshed = await latestProposalOf(store, target.changesetId, target.docId);
+          if (refreshed !== undefined) setPendingDiscard(refreshed);
+          throw new Error(CHANGED_DURING_DISCARD);
+        }
         setPendingDiscard(null);
       } catch (failure) {
         const message = failure instanceof Error ? failure.message : "Could not discard the draft.";
-        setError(message);
+        setKeyError(key, message);
         throw failure;
       } finally {
-        setBusy(false);
+        setBusyKey((current) => (current === key ? null : current));
       }
     });
-  }, [pendingDiscard, store, reader, engine, ensureChangesetSynced]);
+  }, [pendingDiscard, store, reader, engine, ensureChangesetSynced, clearError, setKeyError]);
 
-  const clearError = useCallback(() => setError(undefined), []);
+  const errorFor = useCallback(
+    (key: string | null | undefined) =>
+      key === null || key === undefined ? undefined : errors[key],
+    [errors],
+  );
 
   return {
     publish,
@@ -403,8 +483,9 @@ export function useDocDraftActions(options: UseDocDraftActionsOptions): DocDraft
     pendingDiscard,
     confirmDiscard,
     cancelDiscard,
-    busy,
-    error,
+    busy: busyKey !== null,
+    busyKey,
+    errorFor,
     clearError,
   };
 }

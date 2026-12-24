@@ -6,6 +6,7 @@ import {
   nextOpSeq,
   type ChangesetOpInput,
 } from "@rumik/infra-sync";
+import { discardedChangesetsOf } from "./doc-proposals";
 import { openChangesetOf, type OpenChangeset } from "./draft-overlay";
 import { useRejected, useReplicaRows, useReplicaScopes, useSyncEngine } from "./hooks";
 import type { SyncContextValue } from "./sync-context";
@@ -122,11 +123,14 @@ export async function appendToOpenChangeset(
     store.listRejected(),
   ]);
   const dead = new Set(rejectedItems.map((item) => item.operationId));
+  const discarded = discardedChangesetsOf(store);
+  const liveChangesets =
+    discarded.size === 0 ? changesetRows : changesetRows.filter((row) => !discarded.has(row.id));
   const source = options.source ?? "app";
   // File drafts keep one changeset per document (`options.docId`), separate from the issue draft,
   // so one stale file never blocks publishing another document or the member's issue changes.
   let changesetId =
-    openChangesetOf(changesetRows, opRows, dead, source, options.docId)?.changesetId ?? null;
+    openChangesetOf(liveChangesets, opRows, dead, source, options.docId)?.changesetId ?? null;
   if (changesetId === null) {
     const createOperationId = newLogicalId();
     changesetId = newLogicalId();

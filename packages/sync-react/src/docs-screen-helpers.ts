@@ -162,7 +162,6 @@ export function useNewDocFlow({
 export type NoAccessChangesetDraft = {
   key: string;
   title: string;
-  origin: "file" | "app" | "agent";
   proposal: DocProposalView;
 };
 
@@ -194,14 +193,13 @@ export function selectDocScreenDrafts(
     if (entry.state !== "noAccess" || entry.changesetId === null || entry.origin === "offline") {
       continue;
     }
-    // The open doc already renders its own banner above the editor.
     if (docId !== null && entry.docId === docId && ownDraft?.changesetId === entry.changesetId) {
       continue;
     }
     const key = `${entry.changesetId}:${entry.docId}`;
     const proposal = byKey.get(key);
     if (proposal === undefined) continue;
-    noAccessDrafts.push({ key, title: entry.title, origin: entry.origin, proposal });
+    noAccessDrafts.push({ key, title: entry.title, proposal });
   }
   return { agentProposal, ownDraft, ownDraftState, noAccessDrafts };
 }
