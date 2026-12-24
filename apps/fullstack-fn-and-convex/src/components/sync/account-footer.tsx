@@ -1,5 +1,10 @@
 import * as stylex from "@stylexjs/stylex";
-import { unsyncedLossText, useOfflineDrafts, useSyncStatus } from "@rumik/sync-react";
+import {
+  countOfflineDrafts,
+  unsyncedLossText,
+  useSyncEngine,
+  useSyncStatus,
+} from "@rumik/sync-react";
 import { Button } from "@rumik/web-ui";
 
 import { SyncFooter } from "./sync-footer";
@@ -30,9 +35,10 @@ type Props = { email: string; onSignOut(): Promise<void> };
  */
 export function AccountFooter({ email, onSignOut }: Props) {
   const { pending } = useSyncStatus();
-  const drafts = useOfflineDrafts()?.length ?? 0;
+  const { store } = useSyncEngine();
 
   const signOut = async () => {
+    const drafts = await countOfflineDrafts(store);
     if (pending + drafts > 0 && !window.confirm(unsyncedWarning(pending, drafts))) return;
     try {
       await onSignOut();

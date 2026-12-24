@@ -64,7 +64,6 @@ const CONFIRMATION: Record<DocEditMode, { title: string; description: string; ac
   },
 };
 
-/** The document menu: "How edits are shared", with a confirmation for either change. */
 export function DocEditModeMenu({ mode, onChange, disabledReason }: DocEditModeControl) {
   const [pending, setPending] = useState<DocEditMode | null>(null);
   const confirmation = pending === null ? null : CONFIRMATION[pending];

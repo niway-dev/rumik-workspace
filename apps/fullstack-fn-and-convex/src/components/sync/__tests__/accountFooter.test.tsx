@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MemoryLocalStore } from "@rumik/infra-sync";
@@ -83,6 +83,16 @@ describe("sign out", () => {
     await act(async () => {});
     await userEvent.click(await screen.findByRole("button", { name: "Sign out" }));
     expect(confirm).toHaveBeenCalledWith(unsyncedWarning(0, 1));
+    expect(signOut).not.toHaveBeenCalled();
+  });
+
+  it("asks first when the drafts of this device cannot be read", async () => {
+    const store = new MemoryLocalStore();
+    vi.spyOn(store, "listOfflineDrafts").mockRejectedValue(new Error("worker died"));
+    const { signOut } = setup(0, async () => {}, store);
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    await userEvent.click(await screen.findByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
     expect(signOut).not.toHaveBeenCalled();
   });
 

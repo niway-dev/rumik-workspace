@@ -870,7 +870,7 @@ describe("unpublished reminder summary, copy and actions", () => {
     await publishing;
   });
 
-  const metaKey = "rumik:privateDraft:w1:d1";
+  const metaKey = "rumik:privateDraft::w1:d1";
   const docRow = row("docs", "d1", "ws", {
     number: 1,
     title: "Launch plan",

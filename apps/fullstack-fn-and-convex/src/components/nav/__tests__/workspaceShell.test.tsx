@@ -854,6 +854,17 @@ describe("the rail's New, Search and account", () => {
     expect(confirm.mock.calls[0]?.[0]).toMatch(/Sign out anyway\?$/);
     confirm.mockRestore();
   });
+
+  it("still asks before signing out when the drafts of this device cannot be read", async () => {
+    const user = userEvent.setup();
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const { store } = await mount("/w/acme");
+    vi.spyOn(store, "listOfflineDrafts").mockRejectedValue(new Error("worker died"));
+    await user.click(within(rail()).getByRole("button", { name: "Account" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Sign out" }));
+    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+    confirm.mockRestore();
+  });
 });
 
 describe("the web shell's render isolation", () => {

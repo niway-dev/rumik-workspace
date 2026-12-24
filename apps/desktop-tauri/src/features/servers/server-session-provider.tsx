@@ -48,8 +48,6 @@ import { Button } from "@/ui/button";
 import { Card } from "@/ui/card";
 import styles from "./servers.module.css";
 import { BootSplash } from "@/features/boot/boot-splash";
-import { readLastProfile } from "@/features/account/account-storage";
-import { inReplicaOrder } from "@/lib/replica-lifecycle";
 import { signOutServerSession } from "@/features/account/account-actions";
 import { noteActionBus } from "@/features/notes/note-action-bus";
 import {
@@ -71,6 +69,7 @@ import {
   type PendingInvite,
   type ServersApi,
 } from "./servers-context";
+import { readUnsyncedCountOf } from "./unsynced-count";
 import { useDeepLinks, type DeepLinkSource } from "./use-deep-links";
 
 export interface ServerSessionProviderProps {
@@ -87,7 +86,7 @@ export interface ServerSessionProviderProps {
   fetchImpl?: typeof fetch;
   /** Returns the invitation preview; tests inject the network boundary here. */
   previewInvitation?: (convexUrl: string, token: string) => Promise<InvitePreview | null>;
-  /** Counts unsynced outbox rows of a profile's last workspace; tests inject this boundary. */
+  /** Counts the changes and doc drafts only on this device, of a profile's last workspace; tests inject this boundary. */
   readUnsyncedCount?: (profile: ServerProfile) => Promise<number>;
   trustedCloudOrigin?: string;
 }
@@ -97,33 +96,6 @@ const defaultOpenExternal = async (url: string): Promise<void> => {
 };
 
 const defaultStartLoopback = (state: string): Promise<number> => commands.oauthLoopbackStart(state);
-
-/**
- * Opens the profile's last replica, counts its outbox and doc drafts and closes it. A read failure counts as one
- * unknown unsynced change so removal still asks before wiping data; the Rust replica holds one
- * open profile at a time, so callers run this one profile after another, never in parallel.
- */
-async function defaultReadUnsyncedCount(profile: ServerProfile): Promise<number> {
-  const last = readLastProfile(profile.id);
-  if (last === null) return 0;
-  try {
-    return await inReplicaOrder(async () => {
-      let key: string | null = null;
-      try {
-        key = await commands.replicaOpen(profile.convexUrl, last.userId, last.workspaceId);
-        const items = await commands.replicaListOutbox(key);
-        // A doc draft that was never published or copied exists nowhere else.
-        const drafts = await commands.replicaListOfflineDrafts(key, null);
-        return items.length + drafts.length;
-      } finally {
-        if (key !== null) await commands.replicaClose(key).catch(() => undefined);
-      }
-    });
-  } catch (error) {
-    console.warn(`[servers] could not count unsynced changes for ${profile.id}`, error);
-    return 1;
-  }
-}
 
 async function defaultPreviewInvitation(
   convexUrl: string,
@@ -269,7 +241,7 @@ export function ServerSessionProvider({
   const pending = useMemo(() => pendingProp ?? createPendingOAuthStore(), [pendingProp]);
   const identityCache = useMemo(() => createIdentityCache(localStorage), []);
   const preview = previewInvitation ?? defaultPreviewInvitation;
-  const countUnsynced = readUnsyncedCount ?? defaultReadUnsyncedCount;
+  const countUnsynced = readUnsyncedCount ?? readUnsyncedCountOf;
   const activeServerId = snapshot.activeServerId;
   const activeProfile = snapshot.profiles.find((profile) => profile.id === activeServerId) ?? null;
 

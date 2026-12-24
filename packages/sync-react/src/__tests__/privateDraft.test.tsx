@@ -11,6 +11,7 @@ import {
   finishChangesetDoc,
   useDocPrivateDraft,
   useOfflineDraft,
+  useSyncEngine,
   type DocPrivateDraftDoc,
 } from "../index";
 import type { DocMergeClient } from "../doc-merge-deps";
@@ -138,6 +139,7 @@ async function setup(
     store?: MemoryLocalStore;
     server?: ReturnType<typeof server>;
     doc?: DocPrivateDraftDoc;
+    owner?: string;
   } = {},
 ) {
   const store = options.store ?? new MemoryLocalStore();
@@ -162,7 +164,12 @@ async function setup(
     listOrphanedDrafts: async () => [],
   } as unknown as SyncEngine;
   const wrapper = ({ children }: { children: ReactNode }) => (
-    <SyncContextProvider engine={engine} store={store}>
+    <SyncContextProvider
+      engine={engine}
+      store={store}
+      replicaOwner={options.owner ?? "m1"}
+      signOutLocal={() => store.clear()}
+    >
       {children}
     </SyncContextProvider>
   );
@@ -179,6 +186,7 @@ async function setup(
         onNotify: (message) => notices.push(message),
       }),
       device: useOfflineDraft("d1"),
+      sync: useSyncEngine(),
     }),
     {
       wrapper,
@@ -205,6 +213,7 @@ const deviceText = async (store: MemoryLocalStore) =>
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
   localStorage.clear();
 });
 
@@ -290,7 +299,6 @@ describe("useDocPrivateDraft", () => {
       document.dispatchEvent(new Event("visibilitychange"));
     });
     await waitFor(() => expect(t.server.open()[0]?.content).toEqual(body("hidden")));
-    vi.restoreAllMocks();
   });
 
   it("keeps a second draft when another device saved this one, and says so", async () => {
@@ -426,6 +434,107 @@ describe("useDocPrivateDraft", () => {
     );
 
     expect(t.hook.result.current.draft.epoch).toBeGreaterThan(before);
+  });
+
+  it("does not publish an older text while this device waits for the newest one", async () => {
+    const t = await setup();
+    await t.blur(body("one"));
+    await waitFor(() => expect(t.hook.result.current.draft.serverDraft).not.toBeNull());
+    vi.mocked(t.engine.syncOnce).mockImplementation(async () => {});
+    await t.type(body("two"));
+    const publish = vi.fn(async () => {});
+
+    await act(async () => {
+      await expect(t.hook.result.current.draft.withServerDraft(publish)).rejects.toThrow(
+        /still syncing/,
+      );
+    });
+
+    expect(publish).not.toHaveBeenCalled();
+    expect(await deviceText(t.store)).toEqual(body("two"));
+  });
+
+  it("starts a new draft, with no notice, when typing goes on after a publish", async () => {
+    const t = await setup();
+    await t.type(body("first"));
+    const before = t.hook.result.current.draft.epoch;
+    await act(() =>
+      t.hook.result.current.draft.withServerDraft(async (draft) => {
+        t.server.drafts.get(draft.changesetId)!.open = false;
+        await t.engine.syncOnce();
+      }),
+    );
+    await waitFor(() => expect(t.hook.result.current.draft.epoch).toBeGreaterThan(before));
+
+    await t.blur(body("first, continued"));
+
+    await waitFor(() => expect(t.server.open()).toHaveLength(1));
+    expect(t.notices).toEqual([]);
+  });
+
+  it("keeps one draft when typing goes on after another device changed it", async () => {
+    const t = await setup();
+    await t.blur(body("mine"));
+    await waitFor(() => expect(t.hook.result.current.draft.serverDraft).not.toBeNull());
+    const before = t.hook.result.current.draft.epoch;
+    t.server.elsewhere(t.server.open()[0]!.id, body("other device"));
+    await act(async () => void (await t.engine.syncOnce()));
+    await waitFor(() => expect(t.hook.result.current.draft.epoch).toBeGreaterThan(before));
+
+    await t.blur(body("other device, continued"));
+
+    await waitFor(() => expect(t.server.saves()).toHaveLength(2));
+    expect(t.server.open().map((draft) => draft.content)).toEqual([
+      body("other device, continued"),
+    ]);
+    expect(t.notices).toEqual([]);
+  });
+
+  it.each([
+    { from: "the open doc", next: DOC },
+    { from: "a doc left before", next: null },
+  ])("stops copying $from once the screen is gone: the account may change", async ({ next }) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const t = await setup();
+    t.server.fail(new Error("Unauthenticated"));
+    await t.blur(body("private"));
+    t.hook.rerender({ doc: next, online: true });
+    await act(() => vi.advanceTimersByTimeAsync(1_000));
+    await act(async () => t.hook.unmount());
+    await vi.advanceTimersByTimeAsync(1_000);
+    const sent = t.server.saves().length;
+
+    await vi.advanceTimersByTimeAsync(600_000);
+
+    expect(t.server.saves()).toHaveLength(sent);
+    expect(await deviceText(t.store)).toEqual(body("private"));
+  });
+
+  it("does not read the private mark of another account on this device", async () => {
+    const first = await setup();
+    vi.mocked(first.engine.syncOnce).mockImplementation(async () => {});
+    await first.blur(body("typed by m1"));
+    first.hook.unmount();
+
+    const store = new MemoryLocalStore();
+    await store.putOfflineDraft((await first.store.getOfflineDraft("d1"))!);
+    const second = await setup({ store, owner: "m2", doc: { ...DOC, editMode: "live" } });
+
+    expect(second.held).toBe(false);
+  });
+
+  it("forgets the private marks when signing out empties the device", async () => {
+    const first = await setup();
+    vi.mocked(first.engine.syncOnce).mockImplementation(async () => {});
+    await first.blur(body("before"));
+    const left = (await first.store.getOfflineDraft("d1"))!;
+    await act(() => first.hook.result.current.sync.signOutLocal());
+    first.hook.unmount();
+
+    await first.store.putOfflineDraft(left);
+    const second = await setup({ store: first.store, doc: { ...DOC, editMode: "live" } });
+
+    expect(second.held).toBe(false);
   });
 
   it("does nothing for a live doc", async () => {

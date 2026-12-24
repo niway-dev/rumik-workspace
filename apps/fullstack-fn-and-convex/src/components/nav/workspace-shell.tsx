@@ -23,6 +23,7 @@ import {
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { env } from "@/env/client";
 import {
+  countOfflineDrafts,
   useCalendar,
   useInbox,
   useMemberPrefs,
@@ -476,8 +477,7 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
   };
 
   const onSignOut = async () => {
-    // Read on demand: subscribing would render the whole shell on every draft write.
-    const drafts = (await store.listOfflineDrafts()).length;
+    const drafts = await countOfflineDrafts(store);
     if (pending + drafts > 0 && !window.confirm(unsyncedWarning(pending, drafts))) return;
     try {
       await signOut.mutateAsync();

@@ -3,7 +3,7 @@
 // merge (`@rumik/application/docs`) reads it. The reader has no engine event for a draft write,
 // so the actions tell it which table changed.
 import { useCallback, useEffect, useMemo, useRef } from "react";
-import type { OfflineDocDraft } from "@rumik/domain/repositories";
+import type { ILocalStore, OfflineDocDraft } from "@rumik/domain/repositories";
 import { useReaderKey, useSyncEngine } from "./hooks";
 import { serializeOnStore } from "./replica-draft";
 import { draftsKey, orphansKey } from "./replica-reader";
@@ -109,6 +109,18 @@ export function useLoadedBodies(current: { rev: number; content: unknown } | nul
     }),
     [],
   );
+}
+
+/**
+ * How many doc drafts a sign-out would delete, read when the member asks. Drafts that cannot be
+ * read count as one, so the member is still asked.
+ */
+export async function countOfflineDrafts(store: ILocalStore): Promise<number> {
+  try {
+    return (await store.listOfflineDrafts()).length;
+  } catch {
+    return 1;
+  }
 }
 
 /** What a sign-out that empties the replica deletes for good, as a sentence. */

@@ -12,3 +12,12 @@ export function inReplicaOrder<T>(task: () => Promise<T>): Promise<T> {
   lifecycle = run.catch(() => {});
   return run;
 }
+
+/** Files the marks kept outside a replica under it, so emptying one account leaves the others'. */
+export function replicaOwnerOf(replica: {
+  deploymentUrl: string;
+  userId: string;
+  workspaceId: string;
+}): string {
+  return `${replica.deploymentUrl}|${replica.userId}|${replica.workspaceId}`;
+}

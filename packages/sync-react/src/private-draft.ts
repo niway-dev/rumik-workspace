@@ -18,6 +18,7 @@ import {
 } from "./doc-proposals";
 import { useSyncEngine } from "./hooks";
 import { serializeOfflineDrafts, useOfflineDraft, useOfflineDraftActions } from "./offline-drafts";
+import { metaKey, readMeta, writeMeta } from "./private-draft-mark";
 import { serializeOnStore } from "./replica-draft";
 import type { SyncContextValue } from "./sync-context";
 
@@ -80,39 +81,6 @@ export type DocPrivateDraft = {
   discard(): Promise<void>;
 };
 
-type Meta = { held: boolean; ref: ServerDraftRef | null };
-
-const metaKey = (workspaceId: string, docId: string) =>
-  `rumik:privateDraft:${workspaceId}:${docId}`;
-
-/** Kept beside the device copy: which server draft its text comes from, and whether it stays private. */
-function readMeta(key: string): Meta | null {
-  try {
-    const stored = localStorage.getItem(key);
-    return stored === null ? null : (JSON.parse(stored) as Meta);
-  } catch {
-    return null;
-  }
-}
-
-function writeMeta(key: string, meta: Meta | null): void {
-  try {
-    if (meta === null) localStorage.removeItem(key);
-    else localStorage.setItem(key, JSON.stringify(meta));
-  } catch {
-    // Storage refused: the next copy makes a second draft instead of overwriting one.
-  }
-}
-
-/** The device copy of this doc, if there is one, was typed in publish mode. */
-export function hasPrivateText(workspaceId: string, docId: string): boolean {
-  return readMeta(metaKey(workspaceId, docId)) !== null;
-}
-
-export function forgetPrivateText(workspaceId: string, docId: string): void {
-  writeMeta(metaKey(workspaceId, docId), null);
-}
-
 async function appDraftsOf(
   store: SyncContextValue["store"],
   docId: string,
@@ -165,8 +133,9 @@ function createController(env: { current: Env }, docId: string, scopeKey: string
     forked: false,
     warned: false,
     isPrivate: false,
+    closed: false,
   };
-  const key = () => metaKey(env.current.workspaceId, docId);
+  const key = () => metaKey(env.current.sync.replicaOwner, env.current.workspaceId, docId);
   const readDevice = () => {
     const { store } = env.current.sync;
     return serializeOfflineDrafts(store, () => store.getOfflineDraft(docId));
@@ -317,13 +286,16 @@ function createController(env: { current: Env }, docId: string, scopeKey: string
 
   const copy = () => serializeOnStore(env.current.sync.store, copyNow);
 
+  // Once the screen is gone the account may change; opening the doc again copies the text.
+  const retryLater = () => {
+    if (!state.closed) schedule.typed();
+  };
   const schedule: CopySchedule = createCopySchedule({
     run: () =>
       copy().catch(() => {
         if (!state.warned) env.current.notify(DRAFT_NOT_COPIED_NOTICE);
         state.warned = true;
-        // Try again later: the device keeps the text.
-        schedule.typed();
+        retryLater();
       }),
   });
 
@@ -341,6 +313,7 @@ function createController(env: { current: Env }, docId: string, scopeKey: string
     flushDevice,
     dropDevice,
     schedule,
+    retryLater,
     readDevice,
     meta: () => readMeta(key()),
     saving: () => state.timer !== undefined || state.pending > 0,
@@ -473,7 +446,7 @@ export function useDocPrivateDraft(options: UseDocPrivateDraftOptions): DocPriva
     if (controller !== null && active && device !== undefined && loaded) {
       controller.seed(device, serverDraft);
     }
-  }, [controller, active, device, loaded, serverDraft]);
+  }, [controller, active, device, loaded, serverDraft, epoch]);
 
   // Another device changed, published or discarded the draft on screen while nothing waits here.
   useEffect(() => {
@@ -516,7 +489,7 @@ export function useDocPrivateDraft(options: UseDocPrivateDraftOptions): DocPriva
     void controller.readDevice().then((stored) => {
       if (stored === null) return;
       controller.seed(stored, null);
-      return controller.copy().catch(() => controller.schedule.typed());
+      return controller.copy().catch(controller.retryLater);
     });
   }, [controller, publishMode, online, loaded]);
 
@@ -560,6 +533,18 @@ export function useDocPrivateDraft(options: UseDocPrivateDraftOptions): DocPriva
     };
   }, [controller]);
 
+  useEffect(() => {
+    const opened = controllers.current;
+    for (const entry of opened.values()) entry.state.closed = false;
+    return () => {
+      for (const entry of opened.values()) {
+        entry.state.closed = true;
+        const last = entry.state.isPrivate ? entry.flush() : Promise.resolve();
+        void last.catch(() => {}).finally(() => entry.schedule.cancel());
+      }
+    };
+  }, []);
+
   const typed = useCallback((input: TypedDraft) => controller?.typed(input), [controller]);
   const save = useCallback(
     async (input: TypedDraft) => (controller === null ? false : controller.save(input)),
@@ -595,9 +580,10 @@ export function useDocPrivateDraft(options: UseDocPrivateDraftOptions): DocPriva
         const link = controller.state.link;
         const draft =
           link === null ? found[0] : found.find((entry) => entry.changesetId === link.changesetId);
-        if (draft === undefined) {
+        if (draft === undefined || (link !== null && draft.savedAt < link.savedAt)) {
           throw new Error("Your draft is still syncing. Try again in a moment.");
         }
+        controller.state.linkSeen = true;
         await action(draft);
       } catch (error) {
         failed(error, "Could not publish the draft.");

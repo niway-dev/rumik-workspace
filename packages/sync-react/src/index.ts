@@ -185,6 +185,7 @@ export {
   useOfflineDraftActions,
   useOfflineDrafts,
   useOrphanedDrafts,
+  countOfflineDrafts,
   unsyncedLossText,
 } from "./offline-drafts";
 export type { OfflineDraftActions } from "./offline-drafts";
@@ -223,6 +224,7 @@ export {
   editModeRefusal,
   editorBodyOf,
 } from "./private-draft";
+export { forgetAllPrivateText } from "./private-draft-mark";
 export type {
   DocPrivateDraft,
   DocPrivateDraftDoc,

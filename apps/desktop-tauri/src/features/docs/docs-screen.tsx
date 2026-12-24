@@ -875,7 +875,6 @@ function DocEditor({
   // Offline edits stay on screen until a reconnect merge publishes them.
   // While the draft is still being read (`undefined`) nothing loads: the editor takes its first
   // body once, and the server's copy would hide the offline text that is about to arrive.
-  // A private draft shows over the published body.
   const isPrivate = privateDraft.active;
   const bodyData = editorBodyOf(draft, privateDraft, serverBody);
   const loadedRev = bodyData === undefined ? undefined : (bodyData?.rev ?? 0);

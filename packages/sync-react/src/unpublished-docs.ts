@@ -34,7 +34,8 @@ import {
   type OfflineDocMerge,
 } from "./offline-doc-merge";
 import { serializeOfflineDrafts, useOfflineDraftActions } from "./offline-drafts";
-import { forgetPrivateText, hasPrivateText, type DocPrivateDraft } from "./private-draft";
+import type { DocPrivateDraft } from "./private-draft";
+import { forgetPrivateText, hasPrivateText } from "./private-draft-mark";
 import { serializeOnStore } from "./replica-draft";
 import type { SyncContextValue } from "./sync-context";
 
@@ -857,7 +858,7 @@ export type UnpublishedDocActions = {
 export function useUnpublishedDocActions(
   options: UseUnpublishedDocActionsOptions,
 ): UnpublishedDocActions {
-  const { store, reader } = useSyncEngine();
+  const { store, reader, replicaOwner } = useSyncEngine();
   const offlineActions = useOfflineDraftActions();
   const optionsRef = useRef(options);
   optionsRef.current = options;
@@ -919,7 +920,7 @@ export function useUnpublishedDocActions(
       // Newer text than any server draft may sit here: the doc takes it there before a publish.
       if (
         (item.changesetId === null || item.origin === "app") &&
-        hasPrivateText(optionsRef.current.workspaceId, item.docId) &&
+        hasPrivateText(replicaOwner, optionsRef.current.workspaceId, item.docId) &&
         (await serializeOfflineDrafts(store, () => store.getOfflineDraft(item.docId))) !== null
       ) {
         await optionsRef.current.onOpenDoc(item.docId);
@@ -977,7 +978,7 @@ export function useUnpublishedDocActions(
         }
       });
     },
-    [store, draftActions, offlineActions, clearOfflineError, openForReview],
+    [store, replicaOwner, draftActions, offlineActions, clearOfflineError, openForReview],
   );
 
   const review = useCallback(
@@ -1033,7 +1034,7 @@ export function useUnpublishedDocActions(
           }));
           return;
         }
-        forgetPrivateText(optionsRef.current.workspaceId, target.docId);
+        forgetPrivateText(replicaOwner, optionsRef.current.workspaceId, target.docId);
         setPendingOfflineDiscard(null);
       } catch (failure) {
         const message =
@@ -1053,7 +1054,7 @@ export function useUnpublishedDocActions(
         setOfflineErrors((current) => ({ ...current, [targetDocId]: message }));
       }
     }
-  }, [pendingOfflineDiscard, store, reader, draftActions, clearOfflineError]);
+  }, [pendingOfflineDiscard, store, reader, replicaOwner, draftActions, clearOfflineError]);
 
   const copyText = useCallback(
     async (item: UnpublishedDocSummary) => {
