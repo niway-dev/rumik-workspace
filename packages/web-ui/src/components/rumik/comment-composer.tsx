@@ -17,6 +17,7 @@ import {
   type CommentSuggestion,
   type SuggestKind,
 } from "./comment-suggest";
+import { isComposingKey } from "../../hooks/use-keyboard-layer";
 
 const styles = stylex.create({
   frame: {
@@ -272,8 +273,7 @@ export function CommentComposer({
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     // An IME or dead key confirming a character must not pick a suggestion or submit.
-    // WebKit sends the key that ends a composition after it, marked only by the 229 key code.
-    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (isComposingKey(event)) return;
     if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
       event.preventDefault();
       if (!submitDisabled) onSubmit();

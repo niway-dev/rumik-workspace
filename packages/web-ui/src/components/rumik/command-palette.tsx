@@ -3,6 +3,7 @@ import { Search } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { DialogContent, DialogTitle } from "../ui/dialog";
+import { isComposingKey } from "../../hooks/use-keyboard-layer";
 
 export const paletteStyles = stylex.create({
   content: {
@@ -295,7 +296,7 @@ export function PaletteContent({
             setActiveKey(undefined);
           }}
           onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing) return;
+            if (isComposingKey(event)) return;
             if (onModEnter && event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
               event.preventDefault();
               if (!event.repeat) onModEnter();

@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { Button } from "../../ui/button";
 import { Input } from "../../ui/input";
-import { useKeyboardLayer } from "../../../hooks/use-keyboard-layer";
+import { isPlainEnter, useKeyboardLayer } from "../../../hooks/use-keyboard-layer";
 import { ViewVisibilityChoice, type ViewVisibility } from "./view-visibility";
 
 const styles = stylex.create({
@@ -152,7 +152,7 @@ export function ViewActions({
           placeholder="View name"
           onChange={(event) => setName(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.nativeEvent.isComposing) submitName();
+            if (isPlainEnter(event)) submitName();
           }}
         />
         {mode.kind === "save" && canShare ? (

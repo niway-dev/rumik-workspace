@@ -5,8 +5,7 @@ import { expectNoAxeViolations } from "./axe";
 
 /**
  * The keyboard contract of everything that opens over a screen: dialogs, drawers, popovers, menus
- * and inline confirmations. `scripts/check-overlay-contracts.ts` (in `bun run verify`) fails when a
- * file draws an overlay and no test names it in `source`.
+ * and inline confirmations. A test names the file that draws the overlay in `source`.
  */
 export type OverlayContract = {
   /** Repository path of the file that draws the overlay. */

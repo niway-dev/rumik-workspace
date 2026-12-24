@@ -8,14 +8,26 @@ import {
 
 type KeyEvent = Pick<KeyboardEvent, "key" | "isComposing" | "keyCode">;
 
+type AnyKeyEvent = KeyEvent | { key: string; nativeEvent: KeyEvent };
+
 /**
- * An Escape the app may act on. One pressed while an input method composes text (Japanese,
- * Chinese, dead keys) cancels the composition and belongs to the input; WebKit sends it after the
- * composition ended, with only the `229` key code to tell it apart.
+ * A key pressed while an input method composes text (Japanese, Chinese, dead keys) belongs to the
+ * input. WebKit sends the one that ends a composition after it, with only the `229` key code to
+ * tell it apart.
  */
-export function isPlainEscape(event: KeyEvent | { key: string; nativeEvent: KeyEvent }): boolean {
+export function isComposingKey(event: AnyKeyEvent): boolean {
   const native = "nativeEvent" in event ? event.nativeEvent : event;
-  return native.key === "Escape" && !native.isComposing && native.keyCode !== 229;
+  return native.isComposing || native.keyCode === 229;
+}
+
+/** An Escape the app may act on: not one that cancels a composition. */
+export function isPlainEscape(event: AnyKeyEvent): boolean {
+  return event.key === "Escape" && !isComposingKey(event);
+}
+
+/** An Enter the app may act on: not one that confirms a composition. */
+export function isPlainEnter(event: AnyKeyEvent): boolean {
+  return event.key === "Enter" && !isComposingKey(event);
 }
 
 const FOCUSABLE =

@@ -42,8 +42,7 @@ import { WorkspaceSwitcher } from "../workspace-switcher";
 import { WorkspaceChooserCard } from "../workspace-auth/workspace-chooser-card";
 
 /*
- * Every overlay of web-ui against the one keyboard contract. A new overlay adds a row here;
- * `scripts/check-overlay-contracts.ts` fails until it does.
+ * Every overlay of web-ui against the one keyboard contract. A new overlay adds a row here.
  */
 
 const noop = () => {};

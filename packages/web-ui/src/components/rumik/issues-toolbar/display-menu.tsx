@@ -5,7 +5,7 @@ import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { Button } from "../../ui/button";
 import { Input } from "../../ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "../../ui/popover";
-import { useKeyboardLayer } from "../../../hooks/use-keyboard-layer";
+import { isPlainEnter, useKeyboardLayer } from "../../../hooks/use-keyboard-layer";
 import { ViewVisibilityChoice, type ViewVisibility } from "./view-visibility";
 
 const styles = stylex.create({
@@ -323,7 +323,7 @@ export function DisplayMenu({
                       value={name}
                       onChange={(event) => setName(event.target.value)}
                       onKeyDown={(event) => {
-                        if (event.key === "Enter" && !event.nativeEvent.isComposing) submitName();
+                        if (isPlainEnter(event)) submitName();
                       }}
                     />
                     {canShare ? (

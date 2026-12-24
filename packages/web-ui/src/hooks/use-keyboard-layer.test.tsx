@@ -2,7 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it } from "vitest";
-import { useKeyboardLayer } from "./use-keyboard-layer";
+import { isPlainEnter, useKeyboardLayer } from "./use-keyboard-layer";
 
 function Screen({ openerStays }: { openerStays: boolean }) {
   const [open, setOpen] = useState(false);
@@ -37,5 +37,22 @@ describe("where useKeyboardLayer returns focus", () => {
     );
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.getByRole("button", { name: target })).toHaveFocus());
+  });
+});
+
+describe("isPlainEnter", () => {
+  const key = (over: Partial<KeyboardEvent> = {}) => ({
+    key: "Enter",
+    isComposing: false,
+    keyCode: 13,
+    ...over,
+  });
+
+  it("leaves the Enter that confirms a composition to the input", () => {
+    expect(isPlainEnter(key())).toBe(true);
+    expect(isPlainEnter(key({ isComposing: true }))).toBe(false);
+    // WebKit: the composition has already ended.
+    expect(isPlainEnter(key({ keyCode: 229 }))).toBe(false);
+    expect(isPlainEnter({ key: "Enter", nativeEvent: key({ keyCode: 229 }) })).toBe(false);
   });
 });

@@ -7,7 +7,7 @@ import type { SpecDocOption } from "../docs/issue-spec-doc-picker";
 import { IssueSpecDocPicker } from "../docs/issue-spec-doc-picker";
 import { ChipPicker, type ChipOption } from "../chip-picker";
 import { IssueDateFields, type DatePatch } from "../issue-date-fields";
-import { isPlainEscape } from "../../../hooks/use-keyboard-layer";
+import { isPlainEnter, isPlainEscape } from "../../../hooks/use-keyboard-layer";
 import { matchesShortcut } from "../../../lib/shortcuts/matcher";
 import { currentOs } from "../../../lib/shortcuts/registry";
 import { usePeekLayout } from "../../../lib/peek-layout-preference";
@@ -312,7 +312,7 @@ export function IssuePeekTitle({
         onChange={(event) => setDraft(event.target.value.replace(/[\r\n]+/g, " "))}
         onBlur={commit}
         onKeyDown={(event) => {
-          if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+          if (isPlainEnter(event)) {
             event.preventDefault();
             event.currentTarget.blur();
           } else if (isPlainEscape(event) && draft !== title) {
