@@ -325,6 +325,7 @@ export function PaletteContent({
                 {section.rows.map((row) => {
                   const isActive = row.key === active?.key;
                   return (
+                    // oxlint-disable-next-line jsx-a11y/click-events-have-key-events -- the search field drives the list.
                     <li
                       key={row.key}
                       id={optionId(row)}

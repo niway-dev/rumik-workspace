@@ -7,6 +7,7 @@ import type { SpecDocOption } from "../docs/issue-spec-doc-picker";
 import { IssueSpecDocPicker } from "../docs/issue-spec-doc-picker";
 import { ChipPicker, type ChipOption } from "../chip-picker";
 import { IssueDateFields, type DatePatch } from "../issue-date-fields";
+import { isPlainEscape } from "../../../hooks/use-keyboard-layer";
 import { matchesShortcut } from "../../../lib/shortcuts/matcher";
 import { currentOs } from "../../../lib/shortcuts/registry";
 import { usePeekLayout } from "../../../lib/peek-layout-preference";
@@ -191,7 +192,7 @@ export function IssuePeek({
   motion?: StyleXStyles[];
   leaving?: boolean;
   onTransitionEnd?(event: { target: unknown; currentTarget: unknown }): void;
-  /** Closes the peek on Escape; the menus portal out of the drawer, so their own Escape is not ours. */
+  /** Closes the peek on Escape. */
   onEscape?(): void;
 }) {
   const [layout] = usePeekLayout();
@@ -206,6 +207,9 @@ export function IssuePeek({
         onEscape === undefined
           ? undefined
           : (event) => {
+              // A menu, picker or dialog opened from the peek is drawn outside it, but its keys
+              // bubble here through React: that Escape closes only what it was pressed in.
+              if (!event.currentTarget.contains(event.target as Node)) return;
               const target = event.target as HTMLElement;
               if (
                 matchesShortcut(
@@ -223,6 +227,7 @@ export function IssuePeek({
                     os: currentOs(),
                   },
                 ) &&
+                isPlainEscape(event) &&
                 !event.defaultPrevented &&
                 !target.closest('[role="menu"]')
               ) {
@@ -310,7 +315,7 @@ export function IssuePeekTitle({
           if (event.key === "Enter" && !event.nativeEvent.isComposing) {
             event.preventDefault();
             event.currentTarget.blur();
-          } else if (event.key === "Escape" && draft !== title) {
+          } else if (isPlainEscape(event) && draft !== title) {
             event.stopPropagation();
             setDraft(title);
           }

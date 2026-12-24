@@ -8,6 +8,7 @@ import * as React from "react";
 import { colors, radius } from "@/lib/tokens.stylex";
 import { customClassName } from "@/lib/utils.stylex";
 import { Button } from "@/components/ui/button";
+import { useDialogFocus } from "@/components/ui/dialog-focus";
 import { overlayMotion } from "@/components/ui/motion";
 
 const styles = stylex.create({
@@ -236,29 +237,34 @@ const AlertDialogContent = ({
   style,
   children,
   ...props
-}: AlertDialogContentProps) => (
-  <AlertDialogPortal>
-    <AlertDialogOverlay />
-    <AlertDialogPrimitive.Popup
-      data-slot="alert-dialog-content"
-      data-size={size}
-      className={(state) =>
-        stylex.props(
-          styles.content,
-          size === "sm" ? styles.contentSizeSm : styles.contentSizeDefault,
-          ...overlayMotion("dialog", state.transitionStatus),
-          customClassName(className),
-          style,
-        ).className
-      }
-      {...props}
-    >
-      <AlertDialogContentContext.Provider value={{ size }}>
-        {children}
-      </AlertDialogContentContext.Provider>
-    </AlertDialogPrimitive.Popup>
-  </AlertDialogPortal>
-);
+}: AlertDialogContentProps) => {
+  const { popupProps, probe } = useDialogFocus();
+  return (
+    <AlertDialogPortal>
+      <AlertDialogOverlay />
+      <AlertDialogPrimitive.Popup
+        {...popupProps}
+        data-slot="alert-dialog-content"
+        data-size={size}
+        className={(state) =>
+          stylex.props(
+            styles.content,
+            size === "sm" ? styles.contentSizeSm : styles.contentSizeDefault,
+            ...overlayMotion("dialog", state.transitionStatus),
+            customClassName(className),
+            style,
+          ).className
+        }
+        {...props}
+      >
+        {probe}
+        <AlertDialogContentContext.Provider value={{ size }}>
+          {children}
+        </AlertDialogContentContext.Provider>
+      </AlertDialogPrimitive.Popup>
+    </AlertDialogPortal>
+  );
+};
 
 const MEDIA_SLOT = Symbol.for("stylex-ui.alert-dialog-media");
 

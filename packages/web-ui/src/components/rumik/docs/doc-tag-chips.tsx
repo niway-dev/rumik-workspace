@@ -3,6 +3,7 @@ import { Plus, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { isPlainEscape } from "../../../hooks/use-keyboard-layer";
 import { tagKey } from "./doc-tags";
 
 const styles = stylex.create({
@@ -145,7 +146,7 @@ export function DocTagChips({ tags, onTagsChange, readOnly = false }: DocTagChip
             if (event.key === "Enter") {
               event.preventDefault();
               commit();
-            } else if (event.key === "Escape") {
+            } else if (isPlainEscape(event)) {
               event.preventDefault();
               close();
             }

@@ -714,6 +714,14 @@
     "fallbackConflictBody": "Elige otra combinación, o asigna estos enlaces a teclas en la configuración de teclado de tu sistema."
   },
   "dictation": {
+    "announce": {
+      "started": "Grabación iniciada",
+      "paused": "Grabación en pausa",
+      "resumed": "Grabación reanudada",
+      "stopped": "Grabación detenida",
+      "silence": "No se oye a nadie. La grabación se detiene sola en {minutes, plural, one {# minuto} other {# minutos}}.",
+      "lastMinute": "La grabación se detiene sola en 1 minuto."
+    },
     "regionLabel": "Dictado",
     "dictating": "Dictando",
     "starting": "Iniciando el micrófono",

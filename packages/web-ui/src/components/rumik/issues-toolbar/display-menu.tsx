@@ -5,6 +5,7 @@ import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { Button } from "../../ui/button";
 import { Input } from "../../ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "../../ui/popover";
+import { isPlainEscape } from "../../../hooks/use-keyboard-layer";
 import { ViewVisibilityChoice, type ViewVisibility } from "./view-visibility";
 
 const styles = stylex.create({
@@ -305,8 +306,11 @@ export function DisplayMenu({
                       value={name}
                       onChange={(event) => setName(event.target.value)}
                       onKeyDown={(event) => {
-                        if (event.key === "Enter") submitName();
-                        if (event.key === "Escape") {
+                        if (event.key === "Enter" && !event.nativeEvent.isComposing) submitName();
+                        if (isPlainEscape(event)) {
+                          // The first Escape cancels the form; the next one closes the menu.
+                          event.preventDefault();
+                          event.stopPropagation();
                           setMode("idle");
                           setName("");
                           setError(null);

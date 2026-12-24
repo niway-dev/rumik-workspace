@@ -1,9 +1,10 @@
 import * as stylex from "@stylexjs/stylex";
 import { Pin } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { Button } from "../../ui/button";
 import { Input } from "../../ui/input";
+import { useKeyboardLayer } from "../../../hooks/use-keyboard-layer";
 import { ViewVisibilityChoice, type ViewVisibility } from "./view-visibility";
 
 const styles = stylex.create({
@@ -89,11 +90,22 @@ export function ViewActions({
   const selectedView = views.find((view) => view.id === selectedId);
   const editable = selectedView !== undefined && selectedView.readOnly !== true;
 
+  const lastForm = useRef<"save" | "rename" | "archive">("save");
+  if (mode.kind !== "idle") lastForm.current = mode.kind;
+  const actions = useRef<HTMLDivElement>(null);
   const close = () => {
     setMode({ kind: "idle" });
     setName("");
     setError(null);
   };
+  // A form takes the place of the buttons, so focus goes back to the button drawn again.
+  const layer = useKeyboardLayer<HTMLDivElement>({
+    open: mode.kind !== "idle",
+    onEscape: close,
+    returnFocus: () =>
+      actions.current?.querySelector<HTMLElement>(`[data-view-action="${lastForm.current}"]`) ??
+      actions.current?.querySelector<HTMLElement>("button:not(:disabled)"),
+  });
   const run = async (action: () => Promise<void>) => {
     try {
       await action();
@@ -126,7 +138,12 @@ export function ViewActions({
 
   if (mode.kind === "save" || mode.kind === "rename") {
     return (
-      <div {...stylex.props(styles.row)}>
+      <div
+        role="group"
+        aria-label={mode.kind === "save" ? "Save view" : "Rename view"}
+        {...layer}
+        {...stylex.props(styles.row)}
+      >
         <Input
           aria-label="View name"
           maxLength={80}
@@ -135,8 +152,7 @@ export function ViewActions({
           placeholder="View name"
           onChange={(event) => setName(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === "Enter") submitName();
-            if (event.key === "Escape") close();
+            if (event.key === "Enter" && !event.nativeEvent.isComposing) submitName();
           }}
         />
         {mode.kind === "save" && canShare ? (
@@ -159,7 +175,7 @@ export function ViewActions({
 
   if (mode.kind === "archive" && selectedView) {
     return (
-      <div {...stylex.props(styles.row)}>
+      <div role="group" aria-label="Archive view" {...layer} {...stylex.props(styles.row)}>
         <span {...stylex.props(styles.notice)}>Archive “{selectedView.label}”?</span>
         <Button
           size="sm"
@@ -168,7 +184,7 @@ export function ViewActions({
         >
           Confirm archive
         </Button>
-        <Button size="sm" variant="outline" onClick={close}>
+        <Button size="sm" variant="outline" data-layer-focus onClick={close}>
           Cancel
         </Button>
         {error ? (
@@ -193,7 +209,7 @@ export function ViewActions({
     onMakePersonal !== undefined;
 
   return (
-    <div {...stylex.props(styles.row)}>
+    <div ref={actions} {...stylex.props(styles.row)}>
       {selectedView?.newer ? (
         <p role="status" {...stylex.props(styles.notice)}>
           Made by a newer version of Rumik: no issues, read-only. You can archive it.
@@ -222,6 +238,7 @@ export function ViewActions({
           size="sm"
           variant="outline"
           disabled={!ready}
+          data-view-action="save"
           onClick={() => {
             setName("");
             setVisibility(canShare && selectedView?.scope === "team" ? "team" : "personal");
@@ -265,6 +282,7 @@ export function ViewActions({
           size="sm"
           variant="ghost"
           disabled={!ready}
+          data-view-action="rename"
           onClick={() => {
             setName(selectedView.label);
             setError(null);
@@ -279,6 +297,7 @@ export function ViewActions({
           size="sm"
           variant="ghost"
           disabled={!ready}
+          data-view-action="archive"
           onClick={() => setMode({ kind: "archive" })}
         >
           Archive
