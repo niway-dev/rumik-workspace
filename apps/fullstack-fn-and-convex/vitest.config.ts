@@ -25,6 +25,12 @@ export default defineConfig({
     // finishes as fast as before; only a hung one waits longer.
     testTimeout: 15_000,
     globals: true,
+    // `react-day-picker` loads 945 files, 531 of them date-fns translations nobody uses, and every
+    // test file that imports web-ui paid over a second for it. Vite bundles it once into its cache;
+    // React stays external, so there is still one copy (docs/features/ci-and-release.md, Decisions).
+    deps: {
+      optimizer: { client: { enabled: true, include: ["@rumik/web-ui > react-day-picker"] } },
+    },
     include: ["src/**/*.{test,spec}.{ts,tsx}"],
     setupFiles: ["./src/test-setup.ts"],
   },

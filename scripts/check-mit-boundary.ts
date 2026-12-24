@@ -119,6 +119,9 @@ const safeRealpath = (path: string): string => {
 /** Returns one message per violation; empty when the boundary holds. */
 export function findBoundaryViolations(repoRoot: string): string[] {
   const names = eePackageNames(repoRoot);
+  // A symlink's target is a real path, so compare it with the real root: on macOS the temp folder
+  // (and any checkout reached through a link) has a different real path.
+  const realRoot = safeRealpath(repoRoot);
   const violations: string[] = [];
   for (const mitRoot of MIT_ROOTS) {
     const dir = join(repoRoot, mitRoot);
@@ -126,7 +129,7 @@ export function findBoundaryViolations(repoRoot: string): string[] {
     for (const file of walk(dir)) {
       const shown = relative(repoRoot, file);
       if (lstatSync(file).isSymbolicLink()) {
-        const target = relative(repoRoot, safeRealpath(file));
+        const target = relative(realRoot, safeRealpath(file));
         if (target === EE_ROOT || target.startsWith(`${EE_ROOT}${sep}`))
           violations.push(`${shown}: is a symlink into ee/ (${target})`);
       } else if (file.endsWith(`${sep}package.json`)) {

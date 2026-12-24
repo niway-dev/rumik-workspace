@@ -393,11 +393,8 @@ describe("NoteAudio", () => {
 
   it("degrades to the plain player when AudioContext is absent", async () => {
     setup(fakeAudio([part({ channelMode: "stereo" })]));
-    const player = await screen
-      .findByRole("group", { name: "Playback channels" })
-      .catch(() => null);
-    // jsdom has no AudioContext: the control is hidden and the player still renders.
-    expect(player).toBeNull();
+    // jsdom has no AudioContext: the player still renders and the control is hidden.
     expect(await screen.findByText(/^Part 1/)).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Playback channels" })).toBeNull();
   });
 });
