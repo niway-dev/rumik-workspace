@@ -1,5 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
-import { useId, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { useTranslations } from "@rumik/i18n";
 import { isMac } from "@/features/tabs/native-window";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
@@ -8,6 +8,7 @@ import {
   RecordingIcon,
   RecordingLevelBars,
   formatClock,
+  isPlainEnter,
   type RecordingLevelStore,
 } from "@rumik/web-ui";
 import {
@@ -162,6 +163,15 @@ const styles = stylex.create({
   labels: { display: "inline-grid", textAlign: "left" },
   label: { gridArea: "1 / 1" },
   hidden: { visibility: "hidden" },
+  srOnly: {
+    clip: "rect(0 0 0 0)",
+    height: "1px",
+    margin: "-1px",
+    overflow: "hidden",
+    position: "absolute",
+    whiteSpace: "nowrap",
+    width: "1px",
+  },
   tip: {
     alignItems: "center",
     backgroundColor: v5.surf,
@@ -572,6 +582,7 @@ export function RecorderPanelView(props: RecorderPanelViewProps) {
 
 function ActiveBody(props: RecorderPanelViewProps & { session: PanelSession }) {
   const t = useTranslations("recorder");
+  const tAnnounce = useTranslations("dictation.announce");
   const { session, now, levels } = props;
   const id = useId();
   const recording = session.phase === "recording";
@@ -593,6 +604,17 @@ function ActiveBody(props: RecorderPanelViewProps & { session: PanelSession }) {
       : starting
         ? t("state.starting")
         : t("state.finishing");
+  // The warning on screen counts down; a screen reader hears it once, when it starts.
+  const stopInMs = silent ? (session.silence?.stopInMs ?? null) : null;
+  const [spokenMinutes, setSpokenMinutes] = useState<number | null>(null);
+  if ((stopInMs === null) !== (spokenMinutes === null)) {
+    setSpokenMinutes(stopInMs === null ? null : Math.max(1, Math.round(stopInMs / 60_000)));
+  }
+  const spoken = !silent
+    ? stateWord
+    : spokenMinutes === null
+      ? tAnnounce("silenceNoStop")
+      : tAnnounce("silence", { minutes: spokenMinutes });
   const pauseDisabled = starting || finishing;
   const pauseWord = paused ? t("action.resume") : t("action.pause");
   const pauseTip = paused ? t("tip.resume") : meeting ? t("tip.pauseMeeting") : t("tip.pause");
@@ -633,7 +655,10 @@ function ActiveBody(props: RecorderPanelViewProps & { session: PanelSession }) {
             {recording ? <RecordingDot still={silent} /> : null}
             {paused ? <RecordingIcon name="pause" size={11} /> : null}
             {starting || finishing ? <BusyGlyph /> : null}
-            {stateWord}
+            <span aria-hidden="true">{stateWord}</span>
+            <span aria-live="polite" {...stylex.props(styles.srOnly)}>
+              {spoken}
+            </span>
           </span>
           {session.noteId !== null ? (
             <button
@@ -693,7 +718,7 @@ function ActiveBody(props: RecorderPanelViewProps & { session: PanelSession }) {
       </div>
 
       {silent ? (
-        <div role="status" {...stylex.props(styles.warn)}>
+        <div {...stylex.props(styles.warn)}>
           <span {...stylex.props(styles.warnIcon)}>
             <RecordingIcon name="warn" size={14} />
           </span>
@@ -835,7 +860,7 @@ function Jot({
         value={value}
         onChange={(event) => onChange(event.target.value)}
         onKeyDown={(event) => {
-          if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+          if (isPlainEnter(event)) {
             event.preventDefault();
             onSubmit();
           }

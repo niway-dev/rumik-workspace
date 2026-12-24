@@ -54,7 +54,7 @@ function useNow(override: number | undefined): number {
 const styles = stylex.create({
   wrap: { alignItems: "center", display: "inline-flex", flexWrap: "wrap", gap: "6px", minWidth: 0 },
   name: { maxWidth: "140px", overflow: "hidden", textOverflow: "ellipsis" },
-  time: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "11px" },
+  time: { color: v5.ink2, fontFamily: v5.fontMono, fontSize: "11px" },
   link: {
     color: { ":hover": v5.ink, default: v5.ink2 },
     textDecorationLine: "underline",

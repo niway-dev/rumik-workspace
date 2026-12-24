@@ -17,7 +17,6 @@ function preflight(origin: string) {
   });
 }
 
-// Literals, not `desktopOrigins`: the webview origins are a contract with Tauri.
 const PACKAGED_ORIGINS = ["tauri://localhost", "http://tauri.localhost"];
 const DEV_ORIGIN = "http://localhost:1420";
 const TAURI_ORIGINS = [...PACKAGED_ORIGINS, DEV_ORIGIN];

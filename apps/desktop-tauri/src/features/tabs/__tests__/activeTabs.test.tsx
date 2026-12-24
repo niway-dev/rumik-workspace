@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { expectOverlayContract } from "@rumik/web-ui/testing";
 import { ConvexError } from "convex/values";
 import { getFunctionName } from "convex/server";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -357,6 +358,27 @@ describe("unsaved description text", () => {
     await send(shell, { type: "close", tabId: firstTab(shell), now: 1 });
     await waitFor(() => expect(shell.tabs().state!.tabs.map((tab) => tab.id)).toEqual(["b"]));
     expect(mutation).toHaveBeenCalledTimes(3);
+  });
+
+  it("asks with the keyboard contract, and Escape keeps the tab and its text", async () => {
+    const user = userEvent.setup();
+    const mutation = vi.fn(async () => {
+      throw conflict();
+    });
+    const shell = await renderShell({ body: { rev: 3, content: doc("Steps") }, mutation });
+    await twoTabs(shell);
+    const a = firstTab(shell);
+    const editor = await dirtyEditor(shell, user);
+    await expectOverlayContract({
+      source: "apps/desktop-tauri/src/features/tabs/leave-bar.tsx",
+      user,
+      trigger: () => editor,
+      open: () => send(shell, { type: "activate", tabId: "b" }),
+      overlay: () => screen.queryByRole("group", { name: "Unsaved description changes" }),
+    });
+    expect(shell.tabs().state!.activeTabId).toBe(a);
+    expect(editor).toHaveTextContent("More Steps");
+    expect(shell.tabs().dirty.isDirty()).toBe(true);
   });
 
   it("keeps the tab and its text, and asks, when the text cannot be saved", async () => {

@@ -11,6 +11,7 @@ import {
   useEditorSuggestions,
   type SuggestionProvider,
 } from "./editor-suggestions";
+import { expectOverlayContract } from "../../../testing";
 
 beforeAll(mockLayout);
 
@@ -106,6 +107,18 @@ afterEach(() => {
 });
 
 describe("the / command menu", () => {
+  it("keeps the keyboard contract", async () => {
+    const { editor, type } = setup();
+    await expectOverlayContract({
+      source: "packages/web-ui/src/components/rumik/docs/editor-picker.tsx",
+      trigger: () => editor.view.dom,
+      open: () => type("/"),
+      typesInTrigger: true,
+      hidesWhileComposing: true,
+      overlay: () => screen.queryByRole("listbox"),
+    });
+  });
+
   it("opens on / with grouped, named options and keeps focus in the editor", () => {
     const { editor, type } = setup();
     expect(screen.queryByRole("listbox")).toBeNull();
@@ -120,7 +133,7 @@ describe("the / command menu", () => {
     expect(within(list).getByText("Text", { selector: "div" })).toBeInTheDocument();
     expect(options().length).toBeGreaterThan(10);
     expect(labels()).toContain("Heading 1");
-    expect(editor.view.dom).toHaveAttribute("aria-expanded", "true");
+    expect(editor.view.dom).toHaveAttribute("aria-haspopup", "listbox");
     expect(editor.view.dom).toHaveAttribute("aria-controls", list.id);
     expect(editor.view.dom).toHaveAttribute("aria-activedescendant", active()!.id);
     expect(
@@ -177,7 +190,7 @@ describe("the / command menu", () => {
       expect(editor.getJSON().content?.[0]).toMatchObject({ type: "heading", attrs: { level: 2 } });
       expect(text(editor)).toBe("");
       expect(screen.queryByRole("listbox")).toBeNull();
-      expect(editor.view.dom).not.toHaveAttribute("aria-expanded");
+      expect(editor.view.dom).not.toHaveAttribute("aria-haspopup");
       act(() => {
         editor.commands.undo();
       });
@@ -222,7 +235,7 @@ describe("the / command menu", () => {
     expect(key("Escape")).toBe(true);
     expect(screen.queryByRole("listbox")).toBeNull();
     expect(text(editor)).toBe("/head");
-    expect(editor.view.dom).not.toHaveAttribute("aria-expanded");
+    expect(editor.view.dom).not.toHaveAttribute("aria-haspopup");
     type("i");
     expect(screen.queryByRole("listbox")).toBeNull();
     expect(key("Escape")).toBe(false);
@@ -510,10 +523,10 @@ describe("cleanup", () => {
   it("removes the ARIA attributes and the key handler when the host unmounts", () => {
     const { type, editor, unmount } = setup();
     type("/");
-    expect(editor.view.dom).toHaveAttribute("aria-expanded", "true");
+    expect(editor.view.dom).toHaveAttribute("aria-haspopup", "listbox");
     const controller = getSuggestionController(editor)!;
     unmount();
-    expect(editor.view.dom).not.toHaveAttribute("aria-expanded");
+    expect(editor.view.dom).not.toHaveAttribute("aria-haspopup");
     expect(controller.handleKey("Enter")).toBe(false);
   });
 

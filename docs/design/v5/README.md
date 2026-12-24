@@ -79,7 +79,7 @@ Tokens are CSS custom properties. A theme class (`.t-obsidian`, `.t-pitch`, `.t-
 | `--line2` (stronger line)       | `rgba(255,255,250,.16)`               | `rgba(255,255,255,.18)`               | `rgba(24,24,22,.20)`             |
 | `--ink`                         | `#E6E6E3`                             | `#E6E6E3`                             | `#181816`                        |
 | `--ink2`                        | `#A1A19A`                             | `#A1A19A`                             | `#5C5C55`                        |
-| `--ink3`                        | `#85857D`                             | `#85857D`                             | `#6A6A63`                        |
+| `--ink3`                        | `#85857D`                             | `#85857D`                             | `#686861`                        |
 | `--cta` (main button)           | `#E6E6E3`                             | `#E6E6E3`                             | `#181816`                        |
 | `--cta-ink`                     | `#0A0A09`                             | `#000000`                             | `#F7F6F3`                        |
 | `--live`                        | `#3FB984`                             | `#3FB984`                             | `#1D734E`                        |
@@ -89,8 +89,8 @@ Tokens are CSS custom properties. A theme class (`.t-obsidian`, `.t-pitch`, `.t-
 | `--dbadge` (draft badge fill)   | `rgba(217,160,74,.14)`                | `rgba(217,160,74,.14)`                | `rgba(217,160,74,.16)`           |
 | `--dink` (draft text)           | `#E0AE5B`                             | `#E0AE5B`                             | `#8A570C`                        |
 | `--dwash` (Editor only)         | `rgba(217,160,74,.045)`               | `rgba(217,160,74,.05)`                | `rgba(217,160,74,.08)`           |
-| `--agent`                       | `#56B6C2`                             | `#56B6C2`                             | `#17717D`                        |
-| `--agent-bg`                    | `rgba(86,182,194,.12)`                | `rgba(86,182,194,.12)`                | `rgba(23,113,125,.10)`           |
+| `--agent`                       | `#56B6C2`                             | `#56B6C2`                             | `#13656F`                        |
+| `--agent-bg`                    | `rgba(86,182,194,.12)`                | `rgba(86,182,194,.12)`                | `rgba(19,101,111,.10)`           |
 | `--urgent`                      | `#E57343`                             | `#E57343`                             | `#C84B1F`                        |
 | `--urgent-ink`                  | `#1B0D06`                             | `#1B0D06`                             | `#FFFFFF`                        |
 | `--danger`                      | `#E07A7A`                             | `#E07A7A`                             | `#B93A3A`                        |

@@ -359,6 +359,13 @@ describe("DictationController delivery", () => {
     expect(t.controller.getSnapshot().notices).toEqual([]);
   });
 
+  it("keeps a notice without a session: a tray control refused after the session ended", async () => {
+    const t = await setup();
+    t.emitState("listening");
+    t.emitNotice("resumeFailed", "not paused", "");
+    expect(t.controller.getSnapshot().notices).toMatchObject([{ kind: "resumeFailed" }]);
+  });
+
   it("mirrors the state into the snapshot and tells subscribers", async () => {
     const t = setup();
     const listener = vi.fn();

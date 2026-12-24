@@ -1,4 +1,6 @@
 import "./harness.css";
+import * as stylex from "@stylexjs/stylex";
+import { paperTheme, slatePaper } from "@rumik/tokens/v5.stylex";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -16,7 +18,15 @@ import {
 // Routes: ?view=board (default), ?view=empty-board, ?view=list, ?view=calendar (add &locked for a read-only member), ?view=filters (shoot.ts opens the Filter popover),
 // ?view=reading-peek and ?view=reading-doc (a long description and a doc body), ?view=docs and
 // ?view=docs-desktop (the v7 Editor screen; the desktop one adds the .md mirror).
-const view = new URLSearchParams(window.location.search).get("view");
+// Any route takes &theme=paper for the light theme, put on the document as the desktop app does.
+const params = new URLSearchParams(window.location.search);
+if (params.get("theme") === "paper") {
+  document.documentElement.classList.remove("dark");
+  document.body.classList.add(
+    ...(stylex.props(paperTheme, slatePaper).className ?? "").split(" ").filter(Boolean),
+  );
+}
+const view = params.get("view");
 const SCREENS = {
   "empty-board": EmptyBoardScreen,
   list: ListScreen,

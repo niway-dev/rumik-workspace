@@ -1,6 +1,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { useLayoutEffect, useRef, type KeyboardEvent, type Ref } from "react";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { isPlainEnter } from "../../../hooks/use-keyboard-layer";
 
 const styles = stylex.create({
   // A textarea, not an input: a native input keeps a long title on one line and clips it. The
@@ -82,7 +83,7 @@ export function DocTitleField({
       onChange={(event) => onChange(event.target.value)}
       onBlur={onBlur}
       onKeyDown={(event: KeyboardEvent<HTMLTextAreaElement>) => {
-        if (event.key === "Enter") {
+        if (isPlainEnter(event)) {
           event.preventDefault();
           event.currentTarget.blur();
         }

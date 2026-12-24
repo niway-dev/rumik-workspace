@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { expectNoAxeViolations } from "@rumik/web-ui/testing";
 import { getFunctionName } from "convex/server";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@rumik/convex-api/convex/_generated/api";
@@ -29,6 +30,13 @@ const titleOf = (peek: HTMLElement) => within(peek).getByRole("textbox", { name:
 const pickerSearch = () => screen.findByRole("combobox", { name: /^Search / });
 
 describe("the desktop peek's position and steps", () => {
+  it("has no axe violations", async () => {
+    const user = userEvent.setup();
+    await renderShell();
+    await openPeek(user);
+    await expectNoAxeViolations(document.body);
+  });
+
   it("shows n / m for the listed issue and steps with the buttons and J / K", async () => {
     const user = userEvent.setup();
     await renderShell();

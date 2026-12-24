@@ -883,13 +883,19 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
   async function drain(): Promise<void> {
     accessRetries = 0;
     let more: boolean;
-    do {
-      dirty = false;
-      // `stop()` clears `dirty` while a round may still be running, so it is counted instead. It is
-      // read per round: a `stop()` ends the catch-up it interrupts, not the one of a later `start()`.
-      const stopsBefore = stops;
-      more = (await runRound()) && stops === stopsBefore;
-    } while (dirty || more);
+    try {
+      do {
+        dirty = false;
+        // `stop()` clears `dirty` while a round may still be running, so it is counted instead. It is
+        // read per round: a `stop()` ends the catch-up it interrupts, not the one of a later `start()`.
+        const stopsBefore = stops;
+        more = (await runRound()) && stops === stopsBefore;
+      } while (dirty || more);
+    } finally {
+      // Same tick as the last look at `dirty`; see "The drain releases the in-flight slot itself" in
+      // docs/features/scoped-sync.md.
+      current = null;
+    }
   }
 
   // ---- public API ---------------------------------------------------------------------------
@@ -900,9 +906,7 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
       dirty = true;
       return current;
     }
-    current = drain().finally(() => {
-      current = null;
-    });
+    current = drain();
     return current;
   }
 

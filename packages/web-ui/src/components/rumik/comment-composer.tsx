@@ -17,6 +17,7 @@ import {
   type CommentSuggestion,
   type SuggestKind,
 } from "./comment-suggest";
+import { isComposingKey } from "../../hooks/use-keyboard-layer";
 
 const styles = stylex.create({
   frame: {
@@ -272,7 +273,7 @@ export function CommentComposer({
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     // An IME or dead key confirming a character must not pick a suggestion or submit.
-    if (event.nativeEvent.isComposing) return;
+    if (isComposingKey(event)) return;
     if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
       event.preventDefault();
       if (!submitDisabled) onSubmit();
@@ -350,7 +351,6 @@ export function CommentComposer({
           aria-label={ariaLabel}
           aria-describedby={reason === null ? undefined : reasonId}
           placeholder={placeholder}
-          // eslint-disable-next-line jsx-a11y/no-autofocus -- the caller opens it from a click.
           autoFocus={autoFocus}
           rows={3}
           value={value}
@@ -383,6 +383,7 @@ export function CommentComposer({
       {open ? (
         <ul id={listId} role="listbox" aria-label={heading} {...stylex.props(styles.popover)}>
           {items.map((item, index) => (
+            // oxlint-disable-next-line jsx-a11y/click-events-have-key-events -- the text box drives the list.
             <li
               key={item.id}
               id={`${listId}-option-${index}`}
