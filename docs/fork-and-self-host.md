@@ -126,7 +126,8 @@ git merge upstream/main
    every change it makes inside a core zone.
 2. **Run the gate.** `bun run verify` is the one definition of green. It runs lint, the format
    check, the environment contract check, the package builds, type-checking and the tests. A merge
-   is done when it passes.
+   is done when it passes. (`bun run verify:pr` is the same without the tests, the quicker check
+   that upstream's pull requests run; it is not enough for a merge.)
 3. **Deploy.** Deploy Convex first, then the Worker, the same order the production workflow uses.
 
 If `bun run verify` fails after a merge, the failure names the check. Fix it in the same merge

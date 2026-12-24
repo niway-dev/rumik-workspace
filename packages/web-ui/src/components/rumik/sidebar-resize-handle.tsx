@@ -1,5 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
-import { v5 } from "@rumik/tokens/v5.stylex";
+import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { useEffect, useRef, type KeyboardEvent, type PointerEvent } from "react";
 import {
   SIDEBAR_LIMITS,
@@ -15,7 +15,7 @@ export const RESIZE_STEP_LARGE = 48;
 
 const styles = stylex.create({
   handle: {
-    backgroundColor: { ":hover": v5.line, ":focus-visible": v5.line, default: "transparent" },
+    backgroundColor: { ":hover": v5.line, ":focus-visible": v5Accent.acc, default: "transparent" },
     bottom: 0,
     cursor: "col-resize",
     insetInlineEnd: 0,

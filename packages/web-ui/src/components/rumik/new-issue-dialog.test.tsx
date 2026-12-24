@@ -203,9 +203,9 @@ describe("NewIssueDialog keyboard", () => {
     await waitFor(() => expect(search).toHaveFocus());
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByLabelText("Search priority")).not.toBeInTheDocument());
-    expect(onOpenChange).not.toHaveBeenCalledWith(false, expect.anything());
+    expect(onOpenChange).not.toHaveBeenCalledWith(false);
     await user.keyboard("{Escape}");
-    expect(onOpenChange).toHaveBeenCalledWith(false, expect.anything());
+    expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 });
 
@@ -608,5 +608,57 @@ describe("NewIssueDialog sprint chip", () => {
     await user.click(await screen.findByRole("option", { name: "No sprint" }));
     await user.click(screen.getByRole("button", { name: "Create issue" }));
     expect(onSubmit.mock.calls[0]![0]).toMatchObject({ sprintId: null });
+  });
+});
+
+describe("closing with something written", () => {
+  const question = () => screen.queryByRole("alertdialog", { name: "Discard this issue?" });
+
+  it("closes on Escape when nothing was written", async () => {
+    const { user, onOpenChange } = setup();
+    await waitFor(() => expect(screen.getByPlaceholderText(/title/i)).toHaveFocus());
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    expect(question()).toBeNull();
+  });
+
+  it("asks on Escape, and a second Escape keeps the text", async () => {
+    const { user, onOpenChange } = setup();
+    const title = await screen.findByPlaceholderText(/title/i);
+    await user.type(title, "Fix the login");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(question()).not.toBeNull());
+    expect(screen.getByRole("button", { name: "Keep editing" })).toHaveFocus();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(question()).toBeNull());
+    expect(title).toHaveValue("Fix the login");
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
+  it("asks from the X too", async () => {
+    const { user, onOpenChange } = setup();
+    await user.type(await screen.findByPlaceholderText(/title/i), "Fix the login");
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(question()).not.toBeNull());
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
+  it("forgets the question when its owner closes the dialog", async () => {
+    const { user, update } = setup();
+    await user.type(await screen.findByPlaceholderText(/title/i), "Fix the login");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(question()).not.toBeNull());
+    update({ open: false });
+    update({ open: true });
+    await screen.findByPlaceholderText(/title/i);
+    expect(question()).toBeNull();
+  });
+
+  it("closes once Discard is chosen", async () => {
+    const { user, onOpenChange } = setup();
+    await user.type(await screen.findByPlaceholderText(/title/i), "Fix the login");
+    await user.keyboard("{Escape}");
+    await user.click(await screen.findByRole("button", { name: "Discard" }));
+    expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 });

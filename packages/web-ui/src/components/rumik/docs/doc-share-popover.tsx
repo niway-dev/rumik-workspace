@@ -2,6 +2,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { Button } from "../../ui/button";
+import { useKeyboardLayer } from "../../../hooks/use-keyboard-layer";
 import { ChoiceMenu } from "../choice-menu";
 
 const styles = stylex.create({
@@ -34,7 +35,7 @@ const styles = stylex.create({
     textTransform: "uppercase",
   },
   audienceLine: { color: v5.ink, fontSize: "12.5px", margin: 0 },
-  error: { color: "#E5484D", fontSize: "12px", margin: 0 },
+  error: { color: v5.danger, fontSize: "12px", margin: 0 },
   list: {
     display: "flex",
     flexDirection: "column",
@@ -97,19 +98,13 @@ export function DocSharePopover({
 }: DocSharePopoverProps) {
   const [teamId, setTeamId] = useState("");
   const [role, setRole] = useState<"view" | "edit">("view");
+  const layer = useKeyboardLayer<HTMLDivElement>({ open, onEscape: onClose });
   if (!open) return null;
   const selected = candidates.some((entry) => entry.id === teamId)
     ? teamId
     : (candidates[0]?.id ?? "");
   return (
-    <div
-      role="dialog"
-      aria-label="Share doc"
-      {...stylex.props(styles.panel)}
-      onKeyDown={(event) => {
-        if (event.key === "Escape") onClose();
-      }}
-    >
+    <div role="dialog" aria-label="Share doc" {...layer} {...stylex.props(styles.panel)}>
       {audience === null ? null : (
         <section aria-label="Who can see this" {...stylex.props(styles.audience)}>
           <h3 {...stylex.props(styles.audienceTitle)}>Who can see this</h3>

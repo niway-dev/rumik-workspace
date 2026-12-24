@@ -112,7 +112,7 @@ const styles = stylex.create({
     whiteSpace: "nowrap",
   },
   barSelected: { borderColor: v5Accent.acc },
-  barClosed: { opacity: 0.6 },
+  barClosed: { color: v5.ink3 },
   barLabel: { overflow: "hidden", textOverflow: "ellipsis" },
   dot: { borderRadius: "50%", flexShrink: 0, height: "6px", width: "6px" },
   detail: {
