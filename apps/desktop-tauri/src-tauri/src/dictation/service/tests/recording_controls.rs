@@ -601,7 +601,6 @@ fn levels_come_about_six_times_a_second_and_only_while_listening() {
     let started = Instant::now();
     let r = dictating();
     wait_for("six level events", || levels_of(&r).len() >= 6);
-    // A slow machine only makes them later, never closer together.
     assert!(
         started.elapsed() >= LEVELS_EVERY * 6,
         "six events took only {:?}",
