@@ -1123,6 +1123,9 @@ export function toUnpublishedReminderItems(
       entry.origins.length <= 1
         ? copy.originLabel
         : entry.origins.map((origin) => unpublishedOriginCopy(origin).originLabel).join(" · ");
+    const kept = entry.origins
+      .filter((origin) => origin !== entry.origin)
+      .map((origin) => unpublishedOriginCopy(origin).originLabel);
     return {
       docId: entry.docId,
       title: entry.title,
@@ -1132,7 +1135,10 @@ export function toUnpublishedReminderItems(
       savedAt: entry.savedAt,
       state: entry.state,
       canOpen: entry.canOpen,
-      discardConfirmMessage: copy.discardConfirmMessage,
+      discardConfirmMessage:
+        kept.length === 0
+          ? copy.discardConfirmMessage
+          : `${copy.discardConfirmMessage} This doc keeps its other changes: ${kept.join(", ")}.`,
       discardConfirmLabel: copy.discardLabel,
     };
   });

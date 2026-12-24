@@ -89,6 +89,9 @@ export abstract class RpcLocalStore implements ILocalStore {
   putOfflineDraft(draft: OfflineDocDraft): Promise<void> {
     return this.call("putOfflineDraft", [draft]);
   }
+  rebaseOfflineDraft(docId: string, baseContent: unknown): Promise<void> {
+    return this.call("rebaseOfflineDraft", [docId, baseContent]);
+  }
   getOfflineDraft(docId: string): Promise<OfflineDocDraft | null> {
     return this.call("getOfflineDraft", [docId]);
   }
@@ -100,6 +103,9 @@ export abstract class RpcLocalStore implements ILocalStore {
   }
   putOfflineNoteDraft(draft: OfflineNoteDraft): Promise<void> {
     return this.call("putOfflineNoteDraft", [draft]);
+  }
+  rebaseOfflineNoteDraft(noteId: string, baseContent: unknown): Promise<void> {
+    return this.call("rebaseOfflineNoteDraft", [noteId, baseContent]);
   }
   getOfflineNoteDraft(noteId: string): Promise<OfflineNoteDraft | null> {
     return this.call("getOfflineNoteDraft", [noteId]);

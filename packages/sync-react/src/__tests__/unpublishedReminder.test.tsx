@@ -18,6 +18,7 @@ import {
 import {
   readUnpublishedEntries,
   summarizeUnpublishedDocs,
+  toUnpublishedReminderItems,
   unpublishedOriginCopy,
   useConsumeUnpublishedReview,
   useUnpublishedDocActions,
@@ -130,6 +131,17 @@ describe("unpublished reminder summary, copy and actions", () => {
       origins: ["file", "offline"],
       canOpen: true,
     });
+  });
+
+  it("says in the discard question what stays when a document has two origins", () => {
+    const base = { docId: "d1", title: "Plan Q1", state: "ready" as const };
+    const file = { ...base, origin: "file" as const, changesetId: "cs1", savedAt: 400 };
+    const offline = { ...base, origin: "offline" as const, changesetId: null, savedAt: 300 };
+    const messageOf = (entries: Parameters<typeof summarizeUnpublishedDocs>[0]) =>
+      toUnpublishedReminderItems(summarizeUnpublishedDocs(entries).docs)[0]!.discardConfirmMessage;
+    expect(messageOf([file, offline])).toBe(
+      `${messageOf([file])} This doc keeps its other changes: ${unpublishedOriginCopy("offline").originLabel}.`,
+    );
   });
 
   it("prefers an actionable entry over a newer syncing or noAccess entry on the same document", () => {

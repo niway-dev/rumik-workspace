@@ -483,6 +483,23 @@ pub async fn replica_put_offline_draft(
 
 #[tauri::command]
 #[specta::specta]
+pub async fn replica_rebase_offline_draft(
+    replicas: State<'_, Replicas>,
+    profile_key: String,
+    doc_id: String,
+    base_content_json: String,
+) -> CommandResult<()> {
+    let replicas = replicas.inner().clone();
+    blocking(move || {
+        replicas.with(&profile_key, |s| {
+            s.rebase_offline_draft(&doc_id, &base_content_json)
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+#[specta::specta]
 pub async fn replica_get_offline_draft(
     replicas: State<'_, Replicas>,
     profile_key: String,
@@ -529,6 +546,23 @@ pub async fn replica_put_offline_note_draft(
 ) -> CommandResult<()> {
     let replicas = replicas.inner().clone();
     blocking(move || replicas.with(&profile_key, |s| s.put_offline_note_draft(&draft))).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn replica_rebase_offline_note_draft(
+    replicas: State<'_, Replicas>,
+    profile_key: String,
+    note_id: String,
+    base_content_json: String,
+) -> CommandResult<()> {
+    let replicas = replicas.inner().clone();
+    blocking(move || {
+        replicas.with(&profile_key, |s| {
+            s.rebase_offline_note_draft(&note_id, &base_content_json)
+        })
+    })
+    .await
 }
 
 #[tauri::command]

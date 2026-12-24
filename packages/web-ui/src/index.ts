@@ -87,6 +87,7 @@ export {
   type HiddenUnpublishedReminder,
 } from "./components/rumik/unpublished-reminder";
 export { UnpublishedStrip } from "./components/rumik/unpublished-strip";
+export { useHiddenUnpublishedReminder } from "./components/rumik/use-hidden-unpublished-reminder";
 export * from "./lib/shortcuts";
 export * from "./lib/navigation";
 export {
