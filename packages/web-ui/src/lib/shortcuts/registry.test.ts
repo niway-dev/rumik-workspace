@@ -46,6 +46,13 @@ describe("the shortcut table", () => {
       "submit",
       "copy-branch",
       "docs-sidebar-toggle",
+      "merge-choose-published",
+      "merge-choose-mine",
+      "merge-choose-both",
+      "merge-write-own",
+      "merge-next",
+      "merge-previous",
+      "merge-undo",
       "close",
     ]);
   });

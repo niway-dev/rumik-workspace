@@ -675,6 +675,34 @@
         "label": "Ocultar la barra lateral de Docs (en Docs)",
         "description": "Muestra u oculta la barra lateral de Docs"
       },
+      "mergeChoosePublished": {
+        "label": "Elegir la versión publicada",
+        "description": "Deja la versión publicada en el conflicto activo"
+      },
+      "mergeChooseMine": {
+        "label": "Elegir tu versión",
+        "description": "Deja tu versión en el conflicto activo"
+      },
+      "mergeChooseBoth": {
+        "label": "Dejar las dos versiones",
+        "description": "Deja la versión publicada seguida de la tuya en el conflicto activo"
+      },
+      "mergeWriteOwn": {
+        "label": "Escribir otro texto",
+        "description": "Escribe un texto propio para el conflicto activo"
+      },
+      "mergeNext": {
+        "label": "Conflicto siguiente",
+        "description": "Pasa al conflicto siguiente en la revisión"
+      },
+      "mergePrevious": {
+        "label": "Conflicto anterior",
+        "description": "Vuelve al conflicto anterior en la revisión"
+      },
+      "mergeUndo": {
+        "label": "Deshacer elección de fusión",
+        "description": "Deshace la última elección en la revisión"
+      },
       "close": {
         "label": "Cerrar",
         "description": "Cierra el diálogo, menú o vista rápida activos"

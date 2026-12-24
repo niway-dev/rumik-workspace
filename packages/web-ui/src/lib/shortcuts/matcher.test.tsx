@@ -92,7 +92,11 @@ describe("every shortcut in the table is matched on the platforms it is defined 
               ? ["1", "5", "8"]
               : [binding.key === "." ? "." : binding.key];
             for (const key of keys) {
-              const matcher = createShortcutMatcher({ app, os });
+              const matcher = createShortcutMatcher({
+                app,
+                os,
+                scopes: [definition.scope],
+              });
               const result = matcher.match(
                 press(key, {
                   metaKey: binding.mod === true && mac,

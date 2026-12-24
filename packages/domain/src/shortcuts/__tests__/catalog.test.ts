@@ -16,7 +16,7 @@ const ids = SHORTCUTS.map((definition) => definition.id);
 
 describe("SHORTCUT_CATALOG", () => {
   it("holds every shortcut the apps handle today, in command menu order", () => {
-    expect(SHORTCUT_KEYS).toHaveLength(30);
+    expect(SHORTCUT_KEYS).toHaveLength(37);
     expect(ids).toEqual([
       "command-menu",
       "create-issue",
@@ -47,6 +47,13 @@ describe("SHORTCUT_CATALOG", () => {
       "submit",
       "copy-branch",
       "docs-sidebar-toggle",
+      "merge-choose-published",
+      "merge-choose-mine",
+      "merge-choose-both",
+      "merge-write-own",
+      "merge-next",
+      "merge-previous",
+      "merge-undo",
       "close",
     ]);
     expect(SHORTCUT_LIST).toHaveLength(SHORTCUT_KEYS.length);

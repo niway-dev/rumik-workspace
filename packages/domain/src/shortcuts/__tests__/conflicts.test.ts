@@ -143,4 +143,24 @@ describe("conflict detection", () => {
     const table = [spec("a", "c"), spec("b", "c", { shift: true })];
     expect(findShortcutConflicts(table).length).toBeGreaterThan(0);
   });
+
+  it("allows the same key on mutually exclusive screen scopes, but rejects overlapping scopes", () => {
+    const exclusive: ShortcutSpec[] = [
+      { ...spec("issue-next", "j"), scope: "issues" },
+      { ...spec("merge-next", "j"), scope: "merge" },
+    ];
+    expect(findShortcutConflicts(exclusive)).toEqual([]);
+
+    const overlapping: ShortcutSpec[] = [
+      { ...spec("doc-key", "x"), scope: "docs" },
+      { ...spec("merge-key", "x"), scope: "merge" },
+    ];
+    expect(findShortcutConflicts(overlapping).length).toBeGreaterThan(0);
+
+    const globalOverlap: ShortcutSpec[] = [
+      { ...spec("global-key", "x"), scope: "global" },
+      { ...spec("merge-key", "x"), scope: "merge" },
+    ];
+    expect(findShortcutConflicts(globalOverlap).length).toBeGreaterThan(0);
+  });
 });

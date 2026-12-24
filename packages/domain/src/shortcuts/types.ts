@@ -5,7 +5,14 @@ export type ShortcutApp = "web" | "desktop";
 export type ShortcutOs = "mac" | "other";
 
 /** Logical area / ownership bucket for documentation, filtering, and grouping. */
-export type ShortcutScope = "global" | "navigation" | "tabs" | "issues" | "docs" | "dialog";
+export type ShortcutScope =
+  | "global"
+  | "navigation"
+  | "tabs"
+  | "issues"
+  | "docs"
+  | "merge"
+  | "dialog";
 
 /** Commands exposed by `@rumik/web-ui`'s CommandRegistry when a shortcut invokes one. */
 export type ShortcutCommandId =

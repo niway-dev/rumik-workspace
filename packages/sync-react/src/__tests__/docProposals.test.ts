@@ -129,7 +129,7 @@ describe("docProposalsOf", () => {
 });
 
 describe("mergeReviewCopy", () => {
-  it("keeps the offline-conflict wording for a draft", () => {
+  it("names offline edits, published version, margin labels and discard confirmation for a draft", () => {
     const copy = mergeReviewCopy({
       source: "draft",
       conflictCount: 2,
@@ -139,23 +139,65 @@ describe("mergeReviewCopy", () => {
     expect(copy).toMatchObject({
       tabLabel: "Offline Conflict (2)",
       action: "Review conflicts",
-      mineTitle: "Your offline draft",
+      mineTitle: "Your offline edits",
+      theirsTitle: "Published version",
+      autoMineLabel: "From you",
+      autoTheirsLabel: "From your team",
+      deletedMineLabel: "Deleted by you",
+      deletedTheirsLabel: "Deleted by your team",
       discardLabel: "Discard my draft",
-      intro: undefined,
+    });
+    expect(copy.discardConfirmMessage).toBeTruthy();
+  });
+
+  it("names file and app drafts with source-specific discard confirmation", () => {
+    const fileCopy = mergeReviewCopy({
+      source: "proposal",
+      proposalSource: "file",
+      conflictCount: 1,
+      proposalName: "DOC-1 Plan",
+      proposalMetaKeys: [],
+    });
+    expect(fileCopy).toMatchObject({
+      tabLabel: "File draft (1)",
+      mineTitle: "Your draft",
+      theirsTitle: "Published version",
+      autoMineLabel: "From you",
+      autoTheirsLabel: "From your team",
+      discardConfirmMessage:
+        "Discard this draft? The Markdown file on your computer keeps your text.",
+    });
+
+    const appCopy = mergeReviewCopy({
+      source: "proposal",
+      proposalSource: "app",
+      conflictCount: 0,
+      proposalName: "DOC-1 Plan",
+      proposalMetaKeys: [],
+    });
+    expect(appCopy).toMatchObject({
+      tabLabel: "Doc draft",
+      mineTitle: "Your draft",
+      theirsTitle: "Published version",
+      discardConfirmMessage: "Discard this draft? Your unpublished edits will be removed.",
     });
   });
 
-  it("names the proposal and the property edits that publishing does not apply", () => {
+  it("names the proposal, unapplied property edits, and discard confirmation for an agent proposal", () => {
     const copy = mergeReviewCopy({
       source: "proposal",
+      proposalSource: "cli",
       conflictCount: 0,
       proposalName: "docs push: DOC-4",
       proposalMetaKeys: ["title", "tags"],
     });
     expect(copy.tabLabel).toBe("Agent proposal");
+    expect(copy.mineTitle).toBe("Agent proposal");
+    expect(copy.theirsTitle).toBe("Published version");
     expect(copy.banner).toBe("An agent proposed changes to this doc (docs push: DOC-4).");
     expect(copy.intro).toContain("title, tags");
     expect(copy.discardLabel).toBe("Reject proposal");
+    expect(copy.discardConfirmMessage).toBeTruthy();
     expect(
       mergeReviewCopy({
         source: "proposal",

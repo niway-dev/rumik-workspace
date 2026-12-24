@@ -27,7 +27,7 @@ import {
   createNoteBlockMovePlanner,
 } from "@rumik/sync-react";
 import {
-  OfflineConflictView,
+  DocMergeView,
   OrphanedDraftsNotice,
   Skeleton,
   type DescriptionEditorHandle,
@@ -541,7 +541,8 @@ function WebNoteView({
 
   if (conflictsOpen && merge.reviewing) {
     return (
-      <OfflineConflictView
+      <DocMergeView
+        title={title || note.title || undefined}
         hunks={merge.hunks}
         resolutions={merge.resolutions}
         errors={merge.errors}
@@ -551,9 +552,8 @@ function WebNoteView({
         publishing={merge.publishing}
         publishError={merge.publishError}
         onPublish={() => void merge.publish()}
-        intro={review?.intro}
-        mineTitle={review?.mineTitle}
-        discardLabel={review?.discardLabel}
+        labels={review ?? undefined}
+        onClose={() => setConflictsOpen(false)}
         onDiscardDraft={() => {
           setConflictsOpen(false);
           void merge.discardDraft().then(() => setMergeEpoch((epoch) => epoch + 1));

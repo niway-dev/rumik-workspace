@@ -4,6 +4,7 @@ import {
   type ShortcutApp,
   type ShortcutDefinition,
   type ShortcutOs,
+  type ShortcutScope,
 } from "@rumik/domain/shortcuts";
 import { isShortcutSuppressed, type GuardOptions } from "./guard";
 
@@ -21,6 +22,8 @@ export type ShortcutMatcherOptions = GuardOptions & {
   os: ShortcutOs;
   /** The table to read; the shared one by default. A custom table is checked for conflicts. */
   table?: readonly ShortcutDefinition[];
+  /** Restrict matching to entries in these scopes. */
+  scopes?: readonly ShortcutScope[];
   document?: Document;
   now?: () => number;
 };
@@ -43,6 +46,7 @@ export function createShortcutMatcher(options: ShortcutMatcherOptions): Shortcut
     app,
     os,
     ...(options.table !== undefined ? { table: options.table } : {}),
+    ...(options.scopes !== undefined ? { scopes: options.scopes } : {}),
     ...(now !== undefined ? { now } : {}),
     isSuppressed: (event, bare) =>
       isShortcutSuppressed(event as KeyboardEvent, options.document ?? globalThis.document, bare, {

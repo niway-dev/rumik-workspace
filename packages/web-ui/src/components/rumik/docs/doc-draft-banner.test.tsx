@@ -2,7 +2,6 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { DocDraftBanner, UnpublishedNoAccessBanner } from "./doc-draft-banner";
-import { OfflineConflictView } from "./offline-conflict-view";
 
 describe("DocDraftBanner", () => {
   const baseProps = () => ({
@@ -110,39 +109,5 @@ describe("UnpublishedNoAccessBanner", () => {
     );
     await user.click(screen.getByRole("button", { name: "Discard draft" }));
     expect(onConfirmDiscard).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe("OfflineConflictView confirmDiscard", () => {
-  it("asks before discarding, supports Cancel, and shows file-specific copy", async () => {
-    const user = userEvent.setup();
-    const onDiscardDraft = vi.fn();
-    render(
-      <OfflineConflictView
-        hunks={[]}
-        resolutions={{}}
-        onResolve={vi.fn()}
-        onClearResolution={vi.fn()}
-        onPublish={vi.fn()}
-        onDiscardDraft={onDiscardDraft}
-        confirmDiscard
-        discardLabel="Discard draft"
-        discardConfirmMessage="Discard this draft? The Markdown file on your computer keeps your text."
-      />,
-    );
-
-    await user.click(screen.getByRole("button", { name: "Discard draft" }));
-    expect(onDiscardDraft).not.toHaveBeenCalled();
-    expect(
-      screen.getByText("Discard this draft? The Markdown file on your computer keeps your text."),
-    ).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
-    expect(onDiscardDraft).not.toHaveBeenCalled();
-
-    await user.click(screen.getByRole("button", { name: "Discard draft" }));
-    await user.click(screen.getByRole("button", { name: "Discard draft" }));
-    expect(onDiscardDraft).toHaveBeenCalledTimes(1);
   });
 });

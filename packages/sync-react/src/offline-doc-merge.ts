@@ -13,18 +13,27 @@ import {
   type PublishResolved,
 } from "@rumik/application/docs";
 import {
+  canonicalBlock,
   ProposalRejectedError,
   proposeResolution,
   type Block,
   type ConflictResolver,
   type MarkdownCodec,
+  type MergeResult,
+  type StableOrigin,
 } from "@rumik/domain/docs";
 import { isAgentProposal, type DocProposalSource, type DocProposalView } from "./doc-proposals";
 import { useSyncEngine } from "./hooks";
 import { useOfflineDraft, useOfflineDraftActions } from "./offline-drafts";
 
 export type ConflictHunkView =
-  | { kind: "stable"; key: string; blockCount: number }
+  | {
+      kind: "stable";
+      key: string;
+      origin: StableOrigin;
+      blocks: Block[];
+      deleted?: Block[];
+    }
   | {
       kind: "conflict";
       id: number;
@@ -32,11 +41,15 @@ export type ConflictHunkView =
       base: string;
       mine: string;
       theirs: string;
+      baseBlocks: Block[];
+      mineBlocks: Block[];
+      theirsBlocks: Block[];
     };
 
 export type ConflictResolutionView = {
-  source: "mine" | "theirs" | "edited" | "ade";
+  source: "mine" | "theirs" | "both" | "edited" | "ade";
   text: string;
+  blocks?: Block[];
 };
 
 export type ConflictProposalView =
@@ -105,8 +118,8 @@ export type OfflineDocMerge = {
 };
 
 /**
- * The blocks a resolution stands for. Keep Mine / Keep Theirs use the hunk's own blocks, so a
- * deletion stays a deletion and nothing passes through Markdown; edited text that is blank means
+ * The blocks a resolution stands for. Keep Mine / Keep Theirs / Keep Both use the hunk's own
+ * blocks, so deletions and non-Markdown constructs are never lost; edited text that is blank means
  * "no block" (the codec would turn an empty string into one empty paragraph).
  */
 function blocksOf(
@@ -116,7 +129,54 @@ function blocksOf(
 ): Block[] {
   if (resolution.source === "mine" && hunk?.mine !== undefined) return hunk.mine;
   if (resolution.source === "theirs" && hunk?.theirs !== undefined) return hunk.theirs;
+  if (resolution.source === "both" && hunk?.theirs !== undefined && hunk?.mine !== undefined) {
+    return [...hunk.theirs, ...hunk.mine];
+  }
+  if (resolution.blocks !== undefined) return resolution.blocks;
   return resolution.text.trim() === "" ? [] : codec.toBlocks(resolution.text);
+}
+
+function conflictSignature(hunk: { base: Block[]; mine: Block[]; theirs: Block[] }): string {
+  return JSON.stringify([
+    hunk.base.map(canonicalBlock),
+    hunk.mine.map(canonicalBlock),
+    hunk.theirs.map(canonicalBlock),
+  ]);
+}
+
+function carryOverResolutions(
+  previous: MergeResult,
+  previousResolutions: Readonly<Record<number, ConflictResolutionView>>,
+  next: MergeResult,
+): { resolutions: Record<number, ConflictResolutionView>; kept: number } {
+  const bySignature = new Map<string, ConflictResolutionView[]>();
+  for (const hunk of previous.hunks) {
+    if (hunk.kind !== "conflict") continue;
+    const resolution = previousResolutions[hunk.id];
+    if (resolution === undefined) continue;
+    const signature = conflictSignature(hunk);
+    const list = bySignature.get(signature) ?? [];
+    list.push(resolution);
+    bySignature.set(signature, list);
+  }
+  const nextResolutions: Record<number, ConflictResolutionView> = {};
+  let kept = 0;
+  for (const hunk of next.hunks) {
+    if (hunk.kind !== "conflict") continue;
+    const list = bySignature.get(conflictSignature(hunk));
+    const matched = list?.shift();
+    if (matched !== undefined) {
+      nextResolutions[hunk.id] = matched;
+      kept += 1;
+    }
+  }
+  return { resolutions: nextResolutions, kept };
+}
+
+function staleNotice(kept: number): string {
+  return kept > 0
+    ? "The document changed while you were reviewing (a teammate saved). Your choices for unchanged conflicts were kept."
+    : "The document changed while you were reviewing (a teammate saved). Review the updated conflicts.";
 }
 
 /**
@@ -192,6 +252,12 @@ export function useOfflineMergeSession(
   // Bumped when the doc changes or the hook unmounts: an async result of an older doc is dropped.
   const generation = useRef(0);
   const aborts = useRef(new Map<number, AbortController>());
+  // Saved right before a stale publish recomputes the merge, so unchanged conflicts keep choices.
+  const staleCarryOver = useRef<{
+    docId: string;
+    previous: MergeResult;
+    resolutions: Record<number, ConflictResolutionView>;
+  } | null>(null);
 
   const abortProposals = useCallback(() => {
     for (const controller of aborts.current.values()) controller.abort();
@@ -210,6 +276,7 @@ export function useOfflineMergeSession(
 
   const openReview = useCallback(
     (target: DocProposalView, opened: OfflineConflict) => {
+      staleCarryOver.current = null;
       abortProposals();
       setSession(opened);
       setActiveProposal(target);
@@ -274,12 +341,29 @@ export function useOfflineMergeSession(
       if (outcome.status === "conflict") {
         // Proposals of an earlier conflict must not attach to the hunks of this one.
         abortProposals();
-        setSession(outcome.conflict);
-        setActiveProposal(null);
-        setResolutions({});
-        setErrors({});
-        setProposals({});
+        const pendingCarry = staleCarryOver.current;
+        staleCarryOver.current = null;
+        if (pendingCarry !== null && pendingCarry.docId === docId) {
+          const carried = carryOverResolutions(
+            pendingCarry.previous,
+            pendingCarry.resolutions,
+            outcome.conflict.result,
+          );
+          setSession(outcome.conflict);
+          setActiveProposal(null);
+          setResolutions(carried.resolutions);
+          setErrors({});
+          setProposals({});
+          setPublishError(staleNotice(carried.kept));
+        } else {
+          setSession(outcome.conflict);
+          setActiveProposal(null);
+          setResolutions({});
+          setErrors({});
+          setProposals({});
+        }
       } else {
+        staleCarryOver.current = null;
         clearSession();
         // The draft is gone (published or empty): tell the readers.
         backendRef.current.refresh();
@@ -301,6 +385,7 @@ export function useOfflineMergeSession(
   useEffect(() => {
     running.current = false;
     failedDiscard.current = null;
+    staleCarryOver.current = null;
     clearSession();
     setReconcileError(undefined);
     setProposalError(undefined);
@@ -359,11 +444,27 @@ export function useOfflineMergeSession(
       .then((opened) => {
         if (generation.current !== started) return;
         abortProposals();
-        setSession(opened);
-        setActiveProposal(autoProposal);
-        setResolutions({});
-        setErrors({});
-        setProposals({});
+        const pendingCarry = staleCarryOver.current;
+        staleCarryOver.current = null;
+        if (pendingCarry !== null && pendingCarry.docId === docId) {
+          const carried = carryOverResolutions(
+            pendingCarry.previous,
+            pendingCarry.resolutions,
+            opened.result,
+          );
+          setSession(opened);
+          setActiveProposal(autoProposal);
+          setResolutions(carried.resolutions);
+          setErrors({});
+          setProposals({});
+          setPublishError(staleNotice(carried.kept));
+        } else {
+          setSession(opened);
+          setActiveProposal(autoProposal);
+          setResolutions({});
+          setErrors({});
+          setProposals({});
+        }
       })
       .catch((error: unknown) => {
         if (generation.current !== started) return;
@@ -392,7 +493,13 @@ export function useOfflineMergeSession(
     if (conflict === null) return [];
     return conflict.result.hunks.map((hunk, index) =>
       hunk.kind === "stable"
-        ? { kind: "stable", key: `stable-${index}`, blockCount: hunk.blocks.length }
+        ? {
+            kind: "stable",
+            key: `stable-${index}`,
+            origin: hunk.origin,
+            blocks: hunk.blocks,
+            ...(hunk.deleted === undefined ? {} : { deleted: hunk.deleted }),
+          }
         : {
             kind: "conflict",
             id: hunk.id,
@@ -400,6 +507,9 @@ export function useOfflineMergeSession(
             base: codec.toMarkdown(hunk.base),
             mine: codec.toMarkdown(hunk.mine),
             theirs: codec.toMarkdown(hunk.theirs),
+            baseBlocks: hunk.base,
+            mineBlocks: hunk.mine,
+            theirsBlocks: hunk.theirs,
           },
     );
   }, [conflict, codec]);
@@ -482,12 +592,18 @@ export function useOfflineMergeSession(
       });
       if (generation.current !== started) return;
       if (outcome.status === "stale") {
-        // A teammate saved while the member was resolving. Reopen against the new head so the
-        // member sees the fresh conflict (auto-reconcile covers offline drafts; proposals/own
-        // drafts reopen directly so an own draft does not vanish).
+        // A teammate saved while the member was resolving. Reopen against the new head and keep
+        // choices for conflicts whose (base, mine, theirs) content did not change.
         const staleTarget = activeProposal;
+        const previousResult = conflict.result;
+        const previousResolutions = resolutions;
+        staleCarryOver.current = {
+          docId,
+          previous: previousResult,
+          resolutions: previousResolutions,
+        };
         clearSession();
-        setPublishError("A teammate saved this doc while you were resolving. Review the update.");
+        setPublishError(staleNotice(0));
         if (staleTarget !== null && !isAgentProposal(staleTarget) && optionsRef.current.deps) {
           const deps = optionsRef.current.deps;
           void openProposal(
@@ -510,11 +626,16 @@ export function useOfflineMergeSession(
           )
             .then((reopened) => {
               if (generation.current !== started) return;
+              staleCarryOver.current = null;
+              const carried = carryOverResolutions(
+                previousResult,
+                previousResolutions,
+                reopened.result,
+              );
               setSession(reopened);
               setActiveProposal(staleTarget);
-              setPublishError(
-                "A teammate saved this doc while you were resolving. Review the update.",
-              );
+              setResolutions(carried.resolutions);
+              setPublishError(staleNotice(carried.kept));
             })
             .catch(() => {});
         }
@@ -556,6 +677,7 @@ export function useOfflineMergeSession(
   }, [conflict, publishing, resolutions, codec, clearSession, proposalId, activeProposal, docId]);
 
   const discardDraft = useCallback(async () => {
+    staleCarryOver.current = null;
     const rejected = activeProposal;
     if (rejected !== null) {
       spent.current.add(`${rejected.changesetId}:${docId}:${rejected.opId}`);
@@ -643,7 +765,7 @@ export function useSettledOnline(
   return online && settled;
 }
 
-/** What the merge screen says for the open review: an offline conflict or an agent proposal. */
+/** What the merge screen says for the open review: an offline conflict, own draft, or agent proposal. */
 export type MergeReviewCopy = {
   /** The header tab, e.g. `Offline Conflict (2)` or `Agent proposal`. */
   tabLabel: string;
@@ -651,11 +773,26 @@ export type MergeReviewCopy = {
   banner: string;
   /** The banner's button. */
   action: string;
-  /** The column that holds the member's side. */
+  /** The card that holds the member's (or agent's) side. */
   mineTitle: string;
+  /** The card that holds the currently published document. */
+  theirsTitle: string;
+  /** Margin mark for blocks auto-merged from the member (or agent). */
+  autoMineLabel: string;
+  /** Margin mark for blocks auto-merged from the team. */
+  autoTheirsLabel: string;
+  /** Margin mark for blocks changed identically by both sides. */
+  autoBothLabel: string;
+  /** Collapsed label for blocks deleted by the member (or agent). */
+  deletedMineLabel: string;
+  /** Collapsed label for blocks deleted by the team. */
+  deletedTheirsLabel: string;
+  /** Collapsed label for blocks deleted by both sides. */
+  deletedBothLabel: string;
   /** The discard button. */
   discardLabel: string;
-  discardConfirmMessage: string | undefined;
+  /** Confirmation prompt shown inline before discarding. */
+  discardConfirmMessage: string;
   /** Replaces the screen's intro line; `undefined` keeps the offline-conflict one. */
   intro: string | undefined;
 };
@@ -677,9 +814,17 @@ export function mergeReviewCopy(
       tabLabel: `Offline Conflict (${merge.conflictCount})`,
       banner: "Your offline edits conflict with changes from your team.",
       action: "Review conflicts",
-      mineTitle: "Your offline draft",
+      mineTitle: "Your offline edits",
+      theirsTitle: "Published version",
+      autoMineLabel: "From you",
+      autoTheirsLabel: "From your team",
+      autoBothLabel: "Changed by both",
+      deletedMineLabel: "Deleted by you",
+      deletedTheirsLabel: "Deleted by your team",
+      deletedBothLabel: "Deleted by both",
       discardLabel: "Discard my draft",
-      discardConfirmMessage: undefined,
+      discardConfirmMessage:
+        "Discard your offline edits? Your unsaved changes on this device will be removed.",
       intro: undefined,
     };
   }
@@ -688,12 +833,19 @@ export function mergeReviewCopy(
       tabLabel: merge.conflictCount > 0 ? `File draft (${merge.conflictCount})` : "File draft",
       banner: "You edited this doc in a Markdown file.",
       action: "Review draft",
-      mineTitle: "Your file edit",
+      mineTitle: "Your draft",
+      theirsTitle: "Published version",
+      autoMineLabel: "From you",
+      autoTheirsLabel: "From your team",
+      autoBothLabel: "Changed by both",
+      deletedMineLabel: "Deleted by you",
+      deletedTheirsLabel: "Deleted by your team",
+      deletedBothLabel: "Deleted by both",
       discardLabel: "Discard draft",
       discardConfirmMessage:
         "Discard this draft? The Markdown file on your computer keeps your text.",
       intro:
-        "You edited this doc in a Markdown file. Choose what each block should say, then publish the merged doc.",
+        "You edited this doc in a Markdown file. Choose what stays, then publish the merged doc.",
     };
   }
   if (merge.proposalSource === "app") {
@@ -702,10 +854,16 @@ export function mergeReviewCopy(
       banner: "You have unpublished draft edits for this doc.",
       action: "Review draft",
       mineTitle: "Your draft",
+      theirsTitle: "Published version",
+      autoMineLabel: "From you",
+      autoTheirsLabel: "From your team",
+      autoBothLabel: "Changed by both",
+      deletedMineLabel: "Deleted by you",
+      deletedTheirsLabel: "Deleted by your team",
+      deletedBothLabel: "Deleted by both",
       discardLabel: "Discard draft",
       discardConfirmMessage: "Discard this draft? Your unpublished edits will be removed.",
-      intro:
-        "You drafted changes to this doc. Choose what each block should say, then publish the merged doc.",
+      intro: "You drafted changes to this doc. Choose what stays, then publish the merged doc.",
     };
   }
   const properties = merge.proposalMetaKeys.map((key) => PROPERTY_NAMES[key] ?? key);
@@ -722,9 +880,16 @@ export function mergeReviewCopy(
         : ` (${merge.proposalName})`
     }.`,
     action: "Review proposal",
-    mineTitle: "Proposed change",
+    mineTitle: "Agent proposal",
+    theirsTitle: "Published version",
+    autoMineLabel: "From agent",
+    autoTheirsLabel: "From your team",
+    autoBothLabel: "Changed by both",
+    deletedMineLabel: "Deleted by agent",
+    deletedTheirsLabel: "Deleted by your team",
+    deletedBothLabel: "Deleted by both",
     discardLabel: "Reject proposal",
-    discardConfirmMessage: undefined,
-    intro: `An agent proposed this change from an earlier copy of the doc. Choose what each block should say, then publish the merged doc.${also}`,
+    discardConfirmMessage: "Reject this proposal? The agent's changes will be discarded.",
+    intro: `An agent proposed this change from an earlier copy of the doc. Choose what stays, then publish the merged doc.${also}`,
   };
 }

@@ -23,9 +23,18 @@ export type Block = Record<string, unknown>;
 /** Why a hunk needs a decision. */
 export type ConflictReason = "modify-modify" | "delete-modify" | "insert-insert" | "ambiguous";
 
+/** Who produced a stable (non-conflicting) hunk. */
+export type StableOrigin = "unchanged" | "mine" | "theirs" | "both";
+
 export type MergeHunk =
-  /** Blocks nobody has to decide on (unchanged, or changed by one side only). */
-  | { kind: "stable"; blocks: Block[] }
+  /** Blocks nobody has to decide on (unchanged, or changed by one side / identically by both). */
+  | {
+      kind: "stable";
+      origin: StableOrigin;
+      blocks: Block[];
+      /** Base blocks deleted by one side (or both) when `blocks` is empty. */
+      deleted?: Block[];
+    }
   | {
       kind: "conflict";
       /** 0-based, in document order. The key of this hunk's resolution. */
@@ -192,11 +201,77 @@ function allBlocksStable(base: Block[], mine: Block[], theirs: Block[]): MergeRe
   };
 }
 
-function pushStable(hunks: MergeHunk[], blocks: Block[]) {
-  if (blocks.length === 0) return;
+function pushStable(hunks: MergeHunk[], blocks: Block[], origin: StableOrigin, deleted?: Block[]) {
+  if (blocks.length === 0) {
+    if (deleted === undefined || deleted.length === 0) return;
+    const last = hunks[hunks.length - 1];
+    if (
+      last?.kind === "stable" &&
+      last.origin === origin &&
+      last.blocks.length === 0 &&
+      last.deleted !== undefined
+    ) {
+      last.deleted.push(...deleted);
+    } else {
+      hunks.push({ kind: "stable", origin, blocks: [], deleted: [...deleted] });
+    }
+    return;
+  }
   const last = hunks[hunks.length - 1];
-  if (last?.kind === "stable") last.blocks.push(...blocks);
-  else hunks.push({ kind: "stable", blocks: [...blocks] });
+  if (last?.kind === "stable" && last.origin === origin && last.blocks.length > 0) {
+    last.blocks.push(...blocks);
+  } else {
+    hunks.push({ kind: "stable", origin, blocks: [...blocks] });
+  }
+}
+
+function alignSingleSide(
+  base: Block[],
+  sideBlocks: Block[],
+  origin: Exclude<StableOrigin, "unchanged">,
+): MergeResult {
+  const ids = new Map<string, number>();
+  const idOf = (block: Block) => {
+    const key = canonicalBlock(block);
+    let id = ids.get(key);
+    if (id === undefined) {
+      id = ids.size;
+      ids.set(key, id);
+    }
+    return id;
+  };
+  const alignment = align(
+    origin === "theirs" ? "theirs" : "mine",
+    base.map(idOf),
+    sideBlocks.map(idOf),
+    sideBlocks,
+  );
+  if (alignment === "too-large") {
+    const hunks: MergeHunk[] = [];
+    pushStable(hunks, sideBlocks, origin, sideBlocks.length === 0 ? base : undefined);
+    return { hunks, conflictCount: 0 };
+  }
+  const hunks: MergeHunk[] = [];
+  let cursorBase = 0;
+  let cursorSide = 0;
+  for (const region of alignment.regions) {
+    const unchangedLen = region.bs - cursorBase;
+    if (unchangedLen > 0) {
+      pushStable(hunks, sideBlocks.slice(cursorSide, cursorSide + unchangedLen), "unchanged");
+    }
+    pushStable(
+      hunks,
+      region.repl,
+      origin,
+      region.repl.length === 0 ? base.slice(region.bs, region.be) : undefined,
+    );
+    cursorBase = region.be;
+    cursorSide += unchangedLen + region.repl.length;
+  }
+  if (cursorSide < sideBlocks.length) {
+    pushStable(hunks, sideBlocks.slice(cursorSide), "unchanged");
+  }
+  return { hunks, conflictCount: 0 };
 }
 
 /**
@@ -205,11 +280,14 @@ function pushStable(hunks: MergeHunk[], blocks: Block[]) {
  * that do.
  */
 export function mergeBlocks(base: Block[], mine: Block[], theirs: Block[]): MergeResult {
-  // A side that changed nothing, or both sides that changed the same way, need no alignment.
-  if (sameBlocks(mine, base) || sameBlocks(mine, theirs)) {
-    return { hunks: stableHunks(theirs), conflictCount: 0 };
+  const mineUnchanged = sameBlocks(mine, base);
+  const theirsUnchanged = sameBlocks(theirs, base);
+  if (mineUnchanged && theirsUnchanged) {
+    return { hunks: stableHunks(theirs, "unchanged"), conflictCount: 0 };
   }
-  if (sameBlocks(theirs, base)) return { hunks: stableHunks(mine), conflictCount: 0 };
+  if (mineUnchanged) return alignSingleSide(base, theirs, "theirs");
+  if (theirsUnchanged) return alignSingleSide(base, mine, "mine");
+  if (sameBlocks(mine, theirs)) return alignSingleSide(base, theirs, "both");
 
   const ids = new Map<string, number>();
   const idOf = (block: Block) => {
@@ -321,7 +399,7 @@ export function mergeBlocks(base: Block[], mine: Block[], theirs: Block[]): Merg
   let nextId = 0;
   for (const group of groups) {
     const { start, end } = group.interval;
-    pushStable(hunks, base.slice(cursor, start));
+    pushStable(hunks, base.slice(cursor, start), "unchanged");
     cursor = Math.max(cursor, end);
     const mineRegions = group.members.filter((region) => region.side === "mine");
     const theirsRegions = group.members.filter((region) => region.side === "theirs");
@@ -331,11 +409,18 @@ export function mergeBlocks(base: Block[], mine: Block[], theirs: Block[]): Merg
     if (mineRegions.length === 0 || theirsRegions.length === 0) {
       // One side only: its change lands, unless its alignment was a guess.
       if (!ambiguous) {
-        pushStable(hunks, mineRegions.length === 0 ? theirsBlocks : mineBlocks);
+        const chosen = mineRegions.length === 0 ? theirsBlocks : mineBlocks;
+        const origin: StableOrigin = mineRegions.length === 0 ? "theirs" : "mine";
+        pushStable(hunks, chosen, origin, chosen.length === 0 ? base.slice(start, end) : undefined);
         continue;
       }
     } else if (sameBlocks(mineBlocks, theirsBlocks)) {
-      pushStable(hunks, mineBlocks);
+      pushStable(
+        hunks,
+        mineBlocks,
+        "both",
+        mineBlocks.length === 0 ? base.slice(start, end) : undefined,
+      );
       continue;
     }
     hunks.push({
@@ -348,7 +433,7 @@ export function mergeBlocks(base: Block[], mine: Block[], theirs: Block[]): Merg
     });
     nextId += 1;
   }
-  pushStable(hunks, base.slice(cursor));
+  pushStable(hunks, base.slice(cursor), "unchanged");
   return { hunks, conflictCount: nextId };
 }
 
@@ -366,8 +451,8 @@ function reasonOf(members: Region[], start: number, end: number): ConflictReason
   return "modify-modify";
 }
 
-function stableHunks(blocks: Block[]): MergeHunk[] {
-  return blocks.length === 0 ? [] : [{ kind: "stable", blocks: [...blocks] }];
+function stableHunks(blocks: Block[], origin: StableOrigin): MergeHunk[] {
+  return blocks.length === 0 ? [] : [{ kind: "stable", origin, blocks: [...blocks] }];
 }
 
 /**
