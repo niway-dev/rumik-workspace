@@ -18,8 +18,9 @@
  */
 import * as stylex from "@stylexjs/stylex";
 import { ClipboardPaste } from "lucide-react";
-import { createElement, useEffect, useId, useRef } from "react";
+import { createElement, useId } from "react";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { useKeyboardLayer } from "../../../hooks/use-keyboard-layer";
 import { Button } from "../../ui/button";
 import type { SuggestionProvider, SuggestionSelection } from "./editor-suggestions";
 
@@ -147,17 +148,13 @@ export function MarkdownPasteTarget({
   onCancel,
 }: MarkdownPasteTargetProps) {
   const id = useId();
-  const field = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => {
-    field.current?.focus();
-  }, []);
+  const layer = useKeyboardLayer<HTMLDivElement>({ open: true, onEscape: onCancel });
   return (
-    <div role="group" aria-labelledby={`${id}-title`} {...stylex.props(styles.target)}>
+    <div role="group" aria-labelledby={`${id}-title`} {...layer} {...stylex.props(styles.target)}>
       <p id={`${id}-title`} {...stylex.props(styles.title)}>
         Paste as Markdown
       </p>
       <textarea
-        ref={field}
         aria-label="Markdown to paste"
         aria-describedby={`${id}-help`}
         placeholder={`Press ${shortcut} here`}
@@ -168,11 +165,6 @@ export function MarkdownPasteTarget({
           // Taking the text ourselves keeps the textarea empty and never changes the page.
           event.preventDefault();
           onPaste(event.clipboardData.getData("text/plain"));
-        }}
-        onKeyDown={(event) => {
-          if (event.key !== "Escape") return;
-          event.preventDefault();
-          onCancel();
         }}
         {...stylex.props(styles.field)}
       />

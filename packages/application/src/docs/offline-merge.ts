@@ -27,7 +27,7 @@ import {
 export type RemoteBody = { rev: number; content: unknown } | null;
 
 export type OfflineMergeDeps = {
-  store: Pick<ILocalStore, "getOfflineDraft" | "deleteOfflineDraft">;
+  store: Pick<ILocalStore, "getOfflineDraft" | "deleteOfflineDraft" | "rebaseOfflineDraft">;
   /**
    * Runs a short read and write of the draft with no editor save in between. Without it a save that
    * lands between the two is lost.
@@ -107,8 +107,8 @@ export function sameBlocks(a: unknown, b: unknown): boolean {
 
 /**
  * Deletes the draft of `docId` only while it still holds `handled`, the text that was just dealt
- * with. A member can keep typing during the network save: that newer text stays as the draft, and
- * the answer is false.
+ * with. A member can keep typing during the network save: that newer text stays as the draft, now
+ * based on `handled` so a later merge does not collide with it, and the answer is false.
  */
 async function dropHandledDraft(
   deps: Pick<OfflineMergeDeps, "store" | "serializeDrafts">,
@@ -118,7 +118,10 @@ async function dropHandledDraft(
   const drop = async (): Promise<boolean> => {
     const current = await deps.store.getOfflineDraft(docId);
     if (current === null) return true;
-    if (!sameBlocks(current.draftContent, handled)) return false;
+    if (!sameBlocks(current.draftContent, handled)) {
+      await deps.store.rebaseOfflineDraft(docId, handled);
+      return false;
+    }
     await deps.store.deleteOfflineDraft(docId);
     return true;
   };
@@ -133,8 +136,6 @@ async function dropHandledDraft(
  *
  * Text typed while a save was on its way is published by another pass of the same call, merged
  * against the text just published: against the draft's first base it would collide with itself.
- * If that pass fails, the stored draft keeps its text and its first base, so a later call may answer
- * a conflict between the member's own two versions.
  */
 export async function reconcileOfflineDraft(
   deps: OfflineMergeDeps,
@@ -143,13 +144,10 @@ export async function reconcileOfflineDraft(
   intent: { publish?: boolean } = {},
 ): Promise<OfflineReconcile> {
   let published: Extract<OfflineReconcile, { status: "published" }> | null = null;
-  let publishedDraft: unknown;
   let lostRaces = 0;
   while (lostRaces < MAX_ATTEMPTS) {
-    const stored = await deps.store.getOfflineDraft(docId);
-    if (stored === null) return published ?? { status: "none" };
-    const draft: OfflineDocDraft =
-      published === null ? stored : { ...stored, baseContent: publishedDraft };
+    const draft = await deps.store.getOfflineDraft(docId);
+    if (draft === null) return published ?? { status: "none" };
     // Typed over and back to the starting text: there is nothing to publish.
     if (sameBlocks(draft.baseContent, draft.draftContent)) {
       if (!(await dropHandledDraft(deps, docId, draft.draftContent))) continue;
@@ -185,7 +183,6 @@ export async function reconcileOfflineDraft(
       mode: fastForward ? "fast-forward" : "merged",
       rev: saved.rev,
     };
-    publishedDraft = draft.draftContent;
     if (await dropHandledDraft(deps, docId, draft.draftContent)) return published;
   }
   // Three lost races in a row: the draft is still there, so the next trigger retries.

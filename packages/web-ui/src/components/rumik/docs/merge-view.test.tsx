@@ -251,6 +251,35 @@ describe("DocMergeView", () => {
     expect(screen.getByRole("status")).toHaveTextContent("2 of 2 decided");
   });
 
+  it("ignores the choice keys on a button outside the conflicts, so Publish keeps the last decision", async () => {
+    const user = userEvent.setup();
+    const onResolveSpy = vi.fn();
+    render(<StatefulMergeView onResolveSpy={onResolveSpy} />);
+
+    screen.getByRole("region", { name: /Conflict 1/i }).focus();
+    await user.keyboard("2e");
+    const textarea = screen.getByRole("textbox", { name: /Write how this section should read/i });
+    await user.clear(textarea);
+    await user.type(textarea, "Budget: 15");
+    await user.click(screen.getByRole("button", { name: "Use this text" }));
+    const publish = screen.getByRole("button", { name: "Publish" });
+    expect(publish).toHaveFocus();
+    expect(onResolveSpy).toHaveBeenCalledTimes(2);
+
+    await user.keyboard("123e");
+    expect(onResolveSpy).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(publish).toHaveFocus();
+
+    await user.keyboard("k");
+    expect(screen.getByRole("region", { name: /Conflict 1/i })).toHaveFocus();
+    await user.keyboard("1");
+    expect(onResolveSpy).toHaveBeenLastCalledWith(0, {
+      source: "theirs",
+      text: "Ship on March 30.",
+    });
+  });
+
   it("suppresses keyboard shortcuts while a dialog or menu is open", () => {
     const onResolveSpy = vi.fn();
     const { unmount } = render(

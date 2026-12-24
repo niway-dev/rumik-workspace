@@ -24,7 +24,7 @@ export {
   useReplicaDraft,
 } from "./replica-draft";
 export type { DraftServer, DraftTarget, OpenChangesetView, ReplicaDraft } from "./replica-draft";
-export { ISSUE_WRITE_REASON_COPY, createIssueWrites } from "./issue-writes";
+export { ISSUE_WRITE_REASON_COPY, createIssueWrites, isLive } from "./issue-writes";
 export type {
   CreateIssueWritesInput,
   IssueCreateValues,

@@ -958,6 +958,11 @@ export function DocMergeView({
         }
         return;
       }
+      const target = event.target as HTMLElement;
+      const outsideControl =
+        target.closest(INTERACTIVE_SELECTOR) !== null &&
+        target.closest("[data-conflict-id]") === null;
+      if (outsideControl) return;
 
       const activeHunk =
         conflicts.find((c) => c.id === activeId) ??

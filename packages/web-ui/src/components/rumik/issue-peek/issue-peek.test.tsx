@@ -51,17 +51,24 @@ describe("IssuePeekTitle", () => {
 
   it("cancels the edit on the first Escape and lets a second one reach the peek", async () => {
     const user = userEvent.setup();
+    const reached: boolean[] = [];
+    const listen = (event: KeyboardEvent) => {
+      if (event.key === "Escape") reached.push(event.defaultPrevented);
+    };
     const onEscape = vi.fn();
-    render(
+    const { container } = render(
       <IssuePeek onEscape={onEscape}>
         <IssuePeekTitle identifier="RMK-11" title="Keep" onCommit={vi.fn()} />
       </IssuePeek>,
     );
+    // Same node as the React root, as the web app does on `document`.
+    container.addEventListener("keydown", listen);
     const input = screen.getByRole("textbox", { name: "Title" });
     await user.type(input, " edited");
     await user.keyboard("{Escape}");
     expect(input).toHaveValue("Keep");
     expect(onEscape).not.toHaveBeenCalled();
+    expect(reached).toEqual([true]);
     await user.keyboard("{Escape}");
     expect(onEscape).toHaveBeenCalledTimes(1);
   });

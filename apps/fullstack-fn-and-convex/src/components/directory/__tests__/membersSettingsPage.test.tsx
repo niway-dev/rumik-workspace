@@ -1,5 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { expectNoAxeViolations } from "@rumik/web-ui/testing";
 import { getFunctionName } from "convex/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -96,6 +97,11 @@ beforeEach(() => {
 });
 
 describe("MembersSettingsPage keeps today's role gates (AC15)", () => {
+  it("has no axe violations", async () => {
+    render(<MembersSettingsPage workspaceId="w1" role="admin" />);
+    await expectNoAxeViolations(document.body);
+  });
+
   it("shows an admin the management controls and the invitations, and not on themselves", () => {
     asked.length = 0;
     render(<MembersSettingsPage workspaceId="w1" role="admin" />);

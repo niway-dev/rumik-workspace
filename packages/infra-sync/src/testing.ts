@@ -607,6 +607,15 @@ export function runLocalStoreContract(make: () => Promise<ILocalStore>): void {
         );
       });
 
+      it("a rebase replaces only the base, and a missing draft is not an error", async () => {
+        const store = await make();
+        const baseContent = { type: "doc", content: [{ type: "paragraph" }] };
+        await store.putOfflineDraft(draft("d1", "mine"));
+        await store.rebaseOfflineDraft("d1", baseContent);
+        await store.rebaseOfflineDraft("missing", baseContent);
+        expect(await store.listOfflineDrafts()).toEqual([draft("d1", "mine", { baseContent })]);
+      });
+
       it("deletes a draft", async () => {
         const store = await make();
         await store.putOfflineDraft(draft("d1", "mine"));
@@ -757,6 +766,15 @@ export function runLocalStoreContract(make: () => Promise<ILocalStore>): void {
         expect(await store.getOfflineNoteDraft("n1")).toEqual(
           draft("n1", "second", { updatedAt: 200 }),
         );
+      });
+
+      it("a rebase replaces only the base, and a missing draft is not an error", async () => {
+        const store = await make();
+        await store.putOfflineNoteDraft(draft("n1", "mine"));
+        const baseContent = { type: "doc", content: [{ type: "paragraph" }] };
+        await store.rebaseOfflineNoteDraft("n1", baseContent);
+        await store.rebaseOfflineNoteDraft("missing", baseContent);
+        expect(await store.listOfflineNoteDrafts()).toEqual([draft("n1", "mine", { baseContent })]);
       });
 
       it("deletes a draft", async () => {

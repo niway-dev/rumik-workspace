@@ -57,7 +57,7 @@ export function SilenceWarning({
 }) {
   const auto = silence.stopAt !== null;
   return (
-    <div role="status" data-recording-silence="" {...stylex.props(styles.warning)}>
+    <div data-recording-silence="" {...stylex.props(styles.warning)}>
       <span aria-hidden="true" {...stylex.props(styles.warnIcon)}>
         <RecordingIcon name="warn" size={14} />
       </span>
@@ -96,7 +96,7 @@ export function PausedClosing({
   labels: RecordingBlockLabels;
 }) {
   return (
-    <div role="status" data-recording-paused="" {...stylex.props(styles.closing)}>
+    <div data-recording-paused="" {...stylex.props(styles.closing)}>
       <span aria-hidden="true" {...stylex.props(styles.closingIcon)}>
         <RecordingIcon name="pause" size={11} />
       </span>

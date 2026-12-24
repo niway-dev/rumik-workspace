@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { Button } from "../../ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../ui/dialog";
 import { Input } from "../../ui/input";
+import { isPlainEnter } from "../../../hooks/use-keyboard-layer";
 
 export type NewFolderDialogProps = {
   open: boolean;
@@ -49,7 +50,7 @@ export function NewFolderDialog({ open, onOpenChange, onCreate }: NewFolderDialo
             onChange={(event) => setName(event.target.value)}
             onKeyDown={(event) => {
               // Esc is the dialog's own close; Enter must not also submit an enclosing form.
-              if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+              if (isPlainEnter(event)) {
                 event.preventDefault();
                 confirm();
               }

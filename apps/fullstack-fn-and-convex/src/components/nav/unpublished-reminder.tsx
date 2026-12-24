@@ -1,6 +1,6 @@
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useConvex } from "convex/react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo } from "react";
 import { toast } from "sonner";
 import {
   formatAgo,
@@ -12,13 +12,8 @@ import {
 } from "@rumik/sync-react";
 import {
   UnpublishedStrip,
-  hiddenReminderStorageKey,
-  hideUnpublishedReminderForToday,
-  isUnpublishedReminderHidden,
-  readHiddenUnpublishedReminder,
   shouldShowUnpublishedStrip,
-  syncHiddenUnpublishedReminder,
-  type HiddenUnpublishedReminder,
+  useHiddenUnpublishedReminder,
 } from "@rumik/web-ui";
 import { useOnline } from "@/lib/docs/use-online";
 
@@ -49,10 +44,6 @@ export function WebUnpublishedStrip({
   const inMergeScreen = useIsMergeScreenOpen();
   const online = useOnline();
   const nowMs = useMinuteNow();
-  const storage = typeof window === "undefined" ? null : window.localStorage;
-  const [hiddenState, setHiddenState] = useState<HiddenUnpublishedReminder | null>(() =>
-    readHiddenUnpublishedReminder(storage, workspaceId),
-  );
 
   const locSearch = (location.search ?? {}) as { doc?: unknown; tab?: unknown };
   const locationDocId =
@@ -64,19 +55,6 @@ export function WebUnpublishedStrip({
     locationKey: `${location.pathname}|${location.searchStr ?? ""}`,
     activeDocId: locationDocId,
   });
-
-  useEffect(() => {
-    setHiddenState(readHiddenUnpublishedReminder(storage, workspaceId));
-    if (typeof window === "undefined") return;
-    const key = hiddenReminderStorageKey(workspaceId);
-    const onStorage = (event: StorageEvent) => {
-      if (event.key === null || event.key === key) {
-        setHiddenState(readHiddenUnpublishedReminder(window.localStorage, workspaceId));
-      }
-    };
-    window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
-  }, [storage, workspaceId]);
 
   const openDoc = useCallback(
     (docId: string) =>
@@ -99,19 +77,12 @@ export function WebUnpublishedStrip({
   });
 
   const docIds = useMemo(() => summary.docs.map((entry) => entry.docId), [summary.docs]);
-  useEffect(() => {
-    if (!summary.loaded || hiddenState === null) return;
-    const next = syncHiddenUnpublishedReminder(
-      storage,
-      workspaceId,
-      hiddenState,
-      docIds,
-      new Date(nowMs),
-    );
-    if (next !== hiddenState) setHiddenState(next);
-  }, [summary.loaded, docIds, hiddenState, nowMs, storage, workspaceId]);
-
-  const hiddenForToday = isUnpublishedReminderHidden(hiddenState, docIds, new Date(nowMs));
+  const { hiddenForToday, hideForToday } = useHiddenUnpublishedReminder({
+    workspaceId,
+    docIds,
+    loaded: summary.loaded,
+    nowMs,
+  });
   const show = shouldShowUnpublishedStrip({
     items: summary.docs,
     onHome,
@@ -127,11 +98,7 @@ export function WebUnpublishedStrip({
       hidden={!show}
       nowMs={nowMs}
       formatAgo={formatAgo}
-      onHideForToday={() => {
-        setHiddenState(
-          hideUnpublishedReminderForToday(storage, workspaceId, docIds, new Date(nowMs)),
-        );
-      }}
+      onHideForToday={hideForToday}
     />
   );
 }

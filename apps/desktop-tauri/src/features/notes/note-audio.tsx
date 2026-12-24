@@ -2,7 +2,17 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import * as stylex from "@stylexjs/stylex";
 import { useLocale, useTranslations } from "@rumik/i18n";
 import { v5 } from "@rumik/tokens/v5.stylex";
-import { Button, useChannelMix } from "@rumik/web-ui";
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  Button,
+  useChannelMix,
+} from "@rumik/web-ui";
 import { commands, type NoteAudioDto, type RetranscribedLine } from "@/bindings";
 import { useDictationSelector } from "./dictation/dictation-provider";
 import {
@@ -323,42 +333,40 @@ export function NoteAudioParts({
         ))}
       </ul>
       <div {...stylex.props(styles.actions)}>
-        {confirming ? (
-          <>
-            <span
-              role="alertdialog"
-              aria-label={t("confirmText")}
-              {...stylex.props(styles.caption)}
-            >
-              {t("confirmText")}
-            </span>
-            <Button
-              type="button"
-              size="xs"
-              variant="destructive"
-              disabled={dictating}
-              onClick={() => void remove()}
-            >
+        <Button
+          type="button"
+          size="xs"
+          variant="outline"
+          disabled={dictating}
+          title={dictating ? t("deleteBusy") : undefined}
+          onClick={() => {
+            setFailure(null);
+            setConfirming(true);
+          }}
+        >
+          {t("delete")}
+        </Button>
+      </div>
+      <AlertDialog open={confirming} onOpenChange={setConfirming}>
+        <AlertDialogContent size="sm">
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("delete")}</AlertDialogTitle>
+            <AlertDialogDescription>{t("confirmText")}</AlertDialogDescription>
+          </AlertDialogHeader>
+          {failure === null ? null : (
+            <p role="alert" {...stylex.props(styles.error)}>
+              {failure}
+            </p>
+          )}
+          <AlertDialogFooter>
+            <AlertDialogCancel autoFocus>{t("keep")}</AlertDialogCancel>
+            <Button type="button" variant="destructive" onClick={() => void remove()}>
               {t("confirm")}
             </Button>
-            <Button type="button" size="xs" variant="ghost" onClick={() => setConfirming(false)}>
-              {t("keep")}
-            </Button>
-          </>
-        ) : (
-          <Button
-            type="button"
-            size="xs"
-            variant="outline"
-            disabled={dictating}
-            title={dictating ? t("deleteBusy") : undefined}
-            onClick={() => setConfirming(true)}
-          >
-            {t("delete")}
-          </Button>
-        )}
-      </div>
-      {failure === null ? null : (
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      {failure === null || confirming ? null : (
         <p role="alert" {...stylex.props(styles.error)}>
           {failure}
         </p>
