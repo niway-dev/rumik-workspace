@@ -91,6 +91,9 @@ function clearHandledMixedChangeset(store: object, changesetId: string): void {
   }
 }
 
+export const CHANGED_DURING_DISCARD =
+  "This draft changed after you asked to discard it. Confirm again to discard the newer edits.";
+
 /**
  * Finishes one document inside a changeset without ever losing another document in a legacy mixed
  * changeset or a newer op appended while this doc was being published/reviewed: discards the
@@ -103,9 +106,11 @@ export async function finishChangesetDoc(input: {
   changesetId: string;
   docId: string;
   opId?: string;
-  discardChangeset(changesetId: string): Promise<void>;
+  /** The `savedAt` of the text the caller handled: a draft rewritten since is kept. */
+  savedAt?: number;
+  discardChangeset(changesetId: string, expectedSavedAt?: number): Promise<void>;
 }): Promise<{ discarded: boolean; stale?: boolean }> {
-  const { store, reader, engine, changesetId, docId, opId, discardChangeset } = input;
+  const { store, reader, engine, changesetId, docId, opId, savedAt, discardChangeset } = input;
   const [opRows, rejectedItems] = await Promise.all([
     store.listRows("changesetOps"),
     store.listRejected(),
@@ -150,7 +155,13 @@ export async function finishChangesetDoc(input: {
     reader.touch(["changesets", "changesetOps"]);
     return { discarded: false };
   }
-  await discardChangeset(changesetId);
+  try {
+    await discardChangeset(changesetId, savedAt);
+  } catch (error) {
+    if ((error as { data?: { reason?: string } }).data?.reason !== "DRAFT_MOVED") throw error;
+    await engine.syncOnce().catch(() => {});
+    return { discarded: false, stale: true };
+  }
   markChangesetDiscarded(store, changesetId);
   clearHandledMixedChangeset(store, changesetId);
   reader.touch(["changesets", "changesetOps"]);

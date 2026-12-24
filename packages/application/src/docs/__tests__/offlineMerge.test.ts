@@ -3,6 +3,7 @@ import { MemoryLocalStore } from "@rumik/infra-sync";
 import type { OfflineDocDraft } from "@rumik/domain/repositories";
 import {
   openProposal,
+  publishDraftProposal,
   publishResolvedMerge,
   reconcileOfflineDraft,
   type OfflineMergeDeps,
@@ -221,6 +222,63 @@ describe("reconcileOfflineDraft", () => {
     await t.ready;
     const result = await reconcileOfflineDraft(t.deps, "d1");
     expect(result).toEqual({ status: "published", mode: "fast-forward", rev: 1 });
+  });
+});
+
+describe("publishing needs a person", () => {
+  const recording = (t: ReturnType<typeof setup>) => {
+    const flags: (boolean | undefined)[] = [];
+    const save = t.deps.saveBody;
+    t.deps.saveBody = async (input) => {
+      flags.push(input.publish);
+      return save(input);
+    };
+    return flags;
+  };
+
+  it("a reconnect never says publish", async () => {
+    const t = setup({ rev: 1, content: doc("a", "b", "c") });
+    await t.ready;
+    const flags = recording(t);
+    await reconcileOfflineDraft(t.deps, "d1");
+    expect(flags).toEqual([undefined]);
+  });
+
+  it("publishing an offline draft by hand says publish", async () => {
+    const t = setup({ rev: 1, content: doc("a", "b", "c") });
+    await t.ready;
+    const flags = recording(t);
+    await reconcileOfflineDraft(t.deps, "d1", { publish: true });
+    expect(flags).toEqual([true]);
+  });
+
+  it("publishing a draft or a resolved merge says publish", async () => {
+    const t = setup({ rev: 1, content: doc("a", "b", "c") });
+    await t.ready;
+    const flags = recording(t);
+    const proposal = {
+      docId: "d1",
+      scopeKey: "ws",
+      baseRev: 1,
+      baseContent: doc("a", "b", "c"),
+      content: doc("a", "b", "c", "d"),
+    };
+    await publishDraftProposal(t.deps, proposal);
+    const conflict = await openProposal(t.deps, { ...proposal, content: doc("a", "b", "c", "e") });
+    await publishResolvedMerge(t.deps, conflict, { 0: [] }, { keepOfflineDraft: true });
+    expect(flags).toEqual([true, true]);
+  });
+
+  it("holds the draft when the doc only changes by publishing", async () => {
+    const t = setup({ rev: 1, content: doc("a", "b", "c") });
+    await t.ready;
+    const refusal = new Error("publish mode");
+    t.deps.saveBody = async () => {
+      throw refusal;
+    };
+    t.deps.isHeld = (error) => error === refusal;
+    expect(await reconcileOfflineDraft(t.deps, "d1")).toEqual({ status: "held" });
+    expect(await t.store.getOfflineDraft("d1")).not.toBeNull();
   });
 });
 

@@ -11,6 +11,7 @@ import { CommentComposer } from "../comment-composer";
 import { DatePicker } from "../date-picker";
 import { MembersSettings } from "../directory/members-settings";
 import { DiscardConfirm } from "../discard-confirm";
+import { DocEditModeMenu } from "../docs/doc-edit-mode-menu";
 import { DocScopeChip } from "../docs/doc-scope-chip";
 import { DocSharePopover } from "../docs/doc-share-popover";
 import { DocStatusChip } from "../docs/doc-status-chip";
@@ -124,6 +125,8 @@ const scopeChip = (
     onChange={noop}
   />
 );
+
+const editModeMenu = <DocEditModeMenu mode="live" onChange={noop} />;
 
 const explorerHeader = (
   <DocsExplorerHeader
@@ -274,6 +277,26 @@ const rows: Row[] = [
       },
     },
     "packages/web-ui/src/components/rumik/docs/doc-scope-chip.tsx",
+  ],
+  [
+    "doc options",
+    editModeMenu,
+    { trigger: button("Document options"), overlay: menu },
+    "packages/web-ui/src/components/rumik/docs/doc-edit-mode-menu.tsx",
+  ],
+  [
+    "doc edit mode confirmation",
+    editModeMenu,
+    {
+      trigger: button("Document options"),
+      overlay: alertDialog,
+      modal: true,
+      open: async (user) => {
+        await user.keyboard("{Enter}");
+        await user.click(await screen.findByRole("menuitemradio", { name: /publish when ready/i }));
+      },
+    },
+    "packages/web-ui/src/components/rumik/docs/doc-edit-mode-menu.tsx",
   ],
   [
     "share a doc",

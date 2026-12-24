@@ -29,7 +29,7 @@ export interface ServersApi {
   readonly preSession: PreSessionState;
   /** Hydrated keychain session status per profile id, for chooser rows and launch decisions. */
   readonly sessionStatus: Readonly<Record<string, boolean>>;
-  /** Unsynced outbox rows of each profile's last workspace, when a chooser is open. */
+  /** Changes and doc drafts only on this device, of each profile's last workspace, when a chooser is open. */
   readonly unsyncedCounts: Readonly<Record<string, number>>;
   openChooser(): void;
   openJoin(): void;

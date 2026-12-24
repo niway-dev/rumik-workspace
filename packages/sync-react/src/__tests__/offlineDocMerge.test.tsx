@@ -230,6 +230,7 @@ describe("useOfflineDocMerge", () => {
       baseRev: 2,
       content: doc("A", "B theirs"),
       baseContent: expect.anything(),
+      publish: true,
     });
     await waitFor(() => expect(result.current.conflictCount).toBe(0));
     expect(await store.getOfflineDraft("d1")).toBeNull();
@@ -332,6 +333,7 @@ describe("useOfflineDocMerge", () => {
       baseRev: 2,
       content: doc("A"),
       baseContent: expect.anything(),
+      publish: true,
     });
   });
 
@@ -361,6 +363,7 @@ describe("useOfflineDocMerge", () => {
       baseRev: 2,
       content: doc("A"),
       baseContent: expect.anything(),
+      publish: true,
     });
   });
 
@@ -486,7 +489,7 @@ describe("useOfflineDocMerge with an agent proposal", () => {
       await result.current.publish();
     });
     expect(saveBody).toHaveBeenCalledTimes(1);
-    expect(onDiscardProposal).toHaveBeenCalledWith("cs1", "op1");
+    expect(onDiscardProposal).toHaveBeenCalledWith("cs1", "op1", expect.any(Number));
     expect(onPublished).toHaveBeenCalledWith(3);
     // The proposal is spent: it does not open again while its changeset is still in the replica.
     expect(result.current.reviewing).toBe(false);
@@ -539,7 +542,7 @@ describe("useOfflineDocMerge with an agent proposal", () => {
     await act(async () => {
       await result.current.discardDraft();
     });
-    expect(onDiscardProposal).toHaveBeenCalledWith("cs1", "op1");
+    expect(onDiscardProposal).toHaveBeenCalledWith("cs1", "op1", expect.any(Number));
     expect(result.current.reviewing).toBe(false);
     expect(await store.getOfflineDraft("other")).not.toBeNull();
   });
@@ -683,6 +686,7 @@ describe("useOfflineDocMerge: rich hunks, keep both, and stale carry-over", () =
       baseRev: 2,
       content: { type: "doc", content: [specialTheirs, specialMine] },
       baseContent: expect.anything(),
+      publish: true,
     });
   });
 

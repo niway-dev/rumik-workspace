@@ -1,6 +1,6 @@
 import { makeFunctionReference } from "convex/server";
 import { useMemo } from "react";
-import type { OfflineMergeDeps } from "@rumik/application/docs";
+import type { DraftCopyDeps, OfflineMergeDeps } from "@rumik/application/docs";
 import { blocksOfDoc } from "@rumik/domain/docs";
 import { newLogicalId } from "@rumik/domain/scope";
 import { blocksToMarkdown } from "@rumik/markdown";
@@ -28,9 +28,24 @@ const ref = {
       rootId: string;
       baseRev: number;
       content: unknown;
+      publish?: true;
     },
     { rev: number }
   >("bodies:saveBody"),
+  saveDocDraft: makeFunctionReference<
+    "mutation",
+    {
+      workspaceId: string;
+      operationId: string;
+      changesetId: string;
+      docId: string;
+      baseRev: number;
+      contentJson: string;
+      baseContentJson?: string;
+      expectedSavedAt?: number;
+    },
+    { changesetId: string; savedAt: number }
+  >("changesets:saveDocDraft"),
   getDoc: makeFunctionReference<
     "query",
     { workspaceId: string; docId: string },
@@ -43,7 +58,7 @@ const ref = {
   >("docs:getDocBodyAt"),
   discardChangeset: makeFunctionReference<
     "mutation",
-    { workspaceId: string; operationId: string; changesetId: string },
+    { workspaceId: string; operationId: string; changesetId: string; expectedSavedAt?: number },
     unknown
   >("changesets:discardChangeset"),
 };
@@ -59,20 +74,48 @@ export function copyDocBodyMarkdown(content: unknown): void {
   void navigator.clipboard?.writeText(blocksToMarkdown(blocksOfDoc(content))).catch(() => {});
 }
 
-export type DocMergeServer = {
-  deps: Omit<OfflineMergeDeps, "store">;
-  discardChangeset(changesetId: string): Promise<void>;
-};
+/** The refusals after which a draft is kept under a new id instead. */
+const DRAFT_GONE = new Set(["DRAFT_MOVED", "NOT_A_DRAFT", "discarded", "published"]);
 
-export function docMergeDeps(client: DocMergeClient, workspaceId: string): DocMergeServer {
-  const collabClient = client as DocCollabClient;
-  const discardChangeset = async (changesetId: string) => {
+function discardOf(client: DocMergeClient, workspaceId: string) {
+  return async (changesetId: string, expectedSavedAt?: number) => {
     await client.mutation(ref.discardChangeset, {
       workspaceId,
       operationId: newLogicalId(),
       changesetId,
+      ...(expectedSavedAt === undefined ? {} : { expectedSavedAt }),
     });
   };
+}
+
+/** The calls behind a member's private draft of a doc in publish mode. */
+export function docDraftDeps(
+  client: DocMergeClient,
+  workspaceId: string,
+): DraftCopyDeps & Pick<DocMergeServer, "discardChangeset"> {
+  return {
+    saveDocDraft: ({ content, baseContent, ...input }) =>
+      client.mutation(ref.saveDocDraft, {
+        ...input,
+        workspaceId,
+        operationId: newLogicalId(),
+        contentJson: JSON.stringify(content),
+        ...(baseContent === undefined ? {} : { baseContentJson: JSON.stringify(baseContent) }),
+      }),
+    newId: newLogicalId,
+    isDraftGone: (error) => DRAFT_GONE.has(convexErrorData(error)?.reason ?? ""),
+    discardChangeset: discardOf(client, workspaceId),
+  };
+}
+
+export type DocMergeServer = {
+  deps: Omit<OfflineMergeDeps, "store">;
+  discardChangeset(changesetId: string, expectedSavedAt?: number): Promise<void>;
+};
+
+export function docMergeDeps(client: DocMergeClient, workspaceId: string): DocMergeServer {
+  const collabClient = client as DocCollabClient;
+  const discardChangeset = discardOf(client, workspaceId);
   const deps: Omit<OfflineMergeDeps, "store"> = {
     loadBody: (docId) => client.query(ref.getBody, { workspaceId, rootKind: "doc", rootId: docId }),
     loadBodyAt: (docId, bodyRev) => client.query(ref.getDocBodyAt, { workspaceId, docId, bodyRev }),
@@ -86,6 +129,7 @@ export function docMergeDeps(client: DocMergeClient, workspaceId: string): DocMe
             rootId: docId,
             baseRev,
             content,
+            ...(input.publish === true ? { publish: true as const } : {}),
           }),
         // A live editing session owns the body: merge into it instead of saving over a revision.
         mergeIncoming: (merge) =>
@@ -100,6 +144,7 @@ export function docMergeDeps(client: DocMergeClient, workspaceId: string): DocMe
       convexErrorData(error)?.reason !== "MERGE_CONFLICT" &&
       convexErrorData(error)?.reason !== "BASE_UNAVAILABLE" &&
       convexErrorData(error)?.reason !== "PUBLISH_MODE",
+    isHeld: (error) => convexErrorData(error)?.reason === "PUBLISH_MODE",
     // An overlap with a live session the stored body has not caught up with opens as a conflict.
     isOverlap: (error) => convexErrorData(error)?.reason === "MERGE_CONFLICT",
     loadLiveBody: async (docId) => {

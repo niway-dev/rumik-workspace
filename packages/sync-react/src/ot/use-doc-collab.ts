@@ -20,6 +20,8 @@ export type UseDocCollabOptions = {
   port: CollabEditorPort | null;
   /** Online, with write access, a doc that is not archived and no merge waiting: only then. */
   enabled: boolean;
+  /** `false` for a doc in publish mode: presence only, the editor never attaches. Default `true`. */
+  liveEditing?: boolean;
   /** `doc.otSession?.epoch` from the live doc: a live session means attach, whoever started it. */
   otSessionEpoch: number | undefined;
   /**
@@ -96,7 +98,7 @@ export function useDocCollab(options: UseDocCollabOptions): DocCollab {
   const { api, port, enabled, otSessionEpoch, connection } = options;
   const callbacks = useRef(options);
   callbacks.current = options;
-  const { otSessionKnown = false } = options;
+  const { otSessionKnown = false, liveEditing = true } = options;
   const [presence, setPresence] = useState<DocPresence | undefined>(undefined);
   const [active, setActive] = useState(false);
   const session = useRef<DocCollabSession | null>(null);
@@ -186,19 +188,15 @@ export function useDocCollab(options: UseDocCollabOptions): DocCollab {
   }, [running, api, sessionId, freshness, connection]);
 
   // OT: attach when the server has a live session or a second editor is here.
-  const wantsOt = running && (otSessionEpoch !== undefined || (presence?.sessions ?? 0) >= 2);
+  const shared = otSessionEpoch !== undefined || (presence?.sessions ?? 0) >= 2;
+  const wantsOt = running && liveEditing && shared;
   // What `canMoveSolo` reads, committed with the render it describes (a discarded render must not
   // open the gate).
   const gate = useRef({ closed: true });
   useLayoutEffect(() => {
     gate.current.closed =
-      !running ||
-      !otSessionKnown ||
-      otSessionEpoch !== undefined ||
-      (presence?.sessions ?? 0) >= 2 ||
-      wantsOt ||
-      active;
-  }, [running, otSessionKnown, otSessionEpoch, presence, wantsOt, active]);
+      !running || !otSessionKnown || (liveEditing && shared) || wantsOt || active;
+  }, [running, otSessionKnown, liveEditing, shared, wantsOt, active]);
   useLayoutEffect(() => {
     mounted.current = true;
     return () => {

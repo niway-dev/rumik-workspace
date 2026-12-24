@@ -1,4 +1,5 @@
 import type { ConvexReactClient } from "convex/react";
+import { forgetAllPrivateText } from "@rumik/sync-react";
 import { commands } from "@/bindings";
 import {
   clearLastProfile,
@@ -12,7 +13,7 @@ import {
 } from "./auth-client";
 import { createAuthSessionStore, type AuthSessionPersistence } from "./auth-session-store";
 import { createConvexClientForServer } from "./convex";
-import { inReplicaOrder } from "./replica-lifecycle";
+import { inReplicaOrder, replicaOwnerOf } from "./replica-lifecycle";
 import type { ServerProfile } from "./server-profile";
 import type { ServerRegistry } from "./server-registry";
 
@@ -63,6 +64,7 @@ async function wipeLastReplica(profile: ServerProfile): Promise<void> {
     const key = await commands.replicaOpen(profile.convexUrl, last.userId, last.workspaceId);
     try {
       await commands.replicaClear(key);
+      forgetAllPrivateText(replicaOwnerOf({ deploymentUrl: profile.convexUrl, ...last }));
     } finally {
       await commands.replicaClose(key);
     }

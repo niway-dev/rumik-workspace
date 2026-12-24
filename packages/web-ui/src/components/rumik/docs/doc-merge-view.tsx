@@ -1026,7 +1026,7 @@ export function DocMergeView({
             </>
           ) : null}
           <span id={`${baseId}-title`} {...stylex.props(styles.crumbTitle)}>
-            Choose what stays
+            {conflicts.length === 0 ? "Review changes" : "Choose what stays"}
           </span>
         </div>
 

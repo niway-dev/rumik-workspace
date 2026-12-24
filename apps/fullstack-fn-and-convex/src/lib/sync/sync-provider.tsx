@@ -75,6 +75,7 @@ export function SyncProvider({
   // `id` keys the engine to the replica it was built for: a new replica never reuses an engine.
   const [opened, setOpened] = useState<{
     id: number;
+    userId: string;
     replica: WebReplica;
     engine: SyncEngine;
   } | null>(null);
@@ -117,7 +118,7 @@ export function SyncProvider({
         }),
       );
       openCount += 1;
-      setOpened({ id: openCount, replica: next, engine });
+      setOpened({ id: openCount, userId, replica: next, engine });
     });
     return () => {
       cancelled = true;
@@ -131,6 +132,7 @@ export function SyncProvider({
   return (
     <ReplicaSyncProvider
       key={opened.id}
+      userId={opened.userId}
       replica={opened.replica}
       engine={opened.engine}
       onRevoked={onRevoked}
@@ -141,11 +143,13 @@ export function SyncProvider({
 }
 
 function ReplicaSyncProvider({
+  userId,
   replica,
   engine,
   onRevoked,
   children,
 }: {
+  userId: string;
   replica: WebReplica;
   engine: SyncEngine;
   onRevoked: (() => void) | undefined;
@@ -209,7 +213,12 @@ function ReplicaSyncProvider({
   }, [engine, replica]);
 
   return (
-    <SyncContextProvider engine={engine} store={replica.store} signOutLocal={signOutLocal}>
+    <SyncContextProvider
+      engine={engine}
+      store={replica.store}
+      replicaOwner={userId}
+      signOutLocal={signOutLocal}
+    >
       {children}
     </SyncContextProvider>
   );

@@ -23,6 +23,7 @@ import {
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { env } from "@/env/client";
 import {
+  countOfflineDrafts,
   useCalendar,
   useInbox,
   useMemberPrefs,
@@ -123,7 +124,7 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
     }
   }, [noteActions, navigate, slug]);
   const [notesHost, setNotesHost] = useState<HTMLElement | null>(null);
-  const { signOutLocal } = useSyncEngine();
+  const { store, signOutLocal } = useSyncEngine();
   const { pending } = useSyncStatus();
   const signOut = useSignOut(signOutLocal);
   const { data: user } = useQuery(convexQuery(api.auth.getCurrentUser, {}));
@@ -476,7 +477,8 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
   };
 
   const onSignOut = async () => {
-    if (pending > 0 && !window.confirm(unsyncedWarning(pending))) return;
+    const drafts = await countOfflineDrafts(store);
+    if (pending + drafts > 0 && !window.confirm(unsyncedWarning(pending, drafts))) return;
     try {
       await signOut.mutateAsync();
     } catch {

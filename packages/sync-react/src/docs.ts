@@ -69,6 +69,7 @@ export function docRowOf(row: LocalRow): DocRow {
     ...(publishedAt === undefined ? {} : { publishedAt }),
     ...(archivedAt === undefined ? {} : { archivedAt }),
     rev: row.rev,
+    ...(data.editMode === "publish" ? { editMode: "publish" as const } : {}),
   };
 }
 

@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { LocalRow } from "@rumik/domain/repositories";
-import { docProposalsOf } from "../doc-proposals";
+import { MemoryLocalStore } from "@rumik/infra-sync";
+import { discardedChangesetsOf, docProposalsOf, finishChangesetDoc } from "../doc-proposals";
 import { mergeReviewCopy } from "../offline-doc-merge";
 
 const row = (id: string, data: Record<string, unknown>): LocalRow =>
@@ -246,7 +247,7 @@ describe("mergeReviewCopy", () => {
       discardLabel: "Reject proposal",
       discardConfirmMessage: "Reject this proposal? The agent's changes will be discarded.",
       intro:
-        "An agent proposed this change from an earlier copy of the doc. Choose what stays, then publish the merged doc. It also proposes a change to the title, tags, which publishing here does not apply.",
+        "An agent proposed this change from an earlier copy of the doc. Nothing overlaps: check the changes, then publish. It also proposes a change to the title, tags, which publishing here does not apply.",
     });
     expect(
       mergeReviewCopy({
@@ -256,5 +257,26 @@ describe("mergeReviewCopy", () => {
         proposalMetaKeys: [],
       }).tabLabel,
     ).toBe("Agent proposal (3)");
+  });
+});
+
+describe("finishChangesetDoc", () => {
+  it("keeps a draft the server saw saved again after the published text", async () => {
+    const store = new MemoryLocalStore();
+    const discardChangeset = vi.fn(async () => {
+      throw Object.assign(new Error("moved"), { data: { reason: "DRAFT_MOVED" } });
+    });
+    const result = await finishChangesetDoc({
+      store,
+      reader: { touch: vi.fn() } as never,
+      engine: { syncOnce: vi.fn(async () => {}) } as never,
+      changesetId: "c1",
+      docId: "d1",
+      savedAt: 7,
+      discardChangeset,
+    });
+    expect(discardChangeset).toHaveBeenCalledWith("c1", 7);
+    expect(result).toEqual({ discarded: false, stale: true });
+    expect(discardedChangesetsOf(store).has("c1")).toBe(false);
   });
 });

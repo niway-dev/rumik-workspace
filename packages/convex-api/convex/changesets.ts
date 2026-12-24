@@ -41,7 +41,11 @@ export const getChangeset = guardedQuery({
 });
 
 export const discardChangeset = guardedMutation({
-  args: { operationId: v.string(), changesetId: v.string() },
+  args: {
+    operationId: v.string(),
+    changesetId: v.string(),
+    expectedSavedAt: v.optional(v.number()),
+  },
   handler: (ctx, args) => model.discardChangeset(ctx, ctx.access, args),
 });
 

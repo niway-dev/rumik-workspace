@@ -18,7 +18,7 @@ import {
   type ReplicaProfile,
 } from "@/infrastructure/tauri-local-store";
 import { openTabsProfile, type DesktopProfile } from "@/features/tabs/tabs-storage";
-import { inReplicaOrder } from "@/lib/replica-lifecycle";
+import { inReplicaOrder, replicaOwnerOf } from "@/lib/replica-lifecycle";
 import { useOnline } from "@/lib/use-online";
 import { Button } from "@/ui/button";
 import { Card } from "@/ui/card";
@@ -231,7 +231,11 @@ export function DesktopSyncProvider({
     <DesktopProfileContext.Provider value={profileValue}>
       <ConvexClientContext.Provider value={convexClient}>
         <ReplicaKeyContext.Provider value={live.store.key ?? null}>
-          <SyncContextProvider engine={readerEngine ?? live.engine} store={live.store}>
+          <SyncContextProvider
+            engine={readerEngine ?? live.engine}
+            store={live.store}
+            replicaOwner={replicaOwnerOf(profileValue)}
+          >
             <SessionWatcher onSessionExpired={onSessionExpired} />
             {children}
           </SyncContextProvider>
