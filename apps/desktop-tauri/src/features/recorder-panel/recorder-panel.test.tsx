@@ -661,6 +661,32 @@ describe("panel window", () => {
     }
   });
 
+  it("keeps the error of the last control when an older one answers late", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const fake = fakeTransport();
+      let finishPause = (): void => {};
+      vi.mocked(fake.transport.pause).mockReturnValue(
+        new Promise<void>((resolve) => {
+          finishPause = () => resolve();
+        }),
+      );
+      vi.mocked(fake.transport.stop).mockRejectedValue(new Error("no"));
+      mountWindow(fake);
+      fake.push({ ...FIXTURES.recording, seq: 1 });
+      fireEvent.click(await screen.findByRole("button", { name: /^Pause/ }));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(REPLY_TIMEOUT_MS + 10);
+      });
+      fireEvent.click(screen.getByRole("button", { name: /^Stop/ }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("still on");
+      await act(async () => finishPause());
+      expect(screen.getByRole("alert")).toHaveTextContent("still on");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("sends a text once while its answer is awaited, and a rewritten one as another", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {

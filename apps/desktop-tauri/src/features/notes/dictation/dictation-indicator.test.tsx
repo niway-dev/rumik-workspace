@@ -128,7 +128,7 @@ describe("DictationIndicator", () => {
     });
     expect(
       await screen.findByText(
-        "Could not stop the recording, so it may still be running: the microphone is not answering",
+        "Could not stop the recording, so it may still be running: the microphone has not answered yet. This may still take effect when it does",
       ),
     ).toBeInTheDocument();
   });

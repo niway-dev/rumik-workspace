@@ -737,7 +737,7 @@
     "pauseFailed": "Could not pause dictation: {reason}",
     "resumeFailed": "Could not resume dictation: {reason}",
     "stopFailed": "Could not stop the recording, so it may still be running: {reason}",
-    "noAnswer": "the microphone is not answering",
+    "noAnswer": "the microphone has not answered yet. This may still take effect when it does",
     "muteFailed": "Could not change the microphone: {reason}",
     "keepFailed": "Could not keep the recording going: {reason}"
   },

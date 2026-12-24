@@ -67,6 +67,8 @@ function Panel({ transport, frame, clock = Date.now }: RecorderPanelWindowProps)
   const [error, setError] = useState<string | null>(null);
   /** A control failed while the panel was hidden: the error waits for the next time it opens. */
   const missedError = useRef(false);
+  /** The error on screen belongs to the last control pressed. */
+  const lastControl = useRef(0);
   const [notReady, setNotReady] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const lineAt = useRef<number | null>(null);
@@ -255,7 +257,9 @@ function Panel({ transport, frame, clock = Date.now }: RecorderPanelWindowProps)
 
   const direct = useCallback(
     (action: () => Promise<unknown>): void => {
+      const control = ++lastControl.current;
       const fail = (): void => {
+        if (control !== lastControl.current) return;
         if (!shownRef.current) missedError.current = true;
         setError(t("panel.controlFailed"));
       };
@@ -269,7 +273,7 @@ function Panel({ transport, frame, clock = Date.now }: RecorderPanelWindowProps)
       }, REPLY_TIMEOUT_MS);
       action()
         .then(() => {
-          if (!late) return;
+          if (!late || control !== lastControl.current) return;
           missedError.current = false;
           setError(null);
         }, fail)
