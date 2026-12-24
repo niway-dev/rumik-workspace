@@ -165,7 +165,6 @@ export type OfflineConflictViewProps = {
   onDiscardDraft?(): void;
   /** When true, clicking discard asks inline before calling `onDiscardDraft`. */
   confirmDiscard?: boolean;
-  /** Inline confirmation copy shown when `confirmDiscard` is armed. */
   discardConfirmMessage?: string;
   /** The discard button's text (default `Discard my draft`). */
   discardLabel?: string;

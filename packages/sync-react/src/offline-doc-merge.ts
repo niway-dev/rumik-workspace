@@ -61,8 +61,11 @@ export type OfflineDocMergeOptions = {
    * one; `useDocProposals` lists them). It opens through the same view as an offline conflict.
    */
   proposal?: DocProposalView | null;
-  /** Discards the proposal's changeset: after it was published, or when the member rejects it. */
-  onDiscardProposal?(changesetId: string, opId?: string): Promise<void>;
+  /**
+   * Discards the proposal's changeset: after it was published, or when the member rejects it.
+   * `stale` means a newer edit arrived meanwhile, so nothing was discarded.
+   */
+  onDiscardProposal?(changesetId: string, opId?: string): Promise<{ stale?: boolean } | void>;
 };
 
 export type OfflineDocMerge = {
@@ -561,8 +564,16 @@ export function useOfflineMergeSession(
     if (rejected !== null) {
       // Rejecting a proposal never touches the member's own offline draft.
       try {
-        await optionsRef.current.onDiscardProposal?.(rejected.changesetId, rejected.opId);
+        const result = await optionsRef.current.onDiscardProposal?.(
+          rejected.changesetId,
+          rejected.opId,
+        );
         failedDiscard.current = null;
+        if (result?.stale === true) {
+          setPublishError(
+            "This draft changed while you were reviewing it, so the newer edits were kept.",
+          );
+        }
       } catch (error) {
         failedDiscard.current = {
           changesetId: rejected.changesetId,
@@ -644,7 +655,6 @@ export type MergeReviewCopy = {
   mineTitle: string;
   /** The discard button. */
   discardLabel: string;
-  /** Inline confirmation copy for discarding an own draft; `undefined` when not confirmed inline. */
   discardConfirmMessage: string | undefined;
   /** Replaces the screen's intro line; `undefined` keeps the offline-conflict one. */
   intro: string | undefined;

@@ -47,7 +47,6 @@ describe("attachDocCollab with DocSizeGuard on oversized handover merge", () => 
     );
     expect(port).not.toBeNull();
 
-    // Type ~20 KiB into the first paragraph solo: total stays under 512 KiB, and step is well under 64 KiB.
     const soloAddition = "SOLO:" + "s".repeat(20 * 1024);
     act(() => {
       const state = port!.getState();
@@ -95,7 +94,6 @@ describe("attachDocCollab with DocSizeGuard on oversized handover merge", () => 
         ),
       ).toBeInTheDocument();
 
-      // Merged solo text stays undoable (not stamped with `addToHistory: false`).
       const textbox = screen.getByRole("textbox", { name: "Doc body" });
       act(() => {
         fireEvent.keyDown(textbox, { key: "z", ctrlKey: true });

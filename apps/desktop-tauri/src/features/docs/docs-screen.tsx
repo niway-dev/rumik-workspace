@@ -406,8 +406,8 @@ export function DesktopDocsScreen({
   const merge = useOfflineDocMerge({
     proposal: agentProposal,
     // A published or rejected proposal is spent: discard its changeset once its last doc is done.
-    onDiscardProposal: async (changesetId, opId) => {
-      await serializeOnStore(store, () =>
+    onDiscardProposal: (changesetId, opId) =>
+      serializeOnStore(store, () =>
         finishChangesetDoc({
           store,
           reader,
@@ -417,8 +417,7 @@ export function DesktopDocsScreen({
           ...(opId === undefined ? {} : { opId }),
           discardChangeset,
         }),
-      );
-    },
+      ),
     docId: docId ?? "",
     online,
     codec: MERGE_CODEC,
