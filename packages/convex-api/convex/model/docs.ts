@@ -328,10 +328,6 @@ export async function updateDoc(
 }
 
 type ArchiveHooks = {
-  /**
-   * Runs once the doc is archived: `docs:archiveDoc` wakes a parked oversized OT session so
-   * `materializeOt` sees `archivedAt` and closes it.
-   */
   afterArchive?: (doc: DocRow) => Promise<void>;
 };
 

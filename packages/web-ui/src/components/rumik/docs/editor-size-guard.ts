@@ -1,21 +1,19 @@
-/**
- * Document size growth guard for the Docs editor: warns from 90% (measured off the typing path,
- * 500 ms after the last change) and refuses local transactions that would grow the document past
- * the 512 KiB stored JSON cap. Remote collaboration steps, snapshot adoption (`addToHistory: false`)
- * and undo are never refused, and deleting or shrinking always works, including above 100%.
- */
-import { BODY_LIMIT_BYTES, BODY_WARN_RATIO, bodyBytesOf, type BodySize } from "@rumik/domain/docs";
+import {
+  ALLOW_OVERSIZED_DOC_META,
+  BODY_LIMIT_BYTES,
+  BODY_WARN_RATIO,
+  bodyBytesOf,
+  type BodySize,
+} from "@rumik/domain/docs";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
-import { RemoveMarkStep, ReplaceStep } from "@tiptap/pm/transform";
+import { ReplaceStep } from "@tiptap/pm/transform";
 import { Extension } from "@tiptap/react";
 
-/** Off-path measurement delay after the last edit so typing never serializes the full document. */
 export const SIZE_MEASURE_DEBOUNCE_MS = 500;
-/** Single transactions inserting more than this trigger an exact check even below 90%. */
 export const LARGE_INSERT_BYTES = 16 * 1024;
 
-/** `prosemirror-collab` tags every received/rebased transaction with this key (`new PluginKey("collab")`). */
+/** `prosemirror-collab` tags every received/rebased transaction with `new PluginKey("collab")`. */
 const COLLAB_META = "collab$";
 /** `prosemirror-history` tags undo (`redo: false`) and redo (`redo: true`) with this key. */
 const HISTORY_META = "history$";
@@ -23,19 +21,12 @@ const HISTORY_META = "history$";
 const utf8 = new TextEncoder();
 
 export type DocSizeGuardOptions = {
-  /** Maximum stored UTF-8 JSON bytes (defaults to `BODY_LIMIT_BYTES`, 512 KiB). */
   limitBytes?: number;
-  /** Fraction of `limitBytes` at which the warning begins (defaults to `BODY_WARN_RATIO`, 0.9). */
   warnRatio?: number;
-  /** Debounce delay in ms for off-path measurement (defaults to 500 ms). */
   measureDebounceMs?: number;
-  /** Minimum single-transaction insertion bytes checked even below `warnRatio` (defaults to 16 KiB). */
   largeInsertBytes?: number;
-  /** Called with the latest measured size (on load/snapshot adoption, on exact checks, or 500 ms after edits). */
   onSizeChange?: (size: BodySize) => void;
-  /** Called when a local transaction is refused because it would grow the document past `limitBytes`. */
   onGrowthRefused?: () => void;
-  /** Called when a local document-changing transaction is accepted (lets the UI clear a prior refusal). */
   onAcceptedChange?: () => void;
 };
 
@@ -58,14 +49,24 @@ function isSnapshotOrLoadTransaction(tr: Transaction): boolean {
   return tr.getMeta("addToHistory") === false;
 }
 
+function isAllowOversizedTransaction(tr: Transaction): boolean {
+  return tr.getMeta(ALLOW_OVERSIZED_DOC_META) === true;
+}
+
 function isBypassedTransaction(tr: Transaction): boolean {
-  return isCollabTransaction(tr) || isSnapshotOrLoadTransaction(tr) || isUndoTransaction(tr);
+  return (
+    isCollabTransaction(tr) ||
+    isSnapshotOrLoadTransaction(tr) ||
+    isAllowOversizedTransaction(tr) ||
+    isUndoTransaction(tr)
+  );
 }
 
 /**
- * Conservative upper bound on how many UTF-8 JSON bytes `tr` can add, computed from `tr.steps`
- * alone (never serializes the full document). For ordinary single-character typing this does zero
- * string or buffer allocations.
+ * Conservative upper bound on UTF-8 JSON bytes `tr` can add for `ReplaceStep` transactions,
+ * computed from `tr.steps` alone without serializing the full document. Non-`ReplaceStep` edits
+ * (including `AddMarkStep` and `RemoveMarkStep`, which can duplicate marks across many runs or
+ * split one text node into three) set `needsExact` so the guard always measures `tr.doc` directly.
  */
 function inspectTransactionGrowth(tr: Transaction): TxGrowth {
   let pureDeletion = true;
@@ -94,12 +95,9 @@ function inspectTransactionGrowth(tr: Transaction): TxGrowth {
       } else {
         insertUpperBound += utf8.encode(JSON.stringify(step.toJSON())).byteLength + 256;
       }
-    } else if (step instanceof RemoveMarkStep) {
-      continue;
     } else {
       pureDeletion = false;
       needsExact = true;
-      insertUpperBound += utf8.encode(JSON.stringify(step.toJSON())).byteLength + 512;
     }
   }
 
@@ -108,16 +106,14 @@ function inspectTransactionGrowth(tr: Transaction): TxGrowth {
 
 type SizeCache = {
   doc: ProseMirrorNode | null;
+  /** Exact UTF-8 JSON bytes of `doc`, or `null` whenever `doc` has unmeasured changes. */
   exactBytes: number | null;
-  upperBoundBytes: number;
+  /** Conservative upper bound on `doc`'s bytes, or `null` after remote/undo changes. */
+  upperBoundBytes: number | null;
 };
 
 export const docSizeGuardKey = new PluginKey<number>("rumikDocSizeGuard");
 
-/**
- * Standalone ProseMirror plugin implementing the document size guard. Exported directly so unit
- * tests and headless benchmarks can attach it to an `EditorState` without mounting Tiptap.
- */
 export function createDocSizeGuardPlugin(options: DocSizeGuardOptions = {}): Plugin<number> {
   const limitBytes = options.limitBytes ?? BODY_LIMIT_BYTES;
   const warnRatio = options.warnRatio ?? BODY_WARN_RATIO;
@@ -128,7 +124,7 @@ export function createDocSizeGuardPlugin(options: DocSizeGuardOptions = {}): Plu
   const largeInsertBytes = Math.min(options.largeInsertBytes ?? LARGE_INSERT_BYTES, headroom);
   const warnBytes = limitBytes * warnRatio;
 
-  const cache: SizeCache = { doc: null, exactBytes: null, upperBoundBytes: 0 };
+  const cache: SizeCache = { doc: null, exactBytes: null, upperBoundBytes: null };
   const exactByTx = new WeakMap<Transaction, number>();
   const growthByTx = new WeakMap<Transaction, number>();
   const localAcceptedTx = new WeakSet<Transaction>();
@@ -158,8 +154,10 @@ export function createDocSizeGuardPlugin(options: DocSizeGuardOptions = {}): Plu
           cache.upperBoundBytes = measured;
           return value + 1;
         }
-        if (isSnapshotOrLoadTransaction(tr) && !isCollabTransaction(tr)) {
-          // One-time load or snapshot adoption: measure immediately so warnings/alerts appear right away.
+        if (
+          (isSnapshotOrLoadTransaction(tr) && !isCollabTransaction(tr)) ||
+          isAllowOversizedTransaction(tr)
+        ) {
           const bytes = bodyBytesOf(newState.doc.toJSON());
           cache.doc = newState.doc;
           cache.exactBytes = bytes;
@@ -167,16 +165,18 @@ export function createDocSizeGuardPlugin(options: DocSizeGuardOptions = {}): Plu
           return value + 1;
         }
         if (isBypassedTransaction(tr)) {
-          // Remote step or undo: mark exact size stale so the next local edit cannot trust an old
-          // bound, and let the debounced view timer refresh the UI off the typing path.
+          // Remote step or undo: mark both exact size and bound unknown so the next local edit
+          // cannot trust an old bound, and the debounced timer refreshes the UI off the typing path.
           cache.doc = newState.doc;
           cache.exactBytes = null;
+          cache.upperBoundBytes = null;
           return value + 1;
         }
         const growth = growthByTx.get(tr) ?? inspectTransactionGrowth(tr).insertUpperBound;
-        const prevUpper = cache.doc === tr.before ? cache.upperBoundBytes : limitBytes;
+        const prevUpper = cache.doc === tr.before ? cache.upperBoundBytes : null;
         cache.doc = newState.doc;
-        cache.upperBoundBytes = prevUpper + growth;
+        cache.exactBytes = null;
+        cache.upperBoundBytes = prevUpper === null ? null : prevUpper + growth;
         return value + 1;
       },
     },
@@ -192,12 +192,11 @@ export function createDocSizeGuardPlugin(options: DocSizeGuardOptions = {}): Plu
       }
 
       const cacheFresh = cache.doc === state.doc;
-      const hasExact = cacheFresh && cache.exactBytes !== null;
-      const upperBound = cacheFresh ? cache.upperBoundBytes : limitBytes;
-      const isNearOrOver = !hasExact || upperBound >= warnBytes;
+      const upperBound = cacheFresh ? cache.upperBoundBytes : null;
+      const isNearOrOver = upperBound === null || upperBound >= warnBytes;
       const isLargeInsert = check.insertUpperBound > largeInsertBytes;
 
-      if (!isNearOrOver && !isLargeInsert) {
+      if (!isNearOrOver && !isLargeInsert && !check.needsExact) {
         localAcceptedTx.add(tr);
         return true;
       }
@@ -207,7 +206,7 @@ export function createDocSizeGuardPlugin(options: DocSizeGuardOptions = {}): Plu
       if (
         !isLargeInsert &&
         !check.needsExact &&
-        hasExact &&
+        upperBound !== null &&
         upperBound + check.insertUpperBound <= limitBytes
       ) {
         localAcceptedTx.add(tr);
@@ -222,7 +221,7 @@ export function createDocSizeGuardPlugin(options: DocSizeGuardOptions = {}): Plu
       }
 
       const prevBytes =
-        hasExact && cache.exactBytes === cache.upperBoundBytes
+        cacheFresh && cache.exactBytes !== null
           ? cache.exactBytes
           : bodyBytesOf(state.doc.toJSON());
       if (nextBytes > prevBytes) {
@@ -230,7 +229,6 @@ export function createDocSizeGuardPlugin(options: DocSizeGuardOptions = {}): Plu
         return false;
       }
 
-      // Shrinking or equal byte size while over 100% is always allowed.
       exactByTx.set(tr, nextBytes);
       localAcceptedTx.add(tr);
       return true;
@@ -265,7 +263,6 @@ export function createDocSizeGuardPlugin(options: DocSizeGuardOptions = {}): Plu
         }, measureDebounceMs);
       };
 
-      // Report initial document size once on mount.
       if (cache.doc === editorView.state.doc && cache.exactBytes !== null) {
         report(cache.exactBytes);
       }
@@ -273,14 +270,7 @@ export function createDocSizeGuardPlugin(options: DocSizeGuardOptions = {}): Plu
       return {
         update(view, prevState) {
           if (view.state.doc === prevState.doc) return;
-          // Clear a prior refusal after any accepted local edit (e.g. deleting or shrinking).
-          // We check `lastTx` indirectly: if `cache.exactBytes !== null` and exact equals upperBound
-          // on a local edit, or if a local edit moved the doc, notify acceptance.
-          if (
-            cache.doc === view.state.doc &&
-            cache.exactBytes !== null &&
-            cache.exactBytes === cache.upperBoundBytes
-          ) {
+          if (cache.doc === view.state.doc && cache.exactBytes !== null) {
             clearTimer();
             report(cache.exactBytes);
           } else {
@@ -304,10 +294,8 @@ export function createDocSizeGuardPlugin(options: DocSizeGuardOptions = {}): Plu
   });
 }
 
-/** Tiptap extension wrapper around {@link createDocSizeGuardPlugin}. */
 export const DocSizeGuard = Extension.create<DocSizeGuardOptions>({
   name: "docSizeGuard",
-  // Run ahead of normal input plugins so refused transactions stop before side effects.
   priority: 900,
   addOptions() {
     return {};

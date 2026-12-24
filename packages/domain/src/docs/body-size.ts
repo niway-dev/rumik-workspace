@@ -2,6 +2,11 @@
 export const BODY_LIMIT_BYTES = 512 * 1024;
 /** From this share of the cap the UI warns and asks the member to split the document or note. */
 export const BODY_WARN_RATIO = 0.9;
+/**
+ * Transaction meta allowing a local handover merge (solo typing replayed onto a live OT session)
+ * to exceed the cap instead of dropping text; keeps the transaction undoable.
+ */
+export const ALLOW_OVERSIZED_DOC_META = "rumik:allowOversizedDoc";
 
 const utf8 = new TextEncoder();
 

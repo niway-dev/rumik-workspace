@@ -21,7 +21,7 @@
  * - `blockMovePlanner`: injected, so web-ui never imports sync-react. The host's planner reads its
  *   gate at gesture time and fails closed; without one the view moves nothing.
  */
-import { BODY_LIMIT_BYTES, type BodySize } from "@rumik/domain/docs";
+import type { BodySize } from "@rumik/domain/docs";
 import type { MentionDirectory } from "@rumik/markdown/mentions";
 import { forwardRef, useCallback, useMemo, useState } from "react";
 import {
@@ -60,10 +60,7 @@ export type DocsPageEditorProps = Omit<
   members: readonly ReplicaMemberRow[] | undefined;
   /** The solo-only move planner of the host. Absent: block moves are off. */
   blockMovePlanner?: BlockMovePlanner;
-  /** True when `doc.otSession?.oversized` is set on the server (unsaved live edits over 512 KiB). */
   serverOversized?: boolean;
-  /** Override the 512 KiB body cap (for tests only). */
-  sizeLimitBytes?: number;
 };
 
 export const DocsPageEditor = forwardRef<DescriptionEditorHandle, DocsPageEditorProps>(
@@ -73,7 +70,6 @@ export const DocsPageEditor = forwardRef<DescriptionEditorHandle, DocsPageEditor
       members,
       blockMovePlanner,
       serverOversized = false,
-      sizeLimitBytes = BODY_LIMIT_BYTES,
       ariaLabel = "Doc body",
       noun = "doc",
       ...view
@@ -95,12 +91,11 @@ export const DocsPageEditor = forwardRef<DescriptionEditorHandle, DocsPageEditor
     );
     const sizeLimit = useMemo(
       () => ({
-        limitBytes: sizeLimitBytes,
         onSizeChange: setSize,
         onGrowthRefused: () => setRefused(true),
         onAcceptedChange: () => setRefused(false),
       }),
-      [sizeLimitBytes],
+      [],
     );
     const coordinated: DocsEditorCoordinatedProps = {
       onTagClick,
@@ -115,7 +110,6 @@ export const DocsPageEditor = forwardRef<DescriptionEditorHandle, DocsPageEditor
             serverOversized={serverOversized}
             refused={refused}
             onDismissRefusal={() => setRefused(false)}
-            limitBytes={sizeLimitBytes}
           />
         )}
         <DescriptionEditorView

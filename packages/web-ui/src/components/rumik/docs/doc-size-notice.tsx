@@ -3,7 +3,6 @@ import { BODY_LIMIT_BYTES, bodySizePercent, type BodySize } from "@rumik/domain/
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { Button } from "../../ui/button";
 
-/** Exact copy for the document size warning, refusal and oversized alert (shared by web and desktop). */
 export const DOC_SIZE_COPY = {
   nearLimit: (percent: number) =>
     `This document is at ${percent}% of its size limit. Consider splitting it into smaller documents.`,
@@ -52,22 +51,13 @@ const styles = stylex.create({
 });
 
 export type DocSizeNoticeProps = {
-  /** Measured body size from the editor; `null` before first measurement. */
   size: BodySize | null;
-  /** True when the server's live OT session is flagged `oversized` (recent edits not yet saved to `bodies`). */
   serverOversized?: boolean;
-  /** True when the growth guard just refused a local edit or paste. */
   refused?: boolean;
-  /** Dismisses the refusal notice. */
   onDismissRefusal?: () => void;
-  /** Cap used to compute the displayed percentage (defaults to 512 KiB). */
   limitBytes?: number;
 };
 
-/**
- * Displays the document size warning (from 90%), growth refusal (at 100%) and oversized alert
- * (>100% or `otSession.oversized`). Shared by web and desktop via `DocsPageEditor`.
- */
 export function DocSizeNotice({
   size,
   serverOversized = false,

@@ -593,19 +593,7 @@ export type {
   TagFilter,
   UseDocsEditorMenusOptions,
 } from "./components/rumik/docs/use-docs-editor-menus";
-export type {
-  DescriptionEditorMenus,
-  DescriptionSizeLimit,
-} from "./components/rumik/description-editor-view";
-export { DocSizeNotice, DOC_SIZE_COPY } from "./components/rumik/docs/doc-size-notice";
-export type { DocSizeNoticeProps } from "./components/rumik/docs/doc-size-notice";
-export {
-  createDocSizeGuardPlugin,
-  DocSizeGuard,
-  LARGE_INSERT_BYTES,
-  SIZE_MEASURE_DEBOUNCE_MS,
-} from "./components/rumik/docs/editor-size-guard";
-export type { DocSizeGuardOptions } from "./components/rumik/docs/editor-size-guard";
+export type { DescriptionEditorMenus } from "./components/rumik/description-editor-view";
 export { DocsPageEditor } from "./components/rumik/docs/docs-page-editor";
 export type {
   DocsEditorCoordinatedProps,

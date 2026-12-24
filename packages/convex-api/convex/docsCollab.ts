@@ -173,7 +173,6 @@ async function ensureOtSessionRunning(
   });
 }
 
-/** Wakes a parked session once without extending it (used when archiving a doc). */
 export async function wakeParkedOtSession(ctx: MutationCtxLike, doc: Doc<"docs">): Promise<void> {
   if (doc.otSession === undefined) return;
   await ensureOtSessionRunning(

@@ -823,7 +823,6 @@ export type PublishHooks = {
     doc: Doc<"docs">,
     input: { baseBodyRev: number; content: unknown; baseContent?: unknown },
   ) => Promise<unknown>;
-  /** Wakes a parked oversized OT session when a changeset archives a doc. */
   afterArchiveDoc?: (doc: Doc<"docs">) => Promise<void>;
 };
 

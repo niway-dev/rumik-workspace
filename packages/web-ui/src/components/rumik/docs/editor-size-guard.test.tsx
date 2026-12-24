@@ -20,7 +20,6 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-/** Builds a valid ProseMirror doc JSON whose serialized UTF-8 byte size is exactly `targetBytes`. */
 function docOfExactBytes(targetBytes: number): {
   type: "doc";
   content: Array<{ type: "paragraph"; content: Array<{ type: "text"; text: string }> }>;
@@ -104,21 +103,17 @@ describe("createDocSizeGuardPlugin (growth guard behavior)", () => {
     let state = createState(docOfExactBytes(BODY_LIMIT_BYTES), { onGrowthRefused: onRefused });
     const atCap = state.doc;
 
-    // Local growth at 100% is refused
     state = state.apply(state.tr.insertText("x", 1));
     expect(state.doc.eq(atCap)).toBe(true);
     expect(onRefused).toHaveBeenCalledTimes(1);
 
-    // Deleting at 100% succeeds
     state = state.apply(state.tr.delete(1, 11));
     expect(state.doc.content.size).toBe(atCap.content.size - 10);
 
-    // Replacing 20 bytes with 5 bytes (net shrink) succeeds
     const beforeShrink = state.doc;
     state = state.apply(state.tr.insertText("12345", 1, 21));
     expect(state.doc.content.size).toBe(beforeShrink.content.size - 15);
 
-    // Above 100% (e.g. oversized doc): growth is refused, deleting still works
     let overState = createState(docOfExactBytes(BODY_LIMIT_BYTES + 5_000), {
       onGrowthRefused: onRefused,
     });
@@ -127,9 +122,83 @@ describe("createDocSizeGuardPlugin (growth guard behavior)", () => {
     expect(overState.doc.eq(overDoc)).toBe(true);
     expect(onRefused).toHaveBeenCalledTimes(2);
 
-    // Delete 100 chars while still above 100%: must succeed!
     overState = overState.apply(overState.tr.delete(1, 101));
     expect(overState.doc.content.size).toBe(overDoc.content.size - 100);
+  });
+
+  it("refuses delete-then-insert on an over-cap document instead of trusting stale pre-deletion bytes", () => {
+    const onRefused = vi.fn();
+    let state = createState(docOfExactBytes(BODY_LIMIT_BYTES + 5_000), {
+      onGrowthRefused: onRefused,
+    });
+
+    state = state.apply(state.tr.delete(1, 101));
+    const afterDelete = state.doc;
+    expect(bodyBytesOf(afterDelete.toJSON())).toBe(BODY_LIMIT_BYTES + 4_900);
+
+    state = state.apply(state.tr.insertText("z".repeat(50), 1));
+    expect(state.doc.eq(afterDelete)).toBe(true);
+    expect(onRefused).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses RemoveMarkStep at 100% when splitting a bold run grows JSON past the cap", () => {
+    const onRefused = vi.fn();
+    const emptyBold = {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [{ type: "text", marks: [{ type: "bold" }], text: "" }],
+        },
+      ],
+    };
+    const overhead = bodyBytesOf(emptyBold);
+    const boldDoc = {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [
+            {
+              type: "text",
+              marks: [{ type: "bold" }],
+              text: "a".repeat(BODY_LIMIT_BYTES - overhead),
+            },
+          ],
+        },
+      ],
+    };
+    expect(bodyBytesOf(boldDoc)).toBe(BODY_LIMIT_BYTES);
+
+    let state = createState(boldDoc, { onGrowthRefused: onRefused });
+    const before = state.doc;
+    state = state.apply(state.tr.removeMark(10, 20, editorSchema.marks.bold!));
+    expect(state.doc.eq(before)).toBe(true);
+    expect(onRefused).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses AddMarkStep below 90% when duplicating a long link mark across many runs crosses 100%", () => {
+    const onRefused = vi.fn();
+    const limit = 32_768;
+    const runs: Array<{ type: "text"; text: string; marks?: Array<{ type: "bold" }> }> = [];
+    for (let i = 0; i < 320; i += 1) {
+      runs.push(
+        i % 2 === 0
+          ? { type: "text", text: "a", marks: [{ type: "bold" }] }
+          : { type: "text", text: "b" },
+      );
+    }
+    const multiRunDoc = { type: "doc", content: [{ type: "paragraph", content: runs }] };
+    expect(bodyBytesOf(multiRunDoc)).toBeLessThan(limit * 0.9);
+
+    let state = createState(multiRunDoc, { limitBytes: limit, onGrowthRefused: onRefused });
+    const before = state.doc;
+    const linkMark = editorSchema.marks.link!.create({
+      href: "https://example.com/" + "x".repeat(120),
+    });
+    state = state.apply(state.tr.addMark(1, state.doc.content.size - 1, linkMark));
+    expect(state.doc.eq(before)).toBe(true);
+    expect(onRefused).toHaveBeenCalledTimes(1);
   });
 
   it("refuses a large paste from 50% that would cross 100%, leaving the document whole", () => {
@@ -139,7 +208,6 @@ describe("createDocSizeGuardPlugin (growth guard behavior)", () => {
     });
     const at50 = state.doc;
 
-    // Paste 300 KiB from 50% -> crosses 512 KiB -> refused whole
     const largePaste = "p".repeat(300 * 1024);
     state = state.apply(state.tr.insertText(largePaste, 1));
     expect(state.doc.eq(at50)).toBe(true);
@@ -150,7 +218,6 @@ describe("createDocSizeGuardPlugin (growth guard behavior)", () => {
     const onRefused = vi.fn();
     let state = createState(docOfExactBytes(BODY_LIMIT_BYTES), { onGrowthRefused: onRefused });
 
-    // Simulate `prosemirror-collab` `receiveTransaction` (`collab$` + `addToHistory: false`).
     const remoteTr = state.tr
       .insertText("remote-added-text", 1)
       .setMeta(collabKey, { version: 2, unconfirmed: [] })
@@ -159,7 +226,6 @@ describe("createDocSizeGuardPlugin (growth guard behavior)", () => {
     expect(bodyBytesOf(state.doc.toJSON())).toBeGreaterThan(BODY_LIMIT_BYTES);
     expect(onRefused).not.toHaveBeenCalled();
 
-    // Even a collab transaction without `addToHistory: false` is skipped by `collab$`.
     const remoteOnlyCollab = state.tr
       .insertText("more-remote", 1)
       .setMeta(collabKey, { version: 3, unconfirmed: [] });
@@ -184,9 +250,7 @@ describe("createDocSizeGuardPlugin (growth guard behavior)", () => {
   it("never refuses undo, even when undo grows the document past 100%", () => {
     const onRefused = vi.fn();
     let state = createState(docOfExactBytes(BODY_LIMIT_BYTES), { onGrowthRefused: onRefused });
-    // User deletes 100 chars (now under cap).
     state = state.apply(state.tr.delete(1, 101));
-    // Remote peer adds 500 chars (now over cap!).
     const remoteTr = state.tr
       .insertText("r".repeat(500), 1)
       .setMeta(collabKey, { version: 2, unconfirmed: [] })
@@ -195,7 +259,6 @@ describe("createDocSizeGuardPlugin (growth guard behavior)", () => {
     const beforeUndoBytes = bodyBytesOf(state.doc.toJSON());
     expect(beforeUndoBytes).toBeGreaterThan(BODY_LIMIT_BYTES);
 
-    // Undo restores the 100 deleted chars -> grows even further above 100% -> MUST succeed!
     const ran = undo(state, (tr) => {
       state = state.apply(tr);
     });
@@ -265,12 +328,10 @@ describe("createDocSizeGuardPlugin (growth guard behavior)", () => {
     try {
       const before = editor.state.doc;
 
-      // Table edge control (append row) grows past limit -> refused!
       editTable(editor, 0, { kind: "resizeRows", delta: 1 });
       expect(editor.state.doc.eq(before)).toBe(true);
       expect(onRefused).toHaveBeenCalledTimes(1);
 
-      // Block conversion that grows (paragraph -> callout) -> refused!
       const convertTr = editor.state.tr;
       const converted = applyConversion(convertTr, 1, "callout");
       expect(converted.ok).toBe(true);
@@ -287,7 +348,7 @@ describe("DocsPageEditor size warnings, refusal and oversized alerts", () => {
   const noop = async () => ({ status: "saved" as const, rev: 1 });
   const baseMenus = { editorMenus: {}, onTagClick: vi.fn() };
 
-  it("shows no warning at 89%, shows percentage warning from 90%, shows refusal at 100%, and shows oversized alert", () => {
+  it("shows no warning at 89%, shows percentage warning at 92%, and shows oversized alert when serverOversized", () => {
     render(
       <DocsPageEditor
         body={{ rev: 1, content: docOfExactBytes(Math.floor(BODY_LIMIT_BYTES * 0.89)) }}
@@ -337,12 +398,10 @@ describe("DocsPageEditor size warnings, refusal and oversized alerts", () => {
   });
 
   it("shows the refusal banner when local growth is refused at 100% and clears it on shrink or dismiss", () => {
-    const limit = 1_024;
     let port: import("../description-editor-view").DescriptionEditorPort | null = null;
     render(
       <DocsPageEditor
-        body={{ rev: 1, content: docOfExactBytes(limit) }}
-        sizeLimitBytes={limit}
+        body={{ rev: 1, content: docOfExactBytes(BODY_LIMIT_BYTES) }}
         onCollabPort={(next) => {
           port = next;
         }}
@@ -355,7 +414,6 @@ describe("DocsPageEditor size warnings, refusal and oversized alerts", () => {
     );
     expect(port).not.toBeNull();
 
-    // Growing at 100% is refused and shows the exact full-document message.
     act(() => {
       const state = port!.getState();
       port!.dispatch(state.tr.insertText("x", 1));
@@ -366,7 +424,6 @@ describe("DocsPageEditor size warnings, refusal and oversized alerts", () => {
       ),
     ).toBeInTheDocument();
 
-    // Dismissing hides the refusal and reveals the warning again.
     fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
     expect(
       screen.queryByText(
@@ -374,7 +431,6 @@ describe("DocsPageEditor size warnings, refusal and oversized alerts", () => {
       ),
     ).toBeNull();
 
-    // Refusing again, then deleting clears the refusal automatically.
     act(() => {
       const state = port!.getState();
       port!.dispatch(state.tr.insertText("x", 1));
@@ -397,12 +453,10 @@ describe("DocsPageEditor size warnings, refusal and oversized alerts", () => {
 
   it("measures off the typing path after 500 ms and adopts an oversized snapshot without refusal", () => {
     vi.useFakeTimers();
-    const limit = 100_000;
     let port: import("../description-editor-view").DescriptionEditorPort | null = null;
     render(
       <DocsPageEditor
-        body={{ rev: 1, content: docOfExactBytes(89_995) }}
-        sizeLimitBytes={limit}
+        body={{ rev: 1, content: docOfExactBytes(Math.ceil(BODY_LIMIT_BYTES * 0.9) - 5) }}
         onCollabPort={(next) => {
           port = next;
         }}
@@ -415,7 +469,6 @@ describe("DocsPageEditor size warnings, refusal and oversized alerts", () => {
     );
     expect(screen.queryByText(/of its size limit/i)).toBeNull();
 
-    // Type a few characters to cross 90% (90,000 bytes), well under 16 KB: measured off-path after 500 ms.
     act(() => {
       const state = port!.getState();
       port!.dispatch(state.tr.insertText("hello world", 1));
@@ -430,10 +483,9 @@ describe("DocsPageEditor size warnings, refusal and oversized alerts", () => {
       ),
     ).toBeInTheDocument();
 
-    // Adopt an oversized snapshot (`addToHistory: false`): never refused, shows oversized alert immediately.
     act(() => {
       const state = port!.getState();
-      const oversized = Node.fromJSON(state.schema, docOfExactBytes(limit + 200));
+      const oversized = Node.fromJSON(state.schema, docOfExactBytes(BODY_LIMIT_BYTES + 200));
       port!.dispatch(
         state.tr
           .replaceWith(0, state.doc.content.size, oversized.content)
@@ -445,5 +497,119 @@ describe("DocsPageEditor size warnings, refusal and oversized alerts", () => {
         "This document is over its size limit. Recent changes are visible here but not saved yet. Make it smaller to save them.",
       ),
     ).toBeInTheDocument();
+  });
+
+  it("clears the 92% warning after deleting down to 60%", () => {
+    vi.useFakeTimers();
+    let port: import("../description-editor-view").DescriptionEditorPort | null = null;
+    render(
+      <DocsPageEditor
+        body={{ rev: 1, content: docOfExactBytes(Math.ceil(BODY_LIMIT_BYTES * 0.92)) }}
+        onCollabPort={(next) => {
+          port = next;
+        }}
+        onSave={noop}
+        onReload={async () => null}
+        onNotify={() => {}}
+        menus={baseMenus}
+        members={[]}
+      />,
+    );
+    expect(
+      screen.getByText(
+        "This document is at 92% of its size limit. Consider splitting it into smaller documents.",
+      ),
+    ).toBeInTheDocument();
+
+    act(() => {
+      const state = port!.getState();
+      port!.dispatch(state.tr.delete(1, 1 + Math.floor(BODY_LIMIT_BYTES * 0.32)));
+    });
+    act(() => {
+      vi.advanceTimersByTime(550);
+    });
+    expect(screen.queryByText(/of its size limit/i)).toBeNull();
+  });
+
+  it("runs the recovery path when activateGhost is refused because the doc is full", async () => {
+    const createdDoc = {
+      docId: "doc40",
+      key: "DOC-1234567890",
+      title: "A",
+      scopeKey: "team:core",
+    };
+    const linked = vi.fn();
+    const recoverCreated = vi.fn();
+    const emptyGhostDoc = {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [
+            { type: "wikiLink", attrs: { key: "A", label: null, kind: "ghost" } },
+            { type: "text", text: "" },
+          ],
+        },
+      ],
+    };
+    const overhead = bodyBytesOf(emptyGhostDoc);
+    const fullGhostDoc = {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [
+            { type: "wikiLink", attrs: { key: "A", label: null, kind: "ghost" } },
+            { type: "text", text: "x".repeat(BODY_LIMIT_BYTES - overhead) },
+          ],
+        },
+      ],
+    };
+    expect(bodyBytesOf(fullGhostDoc)).toBe(BODY_LIMIT_BYTES);
+
+    const documentLinks = {
+      sourceDocId: "d1",
+      canInsert: () => true,
+      ready: () => true,
+      search: () => [],
+      planCreation: () => null,
+      newIntentId: () => "i",
+      create: vi.fn(),
+      created: () => undefined,
+      describe: () => ({ state: "unavailable" as const }),
+      open: () => false,
+      takePosition: () => null,
+      resolveTitle: () => ({ status: "missing" as const }),
+      recoverCreated,
+    };
+
+    render(
+      <DocsPageEditor
+        body={{ rev: 1, content: fullGhostDoc }}
+        onSave={noop}
+        onReload={async () => null}
+        onNotify={() => {}}
+        menus={baseMenus}
+        members={[]}
+        onResolveGhostLink={async () => createdDoc.key}
+        documentLinks={documentLinks as never}
+        documentCreation={{
+          request: async () => null,
+          takeCreated: () => createdDoc,
+          linked,
+        }}
+      />,
+    );
+
+    const ghost = document.querySelector('[data-wiki-link="A"][data-kind="ghost"]') as HTMLElement;
+    expect(ghost).not.toBeNull();
+    await act(async () => {
+      fireEvent.click(ghost);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(linked).not.toHaveBeenCalled();
+    expect(recoverCreated).toHaveBeenCalledWith(createdDoc, "this doc is full");
   });
 });

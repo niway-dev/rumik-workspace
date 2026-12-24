@@ -1227,6 +1227,7 @@ export function DescriptionEditorView({
           }
           const range = nodeAnchor(editor, anchor, isOriginal);
           if (range === null) return "the text it was meant for changed";
+          const before = editor.state.doc;
           const tr = editor.state.tr.setNodeMarkup(range.from, undefined, {
             ...editor.state.doc.nodeAt(range.from)!.attrs,
             key,
@@ -1234,6 +1235,7 @@ export function DescriptionEditorView({
           });
           closeHistory(tr);
           editor.view.dispatch(tr);
+          if (editor.state.doc === before) return "this doc is full";
           return null;
         };
         const reason = place();
