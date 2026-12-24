@@ -1,5 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { expectNoAxeViolations } from "@rumik/web-ui/testing";
 import { beforeEach, describe, expect, it } from "vitest";
 import { ROWS, panelOf, renderShell, row, seedStore } from "@/features/issues/__tests__/harness";
 
@@ -11,6 +12,12 @@ const withoutIssues = ROWS.filter((r) => r.table !== "issues");
 beforeEach(() => localStorage.clear());
 
 describe("the desktop Home", () => {
+  it("has no axe violations", async () => {
+    await renderShell({ landing: "home" });
+    await screen.findAllByRole("heading");
+    await expectNoAxeViolations(document.body);
+  });
+
   it("shows a skeleton per block, and no empty state, while the scopes are not ready", async () => {
     // `user:m1` has no cursor yet, so the replica cannot say whether anything is assigned.
     const store = await seedStore({

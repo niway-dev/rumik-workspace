@@ -450,6 +450,8 @@ export type { FilterMenuGroup } from "./components/rumik/issues-toolbar/types";
 export type { FooterStatus, SyncFooterProps } from "./components/rumik/sync-footer";
 
 // Export utilities
+export { DiscardConfirm, type DiscardConfirmProps } from "./components/rumik/discard-confirm";
+export * from "./hooks/use-keyboard-layer";
 export * from "./lib/utils";
 export * from "./lib/normalize-markdown";
 

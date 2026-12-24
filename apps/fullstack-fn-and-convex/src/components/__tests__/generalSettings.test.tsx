@@ -1,5 +1,6 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { expectNoAxeViolations } from "@rumik/web-ui/testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { appError } from "@rumik/convex-api/convex/lib/errors";
 
@@ -32,6 +33,11 @@ beforeEach(() => {
 });
 
 describe("GeneralSettingsForm", () => {
+  it("has no axe violations", async () => {
+    render(<GeneralSettingsForm workspaceId="w1" canEdit workspace={baseWorkspace} />);
+    await expectNoAxeViolations(document.body);
+  });
+
   it("submits changed name, timezone, and branchNameTemplate via updateWorkspace", async () => {
     const user = userEvent.setup();
     render(<GeneralSettingsForm workspaceId="w1" canEdit workspace={baseWorkspace} />);

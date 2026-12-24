@@ -14,6 +14,7 @@ import {
   type TestPlanner,
 } from "./block-controls-test-kit";
 import { mockLayout } from "./editor-test-helpers";
+import { expectOverlayContract } from "../../../testing";
 
 beforeAll(mockLayout);
 
@@ -121,6 +122,16 @@ describe("the + button", () => {
 });
 
 describe("the block menu", () => {
+  it("keeps the keyboard contract", async () => {
+    const { hover, handle } = setup();
+    hover(1);
+    await expectOverlayContract({
+      source: "packages/web-ui/src/components/rumik/docs/block-controls.tsx",
+      trigger: handle,
+      overlay: () => screen.queryByRole("menu"),
+    });
+  });
+
   it("opens from the handle with its actions, and the ends have nowhere to go", () => {
     const { openMenu, item } = setup();
     openMenu(0);

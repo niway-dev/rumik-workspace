@@ -77,6 +77,7 @@ import { useOpenNoteRequests } from "@/features/notes/use-open-note-requests";
 import { useReplicaKey } from "@/features/sync/desktop-sync-provider";
 import { RecorderPanelBridge } from "@/features/recorder-panel/recorder-panel-bridge";
 import { DesktopDictationProvider } from "@/features/notes/dictation/desktop-dictation-provider";
+import { RecordingAnnouncer } from "@/features/notes/dictation/recording-announcer";
 import { DictationIndicator } from "@/features/notes/dictation/dictation-indicator";
 import { useRecordAction } from "@/features/notes/dictation/use-record-action";
 import { DesktopNotesScreen } from "@/features/notes/notes-screen";
@@ -691,6 +692,7 @@ function DesktopShellBody() {
           </AlertDialogContent>
         </AlertDialog>
         <RecorderPanelBridge />
+        <RecordingAnnouncer />
         <DictationIndicator
           pillShown
           onOpenNote={(noteId) =>

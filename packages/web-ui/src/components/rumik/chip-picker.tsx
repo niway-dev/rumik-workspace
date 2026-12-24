@@ -279,7 +279,7 @@ export function ChipPicker(props: ChipPickerProps) {
   };
 
   const list = (
-    <ComboboxContent style={POPUP_STYLE}>
+    <ComboboxContent aria-label={label} style={POPUP_STYLE}>
       <ComboboxInput
         showTrigger={false}
         placeholder={searchPlaceholder ?? `${label}…`}

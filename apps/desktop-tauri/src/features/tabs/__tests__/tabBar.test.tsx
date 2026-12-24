@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { expectOverlayContract } from "@rumik/web-ui/testing";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   PROFILE,
@@ -237,6 +238,18 @@ describe("history, new tab and the context menu", () => {
     expect(shell.tabs().state!.tabs).toHaveLength(2);
     expect(locationOf(shell)).toEqual({ kind: "home" });
     expect(shell.tabs().state!.activeTabId).toBe(shell.tabs().state!.tabs[1]!.id);
+  });
+
+  it("keeps the keyboard contract of the tab menu", async () => {
+    const shell = await open();
+    await withSecond(shell);
+    await expectOverlayContract({
+      source: "apps/desktop-tauri/src/features/tabs/tab-context-menu.tsx",
+      trigger: () => tab("Operations"),
+      // The context menu key and Shift+F10 fire this event on the focused tab.
+      open: () => void fireEvent.contextMenu(tab("Operations")),
+      overlay: () => screen.queryByRole("menu", { name: "Tab actions" }),
+    });
   });
 
   it("opens a menu on right-click with Pin, Duplicate, Close and Close others, and closes it with Escape", async () => {

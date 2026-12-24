@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { expectNoAxeViolations } from "@rumik/web-ui/testing";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ROWS,
@@ -25,6 +26,12 @@ afterEach(() => vi.useRealTimers());
 const issueButton = (title: string) => screen.findByRole("button", { name: title });
 
 describe("the list", () => {
+  it("has no axe violations", async () => {
+    await renderShell();
+    await issueButton("Fix login redirect");
+    await expectNoAxeViolations(document.body);
+  });
+
   it("groups the team's live issues by status in category order, with keys and DRAFT", async () => {
     await renderShell();
 

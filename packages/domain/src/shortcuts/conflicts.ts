@@ -83,7 +83,6 @@ function chordStartConflicts(
       if (row.binding.type !== "sequence") continue;
       const first = row.binding.keys[0]?.toLowerCase();
       if (first === undefined || seen.has(first)) continue;
-      seen.add(first);
       const bare = owners
         .get(first)
         ?.filter(
@@ -91,7 +90,9 @@ function chordStartConflicts(
         );
       if (bare === undefined || bare.length === 0) continue;
       const ids = [...new Set([...bare.map((o) => o.id), definition.id])];
-      if (ids.length > 1) found.push({ app, os, signature: first, ids });
+      if (ids.length < 2) continue;
+      seen.add(first);
+      found.push({ app, os, signature: first, ids });
     }
   }
   return found;

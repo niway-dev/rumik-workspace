@@ -1,4 +1,5 @@
 import { screen } from "@testing-library/react";
+import { expectNoAxeViolations } from "@rumik/web-ui/testing";
 import { getFunctionName } from "convex/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryLocalStore } from "@rumik/infra-sync";
@@ -35,6 +36,14 @@ beforeEach(() => {
 });
 
 describe("board", () => {
+  it("has no axe violations", async () => {
+    const store = new MemoryLocalStore();
+    await seedWarmTeam(store, [issueRow("i1", 1, { title: "From the replica" })]);
+    renderInSync(<TeamIssues {...screenProps} />, store);
+    await screen.findByText("From the replica");
+    await expectNoAxeViolations(document.body);
+  });
+
   it("reads the replica when warm", async () => {
     const store = new MemoryLocalStore();
     await seedWarmTeam(store, [issueRow("i1", 1, { title: "From the replica" })]);

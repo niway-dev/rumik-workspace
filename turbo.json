@@ -15,7 +15,8 @@
       "dependsOn": ["transit"]
     },
     "check-types": {
-      "dependsOn": ["^build", "transit"]
+      "dependsOn": ["^build", "transit"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/scripts/tsc7.ts"]
     },
     "test": {
       "dependsOn": ["transit"]

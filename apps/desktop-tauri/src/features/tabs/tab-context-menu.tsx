@@ -1,5 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, type KeyboardEvent } from "react";
+import { isPlainEscape } from "@rumik/web-ui";
 import { useTranslations } from "@rumik/i18n";
 import { v5 } from "@rumik/tokens/v5.stylex";
 
@@ -98,7 +99,7 @@ export function TabContextMenu({
     else if (event.key === "ArrowUp") move(at - 1);
     else if (event.key === "Home") move(0);
     else if (event.key === "End") move(items.length - 1);
-    else if (event.key === "Escape") onDismiss(true);
+    else if (isPlainEscape(event)) onDismiss(true);
     else if (event.key === "Tab") onDismiss(true);
     else return;
     event.preventDefault();

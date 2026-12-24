@@ -51,7 +51,7 @@ describe("generateAuthSecret", () => {
   });
 
   it("encodes exactly 32 CSPRNG bytes as base64url", () => {
-    const fill = vi.fn((bytes: Uint8Array) => bytes.fill(0xfb));
+    const fill = vi.fn((bytes: Uint8Array<ArrayBuffer>) => bytes.fill(0xfb));
     const secret = generateAuthSecret(fill);
     expect(fill).toHaveBeenCalledTimes(1);
     expect(fill.mock.calls[0]![0]).toHaveLength(32);

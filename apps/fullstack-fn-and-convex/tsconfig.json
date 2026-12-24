@@ -2,7 +2,6 @@
   "extends": "@rumik/config/tsconfig.web.json",
   "include": ["**/*.ts", "**/*.tsx"],
   "compilerOptions": {
-    "baseUrl": ".",
     "types": ["vite/client", "@testing-library/jest-dom"],
     "paths": {
       "@/*": ["./src/*"]

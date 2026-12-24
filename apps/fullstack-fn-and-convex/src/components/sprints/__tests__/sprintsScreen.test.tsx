@@ -1,5 +1,6 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { expectNoAxeViolations } from "@rumik/web-ui/testing";
 import { ConvexError } from "convex/values";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -73,6 +74,12 @@ beforeEach(() => {
 });
 
 describe("SprintsScreen", () => {
+  it("has no axe violations", async () => {
+    renderScreen();
+    await screen.findByText("Sprint 2");
+    await expectNoAxeViolations(document.body);
+  });
+
   it("waits for the team's scope before listing", () => {
     sprintsState.ready = false;
     renderScreen();
