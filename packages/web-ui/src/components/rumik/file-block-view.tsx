@@ -1,6 +1,6 @@
 import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
 import { FileText, Film } from "lucide-react";
-import { useContext, useState } from "react";
+import { useContext, useState, type ReactNode } from "react";
 import { attachmentIdOf } from "@rumik/markdown";
 import { Button } from "../ui/button";
 import {
@@ -26,6 +26,7 @@ export type FileBlockPresentationProps = {
   offline: boolean;
   loading: boolean;
   editable?: boolean;
+  children: (kind: "video" | "card", body: ReactNode) => ReactNode;
 };
 
 export function FileBlockPresentation({
@@ -35,13 +36,15 @@ export function FileBlockPresentation({
   offline,
   loading,
   editable = false,
+  children,
 }: FileBlockPresentationProps) {
   const [unplayable, setUnplayable] = useState<string | null>(null);
   const type = info?.contentType ?? attachmentTypeOfName(name) ?? "";
   const video = type.startsWith("video/");
 
   if (url !== undefined && video && unplayable !== url) {
-    return (
+    return children(
+      "video",
       <>
         <video
           controls
@@ -57,7 +60,7 @@ export function FileBlockPresentation({
         >
           {name}
         </div>
-      </>
+      </>,
     );
   }
 
@@ -75,7 +78,8 @@ export function FileBlockPresentation({
     status,
   ].filter((part): part is string => part !== null);
 
-  return (
+  return children(
+    "card",
     <div
       role="group"
       aria-label={name}
@@ -109,7 +113,7 @@ export function FileBlockPresentation({
           </Button>
         </span>
       )}
-    </div>
+    </div>,
   );
 }
 
@@ -127,25 +131,26 @@ function FileBlockView({ node, selected }: NodeViewProps) {
   const url = id === null ? undefined : urlFor(id);
   const info = id === null ? undefined : fileFor(id);
   const name = String(node.attrs.name ?? "") || info?.fileName || "File";
-  const type = info?.contentType ?? attachmentTypeOfName(name) ?? "";
-  const video = type.startsWith("video/");
   const wrapper = `rumik-md-file${selected ? " rumik-md-file--selected" : ""}`;
-  const kindClass = url !== undefined && video ? "rumik-md-file--video" : "rumik-md-file--card";
 
   return (
-    <NodeViewWrapper
-      className={`${wrapper} ${kindClass}`}
-      data-drag-handle={url !== undefined && video ? undefined : ""}
+    <FileBlockPresentation
+      name={name}
+      url={url}
+      info={info}
+      offline={offline}
+      loading={loading}
+      editable
     >
-      <FileBlockPresentation
-        name={name}
-        url={url}
-        info={info}
-        offline={offline}
-        loading={loading}
-        editable
-      />
-    </NodeViewWrapper>
+      {(kind, body) => (
+        <NodeViewWrapper
+          className={`${wrapper} rumik-md-file--${kind}`}
+          data-drag-handle={kind === "video" ? undefined : ""}
+        >
+          {body}
+        </NodeViewWrapper>
+      )}
+    </FileBlockPresentation>
   );
 }
 

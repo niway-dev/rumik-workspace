@@ -5,7 +5,7 @@ import type { Block } from "@rumik/domain/docs";
 import { attachmentIdOf } from "@rumik/markdown";
 import { isMentionHref } from "@rumik/markdown/mentions";
 import { v5 } from "@rumik/tokens/v5.stylex";
-import { attachmentTypeOfName, type AttachmentFileInfo } from "../description-images";
+import type { AttachmentFileInfo } from "../description-images";
 import { FileBlockPresentation } from "../file-block-view";
 
 const styles = stylex.create({
@@ -362,20 +362,17 @@ function renderFileBlock(node: PmNode, attachments: DocBlocksAttachments | undef
   const info = id === null ? undefined : attachments?.files?.[id];
   const rawName = typeof node.attrs?.name === "string" ? node.attrs.name : "";
   const name = rawName || info?.fileName || "File";
-  const contentType = info?.contentType ?? attachmentTypeOfName(name) ?? "";
-  const isVideo = contentType.startsWith("video/");
-  const kindClass = url !== undefined && isVideo ? "rumik-md-file--video" : "rumik-md-file--card";
 
   return (
-    <div className={`rumik-md-file ${kindClass}`}>
-      <FileBlockPresentation
-        name={name}
-        url={url}
-        info={info}
-        offline={attachments?.offline ?? false}
-        loading={attachments?.loading ?? false}
-      />
-    </div>
+    <FileBlockPresentation
+      name={name}
+      url={url}
+      info={info}
+      offline={attachments?.offline ?? false}
+      loading={attachments?.loading ?? false}
+    >
+      {(kind, body) => <div className={`rumik-md-file rumik-md-file--${kind}`}>{body}</div>}
+    </FileBlockPresentation>
   );
 }
 

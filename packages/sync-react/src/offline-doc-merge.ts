@@ -367,7 +367,6 @@ export function useOfflineMergeSession(
     } catch (error) {
       // Offline again, or the doc keeps changing: the draft is still there for the next trigger.
       if (generation.current === started) {
-        staleCarryOver.current = null;
         setReconcileError(
           error instanceof Error ? error.message : "Could not merge your offline edits yet.",
         );
@@ -443,7 +442,6 @@ export function useOfflineMergeSession(
       })
       .catch((error: unknown) => {
         if (generation.current !== started) return;
-        staleCarryOver.current = null;
         setProposalError(
           error instanceof Error ? error.message : "Could not open the proposal yet.",
         );
@@ -608,7 +606,7 @@ export function useOfflineMergeSession(
               if (generation.current !== started) return;
               staleCarryOver.current = null;
               setPublishError(
-                "The document changed and could not be reloaded yet. Your draft is still saved—open it again to review.",
+                "The document changed and could not be reloaded yet. Your draft is still saved: open it again to review.",
               );
             });
         }
@@ -810,7 +808,7 @@ export function mergeReviewCopy(
       discardConfirmMessage:
         "Discard your offline edits? Your unsaved changes on this device will be removed.",
       intro:
-        "You edited this doc offline while someone else saved it. Choose what stays, then publish.",
+        "You edited this offline while someone else saved it. Choose what stays, then publish.",
     };
   }
   if (merge.proposalSource === "file") {

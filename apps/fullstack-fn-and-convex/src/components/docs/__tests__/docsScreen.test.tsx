@@ -371,7 +371,7 @@ describe("DocsScreen: doc draft and agent proposal review", () => {
     expect(screen.getByRole("tab", { name: "Offline conflict 1" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Review conflicts" }));
 
-    expect(await screen.findByText(/You edited this doc offline/)).toBeInTheDocument();
+    expect(await screen.findByText(/You edited this offline/)).toBeInTheDocument();
     for (const keep of screen.queryAllByRole("button", { name: /published version/i })) {
       await user.click(keep);
     }

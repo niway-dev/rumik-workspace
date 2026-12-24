@@ -158,7 +158,7 @@ describe("mergeReviewCopy", () => {
       discardConfirmMessage:
         "Discard your offline edits? Your unsaved changes on this device will be removed.",
       intro:
-        "You edited this doc offline while someone else saved it. Choose what stays, then publish.",
+        "You edited this offline while someone else saved it. Choose what stays, then publish.",
     });
   });
 

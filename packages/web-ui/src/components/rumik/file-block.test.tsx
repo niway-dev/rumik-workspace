@@ -120,6 +120,9 @@ describe("the file block node view (AC16)", () => {
     expect(document.querySelector("video")).toBeNull();
     expect(screen.getByRole("link", { name: "Open" })).toHaveAttribute("href", URL_OF);
     expect(screen.getByRole("link", { name: "Download" })).toHaveAttribute("href", URL_OF);
+    const block = card.closest(".rumik-md-file");
+    expect(block).toHaveClass("rumik-md-file--card");
+    expect(block).toHaveAttribute("data-drag-handle");
   });
 
   it("drags a video by its caption only, so the player's own controls keep their drag", async () => {

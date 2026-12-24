@@ -29,8 +29,7 @@ const DEFAULT_LABELS: DocMergeLabels = {
   discardLabel: "Discard my draft",
   discardConfirmMessage:
     "Discard your offline edits? Your unsaved changes on this device will be removed.",
-  intro:
-    "You edited this doc offline while someone else saved it. Choose what stays, then publish.",
+  intro: "You edited this offline while someone else saved it. Choose what stays, then publish.",
 };
 
 const p = (text: string): Block => ({ type: "paragraph", content: [{ type: "text", text }] });

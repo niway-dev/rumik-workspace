@@ -648,7 +648,51 @@ describe("useOfflineDocMerge: rich hunks, keep both, and stale carry-over", () =
     expect(result.current.publishError).toMatch(/kept/i);
   });
 
-  it("reports a failed reopen after a stale own-draft save, clears stale carry-over, and keeps the draft", async () => {
+  it("keeps the choices when the reload after a stale save fails and is retried", async () => {
+    const { store, wrapper } = harness();
+    await store.putOfflineDraft({
+      ...draft(doc("A mine", "Mid", "B mine")),
+      baseContent: doc("A", "Mid", "B"),
+    });
+    let head = { rev: 2, content: doc("A theirs", "Mid", "B theirs") };
+    let offline = false;
+    const { result } = renderHook(
+      () =>
+        useOfflineDocMerge({
+          docId: "d1",
+          online: true,
+          codec,
+          deps: {
+            loadBody: async () => {
+              if (offline) throw new Error("Network down");
+              return head;
+            },
+            saveBody: async () => {
+              head = { rev: 3, content: doc("A theirs", "Mid", "B theirs again") };
+              offline = true;
+              throw new Error("CONFLICT");
+            },
+            isConflict: (error) => (error as Error).message === "CONFLICT",
+          },
+        }),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.conflictCount).toBe(2));
+    act(() => {
+      result.current.resolve(0, { source: "mine", text: "A mine" });
+      result.current.resolve(1, { source: "mine", text: "B mine" });
+    });
+    await act(() => result.current.publish());
+    await waitFor(() => expect(result.current.reconcileError).toBe("Network down"));
+
+    offline = false;
+    await act(() => result.current.reconcile());
+    await waitFor(() => expect(result.current.conflictCount).toBe(2));
+    expect(result.current.resolutions).toEqual({ 0: { source: "mine", text: "A mine" } });
+    expect(result.current.publishError).toMatch(/kept/i);
+  });
+
+  it("reports a failed reopen after a stale own-draft save and keeps the draft", async () => {
     const { wrapper } = harness();
     const onDiscardProposal = vi.fn(async () => {});
     const ownProposal = {
@@ -716,9 +760,5 @@ describe("useOfflineDocMerge: rich hunks, keep both, and stale carry-over", () =
     );
     expect(result.current.reviewing).toBe(false);
     expect(onDiscardProposal).not.toHaveBeenCalled();
-
-    // A later unrelated open must not inherit the cleared stale carry-over.
-    act(() => result.current.openReview(ownProposal, initialConflict));
-    expect(result.current.resolutions).toEqual({});
   });
 });
