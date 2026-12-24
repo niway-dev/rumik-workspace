@@ -2,6 +2,7 @@ import * as stylex from "@stylexjs/stylex";
 import { BODY_LIMIT_BYTES, bodySizePercent, type BodySize } from "@rumik/domain/docs";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { Button } from "../../ui/button";
+import type { DocSplitControl } from "./doc-edit-mode-menu";
 
 export const DOC_SIZE_COPY = {
   nearLimit: (percent: number) =>
@@ -42,6 +43,8 @@ const styles = stylex.create({
     margin: 0,
     padding: "8px 10px",
   },
+  split: { alignItems: "center", display: "flex", flexWrap: "wrap", gap: "8px" },
+  reason: { color: v5.ink2, fontSize: "12px" },
   refusal: {
     alignItems: "center",
     display: "flex",
@@ -56,6 +59,8 @@ export type DocSizeNoticeProps = {
   refused?: boolean;
   onDismissRefusal?: () => void;
   limitBytes?: number;
+  /** "Split into documents", the way out of a doc that is getting too big. */
+  split?: DocSplitControl;
 };
 
 export function DocSizeNotice({
@@ -64,6 +69,7 @@ export function DocSizeNotice({
   refused = false,
   onDismissRefusal,
   limitBytes = BODY_LIMIT_BYTES,
+  split,
 }: DocSizeNoticeProps) {
   const isOversized = serverOversized || size?.overLimit === true;
   const showWarning = !isOversized && !refused && size?.nearLimit === true;
@@ -97,6 +103,22 @@ export function DocSizeNotice({
           {DOC_SIZE_COPY.nearLimit(percent)}
         </p>
       ) : null}
+      {split === undefined ? null : (
+        <div {...stylex.props(styles.split)}>
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            disabled={split.disabledReason !== undefined}
+            onClick={() => split.onSplit()}
+          >
+            Split into documents
+          </Button>
+          {split.disabledReason === undefined ? null : (
+            <span {...stylex.props(styles.reason)}>{split.disabledReason}</span>
+          )}
+        </div>
+      )}
     </div>
   );
 }

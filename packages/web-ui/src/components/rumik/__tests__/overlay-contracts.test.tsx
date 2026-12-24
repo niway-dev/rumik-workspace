@@ -14,6 +14,7 @@ import { DiscardConfirm } from "../discard-confirm";
 import { DocEditModeMenu } from "../docs/doc-edit-mode-menu";
 import { DocScopeChip } from "../docs/doc-scope-chip";
 import { DocSharePopover } from "../docs/doc-share-popover";
+import { DocSplitDialog } from "../docs/doc-split-dialog";
 import { DocStatusChip } from "../docs/doc-status-chip";
 import { DocsExplorerHeader } from "../docs/docs-explorer-header";
 import { DocumentChoiceDialog } from "../docs/document-choice-dialog";
@@ -126,7 +127,14 @@ const scopeChip = (
   />
 );
 
-const editModeMenu = <DocEditModeMenu mode="live" onChange={noop} />;
+const editModeMenu = (
+  <DocEditModeMenu editMode={{ mode: "live", onChange: noop }} split={{ onSplit: noop }} />
+);
+
+const splitDocSections = [
+  { from: 1, to: 2, heading: "Alpha", title: "Alpha", hasFile: false },
+  { from: 2, to: 3, heading: "Beta", title: "Beta", hasFile: true },
+];
 
 const explorerHeader = (
   <DocsExplorerHeader
@@ -314,6 +322,24 @@ const rows: Row[] = [
     </Opener>,
     { trigger: opener, overlay: () => screen.queryByRole("dialog", { name: "Share doc" }) },
     "packages/web-ui/src/components/rumik/docs/doc-share-popover.tsx",
+  ],
+  [
+    "split a doc",
+    <Opener>
+      {(open, setOpen) => (
+        <DocSplitDialog
+          open={open}
+          onOpenChange={setOpen}
+          sections={splitDocSections}
+          hasComments
+          shared
+          busy={false}
+          onSplit={noop}
+        />
+      )}
+    </Opener>,
+    { trigger: opener, overlay: dialog, modal: true },
+    "packages/web-ui/src/components/rumik/docs/doc-split-dialog.tsx",
   ],
   [
     "doc status",

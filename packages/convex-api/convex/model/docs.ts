@@ -1,13 +1,30 @@
-import { scopeKey, type ScopeKey } from "@rumik/domain/scope";
+import {
+  type DocSection,
+  BODY_LIMIT_BYTES,
+  bodyBytesOf,
+  cutSections,
+  SPLIT_MAX_SECTIONS,
+  SPLIT_MIN_SECTIONS,
+  splitSections,
+  splitTitle,
+} from "@rumik/domain/docs";
+import { newLogicalId, scopeKey, type ScopeKey } from "@rumik/domain/scope";
+import { containsAttachment } from "@rumik/markdown/attachments";
 import type { Doc } from "../_generated/dataModel";
-import { slugFromTitle, validateDocIcon, validateDocTags, validateDocTitle } from "../lib/docNames";
+import {
+  folderNameFromTitle,
+  slugFromTitle,
+  validateDocIcon,
+  validateDocTags,
+  validateDocTitle,
+} from "../lib/docNames";
 import { appError } from "../lib/errors";
 import { appendOperationWith, type Access } from "../lib/guard";
 import { canRead, docScopeWritable } from "../lib/policy";
 import { toLogicalRow } from "../lib/rootKinds";
 import { requireMemberActor } from "./access";
 import { saveBody } from "./children";
-import { loadFolder, requireDocScope } from "./docFolders";
+import { createDocFolder, loadFolder, requireDocScope } from "./docFolders";
 import { nextInlineTags, rebuildDocLinks, recordDocRevision } from "./docBodies";
 import { operationMeta, type OperationMeta } from "./issues";
 import { findReplay, requireLogicalId, type ReadCtx, type WriteCtx } from "./shared";
@@ -17,6 +34,8 @@ import { requireTrialDocQuota } from "../lib/trialQuotas";
 const EMPTY_CONTENT = { type: "doc", content: [{ type: "paragraph" }] };
 
 type DocRow = Doc<"docs">;
+/** What a document made out of another keeps of it. */
+type Origin = Pick<DocRow, "ownerMemberId" | "editMode">;
 export type DocStatus = DocRow["status"];
 const DOC_STATUS_VALUES: readonly string[] = ["draft", "in_review", "published", "deprecated"];
 
@@ -134,6 +153,7 @@ export async function createDoc(
   ctx: WriteCtx,
   access: Access,
   input: DocCreateInput & { operationId: string },
+  origin?: Origin,
 ): Promise<{ docId: string; number: number; key: string; rev: number }> {
   const scope = await requireDocScope(ctx, access, input.scopeKey);
   docScopeWritable(access, {
@@ -154,7 +174,8 @@ export async function createDoc(
   }
   requireLogicalId(input.operationId, "operationId");
   requireLogicalId(input.docId, "docId");
-  return await applyDocCreate(ctx, access, input, operationMeta(access, input.operationId));
+  const meta = operationMeta(access, input.operationId);
+  return await applyDocCreate(ctx, access, input, meta, origin);
 }
 
 /**
@@ -166,21 +187,33 @@ export async function createDocWithBody(
   ctx: WriteCtx,
   access: Access,
   input: DocCreateInput & { operationId: string; bodyOperationId: string; content: unknown },
+  /**
+   * With `origin` the document comes out of another: it keeps its owner and edit mode, and its body
+   * is a publish that the caller's rate limit does not count (a split writes many at once).
+   */
+  options: { origin?: Origin } = {},
 ): Promise<{ docId: string; number: number; key: string; rev: number; bodyRev: number }> {
+  const { origin } = options;
   const { bodyOperationId, content, ...fields } = input;
   if (bodyOperationId === input.operationId) {
     throw appError("VALIDATION", "bodyOperationId must differ from operationId", {
       field: "bodyOperationId",
     });
   }
-  const created = await createDoc(ctx, access, fields);
-  const { rev: bodyRev } = await saveBody(ctx, access, {
-    operationId: bodyOperationId,
-    rootKind: "doc",
-    rootId: created.docId,
-    baseRev: 0,
-    content,
-  });
+  const created = await createDoc(ctx, access, fields, origin);
+  const { rev: bodyRev } = await saveBody(
+    ctx,
+    access,
+    {
+      operationId: bodyOperationId,
+      rootKind: "doc",
+      rootId: created.docId,
+      baseRev: 0,
+      content,
+      publish: origin !== undefined,
+    },
+    { skipRateLimit: origin !== undefined },
+  );
   return { ...created, bodyRev };
 }
 
@@ -189,6 +222,7 @@ export async function applyDocCreate(
   access: Access,
   input: DocCreateInput,
   meta: OperationMeta,
+  origin?: Origin,
 ): Promise<{ docId: string; number: number; key: string; rev: number }> {
   const scope = await requireDocScope(ctx, access, input.scopeKey);
   await requireTrialDocQuota(ctx.sys.db, access.workspaceId);
@@ -223,7 +257,8 @@ export async function applyDocCreate(
     slug: slugFromTitle(title),
     ...(icon === undefined ? {} : { icon }),
     status,
-    ownerMemberId: access.member.id,
+    ownerMemberId: origin?.ownerMemberId ?? access.member.id,
+    ...(origin?.editMode === undefined ? {} : { editMode: origin.editMode }),
     tags,
     ...(status === "published" ? { publishedAt: now } : {}),
     otEpoch: 0,
@@ -396,6 +431,223 @@ export async function setDocEditMode(
     patch: opPatch,
   });
   return { rev };
+}
+
+type SplitInput = {
+  operationId: string;
+  docId: string;
+  baseRev: number;
+  folderId: string;
+  /** In document order. `heading` is what the caller saw at that range, `title` what they chose. */
+  sections: (DocSection & { docId: string; title: string })[];
+};
+
+async function storedBody(ctx: ReadCtx, docId: string) {
+  return await ctx.db
+    .query("bodies")
+    .withIndex("by_root", (q) => q.eq("rootId", docId))
+    .first();
+}
+
+/** Refuses while the caller has text for the document that waits in their own draft or proposal. */
+async function requireNothingUnpublished(ctx: ReadCtx, access: Access, docId: string) {
+  const open = await ctx.db
+    .query("changesets")
+    .withIndex("by_ws_owner_status", (q) =>
+      q
+        .eq("workspaceId", access.workspaceId)
+        .eq("ownerMemberId", access.member.id)
+        .eq("status", "open"),
+    )
+    .collect();
+  for (const changeset of open) {
+    for await (const op of ctx.db
+      .query("changesetOps")
+      .withIndex("by_changeset_target", (q) =>
+        q.eq("changesetId", changeset.id).eq("targetId", docId),
+      )) {
+      if (typeof (op.patch as { contentJson?: unknown }).contentJson === "string") {
+        throw appError("CONFLICT", "Publish or discard your unpublished changes first.", {
+          reason: "UNPUBLISHED_DRAFT",
+        });
+      }
+    }
+  }
+}
+
+/**
+ * "Split into documents": one new document per chosen section, in a new folder next to the original,
+ * then the original rewritten over `baseRev` with its introduction, a list of links and the sections
+ * that were not chosen. It is one mutation, so a refusal at any step leaves nothing behind. The
+ * server cuts its own text; the caller only names block ranges.
+ */
+export async function splitDoc(
+  ctx: WriteCtx,
+  access: Access,
+  input: SplitInput,
+  /** Writes the live session's text into the body, even over the size cap, and ends the session. */
+  hooks: { endLiveSession?: () => Promise<void> } = {},
+): Promise<{ folderId: string; rev: number }> {
+  requireMemberActor(access);
+  const doc = await loadDoc(ctx, access, input.docId);
+  requireDocWrite(access, doc);
+  const scope = doc.scopeKey as ScopeKey;
+  // The folder is created with the call's own operation id: that is how a repeated call is known.
+  const replay = await findReplay(ctx, access, input.operationId, {
+    kind: "create",
+    rootKind: "docFolder",
+    rootId: input.folderId,
+    scopeKey: scope,
+  });
+  if (replay !== null) {
+    return { folderId: input.folderId, rev: (await storedBody(ctx, doc.id))?.rev ?? 0 };
+  }
+  if (doc.archivedAt !== undefined) throw appError("CONFLICT", "This doc is archived.");
+  const count = input.sections.length;
+  if (count < SPLIT_MIN_SECTIONS || count > SPLIT_MAX_SECTIONS) {
+    throw appError(
+      "VALIDATION",
+      `Choose ${SPLIT_MIN_SECTIONS} to ${SPLIT_MAX_SECTIONS} sections.`,
+      { field: "sections" },
+    );
+  }
+  if (new Set(input.sections.map((section) => section.docId)).size !== count) {
+    throw appError("VALIDATION", "Each section needs its own docId", { field: "sections" });
+  }
+  await requireNothingUnpublished(ctx, access, doc.id);
+  const moved = (currentRev: number) =>
+    appError("CONFLICT", "This doc changed. Check the list and try again.", { currentRev });
+  const before = (await storedBody(ctx, doc.id))?.rev ?? 0;
+  if (input.baseRev !== before) throw moved(before);
+
+  const wasLive = doc.otSession !== undefined;
+  if (wasLive) await hooks.endLiveSession?.();
+  // The flush wrote the body and may have written the row.
+  const current = await loadDoc(ctx, access, doc.id);
+  const body = await storedBody(ctx, doc.id);
+  if (body === null) throw moved(0);
+  const content = JSON.parse(body.contentJson) as unknown;
+  const cut = cutSections(content, input.sections);
+  if (cut === null) {
+    throw appError("VALIDATION", "This doc changed. Check the list and try again.", {
+      field: "sections",
+    });
+  }
+  const all = splitSections(content);
+  const parts = input.sections.map((section, index) => {
+    const position = all.findIndex((entry) => entry.from === section.from) + 1;
+    const title = splitTitle(section.title, position);
+    const blocks = { type: "doc", content: cut.sections[index] };
+    const name = section.heading || title;
+    if (containsAttachment(blocks)) {
+      throw appError(
+        "VALIDATION",
+        `The section “${name}” has an image or file, which cannot move to another doc yet. Uncheck it to split the rest.`,
+        { field: "sections" },
+      );
+    }
+    if (bodyBytesOf(blocks) > BODY_LIMIT_BYTES) {
+      throw appError(
+        "VALIDATION",
+        `The section “${name}” is over the size limit of one doc. Make it smaller first.`,
+        { field: "sections" },
+      );
+    }
+    return { docId: section.docId, title, content: blocks };
+  });
+
+  // The history keeps the whole original: a live session can leave its last text without a revision.
+  const latest = await ctx.db
+    .query("docRevisions")
+    .withIndex("by_root_epoch_rev", (q) => q.eq("rootId", doc.id))
+    .order("desc")
+    .first();
+  if (latest === null || latest.bodyRev !== body.rev) {
+    await recordDocRevision(
+      { db: ctx.db },
+      { workspaceId: access.workspaceId, actor: access.actor },
+      current,
+      { rev: body.rev, contentJson: body.contentJson, source: "save" },
+    );
+  }
+  if (wasLive) {
+    const rev = current.rev + 1;
+    const otEpoch = current.otEpoch + 1;
+    const meta = operationMeta(access, newLogicalId());
+    await ctx.db.patch(current._id, {
+      otSession: undefined,
+      otEpoch,
+      rev,
+      updatedAt: Date.now(),
+    });
+    await appendOperationWith(ctx.sys.db, access.workspaceId, meta.actor, {
+      operationId: meta.operationId,
+      source: meta.source,
+      onBehalfOf: meta.onBehalfOf,
+      kind: "update",
+      scopeKey: scope,
+      rootKind: "doc",
+      rootId: doc.id,
+      rootRev: rev,
+      entityKind: "doc",
+      entityId: doc.id,
+      patch: { otEpoch, otSession: null },
+    });
+  }
+
+  await createDocFolder(
+    ctx,
+    access,
+    {
+      operationId: input.operationId,
+      folderId: input.folderId,
+      scopeKey: scope,
+      ...(doc.folderId === undefined ? {} : { parentFolderId: doc.folderId }),
+      name: folderNameFromTitle(doc.title),
+    },
+    { otherName: (attempt) => folderNameFromTitle(doc.title, attempt) },
+  );
+  const links: unknown[] = [];
+  for (const part of parts) {
+    const created = await createDocWithBody(
+      ctx,
+      access,
+      {
+        operationId: newLogicalId(),
+        bodyOperationId: newLogicalId(),
+        docId: part.docId,
+        scopeKey: scope,
+        folderId: input.folderId,
+        title: part.title,
+        tags: doc.tags,
+        content: part.content,
+      },
+      { origin: doc },
+    );
+    const link = { type: "wikiLink", attrs: { key: created.key, label: part.title } };
+    links.push({ type: "listItem", content: [{ type: "paragraph", content: [link] }] });
+  }
+
+  const rest = {
+    type: "doc",
+    content: [...cut.intro, { type: "bulletList", content: links }, ...cut.kept],
+  };
+  if (bodyBytesOf(rest) > BODY_LIMIT_BYTES) {
+    throw appError(
+      "VALIDATION",
+      "The original would still be over the size limit. Choose more sections.",
+      { field: "sections" },
+    );
+  }
+  const { rev } = await saveBody(ctx, access, {
+    operationId: newLogicalId(),
+    rootKind: "doc",
+    rootId: doc.id,
+    baseRev: body.rev,
+    content: rest,
+    publish: true,
+  });
+  return { folderId: input.folderId, rev };
 }
 
 type ArchiveHooks = {

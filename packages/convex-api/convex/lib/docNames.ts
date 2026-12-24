@@ -49,6 +49,25 @@ export function validateFolderName(value: string, field = "name"): string {
   return name;
 }
 
+/**
+ * The folder a document's title names: a valid folder name, cut to fit. `attempt` 2 and up adds
+ * ` (2)`, for when a sibling already has the name.
+ */
+export function folderNameFromTitle(title: string, attempt = 1): string {
+  const suffix = attempt === 1 ? "" : ` (${attempt})`;
+  const cut = (value: string, length: number) =>
+    value
+      .slice(0, length)
+      .replace(/[\uD800-\uDBFF]$/, "")
+      .replace(/[. ]+$/, "");
+  let base = title
+    .normalize("NFC")
+    .replace(new RegExp(FORBIDDEN_CHARS, "gu"), "-")
+    .replace(/^[. ]+/, "");
+  if (WINDOWS_RESERVED.test((base.split(".")[0] ?? "").trimEnd())) base = `Folder ${base}`;
+  return `${cut(base, MAX_FOLDER_NAME - suffix.length) || "Untitled"}${suffix}`;
+}
+
 /** The form the sibling-uniqueness index compares. */
 export function folderNameLower(name: string): string {
   return name.normalize("NFC").toLowerCase();

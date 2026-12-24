@@ -18,3 +18,4 @@ export * from "./path";
 export * from "./tour";
 // Shared body size measurement and thresholds for docs and notes.
 export * from "./body-size";
+export * from "./split";

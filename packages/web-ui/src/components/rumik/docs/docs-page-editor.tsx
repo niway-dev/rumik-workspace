@@ -30,6 +30,7 @@ import {
   type DescriptionEditorViewProps,
 } from "../description-editor-view";
 import type { BlockMovePlanner } from "./block-move-port";
+import type { DocSplitControl } from "./doc-edit-mode-menu";
 import { DocSizeNotice } from "./doc-size-notice";
 import { createMentionDirectory } from "./editor-member-mentions";
 import type { TagClick } from "./editor-tag-decorations";
@@ -61,6 +62,8 @@ export type DocsPageEditorProps = Omit<
   /** The solo-only move planner of the host. Absent: block moves are off. */
   blockMovePlanner?: BlockMovePlanner;
   serverOversized?: boolean;
+  /** "Split into documents", offered with the size warning. */
+  split?: DocSplitControl;
 };
 
 export const DocsPageEditor = forwardRef<DescriptionEditorHandle, DocsPageEditorProps>(
@@ -70,6 +73,7 @@ export const DocsPageEditor = forwardRef<DescriptionEditorHandle, DocsPageEditor
       members,
       blockMovePlanner,
       serverOversized = false,
+      split,
       ariaLabel = "Doc body",
       noun = "doc",
       ...view
@@ -110,6 +114,7 @@ export const DocsPageEditor = forwardRef<DescriptionEditorHandle, DocsPageEditor
             serverOversized={serverOversized}
             refused={refused}
             onDismissRefusal={() => setRefused(false)}
+            {...(split === undefined ? {} : { split })}
           />
         )}
         <DescriptionEditorView
