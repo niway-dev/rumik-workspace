@@ -369,7 +369,7 @@ describe("DocsScreen: doc draft and agent proposal review", () => {
       await screen.findByText("Your offline edits conflict with changes from your team."),
     ).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Offline conflict 1" })).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Review conflicts" }));
+    await user.click(screen.getByRole("button", { name: "See changes" }));
 
     expect(await screen.findByText(/You edited this offline/)).toBeInTheDocument();
     for (const keep of screen.queryAllByRole("button", { name: /published version/i })) {
@@ -423,7 +423,7 @@ describe("DocsScreen: doc draft and agent proposal review", () => {
     expect(
       await screen.findByText("An agent proposed changes to this doc (docs push: DOC-1)."),
     ).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Review proposal" }));
+    await user.click(screen.getByRole("button", { name: "See changes" }));
     expect(await screen.findByText("No conflicts: ready to publish")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Publish" }));
 
@@ -447,7 +447,7 @@ describe("DocsScreen: doc draft and agent proposal review", () => {
     const user = userEvent.setup();
     renderScreen(store);
 
-    await user.click(await screen.findByRole("button", { name: "Review proposal" }));
+    await user.click(await screen.findByRole("button", { name: "See changes" }));
     await user.click(await screen.findByRole("button", { name: "Reject proposal" }));
     const confirmRegion = await screen.findByRole("region", { name: "Confirm discard" });
     await user.click(within(confirmRegion).getByRole("button", { name: "Reject proposal" }));
@@ -469,7 +469,7 @@ describe("DocsScreen: doc draft and agent proposal review", () => {
     const user = userEvent.setup();
     renderScreen(store);
 
-    await user.click(await screen.findByRole("button", { name: "Review proposal" }));
+    await user.click(await screen.findByRole("button", { name: "See changes" }));
     await user.click(screen.getByRole("button", { name: "Publish" }));
     await waitFor(() => expect(saveBody).toHaveBeenCalledTimes(1));
     expect(
@@ -501,7 +501,7 @@ describe("DocsScreen: doc draft and agent proposal review", () => {
     const user = userEvent.setup();
     renderScreen(store);
 
-    await user.click(await screen.findByRole("button", { name: "Review proposal" }));
+    await user.click(await screen.findByRole("button", { name: "See changes" }));
     await user.click(await screen.findByRole("button", { name: "Publish" }));
     await waitFor(() => expect(saveBody).toHaveBeenCalledTimes(1));
     expect(
@@ -528,7 +528,7 @@ describe("DocsScreen: doc draft and agent proposal review", () => {
 
     expect(await screen.findByText("network")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Try again" }));
-    expect(await screen.findByRole("button", { name: "Review proposal" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "See changes" })).toBeInTheDocument();
     expect(attempts).toBe(2);
   });
 
@@ -566,8 +566,9 @@ describe("DocsScreen: doc draft and agent proposal review", () => {
     const { unmount } = renderScreen(store);
 
     expect(
-      await screen.findByText(/unpublished edits from your Markdown file/i),
+      await screen.findByText("You have unpublished changes in this document"),
     ).toBeInTheDocument();
+    expect(screen.getByText("Edited in a file.")).toBeInTheDocument();
     expect(screen.queryByRole("tab", { name: /File draft/i })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Discard" }));

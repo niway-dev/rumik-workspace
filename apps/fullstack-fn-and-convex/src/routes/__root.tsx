@@ -105,7 +105,7 @@ function RootDocument() {
               <Outlet />
             </div>
           </div>
-          <Toaster richColors />
+          <Toaster richColors position="top-center" />
           <TanStackRouterDevtools position="bottom-left" />
           <ReactQueryDevtools position="bottom" buttonPosition="bottom-right" />
           <Scripts />

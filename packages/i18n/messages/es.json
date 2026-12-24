@@ -281,7 +281,8 @@
     "assignedToMe": "Asignadas a mí",
     "createdByMe": "Creadas por mí",
     "pins": "Fijados",
-    "unreadCount": "{count} sin leer"
+    "unreadCount": "{count} sin leer",
+    "unpublishedDocsCount": "{count, plural, one {# documento con cambios sin publicar} other {# documentos con cambios sin publicar}}"
   },
   "home": {
     "welcomeBack": "Te damos la bienvenida",
@@ -314,6 +315,7 @@
     "quickNoteTitle": "Nota rápida",
     "quickNoteBody": "Apunta una idea antes de que se escape. Es privada.",
     "quickNoteAction": "Nueva nota",
+    "unpublishedTitle": "No olvides publicar",
     "draftKey": "BORRADOR",
     "untitledDoc": "Sin título",
     "untitledNote": "Nota sin título",

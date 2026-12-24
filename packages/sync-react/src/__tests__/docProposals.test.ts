@@ -137,6 +137,7 @@ describe("mergeReviewCopy", () => {
       proposalMetaKeys: [],
     });
     expect(copy).toEqual({
+      originLabel: "Edited offline",
       tabLabel: "Offline Conflict (2)",
       banner: "Your offline edits conflict with changes from your team.",
       action: "Review conflicts",
@@ -208,6 +209,7 @@ describe("mergeReviewCopy", () => {
       proposalMetaKeys: ["title", "tags"],
     });
     expect(copy).toEqual({
+      originLabel: "Proposed by an agent",
       tabLabel: "Agent proposal",
       banner: "An agent proposed changes to this doc (docs push: DOC-4).",
       action: "Review proposal",

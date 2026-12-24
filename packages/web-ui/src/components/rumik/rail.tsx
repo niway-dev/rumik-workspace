@@ -84,6 +84,10 @@ const styles = stylex.create({
     insetInlineEnd: "0px",
     pointerEvents: "none",
   },
+  badgeAmber: {
+    backgroundColor: v5.dink,
+    color: v5.ctaInk,
+  },
 });
 
 const AREA_ICONS: Record<AreaId, ReactNode> = {
@@ -139,6 +143,7 @@ function RailItem({
   label,
   selected,
   private: isPrivate = false,
+  amberBadge = false,
   icon,
   badgeCount,
   badgeText,
@@ -150,6 +155,7 @@ function RailItem({
   label: string;
   selected?: boolean;
   private?: boolean;
+  amberBadge?: boolean;
   icon: ReactNode;
   badgeCount?: number;
   badgeText?: string;
@@ -170,7 +176,7 @@ function RailItem({
           aria-hidden
           data-count={badgeCount}
           data-testid={`${testId}-badge`}
-          {...stylex.props(styles.badge)}
+          {...stylex.props(styles.badge, amberBadge && styles.badgeAmber)}
         >
           {badgeCount > 99 ? "99+" : badgeCount}
         </span>
@@ -230,6 +236,7 @@ export function Rail({
       }
       selected={area === id}
       private={id === "notes"}
+      amberBadge={id === "docs"}
       testId={`rail-${id}`}
       {...resolve(id)}
     />

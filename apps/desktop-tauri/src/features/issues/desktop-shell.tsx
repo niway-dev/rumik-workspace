@@ -84,6 +84,10 @@ import { DesktopHomeScreen } from "@/features/home/desktop-home-screen";
 import { DesktopInboxScreen } from "@/features/inbox/desktop-inbox-screen";
 import { DesktopCalendarScreen } from "@/features/calendar/desktop-calendar-screen";
 import { HomePanelSource, NO_HOME_PANEL } from "@/features/nav/home-panel-source";
+import {
+  DesktopUnpublishedStrip,
+  UnpublishedDocsCountSource,
+} from "@/features/nav/unpublished-reminder";
 import { DesktopSprintsScreen } from "@/features/sprints/desktop-sprints-screen";
 import {
   DESKTOP_RAIL_AREAS,
@@ -411,6 +415,7 @@ function DesktopShellBody() {
   const area = areaOfLocation(location);
   // The panel's Home filters (with their counts), the Inbox badge and the member's pins.
   const [homePanel, setHomePanel] = useState(NO_HOME_PANEL);
+  const [unpublishedDocCount, setUnpublishedDocCount] = useState(0);
   const inbox = useInbox();
   const prefs = useMemberPrefs();
   const calendar = useCalendar({ enabled: area === "calendar" });
@@ -544,9 +549,13 @@ function DesktopShellBody() {
     teamId: draftTeamId ?? "",
   };
 
+  const activeDocId =
+    location?.kind === "docs" && location.tab === "editor" ? location.docId : null;
+
   return (
     <MirrorSyncProvider>
       <HomePanelSource onChange={setHomePanel} />
+      <UnpublishedDocsCountSource onChange={setUnpublishedDocCount} />
       <ChromeTabBarSlot present={tabsState !== null}>
         {tabsState === null ? null : <ChromeBrandMark />}
         <DesktopWorkspaceSwitcher
@@ -560,12 +569,29 @@ function DesktopShellBody() {
       </ChromeTabBarSlot>
       <NavShell
         fill
+        footer={
+          <DesktopUnpublishedStrip
+            workspaceId={workspace?.id ?? ""}
+            onHome={location?.kind === "home"}
+            activeDocId={activeDocId}
+            onOpenDoc={(docId) =>
+              dispatch({
+                type: "go",
+                location: { kind: "docs", docId, tab: "editor" },
+                id: createTabId(),
+              })
+            }
+          />
+        }
         rail={{
           app: "desktop",
           area,
           areas: DESKTOP_RAIL_AREAS,
-          badges: { inbox: inbox.unreadCount },
-          badgeLabel: (_area, count) => tSidebar("unreadCount", { count }),
+          badges: { inbox: inbox.unreadCount, docs: unpublishedDocCount },
+          badgeLabel: (areaId, count) =>
+            areaId === "docs"
+              ? tSidebar("unpublishedDocsCount", { count })
+              : tSidebar("unreadCount", { count }),
           resolve: resolveArea,
           areaLabels: {
             home: tSidebar("home"),

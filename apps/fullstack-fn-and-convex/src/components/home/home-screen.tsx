@@ -1,7 +1,8 @@
 import { convexQuery } from "@convex-dev/react-query";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
+import { toast } from "sonner";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import {
   HomeView,
@@ -25,12 +26,20 @@ import {
   useMinuteNow,
   useNoteActions,
   useNotes,
+  useUnpublishedDocActions,
+  useUnpublishedDocsSummary,
   type HomeDoc,
   type HomeIssue,
 } from "@rumik/sync-react";
 
 import { useOpenNewIssue } from "@/components/command-menu/workspace-commands";
 import { useWebNoteServer } from "@/components/notes/use-web-note-server";
+import {
+  copyDocBodyMarkdown,
+  toUnpublishedReminderItems,
+  useDocMergeDeps,
+} from "@/lib/docs/use-doc-merge-deps";
+import { useOnline } from "@/lib/docs/use-online";
 
 const GREETINGS = {
   morning: "Good morning",
@@ -88,6 +97,7 @@ const COPY: HomeCopy = {
   quickNoteTitle: "Quick note",
   quickNoteBody: "Capture a thought before it gets away. It stays private.",
   quickNoteAction: "New note",
+  unpublishedTitle: "Don't forget to publish",
   draftKey: "DRAFT",
   untitledDoc: "Untitled",
   untitledNote: "Untitled note",
@@ -131,6 +141,37 @@ export function HomeScreen({
   );
 
   const nowMs = useMinuteNow();
+  const online = useOnline();
+  const unpublishedSummary = useUnpublishedDocsSummary();
+  const { deps: mergeDeps, discardChangeset } = useDocMergeDeps(workspaceId);
+  const openUnpublishedDoc = useCallback(
+    (docId: string) => {
+      void navigate({
+        to: "/w/$slug/docs",
+        params: { slug },
+        search: { doc: docId, tab: "editor" },
+      });
+    },
+    [navigate, slug],
+  );
+  const unpublishedActions = useUnpublishedDocActions({
+    online,
+    deps: mergeDeps,
+    discardChangeset,
+    onOpenDoc: openUnpublishedDoc,
+    onPublished: () => {
+      toast.success("Your draft was published");
+    },
+    onCopyContent: copyDocBodyMarkdown,
+  });
+  const unpublishedItems = useMemo(
+    () => toUnpublishedReminderItems(unpublishedSummary.docs),
+    [unpublishedSummary.docs],
+  );
+  const unpublishedById = useMemo(
+    () => new Map(unpublishedSummary.docs.map((entry) => [entry.docId, entry])),
+    [unpublishedSummary.docs],
+  );
 
   const openIssue = (issue: HomeIssue) =>
     void navigate({
@@ -249,6 +290,32 @@ export function HomeScreen({
       onOpenNote={openNote}
       onNewNote={newNote}
       onOpenSprint={openSprint}
+      unpublished={{
+        items: unpublishedItems,
+        online,
+        busyDocId: unpublishedActions.busyDocId,
+        confirmingDocId: unpublishedActions.pendingDiscardDocId,
+        errorFor: unpublishedActions.errorFor,
+        onOpen: openUnpublishedDoc,
+        onReview: (docId) => {
+          const entry = unpublishedById.get(docId);
+          if (entry !== undefined) unpublishedActions.review(entry);
+        },
+        onPublish: (docId) => {
+          const entry = unpublishedById.get(docId);
+          if (entry !== undefined) void unpublishedActions.publish(entry);
+        },
+        onDiscard: (docId) => {
+          const entry = unpublishedById.get(docId);
+          if (entry !== undefined) void unpublishedActions.discard(entry);
+        },
+        onConfirmDiscard: () => void unpublishedActions.confirmDiscard(),
+        onCancelDiscard: unpublishedActions.cancelDiscard,
+        onCopyText: (docId) => {
+          const entry = unpublishedById.get(docId);
+          if (entry !== undefined) void unpublishedActions.copyText(entry);
+        },
+      }}
       banner={
         <GettingStartedSection
           slug={slug}

@@ -4,8 +4,12 @@ import {
   formatAgo,
   useHome,
   useInbox,
+  useIsSyncOffline,
   useMinuteNow,
   useNotes,
+  useReplicaRows,
+  useUnpublishedDocActions,
+  useUnpublishedDocsSummary,
   type HomeDoc,
   type HomeIssue,
 } from "@rumik/sync-react";
@@ -22,6 +26,11 @@ import {
   type HomeViewNotification,
 } from "@rumik/web-ui";
 import { isMac } from "@/features/tabs/native-window";
+import {
+  copyDocBodyMarkdown,
+  toUnpublishedReminderItems,
+  useDocMergeDeps,
+} from "@/features/docs/use-doc-merge-deps";
 
 const GREETING_KEY = {
   morning: "greetingMorning",
@@ -73,6 +82,26 @@ export function DesktopHomeScreen({
   const nowMs = useMinuteNow();
 
   const notes = useNotes();
+  const workspaces = useReplicaRows("workspaces");
+  const workspaceId = workspaces?.[0]?.id ?? "";
+  const online = !useIsSyncOffline();
+  const unpublishedSummary = useUnpublishedDocsSummary();
+  const { deps: mergeDeps, discardChangeset } = useDocMergeDeps(workspaceId);
+  const unpublishedActions = useUnpublishedDocActions({
+    online,
+    deps: mergeDeps,
+    discardChangeset,
+    onOpenDoc: (docId) => actions.openDoc(docId, null),
+    onCopyContent: copyDocBodyMarkdown,
+  });
+  const unpublishedItems = useMemo(
+    () => toUnpublishedReminderItems(unpublishedSummary.docs),
+    [unpublishedSummary.docs],
+  );
+  const unpublishedById = useMemo(
+    () => new Map(unpublishedSummary.docs.map((entry) => [entry.docId, entry])),
+    [unpublishedSummary.docs],
+  );
 
   const copy = useMemo<HomeCopy>(
     () => ({
@@ -111,6 +140,7 @@ export function DesktopHomeScreen({
       quickNoteTitle: t("quickNoteTitle"),
       quickNoteBody: t("quickNoteBody"),
       quickNoteAction: t("quickNoteAction"),
+      unpublishedTitle: t("unpublishedTitle"),
       draftKey: t("draftKey"),
       untitledDoc: t("untitledDoc"),
       untitledNote: t("untitledNote"),
@@ -218,6 +248,32 @@ export function DesktopHomeScreen({
       onOpenDoc={openDoc}
       onOpenNote={(note) => actions.openNote(note.id)}
       onNewNote={actions.newNote}
+      unpublished={{
+        items: unpublishedItems,
+        online,
+        busyDocId: unpublishedActions.busyDocId,
+        confirmingDocId: unpublishedActions.pendingDiscardDocId,
+        errorFor: unpublishedActions.errorFor,
+        onOpen: (docId) => actions.openDoc(docId, null),
+        onReview: (docId) => {
+          const entry = unpublishedById.get(docId);
+          if (entry !== undefined) unpublishedActions.review(entry);
+        },
+        onPublish: (docId) => {
+          const entry = unpublishedById.get(docId);
+          if (entry !== undefined) void unpublishedActions.publish(entry);
+        },
+        onDiscard: (docId) => {
+          const entry = unpublishedById.get(docId);
+          if (entry !== undefined) void unpublishedActions.discard(entry);
+        },
+        onConfirmDiscard: () => void unpublishedActions.confirmDiscard(),
+        onCancelDiscard: unpublishedActions.cancelDiscard,
+        onCopyText: (docId) => {
+          const entry = unpublishedById.get(docId);
+          if (entry !== undefined) void unpublishedActions.copyText(entry);
+        },
+      }}
       onOpenSprint={(teamKey) => {
         const teamId = teamIdOf(teamKey);
         if (teamId !== null) actions.openSprints(teamId);

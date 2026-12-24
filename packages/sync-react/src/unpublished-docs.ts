@@ -1,10 +1,11 @@
 // One list of everything a member has not published across shared docs (mirror file edits, app
 // doc drafts, agent proposals and offline edits) and one hook of actions (`publish`, `review`,
 // `discard` with confirmation) shared by web and desktop.
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   openProposal,
   publishDraftProposal,
+  reconcileOfflineDraft,
   type OfflineConflict,
   type OfflineMergeDeps,
   type PublishDraftOutcome,
@@ -20,6 +21,8 @@ import {
   type DocProposalView,
 } from "./doc-proposals";
 import { useReplicaSnapshot, useSyncEngine } from "./hooks";
+import { mergeReviewCopy, type MergeReviewCopy } from "./offline-doc-merge";
+import { useOfflineDraftActions } from "./offline-drafts";
 import { serializeOnStore } from "./replica-draft";
 import type { SyncContextValue } from "./sync-context";
 
@@ -33,7 +36,23 @@ export type UnpublishedDocEntry = {
   changesetId: string | null;
   savedAt: number;
   state: UnpublishedDocState;
+  /** Set only when the member has neither write nor read access to the doc in the replica. */
+  unreadable?: true;
 };
+
+export const UNAVAILABLE_DOC_TITLE = "Unavailable document";
+
+export function unpublishedOriginCopy(origin: UnpublishedDocOrigin): MergeReviewCopy {
+  if (origin === "offline") {
+    return mergeReviewCopy({ source: "draft", conflictCount: 0, proposalMetaKeys: [] });
+  }
+  return mergeReviewCopy({
+    source: "proposal",
+    proposalSource: origin === "agent" ? "cli" : origin,
+    conflictCount: 0,
+    proposalMetaKeys: [],
+  });
+}
 
 const UNPUBLISHED_TABLES = [
   "changesets",
@@ -119,11 +138,15 @@ export function buildUnpublishedDocs(input: BuildUnpublishedDocsInput): Unpublis
     else list.push(op);
   }
 
-  const titleOf = (docId: string, fallback: string): string => {
+  const isReadable = (docId: string): boolean =>
+    docsById.has(docId) || (grantsByDocId.get(docId)?.length ?? 0) > 0;
+
+  const titleOf = (docId: string, fallback: string, writable: boolean): string => {
     const doc = docsById.get(docId);
     if (doc !== undefined) return doc.title || "Untitled";
     const grant = grantsByDocId.get(docId)?.[0];
     if (grant !== undefined) return grant.title || "Untitled";
+    if (!writable) return UNAVAILABLE_DOC_TITLE;
     return fallback || docId;
   };
 
@@ -155,6 +178,7 @@ export function buildUnpublishedDocs(input: BuildUnpublishedDocsInput): Unpublis
       continue;
     }
     const writable = hasWriteAccess(proposal.docId, proposal.scopeKey);
+    const readable = isReadable(proposal.docId);
     const syncing = isChangesetSyncing(
       proposal.changesetId,
       changesetsById,
@@ -164,11 +188,12 @@ export function buildUnpublishedDocs(input: BuildUnpublishedDocsInput): Unpublis
     );
     entries.push({
       docId: proposal.docId,
-      title: titleOf(proposal.docId, proposal.name),
+      title: titleOf(proposal.docId, proposal.name, writable),
       origin: originOf(proposal.source),
       changesetId: proposal.changesetId,
       savedAt: proposal.savedAt,
       state: !writable ? "noAccess" : syncing ? "syncing" : "ready",
+      ...(!writable && !readable ? { unreadable: true as const } : {}),
     });
   }
 
@@ -177,13 +202,16 @@ export function buildUnpublishedDocs(input: BuildUnpublishedDocsInput): Unpublis
     if (draft.scopeKey.startsWith("user:") || liveDoc?.scopeKey.startsWith("user:") === true) {
       continue;
     }
+    const writable = hasWriteAccess(draft.docId, draft.scopeKey);
+    const readable = isReadable(draft.docId);
     entries.push({
       docId: draft.docId,
-      title: titleOf(draft.docId, draft.docId),
+      title: titleOf(draft.docId, draft.docId, writable),
       origin: "offline",
       changesetId: null,
       savedAt: draft.updatedAt,
-      state: hasWriteAccess(draft.docId, draft.scopeKey) ? "ready" : "noAccess",
+      state: writable ? "ready" : "noAccess",
+      ...(!writable && !readable ? { unreadable: true as const } : {}),
     });
   }
 
@@ -201,40 +229,201 @@ export function buildUnpublishedDocs(input: BuildUnpublishedDocsInput): Unpublis
 
 const NO_ENTRIES: UnpublishedDocEntry[] = [];
 
+export type UnpublishedDocSummary = {
+  docId: string;
+  title: string;
+  origin: UnpublishedDocOrigin;
+  origins: UnpublishedDocOrigin[];
+  changesetId: string | null;
+  savedAt: number;
+  state: UnpublishedDocState;
+  canOpen: boolean;
+};
+
+export type UnpublishedDocsSummary = {
+  docs: UnpublishedDocSummary[];
+  count: number;
+  countsByOrigin: Record<UnpublishedDocOrigin, number>;
+};
+
+const EMPTY_SUMMARY: UnpublishedDocsSummary = {
+  docs: [],
+  count: 0,
+  countsByOrigin: { file: 0, app: 0, offline: 0, agent: 0 },
+};
+
+const MINUTE_MS = 60_000;
+
+/**
+ * Collapses per-(docId, origin) entries into one row per unique document (newest first) and counts
+ * entries by origin. Holds no document body text.
+ */
+export function summarizeUnpublishedDocs(
+  entries: readonly UnpublishedDocEntry[],
+  options: { bucketMs?: number } = {},
+): UnpublishedDocsSummary {
+  const countsByOrigin: Record<UnpublishedDocOrigin, number> = {
+    file: 0,
+    app: 0,
+    offline: 0,
+    agent: 0,
+  };
+  const byDoc = new Map<string, UnpublishedDocSummary>();
+  const bucketMs = options.bucketMs ?? 0;
+
+  for (const entry of entries) {
+    countsByOrigin[entry.origin] += 1;
+    const existing = byDoc.get(entry.docId);
+    const savedAt = bucketMs > 0 ? Math.floor(entry.savedAt / bucketMs) * bucketMs : entry.savedAt;
+    if (existing === undefined) {
+      byDoc.set(entry.docId, {
+        docId: entry.docId,
+        title: entry.title,
+        origin: entry.origin,
+        origins: [entry.origin],
+        changesetId: entry.changesetId,
+        savedAt,
+        state: entry.state,
+        canOpen: entry.unreadable !== true,
+      });
+    } else if (!existing.origins.includes(entry.origin)) {
+      existing.origins.push(entry.origin);
+    }
+  }
+
+  const docs = Array.from(byDoc.values());
+  return { docs, count: docs.length, countsByOrigin };
+}
+
+async function readUnpublishedEntries(
+  store: SyncContextValue["store"],
+): Promise<UnpublishedDocEntry[]> {
+  const [changesets, ops, offlineDrafts, docs, grants, access, cursors, outbox, rejected] =
+    await Promise.all([
+      store.listRows("changesets"),
+      store.listRows("changesetOps"),
+      store.listOfflineDrafts(),
+      store.listRows("docs"),
+      store.listRows("docGrants"),
+      store.getAccessState(),
+      store.getCursors(),
+      store.listOutbox(),
+      store.listRejected(),
+    ]);
+  return buildUnpublishedDocs({
+    changesets,
+    ops,
+    offlineDrafts,
+    docs,
+    grants,
+    access,
+    cursors,
+    outbox,
+    rejected: new Set(rejected.map((item) => item.operationId)),
+    handledMixedKeys: handledMixedDocsOf(store),
+    discardedChangesetIds: discardedChangesetsOf(store),
+  });
+}
+
 /** One entry per document and origin (`file`, `app`, `agent`, `offline`), newest first. */
 export function useUnpublishedDocs(): UnpublishedDocEntry[] {
   const snapshot = useReplicaSnapshot(
     "unpublished-docs",
-    async (store) => {
-      const [changesets, ops, offlineDrafts, docs, grants, access, cursors, outbox, rejected] =
-        await Promise.all([
-          store.listRows("changesets"),
-          store.listRows("changesetOps"),
-          store.listOfflineDrafts(),
-          store.listRows("docs"),
-          store.listRows("docGrants"),
-          store.getAccessState(),
-          store.getCursors(),
-          store.listOutbox(),
-          store.listRejected(),
-        ]);
-      return buildUnpublishedDocs({
-        changesets,
-        ops,
-        offlineDrafts,
-        docs,
-        grants,
-        access,
-        cursors,
-        outbox,
-        rejected: new Set(rejected.map((item) => item.operationId)),
-        handledMixedKeys: handledMixedDocsOf(store),
-        discardedChangesetIds: discardedChangesetsOf(store),
-      });
-    },
+    readUnpublishedEntries,
     UNPUBLISHED_TABLES,
   );
   return snapshot ?? NO_ENTRIES;
+}
+
+/**
+ * Shell-safe derived projection of unpublished documents: unique docs newest first, counts by
+ * origin, no document text, and minute-bucketed timestamps so typing autosaves keep array and
+ * object identity stable.
+ */
+export function useUnpublishedDocsSummary(): UnpublishedDocsSummary {
+  const snapshot = useReplicaSnapshot(
+    "unpublished-docs-summary",
+    async (store) =>
+      summarizeUnpublishedDocs(await readUnpublishedEntries(store), { bucketMs: MINUTE_MS }),
+    UNPUBLISHED_TABLES,
+  );
+  return snapshot ?? EMPTY_SUMMARY;
+}
+
+export type PendingUnpublishedReview = {
+  docId: string;
+  origin: UnpublishedDocOrigin;
+  changesetId: string | null;
+  conflict?: OfflineConflict;
+  draft?: DocProposalView;
+};
+
+let pendingReview: PendingUnpublishedReview | null = null;
+const reviewListeners = new Set<() => void>();
+
+export function queueUnpublishedReview(review: PendingUnpublishedReview): void {
+  pendingReview = review;
+  for (const listener of reviewListeners) listener();
+}
+
+export function consumeUnpublishedReview(docId: string): PendingUnpublishedReview | null {
+  if (pendingReview === null || pendingReview.docId !== docId) return null;
+  const taken = pendingReview;
+  pendingReview = null;
+  return taken;
+}
+
+export function useConsumeUnpublishedReview(
+  docId: string | null,
+  onReview: (review: PendingUnpublishedReview) => void,
+): void {
+  const onReviewRef = useRef(onReview);
+  onReviewRef.current = onReview;
+  useEffect(() => {
+    if (docId === null) return;
+    const check = () => {
+      const taken = consumeUnpublishedReview(docId);
+      if (taken !== null) onReviewRef.current(taken);
+    };
+    check();
+    reviewListeners.add(check);
+    return () => {
+      reviewListeners.delete(check);
+    };
+  }, [docId]);
+}
+
+let mergeScreenDepth = 0;
+const mergeScreenListeners = new Set<() => void>();
+
+function notifyMergeScreen() {
+  for (const listener of mergeScreenListeners) listener();
+}
+
+/** Reports whether the merge review screen is currently open so the bottom strip hides itself. */
+export function useReportMergeScreen(open: boolean): void {
+  useEffect(() => {
+    if (!open) return;
+    mergeScreenDepth += 1;
+    notifyMergeScreen();
+    return () => {
+      mergeScreenDepth = Math.max(0, mergeScreenDepth - 1);
+      notifyMergeScreen();
+    };
+  }, [open]);
+}
+
+export function useIsMergeScreenOpen(): boolean {
+  return useSyncExternalStore(
+    (listener) => {
+      mergeScreenListeners.add(listener);
+      return () => {
+        mergeScreenListeners.delete(listener);
+      };
+    },
+    () => mergeScreenDepth > 0,
+    () => false,
+  );
 }
 
 export type UseDocDraftActionsOptions = {
@@ -487,5 +676,225 @@ export function useDocDraftActions(options: UseDocDraftActionsOptions): DocDraft
     busyKey,
     errorFor,
     clearError,
+  };
+}
+
+export type UseUnpublishedDocActionsOptions = {
+  online: boolean;
+  deps: Omit<OfflineMergeDeps, "store">;
+  discardChangeset(changesetId: string): Promise<void>;
+  onOpenDoc(docId: string): void;
+  onPublished?(docId: string, rev: number): void;
+  onCopyContent?(content: unknown): void;
+};
+
+export type UnpublishedDocActions = {
+  publish(item: UnpublishedDocSummary): Promise<void>;
+  review(item: UnpublishedDocSummary): void;
+  discard(item: UnpublishedDocSummary): Promise<void>;
+  confirmDiscard(): Promise<void>;
+  cancelDiscard(): void;
+  copyText(item: UnpublishedDocSummary): Promise<void>;
+  busyDocId: string | null;
+  pendingDiscardDocId: string | null;
+  errorFor(docId: string): string | undefined;
+};
+
+/**
+ * Shared publish / review / discard / copy-text actions for Home and the bottom reminder strip.
+ * Reuses `useDocDraftActions` for changeset drafts (`file`, `app`, `agent`) and
+ * `reconcileOfflineDraft` / `useOfflineDraftActions` for `offline` drafts.
+ */
+export function useUnpublishedDocActions(
+  options: UseUnpublishedDocActionsOptions,
+): UnpublishedDocActions {
+  const { store } = useSyncEngine();
+  const offlineActions = useOfflineDraftActions();
+  const optionsRef = useRef(options);
+  optionsRef.current = options;
+  const activeDocIdRef = useRef<string | null>(null);
+  const [offlineBusyDocId, setOfflineBusyDocId] = useState<string | null>(null);
+  const [pendingOfflineDocId, setPendingOfflineDocId] = useState<string | null>(null);
+  const [offlineErrors, setOfflineErrors] = useState<Record<string, string>>({});
+
+  const clearOfflineError = useCallback((docId: string) => {
+    setOfflineErrors((current) => {
+      if (!(docId in current)) return current;
+      const { [docId]: _drop, ...rest } = current;
+      return rest;
+    });
+  }, []);
+
+  const draftActions = useDocDraftActions({
+    online: options.online,
+    deps: options.deps,
+    discardChangeset: options.discardChangeset,
+    onOpenReview: (draft, conflict) => {
+      queueUnpublishedReview({
+        docId: draft.docId,
+        origin: originOf(draft.source),
+        changesetId: draft.changesetId,
+        draft,
+        conflict,
+      });
+      optionsRef.current.onOpenDoc(draft.docId);
+    },
+    onPublished: (rev) => {
+      if (activeDocIdRef.current !== null) {
+        optionsRef.current.onPublished?.(activeDocIdRef.current, rev);
+      }
+    },
+  });
+
+  const publish = useCallback(
+    async (item: UnpublishedDocSummary) => {
+      clearOfflineError(item.docId);
+      if (item.changesetId !== null) {
+        const proposal = await latestProposalOf(store, item.changesetId, item.docId);
+        if (proposal === undefined) return;
+        activeDocIdRef.current = item.docId;
+        try {
+          await draftActions.publish(proposal);
+        } catch (failure) {
+          const message =
+            failure instanceof Error ? failure.message : "Could not publish the draft.";
+          setOfflineErrors((current) => ({ ...current, [item.docId]: message }));
+        } finally {
+          activeDocIdRef.current = null;
+        }
+        return;
+      }
+      await serializeOnStore(store, async () => {
+        setOfflineBusyDocId(item.docId);
+        try {
+          if (!optionsRef.current.online) {
+            throw new Error("You're offline. Publishing needs a connection.");
+          }
+          const outcome = await reconcileOfflineDraft(
+            { store, ...optionsRef.current.deps },
+            item.docId,
+          );
+          if (outcome.status === "conflict") {
+            queueUnpublishedReview({
+              docId: item.docId,
+              origin: "offline",
+              changesetId: null,
+              conflict: outcome.conflict,
+            });
+            optionsRef.current.onOpenDoc(item.docId);
+            return;
+          }
+          offlineActions.refresh();
+          if (outcome.status === "published") {
+            optionsRef.current.onPublished?.(item.docId, outcome.rev);
+          }
+        } catch (failure) {
+          const message =
+            failure instanceof Error ? failure.message : "Could not publish your offline edits.";
+          setOfflineErrors((current) => ({ ...current, [item.docId]: message }));
+        } finally {
+          setOfflineBusyDocId((current) => (current === item.docId ? null : current));
+        }
+      });
+    },
+    [store, draftActions, offlineActions, clearOfflineError],
+  );
+
+  const review = useCallback((item: UnpublishedDocSummary) => {
+    queueUnpublishedReview({
+      docId: item.docId,
+      origin: item.origin,
+      changesetId: item.changesetId,
+    });
+    optionsRef.current.onOpenDoc(item.docId);
+  }, []);
+
+  const discard = useCallback(
+    async (item: UnpublishedDocSummary) => {
+      clearOfflineError(item.docId);
+      if (item.changesetId !== null) {
+        setPendingOfflineDocId(null);
+        const proposal = await latestProposalOf(store, item.changesetId, item.docId);
+        if (proposal !== undefined) draftActions.discard(proposal);
+        return;
+      }
+      draftActions.cancelDiscard();
+      setPendingOfflineDocId(item.docId);
+    },
+    [store, draftActions, clearOfflineError],
+  );
+
+  const cancelDiscard = useCallback(() => {
+    setPendingOfflineDocId(null);
+    draftActions.cancelDiscard();
+  }, [draftActions]);
+
+  const confirmDiscard = useCallback(async () => {
+    if (pendingOfflineDocId !== null) {
+      const targetDocId = pendingOfflineDocId;
+      setOfflineBusyDocId(targetDocId);
+      clearOfflineError(targetDocId);
+      try {
+        await offlineActions.discard(targetDocId);
+        setPendingOfflineDocId(null);
+      } catch (failure) {
+        const message =
+          failure instanceof Error ? failure.message : "Could not discard your offline edits.";
+        setOfflineErrors((current) => ({ ...current, [targetDocId]: message }));
+      } finally {
+        setOfflineBusyDocId((current) => (current === targetDocId ? null : current));
+      }
+      return;
+    }
+    const targetDocId = draftActions.pendingDiscard?.docId ?? null;
+    try {
+      await draftActions.confirmDiscard();
+    } catch (failure) {
+      if (targetDocId !== null) {
+        const message = failure instanceof Error ? failure.message : "Could not discard the draft.";
+        setOfflineErrors((current) => ({ ...current, [targetDocId]: message }));
+      }
+    }
+  }, [pendingOfflineDocId, offlineActions, draftActions, clearOfflineError]);
+
+  const copyText = useCallback(
+    async (item: UnpublishedDocSummary) => {
+      const content =
+        item.changesetId !== null
+          ? (await latestProposalOf(store, item.changesetId, item.docId))?.content
+          : (await store.getOfflineDraft(item.docId))?.draftContent;
+      if (content !== undefined) optionsRef.current.onCopyContent?.(content);
+    },
+    [store],
+  );
+
+  const busyDraftDocId =
+    draftActions.busyKey === null ? null : (draftActions.busyKey.split(":")[1] ?? null);
+  const busyDocId = offlineBusyDocId ?? busyDraftDocId;
+  const pendingDiscardDocId = pendingOfflineDocId ?? draftActions.pendingDiscard?.docId ?? null;
+
+  const errorFor = useCallback(
+    (docId: string): string | undefined => {
+      if (offlineErrors[docId] !== undefined) return offlineErrors[docId];
+      if (draftActions.pendingDiscard?.docId === docId) {
+        const key = draftKeyOf(draftActions.pendingDiscard);
+        const pendingErr = draftActions.errorFor(key);
+        if (pendingErr !== undefined) return pendingErr;
+      }
+      return undefined;
+    },
+    [offlineErrors, draftActions],
+  );
+
+  return {
+    publish,
+    review,
+    discard,
+    confirmDiscard,
+    cancelDiscard,
+    copyText,
+    busyDocId,
+    pendingDiscardDocId,
+    errorFor,
   };
 }

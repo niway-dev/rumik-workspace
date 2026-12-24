@@ -194,13 +194,31 @@ export {
   useDocProposals,
 } from "./doc-proposals";
 export type { DocProposalSource, DocProposalView } from "./doc-proposals";
-export { useDocDraftActions, useUnpublishedDocs } from "./unpublished-docs";
+export {
+  UNAVAILABLE_DOC_TITLE,
+  consumeUnpublishedReview,
+  queueUnpublishedReview,
+  summarizeUnpublishedDocs,
+  unpublishedOriginCopy,
+  useConsumeUnpublishedReview,
+  useDocDraftActions,
+  useIsMergeScreenOpen,
+  useReportMergeScreen,
+  useUnpublishedDocActions,
+  useUnpublishedDocs,
+  useUnpublishedDocsSummary,
+} from "./unpublished-docs";
 export type {
   DocDraftActions,
+  PendingUnpublishedReview,
+  UnpublishedDocActions,
   UnpublishedDocEntry,
   UnpublishedDocOrigin,
   UnpublishedDocState,
+  UnpublishedDocSummary,
+  UnpublishedDocsSummary,
   UseDocDraftActionsOptions,
+  UseUnpublishedDocActionsOptions,
 } from "./unpublished-docs";
 export { mergeReviewCopy, useOfflineDocMerge, useSettledOnline } from "./offline-doc-merge";
 export type {

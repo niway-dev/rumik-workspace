@@ -46,6 +46,10 @@ import { PrivateDraftEntry } from "@/components/nav/private-draft-entry";
 import { useAreaChords } from "@/components/nav/use-area-chords";
 import { SIGN_OUT_FAILED, unsyncedWarning } from "@/components/sync/account-footer";
 import { HomePanelSource, NO_HOME_PANEL } from "@/components/nav/home-panel-source";
+import {
+  UnpublishedDocsCountSource,
+  WebUnpublishedStrip,
+} from "@/components/nav/unpublished-reminder";
 import { KeepReplicaWarm } from "@/components/sync/keep-replica-warm";
 import { SyncFooter } from "@/components/sync/sync-footer";
 import { useSignOut } from "@/hooks/use-session";
@@ -99,6 +103,8 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
     view?: string;
     filter?: string;
     sprint?: string;
+    doc?: string;
+    tab?: string;
   };
   const openNewIssue = useOpenNewIssue(slug, workspaceId);
   const createDoc = useCreateDoc(slug);
@@ -235,6 +241,7 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
   };
 
   const [homePanel, setHomePanel] = useState(NO_HOME_PANEL);
+  const [unpublishedDocCount, setUnpublishedDocCount] = useState(0);
   const inbox = useInbox();
   const prefs = useMemberPrefs();
   const calendar = useCalendar({ enabled: area === "calendar" });
@@ -527,16 +534,36 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
     </div>
   );
 
+  const isHomePage = pathname === base || pathname === `${base}/`;
+  const activeDocId =
+    area === "docs" && search.tab !== "table" && typeof search.doc === "string" && search.doc !== ""
+      ? search.doc
+      : null;
+
   return (
     <NotesPanelHostContext.Provider value={notesHost}>
       <HomePanelSource isAdminOnWeb={isAdmin} onChange={setHomePanel} />
+      <UnpublishedDocsCountSource onChange={setUnpublishedDocCount} />
       <NavShell
         panelHidden={area === "docs" && docsPanelHidden}
+        footer={
+          <WebUnpublishedStrip
+            slug={slug}
+            workspaceId={workspaceId}
+            onHome={isHomePage}
+            inOnboarding={pathname.startsWith("/onboarding")}
+            activeDocId={activeDocId}
+          />
+        }
         rail={{
           app: "web",
           area,
           areas: WEB_RAIL_AREAS,
-          badges: { inbox: inbox.unreadCount },
+          badges: { inbox: inbox.unreadCount, docs: unpublishedDocCount },
+          badgeLabel: (areaId, count) =>
+            areaId === "docs"
+              ? `${count} ${count === 1 ? "document" : "documents"} with unpublished changes`
+              : `${count} unread`,
           resolve: resolveArea,
           workspaceSwitcher: switcher,
           newMenu: {

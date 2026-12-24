@@ -13,7 +13,6 @@ import {
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { errorData, errorMessage } from "@rumik/convex-api/convex/lib/errors";
 import {
-  blocksOfDoc,
   buildImportDestinations,
   canCompactTree,
   compactTree,
@@ -30,13 +29,13 @@ import {
   createConvexDocCollabApi,
   finishChangesetDoc,
   isOtActive,
-  loadLiveOtBody,
   replicaDocView,
   resolveLiveDoc,
-  saveBodyOverOt,
   selectDocScreenDrafts,
   serializeOnStore,
+  unpublishedOriginCopy,
   useAllDocProposals,
+  useConsumeUnpublishedReview,
   useDocAudience,
   useDocCollab,
   useDocDraftActions,
@@ -47,13 +46,13 @@ import {
   useNewDocFlow,
   useLoadedBodies,
   mergeReviewCopy,
-  type MergeReviewCopy,
   useDocProposals,
   useOfflineDocMerge,
   useOfflineDraft,
   useOfflineDraftActions,
   useOrphanedDrafts,
   useReplicaRows,
+  useReportMergeScreen,
   useSettledOnline,
   useSoloMovePlanner,
   useSyncEngine,
@@ -115,6 +114,7 @@ import { useConvexClient } from "@/features/sync/desktop-sync-provider";
 import { useTabDirtyRegistry } from "@/features/tabs/desktop-tabs-provider";
 import { subscribeMarkdownDrop } from "./native-markdown-drop";
 import { useDocsActions } from "./use-docs-actions";
+import { copyDocBodyMarkdown, useDocMergeDeps } from "./use-doc-merge-deps";
 import { useLinkedIssues } from "./use-linked-issues";
 import { useAdeResolver } from "./use-ade-resolver";
 import { useDocImageUpload, useDocImageUrls } from "./use-doc-images";
@@ -270,7 +270,6 @@ export function DesktopDocsScreen({
     api.docs.getDoc,
     location.tab === "editor" && docId !== null ? { workspaceId, docId } : "skip",
   );
-  const client = useConvexClient();
   const { store, reader, engine } = useSyncEngine();
   const isOnline = useSyncStatus().state !== "offline";
   // Offline, a doc that was never opened has no live answer: the warm replica still lists it, and
@@ -307,6 +306,7 @@ export function DesktopDocsScreen({
   const [mergeEpoch, setMergeEpoch] = useState(0);
   // The doc whose Offline Conflict tab is open: another doc starts on its editor.
   const [conflictsFor, setConflictsFor] = useState<string | null>(null);
+  const [confirmingOfflineDiscard, setConfirmingOfflineDiscard] = useState(false);
   const conflictsOpen = conflictsFor !== null && conflictsFor === docId;
   const setConflictsOpen = (open: boolean) => setConflictsFor(open ? docId : null);
   const [revState, setRevState] = useState<{ key: string; rev: number } | null>(null);
@@ -340,69 +340,7 @@ export function DesktopDocsScreen({
     () => selectDocScreenDrafts(docId, docProposals, allProposals, unpublishedDocs),
     [docId, docProposals, allProposals, unpublishedDocs],
   );
-  const discardChangeset = useCallback(
-    async (changesetId: string) => {
-      await client.mutation(api.changesets.discardChangeset, {
-        workspaceId,
-        operationId: newLogicalId(),
-        changesetId,
-      });
-    },
-    [client, workspaceId],
-  );
-  const mergeDeps = useMemo(
-    () => ({
-      loadBody: async (id: string) =>
-        (await client.query(api.bodies.getBody, {
-          workspaceId,
-          rootKind: "doc",
-          rootId: id,
-        })) as { rev: number; content: unknown } | null,
-      loadBodyAt: async (id: string, bodyRev: number) =>
-        (await client.query(api.docs.getDocBodyAt, {
-          workspaceId,
-          docId: id,
-          bodyRev,
-        })) as { rev: number; content: unknown } | null,
-      saveBody: (input: {
-        docId: string;
-        baseRev: number;
-        content: unknown;
-        baseContent?: unknown;
-      }) =>
-        saveBodyOverOt(input, {
-          save: ({ docId: id, baseRev, content }) =>
-            client.mutation(api.bodies.saveBody, {
-              workspaceId,
-              operationId: newLogicalId(),
-              rootKind: "doc",
-              rootId: id,
-              baseRev,
-              content: content as never,
-            }),
-          // A live editing session owns the body: merge into it instead of saving over a revision.
-          mergeIncoming: (merge) =>
-            createConvexDocCollabApi(client, { workspaceId, docId: input.docId }).mergeIncoming(
-              merge,
-            ),
-        }),
-      // A lost race is retried; an overlap or a missing base is not (retrying cannot change it).
-      isConflict: (error: unknown) =>
-        errorData(error)?.code === "CONFLICT" &&
-        errorData(error)?.reason !== "MERGE_CONFLICT" &&
-        errorData(error)?.reason !== "BASE_UNAVAILABLE",
-      // An overlap with a live session the stored body has not caught up with opens as a conflict.
-      isOverlap: (error: unknown) => errorData(error)?.reason === "MERGE_CONFLICT",
-      loadLiveBody: async (id: string) => {
-        const current = await client.query(api.docs.getDoc, { workspaceId, docId: id });
-        return loadLiveOtBody(
-          createConvexDocCollabApi(client, { workspaceId, docId: id }),
-          current?.otSession?.epoch,
-        );
-      },
-    }),
-    [client, workspaceId],
-  );
+  const { deps: mergeDeps, discardChangeset } = useDocMergeDeps(workspaceId);
   const merge = useOfflineDocMerge({
     proposal: agentProposal,
     // A published or rejected proposal is spent: discard its changeset once its last doc is done.
@@ -443,16 +381,65 @@ export function DesktopDocsScreen({
       setFailure(null);
     },
   });
-  const copyDraftText = useCallback((content: unknown) => {
-    void navigator.clipboard?.writeText(blocksToMarkdown(blocksOfDoc(content))).catch(() => {});
-  }, []);
+  const [autoOpenReview, setAutoOpenReview] = useState<{
+    docId: string;
+    changesetId: string | null;
+    origin: "file" | "app" | "offline" | "agent";
+  } | null>(null);
+  useEffect(() => {
+    setConfirmingOfflineDiscard(false);
+    setAutoOpenReview(null);
+  }, [docId]);
+  useConsumeUnpublishedReview(docId, (handoff) => {
+    if (handoff.conflict !== undefined) {
+      merge.openReview(handoff.draft ?? null, handoff.conflict);
+      setConflictsOpen(true);
+      return;
+    }
+    setAutoOpenReview({
+      docId: handoff.docId,
+      changesetId: handoff.changesetId,
+      origin: handoff.origin,
+    });
+  });
+  useEffect(() => {
+    if (autoOpenReview === null || autoOpenReview.docId !== docId || !online) return;
+    if (autoOpenReview.origin === "offline") {
+      if (merge.reviewing && merge.source === "draft") {
+        setConflictsOpen(true);
+        setAutoOpenReview(null);
+      }
+      return;
+    }
+    const target =
+      autoOpenReview.changesetId === null
+        ? null
+        : (docProposals.find((entry) => entry.changesetId === autoOpenReview.changesetId) ?? null);
+    if (target === null) return;
+    setAutoOpenReview(null);
+    if (merge.reviewing && merge.source === "proposal") {
+      setConflictsOpen(true);
+      return;
+    }
+    void draftActions.review(target).catch(() => {});
+  }, [autoOpenReview, docId, online, merge.reviewing, merge.source, docProposals, draftActions]);
   const pendingDiscardKey =
     draftActions.pendingDiscard === null
       ? null
       : `${draftActions.pendingDiscard.changesetId}:${draftActions.pendingDiscard.docId}`;
   const ownDraftKey = ownDraft === null ? null : `${ownDraft.changesetId}:${ownDraft.docId}`;
+  const agentProposalKey =
+    agentProposal === null ? null : `${agentProposal.changesetId}:${agentProposal.docId}`;
+  const agentProposalState =
+    agentProposal === null
+      ? "ready"
+      : (unpublishedDocs.find(
+          (entry) =>
+            entry.docId === agentProposal.docId && entry.changesetId === agentProposal.changesetId,
+        )?.state ?? "ready");
   const review = merge.reviewing ? mergeReviewCopy(merge) : null;
   const showConflicts = conflictsOpen && merge.reviewing && location.tab === "editor";
+  useReportMergeScreen(showConflicts && review !== null);
   const mergeFiles = useDocImageUrls(
     workspaceId,
     doc?.id ?? "",
@@ -570,7 +557,7 @@ export function DesktopDocsScreen({
               .find((message) => message !== undefined)}
             onCopyText={(key) => {
               const found = noAccessDrafts.find((item) => item.key === key);
-              if (found !== undefined) copyDraftText(found.proposal.content);
+              if (found !== undefined) copyDocBodyMarkdown(found.proposal.content);
             }}
             onDiscard={(key) => {
               const found = noAccessDrafts.find((item) => item.key === key);
@@ -710,30 +697,143 @@ export function DesktopDocsScreen({
           onOpenIssue={onOpenIssue}
           handleRef={editorHandle}
           mergePending={merge.hasDraft && online}
-          mergeError={merge.publishError ?? merge.reconcileError}
-          mergeErrorRetryable={merge.canRetry}
-          onRetryMerge={() => void merge.reconcile()}
-          review={review}
-          onOpenConflicts={() => setConflictsOpen(true)}
-          ownDraftBanner={
-            ownDraft === null || merge.reviewing ? null : (
-              <DocDraftBanner
-                origin={ownDraft.source === "file" ? "file" : "app"}
-                state={doc.access === "view" ? "noAccess" : ownDraftState}
-                archived={doc.archivedAt !== undefined}
-                online={online}
-                busy={draftActions.busyKey === ownDraftKey}
-                confirmingDiscard={pendingDiscardKey !== null && pendingDiscardKey === ownDraftKey}
-                error={draftActions.errorFor(ownDraftKey)}
-                onPublish={() => void draftActions.publish(ownDraft).catch(() => {})}
-                onReview={() => void draftActions.review(ownDraft).catch(() => {})}
-                onDiscard={() => draftActions.discard(ownDraft)}
-                onConfirmDiscard={() => void draftActions.confirmDiscard().catch(() => {})}
-                onCancelDiscard={draftActions.cancelDiscard}
-                onCopyText={() => copyDraftText(ownDraft.content)}
-              />
-            )
-          }
+          unpublishedBanner={(() => {
+            const mergeError = online ? (merge.publishError ?? merge.reconcileError) : undefined;
+            if (merge.hasDraft) {
+              const offlineCopy =
+                merge.reviewing && merge.source === "draft" && review !== null
+                  ? review
+                  : unpublishedOriginCopy("offline");
+              const merging = online && !merge.reviewing && mergeError === undefined;
+              return (
+                <DocDraftBanner
+                  origin="offline"
+                  state={doc.access === "view" ? "noAccess" : "ready"}
+                  archived={doc.archivedAt !== undefined}
+                  online={online}
+                  merging={merging}
+                  confirmingDiscard={confirmingOfflineDiscard}
+                  detail={
+                    merge.reviewing && merge.source === "draft" && review !== null
+                      ? review.banner
+                      : merging
+                        ? "Merging your offline edits…"
+                        : undefined
+                  }
+                  confirmMessage={offlineCopy.discardConfirmMessage}
+                  confirmLabel={offlineCopy.discardLabel}
+                  error={mergeError}
+                  canRetry={merge.canRetry}
+                  onRetry={() => void merge.reconcile()}
+                  onPublish={
+                    merge.reviewing ? () => setConflictsOpen(true) : () => void merge.reconcile()
+                  }
+                  onReview={merge.reviewing ? () => setConflictsOpen(true) : undefined}
+                  onDiscard={() => setConfirmingOfflineDiscard(true)}
+                  onConfirmDiscard={() => {
+                    setConfirmingOfflineDiscard(false);
+                    void merge.discardDraft().then(() => setMergeEpoch((epoch) => epoch + 1));
+                  }}
+                  onCancelDiscard={() => setConfirmingOfflineDiscard(false)}
+                  onCopyText={
+                    replicaDraft != null
+                      ? () => copyDocBodyMarkdown(replicaDraft.draftContent)
+                      : undefined
+                  }
+                />
+              );
+            }
+            if (ownDraft !== null) {
+              const origin = ownDraft.source === "file" ? "file" : "app";
+              const originCopy = unpublishedOriginCopy(origin);
+              return (
+                <DocDraftBanner
+                  origin={origin}
+                  state={doc.access === "view" ? "noAccess" : ownDraftState}
+                  archived={doc.archivedAt !== undefined}
+                  online={online}
+                  busy={draftActions.busyKey === ownDraftKey}
+                  confirmingDiscard={
+                    pendingDiscardKey !== null && pendingDiscardKey === ownDraftKey
+                  }
+                  detail={merge.reviewing && review !== null ? review.banner : undefined}
+                  confirmMessage={originCopy.discardConfirmMessage}
+                  confirmLabel={originCopy.discardLabel}
+                  error={draftActions.errorFor(ownDraftKey) ?? mergeError}
+                  canRetry={merge.canRetry}
+                  onRetry={() => void merge.reconcile()}
+                  onPublish={() => void draftActions.publish(ownDraft).catch(() => {})}
+                  onReview={
+                    merge.reviewing
+                      ? () => setConflictsOpen(true)
+                      : () => void draftActions.review(ownDraft).catch(() => {})
+                  }
+                  onDiscard={() => draftActions.discard(ownDraft)}
+                  onConfirmDiscard={() => void draftActions.confirmDiscard().catch(() => {})}
+                  onCancelDiscard={draftActions.cancelDiscard}
+                  onCopyText={() => copyDocBodyMarkdown(ownDraft.content)}
+                />
+              );
+            }
+            if (agentProposal !== null) {
+              const agentCopy =
+                merge.reviewing && review !== null
+                  ? review
+                  : mergeReviewCopy({
+                      source: "proposal",
+                      proposalSource: agentProposal.source,
+                      proposalName: agentProposal.name,
+                      proposalMetaKeys: agentProposal.metaKeys,
+                      conflictCount: merge.conflictCount,
+                    });
+              return (
+                <DocDraftBanner
+                  origin="agent"
+                  state={doc.access === "view" ? "noAccess" : agentProposalState}
+                  archived={doc.archivedAt !== undefined}
+                  online={online}
+                  busy={draftActions.busyKey === agentProposalKey}
+                  confirmingDiscard={
+                    pendingDiscardKey !== null && pendingDiscardKey === agentProposalKey
+                  }
+                  detail={agentCopy.banner}
+                  confirmMessage={agentCopy.discardConfirmMessage}
+                  confirmLabel={agentCopy.discardLabel}
+                  error={draftActions.errorFor(agentProposalKey) ?? mergeError}
+                  canRetry={merge.canRetry}
+                  onRetry={() => void merge.reconcile()}
+                  onPublish={
+                    merge.reviewing && merge.conflictCount > 0
+                      ? () => setConflictsOpen(true)
+                      : () => void draftActions.publish(agentProposal).catch(() => {})
+                  }
+                  onReview={
+                    merge.reviewing
+                      ? () => setConflictsOpen(true)
+                      : () => void draftActions.review(agentProposal).catch(() => {})
+                  }
+                  onDiscard={() => draftActions.discard(agentProposal)}
+                  onConfirmDiscard={() => void draftActions.confirmDiscard().catch(() => {})}
+                  onCancelDiscard={draftActions.cancelDiscard}
+                  onCopyText={() => copyDocBodyMarkdown(agentProposal.content)}
+                />
+              );
+            }
+            if (mergeError !== undefined) {
+              return (
+                <DocDraftBanner
+                  origin="agent"
+                  state="ready"
+                  online={online}
+                  errorOnly
+                  error={mergeError}
+                  canRetry={merge.canRetry}
+                  onRetry={() => void merge.reconcile()}
+                />
+              );
+            }
+            return null;
+          })()}
         />
       )}
     </DocsScreenLayout>
@@ -906,12 +1006,7 @@ function DocEditor({
   onOpenIssue,
   handleRef,
   mergePending,
-  mergeError,
-  mergeErrorRetryable,
-  onRetryMerge,
-  review,
-  onOpenConflicts,
-  ownDraftBanner,
+  unpublishedBanner,
 }: {
   workspaceId: string;
   doc: DocViewData;
@@ -937,14 +1032,7 @@ function DocEditor({
   handleRef: RefObject<DescriptionEditorHandle | null>;
   /** Online with an offline draft not merged yet: the editor waits for the merge. */
   mergePending: boolean;
-  /** Why the merge is not moving, when it is not. */
-  mergeError: string | undefined;
-  /** Whether `mergeError` has a retry path (proposal open/merge yes, failed discard no). */
-  mergeErrorRetryable: boolean;
-  onRetryMerge(): void;
-  review: MergeReviewCopy | null;
-  onOpenConflicts(): void;
-  ownDraftBanner?: ReactNode;
+  unpublishedBanner?: ReactNode;
 }) {
   const actions = useDocsActions(workspaceId);
   const client = useConvexClient();
@@ -1285,7 +1373,7 @@ function DocEditor({
                 : "Publishing needs a connection."}
             </p>
           ) : null}
-          {online ? null : offlineEditable ? (
+          {online || unpublishedBanner != null ? null : offlineEditable ? (
             <p {...stylex.props(styles.note)}>
               You are offline: your edits stay on this device and merge when you reconnect.
             </p>
@@ -1294,40 +1382,7 @@ function DocEditor({
               Open this doc while online once to edit it offline.
             </p>
           )}
-          {ownDraftBanner}
-          {online && review !== null ? (
-            <p {...stylex.props(styles.note)}>
-              {review.banner}{" "}
-              <button type="button" onClick={onOpenConflicts}>
-                {review.action}
-              </button>
-            </p>
-          ) : online && mergePending ? (
-            <p {...stylex.props(styles.note)}>
-              {mergeError === undefined ? (
-                "Merging your offline edits…"
-              ) : (
-                <>
-                  {mergeError}{" "}
-                  <button type="button" onClick={onRetryMerge}>
-                    Try again
-                  </button>
-                </>
-              )}
-            </p>
-          ) : online && mergeError !== undefined ? (
-            <p role="alert" {...stylex.props(styles.note)}>
-              {mergeError}
-              {mergeErrorRetryable ? (
-                <>
-                  {" "}
-                  <button type="button" onClick={onRetryMerge}>
-                    Try again
-                  </button>
-                </>
-              ) : null}
-            </p>
-          ) : null}
+          {unpublishedBanner}
           {message === null ? null : (
             <p role="status" {...stylex.props(styles.note)}>
               {message}

@@ -16,13 +16,14 @@ describe("DocDraftBanner", () => {
     onCopyText: vi.fn(),
   });
 
-  it("shows Publish, Review and Discard for a ready file draft", async () => {
+  it("shows Publish, See changes and Discard for a ready file draft", async () => {
     const user = userEvent.setup();
     const props = baseProps();
     render(<DocDraftBanner {...props} />);
-    expect(screen.getByText(/unpublished edits from your Markdown file/i)).toBeInTheDocument();
+    expect(screen.getByText("You have unpublished changes in this document")).toBeInTheDocument();
+    expect(screen.getByText(/Edited in a file/i)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Publish" }));
-    await user.click(screen.getByRole("button", { name: "Review" }));
+    await user.click(screen.getByRole("button", { name: "See changes" }));
     await user.click(screen.getByRole("button", { name: "Discard" }));
     expect(props.onPublish).toHaveBeenCalledTimes(1);
     expect(props.onReview).toHaveBeenCalledTimes(1);
@@ -51,7 +52,7 @@ describe("DocDraftBanner", () => {
     const { rerender } = render(<DocDraftBanner {...baseProps()} state="syncing" />);
     expect(screen.getByText(/still syncing/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Publish" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Review" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "See changes" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Discard" })).toBeDisabled();
 
     rerender(<DocDraftBanner {...baseProps()} online={false} />);

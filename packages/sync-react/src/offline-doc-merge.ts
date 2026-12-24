@@ -107,8 +107,8 @@ export type OfflineDocMerge = {
   reconcileError: string | undefined;
   /** Whether the shown error has a retry path (`reconcile()` clears it and retries the call). */
   canRetry: boolean;
-  /** Opens a specific changeset draft/proposal conflict in the review view (used for own drafts). */
-  openReview(proposal: DocProposalView, conflict: OfflineConflict): void;
+  /** Opens a specific draft/proposal conflict in the review view (null proposal = offline draft). */
+  openReview(proposal: DocProposalView | null, conflict: OfflineConflict): void;
   resolve(id: number, resolution: ConflictResolutionView): void;
   clearResolution(id: number): void;
   runResolver(id: number): void;
@@ -296,7 +296,7 @@ export function useOfflineMergeSession(
   );
 
   const openReview = useCallback(
-    (target: DocProposalView, opened: OfflineConflict) => {
+    (target: DocProposalView | null, opened: OfflineConflict) => {
       staleCarryOver.current = null;
       openWithCarryOver(opened, target);
       setPublishError(undefined);
@@ -747,6 +747,7 @@ export function useSettledOnline(
 }
 
 export type MergeReviewCopy = {
+  originLabel: string;
   tabLabel: string;
   banner: string;
   action: string;
@@ -786,12 +787,14 @@ const PROPERTY_NAMES: Record<string, string> = {
 };
 
 export function mergeReviewCopy(
-  merge: Pick<OfflineDocMerge, "source" | "conflictCount" | "proposalName" | "proposalMetaKeys"> & {
+  merge: Pick<OfflineDocMerge, "source" | "conflictCount" | "proposalMetaKeys"> & {
+    proposalName?: string;
     proposalSource?: DocProposalSource;
   },
 ): MergeReviewCopy {
   if (merge.source !== "proposal") {
     return {
+      originLabel: "Edited offline",
       tabLabel: `Offline Conflict (${merge.conflictCount})`,
       banner: "Your offline edits conflict with changes from your team.",
       action: "Review conflicts",
@@ -813,6 +816,7 @@ export function mergeReviewCopy(
   }
   if (merge.proposalSource === "file") {
     return {
+      originLabel: "Edited in a file",
       tabLabel: merge.conflictCount > 0 ? `File draft (${merge.conflictCount})` : "File draft",
       banner: "You edited this doc in a Markdown file.",
       action: "Review draft",
@@ -834,6 +838,7 @@ export function mergeReviewCopy(
   }
   if (merge.proposalSource === "app") {
     return {
+      originLabel: "Edited here",
       tabLabel: merge.conflictCount > 0 ? `Doc draft (${merge.conflictCount})` : "Doc draft",
       banner: "You have unpublished draft edits for this doc.",
       action: "Review draft",
@@ -857,6 +862,7 @@ export function mergeReviewCopy(
       ? ""
       : ` It also proposes a change to the ${properties.join(", ")}, which publishing here does not apply.`;
   return {
+    originLabel: "Proposed by an agent",
     tabLabel:
       merge.conflictCount > 0 ? `Agent proposal (${merge.conflictCount})` : "Agent proposal",
     banner: `An agent proposed changes to this doc${
