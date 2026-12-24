@@ -34,6 +34,21 @@ describe("docs list and get", () => {
   });
 });
 
+describe("publish mode", () => {
+  it("is shown by docs list and docs get, and only for documents that have it", async () => {
+    const env = makeEnv();
+    for (const args of [["list"], ["get", "DOC-3"]]) {
+      expect((await env.rumik(["docs", ...args])).out).not.toContain("publish mode");
+    }
+    env.server.docs.get("DOC-3")!.doc.editMode = "publish";
+    for (const args of [["list"], ["get", "DOC-3"]]) {
+      expect((await env.rumik(["docs", ...args])).out).toContain("publish mode");
+    }
+    const json = await env.rumik(["docs", "list", "--json"]);
+    expect(json.json.docs[0].editMode).toBe("publish");
+  });
+});
+
 describe("docs create", () => {
   it("creates from a file, strips frontmatter and uses its title", async () => {
     const env = makeEnv();

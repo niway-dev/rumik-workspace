@@ -93,11 +93,13 @@ export function docMergeDeps(client: DocMergeClient, workspaceId: string): DocMe
             merge,
           ),
       }),
-    // A lost race is retried; an overlap or a missing base is not (retrying cannot change it).
+    // A lost race is retried. An overlap, a missing base or publish mode is not: retrying cannot
+    // change it.
     isConflict: (error) =>
       convexErrorData(error)?.code === "CONFLICT" &&
       convexErrorData(error)?.reason !== "MERGE_CONFLICT" &&
-      convexErrorData(error)?.reason !== "BASE_UNAVAILABLE",
+      convexErrorData(error)?.reason !== "BASE_UNAVAILABLE" &&
+      convexErrorData(error)?.reason !== "PUBLISH_MODE",
     // An overlap with a live session the stored body has not caught up with opens as a conflict.
     isOverlap: (error) => convexErrorData(error)?.reason === "MERGE_CONFLICT",
     loadLiveBody: async (docId) => {

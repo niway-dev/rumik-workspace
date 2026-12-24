@@ -26,7 +26,10 @@ export type WriteCtx = {
     ) => Promise<void>;
     refreshDocGrantSnapshots: (docId: string) => Promise<number>;
     revokeDocGrants: (docId: string, granteeTeamId?: string) => Promise<number>;
-    docIdUsed: (rootKind: "doc" | "docFolder" | "docGrant", id: string) => Promise<boolean>;
+    docIdUsed: (
+      rootKind: "doc" | "docFolder" | "docGrant" | "changeset",
+      id: string,
+    ) => Promise<boolean>;
     reviveDocGrant: (
       rowId: Id<"docGrants">,
       fields: Partial<Omit<Doc<"docGrants">, "_id" | "_creationTime">>,

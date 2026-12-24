@@ -50,6 +50,22 @@ describe("docProposalsOf", () => {
     ]);
   });
 
+  it("dates a draft replaced in place by its last save, not by when it was made", () => {
+    const [proposal] = docProposalsOf(
+      [changeset("c1", { source: "app", updatedAt: 900 })],
+      [
+        op(
+          "o1",
+          "c1",
+          { contentJson: JSON.stringify(doc("mine")) },
+          { createdAt: 100, savedAt: 900 },
+        ),
+      ],
+      "d1",
+    );
+    expect(proposal?.savedAt).toBe(900);
+  });
+
   it("has no base text when the agent sent none", () => {
     const [proposal] = docProposalsOf(
       [changeset("c1")],

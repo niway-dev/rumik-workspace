@@ -184,6 +184,15 @@ export async function wakeParkedOtSession(ctx: MutationCtxLike, doc: Doc<"docs">
 
 export { extendSession as extendOtSession };
 
+/** A doc in publish mode has no live editing: each member writes their own draft. */
+function requireLiveEditMode(doc: Doc<"docs">): void {
+  if (doc.editMode === "publish") {
+    throw appError("CONFLICT", "This document only changes when a person publishes", {
+      reason: "PUBLISH_MODE",
+    });
+  }
+}
+
 /**
  * Idempotent: the first editor of a doc seeds the OT state from the stored body and opens the
  * session; a second one gets the same `{ otEpoch, baseBodyRev }`. While the session is open
@@ -193,6 +202,7 @@ export const enterOt = guardedMutation({
   args: { docId: v.string() },
   handler: async (ctx, { docId }) => {
     const doc = await requireEditableDoc(ctx, docId);
+    requireLiveEditMode(doc);
     if (doc.otSession !== undefined) {
       await ensureOtSessionRunning(
         ctx,
@@ -367,6 +377,7 @@ export const mergeIncoming = guardedMutation({
   },
   handler: async (ctx, { docId, baseBodyRev, content, baseContent }) => {
     const doc = await requireEditableDoc(ctx, docId);
+    requireLiveEditMode(doc);
     return await mergeIntoOtSession(ctx, doc, {
       baseBodyRev,
       content,

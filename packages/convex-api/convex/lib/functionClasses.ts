@@ -61,6 +61,8 @@ export const FUNCTION_CLASSES: Record<string, FunctionClass> = {
   "issues:releaseLease": "governance",
   // Publishing a draft and sharing a doc across teams change who can read it: a member's act.
   "docs:publishDoc": "governance",
+  // Publish mode decides whether edits reach the team and agents at all.
+  "docs:setDocEditMode": "governance",
   "docGrants:grantToTeam": "governance",
   "docGrants:revokeDocGrant": "governance",
   // Saved views and preferences are a member's own settings (never an agent's); every write is
@@ -157,6 +159,7 @@ export const FUNCTION_CLASSES: Record<string, FunctionClass> = {
   "changesets:listMyChangesets": "content",
   "changesets:getChangeset": "content",
   "changesets:discardChangeset": "content",
+  "changesets:saveDocDraft": "content",
   "changesets:publishChangeset": "content",
   // Layer 7.4 live collaboration: presence, the solo <-> OT handover and the five component wrappers.
   "docsCollab:enterOt": "content",
@@ -314,6 +317,7 @@ export const FUNCTION_CLASSES: Record<string, FunctionClass> = {
   "model/agentTracker:listProjectsForAgent": "content",
   "model/agentTracker:listContextForAgent": "content",
   "model/children:getBody": "content",
+  "model/children:requireBodySaveQuota": "content",
   "model/children:saveBody": "content",
   // A helper, not an operation: `saveBody` and the scheduled OT materialization share it.
   "model/children:commitBody": "content",
@@ -329,6 +333,7 @@ export const FUNCTION_CLASSES: Record<string, FunctionClass> = {
   "model/changesets:listMyChangesets": "content",
   "model/changesets:getChangeset": "content",
   "model/changesets:discardChangeset": "content",
+  "model/changesets:saveDocDraft": "content",
   "model/changesets:publishChangeset": "content",
   "model/sync:warmScopes": "content",
 
@@ -385,6 +390,7 @@ export const FUNCTION_CLASSES: Record<string, FunctionClass> = {
   "model/docs:archiveDoc": "content",
   "model/docs:moveDoc": "content",
   "model/docs:publishDoc": "governance",
+  "model/docs:setDocEditMode": "governance",
   "model/docs:publishAgentDoc": "content",
   "model/docs:getDoc": "content",
   "model/docs:listDocs": "content",

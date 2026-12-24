@@ -660,6 +660,60 @@ describe("docs push", () => {
     expect(server.proposals.get(result.changesetId)).toHaveLength(1);
   });
 
+  it("proposes a body edit of a publish-mode document without being asked to", async () => {
+    const { env, server, dir } = await setup();
+    server.docs.get("DOC-3")!.doc.editMode = "publish";
+    write(
+      dir,
+      LOGIN,
+      read(dir, LOGIN)
+        .replace("Use OAuth.", "Use passkeys.")
+        .replace("status: draft", "status: published"),
+    );
+    const before = read(dir, LOGIN);
+    const r = await env.rumik(["docs", "push", "docs", "--json"]);
+    expect(r.code).toBe(0);
+    const [result] = r.json.results;
+    expect(result).toMatchObject({ key: "DOC-3", action: "proposed" });
+    expect(result.note).toContain("needs a person to publish changes");
+    const [sent] = server.proposals.get(result.changesetId)!;
+    expect(sent!.patch).toMatchObject({ status: "published" });
+    expect(sent!.patch.contentJson).toContain("passkeys");
+    expect(JSON.stringify(server.docs.get("DOC-3")!.content)).not.toContain("passkeys");
+    expect(read(dir, LOGIN)).toBe(before);
+    const again = await env.rumik(["docs", "push", "docs", "--json"]);
+    expect(again.json.results[0].changesetId).toBe(result.changesetId);
+    expect(server.proposals.get(result.changesetId)).toHaveLength(1);
+  });
+
+  it("proposes when publish mode is turned on between a stale write and its merged retry", async () => {
+    const { env, server, dir } = await setup();
+    write(dir, SEARCH, read(dir, SEARCH).replace("Index first.", "Index early."));
+    server.editDoc("DOC-4", "# Search\n\nIndex first.\n\nRank later.\n\nShip it now.");
+    server.docs.get("DOC-4")!.doc.editMode = "publish";
+    server.failOnce.set(
+      "docs.update",
+      new Response(
+        JSON.stringify({ error: { code: "CONFLICT", message: "Stale.", data: { currentRev: 2 } } }),
+        { status: 409 },
+      ),
+    );
+    const r = await env.rumik(["docs", "push", "docs", "--json"]);
+    expect(r.code).toBe(0);
+    expect(r.json.results[0]).toMatchObject({ key: "DOC-4", action: "proposed" });
+    expect(server.proposals.size).toBe(1);
+    expect(existsSync(join(dir, ".rumik-conflicts"))).toBe(false);
+  });
+
+  it("writes a publish-mode document's properties as usual", async () => {
+    const { env, server, dir } = await setup();
+    server.docs.get("DOC-3")!.doc.editMode = "publish";
+    write(dir, LOGIN, read(dir, LOGIN).replace("status: draft", "status: published"));
+    const r = await env.rumik(["docs", "push", "docs", "--json"]);
+    expect(r.json.results[0].action).toBe("updated");
+    expect(server.proposals.size).toBe(0);
+  });
+
   it("still merges a clean stale edit with --on-conflict draft", async () => {
     const { env, server, dir } = await setup();
     write(dir, SEARCH, read(dir, SEARCH).replace("Index first.", "Index early."));

@@ -327,6 +327,77 @@ export async function updateDoc(
   return { rev };
 }
 
+/**
+ * Sets how edits to a shared doc are shared (`live`, the default, or `publish`), by whoever may
+ * change its properties. Turning publish mode on ends a live session in the same mutation: the hook
+ * flushes it into the body, and this closes it, advances `otEpoch` and stores the inline tags.
+ * Turning it off changes no body and leaves open drafts as they are.
+ */
+export async function setDocEditMode(
+  ctx: WriteCtx,
+  access: Access,
+  input: { operationId: string; docId: string; mode: "live" | "publish" },
+  hooks: { endLiveSession?: () => Promise<void> } = {},
+): Promise<{ rev: number }> {
+  requireMemberActor(access);
+  const doc = await loadDoc(ctx, access, input.docId);
+  requireDocWrite(access, doc);
+  const replay = await findReplay(ctx, access, input.operationId, {
+    kind: "update",
+    rootKind: "doc",
+    rootId: doc.id,
+  });
+  if (replay !== null) return { rev: replay.rootRev ?? doc.rev };
+  requireLogicalId(input.operationId, "operationId");
+  if (doc.scopeKey.startsWith("user:")) {
+    throw appError("VALIDATION", "A private document has no edit mode", { field: "docId" });
+  }
+  if (doc.archivedAt !== undefined) throw appError("CONFLICT", "The document is archived");
+  const editMode = input.mode === "publish" ? ("publish" as const) : undefined;
+  if (editMode === doc.editMode) return { rev: doc.rev };
+
+  const set: Partial<Doc<"docs">> = { editMode };
+  const opPatch: Record<string, unknown> = { editMode: editMode ?? null };
+  if (editMode === "publish" && doc.otSession !== undefined) {
+    await hooks.endLiveSession?.();
+    // The flush saved the body without projecting its tags (see `commitBody`).
+    const stored = await ctx.db
+      .query("bodies")
+      .withIndex("by_root", (q) => q.eq("rootId", doc.id))
+      .first();
+    const inlineTags =
+      stored === null
+        ? null
+        : nextInlineTags(doc.inlineTags, JSON.parse(stored.contentJson) as unknown);
+    if (inlineTags !== null) {
+      set.inlineTags = inlineTags;
+      opPatch.inlineTags = inlineTags;
+    }
+    set.otEpoch = doc.otEpoch + 1;
+    set.otSession = undefined;
+    opPatch.otEpoch = set.otEpoch;
+    opPatch.otSession = null;
+  }
+
+  const rev = doc.rev + 1;
+  const meta = operationMeta(access, input.operationId);
+  await ctx.db.patch(doc._id, { ...set, rev, updatedAt: Date.now() });
+  await appendOperationWith(ctx.sys.db, access.workspaceId, meta.actor, {
+    operationId: meta.operationId,
+    source: meta.source,
+    onBehalfOf: meta.onBehalfOf,
+    kind: "update",
+    scopeKey: doc.scopeKey as ScopeKey,
+    rootKind: "doc",
+    rootId: doc.id,
+    rootRev: rev,
+    entityKind: "doc",
+    entityId: doc.id,
+    patch: opPatch,
+  });
+  return { rev };
+}
+
 type ArchiveHooks = {
   afterArchive?: (doc: DocRow) => Promise<void>;
 };

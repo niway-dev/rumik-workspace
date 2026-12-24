@@ -13,6 +13,7 @@ function docRow(doc: DocView): string[] {
     doc.status,
     truncate(doc.title, 70),
     doc.tags.length === 0 ? "" : `[${doc.tags.join(", ")}]`,
+    doc.editMode === "publish" ? "publish mode" : "",
   ];
 }
 
@@ -76,7 +77,7 @@ const get: Command = {
     const header = [
       `${doc.key}  ${doc.title}`,
       `status: ${doc.status} | scope: ${doc.scopeKey}${doc.teamKey === undefined ? "" : ` (${doc.teamKey})`} | rev ${doc.rev} | body rev ${detail.bodyRev}`,
-      `tags: ${doc.tags.join(", ") || "none"} | access: ${doc.access}${doc.live ? " | live editing session open" : ""}`,
+      `tags: ${doc.tags.join(", ") || "none"} | access: ${doc.access}${doc.live ? " | live editing session open" : ""}${doc.editMode === "publish" ? " | publish mode" : ""}`,
     ].join("\n");
     ctx.print(
       { doc, bodyRev: detail.bodyRev, links: detail.links, markdown: detail.markdown },

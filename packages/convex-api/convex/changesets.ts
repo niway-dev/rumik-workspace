@@ -45,6 +45,19 @@ export const discardChangeset = guardedMutation({
   handler: (ctx, args) => model.discardChangeset(ctx, ctx.access, args),
 });
 
+export const saveDocDraft = guardedMutation({
+  args: {
+    operationId: v.string(),
+    changesetId: v.string(),
+    docId: v.string(),
+    baseRev: v.number(),
+    contentJson: v.string(),
+    baseContentJson: v.optional(v.string()),
+    expectedSavedAt: v.optional(v.number()),
+  },
+  handler: (ctx, args) => model.saveDocDraft(ctx, ctx.access, args),
+});
+
 export const publishChangeset = guardedMutation({
   args: { operationId: v.string(), changesetId: v.string() },
   handler: (ctx, args) =>

@@ -303,10 +303,43 @@ export function parseDescriptionJson(
   }
 }
 
+export async function requireBodySaveQuota(ctx: WriteCtx, access: Access): Promise<void> {
+  const now = Date.now();
+  // `rateLimits` is server only, so the bucket is written through `ctx.sys.db`.
+  const limit = await rateLimit(ctx.sys, {
+    name: "bodySaves",
+    key: `${access.workspaceId}:${access.actor.id}`,
+    throws: false,
+  });
+  if (!limit.ok) {
+    throw appError("RATE_LIMITED", "Too many saves in a short time; try again later", {
+      retryAfterMs: Math.max(0, (limit.retryAt ?? now) - now),
+    });
+  }
+}
+
+/**
+ * A doc in publish mode takes a body only from a member who is publishing (`publish: true`). Every
+ * body write that is not live editing passes through `saveBody`, so this is the one place.
+ */
+function requirePublishAllowed(access: Access, doc: Doc<"docs">, publish: boolean): void {
+  if (doc.editMode !== "publish") return;
+  if (access.actor.kind === "agent") {
+    throw appError("FORBIDDEN", "This document needs a person to publish changes", {
+      reason: "PUBLISH_MODE",
+    });
+  }
+  if (!publish) {
+    throw appError("CONFLICT", "This document only changes when a person publishes", {
+      reason: "PUBLISH_MODE",
+    });
+  }
+}
+
 export async function saveBody(
   ctx: WriteCtx,
   access: Access,
-  input: RootRef & { operationId: string; baseRev: number; content: unknown },
+  input: RootRef & { operationId: string; baseRev: number; content: unknown; publish?: boolean },
   options: { skipRateLimit?: boolean } = {},
 ): Promise<{ rev: number }> {
   const replay = await findChildReplay(ctx, access, input.operationId, {
@@ -331,6 +364,7 @@ export async function saveBody(
   }
 
   if (input.rootKind === "doc") {
+    requirePublishAllowed(access, root as Doc<"docs">, input.publish === true);
     const session = (root as Doc<"docs">).otSession;
     // An OT session owns the body: a stale solo client replays its unsaved text into it.
     if (session !== undefined) {
@@ -350,20 +384,7 @@ export async function saveBody(
   // Claim before committing: a refused image leaves the body and the attachment rows untouched.
   const referenced = await claimAttachments(ctx, access, input, input.content);
 
-  if (!options.skipRateLimit) {
-    const now = Date.now();
-    // `rateLimits` is server only, so the bucket is written through `ctx.sys.db`.
-    const limit = await rateLimit(ctx.sys, {
-      name: "bodySaves",
-      key: `${access.workspaceId}:${access.actor.id}`,
-      throws: false,
-    });
-    if (!limit.ok) {
-      throw appError("RATE_LIMITED", "Too many saves in a short time; try again later", {
-        retryAfterMs: Math.max(0, (limit.retryAt ?? now) - now),
-      });
-    }
-  }
+  if (!options.skipRateLimit) await requireBodySaveQuota(ctx, access);
   const { rev } = await commitBody(
     ctx,
     { workspaceId: access.workspaceId, actor: access.actor },

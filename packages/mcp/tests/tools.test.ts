@@ -93,6 +93,16 @@ describe("reading", () => {
     expect(r.text).not.toContain('"type":"doc"');
   });
 
+  it("says when a document only changes when a person publishes", async () => {
+    const live = await connect();
+    expect((await live.call("rumik_doc_get", { key: "DOC-3" })).text).not.toContain("Publish mode");
+    const m = await connect({
+      "docs.get": () => ok({ ...DOC, doc: { ...DOC.doc, editMode: "publish" } }),
+    });
+    const r = await m.call("rumik_doc_get", { key: "DOC-3" });
+    expect(r.text).toContain("- Publish mode: your body edits are saved as a proposal");
+  });
+
   it("keeps the next cursor when an empty page has more issues after it", async () => {
     const m = await connect({
       "issues.list": () => ok({ issues: [], nextCursor: "c2" }),
@@ -310,6 +320,47 @@ describe("writing documents", () => {
     });
     expect(JSON.stringify(JSON.parse(op.patch.contentJson))).toContain("passkeys");
     expect(JSON.stringify(JSON.parse(op.patch.baseContentJson))).toContain("OAuth");
+  });
+
+  it("saves the edit as a proposal when the document needs a person to publish", async () => {
+    const m = await connect({
+      "docs.update": () =>
+        fail(403, "FORBIDDEN", "This document needs a person to publish changes", {
+          reason: "PUBLISH_MODE",
+        }),
+      "drafts.create": () => ok({ changesetId: "x", opCount: 1 }),
+    });
+    const r = await m.call("rumik_doc_write", {
+      action: "update",
+      key: "DOC-3",
+      markdown: "Use passkeys.",
+      baseBodyRev: 4,
+      title: "Sign in",
+    });
+    expect(r.isError).toBe(false);
+    expect(r.text.split("\n")[0]).toBe(
+      "This document needs a person to publish changes, so your edit was saved as a proposal.",
+    );
+    expect(r.text).toContain("nothing was written to the document");
+    const [sent] = m.callsTo("drafts.create");
+    expect(sent!.body.op.patch).toMatchObject({ title: "Sign in" });
+    expect(sent!.body.op.patch.contentJson).toContain("passkeys");
+  });
+
+  it("leaves any other refusal as an error", async () => {
+    const m = await connect({
+      "docs.update": () => fail(403, "FORBIDDEN", "No write access to this document"),
+    });
+    const r = await m.call("rumik_doc_write", {
+      action: "update",
+      key: "DOC-3",
+      markdown: "x",
+      baseBodyRev: 4,
+      onConflict: "propose",
+    });
+    expect(r.isError).toBe(true);
+    expect(r.text).toContain("**FORBIDDEN**");
+    expect(m.callsTo("drafts.create")).toHaveLength(0);
   });
 
   it("parks a proposal without trying to write when propose is true", async () => {

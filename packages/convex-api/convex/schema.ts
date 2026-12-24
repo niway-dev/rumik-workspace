@@ -270,6 +270,11 @@ export default defineSchema({
      */
     inlineTags: v.optional(v.array(v.string())),
     publishedAt: v.optional(v.number()),
+    /**
+     * `publish`: each member's edits wait in their own draft until they publish. Absent is live
+     * editing. Unrelated to `status: "published"` and to `publishDoc`.
+     */
+    editMode: v.optional(v.literal("publish")),
     /** Bumped on `Publish` or an OT reset; the OT component key is `${id}:${otEpoch}`. */
     otEpoch: v.number(),
     /** Server-owned handover state (layer 7.4); `materializeJobId` never leaves the server. */
@@ -470,9 +475,12 @@ export default defineSchema({
     createdAt: v.number(),
     /** Copied from the changeset at append so a policy rule can check ownership synchronously; absent on rows older than layer 8a. */
     createdBy: v.optional(actorValidator),
+    /** When `saveDocDraft` last replaced this op's text; absent means `createdAt`. */
+    savedAt: v.optional(v.number()),
   })
     .index("by_logical_id", ["id"])
     .index("by_changeset_seq", ["changesetId", "seq"])
+    .index("by_changeset_target", ["changesetId", "targetId"])
     .index("by_ws_scope", ["workspaceId", "scopeKey"]),
 
   /**

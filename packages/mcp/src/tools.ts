@@ -262,7 +262,7 @@ const rumik_doc_write = tool({
   name: "rumik_doc_write",
   title: "Create, update or publish a document",
   description:
-    "action=create makes a document (title, teamKey, markdown). action=update changes one (key; markdown plus baseBodyRev, the revision rumik_doc_get printed; and/or title, tags, status). Pass baseMarkdown, what you read, so a merge has a base. If the body moved since, onConflict=propose parks your change as a proposal that a member reviews in the Offline 3-way merge screen instead of failing; propose=true parks it without trying to write. action=publish moves a private document to a team (key, teamKey).",
+    "action=create makes a document (title, teamKey, markdown). action=update changes one (key; markdown plus baseBodyRev, the revision rumik_doc_get printed; and/or title, tags, status). Pass baseMarkdown, what you read, so a merge has a base. If the body moved since, onConflict=propose parks your change as a proposal that a member reviews in the Offline 3-way merge screen instead of failing; propose=true parks it without trying to write. A document in publish mode never takes your body edit directly: it is saved as a proposal for a person to publish. action=publish moves a private document to a team (key, teamKey).",
   readOnly: false,
   input: {
     action: z.enum(["create", "update", "publish"]),
@@ -339,9 +339,8 @@ const rumik_doc_write = tool({
     } catch (error) {
       if (
         error instanceof RumikApiError &&
-        error.code === "CONFLICT" &&
-        args.onConflict === "propose" &&
-        args.markdown !== undefined
+        args.markdown !== undefined &&
+        (error.isPublishMode || (error.code === "CONFLICT" && args.onConflict === "propose"))
       ) {
         return await propose(client, docKey, args, error);
       }
@@ -390,10 +389,11 @@ async function propose(
     ...(base === undefined ? {} : { baseContent: base }),
     ...(Object.keys(patch).length === 0 ? {} : { patch }),
   });
+  const parked = `Parked your change to **${docKey.toUpperCase()}** as a proposal`;
   return [
-    `Parked your change to **${docKey.toUpperCase()}** as a proposal${
-      cause === undefined ? "" : ` (the body moved: ${cause.message})`
-    }.`,
+    cause?.isPublishMode === true
+      ? "This document needs a person to publish changes, so your edit was saved as a proposal."
+      : `${parked}${cause === undefined ? "" : ` (the body moved: ${cause.message})`}.`,
     `- Changeset: \`${sent.changesetId}\``,
     `A member reviews it in the Offline 3-way merge screen and publishes the merged text; nothing was written to the document.`,
   ].join("\n");

@@ -75,6 +75,20 @@ describe("reconcileOfflineDraft", () => {
     expect(await t.store.getOfflineDraft("d1")).not.toBeNull();
   });
 
+  it("keeps the offline text when a publish-mode doc refuses the save", async () => {
+    const t = setup({ rev: 1, content: doc("a", "b", "c") });
+    await t.ready;
+    const refusal = new Conflict("This document only changes when a person publishes");
+    t.deps.saveBody = async () => {
+      throw refusal;
+    };
+    t.deps.isConflict = () => false;
+    await expect(reconcileOfflineDraft(t.deps, "d1")).rejects.toBe(refusal);
+    expect((await t.store.getOfflineDraft("d1"))?.draftContent).toEqual(
+      doc("a", "B edited offline", "c"),
+    );
+  });
+
   it("returns none when the doc has no draft", async () => {
     const { deps } = setup({ rev: 1, content: doc("a") });
     expect(await reconcileOfflineDraft(deps, "other")).toEqual({ status: "none" });

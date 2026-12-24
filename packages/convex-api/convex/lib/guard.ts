@@ -328,10 +328,10 @@ export type Sys = RawLookups & {
   docGrantRows(docId: string): Promise<Doc<"docGrants">[]>;
   /**
    * Is the logical id already taken by a doc, folder or grant row, or by an operation of that root
-   * kind? Raw db: the policy db hides rows the caller cannot read, so an id of another scope would
-   * look free. Any workspace counts (`by_logical_id` is global).
+   * kind (a changeset's included)? Raw db: the policy db hides rows the caller cannot read, so an
+   * id of another scope would look free. Any workspace counts (`by_logical_id` is global).
    */
-  docIdUsed(rootKind: "doc" | "docFolder" | "docGrant", id: string): Promise<boolean>;
+  docIdUsed(rootKind: "doc" | "docFolder" | "docGrant" | "changeset", id: string): Promise<boolean>;
   /**
    * Revives a revoked `docGrants` row (raw db: the policy hides revoked rows) with `fields` and no
    * `archivedAt`. The model has already checked the caller may grant; it appends the `update` operation.
@@ -561,10 +561,15 @@ function wrapCtx(
                     .query("docFolders")
                     .withIndex("by_logical_id", (q) => q.eq("id", id))
                     .first()
-                : await db
-                    .query("docGrants")
-                    .withIndex("by_logical_id", (q) => q.eq("id", id))
-                    .first();
+                : rootKind === "changeset"
+                  ? await db
+                      .query("changesets")
+                      .withIndex("by_logical_id", (q) => q.eq("id", id))
+                      .first()
+                  : await db
+                      .query("docGrants")
+                      .withIndex("by_logical_id", (q) => q.eq("id", id))
+                      .first();
           if (row !== null) return true;
           const ops = await db
             .query("operations")

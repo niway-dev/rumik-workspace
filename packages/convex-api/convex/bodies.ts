@@ -17,6 +17,8 @@ export const saveBody = guardedMutation({
     rootId: v.string(),
     baseRev: v.number(),
     content: v.any(),
+    /** A member pressed Publish: required to write the body of a doc in publish mode. */
+    publish: v.optional(v.boolean()),
   },
   handler: (ctx, args) => model.saveBody(ctx, ctx.access, args),
 });

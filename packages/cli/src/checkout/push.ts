@@ -160,6 +160,8 @@ class PushState {
   }
 }
 
+const PUBLISH_MODE_NOTE = "the document needs a person to publish changes";
+
 /** Adopts a live merge's returned text at `sentRev` (docs/features/cli.md, "Pushing"). */
 async function adoptLiveMerge(
   state: PushState,
@@ -259,8 +261,11 @@ async function pushModified(
     try {
       sent = await send(mine.content, baseRev, base?.parsed.content);
     } catch (error) {
-      if (!(error instanceof RumikApiError) || error.code !== "CONFLICT" || !bodyChanged)
-        throw error;
+      if (!(error instanceof RumikApiError) || !bodyChanged) throw error;
+      if (error.isPublishMode) {
+        return await propose(state, item, { base, baseRev, patch, why: PUBLISH_MODE_NOTE });
+      }
+      if (error.code !== "CONFLICT") throw error;
       return await resolveConflict(state, item, { error, base, baseRev, patch, mineHash, send });
     }
     if (sent.merged === true) return await adoptLiveMerge(state, item, sent, baseRev, mineHash);
@@ -382,7 +387,16 @@ async function resolveConflict(
           note: `merged with remote changes (body revision ${theirs.bodyRev})`,
         };
       } catch (error) {
-        if (!(error instanceof RumikApiError) || error.code !== "CONFLICT") throw error;
+        if (!(error instanceof RumikApiError)) throw error;
+        if (error.isPublishMode) {
+          return await propose(state, item, {
+            base,
+            baseRev: ctx.baseRev,
+            patch: ctx.patch,
+            why: PUBLISH_MODE_NOTE,
+          });
+        }
+        if (error.code !== "CONFLICT") throw error;
         reason = error.isMergeConflict ? "MERGE_CONFLICT" : "changed_again";
       }
     }
