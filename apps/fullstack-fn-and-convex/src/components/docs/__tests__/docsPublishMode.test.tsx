@@ -291,6 +291,43 @@ describe("DocsScreen: a doc in publish mode", () => {
     await waitFor(() => expect(saveDocDraft).toHaveBeenCalledTimes(1));
   });
 
+  it("splits the published text, and shows the original as the server left it", async () => {
+    const heading = (text: string) => ({
+      type: "heading",
+      attrs: { level: 1 },
+      content: [{ type: "text", text }],
+    });
+    h.queries["bodies:getBody"] = {
+      rev: 3,
+      content: { type: "doc", content: [paragraph("Intro"), heading("Goals"), heading("Plan")] },
+    };
+    h.queries["comments:listComments"] = [];
+    const splitDoc = vi.fn(async (args: Args) => {
+      h.queries["bodies:getBody"] = { rev: 4, content: doc("Intro", "Links") };
+      return { folderId: args.folderId, rev: 4 };
+    });
+    h.mutations["docs:splitDoc"] = splitDoc;
+    renderScreen();
+    await editableBody();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Document options" }));
+    await user.click(await screen.findByRole("menuitem", { name: /Split into documents/ }));
+    await user.click(await screen.findByRole("button", { name: "Split into 2 documents" }));
+
+    await waitFor(async () => expect(await bodyBox()).toHaveTextContent("Links"));
+    expect(splitDoc).toHaveBeenCalledTimes(1);
+    expect(splitDoc.mock.calls[0]![0]).toMatchObject({
+      docId: "d1",
+      baseRev: 3,
+      sections: [
+        { from: 1, to: 2, heading: "Goals", title: "Goals" },
+        { from: 2, to: 3, heading: "Plan", title: "Plan" },
+      ],
+    });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(saveBody).not.toHaveBeenCalled();
+  });
+
   it("publishes only when Publish is pressed, then drops the draft and shows the published text", async () => {
     renderScreen();
     const user = await typeInBody("Mine ");

@@ -6,8 +6,7 @@ export const SPLIT_MAX_SECTIONS = 25;
 const TITLE_MAX = 200;
 
 /** Top-level blocks `[from, to)`: a heading and everything up to the next one of its level. */
-export type DocSectionRange = { from: number; to: number };
-export type DocSection = DocSectionRange & { heading: string };
+export type DocSection = { from: number; to: number; heading: string };
 
 type Node = {
   type?: unknown;
@@ -31,7 +30,6 @@ function textOf(node: unknown): string {
   return Array.isArray(node.content) ? node.content.map(textOf).join("") : "";
 }
 
-/** 1 or 2 for a top-level heading that can start a section, otherwise `null`. */
 function headingLevel(block: unknown): 1 | 2 | null {
   if (!isNode(block) || block.type !== "heading") return null;
   const level = block.attrs?.level ?? 1;
@@ -74,17 +72,19 @@ export type DocCut = {
 };
 
 /**
- * Cuts a document at the chosen sections. `null` when a range is not exactly one of its sections,
- * is repeated or is out of document order.
+ * Cuts a document at the chosen sections. `null` when one is not a section of it any more (its
+ * range or its heading changed), is repeated or is out of document order.
  */
-export function cutSections(content: unknown, chosen: readonly DocSectionRange[]): DocCut | null {
+export function cutSections(content: unknown, chosen: readonly DocSection[]): DocCut | null {
   const blocks = docBlocks(content);
   const all = splitSections(content);
   let previous = -1;
-  for (const range of chosen) {
-    const found = all.some((section) => section.from === range.from && section.to === range.to);
-    if (!found || range.from <= previous) return null;
-    previous = range.from;
+  for (const { from, to, heading } of chosen) {
+    const found = all.some(
+      (section) => section.from === from && section.to === to && section.heading === heading,
+    );
+    if (!found || from <= previous) return null;
+    previous = from;
   }
   const taken = new Set(chosen.map((range) => range.from));
   return {

@@ -97,30 +97,28 @@ export function DocEditModeMenu({
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" {...stylex.props(styles.menu)}>
           {editMode === undefined ? null : (
-            <>
-              <DropdownMenuGroup>
-                <DropdownMenuLabel>How edits are shared</DropdownMenuLabel>
-                <DropdownMenuRadioGroup
-                  value={editMode.mode}
-                  onValueChange={(next) => {
-                    if (next !== editMode.mode) setPending(next as DocEditMode);
-                  }}
-                >
-                  {MODES.map((entry) => (
-                    <DropdownMenuRadioItem
-                      key={entry.mode}
-                      value={entry.mode}
-                      disabled={editMode.disabledReason !== undefined}
-                    >
-                      <span {...stylex.props(styles.option)}>
-                        <span>{entry.name}</span>
-                        <span {...stylex.props(styles.hint)}>{entry.hint}</span>
-                      </span>
-                    </DropdownMenuRadioItem>
-                  ))}
-                </DropdownMenuRadioGroup>
-              </DropdownMenuGroup>
-            </>
+            <DropdownMenuGroup>
+              <DropdownMenuLabel>How edits are shared</DropdownMenuLabel>
+              <DropdownMenuRadioGroup
+                value={editMode.mode}
+                onValueChange={(next) => {
+                  if (next !== editMode.mode) setPending(next as DocEditMode);
+                }}
+              >
+                {MODES.map((entry) => (
+                  <DropdownMenuRadioItem
+                    key={entry.mode}
+                    value={entry.mode}
+                    disabled={editMode.disabledReason !== undefined}
+                  >
+                    <span {...stylex.props(styles.option)}>
+                      <span>{entry.name}</span>
+                      <span {...stylex.props(styles.hint)}>{entry.hint}</span>
+                    </span>
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuGroup>
           )}
           {split === undefined ? null : (
             <DropdownMenuItem

@@ -98,10 +98,15 @@ describe("cutSections", () => {
   });
 
   it("refuses a range that is not a section, repeats or is out of order", () => {
-    expect(cutSections(body, [{ from: 2, to: 4 }])).toBeNull();
-    expect(cutSections(body, [{ from: 1, to: 3 }])).toBeNull();
-    expect(cutSections(body, [{ from: 6, to: 99 }])).toBeNull();
+    const [one, , three] = sections;
+    expect(cutSections(body, [{ ...one!, from: 2 }])).toBeNull();
+    expect(cutSections(body, [{ ...one!, to: 3 }])).toBeNull();
+    expect(cutSections(body, [{ ...three!, to: 99 }])).toBeNull();
     expect(cutSections(body, [sections[0]!, sections[0]!])).toBeNull();
     expect(cutSections(body, [sections[1]!, sections[0]!])).toBeNull();
+  });
+
+  it("refuses a range that now holds a section with another heading", () => {
+    expect(cutSections(body, [sections[0]!, { ...sections[1]!, heading: "Moved" }])).toBeNull();
   });
 });

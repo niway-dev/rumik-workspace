@@ -1,4 +1,5 @@
 import {
+  type DocSection,
   BODY_LIMIT_BYTES,
   bodyBytesOf,
   cutSections,
@@ -437,8 +438,8 @@ type SplitInput = {
   docId: string;
   baseRev: number;
   folderId: string;
-  /** In document order; `from` and `to` are top-level block indexes. */
-  sections: { from: number; to: number; docId: string; title: string }[];
+  /** In document order. `heading` is what the caller saw at that range, `title` what they chose. */
+  sections: (DocSection & { docId: string; title: string })[];
 };
 
 async function storedBody(ctx: ReadCtx, docId: string) {
@@ -537,7 +538,7 @@ export async function splitDoc(
     const position = all.findIndex((entry) => entry.from === section.from) + 1;
     const title = splitTitle(section.title, position);
     const blocks = { type: "doc", content: cut.sections[index] };
-    const name = all[position - 1]?.heading || title;
+    const name = section.heading || title;
     if (containsAttachment(blocks)) {
       throw appError(
         "VALIDATION",

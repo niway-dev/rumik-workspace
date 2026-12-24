@@ -139,6 +139,7 @@ async function setup(options: { transactionLimits?: boolean } = {}) {
         .map((section) => ({
           from: section.from,
           to: section.to,
+          heading: section.heading,
           docId: newLogicalId(),
           title: section.heading,
         })),
@@ -311,6 +312,7 @@ describe("docs:splitDoc", () => {
       [alpha!, { ...alpha!, docId: newLogicalId() }],
       [alpha!],
       [alpha!, { ...beta!, docId: alpha!.docId }],
+      [alpha!, { ...beta!, heading: "Another section" }],
     ]) {
       expect(await errorOf(() => x.split(x.alice, { ...good(), sections }))).toMatchObject({
         code: "VALIDATION",
@@ -564,6 +566,42 @@ describe("docs:splitDoc on a live session", () => {
     expect(stored(doc(...parts))).toEqual(stored(whole));
     expect((await x.view(x.alice, session.docId))?.otSession).toBeUndefined();
     expect(await revisions(x, session.docId)).toContainEqual(whole);
+  });
+
+  it("writes nothing when a section, or what stays, is over the size of one doc", async () => {
+    const x = await setup();
+    const session = await live(x);
+    await session.type(h(1, "Huge"));
+    for (let index = 0; index < 3; index += 1) {
+      await session.type(...Array.from({ length: 4 }, () => p("a".repeat(50_000))));
+    }
+    const before = await x.counts();
+    const refusal = async (picks: number[]) =>
+      await errorOf(() => x.split(x.alice, x.request(session.text(), session.docId, 1, picks)));
+    expect(await refusal([0, 2])).toMatchObject({
+      code: "VALIDATION",
+      message: expect.stringContaining("“Huge” is over the size limit"),
+    });
+    expect(await refusal([0, 1])).toMatchObject({
+      code: "VALIDATION",
+      message: "The original would still be over the size limit. Choose more sections.",
+    });
+    expect(await x.counts()).toEqual(before);
+    expect((await x.view(x.alice, session.docId))?.otSession).toBeDefined();
+  });
+
+  it("refuses a section that someone replaced in the live text", async () => {
+    const x = await setup();
+    const session = await live(x);
+    await session.type(h(1, "Theirs"), p("typed after the list was shown"));
+    const args = x.request(session.text(), session.docId, 1);
+    args.sections.at(-1)!.heading = "Mine";
+    const before = await x.counts();
+    expect(await errorOf(() => x.split(x.alice, args))).toMatchObject({
+      code: "VALIDATION",
+      message: "This doc changed. Check the list and try again.",
+    });
+    expect(await x.counts()).toEqual(before);
   });
 
   it("refuses a stale revision without ending the session", async () => {

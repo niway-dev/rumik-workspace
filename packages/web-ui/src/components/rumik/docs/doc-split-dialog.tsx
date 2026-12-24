@@ -31,8 +31,10 @@ export type DocSplitDialogProps = {
   /** Why it cannot split, or what to look at before trying again. */
   problem?: string;
   hasComments: boolean;
+  /** The doc is shared with other teams, which the new documents are not. */
+  shared: boolean;
   busy: boolean;
-  onSplit(chosen: { from: number; to: number; title: string }[]): void;
+  onSplit(chosen: { from: number; to: number; heading: string; title: string }[]): void;
 };
 
 const styles = stylex.create({
@@ -79,6 +81,7 @@ export function DocSplitDialog({
   sections,
   problem,
   hasComments,
+  shared,
   busy,
   onSplit,
 }: DocSplitDialogProps) {
@@ -91,8 +94,6 @@ export function DocSplitDialog({
       ? [
           {
             section,
-            from: section.from,
-            to: section.to,
             title: choice.titles[index] ?? section.title,
           },
         ]
@@ -117,6 +118,11 @@ export function DocSplitDialog({
           </DialogDescription>
         </DialogHeader>
         {hasComments ? <p {...stylex.props(styles.note)}>Comments stay on the original.</p> : null}
+        {shared ? (
+          <p {...stylex.props(styles.note)}>
+            Teams this doc is shared with will not see the new documents.
+          </p>
+        ) : null}
         {sections === undefined && problem === undefined ? (
           <p role="status" {...stylex.props(styles.note)}>
             Reading the doc…
@@ -196,7 +202,16 @@ export function DocSplitDialog({
             <Button
               size="sm"
               disabled={blocked || busy}
-              onClick={() => onSplit(chosen.map(({ from, to, title }) => ({ from, to, title })))}
+              onClick={() =>
+                onSplit(
+                  chosen.map(({ section: { from, to, heading }, title }) => ({
+                    from,
+                    to,
+                    heading,
+                    title,
+                  })),
+                )
+              }
             >
               {busy ? "Splitting…" : `Split into ${count} document${count === 1 ? "" : "s"}`}
             </Button>

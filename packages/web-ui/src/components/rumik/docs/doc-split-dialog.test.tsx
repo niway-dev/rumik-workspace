@@ -21,6 +21,7 @@ const dialog = (extra: Partial<DocSplitDialogProps> = {}) => {
     open: true,
     sections: [section(0, "Goals"), section(1, "Plan"), section(2, "Risks")],
     hasComments: false,
+    shared: false,
     busy: false,
     onSplit,
     onOpenChange,
@@ -55,9 +56,18 @@ describe("DocSplitDialog", () => {
     await user.type(title, "Open risks");
     await user.click(confirm());
     expect(onSplit).toHaveBeenCalledWith([
-      { from: 0, to: 1, title: "Goals" },
-      { from: 2, to: 3, title: "Open risks" },
+      { from: 0, to: 1, heading: "Goals", title: "Goals" },
+      { from: 2, to: 3, heading: "Risks", title: "Open risks" },
     ]);
+  });
+
+  it("says that other teams will not see the new documents of a shared doc", () => {
+    const { update } = dialog();
+    expect(screen.queryByText(/shared with/)).not.toBeInTheDocument();
+    update({ shared: true });
+    expect(
+      screen.getByText("Teams this doc is shared with will not see the new documents."),
+    ).toBeInTheDocument();
   });
 
   it("needs at least two sections", async () => {

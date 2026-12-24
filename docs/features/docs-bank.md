@@ -1,7 +1,7 @@
 ---
 title: Docs bank
 description: The Markdown dialect and round trip, the Convex data model for documents, the Docs workspace UI (explorer, editor, Knowledge bank table, spec doc picker), live editing, offline drafts, agent routes and the desktop `.md` mirror
-lastVerified: 2026-12-23
+lastVerified: 2026-12-24
 paths:
   - packages/markdown
   - packages/markdown/src/import-file.ts
@@ -314,9 +314,9 @@ Unpublished edits across shared documents (Markdown mirror files, in-app doc dra
 **Split into documents**, in `Document options` and under the size warning, turns each main heading of a document into its own document. Web and desktop share `useDocSplit` (`@rumik/sync-react`) and `DocSplitDialog`; `docs:splitDoc` does the work in one mutation.
 
 - **Sections** start at the top-level headings of the highest level present (H1, else H2). A heading inside a list, quote or table starts none. What comes before the first section is the introduction. A split takes 2 to 25 sections; the unchecked ones stay in the original.
-- **Result.** A folder named after the document, next to it (` (2)` when the name is taken; `/`, `\` and control characters become `-`; cut to 80). One document per chosen section, heading included, with the original's scope, tags, owner and edit mode. The original becomes the introduction, a list of links to the new documents, then the unchecked sections. Comments stay on it, and its history keeps the whole original, so a split can be undone by hand.
-- **The server cuts.** The client sends block ranges, ids, titles and `baseRev`, never document text. A moved revision is `CONFLICT` and creates nothing. A repeated `operationId` creates nothing twice. A live session is written into the body first, even one over the 512 KiB cap.
-- **Refused, with nothing written:** an archived document; a member without full access; unpublished text of the caller on this document, on the server or only on this device; a chosen section with an image or file (the dialog names it); a section, or what remains of the original, over the size cap; folder depth over 8; a trial quota without room for every document; a `ws` document and a member who is not an admin (only admins create workspace folders). The app also needs a connection. No agent route reaches it.
+- **Result.** A folder named after the document, next to it (` (2)` when the name is taken; `/`, `\` and control characters become `-`; cut to 80). One document per chosen section, heading included, with the original's scope, tags, owner and edit mode. The original becomes the introduction, a list of links to the new documents, then the unchecked sections. Comments stay on it, the teams it is shared with do not get the new documents (the dialog says both), and its history keeps the whole original, so a split can be undone by hand.
+- **The server cuts.** The client sends block ranges with the heading it showed for each, ids, titles and `baseRev`, never the body. A moved revision is `CONFLICT`, and a range that no longer holds that heading (someone typed in the live session) is `VALIDATION`; neither creates anything. A repeated `operationId` creates nothing twice. A live session is written into the body first, even one over the 512 KiB cap.
+- **Refused, with nothing written:** an archived document; a member without full access; unpublished text of the caller on this document, on the server or only on this device; a chosen section with an image or file (the dialog names it); a section, or what remains of the original, over the size cap; folder depth over 8; a trial quota without room for every document; a `ws` document and a member who is not an admin (only admins create workspace folders). The app also needs a connection. Once the split is sent, the dialog stays open until the answer arrives or the connection drops. No agent route reaches it.
 - **Measured** (2026-12-24, 25 sections, about 500 KB): in `convex-test` with transaction limits on, 2.7 MB read and 1.1 MB written (limit 16 MiB each), 719 queries (limit 4,096), 562 documents read and 259 written. On a local backend the same case succeeded, about 1 s from click to closed dialog. Not measured on a cloud deployment.
 
 ## Decisions

@@ -81,7 +81,6 @@ export const setDocEditMode = guardedMutation({
     }),
 });
 
-/** "Split into documents": the original cut by its headings, in one mutation. */
 export const splitDoc = guardedMutation({
   args: {
     operationId: v.string(),
@@ -89,7 +88,13 @@ export const splitDoc = guardedMutation({
     baseRev: v.number(),
     folderId: v.string(),
     sections: v.array(
-      v.object({ from: v.number(), to: v.number(), docId: v.string(), title: v.string() }),
+      v.object({
+        from: v.number(),
+        to: v.number(),
+        heading: v.string(),
+        docId: v.string(),
+        title: v.string(),
+      }),
     ),
   },
   handler: (ctx, args) =>

@@ -53,20 +53,30 @@ async function setup(
       updatedAt: 1,
     });
   }
-  const server = { rev: 3, content: BASE as unknown, comments: [] as unknown[] };
+  const server = {
+    rev: 3,
+    content: BASE as unknown,
+    comments: [] as unknown[],
+    grants: [] as unknown[],
+    /** What an answer waits for. */
+    hold: Promise.resolve(),
+  };
   const calls: Record<string, unknown>[] = [];
   let refusal: unknown = null;
   const client = {
     query: async (ref: unknown) => {
+      await server.hold;
       const fn = getFunctionName(ref as never);
       if (fn === "bodies:getBody") return { rev: server.rev, content: server.content };
       if (fn === "comments:listComments") return server.comments;
+      if (fn === "docGrants:listDocGrants") return server.grants;
       throw new Error(`unexpected ${fn}`);
     },
     mutation: async (ref: unknown, args: Record<string, unknown>) => {
       expect(getFunctionName(ref as never)).toBe("docs:splitDoc");
       if (refusal !== null) throw refusal;
       calls.push(args);
+      await server.hold;
       return { folderId: args.folderId, rev: 4 };
     },
   } as unknown as DocMergeClient;
@@ -101,18 +111,18 @@ async function setup(
   const onSplit = vi.fn();
   const flushDevice = vi.fn(async () => {});
   const hook = renderHook(
-    () =>
+    ({ doc }: { doc: DocSplitDoc }) =>
       useDocSplit({
         client,
         workspaceId: "w1",
-        doc: options.doc ?? DOC,
+        doc,
         online: options.online ?? true,
         memberId: "m1",
         editor,
         flushDevice,
         onSplit,
       }),
-    { wrapper },
+    { wrapper, initialProps: { doc: options.doc ?? DOC } },
   );
   const open = async () => {
     await act(async () => hook.result.current.action.onSplit());
@@ -125,7 +135,12 @@ async function setup(
   const confirm = () =>
     act(async () => {
       hook.result.current.dialog.onSplit(
-        hook.result.current.dialog.sections!.map(({ from, to, title }) => ({ from, to, title })),
+        hook.result.current.dialog.sections!.map(({ from, to, heading, title }) => ({
+          from,
+          to,
+          heading,
+          title,
+        })),
       );
     });
   return {
@@ -161,7 +176,7 @@ describe("useDocSplit", () => {
     });
   });
 
-  it("sends ranges, titles, new ids and the revision, never the text", async () => {
+  it("sends ranges, headings, titles, new ids and the revision, never the text", async () => {
     const split = await setup();
     await split.open();
     await split.confirm();
@@ -173,8 +188,8 @@ describe("useDocSplit", () => {
       docId: "d1",
       baseRev: 3,
       sections: [
-        { from: 1, to: 3, title: "One" },
-        { from: 3, to: 5, title: "Two" },
+        { from: 1, to: 3, heading: "One", title: "One" },
+        { from: 3, to: 5, heading: "Two", title: "Two" },
       ],
     });
     const ids = (sent!.sections as { docId: string }[]).map((section) => section.docId);
@@ -273,6 +288,81 @@ describe("useDocSplit", () => {
     await split.confirm();
     await waitFor(() => expect(split.calls).toHaveLength(1));
     expect(split.calls[0]!.baseRev).toBe(3);
+  });
+
+  const held = () => {
+    let release = () => {};
+    const hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return { hold, release: () => act(async () => release()) };
+  };
+  const close = (split: Awaited<ReturnType<typeof setup>>) =>
+    act(async () => split.hook.result.current.dialog.onOpenChange(false));
+
+  it("splits nothing when it is closed before the text is read", async () => {
+    const split = await setup();
+    await split.open();
+    const { hold, release } = held();
+    split.server.hold = hold;
+    await split.confirm();
+    await close(split);
+    expect(split.hook.result.current.dialog.open).toBe(false);
+    await release();
+    expect(split.calls).toHaveLength(0);
+  });
+
+  it("stays open once the split was sent: closing would look like cancelling it", async () => {
+    const split = await setup();
+    await split.open();
+    const { hold, release } = held();
+    const answer = split.calls.push;
+    split.calls.push = (...args) => {
+      split.server.hold = hold;
+      return answer.apply(split.calls, args);
+    };
+    await split.confirm();
+    await waitFor(() => expect(split.calls).toHaveLength(1));
+    await close(split);
+    expect(split.hook.result.current.dialog).toMatchObject({ open: true, busy: true });
+    await release();
+    await waitFor(() => expect(split.hook.result.current.dialog.open).toBe(false));
+    expect(split.onSplit).toHaveBeenCalledWith({ rev: 4, count: 2 });
+  });
+
+  it("never gives the new revision to another doc opened meanwhile", async () => {
+    const split = await setup();
+    await split.open();
+    const { hold, release } = held();
+    const answer = split.calls.push;
+    split.calls.push = (...args) => {
+      split.server.hold = hold;
+      return answer.apply(split.calls, args);
+    };
+    await split.confirm();
+    await waitFor(() => expect(split.calls).toHaveLength(1));
+    split.hook.rerender({ doc: { ...DOC, id: "d2" } });
+    await release();
+    await waitFor(() => expect(split.engine.syncOnce).toHaveBeenCalled());
+    expect(split.onSplit).not.toHaveBeenCalled();
+  });
+
+  it("does not come back when its doc is opened again", async () => {
+    const split = await setup();
+    await split.open();
+    split.hook.rerender({ doc: { ...DOC, id: "d2" } });
+    split.hook.rerender({ doc: DOC });
+    expect(split.hook.result.current.dialog.open).toBe(false);
+  });
+
+  it("knows when the doc is shared with another team", async () => {
+    const split = await setup();
+    await split.open();
+    expect(split.hook.result.current.dialog.shared).toBe(false);
+    await close(split);
+    split.server.grants = [{ granteeTeamId: "t2", role: "view" }];
+    await split.open();
+    expect(split.hook.result.current.dialog.shared).toBe(true);
   });
 
   it("says a doc with one section has nothing to split", async () => {

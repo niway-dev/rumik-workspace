@@ -1,9 +1,9 @@
 // "Split into documents" for both apps: what the menu item and the dialog show. The server cuts the
-// stored body; from here go only block ranges, ids and titles.
-import { useRef, useState } from "react";
+// stored body; from here go only block ranges, their headings, ids and titles.
+import { useEffect, useRef, useState } from "react";
 import { makeFunctionReference } from "convex/server";
 import { SPLIT_MIN_SECTIONS, splitSections, splitTitle } from "@rumik/domain/docs";
-import type { DocSectionRange } from "@rumik/domain/docs";
+import type { DocSection } from "@rumik/domain/docs";
 import { newLogicalId } from "@rumik/domain/scope";
 import { containsAttachment } from "@rumik/markdown/attachments";
 import type { DocMergeClient } from "./doc-merge-deps";
@@ -26,14 +26,13 @@ export type DocSplitDoc = {
   otSession?: unknown;
 };
 
-export type DocSplitSection = DocSectionRange & {
-  heading: string;
+export type DocSplitSection = DocSection & {
   title: string;
   /** It names an image or a file, which cannot move to another doc. */
   hasFile: boolean;
 };
 
-export type DocSplitChoice = DocSectionRange & { title: string };
+export type DocSplitChoice = DocSection & { title: string };
 
 export type UseDocSplitOptions = {
   client: DocMergeClient;
@@ -60,6 +59,9 @@ const ref = {
     { workspaceId: string; rootKind: "doc"; rootId: string },
     { deletedAt?: number }[]
   >("comments:listComments"),
+  listDocGrants: makeFunctionReference<"query", { workspaceId: string; docId: string }, unknown[]>(
+    "docGrants:listDocGrants",
+  ),
   splitDoc: makeFunctionReference<
     "mutation",
     {
@@ -120,6 +122,8 @@ type Dialog = {
   sections?: DocSplitSection[];
   problem?: string;
   hasComments: boolean;
+  /** Another team can read the doc; it will not see the new ones. */
+  shared: boolean;
   busy: boolean;
 };
 
@@ -132,6 +136,14 @@ export function useDocSplit(options: UseDocSplitOptions) {
   const round = useRef(0);
   const latest = useRef(options);
   latest.current = options;
+  /** The server has the split: closing the dialog would no longer stop it. */
+  const sent = useRef(false);
+
+  const docId = doc?.id;
+  useEffect(() => {
+    round.current += 1;
+    setDialog(null);
+  }, [docId]);
 
   const role = memberRoleOf(members?.find((row) => row.id === memberId)?.data.role);
   const disabledReason =
@@ -173,19 +185,20 @@ export function useDocSplit(options: UseDocSplitOptions) {
       if (round.current !== mine) return;
       setDialog((current) => (current === null ? null : { ...current, ...next }));
     };
-    setDialog({ docId: doc.id, hasComments: false, busy: false });
+    setDialog({ docId: doc.id, hasComments: false, shared: false, busy: false });
     try {
       const found = await read(doc);
       if (typeof found === "string") return patch({ problem: found });
       if (found.sections.length < SPLIT_MIN_SECTIONS) return patch({ problem: TOO_FEW });
-      const comments = await latest.current.client.query(ref.listComments, {
-        workspaceId,
-        rootKind: "doc",
-        rootId: doc.id,
-      });
+      const { client } = latest.current;
+      const [comments, grants] = await Promise.all([
+        client.query(ref.listComments, { workspaceId, rootKind: "doc", rootId: doc.id }),
+        client.query(ref.listDocGrants, { workspaceId, docId: doc.id }),
+      ]);
       patch({
         sections: found.sections,
         hasComments: comments.some((comment) => comment.deletedAt === undefined),
+        shared: grants.length > 0,
       });
     } catch (error) {
       patch({ problem: refusalOf(error) });
@@ -207,8 +220,8 @@ export function useDocSplit(options: UseDocSplitOptions) {
       if (!sameList(shown, found.sections)) {
         return patch({ busy: false, problem: CHANGED, sections: found.sections });
       }
-      // Closed while the text was being read: nothing is split.
       if (round.current !== mine) return;
+      sent.current = true;
       const { rev } = await latest.current.client.mutation(ref.splitDoc, {
         workspaceId,
         operationId: newLogicalId(),
@@ -218,10 +231,13 @@ export function useDocSplit(options: UseDocSplitOptions) {
         sections: chosen.map((section) => ({ ...section, docId: newLogicalId() })),
       });
       if (round.current === mine) setDialog(null);
-      latest.current.onSplit({ rev, count: chosen.length });
+      // The screen may show another doc by now, and the revision is not that doc's.
+      if (latest.current.doc?.id === doc.id) latest.current.onSplit({ rev, count: chosen.length });
       await engine.syncOnce().catch(() => {});
     } catch (error) {
       patch({ busy: false, problem: refusalOf(error) });
+    } finally {
+      sent.current = false;
     }
   };
 
@@ -237,9 +253,10 @@ export function useDocSplit(options: UseDocSplitOptions) {
       sections: shown?.sections,
       problem: shown?.problem,
       hasComments: shown?.hasComments ?? false,
+      shared: shown?.shared ?? false,
       busy: shown?.busy ?? false,
       onOpenChange: (next: boolean) => {
-        if (next) return;
+        if (next || (sent.current && latest.current.online)) return;
         round.current += 1;
         setDialog(null);
       },
