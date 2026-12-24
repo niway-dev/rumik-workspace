@@ -892,8 +892,8 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
         more = (await runRound()) && stops === stopsBefore;
       } while (dirty || more);
     } finally {
-      // Cleared in the same tick as the last look at `dirty`. A `.finally()` on the returned promise
-      // runs a few microtasks later, and a request that arrived in between was marked and never served.
+      // Same tick as the last look at `dirty`; see "The drain releases the in-flight slot itself" in
+      // docs/features/scoped-sync.md.
       current = null;
     }
   }
