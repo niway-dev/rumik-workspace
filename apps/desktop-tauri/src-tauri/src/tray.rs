@@ -46,6 +46,9 @@ const TICK: Duration = Duration::from_secs(1);
 /// How long tray Quit waits for a stopped session to flush and go `Idle`.
 const QUIT_FLUSH_TIMEOUT: Duration = Duration::from_secs(5);
 const QUIT_POLL: Duration = Duration::from_millis(25);
+/// As long as the recorder panel waits for the same commands (`REPLY_TIMEOUT_MS`).
+const COMMAND_TIMEOUT: Duration = Duration::from_secs(6);
+const MSG_NO_ANSWER: &str = "the microphone is not answering";
 
 const EN: &str = include_str!("../../../../packages/i18n/messages/en.json");
 const ES: &str = include_str!("../../../../packages/i18n/messages/es.json");
@@ -748,7 +751,6 @@ pub fn show_main_window(app: &AppHandle) {
     }
 }
 
-/// A recording control of the tray menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum TrayCommand {
     Pause,
@@ -786,7 +788,6 @@ impl TrayCommand {
     }
 }
 
-/// What to tell the member when a tray command was refused, or `None` when there is nothing.
 fn failure_notice(
     command: TrayCommand,
     session_id: String,
@@ -802,28 +803,41 @@ fn failure_notice(
     })
 }
 
+/// Waits for `run` on its own thread, no longer than `timeout`. Every control takes the service's
+/// serial lock, which a device that does not finish opening holds: Stop then never returns, and
+/// that is its only way to fail.
+fn run_with_timeout(
+    timeout: Duration,
+    run: impl FnOnce() -> std::result::Result<(), String> + Send + 'static,
+) -> std::result::Result<(), String> {
+    let (done, outcome) = std::sync::mpsc::channel();
+    std::thread::Builder::new()
+        .name("tray-command".into())
+        .spawn(move || drop(done.send(run())))
+        .map_err(|error| error.to_string())?;
+    outcome
+        .recv_timeout(timeout)
+        .unwrap_or_else(|_| Err(MSG_NO_ANSWER.to_owned()))
+}
+
 /// Runs a recording control off the main thread. The menu has closed by the time it fails and the
 /// main window may be hidden, so a failure opens that window with a notice: the member must not
 /// believe the microphone is off while it still records.
 fn run_dictation_command(app: &AppHandle, command: TrayCommand) {
     let app = app.clone();
     drop(tauri::async_runtime::spawn_blocking(move || {
-        let service = app
+        let Some(service) = app
             .try_state::<Arc<DictationService>>()
-            .map(|service| Arc::clone(&service));
-        let notice = match service {
-            Some(service) => {
-                // Read first: a resume that dies ends the session.
-                let session_id = service.status().session_id;
-                let outcome = command.run(&service);
-                failure_notice(command, session_id, outcome, service.status().phase)
-            }
-            None => {
-                eprintln!("a tray recording command failed ({command:?}): no dictation service");
-                None
-            }
+            .map(|service| Arc::clone(&service))
+        else {
+            eprintln!("a tray recording command failed ({command:?}): no dictation service");
+            return;
         };
-        if let Some(notice) = notice {
+        let session_id = service.status().session_id;
+        let runner = Arc::clone(&service);
+        let outcome = run_with_timeout(COMMAND_TIMEOUT, move || command.run(&runner));
+        let phase_after = service.status().phase;
+        if let Some(notice) = failure_notice(command, session_id, outcome, phase_after) {
             show_main_window(&app);
             if let Err(error) = notice.emit(&app) {
                 eprintln!("could not show the failed tray command: {error}");
@@ -1402,6 +1416,8 @@ mod tests {
             (TrayCommand::Resume, DictationPhase::Paused, "resumeFailed"),
             // The device did not reopen, so the session ended.
             (TrayCommand::Resume, DictationPhase::Error, "resumeFailed"),
+            // The member would think it records again, and it had ended.
+            (TrayCommand::Resume, DictationPhase::Idle, "resumeFailed"),
             (TrayCommand::Stop, DictationPhase::Listening, "stopFailed"),
             (TrayCommand::Stop, DictationPhase::Paused, "stopFailed"),
         ] {
@@ -1411,6 +1427,24 @@ mod tests {
             assert_eq!(notice.session_id, "s1");
             assert_eq!(notice.message, "the device is busy");
         }
+    }
+
+    #[test]
+    fn a_command_that_never_returns_or_panics_counts_as_failed() {
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let stuck = run_with_timeout(Duration::from_millis(20), move || {
+            let _ = held.recv();
+            Ok(())
+        });
+        assert_eq!(stuck, Err(MSG_NO_ANSWER.to_owned()));
+        drop(release);
+        let wait = Duration::from_secs(5);
+        assert_eq!(run_with_timeout(wait, || Ok(())), Ok(()));
+        assert_eq!(
+            run_with_timeout(wait, || Err("busy".into())),
+            Err("busy".into())
+        );
+        assert!(run_with_timeout(wait, || panic!("expected in this test")).is_err());
     }
 
     #[test]
