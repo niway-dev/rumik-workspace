@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expectOverlayContract } from "@rumik/web-ui/testing";
 import type { ConvexReactClient } from "convex/react";
@@ -18,6 +18,7 @@ import { createServerProfile } from "@/lib/server-profile";
 import { createServerRegistry } from "@/lib/server-registry";
 import { createServerRuntimeManager } from "@/lib/server-runtime";
 import { ServerSessionProvider } from "../server-session-provider";
+import { useServers } from "../servers-context";
 import type { DeepLinkSource } from "../use-deep-links";
 
 const TOKEN = "A".repeat(43);
@@ -28,6 +29,7 @@ const shell = vi.hoisted(() => ({ mounts: 0, unmounts: 0, typed: "" }));
 vi.mock("@/features/account/account-gate", () => ({
   AccountGate: () => {
     const [text, setText] = useState(shell.typed);
+    const servers = useServers();
     useEffect(() => {
       shell.mounts += 1;
       return () => {
@@ -37,6 +39,7 @@ vi.mock("@/features/account/account-gate", () => ({
     return (
       <div data-testid="shell">
         <button data-workspace-switcher-trigger="">Workspace</button>
+        <button onClick={() => servers?.openJoin()}>Add a workspace</button>
         <label>
           Editor text
           <textarea
@@ -253,6 +256,22 @@ describe("join links over a signed-in shell", () => {
     await waitFor(() => expect(overlay).toContainElement(document.activeElement as HTMLElement));
     await userEvent.setup().keyboard("{Escape}");
     await waitFor(() => expect(screen.getByRole("button", { name: "Workspace" })).toHaveFocus());
+  });
+
+  it("closes an invite with Escape after it replaced a join card with text in it", async () => {
+    const { links } = await setup();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Add a workspace" }));
+    const overlay = () => document.querySelector<HTMLElement>("[data-pre-session-overlay]");
+    await waitFor(() => expect(overlay()).not.toBeNull());
+    await user.type(within(overlay()!).getByRole("textbox"), "acme");
+    await user.keyboard("{Escape}");
+    expect(overlay()).not.toBeNull();
+
+    await links.emit(`rumik://join#happy-otter-123/${TOKEN}`);
+    await screen.findByRole("heading", { name: "Join Rumik Core on Rumik" });
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(overlay()).toBeNull());
   });
 
   it("does not remount the shell and writes no identity, registry or keychain data", async () => {

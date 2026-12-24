@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { useKeyboardLayer } from "@rumik/web-ui";
 import {
   AccountGate,
@@ -81,7 +81,12 @@ function AppBody({
     // "Add a workspace" opens this from a menu that closes with it.
     returnFocus: () => document.querySelector<HTMLElement>("[data-workspace-switcher-trigger]"),
   });
-  if (!showsPreSessionOverlay) typed.current = false;
+  // An invite link replaces the join card: what was typed there is gone, and so is its focus.
+  useLayoutEffect(() => {
+    typed.current = false;
+    const layer = overlay.ref.current;
+    if (layer !== null && !layer.contains(document.activeElement)) layer.focus();
+  }, [overlay.ref, preSessionScreen]);
   return (
     <main className={settingsOpen ? styles.main : styles.mainFull}>
       {/*

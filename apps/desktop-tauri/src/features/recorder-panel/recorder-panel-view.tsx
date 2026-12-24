@@ -8,6 +8,7 @@ import {
   RecordingIcon,
   RecordingLevelBars,
   formatClock,
+  isPlainEnter,
   type RecordingLevelStore,
 } from "@rumik/web-ui";
 import {
@@ -857,7 +858,7 @@ function Jot({
         value={value}
         onChange={(event) => onChange(event.target.value)}
         onKeyDown={(event) => {
-          if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+          if (isPlainEnter(event)) {
             event.preventDefault();
             onSubmit();
           }
