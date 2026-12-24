@@ -37,6 +37,51 @@ describe("auth login", () => {
     expect(existsSync(configFile(env.home))).toBe(true);
   });
 
+  it("never mixes flags with RUMIK_URL or RUMIK_API_KEY", async () => {
+    const otherUrl = "https://account-b.convex.site";
+    const otherKey = `rmk_${"b".repeat(43)}`;
+    const env = makeEnv({ env: { RUMIK_URL: BASE, RUMIK_API_KEY: KEY } });
+    env.server.validKeys.add(otherKey);
+
+    const urlOnly = await env.rumik(["auth", "login", "--url", otherUrl]);
+    expect(urlOnly.code).toBe(2);
+    expect(urlOnly.err).toContain("--key");
+    expect(urlOnly.out + urlOnly.err).not.toContain(KEY);
+    expect(env.server.calls).toHaveLength(0);
+
+    const keyOnly = await env.rumik(["auth", "login", "--key", otherKey]);
+    expect(keyOnly.code).toBe(2);
+    expect(keyOnly.err).toContain("--url");
+    expect(keyOnly.out + keyOnly.err).not.toContain(otherKey);
+    expect(keyOnly.out + keyOnly.err).not.toContain(KEY);
+    expect(env.server.calls).toHaveLength(0);
+
+    const explicitBoth = await env.rumik(["auth", "login", "--url", otherUrl, "--key", otherKey]);
+    expect(explicitBoth.code).toBe(0);
+    expect(env.server.calls).toHaveLength(1);
+    expect(env.server.calls[0]!.url).toBe(`${otherUrl}/agent/v1/agent.whoami`);
+    expect(env.server.calls[0]!.authorization).toBe(`Bearer ${otherKey}`);
+    const stored = JSON.parse(readFileSync(configFile(env.home), "utf8"));
+    expect(stored.profiles.default).toEqual({ url: otherUrl, apiKey: otherKey });
+  });
+
+  it("refuses a single env var when auth login is called without flags", async () => {
+    const onlyUrl = makeEnv({ unset: ["RUMIK_API_KEY"] });
+    const r1 = await onlyUrl.rumik(["auth", "login"]);
+    expect(r1.code).toBe(2);
+    expect(r1.err).toContain("RUMIK_API_KEY");
+    expect(r1.err).toContain("RUMIK_URL");
+    expect(onlyUrl.server.calls).toHaveLength(0);
+
+    const onlyKey = makeEnv({ unset: ["RUMIK_URL"] });
+    const r2 = await onlyKey.rumik(["auth", "login"]);
+    expect(r2.code).toBe(2);
+    expect(r2.err).toContain("RUMIK_URL");
+    expect(r2.err).toContain("RUMIK_API_KEY");
+    expect(r2.out + r2.err).not.toContain(KEY);
+    expect(onlyKey.server.calls).toHaveLength(0);
+  });
+
   it("does not save a key the server refuses", async () => {
     const env = makeEnv({ env: {} });
     const bad = `rmk_${"b".repeat(43)}`;
@@ -117,6 +162,125 @@ describe("auth status", () => {
     const r = await env.rumik(["auth", "status"]);
     expect(r.code).toBe(3);
     expect(r.err).toContain("chmod 600");
+  });
+});
+
+describe("credential source precedence", () => {
+  const URL_A = "https://account-a.convex.site";
+  const KEY_A = `rmk_${"a".repeat(43)}`;
+  const URL_B = "https://account-b.convex.site";
+  const KEY_B = `rmk_${"b".repeat(43)}`;
+  const URL_ENV = "https://env-ci.convex.site";
+  const KEY_ENV = `rmk_${"e".repeat(43)}`;
+
+  async function setupTwoProfiles() {
+    const env = makeEnv({ env: {} });
+    env.server.validKeys.add(KEY_A);
+    env.server.validKeys.add(KEY_B);
+    env.server.validKeys.add(KEY_ENV);
+    expect(
+      (await env.rumik(["auth", "login", "--url", URL_A, "--key", KEY_A, "--profile", "work"]))
+        .code,
+    ).toBe(0);
+    expect(
+      (await env.rumik(["auth", "login", "--url", URL_B, "--key", KEY_B, "--profile", "staging"]))
+        .code,
+    ).toBe(0);
+    env.server.calls.length = 0;
+    return env;
+  }
+
+  it("1. explicit --profile beats both env vars and RUMIK_PROFILE, and errors when missing", async () => {
+    const env = await setupTwoProfiles();
+    env.env.RUMIK_URL = URL_ENV;
+    env.env.RUMIK_API_KEY = KEY_ENV;
+    env.env.RUMIK_PROFILE = "work";
+
+    const status = await env.rumik(["auth", "status", "--profile", "staging", "--json"]);
+    expect(status.code).toBe(0);
+    expect(status.json.active).toMatchObject({
+      profile: "staging",
+      url: URL_B,
+      keyPrefix: "rmk_bbbbbbbb...",
+      source: { url: "file", apiKey: "file" },
+    });
+
+    const who = await env.rumik(["whoami", "--profile", "staging"]);
+    expect(who.code).toBe(0);
+    expect(env.server.calls).toHaveLength(1);
+    expect(env.server.calls[0]!.url).toBe(`${URL_B}/agent/v1/agent.whoami`);
+    expect(env.server.calls[0]!.authorization).toBe(`Bearer ${KEY_B}`);
+
+    env.unsetEnv("RUMIK_API_KEY");
+    const whoPartial = await env.rumik(["whoami", "--profile", "staging"]);
+    expect(whoPartial.code).toBe(0);
+    expect(env.server.calls).toHaveLength(2);
+    expect(env.server.calls[1]!.url).toBe(`${URL_B}/agent/v1/agent.whoami`);
+    expect(env.server.calls[1]!.authorization).toBe(`Bearer ${KEY_B}`);
+
+    env.env.RUMIK_API_KEY = KEY_ENV;
+    const missing = await env.rumik(["whoami", "--profile", "nope"]);
+    expect(missing.code).toBe(3);
+    expect(missing.err).toContain("nope");
+    expect(missing.out + missing.err).not.toContain(KEY_ENV);
+    expect(env.server.calls).toHaveLength(2);
+  });
+
+  it("2. both env vars beat RUMIK_PROFILE and the stored default profile", async () => {
+    const env = await setupTwoProfiles();
+    env.env.RUMIK_URL = URL_ENV;
+    env.env.RUMIK_API_KEY = KEY_ENV;
+    env.env.RUMIK_PROFILE = "staging";
+
+    const who = await env.rumik(["whoami"]);
+    expect(who.code).toBe(0);
+    expect(env.server.calls).toHaveLength(1);
+    expect(env.server.calls[0]!.url).toBe(`${URL_ENV}/agent/v1/agent.whoami`);
+    expect(env.server.calls[0]!.authorization).toBe(`Bearer ${KEY_ENV}`);
+  });
+
+  it("3. exactly one env var is an error that names the missing one and never falls through to a profile", async () => {
+    const env = await setupTwoProfiles();
+    env.env.RUMIK_PROFILE = "staging";
+    env.env.RUMIK_URL = URL_ENV;
+
+    const urlOnly = await env.rumik(["whoami"]);
+    expect(urlOnly.code).toBe(3);
+    expect(urlOnly.err).toContain("RUMIK_API_KEY");
+    expect(urlOnly.err).toMatch(/unset\s+RUMIK_URL/i);
+    expect(urlOnly.err).toMatch(/set\s+RUMIK_API_KEY/i);
+    expect(urlOnly.out + urlOnly.err).not.toContain(KEY_A);
+    expect(urlOnly.out + urlOnly.err).not.toContain(KEY_B);
+    expect(env.server.calls).toHaveLength(0);
+
+    env.unsetEnv("RUMIK_URL");
+    env.env.RUMIK_API_KEY = KEY_ENV;
+
+    const keyOnly = await env.rumik(["whoami"]);
+    expect(keyOnly.code).toBe(3);
+    expect(keyOnly.err).toContain("RUMIK_URL");
+    expect(keyOnly.err).toMatch(/unset\s+RUMIK_API_KEY/i);
+    expect(keyOnly.err).toMatch(/set\s+RUMIK_URL/i);
+    expect(keyOnly.out + keyOnly.err).not.toContain(KEY_ENV);
+    expect(env.server.calls).toHaveLength(0);
+  });
+
+  it("4. with no env vars, RUMIK_PROFILE wins over the stored default profile", async () => {
+    const env = await setupTwoProfiles();
+    env.env.RUMIK_PROFILE = "staging";
+
+    const viaEnvProfile = await env.rumik(["whoami"]);
+    expect(viaEnvProfile.code).toBe(0);
+    expect(env.server.calls).toHaveLength(1);
+    expect(env.server.calls[0]!.url).toBe(`${URL_B}/agent/v1/agent.whoami`);
+    expect(env.server.calls[0]!.authorization).toBe(`Bearer ${KEY_B}`);
+
+    env.unsetEnv("RUMIK_PROFILE");
+    const viaDefault = await env.rumik(["whoami"]);
+    expect(viaDefault.code).toBe(0);
+    expect(env.server.calls).toHaveLength(2);
+    expect(env.server.calls[1]!.url).toBe(`${URL_A}/agent/v1/agent.whoami`);
+    expect(env.server.calls[1]!.authorization).toBe(`Bearer ${KEY_A}`);
   });
 });
 

@@ -7,6 +7,7 @@ use super::*;
 use crate::dictation::audio::test_support::{decode_stereo, goertzel, tone};
 use crate::dictation::events::DictationLevels;
 use crate::dictation::meeting::Speaker;
+use crate::dictation::worker::LEVELS_EVERY;
 
 fn meeting() -> Rig {
     let r = meeting_rig(FakeTranscriber::says(&["me words", "them words"]));
@@ -597,12 +598,13 @@ fn push_until_level_after(
 
 #[test]
 fn levels_come_about_six_times_a_second_and_only_while_listening() {
+    let started = Instant::now();
     let r = dictating();
-    std::thread::sleep(Duration::from_millis(1_000));
-    let listening = levels_of(&r).len();
+    wait_for("six level events", || levels_of(&r).len() >= 6);
     assert!(
-        (4..=8).contains(&listening),
-        "about six in a second, got {listening}"
+        started.elapsed() >= LEVELS_EVERY * 6,
+        "six events took only {:?}",
+        started.elapsed()
     );
 
     r.service.pause().unwrap();

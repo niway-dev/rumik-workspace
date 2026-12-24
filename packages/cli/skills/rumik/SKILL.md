@@ -18,7 +18,8 @@ rumik guide                  # a 400-token reference of every command
 
 If `doctor` fails on credentials, the person needs a key: Settings, then Agents, then Mint key
 (it starts with `rmk_` and is shown once). Then run `rumik auth login --url <site URL> --key rmk_...`
-or set `RUMIK_URL` and `RUMIK_API_KEY`. Never print, log or commit a key.
+or set both `RUMIK_URL` and `RUMIK_API_KEY` (a single leftover variable is an error; pass
+`--profile <name>` to ignore the environment and use a stored profile). Never print, log or commit a key.
 
 A wrong name is not a dead end: `--team`, `--status`, `--labels` and `--project` errors list
 the valid values, so read the error and retry with one of them.

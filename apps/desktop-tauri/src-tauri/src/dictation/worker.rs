@@ -31,7 +31,7 @@ use super::service::{lock, Shared, WorkerGuard};
 const POLL: Duration = Duration::from_millis(100);
 
 /// How often the loudness of each source is published: about six times a second.
-const LEVELS_EVERY: Duration = Duration::from_millis(166);
+pub(super) const LEVELS_EVERY: Duration = Duration::from_millis(166);
 
 /// The RMS of the received audio, in dBFS, that reads as 0.0 and as 1.0 on the level meter.
 const LEVEL_FLOOR_DB: f64 = -54.0;

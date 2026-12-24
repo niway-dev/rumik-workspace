@@ -18,9 +18,7 @@ function isLoopbackSiteUrl(siteUrl: string | undefined): boolean {
 /**
  * The origins the Tauri webview reports: macOS and Linux use `tauri://localhost`, Windows uses
  * `http://tauri.localhost`, and `tauri dev` serves the renderer from `http://localhost:1420`.
- * The dev origin is trusted only when `SITE_URL` is a loopback URL (`localhost`, `127.0.0.1`,
- * `[::1]`) so production deployments never trust an arbitrary local listener on a member's machine.
- * Absent or invalid `siteUrl` returns only the two packaged origins and never throws.
+ * When each one is trusted: docs/features/auth.md, Decisions.
  */
 export function desktopOrigins(siteUrl: string | undefined): readonly string[] {
   return isLoopbackSiteUrl(siteUrl)

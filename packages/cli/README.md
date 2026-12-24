@@ -39,6 +39,15 @@ export RUMIK_API_KEY=rmk_...
 rumik doctor
 ```
 
+Credential sources are all or nothing (each provides both URL and key; first match wins):
+
+1. `--profile <name>` uses that stored profile and ignores the environment.
+2. Both `RUMIK_URL` and `RUMIK_API_KEY` set use the environment (winning over `RUMIK_PROFILE` and the stored default).
+3. A single leftover `RUMIK_URL` or `RUMIK_API_KEY` is now an error (exit `3`) rather than falling through to a profile — set the missing variable, unset the leftover one, or pass `--profile <name>`.
+4. With neither variable set, `RUMIK_PROFILE` selects a stored profile, otherwise the stored default profile is used.
+
+`rumik auth login` follows the same rule: pass `--url` and `--key` together, or set both `RUMIK_URL` and `RUMIK_API_KEY`.
+
 Teach your coding agent the CLI (Claude Code, Codex, Cursor, or `.agents/skills`):
 
 ```bash

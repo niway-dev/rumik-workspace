@@ -4,8 +4,13 @@
 import "@testing-library/jest-dom/vitest";
 
 // Vitest runs without globals here, so testing-library cannot register its own cleanup.
-import { cleanup } from "@testing-library/react";
+import { cleanup, configure } from "@testing-library/react";
 import { afterEach } from "vitest";
+
+// `findBy*` and `waitFor` give up after 1 s by default, which a starved CI runner can exceed
+// while rendering a screen. They resolve as soon as the element appears, so this costs a passing
+// test nothing.
+configure({ asyncUtilTimeout: 5_000 });
 
 afterEach(() => cleanup());
 

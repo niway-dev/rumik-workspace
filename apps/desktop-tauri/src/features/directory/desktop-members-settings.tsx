@@ -65,7 +65,7 @@ export function DesktopMembersSettings({
         };
       })}
       {...(agents === undefined ? {} : { agentCount: agents.length })}
-      invitationsState={online ? "ready" : "unavailable"}
+      invitationsState={online ? (invitations === undefined ? "loading" : "ready") : "unavailable"}
       invitations={(invitations ?? []).map((invitation) => ({
         id: invitation.invitationId,
         email: invitation.email,
@@ -75,6 +75,7 @@ export function DesktopMembersSettings({
           key: keyOf(team.teamId, team.name),
         })),
         expired: invitation.expired,
+        invitedBy: invitation.invitedBy,
       }))}
       teamOptions={teamOptions}
       createdLink={createdLink}

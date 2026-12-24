@@ -27,6 +27,8 @@ export type ManifestEntry = {
   /** Relative to the checkout folder, `/`-separated. */
   path: string;
   baseBodyRev: number;
+  /** The document's own revision (bumps on title/metadata edits too); absent in older manifests. */
+  docRev?: number;
   baseHash: string;
   conflict?: ConflictRecord;
 };
@@ -86,7 +88,7 @@ export function parseManifest(text: string): Manifest {
   for (const [index, item] of raw.docs.entries()) {
     const where = `docs[${index}]`;
     if (!isRecord(item)) return bad(`${where} is not an object`);
-    const { docId, key, scopeKey, teamKey, path, baseBodyRev, baseHash, conflict } = item;
+    const { docId, key, scopeKey, teamKey, path, baseBodyRev, docRev, baseHash, conflict } = item;
     if (typeof docId !== "string" || docId === "") return bad(`${where}.docId`);
     if (!isDocKey(key)) return bad(`${where}.key`);
     if (typeof scopeKey !== "string" || scopeKey === "") return bad(`${where}.scopeKey`);
@@ -96,6 +98,9 @@ export function parseManifest(text: string): Manifest {
       return bad(`${where}.path "${String(path)}" is not a safe relative .md path`);
     if (!Number.isInteger(baseBodyRev) || (baseBodyRev as number) < 0) {
       return bad(`${where}.baseBodyRev`);
+    }
+    if (docRev !== undefined && (!Number.isInteger(docRev) || (docRev as number) < 0)) {
+      return bad(`${where}.docRev`);
     }
     if (typeof baseHash !== "string" || baseHash === "") return bad(`${where}.baseHash`);
     const pathKey = safe.toLowerCase();
@@ -112,6 +117,7 @@ export function parseManifest(text: string): Manifest {
       ...(teamKey === undefined ? {} : { teamKey }),
       path: safe,
       baseBodyRev: baseBodyRev as number,
+      ...(docRev === undefined ? {} : { docRev: docRev as number }),
       baseHash,
       ...(conflict === undefined ? {} : { conflict: parseConflict(conflict, where) }),
     });
