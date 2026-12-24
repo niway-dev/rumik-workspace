@@ -28,6 +28,8 @@
 
 /* Join and Invite overlay the shell; why in docs/features/desktop-tauri.md. */
 .preSessionOverlay {
+  /* It takes focus itself only while it loads and has no control yet. */
+  outline: none;
   background-color: var(--background);
   inset: 0;
   overflow-y: auto;

@@ -1,5 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { expectOverlayContract } from "@rumik/web-ui/testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderShell, testServersApi } from "./harness";
 import type { ServerProfile } from "@/lib/server-profile";
@@ -135,6 +136,23 @@ describe("the desktop workspace switcher adapter", () => {
       userId: "personal-user",
       workspaceId: "old-workspace",
     });
+  });
+
+  it("keeps the keyboard contract of the sign-out question, and Escape stays signed in", async () => {
+    const closeProfile = vi.fn(async () => {});
+    await renderShell({ chrome: true, status: { pending: 2 }, closeProfile });
+    await screen.findByTestId("workspace-switcher-trigger");
+    await expectOverlayContract({
+      source: "apps/desktop-tauri/src/features/issues/desktop-workspace-switcher.tsx",
+      trigger: () => screen.getByTestId("workspace-switcher-trigger"),
+      open: async (user) => {
+        await openSwitcher(user);
+        await user.click(within(popover()).getByRole("button", { name: "Sign out of Acme" }));
+      },
+      overlay: () => screen.queryByRole("alertdialog"),
+      modal: true,
+    });
+    expect(closeProfile).not.toHaveBeenCalled();
   });
 
   it("asks before signing out while changes are still unsynced", async () => {

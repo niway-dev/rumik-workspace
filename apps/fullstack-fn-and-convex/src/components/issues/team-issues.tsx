@@ -70,6 +70,7 @@ import {
   type NewIssueValues,
   useCommandHandler,
   type PeekSprintRow,
+  isPlainEscape,
 } from "@rumik/web-ui";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 
@@ -195,7 +196,7 @@ const styles = stylex.create({
   search: { alignItems: "center", display: "flex", flex: "0 1 180px", minWidth: 0, width: "180px" },
   searchInput: { minWidth: 0, width: "100%" },
   status: { color: v5.ink2, fontSize: "13px", margin: 0, padding: "24px 16px" },
-  hint: { fontFamily: v5.fontMono, fontSize: "11px", marginLeft: "6px", opacity: 0.7 },
+  hint: { fontFamily: v5.fontMono, fontSize: "11px", color: v5.ink3, marginLeft: "6px" },
   accent: { color: v5Accent.acc },
   skeletons: { display: "flex", flexDirection: "column", gap: "8px", padding: "14px 16px" },
   skeletonRow: { height: "36px", width: "100%" },
@@ -791,7 +792,7 @@ function TeamIssuesView({
     const searchKey = matchesShortcut("searchIssues", event, { app: "web", os });
     const nextKey = matchesShortcut("peekNext", event, { app: "web", os });
     const previousKey = matchesShortcut("peekPrevious", event, { app: "web", os });
-    const closeKey = matchesShortcut("close", event, { app: "web", os });
+    const closeKey = isPlainEscape(event) && matchesShortcut("close", event, { app: "web", os });
     if (searchKey && !isTyping(event.target) && !blocked) {
       event.preventDefault();
       searchRef.current?.focus();
@@ -1119,7 +1120,7 @@ function TeamIssuesView({
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
                   onKeyDown={(event) => {
-                    if (event.key !== "Escape") return;
+                    if (!isPlainEscape(event)) return;
                     // The box owns this Escape: it must not also close the peek.
                     event.preventDefault();
                     setQuery("");
@@ -1166,7 +1167,12 @@ function TeamIssuesView({
             {searching ? (
               <SearchResults results={results} onOpen={openResult} />
             ) : data.loading ? (
-              <div aria-label="Loading issues" aria-busy {...stylex.props(styles.skeletons)}>
+              <div
+                role="status"
+                aria-label="Loading issues"
+                aria-busy
+                {...stylex.props(styles.skeletons)}
+              >
                 {[0, 1, 2, 3, 4].map((index) => (
                   <Skeleton key={index} {...stylex.props(styles.skeletonRow)} />
                 ))}

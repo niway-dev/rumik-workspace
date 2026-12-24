@@ -9,6 +9,7 @@ import * as React from "react";
 import { colors, radius } from "@/lib/tokens.stylex";
 import { customClassName } from "@/lib/utils.stylex";
 import { Button } from "@/components/ui/button";
+import { useDialogFocus } from "@/components/ui/dialog-focus";
 import { overlayMotion } from "@/components/ui/motion";
 
 const styles = stylex.create({
@@ -155,37 +156,43 @@ const DialogContent = ({
   children,
   showCloseButton = true,
   style,
+  ref,
   ...props
-}: DialogContentProps) => (
-  <DialogPortal>
-    <DialogOverlay />
-    <DialogPrimitive.Popup
-      data-slot="dialog-content"
-      className={(state) =>
-        stylex.props(
-          styles.content,
-          ...overlayMotion("dialog", state.transitionStatus),
-          customClassName(className),
-          style,
-        ).className
-      }
-      {...props}
-    >
-      {children}
-      {showCloseButton && (
-        <DialogPrimitive.Close
-          data-slot="dialog-close"
-          render={
-            <Button variant="ghost" size="icon-sm" style={styles.closeButton}>
-              <XIcon size={16} />
-              <span {...stylex.props(styles.srOnly)}>Close</span>
-            </Button>
-          }
-        />
-      )}
-    </DialogPrimitive.Popup>
-  </DialogPortal>
-);
+}: DialogContentProps) => {
+  const { popupProps, probe } = useDialogFocus(ref);
+  return (
+    <DialogPortal>
+      <DialogOverlay />
+      <DialogPrimitive.Popup
+        {...popupProps}
+        data-slot="dialog-content"
+        className={(state) =>
+          stylex.props(
+            styles.content,
+            ...overlayMotion("dialog", state.transitionStatus),
+            customClassName(className),
+            style,
+          ).className
+        }
+        {...props}
+      >
+        {probe}
+        {children}
+        {showCloseButton && (
+          <DialogPrimitive.Close
+            data-slot="dialog-close"
+            render={
+              <Button variant="ghost" size="icon-sm" style={styles.closeButton}>
+                <XIcon size={16} />
+                <span {...stylex.props(styles.srOnly)}>Close</span>
+              </Button>
+            }
+          />
+        )}
+      </DialogPrimitive.Popup>
+    </DialogPortal>
+  );
+};
 
 export type DialogHeaderProps = Omit<React.ComponentProps<"div">, "style"> & {
   className?: string;

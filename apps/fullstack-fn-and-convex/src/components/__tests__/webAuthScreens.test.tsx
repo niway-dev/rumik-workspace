@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { expectNoAxeViolations } from "@rumik/web-ui/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
@@ -155,6 +156,12 @@ afterEach(() => {
 });
 
 describe("SignInForm", () => {
+  it("has no axe violations", async () => {
+    wrap(<SignInForm redirect="/w/acme" oauthError="account_not_linked" />);
+    await screen.findByRole("heading", { name: "Sign in to Rumik" });
+    await expectNoAxeViolations(document.body);
+  });
+
   it("renders the shared Cloud sign-in card with no Convex or host copy", async () => {
     wrap(<SignInForm redirect="/w/acme" oauthError="account_not_linked" />);
 

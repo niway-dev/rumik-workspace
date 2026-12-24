@@ -119,6 +119,20 @@ describe("DictationIndicator", () => {
     expect(screen.queryByText(text)).toBeNull();
   });
 
+  it("says a stop from the tray menu failed while the recording is still on", async () => {
+    const t = setup(null, true);
+    await waitFor(() => expect(t.listenerCount()).toBe(5));
+    act(() => {
+      t.emitState("listening", { elapsedMs: 1_000 });
+      t.emitNotice("stopFailed", "");
+    });
+    expect(
+      await screen.findByText(
+        "Could not stop the recording, so it may still be running: the microphone has not answered yet. This may still take effect when it does",
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("lists notices from the Rust core and dismisses them one by one", async () => {
     const user = userEvent.setup();
     const t = setup(null);

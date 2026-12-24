@@ -8,6 +8,7 @@ import {
   type ReactNode,
   type Ref,
 } from "react";
+import { isPlainEscape } from "@rumik/web-ui";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 
 const MOTION = "@media (prefers-reduced-motion: reduce)";
@@ -560,6 +561,7 @@ export function ListSelect<T extends string>({
         event.preventDefault();
         return pick(active);
       case "Escape":
+        if (!isPlainEscape(event)) return;
         event.preventDefault();
         return close(true);
       case "Tab":
@@ -601,6 +603,7 @@ export function ListSelect<T extends string>({
           {options.map((option, index) => {
             const selected = option.value === value;
             return (
+              // oxlint-disable-next-line jsx-a11y/click-events-have-key-events -- the listbox takes the keys.
               <div
                 key={option.value}
                 id={`${id}-${index}`}

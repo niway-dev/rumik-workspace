@@ -323,7 +323,6 @@ export function useEditorSuggestions(
     if (!editor || !open) return;
     const dom = editor.view.dom;
     dom.setAttribute("aria-haspopup", "listbox");
-    dom.setAttribute("aria-expanded", "true");
     dom.setAttribute("aria-autocomplete", "list");
     if (status === "ready") dom.setAttribute("aria-controls", listboxId);
     if (status === "ready" && activeId)
@@ -331,7 +330,6 @@ export function useEditorSuggestions(
     return () => {
       for (const name of [
         "aria-haspopup",
-        "aria-expanded",
         "aria-autocomplete",
         "aria-controls",
         "aria-activedescendant",
@@ -527,6 +525,8 @@ export function EditorSuggestionPopup({ menu, footer }: EditorSuggestionPopupPro
 
   return (
     <>
+      {/* Only keeps the caret in the editor on a press; the editor's own keys drive the list. */}
+      {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions */}
       <div
         ref={ref}
         data-editor-suggestion-popup=""
