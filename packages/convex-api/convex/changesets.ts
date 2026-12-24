@@ -1,6 +1,6 @@
 import { v } from "convex/values";
 import { guardedMutation, guardedQuery } from "./lib/guard";
-import { mergeIntoOtSession } from "./docsCollab";
+import { mergeIntoOtSession, wakeParkedOtSession } from "./docsCollab";
 import * as model from "./model/changesets";
 
 // `opType`, `targetKind` and `source` stay plain strings so a bad value is the app's `VALIDATION`,
@@ -51,5 +51,6 @@ export const publishChangeset = guardedMutation({
     model.publishChangeset(ctx, ctx.access, args, {
       // A doc operation over a live editing session merges into it instead of saving a revision.
       mergeIntoOtSession: (doc, input) => mergeIntoOtSession(ctx, doc, input),
+      afterArchiveDoc: (doc) => wakeParkedOtSession(ctx, doc),
     }),
 });

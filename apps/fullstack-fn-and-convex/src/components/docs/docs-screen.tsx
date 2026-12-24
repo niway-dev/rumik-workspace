@@ -1003,6 +1003,7 @@ function DocEditor({
             menus={menus}
             members={members}
             blockMovePlanner={movePlanner}
+            serverOversized={doc.otSession?.oversized === true}
             images={images}
             body={bodyData}
             readOnly={readOnlyBody}

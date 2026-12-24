@@ -823,6 +823,7 @@ export type PublishHooks = {
     doc: Doc<"docs">,
     input: { baseBodyRev: number; content: unknown; baseContent?: unknown },
   ) => Promise<unknown>;
+  afterArchiveDoc?: (doc: Doc<"docs">) => Promise<void>;
 };
 
 const DOC_META_KEYS = ["title", "icon", "status", "tags"] as const;
@@ -935,7 +936,12 @@ async function applyDocOp(
         currentRev: row.rev,
       });
     }
-    await archiveDoc(ctx, access, { operationId: newLogicalId(), docId: row.id });
+    await archiveDoc(
+      ctx,
+      access,
+      { operationId: newLogicalId(), docId: row.id },
+      hooks.afterArchiveDoc === undefined ? {} : { afterArchive: hooks.afterArchiveDoc },
+    );
     return;
   }
 

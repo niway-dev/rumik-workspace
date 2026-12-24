@@ -1,4 +1,4 @@
-import { mergeDocuments } from "@rumik/domain/docs";
+import { ALLOW_OVERSIZED_DOC_META, mergeDocuments } from "@rumik/domain/docs";
 import { docDiffTransform } from "@rumik/markdown/schema";
 import { Node } from "@tiptap/pm/model";
 import { Step, Transform } from "@tiptap/pm/transform";
@@ -159,7 +159,7 @@ export async function attachDocCollab(options: DocCollabSessionOptions): Promise
   const cleanups: Array<() => void> = [];
   let reentering = false;
 
-  const dispatchTransform = (target: Node, addToHistory: boolean) => {
+  const dispatchTransform = (target: Node, addToHistory: boolean, allowOversized = false) => {
     const state = port.getState();
     const transform = docDiffTransform(state.doc, target);
     if (transform === null) return;
@@ -167,6 +167,7 @@ export async function attachDocCollab(options: DocCollabSessionOptions): Promise
     for (const step of transform.steps) tr.step(step);
     // Adopting the snapshot is not something the member did: undo must not revert it.
     if (!addToHistory) tr.setMeta("addToHistory", false);
+    if (allowOversized) tr.setMeta(ALLOW_OVERSIZED_DOC_META, true);
     port.dispatch(tr);
   };
 
@@ -330,7 +331,8 @@ export async function attachDocCollab(options: DocCollabSessionOptions): Promise
     );
     watchVersion(otEpoch, active);
     // 2) The merged local text goes in as ordinary steps and is sent with the next batch.
-    dispatchTransform(final, true);
+    // Bypass the local size guard so solo typing over a near-cap session is never dropped.
+    dispatchTransform(final, true, true);
     options.onChange?.();
   };
 

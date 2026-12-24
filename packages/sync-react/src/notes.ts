@@ -8,7 +8,13 @@
 // on this device has no body offline: that is the stated cross-device limit, not a bug.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { newLogicalId } from "@rumik/domain/scope";
-import { blocksOfDoc } from "@rumik/domain/docs";
+import {
+  BODY_LIMIT_BYTES,
+  BODY_WARN_RATIO,
+  blocksOfDoc,
+  bodySize,
+  type BodySize,
+} from "@rumik/domain/docs";
 import type { LocalRow, OfflineNoteDraft } from "@rumik/domain/repositories";
 import { blocksToMarkdown } from "@rumik/markdown";
 import { useReplicaRows, useReplicaScopes, useReplicaSnapshot, useSyncEngine } from "./hooks";
@@ -79,27 +85,14 @@ export function useNoteSearch(text: string): NoteRow[] {
 }
 
 /** The hard cap of one note body (`MAX_BODY_BYTES` on the server), counted on its JSON text. */
-export const NOTE_BODY_LIMIT_BYTES = 512 * 1024;
+export const NOTE_BODY_LIMIT_BYTES = BODY_LIMIT_BYTES;
 /** From this share of the cap the UI warns and asks the member to split the note. */
-export const NOTE_BODY_WARN_RATIO = 0.9;
+export const NOTE_BODY_WARN_RATIO = BODY_WARN_RATIO;
 
-export type NoteBodySize = {
-  bodyBytes: number;
-  /** At or past the warning threshold: show the warning, keep accepting text. */
-  nearLimit: boolean;
-  /** Past the cap: the server would refuse a save, so the text stays in the offline draft. */
-  overLimit: boolean;
-};
+export type NoteBodySize = BodySize;
 
-/** The size signal of a body, measured like the server does. Pure: it never trims anything. */
-export function noteBodySize(content: unknown): NoteBodySize {
-  const bodyBytes = new TextEncoder().encode(JSON.stringify(content ?? null)).length;
-  return {
-    bodyBytes,
-    nearLimit: bodyBytes >= NOTE_BODY_LIMIT_BYTES * NOTE_BODY_WARN_RATIO,
-    overLimit: bodyBytes > NOTE_BODY_LIMIT_BYTES,
-  };
-}
+/** The size signal of a note body, measured like the server does. Pure: it never trims anything. */
+export const noteBodySize: (content: unknown) => NoteBodySize = bodySize;
 
 /** The live half of a note: what the app's Convex client answers (`notes:getNoteBody`, `notes:saveNoteBody`). */
 export type NoteServer = {

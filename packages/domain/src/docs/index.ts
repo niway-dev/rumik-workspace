@@ -16,3 +16,5 @@ export * from "./tags";
 export * from "./path";
 // The "Welcome to Docs" tour body.
 export * from "./tour";
+// Shared body size measurement and thresholds for docs and notes.
+export * from "./body-size";

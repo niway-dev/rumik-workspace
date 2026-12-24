@@ -992,6 +992,22 @@ describe("DocsScreen: solo block moves and editor wiring", () => {
     expect(planner().availability()).toEqual(refusal("collaboration-unproven"));
   });
 
+  it("passes serverOversized to DocsPageEditor and shows the oversized alert when otSession.oversized is true", async () => {
+    h.queries["docs:getDoc"] = {
+      ...docView("write"),
+      otSession: { epoch: 3, baseBodyRev: 1, activeUntil: Date.now() + 60_000, oversized: true },
+    };
+    renderScreen(await seeded());
+    await editableBody();
+
+    expect(h.editor.props?.serverOversized).toBe(true);
+    expect(
+      screen.getByText(
+        "This document is over its size limit. Recent changes are visible here but not saved yet. Make it smaller to save them.",
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("stays closed for a reader", async () => {
     h.queries["docs:getDoc"] = docView("view");
     renderScreen(await seeded());
