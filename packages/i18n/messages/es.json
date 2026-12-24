@@ -720,6 +720,7 @@
       "resumed": "Grabación reanudada",
       "stopped": "Grabación detenida",
       "silence": "No se oye a nadie. La grabación se detiene sola en {minutes, plural, one {# minuto} other {# minutos}}.",
+      "silenceNoStop": "No se oye a nadie. La grabación sigue.",
       "lastMinute": "La grabación se detiene sola en 1 minuto."
     },
     "regionLabel": "Dictado",

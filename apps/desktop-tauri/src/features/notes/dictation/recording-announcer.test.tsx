@@ -51,7 +51,7 @@ it("says that a recording started, paused, resumed and stopped, once each", asyn
 });
 
 describe("the warning that it will stop by itself", () => {
-  const silent = (stopInMs: number) => ({
+  const silent = (stopInMs: number | null) => ({
     silence: { silentMs: 60_000, stopInMs },
   });
 
@@ -68,6 +68,14 @@ describe("the warning that it will stop by itself", () => {
     act(() => t.emitState("listening", silent(300_000)));
     expect(t.region).toHaveTextContent("5 minutes");
     expect(t.region.firstElementChild).not.toBe(first);
+  });
+
+  it("says that no speech is heard when the automatic stop is off", async () => {
+    const t = setup();
+    await waitFor(() => expect(t.listenerCount()).toBeGreaterThan(0));
+    act(() => t.emitState("listening"));
+    act(() => t.emitState("listening", silent(null)));
+    expect(t.region).toHaveTextContent("No speech heard. The recording keeps going.");
   });
 
   it("is repeated when one minute is left", async () => {

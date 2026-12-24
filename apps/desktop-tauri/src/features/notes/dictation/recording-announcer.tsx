@@ -26,6 +26,7 @@ const MINUTE_MS = 60_000;
 export function RecordingAnnouncer() {
   const t = useTranslations("dictation.announce");
   const phase = useDictationSelector((snapshot) => snapshot.phase);
+  const silent = useDictationSelector((snapshot) => snapshot.silence !== null);
   const silenceStopAt = useDictationSelector((snapshot) => snapshot.silence?.stopAt ?? null);
   const pauseStopAt = useDictationSelector((snapshot) => snapshot.pauseStopAt);
   const [message, setMessage] = useState({ id: 0, text: "" });
@@ -48,13 +49,17 @@ export function RecordingAnnouncer() {
   }, [phase, say, t]);
 
   // Every event recomputes the stop time by some milliseconds: only a warning that begins is said.
-  const warned = useRef(false);
+  const warned = useRef<"no" | "stays" | "stops">("no");
   useEffect(() => {
     const before = warned.current;
-    warned.current = silenceStopAt !== null;
-    if (silenceStopAt === null || before) return;
-    say(t("silence", { minutes: minutesUntil(silenceStopAt) }));
-  }, [silenceStopAt, say, t]);
+    warned.current = !silent ? "no" : silenceStopAt === null ? "stays" : "stops";
+    if (!silent || warned.current === before) return;
+    say(
+      silenceStopAt === null
+        ? t("silenceNoStop")
+        : t("silence", { minutes: minutesUntil(silenceStopAt) }),
+    );
+  }, [silent, silenceStopAt, say, t]);
 
   const stopAt = silenceStopAt ?? pauseStopAt;
   const reason = silenceStopAt !== null ? "silence" : pauseStopAt !== null ? "pause" : null;

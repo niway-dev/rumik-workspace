@@ -1,5 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
-import { useId, useMemo, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { useTranslations } from "@rumik/i18n";
 import { isMac } from "@/features/tabs/native-window";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
@@ -605,14 +605,16 @@ function ActiveBody(props: RecorderPanelViewProps & { session: PanelSession }) {
         ? t("state.starting")
         : t("state.finishing");
   // The warning on screen counts down; a screen reader hears it once, when it starts.
-  const spokenMinutes = useMemo(
-    () => Math.max(1, Math.round((session.silence?.stopInMs ?? 0) / 60_000)),
-    [silent, session.silence?.stopInMs != null],
-  );
-  const spoken =
-    silent && session.silence?.stopInMs != null
-      ? tAnnounce("silence", { minutes: spokenMinutes })
-      : stateWord;
+  const stopInMs = silent ? (session.silence?.stopInMs ?? null) : null;
+  const [spokenMinutes, setSpokenMinutes] = useState<number | null>(null);
+  if ((stopInMs === null) !== (spokenMinutes === null)) {
+    setSpokenMinutes(stopInMs === null ? null : Math.max(1, Math.round(stopInMs / 60_000)));
+  }
+  const spoken = !silent
+    ? stateWord
+    : spokenMinutes === null
+      ? tAnnounce("silenceNoStop")
+      : tAnnounce("silence", { minutes: spokenMinutes });
   const pauseDisabled = starting || finishing;
   const pauseWord = paused ? t("action.resume") : t("action.pause");
   const pauseTip = paused ? t("tip.resume") : meeting ? t("tip.pauseMeeting") : t("tip.pause");

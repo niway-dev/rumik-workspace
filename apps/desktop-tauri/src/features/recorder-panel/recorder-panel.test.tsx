@@ -493,6 +493,22 @@ function mountWindow(fake: Fake) {
 }
 
 describe("panel window", () => {
+  it("reads the no-speech warning also when the automatic stop is off", async () => {
+    const fake = fakeTransport();
+    mountWindow(fake);
+    fake.push({ ...FIXTURES.recording, seq: 1 });
+    await screen.findByRole("button", { name: /^Stop/ });
+    const live = document.querySelector("[aria-live]");
+    expect(live).toHaveTextContent("Recording");
+    const { session } = FIXTURES["no-speech"];
+    fake.push({
+      ...FIXTURES["no-speech"],
+      session: { ...session!, silence: { silentMs: 300_000, stopInMs: null } },
+      seq: 2,
+    });
+    expect(live).toHaveTextContent("No speech heard. The recording keeps going.");
+  });
+
   it("asks for a snapshot on mount and draws nothing before it arrives", () => {
     const fake = fakeTransport();
     mountWindow(fake);
