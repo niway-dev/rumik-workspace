@@ -372,7 +372,7 @@ export type DeepLinkReceived = {
  * 
  *  Mapping: the RMS of the audio received since the previous event, in dBFS, scaled linearly from
  *  -54 dBFS (0.0) to -14 dBFS (1.0) and clamped. Ordinary speech at normal gain (about -34 to
- *  -20 dBFS) lands around 0.5 to 0.85; a quiet room (below -53 dBFS) stays under 0.02.
+ *  -20 dBFS) lands around 0.5 to 0.85; a quiet room (below -53.2 dBFS) stays under 0.02.
  */
 export type DictationLevels = {
 	sessionId: string,
@@ -457,6 +457,7 @@ export type DictationStateChanged = {
 	/**  Empty while idle. */
 	sessionId: string,
 	noteId: string | null,
+	/**  The microphone's name, in a meeting too: the system audio has no name of its own here. */
 	device: string | null,
 	/**
 	 *  A recorder is running and its audio is being saved on this device. True only after the

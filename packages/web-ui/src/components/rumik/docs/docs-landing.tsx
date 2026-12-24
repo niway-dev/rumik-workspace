@@ -10,8 +10,10 @@ import {
   type DocRow,
   type ExplorerSection,
 } from "@rumik/domain/docs";
+import type { DocsTourStart } from "../../../lib/docs-tour";
 import { Avatar } from "../avatar";
 import { formatLastSynced } from "../sync-footer";
+import { DocsTourHero } from "./docs-tour";
 
 const rise = stylex.keyframes({
   from: { opacity: 0, transform: "translateY(6px)" },
@@ -295,6 +297,8 @@ export type DocsLandingProps = {
   newMenuKeys?: string | null;
   /** How the host writes Cmd+K. */
   commandMenuKeys?: string | null;
+  /** `useDocsTourStart(...)`; without it the zero state offers no tour. */
+  tour?: DocsTourStart;
   /** The clock of the relative times; a host passes one that moves (`useMinuteNow`). */
   now?: number;
 };
@@ -557,8 +561,13 @@ function Zero(props: DocsLandingProps) {
         <h1 {...stylex.props(styles.title, styles.zeroTitle)}>Write the first one.</h1>
         <p {...stylex.props(styles.intro)}>Specs, decisions, the things worth keeping.{starts}</p>
       </div>
+      {props.tour === undefined ? null : (
+        <DocsTourHero tour={props.tour} offline={offline} reasonId={reasonId} />
+      )}
       <div {...stylex.props(styles.block)}>
-        <p {...stylex.props(styles.caption)}>Start from</p>
+        <p {...stylex.props(styles.caption)}>
+          {props.tour === undefined ? "Start from" : "Or start from"}
+        </p>
         <div {...stylex.props(styles.starts)}>
           {cards.map(({ name, note, Icon, run }) => (
             <button

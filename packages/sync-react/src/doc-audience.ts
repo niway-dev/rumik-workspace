@@ -87,13 +87,8 @@ export function buildDocAudience(input: {
 
 const SYNCING: DocAudience = { state: "syncing" };
 
-/** What `DocSharePopover`'s `audience` prop takes. */
 export type DocAudienceCopy = { line: string; note?: string };
 
-/**
- * Formats a `DocAudience` for `DocSharePopover`, keeping the offline note ("The sharing list needs
- * a connection.") in one place so web and desktop share the words.
- */
 export function audienceCopy(
   audience: DocAudience,
   options: {

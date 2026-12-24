@@ -27,6 +27,7 @@ export type EnvOptions = {
   server?: FakeServer;
   /** Environment variables; the default holds a working URL and key. */
   env?: Record<string, string | undefined>;
+  unset?: string[];
   isTTY?: boolean;
   stdin?: string;
 };
@@ -44,6 +45,11 @@ export function makeEnv(options: EnvOptions = {}) {
     RUMIK_URL: BASE,
     RUMIK_API_KEY: KEY,
   };
+  for (const name of options.unset ?? []) delete env[name];
+
+  function unsetEnv(...names: string[]) {
+    for (const name of names) delete env[name];
+  }
 
   async function rumik(argv: string[], extra: Partial<Runtime> = {}): Promise<Result> {
     let out = "";
@@ -72,5 +78,5 @@ export function makeEnv(options: EnvOptions = {}) {
     return { code, out, err, json };
   }
 
-  return { root, home, cwd, server, env, rumik };
+  return { root, home, cwd, server, env, unsetEnv, rumik };
 }
