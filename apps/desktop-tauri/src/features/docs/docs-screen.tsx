@@ -46,6 +46,7 @@ import {
   useReplicaRows,
   useSettledOnline,
   useSoloMovePlanner,
+  useSyncEngine,
   useSyncStatus,
 } from "@rumik/sync-react";
 import { v5 } from "@rumik/tokens/v5.stylex";
@@ -89,6 +90,10 @@ import {
   tagFilterLabel,
   useDocsEditorMenus,
   useDocumentLinks,
+  DocsTourDone,
+  DocsTourStrip,
+  useDocsTourStart,
+  useForgetGoneDocsTour,
   useOptimisticStatus,
   useOptimisticTags,
 } from "@rumik/web-ui";
@@ -296,6 +301,13 @@ export function DesktopDocsScreen({
             ? undefined
             : (replicaDocView(replicaDoc, replicaDraft != null) as unknown as DocViewData),
         );
+  useForgetGoneDocsTour({
+    workspaceId,
+    explorer,
+    docId: docId ?? undefined,
+    gone: liveDoc === null || doc?.archivedAt !== undefined,
+  });
+
   // Both are keyed by what the editor shows: another doc, or the same doc after a publish (a new
   // scope and body revision), starts from a fresh revision and a closed Share panel.
   const editorKey = doc ? `${doc.id}|${doc.scopeKey}` : null;
@@ -581,6 +593,7 @@ export function DesktopDocsScreen({
         />
       ) : docId === null ? (
         <Landing
+          workspaceId={workspaceId}
           explorer={explorer}
           offline={!isOnline}
           {...(newDocSection === undefined ? {} : { createTarget: newDocSection })}
@@ -630,18 +643,31 @@ export function DesktopDocsScreen({
 }
 
 /** The view with no doc open. Its own component, so owner names are read only while it shows. */
-function Landing(
-  props: Omit<DocsLandingProps, "explorer" | "memberNames"> & {
-    explorer: ReturnType<typeof useDocsExplorer>;
-  },
-) {
+function Landing({
+  workspaceId,
+  ...props
+}: Omit<DocsLandingProps, "explorer" | "memberNames" | "tour"> & {
+  workspaceId: string;
+  explorer: ReturnType<typeof useDocsExplorer>;
+}) {
   const memberNames = useDocOwnerNames(props.explorer);
   const now = useMinuteNow();
+  const actions = useDocsActions(workspaceId);
+  const { engine } = useSyncEngine();
+  const tour = useDocsTourStart({
+    workspaceId,
+    memberId: props.explorer.state === "ready" ? props.explorer.memberId : undefined,
+    create: actions.importDoc,
+    sync: () => engine.syncOnce(),
+    open: props.onOpen,
+    message: errorMessage,
+  });
   return (
     <DocsLanding
       {...props}
       now={now}
       {...(memberNames === undefined ? {} : { memberNames })}
+      {...(tour === undefined ? {} : { tour })}
       newMenuKeys={shortcutCrossOsLabel("newMenu", "desktop")}
       commandMenuKeys={shortcutCrossOsLabel("commandMenu", "desktop")}
     />
@@ -998,6 +1024,13 @@ function DocEditor({
   // Live collaboration (Layer 7.4): presence, and OT once a second editor is here. Only for a doc
   // this member can edit, while online and with no offline draft waiting for its merge.
   const [port, setPort] = useState<DescriptionEditorPort | null>(null);
+  const tourProgress = {
+    workspaceId,
+    memberId: explorer.state === "ready" ? explorer.memberId : undefined,
+    docId: doc.id,
+    port,
+    rev,
+  };
   // The headings and inline `#tags` of the text in the editor, as typed.
   const [activeHeading, setActiveHeading] = useState<number | null>(null);
   const [liveOutline, setLiveOutline] = useState<DocOutlineEntry[] | null>(null);
@@ -1230,6 +1263,7 @@ function DocEditor({
     <div {...stylex.props(styles.split)}>
       <div {...stylex.props(styles.main)}>
         <div {...stylex.props(styles.canvas)}>
+          <DocsTourStrip {...tourProgress} />
           <DocTitleField
             ref={titleRef}
             aria-label="Doc title"
@@ -1447,6 +1481,7 @@ function DocEditor({
               }}
             />
           )}
+          <DocsTourDone {...tourProgress} />
           {links.dialog}
           {menus.dialog}
         </div>
