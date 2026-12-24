@@ -72,7 +72,9 @@ import {
   setTagClickHandler,
   type TagClickHandler,
 } from "./docs/editor-tag-decorations";
+import type { BodySize } from "@rumik/domain/docs";
 import { StampedLine } from "./docs/editor-stamped-line";
+import { DocSizeGuard } from "./docs/editor-size-guard";
 import { AfterRecordingPlaceholder } from "./after-recording-placeholder";
 import { defaultTriggers, type TriggerDefinition } from "./docs/editor-triggers";
 import type { DocumentCreationFlow } from "./docs/use-document-links";
@@ -497,6 +499,22 @@ export type DescriptionEditorViewProps = {
    * is not told.
    */
   onRecordingTitleChange?: (recordingId: string, title: string) => void;
+  /**
+   * Optional, `page` only. Enables the document size growth guard and off-path size measurement.
+   * Left out by notes and issue descriptions so their behavior stays unchanged. Fixed for the
+   * editor's life, like `images` and `recordingBlock`; callbacks are read through a ref.
+   */
+  sizeLimit?: DescriptionSizeLimit;
+};
+
+export type DescriptionSizeLimit = {
+  limitBytes?: number;
+  warnRatio?: number;
+  measureDebounceMs?: number;
+  largeInsertBytes?: number;
+  onSizeChange?: (size: BodySize) => void;
+  onGrowthRefused?: () => void;
+  onAcceptedChange?: () => void;
 };
 
 /**
@@ -578,6 +596,7 @@ export function DescriptionEditorView({
   onContentSummaryChange,
   afterRecordingPlaceholder,
   onRecordingTitleChange,
+  sizeLimit,
 }: DescriptionEditorViewProps) {
   const readingAttributes = useReadingAttributes();
   const page = presentation === "page";
@@ -588,6 +607,8 @@ export function DescriptionEditorView({
   // Read through refs for the same reason: the extensions below are fixed at the first render.
   const placeholderText = useRef(afterRecordingPlaceholder);
   placeholderText.current = afterRecordingPlaceholder;
+  const sizeLimitRef = useRef(sizeLimit);
+  sizeLimitRef.current = sizeLimit;
   // The revision and content the editor started from; a save is skipped when nothing changed.
   const loaded = useRef<{ rev: number; json: string } | null>(null);
   const [ready, setReady] = useState(false);
@@ -735,6 +756,25 @@ export function DescriptionEditorView({
             onRefused: (kind) =>
               onNotifyRef.current(DEFAULT_BLOCK_CONTROLS_LABELS.undoRefused(kind), "info"),
           }),
+          ...(sizeLimit === undefined
+            ? []
+            : [
+                DocSizeGuard.configure({
+                  ...(sizeLimit.limitBytes === undefined
+                    ? {}
+                    : { limitBytes: sizeLimit.limitBytes }),
+                  ...(sizeLimit.warnRatio === undefined ? {} : { warnRatio: sizeLimit.warnRatio }),
+                  ...(sizeLimit.measureDebounceMs === undefined
+                    ? {}
+                    : { measureDebounceMs: sizeLimit.measureDebounceMs }),
+                  ...(sizeLimit.largeInsertBytes === undefined
+                    ? {}
+                    : { largeInsertBytes: sizeLimit.largeInsertBytes }),
+                  onSizeChange: (size) => sizeLimitRef.current?.onSizeChange?.(size),
+                  onGrowthRefused: () => sizeLimitRef.current?.onGrowthRefused?.(),
+                  onAcceptedChange: () => sizeLimitRef.current?.onAcceptedChange?.(),
+                }),
+              ]),
         ]
       : fieldExtensions,
     // The editor renders in the browser only; server rendering would mismatch on hydration.

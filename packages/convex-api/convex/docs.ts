@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 import { docStatusValidator } from "./lib/validators";
 import { guardedMutation, guardedQuery } from "./lib/guard";
-import { flushOtSession } from "./docsCollab";
+import { flushOtSession, wakeParkedOtSession } from "./docsCollab";
 import * as model from "./model/docs";
 
 const nullableString = v.optional(v.union(v.string(), v.null()));
@@ -70,7 +70,11 @@ export const moveDoc = guardedMutation({
 
 export const archiveDoc = guardedMutation({
   args: { operationId: v.string(), docId: v.string() },
-  handler: (ctx, args) => model.archiveDoc(ctx, ctx.access, args),
+  handler: (ctx, args) =>
+    model.archiveDoc(ctx, ctx.access, args, {
+      // A parked oversized session has no scheduled job left to see `archivedAt`.
+      afterArchive: (doc) => wakeParkedOtSession(ctx, doc),
+    }),
 });
 
 /** A member publishes their `user:` draft to the workspace or a team: governance. */

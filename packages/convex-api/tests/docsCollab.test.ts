@@ -1515,3 +1515,293 @@ describe("review hardening of the docs bank backend", () => {
     }
   });
 });
+
+describe("oversized OT session parking, waking and recovery", () => {
+  const docRow = (x: Awaited<ReturnType<typeof setup>>, docId: string) =>
+    x.t.run((ctx) =>
+      ctx.db
+        .query("docs")
+        .withIndex("by_logical_id", (q) => q.eq("id", docId))
+        .first(),
+    );
+
+  const pendingMaterializeJobs = (x: Awaited<ReturnType<typeof setup>>) =>
+    x.t.run(async (ctx) => {
+      const jobs = await ctx.db.system.query("_scheduled_functions").collect();
+      return jobs.filter(
+        (job) => job.name.includes("materializeOt") && job.state.kind === "pending",
+      );
+    });
+
+  /** Grows `docId`'s live OT session past the 512 KiB body cap and returns `{ otEpoch, version, json }`. */
+  async function growPastCap(
+    x: Awaited<ReturnType<typeof setup>>,
+    who: Awaited<ReturnType<typeof setup>>["alice"],
+    docId: string,
+    seedText = "seed",
+  ) {
+    const { otEpoch, baseBodyRev } = await who.mutation(api.docsCollab.enterOt, { ...x.w, docId });
+    let json: unknown = doc(seedText);
+    let version = 1;
+    for (let i = 0; i < 9; i += 1) {
+      const node = Node.fromJSON(editorSchema, json);
+      const tr = new Transform(node);
+      tr.insert(
+        node.content.size,
+        editorSchema.nodes.paragraph.create(null, editorSchema.text(`${i}:` + "x".repeat(60_000))),
+      );
+      const result = await who.mutation(api.docsCollab.submitSteps, {
+        ...x.w,
+        docId,
+        otEpoch,
+        version,
+        clientId: "a",
+        steps: stepsOf(tr),
+      });
+      expect(result.status).toBe("synced");
+      version += tr.steps.length;
+      json = tr.doc.toJSON();
+    }
+    return { otEpoch, baseBodyRev, version, json };
+  }
+
+  /** Submits a step that shrinks `json` back down to a single short paragraph. */
+  async function shrinkTo(
+    x: Awaited<ReturnType<typeof setup>>,
+    who: Awaited<ReturnType<typeof setup>>["alice"],
+    docId: string,
+    otEpoch: number,
+    version: number,
+    json: unknown,
+    replacementText: string,
+  ) {
+    const node = Node.fromJSON(editorSchema, json);
+    const tr = new Transform(node);
+    tr.replaceWith(
+      0,
+      node.content.size,
+      editorSchema.nodes.paragraph.create(null, editorSchema.text(replacementText)),
+    );
+    const result = await who.mutation(api.docsCollab.submitSteps, {
+      ...x.w,
+      docId,
+      otEpoch,
+      version,
+      clientId: "a",
+      steps: stepsOf(tr),
+    });
+    expect(result.status).toBe("synced");
+    return { version: version + tr.steps.length, json: tr.doc.toJSON() };
+  }
+
+  it("parks an expired oversized session without a scheduled job, wakes with full text on enterOt, clears oversized when shrunk, and closes normally", async () => {
+    vi.useFakeTimers();
+    const x = await setup();
+    const docId = await x.create(x.alice, x.scopeA, "seed");
+    const { otEpoch, baseBodyRev, version, json } = await growPastCap(x, x.alice, docId);
+
+    // First tick while still active: marks `oversized: true` and leaves `bodies` untouched.
+    await vi.advanceTimersByTimeAsync(6_000);
+    await x.t.finishInProgressScheduledFunctions();
+    const activeView = await x.alice.query(api.docs.getDoc, { ...x.w, docId });
+    expect(activeView?.otSession).toMatchObject({ epoch: otEpoch, oversized: true });
+    expect(activeView?.otSession).not.toHaveProperty("materializeJobId");
+    expect((await x.body(x.alice, docId))?.rev).toBe(1);
+
+    // Let `activeUntil` pass: session parks (survives with `oversized: true`, no job scheduled).
+    await vi.advanceTimersByTimeAsync(70_000);
+    await x.t.finishInProgressScheduledFunctions();
+    const parkedRow = await docRow(x, docId);
+    expect(parkedRow?.otSession).toMatchObject({ epoch: otEpoch, oversized: true });
+    expect(parkedRow?.otSession?.materializeJobId).toBeUndefined();
+    expect(await pendingMaterializeJobs(x)).toHaveLength(0);
+
+    // A week later, Bob opens the doc: `enterOt` returns the same epoch with full text and wakes one job.
+    await vi.advanceTimersByTimeAsync(7 * 24 * 60 * 60 * 1000);
+    const rejoined = await x.bob.mutation(api.docsCollab.enterOt, { ...x.w, docId });
+    expect(rejoined).toEqual({ otEpoch, baseBodyRev });
+    const steps = await x.bob.query(api.docsCollab.getSteps, {
+      ...x.w,
+      docId,
+      otEpoch,
+      version: 1,
+    });
+    expect(steps.version).toBe(version);
+    expect(await pendingMaterializeJobs(x)).toHaveLength(1);
+    expect((await docRow(x, docId))?.otSession?.materializeJobId).toBeDefined();
+
+    // Shrinking back under 512 KiB materializes to `bodies` and clears `oversized`.
+    await shrinkTo(x, x.bob, docId, otEpoch, version, json, "shrunk and saved");
+    await vi.advanceTimersByTimeAsync(6_000);
+    await x.t.finishInProgressScheduledFunctions();
+    const afterShrinkBody = await x.body(x.bob, docId);
+    expect(afterShrinkBody?.rev).toBe(2);
+    expect(JSON.stringify(afterShrinkBody?.content)).toContain("shrunk and saved");
+    const afterShrinkView = await x.bob.query(api.docs.getDoc, { ...x.w, docId });
+    expect(afterShrinkView?.otSession?.oversized).toBeUndefined();
+
+    // After inactivity, the session closes normally and prunes the OT epoch.
+    await vi.advanceTimersByTimeAsync(70_000);
+    await x.t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect((await docRow(x, docId))?.otSession).toBeUndefined();
+    expect(
+      await errorOf(() => x.bob.query(api.docsCollab.latestVersion, { ...x.w, docId, otEpoch })),
+    ).toMatchObject({ code: "CONFLICT", reason: "OT_INACTIVE" });
+  });
+
+  it("schedules only one materializeOt job when two wakes hit a parked session", async () => {
+    vi.useFakeTimers();
+    const x = await setup();
+    const docId = await x.create(x.alice, x.scopeA, "seed");
+    const { otEpoch, version, json } = await growPastCap(x, x.alice, docId);
+
+    await vi.advanceTimersByTimeAsync(70_000);
+    await x.t.finishInProgressScheduledFunctions();
+    expect((await docRow(x, docId))?.otSession?.materializeJobId).toBeUndefined();
+    expect(await pendingMaterializeJobs(x)).toHaveLength(0);
+
+    // Two concurrent/back-to-back wakes (enterOt + enterOt + submitSteps) must schedule only one job.
+    await x.alice.mutation(api.docsCollab.enterOt, { ...x.w, docId });
+    await x.bob.mutation(api.docsCollab.enterOt, { ...x.w, docId });
+    await shrinkTo(x, x.alice, docId, otEpoch, version, json, "trimmed");
+    expect(await pendingMaterializeJobs(x)).toHaveLength(1);
+  });
+
+  it("wakes a parked session via mergeIncoming and schedules one job", async () => {
+    vi.useFakeTimers();
+    const x = await setup();
+    // Seed a large base doc (~480 KiB) across 10 paragraphs, then grow past 512 KiB in OT.
+    const baseParas = Array.from({ length: 10 }, (_, i) => `p${i}:` + "a".repeat(48_000));
+    const docId = newLogicalId();
+    await x.alice.mutation(api.docs.createDoc, {
+      ...x.w,
+      operationId: newLogicalId(),
+      docId,
+      scopeKey: x.scopeA,
+      title: "Big Spec",
+    });
+    await x.alice.mutation(api.bodies.saveBody, {
+      ...x.w,
+      operationId: newLogicalId(),
+      rootKind: "doc",
+      rootId: docId,
+      baseRev: 0,
+      content: doc(...baseParas),
+    });
+    const { otEpoch } = await x.alice.mutation(api.docsCollab.enterOt, { ...x.w, docId });
+    await x.alice.mutation(api.docsCollab.submitSteps, {
+      ...x.w,
+      docId,
+      otEpoch,
+      version: 1,
+      clientId: "a",
+      steps: appendParagraph(doc(...baseParas), "extra:" + "b".repeat(55_000)),
+    });
+
+    await vi.advanceTimersByTimeAsync(70_000);
+    await x.t.finishInProgressScheduledFunctions();
+    expect((await docRow(x, docId))?.otSession?.oversized).toBe(true);
+    expect((await docRow(x, docId))?.otSession?.materializeJobId).toBeUndefined();
+    expect(await pendingMaterializeJobs(x)).toHaveLength(0);
+
+    // Offline edit deletes 3 original paragraphs -> merged doc keeps the extra paragraph and fits <= 512 KiB.
+    await x.bob.mutation(api.docsCollab.mergeIncoming, {
+      ...x.w,
+      docId,
+      baseBodyRev: 1,
+      content: doc(...baseParas.slice(3)),
+    });
+    expect(await pendingMaterializeJobs(x)).toHaveLength(1);
+    expect((await docRow(x, docId))?.otSession?.materializeJobId).toBeDefined();
+
+    await vi.advanceTimersByTimeAsync(6_000);
+    await x.t.finishInProgressScheduledFunctions();
+    expect((await x.body(x.bob, docId))?.rev).toBe(2);
+    expect((await docRow(x, docId))?.otSession?.oversized).toBeUndefined();
+  });
+
+  it("archives a parked oversized session: wakes once, ends the session and keeps its OT state", async () => {
+    vi.useFakeTimers();
+    const x = await setup();
+    const docId = await x.create(x.alice, x.scopeA, "seed");
+    const { otEpoch, version } = await growPastCap(x, x.alice, docId);
+
+    await vi.advanceTimersByTimeAsync(70_000);
+    await x.t.finishInProgressScheduledFunctions();
+    expect((await docRow(x, docId))?.otSession?.oversized).toBe(true);
+    expect((await docRow(x, docId))?.otSession?.materializeJobId).toBeUndefined();
+    expect(await pendingMaterializeJobs(x)).toHaveLength(0);
+
+    await x.alice.mutation(api.docs.archiveDoc, { ...x.w, operationId: newLogicalId(), docId });
+    expect(await pendingMaterializeJobs(x)).toHaveLength(1);
+
+    await vi.advanceTimersByTimeAsync(6_000);
+    await x.t.finishInProgressScheduledFunctions();
+    const afterArchive = await docRow(x, docId);
+    expect(afterArchive?.otSession).toBeUndefined();
+    expect(await pendingMaterializeJobs(x)).toHaveLength(0);
+    // Component OT state is preserved for recovery (not pruned).
+    const keptVersion = await x.t.run((ctx) =>
+      ctx.runQuery(components.prosemirrorSync.lib.latestVersion, {
+        id: `${docId}:${otEpoch}`,
+      }),
+    );
+    expect(keptVersion).toBe(version);
+  });
+
+  it("refuses moveDoc and publishDoc on a parked oversized session with nothing written and a message to make it smaller first", async () => {
+    vi.useFakeTimers();
+    const x = await setup();
+
+    // 1. Move a parked oversized team doc
+    const teamDocId = await x.create(x.bob, x.scopeA, "seed");
+    const teamGrow = await growPastCap(x, x.bob, teamDocId);
+    await vi.advanceTimersByTimeAsync(70_000);
+    await x.t.finishInProgressScheduledFunctions();
+    expect((await docRow(x, teamDocId))?.otSession?.oversized).toBe(true);
+
+    const moveFailure = await errorOf(() =>
+      x.bob.mutation(api.docs.moveDoc, {
+        ...x.w,
+        operationId: newLogicalId(),
+        docId: teamDocId,
+        toScopeKey: `team:${x.s.teamB}`,
+      }),
+    );
+    expect(moveFailure).toMatchObject({ code: "VALIDATION", field: "content" });
+    expect(String(moveFailure?.message ?? "")).toMatch(/smaller/i);
+    const teamRow = await docRow(x, teamDocId);
+    expect(teamRow?.scopeKey).toBe(x.scopeA);
+    expect(teamRow?.otSession).toMatchObject({ epoch: teamGrow.otEpoch, oversized: true });
+    expect((await x.body(x.bob, teamDocId))?.rev).toBe(1);
+
+    // 2. Publish a parked oversized private draft
+    const draftId = newLogicalId();
+    await x.alice.mutation(api.docs.createDoc, {
+      ...x.w,
+      operationId: newLogicalId(),
+      docId: draftId,
+      scopeKey: `user:${x.s.alice.memberId}`,
+      title: "Oversized Draft",
+    });
+    const draftGrow = await growPastCap(x, x.alice, draftId, "");
+    await vi.advanceTimersByTimeAsync(70_000);
+    await x.t.finishInProgressScheduledFunctions();
+    expect((await docRow(x, draftId))?.otSession?.oversized).toBe(true);
+
+    const publishFailure = await errorOf(() =>
+      x.alice.mutation(api.docs.publishDoc, {
+        ...x.w,
+        operationId: newLogicalId(),
+        docId: draftId,
+        toScopeKey: x.scopeA,
+      }),
+    );
+    expect(publishFailure).toMatchObject({ code: "VALIDATION", field: "content" });
+    expect(String(publishFailure?.message ?? "")).toMatch(/smaller/i);
+    const draftRow = await docRow(x, draftId);
+    expect(draftRow?.scopeKey).toBe(`user:${x.s.alice.memberId}`);
+    expect(draftRow?.otSession).toMatchObject({ epoch: draftGrow.otEpoch, oversized: true });
+    expect(await x.body(x.alice, draftId)).toBeNull();
+  });
+});

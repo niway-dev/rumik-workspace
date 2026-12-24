@@ -142,6 +142,47 @@ async function extendSession(
   if (next !== null) await ctx.sys.patchDocOt(doc.id, { otSession: next });
 }
 
+/**
+ * Wakes a parked session (`materializeJobId` absent) by scheduling one `materializeOt` run and
+ * recording its id, so a second wake cannot start a second loop. Optionally extends `activeUntil`
+ * in the same patch.
+ */
+async function ensureOtSessionRunning(
+  ctx: MutationCtxLike,
+  doc: Doc<"docs"> & { otSession: NonNullable<Doc<"docs">["otSession"]> },
+  options: { extend: boolean; writer: boolean },
+): Promise<void> {
+  const session = doc.otSession;
+  const next = options.extend
+    ? extendedSession(session, Date.now(), options.writer ? ctx.access.member.id : undefined)
+    : null;
+  const parked = session.materializeJobId === undefined;
+  if (next === null && !parked) return;
+  const base = next ?? session;
+  const materializeJobId = parked
+    ? await ctx.scheduler.runAfter(MATERIALIZE_INTERVAL_MS, internal.docsCollab.materializeOt, {
+        docId: doc.id,
+        otEpoch: session.epoch,
+      })
+    : base.materializeJobId;
+  await ctx.sys.patchDocOt(doc.id, {
+    otSession: {
+      ...base,
+      ...(materializeJobId === undefined ? {} : { materializeJobId }),
+    },
+  });
+}
+
+/** Wakes a parked session once without extending it (used when archiving a doc). */
+export async function wakeParkedOtSession(ctx: MutationCtxLike, doc: Doc<"docs">): Promise<void> {
+  if (doc.otSession === undefined) return;
+  await ensureOtSessionRunning(
+    ctx,
+    { ...doc, otSession: doc.otSession },
+    { extend: false, writer: false },
+  );
+}
+
 export { extendSession as extendOtSession };
 
 /**
@@ -154,7 +195,11 @@ export const enterOt = guardedMutation({
   handler: async (ctx, { docId }) => {
     const doc = await requireEditableDoc(ctx, docId);
     if (doc.otSession !== undefined) {
-      await extendSession(ctx, { ...doc, otSession: doc.otSession });
+      await ensureOtSessionRunning(
+        ctx,
+        { ...doc, otSession: doc.otSession },
+        { extend: true, writer: true },
+      );
       return { otEpoch: doc.otSession.epoch, baseBodyRev: doc.otSession.baseBodyRev };
     }
     const body = await bodyOf(ctx, doc.id);
@@ -298,7 +343,9 @@ export const submitSteps = guardedMutation({
       clientId,
       steps,
     });
-    if (result.status === "synced") await extendSession(ctx, live);
+    if (result.status === "synced") {
+      await ensureOtSessionRunning(ctx, live, { extend: true, writer: true });
+    }
     return result;
   },
 });
@@ -474,10 +521,10 @@ export async function mergeIntoOtSession(
       pruneSnapshots: true,
     });
   }
-  await extendSession(
+  await ensureOtSessionRunning(
     ctx,
     { ...doc, otSession: doc.otSession },
-    { writer: ctx.access.actor.kind === "member" },
+    { extend: true, writer: ctx.access.actor.kind === "member" },
   );
   return { content: mergedJson };
 }
@@ -504,7 +551,8 @@ export const materializeOt = internalMutation({
     if (doc === null || session === undefined || session.epoch !== otEpoch) return null;
     const now = Date.now();
     // An archived doc takes no more live edits: this run is its last.
-    const closing = now >= session.activeUntil || doc.archivedAt !== undefined;
+    const archived = doc.archivedAt !== undefined;
+    const closing = now >= session.activeUntil || archived;
     /** `keepState` leaves the OT state in the component, so edits that could not be written survive. */
     const close = async (keepState = false) => {
       await ctx.db.patch(doc._id, { otSession: undefined });
@@ -601,7 +649,18 @@ export const materializeOt = internalMutation({
       }
     }
 
+    const nextOversized: true | undefined = tooLarge ? true : undefined;
     if (closing) {
+      if (tooLarge && !archived) {
+        // Park instead of clearing `otSession`: clearing `materializeJobId` marks it parked so a
+        // later wake schedules one job, and keeping `otSession` lets the next editor reopen the
+        // full text instead of stranding it in component storage.
+        const { materializeJobId: _cleared, ...rest } = session;
+        await ctx.db.patch(doc._id, {
+          otSession: { ...rest, materializedVersion, oversized: true },
+        });
+        return null;
+      }
       // Edits the body cannot hold are not deleted with the session: the state stays for recovery.
       await close(tooLarge && version > materializedVersion);
       return null;
@@ -612,9 +671,19 @@ export const materializeOt = internalMutation({
       { docId, otEpoch },
     );
     // The row is patched only when something changed: every patch wakes every open `getDoc`.
-    if (materializedVersion !== session.materializedVersion) {
+    if (
+      materializedVersion !== session.materializedVersion ||
+      nextOversized !== session.oversized ||
+      session.materializeJobId === undefined
+    ) {
+      const { oversized: _prevOversized, ...rest } = session;
       await ctx.db.patch(doc._id, {
-        otSession: { ...session, materializedVersion, materializeJobId: jobId },
+        otSession: {
+          ...rest,
+          materializedVersion,
+          materializeJobId: jobId,
+          ...(nextOversized === true ? { oversized: true } : {}),
+        },
       });
     }
     return null;
@@ -654,7 +723,7 @@ export async function flushOtSession(
     const json = neutralizeMentionLabels(state.doc.toJSON()) as unknown;
     const contentJson = JSON.stringify(json);
     if (new TextEncoder().encode(contentJson).byteLength > MAX_BODY_BYTES_OT) {
-      throw appError("VALIDATION", "The live document is over the size limit", {
+      throw appError("VALIDATION", "This document is over the size limit. Make it smaller first.", {
         field: "content",
       });
     }

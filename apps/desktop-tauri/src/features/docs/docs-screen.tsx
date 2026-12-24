@@ -1232,6 +1232,7 @@ function DocEditor({
               menus={menus}
               members={members}
               blockMovePlanner={movePlanner}
+              serverOversized={doc.otSession?.oversized === true}
               onCollabPort={setPort}
               collab={{
                 active: collab.active,

@@ -21,14 +21,16 @@
  * - `blockMovePlanner`: injected, so web-ui never imports sync-react. The host's planner reads its
  *   gate at gesture time and fails closed; without one the view moves nothing.
  */
+import { BODY_LIMIT_BYTES, type BodySize } from "@rumik/domain/docs";
 import type { MentionDirectory } from "@rumik/markdown/mentions";
-import { forwardRef, useCallback, useMemo } from "react";
+import { forwardRef, useCallback, useMemo, useState } from "react";
 import {
   DescriptionEditorView,
   type DescriptionEditorHandle,
   type DescriptionEditorViewProps,
 } from "../description-editor-view";
 import type { BlockMovePlanner } from "./block-move-port";
+import { DocSizeNotice } from "./doc-size-notice";
 import { createMentionDirectory } from "./editor-member-mentions";
 import type { TagClick } from "./editor-tag-decorations";
 import {
@@ -50,7 +52,7 @@ export type DocsEditorCoordinatedProps = {
 
 export type DocsPageEditorProps = Omit<
   DescriptionEditorViewProps,
-  "presentation" | "heading" | "editorMenus" | "editorHandleRef"
+  "presentation" | "heading" | "editorMenus" | "editorHandleRef" | "sizeLimit"
 > & {
   /** `useDocsEditorMenus(...)`: the menus and the tag click handler. */
   menus: Pick<DocsEditorMenusHost, "editorMenus" | "onTagClick">;
@@ -58,13 +60,29 @@ export type DocsPageEditorProps = Omit<
   members: readonly ReplicaMemberRow[] | undefined;
   /** The solo-only move planner of the host. Absent: block moves are off. */
   blockMovePlanner?: BlockMovePlanner;
+  /** True when `doc.otSession?.oversized` is set on the server (unsaved live edits over 512 KiB). */
+  serverOversized?: boolean;
+  /** Override the 512 KiB body cap (for tests only). */
+  sizeLimitBytes?: number;
 };
 
 export const DocsPageEditor = forwardRef<DescriptionEditorHandle, DocsPageEditorProps>(
   function DocsPageEditor(
-    { menus, members, blockMovePlanner, ariaLabel = "Doc body", noun = "doc", ...view },
+    {
+      menus,
+      members,
+      blockMovePlanner,
+      serverOversized = false,
+      sizeLimitBytes = BODY_LIMIT_BYTES,
+      ariaLabel = "Doc body",
+      noun = "doc",
+      ...view
+    },
     ref,
   ) {
+    const [size, setSize] = useState<BodySize | null>(null);
+    const [refused, setRefused] = useState(false);
+
     const mentionDirectory = useMemo(
       () => createMentionDirectory(memberDirectoryOf(members ?? [])),
       [members],
@@ -75,22 +93,43 @@ export const DocsPageEditor = forwardRef<DescriptionEditorHandle, DocsPageEditor
       (tag: string, click?: TagClick) => hostTagClick(tag, click ?? { tag, from: -1, to: -1 }),
       [hostTagClick],
     );
+    const sizeLimit = useMemo(
+      () => ({
+        limitBytes: sizeLimitBytes,
+        onSizeChange: setSize,
+        onGrowthRefused: () => setRefused(true),
+        onAcceptedChange: () => setRefused(false),
+      }),
+      [sizeLimitBytes],
+    );
     const coordinated: DocsEditorCoordinatedProps = {
       onTagClick,
       mentionDirectory,
       ...(blockMovePlanner === undefined ? {} : { blockMovePlanner }),
     };
     return (
-      <DescriptionEditorView
-        {...view}
-        heading={null}
-        presentation="page"
-        ariaLabel={ariaLabel}
-        noun={noun}
-        editorMenus={menus.editorMenus}
-        editorHandleRef={ref}
-        {...coordinated}
-      />
+      <>
+        {view.readOnly === true ? null : (
+          <DocSizeNotice
+            size={size}
+            serverOversized={serverOversized}
+            refused={refused}
+            onDismissRefusal={() => setRefused(false)}
+            limitBytes={sizeLimitBytes}
+          />
+        )}
+        <DescriptionEditorView
+          {...view}
+          heading={null}
+          presentation="page"
+          ariaLabel={ariaLabel}
+          noun={noun}
+          editorMenus={menus.editorMenus}
+          editorHandleRef={ref}
+          sizeLimit={sizeLimit}
+          {...coordinated}
+        />
+      </>
     );
   },
 );

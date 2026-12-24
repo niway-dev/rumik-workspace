@@ -26,7 +26,7 @@ export type DocAccessLevel = "write" | "edit" | "view";
 export type DocView = Omit<DocRow, "_id" | "_creationTime" | "otSession"> & {
   key: string;
   access: DocAccessLevel;
-  otSession?: { epoch: number; baseBodyRev: number; activeUntil: number };
+  otSession?: { epoch: number; baseBodyRev: number; activeUntil: number; oversized?: true };
 };
 
 export const docKey = (number: number): string => `DOC-${number}`;
@@ -327,10 +327,19 @@ export async function updateDoc(
   return { rev };
 }
 
+type ArchiveHooks = {
+  /**
+   * Runs once the doc is archived: `docs:archiveDoc` wakes a parked oversized OT session so
+   * `materializeOt` sees `archivedAt` and closes it.
+   */
+  afterArchive?: (doc: DocRow) => Promise<void>;
+};
+
 export async function archiveDoc(
   ctx: WriteCtx,
   access: Access,
   input: { operationId: string; docId: string },
+  hooks: ArchiveHooks = {},
 ): Promise<null> {
   const doc = await loadDoc(ctx, access, input.docId);
   requireDocWrite(access, doc);
@@ -363,6 +372,7 @@ export async function archiveDoc(
   // An archived doc is unreadable to every grantee team and to any issue that pointed at it.
   await ctx.sys.revokeDocGrants(doc.id);
   await ctx.sys.clearUnreadableSpecDocLinks(doc.id);
+  if (doc.otSession !== undefined) await hooks.afterArchive?.(doc);
   return null;
 }
 

@@ -74,7 +74,7 @@ const ISSUE_LEASE_SERVER_FIELDS = ["tokenHash", "expireJobId"] as const;
 /**
  * The logical fields of a row (or of a partial patch) as a client may see them: no `_id` or
  * `_creationTime`; for `members` also no `email` and no `userId` (member privacy holds on the feed,
- * admins read emails through `listMembers`); for `issueLeases` no `tokenHash` and no `expireJobId`; for `docs` only `otSession.{ epoch, baseBodyRev, activeUntil }` (no job id, materialized version or last editor).
+ * admins read emails through `listMembers`); for `issueLeases` no `tokenHash` and no `expireJobId`; for `docs` only `otSession.{ epoch, baseBodyRev, activeUntil, oversized? }` (no job id, materialized version or last editor).
  * `externalIdentities` stay whole. Used for bootstrap rows, `fetchRoot`, the `enter` operation of a
  * scope move and, as a last defense, for every operation patch the feed serves.
  */
@@ -88,7 +88,7 @@ export function toLogicalRow(table: string, row: Record<string, unknown>) {
     for (const field of ISSUE_LEASE_SERVER_FIELDS) delete out[field];
   }
   if (table === "docs" && typeof out.otSession === "object" && out.otSession !== null) {
-    // `DocView` declares `{ epoch, baseBodyRev, activeUntil }`: the server's bookkeeping stays home.
+    // `DocView` declares `{ epoch, baseBodyRev, activeUntil, oversized? }`: the server's bookkeeping stays home.
     const {
       materializeJobId: _job,
       materializedVersion: _version,

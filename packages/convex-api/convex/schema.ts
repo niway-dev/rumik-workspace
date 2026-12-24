@@ -283,6 +283,8 @@ export default defineSchema({
         /** The member whose enter or heartbeat last extended the session: the author of its revisions. */
         lastEditorId: v.string(),
         materializeJobId: v.optional(v.id("_scheduled_functions")),
+        /** Set when the live OT document exceeds `MAX_BODY_BYTES_OT` and cannot be written to `bodies`. */
+        oversized: v.optional(v.literal(true)),
       }),
     ),
   })

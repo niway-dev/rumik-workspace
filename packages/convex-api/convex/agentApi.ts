@@ -1,5 +1,5 @@
 import { v } from "convex/values";
-import { flushOtSession, mergeIntoOtSession } from "./docsCollab";
+import { flushOtSession, mergeIntoOtSession, wakeParkedOtSession } from "./docsCollab";
 import { agentMutation, agentQuery } from "./lib/agentGuard";
 import { describeAgentRoutes, requireRouteScope, type AgentCatalogRoute } from "./lib/agentRoutes";
 import { appError } from "./lib/errors";
@@ -265,6 +265,7 @@ export const draftsPublish = agentMutation({
     requireLogicalId(args.operationId, "operationId");
     return await publishAgentDraft(ctx as WriteCtx, ctx.access, args, {
       mergeIntoOtSession: (doc, input) => mergeIntoOtSession(ctx, doc, input),
+      afterArchiveDoc: (doc) => wakeParkedOtSession(ctx, doc),
     });
   },
 });

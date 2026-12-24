@@ -284,6 +284,15 @@ export type { Calendar, CalendarLane, CalendarSnapshot, CalendarSnapshotTeam } f
 export type { SprintItem, TeamSprints } from "./sprints";
 
 export {
+  BODY_LIMIT_BYTES,
+  BODY_WARN_RATIO,
+  bodyBytesOf,
+  bodySize,
+  bodySizePercent,
+} from "@rumik/domain/docs";
+export type { BodySize } from "@rumik/domain/docs";
+
+export {
   NOTE_BODY_LIMIT_BYTES,
   NOTE_BODY_WARN_RATIO,
   NoteActionError,

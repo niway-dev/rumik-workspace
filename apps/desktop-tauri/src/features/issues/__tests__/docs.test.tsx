@@ -249,6 +249,38 @@ describe("Docs on the desktop (AC9, AC10)", () => {
     expect(await screen.findByRole("textbox", { name: "Doc body" })).toHaveTextContent("Welcome");
   });
 
+  it("shows the oversized alert when the server reports otSession.oversized", async () => {
+    const oversizedDoc = {
+      id: "d1",
+      key: "DOC-1",
+      title: "Onboarding",
+      status: "published",
+      scopeKey: "ws",
+      ownerMemberId: "m1",
+      tags: [],
+      access: "write",
+      rev: 1,
+      otSession: { epoch: 2, baseBodyRev: 3, activeUntil: Date.now() + 60_000, oversized: true },
+    };
+    const liveOversized = (ref: unknown, args: unknown) => {
+      if (getFunctionName(ref as never) === GET_DOC) return oversizedDoc;
+      return live(ref, args);
+    };
+    await renderShell({
+      store: await seedDocs(),
+      live: liveOversized,
+      landing: { location: { kind: "docs", docId: "d1", tab: "editor" } },
+    });
+
+    expect(await screen.findByRole("textbox", { name: "Doc body" })).toHaveTextContent("Welcome");
+    expect(editor.props?.serverOversized).toBe(true);
+    expect(
+      screen.getByText(
+        "This document is over its size limit. Recent changes are visible here but not saved yet. Make it smaller to save them.",
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("leaves Ctrl+K to the editor's link dialog while text is selected", async () => {
     const user = userEvent.setup();
     await renderShell({ store: await seedDocs(), live });
