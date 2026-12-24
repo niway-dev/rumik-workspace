@@ -782,3 +782,55 @@ describe("review hardening: backlinks, publish links and archived docs", () => {
     ).toHaveLength(1);
   });
 });
+
+describe("docs:getDocBodyAt", () => {
+  it("returns the current body, a kept revision, null when pruned, and null without read access", async () => {
+    const x = await setup();
+    const id = await x.doc(x.olivia, x.scopeB, "Spec");
+    expect(await x.olivia.query(api.docs.getDocBodyAt, { ...x.w, docId: id, bodyRev: 0 })).toEqual({
+      rev: 0,
+      content: { type: "doc", content: [{ type: "paragraph" }] },
+    });
+
+    await x.save(x.olivia, id, 0, "v1");
+    await x.save(x.olivia, id, 1, "v2");
+    await x.save(x.olivia, id, 2, "v3");
+
+    expect(await x.olivia.query(api.docs.getDocBodyAt, { ...x.w, docId: id, bodyRev: 3 })).toEqual({
+      rev: 3,
+      content: body("v3"),
+    });
+    expect(await x.olivia.query(api.docs.getDocBodyAt, { ...x.w, docId: id, bodyRev: 1 })).toEqual({
+      rev: 1,
+      content: body("v1"),
+    });
+    expect(
+      await x.olivia.query(api.docs.getDocBodyAt, { ...x.w, docId: id, bodyRev: 0 }),
+    ).toBeNull();
+    expect(
+      await x.alice.query(api.docs.getDocBodyAt, { ...x.w, docId: id, bodyRev: 2 }),
+    ).toBeNull();
+
+    const priv = await x.doc(x.olivia, `user:${x.s.olivia.memberId}`, "Private");
+    await x.save(x.olivia, priv, 0, "secret");
+    expect(
+      await x.alice.query(api.docs.getDocBodyAt, { ...x.w, docId: priv, bodyRev: 1 }),
+    ).toBeNull();
+
+    await x.grant(x.olivia, id, x.s.teamA, "edit");
+    expect(await x.alice.query(api.docs.getDocBodyAt, { ...x.w, docId: id, bodyRev: 2 })).toEqual({
+      rev: 2,
+      content: body("v2"),
+    });
+
+    for (let rev = 3; rev < 54; rev++) {
+      await x.save(x.olivia, id, rev, `v${rev + 1}`);
+    }
+    expect(
+      await x.olivia.query(api.docs.getDocBodyAt, { ...x.w, docId: id, bodyRev: 1 }),
+    ).toBeNull();
+    expect(await x.olivia.query(api.docs.getDocBodyAt, { ...x.w, docId: id, bodyRev: 54 })).toEqual(
+      { rev: 54, content: body("v54") },
+    );
+  });
+});

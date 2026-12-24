@@ -85,6 +85,9 @@ export function fileEditOp(input: FileEditInput) {
     targetScopeKey: input.scopeKey,
     // A body-less doc has no revision to edit from: the server accepts `unknownBase`, never 0.
     ...(input.baseRev >= 1 ? { baseRev: input.baseRev } : { unknownBase: true as const }),
-    patch: { contentJson: input.contentJson },
+    patch: {
+      contentJson: input.contentJson,
+      ...(input.baseContentJson === undefined ? {} : { baseContentJson: input.baseContentJson }),
+    },
   };
 }

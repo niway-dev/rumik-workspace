@@ -348,6 +348,7 @@ describe("useSettledOnline", () => {
 describe("useOfflineDocMerge with an agent proposal", () => {
   const proposal = (over: Record<string, unknown> = {}) => ({
     changesetId: "cs1",
+    opId: "op1",
     name: "docs push: DOC-4",
     source: "cli" as const,
     docId: "d1",
@@ -356,6 +357,7 @@ describe("useOfflineDocMerge with an agent proposal", () => {
     content: doc("A", "B proposed"),
     baseContent: doc("A", "B"),
     metaKeys: ["title"],
+    savedAt: 1,
     updatedAt: 1,
     ...over,
   });
@@ -392,7 +394,7 @@ describe("useOfflineDocMerge with an agent proposal", () => {
       await result.current.publish();
     });
     expect(saveBody).toHaveBeenCalledTimes(1);
-    expect(onDiscardProposal).toHaveBeenCalledWith("cs1");
+    expect(onDiscardProposal).toHaveBeenCalledWith("cs1", "op1");
     expect(onPublished).toHaveBeenCalledWith(3);
     // The proposal is spent: it does not open again while its changeset is still in the replica.
     expect(result.current.reviewing).toBe(false);
@@ -445,9 +447,38 @@ describe("useOfflineDocMerge with an agent proposal", () => {
     await act(async () => {
       await result.current.discardDraft();
     });
-    expect(onDiscardProposal).toHaveBeenCalledWith("cs1");
+    expect(onDiscardProposal).toHaveBeenCalledWith("cs1", "op1");
     expect(result.current.reviewing).toBe(false);
     expect(await store.getOfflineDraft("other")).not.toBeNull();
+  });
+
+  it("says why the draft is still there when it changed while it was being reviewed", async () => {
+    const { wrapper } = harness();
+    const { result } = renderHook(
+      () =>
+        useOfflineDocMerge({
+          docId: "d1",
+          online: true,
+          codec,
+          proposal: proposal(),
+          onDiscardProposal: async () => ({ discarded: false, stale: true }),
+          deps: {
+            loadBody: async () => ({ rev: 2, content: doc("A", "B by a teammate") }),
+            saveBody: async () => ({ rev: 3 }),
+            isConflict: () => false,
+          },
+        }),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.reviewing).toBe(true));
+    await act(async () => {
+      await result.current.discardDraft();
+    });
+    expect(result.current.reviewing).toBe(false);
+    expect(result.current.publishError).toBe(
+      "This draft changed while you were reviewing it, so the newer edits were kept.",
+    );
+    expect(result.current.canRetry).toBe(false);
   });
 
   it("opens a proposal only once the device is online", async () => {

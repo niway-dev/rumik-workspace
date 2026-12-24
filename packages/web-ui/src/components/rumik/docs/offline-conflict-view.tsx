@@ -163,6 +163,9 @@ export type OfflineConflictViewProps = {
   /** Saves the resolved document. Called only by an explicit click on `Accept Merge & Publish`. */
   onPublish(): void;
   onDiscardDraft?(): void;
+  /** When true, clicking discard asks inline before calling `onDiscardDraft`. */
+  confirmDiscard?: boolean;
+  discardConfirmMessage?: string;
   /** The discard button's text (default `Discard my draft`). */
   discardLabel?: string;
   /** Replaces the opening line, e.g. for an agent's proposal. */
@@ -365,10 +368,13 @@ export function OfflineConflictView({
   publishError,
   onPublish,
   onDiscardDraft,
+  confirmDiscard = false,
+  discardConfirmMessage = "Discard this draft? Your unpublished edits will be removed.",
   discardLabel = "Discard my draft",
   intro = "You edited this doc offline while someone else saved it. Choose what each block should say, then publish the merged doc.",
   mineTitle = "Your offline draft",
 }: OfflineConflictViewProps) {
+  const [confirmingDiscard, setConfirmingDiscard] = useState(false);
   const conflicts = hunks.filter((hunk) => hunk.kind === "conflict");
   const resolved = conflicts.filter((hunk) => resolutions[hunk.id] !== undefined).length;
   const ready = resolved === conflicts.length;
@@ -401,13 +407,42 @@ export function OfflineConflictView({
       )}
       <div {...stylex.props(styles.footer)}>
         <span {...stylex.props(styles.progress)}>
-          {conflicts.length === 0
-            ? "No conflicts: publishing applies the merged doc"
-            : `${resolved} of ${conflicts.length} ${conflicts.length === 1 ? "conflict" : "conflicts"} resolved`}
+          {confirmDiscard && confirmingDiscard
+            ? discardConfirmMessage
+            : conflicts.length === 0
+              ? "No conflicts: publishing applies the merged doc"
+              : `${resolved} of ${conflicts.length} ${conflicts.length === 1 ? "conflict" : "conflicts"} resolved`}
         </span>
         <div {...stylex.props(styles.actions)}>
-          {onDiscardDraft === undefined ? null : (
-            <Button variant="ghost" disabled={publishing} onClick={onDiscardDraft}>
+          {onDiscardDraft === undefined ? null : confirmDiscard && confirmingDiscard ? (
+            <>
+              <Button
+                variant="destructive"
+                disabled={publishing}
+                onClick={() => {
+                  setConfirmingDiscard(false);
+                  onDiscardDraft();
+                }}
+              >
+                {discardLabel}
+              </Button>
+              <Button
+                variant="ghost"
+                disabled={publishing}
+                onClick={() => setConfirmingDiscard(false)}
+              >
+                Cancel
+              </Button>
+            </>
+          ) : (
+            <Button
+              variant="ghost"
+              disabled={publishing}
+              onClick={() => {
+                if (confirmDiscard) setConfirmingDiscard(true);
+                else onDiscardDraft();
+              }}
+            >
               {discardLabel}
             </Button>
           )}

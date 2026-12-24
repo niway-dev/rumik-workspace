@@ -123,6 +123,8 @@ export type FileEditInput = {
   baseRev: number;
   /** The whole edited body as ProseMirror JSON text, the shape a doc op's patch takes. */
   contentJson: string;
+  /** The server body at `baseRev` when known at import time, for three-way merge if the revision is later pruned. */
+  baseContentJson?: string;
   /** The raw hash of the file the edit was read from. */
   fileHash: string;
 };
@@ -202,6 +204,9 @@ const EMPTY_BODY = { type: "doc", content: [{ type: "paragraph" }] };
 const CONCURRENCY = 4;
 /** A doc op's body, as JSON text: the same bound the editor's own save enforces. */
 const MAX_CONTENT_BYTES = 512 * 1024;
+/** Convex caps a changeset op row (body + base body + envelope) at 950,000 bytes. */
+const MAX_CHANGESET_OP_BYTES = 950_000;
+const OP_ENVELOPE_BYTES = 4_096;
 
 /** What the Rust jail says when a conditional write meets a file it did not expect. */
 const PATH_TAKEN = /changed since it was last mirrored/i;
@@ -360,7 +365,9 @@ export async function syncMirror(deps: MirrorDeps, input: MirrorInput): Promise<
     // The same file was already routed: a pass is idempotent and never appends twice.
     if (file.fileHash === entry.lastFileHash) return;
     const contentJson = JSON.stringify(edit.doc.content);
-    if (new TextEncoder().encode(contentJson).length > MAX_CONTENT_BYTES) {
+    const encoder = new TextEncoder();
+    const contentBytes = encoder.encode(contentJson).length;
+    if (contentBytes > MAX_CONTENT_BYTES) {
       attend({
         reason: "error",
         path: file.path,
@@ -369,12 +376,28 @@ export async function syncMirror(deps: MirrorDeps, input: MirrorInput): Promise<
       });
       return;
     }
+    // Keep the base body when the server is still at the revision this file started from (including
+    // a body-less doc that still has no body), as long as the op stays under Convex's 950 KB cap.
+    let baseContentJson: string | undefined;
+    if (fetched.has(entry.docId)) {
+      const remote = fetched.get(entry.docId) ?? null;
+      if ((remote?.rev ?? 0) === edit.baseRev) {
+        const candidate = JSON.stringify(remote?.content ?? EMPTY_BODY);
+        if (
+          contentBytes + encoder.encode(candidate).length + OP_ENVELOPE_BYTES <=
+          MAX_CHANGESET_OP_BYTES
+        ) {
+          baseContentJson = candidate;
+        }
+      }
+    }
     try {
       await changeset.appendFileEdit({
         docId: entry.docId,
         scopeKey,
         baseRev: edit.baseRev,
         contentJson,
+        ...(baseContentJson === undefined ? {} : { baseContentJson }),
         fileHash: file.fileHash,
       });
     } catch (error) {

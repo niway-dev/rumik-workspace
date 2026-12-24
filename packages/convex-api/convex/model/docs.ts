@@ -927,3 +927,41 @@ export async function getDocRevision(
   const { _id, _creationTime, ...meta } = revision;
   return { revision: meta, content: JSON.parse(payload.contentJson) as unknown };
 }
+
+const EMPTY_DOC = { type: "doc", content: [{ type: "paragraph" }] };
+
+export async function getDocBodyAt(
+  ctx: ReadCtx,
+  access: Access,
+  input: { docId: string; bodyRev: number },
+): Promise<{ rev: number; content: unknown } | null> {
+  if (!Number.isInteger(input.bodyRev) || input.bodyRev < 0) return null;
+  const doc = await ctx.db
+    .query("docs")
+    .withIndex("by_logical_id", (q) => q.eq("id", input.docId))
+    .first();
+  if (doc === null || doc.workspaceId !== access.workspaceId) return null;
+  const body = await ctx.db
+    .query("bodies")
+    .withIndex("by_root", (q) => q.eq("rootId", doc.id))
+    .first();
+  if (body !== null && body.rev === input.bodyRev) {
+    return { rev: body.rev, content: JSON.parse(body.contentJson) as unknown };
+  }
+  // Revision 0 is the empty doc only while no body has been written yet; once a body exists we
+  // never guess whether an unknown-base draft started before the first save.
+  if (input.bodyRev === 0) {
+    return body === null ? { rev: 0, content: EMPTY_DOC } : null;
+  }
+  const revision = await ctx.db
+    .query("docRevisions")
+    .withIndex("by_root_body_rev", (q) => q.eq("rootId", doc.id).eq("bodyRev", input.bodyRev))
+    .first();
+  if (revision === null) return null;
+  const payload = await ctx.db
+    .query("docRevisionBodies")
+    .withIndex("by_revision", (q) => q.eq("revisionId", revision.id))
+    .first();
+  if (payload === null) return null;
+  return { rev: input.bodyRev, content: JSON.parse(payload.contentJson) as unknown };
+}

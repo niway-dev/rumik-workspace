@@ -5,6 +5,7 @@ import { createSyncEngine } from "@rumik/application/sync";
 import type { ISyncTransport } from "@rumik/domain/repositories";
 import { MemoryLocalStore } from "@rumik/infra-sync";
 import {
+  appendToOpenChangeset,
   DraftActionError,
   SyncContextProvider,
   useOpenChangeset,
@@ -178,5 +179,84 @@ describe("useReplicaDraft", () => {
       await result.current.discard();
     });
     expect(live.discardChangeset).toHaveBeenCalledTimes(1);
+  });
+
+  it("creates one file changeset per edited doc, reuses it on a second save, and keeps issue drafts separate", async () => {
+    const store = await warmStore();
+    const { engine } = setup(store);
+    const target = { engine, store, workspaceId: "w1", userScope: USER_SCOPE };
+    const fileOp = (docId: string, text: string) => ({
+      opType: "update" as const,
+      targetKind: "doc" as const,
+      targetId: docId,
+      targetScopeKey: "ws",
+      baseRev: 1,
+      patch: {
+        contentJson: JSON.stringify({
+          type: "doc",
+          content: [{ type: "paragraph", content: [{ type: "text", text }] }],
+        }),
+      },
+    });
+
+    await appendToOpenChangeset(target, "op-d1-a", fileOp("d1", "First v1"), {
+      source: "file",
+      docId: "d1",
+      name: "DOC-1 Launch plan",
+    });
+    await appendToOpenChangeset(target, "op-d2-a", fileOp("d2", "Second v1"), {
+      source: "file",
+      docId: "d2",
+      name: "DOC-2 Runbook",
+    });
+    await appendToOpenChangeset(target, "op-d1-b", fileOp("d1", "First v2"), {
+      source: "file",
+      docId: "d1",
+      name: "DOC-1 Launch plan",
+    });
+    await appendToOpenChangeset(target, "op-issue-1", {
+      opType: "create",
+      targetKind: "issue",
+      targetId: "i1",
+      targetScopeKey: "team:t1",
+      patch: { issueId: "i1", teamId: "t1", title: "Issue draft" },
+    });
+
+    const changesets = await store.listRows("changesets", { scopeKey: USER_SCOPE });
+    const ops = await store.listRows("changesetOps", { scopeKey: USER_SCOPE });
+    const cs1 = changesets.find((row) => row.data.name === "DOC-1 Launch plan")!;
+    const cs2 = changesets.find((row) => row.data.name === "DOC-2 Runbook")!;
+    const csIssue = changesets.find((row) => row.id !== cs1.id && row.id !== cs2.id)!;
+    expect(changesets).toHaveLength(3);
+    expect(cs1.data.source).toBe("file");
+    expect(cs2.data.source).toBe("file");
+    expect(csIssue.data.source).toBe("app");
+    expect(
+      ops
+        .filter((row) => row.data.changesetId === cs1.id)
+        .map((row) => [row.data.targetId, row.data.seq]),
+    ).toEqual([
+      ["d1", 1],
+      ["d1", 2],
+    ]);
+    expect(
+      ops
+        .filter((row) => row.data.changesetId === cs2.id)
+        .map((row) => [row.data.targetId, row.data.seq]),
+    ).toEqual([["d2", 1]]);
+    expect(
+      ops
+        .filter((row) => row.data.changesetId === csIssue.id)
+        .map((row) => [row.data.targetKind, row.data.targetId, row.data.seq]),
+    ).toEqual([["issue", "i1", 1]]);
+    expect((await store.listOutbox()).map((item) => item.fn)).toEqual([
+      "changesets:createChangeset",
+      "changesets:appendChangesetOp",
+      "changesets:createChangeset",
+      "changesets:appendChangesetOp",
+      "changesets:appendChangesetOp",
+      "changesets:createChangeset",
+      "changesets:appendChangesetOp",
+    ]);
   });
 });

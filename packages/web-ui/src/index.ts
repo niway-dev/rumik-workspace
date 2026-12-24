@@ -502,6 +502,15 @@ export type {
   OrphanedDocDraftRow,
   OrphanedDocDraftsProps,
 } from "./components/rumik/docs/orphaned-doc-drafts";
+export {
+  DocDraftBanner,
+  UnpublishedNoAccessBanner,
+} from "./components/rumik/docs/doc-draft-banner";
+export type {
+  DocDraftBannerProps,
+  UnpublishedNoAccessBannerProps,
+  UnpublishedNoAccessItem,
+} from "./components/rumik/docs/doc-draft-banner";
 export { buildDocumentLinkInput, docScopeLabel } from "./components/rumik/docs/docs-editor-helpers";
 export type {
   DocLinkExplorerInput,

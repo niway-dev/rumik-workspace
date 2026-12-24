@@ -164,6 +164,7 @@ export {
   buildTeamsByMember,
   replicaDocView,
   resolveNewDocSection,
+  selectDocScreenDrafts,
   useNewDocFlow,
 } from "./docs-screen-helpers";
 export type {
@@ -171,6 +172,7 @@ export type {
   LinkedIssueView,
   NewDocFlow,
   NewDocTarget,
+  NoAccessChangesetDraft,
   ReplicaDocView,
   UseNewDocFlowOptions,
 } from "./docs-screen-helpers";
@@ -185,8 +187,21 @@ export {
   useOrphanedDrafts,
 } from "./offline-drafts";
 export type { OfflineDraftActions } from "./offline-drafts";
-export { docProposalsOf, useDocProposals } from "./doc-proposals";
-export type { DocProposalView } from "./doc-proposals";
+export {
+  docProposalsOf,
+  finishChangesetDoc,
+  useAllDocProposals,
+  useDocProposals,
+} from "./doc-proposals";
+export type { DocProposalSource, DocProposalView } from "./doc-proposals";
+export { useDocDraftActions, useUnpublishedDocs } from "./unpublished-docs";
+export type {
+  DocDraftActions,
+  UnpublishedDocEntry,
+  UnpublishedDocOrigin,
+  UnpublishedDocState,
+  UseDocDraftActionsOptions,
+} from "./unpublished-docs";
 export { mergeReviewCopy, useOfflineDocMerge, useSettledOnline } from "./offline-doc-merge";
 export type {
   ConflictHunkView,

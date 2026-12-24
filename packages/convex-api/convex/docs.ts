@@ -122,3 +122,8 @@ export const getDocRevision = guardedQuery({
   args: { docId: v.string(), revisionId: v.string() },
   handler: (ctx, args) => model.getDocRevision(ctx, ctx.access, args),
 });
+
+export const getDocBodyAt = guardedQuery({
+  args: { docId: v.string(), bodyRev: v.number() },
+  handler: (ctx, args) => model.getDocBodyAt(ctx, ctx.access, args),
+});

@@ -446,9 +446,10 @@ const pendingOperationOf = (row: LocalRow): string | null =>
 
 /**
  * Which open changesets a reader considers. `app` is the issue draft: a changeset whose source is
- * not `file` and that holds no doc op (`publishChangeset` refuses a doc op, so a draft that holds
- * one could never be published). `file` is the desktop mirror's own changeset. Left out, every
- * open changeset counts.
+ * not `file` and that holds no live doc op (`publishChangeset` refuses a doc op, so a draft that
+ * holds one could never be published). `file` is the desktop mirror's per-document changeset: when
+ * `docId` is given, only an open `file` changeset whose live ops all target that doc matches (an
+ * old mixed changeset is never reused). Left out, every open changeset counts.
  */
 export type OpenChangesetKind = "app" | "file";
 
@@ -457,7 +458,8 @@ export type OpenChangesetKind = "app" | "file";
  * replica's `changesets` and `changesetOps` rows (the member's `user:` scope). A row whose queued
  * write was rejected (`rejected` holds the operation ids of the rejected list) is not part of the
  * draft: a draft whose `createChangeset` was rejected is gone, and a rejected op never shows as an
- * edit. `kind` keeps the issue draft and the mirror's file edits apart (`OpenChangesetKind`).
+ * edit. `kind` keeps the issue draft and the mirror's per-doc file edits apart (`OpenChangesetKind`),
+ * and `docId` scopes `file` lookup to changesets whose live ops all target that one document.
  * `null` when the member has no matching open changeset.
  */
 export function openChangesetOf(
@@ -465,6 +467,7 @@ export function openChangesetOf(
   ops: readonly LocalRow[],
   rejected: ReadonlySet<string> = new Set(),
   kind?: OpenChangesetKind,
+  docId?: string,
 ): OpenChangeset | null {
   const alive = (row: LocalRow) => {
     const waiting = pendingOperationOf(row);
@@ -475,9 +478,18 @@ export function openChangesetOf(
   const matches = (row: LocalRow): boolean => {
     if (kind === undefined) return true;
     const isFile = row.data.source === "file";
-    if (kind === "file") return isFile;
+    if (kind === "file") {
+      if (!isFile) return false;
+      if (docId === undefined) return true;
+      const rowOps = ops.filter((op) => op.data.changesetId === row.id && alive(op));
+      return (
+        rowOps.length > 0 &&
+        rowOps.every((op) => op.data.targetKind === "doc" && op.data.targetId === docId)
+      );
+    }
     return (
-      !isFile && !ops.some((op) => op.data.changesetId === row.id && op.data.targetKind === "doc")
+      !isFile &&
+      !ops.some((op) => op.data.changesetId === row.id && alive(op) && op.data.targetKind === "doc")
     );
   };
   let newest: LocalRow | null = null;
