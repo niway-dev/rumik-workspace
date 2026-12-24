@@ -123,6 +123,8 @@ async function dropHandledDraft(
  *
  * Text typed while a save was on its way is published by another pass of the same call, merged
  * against the text just published: against the draft's first base it would collide with itself.
+ * If that pass fails, the stored draft keeps its text and its first base, so a later call may answer
+ * a conflict between the member's own two versions.
  */
 export async function reconcileOfflineDraft(
   deps: OfflineMergeDeps,
