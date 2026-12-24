@@ -1,5 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
+import { isPlainEscape } from "../../hooks/use-keyboard-layer";
 import { Button } from "../ui/button";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { CommentComposer, type CommentSuggestions } from "./comment-composer";
@@ -257,7 +258,7 @@ function CommentRow({
           role="group"
           aria-label={text.deleteConfirm}
           onKeyDown={(event) => {
-            if (event.key !== "Escape") return;
+            if (!isPlainEscape(event)) return;
             // Esc backs out of the confirm, not out of the peek.
             event.preventDefault();
             returnTo.current = "delete";

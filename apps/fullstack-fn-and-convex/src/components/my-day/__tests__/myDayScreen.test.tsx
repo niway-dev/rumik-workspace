@@ -1,4 +1,5 @@
 import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { expectNoAxeViolations } from "@rumik/web-ui/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryLocalStore } from "@rumik/infra-sync";
 import type { LocalRow } from "@rumik/domain/repositories";
@@ -55,6 +56,14 @@ afterEach(() => {
 });
 
 describe("Today on the web", () => {
+  it("has no axe violations", async () => {
+    const store = new MemoryLocalStore();
+    await seed(store);
+    renderInSync(<MyDayScreen slug="acme" view="today" />, store);
+    await screen.findByRole("heading", { level: 1 });
+    await expectNoAxeViolations(document.body);
+  });
+
   it("says it is syncing, never an empty list, before the scopes are ready (AC16)", async () => {
     const store = new MemoryLocalStore();
     await seed(store, { ready: ["ws"] });

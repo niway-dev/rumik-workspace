@@ -1,7 +1,14 @@
 import * as stylex from "@stylexjs/stylex";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { ChevronRight, Ellipsis, Maximize2, Minimize2, X } from "lucide-react";
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type RefObject,
+} from "react";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { currentOs, matchesShortcut, shortcutKeys } from "../../lib/shortcuts";
 import { Button } from "../ui/button";
@@ -19,6 +26,7 @@ import {
   ComposerDescriptionEditor,
   type ComposerDescriptionHandle,
 } from "./composer-description-editor";
+import { DiscardConfirm } from "./discard-confirm";
 import { AttachFileButton, type DescriptionImages } from "./description-images";
 import { PriorityIcon, priorityName, type Priority } from "./priority-icon";
 import { StatusGlyph, type StatusCategory } from "./status-glyph";
@@ -263,9 +271,34 @@ function writeCreateMore(on: boolean): void {
 
 /** The dialog mounts only while open, so ids are generated once per open and a double click reuses them. */
 export function NewIssueDialog(props: NewIssueDialogProps) {
+  // A title or description the person wrote. Escape, the X and a press outside then ask first.
+  const typed = useRef(false);
+  const [confirming, setConfirming] = useState(false);
+  // The owner can close the dialog while the question is open: the next issue starts without it.
+  useEffect(() => {
+    if (!props.open) setConfirming(false);
+  }, [props.open]);
   return (
-    <Dialog open={props.open} onOpenChange={props.onOpenChange}>
-      {props.open ? <NewIssueContent {...props} /> : null}
+    <Dialog
+      open={props.open}
+      onOpenChange={(open) => {
+        if (!open && typed.current) setConfirming(true);
+        else props.onOpenChange(open);
+      }}
+    >
+      {props.open ? <NewIssueContent {...props} typedRef={typed} /> : null}
+      <DiscardConfirm
+        open={props.open && confirming}
+        title="Discard this issue?"
+        description="What you wrote is not saved."
+        keepLabel="Keep editing"
+        discardLabel="Discard"
+        onKeep={() => setConfirming(false)}
+        onDiscard={() => {
+          setConfirming(false);
+          props.onOpenChange(false);
+        }}
+      />
     </Dialog>
   );
 }
@@ -290,7 +323,8 @@ function NewIssueContent({
   newId,
   onSubmit,
   initialValues,
-}: NewIssueDialogProps) {
+  typedRef,
+}: NewIssueDialogProps & { typedRef: RefObject<boolean> }) {
   const [ids, setIds] = useState(() => ({ operationId: newId(), issueId: newId() }));
   const firstIssueId = useRef(ids.issueId);
   const [title, setTitle] = useState(initialValues?.title ?? "");
@@ -322,6 +356,19 @@ function NewIssueContent({
   const titleRef = useRef<HTMLInputElement>(null);
   // State lags a render: two submits in the same tick would both read `busy` as false.
   const submitting = useRef(false);
+
+  // An issue that starts with a given title and description loses nothing while they are untouched.
+  const prefill = ids.issueId === firstIssueId.current ? initialValues : undefined;
+  const [startDescription] = useState(description);
+  const typed =
+    title.trim() !== (prefill?.title ?? "").trim() ||
+    description !== (prefill === undefined ? null : startDescription);
+  useLayoutEffect(() => {
+    typedRef.current = typed;
+    return () => {
+      typedRef.current = false;
+    };
+  }, [typed, typedRef]);
 
   const draftTooLong =
     asDraft &&

@@ -1,4 +1,5 @@
 import { render, screen, within } from "@testing-library/react";
+import { expectNoAxeViolations } from "@rumik/web-ui/testing";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 import type { UsageView } from "@/lib/usage/usage-model";
@@ -49,6 +50,11 @@ const section = (title: string) =>
   screen.getByRole("heading", { name: title }).closest("section") as HTMLElement;
 
 describe("UsageScreen (AC25)", () => {
+  it("has no axe violations", async () => {
+    render(<UsageScreen slug="acme" quota={undefined} usage={usage} />);
+    await expectNoAxeViolations(document.body);
+  });
+
   it("renders live estimated usage and reconciled invoices in separate sections", () => {
     render(<UsageScreen slug="acme" quota={undefined} usage={usage} />);
     const live = section("Live estimated usage");

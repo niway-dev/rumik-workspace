@@ -30,7 +30,34 @@ Gives the web app one styling system (StyleX, no Tailwind), a library of ready c
 - **Shared workspace auth and switcher components:** `components/rumik/workspace-auth/` holds `WorkspaceSignInCard`, `WorkspaceInviteCard`, `WorkspaceJoinCard`, `WorkspaceChooserCard`, `WorkspaceIdentityCard`, `WorkspaceMark`, `GoogleButton` and `AuthScreenFrame`, exported from `@rumik/web-ui`; `components/rumik/workspace-switcher.tsx` holds `WorkspaceSwitcher`, the trigger (`placement`: the 36 px workspace mark in the web's rail, or the name and a chevron in the desktop's title bar) and 340 px popover with deployment groups, cached workspaces, checkmark/Sign in states and the `+ Add a workspace`, `Workspace settings` and `Sign out of {name}` actions. The auth cards are presentational: callers pass the resolved display mode (`resolveDisplayMode` from `@rumik/domain/deployment`), the identity, the exact host text and callbacks; no card fetches, reads storage or decides the mode, and `WorkspaceMark` re-checks `isSameOriginLogoUrl` before rendering an `<img>`. The switcher is presentational too (it knows nothing of Convex, the registry or routing): `SwitcherDeploymentGroup` carries the deployment fields and callbacks `onSelect`, `onAdd`, `onSettings` and `onSignOut`; each app's shell adapter builds the groups. The desktop, the web auth/invite routes and the static `/join` page use the cards; `GoogleButton` is the one outline `Continue with Google` button shared by the sign-in, invite and web sign-up screens. Pre-session copy is English-only; the switcher accepts a `copy` prop so the desktop passes `@rumik/i18n` strings while the web uses English defaults. `@rumik/application/byoc` holds the v2 join-link parser (`parseJoinLink`, `parseJoinInput`, `buildJoinLink`), `fetchDeploymentIdentity` (5 s timeout, 16 KiB streaming cap, `credentials: "omit"`, `redirect: "error"`) and `createIdentityCache` (keyed by normalized origin, stale after five minutes) for those screens.
 - `@rumik/web-ui` exports point to `dist/`, which is not committed: build packages (`bun run build --filter='@rumik/*'`) before type-checking the app, and rebuild after editing a component. The library build writes one `dist/` module per source module (`preserveModules`), so an app bundles only what it imports; installed packages stay external (except `@rumik/tokens`, whose StyleX sources are compiled into `dist/`); and `dist/` carries no global sheet: each app imports `@rumik/web-ui/styles.css` itself, which keeps font files out of the CSS as base64.
 
+## Keyboard and screen readers
+
+Everything that opens can be closed and used from the keyboard. These parts are shared:
+
+| Need                                           | Use                                                                                                                                                        |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Escape for a layer that is not a Base UI popup | `useKeyboardLayer` / `isPlainEscape` (`hooks/use-keyboard-layer.ts`): only the top layer closes, and an Escape during IME composition belongs to the input |
+| First focus and focus return in a dialog       | `useDialogFocus` (`ui/dialog-focus.tsx`), never React `autoFocus`                                                                                          |
+| Closing a form with unsaved text               | `DiscardConfirm` (`rumik/discard-confirm.tsx`)                                                                                                             |
+| Test of an overlay                             | `expectOverlayContract` (`@rumik/web-ui/testing`): focus enters, Escape closes, focus returns, and an accessible name                                      |
+| Test of a screen                               | `expectNoAxeViolations` (`@rumik/web-ui/testing`); accepted cases are listed with their reason in `testing/axe.ts`                                         |
+
+What Escape means: Cancel in a confirmation, a question when text would be lost, and never stop,
+pause or discard for a recording.
+
+Four checks in `bun run verify` hold this: the `jsx-a11y` rules in `.oxlintrc.json`, the contract
+tests, the axe test of each main screen, and `scripts/check-overlay-contracts.ts`, which fails when
+a file draws an overlay that no contract test names. Color contrast is computed from the token
+values in every theme and accent (`packages/tokens/src/contrast.test.ts`).
+
+jsdom draws nothing, so `bun run a11y` in `tools/parity-harness` measures the drawn issue and docs
+screens in Chromium, dark and paper: text contrast, and whether each control changes on Tab focus.
+It is run by hand because CI has no Chromium.
+
 ## Decisions
+
+- **Every overlay needs a keyboard contract test, and a script finds the ones without it:** a written rule was already broken seven times (focus fell to the page after closing), and nothing failed. The script reads the source for overlays and the tests for `source:` paths, so a new popup fails `verify` until it has a test or a written exception. _Rejected:_ a lint rule alone (it cannot see focus or Escape); an end-to-end suite (CI has no browser). _Reopen when:_ CI runs a browser.
+- **De-emphasis is a color, not opacity, for text people read:** opacity put finished issues in the calendar at 4.04:1 and escaped the token contrast test. Use `ink3`, which the test covers. Disabled controls may still fade.
 
 - **The Inbox screen and Home notification blocks are shared `@rumik/web-ui` components with plain props:** `InboxView` takes items, callbacks and optional copy (English defaults for the web, i18n keys on the desktop); `HomeView` adds unread Waiting on you and Subscribed blocks fed from `useInbox`. `Rail` badges are an optional per-area count with a localized `badgeLabel` so the unread indicator never calls data hooks itself and its tooltip/accessible name stay translated. _Rejected:_ per-app Inbox screens (copy and keyboard behavior would drift). _Reopen when:_ the two apps need different Inbox layouts.
 - **Shared pre-session auth copy stays English-only; the signed-in switcher takes a `copy` prop:** the pre-session cards (`WorkspaceSignInCard`, `WorkspaceInviteCard`, `WorkspaceJoinCard`, `WorkspaceChooserCard`) render English-only to match the rest of the pre-session flows, while `WorkspaceSwitcher` sits inside the localized desktop shell and receives `SwitcherCopy` from `@rumik/i18n` (`DEFAULT_SWITCHER_COPY` is the web's English default). _Rejected:_ translating half a pre-session screen, or hard-coding desktop switcher strings in the shared component. _Reopen when:_ the pre-session sign-in, join, invite and chooser screens are localized together.

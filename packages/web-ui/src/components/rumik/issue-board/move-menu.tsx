@@ -1,6 +1,7 @@
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useRef, type KeyboardEvent } from "react";
+import { useEffect, type KeyboardEvent } from "react";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
+import { useKeyboardLayer } from "../../../hooks/use-keyboard-layer";
 import type { BoardColumnData } from "./board-model";
 
 const styles = stylex.create({
@@ -65,30 +66,33 @@ type Props = {
  * of its own column in manual order, arrows and Enter walk the rows, Escape closes.
  */
 export function MoveMenu({ columns, currentStatusId, manual, x, y, onChoose, onClose }: Props) {
-  const root = useRef<HTMLDivElement>(null);
+  const layer = useKeyboardLayer<HTMLDivElement>({ open: true, onEscape: onClose });
+  const root = layer.ref;
 
   useEffect(() => {
-    root.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
     const away = (event: PointerEvent) => {
       if (root.current !== null && !root.current.contains(event.target as Node)) onClose();
     };
     window.addEventListener("pointerdown", away);
     return () => window.removeEventListener("pointerdown", away);
-  }, [onClose]);
+  }, [onClose, root]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    layer.onKeyDown(event);
+    if (event.defaultPrevented) return;
     const buttons = [
       ...(root.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? []),
     ];
     const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
-    if (event.key === "Escape") {
-      event.preventDefault();
-      event.stopPropagation();
+    if (event.key === "Tab") {
       onClose();
     } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       const step = event.key === "ArrowDown" ? 1 : -1;
       buttons[(at + step + buttons.length) % buttons.length]?.focus();
+    } else if (event.key === "Home" || event.key === "End") {
+      event.preventDefault();
+      buttons.at(event.key === "Home" ? 0 : -1)?.focus();
     } else if (/^[1-9]$/.test(event.key)) {
       const column = columns[Number(event.key) - 1];
       if (column !== undefined && column.status.id !== currentStatusId) {

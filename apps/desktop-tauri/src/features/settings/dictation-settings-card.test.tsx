@@ -1,5 +1,6 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { expectOverlayContract } from "@rumik/web-ui/testing";
 import { describe, expect, it, vi } from "vitest";
 import en from "../../../../../packages/i18n/messages/en.json";
 import es from "../../../../../packages/i18n/messages/es.json";
@@ -192,6 +193,20 @@ describe("DictationSettingsCard", () => {
       await screen.findByText("The download was cancelled. Resume to continue."),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Resume download" })).toBeInTheDocument();
+  });
+
+  it("keeps the keyboard contract of its lists, and Escape changes nothing", async () => {
+    installFakeApi();
+    const f = fake({ enabled: true, saveAudio: true }, status({}, { installed: true }));
+    renderWithProviders(<DictationSettingsCard api={f.api} pollMs={POLL} />);
+    const retention = await screen.findByRole("button", { name: "Keep saved audio" });
+    await waitFor(() => expect(retention).not.toHaveAttribute("aria-disabled"));
+    await expectOverlayContract({
+      source: "apps/desktop-tauri/src/features/settings/dictation-settings-parts.tsx",
+      trigger: () => retention,
+      overlay: () => screen.queryByRole("listbox"),
+    });
+    expect(f.api.setSettings).not.toHaveBeenCalled();
   });
 
   it("keeps retention blocked until save audio is on, then writes the mapped value from the keyboard", async () => {

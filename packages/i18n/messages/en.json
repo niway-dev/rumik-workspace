@@ -714,6 +714,15 @@
     "fallbackConflictBody": "Choose another combination, or bind these links to keys in your system's keyboard settings."
   },
   "dictation": {
+    "announce": {
+      "started": "Recording started",
+      "paused": "Recording paused",
+      "resumed": "Recording resumed",
+      "stopped": "Recording stopped",
+      "silence": "No speech heard. The recording stops by itself in {minutes, plural, one {# minute} other {# minutes}}.",
+      "silenceNoStop": "No speech heard. The recording keeps going.",
+      "lastMinute": "The recording stops by itself in 1 minute."
+    },
     "regionLabel": "Dictation",
     "dictating": "Dictating",
     "starting": "Starting the microphone",
@@ -736,6 +745,8 @@
     "autoStopped": "Dictation stopped automatically and saved the session.",
     "pauseFailed": "Could not pause dictation: {reason}",
     "resumeFailed": "Could not resume dictation: {reason}",
+    "stopFailed": "Could not stop the recording, so it may still be running: {reason}",
+    "noAnswer": "the microphone has not answered yet. This may still take effect when it does",
     "muteFailed": "Could not change the microphone: {reason}",
     "keepFailed": "Could not keep the recording going: {reason}"
   },
@@ -984,6 +995,7 @@
       "meetingOff": "Meeting capture is off. Turn it on in Settings.",
       "meetingUnavailable": "This computer cannot capture call audio.",
       "failed": "That did not work. Your text is still here.",
+      "controlFailed": "That did not work. Check whether the recording is still on.",
       "noRecents": "No notes yet",
       "working": "Working on it",
       "notReady": "Open Rumik to start recording."

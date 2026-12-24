@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { expectOverlayContract } from "@rumik/web-ui/testing";
 import { getFunctionName } from "convex/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { GettingStarted } from "@rumik/domain/onboarding";
@@ -155,6 +156,18 @@ describe("Getting started on Home", () => {
     expect(screen.queryByRole("region", { name: "Getting started" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Show it again" }));
     expect(update).toHaveBeenLastCalledWith({ hidden: false });
+  });
+
+  it("practices the four shortcuts in a dialog with the keyboard contract", async () => {
+    state = { status: "ready", progress: seeded() };
+    render(section());
+    await expectOverlayContract({
+      source: "apps/fullstack-fn-and-convex/src/components/home/getting-started.tsx",
+      trigger: () => screen.getByRole("button", { name: /Learn four keys/ }),
+      overlay: () => screen.queryByRole("dialog"),
+      modal: true,
+    });
+    expect(update).not.toHaveBeenCalled();
   });
 
   it("marks keys done once the four shortcuts are practiced", () => {

@@ -230,6 +230,7 @@ export function WorkspaceSwitcher({
         aria-label={copy.switchWorkspace(currentName)}
         aria-expanded={open}
         data-testid="workspace-switcher-trigger"
+        data-workspace-switcher-trigger=""
         title={inTitleBar ? currentName : undefined}
         {...stylex.props(inTitleBar ? styles.titleBarTrigger : styles.trigger)}
       >
