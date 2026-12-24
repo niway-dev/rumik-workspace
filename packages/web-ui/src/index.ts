@@ -495,6 +495,25 @@ export type {
   OrphanedDraftItem,
   OrphanedDraftsCopy,
 } from "./components/rumik/docs/orphaned-drafts-notice";
+export {
+  OrphanedDocDrafts,
+  exportOrphanedDocDraft,
+} from "./components/rumik/docs/orphaned-doc-drafts";
+export type {
+  OrphanedDocDraftRow,
+  OrphanedDocDraftsProps,
+} from "./components/rumik/docs/orphaned-doc-drafts";
+export { buildDocumentLinkInput, docScopeLabel } from "./components/rumik/docs/docs-editor-helpers";
+export type {
+  DocLinkExplorerInput,
+  DocScopeLabelExplorer,
+} from "./components/rumik/docs/docs-editor-helpers";
+export { buildKnowledgeBankRows } from "./components/rumik/docs/knowledge-bank-rows";
+export type {
+  BuildKnowledgeBankRowsInput,
+  KnowledgeBankExplorerInput,
+  KnowledgeBankExplorerReady,
+} from "./components/rumik/docs/knowledge-bank-rows";
 export { OfflineConflictView } from "./components/rumik/docs/offline-conflict-view";
 export type {
   ConflictReasonKind,
