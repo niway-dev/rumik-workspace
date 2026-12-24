@@ -6,7 +6,6 @@ import {
   createIssueWrites,
   type CreateIssueWritesInput,
   type IssueCreateValues,
-  type IssueWriteNotQueuedReason,
 } from "../issue-writes";
 
 const WORKSPACE_ID = "w1";
@@ -47,8 +46,6 @@ function makeHarness(overrides: Partial<CreateIssueWritesInput> = {}) {
   const server = {
     moveIssue: vi.fn<CreateIssueWritesInput["server"]["moveIssue"]>(async () => ({})),
   };
-  const onNotQueued = vi.fn<(reason: IssueWriteNotQueuedReason) => void>();
-  const onError = vi.fn<(error: unknown) => void>();
   const statusRows: LocalRow[] = [
     row("statuses", "s-todo", TEAM_SCOPE, { name: "Todo", category: "unstarted", position: 0 }),
     row("statuses", "s-done", TEAM_SCOPE, { name: "Done", category: "completed", position: 1 }),
@@ -87,13 +84,11 @@ function makeHarness(overrides: Partial<CreateIssueWritesInput> = {}) {
       memberId: "m1",
       newId,
       now,
-      onNotQueued,
-      onError,
       ...overrides,
       ...extra,
     });
 
-  return { store, engine, draft, server, statusRows, newId, now, onNotQueued, onError, build };
+  return { store, engine, draft, server, statusRows, newId, now, build };
 }
 
 describe("createIssueWrites", () => {
@@ -115,7 +110,7 @@ describe("createIssueWrites", () => {
       const writes = h.build();
       const desc = JSON.stringify({ type: "doc", content: [] });
 
-      const ok = await writes.create(
+      const result = await writes.create(
         baseCreateValues({
           statusId: "s-done",
           assigneeMemberId: "m2",
@@ -125,7 +120,7 @@ describe("createIssueWrites", () => {
         }),
       );
 
-      expect(ok).toBe(true);
+      expect(result).toEqual({ ok: true });
       expect(h.engine.write).toHaveBeenCalledTimes(1);
       const call = h.engine.write.mock.calls[0]![0];
       expect(call.fn).toBe("issues:createIssue");
@@ -164,30 +159,33 @@ describe("createIssueWrites", () => {
         },
       });
       expect(call.optimistic!.data).not.toHaveProperty("descriptionJson");
-      expect(h.onNotQueued).not.toHaveBeenCalled();
-      expect(h.onError).not.toHaveBeenCalled();
     });
 
     it("omits null optional fields from args and optimistic row", async () => {
       const h = makeHarness();
       const writes = h.build();
 
-      await writes.create(baseCreateValues());
+      const result = await writes.create(baseCreateValues());
 
+      expect(result).toEqual({ ok: true });
       const call = h.engine.write.mock.calls[0]![0];
       expect(call.args).not.toHaveProperty("assigneeMemberId");
       expect(call.args).not.toHaveProperty("projectId");
       expect(call.args).not.toHaveProperty("sprintId");
       expect(call.args).not.toHaveProperty("descriptionJson");
+      expect(call.optimistic!.data).not.toHaveProperty("assigneeMemberId");
+      expect(call.optimistic!.data).not.toHaveProperty("projectId");
+      expect(call.optimistic!.data).not.toHaveProperty("sprintId");
+      expect(call.optimistic!.data).not.toHaveProperty("descriptionJson");
     });
 
     it("allows empty memberId by default (desktop behavior)", async () => {
       const h = makeHarness({ memberId: "" });
       const writes = h.build();
 
-      const ok = await writes.create(baseCreateValues());
+      const result = await writes.create(baseCreateValues());
 
-      expect(ok).toBe(true);
+      expect(result).toEqual({ ok: true });
       const call = h.engine.write.mock.calls[0]![0];
       expect(call.optimistic!.data.createdBy).toEqual({ kind: "member", id: "" });
     });
@@ -196,37 +194,35 @@ describe("createIssueWrites", () => {
       const h = makeHarness({ memberId: "", requireMemberId: true });
       const writes = h.build();
 
-      const ok = await writes.create(baseCreateValues());
+      const result = await writes.create(baseCreateValues());
 
-      expect(ok).toBe(false);
+      expect(result).toEqual({ ok: false, reason: "no-member" });
       expect(h.engine.write).not.toHaveBeenCalled();
-      expect(h.onNotQueued).toHaveBeenCalledWith("no-member");
       expect(ISSUE_WRITE_REASON_COPY["no-member"]).toBe(
         "Still loading your account. Try again in a moment.",
       );
     });
 
-    it("returns false with no-workspace when workspaceId is null", async () => {
+    it("returns no-workspace when workspaceId is null", async () => {
       const h = makeHarness({ workspaceId: null });
       const writes = h.build();
 
-      const ok = await writes.create(baseCreateValues());
+      const result = await writes.create(baseCreateValues());
 
-      expect(ok).toBe(false);
+      expect(result).toEqual({ ok: false, reason: "no-workspace" });
       expect(h.engine.write).not.toHaveBeenCalled();
-      expect(h.onNotQueued).toHaveBeenCalledWith("no-workspace");
     });
 
-    it("returns false and calls onError when engine.write rejects", async () => {
+    it("returns failed with the original error when engine.write rejects", async () => {
       const h = makeHarness();
       const boom = new Error("disk full");
       h.engine.write.mockRejectedValueOnce(boom);
       const writes = h.build();
 
-      const ok = await writes.create(baseCreateValues());
+      const result = await writes.create(baseCreateValues());
 
-      expect(ok).toBe(false);
-      expect(h.onError).toHaveBeenCalledWith(boom);
+      expect(result).toEqual({ ok: false, reason: "failed", error: boom });
+      expect(result.ok === false && result.reason === "failed" && result.error).toBe(boom);
     });
   });
 
@@ -235,11 +231,11 @@ describe("createIssueWrites", () => {
       const h = makeHarness();
       const writes = h.build();
 
-      const ok = await writes.createDraft(
+      const result = await writes.createDraft(
         baseCreateValues({ projectId: "p1", descriptionJson: '{"type":"doc"}' }),
       );
 
-      expect(ok).toBe(true);
+      expect(result).toEqual({ ok: true });
       expect(h.engine.write).not.toHaveBeenCalled();
       expect(h.draft.appendCreate).toHaveBeenCalledWith({
         operationId: "op-dialog-1",
@@ -258,27 +254,26 @@ describe("createIssueWrites", () => {
       });
     });
 
-    it("returns false with no-workspace when workspaceId is null", async () => {
+    it("returns no-workspace when workspaceId is null", async () => {
       const h = makeHarness({ workspaceId: null });
       const writes = h.build();
 
-      const ok = await writes.createDraft(baseCreateValues());
+      const result = await writes.createDraft(baseCreateValues());
 
-      expect(ok).toBe(false);
+      expect(result).toEqual({ ok: false, reason: "no-workspace" });
       expect(h.draft.appendCreate).not.toHaveBeenCalled();
-      expect(h.onNotQueued).toHaveBeenCalledWith("no-workspace");
     });
 
-    it("returns false and calls onError when draft.appendCreate rejects", async () => {
+    it("returns failed with the original error when draft.appendCreate rejects", async () => {
       const h = makeHarness();
       const boom = new Error("draft full");
       h.draft.appendCreate.mockRejectedValueOnce(boom);
       const writes = h.build();
 
-      const ok = await writes.createDraft(baseCreateValues());
+      const result = await writes.createDraft(baseCreateValues());
 
-      expect(ok).toBe(false);
-      expect(h.onError).toHaveBeenCalledWith(boom);
+      expect(result).toEqual({ ok: false, reason: "failed", error: boom });
+      expect(result.ok === false && result.reason === "failed" && result.error).toBe(boom);
     });
   });
 
@@ -299,12 +294,12 @@ describe("createIssueWrites", () => {
       });
       const writes = h.build();
 
-      const ok = await writes.update(
+      const result = await writes.update(
         { id: "i-other", teamId: OTHER_TEAM_ID },
         { statusId: "s-t2-done" },
       );
 
-      expect(ok).toBe(true);
+      expect(result).toEqual({ ok: true });
       expect(h.engine.write).toHaveBeenCalledTimes(1);
       const call = h.engine.write.mock.calls[0]![0];
       expect(call.fn).toBe("issues:updateIssue");
@@ -336,8 +331,12 @@ describe("createIssueWrites", () => {
       });
       const writes = h.build();
 
-      await writes.update({ id: "i1", teamId: TEAM_ID }, { statusId: "s-t2-done" });
-      await writes.update({ id: "i1", teamId: TEAM_ID }, { statusId: "s-archived" });
+      expect(await writes.update({ id: "i1", teamId: TEAM_ID }, { statusId: "s-t2-done" })).toEqual(
+        { ok: true },
+      );
+      expect(
+        await writes.update({ id: "i1", teamId: TEAM_ID }, { statusId: "s-archived" }),
+      ).toEqual({ ok: true });
 
       const first = h.engine.write.mock.calls[0]![0];
       const second = h.engine.write.mock.calls[1]![0];
@@ -348,20 +347,21 @@ describe("createIssueWrites", () => {
     it("distinguishes no-workspace from missing-issue", async () => {
       const hNoWs = makeHarness({ workspaceId: null });
       const noWsWrites = hNoWs.build();
-      expect(await noWsWrites.update({ id: "i1", teamId: TEAM_ID }, { priority: 1 })).toBe(false);
-      expect(hNoWs.onNotQueued).toHaveBeenCalledWith("no-workspace");
+      expect(await noWsWrites.update({ id: "i1", teamId: TEAM_ID }, { priority: 1 })).toEqual({
+        ok: false,
+        reason: "no-workspace",
+      });
       expect(hNoWs.engine.write).not.toHaveBeenCalled();
 
       const hMissing = makeHarness();
       const missingWrites = hMissing.build();
-      expect(await missingWrites.update({ id: "i-gone", teamId: TEAM_ID }, { priority: 1 })).toBe(
-        false,
-      );
-      expect(hMissing.onNotQueued).toHaveBeenCalledWith("missing-issue");
+      expect(
+        await missingWrites.update({ id: "i-gone", teamId: TEAM_ID }, { priority: 1 }),
+      ).toEqual({ ok: false, reason: "missing-issue" });
       expect(hMissing.engine.write).not.toHaveBeenCalled();
     });
 
-    it("returns false and calls onError when engine.write rejects", async () => {
+    it("returns failed with the original error when engine.write rejects", async () => {
       const h = makeHarness();
       await h.store.applyBatch({
         upserts: [row("issues", "i1", TEAM_SCOPE, { teamId: TEAM_ID, title: "A" })],
@@ -371,10 +371,10 @@ describe("createIssueWrites", () => {
       h.engine.write.mockRejectedValueOnce(boom);
       const writes = h.build();
 
-      const ok = await writes.update({ id: "i1", teamId: TEAM_ID }, { title: "B" });
+      const result = await writes.update({ id: "i1", teamId: TEAM_ID }, { title: "B" });
 
-      expect(ok).toBe(false);
-      expect(h.onError).toHaveBeenCalledWith(boom);
+      expect(result).toEqual({ ok: false, reason: "failed", error: boom });
+      expect(result.ok === false && result.reason === "failed" && result.error).toBe(boom);
     });
   });
 
@@ -387,12 +387,12 @@ describe("createIssueWrites", () => {
       });
       const writes = h.build();
 
-      const ok = await writes.updateDraft(
+      const result = await writes.updateDraft(
         { id: "i1", teamId: OTHER_TEAM_ID, unsynced: false },
         { title: "B" },
       );
 
-      expect(ok).toBe(true);
+      expect(result).toEqual({ ok: true });
       expect(h.engine.write).not.toHaveBeenCalled();
       expect(h.draft.appendUpdate).toHaveBeenCalledWith({
         issueId: "i1",
@@ -415,23 +415,20 @@ describe("createIssueWrites", () => {
           { id: "i-draft", teamId: TEAM_ID, unsynced: true },
           { title: "X" },
         ),
-      ).toBe(false);
-      expect(h.onNotQueued).toHaveBeenLastCalledWith("unsynced");
+      ).toEqual({ ok: false, reason: "unsynced" });
 
-      expect(await writes.updateDraft({ id: "i-missing", teamId: TEAM_ID }, { title: "X" })).toBe(
-        false,
-      );
-      expect(h.onNotQueued).toHaveBeenLastCalledWith("missing-issue");
+      expect(
+        await writes.updateDraft({ id: "i-missing", teamId: TEAM_ID }, { title: "X" }),
+      ).toEqual({ ok: false, reason: "missing-issue" });
 
       const noWsWrites = h.build({ workspaceId: null });
-      expect(await noWsWrites.updateDraft({ id: "i-draft", teamId: TEAM_ID }, { title: "X" })).toBe(
-        false,
-      );
-      expect(h.onNotQueued).toHaveBeenLastCalledWith("no-workspace");
+      expect(
+        await noWsWrites.updateDraft({ id: "i-draft", teamId: TEAM_ID }, { title: "X" }),
+      ).toEqual({ ok: false, reason: "no-workspace" });
       expect(h.draft.appendUpdate).not.toHaveBeenCalled();
     });
 
-    it("returns false and calls onError when draft.appendUpdate rejects", async () => {
+    it("returns failed with the original error when draft.appendUpdate rejects", async () => {
       const h = makeHarness();
       await h.store.applyBatch({
         upserts: [row("issues", "i1", TEAM_SCOPE, { teamId: TEAM_ID, title: "A" }, 1)],
@@ -441,10 +438,10 @@ describe("createIssueWrites", () => {
       h.draft.appendUpdate.mockRejectedValueOnce(boom);
       const writes = h.build();
 
-      const ok = await writes.updateDraft({ id: "i1", teamId: TEAM_ID }, { title: "B" });
+      const result = await writes.updateDraft({ id: "i1", teamId: TEAM_ID }, { title: "B" });
 
-      expect(ok).toBe(false);
-      expect(h.onError).toHaveBeenCalledWith(boom);
+      expect(result).toEqual({ ok: false, reason: "failed", error: boom });
+      expect(result.ok === false && result.reason === "failed" && result.error).toBe(boom);
     });
   });
 
@@ -457,9 +454,9 @@ describe("createIssueWrites", () => {
       });
       const writes = h.build();
 
-      const ok = await writes.archive({ id: "i1", teamId: OTHER_TEAM_ID });
+      const result = await writes.archive({ id: "i1", teamId: OTHER_TEAM_ID });
 
-      expect(ok).toBe(true);
+      expect(result).toEqual({ ok: true });
       expect(h.engine.write).toHaveBeenCalledTimes(1);
       const call = h.engine.write.mock.calls[0]![0];
       expect(call.fn).toBe("issues:archiveIssue");
@@ -472,19 +469,23 @@ describe("createIssueWrites", () => {
       });
     });
 
-    it("returns false with distinct reasons for missing workspace and missing issue", async () => {
+    it("returns distinct reasons for missing workspace and missing issue", async () => {
       const h = makeHarness();
       const writes = h.build();
-      expect(await writes.archive({ id: "i-missing", teamId: TEAM_ID })).toBe(false);
-      expect(h.onNotQueued).toHaveBeenLastCalledWith("missing-issue");
+      expect(await writes.archive({ id: "i-missing", teamId: TEAM_ID })).toEqual({
+        ok: false,
+        reason: "missing-issue",
+      });
 
       const noWsWrites = h.build({ workspaceId: null });
-      expect(await noWsWrites.archive({ id: "i1", teamId: TEAM_ID })).toBe(false);
-      expect(h.onNotQueued).toHaveBeenLastCalledWith("no-workspace");
+      expect(await noWsWrites.archive({ id: "i1", teamId: TEAM_ID })).toEqual({
+        ok: false,
+        reason: "no-workspace",
+      });
       expect(h.engine.write).not.toHaveBeenCalled();
     });
 
-    it("returns false and calls onError when engine.write rejects", async () => {
+    it("returns failed with the original error when engine.write rejects", async () => {
       const h = makeHarness();
       await h.store.applyBatch({
         upserts: [row("issues", "i1", TEAM_SCOPE, { teamId: TEAM_ID, title: "A" })],
@@ -494,8 +495,10 @@ describe("createIssueWrites", () => {
       h.engine.write.mockRejectedValueOnce(boom);
       const writes = h.build();
 
-      expect(await writes.archive({ id: "i1", teamId: TEAM_ID })).toBe(false);
-      expect(h.onError).toHaveBeenCalledWith(boom);
+      const result = await writes.archive({ id: "i1", teamId: TEAM_ID });
+
+      expect(result).toEqual({ ok: false, reason: "failed", error: boom });
+      expect(result.ok === false && result.reason === "failed" && result.error).toBe(boom);
     });
   });
 
@@ -504,9 +507,9 @@ describe("createIssueWrites", () => {
       const h = makeHarness();
       const writes = h.build();
 
-      const ok = await writes.move({ id: "i1", teamId: TEAM_ID }, OTHER_TEAM_ID);
+      const result = await writes.move({ id: "i1", teamId: TEAM_ID }, OTHER_TEAM_ID);
 
-      expect(ok).toBe(true);
+      expect(result).toEqual({ ok: true });
       expect(h.engine.write).not.toHaveBeenCalled();
       expect(h.server.moveIssue).toHaveBeenCalledWith({
         workspaceId: WORKSPACE_ID,
@@ -516,46 +519,48 @@ describe("createIssueWrites", () => {
       });
     });
 
-    it("returns false with no-workspace when workspaceId is null", async () => {
+    it("returns no-workspace when workspaceId is null", async () => {
       const h = makeHarness({ workspaceId: null });
       const writes = h.build();
 
-      expect(await writes.move({ id: "i1", teamId: TEAM_ID }, OTHER_TEAM_ID)).toBe(false);
+      expect(await writes.move({ id: "i1", teamId: TEAM_ID }, OTHER_TEAM_ID)).toEqual({
+        ok: false,
+        reason: "no-workspace",
+      });
       expect(h.server.moveIssue).not.toHaveBeenCalled();
-      expect(h.onNotQueued).toHaveBeenCalledWith("no-workspace");
     });
 
-    it("returns false and calls onError when server.moveIssue rejects", async () => {
+    it("returns failed with the original error when server.moveIssue rejects", async () => {
       const h = makeHarness();
       const boom = new Error("forbidden");
       h.server.moveIssue.mockRejectedValueOnce(boom);
       const writes = h.build();
 
-      expect(await writes.move({ id: "i1", teamId: TEAM_ID }, OTHER_TEAM_ID)).toBe(false);
-      expect(h.onError).toHaveBeenCalledWith(boom);
+      const result = await writes.move({ id: "i1", teamId: TEAM_ID }, OTHER_TEAM_ID);
+
+      expect(result).toEqual({ ok: false, reason: "failed", error: boom });
+      expect(result.ok === false && result.reason === "failed" && result.error).toBe(boom);
     });
   });
 
-  describe("per-call callback overrides", () => {
-    it("prefers per-call callbacks and allows suppressing factory callbacks", async () => {
+  describe("result shape", () => {
+    it("returns no error field for precondition refusals and preserves non-Error rejections in failed results", async () => {
       const h = makeHarness();
+      await h.store.applyBatch({
+        upserts: [row("issues", "i1", TEAM_SCOPE, { teamId: TEAM_ID, title: "A" })],
+        deletes: [],
+      });
       const writes = h.build();
-      const localNotQueued = vi.fn();
 
-      await writes.update(
-        { id: "i-missing", teamId: TEAM_ID },
-        { priority: 1 },
-        { onNotQueued: localNotQueued },
-      );
-      expect(localNotQueued).toHaveBeenCalledWith("missing-issue");
-      expect(h.onNotQueued).not.toHaveBeenCalled();
+      const missing = await writes.update({ id: "i-missing", teamId: TEAM_ID }, { priority: 1 });
+      expect(missing).toEqual({ ok: false, reason: "missing-issue" });
+      expect("error" in missing).toBe(false);
 
-      await writes.update(
-        { id: "i-missing", teamId: TEAM_ID },
-        { priority: 1 },
-        { onNotQueued: undefined },
-      );
-      expect(h.onNotQueued).not.toHaveBeenCalled();
+      const rawCause = { code: "CONFLICT", message: "stale" };
+      h.engine.write.mockRejectedValueOnce(rawCause);
+      const failed = await writes.update({ id: "i1", teamId: TEAM_ID }, { priority: 1 });
+      expect(failed).toEqual({ ok: false, reason: "failed", error: rawCause });
+      expect(failed.ok === false && failed.reason === "failed" && failed.error).toBe(rawCause);
     });
   });
 });

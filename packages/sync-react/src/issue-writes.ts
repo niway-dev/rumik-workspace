@@ -1,6 +1,7 @@
 import type { SyncEngine } from "@rumik/application/sync";
 import type { ILocalStore, LocalRow } from "@rumik/domain/repositories";
 import { newLogicalId } from "@rumik/domain/scope";
+import { STATUS_CATEGORIES, type StatusCategory } from "@rumik/domain/views";
 import {
   buildCreateIssueRow,
   buildUpdateIssueRow,
@@ -12,16 +13,16 @@ import type { ReplicaDraft } from "./replica-draft";
 
 export type IssueWriteNotQueuedReason = "no-workspace" | "no-member" | "missing-issue" | "unsynced";
 
+export type IssueWriteResult =
+  | { ok: true }
+  | { ok: false; reason: IssueWriteNotQueuedReason }
+  | { ok: false; reason: "failed"; error: unknown };
+
 export const ISSUE_WRITE_REASON_COPY: Record<IssueWriteNotQueuedReason, string> = {
   "no-workspace": "This workspace is not on this device.",
   "no-member": "Still loading your account. Try again in a moment.",
   "missing-issue": "This issue is not on this device.",
   unsynced: "This issue is still syncing. Try again shortly.",
-};
-
-export type IssueWriteCallbacks = {
-  onNotQueued?: (reason: IssueWriteNotQueuedReason) => void;
-  onError?: (error: unknown) => void;
 };
 
 export type IssueCreateValues = {
@@ -68,39 +69,19 @@ export type CreateIssueWritesInput = {
   requireMemberId?: boolean;
   newId?: () => string;
   now?: () => number;
-  onNotQueued?: (reason: IssueWriteNotQueuedReason) => void;
-  onError?: (error: unknown) => void;
 };
 
 export type IssueWrites = {
-  create(values: IssueCreateValues, callbacks?: IssueWriteCallbacks): Promise<boolean>;
-  createDraft(values: IssueCreateValues, callbacks?: IssueWriteCallbacks): Promise<boolean>;
-  update(
-    issue: IssueWriteTarget,
-    patch: Record<string, unknown>,
-    callbacks?: IssueWriteCallbacks,
-  ): Promise<boolean>;
-  updateDraft(
-    issue: IssueWriteTarget,
-    patch: Record<string, unknown>,
-    callbacks?: IssueWriteCallbacks,
-  ): Promise<boolean>;
-  archive(issue: IssueWriteTarget, callbacks?: IssueWriteCallbacks): Promise<boolean>;
-  move(
-    issue: IssueWriteTarget,
-    toTeamId: string,
-    callbacks?: IssueWriteCallbacks,
-  ): Promise<boolean>;
+  create(values: IssueCreateValues): Promise<IssueWriteResult>;
+  createDraft(values: IssueCreateValues): Promise<IssueWriteResult>;
+  update(issue: IssueWriteTarget, patch: Record<string, unknown>): Promise<IssueWriteResult>;
+  updateDraft(issue: IssueWriteTarget, patch: Record<string, unknown>): Promise<IssueWriteResult>;
+  archive(issue: IssueWriteTarget): Promise<IssueWriteResult>;
+  move(issue: IssueWriteTarget, toTeamId: string): Promise<IssueWriteResult>;
 };
 
-const STATUS_CATEGORIES = new Set([
-  "backlog",
-  "unstarted",
-  "started",
-  "review",
-  "completed",
-  "canceled",
-]);
+const isStatusCategory = (value: unknown): value is StatusCategory =>
+  (STATUS_CATEGORIES as readonly unknown[]).includes(value);
 
 function isLiveRow(row: LocalRow): boolean {
   return row.data.archivedAt === undefined;
@@ -111,7 +92,7 @@ function categoryOfScope(statusRows: readonly LocalRow[], targetScopeKey: string
   for (const row of statusRows) {
     if (row.scopeKey !== targetScopeKey || !isLiveRow(row)) continue;
     const raw = row.data.category;
-    categories.set(row.id, typeof raw === "string" && STATUS_CATEGORIES.has(raw) ? raw : "backlog");
+    categories.set(row.id, isStatusCategory(raw) ? raw : "backlog");
   }
   return (statusId: string) => categories.get(statusId);
 }
@@ -148,28 +129,13 @@ export function createIssueWrites(deps: CreateIssueWritesInput): IssueWrites {
     now = Date.now,
   } = deps;
 
-  const notQueued = (reason: IssueWriteNotQueuedReason, callbacks?: IssueWriteCallbacks): false => {
-    const handler =
-      callbacks !== undefined && "onNotQueued" in callbacks
-        ? callbacks.onNotQueued
-        : deps.onNotQueued;
-    handler?.(reason);
-    return false;
-  };
-
-  const fail = (error: unknown, callbacks?: IssueWriteCallbacks): false => {
-    const handler =
-      callbacks !== undefined && "onError" in callbacks ? callbacks.onError : deps.onError;
-    handler?.(error);
-    return false;
-  };
-
   return {
-    async create(values, callbacks) {
-      if (workspaceId === null) return notQueued("no-workspace", callbacks);
-      if (requireMemberId && memberId === "") return notQueued("no-member", callbacks);
+    async create(values) {
+      if (workspaceId === null) return { ok: false, reason: "no-workspace" };
+      if (requireMemberId && memberId === "") return { ok: false, reason: "no-member" };
       const input = toCreateIssueInput(teamId, values);
       try {
+        // From the store, not the last render: two creates in a row must not share a position.
         const existingIssues = (await store.listRows("issues", { scopeKey })).filter(isLiveRow);
         const optimistic = buildCreateIssueRow(input, {
           now: now(),
@@ -185,14 +151,14 @@ export function createIssueWrites(deps: CreateIssueWritesInput): IssueWrites {
           optimistic,
           operationId: values.operationId,
         });
-        return true;
+        return { ok: true };
       } catch (error) {
-        return fail(error, callbacks);
+        return { ok: false, reason: "failed", error };
       }
     },
 
-    async createDraft(values, callbacks) {
-      if (workspaceId === null) return notQueued("no-workspace", callbacks);
+    async createDraft(values) {
+      if (workspaceId === null) return { ok: false, reason: "no-workspace" };
       try {
         await draft.appendCreate({
           operationId: values.operationId,
@@ -200,17 +166,17 @@ export function createIssueWrites(deps: CreateIssueWritesInput): IssueWrites {
           teamId,
           patch: toCreateIssueInput(teamId, values),
         });
-        return true;
+        return { ok: true };
       } catch (error) {
-        return fail(error, callbacks);
+        return { ok: false, reason: "failed", error };
       }
     },
 
-    async update(issue, patch, callbacks) {
-      if (workspaceId === null) return notQueued("no-workspace", callbacks);
+    async update(issue, patch) {
+      if (workspaceId === null) return { ok: false, reason: "no-workspace" };
       try {
         const existing = await store.getRow("issues", issue.id);
-        if (existing === null) return notQueued("missing-issue", callbacks);
+        if (existing === null) return { ok: false, reason: "missing-issue" };
         const targetScope = existing.scopeKey;
         await engine.write({
           fn: "issues:updateIssue",
@@ -223,35 +189,35 @@ export function createIssueWrites(deps: CreateIssueWritesInput): IssueWrites {
             categoryOfScope(statusRows, targetScope),
           ),
         });
-        return true;
+        return { ok: true };
       } catch (error) {
-        return fail(error, callbacks);
+        return { ok: false, reason: "failed", error };
       }
     },
 
-    async updateDraft(issue, patch, callbacks) {
-      if (workspaceId === null) return notQueued("no-workspace", callbacks);
+    async updateDraft(issue, patch) {
+      if (workspaceId === null) return { ok: false, reason: "no-workspace" };
       try {
         const existing = await store.getRow("issues", issue.id);
-        if (existing === null) return notQueued("missing-issue", callbacks);
-        if (issue.unsynced === true) return notQueued("unsynced", callbacks);
+        if (existing === null) return { ok: false, reason: "missing-issue" };
+        if (issue.unsynced === true) return { ok: false, reason: "unsynced" };
         await draft.appendUpdate({
           issueId: issue.id,
           teamId: issue.teamId,
           baseRev: existing.rev,
           patch,
         });
-        return true;
+        return { ok: true };
       } catch (error) {
-        return fail(error, callbacks);
+        return { ok: false, reason: "failed", error };
       }
     },
 
-    async archive(issue, callbacks) {
-      if (workspaceId === null) return notQueued("no-workspace", callbacks);
+    async archive(issue) {
+      if (workspaceId === null) return { ok: false, reason: "no-workspace" };
       try {
         const existing = await store.getRow("issues", issue.id);
-        if (existing === null) return notQueued("missing-issue", callbacks);
+        if (existing === null) return { ok: false, reason: "missing-issue" };
         const timestamp = now();
         await engine.write({
           fn: "issues:archiveIssue",
@@ -259,14 +225,14 @@ export function createIssueWrites(deps: CreateIssueWritesInput): IssueWrites {
           scopeKey: existing.scopeKey,
           optimistic: buildUpdateIssueRow(existing, { archivedAt: timestamp }, timestamp),
         });
-        return true;
+        return { ok: true };
       } catch (error) {
-        return fail(error, callbacks);
+        return { ok: false, reason: "failed", error };
       }
     },
 
-    async move(issue, toTeamId, callbacks) {
-      if (workspaceId === null) return notQueued("no-workspace", callbacks);
+    async move(issue, toTeamId) {
+      if (workspaceId === null) return { ok: false, reason: "no-workspace" };
       try {
         await server.moveIssue({
           workspaceId,
@@ -274,9 +240,9 @@ export function createIssueWrites(deps: CreateIssueWritesInput): IssueWrites {
           issueId: issue.id,
           toTeamId,
         });
-        return true;
+        return { ok: true };
       } catch (error) {
-        return fail(error, callbacks);
+        return { ok: false, reason: "failed", error };
       }
     },
   };

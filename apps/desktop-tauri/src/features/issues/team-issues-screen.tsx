@@ -15,7 +15,6 @@ import {
   createIssueWrites,
   listGroupsOf,
   type BoardItem,
-  type IssueWriteCallbacks,
   viewCountsOf,
   DraftActionError,
   draftSummary,
@@ -694,20 +693,20 @@ export function TeamIssuesScreen({
     patch: IssuePatch,
   ): Promise<boolean> => {
     setWriteError(null);
-    const callbacks: IssueWriteCallbacks = {
-      onNotQueued: (reason) => {
-        if (reason === "missing-issue" || reason === "unsynced") {
-          setWriteError(ISSUE_WRITE_REASON_COPY[reason]);
-        }
-      },
-      onError: (error) =>
-        setWriteError(
-          error instanceof DraftActionError ? error.message : "Could not save the change.",
-        ),
-    };
-    return draftMode
-      ? writes.updateDraft(item, patch, callbacks)
-      : writes.update(item, patch, callbacks);
+    const result = draftMode
+      ? await writes.updateDraft(item, patch)
+      : await writes.update(item, patch);
+    if (result.ok) return true;
+    if (result.reason === "failed") {
+      setWriteError(
+        result.error instanceof DraftActionError
+          ? result.error.message
+          : "Could not save the change.",
+      );
+    } else if (result.reason === "missing-issue" || result.reason === "unsynced") {
+      setWriteError(ISSUE_WRITE_REASON_COPY[result.reason]);
+    }
+    return false;
   };
 
   // The same `formatBranchName` as the web, CLI and MCP. A DRAFT issue has no key, so no branch yet.
@@ -728,8 +727,12 @@ export function TeamIssuesScreen({
         // An edit in draft mode goes to the private draft, not live: starting is not one of them.
         canWrite: workspace !== null && !draftMode,
         start: async (statusId) => {
-          const saved = await writes.update(peekItem, { statusId });
-          if (!saved) throw new Error(ISSUE_WRITE_REASON_COPY["missing-issue"]);
+          const result = await writes.update(peekItem, { statusId });
+          if (!result.ok) {
+            throw result.reason === "failed"
+              ? result.error
+              : new Error(ISSUE_WRITE_REASON_COPY[result.reason]);
+          }
         },
       });
       setNotice(
@@ -778,21 +781,24 @@ export function TeamIssuesScreen({
   const archivePeeked = async () => {
     if (peekItem === null || workspace === null) return;
     setWriteError(null);
-    const archived = await writes.archive(peekItem, {
-      onNotQueued: (reason) => {
-        if (reason === "missing-issue") setWriteError(ISSUE_WRITE_REASON_COPY[reason]);
-      },
-      onError: (error) => setWriteError(errorMessage(error)),
-    });
-    if (archived) onPeekChange(null);
+    const result = await writes.archive(peekItem);
+    if (!result.ok) {
+      if (result.reason === "failed") setWriteError(errorMessage(result.error));
+      else if (result.reason === "missing-issue")
+        setWriteError(ISSUE_WRITE_REASON_COPY[result.reason]);
+      return;
+    }
+    onPeekChange(null);
   };
   const movePeeked = async (toTeamId: string) => {
     if (peekItem === null || workspace === null) return;
     setWriteError(null);
-    const moved = await writes.move(peekItem, toTeamId, {
-      onError: (error) => setWriteError(errorMessage(error)),
-    });
-    if (moved) onPeekChange(null);
+    const result = await writes.move(peekItem, toTeamId);
+    if (!result.ok) {
+      if (result.reason === "failed") setWriteError(errorMessage(result.error));
+      return;
+    }
+    onPeekChange(null);
   };
 
   const team = teamRow;
@@ -855,13 +861,13 @@ export function TeamIssuesScreen({
 
   const submitNewIssue = async (values: NewIssueValues, asDraft: boolean) => {
     setNewIssue((prev) => ({ ...prev, error: null }));
-    const saved = asDraft ? await writes.createDraft(values) : await writes.create(values);
-    if (!saved) {
+    const result = asDraft ? await writes.createDraft(values) : await writes.create(values);
+    if (!result.ok) {
       const message = asDraft
         ? "Could not add to your draft. Try again."
         : "Could not create the issue. Try again.";
       setNewIssue((prev) => ({ ...prev, error: message }));
-      throw new Error(message);
+      throw result.reason === "failed" ? result.error : new Error(message);
     }
   };
   const open = (id: string) => onPeekChange(id);
@@ -941,22 +947,18 @@ export function TeamIssuesScreen({
     patch: IssuePatch,
   ) => {
     setMoveError(null);
-    let message: string | null = null;
-    const callbacks: IssueWriteCallbacks = {
-      onNotQueued: (reason) => {
-        if (reason === "unsynced") message = ISSUE_WRITE_REASON_COPY[reason];
-      },
-      onError: (error) => {
-        if (error instanceof DraftActionError) message = error.message;
-      },
-    };
-    const saved = draftMode
-      ? await writes.updateDraft(item, patch, callbacks)
-      : await writes.update(item, patch, callbacks);
-    if (!saved) {
-      const text = message ?? "Could not move the issue. Try again.";
+    const result = draftMode
+      ? await writes.updateDraft(item, patch)
+      : await writes.update(item, patch);
+    if (!result.ok) {
+      const text =
+        result.reason === "unsynced"
+          ? ISSUE_WRITE_REASON_COPY[result.reason]
+          : result.reason === "failed" && result.error instanceof DraftActionError
+            ? result.error.message
+            : "Could not move the issue. Try again.";
       setMoveError(text);
-      throw new Error(text);
+      throw result.reason === "failed" ? result.error : new Error(text);
     }
   };
 

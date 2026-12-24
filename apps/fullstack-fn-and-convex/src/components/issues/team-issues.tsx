@@ -26,7 +26,7 @@ import {
   boardMoveBlock,
   calendarMoveBlock,
   useIssueCalendar,
-  type IssueWriteCallbacks,
+  type IssueWriteResult,
   type IssueWrites,
   type TeamViewsState,
   type ViewRows,
@@ -331,6 +331,8 @@ function ReplicaTeam(props: TeamIssuesProps) {
     defaultStatusId: team.defaultStatusId,
     statusRows: statusRows ?? [],
     memberId,
+    // Before `getWorkspace` answers there is no member id: an optimistic row with a blank author
+    // would stay in the replica after the server stamped the real one.
     requireMemberId: true,
     newId: newLogicalId,
   });
@@ -734,8 +736,12 @@ function TeamIssuesView({
         canWrite: writes !== null && !readOnly && !draftMode,
         start: async (statusId) => {
           if (writes === null) return;
-          const saved = await writes.update(issue, { statusId });
-          if (!saved) throw new Error(ISSUE_WRITE_REASON_COPY["missing-issue"]);
+          const result = await writes.update(issue, { statusId });
+          if (!result.ok) {
+            throw result.reason === "failed"
+              ? result.error
+              : new Error(ISSUE_WRITE_REASON_COPY[result.reason]);
+          }
         },
       });
       if (result.startError !== undefined) {
@@ -833,22 +839,17 @@ function TeamIssuesView({
   );
 
   const runWriteOrThrow = async (
-    runWrite: (callbacks: IssueWriteCallbacks) => Promise<boolean>,
+    runWrite: () => Promise<IssueWriteResult>,
     formatError: (error: unknown) => string = draftErrorMessage,
   ) => {
-    let failure: string | null = null;
-    const saved = await runWrite({
-      onNotQueued: (reason) => {
-        failure = ISSUE_WRITE_REASON_COPY[reason];
-      },
-      onError: (error) => {
-        failure = formatError(error);
-      },
-    });
-    if (!saved) {
-      const message = failure ?? "Something went wrong.";
+    const result = await runWrite();
+    if (!result.ok) {
+      const message =
+        result.reason === "failed"
+          ? formatError(result.error)
+          : ISSUE_WRITE_REASON_COPY[result.reason];
       toast.error(message);
-      throw new Error(message);
+      throw result.reason === "failed" ? result.error : new Error(message);
     }
   };
 
@@ -858,9 +859,7 @@ function TeamIssuesView({
       toast.error(message);
       throw new Error(message);
     }
-    await runWriteOrThrow((callbacks) =>
-      asDraft ? writes.createDraft(values, callbacks) : writes.create(values, callbacks),
-    );
+    await runWriteOrThrow(() => (asDraft ? writes.createDraft(values) : writes.create(values)));
     toast.success(asDraft ? "Added to your private draft" : "Issue created");
   };
 
@@ -870,10 +869,8 @@ function TeamIssuesView({
       toast.error(message);
       throw new Error(message);
     }
-    await runWriteOrThrow((callbacks) =>
-      draftMode
-        ? writes.updateDraft(issue, patch, callbacks)
-        : writes.update(issue, patch, callbacks),
+    await runWriteOrThrow(() =>
+      draftMode ? writes.updateDraft(issue, patch) : writes.update(issue, patch),
     );
   };
 
@@ -930,21 +927,17 @@ function TeamIssuesView({
 
   // Archive and move are live changes: the toast says what happened and the peek closes with it.
   const runIssueAction = async (
-    action: (live: IssueWrites, callbacks: IssueWriteCallbacks) => Promise<boolean>,
+    action: (live: IssueWrites) => Promise<IssueWriteResult>,
     success: string,
   ) => {
     if (writes === null || actionsDisabledReason !== null) return;
-    let failure: string | null = null;
-    const done = await action(writes, {
-      onNotQueued: (reason) => {
-        failure = ISSUE_WRITE_REASON_COPY[reason];
-      },
-      onError: (error) => {
-        failure = errorMessage(error);
-      },
-    });
-    if (!done) {
-      toast.error(failure ?? "Something went wrong.");
+    const result = await action(writes);
+    if (!result.ok) {
+      toast.error(
+        result.reason === "failed"
+          ? errorMessage(result.error)
+          : ISSUE_WRITE_REASON_COPY[result.reason],
+      );
       return;
     }
     toast.success(success);
@@ -1013,16 +1006,13 @@ function TeamIssuesView({
           actionsDisabledReason,
           onArchive: () => {
             if (peekIssue == null) return;
-            void runIssueAction(
-              (live, callbacks) => live.archive(peekIssue, callbacks),
-              "Issue archived",
-            );
+            void runIssueAction((live) => live.archive(peekIssue), "Issue archived");
           },
           onMove: (toTeamId) => {
             if (peekIssue == null) return;
             const target = data.moveTargets.find((row) => row.id === toTeamId);
             void runIssueAction(
-              (live, callbacks) => live.move(peekIssue, toTeamId, callbacks),
+              (live) => live.move(peekIssue, toTeamId),
               `Moved to ${target?.name ?? "another team"}`,
             );
           },
