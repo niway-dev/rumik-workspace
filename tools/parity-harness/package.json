@@ -7,6 +7,7 @@
   "scripts": {
     "dev": "vite",
     "shoot": "bun shoot.ts",
+    "a11y": "bun a11y.ts",
     "check-types": "tsc --noEmit"
   },
   "dependencies": {
@@ -26,6 +27,7 @@
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "@vitejs/plugin-react": "catalog:",
+    "axe-core": "catalog:",
     "playwright-core": "1.57.0",
     "typescript": "catalog:",
     "vite": "catalog:",

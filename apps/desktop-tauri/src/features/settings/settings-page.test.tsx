@@ -1,5 +1,6 @@
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { expectNoAxeViolations } from "@rumik/web-ui/testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { installFakeApi } from "@/test/fake-api";
 import { renderWithProviders } from "@/test/render";
@@ -9,6 +10,11 @@ import { SettingsPage } from "./settings-page";
 describe("SettingsPage", () => {
   beforeEach(() => {
     installFakeApi();
+  });
+
+  it("has no axe violations", async () => {
+    renderWithProviders(<SettingsPage />, { locale: "en", theme: "dark" });
+    await expectNoAxeViolations(document.body);
   });
 
   it("shows the persisted preferences as the selected options", () => {

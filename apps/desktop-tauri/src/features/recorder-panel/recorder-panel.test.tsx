@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { I18nProvider, messages } from "@rumik/i18n";
 import { FIXTURES, FIXTURE_NOW, type FixtureName } from "./fixtures";
@@ -424,9 +424,9 @@ describe("panel states", () => {
 
   it("no speech warns with the countdown and keeps recording on request", () => {
     const h = renderView("no-speech");
-    const status = screen.getByRole("status");
-    expect(status.textContent).toMatch(/04:32/);
-    fireEvent.click(within(status).getByRole("button", { name: "Keep recording" }));
+    // The countdown on screen ticks every second; only the spoken summary is a live region.
+    expect(screen.getByText(/04:32/).closest("[aria-live]")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Keep recording" }));
     expect(h.onKeep).toHaveBeenCalledOnce();
   });
 
@@ -493,6 +493,22 @@ function mountWindow(fake: Fake) {
 }
 
 describe("panel window", () => {
+  it("reads the no-speech warning also when the automatic stop is off", async () => {
+    const fake = fakeTransport();
+    mountWindow(fake);
+    fake.push({ ...FIXTURES.recording, seq: 1 });
+    await screen.findByRole("button", { name: /^Stop/ });
+    const live = document.querySelector("[aria-live]");
+    expect(live).toHaveTextContent("Recording");
+    const { session } = FIXTURES["no-speech"];
+    fake.push({
+      ...FIXTURES["no-speech"],
+      session: { ...session!, silence: { silentMs: 300_000, stopInMs: null } },
+      seq: 2,
+    });
+    expect(live).toHaveTextContent("No speech heard. The recording keeps going.");
+  });
+
   it("asks for a snapshot on mount and draws nothing before it arrives", () => {
     const fake = fakeTransport();
     mountWindow(fake);
@@ -578,7 +594,7 @@ describe("panel window", () => {
     const input = await screen.findByPlaceholderText("Add a line at 01:26");
     fireEvent.change(input, { target: { value: "call Ana" } });
     fake.push({ ...FIXTURES.paused, seq: 2 });
-    await waitFor(() => expect(screen.queryByText("Paused")).toBeTruthy());
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Resume" })).toBeTruthy());
     const kept = screen.getByDisplayValue("call Ana") as HTMLInputElement;
     expect(kept).toBe(input);
   });
@@ -620,6 +636,113 @@ describe("panel window", () => {
       fireEvent.change(input, { target: { value: "buy milk" } });
       fireEvent.keyDown(input, { key: "Enter" });
       expect(fake.sent[2]!.requestId).not.toBe(fake.sent[0]!.requestId);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("says so when Stop is refused", async () => {
+    const fake = fakeTransport();
+    vi.mocked(fake.transport.stop).mockRejectedValue(new Error("no"));
+    mountWindow(fake);
+    fake.push({ ...FIXTURES.recording, seq: 1 });
+    fireEvent.click(await screen.findByRole("button", { name: /^Stop/ }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("still on");
+  });
+
+  it("says so when Stop never answers, also after the panel was hidden meanwhile", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const fake = fakeTransport();
+      let finish = (): void => {};
+      vi.mocked(fake.transport.stop).mockReturnValue(
+        new Promise<void>((resolve) => {
+          finish = () => resolve();
+        }),
+      );
+      mountWindow(fake);
+      fake.push({ ...FIXTURES.recording, seq: 1 });
+      fireEvent.click(await screen.findByRole("button", { name: /^Stop/ }));
+      fake.show(false);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(REPLY_TIMEOUT_MS + 10);
+      });
+      fake.show(true);
+      expect(screen.getByRole("alert")).toHaveTextContent("still on");
+      // The microphone answered at last, so the recording did stop.
+      await act(async () => finish());
+      expect(screen.queryByRole("alert")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the error of the last control when an older one answers late", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const fake = fakeTransport();
+      let finishPause = (): void => {};
+      vi.mocked(fake.transport.pause).mockReturnValue(
+        new Promise<void>((resolve) => {
+          finishPause = () => resolve();
+        }),
+      );
+      vi.mocked(fake.transport.stop).mockRejectedValue(new Error("no"));
+      mountWindow(fake);
+      fake.push({ ...FIXTURES.recording, seq: 1 });
+      fireEvent.click(await screen.findByRole("button", { name: /^Pause/ }));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(REPLY_TIMEOUT_MS + 10);
+      });
+      fireEvent.click(screen.getByRole("button", { name: /^Stop/ }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("still on");
+      await act(async () => finishPause());
+      expect(screen.getByRole("alert")).toHaveTextContent("still on");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("says that Stop got no answer also when another control worked meanwhile", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const fake = fakeTransport();
+      vi.mocked(fake.transport.stop).mockReturnValue(new Promise<void>(() => {}));
+      mountWindow(fake);
+      fake.push({ ...FIXTURES.recording, seq: 1 });
+      fireEvent.click(await screen.findByRole("button", { name: /^Stop/ }));
+      fireEvent.click(screen.getByRole("button", { name: /^Pause/ }));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(REPLY_TIMEOUT_MS + 10);
+      });
+      expect(screen.getByRole("alert")).toHaveTextContent("still on");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the error of a failed note when an older control answers late", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const fake = fakeTransport();
+      let finish = (): void => {};
+      vi.mocked(fake.transport.pause).mockReturnValue(
+        new Promise<void>((resolve) => {
+          finish = () => resolve();
+        }),
+      );
+      mountWindow(fake);
+      fake.push({ ...FIXTURES.recording, seq: 1 });
+      fireEvent.click(await screen.findByRole("button", { name: /^Pause/ }));
+      const line = screen.getByRole("textbox");
+      fireEvent.change(line, { target: { value: "A line" } });
+      fireEvent.keyDown(line, { key: "Enter" });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(REPLY_TIMEOUT_MS + 10);
+      });
+      expect(screen.getByRole("alert")).toHaveTextContent("still on");
+      await act(async () => finish());
+      expect(screen.getByRole("alert")).not.toHaveTextContent("still on");
     } finally {
       vi.useRealTimers();
     }

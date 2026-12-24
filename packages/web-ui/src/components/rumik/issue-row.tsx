@@ -69,6 +69,8 @@ export const IssueRow = memo(function IssueRow({
 }: IssueItemProps) {
   const entering = useEnterOnMount(createdAt);
   return (
+    // The title button is the control; a click anywhere else on the row is a larger mouse target.
+    // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
     <div
       onClick={onOpen}
       onAuxClick={onAuxClick}

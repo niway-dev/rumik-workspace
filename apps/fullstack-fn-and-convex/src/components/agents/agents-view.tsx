@@ -19,6 +19,7 @@ import {
   TableHead,
   TableHeader,
   TableRow,
+  DiscardConfirm,
 } from "@rumik/web-ui";
 
 import { Actions, FormRow, Grow, List, Muted, NativeSelect, Row } from "@/components/page";
@@ -83,7 +84,7 @@ const styles = stylex.create({
   lists: { display: "flex", flexDirection: "column", gap: "12px", marginTop: "24px" },
   keys: { display: "flex", flexDirection: "column", gap: "6px", paddingBlock: "4px 14px" },
   prefix: { color: v5.ink, fontFamily: v5.fontMono, fontSize: "12px" },
-  dim: { opacity: 0.55 },
+  dim: { color: v5.ink3 },
   checks: { display: "flex", flexDirection: "column", gap: "6px" },
   check: { alignItems: "baseline", display: "flex", fontSize: "13px", gap: "6px" },
   checkHint: { color: v5.ink3, fontSize: "12px" },
@@ -308,7 +309,7 @@ export function KeysTable({ keys, teams, now, onRevoke }: KeysTableProps) {
           <TableHead>Teams</TableHead>
           <TableHead>Last used</TableHead>
           <TableHead>Expires</TableHead>
-          <TableHead />
+          <TableHead aria-label="Actions" />
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -379,6 +380,7 @@ export function MintKeyDialog({ agent, teams, siteUrl, onMint, onClose }: MintDi
   const [busy, setBusy] = useState(false);
   const [minted, setMinted] = useState<MintedKey | null>(null);
   const [copied, setCopied] = useState(false);
+  const [leaving, setLeaving] = useState(false);
   const [setupTab, setSetupTab] = useState<"cli" | "mcp">("cli");
 
   const toggle = <T,>(list: T[], item: T): T[] =>
@@ -406,7 +408,24 @@ export function MintKeyDialog({ agent, teams, siteUrl, onMint, onClose }: MintDi
   };
 
   return (
-    <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (open) return;
+        // The key is shown once: Escape, the X or a press outside must not lose it silently.
+        if (minted !== null && !copied) setLeaving(true);
+        else onClose();
+      }}
+    >
+      <DiscardConfirm
+        open={leaving}
+        title="Close without copying the key?"
+        description="The key cannot be shown again. You would have to mint a new one."
+        keepLabel="Go back"
+        discardLabel="Close anyway"
+        onKeep={() => setLeaving(false)}
+        onDiscard={onClose}
+      />
       <DialogContent style={minted === null ? styles.dialogShell : styles.revealDialog}>
         {minted === null ? (
           <form

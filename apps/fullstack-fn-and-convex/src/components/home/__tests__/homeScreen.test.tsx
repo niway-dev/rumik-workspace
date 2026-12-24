@@ -1,4 +1,5 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { expectNoAxeViolations } from "@rumik/web-ui/testing";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryLocalStore } from "@rumik/infra-sync";
@@ -71,6 +72,14 @@ afterEach(() => {
 });
 
 describe("Home", () => {
+  it("has no axe violations", async () => {
+    const store = new MemoryLocalStore();
+    await seed(store);
+    renderInSync(<HomeScreen slug="acme" workspaceId="w1" />, store);
+    await screen.findAllByRole("heading");
+    await expectNoAxeViolations(document.body);
+  });
+
   it("shows skeletons, never empty states, before the scopes are ready", async () => {
     const store = new MemoryLocalStore();
     await seed(store, { ready: ["ws"] });

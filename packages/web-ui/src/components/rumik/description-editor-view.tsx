@@ -27,6 +27,7 @@ import {
 } from "@rumik/markdown";
 import type { MentionDirectory } from "@rumik/markdown/mentions";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { isPlainEscape } from "../../hooks/use-keyboard-layer";
 import { Button } from "../ui/button";
 import { readingRootStyle, useReadingAttributes } from "./reading-root";
 import { BlockControls } from "./docs/block-controls";
@@ -1785,6 +1786,8 @@ export function DescriptionEditorView({
     <section {...stylex.props(styles.section, readingRootStyle)} {...readingAttributes}>
       {heading === null ? null : <h2 {...stylex.props(styles.title)}>{heading}</h2>}
       {page ? imageTools : null}
+      {/* The editor inside takes the keys; the wrapper only listens for its blur and empty clicks. */}
+      {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions */}
       <div
         ref={wrapRef}
         {...stylex.props(
@@ -1821,7 +1824,7 @@ export function DescriptionEditorView({
             }
           }
           // Esc leaves the field (which saves) instead of closing the peek over unsaved text.
-          if (event.key !== "Escape") return;
+          if (!isPlainEscape(event)) return;
           event.preventDefault();
           (event.target as HTMLElement).blur();
         }}

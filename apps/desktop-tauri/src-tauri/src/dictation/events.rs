@@ -142,6 +142,8 @@ pub struct DictationNotice {
     /// Prolonged-silence kinds: `"silenceWarning"` (no speech past the warning threshold),
     /// `"silenceCleared"` (speech resumed after a warning) and `"autoStopped"` (the session was
     /// stopped and saved automatically after prolonged silence or too long paused).
+    /// Kinds the tray menu publishes when a control was refused: `"pauseFailed"`,
+    /// `"resumeFailed"` and `"stopFailed"`; `message` is the reason.
     pub kind: String,
     pub message: String,
 }
