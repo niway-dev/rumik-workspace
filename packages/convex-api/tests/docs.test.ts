@@ -782,3 +782,63 @@ describe("review hardening: backlinks, publish links and archived docs", () => {
     ).toHaveLength(1);
   });
 });
+
+describe("docs:getDocBodyAt", () => {
+  it("returns the current body, a kept revision, null when pruned, and null without read access", async () => {
+    const x = await setup();
+    const id = await x.doc(x.olivia, x.scopeB, "Spec");
+    // Before any save, bodyRev 0 is the empty doc.
+    expect(await x.olivia.query(api.docs.getDocBodyAt, { ...x.w, docId: id, bodyRev: 0 })).toEqual({
+      rev: 0,
+      content: { type: "doc", content: [{ type: "paragraph" }] },
+    });
+
+    await x.save(x.olivia, id, 0, "v1");
+    await x.save(x.olivia, id, 1, "v2");
+    await x.save(x.olivia, id, 2, "v3");
+
+    // Current body.
+    expect(await x.olivia.query(api.docs.getDocBodyAt, { ...x.w, docId: id, bodyRev: 3 })).toEqual({
+      rev: 3,
+      content: body("v3"),
+    });
+    // Kept historical revision.
+    expect(await x.olivia.query(api.docs.getDocBodyAt, { ...x.w, docId: id, bodyRev: 1 })).toEqual({
+      rev: 1,
+      content: body("v1"),
+    });
+    // Once a body exists, rev 0 is no longer returned as empty.
+    expect(
+      await x.olivia.query(api.docs.getDocBodyAt, { ...x.w, docId: id, bodyRev: 0 }),
+    ).toBeNull();
+    // Reader without access gets null (alice is in teamA, doc is in teamB without a grant).
+    expect(
+      await x.alice.query(api.docs.getDocBodyAt, { ...x.w, docId: id, bodyRev: 2 }),
+    ).toBeNull();
+
+    // Private draft is never readable by another member.
+    const priv = await x.doc(x.olivia, `user:${x.s.olivia.memberId}`, "Private");
+    await x.save(x.olivia, priv, 0, "secret");
+    expect(
+      await x.alice.query(api.docs.getDocBodyAt, { ...x.w, docId: priv, bodyRev: 1 }),
+    ).toBeNull();
+
+    // Grantee with view/edit grant can read it.
+    await x.grant(x.olivia, id, x.s.teamA, "edit");
+    expect(await x.alice.query(api.docs.getDocBodyAt, { ...x.w, docId: id, bodyRev: 2 })).toEqual({
+      rev: 2,
+      content: body("v2"),
+    });
+
+    // Past 50 kept revisions, rev 1 is pruned and returns null.
+    for (let rev = 3; rev < 54; rev++) {
+      await x.save(x.olivia, id, rev, `v${rev + 1}`);
+    }
+    expect(
+      await x.olivia.query(api.docs.getDocBodyAt, { ...x.w, docId: id, bodyRev: 1 }),
+    ).toBeNull();
+    expect(await x.olivia.query(api.docs.getDocBodyAt, { ...x.w, docId: id, bodyRev: 54 })).toEqual(
+      { rev: 54, content: body("v54") },
+    );
+  });
+});

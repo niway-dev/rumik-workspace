@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { syncMirror, type MirrorReport } from "@rumik/application/docs";
+import { docKey, type DocRow } from "@rumik/domain/docs";
 import { newLogicalId } from "@rumik/domain/scope";
 import {
   appendToOpenChangeset,
@@ -138,6 +139,15 @@ export function MirrorSyncProvider({ children }: { children: ReactNode }) {
       }
       const snapshot = await readDocsSnapshot(replica);
       if (snapshot.state !== "ready") return;
+      const docById = new Map<string, DocRow>(snapshot.docs.map((doc) => [doc.id, doc]));
+      const draftNameFor = (docId: string): string => {
+        const doc = docById.get(docId);
+        if (doc === undefined) return `File edits ${new Date().toLocaleDateString("en-CA")}`;
+        const key = docKey(doc.number);
+        const title = doc.title.trim();
+        // `changesets:createChangeset` caps name at 120 characters.
+        return (title === "" ? key : `${key} ${title}`).slice(0, 120);
+      };
       const result = await syncMirror(
         {
           fs: mirrorFsOf(profileDto),
@@ -156,7 +166,7 @@ export function MirrorSyncProvider({ children }: { children: ReactNode }) {
                   },
                   newLogicalId(),
                   fileEditOp(input),
-                  { source: "file", name: `File edits ${new Date().toLocaleDateString("en-CA")}` },
+                  { source: "file", docId: input.docId, name: draftNameFor(input.docId) },
                 ),
               ),
           },

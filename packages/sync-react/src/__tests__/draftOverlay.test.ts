@@ -358,6 +358,36 @@ describe("openChangesetOf", () => {
     );
     expect(open!.ops.map((op) => op.seq)).toEqual([1, 3]);
   });
+
+  it("keeps issue drafts and per-doc file changesets apart, and never reuses a mixed changeset", () => {
+    const docOp = (id: string, changesetId: string, targetId: string, seq = 1) =>
+      opRow(id, changesetId, seq, { targetKind: "doc", targetId, patch: { contentJson: "{}" } });
+    const rows = [
+      changeset("issue-cs", { source: "app", updatedAt: 10 }),
+      changeset("doc1-cs", { source: "file", updatedAt: 20 }),
+      changeset("doc2-cs", { source: "file", updatedAt: 30 }),
+      changeset("mixed-cs", { source: "file", updatedAt: 40 }),
+      changeset("app-doc-cs", { source: "app", updatedAt: 50 }),
+      changeset("cli-cs", { source: "cli", updatedAt: 60 }),
+    ];
+    const ops = [
+      opRow("o-issue", "issue-cs", 1),
+      docOp("o-d1", "doc1-cs", "d1"),
+      docOp("o-d2", "doc2-cs", "d2"),
+      docOp("o-mix-1", "mixed-cs", "d1", 1),
+      docOp("o-mix-2", "mixed-cs", "d2", 2),
+      docOp("o-app-doc", "app-doc-cs", "d1"),
+      docOp("o-cli", "cli-cs", "d1"),
+    ];
+
+    // Issue draft ignores file, cli, and any changeset holding a doc op.
+    expect(openChangesetOf(rows, ops, new Set(), "app")?.changesetId).toBe("issue-cs");
+    // File draft for d1 reuses only doc1-cs (ignores issue-cs, doc2-cs, mixed-cs, cli-cs).
+    expect(openChangesetOf(rows, ops, new Set(), "file", "d1")?.changesetId).toBe("doc1-cs");
+    expect(openChangesetOf(rows, ops, new Set(), "file", "d2")?.changesetId).toBe("doc2-cs");
+    // A third doc has no matching file changeset yet.
+    expect(openChangesetOf(rows, ops, new Set(), "file", "d3")).toBeNull();
+  });
 });
 
 describe("buildBoard relations", () => {

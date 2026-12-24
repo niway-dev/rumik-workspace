@@ -243,4 +243,75 @@ describe("MirrorSyncProvider", () => {
     await waitFor(() => expect(screen.getByTestId("status")).toHaveTextContent("off"));
     expect(h.syncMirror).toHaveBeenCalledTimes(1);
   });
+
+  it("names each file changeset after its document and passes docId to appendToOpenChangeset", async () => {
+    h.snapshot.value = {
+      state: "ready",
+      docs: [
+        {
+          id: "d1",
+          number: 12,
+          scopeKey: "ws",
+          title: "Launch plan",
+          status: "draft",
+          ownerMemberId: "m1",
+          tags: [],
+        },
+        {
+          id: "d2",
+          number: 13,
+          scopeKey: "ws",
+          title: "Runbook",
+          status: "draft",
+          ownerMemberId: "m1",
+          tags: [],
+        },
+      ],
+      folders: [],
+      teamNames: { t1: "Platform" },
+    };
+    h.syncMirror.mockImplementationOnce((async (deps: {
+      changeset: { appendFileEdit(input: unknown): Promise<void> };
+    }) => {
+      await deps.changeset.appendFileEdit({
+        docId: "d1",
+        scopeKey: "ws",
+        baseRev: 1,
+        contentJson: "{}",
+        fileHash: "h1",
+      });
+      await deps.changeset.appendFileEdit({
+        docId: "d2",
+        scopeKey: "ws",
+        baseRev: 2,
+        contentJson: "{}",
+        fileHash: "h2",
+      });
+      return {
+        exported: 0,
+        updated: 0,
+        imported: 2,
+        restored: 0,
+        retired: 0,
+        attention: [],
+        at: 1,
+      };
+    }) as never);
+    mount();
+    await waitFor(() => expect(h.append).toHaveBeenCalledTimes(2));
+    expect(h.append).toHaveBeenNthCalledWith(
+      1,
+      expect.anything(),
+      expect.any(String),
+      expect.objectContaining({ docId: "d1" }),
+      { source: "file", docId: "d1", name: "DOC-12 Launch plan" },
+    );
+    expect(h.append).toHaveBeenNthCalledWith(
+      2,
+      expect.anything(),
+      expect.any(String),
+      expect.objectContaining({ docId: "d2" }),
+      { source: "file", docId: "d2", name: "DOC-13 Runbook" },
+    );
+  });
 });

@@ -31,6 +31,11 @@ export type OfflineMergeDeps = {
   /** The server's current body. Rejects when offline. */
   loadBody(docId: string): Promise<RemoteBody>;
   /**
+   * The server's body at `bodyRev` (current or kept revision), or `null` when pruned or
+   * unavailable. Used when a changeset op has `baseRev` without an inline `baseContentJson`.
+   */
+  loadBodyAt?(docId: string, bodyRev: number): Promise<RemoteBody>;
+  /**
    * Saves `content` over revision `baseRev`; rejects with a conflict when the body moved.
    * `baseContent` is the text `content` was merged against (the body at `baseRev`), for a server
    * that merges instead of saving and no longer keeps that revision.
@@ -133,40 +138,230 @@ export async function reconcileOfflineDraft(
   throw new Error("The doc keeps changing; try again in a moment.");
 }
 
-/** A change an agent parked for review: the text it was written from and the text it proposes. */
+/** A change parked in a changeset: the text it was written from (if known) and the text it proposes. */
 export type DocProposal = {
   docId: string;
   scopeKey: string;
+  /** The body revision the op was written from; `null` when unknown (`unknownBase`). */
+  baseRev?: number | null;
   baseContent: unknown;
   content: unknown;
 };
 
+export type PublishDraftOutcome =
+  | { status: "published"; rev: number }
+  | { status: "conflict"; conflict: OfflineConflict };
+
 /**
- * Opens a proposal for review as the same three-version merge an offline draft gets after a
- * reconnect. Unlike {@link reconcileOfflineDraft} it never saves anything, even when the merge is
- * clean (a member always looks before a proposal is published), so the result may hold no
- * conflict: the member then only confirms. `theirs` is the server's body right now, and a
- * proposal measured from an older revision is merged against it the same way.
+ * Resolves the merge base of a changeset op without ever guessing: inline `baseContent` first,
+ * then the server's body at `baseRev` (current or kept revision), or the empty doc for an
+ * `unknownBase` op only while the server still has no body. `null` when no base is known.
+ */
+async function resolveProposalBase(
+  deps: Pick<OfflineMergeDeps, "loadBodyAt">,
+  proposal: DocProposal,
+  remote: RemoteBody,
+  live: { content: unknown } | null,
+): Promise<unknown | null> {
+  if (proposal.baseContent !== null && proposal.baseContent !== undefined) {
+    return proposal.baseContent;
+  }
+  if (typeof proposal.baseRev === "number") {
+    if (remote !== null && remote.rev === proposal.baseRev) return remote.content;
+    if (deps.loadBodyAt !== undefined) {
+      const stored = await deps.loadBodyAt(proposal.docId, proposal.baseRev);
+      if (stored !== null) return stored.content;
+    }
+    return null;
+  }
+  // `unknownBase` (e.g. a mirror edit of a body-less doc): empty only while the server still has no body.
+  return remote === null && live === null ? EMPTY_DOC : null;
+}
+
+/**
+ * Three-way merge when `base` is known; when `base` is unknown (`null`), identical documents merge
+ * cleanly and any difference becomes a choice instead of guessing a base.
+ */
+function mergeProposalBlocks(base: unknown | null, mine: unknown, theirs: unknown): MergeResult {
+  const mineBlocks = blocksOfDoc(mine);
+  const theirsBlocks = blocksOfDoc(theirs);
+  if (base !== null) return mergeBlocks(blocksOfDoc(base), mineBlocks, theirsBlocks);
+  if (sameBlocks(mine, theirs)) {
+    return {
+      hunks: theirsBlocks.length === 0 ? [] : [{ kind: "stable", blocks: [...theirsBlocks] }],
+      conflictCount: 0,
+    };
+  }
+  return {
+    hunks: [
+      {
+        kind: "conflict",
+        id: 0,
+        reason: "insert-insert",
+        base: [],
+        mine: mineBlocks,
+        theirs: theirsBlocks,
+      },
+    ],
+    conflictCount: 1,
+  };
+}
+
+/**
+ * Opens a proposal or own draft for review as the same three-version merge an offline draft gets
+ * after a reconnect. Unlike {@link reconcileOfflineDraft} it never saves anything, even when the
+ * merge is clean, so the result may hold no conflict: the member then only confirms. `theirs` is
+ * the live OT document when a session is active, else the server's stored body.
  */
 export async function openProposal(
-  deps: Pick<OfflineMergeDeps, "loadBody">,
+  deps: Pick<OfflineMergeDeps, "loadBody" | "loadBodyAt" | "loadLiveBody">,
   proposal: DocProposal,
 ): Promise<OfflineConflict> {
-  const remote = await deps.loadBody(proposal.docId);
-  const theirs = remote?.content ?? EMPTY_DOC;
+  const [remote, live] = await Promise.all([
+    deps.loadBody(proposal.docId),
+    deps.loadLiveBody?.(proposal.docId) ?? Promise.resolve(null),
+  ]);
+  const theirs = live?.content ?? remote?.content ?? EMPTY_DOC;
+  const base = await resolveProposalBase(deps, proposal, remote, live);
   return {
     docId: proposal.docId,
     scopeKey: proposal.scopeKey,
     theirsRev: remote?.rev ?? 0,
-    base: proposal.baseContent,
+    base,
     mine: proposal.content,
     theirs,
-    result: mergeBlocks(
-      blocksOfDoc(proposal.baseContent),
-      blocksOfDoc(proposal.content),
-      blocksOfDoc(theirs),
-    ),
+    result: mergeProposalBlocks(base, proposal.content, theirs),
   };
+}
+
+async function saveProposalOrOverlap(
+  deps: Omit<OfflineMergeDeps, "store">,
+  proposal: DocProposal,
+  base: unknown | null,
+  baseRev: number,
+  content: unknown,
+  baseContent: unknown,
+): Promise<{ rev: number } | "lost" | { conflict: OfflineConflict }> {
+  try {
+    return await saveOrLose(deps, proposal.docId, baseRev, content, baseContent);
+  } catch (error) {
+    if (deps.isOverlap?.(error) !== true || deps.loadLiveBody === undefined) throw error;
+    const live = await deps.loadLiveBody(proposal.docId);
+    if (live === null) throw error;
+    const result = mergeProposalBlocks(base, proposal.content, live.content);
+    if (result.conflictCount === 0) throw error;
+    return {
+      conflict: {
+        docId: proposal.docId,
+        scopeKey: proposal.scopeKey,
+        theirsRev: baseRev,
+        base,
+        mine: proposal.content,
+        theirs: live.content,
+        result,
+      },
+    };
+  }
+}
+
+/**
+ * Publishes an own doc draft: merges against the live body and saves when nothing overlaps,
+ * otherwise returns the conflict for review without saving. If the server already holds the exact
+ * merged text (e.g. retrying after a failed discard), saves nothing and returns the current rev.
+ */
+export async function publishDraftProposal(
+  deps: Omit<OfflineMergeDeps, "store">,
+  proposal: DocProposal,
+): Promise<PublishDraftOutcome> {
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+    const remote = await deps.loadBody(proposal.docId);
+    const theirsRev = remote?.rev ?? 0;
+    const theirs = remote?.content ?? EMPTY_DOC;
+    const base = await resolveProposalBase(deps, proposal, remote, null);
+    const result = mergeProposalBlocks(base, proposal.content, theirs);
+
+    if (result.conflictCount > 0) {
+      const live = (await deps.loadLiveBody?.(proposal.docId)) ?? null;
+      const target = live?.content ?? theirs;
+      const finalBase =
+        live === null ? base : await resolveProposalBase(deps, proposal, remote, live);
+      const finalResult =
+        live === null ? result : mergeProposalBlocks(finalBase, proposal.content, target);
+      if (finalResult.conflictCount > 0) {
+        return {
+          status: "conflict",
+          conflict: {
+            docId: proposal.docId,
+            scopeKey: proposal.scopeKey,
+            theirsRev,
+            base: finalBase,
+            mine: proposal.content,
+            theirs: target,
+            result: finalResult,
+          },
+        };
+      }
+      const resolvedLive = resolveMerge(finalResult, {});
+      const mergedLive = docOfBlocks(resolvedLive.status === "resolved" ? resolvedLive.blocks : []);
+      if (sameBlocks(mergedLive, target)) return { status: "published", rev: theirsRev };
+      const savedLive = await saveProposalOrOverlap(
+        deps,
+        proposal,
+        finalBase,
+        theirsRev,
+        mergedLive,
+        target,
+      );
+      if (savedLive === "lost") continue;
+      if ("conflict" in savedLive) return { status: "conflict", conflict: savedLive.conflict };
+      return { status: "published", rev: savedLive.rev };
+    }
+
+    const resolved = resolveMerge(result, {});
+    const merged = docOfBlocks(resolved.status === "resolved" ? resolved.blocks : []);
+    if (sameBlocks(merged, theirs)) {
+      // Check for a live OT session that has moved past the stored body before skipping the write.
+      const live = (await deps.loadLiveBody?.(proposal.docId)) ?? null;
+      if (live === null || sameBlocks(merged, live.content)) {
+        return { status: "published", rev: theirsRev };
+      }
+      const liveBase = await resolveProposalBase(deps, proposal, remote, live);
+      const liveResult = mergeProposalBlocks(liveBase, proposal.content, live.content);
+      if (liveResult.conflictCount > 0) {
+        return {
+          status: "conflict",
+          conflict: {
+            docId: proposal.docId,
+            scopeKey: proposal.scopeKey,
+            theirsRev,
+            base: liveBase,
+            mine: proposal.content,
+            theirs: live.content,
+            result: liveResult,
+          },
+        };
+      }
+      const resolvedLive = resolveMerge(liveResult, {});
+      const mergedLive = docOfBlocks(resolvedLive.status === "resolved" ? resolvedLive.blocks : []);
+      const savedLive = await saveProposalOrOverlap(
+        deps,
+        proposal,
+        liveBase,
+        theirsRev,
+        mergedLive,
+        live.content,
+      );
+      if (savedLive === "lost") continue;
+      if ("conflict" in savedLive) return { status: "conflict", conflict: savedLive.conflict };
+      return { status: "published", rev: savedLive.rev };
+    }
+
+    const saved = await saveProposalOrOverlap(deps, proposal, base, theirsRev, merged, theirs);
+    if (saved === "lost") continue;
+    if ("conflict" in saved) return { status: "conflict", conflict: saved.conflict };
+    return { status: "published", rev: saved.rev };
+  }
+  throw new Error("The doc keeps changing; try again in a moment.");
 }
 
 function conflictOf(
@@ -211,7 +406,7 @@ async function saveOrOverlap(
 }
 
 async function saveOrLose(
-  deps: OfflineMergeDeps,
+  deps: Pick<OfflineMergeDeps, "saveBody" | "isConflict">,
   docId: string,
   baseRev: number,
   content: unknown,

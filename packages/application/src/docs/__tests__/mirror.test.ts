@@ -813,3 +813,55 @@ describe("syncMirror: adoption compares with the server's document, not its Mark
     expect([...t.disk]).toEqual([["workspace/elsewhere.md", later]]);
   });
 });
+
+describe("syncMirror: baseContentJson", () => {
+  it("sends baseContentJson when the server body is still at baseRev, including a body-less doc", async () => {
+    const t = setup([d1], { [ID1]: { rev: 3, content: body("original") } });
+    await syncMirror(t.deps, t.input);
+    t.disk.set(PATH1, t.disk.get(PATH1)!.replace("original", "edited"));
+    await syncMirror(t.deps, t.input);
+    expect(t.edits).toHaveLength(1);
+    expect(JSON.parse(t.edits[0]!.baseContentJson!)).toEqual(body("original"));
+
+    // A doc with no body yet whose server still has no body sends the empty doc as base.
+    const emptyDoc = setup([d1], {});
+    await syncMirror(emptyDoc.deps, emptyDoc.input);
+    emptyDoc.disk.set(PATH1, `${emptyDoc.disk.get(PATH1)!}first text\n`);
+    await syncMirror(emptyDoc.deps, emptyDoc.input);
+    expect(emptyDoc.edits).toHaveLength(1);
+    expect(emptyDoc.edits[0]!.baseRev).toBe(0);
+    expect(JSON.parse(emptyDoc.edits[0]!.baseContentJson!)).toEqual({
+      type: "doc",
+      content: [{ type: "paragraph" }],
+    });
+  });
+
+  it("omits baseContentJson when offline, when the server moved on, or when the op would pass 950,000 bytes", async () => {
+    // Server moved on.
+    const moved = setup([d1], { [ID1]: { rev: 3, content: body("original") } });
+    await syncMirror(moved.deps, moved.input);
+    moved.disk.set(PATH1, moved.disk.get(PATH1)!.replace("original", "edited"));
+    moved.server.set(ID1, { rev: 4, content: body("teammate") });
+    await syncMirror(moved.deps, moved.input);
+    expect(moved.edits).toHaveLength(1);
+    expect(moved.edits[0]!.baseContentJson).toBeUndefined();
+
+    // Offline.
+    const off = setup([d1], { [ID1]: { rev: 3, content: body("original") } });
+    await syncMirror(off.deps, off.input);
+    off.disk.set(PATH1, off.disk.get(PATH1)!.replace("original", "edited offline"));
+    off.setOffline(true);
+    await syncMirror(off.deps, off.input);
+    expect(off.edits).toHaveLength(1);
+    expect(off.edits[0]!.baseContentJson).toBeUndefined();
+
+    // Combined contentJson + baseContentJson past 950,000 bytes (each ~485 KiB, under 512 KiB).
+    const bigText = "a".repeat(485_000);
+    const large = setup([d1], { [ID1]: { rev: 1, content: body(bigText) } });
+    await syncMirror(large.deps, large.input);
+    large.disk.set(PATH1, large.disk.get(PATH1)!.replace("aaaa", "bbbb"));
+    await syncMirror(large.deps, large.input);
+    expect(large.edits).toHaveLength(1);
+    expect(large.edits[0]!.baseContentJson).toBeUndefined();
+  });
+});

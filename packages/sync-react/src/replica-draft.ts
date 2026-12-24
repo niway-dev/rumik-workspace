@@ -112,7 +112,7 @@ export async function appendToOpenChangeset(
   target: DraftTarget,
   operationId: string,
   op: ChangesetOpInput,
-  options: { source?: "app" | "file"; name?: string } = {},
+  options: { source?: "app" | "file"; name?: string; docId?: string } = {},
 ): Promise<void> {
   const { engine, store, workspaceId, userScope } = target;
   // From the store, not the last render: the previous op of this queue is already in it.
@@ -123,10 +123,10 @@ export async function appendToOpenChangeset(
   ]);
   const dead = new Set(rejectedItems.map((item) => item.operationId));
   const source = options.source ?? "app";
-  // Each source reuses only its own open changeset: a file edit never joins the issue draft (a doc
-  // op there would make `publishChangeset` refuse the whole draft), and an issue edit never joins
-  // the mirror's.
-  let changesetId = openChangesetOf(changesetRows, opRows, dead, source)?.changesetId ?? null;
+  // File drafts keep one changeset per document (`options.docId`), separate from the issue draft,
+  // so one stale file never blocks publishing another document or the member's issue changes.
+  let changesetId =
+    openChangesetOf(changesetRows, opRows, dead, source, options.docId)?.changesetId ?? null;
   if (changesetId === null) {
     const createOperationId = newLogicalId();
     changesetId = newLogicalId();

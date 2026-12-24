@@ -7,7 +7,9 @@ import {
 } from "@rumik/domain/docs";
 import type { LocalRow } from "@rumik/domain/repositories";
 import type { DocsExplorer } from "./docs";
+import { isAgentProposal, type DocProposalView } from "./doc-proposals";
 import { issueKeyOf } from "./issue-key";
+import type { UnpublishedDocEntry, UnpublishedDocState } from "./unpublished-docs";
 
 export type ReplicaDocView = DocRow & { key: string; access: "write" | "view" };
 
@@ -155,4 +157,51 @@ export function useNewDocFlow({
   }, [scopeKey, createAt]);
 
   return { section, createAt, createHere };
+}
+
+export type NoAccessChangesetDraft = {
+  key: string;
+  title: string;
+  origin: "file" | "app" | "agent";
+  proposal: DocProposalView;
+};
+
+export function selectDocScreenDrafts(
+  docId: string | null,
+  docProposals: readonly DocProposalView[],
+  allProposals: readonly DocProposalView[],
+  unpublished: readonly UnpublishedDocEntry[],
+): {
+  agentProposal: DocProposalView | null;
+  ownDraft: DocProposalView | null;
+  ownDraftState: UnpublishedDocState;
+  noAccessDrafts: NoAccessChangesetDraft[];
+} {
+  const agentProposal = docProposals.find(isAgentProposal) ?? null;
+  const ownDraft = docProposals.find((entry) => !isAgentProposal(entry)) ?? null;
+  const ownDraftState =
+    ownDraft === null
+      ? "ready"
+      : (unpublished.find(
+          (entry) => entry.docId === ownDraft.docId && entry.changesetId === ownDraft.changesetId,
+        )?.state ?? "ready");
+
+  const byKey = new Map(
+    allProposals.map((proposal) => [`${proposal.changesetId}:${proposal.docId}`, proposal]),
+  );
+  const noAccessDrafts: NoAccessChangesetDraft[] = [];
+  for (const entry of unpublished) {
+    if (entry.state !== "noAccess" || entry.changesetId === null || entry.origin === "offline") {
+      continue;
+    }
+    // The open doc already renders its own banner above the editor.
+    if (docId !== null && entry.docId === docId && ownDraft?.changesetId === entry.changesetId) {
+      continue;
+    }
+    const key = `${entry.changesetId}:${entry.docId}`;
+    const proposal = byKey.get(key);
+    if (proposal === undefined) continue;
+    noAccessDrafts.push({ key, title: entry.title, origin: entry.origin, proposal });
+  }
+  return { agentProposal, ownDraft, ownDraftState, noAccessDrafts };
 }

@@ -59,7 +59,7 @@ describe("docProposalsOf", () => {
     expect(proposal?.baseContent).toBeNull();
   });
 
-  it("skips other docs, property-only ops, bad JSON, closed changesets and the app's or mirror's own", () => {
+  it("skips other docs, property-only ops, bad JSON, closed changesets and rejected writes", () => {
     const body = { contentJson: JSON.stringify(doc("x")) };
     const proposals = docProposalsOf(
       [
@@ -68,8 +68,8 @@ describe("docProposalsOf", () => {
         changeset("bad"),
         changeset("closed", { status: "published" }),
         changeset("archived", { archivedAt: 9 }),
-        changeset("app", { source: "app" }),
-        changeset("file", { source: "file" }),
+        changeset("rejected-cs", { pendingOperationId: "op-bad-cs" }),
+        changeset("rejected-op"),
       ],
       [
         op("a", "other-doc", body, { targetId: "d2" }),
@@ -77,12 +77,38 @@ describe("docProposalsOf", () => {
         op("c", "bad", { contentJson: "{nope" }),
         op("d", "closed", body),
         op("e", "archived", body),
-        op("f", "app", body),
-        op("g", "file", body),
+        op("f", "rejected-cs", body),
+        op("g", "rejected-op", body, { pendingOperationId: "op-bad-row" }),
       ],
       "d1",
+      new Set(["op-bad-cs", "op-bad-row"]),
     );
     expect(proposals).toEqual([]);
+  });
+
+  it("accepts app, file, cli and mcp sources with savedAt, and reads each doc of an old mixed changeset", () => {
+    const one = (text: string) => ({ contentJson: JSON.stringify(doc(text)) });
+    const rows = [
+      changeset("file-cs", { source: "file", name: "DOC-1 Launch", updatedAt: 10 }),
+      changeset("app-cs", { source: "app", name: "DOC-1 Launch", updatedAt: 20 }),
+      changeset("mix-cs", { source: "file", name: "File edits 2026-12-01", updatedAt: 5 }),
+    ];
+    const ops = [
+      op("o1", "file-cs", one("from file"), { createdAt: 15 }),
+      op("o2", "app-cs", one("from app"), { createdAt: 25 }),
+      op("o3", "mix-cs", one("mix d1"), { seq: 1, targetId: "d1", createdAt: 7 }),
+      op("o4", "mix-cs", one("mix d2"), { seq: 2, targetId: "d2", createdAt: 8 }),
+    ];
+    const d1Proposals = docProposalsOf(rows, ops, "d1");
+    expect(d1Proposals.map((p) => [p.changesetId, p.source, p.savedAt])).toEqual([
+      ["app-cs", "app", 25],
+      ["file-cs", "file", 15],
+      ["mix-cs", "file", 7],
+    ]);
+    const d2Proposals = docProposalsOf(rows, ops, "d2");
+    expect(d2Proposals.map((p) => [p.changesetId, p.source, p.savedAt])).toEqual([
+      ["mix-cs", "file", 8],
+    ]);
   });
 
   it("uses the last op of a changeset and lists the newest changeset first", () => {

@@ -13,6 +13,14 @@ describe("fileEditOp", () => {
     expect(op).toMatchObject({ unknownBase: true });
     expect(op).not.toHaveProperty("baseRev");
   });
+
+  it("carries baseContentJson in the patch only when provided", () => {
+    const withBase = fileEditOp({ ...input, baseRev: 3, baseContentJson: '{"type":"doc"}' });
+    expect(withBase.patch).toEqual({ contentJson: "{}", baseContentJson: '{"type":"doc"}' });
+    const withoutBase = fileEditOp({ ...input, baseRev: 3 });
+    expect(withoutBase.patch).toEqual({ contentJson: "{}" });
+    expect(withoutBase.patch).not.toHaveProperty("baseContentJson");
+  });
 });
 
 describe("mirrorCodec.parse", () => {

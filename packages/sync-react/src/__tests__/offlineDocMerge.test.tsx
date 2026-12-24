@@ -356,6 +356,7 @@ describe("useOfflineDocMerge with an agent proposal", () => {
     content: doc("A", "B proposed"),
     baseContent: doc("A", "B"),
     metaKeys: ["title"],
+    savedAt: 1,
     updatedAt: 1,
     ...over,
   });
