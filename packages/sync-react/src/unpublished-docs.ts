@@ -25,6 +25,7 @@ import {
   useAllDocProposalsState,
   type DocProposalSource,
   type DocProposalView,
+  type DraftDiscardReason,
 } from "./doc-proposals";
 import { useReplicaSnapshot, useSyncEngine } from "./hooks";
 import {
@@ -527,7 +528,11 @@ export function useIsMergeScreenOpen(): boolean {
 export type UseDocDraftActionsOptions = {
   online: boolean;
   deps: Omit<OfflineMergeDeps, "store">;
-  discardChangeset(changesetId: string, expectedSavedAt?: number): Promise<void>;
+  discardChangeset(
+    changesetId: string,
+    expectedSavedAt?: number,
+    reason?: DraftDiscardReason,
+  ): Promise<void>;
   onOpenReview(draft: DocProposalView, conflict: OfflineConflict): void;
   onPublished?(rev: number): void;
 };
@@ -698,7 +703,9 @@ export function useDocDraftActions(options: UseDocDraftActionsOptions): DocDraft
               docId: current.docId,
               opId: current.opId,
               savedAt: current.savedAt,
-              discardChangeset: (id, savedAt) => optionsRef.current.discardChangeset(id, savedAt),
+              reason: "published",
+              discardChangeset: (id, savedAt, reason) =>
+                optionsRef.current.discardChangeset(id, savedAt, reason),
             });
           } catch (discardError) {
             const message = `The draft was published, but it could not be discarded: ${
@@ -832,7 +839,11 @@ export type UseUnpublishedDocActionsOptions = {
   workspaceId: string;
   online: boolean;
   deps: Omit<OfflineMergeDeps, "store">;
-  discardChangeset(changesetId: string, expectedSavedAt?: number): Promise<void>;
+  discardChangeset(
+    changesetId: string,
+    expectedSavedAt?: number,
+    reason?: DraftDiscardReason,
+  ): Promise<void>;
   onOpenDoc(docId: string): boolean | void | Promise<boolean | void>;
   onPublished?(docId: string, rev: number): void;
   onCopyContent?(content: unknown): void;
@@ -1372,7 +1383,7 @@ export function useDocUnpublishedBanner(
     proposal: agentProposal,
     proposalsLoaded,
     // A published or rejected proposal is spent: discard its changeset once its last doc is done.
-    onDiscardProposal: (changesetId, opId, savedAt) =>
+    onDiscardProposal: (changesetId, opId, savedAt, reason) =>
       serializeOnStore(store, () =>
         finishChangesetDoc({
           store,
@@ -1382,6 +1393,7 @@ export function useDocUnpublishedBanner(
           docId: docId ?? "",
           ...(opId === undefined ? {} : { opId }),
           ...(savedAt === undefined ? {} : { savedAt }),
+          ...(reason === undefined ? {} : { reason }),
           discardChangeset,
         }),
       ),

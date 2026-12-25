@@ -456,6 +456,19 @@ export const policy: Policy = {
     insert: (a, row) => allowOwnNotificationWrite(a, row),
     modify: (a, row) => allowOwnNotificationWrite(a, row),
   },
+  // Safety copies of a member's own draft, private like `memberPrefs`: no agent, teammate or admin.
+  docDraftVersions: {
+    mode: "rule",
+    read: (a, row) => canRead(a, row.scopeKey) && a.actor.kind === "member",
+    insert: (a, row) => allowMemberWrite(a, row.scopeKey),
+    modify: (a, row) => allowMemberWrite(a, row.scopeKey),
+  },
+  docDraftVersionBodies: {
+    mode: "rule",
+    read: (a, row) => canRead(a, row.scopeKey) && a.actor.kind === "member",
+    insert: (a, row) => allowMemberWrite(a, row.scopeKey),
+    modify: (a, row) => allowMemberWrite(a, row.scopeKey),
+  },
   bodies: { mode: "child", rootTables: ["issues", "docs"] },
   comments: { mode: "child", rootTables: ["issues", "docs"] },
   // Folders never read through a grant: only the doc's own shell does.

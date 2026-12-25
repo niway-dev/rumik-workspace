@@ -195,7 +195,7 @@ export {
   useAllDocProposals,
   useDocProposals,
 } from "./doc-proposals";
-export type { DocProposalSource, DocProposalView } from "./doc-proposals";
+export type { DocProposalSource, DocProposalView, DraftDiscardReason } from "./doc-proposals";
 export {
   clearUnpublishedReview,
   consumeUnpublishedReview,

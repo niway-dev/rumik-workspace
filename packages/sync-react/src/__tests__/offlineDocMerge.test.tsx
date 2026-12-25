@@ -489,10 +489,42 @@ describe("useOfflineDocMerge with an agent proposal", () => {
       await result.current.publish();
     });
     expect(saveBody).toHaveBeenCalledTimes(1);
-    expect(onDiscardProposal).toHaveBeenCalledWith("cs1", "op1", expect.any(Number));
+    expect(onDiscardProposal).toHaveBeenCalledWith("cs1", "op1", expect.any(Number), "published");
     expect(onPublished).toHaveBeenCalledWith(3);
     // The proposal is spent: it does not open again while its changeset is still in the replica.
     expect(result.current.reviewing).toBe(false);
+  });
+
+  it("retries the discard of a published proposal still as published", async () => {
+    const { wrapper } = harness();
+    const onDiscardProposal = vi.fn(async () => {});
+    onDiscardProposal.mockRejectedValueOnce(new Error("offline"));
+    const { result } = renderHook(
+      () =>
+        useOfflineDocMerge({
+          docId: "d1",
+          online: true,
+          codec,
+          proposal: proposal(),
+          onDiscardProposal,
+          deps: {
+            loadBody: async () => ({ rev: 2, content: doc("A", "B", "C by a teammate") }),
+            saveBody: async () => ({ rev: 3 }),
+            isConflict: () => false,
+          },
+        }),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.reviewing).toBe(true));
+    await act(async () => {
+      await result.current.publish();
+    });
+    expect(result.current.canRetry).toBe(true);
+    await act(async () => {
+      await result.current.reconcile();
+    });
+    expect(onDiscardProposal).toHaveBeenLastCalledWith("cs1", "op1", undefined, "published");
+    expect(result.current.canRetry).toBe(false);
   });
 
   it("asks for a decision on an overlap and keeps Keep Theirs from saving anything unasked", async () => {

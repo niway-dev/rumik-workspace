@@ -15,7 +15,8 @@ export const MAX_DOC_REVISIONS = 50;
 /** More links than this in one body are dropped from `docLinks` (the body itself is untouched). */
 export const MAX_DOC_LINKS = 500;
 
-async function sha256Hex(text: string): Promise<string> {
+/** A revision's `contentHash`, also what tells two draft checkpoints apart. */
+export async function sha256Hex(text: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }

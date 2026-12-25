@@ -386,7 +386,7 @@ describe("useDocDraftActions", () => {
     expect(saveBody).toHaveBeenCalledWith(
       expect.objectContaining({ docId: "d1", baseRev: 2, content: doc("A", "B mine", "C theirs") }),
     );
-    expect(discardChangeset).toHaveBeenCalledWith("cs1", expect.any(Number));
+    expect(discardChangeset).toHaveBeenCalledWith("cs1", expect.any(Number), "published");
     expect(onOpenReview).not.toHaveBeenCalled();
     expect(onPublished).toHaveBeenCalledWith(3);
 
@@ -517,7 +517,7 @@ describe("useDocDraftActions", () => {
       const outcome = await result.current.actions.publish(result.current.dEmpty[0]!);
       expect(outcome).toEqual({ status: "published", rev: 1 });
     });
-    expect(discardChangeset).toHaveBeenCalledWith("cs-empty", expect.any(Number));
+    expect(discardChangeset).toHaveBeenCalledWith("cs-empty", expect.any(Number), "published");
 
     discardChangeset.mockClear();
     await act(async () => {
@@ -553,7 +553,7 @@ describe("useDocDraftActions", () => {
     });
     expect(saveBody).not.toHaveBeenCalled();
     expect(discardChangeset).toHaveBeenCalledTimes(2);
-    expect(discardChangeset).toHaveBeenLastCalledWith("cs-mix", expect.any(Number));
+    expect(discardChangeset).toHaveBeenLastCalledWith("cs-mix", expect.any(Number), "published");
   });
 
   it("never guesses an unknown base (pruned revision or unknownBase after server moved on)", async () => {
@@ -718,7 +718,7 @@ describe("useDocDraftActions", () => {
       expect(outcome).toEqual({ status: "published", rev: 2 });
     });
     expect(mergedIntoOt).toEqual([doc("Hello", "Grant edit", "Live editor line")]);
-    expect(discardChangeset).toHaveBeenCalledWith("cs-grant", expect.any(Number));
+    expect(discardChangeset).toHaveBeenCalledWith("cs-grant", expect.any(Number), "published");
   });
 
   it("opens review against the live OT body when saveBody hits MERGE_CONFLICT on a live session", async () => {
@@ -1042,7 +1042,7 @@ describe("useDocDraftActions", () => {
     });
 
     expect(saveBody).toHaveBeenCalledWith(expect.objectContaining({ content: doc("A", "B v2") }));
-    expect(discardChangeset).toHaveBeenCalledWith("cs1", expect.any(Number));
+    expect(discardChangeset).toHaveBeenCalledWith("cs1", expect.any(Number), "published");
   });
 
   it("never reuses or lists a discarded changeset when engine.syncOnce fails after discardChangeset succeeds", async () => {
@@ -1109,7 +1109,7 @@ describe("useDocDraftActions", () => {
       await result.current.actions.publish(result.current.proposals[0]!);
     });
 
-    expect(discardChangeset).toHaveBeenCalledWith("cs1", expect.any(Number));
+    expect(discardChangeset).toHaveBeenCalledWith("cs1", expect.any(Number), "published");
     await waitFor(() => expect(result.current.proposals).toEqual([]), { timeout: 300 });
     expect(result.current.unpublished).toEqual([]);
 

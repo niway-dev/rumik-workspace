@@ -334,6 +334,10 @@ describe("useDocPrivateDraft", () => {
     await act(() => t.hook.result.current.draft.discard());
     await act(() => vi.advanceTimersByTimeAsync(120_000));
     expect(t.server.open()).toHaveLength(0);
+    // The member threw it away: the server is not told it was published.
+    const discards = t.server.calls.filter((c) => c.fn === "changesets:discardChangeset");
+    expect(discards).toHaveLength(1);
+    expect(discards[0]!.args).not.toHaveProperty("reason");
     expect(await deviceText(t.store)).toBeUndefined();
     expect(t.hook.result.current.draft.epoch).toBeGreaterThan(epoch);
   });

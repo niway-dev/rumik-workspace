@@ -506,7 +506,7 @@ describe("unpublished reminder summary, copy and actions", () => {
       await result.current.actions.publish(result.current.summary.docs[0]!);
     });
     expect(saveBody).toHaveBeenCalledTimes(1);
-    expect(discardChangeset).toHaveBeenCalledWith("cs1", expect.any(Number));
+    expect(discardChangeset).toHaveBeenCalledWith("cs1", expect.any(Number), "published");
 
     await waitFor(() => expect(result.current.summary.count).toBe(1));
     saveBody.mockClear();

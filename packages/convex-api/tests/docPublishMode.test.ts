@@ -1,4 +1,5 @@
 import { applyOp } from "@rumik/application/sync";
+import { CLOSED_DRAFT_RETENTION_MS } from "@rumik/domain/docs";
 import type { FeedOp, LocalRow } from "@rumik/domain/repositories";
 import { newLogicalId } from "@rumik/domain/scope";
 import { mentionTextNode } from "@rumik/markdown/mentions";
@@ -10,7 +11,8 @@ import prosemirrorSyncTest from "@convex-dev/prosemirror-sync/test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, internal } from "../convex/_generated/api";
 import { MAX_CHANGESET_OP_BYTES } from "../convex/model/changesets";
-import { seedAgent } from "./agentHelpers";
+import { getDocDraftVersion, listDocDraftVersions } from "../convex/model/draftVersions";
+import { runAsAgent, seedAgent } from "./agentHelpers";
 import { newTest, seedWorkspace, type TestConvex } from "./helpers";
 
 // Publish mode (docs/features/docs-bank.md): a doc whose edits wait in each member's private draft
@@ -1082,7 +1084,11 @@ describe("images in a draft", () => {
     expect((await urlsFor(x.alice))[kept]).toBeDefined();
     expect((await urlsFor(x.bob))[kept]).toBeUndefined();
 
+    vi.useFakeTimers({ now: Date.now() });
     await x.alice.mutation(api.changesets.discardChangeset, { ...x.op(), changesetId });
+    await collect(x);
+    expect(await ids(x)).toEqual([kept]);
+    vi.advanceTimersByTime(CLOSED_DRAFT_RETENTION_MS + HOUR);
     await collect(x);
     expect(await ids(x)).toEqual([]);
   });
@@ -1150,14 +1156,389 @@ describe("images in a draft", () => {
     expect(left).not.toContain(garbage);
   });
 
-  it("drops the pending image of a draft that no longer names it", async () => {
+  // Long enough that removing the image is not a cut of over one third.
+  const around = (...blocks: unknown[]) =>
+    JSON.stringify({ type: "doc", content: [para("kept ".repeat(100)), ...blocks] });
+  const imageBlock = (id: string) => ({
+    type: "paragraph",
+    content: [{ type: "image", attrs: { src: `attachment:${id}` } }],
+  });
+
+  it("does not read drafts closed longer ago than the window", async () => {
+    vi.useFakeTimers();
+    const x = await setup();
+    const docId = await x.publishDocIn();
+    const changesetId = newLogicalId();
+    await x.saveDraft(x.alice, docId, changesetId);
+    await x.alice.mutation(api.changesets.discardChangeset, { ...x.op(), changesetId });
+    // More closed text than one pass may read: reading it would keep the image as "unknown".
+    await x.t.run(async (ctx) => {
+      const changeset = await ctx.db.query("changesets").unique();
+      const draftOp = await ctx.db.query("changesetOps").unique();
+      const { _id, _creationTime, ...changesetRow } = changeset!;
+      const { _id: _opId, _creationTime: _opCreated, ...opRow } = draftOp!;
+      for (let i = 0; i < 12; i += 1) {
+        const id = newLogicalId();
+        await ctx.db.insert("changesets", { ...changesetRow, id });
+        await ctx.db.insert("changesetOps", {
+          ...opRow,
+          id: newLogicalId(),
+          changesetId: id,
+          patch: { contentJson: "x".repeat(900_000) },
+        });
+      }
+    });
+    vi.advanceTimersByTime(CLOSED_DRAFT_RETENTION_MS + HOUR);
+    await pending(x, x.s.alice.memberId, docId);
+    await collect(x);
+    expect(await ids(x)).toEqual([]);
+  });
+
+  it("drops the pending image of a draft that no longer names it, when no version holds it", async () => {
     const x = await setup();
     const docId = await x.publishDocIn();
     const id = await pending(x, x.s.alice.memberId, docId);
     const changesetId = newLogicalId();
-    const first = await x.saveDraft(x.alice, docId, changesetId, { contentJson: image(id) });
-    await x.saveDraft(x.alice, docId, changesetId, { expectedSavedAt: first.savedAt });
+    let savedAt: number | undefined;
+    // The second save stores the first text; the next ones, within 10 minutes, store nothing.
+    for (const contentJson of [around(), around(para("a")), around(imageBlock(id)), around()]) {
+      const expected = savedAt === undefined ? {} : { expectedSavedAt: savedAt };
+      savedAt = (await x.saveDraft(x.alice, docId, changesetId, { ...expected, contentJson }))
+        .savedAt;
+    }
     await collect(x);
     expect(await ids(x)).toEqual([]);
+  });
+
+  it("keeps a pending image that only a safety version names, even long after the draft closed", async () => {
+    vi.useFakeTimers();
+    const x = await setup();
+    const docId = await x.publishDocIn();
+    const id = await pending(x, x.s.alice.memberId, docId);
+    const changesetId = newLogicalId();
+    const first = await x.saveDraft(x.alice, docId, changesetId, {
+      contentJson: around(imageBlock(id)),
+    });
+    await x.saveDraft(x.alice, docId, changesetId, {
+      expectedSavedAt: first.savedAt,
+      contentJson: around(),
+    });
+    await collect(x);
+    expect(await ids(x)).toEqual([id]);
+
+    await x.alice.mutation(api.changesets.discardChangeset, { ...x.op(), changesetId });
+    vi.advanceTimersByTime(CLOSED_DRAFT_RETENTION_MS + HOUR);
+    await collect(x);
+    expect(await ids(x)).toEqual([id]);
+  });
+
+  it.each([undefined, "published" as const])(
+    "keeps the images of a draft closed 6 days ago and drops them after 7 (reason: %s)",
+    async (reason) => {
+      vi.useFakeTimers();
+      const x = await setup();
+      const docId = await x.publishDocIn();
+      const id = await pending(x, x.s.alice.memberId, docId);
+      const changesetId = newLogicalId();
+      await x.saveDraft(x.alice, docId, changesetId, { contentJson: image(id) });
+      await x.alice.mutation(api.changesets.discardChangeset, {
+        ...x.op(),
+        changesetId,
+        ...(reason === undefined ? {} : { reason }),
+      });
+      vi.advanceTimersByTime(6 * 24 * HOUR);
+      await collect(x);
+      expect(await ids(x)).toEqual([id]);
+      vi.advanceTimersByTime(24 * HOUR + 1);
+      await collect(x);
+      expect(await ids(x)).toEqual([]);
+    },
+  );
+});
+
+describe("safety versions of a draft", () => {
+  const MINUTE = 60_000;
+
+  /** A draft of a publish-mode doc; `write` replaces its text the way the editor's autosave does. */
+  async function draft() {
+    vi.useFakeTimers();
+    const x = await setup();
+    const docId = await x.publishDocIn();
+    const changesetId = newLogicalId();
+    let savedAt: number | undefined;
+    const write = async (contentJson: string, input: { operationId?: string } = {}) => {
+      const expected = savedAt === undefined ? {} : { expectedSavedAt: savedAt };
+      const saved = await x.saveDraft(x.alice, docId, changesetId, {
+        ...expected,
+        ...input,
+        contentJson,
+      });
+      savedAt = saved.savedAt;
+      return saved;
+    };
+    const wait = (minutes: number) => vi.advanceTimersByTime(minutes * MINUTE);
+    const stored = () =>
+      x.t.run(async (ctx) => ({
+        versions: await ctx.db.query("docDraftVersions").collect(),
+        bodies: await ctx.db.query("docDraftVersionBodies").collect(),
+      }));
+    const list = async (who = x.alice, cursor: string | null = null) =>
+      await who.query(api.changesets.listDocDraftVersions, { ...x.w, docId, cursor });
+    const read = (versionId: string, who = x.alice) =>
+      who.query(api.changesets.getDocDraftVersion, { ...x.w, docId, versionId });
+    const texts = async () =>
+      await Promise.all((await list()).page.map(async (v) => (await read(v.id)).contentJson));
+    const discard = (input: { reason?: "published"; operationId?: string } = {}) =>
+      x.alice.mutation(api.changesets.discardChangeset, { ...x.op(), changesetId, ...input });
+    return { x, docId, changesetId, write, wait, stored, list, read, texts, discard };
+  }
+
+  const sized = (length: number) => json("x".repeat(length - json("x").length + 1));
+
+  it("keeps the text of every tenth minute across 30 saves a minute apart", async () => {
+    const d = await draft();
+    const saved: number[] = [];
+    for (let i = 0; i < 30; i += 1) {
+      saved.push((await d.write(json(`take ${i}`))).savedAt);
+      d.wait(1);
+    }
+    expect(await d.texts()).toEqual([json("take 20"), json("take 10"), json("take 0")]);
+    expect((await d.list()).page.map((v) => [v.kind, v.savedAt])).toEqual([
+      ["checkpoint", saved[20]],
+      ["checkpoint", saved[10]],
+      ["checkpoint", saved[0]],
+    ]);
+  });
+
+  it("stores the text before a cut of over one third even within 10 minutes, and not at one third", async () => {
+    const d = await draft();
+    await d.write(sized(600));
+    await d.write(sized(300 + 1));
+    expect(await d.texts()).toEqual([sized(600)]);
+    await d.write(sized(300));
+    // Exactly one third smaller than the previous text: not "more than".
+    await d.write(sized(200));
+    expect(await d.texts()).toEqual([sized(600)]);
+    await d.write(sized(133));
+    expect(await d.texts()).toEqual([sized(200), sized(600)]);
+  });
+
+  it("skips a text equal to the new one or to the newest version", async () => {
+    const d = await draft();
+    await d.write(json("a"));
+    await d.write(json("b"));
+    await d.write(json("a"));
+    d.wait(11);
+    await d.write(json("c"));
+    expect(await d.texts()).toEqual([json("a")]);
+    d.wait(11);
+    await d.write(json("c"));
+    expect(await d.texts()).toEqual([json("a")]);
+  });
+
+  it("never keeps more than 5, and leaves no body behind", async () => {
+    const d = await draft();
+    for (let i = 0; i < 9; i += 1) {
+      await d.write(json(`take ${i}`));
+      d.wait(11);
+    }
+    expect(await d.texts()).toEqual([7, 6, 5, 4, 3].map((i) => json(`take ${i}`)));
+    const { versions, bodies } = await d.stored();
+    expect(versions).toHaveLength(5);
+    expect(bodies.map((b) => b.versionId).sort()).toEqual(versions.map((v) => v.id).sort());
+  });
+
+  it("stores nothing when a save is replayed", async () => {
+    const d = await draft();
+    await d.write(json("a"));
+    const operationId = newLogicalId();
+    await d.write(json("b"), { operationId });
+    d.wait(11);
+    await d.write(json("b"), { operationId });
+    expect(await d.texts()).toEqual([json("a")]);
+  });
+
+  it("lists a thrown away draft once, pointing at its op instead of copying the text", async () => {
+    const d = await draft();
+    await d.write(json("thrown away"));
+    d.wait(3);
+    const operationId = newLogicalId();
+    const closedAt = Date.now();
+    await d.discard({ operationId });
+    await d.discard({ operationId });
+    const [op] = await d.x.changesetOps(d.changesetId);
+    const { versions, bodies } = await d.stored();
+    expect(versions).toEqual([
+      expect.objectContaining({ kind: "discarded", opId: op!.id, createdAt: closedAt }),
+    ]);
+    expect(bodies).toEqual([]);
+    expect(await d.read(versions[0]!.id)).toMatchObject({
+      kind: "discarded",
+      savedAt: op!.savedAt,
+      contentJson: json("thrown away"),
+    });
+  });
+
+  it("does not list a draft closed because it was published, and keeps its versions", async () => {
+    const d = await draft();
+    await d.write(json("a"));
+    await d.write(json("b"));
+    await d.discard({ reason: "published" });
+    expect((await d.list()).page.map((v) => v.kind)).toEqual(["checkpoint"]);
+    expect(await d.texts()).toEqual([json("a")]);
+  });
+
+  it("lists no discarded draft for a changeset that is not the editor's draft of a doc", async () => {
+    const x = await setup();
+    const docId = await x.publishDocIn();
+    const changesetId = newLogicalId();
+    await x.alice.mutation(api.changesets.createChangeset, {
+      ...x.op(),
+      changesetId,
+      name: "from the CLI",
+      source: "cli",
+    });
+    await x.alice.mutation(api.changesets.appendChangesetOp, {
+      ...x.op(),
+      changesetId,
+      op: {
+        opType: "update",
+        targetKind: "doc",
+        targetId: docId,
+        targetScopeKey: x.scopeA,
+        baseRev: 1,
+        patch: { contentJson: json("proposed") },
+      },
+    });
+    await x.alice.mutation(api.changesets.discardChangeset, { ...x.op(), changesetId });
+    expect(await x.t.run((ctx) => ctx.db.query("docDraftVersions").collect())).toEqual([]);
+  });
+
+  it("saves over and discards a draft whose op holds no body yet", async () => {
+    const x = await setup();
+    const docId = await x.publishDocIn();
+    const titleOnly = async () => {
+      const changesetId = newLogicalId();
+      await x.alice.mutation(api.changesets.createChangeset, {
+        ...x.op(),
+        changesetId,
+        name: "title",
+      });
+      await x.alice.mutation(api.changesets.appendChangesetOp, {
+        ...x.op(),
+        changesetId,
+        op: {
+          opType: "update",
+          targetKind: "doc",
+          targetId: docId,
+          targetScopeKey: x.scopeA,
+          baseRev: 1,
+          patch: { title: "Renamed" },
+        },
+      });
+      return changesetId;
+    };
+    const saved = await titleOnly();
+    const [op] = await x.changesetOps(saved);
+    await x.saveDraft(x.alice, docId, saved, { expectedSavedAt: op!.createdAt });
+    await x.alice.mutation(api.changesets.discardChangeset, {
+      ...x.op(),
+      changesetId: await titleOnly(),
+    });
+    expect(await x.t.run((ctx) => ctx.db.query("docDraftVersions").collect())).toEqual([]);
+  });
+
+  it("gives a teammate, an admin and an agent nothing", async () => {
+    const d = await draft();
+    await d.write(json("a"));
+    await d.write(json("b"));
+    const [version] = (await d.list()).page;
+    for (const other of [d.x.bob, d.x.carol, d.x.olivia]) {
+      expect((await d.list(other)).page).toEqual([]);
+      expect(await errorOf(() => d.read(version!.id, other))).toMatchObject({ code: "NOT_FOUND" });
+    }
+    for (const personalScope of [false, true]) {
+      const agent = await seedAgent(d.x.t, {
+        workspaceId: d.x.s.workspaceId,
+        memberId: d.x.s.alice.memberId,
+        scopes: ["read", "drafts:write", "publish"],
+        personalScope,
+      });
+      await runAsAgent(d.x.t, agent.keyHash, async (ctx) => {
+        await expect(
+          listDocDraftVersions(ctx, ctx.access, { docId: d.docId }),
+        ).rejects.toMatchObject({ data: { code: "FORBIDDEN" } });
+        await expect(
+          getDocDraftVersion(ctx, ctx.access, { docId: d.docId, versionId: version!.id }),
+        ).rejects.toMatchObject({ data: { code: "FORBIDDEN" } });
+        expect(await ctx.db.query("docDraftVersions").collect()).toEqual([]);
+        expect(await ctx.db.query("docDraftVersionBodies").collect()).toEqual([]);
+      });
+    }
+  });
+
+  it("refuses the owner once they can no longer read the document", async () => {
+    const d = await draft();
+    await d.write(json("a"));
+    await d.write(json("b"));
+    const [version] = (await d.list()).page;
+    await d.x.olivia.mutation(api.teams.removeTeamMember, {
+      ...d.x.w,
+      teamId: d.x.s.teamA,
+      memberId: d.x.s.alice.memberId,
+    });
+    expect(await errorOf(() => d.list())).toMatchObject({ code: "NOT_FOUND" });
+    expect(await errorOf(() => d.read(version!.id))).toMatchObject({ code: "NOT_FOUND" });
+  });
+
+  it("pages the list newest first", async () => {
+    const d = await draft();
+    await d.x.t.run(async (ctx) => {
+      for (let i = 0; i < 51; i += 1) {
+        await ctx.db.insert("docDraftVersions", {
+          id: newLogicalId(),
+          workspaceId: d.x.s.workspaceId,
+          scopeKey: `user:${d.x.s.alice.memberId}`,
+          changesetId: d.changesetId,
+          docId: d.docId,
+          kind: "checkpoint",
+          savedAt: i,
+          createdAt: i,
+        });
+      }
+    });
+    const first = await d.list();
+    expect(first.page.map((v) => v.savedAt)).toEqual(Array.from({ length: 50 }, (_, i) => 50 - i));
+    expect(first.isDone).toBe(false);
+    const second = await d.list(d.x.alice, first.continueCursor);
+    expect(second.page.map((v) => v.savedAt)).toEqual([0]);
+    expect(second.isDone).toBe(true);
+  });
+
+  it("never reaches the feed or a bootstrap", async () => {
+    const d = await draft();
+    await d.write(json("a"));
+    await d.write(json("b"));
+    await d.discard();
+    const { versions } = await d.stored();
+    expect(versions.map((v) => v.kind).sort()).toEqual(["checkpoint", "discarded"]);
+    const scopeKey = `user:${d.x.s.alice.memberId}`;
+    const rows: unknown[] = [];
+    let page: { tableIndex: number; cursor: string | null } | undefined;
+    for (;;) {
+      const result = await d.x.alice.query(api.sync.bootstrapScope, {
+        ...d.x.w,
+        scopeKey,
+        ...(page === undefined ? {} : { page }),
+      });
+      rows.push(result);
+      if (result.next === null) break;
+      page = result.next;
+    }
+    const synced =
+      JSON.stringify(rows) +
+      JSON.stringify(await d.x.t.run((ctx) => ctx.db.query("operations").collect()));
+    for (const version of versions) expect(synced).not.toContain(version.id);
+    expect(synced).not.toContain("docDraftVersion");
   });
 });

@@ -19,3 +19,5 @@ export * from "./tour";
 // Shared body size measurement and thresholds for docs and notes.
 export * from "./body-size";
 export * from "./split";
+// How long closed drafts stay recoverable.
+export * from "./retention";

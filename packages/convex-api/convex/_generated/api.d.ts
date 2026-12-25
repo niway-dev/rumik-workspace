@@ -89,6 +89,7 @@ import type * as model_docBodies from "../model/docBodies.js";
 import type * as model_docFolders from "../model/docFolders.js";
 import type * as model_docGrants from "../model/docGrants.js";
 import type * as model_docs from "../model/docs.js";
+import type * as model_draftVersions from "../model/draftVersions.js";
 import type * as model_emailTest from "../model/emailTest.js";
 import type * as model_github from "../model/github.js";
 import type * as model_githubRepos from "../model/githubRepos.js";
@@ -214,6 +215,7 @@ declare const fullApi: ApiFromModules<{
   "model/docFolders": typeof model_docFolders;
   "model/docGrants": typeof model_docGrants;
   "model/docs": typeof model_docs;
+  "model/draftVersions": typeof model_draftVersions;
   "model/emailTest": typeof model_emailTest;
   "model/github": typeof model_github;
   "model/githubRepos": typeof model_githubRepos;
