@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 use tauri::image::Image;
 use tauri::menu::{CheckMenuItem, Menu, MenuBuilder, MenuItem, SubmenuBuilder};
-use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::tray::{MouseButton, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, Wry};
 use tauri_specta::Event;
 
@@ -963,12 +963,14 @@ pub fn create(app: &AppHandle, locale: Locale) -> Result<()> {
         .on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click {
                 button: MouseButton::Left,
-                button_state: MouseButtonState::Up,
+                button_state,
                 rect,
                 ..
             } = event
             {
-                crate::recorder_panel::toggle_from_tray(tray.app_handle(), rect);
+                if crate::recorder_panel::opens_on(button_state) {
+                    crate::recorder_panel::toggle_from_tray(tray.app_handle(), rect);
+                }
             }
         })
         .on_menu_event(|app, event| {

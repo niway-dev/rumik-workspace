@@ -140,11 +140,20 @@ describe("RecorderPanelBridge", () => {
     t.state("listening", { mode: "meeting" });
     t.state("draining", { mode: "meeting", elapsedMs: 90_000 });
     t.state("idle");
-    expect(snapshots()).toHaveLength(0);
     await t.visibility(true);
     await waitFor(() =>
       expect(last()?.saved).toMatchObject({ noteId: "n1", title: "Standup", durationMs: 90_000 }),
     );
+  });
+
+  it("keeps a hidden panel current when a recording starts, but not with its text", async () => {
+    const t = await mount();
+    t.state("listening", { mode: "meeting" });
+    await waitFor(() => expect(last()?.session?.phase).toBe("recording"), { timeout: 2_500 });
+    const sent = snapshots().length;
+    act(() => fire("segment", { sessionId: "s1", text: "hello", speaker: "me", final: true }));
+    await new Promise((resolve) => setTimeout(resolve, 1_200));
+    expect(snapshots()).toHaveLength(sent);
   });
 
   it("lets a new recording start after one failed", async () => {
@@ -159,7 +168,7 @@ describe("RecorderPanelBridge", () => {
 
   it("answers a panel that opened before it was listening", async () => {
     await mount();
-    await act(async () => fire(PANEL_EVENTS.ready, null));
+    await act(async () => fire(PANEL_EVENTS.ready, { open: true }));
     expect(last()?.profileKey).toBe("profile-1");
   });
 

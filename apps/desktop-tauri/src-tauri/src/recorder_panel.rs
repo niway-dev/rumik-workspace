@@ -3,15 +3,13 @@
 //! The panel is a thin view. The main window owns the notes, the sync engine and the dictation
 //! controller and stays alive while hidden; it pushes snapshots to the panel and validates the
 //! panel's intents (`apps/desktop-tauri/src/features/recorder-panel`). This module only owns the
-//! native side: creating the window lazily, placing it on screen, and hiding it on blur, Escape
-//! and a second click on the item.
+//! native side: loading the window hidden after the start, placing it on screen, and hiding it on
+//! blur, Escape and a second click on the item.
 //!
-//! On macOS the window is a non-activating `NSPanel` that fades in and out
-//! (`recorder_panel_macos.rs`), so opening and closing it never brings the main window forward.
+//! On macOS the window is a non-activating `NSPanel` (`recorder_panel_macos.rs`), so opening and
+//! closing it never brings the main window forward.
 //!
-//! Opening has no flash because the window is created hidden and shown only once the panel has
-//! rendered a snapshot and reported its height (`recorder_panel_fit`); a short timer reveals it
-//! anyway if the panel never answers.
+//! How it opens at once: "Opens at once" in docs/features/desktop-tauri.md.
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -36,7 +34,9 @@ const INITIAL_HEIGHT: f64 = 260.0;
 const GAP: f64 = 6.0;
 /// Space kept between the panel and the edge of the work area, in logical pixels.
 const MARGIN: f64 = 8.0;
-/// If the panel has not reported a height by then, it is shown anyway.
+/// How long after the start the panel is loaded, hidden, so the first click finds it ready.
+const PREWARM_AFTER: Duration = Duration::from_secs(2);
+/// If a panel that was not loaded yet has not reported a height by then, it is shown anyway.
 const REVEAL_FALLBACK: Duration = Duration::from_millis(400);
 /// A click on the item right after the panel lost focus is the click that took the focus away:
 /// the panel is already closed by the blur and that same click must not open it again.
@@ -204,7 +204,9 @@ fn create_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     }
     #[cfg(target_os = "macos")]
     {
-        builder = builder.accept_first_mouse(true);
+        builder = builder
+            .accept_first_mouse(true)
+            .background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled);
     }
     let window = builder.build()?;
     #[cfg(target_os = "macos")]
@@ -346,7 +348,7 @@ fn reveal(app: &AppHandle, state: &PanelState, generation: u64) {
     }
     position(app, &window, anchor, height);
     #[cfg(target_os = "macos")]
-    macos::fade_in(&window);
+    macos::show(&window);
     #[cfg(not(target_os = "macos"))]
     {
         let _ = window.show();
@@ -372,18 +374,46 @@ fn abandon(app: &AppHandle, state: &PanelState, generation: u64) {
     }
 }
 
-/// Runs in tray handlers, which are on the main thread. The window is created on a thread of its
+/// Loads the panel, hidden, soon after the start. Without tray clicks (Linux) it waits for its
+/// menu entry instead.
+pub fn prewarm(app: &AppHandle) {
+    if cfg!(target_os = "linux") {
+        return;
+    }
+    let handle = app.clone();
+    let loader = std::thread::Builder::new()
+        .name("recorder-panel-prewarm".into())
+        .spawn(move || {
+            std::thread::sleep(PREWARM_AFTER);
+            if let Some(state) = handle.try_state::<PanelState>() {
+                if let Err(error) = ensure_window(&handle, &state) {
+                    eprintln!("could not load the recorder panel ahead of time: {error}");
+                }
+            }
+        });
+    if let Err(error) = loader {
+        eprintln!("could not start loading the recorder panel: {error}");
+    }
+}
+
+/// Runs in tray handlers, which are on the main thread. A loaded panel is shown at once with what
+/// it last rendered; the snapshot asked for here refreshes it. The window is created on a thread of its
 /// own: on Windows, building one inside an event handler deadlocks (see `WebviewWindowBuilder`).
 fn open(app: &AppHandle, anchor: Anchor) {
     let Some(state) = app.try_state::<PanelState>() else {
         return;
     };
-    let generation = {
+    let (generation, loaded) = {
         let mut inner = lock(&state);
         inner.generation += 1;
         inner.opening = Some(anchor);
-        inner.generation
+        (inner.generation, inner.height > 0.0)
     };
+    if loaded && panel_window(app).is_some() {
+        reveal(app, &state, generation);
+        emit_visibility(app, true);
+        return;
+    }
     emit_visibility(app, true);
     let handle = app.clone();
     let opener = std::thread::Builder::new()
@@ -461,6 +491,20 @@ pub fn is_open(app: &AppHandle) -> bool {
     })
 }
 
+/// Which half of a left click acts: the press on macOS, like native menu bar items (a Control-press
+/// asks for the menu), and the release elsewhere.
+pub fn opens_on(button_state: tauri::tray::MouseButtonState) -> bool {
+    use tauri::tray::MouseButtonState;
+    #[cfg(target_os = "macos")]
+    {
+        button_state == MouseButtonState::Down && !macos::control_held()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        button_state == MouseButtonState::Up
+    }
+}
+
 /// A left click on the tray item: opens the panel under it, or closes it.
 pub fn toggle_from_tray(app: &AppHandle, rect: tauri::Rect) {
     let Some(state) = app.try_state::<PanelState>() else {
@@ -511,19 +555,24 @@ pub fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
     }
 }
 
-/// The panel reports its content height after rendering a snapshot. The first report while the
-/// window is waiting shows it; later ones resize it in place.
+/// The panel reports its content height after rendering a snapshot, also while it is hidden. A
+/// report while the window is waiting shows it; one while it is on screen resizes it in place.
 #[tauri::command]
 #[specta::specta]
 pub fn recorder_panel_fit(app: AppHandle, state: tauri::State<'_, PanelState>, height: f64) {
     if !height.is_finite() || height < 1.0 {
         return;
     }
-    let (generation, opening, anchor) = {
+    let (generation, opening, anchor, first) = {
         let mut inner = lock(&state);
+        let first = inner.height <= 0.0;
         inner.height = height;
-        (inner.generation, inner.opening, inner.anchor)
+        (inner.generation, inner.opening, inner.anchor, first)
     };
+    // A panel opened before its webview was listening missed the event that says so.
+    if first && is_open(&app) {
+        emit_visibility(&app, true);
+    }
     if opening.is_some() {
         reveal(&app, &state, generation);
     } else if let (true, Some(anchor), Some(window)) =

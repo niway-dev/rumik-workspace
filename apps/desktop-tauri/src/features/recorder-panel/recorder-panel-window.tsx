@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { I18nProvider, messages, useTranslations, type Locale } from "@rumik/i18n";
 import { applyColorScheme } from "@/app/theme";
 import { isPlainEscape, type RecordingLevelStore } from "@rumik/web-ui";
@@ -90,7 +90,7 @@ function Panel({ transport, clock = Date.now }: RecorderPanelWindowProps) {
   const levels = useMemo(() => createLevelStore(transport, () => sessionRef.current), [transport]);
   // The level event fires about six times a second for the whole app. A hidden panel, or one
   // that shows no recording, listens to none of them.
-  const [shown, setShown] = useState(true);
+  const [shown, setShown] = useState(false);
   const shownRef = useRef(shown);
   useEffect(() => levels.reset(), [levels, sessionId]);
   useEffect(() => {
@@ -108,9 +108,7 @@ function Panel({ transport, clock = Date.now }: RecorderPanelWindowProps) {
         snapshotRef.current = next;
         setSnapshot(next);
       }),
-      transport.onHello(() => {
-        if (shownRef.current) transport.ready();
-      }),
+      transport.onHello(() => transport.ready(shownRef.current)),
       transport.onBye((source) => {
         if (snapshotRef.current?.source !== source) return;
         // The panel window outlives the sign-out: nothing of that profile stays on it.
@@ -124,17 +122,18 @@ function Panel({ transport, clock = Date.now }: RecorderPanelWindowProps) {
         entry?.settle(reply);
       }),
       transport.onVisibility((visible) => {
+        if (visible === shownRef.current) return;
         shownRef.current = visible;
         setShown(visible);
         if (visible) {
           setError(null);
           if (!missedError.current) setFailed(NO_FAILURES);
           missedError.current = false;
-          transport.ready();
+          transport.ready(true);
         }
       }),
     ];
-    transport.ready();
+    transport.ready(shownRef.current);
     return () => {
       for (const stop of stops) stop();
     };
@@ -171,10 +170,10 @@ function Panel({ transport, clock = Date.now }: RecorderPanelWindowProps) {
   const running = snapshot?.session?.running ?? false;
   useEffect(() => {
     setNow(clock());
-    if (!running) return;
+    if (!running || !shown) return;
     const id = window.setInterval(() => setNow(clock()), 250);
     return () => window.clearInterval(id);
-  }, [running, clock, snapshot?.seq]);
+  }, [running, shown, clock, snapshot?.seq]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
@@ -196,10 +195,8 @@ function Panel({ transport, clock = Date.now }: RecorderPanelWindowProps) {
     },
     [transport],
   );
-  useEffect(() => {
-    const frameId = requestAnimationFrame(() => report(true));
-    return () => cancelAnimationFrame(frameId);
-  }, [report, snapshot]);
+  // Measured here and not in an animation frame: WebKit runs none while the window is hidden.
+  useLayoutEffect(() => report(true), [report, snapshot, notReady]);
   useEffect(() => {
     const element = root.current;
     if (element === null || typeof ResizeObserver === "undefined") return;

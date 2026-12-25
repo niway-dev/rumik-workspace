@@ -1,5 +1,5 @@
 //! The macOS side of the recorder panel: it turns the panel's window into a non-activating
-//! `NSPanel`, and fades it in and out.
+//! `NSPanel`, shows it at once and fades it out.
 //!
 //! A plain window had to activate the whole app to take the keyboard, and activating the app
 //! brings the main window forward too; when the panel then closed, the main window was left in
@@ -20,14 +20,14 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject};
 use objc2::{define_class, ClassType, MainThreadOnly, Message};
 use objc2_app_kit::{
-    NSAnimatablePropertyContainer, NSAnimationContext, NSColor, NSPanel, NSPopUpMenuWindowLevel,
-    NSResponder, NSWindow, NSWindowCollectionBehavior, NSWindowStyleMask,
+    NSAnimatablePropertyContainer, NSAnimationContext, NSColor, NSEvent, NSEventModifierFlags,
+    NSPanel, NSPopUpMenuWindowLevel, NSResponder, NSWindow, NSWindowAnimationBehavior,
+    NSWindowCollectionBehavior, NSWindowStyleMask,
 };
 use tauri::WebviewWindow;
 
-/// Seconds of the fade when the panel opens and when it closes, close to a native menu's.
-const FADE_IN: f64 = 0.12;
-const FADE_OUT: f64 = 0.1;
+/// Seconds of the fade when the panel closes, as in native menu bar panels, which open at once.
+const FADE_OUT: f64 = 0.13;
 
 /// Mirrors tao's `WindowState`; see the `NSPanel` decision in docs/features/desktop-tauri.md.
 #[allow(dead_code)]
@@ -109,23 +109,30 @@ pub fn make_panel(window: &WebviewWindow) {
                 | NSWindowCollectionBehavior::IgnoresCycle,
         );
         ns_window.setHidesOnDeactivate(false);
+        ns_window.setAnimationBehavior(NSWindowAnimationBehavior::None);
         ns_window.setOpaque(false);
         ns_window.setBackgroundColor(Some(&NSColor::clearColor()));
         ns_window.setHasShadow(true);
     });
 }
 
-/// Shows the panel and gives it the keyboard without activating the app, fading it in.
-pub fn fade_in(window: &WebviewWindow) {
+/// Shows the panel at once and gives it the keyboard without activating the app. The zero-length
+/// animation replaces a fade-out that may still be running.
+pub fn show(window: &WebviewWindow) {
     on_ns_window(window, |ns_window| {
-        ns_window.setAlphaValue(0.0);
-        ns_window.makeKeyAndOrderFront(None);
-        ns_window.invalidateShadow();
         NSAnimationContext::beginGrouping();
-        NSAnimationContext::currentContext().setDuration(FADE_IN);
+        NSAnimationContext::currentContext().setDuration(0.0);
         ns_window.animator().setAlphaValue(1.0);
         NSAnimationContext::endGrouping();
+        ns_window.setAlphaValue(1.0);
+        ns_window.makeKeyAndOrderFront(None);
+        ns_window.invalidateShadow();
     });
+}
+
+/// Whether Control is down: AppKit treats that click as a request for the menu.
+pub fn control_held() -> bool {
+    NSEvent::modifierFlags_class().contains(NSEventModifierFlags::Control)
 }
 
 /// Fades the panel out, then calls `done`, which decides whether to order it out (a click may have
