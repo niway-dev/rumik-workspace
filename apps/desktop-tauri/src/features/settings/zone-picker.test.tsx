@@ -6,11 +6,11 @@ import { installFakeApi } from "@/test/fake-api";
 import { renderWithProviders } from "@/test/render";
 import { ZonePicker } from "./zone-picker";
 
-const setup = (onChange = vi.fn()) => {
+const setup = (onChange = vi.fn(), value?: string) => {
   installFakeApi();
   return renderWithProviders(
     <ZonePicker
-      value={undefined}
+      value={value}
       workspaceZone="America/Lima"
       deviceZone="Europe/Madrid"
       onChange={onChange}
@@ -32,7 +32,17 @@ describe("ZonePicker", () => {
     });
   });
 
-  it("stores nothing for the workspace zone and the zone itself otherwise", async () => {
+  it("stores nothing when the member goes back to the workspace zone", async () => {
+    const onChange = vi.fn();
+    const user = userEvent.setup();
+    setup(onChange, "Europe/Madrid");
+    await user.click(input());
+    await user.keyboard("{ArrowDown}");
+    await user.click(await screen.findByRole("option", { name: "Workspace zone (America/Lima)" }));
+    expect(onChange).toHaveBeenLastCalledWith(null);
+  });
+
+  it("stores the zone itself for this device's zone", async () => {
     const onChange = vi.fn();
     const user = userEvent.setup();
     setup(onChange);
