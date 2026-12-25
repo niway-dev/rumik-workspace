@@ -28,12 +28,13 @@ const CITIES_SHOWN = 3;
 const controlStyles = stylex.create({
   input: {
     borderRadius: radii.control,
-    fontSize: { default: typeScale.ui, "@media (pointer: coarse)": fieldText.touch },
+    fontFamily: v5.fontMono,
+    fontSize: { default: typeScale.label, "@media (pointer: coarse)": fieldText.touch },
     height: "36px",
   },
   mono: {
     fontFamily: v5.fontMono,
-    fontSize: { default: typeScale.label, "@media (pointer: coarse)": fieldText.touch },
+    fontSize: typeScale.label,
   },
 });
 
@@ -149,7 +150,7 @@ export function TimeZoneField({ id, value, deviceZone, onValueChange }: TimeZone
       <ComboboxInput
         id={id}
         placeholder="Search a city, zone or offset"
-        style={[controlStyles.input, controlStyles.mono]}
+        style={controlStyles.input}
       />
       <ComboboxContent>
         <ComboboxEmpty>No time zone matches.</ComboboxEmpty>
