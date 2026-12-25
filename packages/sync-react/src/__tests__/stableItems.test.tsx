@@ -37,7 +37,6 @@ describe("reuseUnchangedItems", () => {
     const result = reuseUnchangedItems(new Map([["a", before]]), groups);
     expect(result.groups[0]!.label).toBe("g");
     expect(result.groups[0]!.items[0]).toBe(before);
-    // The input is not mutated.
     expect(groups[0]!.items[0]).not.toBe(before);
   });
 
@@ -143,8 +142,6 @@ describe("the stable hooks", () => {
     expect(result.current.get("a")).toEqual({ n: 2 });
   });
 });
-
-// ---- through buildBoard ----------------------------------------------------------------------
 
 const issue = (id: string, over: Partial<IssueLike> = {}): IssueLike => ({
   id,

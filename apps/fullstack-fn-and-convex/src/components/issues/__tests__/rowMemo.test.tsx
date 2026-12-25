@@ -71,8 +71,8 @@ describe.each(["list", "board"] as const)("re-renders on the %s", (layout) => {
       renders.clear();
       await act(async () => {
         await store.applyBatch({ upserts: [upsert], deletes: [] });
+        emit();
       });
-      emit();
     };
 
     await change(issue(2, "Edited again"));

@@ -29,7 +29,6 @@ function isSameData(a: unknown, b: unknown): boolean {
     return true;
   }
   if (!isPlainObject(a) || !isPlainObject(b)) return false;
-  // Keys of `a` not yet matched by a key of `b`; `undefined` values count as keys.
   let unmatched = 0;
   for (const key in a) {
     if (!Object.hasOwn(a, key)) continue;
@@ -75,8 +74,8 @@ export function reuseUnchangedValues<K, V>(
   const out = new Map<K, V>();
   let same = previous.size === next.size;
   for (const [key, value] of next) {
-    const before = previous.get(key);
-    const reused = before !== undefined && isSameData(before, value);
+    const before = previous.get(key) as V;
+    const reused = previous.has(key) && isSameData(before, value);
     out.set(key, reused ? before : value);
     if (!reused) same = false;
   }
