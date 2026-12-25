@@ -11,6 +11,8 @@ import {
   type DocTimelineRevision,
 } from "@rumik/domain/docs";
 import type { Actor } from "@rumik/domain/scope";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { useKeyboardLayer } from "../../../hooks/use-keyboard-layer";
 import { Button } from "../../ui/button";
@@ -44,7 +46,7 @@ const styles = stylex.create({
   title: {
     color: v5.ink3,
     fontFamily: v5.fontMono,
-    fontSize: "10.5px",
+    fontSize: typeScale.caption,
     letterSpacing: "0.08em",
     margin: 0,
     textTransform: "uppercase",
@@ -63,7 +65,7 @@ const styles = stylex.create({
     alignItems: "flex-start",
     backgroundColor: { ":hover": v5.hov, default: "transparent" },
     borderColor: { ":focus-visible": v5Accent.acc, default: "transparent" },
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "solid",
     borderWidth: "1px",
     color: v5.ink,
@@ -82,23 +84,23 @@ const styles = stylex.create({
     alignItems: "center",
     display: "flex",
     flexWrap: "wrap",
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     fontWeight: 500,
     gap: "6px",
   },
   onlyYou: {
     alignItems: "center",
     backgroundColor: v5.chip,
-    borderRadius: "4px",
+    borderRadius: radii.chip,
     color: v5.ink2,
     display: "inline-flex",
-    fontSize: "10.5px",
+    fontSize: typeScale.caption,
     fontWeight: 500,
     gap: "3px",
     paddingBlock: "1px",
     paddingInline: "5px",
   },
-  entryMeta: { color: v5.ink3, fontSize: "11.5px" },
+  entryMeta: { color: v5.ink3, fontSize: typeScale.small },
   chevron: { color: v5.ink3, flex: "none", marginTop: "3px" },
   leaf: { paddingLeft: "26px" },
   message: {
@@ -106,7 +108,7 @@ const styles = stylex.create({
     color: v5.ink3,
     display: "flex",
     flexDirection: "column",
-    fontSize: "12px",
+    fontSize: typeScale.small,
     gap: "8px",
     margin: 0,
     padding: "8px",
@@ -122,14 +124,14 @@ const styles = stylex.create({
     paddingBlock: "10px",
     paddingInline: "14px",
   },
-  versionMeta: { color: v5.ink2, fontSize: "12px", margin: 0 },
+  versionMeta: { color: v5.ink2, fontSize: typeScale.small, margin: 0 },
   actions: { alignItems: "center", display: "flex", flexWrap: "wrap", gap: "8px" },
   question: { display: "flex", flexDirection: "column", gap: "8px" },
-  note: { color: v5.ink2, fontSize: "12px", margin: 0 },
+  note: { color: v5.ink2, fontSize: typeScale.small, margin: 0 },
   warning: { color: v5.dink },
   done: {
     backgroundColor: v5.chip,
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     marginBottom: "8px",
   },
   version: {

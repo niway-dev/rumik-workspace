@@ -1,5 +1,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { Button } from "../../ui/button";
 import { useKeyboardLayer } from "../../../hooks/use-keyboard-layer";
@@ -9,7 +11,7 @@ const styles = stylex.create({
   panel: {
     backgroundColor: v5.chrome,
     borderColor: v5.line2,
-    borderRadius: "8px",
+    borderRadius: radii.control,
     borderStyle: "solid",
     borderWidth: "1px",
     boxSizing: "border-box",
@@ -23,19 +25,19 @@ const styles = stylex.create({
     width: "320px",
     zIndex: 20,
   },
-  title: { color: v5.ink, fontSize: "13px", fontWeight: 500, margin: 0 },
-  note: { color: v5.ink3, fontSize: "12px", margin: 0 },
+  title: { color: v5.ink, fontSize: typeScale.ui, fontWeight: 500, margin: 0 },
+  note: { color: v5.ink3, fontSize: typeScale.small, margin: 0 },
   audience: { display: "flex", flexDirection: "column", gap: "2px" },
   audienceTitle: {
     color: v5.ink3,
     fontFamily: v5.fontMono,
-    fontSize: "10.5px",
+    fontSize: typeScale.caption,
     letterSpacing: "0.08em",
     margin: 0,
     textTransform: "uppercase",
   },
-  audienceLine: { color: v5.ink, fontSize: "12.5px", margin: 0 },
-  error: { color: v5.danger, fontSize: "12px", margin: 0 },
+  audienceLine: { color: v5.ink, fontSize: typeScale.label, margin: 0 },
+  error: { color: v5.danger, fontSize: typeScale.small, margin: 0 },
   list: {
     display: "flex",
     flexDirection: "column",
@@ -48,7 +50,7 @@ const styles = stylex.create({
     alignItems: "center",
     color: v5.ink,
     display: "flex",
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     gap: "8px",
     justifyContent: "space-between",
   },

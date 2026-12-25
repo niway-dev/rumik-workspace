@@ -1,5 +1,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { BODY_LIMIT_BYTES, bodySizePercent, type BodySize } from "@rumik/domain/docs";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { Button } from "../../ui/button";
 import type { DocSplitControl } from "./doc-edit-mode-menu";
@@ -22,11 +24,11 @@ const styles = stylex.create({
   warning: {
     backgroundColor: v5.dbadge,
     borderColor: v5.dline,
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "solid",
     borderWidth: "1px",
     color: v5.dink,
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     lineHeight: 1.45,
     margin: 0,
     padding: "8px 10px",
@@ -34,17 +36,17 @@ const styles = stylex.create({
   danger: {
     backgroundColor: `color-mix(in oklab, ${v5.danger} 10%, transparent)`,
     borderColor: v5.danger,
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "solid",
     borderWidth: "1px",
     color: v5.danger,
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     lineHeight: 1.45,
     margin: 0,
     padding: "8px 10px",
   },
   split: { alignItems: "center", display: "flex", flexWrap: "wrap", gap: "8px" },
-  reason: { color: v5.ink2, fontSize: "12px" },
+  reason: { color: v5.ink2, fontSize: typeScale.small },
   refusal: {
     alignItems: "center",
     display: "flex",

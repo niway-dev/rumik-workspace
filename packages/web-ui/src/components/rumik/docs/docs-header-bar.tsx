@@ -1,6 +1,8 @@
 import * as stylex from "@stylexjs/stylex";
 import { History, PanelRight, Pencil, Share2 } from "lucide-react";
 import type { ReactNode } from "react";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { Button } from "../../ui/button";
 import {
@@ -28,7 +30,7 @@ const styles = stylex.create({
     color: v5.ink3,
     display: "flex",
     flex: "1 1 auto",
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     gap: "6px",
     minWidth: 0,
     overflow: "hidden",
@@ -36,7 +38,7 @@ const styles = stylex.create({
   },
   crumb: { overflow: "hidden", textOverflow: "ellipsis" },
   crumbCurrent: { color: v5.ink, fontWeight: 500 },
-  crumbKey: { fontFamily: v5.fontMono, fontSize: "11.5px" },
+  crumbKey: { fontFamily: v5.fontMono, fontSize: typeScale.mono },
   tabsRow: {
     alignItems: "center",
     borderBottomColor: v5.line,
@@ -53,17 +55,22 @@ const styles = stylex.create({
   tabs: { alignItems: "center", display: "flex", gap: "2px" },
   tab: {
     backgroundColor: { ":hover": v5.hov, default: "transparent" },
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "none",
     color: v5.ink2,
     cursor: "pointer",
     fontFamily: "inherit",
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     paddingBlock: "5px",
     paddingInline: "10px",
   },
   tabActive: { backgroundColor: v5.hov, color: v5.ink, fontWeight: 500 },
-  tabCount: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "11px", marginLeft: "6px" },
+  tabCount: {
+    color: v5.ink3,
+    fontFamily: v5.fontMono,
+    fontSize: typeScale.caption,
+    marginLeft: "6px",
+  },
   spacer: { flex: "1 1 auto" },
   actions: {
     alignItems: "center",
@@ -75,13 +82,13 @@ const styles = stylex.create({
   pill: {
     alignItems: "center",
     borderColor: v5.line,
-    borderRadius: "10px",
+    borderRadius: radii.card,
     borderStyle: "solid",
     borderWidth: "1px",
     color: v5.ink2,
     display: "inline-flex",
     fontFamily: v5.fontMono,
-    fontSize: "11px",
+    fontSize: typeScale.caption,
     gap: "5px",
     paddingBlock: "2px",
     paddingInline: "8px",

@@ -36,6 +36,8 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from "react";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { convertBlock, deleteBlock, duplicateBlock, insertBlockBelow } from "./block-actions";
 import {
@@ -98,7 +100,7 @@ const styles = stylex.create({
   button: {
     alignItems: "center",
     backgroundColor: { default: "transparent", ":hover": v5.hov, ":focus-visible": v5.hov },
-    borderRadius: "5px",
+    borderRadius: radii.chip,
     borderWidth: 0,
     boxSizing: "border-box",
     color: v5.ink3,
@@ -126,7 +128,7 @@ const styles = stylex.create({
   menu: {
     backgroundColor: v5.chrome,
     borderColor: v5.line2,
-    borderRadius: "8px",
+    borderRadius: radii.control,
     borderStyle: "solid",
     borderWidth: "1px",
     boxShadow: v5.shadow,
@@ -145,7 +147,7 @@ const styles = stylex.create({
   item: {
     alignItems: "center",
     backgroundColor: { default: "transparent", ":hover": v5.hov, ":focus": v5.hov },
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderWidth: 0,
     boxSizing: "border-box",
     color: v5.ink,
@@ -154,7 +156,7 @@ const styles = stylex.create({
     // A long menu scrolls instead of squeezing its items.
     flexShrink: 0,
     fontFamily: "inherit",
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     gap: "8px",
     minHeight: "32px",
     outline: "none",
@@ -166,7 +168,7 @@ const styles = stylex.create({
   itemDanger: { color: v5.danger },
   itemIcon: { color: v5.ink3, display: "inline-flex" },
   itemEnd: { marginInlineStart: "auto" },
-  note: { color: v5.ink3, fontSize: "11.5px", margin: 0, padding: "6px 8px 4px" },
+  note: { color: v5.ink3, fontSize: typeScale.small, margin: 0, padding: "6px 8px 4px" },
   hidden: {
     border: 0,
     clip: "rect(0 0 0 0)",

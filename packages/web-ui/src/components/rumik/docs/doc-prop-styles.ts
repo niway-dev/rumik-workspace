@@ -1,5 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
 import { radii } from "@rumik/tokens/radii.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 
 /** The look shared by every chip of the doc properties row (v7 `Editor`, "Properties"). */
@@ -17,7 +18,7 @@ export const propStyles = stylex.create({
     display: "inline-flex",
     flexShrink: 0,
     fontFamily: "inherit",
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     gap: "6px",
     height: "24px",
     maxWidth: "100%",
@@ -30,14 +31,14 @@ export const propStyles = stylex.create({
     backgroundColor: v5.chip,
     cursor: "default",
   },
-  mono: { fontFamily: v5.fontMono, fontSize: "11.5px" },
+  mono: { fontFamily: v5.fontMono, fontSize: typeScale.mono },
   chevron: { color: v5.ink3, flexShrink: 0 },
   dot: { borderRadius: "50%", flexShrink: 0, height: "7px", width: "7px" },
   mark: {
     alignItems: "center",
     backgroundColor: v5.hov,
     borderColor: v5.line,
-    borderRadius: "5px",
+    borderRadius: radii.chip,
     borderStyle: "solid",
     borderWidth: "1px",
     boxSizing: "border-box",

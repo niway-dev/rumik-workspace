@@ -1,4 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { NativeSelect } from "../native-select";
 
@@ -8,25 +10,25 @@ const styles = stylex.create({
   search: {
     backgroundColor: "transparent",
     borderColor: v5.line,
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "solid",
     borderWidth: "1px",
     boxSizing: "border-box",
     color: v5.ink,
     fontFamily: "inherit",
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     height: "32px",
     minWidth: "240px",
     paddingInline: "8px",
   },
-  table: { borderCollapse: "collapse", fontSize: "13px", width: "100%" },
+  table: { borderCollapse: "collapse", fontSize: typeScale.ui, width: "100%" },
   th: {
     borderBottomColor: v5.line,
     borderBottomStyle: "solid",
     borderBottomWidth: "1px",
     color: v5.ink3,
     fontFamily: v5.fontMono,
-    fontSize: "10.5px",
+    fontSize: typeScale.caption,
     fontWeight: 400,
     letterSpacing: "0.06em",
     paddingBlock: "6px",
@@ -48,12 +50,12 @@ const styles = stylex.create({
     color: v5.ink,
     cursor: "pointer",
     fontFamily: "inherit",
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     padding: 0,
     textAlign: "left",
   },
-  mono: { fontFamily: v5.fontMono, fontSize: "11.5px" },
-  empty: { color: v5.ink3, fontSize: "13px", margin: 0 },
+  mono: { fontFamily: v5.fontMono, fontSize: typeScale.mono },
+  empty: { color: v5.ink3, fontSize: typeScale.ui, margin: 0 },
 });
 
 export type KnowledgeBankRow = {

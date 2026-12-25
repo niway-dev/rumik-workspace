@@ -1,6 +1,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { SPLIT_MAX_SECTIONS, SPLIT_MIN_SECTIONS } from "@rumik/domain/docs";
 import { useState } from "react";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { Button } from "../../ui/button";
 import { Checkbox } from "../../ui/checkbox";
@@ -47,8 +48,8 @@ const styles = stylex.create({
       default: "calc(100% - 2rem)",
     },
   },
-  note: { color: v5.ink2, fontSize: "13px", margin: 0 },
-  problem: { color: v5.danger, fontSize: "13px", margin: 0 },
+  note: { color: v5.ink2, fontSize: typeScale.ui, margin: 0 },
+  problem: { color: v5.danger, fontSize: typeScale.ui, margin: 0 },
   list: {
     display: "flex",
     flexDirection: "column",
@@ -63,7 +64,7 @@ const styles = stylex.create({
   row: { display: "flex", flexDirection: "column", gap: "4px" },
   line: { alignItems: "center", display: "flex", gap: "10px" },
   field: { flex: "1 1 auto", minWidth: 0 },
-  refusal: { color: v5.danger, fontSize: "12px", margin: 0, paddingInlineStart: "26px" },
+  refusal: { color: v5.danger, fontSize: typeScale.small, margin: 0, paddingInlineStart: "26px" },
 });
 
 type Choice = { of: DocSplitDialogProps["sections"]; checked: boolean[]; titles: string[] };

@@ -10,6 +10,8 @@
  * Deleting a row or column that has content is in the block menu (block-controls.tsx).
  */
 import * as stylex from "@stylexjs/stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import type { Editor } from "@tiptap/react";
@@ -539,7 +541,7 @@ const styles = stylex.create({
     // The gap to the table is part of the button, so the pointer never crosses dead space.
     backgroundClip: "content-box",
     backgroundColor: { default: v5.chip, ":hover": v5.hov, ":focus-visible": v5.hov },
-    borderRadius: "5px",
+    borderRadius: radii.chip,
     borderWidth: 0,
     boxSizing: "border-box",
     color: { default: v5.ink3, ":hover": v5.ink, ":focus-visible": v5.ink },
@@ -582,12 +584,12 @@ const styles = stylex.create({
   badge: {
     backgroundColor: v5.chrome,
     borderColor: v5.line2,
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "solid",
     borderWidth: "1px",
     boxShadow: v5.shadow,
     color: v5.ink,
-    fontSize: "11.5px",
+    fontSize: typeScale.small,
     padding: "2px 6px",
     pointerEvents: "none",
     position: "absolute",

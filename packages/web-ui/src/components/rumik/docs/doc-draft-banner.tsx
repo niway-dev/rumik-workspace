@@ -1,6 +1,8 @@
 import * as stylex from "@stylexjs/stylex";
 import { FilePenLine, Lock } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { Button } from "../../ui/button";
 import {
@@ -13,7 +15,7 @@ const styles = stylex.create({
   root: {
     backgroundColor: v5.surf,
     borderColor: v5.dline,
-    borderRadius: "10px",
+    borderRadius: radii.card,
     borderStyle: "dashed",
     borderWidth: "1px",
     boxSizing: "border-box",
@@ -59,12 +61,12 @@ const styles = stylex.create({
   },
   heading: {
     color: v5.ink,
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     fontWeight: 500,
     margin: 0,
   },
-  text: { color: v5.ink2, fontSize: "12.5px", margin: 0 },
-  label: { color: v5.ink, fontSize: "12.5px", fontWeight: 500 },
+  text: { color: v5.ink2, fontSize: typeScale.label, margin: 0 },
+  label: { color: v5.ink, fontSize: typeScale.label, fontWeight: 500 },
   actions: { alignItems: "center", display: "flex", flexWrap: "wrap", gap: "6px" },
   pubBtn: {
     backgroundColor: v5.pub,
@@ -90,7 +92,7 @@ const styles = stylex.create({
     justifyContent: "space-between",
     paddingTop: "8px",
   },
-  error: { color: v5.danger, fontSize: "12.5px", margin: 0 },
+  error: { color: v5.danger, fontSize: typeScale.label, margin: 0 },
 });
 
 function useCopiedFeedback() {
