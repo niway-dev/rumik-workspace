@@ -82,7 +82,21 @@ _(Plus ~16 kB of tiny shared helper chunks across the 10-screen split.)_
 
 Note: `MirrorSyncProvider` (`apps/desktop-tauri/src/features/mirror/mirror-sync-provider.tsx`) statically imports `mirrorCodec` (`@rumik/markdown` + `micromark` + `mdast-util-to-markdown`, ~236 kB unminified) inside `DesktopShell` even when the local `.md` mirror is off. Deferring `mirror-ports.ts` until `mirrorRoot !== null` is a clean optional follow-up (_estimate:_ ~70 kB minified; not tested in Exp 1/2).
 
+## Measured later: the `main.tsx` split alone
+
+The experiments above never timed the split without lazy screens. It was measured afterwards on the implementation (branch `perf/recorder-panel-split`), 40 cold loads per build, alternating old and new, same machine and engines. The raw output was not kept.
+
+| Window     | JS requested (raw kB) | WebKit first app paint (ms) | Chromium first app paint (ms) |
+| ---------- | --------------------: | --------------------------: | ----------------------------: |
+| `main`     |         3,404 → 3,396 |                    97 → 101 |                  109.6 → 89.7 |
+| `recorder` |           3,431 → 988 |                     96 → 42 |                  109.2 → 41.1 |
+
+- **Recorder:** the split alone gives the whole gain; lazy screens add nothing to it.
+- **Main window:** WebKit gets about 4 ms slower (from −6 to +15 ms across shorter runs, some under heavy load), probably because it now finds its chunks only after the entry script has run.
+
 ## Options and trade-offs
+
+**The Option B column is not a measured build.** Its `main` figures come from Experiment 1, which had no `main.tsx` split, so they leave out the extra import step above. Its `recorder` figures come from Experiment 2 and match the later measurement of the split. Time the combination before using ~67 ms as an acceptance bar.
 
 | Aspect                                             | Option A: Do nothing       | Option B: Split `main.tsx` → `bootstrap.tsx` + lazy-load the 5 heavy screen groups (keep `Home`, `DesktopShell`, and 5 tiny screens eager) | Option C: Full split (Option B + lazy `DesktopShell`, lazy `Home`, lazy all 10 screens) |
 | -------------------------------------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------- |
@@ -148,7 +162,7 @@ Verified in `apps/desktop-tauri/src/features/issues/desktop-shell.tsx`:
 
 Adopt **Option B** (`main.tsx` → `app/bootstrap.tsx` split + lazy-loading the **5 heavy screen groups** inside `DesktopShell`, plus post-paint idle/hover preloading and `ScreenChunkErrorBoundary`):
 
-- Cuts total JS loaded before first paint by **−36% on the main window** (**−1,250 kB raw / −380 kB gz**, WebKit **94 → ~67 ms**) and **−71% on the recorder panel** (**−2,443 kB raw / −755 kB gz**, WebKit **97 → 42 ms**, Chromium **106.9 → 39.0 ms**).
+- Cuts total JS loaded before first paint by **−36% on the main window** (**−1,250 kB raw / −380 kB gz**, WebKit **94 → ~67 ms**, taken from Experiment 1 and not timed together with the split) and **−71% on the recorder panel** (**−2,443 kB raw / −755 kB gz**, WebKit **97 → 42 ms**, Chromium **106.9 → 39.0 ms**).
 - Keeps `DesktopShell`, `DesktopHomeScreen`, dictation, tray bridge, and tiny screens eager — zero extra `<Suspense>` overhead on Home launch or dictation readiness, and avoids Option C's inconclusive WebKit `main` delta (`67` vs `62 ms` overlapping ranges).
 
 ## Proposed PR-sized steps
