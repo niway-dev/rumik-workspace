@@ -53,14 +53,13 @@ type DraftIntent = Extract<PanelIntentBody["type"], "quick-note" | "add-line">;
 
 export type RecorderPanelWindowProps = {
   transport: PanelTransport;
-  frame: "round" | "flush";
   /** Test seam: the clock the recorded time is read against. */
   clock?: () => number;
 };
 
 const NO_FAILURES: ReadonlySet<symbol> = new Set();
 
-function Panel({ transport, frame, clock = Date.now }: RecorderPanelWindowProps) {
+function Panel({ transport, clock = Date.now }: RecorderPanelWindowProps) {
   const t = useTranslations("recorder");
   const [snapshot, setSnapshot] = useState<PanelSnapshot | null>(null);
   const [now, setNow] = useState(clock);
@@ -287,7 +286,6 @@ function Panel({ transport, frame, clock = Date.now }: RecorderPanelWindowProps)
       <div ref={root} style={{ width: 344 }}>
         {notReady ? (
           <RecorderPanelNotReady
-            frame={frame}
             onShowWindow={() => transport.action("showWindow")}
             onQuit={() => transport.action("quit")}
           />
@@ -306,7 +304,6 @@ function Panel({ transport, frame, clock = Date.now }: RecorderPanelWindowProps)
         line={line}
         // A recording that may still be on matters more than a note that was not saved.
         error={failed.size > 0 ? t("panel.controlFailed") : error}
-        frame={frame}
         withShadow={false}
         onQuickChange={(text) => {
           drafts.current["quick-note"] = null;

@@ -6,6 +6,9 @@
 //! native side: creating the window lazily, placing it on screen, and hiding it on blur, Escape
 //! and a second click on the item.
 //!
+//! On macOS the window is a non-activating `NSPanel` that fades in and out
+//! (`recorder_panel_macos.rs`), so opening and closing it never brings the main window forward.
+//!
 //! Opening has no flash because the window is created hidden and shown only once the panel has
 //! rendered a snapshot and reported its height (`recorder_panel_fit`); a short timer reveals it
 //! anyway if the panel never answers.
@@ -20,6 +23,10 @@ use tauri::{
     WebviewWindowBuilder, WindowEvent,
 };
 use tauri_specta::Event;
+
+#[cfg(target_os = "macos")]
+#[path = "recorder_panel_macos.rs"]
+mod macos;
 
 pub const PANEL_WINDOW: &str = "recorder";
 /// Logical width of the panel; the board draws it at 344px.
@@ -169,30 +176,15 @@ fn lock(state: &PanelState) -> std::sync::MutexGuard<'_, Inner> {
         .unwrap_or_else(|error| error.into_inner())
 }
 
-/// The panel's surface colour behind the webview, for the platforms where the window is opaque.
-/// `None` keeps the window transparent so the webview's rounded corners show through.
-pub fn background(theme: Option<tauri::Theme>) -> Option<tauri::window::Color> {
-    if !cfg!(target_os = "macos") {
-        return None;
-    }
-    Some(match theme {
-        Some(tauri::Theme::Light) => tauri::window::Color(0xFF, 0xFF, 0xFF, 0xFF),
-        _ => tauri::window::Color(0x13, 0x13, 0x12, 0xFF),
-    })
-}
-
-/// macOS has no transparent windows without the private API, so the panel is square and opaque
-/// there; the other platforms draw the rounded corners in the webview.
-fn frame_name() -> &'static str {
-    if cfg!(target_os = "macos") {
-        "flush"
-    } else {
-        "round"
-    }
+/// The colour behind the panel's webview. The webview draws the panel itself, rounded corners and
+/// border included, so nothing may be painted behind it: on macOS a clear colour (a `None` would
+/// put back the opaque default window colour), elsewhere none, as the window is transparent.
+pub fn background(_theme: Option<tauri::Theme>) -> Option<tauri::window::Color> {
+    cfg!(target_os = "macos").then_some(tauri::window::Color(0, 0, 0, 0))
 }
 
 fn create_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
-    let url = format!("index.html?window={PANEL_WINDOW}&frame={}", frame_name());
+    let url = format!("index.html?window={PANEL_WINDOW}");
     let mut builder = WebviewWindowBuilder::new(app, PANEL_WINDOW, WebviewUrl::App(url.into()))
         .title("Rumik recorder")
         .inner_size(PANEL_WIDTH, INITIAL_HEIGHT)
@@ -215,6 +207,8 @@ fn create_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         builder = builder.accept_first_mouse(true);
     }
     let window = builder.build()?;
+    #[cfg(target_os = "macos")]
+    macos::make_panel(&window);
     let theme = app
         .try_state::<crate::settings::SettingsStore>()
         .map(|settings| settings.get().theme);
@@ -346,8 +340,13 @@ fn reveal(app: &AppHandle, state: &PanelState, generation: u64) {
         return;
     };
     position(app, &window, anchor, height);
-    let _ = window.show();
-    let _ = window.set_focus();
+    #[cfg(target_os = "macos")]
+    macos::fade_in(&window);
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
 }
 
 fn ensure_window(app: &AppHandle, state: &PanelState) -> tauri::Result<()> {
@@ -406,7 +405,7 @@ fn close(app: &AppHandle, by_blur: bool) {
     let Some(state) = app.try_state::<PanelState>() else {
         return;
     };
-    let was_open = {
+    let (was_open, generation) = {
         let mut inner = lock(&state);
         let was_open = inner.visible || inner.opening.is_some();
         inner.visible = false;
@@ -415,13 +414,37 @@ fn close(app: &AppHandle, by_blur: bool) {
         if was_open && by_blur {
             inner.last_blur_hide = Some(Instant::now());
         }
-        was_open
+        (was_open, inner.generation)
     };
     if let Some(window) = panel_window(app) {
-        let _ = window.hide();
+        hide_window(app, &window, generation);
     }
     if was_open {
         emit_visibility(app, false);
+    }
+}
+
+/// Takes the window off screen: at once, or on macOS after a short fade. A click that reopens the
+/// panel during the fade moves `generation` on, and the window then stays on screen.
+fn hide_window(app: &AppHandle, window: &WebviewWindow, generation: u64) {
+    #[cfg(target_os = "macos")]
+    {
+        let handle = app.clone();
+        let target = window.clone();
+        macos::fade_out(window, move || {
+            let still_closed = handle.try_state::<PanelState>().is_some_and(|state| {
+                let inner = lock(&state);
+                inner.generation == generation && !inner.visible && inner.opening.is_none()
+            });
+            if still_closed {
+                let _ = target.hide();
+            }
+        });
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (app, generation);
+        let _ = window.hide();
     }
 }
 
@@ -502,6 +525,8 @@ pub fn recorder_panel_fit(app: AppHandle, state: tauri::State<'_, PanelState>, h
         (lock(&state).visible, anchor, panel_window(&app))
     {
         position(&app, &window, anchor, height);
+        #[cfg(target_os = "macos")]
+        macos::refresh_shadow(&window);
     }
 }
 
@@ -646,14 +671,15 @@ mod tests {
     }
 
     #[test]
-    fn the_panel_background_is_only_set_where_the_window_is_opaque() {
-        let dark = background(None);
-        let light = background(Some(tauri::Theme::Light));
-        if cfg!(target_os = "macos") {
-            assert!(dark.is_some() && light.is_some());
-            assert_ne!(dark.map(|c| c.0), light.map(|c| c.0));
-        } else {
-            assert!(dark.is_none() && light.is_none());
+    fn nothing_is_painted_behind_the_panel_webview() {
+        let on_macos = cfg!(target_os = "macos");
+        for theme in [None, Some(tauri::Theme::Light), Some(tauri::Theme::Dark)] {
+            let color = background(theme);
+            assert_eq!(color.is_some(), on_macos);
+            assert!(
+                color.is_none_or(|color| color.3 == 0),
+                "the colour behind the webview is clear"
+            );
         }
     }
 }

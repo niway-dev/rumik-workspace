@@ -487,9 +487,7 @@ function fakeTransport() {
 }
 
 function mountWindow(fake: Fake) {
-  render(
-    <RecorderPanelWindow transport={fake.transport} frame="round" clock={() => FIXTURE_NOW} />,
-  );
+  render(<RecorderPanelWindow transport={fake.transport} clock={() => FIXTURE_NOW} />);
 }
 
 describe("panel window", () => {
