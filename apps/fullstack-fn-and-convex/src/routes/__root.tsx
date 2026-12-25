@@ -11,7 +11,7 @@ import { Toaster } from "@rumik/web-ui";
 
 import appCss from "../index.css?url";
 import { getAuthSession } from "@/lib/auth/get-auth-session";
-import { authClient } from "@/lib/auth/auth-client";
+import { convexAuthClient } from "@/lib/auth/auth-client";
 
 export interface RouterAppContext {
   queryClient: QueryClient;
@@ -91,7 +91,7 @@ function RootDocument() {
   return (
     <ConvexBetterAuthProvider
       client={convexQueryClient.convexClient}
-      authClient={authClient}
+      authClient={convexAuthClient}
       initialToken={token}
     >
       <html lang="en" className="dark" suppressHydrationWarning>

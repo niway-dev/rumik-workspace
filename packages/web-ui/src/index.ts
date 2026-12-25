@@ -347,6 +347,7 @@ export type {
 } from "./components/rumik/issue-actions-menu";
 export { RejectedDrawer, functionName, typedText } from "./components/rumik/rejected-drawer";
 export type { RejectedDrawerProps, RejectedEntry } from "./components/rumik/rejected-drawer";
+export { SessionEndedBar } from "./components/rumik/session-ended-bar";
 export { SyncFooter, footerStateOf, formatLastSynced } from "./components/rumik/sync-footer";
 export { DayView, toDayViewGroups } from "./components/rumik/day-view";
 export type {
@@ -447,6 +448,7 @@ export type { DraftsToggleProps } from "./components/rumik/issues-toolbar/drafts
 export { ScopeChip } from "./components/rumik/issues-toolbar/scope-chip";
 export type { ScopeChipProps } from "./components/rumik/issues-toolbar/scope-chip";
 export type { FilterMenuGroup } from "./components/rumik/issues-toolbar/types";
+export type { SessionEndedBarProps } from "./components/rumik/session-ended-bar";
 export type { FooterStatus, SyncFooterProps } from "./components/rumik/sync-footer";
 
 // Export utilities

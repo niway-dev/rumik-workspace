@@ -107,7 +107,12 @@ class RoundEnd extends Error {
   }
 }
 
+/** A round that `detach()` cut off: it ends where it stands and reports nothing. */
+class RoundAbandoned extends Error {}
+
 function toTransportError(error: unknown): TransportError {
+  // Not a failure of the request: it must not become a status or count an attempt.
+  if (error instanceof RoundAbandoned) throw error;
   if (error instanceof TransportError) return error;
   return new TransportError("INTERNAL", error instanceof Error ? error.message : String(error));
 }
@@ -162,7 +167,41 @@ export function createSyncEngine(deps: SyncEngineDeps) {
  * one is internal (not exported from `index.ts`) so tests can drive the timers with a test clock.
  */
 export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
-  const { store, transport, now, prefetchBodies = false, exportDraft, exportNoteDraft } = deps;
+  const { now, prefetchBodies = false, exportDraft, exportNoteDraft } = deps;
+  /** Which rounds are alive: `detach()` moves it, and every round that began before is over. */
+  let epoch = 0;
+
+  /** `work`, unless `detach()` ran meanwhile: then the round that waits for it must not go on. */
+  async function live<T>(work: Promise<T>): Promise<T> {
+    const mine = epoch;
+    try {
+      const value = await work;
+      if (mine === epoch) return value;
+    } catch (error) {
+      if (mine === epoch) throw error;
+    }
+    throw new RoundAbandoned();
+  }
+
+  /** `target` with every asynchronous method passed through {@link live}. */
+  function bound<T extends object>(target: T): T {
+    return new Proxy(target, {
+      get(_, property) {
+        const value: unknown = Reflect.get(target, property, target);
+        if (typeof value !== "function") return value;
+        return (...args: unknown[]): unknown => {
+          const result: unknown = value.apply(target, args);
+          return result instanceof Promise ? live(result) : result;
+        };
+      },
+    });
+  }
+
+  // A sync round uses `store` and `transport`, so `detach()` ends it wherever it waits. What a
+  // screen asks for (a write, a body, the drafts) uses `replica` and `server` and is not cut off.
+  const { store: replica, transport: server } = deps;
+  const store = bound(replica);
+  const transport = bound(server);
 
   let status: SyncStatus = {
     state: "idle",
@@ -225,8 +264,8 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
     for (const listener of listeners) listener();
   }
 
-  async function refreshCounts(): Promise<void> {
-    const { outbox, rejected } = await store.countQueues();
+  async function refreshCounts(source: ILocalStore = store): Promise<void> {
+    const { outbox, rejected } = await source.countQueues();
     setStatus({ pending: outbox, rejected });
   }
 
@@ -292,9 +331,10 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
     if (exportDraft !== undefined) {
       for (const draft of await store.listOfflineDrafts({ scopeKey })) {
         try {
-          await exportDraft(draft);
+          await live(exportDraft(draft));
           await store.deleteOfflineDraft(draft.docId);
-        } catch {
+        } catch (error) {
+          if (error instanceof RoundAbandoned) throw error;
           // Kept: the member can still export or discard it from the warning.
         }
       }
@@ -302,9 +342,10 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
     if (exportNoteDraft !== undefined) {
       for (const draft of await store.listOfflineNoteDrafts({ scopeKey })) {
         try {
-          await exportNoteDraft(draft);
+          await live(exportNoteDraft(draft));
           await store.deleteOfflineNoteDraft(draft.noteId);
-        } catch {
+        } catch (error) {
+          if (error instanceof RoundAbandoned) throw error;
           // Kept, like a doc draft: its text exists nowhere else.
         }
       }
@@ -314,10 +355,10 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
   /** Drafts of scopes the member no longer holds: their text exists nowhere else. */
   async function listOrphanedDrafts(): Promise<OfflineDocDraft[]> {
     // Before the first sync wrote the access state nothing is known, so nothing is orphaned yet.
-    const access = await store.getAccessState();
+    const access = await replica.getAccessState();
     if (access === null) return [];
     const held = new Set(access.scopes);
-    return (await store.listOfflineDrafts()).filter((draft) => !held.has(draft.scopeKey));
+    return (await replica.listOfflineDrafts()).filter((draft) => !held.has(draft.scopeKey));
   }
 
   /**
@@ -325,16 +366,16 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
    * lost the scope, or the note itself is gone (the server refused its `createNote`).
    */
   async function listOrphanedNoteDrafts(): Promise<OfflineNoteDraft[]> {
-    const access = await store.getAccessState();
+    const access = await replica.getAccessState();
     if (access === null) return [];
     const held = new Set(access.scopes);
-    const cursors = await store.getCursors();
+    const cursors = await replica.getCursors();
     const orphans: OfflineNoteDraft[] = [];
-    for (const draft of await store.listOfflineNoteDrafts()) {
+    for (const draft of await replica.listOfflineNoteDrafts()) {
       const lost = !held.has(draft.scopeKey);
       // Until its first snapshot lands, a scope's missing note proves nothing.
       const loaded = cursors[draft.scopeKey] !== undefined;
-      if (lost || (loaded && (await store.getRow("notes", draft.noteId)) === null)) {
+      if (lost || (loaded && (await replica.getRow("notes", draft.noteId)) === null)) {
         orphans.push(draft);
       }
     }
@@ -681,7 +722,7 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
     rootId: string,
     isCurrent: () => boolean = () => true,
   ): Promise<FetchedBody> {
-    const value = await transport.query("bodies:getBody", { rootKind: "issue", rootId });
+    const value = await server.query("bodies:getBody", { rootKind: "issue", rootId });
     if (value === null || typeof value !== "object")
       return { body: null, headRev: 0, stored: false };
     const body = value as {
@@ -691,11 +732,11 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
       content: unknown;
       scopeKey: string;
     };
-    const warm = (await store.getAccessState())?.scopes ?? [];
+    const warm = (await replica.getAccessState())?.scopes ?? [];
     // A scope the client does not hold would never be purged: answer, but do not keep it.
     const keep = warm.includes(body.scopeKey) && isCurrent();
     if (keep) {
-      await store.applyBatch({
+      await replica.applyBatch({
         upserts: [
           {
             table: "bodies",
@@ -721,7 +762,8 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
   async function prefetch(): Promise<void> {
     for (const id of await store.listBodiesToPrefetch(PREFETCH_BODIES_PER_PASS)) {
       try {
-        await fetchBody(id);
+        const mine = epoch;
+        await live(fetchBody(id, () => mine === epoch));
       } catch (error) {
         throw endFor(error, "read");
       }
@@ -786,7 +828,7 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
   /** Seeds `lastSyncedAt` from the previous session. Never throws: a missing time is cosmetic. */
   async function load(): Promise<void> {
     try {
-      const row = await store.getRow(SYNC_META_TABLE, LAST_SYNCED_ID);
+      const row = await replica.getRow(SYNC_META_TABLE, LAST_SYNCED_ID);
       const at = row?.data.at;
       if (typeof at === "number" && Number.isFinite(at) && status.lastSyncedAt === null) {
         setStatus({ lastSyncedAt: at });
@@ -821,7 +863,7 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
     clearRetryTimer();
     setStatus({ state: "syncing" });
     try {
-      await load();
+      await live(load());
       // The queue may hold changes restored from a previous load: count them before the first pull.
       await refreshCounts();
       const cursorsBefore = await store.getCursors();
@@ -845,6 +887,7 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
       setStatus({ state: "idle", lastSyncedAt: at, errorCode: undefined });
       await saveLastSynced(at);
     } catch (error) {
+      if (error instanceof RoundAbandoned) throw error;
       await endRound(error);
     }
     return false;
@@ -882,6 +925,7 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
 
   async function drain(): Promise<void> {
     accessRetries = 0;
+    const mine = epoch;
     let more: boolean;
     try {
       do {
@@ -890,11 +934,13 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
         // read per round: a `stop()` ends the catch-up it interrupts, not the one of a later `start()`.
         const stopsBefore = stops;
         more = (await runRound()) && stops === stopsBefore;
-      } while (dirty || more);
+      } while (mine === epoch && (dirty || more));
+    } catch (error) {
+      if (!(error instanceof RoundAbandoned)) throw error;
     } finally {
       // Same tick as the last look at `dirty`; see "The drain releases the in-flight slot itself" in
-      // docs/features/scoped-sync.md.
-      current = null;
+      // docs/features/scoped-sync.md. After `detach()` the slot belongs to a later round.
+      if (mine === epoch) current = null;
     }
   }
 
@@ -922,7 +968,7 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
     cold.resume();
     setStatus({ skippedOps: 0 });
     void load();
-    unwatch = transport.watchHeads(() => {
+    unwatch = server.watchHeads(() => {
       void syncOnce();
     });
   }
@@ -940,6 +986,19 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
     cold.reset();
   }
 
+  /**
+   * This tab stops syncing the replica but keeps showing it: another tab runs the rounds from now
+   * on. Beyond `stop()`, the round in flight is over (an answer that comes later writes nothing, so
+   * it cannot put older rows over the other tab's, and a push that did land is replayed by its
+   * `operationId`), and the open body sessions go on.
+   */
+  function detach(): void {
+    stop();
+    epoch += 1;
+    current = null;
+    cold.resume();
+  }
+
   async function write(input: {
     fn: OutboxFn;
     args: Record<string, unknown>;
@@ -949,7 +1008,7 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
     operationId?: string;
   }): Promise<void> {
     const operationId = input.operationId ?? newLogicalId();
-    await store.enqueue(
+    await replica.enqueue(
       {
         operationId,
         fn: input.fn,
@@ -960,15 +1019,15 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
       },
       input.optimistic,
     );
-    await refreshCounts();
+    await refreshCounts(replica);
     notify();
     if (started) void syncOnce();
   }
 
   /** The stored body of an issue and the server's head for it, from the replica alone. */
   async function readBody(rootId: string) {
-    const local = await store.getRow("bodies", rootId);
-    const head = (await store.getChildHead(rootId, "body")) ?? 0;
+    const local = await replica.getRow("bodies", rootId);
+    const head = (await replica.getChildHead(rootId, "body")) ?? 0;
     const headRev = typeof local?.data.headRev === "number" ? local.data.headRev : 0;
     const stored =
       local === null ? null : { body: { rev: local.rev, content: local.data.content }, headRev };
@@ -1011,7 +1070,7 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
       const generation = cold.generation();
       return fetchBody(rootId, () => !signal.aborted && cold.generation() === generation);
     },
-    isOnline: () => transport.isOnline(),
+    isOnline: () => server.isOnline(),
   };
 
   /**
@@ -1037,8 +1096,8 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
   }
 
   async function dismissRejected(operationId: string): Promise<void> {
-    await store.dismissRejected(operationId);
-    await refreshCounts();
+    await replica.dismissRejected(operationId);
+    await refreshCounts(replica);
     notify();
   }
 
@@ -1048,6 +1107,7 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
     idle,
     start,
     stop,
+    detach,
     write,
     openBody,
     openBodySession,

@@ -157,6 +157,8 @@ export type ChannelMessage =
   | Versioned<{ type: "rpc"; reqId: string; tabId: string; method: string; args: unknown[] }>
   | Versioned<{ type: "ping"; pingId: string; tabId: string }>
   | Versioned<{ type: "nudge-sync"; tabId: string }>
+  // The answer to `who-can-sync`, only from a tab that has an identity and a connection now.
+  | Versioned<{ type: "can-sync"; tabId: string; leaderId: string }>
   // leader -> followers
   | Versioned<{ type: "leader-starting"; leaderId: string }>
   | Versioned<{ type: "leader-ready"; leaderId: string }>
@@ -180,6 +182,10 @@ export type ChannelMessage =
   | Versioned<{ type: "pong"; pingId: string; tabId: string; leaderId: string }>
   | Versioned<{ type: "store-changed"; leaderId: string; tables: string[] }>
   | Versioned<{ type: "sync-status"; leaderId: string; status: unknown }>
+  // The leader cannot reach the server as the member: it hands the replica to a tab that can. A tab
+  // of an older build ignores the question, so it is never handed the lead on a promise it cannot
+  // make, and `PROTOCOL_VERSION` stays.
+  | Versioned<{ type: "who-can-sync"; leaderId: string }>
   // The leader's replica failed for good mid-session (disk full, corrupt file) and it fell back to
   // memory: followers must not queue for the lock and reopen the same file.
   | Versioned<{

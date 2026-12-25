@@ -1,4 +1,4 @@
-import { useConvex } from "convex/react";
+import { useConvex, useConvexAuth } from "convex/react";
 import {
   useCallback,
   useEffect,
@@ -84,6 +84,9 @@ export function SyncProvider({
   depsRef.current = deps;
   const clientRef = useRef(client);
   clientRef.current = client;
+  const { isAuthenticated } = useConvexAuth();
+  const isAuthenticatedRef = useRef(isAuthenticated);
+  isAuthenticatedRef.current = isAuthenticated;
 
   useEffect(() => {
     if (userId === undefined) return;
@@ -95,6 +98,11 @@ export function SyncProvider({
       {
         isCancelled: () => cancelled,
         deps: depsRef.current,
+        // One tab syncs for all of them; when it cannot, it hands over to one that answers yes here.
+        // The connection is read from the client each time: `useConvexConnectionState` can miss the
+        // drop of a socket that was closed for a token refresh.
+        canSync: () =>
+          isAuthenticatedRef.current && clientRef.current.connectionState().isWebSocketConnected,
         // Records moved out of the legacy IndexedDB outbox are pushed by the next round.
         onMigrated: () => void engine?.syncOnce(),
         onDegraded: (reason) => {
@@ -155,15 +163,27 @@ function ReplicaSyncProvider({
   onRevoked: (() => void) | undefined;
   children: ReactNode;
 }) {
-  // StrictMode runs this effect twice (start, stop, start): `stop()` then `start()` is valid.
+  // The engine runs only while the Convex client has an identity: a round sent before the token
+  // reads as an expired session, and the engine stops itself on that. Losing the identity stops it
+  // here too, so that its return is a real restart and pushes what the outbox kept, this tab's
+  // changes and its followers'. StrictMode runs this effect twice: `stop()` then `start()` is valid.
+  const { isAuthenticated, isLoading } = useConvexAuth();
   useEffect(() => {
+    if (!isAuthenticated) return;
     engine.start();
     return () => engine.stop();
-  }, [engine]);
+  }, [engine, isAuthenticated]);
+
+  // A stopped engine keeps its last status, which may be "Synced". One round without an identity
+  // changes nothing and makes the footer of every tab say why the changes wait.
+  useEffect(() => {
+    if (!isAuthenticated && !isLoading) void engine.syncOnce();
+  }, [engine, isAuthenticated, isLoading]);
 
   // A reconnect with nothing new on the server does not change the feed heads, so nothing else
   // would flush the changes queued while offline. The offline event lets the footer say so too.
   useEffect(() => {
+    if (!isAuthenticated) return;
     const sync = () => void engine.syncOnce();
     window.addEventListener("online", sync);
     window.addEventListener("offline", sync);
@@ -171,7 +191,7 @@ function ReplicaSyncProvider({
       window.removeEventListener("online", sync);
       window.removeEventListener("offline", sync);
     };
-  }, [engine]);
+  }, [engine, isAuthenticated]);
 
   // The worker keeps body read times in memory; persist them best-effort when the tab goes out of
   // sight (`visibilitychange`). There is no `pagehide` flush: the coordinator's own `pagehide`

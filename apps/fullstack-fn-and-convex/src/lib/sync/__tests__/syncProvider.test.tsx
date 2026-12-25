@@ -1,31 +1,43 @@
-import { StrictMode } from "react";
+import { StrictMode, type ReactNode } from "react";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TransportError, type ISyncTransport, type LocalRow } from "@rumik/domain/repositories";
 import { retiredKeyOf, userHashOf } from "@rumik/infra-sync/web-sqlite";
 import { useReplicaRows, useSyncEngine, useSyncStatus } from "@rumik/sync-react";
 
-const calls: { fn: string; args: Record<string, unknown> }[] = [];
+const calls: { tab: string; fn: string; args: Record<string, unknown> }[] = [];
 let pulls = 0;
 let holdPull: Promise<void> | null = null;
 let pullError: TransportError | null = null;
+let authenticated = true;
+let authLoading = false;
+/** One tab's Convex client: a test that needs two tabs with different identities passes one each. */
+type FakeClient = {
+  tab: string;
+  signedIn: () => boolean;
+  connectionState: () => { isWebSocketConnected: boolean };
+};
+function fakeClient(tab: string, signedIn: () => boolean): FakeClient {
+  return { tab, signedIn, connectionState: () => ({ isWebSocketConnected: true }) };
+}
 let currentSession: { user: { id: string } } | null = { user: { id: "user-1" } };
 
 // The Convex transport is replaced by one that records calls; the replica and engine are real.
 vi.mock("@rumik/infra-sync", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@rumik/infra-sync")>()),
-  createConvexSyncTransport: (): ISyncTransport => ({
+  createConvexSyncTransport: (client: FakeClient): ISyncTransport => ({
     pull: async () => {
       pulls += 1;
       await holdPull;
       if (pullError !== null) throw pullError;
+      if (!client.signedIn()) throw new TransportError("UNAUTHENTICATED", "no token");
       return { kind: "ok", accessVersion: 0, scopes: [] };
     },
     bootstrap: async () => ({ startSeq: 0, rows: [], next: null }),
     fetchRoot: async () => ({ kind: "gone" }),
     query: async () => null,
     call: async (fn, args) => {
-      calls.push({ fn, args });
+      calls.push({ tab: client.tab, fn, args });
       return null;
     },
     isOnline: () => true,
@@ -36,7 +48,20 @@ vi.mock("@rumik/infra-sync", async (importOriginal) => ({
     },
   }),
 }));
-vi.mock("convex/react", () => ({ useConvex: () => ({}) }));
+vi.mock("convex/react", async () => {
+  const { createContext, useContext } = await import("react");
+  const Client = createContext(fakeClient("only", () => authenticated));
+  return {
+    ConvexProvider: ({ client, children }: { client: FakeClient; children: ReactNode }) => (
+      <Client.Provider value={client}>{children}</Client.Provider>
+    ),
+    useConvex: () => useContext(Client),
+    useConvexAuth: () => ({
+      isAuthenticated: useContext(Client).signedIn(),
+      isLoading: authLoading,
+    }),
+  };
+});
 vi.mock("@/hooks/use-session", () => ({
   useSession: () => ({ session: currentSession }),
 }));
@@ -44,9 +69,10 @@ vi.mock("@/env/client", () => ({
   env: { VITE_CONVEX_URL: "https://rumik-test.convex.cloud" },
 }));
 
+import { ConvexProvider, type ConvexReactClient } from "convex/react";
 import { SyncProvider } from "../sync-provider";
 import { openWebReplica } from "../open-web-replica";
-import { WebSqliteCoordinator } from "../web-sqlite-coordinator";
+import { HANDOVER_GRACE_MS, WebSqliteCoordinator } from "../web-sqlite-coordinator";
 import { PROFILE, World, warmSqlite } from "./webSqliteWorld";
 
 /** Real timers here: React and the testing library need them; the worker runs in-process. */
@@ -87,6 +113,8 @@ beforeEach(async () => {
   pulls = 0;
   holdPull = null;
   pullError = null;
+  authenticated = true;
+  authLoading = false;
   currentSession = { user: { id: "user-1" } };
   world = new World();
   vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -321,5 +349,132 @@ describe("SyncProvider over the SQLite replica", () => {
     visibility.mockReturnValue("hidden");
     document.dispatchEvent(new Event("visibilitychange"));
     expect(flush).toHaveBeenCalledTimes(1);
+  });
+
+  describe("when the Convex client loses its token", () => {
+    let writeFrom: Record<string, (id: string) => Promise<void>> = {};
+
+    function Probe({ tab }: { tab: string }) {
+      const { engine } = useSyncEngine();
+      const status = useSyncStatus();
+      writeFrom[tab] = (id) =>
+        engine.write({
+          fn: "issues:createIssue",
+          args: { id },
+          scopeKey: "team:A",
+          optimistic: issue(id, "new"),
+          operationId: `op-${id}`,
+        });
+      return (
+        <p data-testid={`status-${tab}`}>
+          {`${status.state} ${status.errorCode ?? "-"} ${status.pending}`}
+        </p>
+      );
+    }
+
+    // Built once: a new `deps` object per render would be a new browser.
+    let depsOf: Record<string, ReturnType<World["replicaDeps"]>> = {};
+    const tabs = (...names: string[]) => (
+      <>
+        {names.map((name) => (
+          <SyncProvider
+            key={name}
+            workspaceId={PROFILE.workspaceId}
+            userId="user-1"
+            deps={(depsOf[name] ??= world.replicaDeps(name))}
+          >
+            <Probe tab={name} />
+          </SyncProvider>
+        ))}
+      </>
+    );
+    const statusOf = (tab: string) => screen.getByTestId(`status-${tab}`).textContent;
+
+    beforeEach(() => {
+      writeFrom = {};
+      depsOf = {};
+    });
+
+    it("pushes what another tab queued once the token returns, without a reload", async () => {
+      const view = render(tabs("A"));
+      await waitFor(() => expect(statusOf("A")).toBe("idle - 0"));
+      view.rerender(tabs("A", "B"));
+      await waitFor(() => expect(statusOf("B")).toBe("idle - 0"));
+
+      authenticated = false;
+      pullError = new TransportError("UNAUTHENTICATED", "no token");
+      view.rerender(tabs("A", "B"));
+      await waitFor(() => expect(statusOf("B")).toBe("error UNAUTHENTICATED 0"));
+      await act(() => writeFrom.B?.("i1") ?? Promise.resolve());
+      await waitFor(() => expect(statusOf("B")).toBe("error UNAUTHENTICATED 1"));
+      expect(calls).toEqual([]);
+
+      authenticated = true;
+      pullError = null;
+      view.rerender(tabs("A", "B"));
+      await waitFor(() => expect(statusOf("B")).toBe("idle - 0"));
+      expect(calls.map((call) => call.args.operationId)).toEqual(["op-i1"]);
+    });
+
+    it("recovers from a round that ran before the first token", async () => {
+      authenticated = false;
+      authLoading = true;
+      pullError = new TransportError("UNAUTHENTICATED", "no token yet");
+      const view = render(tabs("A"));
+      await waitFor(() => expect(statusOf("A")).toBe("error UNAUTHENTICATED 0"));
+
+      authenticated = true;
+      authLoading = false;
+      pullError = null;
+      view.rerender(tabs("A"));
+      await waitFor(() => expect(statusOf("A")).toBe("idle - 0"));
+    });
+
+    it("lets another tab push when only the tab that syncs lost its token", async () => {
+      const signedOut = new Set<string>();
+      const clients = Object.fromEntries(
+        ["A", "B"].map((name) => [name, fakeClient(name, () => !signedOut.has(name))]),
+      );
+      const all = (...names: string[]) =>
+        names.map((name) => (
+          <ConvexProvider key={name} client={clients[name] as unknown as ConvexReactClient}>
+            {tabs(name)}
+          </ConvexProvider>
+        ));
+      const view = render(all("A"));
+      await waitFor(() => expect(statusOf("A")).toBe("idle - 0"));
+      view.rerender(all("A", "B"));
+      await waitFor(() => expect(statusOf("B")).toBe("idle - 0"));
+
+      signedOut.add("A");
+      view.rerender(all("A", "B"));
+      await waitFor(() => expect(statusOf("A")).toBe("error UNAUTHENTICATED 0"));
+      await act(() => writeFrom.B?.("i1") ?? Promise.resolve());
+      expect(calls).toEqual([]);
+      // B can sync, so it does not repeat the leader's "signed out".
+      expect(statusOf("B")).toBe("syncing - 1");
+
+      // The grace passes; the next heartbeat hands the lead over.
+      const now = Date.now;
+      vi.spyOn(Date, "now").mockImplementation(() => now() + HANDOVER_GRACE_MS);
+      await waitFor(() => expect(calls).toHaveLength(1), { timeout: 8_000 });
+      expect(calls[0]).toMatchObject({ tab: "B", args: { operationId: "op-i1" } });
+      await waitFor(() => expect(statusOf("B")).toBe("idle - 0"));
+      await waitFor(() => expect(statusOf("A")).toBe("idle - 0"));
+    }, 15_000);
+
+    it("says why changes wait when the tab that syncs loses the token while idle", async () => {
+      const view = render(tabs("A"));
+      await waitFor(() => expect(statusOf("A")).toBe("idle - 0"));
+      // Lets the rounds of the opening end, so only the lost token can start another.
+      await act(() => settle());
+      authenticated = false;
+      pullError = new TransportError("UNAUTHENTICATED", "no token");
+      view.rerender(tabs("A"));
+      await waitFor(() => expect(statusOf("A")).toBe("error UNAUTHENTICATED 0"));
+      await act(() => writeFrom.A?.("i1") ?? Promise.resolve());
+      await waitFor(() => expect(statusOf("A")).toBe("error UNAUTHENTICATED 1"));
+      expect(calls).toEqual([]);
+    });
   });
 });

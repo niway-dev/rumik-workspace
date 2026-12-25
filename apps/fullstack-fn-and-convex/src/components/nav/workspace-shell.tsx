@@ -52,6 +52,7 @@ import {
   WebUnpublishedStrip,
 } from "@/components/nav/unpublished-reminder";
 import { KeepReplicaWarm } from "@/components/sync/keep-replica-warm";
+import { SessionEndedNotice } from "@/components/sync/session-ended-notice";
 import { SyncFooter } from "@/components/sync/sync-footer";
 import { useSignOut } from "@/hooks/use-session";
 import { docsLocationOf } from "@/lib/docs/docs-nav";
@@ -535,12 +536,15 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
       <NavShell
         panelHidden={area === "docs" && docsPanelHidden}
         footer={
-          <WebUnpublishedStrip
-            slug={slug}
-            workspaceId={workspaceId}
-            onHome={isHomePage}
-            activeDocId={activeDocId}
-          />
+          <>
+            <SessionEndedNotice />
+            <WebUnpublishedStrip
+              slug={slug}
+              workspaceId={workspaceId}
+              onHome={isHomePage}
+              activeDocId={activeDocId}
+            />
+          </>
         }
         rail={{
           app: "web",

@@ -75,7 +75,13 @@ export function footerStateOf(status: FooterStatus): SyncStatusProps {
       };
     case "error":
       return status.errorCode === "UNAUTHENTICATED"
-        ? { state: "offline", label: "Signed out" }
+        ? {
+            state: "offline",
+            label:
+              status.pending > 0
+                ? `Signed out — ${plural(status.pending, "change", "changes")} waiting`
+                : "Signed out",
+          }
         : { state: "conflict", label: "Sync error" };
     case "idle":
       return { state: "synced", label: "Synced" };

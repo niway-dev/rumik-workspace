@@ -162,7 +162,7 @@ export class ServerTransport implements ISyncTransport {
     };
   };
   fetchRoot = () => Promise.resolve({ kind: "gone" as const });
-  query = () => Promise.reject(new TransportError("OFFLINE", "not served"));
+  query = (): Promise<unknown> => Promise.reject(new TransportError("OFFLINE", "not served"));
   call = async (_fn: string, args: Record<string, unknown>): Promise<unknown> => {
     this.pushed.push(String(args.operationId));
     return null;

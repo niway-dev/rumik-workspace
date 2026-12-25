@@ -34,6 +34,7 @@ const LEADER_TYPES: ReadonlySet<string> = new Set([
   "store-changed",
   "sync-status",
   "leader-fallback",
+  "who-can-sync",
   "protocol-mismatch",
 ]);
 
@@ -51,6 +52,8 @@ export type RemoteSqliteLocalStoreOptions = {
   onRemoteStatus?: (status: unknown) => void;
   /** The leader's replica failed for good and it runs on memory: this tab must not reopen it. */
   onLeaderFallback?: (reason: "storage-full" | "corrupt") => void;
+  /** The leader lost the server: answers whether this tab could sync in its place, right now. */
+  canSync?: () => boolean;
   /** The leader beat for {@link MISSED_HEARTBEATS} periods and a direct ping got no answer. */
   onLeaderLost?: () => void;
   /** A leader announced itself, or a different one replaced the last (`ready`: it takes calls). */
@@ -248,8 +251,16 @@ export class RemoteSqliteLocalStore extends RpcLocalStore {
         this.heardLeader();
         this.options.onLeaderFallback?.(data.reason);
         return;
+      case "who-can-sync":
+        this.heardLeader();
+        if (data.leaderId === this.leaderId && this.options.canSync?.() === true) {
+          this.channel.postMessage(
+            message("can-sync", { tabId: this.tabId, leaderId: data.leaderId }),
+          );
+        }
+        return;
       default:
-        // `hello`, `rpc`, `ping`, `nudge-sync` are for the leader; same-version `protocol-mismatch`
+        // `hello`, `rpc`, `ping`, `nudge-sync`, `can-sync` are for the leader; same-version `protocol-mismatch`
         // is addressed to someone else.
         return;
     }
