@@ -306,6 +306,10 @@ export const EXCEPTIONS: Exceptions = {
     counts: { fontSize: 1, borderRadius: 1 },
     reason: "Initials in a 14px glyph (9px) and a 3px corner.",
   },
+  "packages/web-ui/src/components/rumik/agent-handoff-dialog.tsx": {
+    counts: { field: 1 },
+    reason: "The audio option is the browser's own checkbox: the desktop tests read its checked.",
+  },
   "packages/web-ui/src/components/rumik/command-palette.tsx": {
     counts: { fontSize: 1, field: 1 },
     reason:

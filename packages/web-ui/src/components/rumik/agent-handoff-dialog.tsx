@@ -3,7 +3,6 @@ import { useState } from "react";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { Button } from "../ui/button";
-import { Checkbox } from "../ui/checkbox";
 import { Input } from "../ui/input";
 import {
   Dialog,
@@ -112,15 +111,13 @@ export function AgentHandoffDialog({
             </div>
           )}
           {audioOption === undefined ? null : (
-            <label htmlFor="handoff-audio" {...stylex.props(styles.check)}>
-              <Checkbox
-                nativeButton
-                render={<button type="button" />}
-                id="handoff-audio"
+            <label {...stylex.props(styles.check)}>
+              <input
+                type="checkbox"
                 checked={audioOption.checked}
-                onCheckedChange={(checked) => {
+                onChange={(event) => {
                   setCopied(false);
-                  audioOption.onCheckedChange(checked);
+                  audioOption.onCheckedChange(event.target.checked);
                 }}
               />
               <span>
