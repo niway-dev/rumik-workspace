@@ -1,6 +1,6 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { visibleSettings, type SettingsRole } from "@rumik/web-ui";
+import { useReadingPreferences, visibleSettings, type SettingsRole } from "@rumik/web-ui";
 import { expectNoAxeViolations } from "@rumik/web-ui/testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { openExternalUrl } from "@/lib/open-external-url";
@@ -81,6 +81,29 @@ describe("SettingsPage", () => {
     expect(theme()).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Dates" })).toBeInTheDocument();
     await expectNoAxeViolations(document.body);
+  });
+
+  it("applies a reading choice to open editors even when storage refuses it", async () => {
+    // The open editors read the same store as this probe.
+    function Editor() {
+      const { size, font } = useReadingPreferences();
+      return <output aria-label="editor text">{`${size} ${font}`}</output>;
+    }
+    const refuse = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("full", "QuotaExceededError");
+    });
+    try {
+      renderPage({});
+      renderWithProviders(<Editor />);
+      await userEvent.click(screen.getByRole("button", { name: "Text size: Default" }));
+      await userEvent.click(await screen.findByRole("menuitemradio", { name: "Large" }));
+      await userEvent.click(screen.getByRole("button", { name: "Font: Sans" }));
+      await userEvent.click(await screen.findByRole("menuitemradio", { name: "Serif" }));
+      expect(screen.getByLabelText("editor text")).toHaveTextContent("large serif");
+      expect(screen.getByRole("button", { name: "Text size: Large" })).toBeInTheDocument();
+    } finally {
+      refuse.mockRestore();
+    }
   });
 
   it("falls back to Preferences with a notice for a team that is gone", () => {

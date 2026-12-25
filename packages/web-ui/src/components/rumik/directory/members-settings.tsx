@@ -131,7 +131,7 @@ export type MembersSettingsProps = {
   createdNotice?: string | null;
   /** The server's refusal of the last action, shown as text. */
   error?: string | null;
-  capabilities: Pick<RoleCapabilityTableProps, "rows" | "roles">;
+  capabilities: Pick<RoleCapabilityTableProps, "rows" | "roles" | "title" | "note" | "copy">;
   /**
    * A rejection keeps the dialog open and shows its message there; a result of `false` (the app
    * already showed the failure) keeps it open too, so what was typed stays.
@@ -152,7 +152,7 @@ export type MembersSettingsProps = {
    * Off by default: the desktop app still drives a `<select>`.
    */
   roleMenu?: boolean;
-  /** The words of the page; a missing one stays English. The dialogs are English. */
+  /** The words of the page and its dialogs; a missing one stays English. */
   copy?: Partial<MembersSettingsCopy>;
 };
 
@@ -181,6 +181,38 @@ export type MembersSettingsCopy = {
   loading: string;
   loadError: string;
   none: string;
+  roles: Record<MemberRoleValue, string>;
+  /** After the viewer's own name. */
+  you: string;
+  roleOf(name: string): string;
+  actionsFor(name: string): string;
+  restore: string;
+  suspend: string;
+  remove: string;
+  removeOwnerFirst: string;
+  cancel: string;
+  confirm: string;
+  removeTitle(name: string): string;
+  removeBody: string;
+  removeConfirm: string;
+  suspendTitle(name: string): string;
+  suspendBody: string;
+  demoteTitle(name: string, role: string): string;
+  demoteOwnerBody: string;
+  demoteBody: string;
+  demoteConfirm: string;
+  /**
+   * What happens to the unused invitations of the person acted on. `count` is undefined while the
+   * invitations are not loaded; `adminOnly` when only their admin invitations stop working.
+   */
+  revocation(count: number | undefined, adminOnly: boolean): string;
+  inviteTitle: string;
+  email: string;
+  teamsToJoin: string;
+  sendInvite: string;
+  sending: string;
+  inviteRefused: string;
+  close: string;
 };
 
 export const DEFAULT_MEMBERS_SETTINGS_COPY: MembersSettingsCopy = {
@@ -212,18 +244,45 @@ export const DEFAULT_MEMBERS_SETTINGS_COPY: MembersSettingsCopy = {
   loading: "Loading invitations...",
   loadError: "The invitations could not be loaded.",
   none: "No pending invitation.",
+  roles: { owner: "Owner", admin: "Admin", member: "Member" },
+  you: "(you)",
+  roleOf: (name) => `Role of ${name}`,
+  actionsFor: (name) => `Actions for ${name}`,
+  restore: "Restore access",
+  suspend: "Suspend",
+  remove: "Remove from workspace",
+  removeOwnerFirst: "Change this owner's role first.",
+  cancel: "Cancel",
+  confirm: "Confirm",
+  removeTitle: (name) => `Remove ${name} from workspace?`,
+  removeBody:
+    "They will lose access to this workspace and its teams, and their agents' keys will stop working.",
+  removeConfirm: "Remove",
+  suspendTitle: (name) => `Suspend ${name}?`,
+  suspendBody: "They will lose access until restored, and their agents' keys will stop working.",
+  demoteTitle: (name, role) => `Change ${name}'s role to ${role}?`,
+  demoteOwnerBody:
+    "They will no longer be able to manage workspace owners, change roles, or invite admins.",
+  demoteBody: "They will lose workspace admin permissions.",
+  demoteConfirm: "Change role",
+  revocation: (count, adminOnly) => {
+    const qualifier = adminOnly ? "admin " : "";
+    if (count === undefined) {
+      return `Any unused ${qualifier}invitations they created will stop working.`;
+    }
+    const noun = count === 1 ? "invitation" : "invitations";
+    return `${count} unused ${qualifier}${noun} they created will stop working.`;
+  },
+  inviteTitle: "Invite someone",
+  email: "Email",
+  teamsToJoin: "Teams to join",
+  sendInvite: "Send invite",
+  sending: "Sending...",
+  inviteRefused: "The invitation was refused",
+  close: "Close",
 };
 
-const ROLE_LABEL: Record<MemberRoleValue, string> = {
-  owner: "Owner",
-  admin: "Admin",
-  member: "Member",
-};
-
-const ROLE_OPTIONS = (["owner", "admin", "member"] as const).map((value) => ({
-  value,
-  label: ROLE_LABEL[value],
-}));
+const ROLES = ["owner", "admin", "member"] as const;
 
 const ROLE_RANK: Record<MemberRoleValue, number> = {
   member: 1,
@@ -240,60 +299,53 @@ function invitationRevocationSentence(
   action: PendingAction,
   invitations: MembersSettingsInvitation[],
   invitationsLoaded: boolean,
+  copy: MembersSettingsCopy,
 ): string | null {
   const onlyAdmin =
     action.kind === "demote" && action.member.role === "owner" && action.nextRole === "admin";
-  const qualifier = onlyAdmin ? "admin " : "";
-  if (!invitationsLoaded) {
-    return `Any unused ${qualifier}invitations they created will stop working.`;
-  }
+  if (!invitationsLoaded) return copy.revocation(undefined, onlyAdmin);
   const count = invitations.filter(
     (invitation) =>
       !invitation.expired &&
       invitation.invitedBy === action.member.id &&
       (!onlyAdmin || invitation.role === "admin"),
   ).length;
-  if (count === 0) return null;
-  const noun = count === 1 ? "invitation" : "invitations";
-  return `${count} unused ${qualifier}${noun} they created will stop working.`;
+  return count === 0 ? null : copy.revocation(count, onlyAdmin);
 }
 
 function confirmationCopy(
   action: PendingAction,
   invitations: MembersSettingsInvitation[],
   invitationsLoaded: boolean,
+  copy: MembersSettingsCopy,
 ): { title: string; description: string; confirmLabel: string; destructive: boolean } {
-  const inviteSentence = invitationRevocationSentence(action, invitations, invitationsLoaded);
+  const inviteSentence = invitationRevocationSentence(action, invitations, invitationsLoaded, copy);
   const withInvite = (base: string) =>
     inviteSentence === null ? base : `${base} ${inviteSentence}`;
   if (action.kind === "remove") {
     return {
-      title: `Remove ${action.member.displayName} from workspace?`,
-      description: withInvite(
-        "They will lose access to this workspace and its teams, and their agents' keys will stop working.",
-      ),
-      confirmLabel: "Remove",
+      title: copy.removeTitle(action.member.displayName),
+      description: withInvite(copy.removeBody),
+      confirmLabel: copy.removeConfirm,
       destructive: true,
     };
   }
   if (action.kind === "suspend") {
     return {
-      title: `Suspend ${action.member.displayName}?`,
-      description: withInvite(
-        "They will lose access until restored, and their agents' keys will stop working.",
-      ),
-      confirmLabel: "Suspend",
+      title: copy.suspendTitle(action.member.displayName),
+      description: withInvite(copy.suspendBody),
+      confirmLabel: copy.suspend,
       destructive: true,
     };
   }
   const base =
     action.member.role === "owner" && action.nextRole === "admin"
-      ? "They will no longer be able to manage workspace owners, change roles, or invite admins."
-      : "They will lose workspace admin permissions.";
+      ? copy.demoteOwnerBody
+      : copy.demoteBody;
   return {
-    title: `Change ${action.member.displayName}'s role to ${ROLE_LABEL[action.nextRole]}?`,
+    title: copy.demoteTitle(action.member.displayName, copy.roles[action.nextRole]),
     description: withInvite(base),
-    confirmLabel: "Change role",
+    confirmLabel: copy.demoteConfirm,
     destructive: false,
   };
 }
@@ -301,13 +353,14 @@ function confirmationCopy(
 type RoleMenuProps = {
   label: string;
   value: MemberRoleValue;
+  options: { value: MemberRoleValue; label: string }[];
   /** Takes a pick; it hands a demotion to `ask`, to be confirmed. */
   onPick(next: MemberRoleValue, ask: (action: PendingAction) => void): void;
   onConfirm(action: PendingAction): void;
 };
 
 /** One row's role menu. A demotion asks once the menu has closed. */
-function RoleMenu({ label, value, onPick, onConfirm }: RoleMenuProps) {
+function RoleMenu({ label, value, options, onPick, onConfirm }: RoleMenuProps) {
   // Each row holds its own: a row that goes away takes its demotion with it.
   const demotion = useRef<PendingAction | null>(null);
   return (
@@ -316,7 +369,7 @@ function RoleMenu({ label, value, onPick, onConfirm }: RoleMenuProps) {
       compact
       label={label}
       value={value}
-      options={ROLE_OPTIONS}
+      options={options}
       onChange={(next) =>
         onPick(next as MemberRoleValue, (action) => {
           demotion.current = action;
@@ -352,11 +405,12 @@ export function MembersSettings(props: MembersSettingsProps) {
   // An ordinary member reads the list; managing people is for owners and admins.
   const canManage = viewerRole === "owner" || viewerRole === "admin";
   const invitationsLoaded = (props.invitationsState ?? "ready") === "ready";
+  const copy = { ...DEFAULT_MEMBERS_SETTINGS_COPY, ...props.copy };
+  const roleOptions = ROLES.map((value) => ({ value, label: copy.roles[value] }));
   const confirmation =
     pendingAction === null
       ? null
-      : confirmationCopy(pendingAction, props.invitations, invitationsLoaded);
-  const copy = { ...DEFAULT_MEMBERS_SETTINGS_COPY, ...props.copy };
+      : confirmationCopy(pendingAction, props.invitations, invitationsLoaded, copy);
 
   /** A demotion goes to `ask` to be confirmed; a raise is sent at once. */
   const changeRole = (
@@ -373,7 +427,7 @@ export function MembersSettings(props: MembersSettingsProps) {
   };
 
   const roleControl = (member: MembersSettingsMember) => {
-    const label = `Role of ${member.displayName}`;
+    const label = copy.roleOf(member.displayName);
     if (props.roleMenu !== true) {
       return (
         <select
@@ -384,7 +438,7 @@ export function MembersSettings(props: MembersSettingsProps) {
           }
           {...stylex.props(fieldStyles.control, styles.rowSelect)}
         >
-          {ROLE_OPTIONS.map((option) => (
+          {roleOptions.map((option) => (
             <option key={option.value} value={option.value}>
               {option.label}
             </option>
@@ -396,6 +450,7 @@ export function MembersSettings(props: MembersSettingsProps) {
       <RoleMenu
         label={label}
         value={member.role}
+        options={roleOptions}
         onPick={(next, ask) => changeRole(member, next, ask)}
         onConfirm={askToConfirm}
       />
@@ -417,14 +472,14 @@ export function MembersSettings(props: MembersSettingsProps) {
           <span {...stylex.props(styles.personText)}>
             <span {...stylex.props(styles.name)}>
               {member.displayName}
-              {isSelf ? " (you)" : ""}
+              {isSelf ? ` ${copy.you}` : ""}
             </span>
             {member.email === undefined ? null : (
               <span {...stylex.props(styles.email)}>{member.email}</span>
             )}
           </span>
         </div>,
-        isOwner && !isSelf ? roleControl(member) : ROLE_LABEL[member.role],
+        isOwner && !isSelf ? roleControl(member) : copy.roles[member.role],
         member.teams.length === 0 ? (
           <span {...stylex.props(styles.muted)}>{copy.noTeams}</span>
         ) : (
@@ -446,7 +501,7 @@ export function MembersSettings(props: MembersSettingsProps) {
                 <Button
                   variant="ghost"
                   size="icon-sm"
-                  aria-label={`Actions for ${member.displayName}`}
+                  aria-label={copy.actionsFor(member.displayName)}
                 />
               }
             >
@@ -455,20 +510,20 @@ export function MembersSettings(props: MembersSettingsProps) {
             <DropdownMenuContent align="end">
               {member.status === "suspended" ? (
                 <DropdownMenuItem onClick={() => props.onReactivate(member.id)}>
-                  Restore access
+                  {copy.restore}
                 </DropdownMenuItem>
               ) : (
                 <DropdownMenuItem onClick={() => askToConfirm({ kind: "suspend", member })}>
-                  Suspend
+                  {copy.suspend}
                 </DropdownMenuItem>
               )}
               {member.role === "owner" ? (
                 <>
                   <DropdownMenuItem disabled aria-describedby={removeReasonId}>
-                    Remove from workspace
+                    {copy.remove}
                   </DropdownMenuItem>
                   <p id={removeReasonId} {...stylex.props(styles.menuHint)}>
-                    Change this owner&apos;s role first.
+                    {copy.removeOwnerFirst}
                   </p>
                 </>
               ) : (
@@ -476,7 +531,7 @@ export function MembersSettings(props: MembersSettingsProps) {
                   variant="destructive"
                   onClick={() => askToConfirm({ kind: "remove", member })}
                 >
-                  Remove from workspace
+                  {copy.remove}
                 </DropdownMenuItem>
               )}
             </DropdownMenuContent>
@@ -540,7 +595,7 @@ export function MembersSettings(props: MembersSettingsProps) {
         <SettingsGroup title={copy.peopleTitle} scope="workspace" bare>
           <SettingsTable
             settingId="people"
-            label="Members"
+            label={copy.title}
             columns={[
               { key: "name", header: copy.nameColumn, width: "30%" },
               { key: "role", header: copy.roleColumn, width: "20%" },
@@ -562,7 +617,7 @@ export function MembersSettings(props: MembersSettingsProps) {
                   key={invitation.id}
                   label={invitation.email}
                   hint={[
-                    `${ROLE_LABEL[invitation.role]}.`,
+                    `${copy.roles[invitation.role]}.`,
                     invitation.teams.length === 0
                       ? null
                       : copy.invitedTeams(invitation.teams.map((team) => team.key)),
@@ -602,7 +657,7 @@ export function MembersSettings(props: MembersSettingsProps) {
             <AlertDialogDescription>{confirmation?.description ?? ""}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel autoFocus>Cancel</AlertDialogCancel>
+            <AlertDialogCancel autoFocus>{copy.cancel}</AlertDialogCancel>
             <AlertDialogAction
               variant={confirmation?.destructive ? "destructive" : "default"}
               onClick={() => {
@@ -614,7 +669,7 @@ export function MembersSettings(props: MembersSettingsProps) {
                 else props.onChangeRole(member.id, pendingAction.nextRole);
               }}
             >
-              {confirmation?.confirmLabel ?? "Confirm"}
+              {confirmation?.confirmLabel ?? copy.confirm}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -627,6 +682,7 @@ export function MembersSettings(props: MembersSettingsProps) {
         teamOptions={props.teamOptions}
         capabilities={props.capabilities}
         roleMenu={props.roleMenu === true}
+        copy={copy}
         onInvite={async (input) => {
           const done = await props.onInvite(input);
           if (done === false) return false;
@@ -645,10 +701,12 @@ type InviteDialogProps = {
   teamOptions: MembersSettingsProps["teamOptions"];
   capabilities: MembersSettingsProps["capabilities"];
   roleMenu: boolean;
+  copy: MembersSettingsCopy;
   onInvite: (input: InviteInput) => void | boolean | Promise<unknown>;
 };
 
 function InviteDialog(props: InviteDialogProps) {
+  const { copy } = props;
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<"admin" | "member">("member");
   const [teamIds, setTeamIds] = useState<string[]>([]);
@@ -657,7 +715,7 @@ function InviteDialog(props: InviteDialogProps) {
   // Member first, as the value the dialog opens with.
   const inviteRoles = (["member", "admin"] as const)
     .filter((value) => value === "member" || props.canInviteAdmin)
-    .map((value) => ({ value, label: ROLE_LABEL[value] }));
+    .map((value) => ({ value, label: copy.roles[value] }));
   const changeOpen = (open: boolean) => {
     if (!open) setInviteError(null);
     props.onOpenChange(open);
@@ -672,7 +730,7 @@ function InviteDialog(props: InviteDialogProps) {
       const done = await props.onInvite({ email: trimmed, role, teamIds });
       if (done === false) return;
     } catch (cause) {
-      setInviteError(cause instanceof Error ? cause.message : "The invitation was refused");
+      setInviteError(cause instanceof Error ? cause.message : copy.inviteRefused);
       return;
     } finally {
       setPending(false);
@@ -683,9 +741,9 @@ function InviteDialog(props: InviteDialogProps) {
   };
   return (
     <Dialog open={props.open} onOpenChange={changeOpen}>
-      <DialogContent>
+      <DialogContent closeLabel={copy.close}>
         <DialogHeader>
-          <DialogTitle>Invite someone</DialogTitle>
+          <DialogTitle>{copy.inviteTitle}</DialogTitle>
         </DialogHeader>
         <form onSubmit={submit}>
           {inviteError === null ? null : (
@@ -695,7 +753,7 @@ function InviteDialog(props: InviteDialogProps) {
           )}
           <div {...stylex.props(styles.field)}>
             <label htmlFor="invite-email" {...stylex.props(styles.label)}>
-              Email
+              {copy.email}
             </label>
             <Input
               id="invite-email"
@@ -709,11 +767,11 @@ function InviteDialog(props: InviteDialogProps) {
             {props.roleMenu ? (
               <>
                 <span aria-hidden {...stylex.props(styles.label)}>
-                  Role
+                  {copy.roleColumn}
                 </span>
                 <ChoiceMenu
                   field
-                  label="Role"
+                  label={copy.roleColumn}
                   value={role}
                   options={inviteRoles}
                   onChange={(next) => setRole(next as "admin" | "member")}
@@ -722,7 +780,7 @@ function InviteDialog(props: InviteDialogProps) {
             ) : (
               <>
                 <label htmlFor="invite-role" {...stylex.props(styles.label)}>
-                  Role
+                  {copy.roleColumn}
                 </label>
                 <select
                   id="invite-role"
@@ -741,7 +799,7 @@ function InviteDialog(props: InviteDialogProps) {
           </div>
           {props.teamOptions.length > 0 ? (
             <fieldset {...stylex.props(styles.teams)}>
-              <legend {...stylex.props(styles.label)}>Teams to join</legend>
+              <legend {...stylex.props(styles.label)}>{copy.teamsToJoin}</legend>
               <div {...stylex.props(styles.checks)}>
                 {props.teamOptions.map((team) => (
                   <label
@@ -769,10 +827,10 @@ function InviteDialog(props: InviteDialogProps) {
           <RoleCapabilityTable {...props.capabilities} collapsible defaultOpen={false} />
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={() => changeOpen(false)}>
-              Cancel
+              {copy.cancel}
             </Button>
             <Button type="submit" disabled={pending}>
-              {pending ? "Sending..." : "Send invite"}
+              {pending ? copy.sending : copy.sendInvite}
             </Button>
           </DialogFooter>
         </form>

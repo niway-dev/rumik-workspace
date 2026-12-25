@@ -10,11 +10,13 @@ import {
   SegmentedControl,
   SettingsGroup,
   SettingsRow,
+  setReadingFont,
+  setReadingSize,
+  useReadingPreferences,
   type VisibleSettingsPage,
 } from "@rumik/web-ui";
 import { THEME_PREFERENCES, isThemePreference } from "@/api/types";
 import { useSettings } from "@/app/settings-context";
-import { useReading, writeReading } from "../reading-store";
 import { ZonePicker } from "../zone-picker";
 import { rowOf } from "./row";
 
@@ -36,7 +38,7 @@ export function PreferencesSettings({ page }: { page: VisibleSettingsPage }) {
   const t = useTranslations();
   const row = rowOf(page);
   const { settings, setLocale, setTheme } = useSettings();
-  const reading = useReading();
+  const reading = useReadingPreferences();
   const signedIn = page.settings.some((setting) => setting.id === "time-zone");
   return (
     <>
@@ -80,7 +82,7 @@ export function PreferencesSettings({ page }: { page: VisibleSettingsPage }) {
               label: t(`settingsDesktop.size.${size}`),
             }))}
             onChange={(next) => {
-              if (isReadingSize(next)) writeReading({ size: next });
+              if (isReadingSize(next)) setReadingSize(next);
             }}
           />
         </SettingsRow>
@@ -94,7 +96,7 @@ export function PreferencesSettings({ page }: { page: VisibleSettingsPage }) {
               label: t(`settingsDesktop.font.${font}`),
             }))}
             onChange={(next) => {
-              if (isReadingFont(next)) writeReading({ font: next });
+              if (isReadingFont(next)) setReadingFont(next);
             }}
           />
         </SettingsRow>
