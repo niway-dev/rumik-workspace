@@ -25,6 +25,8 @@ import {
 
 /** Snapshots follow the dictation state at most this often: the panel counts the clock itself. */
 const SNAPSHOT_EVERY_MS = 200;
+/** A hidden panel is kept current too, so it opens at once on the right content; more slowly. */
+const HIDDEN_SNAPSHOT_EVERY_MS = 1_000;
 const AVAILABILITY_EVERY_MS = 5_000;
 const QUICK_TITLE_MAX = 80;
 
@@ -56,7 +58,8 @@ const quickDoc = (text: string) => ({
 /**
  * Feeds the menu bar panel. The panel is a thin window; this is its other half, living in the main
  * window (which stays alive while hidden) next to the notes, the sync engine and the dictation
- * controller. It sends snapshots only while the panel is open, and answers every intent.
+ * controller. It sends snapshots while the panel is open and, less often, while it is hidden, and
+ * answers every intent.
  */
 export function RecorderPanelBridge() {
   const t = useTranslations();
@@ -146,15 +149,17 @@ export function RecorderPanelBridge() {
 
   const timer = useRef<number | null>(null);
   const send = useCallback(() => {
-    if (!visible.current || !isTauri()) return;
+    if (!isTauri()) return;
+    if (timer.current !== null) window.clearTimeout(timer.current);
+    timer.current = null;
     void emit(PANEL_EVENTS.snapshot, build());
   }, [build]);
   const sendSoon = useCallback(() => {
-    if (!visible.current || timer.current !== null) return;
-    timer.current = window.setTimeout(() => {
-      timer.current = null;
-      send();
-    }, SNAPSHOT_EVERY_MS);
+    if (timer.current !== null) return;
+    timer.current = window.setTimeout(
+      send,
+      visible.current ? SNAPSHOT_EVERY_MS : HIDDEN_SNAPSHOT_EVERY_MS,
+    );
   }, [send]);
 
   const refreshAvailability = useCallback(async () => {
@@ -184,10 +189,13 @@ export function RecorderPanelBridge() {
   // The provider builds its controller after the first render, so this follows `dictation` itself:
   // a subscription taken once would stay on the inert one and hear nothing.
   useEffect(() => {
+    let phase: string | null = null;
     const follow = (): void => {
       const state = dictation.getSnapshot();
       memory.observe(state, Date.now(), titleOf(state));
-      sendSoon();
+      // The clock and the text of a recording wait for the panel to open.
+      if (visible.current || state.phase !== phase) sendSoon();
+      phase = state.phase;
     };
     follow();
     return dictation.subscribe(follow);
@@ -198,22 +206,23 @@ export function RecorderPanelBridge() {
     const stops: Array<Promise<() => void>> = [];
     stops.push(
       events.dictationStateChanged.listen((event) => {
-        sessionId.current = hasSession(event.payload.phase) ? event.payload.sessionId : null;
-        sendSoon();
+        const next = hasSession(event.payload.phase) ? event.payload.sessionId : null;
+        if (visible.current || next !== sessionId.current) sendSoon();
+        sessionId.current = next;
       }),
       events.sttTranscriptSegment.listen((event) => {
         lines.record(event.payload);
-        sendSoon();
+        if (visible.current) sendSoon();
       }),
       events.recorderPanelVisibility.listen((event) => {
         visible.current = event.payload.visible;
         if (event.payload.visible) {
+          send();
           void refreshAvailability().finally(send);
         }
       }),
-      listen(PANEL_EVENTS.ready, () => {
-        // Only an open panel asks.
-        visible.current = true;
+      listen<{ open?: boolean } | null>(PANEL_EVENTS.ready, (event) => {
+        if (event.payload?.open === true) visible.current = true;
         send();
       }),
     );

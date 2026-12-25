@@ -26,9 +26,9 @@ export type PanelTransport = {
   onLevels(listener: (levels: PanelLevels) => void): Unsubscribe;
   /**
    * Asks the main window for a snapshot, once every listener registered so far really listens:
-   * an answer sent before that would be lost.
+   * an answer sent before that would be lost. `open` says whether the panel is on screen.
    */
-  ready(): void;
+  ready(open: boolean): void;
   sendIntent(intent: PanelIntent): void;
   fit(height: number): void;
   hide(): void;
@@ -95,7 +95,8 @@ export function createTauriPanelTransport(): PanelTransport {
         (handler) => events.dictationLevels.listen((event) => handler(event.payload)),
         listener,
       ),
-    ready: () => void Promise.allSettled(registering).then(() => emit(PANEL_EVENTS.ready, null)),
+    ready: (open) =>
+      void Promise.allSettled(registering).then(() => emit(PANEL_EVENTS.ready, { open })),
     sendIntent: (intent) => void emit(PANEL_EVENTS.intent, intent),
     fit: (height) => void commands.recorderPanelFit(height),
     hide: () => void commands.recorderPanelHide(),

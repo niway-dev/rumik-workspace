@@ -26,7 +26,7 @@ describe("panel transport", () => {
     const transport = createTauriPanelTransport();
     transport.onSnapshot(() => {});
     transport.onReply(() => {});
-    transport.ready();
+    transport.ready(true);
     await settle();
     bus.finish[0]!();
     await settle();

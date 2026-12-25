@@ -236,8 +236,8 @@ export const commands = {
 	/**  Clears the parked open-note request only when its id is still the current one. */
 	openNoteAckPending: (requestId: number | null) => __TAURI_INVOKE<boolean>("open_note_ack_pending", { requestId }),
 	/**
-	 *  The panel reports its content height after rendering a snapshot. The first report while the
-	 *  window is waiting shows it; later ones resize it in place.
+	 *  The panel reports its content height after rendering a snapshot, also while it is hidden. A
+	 *  report while the window is waiting shows it; one while it is on screen resizes it in place.
 	 */
 	recorderPanelFit: (height: number | null) => __TAURI_INVOKE<void>("recorder_panel_fit", { height }),
 	recorderPanelHide: () => __TAURI_INVOKE<void>("recorder_panel_hide"),
@@ -710,8 +710,8 @@ export type QueueCountsDto = {
 };
 
 /**
- *  Emitted whenever the panel starts opening or is hidden. The main window sends its snapshots
- *  only while the panel is open, and sends one at once when it opens.
+ *  Emitted whenever the panel starts opening or is hidden. The main window sends a
+ *  snapshot at once when it opens, and sends them less often while it is hidden.
  */
 export type RecorderPanelVisibility = {
 	visible: boolean,

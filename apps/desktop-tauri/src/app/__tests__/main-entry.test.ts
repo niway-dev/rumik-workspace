@@ -28,7 +28,7 @@ afterEach(() => {
 });
 
 it("mounts only the panel in the recorder window", async () => {
-  window.history.replaceState(null, "", "/?window=recorder&frame=flush");
+  window.history.replaceState(null, "", "/?window=recorder");
 
   await import("../../main");
 

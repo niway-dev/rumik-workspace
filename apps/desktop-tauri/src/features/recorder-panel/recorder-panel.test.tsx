@@ -487,9 +487,7 @@ function fakeTransport() {
 }
 
 function mountWindow(fake: Fake) {
-  render(
-    <RecorderPanelWindow transport={fake.transport} frame="round" clock={() => FIXTURE_NOW} />,
-  );
+  render(<RecorderPanelWindow transport={fake.transport} clock={() => FIXTURE_NOW} />);
 }
 
 describe("panel window", () => {
@@ -558,15 +556,15 @@ describe("panel window", () => {
     expect(screen.queryByDisplayValue("buy milk")).toBeNull();
   });
 
-  it("answers a sender that starts late, only while it is open", () => {
+  it("answers a sender that starts late, and says whether it is open", () => {
     const fake = fakeTransport();
     mountWindow(fake);
     vi.mocked(fake.transport.ready).mockClear();
     fake.hello();
-    expect(fake.transport.ready).toHaveBeenCalledOnce();
-    fake.show(false);
+    expect(fake.transport.ready).toHaveBeenLastCalledWith(false);
+    fake.show(true);
     fake.hello();
-    expect(fake.transport.ready).toHaveBeenCalledOnce();
+    expect(fake.transport.ready).toHaveBeenLastCalledWith(true);
   });
 
   it("keeps the typed line until the main window confirms it, and clears it after", async () => {
@@ -820,6 +818,22 @@ describe("panel window", () => {
       expect(fake.transport.hide).toHaveBeenCalledOnce();
     } finally {
       rect.mockRestore();
+    }
+  });
+
+  it("reports its height while hidden, when no animation frame runs", () => {
+    const frames = vi.spyOn(window, "requestAnimationFrame").mockReturnValue(0);
+    const rect = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(0, 0, 344, 311.4));
+    try {
+      const fake = fakeTransport();
+      mountWindow(fake);
+      fake.push({ ...FIXTURES.idle, seq: 1 });
+      expect(fake.transport.fit).toHaveBeenCalledWith(312);
+    } finally {
+      rect.mockRestore();
+      frames.mockRestore();
     }
   });
 

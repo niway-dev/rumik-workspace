@@ -3,12 +3,13 @@
 //! The panel is a thin view. The main window owns the notes, the sync engine and the dictation
 //! controller and stays alive while hidden; it pushes snapshots to the panel and validates the
 //! panel's intents (`apps/desktop-tauri/src/features/recorder-panel`). This module only owns the
-//! native side: creating the window lazily, placing it on screen, and hiding it on blur, Escape
-//! and a second click on the item.
+//! native side: loading the window hidden after the start, placing it on screen, and hiding it on
+//! blur, Escape and a second click on the item.
 //!
-//! Opening has no flash because the window is created hidden and shown only once the panel has
-//! rendered a snapshot and reported its height (`recorder_panel_fit`); a short timer reveals it
-//! anyway if the panel never answers.
+//! On macOS the window is a non-activating `NSPanel` (`recorder_panel_macos.rs`), so opening and
+//! closing it never brings the main window forward.
+//!
+//! How it opens at once: "Opens at once" in docs/features/desktop-tauri.md.
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -21,6 +22,10 @@ use tauri::{
 };
 use tauri_specta::Event;
 
+#[cfg(target_os = "macos")]
+#[path = "recorder_panel_macos.rs"]
+mod macos;
+
 pub const PANEL_WINDOW: &str = "recorder";
 /// Logical width of the panel; the board draws it at 344px.
 pub const PANEL_WIDTH: f64 = 344.0;
@@ -29,14 +34,16 @@ const INITIAL_HEIGHT: f64 = 260.0;
 const GAP: f64 = 6.0;
 /// Space kept between the panel and the edge of the work area, in logical pixels.
 const MARGIN: f64 = 8.0;
-/// If the panel has not reported a height by then, it is shown anyway.
+/// How long after the start the panel is loaded, hidden, so the first click finds it ready.
+const PREWARM_AFTER: Duration = Duration::from_secs(2);
+/// If a panel that was not loaded yet has not reported a height by then, it is shown anyway.
 const REVEAL_FALLBACK: Duration = Duration::from_millis(400);
 /// A click on the item right after the panel lost focus is the click that took the focus away:
 /// the panel is already closed by the blur and that same click must not open it again.
 const BLUR_REOPEN_GUARD: Duration = Duration::from_millis(350);
 
-/// Emitted whenever the panel starts opening or is hidden. The main window sends its snapshots
-/// only while the panel is open, and sends one at once when it opens.
+/// Emitted whenever the panel starts opening or is hidden. The main window sends a
+/// snapshot at once when it opens, and sends them less often while it is hidden.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, Event)]
 #[serde(rename_all = "camelCase")]
 pub struct RecorderPanelVisibility {
@@ -169,30 +176,15 @@ fn lock(state: &PanelState) -> std::sync::MutexGuard<'_, Inner> {
         .unwrap_or_else(|error| error.into_inner())
 }
 
-/// The panel's surface colour behind the webview, for the platforms where the window is opaque.
-/// `None` keeps the window transparent so the webview's rounded corners show through.
-pub fn background(theme: Option<tauri::Theme>) -> Option<tauri::window::Color> {
-    if !cfg!(target_os = "macos") {
-        return None;
-    }
-    Some(match theme {
-        Some(tauri::Theme::Light) => tauri::window::Color(0xFF, 0xFF, 0xFF, 0xFF),
-        _ => tauri::window::Color(0x13, 0x13, 0x12, 0xFF),
-    })
-}
-
-/// macOS has no transparent windows without the private API, so the panel is square and opaque
-/// there; the other platforms draw the rounded corners in the webview.
-fn frame_name() -> &'static str {
-    if cfg!(target_os = "macos") {
-        "flush"
-    } else {
-        "round"
-    }
+/// The colour behind the panel's webview. The webview draws the panel itself, rounded corners and
+/// border included, so nothing may be painted behind it: on macOS a clear colour (a `None` would
+/// put back the opaque default window colour), elsewhere none, as the window is transparent.
+pub fn background(_theme: Option<tauri::Theme>) -> Option<tauri::window::Color> {
+    cfg!(target_os = "macos").then_some(tauri::window::Color(0, 0, 0, 0))
 }
 
 fn create_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
-    let url = format!("index.html?window={PANEL_WINDOW}&frame={}", frame_name());
+    let url = format!("index.html?window={PANEL_WINDOW}");
     let mut builder = WebviewWindowBuilder::new(app, PANEL_WINDOW, WebviewUrl::App(url.into()))
         .title("Rumik recorder")
         .inner_size(PANEL_WIDTH, INITIAL_HEIGHT)
@@ -212,9 +204,13 @@ fn create_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     }
     #[cfg(target_os = "macos")]
     {
-        builder = builder.accept_first_mouse(true);
+        builder = builder
+            .accept_first_mouse(true)
+            .background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled);
     }
     let window = builder.build()?;
+    #[cfg(target_os = "macos")]
+    macos::make_panel(&window);
     let theme = app
         .try_state::<crate::settings::SettingsStore>()
         .map(|settings| settings.get().theme);
@@ -345,9 +341,19 @@ fn reveal(app: &AppHandle, state: &PanelState, generation: u64) {
     let Some(window) = panel_window(app) else {
         return;
     };
+    // A reopen during the fade-out gets no new `Focused(true)`; see the `NSPanel` decision in
+    // docs/features/desktop-tauri.md.
+    if window.is_focused().unwrap_or(false) {
+        lock(state).focused_once = true;
+    }
     position(app, &window, anchor, height);
-    let _ = window.show();
-    let _ = window.set_focus();
+    #[cfg(target_os = "macos")]
+    macos::show(&window);
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
 }
 
 fn ensure_window(app: &AppHandle, state: &PanelState) -> tauri::Result<()> {
@@ -368,18 +374,46 @@ fn abandon(app: &AppHandle, state: &PanelState, generation: u64) {
     }
 }
 
-/// Runs in tray handlers, which are on the main thread. The window is created on a thread of its
+/// Loads the panel, hidden, soon after the start. Without tray clicks (Linux) it waits for its
+/// menu entry instead.
+pub fn prewarm(app: &AppHandle) {
+    if cfg!(target_os = "linux") {
+        return;
+    }
+    let handle = app.clone();
+    let loader = std::thread::Builder::new()
+        .name("recorder-panel-prewarm".into())
+        .spawn(move || {
+            std::thread::sleep(PREWARM_AFTER);
+            if let Some(state) = handle.try_state::<PanelState>() {
+                if let Err(error) = ensure_window(&handle, &state) {
+                    eprintln!("could not load the recorder panel ahead of time: {error}");
+                }
+            }
+        });
+    if let Err(error) = loader {
+        eprintln!("could not start loading the recorder panel: {error}");
+    }
+}
+
+/// Runs in tray handlers, which are on the main thread. A loaded panel is shown at once with what
+/// it last rendered; the snapshot asked for here refreshes it. The window is created on a thread of its
 /// own: on Windows, building one inside an event handler deadlocks (see `WebviewWindowBuilder`).
 fn open(app: &AppHandle, anchor: Anchor) {
     let Some(state) = app.try_state::<PanelState>() else {
         return;
     };
-    let generation = {
+    let (generation, loaded) = {
         let mut inner = lock(&state);
         inner.generation += 1;
         inner.opening = Some(anchor);
-        inner.generation
+        (inner.generation, inner.height > 0.0)
     };
+    if loaded && panel_window(app).is_some() {
+        reveal(app, &state, generation);
+        emit_visibility(app, true);
+        return;
+    }
     emit_visibility(app, true);
     let handle = app.clone();
     let opener = std::thread::Builder::new()
@@ -406,7 +440,7 @@ fn close(app: &AppHandle, by_blur: bool) {
     let Some(state) = app.try_state::<PanelState>() else {
         return;
     };
-    let was_open = {
+    let (was_open, generation) = {
         let mut inner = lock(&state);
         let was_open = inner.visible || inner.opening.is_some();
         inner.visible = false;
@@ -415,13 +449,37 @@ fn close(app: &AppHandle, by_blur: bool) {
         if was_open && by_blur {
             inner.last_blur_hide = Some(Instant::now());
         }
-        was_open
+        (was_open, inner.generation)
     };
     if let Some(window) = panel_window(app) {
-        let _ = window.hide();
+        hide_window(app, &window, generation);
     }
     if was_open {
         emit_visibility(app, false);
+    }
+}
+
+/// Takes the window off screen: at once, or on macOS after a short fade. A click that reopens the
+/// panel during the fade moves `generation` on, and the window then stays on screen.
+fn hide_window(app: &AppHandle, window: &WebviewWindow, generation: u64) {
+    #[cfg(target_os = "macos")]
+    {
+        let handle = app.clone();
+        let target = window.clone();
+        macos::fade_out(window, move || {
+            let still_closed = handle.try_state::<PanelState>().is_some_and(|state| {
+                let inner = lock(&state);
+                inner.generation == generation && !inner.visible && inner.opening.is_none()
+            });
+            if still_closed {
+                let _ = target.hide();
+            }
+        });
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (app, generation);
+        let _ = window.hide();
     }
 }
 
@@ -431,6 +489,20 @@ pub fn is_open(app: &AppHandle) -> bool {
         let inner = lock(&state);
         inner.visible || inner.opening.is_some()
     })
+}
+
+/// Which half of a left click acts: the press on macOS, like native menu bar items (a Control-press
+/// asks for the menu), and the release elsewhere.
+pub fn opens_on(button_state: tauri::tray::MouseButtonState) -> bool {
+    use tauri::tray::MouseButtonState;
+    #[cfg(target_os = "macos")]
+    {
+        button_state == MouseButtonState::Down && !macos::control_held()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        button_state == MouseButtonState::Up
+    }
 }
 
 /// A left click on the tray item: opens the panel under it, or closes it.
@@ -483,25 +555,32 @@ pub fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
     }
 }
 
-/// The panel reports its content height after rendering a snapshot. The first report while the
-/// window is waiting shows it; later ones resize it in place.
+/// The panel reports its content height after rendering a snapshot, also while it is hidden. A
+/// report while the window is waiting shows it; one while it is on screen resizes it in place.
 #[tauri::command]
 #[specta::specta]
 pub fn recorder_panel_fit(app: AppHandle, state: tauri::State<'_, PanelState>, height: f64) {
     if !height.is_finite() || height < 1.0 {
         return;
     }
-    let (generation, opening, anchor) = {
+    let (generation, opening, anchor, first) = {
         let mut inner = lock(&state);
+        let first = inner.height <= 0.0;
         inner.height = height;
-        (inner.generation, inner.opening, inner.anchor)
+        (inner.generation, inner.opening, inner.anchor, first)
     };
+    // A panel opened before its webview was listening missed the event that says so.
+    if first && is_open(&app) {
+        emit_visibility(&app, true);
+    }
     if opening.is_some() {
         reveal(&app, &state, generation);
     } else if let (true, Some(anchor), Some(window)) =
         (lock(&state).visible, anchor, panel_window(&app))
     {
         position(&app, &window, anchor, height);
+        #[cfg(target_os = "macos")]
+        macos::refresh_shadow(&window);
     }
 }
 
@@ -646,14 +725,15 @@ mod tests {
     }
 
     #[test]
-    fn the_panel_background_is_only_set_where_the_window_is_opaque() {
-        let dark = background(None);
-        let light = background(Some(tauri::Theme::Light));
-        if cfg!(target_os = "macos") {
-            assert!(dark.is_some() && light.is_some());
-            assert_ne!(dark.map(|c| c.0), light.map(|c| c.0));
-        } else {
-            assert!(dark.is_none() && light.is_none());
+    fn nothing_is_painted_behind_the_panel_webview() {
+        let on_macos = cfg!(target_os = "macos");
+        for theme in [None, Some(tauri::Theme::Light), Some(tauri::Theme::Dark)] {
+            let color = background(theme);
+            assert_eq!(color.is_some(), on_macos);
+            assert!(
+                color.is_none_or(|color| color.3 == 0),
+                "the colour behind the webview is clear"
+            );
         }
     }
 }

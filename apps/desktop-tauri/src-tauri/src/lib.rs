@@ -227,6 +227,7 @@ pub fn run() {
 
             settings::apply_theme(app.handle(), initial.theme);
             tray::create(app.handle(), initial.locale)?;
+            recorder_panel::prewarm(app.handle());
             #[cfg(target_os = "macos")]
             menu::install(app.handle(), initial.locale)?;
 

@@ -45,7 +45,6 @@ const styles = stylex.create({
     width: "344px",
   },
   shadow: { boxShadow: v5.shadow },
-  flush: { borderRadius: 0 },
   section: { boxSizing: "border-box", paddingBlock: "12px", paddingInline: "14px" },
   top: {
     display: "flex",
@@ -518,8 +517,6 @@ export type RecorderPanelViewProps = {
   onShowWindow(): void;
   onOpenSettings(): void;
   onQuit(): void;
-  /** `flush` is the square, opaque window of macOS; `round` draws its own corners. */
-  frame?: "round" | "flush";
   withShadow?: boolean;
 };
 
@@ -528,21 +525,16 @@ export type RecorderPanelViewProps = {
  * still starting. It never offers to record, because only the main window can.
  */
 export function RecorderPanelNotReady({
-  frame = "round",
   withShadow = false,
   onShowWindow,
   onQuit,
-}: Pick<RecorderPanelViewProps, "frame" | "withShadow" | "onShowWindow" | "onQuit">) {
+}: Pick<RecorderPanelViewProps, "withShadow" | "onShowWindow" | "onQuit">) {
   const t = useTranslations("recorder");
   return (
     <div
       role="dialog"
       aria-label={t("panel.label")}
-      {...stylex.props(
-        styles.panel,
-        frame === "flush" && styles.flush,
-        withShadow && styles.shadow,
-      )}
+      {...stylex.props(styles.panel, withShadow && styles.shadow)}
     >
       <div {...stylex.props(styles.section, styles.info)}>{t("panel.notReady")}</div>
       <div {...stylex.props(styles.divided, styles.footer)}>
@@ -560,16 +552,12 @@ export function RecorderPanelNotReady({
 
 export function RecorderPanelView(props: RecorderPanelViewProps) {
   const t = useTranslations("recorder");
-  const { snapshot, frame = "round", withShadow = false } = props;
+  const { snapshot, withShadow = false } = props;
   return (
     <div
       role="dialog"
       aria-label={t("panel.label")}
-      {...stylex.props(
-        styles.panel,
-        frame === "flush" && styles.flush,
-        withShadow && styles.shadow,
-      )}
+      {...stylex.props(styles.panel, withShadow && styles.shadow)}
     >
       {snapshot.session === null ? (
         <IdleBody {...props} />
