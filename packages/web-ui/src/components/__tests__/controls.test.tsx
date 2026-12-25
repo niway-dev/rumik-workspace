@@ -4,13 +4,14 @@ import userEvent from "@testing-library/user-event";
 import * as stylex from "@stylexjs/stylex";
 import { describe, expect, it, vi } from "vitest";
 import { Button } from "../ui/button";
+import { Checkbox } from "../ui/checkbox";
 import { Dialog, DialogContent, DialogTitle } from "../ui/dialog";
 import { popupStyles } from "../ui/popup";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
 
 describe("Switch", () => {
-  it("is a named switch that Space and Enter toggle", async () => {
+  it("is a named switch that Space toggles and Enter does not", async () => {
     const user = userEvent.setup();
     const onCheckedChange = vi.fn();
     render(<Switch aria-label="Sync on start" onCheckedChange={onCheckedChange} />);
@@ -22,8 +23,8 @@ describe("Switch", () => {
     await user.keyboard(" ");
     expect(control).toBeChecked();
     await user.keyboard("{Enter}");
-    expect(control).not.toBeChecked();
-    expect(onCheckedChange).toHaveBeenCalledTimes(2);
+    expect(control).toBeChecked();
+    expect(onCheckedChange).toHaveBeenCalledTimes(1);
   });
 
   it("does not toggle while disabled", async () => {
@@ -31,6 +32,28 @@ describe("Switch", () => {
     render(<Switch aria-label="Sync" disabled onCheckedChange={onCheckedChange} />);
     await userEvent.setup().click(screen.getByRole("switch", { name: "Sync" }));
     expect(onCheckedChange).not.toHaveBeenCalled();
+  });
+});
+
+describe("Enter on a checkbox or switch in a form", () => {
+  it.each([
+    ["checkbox", Checkbox],
+    ["switch", Switch],
+  ] as const)("submits without toggling the %s", async (role, Control) => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn((event: { preventDefault(): void }) => event.preventDefault());
+    render(
+      <form onSubmit={onSubmit}>
+        <Control aria-label="Public" />
+        <button type="submit">Save</button>
+      </form>,
+    );
+    const control = screen.getByRole(role, { name: "Public" });
+
+    await user.tab();
+    await user.keyboard("{Enter}");
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(control).not.toBeChecked();
   });
 });
 

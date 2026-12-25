@@ -6,6 +6,7 @@ import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import * as stylex from "@stylexjs/stylex";
 import type { StyleXStyles } from "@stylexjs/stylex";
 
+import { submitOnEnter } from "@/lib/native-enter";
 import { customClassName } from "@/lib/utils.stylex";
 
 const styles = stylex.create({
@@ -92,6 +93,10 @@ const Switch = ({ className, style, ...props }: SwitchProps) => (
       ).className
     }
     {...props}
+    onKeyDown={(event) => {
+      props.onKeyDown?.(event);
+      submitOnEnter(event);
+    }}
   >
     <SwitchPrimitive.Thumb
       data-slot="switch-thumb"

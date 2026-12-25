@@ -7,6 +7,7 @@ import { motion } from "@rumik/tokens/motion.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { CheckIcon, MinusIcon } from "lucide-react";
 
+import { submitOnEnter } from "@/lib/native-enter";
 import { customClassName } from "@/lib/utils.stylex";
 
 const styles = stylex.create({
@@ -119,6 +120,10 @@ const Checkbox = ({ className, style, ...props }: CheckboxProps) => {
         ).className
       }
       {...props}
+      onKeyDown={(event) => {
+        props.onKeyDown?.(event);
+        submitOnEnter(event);
+      }}
     >
       <CheckboxPrimitive.Indicator
         data-slot="checkbox-indicator"
