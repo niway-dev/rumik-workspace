@@ -16,7 +16,7 @@ import {
 } from "@rumik/web-ui";
 import { DesktopMembersSettings } from "@/features/directory/desktop-members-settings";
 import { MirrorSettingsCard } from "@/features/mirror/mirror-settings-card";
-import { agentsUrlOf, preferencesUrlOf, teamSettingsUrlOf } from "./agents-url";
+import { agentsUrlOf, accountsUrlOf, teamSettingsUrlOf } from "./agents-url";
 import { AdeSettingsCard } from "./ade-settings-card";
 import { AiProvidersCard } from "./ai-providers-card";
 import { DictationSettingsCard } from "./dictation-settings-card";
@@ -173,10 +173,7 @@ function PageBody({
   switch (page.id) {
     case "accounts":
       return (
-        <AccountsSettings
-          page={page}
-          url={base === "" ? undefined : preferencesUrlOf(webUrl, slug)}
-        />
+        <AccountsSettings page={page} url={base === "" ? undefined : accountsUrlOf(webUrl, slug)} />
       );
     case "issues":
       return (

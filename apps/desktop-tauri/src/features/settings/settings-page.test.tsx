@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { openExternalUrl } from "@/lib/open-external-url";
 import { installFakeApi } from "@/test/fake-api";
 import { renderWithProviders } from "@/test/render";
-import { agentsUrlOf, preferencesUrlOf } from "./agents-url";
+import { agentsUrlOf, accountsUrlOf } from "./agents-url";
 import { SettingsPage, type SettingsHighlight } from "./settings-page";
 import type { SettingsShell } from "./settings-shell";
 
@@ -188,11 +188,11 @@ describe("agentsUrlOf", () => {
   });
 });
 
-describe("preferencesUrlOf", () => {
-  it("points at the web's Preferences page, or at the web root without a workspace", () => {
-    expect(preferencesUrlOf("https://web.example/", "acme")).toBe(
-      "https://web.example/w/acme/preferences",
+describe("accountsUrlOf", () => {
+  it("points at the web's Connected accounts page, or at the web root without a workspace", () => {
+    expect(accountsUrlOf("https://web.example/", "acme")).toBe(
+      "https://web.example/w/acme/settings/accounts",
     );
-    expect(preferencesUrlOf("https://web.example", null)).toBe("https://web.example");
+    expect(accountsUrlOf("https://web.example", null)).toBe("https://web.example");
   });
 });
