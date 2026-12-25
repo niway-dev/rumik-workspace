@@ -2,6 +2,8 @@ import * as stylex from "@stylexjs/stylex";
 import { useId, useState, type FormEvent, type ReactNode } from "react";
 import type { DeploymentIdentity, DeploymentMode } from "@rumik/domain/deployment";
 
+import { Button } from "../../ui/button";
+import { Input } from "../../ui/input";
 import { AuthScreenFrame, authStyles } from "./auth-screen-frame";
 import { GoogleButton } from "./google-button";
 import { WorkspaceIdentityCard } from "./workspace-identity-card";
@@ -84,13 +86,9 @@ export function WorkspaceSignInCard({
             host={host}
             action={
               onSwitchWorkspace === undefined ? undefined : (
-                <button
-                  type="button"
-                  {...stylex.props(authStyles.ghostBtn)}
-                  onClick={() => onSwitchWorkspace()}
-                >
+                <Button variant="ghost" size="xs" type="button" onClick={() => onSwitchWorkspace()}>
                   Switch
-                </button>
+                </Button>
               )
             }
           />
@@ -119,7 +117,7 @@ export function WorkspaceSignInCard({
               <label htmlFor={emailId} {...stylex.props(authStyles.fieldLabel)}>
                 Email
               </label>
-              <input
+              <Input
                 id={emailId}
                 type="email"
                 autoComplete="email"
@@ -128,7 +126,7 @@ export function WorkspaceSignInCard({
                 disabled={busy}
                 value={email}
                 onChange={(event) => setEmail(event.target.value)}
-                {...stylex.props(authStyles.input)}
+                style={authStyles.input}
               />
             </div>
             <div {...stylex.props(authStyles.field)}>
@@ -146,7 +144,7 @@ export function WorkspaceSignInCard({
                   </button>
                 )}
               </div>
-              <input
+              <Input
                 id={passwordId}
                 type="password"
                 autoComplete="current-password"
@@ -155,16 +153,12 @@ export function WorkspaceSignInCard({
                 disabled={busy}
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
-                {...stylex.props(authStyles.input)}
+                style={authStyles.input}
               />
             </div>
-            <button
-              type="submit"
-              disabled={busy}
-              {...stylex.props(authStyles.primaryBtn, authStyles.buttonFull)}
-            >
+            <Button size="lg" type="submit" disabled={busy} style={authStyles.buttonFull}>
               Sign in
-            </button>
+            </Button>
           </form>
         ) : null}
         {error === undefined || error === null ? null : (

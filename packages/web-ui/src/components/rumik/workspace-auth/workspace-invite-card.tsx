@@ -7,6 +7,8 @@ import {
   type DeploymentMode,
 } from "@rumik/domain/deployment";
 
+import { Button } from "../../ui/button";
+import { Input } from "../../ui/input";
 import { AuthScreenFrame, authStyles } from "./auth-screen-frame";
 import { GoogleButton } from "./google-button";
 import { WorkspaceMark } from "./workspace-mark";
@@ -162,22 +164,25 @@ export function WorkspaceInviteCard({
           </div>
           <div {...stylex.props(styles.actions)}>
             {onBack === undefined ? null : (
-              <button
+              <Button
+                variant="outline"
+                size="lg"
                 type="button"
-                {...stylex.props(authStyles.outlineBtn, authStyles.buttonFull)}
+                style={authStyles.buttonFull}
                 onClick={() => onBack()}
               >
                 Back
-              </button>
+              </Button>
             )}
             {onGoToRumik === undefined ? null : (
-              <button
+              <Button
+                size="lg"
                 type="button"
-                {...stylex.props(authStyles.primaryBtn, authStyles.buttonFull)}
+                style={authStyles.buttonFull}
                 onClick={() => onGoToRumik()}
               >
                 Go to Rumik
-              </button>
+              </Button>
             )}
           </div>
         </section>
@@ -247,24 +252,27 @@ export function WorkspaceInviteCard({
               </p>
             )}
             {onAccept === undefined ? null : (
-              <button
+              <Button
+                size="lg"
                 type="button"
                 disabled={busy}
-                {...stylex.props(authStyles.primaryBtn, authStyles.buttonFull)}
+                style={authStyles.buttonFull}
                 onClick={() => onAccept()}
               >
                 Accept invitation
-              </button>
+              </Button>
             )}
             {onSignOutAndSwitch === undefined ? null : (
-              <button
+              <Button
+                variant="outline"
+                size="lg"
                 type="button"
                 disabled={busy}
-                {...stylex.props(authStyles.outlineBtn, authStyles.buttonFull)}
+                style={authStyles.buttonFull}
                 onClick={() => onSignOutAndSwitch()}
               >
                 Sign out and switch account
-              </button>
+              </Button>
             )}
           </div>
         ) : (
@@ -285,7 +293,7 @@ export function WorkspaceInviteCard({
                   <label htmlFor={nameId} {...stylex.props(authStyles.fieldLabel)}>
                     Name
                   </label>
-                  <input
+                  <Input
                     id={nameId}
                     type="text"
                     autoComplete="name"
@@ -294,14 +302,14 @@ export function WorkspaceInviteCard({
                     disabled={busy}
                     value={name}
                     onChange={(event) => setName(event.target.value)}
-                    {...stylex.props(authStyles.input)}
+                    style={authStyles.input}
                   />
                 </div>
                 <div {...stylex.props(authStyles.field)}>
                   <label htmlFor={emailId} {...stylex.props(authStyles.fieldLabel)}>
                     Email
                   </label>
-                  <input
+                  <Input
                     id={emailId}
                     type="email"
                     autoComplete="email"
@@ -310,14 +318,14 @@ export function WorkspaceInviteCard({
                     disabled={busy}
                     value={email}
                     onChange={(event) => setEmail(event.target.value)}
-                    {...stylex.props(authStyles.input)}
+                    style={authStyles.input}
                   />
                 </div>
                 <div {...stylex.props(authStyles.field)}>
                   <label htmlFor={passwordId} {...stylex.props(authStyles.fieldLabel)}>
                     Password
                   </label>
-                  <input
+                  <Input
                     id={passwordId}
                     type="password"
                     autoComplete="new-password"
@@ -327,16 +335,12 @@ export function WorkspaceInviteCard({
                     disabled={busy}
                     value={password}
                     onChange={(event) => setPassword(event.target.value)}
-                    {...stylex.props(authStyles.input)}
+                    style={authStyles.input}
                   />
                 </div>
-                <button
-                  type="submit"
-                  disabled={busy}
-                  {...stylex.props(authStyles.primaryBtn, authStyles.buttonFull)}
-                >
+                <Button size="lg" type="submit" disabled={busy} style={authStyles.buttonFull}>
                   Create account and join
-                </button>
+                </Button>
               </form>
             ) : null}
             {error === undefined || error === null ? null : (

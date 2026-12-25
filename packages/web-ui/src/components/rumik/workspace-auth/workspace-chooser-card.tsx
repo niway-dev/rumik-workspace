@@ -11,6 +11,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "../../ui/dropdown-menu";
+import { Button } from "../../ui/button";
 import { AuthScreenFrame, authStyles } from "./auth-screen-frame";
 import { ModePill } from "./workspace-identity-card";
 import { WorkspaceMark } from "./workspace-mark";
@@ -55,20 +56,6 @@ const styles = stylex.create({
   rowStatusOut: { color: v5.ink3, fontSize: typeScale.small, whiteSpace: "nowrap" },
   rowMeta: { color: v5.ink3, fontSize: typeScale.small, lineHeight: 1.4, overflowWrap: "anywhere" },
   rowHost: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: typeScale.mono },
-  overflowBtn: {
-    alignItems: "center",
-    backgroundColor: { default: "transparent", ":hover": v5.hov },
-    borderWidth: 0,
-    borderRadius: radii.chip,
-    color: { default: v5.ink3, ":hover": v5.ink },
-    cursor: "pointer",
-    display: "inline-flex",
-    fontSize: "16px",
-    height: "28px",
-    justifyContent: "center",
-    lineHeight: 1,
-    width: "28px",
-  },
   confirmRow: {
     alignItems: "center",
     borderTopColor: v5.line,
@@ -81,34 +68,6 @@ const styles = stylex.create({
     padding: "10px 12px",
   },
   confirmText: { color: v5.ink2, flexGrow: 1, fontSize: typeScale.small, margin: 0 },
-  dangerBtn: {
-    backgroundColor: { default: "transparent", ":hover": v5.hov },
-    borderColor: v5.danger,
-    borderRadius: radii.control,
-    borderStyle: "solid",
-    borderWidth: "1px",
-    color: v5.danger,
-    cursor: "pointer",
-    fontFamily: "inherit",
-    fontSize: typeScale.small,
-    fontWeight: 500,
-    height: "32px",
-    paddingInline: "10px",
-  },
-  smallBtn: {
-    backgroundColor: { default: "transparent", ":hover": v5.hov },
-    borderColor: v5.line2,
-    borderRadius: radii.control,
-    borderStyle: "solid",
-    borderWidth: "1px",
-    color: v5.ink,
-    cursor: "pointer",
-    fontFamily: "inherit",
-    fontSize: typeScale.small,
-    fontWeight: 500,
-    height: "32px",
-    paddingInline: "10px",
-  },
 });
 
 export type ChooserWorkspaceEntry = {
@@ -203,7 +162,7 @@ export function WorkspaceChooserCard({
                   <DropdownMenuTrigger
                     aria-label={`More for ${entry.name}`}
                     aria-expanded={openMenuId === entry.id}
-                    {...stylex.props(styles.overflowBtn)}
+                    render={<Button type="button" variant="ghost" size="icon-sm" />}
                   >
                     ⋯
                   </DropdownMenuTrigger>
@@ -222,35 +181,33 @@ export function WorkspaceChooserCard({
                   <p {...stylex.props(styles.confirmText)}>
                     This workspace has unsynced changes. Removing it deletes them from this device.
                   </p>
-                  <button
+                  <Button
+                    variant="destructive"
                     type="button"
-                    {...stylex.props(styles.dangerBtn)}
                     onClick={() => {
                       setConfirmingId(null);
                       onRemove(entry.id);
                     }}
                   >
                     Sign out and remove
-                  </button>
-                  <button
-                    type="button"
-                    {...stylex.props(styles.smallBtn)}
-                    onClick={() => setConfirmingId(null)}
-                  >
+                  </Button>
+                  <Button variant="outline" type="button" onClick={() => setConfirmingId(null)}>
                     Cancel
-                  </button>
+                  </Button>
                 </div>
               ) : null}
             </li>
           ))}
         </ul>
-        <button
+        <Button
+          variant="outline"
+          size="lg"
           type="button"
-          {...stylex.props(authStyles.outlineBtn, authStyles.buttonFull)}
+          style={authStyles.buttonFull}
           onClick={() => onAdd()}
         >
           + Add a workspace
-        </button>
+        </Button>
       </section>
       <button
         type="button"
