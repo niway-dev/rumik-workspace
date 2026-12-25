@@ -46,6 +46,12 @@ export {
 export type { CalendarSource, IssueCalendarInput } from "./issue-calendar";
 export { issueKeyOf } from "./issue-key";
 export { leasesByIssue } from "./issue-lease";
+export {
+  reuseUnchangedItems,
+  reuseUnchangedValues,
+  useStableItems,
+  useStableMap,
+} from "./stable-items";
 export type { IssueLeaseView } from "./issue-lease";
 export {
   COPY_BRANCH_SHORTCUT_LABEL,

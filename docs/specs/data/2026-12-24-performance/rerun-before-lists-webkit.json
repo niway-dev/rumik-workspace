@@ -1,0 +1,536 @@
+{
+  "engine": "webkit",
+  "browser": "WebKit 26.0",
+  "viewport": "1400x866",
+  "runs": 5,
+  "results": [
+    {
+      "surface": "list",
+      "count": 500,
+      "runs": 5,
+      "mountSyncMs": {
+        "median": 51,
+        "min": 51,
+        "max": 57
+      },
+      "mountPaintMs": {
+        "median": 126,
+        "min": 115,
+        "max": 131
+      },
+      "domNodes": 7211,
+      "updateFullSyncMs": {
+        "median": 9,
+        "min": 9,
+        "max": 10
+      },
+      "updateFullPaintMs": {
+        "median": 19,
+        "min": 17,
+        "max": 25
+      },
+      "updateBuildBoardMs": {
+        "median": 1,
+        "min": 0,
+        "max": 1
+      },
+      "updateStableSyncMs": {
+        "median": 1,
+        "min": 0,
+        "max": 1
+      },
+      "updateStablePaintMs": {
+        "median": 12,
+        "min": 10,
+        "max": 14
+      },
+      "expandDoneNodes": 9020,
+      "expandDonePaintMs": {
+        "median": 60,
+        "min": 46,
+        "max": 61
+      },
+      "scrolledPx": {
+        "median": 14678,
+        "min": 14678,
+        "max": 14678
+      },
+      "scrollMedianMs": {
+        "median": 6,
+        "min": 6,
+        "max": 6
+      },
+      "scrollP95Ms": {
+        "median": 7,
+        "min": 7,
+        "max": 8
+      },
+      "scrollMaxMs": {
+        "median": 9,
+        "min": 8,
+        "max": 9
+      },
+      "scrollOver20": {
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "scrollOver50": {
+        "median": 0,
+        "min": 0,
+        "max": 0
+      }
+    },
+    {
+      "surface": "list",
+      "count": 2000,
+      "runs": 5,
+      "mountSyncMs": {
+        "median": 184,
+        "min": 183,
+        "max": 184
+      },
+      "mountPaintMs": {
+        "median": 418,
+        "min": 410,
+        "max": 420
+      },
+      "domNodes": 28634,
+      "updateFullSyncMs": {
+        "median": 24,
+        "min": 23,
+        "max": 25
+      },
+      "updateFullPaintMs": {
+        "median": 34,
+        "min": 32,
+        "max": 36
+      },
+      "updateBuildBoardMs": {
+        "median": 1,
+        "min": 1,
+        "max": 2
+      },
+      "updateStableSyncMs": {
+        "median": 2,
+        "min": 2,
+        "max": 4
+      },
+      "updateStablePaintMs": {
+        "median": 12,
+        "min": 11,
+        "max": 18
+      },
+      "expandDoneNodes": 35871,
+      "expandDonePaintMs": {
+        "median": 67,
+        "min": 66,
+        "max": 73
+      },
+      "scrolledPx": {
+        "median": 36000,
+        "min": 36000,
+        "max": 36000
+      },
+      "scrollMedianMs": {
+        "median": 6,
+        "min": 6,
+        "max": 6
+      },
+      "scrollP95Ms": {
+        "median": 9,
+        "min": 9,
+        "max": 9
+      },
+      "scrollMaxMs": {
+        "median": 11,
+        "min": 11,
+        "max": 13
+      },
+      "scrollOver20": {
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "scrollOver50": {
+        "median": 0,
+        "min": 0,
+        "max": 0
+      }
+    },
+    {
+      "surface": "list",
+      "count": 5000,
+      "runs": 5,
+      "mountSyncMs": {
+        "median": 450,
+        "min": 442,
+        "max": 458
+      },
+      "mountPaintMs": {
+        "median": 1038,
+        "min": 1018,
+        "max": 1081
+      },
+      "domNodes": 71481,
+      "updateFullSyncMs": {
+        "median": 53,
+        "min": 51,
+        "max": 54
+      },
+      "updateFullPaintMs": {
+        "median": 90,
+        "min": 85,
+        "max": 92
+      },
+      "updateBuildBoardMs": {
+        "median": 4,
+        "min": 3,
+        "max": 4
+      },
+      "updateStableSyncMs": {
+        "median": 7,
+        "min": 6,
+        "max": 7
+      },
+      "updateStablePaintMs": {
+        "median": 24,
+        "min": 23,
+        "max": 30
+      },
+      "expandDoneNodes": 89578,
+      "expandDonePaintMs": {
+        "median": 152,
+        "min": 150,
+        "max": 157
+      },
+      "scrolledPx": {
+        "median": 36000,
+        "min": 36000,
+        "max": 36000
+      },
+      "scrollMedianMs": {
+        "median": 6,
+        "min": 5,
+        "max": 6
+      },
+      "scrollP95Ms": {
+        "median": 10,
+        "min": 10,
+        "max": 10
+      },
+      "scrollMaxMs": {
+        "median": 11,
+        "min": 10,
+        "max": 12
+      },
+      "scrollOver20": {
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "scrollOver50": {
+        "median": 0,
+        "min": 0,
+        "max": 0
+      }
+    },
+    {
+      "surface": "board",
+      "count": 500,
+      "runs": 5,
+      "mountSyncMs": {
+        "median": 61,
+        "min": 60,
+        "max": 61
+      },
+      "mountPaintMs": {
+        "median": 137,
+        "min": 134,
+        "max": 160
+      },
+      "domNodes": 9228,
+      "updateFullSyncMs": {
+        "median": 10,
+        "min": 10,
+        "max": 11
+      },
+      "updateFullPaintMs": {
+        "median": 21,
+        "min": 18,
+        "max": 24
+      },
+      "updateBuildBoardMs": {
+        "median": 0,
+        "min": 0,
+        "max": 1
+      },
+      "updateStableSyncMs": {
+        "median": 1,
+        "min": 1,
+        "max": 2
+      },
+      "updateStablePaintMs": {
+        "median": 12,
+        "min": 12,
+        "max": 12
+      },
+      "expandDoneNodes": 11539,
+      "expandDonePaintMs": {
+        "median": 54,
+        "min": 54,
+        "max": 55
+      },
+      "scrolledPx": {
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "scrollMedianMs": {
+        "median": 6,
+        "min": 6,
+        "max": 6
+      },
+      "scrollP95Ms": {
+        "median": 7,
+        "min": 7,
+        "max": 7
+      },
+      "scrollMaxMs": {
+        "median": 11,
+        "min": 8,
+        "max": 13
+      },
+      "scrollOver20": {
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "scrollOver50": {
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "dragMedianFrameMs": {
+        "median": 6,
+        "min": 6,
+        "max": 7
+      },
+      "dragMaxFrameMs": {
+        "median": 30,
+        "min": 28,
+        "max": 36
+      },
+      "dragOver20": {
+        "median": 2,
+        "min": 2,
+        "max": 2
+      },
+      "dragOver50": {
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "dragMovesCommitted": [1, 1, 1, 1, 1],
+      "dragLastMoveStatusIds": ["s-todo", "s-todo", "s-todo", "s-todo", "s-todo"]
+    },
+    {
+      "surface": "board",
+      "count": 2000,
+      "runs": 5,
+      "mountSyncMs": {
+        "median": 206,
+        "min": 199,
+        "max": 213
+      },
+      "mountPaintMs": {
+        "median": 481,
+        "min": 466,
+        "max": 490
+      },
+      "domNodes": 36680,
+      "updateFullSyncMs": {
+        "median": 30,
+        "min": 30,
+        "max": 35
+      },
+      "updateFullPaintMs": {
+        "median": 44,
+        "min": 41,
+        "max": 56
+      },
+      "updateBuildBoardMs": {
+        "median": 2,
+        "min": 1,
+        "max": 2
+      },
+      "updateStableSyncMs": {
+        "median": 3,
+        "min": 3,
+        "max": 3
+      },
+      "updateStablePaintMs": {
+        "median": 18,
+        "min": 17,
+        "max": 19
+      },
+      "expandDoneNodes": 45926,
+      "expandDonePaintMs": {
+        "median": 133,
+        "min": 132,
+        "max": 134
+      },
+      "scrolledPx": {
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "scrollMedianMs": {
+        "median": 6,
+        "min": 6,
+        "max": 6
+      },
+      "scrollP95Ms": {
+        "median": 7,
+        "min": 7,
+        "max": 8
+      },
+      "scrollMaxMs": {
+        "median": 16,
+        "min": 12,
+        "max": 17
+      },
+      "scrollOver20": {
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "scrollOver50": {
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "dragMedianFrameMs": {
+        "median": 21,
+        "min": 14,
+        "max": 21
+      },
+      "dragMaxFrameMs": {
+        "median": 37,
+        "min": 36,
+        "max": 39
+      },
+      "dragOver20": {
+        "median": 4,
+        "min": 3,
+        "max": 4
+      },
+      "dragOver50": {
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "dragMovesCommitted": [1, 1, 1, 1, 1],
+      "dragLastMoveStatusIds": ["s-todo", "s-todo", "s-todo", "s-todo", "s-todo"]
+    },
+    {
+      "surface": "board",
+      "count": 5000,
+      "runs": 5,
+      "mountSyncMs": {
+        "median": 479,
+        "min": 472,
+        "max": 494
+      },
+      "mountPaintMs": {
+        "median": 1107,
+        "min": 1104,
+        "max": 1150
+      },
+      "domNodes": 91585,
+      "updateFullSyncMs": {
+        "median": 67,
+        "min": 64,
+        "max": 72
+      },
+      "updateFullPaintMs": {
+        "median": 97,
+        "min": 87,
+        "max": 101
+      },
+      "updateBuildBoardMs": {
+        "median": 4,
+        "min": 3,
+        "max": 9
+      },
+      "updateStableSyncMs": {
+        "median": 7,
+        "min": 6,
+        "max": 11
+      },
+      "updateStablePaintMs": {
+        "median": 35,
+        "min": 31,
+        "max": 41
+      },
+      "expandDoneNodes": 114706,
+      "expandDonePaintMs": {
+        "median": 285,
+        "min": 281,
+        "max": 299
+      },
+      "scrolledPx": {
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "scrollMedianMs": {
+        "median": 6,
+        "min": 6,
+        "max": 6
+      },
+      "scrollP95Ms": {
+        "median": 7,
+        "min": 7,
+        "max": 8
+      },
+      "scrollMaxMs": {
+        "median": 7,
+        "min": 7,
+        "max": 10
+      },
+      "scrollOver20": {
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "scrollOver50": {
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "dragMedianFrameMs": {
+        "median": 17,
+        "min": 7,
+        "max": 20
+      },
+      "dragMaxFrameMs": {
+        "median": 54,
+        "min": 51,
+        "max": 57
+      },
+      "dragOver20": {
+        "median": 6,
+        "min": 5,
+        "max": 7
+      },
+      "dragOver50": {
+        "median": 2,
+        "min": 1,
+        "max": 4
+      },
+      "dragMovesCommitted": [1, 1, 1, 1, 1],
+      "dragLastMoveStatusIds": ["s-todo", "s-todo", "s-todo", "s-todo", "s-todo"]
+    }
+  ]
+}
