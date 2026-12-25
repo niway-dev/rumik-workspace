@@ -687,10 +687,13 @@ function Notes() {
           recordingBlock={{
             active: {
               recordingId: "rec-1",
-              state: "recording",
+              phase: "listening",
+              kind: "meeting",
+              startedAt: 0,
+              baseMs: 0,
               elapsedMs: 41_000,
-              level: 0.5,
-            } as never,
+              resumedAt: null,
+            },
             onRecord: noop,
             onStop: noop,
             onPause: noop,
