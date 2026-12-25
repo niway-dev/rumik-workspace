@@ -26,6 +26,17 @@ The edit cost comes from `buildBoard`, which returns new objects for every issue
 - **No CSS `content-visibility: auto` for now.** It cuts the opening time at 5,000 issues by over 40% (list: 1,024 to 581 ms), but scrolling gets worse in WebKit. On the board, 45 frames took more than 20 ms, against 1 without it.
 - **No drag optimization for now.** The worst drag frame at 5,000 cards was 53 ms. Measuring every card on each pointer move is a possible cause, not a proven one.
 
+## Result: only changed rows render
+
+Unchanged issues now keep their objects (`reuseUnchangedItems` in `packages/sync-react/src/stable-items.ts`), so an edit renders only the rows it changes. Median time from edit to paint in WebKit, before and after:
+
+| Issues | List        | Board       | What it means                                                               |
+| -----: | ----------- | ----------- | --------------------------------------------------------------------------- |
+|    500 | 19 to 11 ms | 21 to 13 ms | Nobody will notice                                                          |
+|  5,000 | 90 to 35 ms | 97 to 59 ms | Keeps very large teams away from the 100 ms where a delay starts to be felt |
+
+Chromium also improves at 5,000 issues (list: 48 to 27 ms) but shows no clear gain in the list at 2,000. Opening a list takes about the same time as before.
+
 ## When to look again
 
 - A real team passes 2,000 expanded issues in one view, or 1,000 inbox items or notes.
