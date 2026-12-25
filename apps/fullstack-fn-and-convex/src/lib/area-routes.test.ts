@@ -1,15 +1,7 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { areaOfWebPath, type AreaId } from "@rumik/web-ui";
 import { describe, expect, it } from "vitest";
 
-/** Every full path of the generated route tree, as TanStack prints them. */
-function treeFullPaths(): string[] {
-  const source = readFileSync(resolve(process.cwd(), "src/routeTree.gen.ts"), "utf8");
-  const block = /fullPaths:\s*([\s\S]*?)\n\s*fileRoutesByTo:/.exec(source);
-  if (block === null) throw new Error("routeTree.gen.ts has no fullPaths union");
-  return [...block[1]!.matchAll(/'([^']+)'/g)].map((match) => match[1]!);
-}
+import { treeFullPaths } from "./tree-full-paths";
 
 const concrete = (path: string) => path.replace("$slug", "acme").replace("$teamKey", "ENG");
 
@@ -39,7 +31,13 @@ describe("every workspace route belongs to a rail area", () => {
       "/w/$slug/notes": "notes",
       "/w/$slug/team/$teamKey/docs": "docs",
       "/w/$slug/calendar": "calendar",
-      "/w/$slug/team/$teamKey/settings": "settings",
+      "/w/$slug/team/$teamKey/settings/": "settings",
+      "/w/$slug/team/$teamKey/settings/members": "settings",
+      "/w/$slug/team/$teamKey/settings/statuses": "settings",
+      "/w/$slug/team/$teamKey/settings/labels": "settings",
+      "/w/$slug/team/$teamKey/settings/projects": "settings",
+      "/w/$slug/team/$teamKey/settings/sprints": "settings",
+      "/w/$slug/team/$teamKey/settings/github": "settings",
       "/w/$slug/settings/": "settings",
       "/w/$slug/settings/shortcuts": "settings",
       "/w/$slug/settings/accounts": "settings",

@@ -837,6 +837,12 @@ export function isTeamSettingsPageId(value: unknown): value is TeamSettingsPageI
 }
 
 /** What this viewer can open, in the app's language. */
+/** A setting's English label and hint, for a view that draws its row. */
+export function settingDefaults(id: string): { label: string; hint: string } {
+  const setting = SETTINGS.find((entry) => entry.id === id);
+  return { label: setting?.label ?? "", hint: setting?.hint ?? "" };
+}
+
 export function visibleSettings(viewer: SettingsViewer): VisibleSettings {
   const { app, signedIn, role, copy } = viewer;
   const isAdmin = role === "owner" || role === "admin";

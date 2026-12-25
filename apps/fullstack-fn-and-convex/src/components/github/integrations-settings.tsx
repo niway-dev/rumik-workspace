@@ -185,9 +185,8 @@ function TeamGitHubLinks({ workspaceId, slug, isAdmin }: Omit<Props, "isOwner">)
           size="sm"
           render={
             <Link
-              to="/w/$slug/team/$teamKey/settings"
+              to="/w/$slug/team/$teamKey/settings/github"
               params={{ slug, teamKey: team.key }}
-              hash="team-github"
             />
           }
         >

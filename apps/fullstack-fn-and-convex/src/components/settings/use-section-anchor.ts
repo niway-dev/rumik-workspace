@@ -5,15 +5,13 @@ import { v5Accent } from "@rumik/tokens/v5.stylex";
 
 /**
  * Some screens a search result leads to still draw their own sections instead of settings rows:
- * the agents, usage and the single team settings page. For those, the heading of
- * the section stands for the setting. Pages built from `SettingsRow` need none of this.
+ * the agents, usage and the team's Statuses, Labels, Projects and GitHub pages. For those, the
+ * heading of the section stands for the setting. Pages built from `SettingsRow` need none of this.
  */
 const HEADINGS: Readonly<Record<string, readonly string[]>> = {
   "agent-list": ["Your agents"],
   "usage-storage": ["Attachment storage"],
   "usage-agent-writes": ["Live estimated usage"],
-  "team-general": ["Team"],
-  "team-members": ["Members"],
   "team-statuses": ["Statuses"],
   "team-labels": ["Labels"],
   "team-projects": ["Projects"],

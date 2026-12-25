@@ -4,10 +4,9 @@ import { toast } from "sonner";
 import * as stylex from "@stylexjs/stylex";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
-import { SettingsGroup, SettingsRow, TimeZoneField } from "@rumik/web-ui";
+import { SettingsGroup, SettingsRow, TimeZoneField, TextSetting, useDraft } from "@rumik/web-ui";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 
-import { TextSetting, useDraft } from "@/components/settings/text-setting";
 import { errorData, errorMessage } from "@/lib/convex-errors";
 import { settingText } from "@/lib/settings/settings-text";
 
