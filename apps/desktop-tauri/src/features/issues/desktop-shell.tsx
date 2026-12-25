@@ -46,7 +46,7 @@ import { AccountMenu } from "@/features/account/account-menu";
 import { DesktopWorkspaceSwitcher } from "./desktop-workspace-switcher";
 import { useServers } from "@/features/servers/servers-context";
 import { useSettings } from "@/app/settings-context";
-import { agentsUrlOf, teamSettingsUrlOf } from "@/features/settings/agents-url";
+import { teamSettingsUrlOf } from "@/features/settings/agents-url";
 import { DesktopTeamPage } from "@/features/directory/desktop-team-page";
 import { DesktopWorkspacePage } from "@/features/directory/desktop-workspace-page";
 import { MirrorSyncProvider } from "@/features/mirror/mirror-sync-provider";
@@ -494,10 +494,8 @@ function DesktopShellBody() {
     },
   });
 
-  // Agents is still a web screen: the desktop opens it in the browser.
   const webUrl = activeServer?.webUrl ?? import.meta.env.VITE_WEB_URL ?? "";
   const workspaceSlug = typeof workspace?.data.slug === "string" ? workspace.data.slug : null;
-  const agentsHref = agentsUrlOf(webUrl, workspaceSlug);
   const at = (place: DesktopLocation) => ({
     onClick: (event?: MouseEvent) => openPlace(place, event),
     onAuxClick: (event: MouseEvent) => openInNewTab(place, event),
@@ -509,7 +507,6 @@ function DesktopShellBody() {
     return place === null ? {} : at(place);
   };
   const resolvePanel: PanelResolver = (target) => {
-    if (target.kind === "agents") return { onClick: () => openExternalUrl(agentsHref) };
     if (target.kind === "calendar-sprint") {
       const toCalendar = at({ kind: "calendar" });
       return {
@@ -818,9 +815,8 @@ function DesktopShellBody() {
           ) : location?.kind === "issues-empty" ? (
             warmTeams.length === 0 ? (
               <IssuesEmptyState
-                workspaceSlug={workspaceSlug}
-                webUrl={webUrl}
                 onOpenWorkspace={() => openPlace({ kind: "workspace" })}
+                onOpenAgents={() => openPlace({ kind: "settings", page: "agents" })}
               />
             ) : (
               <ShellLoading />

@@ -1,6 +1,5 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expectNoAxeViolations, expectOverlayContract } from "@rumik/web-ui/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   AgentsView,
@@ -8,9 +7,11 @@ import {
   formatMinute,
   keyState,
   type AgentKeyView,
+  type AgentsViewProps,
   type AgentView,
   type MintInput,
-} from "../agents-view";
+} from "../../../../index";
+import { expectNoAxeViolations, expectOverlayContract } from "../../../../testing";
 
 const NOW = 1_800_000_000_000;
 const SITE = "https://happy-otter-123.convex.site";
@@ -27,29 +28,36 @@ const agent: AgentView = {
   activeKeyCount: 1,
 };
 
-function setup(overrides: Partial<Parameters<typeof AgentsView>[0]> = {}) {
+function setup(overrides: Partial<AgentsViewProps> = {}) {
   const onCreate = vi.fn().mockResolvedValue(undefined);
-  const onArchive = vi.fn().mockResolvedValue(undefined);
+  const onArchive = vi.fn();
   const onMint = vi.fn<
     (id: string, input: MintInput) => Promise<{ key: string; keyPrefix: string }>
   >(async () => ({
     key: "rmk_SECRETSECRETSECRETSECRETSECRETSECRETSEC",
     keyPrefix: "rmk_SECRETSE",
   }));
-  render(
-    <AgentsView
-      agents={[agent]}
-      teams={teams}
-      siteUrl={SITE}
-      renderKeys={() => <p>keys of the agent</p>}
-      onCreate={onCreate}
-      onArchive={onArchive}
-      onMint={onMint}
-      {...overrides}
-    />,
-  );
-  return { onCreate, onArchive, onMint };
+  const props: AgentsViewProps = {
+    agents: [agent],
+    teams,
+    siteUrl: SITE,
+    renderKeys: () => <p>keys of the agent</p>,
+    onCreate,
+    onArchive,
+    onMint,
+    ...overrides,
+  };
+  const view = render(<AgentsView {...props} />);
+  return {
+    onCreate,
+    onArchive,
+    onMint,
+    rerender: (next: Partial<AgentsViewProps>) =>
+      view.rerender(<AgentsView {...props} {...next} />),
+  };
 }
+
+const openNewAgent = () => userEvent.click(screen.getByRole("button", { name: "New agent" }));
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -59,23 +67,55 @@ describe("agents", () => {
     await expectNoAxeViolations(document.body);
   });
 
-  it("creates an agent from its trimmed name and clears the field", async () => {
+  it("creates an agent from its trimmed name and closes the dialog", async () => {
     const { onCreate } = setup();
-    const input = screen.getByLabelText("Agent name");
+    await openNewAgent();
     expect(screen.getByRole("button", { name: "Create agent" })).toBeDisabled();
-    await userEvent.type(input, "  Codex  ");
+    await userEvent.type(screen.getByLabelText("Agent name"), "  Codex  ");
     await userEvent.click(screen.getByRole("button", { name: "Create agent" }));
     expect(onCreate).toHaveBeenCalledWith("Codex");
-    await vi.waitFor(() => expect(input).toHaveValue(""));
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
-  it("archives an agent and lists archived ones without actions", async () => {
+  it("keeps the name and says why when the create is refused", async () => {
+    setup({ onCreate: vi.fn().mockRejectedValue(new Error("Too many agents")) });
+    await openNewAgent();
+    await userEvent.type(screen.getByLabelText("Agent name"), "Codex");
+    await userEvent.click(screen.getByRole("button", { name: "Create agent" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Too many agents");
+    expect(screen.getByLabelText("Agent name")).toHaveValue("Codex");
+  });
+
+  it("keeps the keyboard contract of the new agent dialog", async () => {
+    const { onCreate } = setup();
+    await expectOverlayContract({
+      source: "packages/web-ui/src/components/rumik/settings/agents/agents-view.tsx",
+      trigger: () => screen.getByRole("button", { name: "New agent" }),
+      overlay: () => screen.queryByRole("dialog"),
+      modal: true,
+    });
+    expect(onCreate).not.toHaveBeenCalled();
+  });
+
+  it("keeps the keyboard contract of an agent's menu", async () => {
+    const { onArchive } = setup();
+    await expectOverlayContract({
+      source: "packages/web-ui/src/components/rumik/settings/agents/agents-view.tsx",
+      trigger: () => screen.getByRole("button", { name: "Actions for Claude Code" }),
+      overlay: () => screen.queryByRole("menu"),
+    });
+    expect(onArchive).not.toHaveBeenCalled();
+  });
+
+  it("archives an agent from its menu and lists archived ones without actions", async () => {
     const { onArchive } = setup({
       agents: [agent, { ...agent, id: "a2", name: "Old bot", status: "archived" }],
     });
     expect(screen.getByText("Old bot")).toBeInTheDocument();
     expect(screen.getByText("Archived")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Archive Claude Code" }));
+    expect(screen.queryByRole("button", { name: "Actions for Old bot" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Actions for Claude Code" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Archive" }));
     expect(onArchive).toHaveBeenCalledWith("a1");
   });
 
@@ -83,13 +123,38 @@ describe("agents", () => {
     setup({ agents: [] });
     expect(screen.getByText(/No agents yet/)).toBeInTheDocument();
   });
+
+  it("says it is loading rather than that there are none", () => {
+    setup({ agents: undefined });
+    expect(screen.getByRole("status")).toHaveTextContent("Loading agents");
+    expect(screen.queryByText(/No agents yet/)).toBeNull();
+  });
+
+  it("draws no write control when the agents are unavailable", () => {
+    setup({ agents: undefined, unavailable: "Agents need a connection." });
+    expect(screen.getByRole("status")).toHaveTextContent("Agents need a connection.");
+    expect(screen.queryByRole("button", { name: "New agent" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Mint key" })).toBeNull();
+    expect(screen.getByText("Connect the Rumik CLI")).toBeInTheDocument();
+  });
+
+  it("keeps a minted key on screen when the agents become unavailable", async () => {
+    const { rerender } = setup();
+    await userEvent.click(screen.getByRole("button", { name: "Mint key" }));
+    await userEvent.click(
+      within(screen.getByRole("dialog")).getByRole("button", { name: "Mint key" }),
+    );
+    await screen.findByLabelText("New key");
+    rerender({ agents: undefined, unavailable: "Agents need a connection." });
+    expect(screen.getByLabelText("New key")).toBeInTheDocument();
+  });
 });
 
 describe("minting a key", () => {
   it("keeps the keyboard contract, and Escape mints nothing", async () => {
     const { onMint } = setup();
     await expectOverlayContract({
-      source: "apps/fullstack-fn-and-convex/src/components/agents/agents-view.tsx",
+      source: "packages/web-ui/src/components/rumik/settings/agents/mint-key-dialog.tsx",
       trigger: () => screen.getByRole("button", { name: "Mint key" }),
       overlay: () => screen.queryByRole("dialog"),
       modal: true,
@@ -127,7 +192,7 @@ describe("minting a key", () => {
     expect(screen.getByRole("checkbox", { name: /^publish/ })).not.toBeChecked();
     expect(screen.getByText("writes live without review")).toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: /Personal scope/ })).not.toBeChecked();
-    expect(screen.getByLabelText("Expires")).toHaveValue("90");
+    expect(screen.getByRole("button", { name: "Expires: 90 days (default)" })).toBeInTheDocument();
 
     await userEvent.click(
       within(screen.getByRole("dialog")).getByRole("button", { name: "Mint key" }),
@@ -147,7 +212,8 @@ describe("minting a key", () => {
     await userEvent.click(screen.getByRole("checkbox", { name: "All my teams" }));
     await userEvent.click(screen.getByRole("checkbox", { name: "Design" }));
     await userEvent.click(screen.getByRole("checkbox", { name: /Personal scope/ }));
-    await userEvent.selectOptions(screen.getByLabelText("Expires"), "none");
+    await userEvent.click(screen.getByRole("button", { name: /^Expires:/ }));
+    await userEvent.click(await screen.findByRole("menuitemradio", { name: "No expiry" }));
     await userEvent.click(
       within(screen.getByRole("dialog")).getByRole("button", { name: "Mint key" }),
     );
@@ -220,14 +286,14 @@ describe("minting a key", () => {
     expect(document.body).not.toHaveTextContent(key);
   });
 
-  it("keeps the form open when the mint fails", async () => {
-    const { onMint } = setup({ onMint: vi.fn().mockRejectedValue(new Error("nope")) });
-    void onMint;
+  it("keeps the form open and says why when the mint fails", async () => {
+    setup({ onMint: vi.fn().mockRejectedValue(new Error("Too many keys")) });
     await userEvent.click(screen.getByRole("button", { name: "Mint key" }));
     await userEvent.click(
       within(screen.getByRole("dialog")).getByRole("button", { name: "Mint key" }),
     );
-    expect(await screen.findByLabelText("Label (optional)")).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Too many keys");
+    expect(screen.getByLabelText("Label (optional)")).toBeInTheDocument();
   });
 });
 
@@ -298,7 +364,15 @@ describe("the keys table", () => {
   };
 
   it("lists prefix, scopes, teams, last use and expiry, and never a hash or a full key", () => {
-    render(<KeysTable keys={[live]} teams={teams} now={NOW} onRevoke={vi.fn()} />);
+    render(
+      <KeysTable
+        agentName="Claude Code"
+        keys={[live]}
+        teams={teams}
+        now={NOW}
+        onRevoke={vi.fn()}
+      />,
+    );
     const row = screen.getByRole("row", { name: /rmk_AbCd1234/ });
     expect(row).toHaveTextContent("read, lease");
     expect(row).toHaveTextContent("Platform, Design");
@@ -314,14 +388,22 @@ describe("the keys table", () => {
       lastUsedAt: undefined,
       expiresAt: undefined,
     };
-    render(<KeysTable keys={[bare]} teams={teams} now={NOW} onRevoke={vi.fn()} />);
+    render(
+      <KeysTable
+        agentName="Claude Code"
+        keys={[bare]}
+        teams={teams}
+        now={NOW}
+        onRevoke={vi.fn()}
+      />,
+    );
     const row = screen.getByRole("row", { name: /rmk_AbCd1234/ });
     expect(row).toHaveTextContent("All my teams");
     expect(row).toHaveTextContent("Never");
   });
 
   it("revokes an active key and offers no button on a revoked or expired one", async () => {
-    const onRevoke = vi.fn().mockResolvedValue(undefined);
+    const onRevoke = vi.fn();
     const revoked: AgentKeyView = {
       ...live,
       id: "k2",
@@ -335,7 +417,13 @@ describe("the keys table", () => {
       expiresAt: NOW - 1,
     };
     render(
-      <KeysTable keys={[live, revoked, expired]} teams={teams} now={NOW} onRevoke={onRevoke} />,
+      <KeysTable
+        agentName="Claude Code"
+        keys={[live, revoked, expired]}
+        teams={teams}
+        now={NOW}
+        onRevoke={onRevoke}
+      />,
     );
     await userEvent.click(screen.getByRole("button", { name: "Revoke rmk_AbCd1234" }));
     expect(onRevoke).toHaveBeenCalledWith("k1");

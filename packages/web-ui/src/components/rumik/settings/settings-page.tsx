@@ -170,6 +170,8 @@ const styles = stylex.create({
   firstCell: { color: v5.ink, flexBasis: { default: null, [phone]: "100%" }, fontWeight: 500 },
   // With a column of actions, those stay on the first line, at its end.
   besideActions: { flexBasis: { default: null, [phone]: "calc(100% - 56px)" } },
+  // Room for an action that is a word ("Revoke"), not an icon.
+  besideWideActions: { flexBasis: { default: null, [phone]: "calc(100% - 112px)" } },
   actionsCell: { marginInlineStart: { default: null, [phone]: "auto" } },
   belowActions: { order: { default: null, [phone]: 1 } },
   namedCell: {
@@ -434,9 +436,21 @@ export type SettingsTableProps = {
   /** Said under the header when there are no rows. */
   empty?: ReactNode;
   settingId?: string;
+  /** No card of its own: the table sits inside one. */
+  bare?: boolean;
+  /** The actions are words, not an icon: a phone's first line keeps more room for them. */
+  wideActions?: boolean;
 };
 
-export function SettingsTable({ label, columns, rows, empty, settingId }: SettingsTableProps) {
+export function SettingsTable({
+  label,
+  columns,
+  rows,
+  empty,
+  settingId,
+  bare,
+  wideActions,
+}: SettingsTableProps) {
   const { ref, lit } = useSettingTarget(settingId);
   const actions = columns.length > 1 && columns.at(-1)?.hideHeader === true;
   return (
@@ -444,7 +458,7 @@ export function SettingsTable({ label, columns, rows, empty, settingId }: Settin
       ref={ref}
       data-setting-id={settingId}
       data-highlighted={lit ? "true" : undefined}
-      {...stylex.props(styles.card, lit && styles.lit)}
+      {...stylex.props(!bare && styles.card, lit && styles.lit)}
     >
       <div {...stylex.props(styles.tableBox)}>
         <table role="table" aria-label={label} {...stylex.props(styles.table)}>
@@ -488,6 +502,7 @@ export function SettingsTable({ label, columns, rows, empty, settingId }: Settin
                         name !== "" && styles.namedCell,
                         index === 0 && styles.firstCell,
                         actions && index === 0 && styles.besideActions,
+                        actions && wideActions && index === 0 && styles.besideWideActions,
                         actions && index === columns.length - 1 && styles.actionsCell,
                         actions && index > 0 && index < columns.length - 1 && styles.belowActions,
                       )}

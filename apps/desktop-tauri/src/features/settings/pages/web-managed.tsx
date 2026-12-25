@@ -19,7 +19,6 @@ export function WebManagedSettings({
   page,
   title,
   url,
-  copy = false,
   values = {},
   actions = {},
   extra,
@@ -28,7 +27,6 @@ export function WebManagedSettings({
   title: string;
   /** `undefined`: the server has no web app. */
   url: string | undefined;
-  copy?: boolean;
   /** The read-only value of a row, by setting id. */
   values?: Partial<Record<string, ReactNode>>;
   /** A row the desktop can act on itself, by setting id. */
@@ -50,7 +48,7 @@ export function WebManagedSettings({
             {values[setting.id] === undefined ? null : (
               <span {...stylex.props(styles.value)}>{values[setting.id]}</span>
             )}
-            {actions[setting.id] ?? <WebActions url={url} name={setting.label} copy={copy} />}
+            {actions[setting.id] ?? <WebActions url={url} name={setting.label} />}
           </SettingsRow>
         ))}
         {extra}

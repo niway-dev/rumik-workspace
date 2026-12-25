@@ -548,12 +548,12 @@ describe("the no-team Issues destination (AC3)", () => {
     expect(within(panel).getByRole("button", { name: /Agents/ })).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Open Agents" }));
-    expect(external.open).toHaveBeenCalledWith("http://localhost:3004/w/acme/settings/agents");
-    await user.click(screen.getByRole("button", { name: "Copy Agents link" }));
-    expect(await navigator.clipboard.readText()).toBe(
-      "http://localhost:3004/w/acme/settings/agents",
+    await waitFor(() =>
+      expect(activeLocation(shell)).toEqual({ kind: "settings", page: "agents" }),
     );
-    expect(screen.getByRole("button", { name: "Copied" })).toBeInTheDocument();
+    expect(external.open).not.toHaveBeenCalled();
+    await user.click(await railButton("issues"));
+    await screen.findByRole("heading", { name: "No teams yet" });
 
     await user.click(screen.getByRole("button", { name: "Open Workspace & Teams" }));
     await waitFor(() => expect(activeLocation(shell)).toEqual({ kind: "workspace" }));

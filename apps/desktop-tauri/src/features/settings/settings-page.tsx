@@ -16,11 +16,12 @@ import {
 } from "@rumik/web-ui";
 import { DesktopMembersSettings } from "@/features/directory/desktop-members-settings";
 import { MirrorSettingsCard } from "@/features/mirror/mirror-settings-card";
-import { agentsUrlOf, accountsUrlOf, teamSettingsUrlOf } from "./agents-url";
+import { accountsUrlOf, teamSettingsUrlOf } from "./agents-url";
 import { AdeSettingsCard } from "./ade-settings-card";
 import { AiProvidersCard } from "./ai-providers-card";
 import { DictationSettingsCard } from "./dictation-settings-card";
 import { AccountsSettings } from "./pages/accounts";
+import { DesktopAgentsPage } from "./pages/agents-page";
 import { IssuesSettings } from "./pages/issues";
 import { PreferencesSettings } from "./pages/preferences";
 import { ShortcutsSettings } from "./pages/shortcuts";
@@ -100,6 +101,20 @@ export function SettingsPage({
       <DesktopMembersSettings
         workspaceId={shell.workspaceId}
         siteUrl={shell.siteUrl}
+        {...(lit ? { target: highlight.settingId, targetKey: highlight.seq } : {})}
+      />
+    );
+  }
+  // Agents are a whole page too: it has "New agent" beside its title.
+  if (page.id === "agents" && shell !== undefined && shell.workspaceId !== null) {
+    return (
+      <DesktopAgentsPage
+        key={shell.workspaceId}
+        workspaceId={shell.workspaceId}
+        siteUrl={shell.siteUrl}
+        title={page.title}
+        description={page.description ?? ""}
+        pageCopy={copy.page}
         {...(lit ? { target: highlight.settingId, targetKey: highlight.seq } : {})}
       />
     );
@@ -208,15 +223,6 @@ function PageBody({
           url={onWeb("/teams")}
           values={{ "team-list": t("teamCount", { count: shell.teams.length }) }}
           extra={overview}
-        />
-      );
-    case "agents":
-      return (
-        <WebManagedSettings
-          page={page}
-          title={t("groups.agents")}
-          url={base === "" ? undefined : agentsUrlOf(webUrl, slug)}
-          copy
         />
       );
     case "integrations":

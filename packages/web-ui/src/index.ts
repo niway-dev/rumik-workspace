@@ -288,6 +288,24 @@ export type {
 } from "./components/rumik/description-editor-view";
 export { NativeSelect } from "./components/rumik/native-select";
 export { ChoiceMenu } from "./components/rumik/choice-menu";
+export { AgentsView } from "./components/rumik/settings/agents/agents-view";
+export type { AgentsViewProps } from "./components/rumik/settings/agents/agents-view";
+export { KeysTable } from "./components/rumik/settings/agents/keys-table";
+export type { KeysTableProps } from "./components/rumik/settings/agents/keys-table";
+export {
+  DEFAULT_AGENTS_COPY,
+  formatMinute,
+  keyState,
+} from "./components/rumik/settings/agents/agents-copy";
+export type {
+  AgentKeyView,
+  AgentScope,
+  AgentsCopy,
+  AgentView,
+  MintedKey,
+  MintInput,
+  TeamOption,
+} from "./components/rumik/settings/agents/agents-copy";
 export type { ChoiceMenuProps, ChoiceOption } from "./components/rumik/choice-menu";
 export { SegmentedControl } from "./components/rumik/segmented-control";
 export type { SegmentedControlProps } from "./components/rumik/segmented-control";
