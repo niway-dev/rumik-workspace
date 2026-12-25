@@ -30,3 +30,6 @@ export const typeScale = stylex.defineConsts({
   display: "34px",
   displayLine: "1.15",
 });
+
+/** iOS zooms the page when a focused field has text under this size. */
+export const fieldText = stylex.defineConsts({ touch: "16px" });
