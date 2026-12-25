@@ -301,7 +301,7 @@ export function DocTimelinePanel({
   const selectedId = selected?.entry.id ?? null;
   // Revision ids, so a session stays open when a newer or an older page joins it.
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
-  const [confirming, setConfirming] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState<{ id: string; text: string } | null>(null);
 
   // The question holds the focus: closing it hands the focus back, or Escape stops reaching the panel.
   const refocus = useRef(false);
@@ -316,8 +316,12 @@ export function DocTimelinePanel({
   else if (editsAreShared && selected?.entry.type === "draft") {
     question = { text: copy.shareText, confirm: copy.share };
   }
+  // The answer is only good for the question that was asked, not for one that took its place.
   const asking =
-    selected?.status === "ready" && blockedReason === undefined && confirming === selectedId
+    selected?.status === "ready" &&
+    blockedReason === undefined &&
+    confirming?.id === selectedId &&
+    confirming?.text === question?.text
       ? question
       : null;
 
@@ -527,7 +531,7 @@ export function DocTimelinePanel({
           aria-disabled={disabled || timeline.goingBack}
           onClick={() => {
             if (timeline.goingBack) return;
-            if (question !== null) setConfirming(version.entry.id);
+            if (question !== null) setConfirming({ id: version.entry.id, text: question.text });
             else timeline.goBack();
           }}
         >

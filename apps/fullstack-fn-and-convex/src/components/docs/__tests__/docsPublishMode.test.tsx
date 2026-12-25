@@ -652,6 +652,16 @@ describe("DocsScreen: going back to a version from the timeline", () => {
     expect(JSON.stringify(saveDocDraft.mock.calls)).not.toContain("Discarded text");
   });
 
+  it("does not ask in the member's own private document, which nobody else reads", async () => {
+    h.queries["docs:getDoc"] = docView({ editMode: undefined, scopeKey: "user:m1" });
+    await discardedDraft();
+    renderScreen();
+    await editableBody();
+    await recoverIt(userEvent.setup());
+    await waitFor(() => expect(saveBody).toHaveBeenCalledTimes(1));
+    expect(JSON.stringify(saveBody.mock.calls[0]![0])).toContain("Discarded text");
+  });
+
   it("recovers a discarded draft in publish mode into a new draft, never the closed one", async () => {
     await discardedDraft();
     await deliver({

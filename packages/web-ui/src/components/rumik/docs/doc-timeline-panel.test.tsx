@@ -258,6 +258,44 @@ describe("DocTimelinePanel selected version", () => {
     expect(calls.goBack).toHaveBeenCalledOnce();
   });
 
+  it("drops the question about the draft when the document becomes live under it", async () => {
+    const select = vi.fn();
+    const goBack = vi.fn();
+    const panel = (live: boolean) => (
+      <DocTimelinePanel
+        canGoBack
+        confirmReplace={!live}
+        editsAreShared={live}
+        memberNames={new Map()}
+        formatTime={String}
+        formatDay={String}
+        onClose={() => {}}
+        timeline={{
+          status: "ready",
+          entries: [draft("d", 0)],
+          draftsFailed: false,
+          hasMore: false,
+          loadingMore: false,
+          loadMore: () => {},
+          retry: () => {},
+          selected: { entry: draft("d", 0), status: "ready", content: content("mine") },
+          select,
+          retryVersion: () => {},
+          goingBack: false,
+          outcome: null,
+          goBack,
+        }}
+      />
+    );
+    const view = render(panel(false));
+    await userEvent.click(goBackButton()!);
+    expect(screen.getByRole("button", { name: "Replace my draft" })).toBeDefined();
+    view.rerender(panel(true));
+    expect(screen.queryByRole("button", { name: "Show it to everyone" })).toBeNull();
+    expect(goBackButton()).not.toBeNull();
+    expect(goBack).not.toHaveBeenCalled();
+  });
+
   it("does not ask for a published version, which the readers saw already", async () => {
     const { user, calls } = host({ editsAreShared: true });
     await user.click(screen.getByRole("button", { name: /^t0/ }));

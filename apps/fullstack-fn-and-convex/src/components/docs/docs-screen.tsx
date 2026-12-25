@@ -1190,7 +1190,7 @@ function DocEditor({
           blockedReason={readOnlyBody || !canEditBodyOnline ? timelineText.readOnly : undefined}
           // Going back replaces the text of the member's own draft: ask first.
           confirmReplace={isPrivate && privateDraft.status !== null}
-          editsAreShared={!isPrivate}
+          editsAreShared={!isPrivate && !doc.scopeKey.startsWith("user:")}
           memberNames={memberNames}
           formatTime={timelineText.formatTime}
           formatDay={timelineText.formatDay}

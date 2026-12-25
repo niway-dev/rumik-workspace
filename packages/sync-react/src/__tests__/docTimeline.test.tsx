@@ -477,6 +477,23 @@ describe("useDocTimeline when a closed draft expires", () => {
     expect(view.result.current.selected?.status).toBe("expired");
   });
 
+  it("looks further back when a whole page expired, once per page", () => {
+    const { host, view } = timeline();
+    const gone = (id: string, savedAt: number) => version(id, savedAt, Date.now() - 1);
+    host.answer(null, page(["a"]));
+    host.drafts(null, pageOf([gone("v3", 9_000)], "d2"));
+    expect(host.watchedDrafts()).toEqual([null, "d2"]);
+    host.drafts("d2", new Error("Server Error"));
+    expect(view.result.current.hasMore).toBe(true);
+    expect(host.listings("drafts")).toBe(2);
+
+    host.drafts("d2", pageOf([gone("v2", 8_000)], "d3"));
+    act(() => view.result.current.loadMore());
+    host.drafts("d3", pageOf([gone("v1", 7_000)]));
+    expect(view.result.current.entries.map((entry) => entry.id)).toEqual(["a"]);
+    expect(view.result.current.hasMore).toBe(false);
+  });
+
   it("asks for no text of one that already expired", async () => {
     const host = server();
     const { view } = timeline(host);

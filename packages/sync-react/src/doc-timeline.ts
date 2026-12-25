@@ -317,6 +317,27 @@ export function useDocTimeline({
     now,
   );
 
+  const hasMore = merged.waitingOn.published || merged.waitingOn.drafts;
+  const loadingMore = published.loadingMore || drafts.loadingMore;
+  const loadMore = () => {
+    if (merged.waitingOn.published) published.loadMore();
+    if (merged.waitingOn.drafts) drafts.loadMore();
+  };
+
+  // Pages of expired drafts show nothing: look further back until there is something to show. Each
+  // amount loaded asks once, so a page that fails is not asked for in a loop.
+  const loaded = (published.items?.length ?? 0) + (drafts.items?.length ?? 0);
+  const nothingShown = watching && merged.entries.length === 0 && hasMore && !loadingMore;
+  const askedAt = useRef<string | null>(null);
+  useEffect(() => {
+    if (!nothingShown || askedAt.current === `${key}|${loaded}`) return;
+    askedAt.current = `${key}|${loaded}`;
+    loadMore();
+  });
+  useEffect(() => {
+    if (!watching) askedAt.current = null;
+  }, [watching]);
+
   // A version never changes, so its text is kept once it arrived.
   const [text, setText] = useState<{ id: string; failed: boolean; content?: unknown } | null>(null);
   const [textAttempt, setTextAttempt] = useState(0);
@@ -412,12 +433,9 @@ export function useDocTimeline({
           : "ready",
     entries: merged.entries,
     draftsFailed: drafts.failed,
-    hasMore: merged.waitingOn.published || merged.waitingOn.drafts,
-    loadingMore: published.loadingMore || drafts.loadingMore,
-    loadMore: () => {
-      if (merged.waitingOn.published) published.loadMore();
-      if (merged.waitingOn.drafts) drafts.loadMore();
-    },
+    hasMore,
+    loadingMore,
+    loadMore,
     retry: () => {
       if (published.failed) published.restart();
       if (drafts.failed) drafts.restart();
