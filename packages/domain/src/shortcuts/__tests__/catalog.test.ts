@@ -16,13 +16,14 @@ const ids = SHORTCUTS.map((definition) => definition.id);
 
 describe("SHORTCUT_CATALOG", () => {
   it("holds every shortcut the apps handle today, in command menu order", () => {
-    expect(SHORTCUT_KEYS).toHaveLength(37);
+    expect(SHORTCUT_KEYS).toHaveLength(38);
     expect(ids).toEqual([
       "command-menu",
       "create-issue",
       "new-menu",
       "new-note",
       "search-issues",
+      "search-settings",
       "go-home",
       "go-inbox",
       "go-issues",

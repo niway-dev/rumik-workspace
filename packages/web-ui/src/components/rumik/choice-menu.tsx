@@ -30,6 +30,18 @@ const styles = stylex.create({
     paddingBlock: "2px",
     paddingInline: "8px",
   },
+  // A form row's choice: a box as wide and tall as the fields beside it.
+  field: {
+    backgroundColor: { ":hover": v5.hov, default: v5.bg },
+    borderColor: v5.line2,
+    borderRadius: radii.control,
+    fontSize: typeScale.ui,
+    justifyContent: "space-between",
+    minHeight: "32px",
+    minWidth: "160px",
+    paddingInline: "11px",
+    textAlign: "start",
+  },
   chevron: { color: v5.ink3, flexShrink: 0 },
 });
 
@@ -42,20 +54,29 @@ export type ChoiceMenuProps = {
   options: readonly ChoiceOption[];
   onChange(value: string): void;
   disabled?: boolean;
+  /** Drawn as a form field, for a settings row; without it, the compact chip. */
+  field?: boolean;
 };
 
 /**
  * A single choice from a web-ui menu, in place of a native `<select>` (the OS popup cannot take
  * the product's styling). Arrow keys, Enter and Esc come from the menu primitive.
  */
-export function ChoiceMenu({ label, value, options, onChange, disabled = false }: ChoiceMenuProps) {
+export function ChoiceMenu({
+  label,
+  value,
+  options,
+  onChange,
+  disabled = false,
+  field = false,
+}: ChoiceMenuProps) {
   const current = options.find((option) => option.value === value);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
         disabled={disabled}
         aria-label={`${label}: ${current?.label ?? value}`}
-        {...stylex.props(styles.trigger)}
+        {...stylex.props(styles.trigger, field && styles.field)}
       >
         <span>{current?.label ?? value}</span>
         <ChevronDown size={12} aria-hidden {...stylex.props(styles.chevron)} />

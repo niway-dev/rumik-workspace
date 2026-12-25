@@ -6,7 +6,7 @@ export const OSES: readonly ShortcutOs[] = ["mac", "other"];
 /**
  * Two scopes can conflict when they can be active at the same time. Global/navigation/tabs/dialog
  * overlap everything; `"docs"` and `"merge"` overlap because the merge view renders inside Docs;
- * `"issues"` is mutually exclusive with `"docs"` and `"merge"`.
+ * `"issues"` is mutually exclusive with `"docs"` and `"merge"`, and `"settings"` with all three.
  */
 export function scopesCanOverlap(a: ShortcutScope, b: ShortcutScope): boolean {
   if (a === b) return true;

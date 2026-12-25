@@ -22,6 +22,7 @@ describe("the shortcut table", () => {
       "new-menu",
       "new-note",
       "search-issues",
+      "search-settings",
       "go-home",
       "go-inbox",
       "go-issues",

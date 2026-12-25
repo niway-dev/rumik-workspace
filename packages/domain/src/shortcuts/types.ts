@@ -12,6 +12,7 @@ export type ShortcutScope =
   | "issues"
   | "docs"
   | "merge"
+  | "settings"
   | "dialog";
 
 /** Commands exposed by `@rumik/web-ui`'s CommandRegistry when a shortcut invokes one. */

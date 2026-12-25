@@ -72,7 +72,7 @@ export type PanelItem = PanelLink | PanelGroup;
 export type PanelSection = { id: string; label?: string; items: PanelItem[] };
 
 /** The screens an app renders inside the panel instead of rows. */
-export type PanelSlot = "docs-explorer" | "notes-list";
+export type PanelSlot = "docs-explorer" | "notes-list" | "settings";
 
 export type PanelModel = {
   area: AreaId;
@@ -161,6 +161,11 @@ export type AreaPanelInput = {
     teamId: string;
     sprints: readonly { id: string; label: string }[];
   }[];
+  /**
+   * The app fills the Settings area with `SettingsPanel` (the `settings` slot) instead of rows.
+   * Default false, which keeps the rows.
+   */
+  settingsSlot?: boolean;
   copy?: Partial<Omit<PanelCopy, "areas">> & { areas?: Partial<Record<AreaId, string>> };
 };
 
@@ -369,6 +374,10 @@ export function buildAreaPanel(input: AreaPanelInput): PanelModel {
       break;
     }
     case "settings": {
+      if (input.settingsSlot === true) {
+        slot = "settings";
+        break;
+      }
       sections.push({
         id: "account",
         label: copy.account,

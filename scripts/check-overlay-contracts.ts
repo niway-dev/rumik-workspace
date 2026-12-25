@@ -87,6 +87,11 @@ export function findProblems(files: ReadonlyMap<string, string>, exceptions: Exc
 }
 
 export const EXCEPTIONS: Exceptions = {
+  "packages/web-ui/src/components/rumik/settings/settings-panel.tsx": {
+    sites: 1,
+    reason:
+      "Search results listed in the sidebar in place of the pages, not an overlay: focus never leaves the field, and Escape clears it (settings-panel.test.tsx).",
+  },
   "packages/web-ui/src/components/rumik/command-palette.tsx": {
     sites: 2,
     reason: "The body of CommandMenu, whose contract row opens it: the dialog and its result list.",

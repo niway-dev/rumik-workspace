@@ -22,6 +22,7 @@ const ROUTES = [
   "docs",
   "docs-desktop",
   "controls",
+  "settings",
   "gallery-parts",
   "gallery-home",
   "gallery-inbox",
