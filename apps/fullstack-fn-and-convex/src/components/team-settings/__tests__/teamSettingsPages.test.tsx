@@ -1,6 +1,7 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { getFunctionName } from "convex/server";
+import { ConvexError } from "convex/values";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -146,6 +147,23 @@ describe("team General", () => {
       teamId: "t1",
       key: "CORE",
     });
+  });
+
+  it("says why a time zone was refused, as the picker cannot", async () => {
+    const user = userEvent.setup();
+    as("a lead");
+    calls.mockRejectedValue(
+      new ConvexError({ code: "VALIDATION", field: "timezone", message: "Unknown time zone" }),
+    );
+    general();
+
+    const picker = screen.getByRole("combobox", { name: "Time zone" });
+    await user.clear(picker);
+    await user.type(picker, "lima");
+    await user.click(await screen.findByRole("option", { name: /Peru Standard Time/ }));
+
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith("Check the form and try again."));
+    expect(toastSuccess).not.toHaveBeenCalled();
   });
 
   it("stays on the old key when the server refuses the new one", async () => {

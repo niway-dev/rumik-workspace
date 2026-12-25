@@ -31,11 +31,13 @@ const styles = stylex.create({
     left: "50%",
     lineHeight: "1.25rem",
     maxHeight: "calc(100dvh - 2rem)",
-    overflowY: "auto",
     maxWidth: {
       "@media (min-width: 640px)": "24rem",
       default: "calc(100% - 2rem)",
     },
+    // The shorthand, so a caller's `overflow: "hidden"` replaces it: under StyleX's
+    // property-specificity a longhand here would beat the caller's shorthand.
+    overflow: "auto",
     padding: "1rem",
     position: "fixed",
     top: "50%",

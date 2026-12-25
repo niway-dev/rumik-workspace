@@ -29,10 +29,14 @@ export function TeamGeneral({ slug, workspaceId, team, canManage, canRead }: Tea
         ? storedWorkspaceZone
         : "UTC";
 
-  /** `null` once stored; a refusal of the field itself goes back to it, anything else is a toast. */
+  /**
+   * `null` once stored, else why not. A field that shows its own refusal (`inline`) gets one about
+   * itself back without a toast; anything else is a toast.
+   */
   const save = async (
     patch: { name?: string; key?: string; description?: string; timezone?: string | null },
     success: string,
+    { inline = true }: { inline?: boolean } = {},
   ): Promise<string | null> => {
     try {
       await updateTeam({ workspaceId, teamId, ...patch });
@@ -40,7 +44,7 @@ export function TeamGeneral({ slug, workspaceId, team, canManage, canRead }: Tea
       return null;
     } catch (error) {
       const message = errorMessage(error);
-      if (errorData(error)?.field === undefined) toast.error(message);
+      if (!inline || errorData(error)?.field === undefined) toast.error(message);
       return message;
     }
   };
@@ -69,7 +73,8 @@ export function TeamGeneral({ slug, workspaceId, team, canManage, canRead }: Tea
         return refused;
       }}
       onSaveDescription={(description) => save({ description }, "Description updated")}
-      onZoneChange={(timezone) => void save({ timezone }, "Time zone updated")}
+      // The zone picker has no place for a message.
+      onZoneChange={(timezone) => void save({ timezone }, "Time zone updated", { inline: false })}
     />
   );
 }

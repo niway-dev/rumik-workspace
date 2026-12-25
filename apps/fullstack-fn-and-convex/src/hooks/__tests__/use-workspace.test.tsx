@@ -187,4 +187,45 @@ describe("useTeamByKey", () => {
     const { result } = renderHook(() => useTeamByKey("w1", "ENG", { fromReplica: true }));
     expect(result.current).toMatchObject({ status: "ready", name: "Engineering", myRole: "lead" });
   });
+
+  const live = (teamId: string, key: string) =>
+    ({ teamId, key, name: `Team ${key}`, isMember: true, myRole: "lead" }) as Teams[number];
+
+  it("follows the team it found when a page renames its key", () => {
+    liveTeams = [live("t1", "ENG")];
+    const { result, rerender } = renderHook(
+      ({ key }) => useTeamByKey("w1", key, { followRename: true }),
+      { initialProps: { key: "ENG" } },
+    );
+
+    // The list reflects the new key while the address still has the old one.
+    liveTeams = [live("t1", "CORE")];
+    rerender({ key: "ENG" });
+    expect(result.current).toMatchObject({ status: "ready", teamId: "t1", key: "CORE" });
+
+    rerender({ key: "CORE" });
+    expect(result.current).toMatchObject({ status: "ready", teamId: "t1", key: "CORE" });
+  });
+
+  it("is missing once the followed team is gone", () => {
+    liveTeams = [live("t1", "ENG")];
+    const { result, rerender } = renderHook(() =>
+      useTeamByKey("w1", "ENG", { followRename: true }),
+    );
+
+    liveTeams = [live("t2", "OPS")];
+    rerender();
+
+    expect(result.current).toEqual({ status: "missing" });
+  });
+
+  it("does not follow a rename unless asked to", () => {
+    liveTeams = [live("t1", "ENG")];
+    const { result, rerender } = renderHook(() => useTeamByKey("w1", "ENG"));
+
+    liveTeams = [live("t1", "CORE")];
+    rerender();
+
+    expect(result.current).toEqual({ status: "missing" });
+  });
 });

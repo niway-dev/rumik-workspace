@@ -62,7 +62,8 @@ function TeamLoader({
   isAdmin: boolean;
   children(context: TeamSettingsContext): ReactNode;
 }) {
-  const team = useTeamByKey(workspaceId, teamKey);
+  // General renames the key, and the list reflects it before the address moves.
+  const team = useTeamByKey(workspaceId, teamKey, { followRename: true });
   if (team.status === "loading") return null;
   if (team.status === "missing") {
     return (
