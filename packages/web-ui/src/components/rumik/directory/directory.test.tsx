@@ -549,9 +549,9 @@ describe("MembersSettings", () => {
   });
 
   it("says who is in no team and lights the setting a search points at", () => {
-    const { rerender } = render(<MembersSettings {...membersProps({ target: "members" })} />);
+    const { rerender } = render(<MembersSettings {...membersProps({ target: "people" })} />);
     expect(screen.getAllByText("None")).toHaveLength(2);
-    expect(document.querySelector('[data-setting-id="members"]')).toHaveAttribute(
+    expect(document.querySelector('[data-setting-id="people"]')).toHaveAttribute(
       "data-highlighted",
       "true",
     );
@@ -582,6 +582,43 @@ describe("MembersSettings", () => {
     expect(screen.queryByRole("menu")).toBeNull();
     await userEvent.click(within(dialog).getByRole("button", { name: "Change role" }));
     expect(props.onChangeRole).toHaveBeenLastCalledWith("m2", "member");
+  });
+
+  it("drops a demotion whose row left before its menu closed", async () => {
+    const props = membersProps({ roleMenu: true });
+    const without = props.members.filter((member) => member.id !== "m2");
+    const { rerender } = render(<MembersSettings {...props} />);
+    await userEvent.click(screen.getByRole("button", { name: /^Role of Ana Ruiz:/ }));
+    const option = await screen.findByRole("menuitemradio", { name: "Member" });
+
+    // jsdom closes a menu at once; a browser takes a transition, and the row can leave during it.
+    const element = Element.prototype as { getAnimations?: () => unknown[] };
+    element.getAnimations = () => [{ finished: new Promise(() => {}) }];
+    fireEvent.click(option);
+    rerender(<MembersSettings {...props} members={without} />);
+    delete element.getAnimations;
+    rerender(<MembersSettings {...props} />);
+
+    // Another row's menu, closed by picking the role that member already has.
+    await userEvent.click(screen.getByRole("button", { name: /^Role of Lu Mo:/ }));
+    await userEvent.click(await screen.findByRole("menuitemradio", { name: "Member" }));
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("closes a confirmation whose member has left the list", async () => {
+    const props = membersProps();
+    const { rerender } = render(<MembersSettings {...props} />);
+    fireEvent.change(screen.getByRole("combobox", { name: "Role of Ana Ruiz" }), {
+      target: { value: "member" },
+    });
+    expect(await screen.findByRole("alertdialog")).toBeTruthy();
+
+    const members = props.members.filter((member) => member.id !== "m2");
+    rerender(<MembersSettings {...props} members={members} />);
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(props.onChangeRole).not.toHaveBeenCalled();
   });
 
   it("offers the invite role from the same menu, Admin only to an owner", async () => {

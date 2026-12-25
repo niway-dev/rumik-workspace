@@ -6,7 +6,7 @@ vi.mock("@tanstack/react-router", () => ({
   useLocation: ({ select }: { select: (value: typeof location) => unknown }) => select(location),
 }));
 
-import { useSectionAnchor } from "./use-section-anchor";
+import { headingsOfSetting, useSectionAnchor } from "./use-section-anchor";
 
 function Screen({ rows }: { rows: number }) {
   useSectionAnchor();
@@ -34,6 +34,12 @@ afterEach(() => {
 });
 
 describe("useSectionAnchor", () => {
+  it("finds no heading for a hash that only names an inherited object member", () => {
+    for (const hash of ["constructor", "__proto__", "toString"]) {
+      expect(headingsOfSetting(hash)).toEqual([]);
+    }
+  });
+
   it("follows its section when content loads above it", async () => {
     const screen = render(<Screen rows={0} />);
     expect(scrollIntoView).toHaveBeenCalledTimes(1);

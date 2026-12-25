@@ -10,6 +10,11 @@ const toastError = vi.hoisted(() => vi.fn());
 const nav = vi.hoisted(() => ({ goToGitHub: vi.fn(), postManifestToGitHub: vi.fn() }));
 vi.mock("sonner", () => ({ toast: { error: toastError, success: vi.fn() } }));
 vi.mock("../navigation", () => nav);
+vi.mock("@tanstack/react-router", () => ({
+  Link: ({ params, children }: { params: { teamKey: string }; children?: React.ReactNode }) => (
+    <a href={`/team/${params.teamKey}`}>{children}</a>
+  ),
+}));
 vi.mock("@tanstack/react-query", () => ({
   useQuery: (options: { queryKey: unknown[] }) => ({
     data: live[getFunctionName(options.queryKey[1] as never)],
@@ -48,7 +53,7 @@ const mutation = (name: string) => {
   if (fn === undefined) throw new Error(`${name} was never requested`);
   return fn;
 };
-const props = { workspaceId: "w1", slug: "acme", isOwner: true };
+const props = { workspaceId: "w1", slug: "acme", isOwner: true, isAdmin: true };
 
 beforeEach(() => {
   mutations.clear();
@@ -61,6 +66,31 @@ describe("Settings → Integrations (AC15)", () => {
     live = {};
     const { container } = render(<IntegrationsSettings {...props} />);
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it("links only the teams the viewer can open", () => {
+    live = {
+      "github:getSetupStatus": status(),
+      "teams:listTeams": [
+        { teamId: "t1", key: "COR", name: "Core", isMember: true },
+        { teamId: "t2", key: "OPS", name: "Ops", isMember: false },
+      ],
+    };
+    const { rerender } = render(<IntegrationsSettings {...props} />);
+    expect(screen.getByText("Ops")).toBeInTheDocument();
+
+    rerender(<IntegrationsSettings {...props} isOwner={false} isAdmin={false} />);
+    expect(screen.getByText("Core")).toBeInTheDocument();
+    expect(screen.queryByText("Ops")).toBeNull();
+  });
+
+  it("toggles the public choice from its words", async () => {
+    live = { "github:getSetupStatus": status({ manifestSetupAllowed: true }) };
+    const user = userEvent.setup();
+    render(<IntegrationsSettings {...props} />);
+    await user.type(screen.getByLabelText(/GitHub organization/), "acme");
+    await user.click(screen.getByText("Public App (installable by other organizations)"));
+    expect(screen.getByRole("switch")).toHaveAttribute("aria-checked", "true");
   });
 
   it("starts the Manifest Flow for an allowed operator with the org and the public choice", async () => {

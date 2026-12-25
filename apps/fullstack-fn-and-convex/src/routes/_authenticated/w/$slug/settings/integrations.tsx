@@ -36,6 +36,7 @@ function ConfirmingIntegrations(props: {
         workspaceId={props.workspaceId}
         slug={props.slug}
         isOwner={props.role === "owner"}
+        isAdmin={props.role !== "member"}
       />
     </WebSettingsPage>
   );

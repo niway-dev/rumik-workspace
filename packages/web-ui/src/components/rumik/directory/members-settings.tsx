@@ -143,7 +143,7 @@ export type MembersSettingsProps = {
   onRemove: (memberId: string) => void;
   onRevokeInvitation: (invitationId: string) => void;
   onCopyLink: (link: string) => void;
-  /** The `settingId` a search result points at: `members` or `invitations`. */
+  /** The `settingId` a search result points at: `people` or `invitations`. */
   target?: string | null;
   /** Change it to light the same target again. */
   targetKey?: unknown;
@@ -298,6 +298,40 @@ function confirmationCopy(
   };
 }
 
+type RoleMenuProps = {
+  label: string;
+  value: MemberRoleValue;
+  /** Takes a pick; it hands a demotion to `ask`, to be confirmed. */
+  onPick(next: MemberRoleValue, ask: (action: PendingAction) => void): void;
+  onConfirm(action: PendingAction): void;
+};
+
+/** One row's role menu. A demotion asks once the menu has closed. */
+function RoleMenu({ label, value, onPick, onConfirm }: RoleMenuProps) {
+  // Each row holds its own: a row that goes away takes its demotion with it.
+  const demotion = useRef<PendingAction | null>(null);
+  return (
+    <ChoiceMenu
+      field
+      compact
+      label={label}
+      value={value}
+      options={ROLE_OPTIONS}
+      onChange={(next) =>
+        onPick(next as MemberRoleValue, (action) => {
+          demotion.current = action;
+        })
+      }
+      onClosed={() => {
+        const action = demotion.current;
+        demotion.current = null;
+        // A macrotask later: the menu gives focus back in a microtask, after this call.
+        if (action !== null) setTimeout(() => onConfirm(action), 0);
+      }}
+    />
+  );
+}
+
 /** Members settings: people, their roles and status, pending invitations and the invite dialog. */
 export function MembersSettings(props: MembersSettingsProps) {
   const { viewerId, viewerRole, members } = props;
@@ -306,12 +340,14 @@ export function MembersSettings(props: MembersSettingsProps) {
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
   // Apart from `pendingAction`, so the dialog keeps its text while it animates out.
   const [confirmOpen, setConfirmOpen] = useState(false);
-  // A demotion picked in a role menu asks once that menu has closed.
-  const demotion = useRef<PendingAction | null>(null);
   const askToConfirm = (action: PendingAction) => {
     setPendingAction(action);
     setConfirmOpen(true);
   };
+  // A confirmation for someone who is no longer listed has nothing to act on.
+  const gone =
+    pendingAction !== null && !members.some((member) => member.id === pendingAction.member.id);
+  if (confirmOpen && gone) setConfirmOpen(false);
   const isOwner = viewerRole === "owner";
   // An ordinary member reads the list; managing people is for owners and admins.
   const canManage = viewerRole === "owner" || viewerRole === "admin";
@@ -357,23 +393,11 @@ export function MembersSettings(props: MembersSettingsProps) {
       );
     }
     return (
-      <ChoiceMenu
-        field
-        compact
+      <RoleMenu
         label={label}
         value={member.role}
-        options={ROLE_OPTIONS}
-        onChange={(next) =>
-          changeRole(member, next as MemberRoleValue, (action) => {
-            demotion.current = action;
-          })
-        }
-        onClosed={() => {
-          const action = demotion.current;
-          demotion.current = null;
-          // A macrotask later: the menu gives focus back in a microtask, after this call.
-          if (action !== null) setTimeout(() => askToConfirm(action), 0);
-        }}
+        onPick={(next, ask) => changeRole(member, next, ask)}
+        onConfirm={askToConfirm}
       />
     );
   };
@@ -515,7 +539,7 @@ export function MembersSettings(props: MembersSettingsProps) {
 
         <SettingsGroup title={copy.peopleTitle} scope="workspace" bare>
           <SettingsTable
-            settingId="members"
+            settingId="people"
             label="Members"
             columns={[
               { key: "name", header: copy.nameColumn, width: "30%" },

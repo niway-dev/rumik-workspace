@@ -33,6 +33,8 @@ type Props = {
   slug: string;
   /** Only the owner can create the App, install it or disconnect it; an admin reads the state. */
   isOwner: boolean;
+  /** An owner or admin, who opens any team's settings; others open their own teams'. */
+  isAdmin: boolean;
 };
 
 const styles = stylex.create({
@@ -170,12 +172,13 @@ function UnconfiguredApp() {
   );
 }
 
-/** One button per team, each to that team's repositories and rules. */
-function TeamGitHubLinks({ workspaceId, slug }: { workspaceId: string; slug: string }) {
+/** One button per team the viewer can open, each to that team's repositories and rules. */
+function TeamGitHubLinks({ workspaceId, slug, isAdmin }: Omit<Props, "isOwner">) {
   const teams = useQuery(convexQuery(api.teams.listTeams, { workspaceId }));
+  const shown = teams.data?.filter((team) => isAdmin || team.isMember);
   return (
     <>
-      {teams.data?.map((team) => (
+      {shown?.map((team) => (
         <Button
           key={team.teamId}
           variant="outline"
@@ -196,7 +199,7 @@ function TeamGitHubLinks({ workspaceId, slug }: { workspaceId: string; slug: str
 }
 
 /** Settings → Integrations: the GitHub App's state, the Manifest Flow, and this workspace's installation. */
-export function IntegrationsSettings({ workspaceId, slug, isOwner }: Props) {
+export function IntegrationsSettings({ workspaceId, slug, isOwner, isAdmin }: Props) {
   const status = useQuery(convexQuery(api.github.getSetupStatus, { workspaceId }));
   const startManifest = useMutation(api.github.startManifestSetup);
   const startInstall = useMutation(api.github.startInstallation);
@@ -349,14 +352,17 @@ export function IntegrationsSettings({ workspaceId, slug, isOwner }: Props) {
               />
             </Field>
             {orgLogin.trim() === "" ? null : (
-              <div {...stylex.props(styles.check)}>
+              <label htmlFor="github-public" {...stylex.props(styles.check)}>
                 <Switch
+                  id="github-public"
                   aria-label="Public App (installable by other organizations)"
+                  nativeButton
+                  render={<button type="button" />}
                   checked={isPublic}
-                  onCheckedChange={setIsPublic}
+                  onCheckedChange={(checked) => setIsPublic(checked)}
                 />
-                <span aria-hidden="true">Public App (installable by other organizations)</span>
-              </div>
+                Public App (installable by other organizations)
+              </label>
             )}
             <Button type="submit" size="sm">
               Create GitHub App
@@ -376,7 +382,7 @@ export function IntegrationsSettings({ workspaceId, slug, isOwner }: Props) {
         label={repositoriesText.label}
         hint={repositoriesText.hint}
       >
-        <TeamGitHubLinks workspaceId={workspaceId} slug={slug} />
+        <TeamGitHubLinks workspaceId={workspaceId} slug={slug} isAdmin={isAdmin} />
       </SettingsRow>
     </SettingsGroup>
   );

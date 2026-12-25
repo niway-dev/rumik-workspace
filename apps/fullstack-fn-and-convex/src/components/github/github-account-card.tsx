@@ -38,9 +38,7 @@ export function GitHubAccountCard({ workspaceId, slug }: { workspaceId: string; 
     </SettingsRow>
   );
 
-  // Nothing to connect to until an operator has set the GitHub App up on this deployment. A
-  // member who already has a login keeps the button, to disconnect it.
-  if (setup.data === undefined || !account.ready) return row("Loading…");
+  if (!account.ready) return row("Loading…");
   if (account.login !== null) {
     return row(
       `Connected as @${account.login}. Pull requests you open are credited to you.`,
@@ -58,6 +56,8 @@ export function GitHubAccountCard({ workspaceId, slug }: { workspaceId: string; 
       </Button>,
     );
   }
+  if (setup.isError) return row("Could not load the GitHub setup. Reload to try again.");
+  if (setup.data === undefined) return row("Loading…");
   if (!setup.data.configured) return row("GitHub is not set up on this server yet.");
   return row(
     `Not connected. ${text.hint}`,

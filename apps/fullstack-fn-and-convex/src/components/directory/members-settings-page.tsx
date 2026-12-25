@@ -32,7 +32,7 @@ export function MembersSettingsPage({
 }: {
   workspaceId: string;
   role: MemberRoleValue;
-  /** The setting the address points at, to light it: `members` or `invitations`. */
+  /** The setting the address points at, to light it: `people` or `invitations`. */
   target?: string | null;
   targetKey?: unknown;
 }) {

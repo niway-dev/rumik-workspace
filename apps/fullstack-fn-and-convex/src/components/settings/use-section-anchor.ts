@@ -24,8 +24,8 @@ const HEADINGS: Readonly<Record<string, readonly string[]>> = {
 const WAIT_MS = 8000;
 
 export function headingsOfSetting(settingId: string): readonly string[] {
-  const own = HEADINGS[settingId];
-  if (own !== undefined) return own;
+  // The hash is the member's to type: `#constructor` must not reach the object's prototype.
+  if (Object.hasOwn(HEADINGS, settingId)) return HEADINGS[settingId] ?? [];
   const page = SETTINGS.find((setting) => setting.id === settingId)?.page;
   return isTeamSettingsPageId(page) ? (HEADINGS[page] ?? []) : [];
 }
