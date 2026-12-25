@@ -74,7 +74,7 @@ export function DesktopTeamsPage({
           }
         : {})}
     >
-      <SettingsFrame error={error}>
+      <SettingsFrame error={error} onDismiss={clear}>
         <TeamsSettings
           isAdmin={isAdmin}
           teams={ready?.teams

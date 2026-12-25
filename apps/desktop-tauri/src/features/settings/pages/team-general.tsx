@@ -13,7 +13,7 @@ export function DesktopTeamGeneral({
   workspaceTimezone,
 }: TeamPageProps & { workspaceTimezone: string }) {
   const client = useConvexClient();
-  const { copy, error, run, save } = useSettingsWrites();
+  const { copy, error, run, save, clear } = useSettingsWrites();
   const [deviceZone] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
   const row = useReplicaRows("teams")?.find((candidate) => candidate.id === team.id);
   const { description, timezone } = row?.data ?? {};
@@ -26,7 +26,7 @@ export function DesktopTeamGeneral({
   }) => client.mutation(api.teams.updateTeam, { workspaceId, teamId: team.id, ...patch });
 
   return (
-    <SettingsFrame error={error}>
+    <SettingsFrame error={error} onDismiss={clear}>
       <TeamGeneralSettings
         teamName={team.name}
         teamKey={team.key}

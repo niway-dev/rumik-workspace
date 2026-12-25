@@ -78,6 +78,7 @@ async function open(
     locale,
     answers = {},
     chrome,
+    scopes = ["ws", "team:t1", "user:m1"],
   }: {
     role?: SettingsRole;
     lead?: boolean;
@@ -87,10 +88,11 @@ async function open(
     locale?: Locale;
     answers?: Record<string, unknown>;
     chrome?: boolean;
+    scopes?: string[];
   } = {},
 ) {
   const store = await seedStore({
-    scopes: ["ws", "team:t1", "user:m1"],
+    scopes,
     rows: rows(role, lead),
   });
   const known = new Map(ANSWERS.map(([ref, value]) => [getFunctionName(ref), value]));
@@ -99,7 +101,10 @@ async function open(
     landing: { location },
     live: (ref) => {
       const name = getFunctionName(ref as never);
-      return name in answers ? answers[name] : known.get(name);
+      const answer = name in answers ? answers[name] : known.get(name);
+      // An `Error` answer is a refused read.
+      if (answer instanceof Error) throw answer;
+      return answer;
     },
     ...(offline ? { status: { state: "offline" as const } } : {}),
     ...(connected === undefined ? {} : { connected }),
@@ -279,6 +284,11 @@ describe("offline", () => {
     expect(mutation).not.toHaveBeenCalled();
   });
 
+  it("says a never synced team's sprints need a connection", async () => {
+    await open(at("team-sprints", "t1"), { offline: true, scopes: ["ws", "user:m1"] });
+    expect(await screen.findByText(/connection/i)).toBeInTheDocument();
+  });
+
   it.each([
     ["team-github", "t1"],
     ["team-statuses", "t2"],
@@ -302,6 +312,31 @@ describe("what the server refuses", () => {
     const dialog = within(await screen.findByRole("dialog"));
     await user.type(dialog.getByRole("textbox", { name: "Name" }), "Review{Enter}");
     expect((await screen.findAllByRole("alert"))[0]).toHaveTextContent("That name can’t be used");
+  });
+
+  it("is said inside the open dialog, and gone once the dialog is cancelled", async () => {
+    const user = userEvent.setup();
+    const mutation = vi.fn(async () => {
+      throw appError("VALIDATION", "That name is too long.", { field: "name" });
+    });
+    await open(at("team-statuses", "t1"), { mutation });
+    await user.click(await screen.findByRole("button", { name: "New status" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    await user.type(dialog.getByRole("textbox", { name: "Name" }), "Review{Enter}");
+    expect(await dialog.findByRole("alert")).toHaveTextContent("That name can’t be used");
+
+    await user.click(dialog.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("does not call failed join requests an empty list", async () => {
+    const failing = new Error("boom");
+    await open(at("team-members", "t1"), {
+      answers: { [getFunctionName(api.joinRequests.listTeamJoinRequests)]: failing },
+    });
+    await title("Members");
+    expect(screen.queryByText("No pending requests.")).not.toBeInTheDocument();
+    expect(screen.getByText(/could not|couldn.t/i)).toBeInTheDocument();
   });
 
   it("is said under the field that was saved", async () => {

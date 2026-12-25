@@ -50,7 +50,7 @@ export function DesktopTeamGitHub({
   };
 
   return (
-    <SettingsFrame error={error}>
+    <SettingsFrame error={error} onDismiss={clear}>
       {done === null ? null : (
         <div role="status">
           <SettingsNote>{done}</SettingsNote>

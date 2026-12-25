@@ -56,7 +56,7 @@ const text = (value: unknown): string => (typeof value === "string" ? value : ""
 export function DesktopTeamStatuses(props: TeamPageProps) {
   const { workspaceId, team, canManage } = props;
   const client = useConvexClient();
-  const { copy, online, error, run } = useSettingsWrites();
+  const { copy, online, error, run, clear } = useSettingsWrites();
   const { rows, unavailable } = useCatalog("statuses", props, online);
   if (unavailable) {
     return (
@@ -73,7 +73,7 @@ export function DesktopTeamStatuses(props: TeamPageProps) {
       }),
     );
   return (
-    <SettingsFrame error={error}>
+    <SettingsFrame error={error} onDismiss={clear}>
       <TeamStatusesSettings
         teamName={team.name}
         canRead
@@ -108,7 +108,7 @@ export function DesktopTeamStatuses(props: TeamPageProps) {
 export function DesktopTeamLabels(props: TeamPageProps) {
   const { workspaceId, team, canManage } = props;
   const client = useConvexClient();
-  const { copy, online, error, run } = useSettingsWrites();
+  const { copy, online, error, run, clear } = useSettingsWrites();
   const { rows, unavailable } = useCatalog("labels", props, online);
   if (unavailable) {
     return (
@@ -116,7 +116,7 @@ export function DesktopTeamLabels(props: TeamPageProps) {
     );
   }
   return (
-    <SettingsFrame error={error}>
+    <SettingsFrame error={error} onDismiss={clear}>
       <TeamLabelsSettings
         teamName={team.name}
         canRead
@@ -156,7 +156,7 @@ export function DesktopTeamLabels(props: TeamPageProps) {
 export function DesktopTeamProjects(props: TeamPageProps) {
   const { workspaceId, team, canManage, isMember } = props;
   const client = useConvexClient();
-  const { copy, online, error, run } = useSettingsWrites();
+  const { copy, online, error, run, clear } = useSettingsWrites();
   const { rows, unavailable } = useCatalog("projects", props, online);
   if (unavailable) {
     return (
@@ -164,7 +164,7 @@ export function DesktopTeamProjects(props: TeamPageProps) {
     );
   }
   return (
-    <SettingsFrame error={error}>
+    <SettingsFrame error={error} onDismiss={clear}>
       <TeamProjectsSettings
         teamName={team.name}
         canRead

@@ -5,7 +5,15 @@
 import * as stylex from "@stylexjs/stylex";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
-import { createContext, useContext, useState, type FormEvent, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 
 import { Button } from "../../ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../ui/dialog";
@@ -15,20 +23,23 @@ const styles = stylex.create({
   refusal: { color: v5.danger, fontSize: typeScale.label, margin: 0 },
 });
 
-const RefusalContext = createContext<string | null>(null);
+type Refusal = { message: string | null; onDismiss(): void };
+
+const RefusalContext = createContext<Refusal>({ message: null, onDismiss: () => {} });
 
 /**
- * What refused the page's last write. A dialog opened inside says it after its own submit fails,
- * because the page that shows it is behind the dialog.
+ * What refused the page's last write. A dialog opened inside says it too, because the page that
+ * shows it is behind the dialog. Opening or closing a dialog dismisses it, so a dialog never
+ * shows an older refusal and a cancelled one does not stay on the page.
  */
 export function SettingsDialogRefusal({
   message,
+  onDismiss,
   children,
-}: {
-  message: string | null;
-  children: ReactNode;
-}) {
-  return <RefusalContext.Provider value={message}>{children}</RefusalContext.Provider>;
+}: Refusal & { children: ReactNode }) {
+  return (
+    <RefusalContext.Provider value={{ message, onDismiss }}>{children}</RefusalContext.Provider>
+  );
 }
 
 export type SettingsDialogCopy = {
@@ -66,16 +77,19 @@ export function SettingsDialog({
 }: SettingsDialogProps) {
   const copy = { ...DEFAULT_SETTINGS_DIALOG_COPY, ...given };
   const [saving, setSaving] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const refusal = useContext(RefusalContext);
+  const { message: refusal, onDismiss } = useContext(RefusalContext);
+  const dismiss = useRef(onDismiss);
+  dismiss.current = onDismiss;
+  useEffect(() => {
+    dismiss.current();
+    return () => dismiss.current();
+  }, []);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (saving || !canSubmit) return;
     setSaving(true);
-    setFailed(false);
     if (await onSubmit()) return onClose();
-    setFailed(true);
     setSaving(false);
   };
 
@@ -87,7 +101,7 @@ export function SettingsDialog({
             <DialogTitle>{title}</DialogTitle>
           </DialogHeader>
           {children}
-          {failed && refusal !== null ? (
+          {refusal !== null ? (
             <p role="alert" {...stylex.props(styles.refusal)}>
               {refusal}
             </p>

@@ -1,6 +1,6 @@
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { useReplicaRows } from "@rumik/sync-react";
-import { SettingsNote, TeamMembersSettings } from "@rumik/web-ui";
+import { TeamMembersSettings } from "@rumik/web-ui";
 import { useLiveQueryState } from "@/features/docs/use-live-query";
 import { useConvexClient } from "@/features/sync/desktop-sync-provider";
 import { SettingsFrame, useSettingsWrites, type TeamPageProps } from "./team-frame";
@@ -13,7 +13,7 @@ const text = (value: unknown): string => (typeof value === "string" ? value : ""
  */
 export function DesktopTeamMembers({ workspaceId, team, canManage }: TeamPageProps) {
   const client = useConvexClient();
-  const { copy, online, error, run } = useSettingsWrites();
+  const { copy, online, error, run, clear } = useSettingsWrites();
   const teamMembers = useReplicaRows("teamMembers");
   const members = useReplicaRows("members");
   const requests = useLiveQueryState(
@@ -46,8 +46,7 @@ export function DesktopTeamMembers({ workspaceId, team, canManage }: TeamPagePro
     .sort((a, b) => a.displayName.localeCompare(b.displayName));
 
   return (
-    <SettingsFrame error={error}>
-      {canManage && requests.failed ? <SettingsNote>{copy.loadFailed}</SettingsNote> : null}
+    <SettingsFrame error={error} onDismiss={clear}>
       <TeamMembersSettings
         teamName={team.name}
         canRead
@@ -87,7 +86,11 @@ export function DesktopTeamMembers({ workspaceId, team, canManage }: TeamPagePro
             }),
           )
         }
-        copy={online ? copy.members : { ...copy.members, noRequests: copy.offlineRead }}
+        copy={
+          online && !requests.failed
+            ? copy.members
+            : { ...copy.members, noRequests: online ? copy.loadFailed : copy.offlineRead }
+        }
       />
     </SettingsFrame>
   );

@@ -55,6 +55,7 @@ export function DesktopSprintsPanel({
   hideZone?: boolean;
 }) {
   const t = useTranslations("sprints");
+  const tTeam = useTranslations("settingsTeam");
   const client = useConvexClient();
   const online = useIsOnline();
   const { ready, zone, sprints, defaultDates } = useTeamSprints(teamId);
@@ -120,9 +121,10 @@ export function DesktopSprintsPanel({
   };
 
   if (!ready) {
+    // Offline, a team that never synced will not arrive: say why instead of loading forever.
     return (
-      <p aria-busy role="status">
-        {t("loading")}
+      <p aria-busy={online} role="status">
+        {online ? t("loading") : tTeam("offlineRead")}
       </p>
     );
   }

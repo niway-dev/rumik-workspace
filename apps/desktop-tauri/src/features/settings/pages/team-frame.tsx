@@ -49,10 +49,18 @@ export function useSettingsWrites() {
   return { copy, online, error, run, save, clear };
 }
 
-/** The last refusal above the page, and inside a dialog whose submit it answers. */
-export function SettingsFrame({ error, children }: { error: string | null; children: ReactNode }) {
+/** The last refusal above the page, and inside a dialog open over it. */
+export function SettingsFrame({
+  error,
+  onDismiss,
+  children,
+}: {
+  error: string | null;
+  onDismiss(): void;
+  children: ReactNode;
+}) {
   return (
-    <SettingsDialogRefusal message={error}>
+    <SettingsDialogRefusal message={error} onDismiss={onDismiss}>
       {error === null ? null : (
         <p role="alert" {...stylex.props(styles.refusal)}>
           {error}
