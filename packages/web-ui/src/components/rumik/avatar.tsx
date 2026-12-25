@@ -1,4 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 
 const styles = stylex.create({
@@ -14,11 +15,12 @@ const styles = stylex.create({
     display: "inline-flex",
     flexShrink: 0,
     fontFamily: v5.fontMono,
-    fontSize: "9px",
-    height: "18px",
+    fontSize: "9.5px",
+    height: "20px",
     justifyContent: "center",
-    width: "18px",
+    width: "20px",
   },
+  large: { fontSize: typeScale.caption, height: "24px", width: "24px" },
   unassigned: { borderStyle: "dashed", borderColor: v5.line2 },
   plus: { stroke: v5.ink3 },
 });
@@ -34,10 +36,12 @@ export type AvatarProps = {
   name: string | null;
   /** What a blank name shows. */
   blank?: string;
+  /** `lg` is the 24px circle of a comment. */
+  size?: "lg";
 };
 
-/** An 18px circle with initials; a dashed circle with a `+` when `name` is `null` (unassigned). */
-export function Avatar({ name, blank }: AvatarProps) {
+/** A 20px circle with initials; a dashed circle with a `+` when `name` is `null` (unassigned). */
+export function Avatar({ name, blank, size }: AvatarProps) {
   if (name === null) {
     return (
       <span role="img" aria-label="Unassigned" {...stylex.props(styles.avatar, styles.unassigned)}>
@@ -53,7 +57,10 @@ export function Avatar({ name, blank }: AvatarProps) {
     );
   }
   return (
-    <span title={name.trim() === "" ? undefined : name} {...stylex.props(styles.avatar)}>
+    <span
+      title={name.trim() === "" ? undefined : name}
+      {...stylex.props(styles.avatar, size === "lg" && styles.large)}
+    >
       {name.trim() === "" && blank !== undefined ? blank : initialsOf(name)}
     </span>
   );

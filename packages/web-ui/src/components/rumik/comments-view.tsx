@@ -2,8 +2,10 @@ import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
 import { isPlainEscape } from "../../hooks/use-keyboard-layer";
 import { Button } from "../ui/button";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { Avatar } from "./avatar";
 import { CommentComposer, type CommentSuggestions } from "./comment-composer";
 import { CommentMarkdown } from "./comment-markdown";
 import type { CommentSuggestion } from "./comment-suggest";
@@ -30,7 +32,19 @@ const styles = stylex.create({
   author: { color: v5.ink, fontWeight: 500, marginRight: "6px" },
   text: { color: v5.ink, fontSize: typeScale.ui, margin: "2px 0 0" },
   deleted: { color: v5.ink3, fontStyle: "italic" },
-  row: { outlineStyle: "none" },
+  row: { display: "flex", gap: "10px", outlineStyle: "none" },
+  box: {
+    backgroundColor: v5.surf,
+    borderColor: v5.line,
+    borderRadius: radii.control,
+    borderStyle: "solid",
+    borderWidth: "1px",
+    boxSizing: "border-box",
+    flex: "1 1 auto",
+    minWidth: 0,
+    padding: "10px 12px",
+  },
+  boxDeleted: { borderStyle: "dashed" },
   rowActions: { alignItems: "center", display: "flex", gap: "4px", marginTop: "2px" },
   confirm: { color: v5.ink2, fontSize: typeScale.small, marginRight: "4px" },
   readOnlyNote: { color: v5.ink3, fontSize: typeScale.small, margin: 0 },
@@ -194,101 +208,108 @@ function CommentRow({
 
   return (
     <li ref={row} tabIndex={-1} {...stylex.props(styles.row)}>
-      <p {...stylex.props(styles.meta)}>
-        <span {...stylex.props(styles.author)}>{comment.authorName}</span>
-        {comment.createdLabel}
-        {comment.edited && !comment.deleted ? ` · ${text.edited}` : ""}
-      </p>
-      {comment.deleted ? (
-        <p {...stylex.props(styles.text, styles.deleted)}>{text.deleted}</p>
-      ) : mode === "edit" ? (
-        <CommentComposer
-          value={draft}
-          onChange={setDraft}
-          onSubmit={save}
-          onCancel={() => {
-            attempt.current = null;
-            returnTo.current = "edit";
-            setMode("view");
-          }}
-          ariaLabel={text.editPlaceholder}
-          hint={text.editHint}
-          submitLabel={text.save}
-          submitDisabled={disabled || draft.trim() === "" || busy}
-          reason={disabled ? reason : null}
-          autoFocus
-          suggestions={suggestions}
-          labels={{ cancel: text.cancel }}
-        />
-      ) : (
-        <div {...stylex.props(styles.text)}>
-          <CommentMarkdown body={comment.body} people={people} />
-        </div>
-      )}
-      {mode === "view" && (canEdit || canDelete) ? (
-        <div {...stylex.props(styles.rowActions)}>
-          {canEdit ? (
-            <Button
-              size="xs"
-              variant="ghost"
-              data-action="edit"
-              disabled={disabled}
-              onClick={() => {
-                setDraft(comment.body);
-                setMode("edit");
-              }}
-            >
-              {text.edit}
-            </Button>
-          ) : null}
-          {canDelete ? (
-            <Button
-              size="xs"
-              variant="ghost"
-              data-action="delete"
-              disabled={disabled}
-              onClick={() => setMode("confirm")}
-            >
-              {text.delete}
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
-      {mode === "confirm" && onDelete !== undefined ? (
-        <div
-          role="group"
-          aria-label={text.deleteConfirm}
-          onKeyDown={(event) => {
-            if (!isPlainEscape(event)) return;
-            // Esc backs out of the confirm, not out of the peek.
-            event.preventDefault();
-            returnTo.current = "delete";
-            setMode("view");
-          }}
-          {...stylex.props(styles.rowActions)}
-        >
-          <span {...stylex.props(styles.confirm)}>{text.deleteConfirm}</span>
-          <Button
-            size="xs"
-            variant="destructive"
-            disabled={disabled || busy}
-            onClick={() => void run(() => onDelete(comment.id, operation(`delete:${comment.id}`)))}
-          >
-            {text.delete}
-          </Button>
-          <Button
-            size="xs"
-            variant="ghost"
-            data-action="cancel-delete"
-            onClick={() => {
+      <span aria-hidden>
+        <Avatar name={comment.authorName} size="lg" />
+      </span>
+      <div {...stylex.props(styles.box, comment.deleted && styles.boxDeleted)}>
+        <p {...stylex.props(styles.meta)}>
+          <span {...stylex.props(styles.author)}>{comment.authorName}</span>
+          {comment.createdLabel}
+          {comment.edited && !comment.deleted ? ` · ${text.edited}` : ""}
+        </p>
+        {comment.deleted ? (
+          <p {...stylex.props(styles.text, styles.deleted)}>{text.deleted}</p>
+        ) : mode === "edit" ? (
+          <CommentComposer
+            value={draft}
+            onChange={setDraft}
+            onSubmit={save}
+            onCancel={() => {
+              attempt.current = null;
+              returnTo.current = "edit";
+              setMode("view");
+            }}
+            ariaLabel={text.editPlaceholder}
+            hint={text.editHint}
+            submitLabel={text.save}
+            submitDisabled={disabled || draft.trim() === "" || busy}
+            reason={disabled ? reason : null}
+            autoFocus
+            suggestions={suggestions}
+            labels={{ cancel: text.cancel }}
+          />
+        ) : (
+          <div {...stylex.props(styles.text)}>
+            <CommentMarkdown body={comment.body} people={people} />
+          </div>
+        )}
+        {mode === "view" && (canEdit || canDelete) ? (
+          <div {...stylex.props(styles.rowActions)}>
+            {canEdit ? (
+              <Button
+                size="xs"
+                variant="ghost"
+                data-action="edit"
+                disabled={disabled}
+                onClick={() => {
+                  setDraft(comment.body);
+                  setMode("edit");
+                }}
+              >
+                {text.edit}
+              </Button>
+            ) : null}
+            {canDelete ? (
+              <Button
+                size="xs"
+                variant="ghost"
+                data-action="delete"
+                disabled={disabled}
+                onClick={() => setMode("confirm")}
+              >
+                {text.delete}
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+        {mode === "confirm" && onDelete !== undefined ? (
+          <div
+            role="group"
+            aria-label={text.deleteConfirm}
+            onKeyDown={(event) => {
+              if (!isPlainEscape(event)) return;
+              // Esc backs out of the confirm, not out of the peek.
+              event.preventDefault();
               returnTo.current = "delete";
               setMode("view");
             }}
+            {...stylex.props(styles.rowActions)}
           >
-            {text.cancel}
-          </Button>
-        </div>
-      ) : null}
+            <span {...stylex.props(styles.confirm)}>{text.deleteConfirm}</span>
+            <Button
+              size="xs"
+              variant="destructive"
+              disabled={disabled || busy}
+              onClick={() =>
+                void run(() => onDelete(comment.id, operation(`delete:${comment.id}`)))
+              }
+            >
+              {text.delete}
+            </Button>
+            <Button
+              size="xs"
+              variant="ghost"
+              data-action="cancel-delete"
+              onClick={() => {
+                returnTo.current = "delete";
+                setMode("view");
+              }}
+            >
+              {text.cancel}
+            </Button>
+          </div>
+        ) : null}
+      </div>
     </li>
   );
 }

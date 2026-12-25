@@ -25,10 +25,11 @@ import { isComposingKey } from "../../hooks/use-keyboard-layer";
 const styles = stylex.create({
   frame: {
     backgroundColor: v5.surf,
-    borderColor: { ":focus-within": v5.line2, ":hover": v5.line2, default: v5.line },
+    borderColor: { ":focus-within": v5Accent.acc, ":hover": v5.line2, default: v5.line },
     borderRadius: radii.control,
     borderStyle: "solid",
     borderWidth: "1px",
+    boxShadow: { ":focus-within": `0 0 0 1px ${v5Accent.accSoft}`, default: "none" },
     boxSizing: "border-box",
     display: "flex",
     flexDirection: "column",

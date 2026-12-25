@@ -7,9 +7,11 @@ import { v5 } from "@rumik/tokens/v5.stylex";
 const styles = stylex.create({
   badge: {
     alignItems: "center",
-    backgroundColor: v5.dbadge,
+    backgroundColor: v5.surf,
+    // The amber tint is translucent, so it sits on an opaque surface.
+    backgroundImage: `linear-gradient(${v5.dbadge}, ${v5.dbadge})`,
     borderColor: v5.dline,
-    borderRadius: radii.card,
+    borderRadius: radii.pill,
     borderStyle: "solid",
     borderWidth: "1px",
     boxSizing: "border-box",
@@ -20,7 +22,9 @@ const styles = stylex.create({
     fontWeight: 600,
     gap: "4px",
     height: "19px",
-    paddingInline: "7px",
+    letterSpacing: ".01em",
+    paddingLeft: "6px",
+    paddingRight: "8px",
   },
 });
 
