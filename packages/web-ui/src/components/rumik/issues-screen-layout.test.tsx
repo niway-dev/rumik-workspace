@@ -76,3 +76,50 @@ describe("IssuesScreenLayout", () => {
     expect(screen.queryByRole("button", { name: "Close peek" })).toBeNull();
   });
 });
+
+describe("IssuesScreenLayout focus after the peek closes", () => {
+  const view = (openId: string | null) => (
+    <IssuesScreenLayout>
+      <IssuesScreenLayout.Content
+        peekIssueId={openId}
+        peek={openId === null ? null : <button type="button">In the peek</button>}
+        onDismissPeek={() => {}}
+      >
+        <div data-board-card="i1" tabIndex={0}>
+          Card
+        </div>
+        <button type="button">Elsewhere</button>
+      </IssuesScreenLayout.Content>
+    </IssuesScreenLayout>
+  );
+
+  it("goes to the issue's card when the peek held it", () => {
+    const { rerender } = render(view("i1"));
+    act(() => screen.getByRole("button", { name: "In the peek" }).focus());
+
+    rerender(view(null));
+
+    expect(screen.getByText("Card")).toHaveFocus();
+  });
+
+  it("goes to the card when the modal backdrop closes the peek", () => {
+    act(() => setPeekLayout("modal"));
+    const { rerender } = render(view("i1"));
+    act(() => screen.getByRole("button", { name: "In the peek" }).focus());
+    act(() => screen.getByRole("button", { name: "Close peek" }).focus());
+
+    rerender(view(null));
+
+    expect(screen.getByText("Card")).toHaveFocus();
+  });
+
+  it("stays where it is when it had left the peek", () => {
+    const { rerender } = render(view("i1"));
+    act(() => screen.getByRole("button", { name: "In the peek" }).focus());
+    act(() => screen.getByRole("button", { name: "Elsewhere" }).focus());
+
+    rerender(view(null));
+
+    expect(screen.getByRole("button", { name: "Elsewhere" })).toHaveFocus();
+  });
+});

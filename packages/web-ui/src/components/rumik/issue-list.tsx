@@ -200,7 +200,7 @@ function IssueListRoot<T extends IssueListItem>({ groups, renderRow, onAdd, empt
             }
           >
             {group.items.map((item) => (
-              <div key={item.id} {...stylex.props(styles.item)}>
+              <div key={item.id} data-issue-row={item.id} {...stylex.props(styles.item)}>
                 {renderRow(item)}
               </div>
             ))}

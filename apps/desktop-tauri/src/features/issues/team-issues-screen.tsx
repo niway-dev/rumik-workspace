@@ -406,7 +406,6 @@ export function TeamIssuesScreen({
   // Opening the peek leaves focus on the card or row, so its own Escape handler never hears the
   // key. One `document` listener for the screen's life: see `isOverlayOpen`.
   const closePeekRef = useRef<(() => void) | null>(null);
-  closePeekRef.current = peekId === null ? null : () => onPeekChange(null);
   useEffect(() => {
     const onEscape = (event: KeyboardEvent) => {
       if (
@@ -574,6 +573,9 @@ export function TeamIssuesScreen({
   // The peek is open for an issue, or for the unsaved text of one that went away.
   const peekShown =
     peekItem !== null || (peekId !== null && leftDraft !== null && leftDraft.id === peekId);
+  // The unsaved text of a gone issue exists nowhere else: an Escape from outside must not drop it.
+  const showsLeftText = peekItem === null && peekId !== null && leftDraft?.id === peekId;
+  closePeekRef.current = peekId === null || showsLeftText ? null : () => onPeekChange(null);
   // It slides in from the right edge when it opens. Closing unmounts it at once: the screen no
   // longer has the issue to keep showing while it would slide out.
   const peekPresence = useSheetPresence(peekShown, "panel-right");
@@ -1237,6 +1239,7 @@ export function TeamIssuesScreen({
         />
         <IssuesScreenLayout.Content
           onDismissPeek={() => onPeekChange(null)}
+          peekIssueId={peekShown ? peekId : null}
           peek={
             // No selection, no peek: the layout keeps no space for an empty one.
             peekShown ? (

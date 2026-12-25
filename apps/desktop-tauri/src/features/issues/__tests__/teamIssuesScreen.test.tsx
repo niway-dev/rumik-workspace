@@ -367,6 +367,29 @@ describe("the peek", () => {
     },
   );
 
+  // Board, list and calendar: what holds the issue takes the focus back when the peek closes.
+  it.each([
+    ["board", () => screen.getByRole("group", { name: /Fix login redirect/ })],
+    ["list", () => screen.getByRole("button", { name: "Fix login redirect" })],
+    ["calendar", () => screen.getByRole("button", { name: /RUM-7 Fix login redirect/ })],
+  ] as const)(
+    "returns focus to the issue on the %s when a peek that held it closes",
+    async (layout, holder) => {
+      const user = userEvent.setup();
+      await renderShell({
+        landing: { location: { kind: "team-issues", teamId: "t1", layout, peekIssueId: null } },
+      });
+      await user.click(await screen.findByRole("button", { name: /Fix login redirect/ }));
+      const peek = await screen.findByRole("complementary", { name: "Issue peek" });
+      within(peek).getByRole("button", { name: "Close peek" }).focus();
+
+      await user.keyboard("{Escape}");
+
+      await waitFor(() => expect(holder()).toHaveFocus());
+      expect(screen.queryByRole("complementary", { name: "Issue peek" })).toBeNull();
+    },
+  );
+
   it("keeps the peek open when Esc closes a menu outside it", async () => {
     const user = userEvent.setup();
     await renderShell();

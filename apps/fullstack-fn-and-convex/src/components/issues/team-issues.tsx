@@ -1123,6 +1123,8 @@ function TeamIssuesView({
         />
         <IssuesScreenLayout.Content
           onDismissPeek={() => setSearch({ peek: undefined })}
+          // The token stands in while the next issue of a `J`/`K` step is still loading.
+          peekIssueId={peek === undefined ? null : (peekIssue?.id ?? peek)}
           peek={
             sheet.mounted && peekToShow !== null ? (
               <PeekDrawer
