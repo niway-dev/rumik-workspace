@@ -110,6 +110,14 @@ export function AiProvidersCard({ api = tauriApi }: { api?: AiProvidersSettingsA
     }
   };
 
+  const closeForm = () => {
+    setLabel("");
+    setModel("");
+    setBaseUrl("");
+    setNewKey("");
+    setAdding(false);
+  };
+
   const add = () =>
     attempt(async () => {
       const saved = await api.save({
@@ -121,11 +129,7 @@ export function AiProvidersCard({ api = tauriApi }: { api?: AiProvidersSettingsA
       });
       upsert(saved);
       if (newKey !== "") upsert(await api.setKey(saved.id, newKey));
-      setLabel("");
-      setModel("");
-      setBaseUrl("");
-      setNewKey("");
-      setAdding(false);
+      closeForm();
     });
 
   return (
@@ -133,7 +137,11 @@ export function AiProvidersCard({ api = tauriApi }: { api?: AiProvidersSettingsA
       title={t("settingsDesktop.groups.providers")}
       scope="device"
       action={
-        <Button variant="outline" size="sm" onClick={() => setAdding((open) => !open)}>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => (adding ? closeForm() : setAdding(true))}
+        >
           {adding ? t("settingsDesktop.cancelAdd") : t("settingsDesktop.addProvider")}
         </Button>
       }

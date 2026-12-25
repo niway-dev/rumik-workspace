@@ -39,7 +39,7 @@ export function IssuesSettings({
   const row = rowOf(page);
   const [autoStart, setAutoStart] = useAutoStartOnBranchCopy();
   const start = row("start-on-branch-copy");
-  const unknown = <span role="status">{t(syncing ? "syncing" : "unavailable")}</span>;
+  const waiting = <span role="status">{t("syncing")}</span>;
   return (
     <>
       <SettingsGroup title={t("groups.forYou")} scope="account">
@@ -54,20 +54,26 @@ export function IssuesSettings({
       <SettingsGroup title={t("groups.forWorkspace")} scope="workspace">
         <SettingsRow {...row("branch-template")}>
           {syncing ? (
-            unknown
+            waiting
           ) : (
             <code {...stylex.props(styles.fixed)}>{template ?? DEFAULT_BRANCH_TEMPLATE}</code>
           )}
         </SettingsRow>
         <SettingsRow {...row("issue-prefix")}>
-          {prefix === undefined ? unknown : <code {...stylex.props(styles.fixed)}>{prefix}</code>}
+          {syncing ? (
+            waiting
+          ) : prefix === undefined ? (
+            t("notSet")
+          ) : (
+            <code {...stylex.props(styles.fixed)}>{prefix}</code>
+          )}
         </SettingsRow>
       </SettingsGroup>
       <SettingsGroup title={t("groups.setByTeam")} scope="workspace">
         <SettingsRow {...row("team-workflow-links")}>
           <span {...stylex.props(styles.teams)}>
             {syncing
-              ? unknown
+              ? waiting
               : teams.map((team) => (
                   <Button
                     key={team.id}

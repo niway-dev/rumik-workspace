@@ -119,7 +119,6 @@ function DesktopSyncFooter() {
   );
 }
 
-/** The tab location a row of the Settings sidebar leads to. */
 function settingsPlace({ page, teamId }: SettingsTarget): DesktopLocation {
   return { kind: "settings", page, ...(teamId === undefined ? {} : { teamId }) };
 }
@@ -230,7 +229,6 @@ function DesktopShellBody() {
   const shellLoading = scopes === undefined || teams === undefined || !scopes.ready.includes("ws");
 
   const location = active?.location ?? null;
-  // The row a search result points at: the shell's own, never part of the tab.
   const [highlight, pointAtSetting] = useSettingsHighlight(
     location?.kind === "settings" ? location : null,
   );
@@ -497,7 +495,7 @@ function DesktopShellBody() {
   });
 
   // Agents is still a web screen: the desktop opens it in the browser.
-  const webUrl = activeServer?.webUrl ?? import.meta.env.VITE_WEB_URL;
+  const webUrl = activeServer?.webUrl ?? import.meta.env.VITE_WEB_URL ?? "";
   const workspaceSlug = typeof workspace?.data.slug === "string" ? workspace.data.slug : null;
   const agentsHref = agentsUrlOf(webUrl, workspaceSlug);
   const at = (place: DesktopLocation) => ({
@@ -739,11 +737,7 @@ function DesktopShellBody() {
               location={location}
               highlight={highlight}
               // A bundled server's web app is configured; a self-hosted one may have none.
-              webUrl={
-                activeServer === undefined
-                  ? import.meta.env.VITE_WEB_URL
-                  : (activeServer.webUrl ?? "")
-              }
+              webUrl={activeServer === undefined ? webUrl : (activeServer.webUrl ?? "")}
               siteUrl={activeServer?.convexSiteUrl ?? import.meta.env.VITE_CONVEX_SITE_URL}
               open={openPlace}
             />

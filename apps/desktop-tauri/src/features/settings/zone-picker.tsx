@@ -15,7 +15,7 @@ import {
 const WORKSPACE = "@workspace";
 const DEVICE = "@device";
 
-const styles = stylex.create({ root: { width: "300px", maxWidth: "100%" } });
+const styles = stylex.create({ root: { width: "340px", maxWidth: "100%" } });
 
 /**
  * The member's own time zone. The first two choices are "follow the workspace" (nothing stored) and

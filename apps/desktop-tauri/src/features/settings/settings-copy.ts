@@ -3,7 +3,6 @@ import { isLocale, messages, useLocale, useTranslations, type Locale } from "@ru
 import { GLOBAL_SHORTCUT_ACTIONS, SHORTCUT_LIST } from "@rumik/domain/shortcuts";
 import type { SettingsPageCopy, SettingsPanelCopy, SettingsRegistryCopy } from "@rumik/web-ui";
 
-/** The registry's id for one global shortcut's row. */
 export function globalShortcutSettingId(action: (typeof GLOBAL_SHORTCUT_ACTIONS)[number]): string {
   return `global-shortcut-${action.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`;
 }

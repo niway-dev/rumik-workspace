@@ -6,6 +6,7 @@ import { openExternalUrl } from "@/lib/open-external-url";
 import { installFakeApi } from "@/test/fake-api";
 import { renderWithProviders } from "@/test/render";
 import { AccountsSettings } from "./accounts";
+import { WebActions } from "./web-actions";
 
 const state = vi.hoisted(() => ({
   github: { ready: true, login: "ada" as string | null },
@@ -47,5 +48,18 @@ describe("Connected accounts page", () => {
     renderWithProviders(<AccountsSettings page={page} />);
     expect(screen.queryByText("Not connected")).not.toBeInTheDocument();
     expect(screen.getByText("Loading…")).toBeInTheDocument();
+  });
+
+  it("says the link was copied, naming the row, and then offers to copy again", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<WebActions url="https://web.example/agents" name="Agents" copy />);
+
+    await user.click(screen.getByRole("button", { name: "Copy the link to Agents" }));
+    expect(
+      await screen.findByRole("button", { name: "Copied the link to Agents" }),
+    ).toHaveTextContent("Copied");
+    expect(
+      await screen.findByRole("button", { name: "Copy the link to Agents" }, { timeout: 4000 }),
+    ).toHaveTextContent("Copy link");
   });
 });

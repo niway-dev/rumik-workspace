@@ -1086,7 +1086,7 @@
     "groups": {
       "account": "Cuenta",
       "features": "Funciones",
-      "workspace": "Workspace",
+      "workspace": "Espacio de trabajo",
       "team": "Equipos"
     },
     "pages": {
@@ -1100,7 +1100,7 @@
       },
       "accounts": {
         "title": "Cuentas conectadas",
-        "description": "Servicios vinculados a ti, no al workspace."
+        "description": "Servicios vinculados a ti, no al espacio de trabajo."
       },
       "issues": {
         "title": "Incidencias",
@@ -1120,11 +1120,11 @@
       },
       "general": {
         "title": "General",
-        "description": "El nombre y los valores por defecto del workspace."
+        "description": "El nombre y los valores por defecto del espacio de trabajo."
       },
       "members": {
         "title": "Miembros",
-        "description": "Las personas del workspace. Los agentes tienen su propia página."
+        "description": "Las personas del espacio de trabajo. Los agentes tienen su propia página."
       },
       "teams": {
         "title": "Equipos",
@@ -1132,15 +1132,15 @@
       },
       "agents": {
         "title": "Agentes y claves",
-        "description": "Los agentes actúan como miembros del workspace, cada uno con sus claves de API."
+        "description": "Los agentes actúan como miembros del espacio de trabajo, cada uno con sus claves de API."
       },
       "integrations": {
         "title": "Integraciones",
-        "description": "Herramientas conectadas para todo el workspace."
+        "description": "Herramientas conectadas para todo el espacio de trabajo."
       },
       "usage": {
         "title": "Consumo",
-        "description": "Cuotas, consumo y coste estimado de este workspace."
+        "description": "Cuotas, consumo y coste estimado de este espacio de trabajo."
       },
       "team-general": {
         "title": "General",
@@ -1210,7 +1210,7 @@
       },
       "issue-prefix": {
         "label": "Prefijo de incidencias",
-        "hint": "Se fijó al crear el workspace."
+        "hint": "Se fijó al crear el espacio de trabajo."
       },
       "team-workflow-links": {
         "label": "Estados, etiquetas y proyectos",
@@ -1272,7 +1272,7 @@
       },
       "workspace-url": {
         "label": "URL",
-        "hint": "Se fijó al crear el workspace."
+        "hint": "Se fijó al crear el espacio de trabajo."
       },
       "workspace-time-zone": {
         "label": "Zona horaria",
@@ -1363,7 +1363,7 @@
   "settingsScope": {
     "device": "Solo este dispositivo",
     "account": "Se guarda en tu cuenta",
-    "workspace": "Todos en el workspace",
+    "workspace": "Todos en el espacio de trabajo",
     "team": "Todos en {team}"
   },
   "settingsDesktop": {
@@ -1375,7 +1375,7 @@
       "inApp": "Dentro de Rumik",
       "accounts": "Cuentas",
       "forYou": "Para ti",
-      "forWorkspace": "Para el workspace",
+      "forWorkspace": "Para el espacio de trabajo",
       "setByTeam": "Lo define cada equipo",
       "mirror": "Espejo Markdown",
       "agentsCli": "Para agentes de IA",
@@ -1385,14 +1385,14 @@
       "meetings": "Reuniones",
       "providers": "Proveedores",
       "offlineMerges": "Fusiones sin conexión",
-      "workspace": "Workspace",
+      "workspace": "Espacio de trabajo",
       "teams": "Equipos",
       "agents": "Agentes",
       "github": "GitHub",
       "usage": "Este mes",
       "team": "Equipo"
     },
-    "syncing": "Sincronizando tu workspace",
+    "syncing": "Sincronizando tu espacio de trabajo",
     "unavailable": "Esa página de ajustes no está disponible para ti aquí. Estas son tus Preferencias.",
     "open": "Abrir",
     "openNamed": "Abrir {name} en la web",
@@ -1404,7 +1404,6 @@
     "openSprints": "Abrir sprints",
     "teamCount": "{count, plural, one {# equipo} other {# equipos}}",
     "noDescription": "Sin descripción",
-    "members": "Miembros",
     "size": {
       "small": "Pequeño",
       "default": "Normal",
@@ -1414,10 +1413,10 @@
       "sans": "Sans",
       "serif": "Serif"
     },
-    "workspaceZone": "Zona del workspace ({zone})",
+    "workspaceZone": "Zona del espacio de trabajo ({zone})",
     "deviceZone": "Zona de este dispositivo ({zone})",
     "useDeviceZone": "Usar la zona de este dispositivo",
-    "useWorkspaceZone": "Usar la zona del workspace",
+    "useWorkspaceZone": "Usar la zona del espacio de trabajo",
     "searchZone": "Busca una ciudad o zona",
     "noZone": "Ninguna zona horaria coincide.",
     "zoneOptions": "Zonas horarias",
@@ -1436,16 +1435,15 @@
     },
     "addProvider": "Agregar proveedor",
     "cancelAdd": "Cancelar",
-    "copyCommand": "Copiar comando de instalación",
-    "copiedCommand": "Copiado",
     "zoneInvalid": "Tu zona horaria guardada “{zone}” no está disponible en este dispositivo, así que Rumik usa {effective}.",
     "replaceKey": "Reemplazar clave",
-    "save": "Guardar",
     "zoneLabel": "Zona horaria",
     "workspaceOverview": "Resumen del espacio de trabajo",
     "workspaceOverviewHint": "Su descripción, sus miembros y los equipos a los que puedes unirte.",
     "teamOverview": "Resumen del equipo",
-    "teamOverviewHint": "Personas, issues y documentos de este equipo.",
-    "openHere": "Abrir {name}"
+    "teamOverviewHint": "Personas, incidencias y documentos de este equipo.",
+    "openHere": "Abrir {name}",
+    "notSet": "Sin definir",
+    "copiedNamed": "Enlace de {name} copiado"
   }
 }

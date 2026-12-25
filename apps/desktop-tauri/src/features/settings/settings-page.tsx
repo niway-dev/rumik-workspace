@@ -142,7 +142,6 @@ function PageBody({
   if (page.id === "docs") return <MirrorSettingsCard />;
 
   const { workspace, webUrl } = shell;
-  // The workspace screen of the app: its description, the members and joining a team.
   const overview = (
     <SettingsRow label={t("workspaceOverview")} hint={t("workspaceOverviewHint")}>
       <Button

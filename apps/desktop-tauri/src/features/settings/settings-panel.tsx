@@ -8,7 +8,6 @@ import {
 import { isCapturingShortcut } from "@/lib/shortcut-capture";
 import { useSettingsCopy } from "./settings-copy";
 
-/** The Settings sidebar: the pages this viewer can open, and search over their rows. */
 export function DesktopSettingsPanel({
   visible,
   current,

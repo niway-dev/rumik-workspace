@@ -33,7 +33,6 @@ describe("MirrorSettingsCard", () => {
     const value = controller();
     renderCard(value);
     expect(screen.getByText("The mirror is off.")).toBeInTheDocument();
-    // Save shows only once something is typed.
     expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
 
     await user.type(screen.getByLabelText("Mirror folder"), "/home/me/rumik");

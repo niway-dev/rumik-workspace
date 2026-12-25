@@ -1,5 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
-import { useState, type KeyboardEvent } from "react";
+import { useRef, useState, type KeyboardEvent } from "react";
 import { Button, Input } from "@rumik/web-ui";
 
 const styles = stylex.create({
@@ -27,18 +27,35 @@ export function DirtyField({
 }) {
   // `null`: the field shows the stored value, so a change from outside reaches it.
   const [draft, setDraft] = useState<string | null>(null);
-  // A new stored value (saved, turned off) replaces whatever was still typed.
+  const saving = useRef(false);
+  // What the last save was given, until something is typed after it has ended.
+  const [sent, setSent] = useState<string | null>(null);
+  // A new stored value (saved, turned off) replaces what was typed, except what was typed while the
+  // save that produced it was on its way. That does not depend on whether the new value or the end
+  // of the save is rendered first.
   const [seen, setSeen] = useState(stored);
   if (seen !== stored) {
     setSeen(stored);
-    setDraft(null);
+    setSent(null);
+    if (sent === null || draft === sent) setDraft(null);
   }
   const value = draft ?? stored;
   const dirty = draft !== null && draft.trim() !== stored && draft.trim() !== "";
 
   const save = async () => {
-    if (!dirty) return;
-    if (await onSave(value.trim())) setDraft(null);
+    if (!dirty || saving.current) return;
+    saving.current = true;
+    const submitted = draft;
+    setSent(submitted);
+    try {
+      if (await onSave(submitted.trim())) {
+        setDraft((current) => (current === submitted ? null : current));
+      } else {
+        setSent(null);
+      }
+    } finally {
+      saving.current = false;
+    }
   };
 
   const onKeyDown = (event: KeyboardEvent) => {
@@ -59,7 +76,10 @@ export function DirtyField({
         style={styles.input}
         value={value}
         placeholder={placeholder}
-        onChange={(event) => setDraft(event.target.value)}
+        onChange={(event) => {
+          if (!saving.current) setSent(null);
+          setDraft(event.target.value);
+        }}
         onKeyDown={onKeyDown}
       />
       {dirty ? (

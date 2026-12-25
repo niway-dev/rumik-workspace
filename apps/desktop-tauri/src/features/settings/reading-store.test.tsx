@@ -1,6 +1,6 @@
 import { act, render, screen } from "@testing-library/react";
 import { PreferencesForm } from "@rumik/web-ui";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useReading, writeReading } from "./reading-store";
 
 function Probe() {
@@ -43,5 +43,23 @@ describe("reading store", () => {
     );
     act(() => writeReading({ size: "large" }));
     expect(screen.getByRole("button", { name: "Text size: Large" })).toBeInTheDocument();
+  });
+
+  it("keeps a choice storage refuses until a newer one is stored", () => {
+    render(<Probe />);
+    const refuse = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("full", "QuotaExceededError");
+    });
+    act(() => writeReading({ size: "large" }));
+    act(() => writeReading({ font: "serif" }));
+    expect(screen.getByRole("status")).toHaveTextContent("large serif");
+    refuse.mockRestore();
+
+    // Another window stored its own choice.
+    window.localStorage.setItem("rumik.reading", JSON.stringify({ size: "small", font: "sans" }));
+    act(() => {
+      window.dispatchEvent(new StorageEvent("storage", { key: "rumik.reading" }));
+    });
+    expect(screen.getByRole("status")).toHaveTextContent("small sans");
   });
 });

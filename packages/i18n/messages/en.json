@@ -1404,7 +1404,6 @@
     "openSprints": "Open sprints",
     "teamCount": "{count, plural, one {# team} other {# teams}}",
     "noDescription": "No description",
-    "members": "Members",
     "size": {
       "small": "Small",
       "default": "Default",
@@ -1436,16 +1435,15 @@
     },
     "addProvider": "Add provider",
     "cancelAdd": "Cancel",
-    "copyCommand": "Copy install command",
-    "copiedCommand": "Copied",
     "zoneInvalid": "Your saved time zone “{zone}” is not available on this device, so Rumik uses {effective}.",
     "replaceKey": "Replace key",
-    "save": "Save",
     "zoneLabel": "Time zone",
     "workspaceOverview": "Workspace overview",
     "workspaceOverviewHint": "Its description, members and the teams you can join.",
     "teamOverview": "Team overview",
     "teamOverviewHint": "People, issues and docs of this team.",
-    "openHere": "Open {name}"
+    "openHere": "Open {name}",
+    "notSet": "Not set",
+    "copiedNamed": "Copied the link to {name}"
   }
 }

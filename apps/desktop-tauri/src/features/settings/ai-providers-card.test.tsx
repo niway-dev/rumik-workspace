@@ -70,7 +70,6 @@ describe("AiProvidersCard", () => {
     expect(api.save.mock.calls[0]?.[0].id).toMatch(/^anthropic-[0-9a-f]{8}$/);
     expect(api.setKey.mock.calls[0]?.[1]).toBe("sk-secret-123");
     expect(await screen.findByText("A key is stored.")).toBeTruthy();
-    // The key is never rendered back and the form is closed and empty again.
     expect(document.body.textContent).not.toContain("sk-secret-123");
     expect(screen.queryByLabelText("API key")).toBeNull();
     await user.click(screen.getByRole("button", { name: "Add provider" }));
@@ -94,7 +93,6 @@ describe("AiProvidersCard", () => {
     expect(api.setKey).toHaveBeenCalledWith("anthropic-1", "sk-live");
     expect(await screen.findByText("A key is stored.")).toBeTruthy();
     expect(document.body.textContent).not.toContain("sk-live");
-    // A stored key is replaced on request only.
     expect(screen.queryByLabelText("API key for My Claude")).toBeNull();
     await user.click(screen.getByRole("button", { name: "Replace key" }));
     expect(screen.getByLabelText("API key for My Claude")).toHaveValue("");
@@ -134,5 +132,22 @@ describe("AiProvidersCard", () => {
     await user.type(screen.getByLabelText("Model"), "m");
     await user.click(screen.getByRole("button", { name: "Add provider" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("The address must use https.");
+  });
+
+  it("forgets the typed key on Cancel", async () => {
+    installFakeApi();
+    const user = userEvent.setup();
+    const api = fakeApi();
+    renderWithProviders(<AiProvidersCard api={api} />);
+
+    await user.click(screen.getByRole("button", { name: "Add provider" }));
+    await user.type(screen.getByLabelText("Name"), "My Claude");
+    await user.type(screen.getByLabelText("API key"), "sk-secret-123");
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await user.click(screen.getByRole("button", { name: "Add provider" }));
+
+    expect(screen.getByLabelText("API key")).toHaveValue("");
+    expect(screen.getByLabelText("Name")).toHaveValue("");
+    expect(api.save).not.toHaveBeenCalled();
   });
 });

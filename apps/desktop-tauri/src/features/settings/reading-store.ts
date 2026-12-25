@@ -18,8 +18,11 @@ const KEY = "rumik.reading";
 export type Reading = { size: ReadingSize; font: ReadingFont };
 
 const listeners = new Set<() => void>();
+/** A choice storage refused to keep. */
+let unpersisted: string | null = null;
 
 function readRaw(): string | null {
+  if (unpersisted !== null) return unpersisted;
   try {
     return window.localStorage.getItem(KEY);
   } catch {
@@ -46,18 +49,27 @@ function parse(raw: string | null): Reading {
 
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);
-  window.addEventListener("storage", listener);
+  const onStorage = (event: StorageEvent) => {
+    if (event.key !== null && event.key !== KEY) return;
+    // A newer stored choice replaces the one that could not be kept.
+    unpersisted = null;
+    listener();
+  };
+  window.addEventListener("storage", onStorage);
   return () => {
     listeners.delete(listener);
-    window.removeEventListener("storage", listener);
+    window.removeEventListener("storage", onStorage);
   };
 }
 
 export function writeReading(change: Partial<Reading>): void {
+  const next = JSON.stringify({ ...parse(readRaw()), ...change });
   try {
-    window.localStorage.setItem(KEY, JSON.stringify({ ...parse(readRaw()), ...change }));
+    window.localStorage.setItem(KEY, next);
   } catch {
-    // Storage is full or blocked: nothing to keep.
+    // Storage is full or blocked. No `storage` event: it would read the old value back.
+    unpersisted = next;
+    for (const listener of listeners) listener();
     return;
   }
   window.dispatchEvent(new StorageEvent("storage", { key: KEY }));

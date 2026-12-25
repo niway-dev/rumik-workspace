@@ -6,7 +6,6 @@ import { SettingsPage, type SettingsHighlight } from "./settings-page";
 import type { SettingsShell } from "./settings-shell";
 import { useSignedInSettings } from "./use-visible-settings";
 
-/** The Settings sidebar of a signed-in viewer, drawn in the area panel. */
 export function SignedInSettingsPanel({
   location,
   onOpen,
@@ -34,7 +33,6 @@ export function SignedInSettingsPanel({
   );
 }
 
-/** The Settings page of a signed-in viewer, drawn in the tab panel. */
 export function SignedInSettingsPage({
   location,
   highlight,

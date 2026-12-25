@@ -88,7 +88,6 @@ async function open(options: {
   return renderShell({ store, landing: "home", live: answer, ...options });
 }
 
-/** Opens a page of Settings from the rail, by the row of its sidebar. */
 async function openSettingsPage(name: string) {
   await userEvent.click(await railButton("settings"));
   await userEvent.click(await within(await panelOf("settings")).findByRole("button", { name }));
