@@ -12,6 +12,7 @@
 //!
 //! Everything here runs on the main thread (`run_on_main_thread`), in the order it was called.
 
+use std::cell::Cell;
 use std::ptr::NonNull;
 
 use block2::RcBlock;
@@ -28,12 +29,21 @@ use tauri::WebviewWindow;
 const FADE_IN: f64 = 0.12;
 const FADE_OUT: f64 = 0.1;
 
+/// The same instance variables as tao's `WindowState`, so the panel class is as large as
+/// `TaoWindow` on every macOS version. Nothing here reads them; tao does.
+#[allow(dead_code)]
+struct TaoWindowState {
+    focusable: Cell<bool>,
+    maximizable: Cell<bool>,
+}
+
 define_class!(
     // Replaces tao's `TaoWindow` with an `NSPanel` subclass of the same instance size; why that is
     // safe: the non-activating `NSPanel` decision in docs/features/desktop-tauri.md.
     #[unsafe(super(NSPanel, NSWindow, NSResponder, NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "RumikRecorderPanel"]
+    #[ivars = TaoWindowState]
     struct RecorderPanel;
 
     impl RecorderPanel {
@@ -74,9 +84,20 @@ fn on_ns_window(window: &WebviewWindow, run: impl FnOnce(&NSWindow) + Send + 'st
 pub fn make_panel(window: &WebviewWindow) {
     on_ns_window(window, |ns_window| {
         let object: &AnyObject = ns_window.as_ref();
-        // SAFETY: `RecorderPanel` is an `NSPanel` subclass with no instance variables, and
-        // `NSPanel` has the same instance size as `NSWindow`, so the object's memory still fits.
-        unsafe { AnyObject::set_class(object, RecorderPanel::class()) };
+        let (current, wanted) = (object.class(), RecorderPanel::class());
+        if current.instance_size() != wanted.instance_size() {
+            // A tao or macOS update changed the layout: keep the plain window, do not crash.
+            eprintln!(
+                "the recorder panel stays a plain window: {} is {} bytes and the panel class {}",
+                current.name().to_string_lossy(),
+                current.instance_size(),
+                wanted.instance_size(),
+            );
+            return;
+        }
+        // SAFETY: `RecorderPanel` declares the instance variables of tao's window class over
+        // `NSPanel`, which adds none to `NSWindow`, and the sizes were just compared.
+        unsafe { AnyObject::set_class(object, wanted) };
         ns_window.setStyleMask(ns_window.styleMask() | NSWindowStyleMask::NonactivatingPanel);
         // SAFETY: the class was just set to an `NSPanel` subclass.
         let panel = unsafe { &*(ns_window as *const NSWindow).cast::<NSPanel>() };
