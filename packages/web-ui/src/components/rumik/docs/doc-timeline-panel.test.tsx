@@ -248,6 +248,23 @@ describe("DocTimelinePanel selected version", () => {
     expect(screen.queryByText("text of a")).toBeNull();
   });
 
+  it("asks before the member's own draft text reaches every reader", async () => {
+    const { user, calls } = host({ editsAreShared: true, entries: [draft("d", 0)] });
+    await user.click(screen.getByRole("button", { name: /^t0/ }));
+    await user.click(goBackButton()!);
+    expect(calls.goBack).not.toHaveBeenCalled();
+    expect(screen.getByText(/everyone who can read it will see/)).toBeDefined();
+    await user.click(screen.getByRole("button", { name: "Show it to everyone" }));
+    expect(calls.goBack).toHaveBeenCalledOnce();
+  });
+
+  it("does not ask for a published version, which the readers saw already", async () => {
+    const { user, calls } = host({ editsAreShared: true });
+    await user.click(screen.getByRole("button", { name: /^t0/ }));
+    await user.click(goBackButton()!);
+    expect(calls.goBack).toHaveBeenCalledOnce();
+  });
+
   it("does not ask again while it is going back", async () => {
     const { user, calls } = host({ confirmReplace: true, goingBack: true });
     await user.click(screen.getByRole("button", { name: /^t0/ }));

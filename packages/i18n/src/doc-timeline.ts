@@ -44,6 +44,8 @@ export function useDocTimelineCopy() {
         goingBack: t("goingBack"),
         confirmText: t("confirmText"),
         confirm: t("confirm"),
+        shareText: t("shareText"),
+        share: t("share"),
         cancel: t("cancel"),
         done: t("done"),
         blocked: t("blocked"),

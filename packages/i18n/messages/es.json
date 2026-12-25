@@ -1056,6 +1056,8 @@
     "goingBack": "Volviendo…",
     "confirmText": "Tu borrador tiene cambios sin publicar. Volver reemplaza su texto. Puedes deshacerlo mientras el documento siga abierto.",
     "confirm": "Reemplazar mi borrador",
+    "shareText": "Solo tú puedes ver este borrador. En este documento, verán el texto todos los que pueden leerlo.",
+    "share": "Mostrarlo a todos",
     "cancel": "Cancelar",
     "done": "El texto ahora es esa versión. Deshacer en el texto recupera el anterior.",
     "blocked": "Tu último texto no está guardado. Guárdalo o recárgalo antes de volver.",

@@ -581,7 +581,7 @@ describe("DesktopDocsScreen: going back to a version from the timeline", () => {
     expect(saveBody).not.toHaveBeenCalled();
   });
 
-  /** One closed draft in the timeline; going back to it asks only when a draft is open. */
+  /** One closed draft in the timeline; going back to it is one click, plus the answer when it asks. */
   async function recoverDiscardedDraft(user: ReturnType<typeof userEvent.setup>) {
     const entry = { id: "v1", kind: "discarded", savedAt: 2, expiresAt: Date.now() + 86_400_000 };
     h.queries["changesets:listDocDraftVersions"] = {
@@ -601,12 +601,16 @@ describe("DesktopDocsScreen: going back to a version from the timeline", () => {
     );
   }
 
-  it("recovers a discarded draft into a live document as a normal edit", async () => {
+  it("asks before a discarded draft reaches the readers of a live document", async () => {
     h.queries["docs:getDoc"] = docView({ editMode: undefined });
     renderScreen();
     await editableBody();
-    await recoverDiscardedDraft(userEvent.setup());
+    const user = userEvent.setup();
+    await recoverDiscardedDraft(user);
 
+    expect(saveBody).not.toHaveBeenCalled();
+    expect(await bodyBox()).not.toHaveTextContent("Discarded text");
+    await user.click(within(timelinePanel()).getByRole("button", { name: "Show it to everyone" }));
     await waitFor(() => expect(saveBody).toHaveBeenCalledTimes(1));
     expect(JSON.stringify(saveBody.mock.calls[0]![0])).toContain("Discarded text");
     expect(published()).toHaveLength(0);

@@ -124,6 +124,7 @@ const styles = stylex.create({
   },
   versionMeta: { color: v5.ink2, fontSize: "12px", margin: 0 },
   actions: { alignItems: "center", display: "flex", flexWrap: "wrap", gap: "8px" },
+  question: { display: "flex", flexDirection: "column", gap: "8px" },
   note: { color: v5.ink2, fontSize: "12px", margin: 0 },
   warning: { color: v5.dink },
   done: {
@@ -165,6 +166,8 @@ export type DocTimelineCopy = {
   goingBack: string;
   confirmText: string;
   confirm: string;
+  shareText: string;
+  share: string;
   cancel: string;
   done: string;
   blocked: string;
@@ -199,6 +202,9 @@ export const DEFAULT_DOC_TIMELINE_COPY: DocTimelineCopy = {
   confirmText:
     "Your draft has unpublished changes. Going back replaces its text. You can undo it while the document stays open.",
   confirm: "Replace my draft",
+  shareText:
+    "Only you can see this draft. In this document, everyone who can read it will see the text.",
+  share: "Show it to everyone",
   cancel: "Cancel",
   done: "The text is now that version. Undo in the text brings the previous one back.",
   blocked: "Your latest text is not saved. Save or reload it before going back.",
@@ -248,6 +254,8 @@ export type DocTimelinePanelProps = {
   blockedReason?: string | undefined;
   /** The member's own draft has unpublished changes that going back would replace: ask first. */
   confirmReplace?: boolean;
+  /** Edits reach every reader at once: ask before the member's own draft text does. */
+  editsAreShared?: boolean;
   memberNames: ReadonlyMap<string, string>;
   formatTime(at: number): string;
   /** The day a closed draft expires. */
@@ -281,6 +289,7 @@ export function DocTimelinePanel({
   canGoBack,
   blockedReason,
   confirmReplace = false,
+  editsAreShared = false,
   memberNames,
   formatTime,
   formatDay,
@@ -302,15 +311,22 @@ export function DocTimelinePanel({
   };
 
   // Only while it can be answered: what cannot be gone back to asks nothing.
+  let question: { text: string; confirm: string } | null = null;
+  if (confirmReplace) question = { text: copy.confirmText, confirm: copy.confirm };
+  else if (editsAreShared && selected?.entry.type === "draft") {
+    question = { text: copy.shareText, confirm: copy.share };
+  }
   const asking =
-    selected?.status === "ready" && blockedReason === undefined && confirming === selectedId;
+    selected?.status === "ready" && blockedReason === undefined && confirming === selectedId
+      ? question
+      : null;
 
   const layer = useKeyboardLayer<HTMLElement>({
     open: true,
     onEscape: () => {
       // Offline or failed, neither the question nor the version is on screen.
       if (status !== "ready") onClose();
-      else if (asking) closeQuestion();
+      else if (asking !== null) closeQuestion();
       else if (selected !== null) timeline.select(null);
       else onClose();
     },
@@ -481,10 +497,10 @@ export function DocTimelinePanel({
 
   const goBackActions = (version: NonNullable<DocTimelineState["selected"]>) => {
     const disabled = version.status !== "ready" || blockedReason !== undefined;
-    if (asking) {
+    if (asking !== null) {
       return (
-        <div role="group" aria-label={copy.confirm}>
-          <p {...stylex.props(styles.note)}>{copy.confirmText}</p>
+        <div role="group" aria-label={asking.confirm} {...stylex.props(styles.question)}>
+          <p {...stylex.props(styles.note)}>{asking.text}</p>
           <div {...stylex.props(styles.actions)}>
             <Button
               size="sm"
@@ -493,7 +509,7 @@ export function DocTimelinePanel({
                 timeline.goBack();
               }}
             >
-              {copy.confirm}
+              {asking.confirm}
             </Button>
             <Button size="sm" variant="ghost" autoFocus onClick={closeQuestion}>
               {copy.cancel}
@@ -511,7 +527,7 @@ export function DocTimelinePanel({
           aria-disabled={disabled || timeline.goingBack}
           onClick={() => {
             if (timeline.goingBack) return;
-            if (confirmReplace) setConfirming(version.entry.id);
+            if (question !== null) setConfirming(version.entry.id);
             else timeline.goBack();
           }}
         >
