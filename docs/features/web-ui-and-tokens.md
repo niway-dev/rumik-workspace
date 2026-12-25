@@ -100,7 +100,7 @@ It is run by hand because CI has no Chromium.
 
 ## Gotchas
 
-- **`native-select.tsx` is not retired yet:** the product-screen rule is no native form control, but settings screens (agents, team GitHub, statuses, page chrome) still use `NativeSelect`. Move them to `DropdownMenu` or `Combobox` as each screen is touched.
+- **`native-select.tsx` is not retired yet:** the product-screen rule is no native form control, but the docs bank table, the Markdown import dialog and the desktop note AI panel still use `NativeSelect`. Move them to `DropdownMenu` or `Combobox` as each screen is touched.
 - **Every app's PostCSS `include` must cover web-ui:** the globs for `web-ui/src/components/**/*.tsx`, `web-ui/src/lib/**/*.stylex.ts` and `tokens/stylex/*.stylex.ts`. Drop the `lib` glob and the `defineConsts` the components read are never compiled; buttons and inputs render unstyled while build, types and tests stay green. A new web app copies these globs.
 - **Global CSS goes inside `@layer`:** StyleX writes into layers and unlayered CSS beats every layer. Put base rules in the `reset` layer of `packages/web-ui/src/styles.css`. An app's own global sheet does the same: `@layer reset` in its `src/index.css` appends to the layer web-ui declares first.
 - **A wrapping `<label>` does not name the shared `Checkbox`:** Base UI draws a `span role="checkbox"` beside a hidden input, and only the input is a labelable element. Give the label an `id` and pass it as `aria-labelledby` (and point the label's `htmlFor` at the `id` of the `Checkbox`, or `jsx-a11y` rejects the label), or render the checkbox as a button (`nativeButton render={<button type="button" />}`) and use `<label htmlFor>`.

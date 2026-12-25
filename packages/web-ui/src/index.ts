@@ -171,6 +171,83 @@ export type {
   TeamSprintsSettingsCopy,
   TeamSprintsSettingsProps,
 } from "./components/rumik/settings/team-sprints-settings";
+export { DEFAULT_SETTINGS_DIALOG_COPY } from "./components/rumik/settings/settings-dialog";
+export type { SettingsDialogCopy } from "./components/rumik/settings/settings-dialog";
+export { DEFAULT_LABEL_COLOR_COPY } from "./components/rumik/settings/label-color-field";
+export type { LabelColorCopy } from "./components/rumik/settings/label-color-field";
+export {
+  DEFAULT_TEAM_STATUSES_COPY,
+  TeamStatusesSettings,
+} from "./components/rumik/settings/team-statuses-settings";
+export type {
+  TeamStatusRow,
+  TeamStatusesSettingsCopy,
+  TeamStatusesSettingsProps,
+} from "./components/rumik/settings/team-statuses-settings";
+export {
+  DEFAULT_TEAM_LABELS_COPY,
+  TeamLabelsSettings,
+} from "./components/rumik/settings/team-labels-settings";
+export type {
+  TeamLabelRow,
+  TeamLabelsSettingsCopy,
+  TeamLabelsSettingsProps,
+} from "./components/rumik/settings/team-labels-settings";
+export {
+  DEFAULT_TEAM_PROJECTS_COPY,
+  TeamProjectsSettings,
+} from "./components/rumik/settings/team-projects-settings";
+export type {
+  TeamProjectRow,
+  TeamProjectsSettingsCopy,
+  TeamProjectsSettingsProps,
+} from "./components/rumik/settings/team-projects-settings";
+export { DEFAULT_GIT_RULE_COPY } from "./components/rumik/settings/team-github-rule-dialog";
+export type {
+  GitRuleAction,
+  GitRuleCopy,
+  GitRuleDraft,
+  GitRuleTrigger,
+} from "./components/rumik/settings/team-github-rule-dialog";
+export {
+  DEFAULT_TEAM_GITHUB_COPY,
+  TeamGitHubSettings,
+} from "./components/rumik/settings/team-github-settings";
+export type {
+  AvailableRepo,
+  TeamGitHubSettingsCopy,
+  TeamGitHubSettingsProps,
+  TeamGitRule,
+  TeamGitStatus,
+  TeamRepoLink,
+} from "./components/rumik/settings/team-github-settings";
+export {
+  DEFAULT_WORKSPACE_GENERAL_COPY,
+  WorkspaceGeneralSettings,
+} from "./components/rumik/settings/workspace-general-settings";
+export type {
+  WorkspaceGeneralSettingsCopy,
+  WorkspaceGeneralSettingsProps,
+} from "./components/rumik/settings/workspace-general-settings";
+export {
+  DEFAULT_ISSUES_WORKSPACE_COPY,
+  IssuesWorkspaceSettings,
+} from "./components/rumik/settings/issues-workspace-settings";
+export type {
+  IssuesWorkspaceSettingsCopy,
+  IssuesWorkspaceSettingsProps,
+} from "./components/rumik/settings/issues-workspace-settings";
+export {
+  DEFAULT_TEAMS_COPY,
+  NewTeamDialog,
+  TeamsSettings,
+} from "./components/rumik/settings/teams-settings";
+export type {
+  NewTeamDialogProps,
+  TeamListRow,
+  TeamsSettingsCopy,
+  TeamsSettingsProps,
+} from "./components/rumik/settings/teams-settings";
 export { NavShell, type NavShellProps } from "./components/rumik/nav-shell";
 export {
   hiddenReminderStorageKey,
