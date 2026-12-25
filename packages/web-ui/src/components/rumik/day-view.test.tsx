@@ -50,7 +50,7 @@ describe("DayView", () => {
     expect(first.onOpen).toHaveBeenCalled();
   });
 
-  it("shows an unsynced create as DRAFT inside its group (AC19)", () => {
+  it("shows an unsynced create as not synced yet inside its group (AC19)", () => {
     render(
       <DayView
         emptyMessage="-"
@@ -63,7 +63,7 @@ describe("DayView", () => {
         ]}
       />,
     );
-    expect(screen.getByText("DRAFT")).toBeInTheDocument();
+    expect(screen.getByText("Not synced yet")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Fresh" })).toBeEnabled();
   });
 

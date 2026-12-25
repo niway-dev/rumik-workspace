@@ -73,6 +73,7 @@ import {
   type BoardMove,
   type NewIssueValues,
   type SubIssue,
+  UNSYNCED_LABEL,
 } from "@rumik/web-ui";
 import { isMac } from "@/features/tabs/native-window";
 import { useConvexClient } from "@/features/sync/desktop-sync-provider";
@@ -678,7 +679,7 @@ export function TeamIssuesScreen({
             return {
               id: child.id,
               token: openTokenOf(child),
-              key: child.unsynced || child.issueKey === null ? "DRAFT" : child.issueKey,
+              key: child.unsynced || child.issueKey === null ? UNSYNCED_LABEL : child.issueKey,
               title: child.title,
               statusName: status?.name ?? "",
               statusCategory: status?.category ?? "unstarted",
@@ -742,7 +743,7 @@ export function TeamIssuesScreen({
     return false;
   };
 
-  // The same `formatBranchName` as the web, CLI and MCP. A DRAFT issue has no key, so no branch yet.
+  // The same `formatBranchName` as the web, CLI and MCP. An unsynced issue has no key, so no branch yet.
   // Only a warm team's issue opens in the peek, so the member can always write it.
   const copyBranch = async () => {
     if (peekItem === null || peekItem.issueKey === null) return;

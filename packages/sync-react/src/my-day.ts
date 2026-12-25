@@ -116,7 +116,7 @@ export async function readMyDaySnapshot(store: ILocalStore): Promise<MyDaySnapsh
         startDate: optStr(data.startDate),
         title: str(data.title),
         key: issueKeyOf(row, workspace),
-        // A create the server has not numbered yet: the row shows DRAFT (AC19).
+        // A create the server has not numbered yet: the row shows "Not synced yet" (AC19).
         unsynced: typeof data.number !== "number",
       });
     }
@@ -140,7 +140,7 @@ export async function readMyDaySnapshot(store: ILocalStore): Promise<MyDaySnapsh
 
 export type MyDayItem = EvalIssue & {
   title: string;
-  /** `RMK-12`; `null` for a create the server has not numbered (the row shows DRAFT). */
+  /** `RMK-12`; `null` for a create the server has not numbered (the row shows "Not synced yet"). */
   key: string | null;
   unsynced: boolean;
   startDate: string | null;

@@ -229,6 +229,15 @@ describe("web private drafts through the replica (AC16)", () => {
     });
   });
 
+  it("offers no comment box while the issue has not synced", async () => {
+    const store = new MemoryLocalStore();
+    await seedWarmTeam(store, [issueRow("i1", null, { title: "Still syncing" })], USER_SCOPE);
+    renderInSync(<TeamIssues {...props} peek="i1" />, store);
+
+    expect(await screen.findByText("Description saves when the issue syncs.")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Add a comment")).not.toBeInTheDocument();
+  });
+
   it("refuses to edit an unsynced issue in Draft mode and reverts the title", async () => {
     const store = new MemoryLocalStore();
     await seedWarmTeam(store, [issueRow("i1", null, { title: "Still syncing" })], USER_SCOPE);

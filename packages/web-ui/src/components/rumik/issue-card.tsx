@@ -12,7 +12,7 @@ import { PriorityIcon, type Priority } from "./priority-icon";
 import { StatusGlyph, type StatusCategory } from "./status-glyph";
 
 export type IssueItemProps = {
-  /** `null` is a draft create that has no number yet: it renders `DRAFT`. */
+  /** `null` has no number yet: `DRAFT` for a private draft, `UNSYNCED_LABEL` for an unsynced create. */
   issueKey: string | null;
   title: string;
   statusCategory: StatusCategory;
@@ -30,8 +30,8 @@ export type IssueItemProps = {
   draft?: boolean;
   edited?: boolean;
   /**
-   * A create the server has not accepted yet (no number). The key shows `DRAFT` with an
-   * explanation, and the item stays openable (a private draft create is not).
+   * A create the server has not accepted yet (no number). It shows `UNSYNCED_LABEL` for a key,
+   * with an explanation, and the item stays openable (a private draft create is not).
    */
   unsynced?: boolean;
   selected?: boolean;
@@ -55,7 +55,12 @@ export type IssueItemProps = {
   onAuxClick?(event: MouseEvent<HTMLElement>): void;
 };
 
-/** The tooltip of the `DRAFT` key of an unsynced create. */
+/**
+ * What an unsynced create shows where its key will be. It is not `DRAFT`: a draft is private until
+ * its owner publishes it, while this one is on its way to the team.
+ */
+export const UNSYNCED_LABEL = "Not synced yet";
+/** The tooltip of `UNSYNCED_LABEL`. */
 export const UNSYNCED_TITLE = "Waiting to sync. It gets its number when the server accepts it.";
 
 const styles = stylex.create({
@@ -104,6 +109,7 @@ const styles = stylex.create({
     minHeight: "24px",
   },
   key: { color: v5.ink3, flexShrink: 0, fontFamily: v5.fontMono, fontSize: "11px" },
+  keyUnsynced: { fontFamily: "inherit" },
   parent: {
     color: v5.ink3,
     fontSize: "12px",
@@ -185,8 +191,11 @@ export function IssueCard({
       ) : null}
       <div {...stylex.props(styles.head)}>
         <span {...stylex.props(styles.meta)}>
-          <span title={unsynced ? UNSYNCED_TITLE : undefined} {...stylex.props(styles.key)}>
-            {issueKey ?? "DRAFT"}
+          <span
+            title={unsynced ? UNSYNCED_TITLE : undefined}
+            {...stylex.props(styles.key, unsynced && styles.keyUnsynced)}
+          >
+            {issueKey ?? (unsynced ? UNSYNCED_LABEL : "DRAFT")}
           </span>
           {parentName ? <span {...stylex.props(styles.parent)}>› {parentName}</span> : null}
           {queued ? (

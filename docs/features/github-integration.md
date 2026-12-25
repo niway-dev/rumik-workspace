@@ -50,7 +50,7 @@ Nothing runs until the App is configured: with no credentials the webhook answer
 - Per key: `skip`, `ignore` or `no-link` before it removes it everywhere. An explicit `Fixes`/`Closes`/`Resolves` (also in a comma or `and` list) closes. An explicit `Refs`/`Part of`/`Relates to`/`Towards`/`See` does not close, even when the branch or title names the key. With no keyword, the branch or title closes and a body-only mention does not.
 - Keys are merged after canonicalizing and capped at 10, in branch, then title, then body order. The result says if it was cut.
 - `workspaces.branchNameTemplate` is optional (absent means `{type}/{key}-{slug}`). `updateWorkspace` is admin only, stores it after `validateBranchTemplate` and sends `null` to go back to the default. `getWorkspace` returns it (`null` for the default) and the `ws` feed carries it to the replica.
-- The peek's "Copy branch name" button and `Cmd/Ctrl+Shift+.` call `copyIssueBranch` (`@rumik/sync-react`). It is disabled on a `DRAFT` issue, which has no number. A read-only admin copies and nothing more, with no error.
+- The peek's "Copy branch name" button and `Cmd/Ctrl+Shift+.` call `copyIssueBranch` (`@rumik/sync-react`). It is disabled on an unsynced issue, which has no number. A read-only admin copies and nothing more, with no error.
 - The personal toggle "Start the issue when I copy its branch name" (default off) moves a `backlog` or `unstarted` issue to the team's first `started` status (`resolveAutoStartStatus`). A started, review, completed or canceled issue never moves.
 
 ### GitHub App, installation and accounts

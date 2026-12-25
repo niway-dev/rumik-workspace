@@ -132,17 +132,17 @@ describe("IssueRow", () => {
 });
 
 describe("unsynced issues", () => {
-  it("keep the DRAFT key openable and explain the wait, on the card and on the row", () => {
+  it("say they are not synced yet, stay openable and explain the wait, on the card and on the row", () => {
     const onOpen = vi.fn();
     const { unmount } = render(
       <IssueCard {...issueProps} issueKey={null} unsynced onOpen={onOpen} />,
     );
-    expect(screen.getByText("DRAFT")).toHaveAttribute("title", UNSYNCED_TITLE);
+    expect(screen.getByText("Not synced yet")).toHaveAttribute("title", UNSYNCED_TITLE);
     fireEvent.click(screen.getByRole("button", { name: /Rotate device keys/ }));
     expect(onOpen).toHaveBeenCalledTimes(1);
     unmount();
     render(<IssueRow {...issueProps} issueKey={null} unsynced onOpen={onOpen} />);
-    expect(screen.getByText("DRAFT")).toHaveAttribute("title", UNSYNCED_TITLE);
+    expect(screen.getByText("Not synced yet")).toHaveAttribute("title", UNSYNCED_TITLE);
     expect(screen.getByRole("button", { name: "Rotate device keys" })).toBeEnabled();
   });
 

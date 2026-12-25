@@ -254,7 +254,7 @@ export function IssuePeekBody({ children }: { children: ReactNode }) {
 }
 
 /**
- * The identifier (`RMK-11`, or `DRAFT`) above the editable title. The title saves on blur or Enter;
+ * The identifier (`RMK-11`, or `UNSYNCED_LABEL`) above the editable title. The title saves on blur or Enter;
  * Escape first cancels the edit and a second Escape reaches the peek (closes it). `onCommit`
  * resolves `false`, or rejects, when the save did not happen: the saved title is shown again.
  * The title is one line of text: a newline (Enter, a pasted break) never reaches the value.

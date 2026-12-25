@@ -1,7 +1,7 @@
 /**
  * `<prefix>-<number>`. The replica's issue rows carry `number`, not `key`, so this is the only
  * place that builds it. `null` while the workspace row has not arrived (show a skeleton key) and
- * for an issue without a number (a create the server has not accepted yet: show `DRAFT`).
+ * for an issue without a number (a create the server has not accepted yet: show "Not synced yet").
  */
 export function issueKeyOf(
   issue: { data: { number?: unknown } },

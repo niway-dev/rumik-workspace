@@ -27,12 +27,12 @@ const screenProps = {
 beforeEach(() => vi.clearAllMocks());
 
 describe("issue row", () => {
-  it("shows DRAFT until keyed", async () => {
+  it("says it is not synced yet until keyed", async () => {
     const store = new MemoryLocalStore();
     await seedWarmTeam(store, [issueRow("i1", null, { title: "Offline issue" })]);
     const { emit } = renderInSync(<TeamIssues {...screenProps} />, store);
 
-    const draft = await screen.findByText("DRAFT");
+    const draft = await screen.findByText("Not synced yet");
     expect(draft).toHaveAttribute("title", expect.stringContaining("Waiting to sync"));
     expect(screen.getByRole("button", { name: "Offline issue" })).toBeEnabled();
     expect(screen.queryByText(/NIW-/)).not.toBeInTheDocument();
@@ -44,7 +44,7 @@ describe("issue row", () => {
     });
     emit();
     await waitFor(() => expect(screen.getByText("NIW-5")).toBeInTheDocument());
-    expect(screen.queryByText("DRAFT")).not.toBeInTheDocument();
+    expect(screen.queryByText("Not synced yet")).not.toBeInTheDocument();
   });
 
   it("opens an unsynced issue by its id and a keyed one by its key", async () => {
@@ -68,7 +68,7 @@ describe("issue row", () => {
     await store.applyBatch({ upserts: [], deletes: [], cursor: { scopeKey: "ws", seq: 1 } });
     renderInSync(<TeamIssues {...screenProps} />, store);
     expect(await screen.findByLabelText("Loading issues")).toBeInTheDocument();
-    expect(screen.queryByText("DRAFT")).not.toBeInTheDocument();
+    expect(screen.queryByText("Not synced yet")).not.toBeInTheDocument();
   });
 
   it("hides archived issues", async () => {

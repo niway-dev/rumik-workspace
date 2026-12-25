@@ -176,14 +176,14 @@ describe("replica writes", () => {
     expect(item.optimistic.data.description).toBe("from the store");
   });
 
-  it("shows DRAFT in the peek of an issue the server has not numbered", async () => {
+  it("says in the peek that an issue the server has not numbered is not synced yet", async () => {
     me = { data: { me: { memberId: "m1" } } };
     const store = new MemoryLocalStore();
     await seedWarmTeam(store, [issueRow("i9", null, { title: "Offline one" })]);
     subscribed.length = 0;
     renderInSync(<TeamIssues {...props} peek="i9" />, store);
     expect(await screen.findByLabelText("Title")).toHaveValue("Offline one");
-    expect(screen.getAllByText("DRAFT").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Not synced yet").length).toBeGreaterThan(0);
     expect(screen.queryByText("i9")).toBeNull();
     // The server has no such issue yet: its activity must not be requested.
     expect(subscribed).not.toContain("issues:listIssueActivity");

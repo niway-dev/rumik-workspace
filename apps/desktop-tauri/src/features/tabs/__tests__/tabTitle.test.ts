@@ -81,8 +81,8 @@ describe("tabTitle", () => {
     );
   });
 
-  it("shows DRAFT for an issue the server has not numbered", () => {
-    expect(tabTitle(team("i4"), rows)).toBe("Engineering · DRAFT");
+  it("says an issue the server has not numbered is not synced yet", () => {
+    expect(tabTitle(team("i4"), rows)).toBe("Engineering · Not synced yet");
   });
 
   it("falls back to the team name when the peeked issue is gone or its scope was lost", () => {

@@ -27,6 +27,7 @@ import {
   type IssuePeekCopy,
   type LeaseChipProps,
   type SubIssue,
+  UNSYNCED_LABEL,
 } from "@rumik/web-ui";
 import { CommentsSection } from "./comments-section";
 import { DescriptionSection } from "./description-section";
@@ -195,7 +196,7 @@ export function IssuePeek({
           onArchive={onArchive}
           onMove={onMove}
           onCopyBranch={onCopyBranch}
-          // A DRAFT issue has no number yet, so no branch name.
+          // An unsynced issue has no number yet, so no branch name.
           copyBranchDisabled={item.issueKey === null}
           disabled={actionsReason !== null}
           disabledReason={actionsReason}
@@ -208,7 +209,7 @@ export function IssuePeek({
       </IssuePeekHeader>
       <IssuePeekBody>
         <IssuePeekTitle
-          identifier={item.issueKey ?? "DRAFT"}
+          identifier={item.issueKey ?? UNSYNCED_LABEL}
           title={item.title}
           label={words.title}
           onCommit={(next) => onChange({ title: next })}

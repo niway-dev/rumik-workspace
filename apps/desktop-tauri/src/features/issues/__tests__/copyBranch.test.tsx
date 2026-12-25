@@ -143,7 +143,7 @@ describe("copy branch name (desktop peek)", () => {
     await waitFor(async () => expect(await copied()).toBe("feat/rum-8-write-the-docs"));
   });
 
-  it("is disabled on a DRAFT issue that has no number", async () => {
+  it("is disabled on an unsynced issue that has no number", async () => {
     const user = userEvent.setup();
     await renderShell();
     const peek = await openPeek(user, "Offline draft login");

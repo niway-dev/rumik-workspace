@@ -144,7 +144,7 @@ describe("new issue (desktop)", () => {
     });
   });
 
-  it("shows the offline create as DRAFT, opens it by its id, and swaps in the key once numbered", async () => {
+  it("shows the offline create as not synced yet, opens it by its id, and swaps in the key once numbered", async () => {
     const user = userEvent.setup();
     const { engine, store, refresh } = await renderShell({ status: { state: "offline" } });
     const dialog = await openDialog(user);
@@ -153,7 +153,7 @@ describe("new issue (desktop)", () => {
 
     const card = await screen.findByRole("button", { name: "Written on a plane" });
     // The key sits beside the title button, in the row.
-    expect(card.parentElement).toHaveTextContent("DRAFT");
+    expect(card.parentElement).toHaveTextContent("Not synced yet");
 
     await user.click(card);
     const peek = await screen.findByRole("complementary", { name: "Issue peek" });
@@ -185,10 +185,10 @@ describe("new issue (desktop)", () => {
     );
     expect(
       screen.getByRole("button", { name: "Written on a plane" }).parentElement,
-    ).not.toHaveTextContent("DRAFT");
+    ).not.toHaveTextContent("Not synced yet");
   });
 
-  it("sends the description with the create, and the offline DRAFT peek says it saves on sync", async () => {
+  it("sends the description with the create, and the offline peek says it saves on sync", async () => {
     const user = userEvent.setup();
     const { engine } = await renderShell({ status: { state: "offline" } });
     const dialog = await openDialog(user);

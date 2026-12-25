@@ -71,6 +71,17 @@ const drag = (id: string, to: string | null, release = true) => {
 };
 
 describe("IssueCalendar", () => {
+  it("tells an issue that waits to sync from a private draft", () => {
+    setup({
+      unscheduled: [
+        item("u", { issueKey: null, unsynced: true }),
+        item("d", { issueKey: null, draft: true }),
+      ],
+    });
+    expect(card("u")).toHaveTextContent("Not synced yet");
+    expect(card("d")).toHaveTextContent("DRAFT");
+  });
+
   it("draws six weeks, the weekday names, the issue on its day and the tray", () => {
     setup();
     expect(screen.getByText("December 2026", { selector: "h2" })).toBeInTheDocument();

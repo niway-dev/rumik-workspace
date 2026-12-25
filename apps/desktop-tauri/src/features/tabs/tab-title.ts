@@ -1,6 +1,7 @@
 import type { LocalRow } from "@rumik/domain/repositories";
 import { DEFAULT_SELECTION, PRESET_LABELS, resolveSelection } from "@rumik/domain/views";
 import { issueKeyOf } from "@rumik/sync-react";
+import { UNSYNCED_LABEL } from "@rumik/web-ui";
 import type { DesktopLocation } from "./desktop-location";
 
 /** What a tab title is read from: the replica rows only, never a copy kept in the tab. */
@@ -90,7 +91,7 @@ export function tabTitleState(location: DesktopLocation, rows: TitleRows): TabTi
   if (issue === undefined || issue.data.archivedAt !== undefined || !isWarm(rows, issue.scopeKey)) {
     return shown(teamName);
   }
-  return shown(`${teamName} · ${issueKeyOf(issue, rows.workspace) ?? "DRAFT"}`);
+  return shown(`${teamName} · ${issueKeyOf(issue, rows.workspace) ?? UNSYNCED_LABEL}`);
 }
 
 /** The tab's title text alone. */
