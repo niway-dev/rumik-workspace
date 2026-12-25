@@ -5,11 +5,10 @@ import { v5Accent } from "@rumik/tokens/v5.stylex";
 
 /**
  * Some screens a search result leads to still draw their own sections instead of settings rows:
- * the member list, the agents, usage and the single team settings page. For those, the heading of
+ * the agents, usage and the single team settings page. For those, the heading of
  * the section stands for the setting. Pages built from `SettingsRow` need none of this.
  */
 const HEADINGS: Readonly<Record<string, readonly string[]>> = {
-  invitations: ["Pending invitations"],
   "agent-list": ["Your agents"],
   "usage-storage": ["Attachment storage"],
   "usage-agent-writes": ["Live estimated usage"],

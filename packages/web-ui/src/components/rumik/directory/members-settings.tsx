@@ -2,8 +2,8 @@ import * as stylex from "@stylexjs/stylex";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
-import { MoreHorizontal } from "lucide-react";
-import { useId, useState, type FormEvent } from "react";
+import { MoreHorizontal, Plus } from "lucide-react";
+import { useId, useRef, useState, type FormEvent } from "react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -25,56 +25,60 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "../../ui/dropdown-menu";
+import { Avatar } from "../avatar";
+import { ChoiceMenu } from "../choice-menu";
 import { Chip } from "../chip";
-import { PageHeader } from "../page-header";
+import { SettingsGroup, SettingsPage, SettingsRow, SettingsTable } from "../settings/settings-page";
 import { RoleCapabilityTable, type RoleCapabilityTableProps } from "./role-capability-table";
-import { Section } from "./section";
 
 const styles = stylex.create({
-  page: { boxSizing: "border-box", maxWidth: "860px", padding: "16px" },
-  table: { borderCollapse: "collapse", fontSize: typeScale.ui, width: "100%" },
-  th: {
+  person: { alignItems: "center", display: "flex", gap: "10px", minWidth: 0 },
+  personText: { display: "flex", flexDirection: "column", minWidth: 0 },
+  name: { overflowWrap: "anywhere" },
+  email: {
     color: v5.ink3,
     fontSize: typeScale.small,
-    fontWeight: 500,
-    padding: "6px 8px",
-    textAlign: "left",
+    fontWeight: 400,
+    overflowWrap: "anywhere",
   },
-  td: {
-    borderTopColor: v5.line,
-    borderTopStyle: "solid",
-    borderTopWidth: "1px",
-    color: v5.ink,
-    padding: "6px 8px",
-    verticalAlign: "middle",
-  },
-  muted: { color: v5.ink3, fontSize: typeScale.small },
-  chips: { display: "flex", flexWrap: "wrap", gap: "4px" },
+  muted: { color: v5.ink3 },
+  suspended: { color: v5.danger },
+  chips: { display: "flex", flexWrap: "wrap", gap: "6px" },
   select: { height: "32px", paddingInline: "8px" },
-  rowSelect: { height: "28px", paddingInline: "6px" },
+  rowSelect: { height: "28px", minWidth: "104px", paddingInline: "6px" },
+  note: { color: v5.ink2, fontSize: typeScale.label, margin: 0, padding: "14px 16px" },
   field: { display: "flex", flexDirection: "column", gap: "4px", marginBottom: "12px" },
   label: { color: v5.ink2, fontSize: typeScale.small },
   teams: { borderStyle: "none", margin: 0, marginBlockEnd: "12px", padding: 0 },
   checks: { display: "flex", flexWrap: "wrap", gap: "12px" },
   check: { alignItems: "center", display: "flex", fontSize: typeScale.ui, gap: "6px" },
   linkBanner: {
+    backgroundColor: v5.surf,
+    borderColor: v5.line,
+    borderRadius: radii.card,
+    borderStyle: "solid",
+    borderWidth: "1px",
     display: "flex",
     flexDirection: "column",
-    gap: "6px",
-    marginBottom: "16px",
+    gap: "8px",
+    padding: "14px 16px",
   },
+  notice: { color: v5.ink2, fontSize: typeScale.label, margin: 0 },
   linkBox: {
     alignItems: "center",
     backgroundColor: v5.hov,
     borderRadius: radii.chip,
     display: "flex",
+    flexWrap: "wrap",
     fontFamily: v5.fontMono,
     fontSize: typeScale.small,
     gap: "8px",
+    justifyContent: "space-between",
     padding: "8px",
     wordBreak: "break-all",
   },
   error: { color: v5.danger, fontSize: typeScale.small },
+  pageError: { margin: 0 },
   menuHint: {
     color: v5.ink3,
     fontSize: typeScale.small,
@@ -106,7 +110,7 @@ export type MembersSettingsInvitation = {
   invitedBy: string;
   /** The accept link, when the app can build one. The Copy link action shows only with it. */
   link?: string;
-  /** When it expires, as the app words it (for example "expires in 6 days"). */
+  /** When it expires, as the app words it (for example "Expires in 6 days."). */
   expiresLabel?: string;
 };
 
@@ -139,6 +143,75 @@ export type MembersSettingsProps = {
   onRemove: (memberId: string) => void;
   onRevokeInvitation: (invitationId: string) => void;
   onCopyLink: (link: string) => void;
+  /** The `settingId` a search result points at: `members` or `invitations`. */
+  target?: string | null;
+  /** Change it to light the same target again. */
+  targetKey?: unknown;
+  /**
+   * Pick roles from the product's menu (`ChoiceMenu`) instead of the platform's `<select>`.
+   * Off by default: the desktop app still drives a `<select>`.
+   */
+  roleMenu?: boolean;
+  /** The words of the page; a missing one stays English. The dialogs are English. */
+  copy?: Partial<MembersSettingsCopy>;
+};
+
+export type MembersSettingsCopy = {
+  title: string;
+  /** Under the title. `agents` is undefined when the app does not know their number. */
+  description(people: number, agents: number | undefined): string;
+  invite: string;
+  peopleTitle: string;
+  pendingTitle: string;
+  scopeWorkspace: string;
+  nameColumn: string;
+  roleColumn: string;
+  teamsColumn: string;
+  statusColumn: string;
+  actionsColumn: string;
+  noTeams: string;
+  active: string;
+  suspended: string;
+  /** The teams an invitation joins, inside its second line. */
+  invitedTeams(keys: readonly string[]): string;
+  expired: string;
+  copyLink: string;
+  revoke: string;
+  offline: string;
+  loading: string;
+  loadError: string;
+  none: string;
+};
+
+export const DEFAULT_MEMBERS_SETTINGS_COPY: MembersSettingsCopy = {
+  title: "Members",
+  description: (people, agents) => {
+    const count = `${people} ${people === 1 ? "person" : "people"}.`;
+    if (agents === 1) return `${count} 1 agent has its own page.`;
+    return agents === undefined || agents === 0
+      ? `${count} Agents have their own page.`
+      : `${count} ${agents} agents have their own page.`;
+  },
+  invite: "Invite",
+  peopleTitle: "People",
+  pendingTitle: "Pending invitations",
+  scopeWorkspace: "Everyone in the workspace",
+  nameColumn: "Name",
+  roleColumn: "Role",
+  teamsColumn: "Teams",
+  statusColumn: "Status",
+  actionsColumn: "Actions",
+  noTeams: "None",
+  active: "Active",
+  suspended: "Suspended",
+  invitedTeams: (keys) => `Teams: ${keys.join(", ")}.`,
+  expired: "Expired",
+  copyLink: "Copy link",
+  revoke: "Revoke",
+  offline: "Invitations need a connection to show here.",
+  loading: "Loading invitations...",
+  loadError: "The invitations could not be loaded.",
+  none: "No pending invitation.",
 };
 
 const ROLE_LABEL: Record<MemberRoleValue, string> = {
@@ -146,6 +219,11 @@ const ROLE_LABEL: Record<MemberRoleValue, string> = {
   admin: "Admin",
   member: "Member",
 };
+
+const ROLE_OPTIONS = (["owner", "admin", "member"] as const).map((value) => ({
+  value,
+  label: ROLE_LABEL[value],
+}));
 
 const ROLE_RANK: Record<MemberRoleValue, number> = {
   member: 1,
@@ -228,6 +306,8 @@ export function MembersSettings(props: MembersSettingsProps) {
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
   // Apart from `pendingAction`, so the dialog keeps its text while it animates out.
   const [confirmOpen, setConfirmOpen] = useState(false);
+  // A demotion picked in a role menu asks once that menu has closed.
+  const demotion = useRef<PendingAction | null>(null);
   const askToConfirm = (action: PendingAction) => {
     setPendingAction(action);
     setConfirmOpen(true);
@@ -240,36 +320,185 @@ export function MembersSettings(props: MembersSettingsProps) {
     pendingAction === null
       ? null
       : confirmationCopy(pendingAction, props.invitations, invitationsLoaded);
-  const people = `${members.length} ${members.length === 1 ? "person" : "people"}`;
-  const hint =
-    props.agentCount === undefined
-      ? people
-      : `${people} · ${props.agentCount} ${props.agentCount === 1 ? "agent" : "agents"}`;
+  const copy = { ...DEFAULT_MEMBERS_SETTINGS_COPY, ...props.copy };
+
+  /** A demotion goes to `ask` to be confirmed; a raise is sent at once. */
+  const changeRole = (
+    member: MembersSettingsMember,
+    next: MemberRoleValue,
+    ask: (action: PendingAction) => void,
+  ) => {
+    if (next === member.role) return;
+    if (ROLE_RANK[next] < ROLE_RANK[member.role]) {
+      ask({ kind: "demote", member, nextRole: next as "admin" | "member" });
+      return;
+    }
+    props.onChangeRole(member.id, next);
+  };
+
+  const roleControl = (member: MembersSettingsMember) => {
+    const label = `Role of ${member.displayName}`;
+    if (props.roleMenu !== true) {
+      return (
+        <select
+          aria-label={label}
+          value={member.role}
+          onChange={(event) =>
+            changeRole(member, event.target.value as MemberRoleValue, askToConfirm)
+          }
+          {...stylex.props(fieldStyles.control, styles.rowSelect)}
+        >
+          {ROLE_OPTIONS.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+      );
+    }
+    return (
+      <ChoiceMenu
+        field
+        compact
+        label={label}
+        value={member.role}
+        options={ROLE_OPTIONS}
+        onChange={(next) =>
+          changeRole(member, next as MemberRoleValue, (action) => {
+            demotion.current = action;
+          })
+        }
+        onClosed={() => {
+          const action = demotion.current;
+          demotion.current = null;
+          // A macrotask later: the menu gives focus back in a microtask, after this call.
+          if (action !== null) setTimeout(() => askToConfirm(action), 0);
+        }}
+      />
+    );
+  };
+
+  const rowOf = (member: MembersSettingsMember) => {
+    const isSelf = member.id === viewerId;
+    // An admin cannot act on an owner, and nobody acts on themselves from here.
+    const canAct = canManage && !isSelf && (member.role !== "owner" || isOwner);
+    const removeReasonId = `${idPrefix}-remove-owner-${member.id}`;
+    return {
+      id: member.id,
+      cells: [
+        <div {...stylex.props(styles.person)}>
+          <span aria-hidden>
+            <Avatar name={member.displayName} size="lg" />
+          </span>
+          <span {...stylex.props(styles.personText)}>
+            <span {...stylex.props(styles.name)}>
+              {member.displayName}
+              {isSelf ? " (you)" : ""}
+            </span>
+            {member.email === undefined ? null : (
+              <span {...stylex.props(styles.email)}>{member.email}</span>
+            )}
+          </span>
+        </div>,
+        isOwner && !isSelf ? roleControl(member) : ROLE_LABEL[member.role],
+        member.teams.length === 0 ? (
+          <span {...stylex.props(styles.muted)}>{copy.noTeams}</span>
+        ) : (
+          <div {...stylex.props(styles.chips)}>
+            {member.teams.map((team) => (
+              <Chip key={team.id}>{team.key}</Chip>
+            ))}
+          </div>
+        ),
+        member.status === "suspended" ? (
+          <span {...stylex.props(styles.suspended)}>{copy.suspended}</span>
+        ) : (
+          copy.active
+        ),
+        canAct ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={`Actions for ${member.displayName}`}
+                />
+              }
+            >
+              <MoreHorizontal size={16} aria-hidden />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              {member.status === "suspended" ? (
+                <DropdownMenuItem onClick={() => props.onReactivate(member.id)}>
+                  Restore access
+                </DropdownMenuItem>
+              ) : (
+                <DropdownMenuItem onClick={() => askToConfirm({ kind: "suspend", member })}>
+                  Suspend
+                </DropdownMenuItem>
+              )}
+              {member.role === "owner" ? (
+                <>
+                  <DropdownMenuItem disabled aria-describedby={removeReasonId}>
+                    Remove from workspace
+                  </DropdownMenuItem>
+                  <p id={removeReasonId} {...stylex.props(styles.menuHint)}>
+                    Change this owner&apos;s role first.
+                  </p>
+                </>
+              ) : (
+                <DropdownMenuItem
+                  variant="destructive"
+                  onClick={() => askToConfirm({ kind: "remove", member })}
+                >
+                  Remove from workspace
+                </DropdownMenuItem>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : null,
+      ],
+    };
+  };
+
+  const invitationNote =
+    props.invitationsState === "unavailable"
+      ? copy.offline
+      : props.invitationsState === "loading"
+        ? copy.loading
+        : props.invitationsState === "error"
+          ? copy.loadError
+          : props.invitations.length === 0
+            ? copy.none
+            : null;
 
   return (
     <>
-      <PageHeader
-        title="Members"
-        actions={
+      <SettingsPage
+        title={copy.title}
+        description={copy.description(members.length, props.agentCount)}
+        action={
           canManage ? (
             <Button size="sm" onClick={() => setInviteOpen(true)}>
-              Invite
+              <Plus size={14} aria-hidden />
+              {copy.invite}
             </Button>
           ) : undefined
         }
-      />
-      <div {...stylex.props(styles.page)}>
+        target={props.target}
+        targetKey={props.targetKey}
+        copy={{ scopeWorkspace: copy.scopeWorkspace }}
+      >
         {props.error ? (
-          <p role="alert" {...stylex.props(styles.error)}>
+          <p role="alert" {...stylex.props(styles.error, styles.pageError)}>
             {props.error}
           </p>
         ) : null}
         {props.createdLink ? (
           <div {...stylex.props(styles.linkBanner)}>
             {props.createdNotice ? (
-              <p {...stylex.props(styles.muted)} style={{ margin: 0 }}>
-                {props.createdNotice}
-              </p>
+              <p {...stylex.props(styles.notice)}>{props.createdNotice}</p>
             ) : null}
             <div {...stylex.props(styles.linkBox)}>
               <span>{props.createdLink}</span>
@@ -278,187 +507,69 @@ export function MembersSettings(props: MembersSettingsProps) {
                 variant="outline"
                 onClick={() => props.onCopyLink(props.createdLink!)}
               >
-                Copy link
+                {copy.copyLink}
               </Button>
             </div>
           </div>
         ) : null}
 
-        <Section title="People" hint={hint}>
-          <table aria-label="Members" {...stylex.props(styles.table)}>
-            <thead>
-              <tr>
-                <th {...stylex.props(styles.th)}>Member</th>
-                <th {...stylex.props(styles.th)}>Role</th>
-                <th {...stylex.props(styles.th)}>Teams</th>
-                <th {...stylex.props(styles.th)}>Status</th>
-                <th {...stylex.props(styles.th)}>
-                  <span style={{ position: "absolute", left: "-9999px" }}>Actions</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {members.map((member) => {
-                const isSelf = member.id === viewerId;
-                // An admin cannot act on an owner, and nobody acts on themselves from here.
-                const canAct = canManage && !isSelf && (member.role !== "owner" || isOwner);
-                const removeReasonId = `${idPrefix}-remove-owner-${member.id}`;
-                return (
-                  <tr key={member.id}>
-                    <td {...stylex.props(styles.td)}>
-                      {member.displayName}
-                      {isSelf ? " (you)" : ""}
-                      {member.email === undefined ? null : (
-                        <div {...stylex.props(styles.muted)}>{member.email}</div>
-                      )}
-                    </td>
-                    <td {...stylex.props(styles.td)}>
-                      {isOwner && !isSelf ? (
-                        <select
-                          aria-label={`Role of ${member.displayName}`}
-                          value={member.role}
-                          onChange={(event) => {
-                            const next = event.target.value as MemberRoleValue;
-                            if (next === member.role) return;
-                            if (ROLE_RANK[next] < ROLE_RANK[member.role]) {
-                              askToConfirm({
-                                kind: "demote",
-                                member,
-                                nextRole: next as "admin" | "member",
-                              });
-                              return;
-                            }
-                            props.onChangeRole(member.id, next);
-                          }}
-                          {...stylex.props(fieldStyles.control, styles.rowSelect)}
-                        >
-                          <option value="owner">Owner</option>
-                          <option value="admin">Admin</option>
-                          <option value="member">Member</option>
-                        </select>
-                      ) : (
-                        ROLE_LABEL[member.role]
-                      )}
-                    </td>
-                    <td {...stylex.props(styles.td)}>
-                      <div {...stylex.props(styles.chips)}>
-                        {member.teams.map((team) => (
-                          <Chip key={team.id}>{team.key}</Chip>
-                        ))}
-                      </div>
-                    </td>
-                    <td {...stylex.props(styles.td)}>
-                      {member.status === "suspended" ? "Suspended" : "Active"}
-                    </td>
-                    <td {...stylex.props(styles.td)}>
-                      {canAct ? (
-                        <DropdownMenu>
-                          <DropdownMenuTrigger
-                            render={
-                              <Button
-                                variant="ghost"
-                                size="icon-sm"
-                                aria-label={`Actions for ${member.displayName}`}
-                              />
-                            }
-                          >
-                            <MoreHorizontal aria-hidden />
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end">
-                            {member.status === "suspended" ? (
-                              <DropdownMenuItem onClick={() => props.onReactivate(member.id)}>
-                                Restore access
-                              </DropdownMenuItem>
-                            ) : (
-                              <DropdownMenuItem
-                                onClick={() => askToConfirm({ kind: "suspend", member })}
-                              >
-                                Suspend
-                              </DropdownMenuItem>
-                            )}
-                            {member.role === "owner" ? (
-                              <>
-                                <DropdownMenuItem disabled aria-describedby={removeReasonId}>
-                                  Remove from workspace
-                                </DropdownMenuItem>
-                                <p id={removeReasonId} {...stylex.props(styles.menuHint)}>
-                                  Change this owner&apos;s role first.
-                                </p>
-                              </>
-                            ) : (
-                              <DropdownMenuItem
-                                variant="destructive"
-                                onClick={() => askToConfirm({ kind: "remove", member })}
-                              >
-                                Remove from workspace
-                              </DropdownMenuItem>
-                            )}
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      ) : null}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </Section>
+        <SettingsGroup title={copy.peopleTitle} scope="workspace" bare>
+          <SettingsTable
+            settingId="members"
+            label="Members"
+            columns={[
+              { key: "name", header: copy.nameColumn, width: "30%" },
+              { key: "role", header: copy.roleColumn, width: "20%" },
+              { key: "teams", header: copy.teamsColumn, width: "26%" },
+              { key: "status", header: copy.statusColumn, width: "15%" },
+              { key: "actions", header: copy.actionsColumn, width: "9%", hideHeader: true },
+            ]}
+            rows={members.map(rowOf)}
+          />
+        </SettingsGroup>
 
         {canManage ? (
-          <Section title="Pending invitations" hint={`${props.invitations.length}`}>
-            {props.invitationsState === "unavailable" ? (
-              <p {...stylex.props(styles.muted)}>Invitations need a connection to show here.</p>
-            ) : props.invitationsState === "loading" ? (
-              <p {...stylex.props(styles.muted)}>Loading invitations...</p>
-            ) : props.invitationsState === "error" ? (
-              <p {...stylex.props(styles.muted)}>The invitations could not be loaded.</p>
-            ) : props.invitations.length === 0 ? (
-              <p {...stylex.props(styles.muted)}>No pending invitation.</p>
+          <SettingsGroup title={copy.pendingTitle} scope="workspace" settingId="invitations">
+            {invitationNote !== null ? (
+              <p {...stylex.props(styles.note)}>{invitationNote}</p>
             ) : (
-              <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
-                {props.invitations.map((invitation) => (
-                  <li
-                    key={invitation.id}
-                    style={{
-                      alignItems: "center",
-                      display: "flex",
-                      gap: "8px",
-                      paddingBlock: "6px",
-                    }}
-                  >
-                    <span style={{ flexGrow: 1 }}>{invitation.email}</span>
-                    <Chip>{ROLE_LABEL[invitation.role]}</Chip>
-                    {invitation.teams.map((team) => (
-                      <Chip key={team.id}>{team.key}</Chip>
-                    ))}
-                    {invitation.expired ? (
-                      <Chip>Expired</Chip>
-                    ) : invitation.expiresLabel === undefined ? null : (
-                      <span {...stylex.props(styles.muted)}>{invitation.expiresLabel}</span>
-                    )}
-                    {invitation.link === undefined ? null : (
-                      <Button
-                        size="xs"
-                        variant="outline"
-                        onClick={() => props.onCopyLink(invitation.link!)}
-                      >
-                        Copy link
-                      </Button>
-                    )}
+              props.invitations.map((invitation) => (
+                <SettingsRow
+                  key={invitation.id}
+                  label={invitation.email}
+                  hint={[
+                    `${ROLE_LABEL[invitation.role]}.`,
+                    invitation.teams.length === 0
+                      ? null
+                      : copy.invitedTeams(invitation.teams.map((team) => team.key)),
+                    invitation.expired ? null : invitation.expiresLabel,
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
+                >
+                  {invitation.expired ? <Chip>{copy.expired}</Chip> : null}
+                  {invitation.link === undefined ? null : (
                     <Button
-                      size="xs"
-                      variant="ghost"
-                      onClick={() => props.onRevokeInvitation(invitation.id)}
+                      size="sm"
+                      variant="outline"
+                      onClick={() => props.onCopyLink(invitation.link!)}
                     >
-                      Revoke
+                      {copy.copyLink}
                     </Button>
-                  </li>
-                ))}
-              </ul>
+                  )}
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => props.onRevokeInvitation(invitation.id)}
+                  >
+                    {copy.revoke}
+                  </Button>
+                </SettingsRow>
+              ))
             )}
-          </Section>
+          </SettingsGroup>
         ) : null}
-      </div>
+      </SettingsPage>
 
       <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
         <AlertDialogContent>
@@ -491,6 +602,7 @@ export function MembersSettings(props: MembersSettingsProps) {
         canInviteAdmin={isOwner}
         teamOptions={props.teamOptions}
         capabilities={props.capabilities}
+        roleMenu={props.roleMenu === true}
         onInvite={async (input) => {
           const done = await props.onInvite(input);
           if (done === false) return false;
@@ -508,6 +620,7 @@ type InviteDialogProps = {
   canInviteAdmin: boolean;
   teamOptions: MembersSettingsProps["teamOptions"];
   capabilities: MembersSettingsProps["capabilities"];
+  roleMenu: boolean;
   onInvite: (input: InviteInput) => void | boolean | Promise<unknown>;
 };
 
@@ -517,6 +630,10 @@ function InviteDialog(props: InviteDialogProps) {
   const [teamIds, setTeamIds] = useState<string[]>([]);
   const [pending, setPending] = useState(false);
   const [inviteError, setInviteError] = useState<string | null>(null);
+  // Member first, as the value the dialog opens with.
+  const inviteRoles = (["member", "admin"] as const)
+    .filter((value) => value === "member" || props.canInviteAdmin)
+    .map((value) => ({ value, label: ROLE_LABEL[value] }));
   const changeOpen = (open: boolean) => {
     if (!open) setInviteError(null);
     props.onOpenChange(open);
@@ -565,18 +682,38 @@ function InviteDialog(props: InviteDialogProps) {
             />
           </div>
           <div {...stylex.props(styles.field)}>
-            <label htmlFor="invite-role" {...stylex.props(styles.label)}>
-              Role
-            </label>
-            <select
-              id="invite-role"
-              value={role}
-              onChange={(event) => setRole(event.target.value as "admin" | "member")}
-              {...stylex.props(fieldStyles.control, styles.select)}
-            >
-              <option value="member">Member</option>
-              {props.canInviteAdmin ? <option value="admin">Admin</option> : null}
-            </select>
+            {props.roleMenu ? (
+              <>
+                <span aria-hidden {...stylex.props(styles.label)}>
+                  Role
+                </span>
+                <ChoiceMenu
+                  field
+                  label="Role"
+                  value={role}
+                  options={inviteRoles}
+                  onChange={(next) => setRole(next as "admin" | "member")}
+                />
+              </>
+            ) : (
+              <>
+                <label htmlFor="invite-role" {...stylex.props(styles.label)}>
+                  Role
+                </label>
+                <select
+                  id="invite-role"
+                  value={role}
+                  onChange={(event) => setRole(event.target.value as "admin" | "member")}
+                  {...stylex.props(fieldStyles.control, styles.select)}
+                >
+                  {inviteRoles.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </>
+            )}
           </div>
           {props.teamOptions.length > 0 ? (
             <fieldset {...stylex.props(styles.teams)}>

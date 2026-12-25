@@ -752,6 +752,7 @@ export { MembersSettings } from "./components/rumik/directory/members-settings";
 export type {
   InviteInput,
   MemberRoleValue,
+  MembersSettingsCopy,
   MembersSettingsInvitation,
   MembersSettingsMember,
   MembersSettingsProps,

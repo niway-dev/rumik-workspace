@@ -116,8 +116,35 @@ const styles = stylex.create({
     maxWidth: { default: "60%", [phone]: "100%" },
     minWidth: 0,
   },
-  tableBox: { overflowX: "auto" },
-  table: { borderCollapse: "collapse", fontSize: typeScale.ui, width: "100%" },
+  // On a phone each table row stacks: the first cell takes the line, the others wrap under it, each
+  // named by its column. The column headers stay for a screen reader.
+  tableBox: { overflowX: "auto", position: "relative" },
+  table: {
+    borderCollapse: "collapse",
+    display: { default: null, [phone]: "block" },
+    fontSize: typeScale.ui,
+    width: "100%",
+  },
+  thead: {
+    clipPath: { default: null, [phone]: "inset(50%)" },
+    height: { default: null, [phone]: "1px" },
+    overflow: { default: null, [phone]: "hidden" },
+    position: { default: null, [phone]: "absolute" },
+    width: { default: null, [phone]: "1px" },
+  },
+  tbody: { display: { default: null, [phone]: "block" } },
+  tr: {
+    alignItems: { default: null, [phone]: "center" },
+    borderBlockStartColor: v5.line,
+    borderBlockStartStyle: "solid",
+    borderBlockStartWidth: { default: 0, [phone]: "1px" },
+    display: { default: null, [phone]: "flex" },
+    flexWrap: { default: null, [phone]: "wrap" },
+    gap: { default: null, [phone]: "8px 16px" },
+    paddingBlock: { default: null, [phone]: "10px" },
+    paddingInline: { default: null, [phone]: "16px" },
+  },
+  trFirst: { borderBlockStartWidth: 0 },
   th: {
     color: v5.ink3,
     fontSize: typeScale.small,
@@ -132,13 +159,35 @@ const styles = stylex.create({
   td: {
     borderBlockStartColor: v5.line,
     borderBlockStartStyle: "solid",
-    borderBlockStartWidth: "1px",
+    borderBlockStartWidth: { default: "1px", [phone]: 0 },
+    alignItems: { default: null, [phone]: "center" },
     color: v5.ink2,
-    height: "46px",
-    paddingBlock: "4px",
-    paddingInline: "16px",
+    display: { default: null, [phone]: "flex" },
+    height: { default: "46px", [phone]: "auto" },
+    paddingBlock: { default: "4px", [phone]: 0 },
+    paddingInline: { default: "16px", [phone]: 0 },
   },
-  firstCell: { color: v5.ink, fontWeight: 500 },
+  firstCell: { color: v5.ink, flexBasis: { default: null, [phone]: "100%" }, fontWeight: 500 },
+  // With a column of actions, those stay on the first line, at its end.
+  besideActions: { flexBasis: { default: null, [phone]: "calc(100% - 56px)" } },
+  actionsCell: { marginInlineStart: { default: null, [phone]: "auto" } },
+  belowActions: { order: { default: null, [phone]: 1 } },
+  namedCell: {
+    "::before": {
+      color: v5.ink3,
+      content: { default: null, [phone]: "attr(data-label)" },
+      fontSize: typeScale.small,
+      marginInlineEnd: { default: null, [phone]: "6px" },
+    },
+  },
+  visuallyHidden: {
+    clipPath: "inset(50%)",
+    height: "1px",
+    overflow: "hidden",
+    position: "absolute",
+    whiteSpace: "nowrap",
+    width: "1px",
+  },
   empty: {
     borderBlockStartColor: v5.line,
     borderBlockStartStyle: "solid",
@@ -191,8 +240,12 @@ function firstControl(root: HTMLElement): HTMLElement | undefined {
   );
 }
 
-/** Scrolls to, focuses and lights the element whose setting the page was asked to show. */
-function useSettingTarget(settingId: string | undefined) {
+/**
+ * Scrolls to, focuses and lights the element whose setting the page was asked to show. With
+ * `focusSelf` the element takes focus, not its first control: for a list whose first control
+ * destroys something, so that an Enter right after a search does nothing.
+ */
+function useSettingTarget(settingId: string | undefined, focusSelf = false) {
   const { target, targetKey } = useContext(SettingsPageContext);
   const ref = useRef<HTMLDivElement>(null);
   const isTarget = settingId !== undefined && settingId === target;
@@ -204,7 +257,7 @@ function useSettingTarget(settingId: string | undefined) {
     setLit(true);
     const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
     element.scrollIntoView?.({ block: "center", behavior: still ? "auto" : "smooth" });
-    const control = firstControl(element);
+    const control = focusSelf ? undefined : firstControl(element);
     // A read-only row has nothing to focus, so the row takes it and the reader is still there.
     if (control === undefined) element.tabIndex = -1;
     (control ?? element).focus({ preventScroll: true });
@@ -277,11 +330,21 @@ export type SettingsGroupProps = {
   action?: ReactNode;
   /** No card around the children: a `SettingsTable` or a view that draws its own. */
   bare?: boolean;
+  /** From the registry, for a group that is itself the setting: a search result lights its card. */
+  settingId?: string;
   children: ReactNode;
 };
 
-export function SettingsGroup({ title, scope, action, bare, children }: SettingsGroupProps) {
+export function SettingsGroup({
+  title,
+  scope,
+  action,
+  bare,
+  settingId,
+  children,
+}: SettingsGroupProps) {
   const { copy, teamName } = useContext(SettingsPageContext);
+  const { ref, lit } = useSettingTarget(settingId, true);
   const ScopeIcon = scope === undefined ? null : SCOPE_ICONS[scope];
   const scopeText =
     scope === "device"
@@ -305,7 +368,18 @@ export function SettingsGroup({ title, scope, action, bare, children }: Settings
         )}
         {action ? <div {...stylex.props(styles.groupAction)}>{action}</div> : null}
       </div>
-      {bare ? children : <div {...stylex.props(styles.card)}>{children}</div>}
+      {bare && settingId === undefined ? (
+        children
+      ) : (
+        <div
+          ref={ref}
+          data-setting-id={settingId}
+          data-highlighted={lit ? "true" : undefined}
+          {...stylex.props(!bare && styles.card, lit && styles.lit)}
+        >
+          {children}
+        </div>
+      )}
     </section>
   );
 }
@@ -347,6 +421,8 @@ export type SettingsColumn = {
   /** Empty for a column of actions. */
   header: string;
   width?: string;
+  /** Say the header to a screen reader only: a column of actions. */
+  hideHeader?: boolean;
 };
 
 export type SettingsTableProps = {
@@ -362,6 +438,7 @@ export type SettingsTableProps = {
 
 export function SettingsTable({ label, columns, rows, empty, settingId }: SettingsTableProps) {
   const { ref, lit } = useSettingTarget(settingId);
+  const actions = columns.length > 1 && columns.at(-1)?.hideHeader === true;
   return (
     <div
       ref={ref}
@@ -371,7 +448,7 @@ export function SettingsTable({ label, columns, rows, empty, settingId }: Settin
     >
       <div {...stylex.props(styles.tableBox)}>
         <table aria-label={label} {...stylex.props(styles.table)}>
-          <thead>
+          <thead {...stylex.props(styles.thead)}>
             <tr>
               {columns.map((column) => (
                 <th
@@ -382,22 +459,37 @@ export function SettingsTable({ label, columns, rows, empty, settingId }: Settin
                     column.width !== undefined && styles.thWidth(column.width),
                   )}
                 >
-                  {column.header}
+                  {column.hideHeader ? (
+                    <span {...stylex.props(styles.visuallyHidden)}>{column.header}</span>
+                  ) : (
+                    column.header
+                  )}
                 </th>
               ))}
             </tr>
           </thead>
-          <tbody>
-            {rows.map((row) => (
-              <tr key={row.id}>
-                {columns.map((column, index) => (
-                  <td
-                    key={column.key}
-                    {...stylex.props(styles.td, index === 0 && styles.firstCell)}
-                  >
-                    {row.cells[index]}
-                  </td>
-                ))}
+          <tbody {...stylex.props(styles.tbody)}>
+            {rows.map((row, rowIndex) => (
+              <tr key={row.id} {...stylex.props(styles.tr, rowIndex === 0 && styles.trFirst)}>
+                {columns.map((column, index) => {
+                  const name = index === 0 || column.hideHeader ? "" : column.header;
+                  return (
+                    <td
+                      key={column.key}
+                      data-label={name === "" ? undefined : name}
+                      {...stylex.props(
+                        styles.td,
+                        name !== "" && styles.namedCell,
+                        index === 0 && styles.firstCell,
+                        actions && index === 0 && styles.besideActions,
+                        actions && index === columns.length - 1 && styles.actionsCell,
+                        actions && index > 0 && index < columns.length - 1 && styles.belowActions,
+                      )}
+                    >
+                      {row.cells[index]}
+                    </td>
+                  );
+                })}
               </tr>
             ))}
           </tbody>

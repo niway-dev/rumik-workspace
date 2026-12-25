@@ -562,6 +562,7 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
       <UnpublishedDocsCountSource onChange={setUnpublishedDocCount} />
       <NavShell
         panelHidden={area === "docs" && docsPanelHidden}
+        stackOnPhone={area === "settings"}
         footer={
           <>
             <SessionEndedNotice />

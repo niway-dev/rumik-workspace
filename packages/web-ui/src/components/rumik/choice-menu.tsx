@@ -42,6 +42,13 @@ const styles = stylex.create({
     paddingInline: "11px",
     textAlign: "start",
   },
+  // The field inside a table row: as small as the text beside it.
+  compact: {
+    fontSize: typeScale.label,
+    minHeight: "28px",
+    minWidth: "104px",
+    paddingInline: "9px",
+  },
   chevron: { color: v5.ink3, flexShrink: 0 },
 });
 
@@ -53,9 +60,16 @@ export type ChoiceMenuProps = {
   value: string;
   options: readonly ChoiceOption[];
   onChange(value: string): void;
+  /**
+   * The menu has closed and given focus back to its trigger. Open a dialog from here: one opened
+   * from `onChange` loses its focus to the closing menu.
+   */
+  onClosed?(): void;
   disabled?: boolean;
   /** Drawn as a form field, for a settings row; without it, the compact chip. */
   field?: boolean;
+  /** A smaller `field`, for a choice inside a table row. */
+  compact?: boolean;
 };
 
 /**
@@ -67,16 +81,18 @@ export function ChoiceMenu({
   value,
   options,
   onChange,
+  onClosed,
   disabled = false,
   field = false,
+  compact = false,
 }: ChoiceMenuProps) {
   const current = options.find((option) => option.value === value);
   return (
-    <DropdownMenu>
+    <DropdownMenu onOpenChangeComplete={(open) => (open ? undefined : onClosed?.())}>
       <DropdownMenuTrigger
         disabled={disabled}
         aria-label={`${label}: ${current?.label ?? value}`}
-        {...stylex.props(styles.trigger, field && styles.field)}
+        {...stylex.props(styles.trigger, field && styles.field, compact && styles.compact)}
       >
         <span>{current?.label ?? value}</span>
         <ChevronDown size={12} aria-hidden {...stylex.props(styles.chevron)} />
@@ -84,7 +100,8 @@ export function ChoiceMenu({
       <DropdownMenuContent align="start">
         <DropdownMenuRadioGroup value={value} onValueChange={(next) => onChange(String(next))}>
           {options.map((option) => (
-            <DropdownMenuRadioItem key={option.value} value={option.value}>
+            // Picking closes, as a `<select>` does; a menu radio item stays open by default.
+            <DropdownMenuRadioItem key={option.value} value={option.value} closeOnClick>
               {option.label}
             </DropdownMenuRadioItem>
           ))}

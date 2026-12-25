@@ -12,6 +12,13 @@ import { env } from "@/env/client";
 import { errorMessage } from "@/lib/convex-errors";
 import { CAPABILITIES, useDirectoryAction, useWorkspaceAgents } from "./directory-support";
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function expiryOf(expiresAt: number): string {
+  const days = Math.max(1, Math.ceil((expiresAt - Date.now()) / DAY_MS));
+  return `Expires in ${days} ${days === 1 ? "day" : "days"}.`;
+}
+
 /**
  * Members settings of the web app: the shared screen, with today's server calls. The viewer's
  * role decides what is shown (an ordinary member only reads the list) and the server still
@@ -20,9 +27,14 @@ import { CAPABILITIES, useDirectoryAction, useWorkspaceAgents } from "./director
 export function MembersSettingsPage({
   workspaceId,
   role,
+  target,
+  targetKey,
 }: {
   workspaceId: string;
   role: MemberRoleValue;
+  /** The setting the address points at, to light it: `members` or `invitations`. */
+  target?: string | null;
+  targetKey?: unknown;
 }) {
   const isAdmin = role !== "member";
   const members = useQuery(convexQuery(api.members.listMembers, { workspaceId }));
@@ -96,9 +108,14 @@ export function MembersSettingsPage({
           key: teamOptions.find((option) => option.id === team.teamId)?.key ?? team.name,
         })),
         expired: invitation.expired,
+        expiresLabel: expiryOf(invitation.expiresAt),
         invitedBy: invitation.invitedBy,
       }))}
       teamOptions={teamOptions}
+      target={target}
+      targetKey={targetKey}
+      copy={{ invite: "Invite people" }}
+      roleMenu
       createdLink={createdInvite?.link ?? null}
       createdNotice={
         createdInvite === null

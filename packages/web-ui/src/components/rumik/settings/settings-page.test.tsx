@@ -74,3 +74,37 @@ describe("SettingsPage", () => {
     expect(screen.getByText("No agents yet.")).toBeInTheDocument();
   });
 });
+
+describe("a group and a table on their own", () => {
+  it("lights a group that is the setting and focuses the card, not the button inside it", () => {
+    render(
+      <SettingsPage title="Members" target="invitations">
+        <SettingsGroup title="Pending invitations" settingId="invitations">
+          <button type="button">Revoke</button>
+        </SettingsGroup>
+      </SettingsPage>,
+    );
+    expect(row("invitations")).toHaveAttribute("data-highlighted", "true");
+    expect(row("invitations")).toHaveFocus();
+  });
+
+  it("names each cell after its column, and keeps a hidden header for a screen reader", () => {
+    render(
+      <SettingsTable
+        label="Teams"
+        columns={[
+          { key: "name", header: "Team" },
+          { key: "key", header: "Key" },
+          { key: "actions", header: "Actions", hideHeader: true },
+        ]}
+        rows={[{ id: "a", cells: ["Core", "COR", null] }]}
+      />,
+    );
+    expect(screen.getByRole("columnheader", { name: "Actions" })).toBeInTheDocument();
+    expect([...document.querySelectorAll("td")].map((cell) => cell.dataset.label)).toEqual([
+      undefined,
+      "Key",
+      undefined,
+    ]);
+  });
+});

@@ -23,7 +23,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import type {
   PanelGroup,
   PanelIcon,
@@ -35,6 +35,8 @@ import { usePanelWidth } from "../../lib/navigation/panel-width";
 import { PanelResizeHandle } from "./panel-resize-handle";
 import { SidebarItem, type SidebarItemProps } from "./sidebar-item";
 import { TeamMark } from "./team-mark";
+
+const phone = "@media (max-width: 820px)";
 
 const styles = stylex.create({
   panel: {
@@ -51,6 +53,17 @@ const styles = stylex.create({
     minHeight: 0,
     position: "relative",
   },
+  // Over the page on a phone: full width, never more than 42% of the screen, scrolling inside.
+  stacked: {
+    borderBlockEndColor: v5.line,
+    borderBlockEndStyle: "solid",
+    borderBlockEndWidth: { default: 0, [phone]: "1px" },
+    borderInlineEndWidth: { default: "1px", [phone]: 0 },
+    maxHeight: { default: null, [phone]: "42%" },
+    width: { default: "var(--rumik-panel-width)", [phone]: "100%" },
+  },
+  // The footer and the resize handle have no room, and nothing to resize, on a phone.
+  wideOnly: { display: { default: "contents", [phone]: "none" } },
   title: {
     color: v5.ink,
     fontSize: typeScale.ui,
@@ -280,6 +293,8 @@ export type AreaPanelProps = {
   resizeLabel?: string;
   /** Remove a pin from Home's Pins list; each pin row gets an Unpin button on hover/focus. */
   onUnpinPin?: (pinId: string) => void | Promise<void>;
+  /** On a phone, take the full width over the page. `NavShell` sets it. */
+  stackOnPhone?: boolean;
 };
 
 /**
@@ -296,14 +311,22 @@ export function AreaPanel({
   footer,
   resizeLabel = "Resize the panel",
   onUnpinPin,
+  stackOnPhone = false,
 }: AreaPanelProps) {
   const width = usePanelWidth();
+  const trailing = (
+    <>
+      {footer}
+      <PanelResizeHandle label={resizeLabel} />
+    </>
+  );
   return (
     <aside
       aria-label={model.title}
       data-area={model.area}
-      style={{ width }}
-      {...stylex.props(styles.panel)}
+      // An inline width would beat the phone rule, so a stacked panel passes it as a variable.
+      style={stackOnPhone ? ({ "--rumik-panel-width": `${width}px` } as CSSProperties) : { width }}
+      {...stylex.props(styles.panel, stackOnPhone && styles.stacked)}
     >
       {header}
       {SLOT_OWNS_HEADER.has(model.slot) && !slotPending ? null : (
@@ -336,8 +359,7 @@ export function AreaPanel({
       ) : (
         <div {...stylex.props(styles.slot)}>{slots?.[model.slot] ?? null}</div>
       )}
-      {footer}
-      <PanelResizeHandle label={resizeLabel} />
+      {stackOnPhone ? <div {...stylex.props(styles.wideOnly)}>{trailing}</div> : trailing}
     </aside>
   );
 }
