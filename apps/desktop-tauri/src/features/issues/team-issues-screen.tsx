@@ -61,6 +61,8 @@ import {
   ScopeChip,
   useCommandHandler,
   isDialogOpen,
+  isOverlayOpen,
+  isPlainEscape,
   Skeleton,
   useSheetPresence,
   ViewActions,
@@ -399,6 +401,28 @@ export function TeamIssuesScreen({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  // Opening the peek leaves focus on the card or row, so its own Escape handler never hears the
+  // key. One `document` listener for the screen's life: see `isOverlayOpen`.
+  const closePeekRef = useRef<(() => void) | null>(null);
+  closePeekRef.current = peekId === null ? null : () => onPeekChange(null);
+  useEffect(() => {
+    const onEscape = (event: KeyboardEvent) => {
+      if (
+        event.defaultPrevented ||
+        !isPlainEscape(event) ||
+        isTyping(event.target) ||
+        inOverlay(event.target) ||
+        isDialogOpen(document) ||
+        isOverlayOpen(document)
+      ) {
+        return;
+      }
+      closePeekRef.current?.();
+    };
+    document.addEventListener("keydown", onEscape);
+    return () => document.removeEventListener("keydown", onEscape);
   }, []);
 
   const ctx = useMemo(

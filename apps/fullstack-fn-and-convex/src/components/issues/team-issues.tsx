@@ -71,6 +71,7 @@ import {
   type NewIssueValues,
   useCommandHandler,
   type PeekSprintRow,
+  isOverlayOpen,
   isPlainEscape,
 } from "@rumik/web-ui";
 import { api } from "@rumik/convex-api/convex/_generated/api";
@@ -447,27 +448,9 @@ function isTyping(target: EventTarget | null): boolean {
   );
 }
 
-/** Every floating surface that owns the keyboard while it is open: menus, pickers and modal dialogs. */
-const OVERLAY_SELECTOR = [
-  "dropdown-menu-content",
-  "dropdown-menu-sub-content",
-  "popover-content",
-  "combobox-content",
-  "select-content",
-  "dialog-content",
-  "alert-dialog-content",
-]
-  .map((slot) => `[data-slot="${slot}"]`)
-  .join(", ");
-
 /** The ops of a private draft that edit an existing issue. */
 function updateOpsOf<T extends { opType: string }>(ops: T[]): T[] {
   return ops.filter((op) => op.opType === "update");
-}
-
-/** True while a menu, picker, popover, dialog or alert dialog is open: global shortcuts stay out of its way. */
-function isOverlayOpen(): boolean {
-  return document.querySelector(OVERLAY_SELECTOR) !== null;
 }
 
 function TeamIssuesView({
@@ -793,7 +776,7 @@ function TeamIssuesView({
     }
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     const os = currentOs();
-    const blocked = dialog.open || isOverlayOpen();
+    const blocked = dialog.open || isOverlayOpen(document);
     const searchKey = matchesShortcut("searchIssues", event, { app: "web", os });
     const nextKey = matchesShortcut("peekNext", event, { app: "web", os });
     const previousKey = matchesShortcut("peekPrevious", event, { app: "web", os });

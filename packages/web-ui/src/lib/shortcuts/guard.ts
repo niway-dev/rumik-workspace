@@ -27,6 +27,29 @@ export function isDialogOpen(doc: Document): boolean {
   return doc.querySelector(DIALOGS) !== null;
 }
 
+/** Every floating surface that owns the keyboard while it is open, and a card held by the pointer. */
+const FLOATING = [
+  ...[
+    "dropdown-menu-content",
+    "dropdown-menu-sub-content",
+    "popover-content",
+    "combobox-content",
+    "select-content",
+    "dialog-content",
+    "alert-dialog-content",
+  ].map((slot) => `[data-slot="${slot}"]`),
+  "[data-board-ghost]",
+].join(", ");
+
+/**
+ * Whether a menu, picker, popover or dialog is open, or a board card is being dragged: that surface
+ * owns Escape. Ask from a `document` listener added once, on mount: a later one runs after the
+ * surface's own Escape handler, which has already unmounted it.
+ */
+export function isOverlayOpen(doc: Document): boolean {
+  return doc.querySelector(FLOATING) !== null;
+}
+
 /** Whether the shortcut-capture field or a must-answer bar is on screen. */
 export function isShortcutLocked(doc: Document): boolean {
   return (

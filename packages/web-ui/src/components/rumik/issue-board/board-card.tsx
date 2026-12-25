@@ -112,7 +112,15 @@ export const BoardCard = memo(function BoardCard({
       }}
       onKeyDown={(event) => handlers.keyDown(item, event)}
       onContextMenu={(event) => handlers.contextMenu(item, event)}
-      onFocus={() => handlers.focus(item)}
+      onFocus={(event) => {
+        // A click on the title focuses its button, which is not a tab stop: the board keys would
+        // stop working and a second focus ring would show inside the card. The card takes it.
+        if ((event.target as Element).matches("[data-issue-title]")) {
+          event.currentTarget.focus({ preventScroll: true });
+          return;
+        }
+        handlers.focus(item);
+      }}
       onBlur={() => handlers.blur(item)}
       {...stylex.props(
         styles.wrap,

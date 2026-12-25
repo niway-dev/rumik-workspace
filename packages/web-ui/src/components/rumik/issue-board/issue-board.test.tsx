@@ -110,6 +110,13 @@ describe("IssueBoard pointer", () => {
     expect(onMove).not.toHaveBeenCalled();
   });
 
+  it("focuses the card, not its title, when the title is clicked", async () => {
+    const { onOpen } = setup();
+    await userEvent.click(within(cardEl("b")).getByRole("button", { name: /Title b/ }));
+    expect(cardEl("b")).toHaveFocus();
+    expect(onOpen).toHaveBeenCalledTimes(1);
+  });
+
   it("opens a card on a click anywhere on it, not only on the title", async () => {
     const { onMove, onOpen } = setup();
     await userEvent.click(cardEl("b"));
