@@ -1,4 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
+import { layers } from "@rumik/tokens/layers.stylex";
 import {
   useId,
   useLayoutEffect,
@@ -103,7 +104,7 @@ const styles = stylex.create({
     padding: "4px",
     position: "absolute",
     top: "100%",
-    zIndex: 20,
+    zIndex: layers.chrome,
   },
   option: {
     backgroundColor: "transparent",

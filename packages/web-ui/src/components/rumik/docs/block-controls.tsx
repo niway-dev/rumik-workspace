@@ -21,6 +21,7 @@
  * - Every result is announced in a polite live region.
  */
 import * as stylex from "@stylexjs/stylex";
+import { layers } from "@rumik/tokens/layers.stylex";
 import type { Editor } from "@tiptap/react";
 import { Check, ChevronLeft, ChevronRight, GripVertical, Plus } from "lucide-react";
 import {
@@ -83,7 +84,7 @@ const styles = stylex.create({
     insetInlineStart: 0,
     pointerEvents: "none",
     position: "absolute",
-    zIndex: 2,
+    zIndex: layers.raised,
   },
   row: {
     alignItems: "center",
@@ -140,7 +141,7 @@ const styles = stylex.create({
     padding: "4px",
     position: "fixed",
     width: "min(220px, calc(100vw - 16px))",
-    zIndex: 50,
+    zIndex: layers.popover,
   },
   // The notes below the items are not menu items, so they stay outside `role="menu"`.
   menuItems: { display: "flex", flexDirection: "column", flexShrink: 0 },

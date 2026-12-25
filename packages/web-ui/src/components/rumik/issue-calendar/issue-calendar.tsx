@@ -1,4 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
+import { layers } from "@rumik/tokens/layers.stylex";
 import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useRef, useState, type MouseEvent, type PointerEvent } from "react";
 import { placeSprintBands, type CalendarSprint } from "@rumik/domain/views/calendar";
@@ -158,7 +159,7 @@ const styles = stylex.create({
     maxWidth: "calc(100% - 32px)",
     position: "absolute",
     top: "6px",
-    zIndex: 2,
+    zIndex: layers.raised,
   },
   day: {
     borderColor: v5.line,
@@ -177,7 +178,7 @@ const styles = stylex.create({
   dayOver: {
     backgroundColor: v5Accent.accSoft,
     boxShadow: `inset 0 0 0 1px ${v5Accent.acc}`,
-    zIndex: 2,
+    zIndex: layers.raised,
   },
   dayNumber: {
     alignItems: "center",
@@ -193,7 +194,7 @@ const styles = stylex.create({
     minWidth: "20px",
     paddingInline: "2px",
     position: "relative",
-    zIndex: 2,
+    zIndex: layers.raised,
   },
   dayNumberOutside: { color: v5.ink3 },
   dayNumberToday: { backgroundColor: v5Accent.acc, color: v5.ctaInk, fontWeight: 600 },
@@ -223,7 +224,7 @@ const styles = stylex.create({
     touchAction: "none",
     userSelect: "none",
     width: "100%",
-    zIndex: 2,
+    zIndex: layers.raised,
   },
   chipSelected: { borderColor: v5Accent.acc },
   chipLocked: { cursor: "default" },
@@ -251,7 +252,7 @@ const styles = stylex.create({
     paddingInline: "5px",
     position: "relative",
     textAlign: "start",
-    zIndex: 2,
+    zIndex: layers.raised,
   },
   ghost: {
     boxShadow: v5.shadow,
@@ -259,7 +260,7 @@ const styles = stylex.create({
     pointerEvents: "none",
     position: "fixed",
     width: "200px",
-    zIndex: 50,
+    zIndex: layers.popover,
   },
   tray: {
     borderColor: v5.line,

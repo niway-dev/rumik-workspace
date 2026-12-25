@@ -1,4 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
+import { layers } from "@rumik/tokens/layers.stylex";
 import {
   AlertTriangle,
   Check,
@@ -64,7 +65,7 @@ const styles = stylex.create({
     paddingInline: "16px",
     position: "sticky",
     top: 0,
-    zIndex: 2,
+    zIndex: layers.raised,
   },
   crumb: {
     color: v5.ink3,

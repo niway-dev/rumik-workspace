@@ -1,4 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
+import { layers } from "@rumik/tokens/layers.stylex";
 import { ArrowRight, Check, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { motion } from "@rumik/tokens/motion.stylex";
@@ -436,7 +437,7 @@ const styles = stylex.create({
   chipAction: { fontSize: typeScale.small, color: v5.ink3 },
   coach: {
     position: "absolute",
-    zIndex: 5,
+    zIndex: layers.sticky,
     display: "flex",
     flexDirection: "column",
     gap: 10,

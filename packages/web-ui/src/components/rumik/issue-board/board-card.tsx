@@ -1,4 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
+import { layers } from "@rumik/tokens/layers.stylex";
 import { radii } from "@rumik/tokens/radii.stylex";
 import {
   memo,
@@ -47,7 +48,7 @@ const styles = stylex.create({
     position: "fixed",
     top: 0,
     transform: "scale(1.02)",
-    zIndex: 50,
+    zIndex: layers.raised,
   },
 });
 

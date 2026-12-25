@@ -1,4 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
+import { layers } from "@rumik/tokens/layers.stylex";
 import { useState } from "react";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { radii } from "@rumik/tokens/radii.stylex";
@@ -23,7 +24,7 @@ const styles = stylex.create({
     right: "16px",
     top: "46px",
     width: "320px",
-    zIndex: 20,
+    zIndex: layers.popover,
   },
   title: { color: v5.ink, fontSize: typeScale.ui, fontWeight: 500, margin: 0 },
   note: { color: v5.ink3, fontSize: typeScale.small, margin: 0 },

@@ -1,4 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
+import { layers } from "@rumik/tokens/layers.stylex";
 import { useEffect, type KeyboardEvent } from "react";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { radii } from "@rumik/tokens/radii.stylex";
@@ -22,7 +23,7 @@ const styles = stylex.create({
     minWidth: "200px",
     padding: "4px",
     position: "fixed",
-    zIndex: 40,
+    zIndex: layers.popover,
   },
   heading: { color: v5.ink3, fontSize: typeScale.small, padding: "6px 8px 4px" },
   item: {

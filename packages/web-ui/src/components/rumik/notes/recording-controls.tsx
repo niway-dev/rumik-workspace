@@ -2,6 +2,7 @@
 // More menu once it is saved. Labels are stacked in one grid cell, so a button keeps the width of
 // its longest label and nothing beside it moves when the state flips.
 import * as stylex from "@stylexjs/stylex";
+import { layers } from "@rumik/tokens/layers.stylex";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
@@ -90,7 +91,7 @@ const styles = stylex.create({
     right: 0,
     top: "calc(100% + 7px)",
     whiteSpace: "nowrap",
-    zIndex: 40,
+    zIndex: layers.popover,
   },
   tipShown: { opacity: 1 },
   group: { display: "flex", flex: "none", gap: "6px" },

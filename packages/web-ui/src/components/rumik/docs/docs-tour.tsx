@@ -1,4 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
+import { layers } from "@rumik/tokens/layers.stylex";
 import { ArrowRight } from "lucide-react";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { motion } from "@rumik/tokens/motion.stylex";
@@ -170,7 +171,7 @@ const styles = stylex.create({
     marginBlockStart: "18px",
     padding: "16px",
     position: "sticky",
-    zIndex: 1,
+    zIndex: layers.sticky,
   },
   cardText: {
     display: "flex",

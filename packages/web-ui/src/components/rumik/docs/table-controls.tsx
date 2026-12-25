@@ -10,6 +10,7 @@
  * Deleting a row or column that has content is in the block menu (block-controls.tsx).
  */
 import * as stylex from "@stylexjs/stylex";
+import { layers } from "@rumik/tokens/layers.stylex";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
@@ -534,7 +535,7 @@ const styles = stylex.create({
     position: "absolute",
     top: 0,
     width: 0,
-    zIndex: 2,
+    zIndex: layers.raised,
   },
   bar: {
     alignItems: "center",

@@ -12,6 +12,7 @@
  * key bindings; the pointer works through the popup, which refuses focus on mouse down.
  */
 import * as stylex from "@stylexjs/stylex";
+import { layers } from "@rumik/tokens/layers.stylex";
 import type { Editor } from "@tiptap/react";
 import {
   AtSign,
@@ -95,7 +96,7 @@ const styles = stylex.create({
     overflowY: "auto",
     position: "fixed",
     width: "min(320px, calc(100vw - 16px))",
-    zIndex: 50,
+    zIndex: layers.popover,
   },
   hidden: {
     border: 0,
@@ -123,7 +124,7 @@ const styles = stylex.create({
     padding: "10px 12px",
     position: "fixed",
     width: "200px",
-    zIndex: 50,
+    zIndex: layers.popover,
   },
   exampleTitle: { fontSize: typeScale.label, fontWeight: 600, margin: 0 },
   exampleDesc: { color: v5.ink2, fontSize: typeScale.small, lineHeight: 1.4, margin: 0 },

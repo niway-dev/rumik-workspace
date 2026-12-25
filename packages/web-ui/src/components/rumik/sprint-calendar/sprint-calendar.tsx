@@ -1,6 +1,7 @@
 "use client";
 
 import * as stylex from "@stylexjs/stylex";
+import { layers } from "@rumik/tokens/layers.stylex";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
@@ -54,7 +55,7 @@ const styles = stylex.create({
     paddingInline: "12px",
     position: "sticky",
     width: `${LABEL_PX}px`,
-    zIndex: 2,
+    zIndex: layers.raised,
   },
   teamName: { color: v5.ink, fontSize: typeScale.ui, fontWeight: 500 },
   teamZone: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: typeScale.caption },
