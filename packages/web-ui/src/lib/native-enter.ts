@@ -2,10 +2,7 @@ import type { KeyboardEvent } from "react";
 
 type BaseUiKeyboardEvent = KeyboardEvent<HTMLElement> & { preventBaseUIHandler(): void };
 
-/**
- * Makes Enter on a Base UI checkbox or switch act as it does on a native checkbox: it does not
- * toggle, and inside a form it presses the form's submit button.
- */
+// Why Enter is intercepted: docs/features/web-ui-and-tokens.md, Decisions.
 export function submitOnEnter(event: BaseUiKeyboardEvent) {
   if (event.key !== "Enter") return;
   event.preventDefault();
