@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import z from "zod";
 import { Field, FieldError, FieldLabel, Input } from "@rumik/web-ui";
 import { radii } from "@rumik/tokens/radii.stylex";
-import { typeScale } from "@rumik/tokens/type.stylex";
+import { fieldText, typeScale } from "@rumik/tokens/type.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { AuthScreenFrame } from "@rumik/web-ui";
 import { authClient } from "@/lib/auth/auth-client";
@@ -56,7 +56,7 @@ const styles = stylex.create({
     boxSizing: "border-box",
     color: v5.ink,
     fontFamily: "inherit",
-    fontSize: typeScale.ui,
+    fontSize: { default: typeScale.ui, "@media (pointer: coarse)": fieldText.touch },
     height: "38px",
     outlineColor: v5Accent.acc,
     outlineOffset: "1px",
