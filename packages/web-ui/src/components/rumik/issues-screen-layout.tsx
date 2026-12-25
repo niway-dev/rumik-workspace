@@ -124,7 +124,7 @@ const styles = stylex.create({
   // The whole content row, under the header rows.
   peekFull: { left: 0, width: "100%", zIndex: layers.sticky },
   backdrop: {
-    backgroundColor: "rgba(0,0,0,.55)",
+    backgroundColor: v5.scrim,
     borderStyle: "none",
     cursor: "default",
     inset: 0,

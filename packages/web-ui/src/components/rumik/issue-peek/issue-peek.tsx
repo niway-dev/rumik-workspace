@@ -27,7 +27,7 @@ const styles = stylex.create({
     borderLeftColor: v5.line,
     borderLeftStyle: "solid",
     borderLeftWidth: "1px",
-    boxShadow: "-16px 0 40px rgba(0,0,0,.45)",
+    boxShadow: v5.shadow,
     boxSizing: "border-box",
     color: v5.ink,
     display: "flex",

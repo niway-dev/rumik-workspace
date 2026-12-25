@@ -76,7 +76,7 @@ const styles = stylex.create({
     borderRadius: radii.chip,
     borderStyle: "solid",
     borderWidth: "1px",
-    boxShadow: "0 8px 22px rgba(0,0,0,.3)",
+    boxShadow: v5.shadow,
     boxSizing: "border-box",
     color: v5.ink,
     display: "flex",

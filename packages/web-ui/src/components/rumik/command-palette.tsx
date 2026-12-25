@@ -46,7 +46,8 @@ export const paletteStyles = stylex.create({
     color: v5.ink,
     flex: "1 1 auto",
     fontFamily: "inherit",
-    fontSize: "16px",
+    // iOS zooms the page when a focused field has text under 16px.
+    fontSize: { default: typeScale.body, "@media (pointer: coarse)": "16px" },
     height: "100%",
     minWidth: 0,
     outline: "none",
