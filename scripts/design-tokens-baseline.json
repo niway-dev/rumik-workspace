@@ -235,9 +235,6 @@
     "borderRadius": 1,
     "field": 1
   },
-  "packages/web-ui/src/components/rumik/docs/doc-merge-view.tsx": {
-    "field": 1
-  },
   "packages/web-ui/src/components/rumik/docs/doc-prop-styles.ts": {
     "fontSize": 1
   },
@@ -261,9 +258,6 @@
   "packages/web-ui/src/components/rumik/docs/editor-paste-markdown-command.tsx": {
     "field": 1
   },
-  "packages/web-ui/src/components/rumik/docs/knowledge-bank-table.tsx": {
-    "field": 1
-  },
   "packages/web-ui/src/components/rumik/docs/markdown-import-dialog.tsx": {
     "field": 3
   },
@@ -282,7 +276,7 @@
   },
   "packages/web-ui/src/components/rumik/issue-peek/issue-peek.tsx": {
     "fontSize": 1,
-    "field": 2
+    "field": 1
   },
   "packages/web-ui/src/components/rumik/issues-toolbar/active-filter-chips.tsx": {
     "field": 1

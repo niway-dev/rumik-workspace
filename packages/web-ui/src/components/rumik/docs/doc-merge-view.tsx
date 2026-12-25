@@ -30,6 +30,7 @@ import { radii } from "@rumik/tokens/radii.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { currentOs, isShortcutSuppressed } from "../../../lib/shortcuts";
 import { Button } from "../../ui/button";
+import { Textarea } from "../../ui/textarea";
 import { readingRootStyle, useReadingAttributes } from "../reading-root";
 import { DocBlocksView, type DocBlocksAttachments } from "./doc-blocks-view";
 
@@ -438,20 +439,12 @@ const styles = stylex.create({
   },
   textarea: {
     backgroundColor: v5.bg,
-    borderColor: v5.line2,
-    borderRadius: radii.control,
-    borderStyle: "solid",
-    borderWidth: "1px",
-    boxSizing: "border-box",
-    color: v5.ink,
-    fontFamily: "inherit",
     fontSize: typeScale.body,
     lineHeight: 1.5,
     minHeight: "84px",
     paddingBlock: "9px",
     paddingInline: "11px",
     resize: "vertical",
-    width: "100%",
   },
   error: {
     color: v5.danger,
@@ -1259,13 +1252,13 @@ export function DocMergeView({
                   <label htmlFor={taId} {...stylex.props(styles.editLabel)}>
                     Write how this section should read
                   </label>
-                  <textarea
+                  <Textarea
                     id={taId}
                     ref={textareaRef}
                     disabled={publishing}
                     value={editDraft}
                     onChange={(event) => setEditDraft(event.target.value)}
-                    {...stylex.props(styles.textarea)}
+                    style={styles.textarea}
                   />
                   {error === undefined ? null : (
                     <p role="alert" {...stylex.props(styles.error)}>

@@ -1,11 +1,12 @@
 import * as stylex from "@stylexjs/stylex";
 import type { StyleXStyles } from "@stylexjs/stylex";
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import type { SpecDocOption } from "../docs/issue-spec-doc-picker";
 import { IssueSpecDocPicker } from "../docs/issue-spec-doc-picker";
+import { Checkbox } from "../../ui/checkbox";
 import { ChipPicker, type ChipOption } from "../chip-picker";
 import { IssueDateFields, type DatePatch } from "../issue-date-fields";
 import { isPlainEnter, isPlainEscape } from "../../../hooks/use-keyboard-layer";
@@ -379,12 +380,15 @@ export function IssuePeekAutoStart({
   checked: boolean;
   onChange(value: boolean): void;
 }) {
+  const id = useId();
   return (
-    <label {...stylex.props(styles.autoStart)}>
-      <input
-        type="checkbox"
+    <label htmlFor={id} {...stylex.props(styles.autoStart)}>
+      <Checkbox
+        id={id}
+        nativeButton
+        render={<button type="button" />}
         checked={checked}
-        onChange={(event) => onChange(event.target.checked)}
+        onCheckedChange={(value) => onChange(value)}
       />
       Start the issue when I copy its branch name
     </label>

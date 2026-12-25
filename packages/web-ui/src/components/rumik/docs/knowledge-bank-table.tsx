@@ -1,26 +1,13 @@
 import * as stylex from "@stylexjs/stylex";
 import { typeScale } from "@rumik/tokens/type.stylex";
-import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { Input } from "../../ui/input";
 import { NativeSelect } from "../native-select";
 
 const styles = stylex.create({
   wrap: { display: "flex", flexDirection: "column", gap: "10px", padding: "16px" },
   controls: { alignItems: "center", display: "flex", gap: "8px" },
-  search: {
-    backgroundColor: "transparent",
-    borderColor: v5.line,
-    borderRadius: radii.chip,
-    borderStyle: "solid",
-    borderWidth: "1px",
-    boxSizing: "border-box",
-    color: v5.ink,
-    fontFamily: "inherit",
-    fontSize: typeScale.ui,
-    height: "32px",
-    minWidth: "240px",
-    paddingInline: "8px",
-  },
+  search: { minWidth: "240px", width: "auto" },
   table: { borderCollapse: "collapse", fontSize: typeScale.ui, width: "100%" },
   th: {
     borderBottomColor: v5.line,
@@ -95,13 +82,13 @@ export function KnowledgeBankTable({
   return (
     <section aria-label="Knowledge bank" {...stylex.props(styles.wrap)}>
       <div {...stylex.props(styles.controls)}>
-        <input
+        <Input
           type="search"
           aria-label="Search the knowledge bank"
           placeholder="Search titles"
           value={query}
           onChange={(event) => onQueryChange(event.target.value)}
-          {...stylex.props(styles.search)}
+          style={styles.search}
         />
         <NativeSelect
           aria-label="Filter by status"
