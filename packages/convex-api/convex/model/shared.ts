@@ -2,7 +2,7 @@ import { isLogicalId, parseScopeKey, ScopeKeyError } from "@rumik/domain/scope";
 import type { GenericDatabaseReader, GenericDatabaseWriter, Scheduler } from "convex/server";
 import type { DataModel, Doc, Id } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
-import type { Access, AppendOperationInput } from "../lib/guard";
+import type { Access, AppendOperationInput, RawLookups } from "../lib/guard";
 
 export type ReadCtx = {
   db: GenericDatabaseReader<DataModel>;
@@ -40,6 +40,7 @@ export type WriteCtx = {
     revokeAgentKeysOfMember: (memberId: string) => Promise<number>;
     revokeInvitationsOfMember: (memberId: string, options?: { role?: "admin" }) => Promise<number>;
     sprintHasIssues: (sprintId: string) => Promise<boolean>;
+    issueScope: RawLookups["issueScope"];
     insertNotification: (row: Omit<Doc<"notifications">, "_id" | "_creationTime">) => Promise<void>;
   };
 };

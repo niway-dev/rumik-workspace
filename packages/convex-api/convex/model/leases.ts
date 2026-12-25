@@ -360,6 +360,10 @@ async function loadHeldLease(
     return { replay: replay.lease };
   }
   requireLogicalId(input.operationId, "operationId");
+  // A release stays allowed on a trashed issue; a renewal does not.
+  if (!holderCleared && issue.deletedAt !== undefined) {
+    throw appError("CONFLICT", "The issue is in the Trash", { reason: "deleted" });
+  }
   return { replay: null, issue, row: await findLeaseRow(ctx, access, issue.id) };
 }
 

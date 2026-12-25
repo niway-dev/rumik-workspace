@@ -33,6 +33,8 @@ export type DocRow = {
   updatedAt?: number;
   publishedAt?: number;
   archivedAt?: number;
+  /** Set while the doc is in the Trash; `archivedAt` is then set too. */
+  deletedAt?: number;
   /** The doc's revision, as the replica holds it: every change to the doc raises it. */
   rev?: number;
   /** `publish`: the body only changes by publishing. Absent is live. */
