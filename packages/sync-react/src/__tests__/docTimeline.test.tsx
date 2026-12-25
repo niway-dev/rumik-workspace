@@ -22,7 +22,7 @@ const page = (ids: string[], next?: string): Page => ({
 
 /** A server that answers each watched page when the test says so. */
 function server() {
-  const answers = new Map<string | null, Page | Error>();
+  const answers = new Map<string | null, Page | Error | undefined>();
   const listeners = new Map<string | null, Set<() => void>>();
   const query = vi.fn(async (_ref: unknown, args: { revisionId: string }) => ({
     revision: revision(args.revisionId),
@@ -47,7 +47,7 @@ function server() {
     client: { query, watchQuery } as unknown as DocTimelineClient,
     query,
     watchQuery,
-    answer(cursor: string | null, value: Page | Error) {
+    answer(cursor: string | null, value: Page | Error | undefined) {
       answers.set(cursor, value);
       act(() => {
         for (const listener of listeners.get(cursor) ?? []) listener();
@@ -145,16 +145,43 @@ describe("useDocTimeline", () => {
     expect(host.watchQuery).toHaveBeenCalledTimes(2);
   });
 
+  it("keeps the loaded pages when an older one fails, and asks for it again", () => {
+    const { host, view } = timeline();
+    host.answer(null, page(["b"], "p2"));
+    act(() => view.result.current.loadMore());
+    host.answer("p2", new Error("Server Error"));
+    expect(view.result.current.status).toBe("ready");
+    expect(ids(view.result.current.revisions)).toEqual(["b"]);
+    expect(view.result.current.loadingMore).toBe(false);
+    expect(view.result.current.hasMore).toBe(true);
+
+    host.answer("p2", page(["a"]));
+    act(() => view.result.current.loadMore());
+    expect(ids(view.result.current.revisions)).toEqual(["b", "a"]);
+  });
+
+  it("opens on the list again after it is closed on a version", () => {
+    const { view } = timeline();
+    act(() => view.result.current.select(revision("a")));
+    expect(view.result.current.selected).not.toBeNull();
+    view.rerender({ open: false });
+    view.rerender({ open: true });
+    expect(view.result.current.selected).toBeNull();
+  });
+
   it("stops watching when closed and does not show another document's entries", () => {
     const { host, view } = timeline();
     host.answer(null, page(["a"]));
+    expect(view.result.current.revisions).toHaveLength(1);
+    host.answer(null, undefined);
     view.rerender({ docId: "d2" });
-    // d2's first page has the same cursor, so this fake answers it at once with what it holds.
     expect(host.watchQuery).toHaveBeenLastCalledWith(expect.anything(), {
       workspaceId: "w1",
       docId: "d2",
       cursor: null,
     });
+    expect(view.result.current.status).toBe("loading");
+    expect(view.result.current.revisions).toEqual([]);
     view.rerender({ open: false });
     expect(host.watched()).toEqual([]);
   });
@@ -200,6 +227,49 @@ describe("useDocTimeline", () => {
     expect(calls).toEqual(["flush"]);
     expect(view.result.current.outcome).toBe("blocked");
     expect(view.result.current.selected?.status).toBe("ready");
+  });
+});
+
+describe("going back while the typed text is being saved", () => {
+  const stalled = async () => {
+    const { editor, calls } = editorOf("saved");
+    let saved = () => {};
+    editor.flush = () => new Promise((resolve) => (saved = () => resolve("saved")));
+    const { view } = timeline(server(), {}, editor);
+    act(() => view.result.current.select(revision("a")));
+    await waitFor(() => expect(view.result.current.selected?.status).toBe("ready"));
+    act(() => view.result.current.goBack());
+    expect(view.result.current.goingBack).toBe(true);
+    return { calls, view, finish: () => act(async () => saved()) };
+  };
+
+  it.each([
+    ["the panel closes", { open: false }],
+    ["the document changes", { docId: "d2" }],
+    ["the connection drops", { online: false }],
+  ])("replaces nothing when %s", async (_name, change) => {
+    const { calls, view, finish } = await stalled();
+    view.rerender(change);
+    await finish();
+    expect(calls).toEqual([]);
+    expect(view.result.current.goingBack).toBe(false);
+    expect(view.result.current.outcome).toBeNull();
+  });
+
+  it("replaces nothing when the member returns to the list", async () => {
+    const { calls, view, finish } = await stalled();
+    act(() => view.result.current.select(null));
+    await finish();
+    expect(calls).toEqual([]);
+  });
+
+  it("does not repeat the result after the panel is closed and opened", async () => {
+    const { view, finish } = await stalled();
+    await finish();
+    expect(view.result.current.outcome).toBe("done");
+    view.rerender({ open: false });
+    view.rerender({ open: true });
+    expect(view.result.current.outcome).toBeNull();
   });
 });
 

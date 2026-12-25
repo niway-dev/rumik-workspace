@@ -31,6 +31,7 @@ type Options = Partial<Omit<DocTimelinePanelProps, "timeline">> & {
   revisions?: DocTimelineRevision[];
   hasMore?: boolean;
   outcome?: DocTimelinePanelProps["timeline"]["outcome"];
+  goingBack?: boolean;
 };
 
 /** The panel with the selection a real timeline would hold. */
@@ -59,7 +60,7 @@ function host(options: Options = {}) {
               : { revision: picked, status: "ready", content: content(`text of ${picked.id}`) },
           select: setPicked,
           retryVersion: () => {},
-          goingBack: false,
+          goingBack: options.goingBack ?? false,
           outcome: options.outcome ?? null,
           goBack: calls.goBack,
         }}
@@ -156,10 +157,23 @@ describe("DocTimelinePanel selected version", () => {
     await user.keyboard("{Escape}");
     expect(screen.queryByText(/Your draft has unpublished changes/)).toBeNull();
     expect(screen.getByText("text of a")).toBeDefined();
+    expect(document.activeElement).toBe(goBackButton());
 
     await user.click(goBackButton()!);
     await user.click(screen.getByRole("button", { name: "Replace my draft" }));
     expect(calls.goBack).toHaveBeenCalledOnce();
+    expect(document.activeElement).toBe(goBackButton());
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByText("text of a")).toBeNull();
+  });
+
+  it("does not ask again while it is going back", async () => {
+    const { user, calls } = host({ confirmReplace: true, goingBack: true });
+    await user.click(screen.getByRole("button", { name: /^t0/ }));
+    await user.click(screen.getByRole("button", { name: "Going back…" }));
+    expect(screen.queryByText(/Your draft has unpublished changes/)).toBeNull();
+    expect(calls.goBack).not.toHaveBeenCalled();
   });
 
   it("says why going back is blocked and does not do it", async () => {

@@ -50,7 +50,7 @@ const styles = stylex.create({
     margin: 0,
     padding: 0,
   },
-  nested: { paddingLeft: "20px" },
+  nested: { paddingLeft: "32px" },
   entry: {
     alignItems: "flex-start",
     backgroundColor: { ":hover": v5.hov, default: "transparent" },
@@ -240,10 +240,19 @@ export function DocTimelinePanel({
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const [confirming, setConfirming] = useState<string | null>(null);
 
+  // The question holds the focus: closing it hands the focus back, or Escape stops reaching the panel.
+  const refocus = useRef(false);
+  const closeQuestion = () => {
+    refocus.current = true;
+    setConfirming(null);
+  };
+
   const layer = useKeyboardLayer<HTMLElement>({
     open: true,
     onEscape: () => {
-      if (confirming !== null) setConfirming(null);
+      // Offline or failed, neither the question nor the version is on screen.
+      if (status !== "ready") onClose();
+      else if (confirming !== null) closeQuestion();
       else if (selected !== null) timeline.select(null);
       else onClose();
     },
@@ -257,8 +266,15 @@ export function DocTimelinePanel({
     if (before === selectedId) return;
     setConfirming(null);
     const target = selectedId === null ? `[data-revision="${before}"]` : "[data-timeline-back]";
-    layer.ref.current?.querySelector<HTMLElement>(target)?.focus();
+    const panel = layer.ref.current;
+    (panel?.querySelector<HTMLElement>(target) ?? panel)?.focus();
   }, [selectedId, layer.ref]);
+
+  useEffect(() => {
+    if (confirming !== null || !refocus.current) return;
+    refocus.current = false;
+    layer.ref.current?.querySelector<HTMLElement>("[data-timeline-go-back]")?.focus();
+  }, [confirming, layer.ref]);
 
   const origin = (revision: DocTimelineRevision) => copy.sources[revision.source];
   const describe = (revision: DocTimelineRevision) =>
@@ -361,13 +377,13 @@ export function DocTimelinePanel({
             <Button
               size="sm"
               onClick={() => {
-                setConfirming(null);
+                closeQuestion();
                 timeline.goBack();
               }}
             >
               {copy.confirm}
             </Button>
-            <Button size="sm" variant="ghost" autoFocus onClick={() => setConfirming(null)}>
+            <Button size="sm" variant="ghost" autoFocus onClick={closeQuestion}>
               {copy.cancel}
             </Button>
           </div>
@@ -378,9 +394,11 @@ export function DocTimelinePanel({
       <div {...stylex.props(styles.actions)}>
         <Button
           size="sm"
+          data-timeline-go-back=""
           disabled={disabled}
           aria-disabled={disabled || timeline.goingBack}
           onClick={() => {
+            if (timeline.goingBack) return;
             if (confirmReplace) setConfirming(version.revision.id);
             else timeline.goBack();
           }}

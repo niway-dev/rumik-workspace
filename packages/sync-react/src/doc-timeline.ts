@@ -96,12 +96,17 @@ function watchRevisionPages(
       try {
         page = watched.localQueryResult();
       } catch {
-        failed = true;
+        if (index === 0) failed = true;
+        else {
+          // The pages before it stay, and `Load more` asks for this one again.
+          drop(index);
+          wanted = index;
+        }
         publish();
         return;
       }
       if (page === undefined) return;
-      failed = false;
+      if (index === 0) failed = false;
       watch.page = page;
       watch.fresh = true;
       sync();
@@ -162,14 +167,18 @@ export type TimelineEditor = {
 
 /**
  * Puts an earlier text in the open editor as a normal edit, so it is saved, synced and undone like
- * typing. What is typed is saved first: when it cannot be, nothing is replaced.
+ * typing. What is typed is saved first: when it cannot be, nothing is replaced. `undefined` means
+ * the member moved on while it was being saved, so nothing was replaced either.
  */
 export async function goBackToVersion(
   editor: TimelineEditor | null,
   content: unknown,
-): Promise<GoBackOutcome> {
+  wanted: () => boolean = () => true,
+): Promise<GoBackOutcome | undefined> {
   if (editor === null) return "refused";
-  if ((await editor.flush()) === "blocked") return "blocked";
+  const flushed = await editor.flush();
+  if (!wanted()) return undefined;
+  if (flushed === "blocked") return "blocked";
   return editor.replaceContent(content) ? "done" : "refused";
 }
 
@@ -261,25 +270,38 @@ export function useDocTimeline({
   }
 
   const [going, setGoing] = useState(false);
-  const goingRef = useRef(false);
+  const goingRef = useRef<object | null>(null);
   const [result, setResult] = useState<{ key: string; outcome: GoBackOutcome } | null>(null);
+  const forget = useCallback(() => {
+    goingRef.current = null;
+    setGoing(false);
+    setResult(null);
+  }, []);
+  // A save can take long: closing the panel, another document or a lost connection calls it off.
+  useEffect(() => forget, [forget, key, watching]);
+  useEffect(() => {
+    if (!open) setPicked(null);
+  }, [open]);
   const select = useCallback(
     (next: DocTimelineRevision | null) => {
-      setResult(null);
+      forget();
       setPicked(next === null ? null : { key, revision: next });
     },
-    [key],
+    [forget, key],
   );
 
   const goBack = () => {
-    if (selected?.status !== "ready" || !online || goingRef.current) return;
-    goingRef.current = true;
+    if (selected?.status !== "ready" || !online || goingRef.current !== null) return;
+    const going = {};
+    goingRef.current = going;
+    const wanted = () => goingRef.current === going;
     setGoing(true);
     setResult(null);
-    void goBackToVersion(editor(), selected.content)
+    void goBackToVersion(editor(), selected.content, wanted)
       .catch((): GoBackOutcome => "refused")
       .then((outcome) => {
-        goingRef.current = false;
+        if (outcome === undefined || !wanted()) return;
+        goingRef.current = null;
         setGoing(false);
         setResult({ key, outcome });
         if (outcome === "done") setPicked(null);
