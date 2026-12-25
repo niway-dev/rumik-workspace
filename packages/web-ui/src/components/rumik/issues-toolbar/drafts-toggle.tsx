@@ -1,5 +1,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { motion } from "@rumik/tokens/motion.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 
 const styles = stylex.create({
@@ -9,14 +11,14 @@ const styles = stylex.create({
     cursor: "pointer",
     display: "inline-flex",
     flexShrink: 0,
-    fontSize: "12px",
+    fontSize: typeScale.small,
     gap: "7px",
     whiteSpace: "nowrap",
   },
   track: {
     backgroundColor: "transparent",
     borderColor: v5.dline,
-    borderRadius: "7px",
+    borderRadius: radii.pill,
     borderStyle: "dashed",
     borderWidth: "1px",
     boxSizing: "border-box",

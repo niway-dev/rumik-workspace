@@ -1,4 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 
 const styles = stylex.create({
@@ -7,7 +8,7 @@ const styles = stylex.create({
     color: v5.ink2,
     display: "inline-flex",
     fontFamily: v5.fontMono,
-    fontSize: "11px",
+    fontSize: typeScale.caption,
     gap: "6px",
   },
   dot: { borderRadius: "50%", boxSizing: "border-box", flexShrink: 0, height: "6px", width: "6px" },

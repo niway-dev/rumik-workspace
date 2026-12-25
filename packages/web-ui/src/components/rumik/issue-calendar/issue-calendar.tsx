@@ -3,6 +3,7 @@ import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useRef, useState, type MouseEvent, type PointerEvent } from "react";
 import { placeSprintBands, type CalendarSprint } from "@rumik/domain/views/calendar";
 import { radii } from "@rumik/tokens/radii.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { UNSYNCED_LABEL } from "../issue-card";
 import { StatusGlyph, type StatusCategory } from "../status-glyph";
@@ -25,11 +26,17 @@ const styles = stylex.create({
     paddingBlock: "8px",
     paddingInline: "16px",
   },
-  month: { color: v5.ink, fontSize: "14px", fontWeight: 500, margin: 0, marginInlineEnd: "8px" },
+  month: {
+    color: v5.ink,
+    fontSize: typeScale.body,
+    fontWeight: 500,
+    margin: 0,
+    marginInlineEnd: "8px",
+  },
   iconButton: {
     alignItems: "center",
     backgroundColor: { ":hover": v5.hov, default: "transparent" },
-    borderRadius: "4px",
+    borderRadius: radii.chip,
     borderStyle: "none",
     color: v5.ink2,
     cursor: "pointer",
@@ -41,12 +48,12 @@ const styles = stylex.create({
   textButton: {
     backgroundColor: { ":hover": v5.hov, default: "transparent" },
     borderColor: v5.line,
-    borderRadius: "4px",
+    borderRadius: radii.chip,
     borderStyle: "solid",
     borderWidth: "1px",
     color: v5.ink2,
     cursor: "pointer",
-    fontSize: "12px",
+    fontSize: typeScale.small,
     height: "24px",
     paddingInline: "8px",
   },
@@ -57,7 +64,7 @@ const styles = stylex.create({
     flexShrink: 0,
     gridTemplateColumns: "repeat(7, minmax(0, 1fr))",
   },
-  weekday: { color: v5.ink3, fontSize: "11.5px", paddingBlock: "4px", paddingInline: "6px" },
+  weekday: { color: v5.ink3, fontSize: typeScale.small, paddingBlock: "4px", paddingInline: "6px" },
   weeks: {
     borderColor: v5.line,
     borderRadius: radii.card,
@@ -89,7 +96,7 @@ const styles = stylex.create({
   },
   band: {
     alignItems: "center",
-    borderRadius: "4px",
+    borderRadius: radii.chip,
     borderTopStyle: "solid",
     borderTopWidth: "2px",
     boxSizing: "border-box",
@@ -131,7 +138,7 @@ const styles = stylex.create({
     color: v5.ink2,
     cursor: "pointer",
     fontFamily: "inherit",
-    fontSize: "10px",
+    fontSize: typeScale.caption,
     fontWeight: 500,
     height: "15px",
     lineHeight: "13px",
@@ -179,7 +186,7 @@ const styles = stylex.create({
     color: v5.ink2,
     display: "inline-flex",
     flexShrink: 0,
-    fontSize: "11.5px",
+    fontSize: typeScale.small,
     height: "20px",
     justifyContent: "center",
     marginBottom: "2px",
@@ -194,7 +201,7 @@ const styles = stylex.create({
     alignItems: "center",
     backgroundColor: { ":hover": v5.hov, default: v5.surf },
     borderColor: v5.line,
-    borderRadius: "4px",
+    borderRadius: radii.chip,
     borderStyle: "solid",
     borderWidth: "1px",
     boxSizing: "border-box",
@@ -203,7 +210,7 @@ const styles = stylex.create({
     display: "flex",
     flexShrink: 0,
     fontFamily: "inherit",
-    fontSize: "12px",
+    fontSize: typeScale.small,
     gap: "5px",
     height: "22px",
     minWidth: 0,
@@ -224,7 +231,7 @@ const styles = stylex.create({
   chipDimmed: { backgroundColor: { ":hover": v5.hov, default: v5.col }, color: v5.ink3 },
   chipHeld: { opacity: 0.35 },
   chipDraft: { borderColor: v5.dline, borderStyle: "dashed" },
-  chipKey: { color: v5.ink3, flexShrink: 0, fontFamily: v5.fontMono, fontSize: "10.5px" },
+  chipKey: { color: v5.ink3, flexShrink: 0, fontFamily: v5.fontMono, fontSize: typeScale.caption },
   chipTitle: {
     flex: "1 1 auto",
     minWidth: 0,
@@ -232,14 +239,14 @@ const styles = stylex.create({
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
   },
-  queued: { color: v5.ink3, flexShrink: 0, fontSize: "10.5px" },
+  queued: { color: v5.ink3, flexShrink: 0, fontSize: typeScale.caption },
   more: {
     backgroundColor: { ":hover": v5.hov, default: "transparent" },
-    borderRadius: "4px",
+    borderRadius: radii.chip,
     borderStyle: "none",
     color: v5.ink3,
     cursor: "pointer",
-    fontSize: "11.5px",
+    fontSize: typeScale.small,
     paddingBlock: "1px",
     paddingInline: "5px",
     position: "relative",
@@ -278,7 +285,7 @@ const styles = stylex.create({
     cursor: "pointer",
     display: "flex",
     flexShrink: 0,
-    fontSize: "12px",
+    fontSize: typeScale.small,
     gap: "6px",
     justifyContent: "space-between",
     paddingBlock: "7px",

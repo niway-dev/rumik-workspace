@@ -2,6 +2,7 @@ import * as stylex from "@stylexjs/stylex";
 import type { StyleXStyles } from "@stylexjs/stylex";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { radii } from "@rumik/tokens/radii.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import type { SpecDocOption } from "../docs/issue-spec-doc-picker";
 import { IssueSpecDocPicker } from "../docs/issue-spec-doc-picker";
@@ -40,7 +41,7 @@ const styles = stylex.create({
   // The modal layout: a card with a border on every side, round corners and the floating shadow.
   modal: {
     borderColor: v5.line2,
-    borderRadius: "12px",
+    borderRadius: radii.dialog,
     borderStyle: "solid",
     borderWidth: "1px",
     boxShadow: v5.shadow,
@@ -53,14 +54,14 @@ const styles = stylex.create({
   // starts 16px below its rule.
   body: { display: "flex", flexDirection: "column", gap: "18px", padding: "20px" },
   titleBlock: { display: "flex", flexDirection: "column", gap: "8px" },
-  identifier: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "11px" },
+  identifier: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: typeScale.caption },
   // The title is a textarea that grows to wrap, not a clipped one-line input. Its text starts at the
   // column's edge (the box's padding is pulled back out), so it lines up with the identifier and
   // the property keys.
   titleInput: {
     backgroundColor: { ":hover": v5.hov, ":focus": v5.surf, default: "transparent" },
     borderColor: { ":focus": v5.line2, default: "transparent" },
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "solid",
     borderWidth: "1px",
     boxSizing: "border-box",
@@ -76,8 +77,8 @@ const styles = stylex.create({
     resize: "none",
     width: "calc(100% + 12px)",
   },
-  note: { color: v5.ink2, fontSize: "12.5px", margin: 0 },
-  error: { color: v5.danger, fontSize: "12.5px", margin: 0 },
+  note: { color: v5.ink2, fontSize: typeScale.label, margin: 0 },
+  error: { color: v5.danger, fontSize: typeScale.label, margin: 0 },
   // The design's property grid (v5 `Main` peek): a 92px label column, 26px rows and 6px gaps, so a
   // row pitch of 32px.
   props: {
@@ -87,19 +88,25 @@ const styles = stylex.create({
     gridTemplateColumns: "92px minmax(0, 1fr)",
     margin: 0,
   },
-  label: { alignItems: "center", color: v5.ink3, display: "flex", fontSize: "12.5px", margin: 0 },
+  label: {
+    alignItems: "center",
+    color: v5.ink3,
+    display: "flex",
+    fontSize: typeScale.label,
+    margin: 0,
+  },
   value: {
     alignItems: "center",
     display: "flex",
     flexWrap: "wrap",
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     gap: "8px",
     margin: 0,
     minHeight: "26px",
   },
   // The lease's trailing text may wrap to two lines, as in the design; the Release button sits at
   // the row's end.
-  leaseNote: { color: v5.ink3, fontSize: "12px", minWidth: 0 },
+  leaseNote: { color: v5.ink3, fontSize: typeScale.small, minWidth: 0 },
   leaseRelease: {
     borderColor: v5.line,
     borderRadius: radii.chip,
@@ -108,7 +115,7 @@ const styles = stylex.create({
     boxSizing: "border-box",
     color: v5.ink,
     fontFamily: "inherit",
-    fontSize: "12px",
+    fontSize: typeScale.small,
     height: "24px",
     marginInlineStart: "auto",
     paddingInline: "8px",
@@ -121,7 +128,7 @@ const styles = stylex.create({
     color: v5.ink3,
     cursor: "pointer",
     fontFamily: "inherit",
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     marginInlineStart: "-8px",
     paddingInline: "8px",
     height: "26px",
@@ -141,7 +148,7 @@ const styles = stylex.create({
   sectionTitle: {
     color: v5.ink3,
     fontFamily: v5.fontMono,
-    fontSize: "10.5px",
+    fontSize: typeScale.caption,
     letterSpacing: "0.08em",
     margin: 0,
     textTransform: "uppercase",
@@ -158,7 +165,7 @@ const styles = stylex.create({
     alignItems: "baseline",
     color: v5.ink2,
     display: "flex",
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     gap: "8px",
     justifyContent: "space-between",
   },
@@ -167,14 +174,14 @@ const styles = stylex.create({
     alignItems: "center",
     color: v5.ink2,
     display: "flex",
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     gap: "8px",
   },
   time: {
     color: v5.ink3,
     flexShrink: 0,
     fontFamily: v5.fontMono,
-    fontSize: "11px",
+    fontSize: typeScale.caption,
     fontVariantNumeric: "tabular-nums",
   },
 });

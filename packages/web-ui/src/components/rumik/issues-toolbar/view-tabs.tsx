@@ -1,6 +1,8 @@
 import * as stylex from "@stylexjs/stylex";
 import { Lock, Plus, Users } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 
 const FADE = "24px";
@@ -30,26 +32,26 @@ const styles = stylex.create({
   tab: {
     alignItems: "center",
     backgroundColor: { default: "transparent", ":hover": v5.hov },
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "none",
     color: v5.ink2,
     cursor: "pointer",
     display: "inline-flex",
     flexShrink: 0,
     fontFamily: "inherit",
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     gap: "5px",
     height: "24px",
     paddingInline: "9px",
   },
   tabOn: { backgroundColor: v5Accent.accSoft, color: v5Accent.acc, fontWeight: 500 },
-  count: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "11px" },
+  count: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: typeScale.caption },
   lock: { color: v5.dink },
   shared: { color: v5.ink3 },
   add: {
     alignItems: "center",
     backgroundColor: "transparent",
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "none",
     color: v5.ink3,
     cursor: { ":disabled": "default", default: "pointer" },

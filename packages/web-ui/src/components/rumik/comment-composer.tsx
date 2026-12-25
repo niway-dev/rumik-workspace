@@ -8,6 +8,8 @@ import {
   type KeyboardEvent,
   type SyntheticEvent,
 } from "react";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { Button } from "../ui/button";
 import {
@@ -23,7 +25,7 @@ const styles = stylex.create({
   frame: {
     backgroundColor: v5.surf,
     borderColor: { ":focus-within": v5.line2, ":hover": v5.line2, default: v5.line },
-    borderRadius: "8px",
+    borderRadius: radii.control,
     borderStyle: "solid",
     borderWidth: "1px",
     boxSizing: "border-box",
@@ -43,13 +45,13 @@ const styles = stylex.create({
   tool: {
     alignItems: "center",
     backgroundColor: { ":hover": v5.hov, default: "transparent" },
-    borderRadius: "5px",
+    borderRadius: radii.chip,
     borderWidth: 0,
     color: v5.ink2,
     cursor: "pointer",
     display: "inline-flex",
     fontFamily: v5.fontMono,
-    fontSize: "11.5px",
+    fontSize: typeScale.mono,
     height: "22px",
     justifyContent: "center",
     minWidth: "24px",
@@ -66,7 +68,7 @@ const styles = stylex.create({
     color: v5.ink,
     fieldSizing: "content",
     fontFamily: "inherit",
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     lineHeight: 1.5,
     maxHeight: "240px",
     minHeight: "64px",
@@ -82,13 +84,13 @@ const styles = stylex.create({
     justifyContent: "flex-end",
     padding: "4px 6px 6px",
   },
-  hint: { color: v5.ink3, fontSize: "11.5px", marginRight: "auto", paddingLeft: "4px" },
-  reason: { color: v5.ink3, fontSize: "11.5px", margin: "6px 0 0" },
+  hint: { color: v5.ink3, fontSize: typeScale.small, marginRight: "auto", paddingLeft: "4px" },
+  reason: { color: v5.ink3, fontSize: typeScale.small, margin: "6px 0 0" },
   anchor: { position: "relative" },
   popover: {
     backgroundColor: v5.surf,
     borderColor: v5.line2,
-    borderRadius: "10px",
+    borderRadius: radii.menu,
     borderStyle: "solid",
     borderWidth: "1px",
     boxShadow: v5.shadow,
@@ -105,10 +107,10 @@ const styles = stylex.create({
   },
   option: {
     backgroundColor: "transparent",
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     color: v5.ink,
     cursor: "pointer",
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     overflow: "hidden",
     padding: "5px 8px",
     textOverflow: "ellipsis",

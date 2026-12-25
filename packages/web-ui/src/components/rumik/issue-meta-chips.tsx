@@ -1,9 +1,10 @@
 import * as stylex from "@stylexjs/stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { Chip } from "./chip";
 
 const styles = stylex.create({
-  mono: { fontFamily: v5.fontMono, fontSize: "11px" },
+  mono: { fontFamily: v5.fontMono, fontSize: typeScale.caption },
 });
 
 /** The project chip: a hexagon in the project's colour, then its name. */

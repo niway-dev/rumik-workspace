@@ -1,6 +1,8 @@
 import * as stylex from "@stylexjs/stylex";
 import { SlidersHorizontal } from "lucide-react";
 import { useRef, useState } from "react";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { Button } from "../../ui/button";
 import { Input } from "../../ui/input";
@@ -13,7 +15,7 @@ const styles = stylex.create({
     alignItems: "center",
     backgroundColor: { default: "transparent", ":hover": v5.hov },
     borderColor: "transparent",
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "solid",
     borderWidth: "1px",
     color: v5.ink,
@@ -21,7 +23,7 @@ const styles = stylex.create({
     display: "inline-flex",
     flexShrink: 0,
     fontFamily: "inherit",
-    fontSize: "12px",
+    fontSize: typeScale.small,
     gap: "6px",
     height: "24px",
     paddingInline: "8px",
@@ -38,7 +40,7 @@ const styles = stylex.create({
   },
   sectionLabel: {
     color: v5.ink3,
-    fontSize: "11px",
+    fontSize: typeScale.caption,
     fontWeight: 500,
     letterSpacing: "0.04em",
     paddingBlock: "4px 2px",
@@ -48,13 +50,13 @@ const styles = stylex.create({
   option: {
     alignItems: "center",
     backgroundColor: { default: "transparent", ":hover": v5.hov },
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "none",
     color: v5.ink2,
     cursor: "pointer",
     display: "flex",
     fontFamily: "inherit",
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     height: "28px",
     justifyContent: "space-between",
     paddingInline: "8px",
@@ -62,7 +64,7 @@ const styles = stylex.create({
     width: "100%",
   },
   optionOn: { backgroundColor: v5Accent.accSoft, color: v5Accent.acc, fontWeight: 500 },
-  check: { color: v5Accent.acc, fontSize: "11px" },
+  check: { color: v5Accent.acc, fontSize: typeScale.small },
   separator: { backgroundColor: v5.line, height: "1px", marginBlock: "3px" },
   actions: {
     display: "flex",
@@ -73,7 +75,7 @@ const styles = stylex.create({
   },
   saveForm: { display: "flex", flexDirection: "column", gap: "6px" },
   row: { alignItems: "center", display: "flex", gap: "6px" },
-  error: { color: v5.danger, fontSize: "12px", margin: 0 },
+  error: { color: v5.danger, fontSize: typeScale.small, margin: 0 },
   full: { width: "100%" },
 });
 

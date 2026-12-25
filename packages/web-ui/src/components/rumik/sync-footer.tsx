@@ -1,5 +1,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { RejectedDrawer, type RejectedDrawerProps } from "./rejected-drawer";
 import { SyncStatus, type SyncStatusProps } from "./sync-status";
@@ -7,13 +9,13 @@ import { SyncStatus, type SyncStatusProps } from "./sync-status";
 const styles = stylex.create({
   button: {
     backgroundColor: { ":hover": v5.hov, default: "transparent" },
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "none",
     cursor: "pointer",
     padding: "2px 4px",
     textAlign: "left",
   },
-  last: { color: v5.ink3, display: "block", fontSize: "11px", paddingInline: "4px" },
+  last: { color: v5.ink3, display: "block", fontSize: typeScale.small, paddingInline: "4px" },
 });
 
 const MINUTE = 60_000;

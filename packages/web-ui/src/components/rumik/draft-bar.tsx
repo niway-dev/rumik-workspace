@@ -1,5 +1,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { Lock } from "lucide-react";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 
 import { Button } from "../ui/button";
@@ -20,7 +22,7 @@ const styles = stylex.create({
     alignItems: "center",
     backgroundColor: v5.surf,
     borderColor: v5.dline,
-    borderRadius: "10px",
+    borderRadius: radii.card,
     borderStyle: "dashed",
     borderWidth: "1px",
     boxShadow: v5.shadow,
@@ -28,7 +30,7 @@ const styles = stylex.create({
     color: v5.ink2,
     display: "flex",
     flexWrap: "wrap",
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     gap: "10px",
     maxWidth: "100%",
     padding: "8px 8px 8px 12px",
@@ -38,13 +40,13 @@ const styles = stylex.create({
     alignItems: "center",
     backgroundColor: v5.dbadge,
     borderColor: v5.dline,
-    borderRadius: "999px",
+    borderRadius: radii.pill,
     borderStyle: "solid",
     borderWidth: "1px",
     color: v5.dink,
     display: "inline-flex",
     flexShrink: 0,
-    fontSize: "10.5px",
+    fontSize: typeScale.caption,
     fontWeight: 600,
     gap: "4px",
     height: "19px",
@@ -54,19 +56,24 @@ const styles = stylex.create({
     whiteSpace: "nowrap",
   },
   name: { color: v5.ink, fontWeight: 500, whiteSpace: "nowrap" },
-  summary: { color: v5.ink2, fontFamily: v5.fontMono, fontSize: "11px", whiteSpace: "nowrap" },
+  summary: {
+    color: v5.ink2,
+    fontFamily: v5.fontMono,
+    fontSize: typeScale.caption,
+    whiteSpace: "nowrap",
+  },
   divider: { backgroundColor: v5.line2, flexShrink: 0, height: "16px", width: "1px" },
   actions: { alignItems: "center", display: "flex", flexWrap: "wrap", gap: "6px" },
   // Review diff and Discard are text buttons: no border, the hover tint of the other ghost controls.
   text: {
     alignItems: "center",
     backgroundColor: { ":hover": v5.hov, default: "transparent" },
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "none",
     color: v5.ink,
     display: "inline-flex",
     fontFamily: "inherit",
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     height: "28px",
     paddingLeft: "8px",
     paddingRight: "8px",
@@ -77,12 +84,12 @@ const styles = stylex.create({
   message: {
     backgroundColor: v5.surf,
     borderColor: v5.line2,
-    borderRadius: "8px",
+    borderRadius: radii.control,
     borderStyle: "solid",
     borderWidth: "1px",
     boxShadow: v5.shadow,
     color: v5.ink2,
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     margin: 0,
     padding: "6px 10px",
     pointerEvents: "auto",

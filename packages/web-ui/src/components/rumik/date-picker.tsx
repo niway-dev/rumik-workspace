@@ -6,6 +6,7 @@ import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { DayPicker, type DayButtonProps } from "react-day-picker";
 import { radii } from "@rumik/tokens/radii.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import { addDays, parseIsoDay, toIsoDay, weekStartOf, type WeekDay } from "../../lib/date-iso";
@@ -30,7 +31,7 @@ const styles = stylex.create({
     borderRadius: radii.control,
     borderStyle: "solid",
     borderWidth: "1px",
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     height: "32px",
     paddingInline: "10px",
   },
@@ -40,7 +41,7 @@ const styles = stylex.create({
     borderRadius: radii.chip,
     borderStyle: "solid",
     borderWidth: "1px",
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     height: "26px",
     paddingInline: "8px",
   },
@@ -59,7 +60,7 @@ const styles = stylex.create({
     color: { ":disabled": v5.ink3, default: v5.ink2 },
     cursor: { ":disabled": "default", default: "pointer" },
     fontFamily: "inherit",
-    fontSize: "12px",
+    fontSize: typeScale.small,
     height: "24px",
     outline: "none",
     paddingInline: "8px",
@@ -94,14 +95,14 @@ const styles = stylex.create({
     width: "28px",
   },
   caption: { alignItems: "center", display: "flex", height: "28px", paddingInline: "4px" },
-  captionLabel: { color: v5.ink, fontSize: "13px", fontWeight: 600 },
+  captionLabel: { color: v5.ink, fontSize: typeScale.ui, fontWeight: 600 },
   grid: { borderCollapse: "collapse", borderSpacing: 0 },
   weekdays: { display: "flex" },
   weekday: {
     alignItems: "center",
     color: v5.ink3,
     display: "flex",
-    fontSize: "11px",
+    fontSize: typeScale.small,
     fontWeight: 500,
     height: "28px",
     justifyContent: "center",
@@ -119,7 +120,7 @@ const styles = stylex.create({
     cursor: "pointer",
     display: "inline-flex",
     fontFamily: "inherit",
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     height: "32px",
     justifyContent: "center",
     outline: "none",

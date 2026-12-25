@@ -1,4 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { Chip } from "./chip";
 
@@ -7,7 +8,7 @@ const styles = stylex.create({
   title: {
     color: v5.ink3,
     fontFamily: v5.fontMono,
-    fontSize: "10.5px",
+    fontSize: typeScale.caption,
     letterSpacing: "0.08em",
     margin: 0,
     textTransform: "uppercase",
@@ -27,11 +28,11 @@ const styles = stylex.create({
     gap: "8px",
     minWidth: 0,
   },
-  number: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "11.5px", flexShrink: 0 },
+  number: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: typeScale.mono, flexShrink: 0 },
   link: {
     color: v5.ink,
     flex: "1 1 160px",
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     minWidth: 0,
     overflow: "hidden",
     textDecoration: "none",
@@ -42,15 +43,15 @@ const styles = stylex.create({
   plainTitle: {
     color: v5.ink,
     flex: "1 1 160px",
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     minWidth: 0,
     overflow: "hidden",
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
   },
-  repo: { color: v5.ink3, fontSize: "11.5px", flexBasis: "100%", margin: 0 },
-  empty: { color: v5.ink3, fontSize: "12.5px", margin: 0 },
-  note: { color: v5.ink3, fontSize: "11.5px", margin: 0 },
+  repo: { color: v5.ink3, fontSize: typeScale.small, flexBasis: "100%", margin: 0 },
+  empty: { color: v5.ink3, fontSize: typeScale.label, margin: 0 },
+  note: { color: v5.ink3, fontSize: typeScale.small, margin: 0 },
 });
 
 export type PullRequestState = "draft" | "open" | "merged" | "closed";

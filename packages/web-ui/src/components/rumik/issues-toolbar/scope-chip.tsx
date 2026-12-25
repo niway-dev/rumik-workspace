@@ -1,5 +1,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { Lock, Users } from "lucide-react";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 
 const styles = stylex.create({
@@ -7,13 +9,13 @@ const styles = stylex.create({
     alignItems: "center",
     backgroundColor: v5.chip,
     borderColor: v5.line,
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "solid",
     borderWidth: "1px",
     color: v5.ink2,
     display: "inline-flex",
     flexShrink: 0,
-    fontSize: "12px",
+    fontSize: typeScale.small,
     gap: "5px",
     height: "24px",
     paddingInline: "8px",

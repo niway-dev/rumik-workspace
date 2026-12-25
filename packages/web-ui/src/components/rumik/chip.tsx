@@ -1,5 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
 import { radii } from "@rumik/tokens/radii.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import type { ReactNode } from "react";
 
@@ -15,7 +16,7 @@ const styles = stylex.create({
     color: v5.ink2,
     display: "inline-flex",
     flexShrink: 0,
-    fontSize: "12px",
+    fontSize: typeScale.small,
     gap: "5px",
     height: "22px",
     paddingInline: "7px",

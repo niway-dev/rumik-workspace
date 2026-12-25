@@ -2,6 +2,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
 import { isPlainEscape } from "../../hooks/use-keyboard-layer";
 import { Button } from "../ui/button";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { CommentComposer, type CommentSuggestions } from "./comment-composer";
 import { CommentMarkdown } from "./comment-markdown";
@@ -12,7 +13,7 @@ const styles = stylex.create({
   title: {
     color: v5.ink3,
     fontFamily: v5.fontMono,
-    fontSize: "10.5px",
+    fontSize: typeScale.caption,
     letterSpacing: "0.08em",
     margin: 0,
     textTransform: "uppercase",
@@ -25,14 +26,14 @@ const styles = stylex.create({
     margin: 0,
     padding: 0,
   },
-  meta: { color: v5.ink3, fontSize: "11.5px", margin: 0 },
+  meta: { color: v5.ink3, fontSize: typeScale.small, margin: 0 },
   author: { color: v5.ink, fontWeight: 500, marginRight: "6px" },
-  text: { color: v5.ink, fontSize: "13px", margin: "2px 0 0" },
+  text: { color: v5.ink, fontSize: typeScale.ui, margin: "2px 0 0" },
   deleted: { color: v5.ink3, fontStyle: "italic" },
   row: { outlineStyle: "none" },
   rowActions: { alignItems: "center", display: "flex", gap: "4px", marginTop: "2px" },
-  confirm: { color: v5.ink2, fontSize: "11.5px", marginRight: "4px" },
-  readOnlyNote: { color: v5.ink3, fontSize: "11.5px", margin: 0 },
+  confirm: { color: v5.ink2, fontSize: typeScale.small, marginRight: "4px" },
+  readOnlyNote: { color: v5.ink3, fontSize: typeScale.small, margin: 0 },
 });
 
 /** One comment as the view shows it; the caller formats the author and the time. */

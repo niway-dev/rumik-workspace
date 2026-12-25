@@ -1,6 +1,8 @@
 import * as stylex from "@stylexjs/stylex";
 import { Filter } from "lucide-react";
 import { useState } from "react";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { Button } from "../../ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "../../ui/popover";
@@ -14,7 +16,7 @@ const styles = stylex.create({
     alignItems: "center",
     backgroundColor: { default: "transparent", ":hover": v5.hov },
     borderColor: "transparent",
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "solid",
     borderWidth: "1px",
     color: v5.ink,
@@ -22,7 +24,7 @@ const styles = stylex.create({
     display: "inline-flex",
     flexShrink: 0,
     fontFamily: "inherit",
-    fontSize: "12px",
+    fontSize: typeScale.small,
     gap: "6px",
     height: "24px",
     paddingInline: "8px",
@@ -55,13 +57,13 @@ const styles = stylex.create({
   item: {
     alignItems: "center",
     backgroundColor: { default: "transparent", ":hover": v5.hov },
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "none",
     color: v5.ink,
     cursor: "pointer",
     display: "flex",
     fontFamily: "inherit",
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     gap: "8px",
     height: "30px",
     justifyContent: "space-between",
@@ -73,8 +75,8 @@ const styles = stylex.create({
   itemLabel: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
   itemIcon: { color: v5.ink2, flexShrink: 0 },
   fieldName: { alignItems: "center", display: "inline-flex", gap: "8px", minWidth: 0 },
-  count: { color: v5Accent.acc, fontFamily: v5.fontMono, fontSize: "11px" },
-  empty: { color: v5.ink2, fontSize: "12px", padding: "8px" },
+  count: { color: v5Accent.acc, fontFamily: v5.fontMono, fontSize: typeScale.caption },
+  empty: { color: v5.ink2, fontSize: typeScale.small, padding: "8px" },
   footer: {
     borderTopColor: v5.line,
     borderTopStyle: "solid",

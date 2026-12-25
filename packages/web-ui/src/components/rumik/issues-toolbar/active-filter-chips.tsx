@@ -1,6 +1,8 @@
 import * as stylex from "@stylexjs/stylex";
 import { X } from "lucide-react";
 import { useState } from "react";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { Popover, PopoverContent, PopoverTrigger } from "../../ui/popover";
 import { filterGroupIcon } from "./field-icons";
@@ -13,12 +15,12 @@ const styles = stylex.create({
   chip: {
     alignItems: "stretch",
     borderColor: v5.line2,
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "solid",
     borderWidth: "1px",
     display: "inline-flex",
     flexShrink: 0,
-    fontSize: "12px",
+    fontSize: typeScale.small,
     height: "24px",
     maxWidth: "100%",
     overflow: "hidden",
@@ -47,7 +49,7 @@ const styles = stylex.create({
     borderStyle: "none",
     cursor: "pointer",
     fontFamily: "inherit",
-    fontSize: "12px",
+    fontSize: typeScale.small,
     fontWeight: 500,
     maxWidth: "260px",
     minWidth: 0,
@@ -77,7 +79,7 @@ const styles = stylex.create({
     boxSizing: "border-box",
     color: v5.ink,
     fontFamily: "inherit",
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     height: "36px",
     outline: "none",
     paddingInline: "12px",
@@ -93,7 +95,7 @@ const styles = stylex.create({
     padding: "5px",
   },
   separator: { backgroundColor: v5.line, flexShrink: 0, height: "1px", marginBlock: "4px" },
-  empty: { color: v5.ink2, fontSize: "12px", padding: "8px" },
+  empty: { color: v5.ink2, fontSize: typeScale.small, padding: "8px" },
 });
 
 /** How many of the selected values show their glyph in the chip; the names list them all. */

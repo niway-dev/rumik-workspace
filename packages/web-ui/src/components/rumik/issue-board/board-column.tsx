@@ -1,6 +1,8 @@
 import * as stylex from "@stylexjs/stylex";
 import { Plus } from "lucide-react";
 import type { ReactNode, Ref } from "react";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { StatusGlyph } from "../status-glyph";
 import type { BoardStatus } from "./board-model";
@@ -9,7 +11,7 @@ const styles = stylex.create({
   column: {
     backgroundColor: v5.col,
     borderColor: "transparent",
-    borderRadius: "10px",
+    borderRadius: radii.card,
     borderStyle: "solid",
     borderWidth: "1px",
     boxSizing: "border-box",
@@ -29,7 +31,7 @@ const styles = stylex.create({
     color: v5.ink,
     display: "flex",
     flexShrink: 0,
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     gap: "8px",
     height: "30px",
     paddingLeft: "8px",
@@ -46,7 +48,7 @@ const styles = stylex.create({
     display: "flex",
     flex: "1 1 auto",
     fontFamily: "inherit",
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     gap: "8px",
     height: "100%",
     minWidth: 0,
@@ -58,7 +60,7 @@ const styles = stylex.create({
     alignItems: "center",
     backgroundColor: v5.col,
     borderColor: "transparent",
-    borderRadius: "10px",
+    borderRadius: radii.card,
     borderStyle: "solid",
     borderWidth: "1px",
     boxSizing: "border-box",
@@ -78,7 +80,7 @@ const styles = stylex.create({
   railToggle: {
     alignItems: "center",
     backgroundColor: { ":hover": v5.hov, default: "transparent" },
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "none",
     color: v5.ink2,
     cursor: "pointer",
@@ -91,12 +93,12 @@ const styles = stylex.create({
     width: "100%",
   },
   railName: { color: v5.ink2, fontWeight: 500, writingMode: "vertical-rl" },
-  count: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "11px" },
-  draftCount: { color: v5.dink, fontFamily: v5.fontMono, fontSize: "11px" },
+  count: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: typeScale.caption },
+  draftCount: { color: v5.dink, fontFamily: v5.fontMono, fontSize: typeScale.caption },
   add: {
     alignItems: "center",
     backgroundColor: { ":hover": v5.hov, default: "transparent" },
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "none",
     color: v5.ink2,
     cursor: "pointer",

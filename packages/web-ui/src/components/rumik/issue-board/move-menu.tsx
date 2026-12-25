@@ -1,5 +1,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, type KeyboardEvent } from "react";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { useKeyboardLayer } from "../../../hooks/use-keyboard-layer";
 import type { BoardColumnData } from "./board-model";
@@ -8,7 +10,7 @@ const styles = stylex.create({
   menu: {
     backgroundColor: v5.surf,
     borderColor: v5.line2,
-    borderRadius: "10px",
+    borderRadius: radii.menu,
     borderStyle: "solid",
     borderWidth: "1px",
     boxShadow: v5.shadow,
@@ -16,30 +18,30 @@ const styles = stylex.create({
     color: v5.ink,
     display: "flex",
     flexDirection: "column",
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     minWidth: "200px",
     padding: "4px",
     position: "fixed",
     zIndex: 40,
   },
-  heading: { color: v5.ink3, fontSize: "11px", padding: "6px 8px 4px" },
+  heading: { color: v5.ink3, fontSize: typeScale.small, padding: "6px 8px 4px" },
   item: {
     alignItems: "center",
     backgroundColor: { ":focus-visible": v5.hov, ":hover": v5.hov, default: "transparent" },
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "none",
     color: { ":disabled": v5.ink3, default: v5.ink },
     cursor: { ":disabled": "default", default: "pointer" },
     display: "flex",
     fontFamily: "inherit",
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     gap: "10px",
     outlineColor: v5Accent.acc,
     padding: "6px 8px",
     textAlign: "left",
     width: "100%",
   },
-  hint: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "11px", minWidth: "14px" },
+  hint: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: typeScale.caption, minWidth: "14px" },
   separator: { backgroundColor: v5.line, height: "1px", margin: "4px 0" },
 });
 

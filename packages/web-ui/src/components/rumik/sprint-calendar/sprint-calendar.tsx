@@ -1,6 +1,8 @@
 "use client";
 
 import * as stylex from "@stylexjs/stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { useState } from "react";
 import { parseIsoDay } from "../../../lib/date-iso";
@@ -20,11 +22,11 @@ const LABEL_PX = 168;
 
 const styles = stylex.create({
   root: { display: "flex", flexDirection: "column", gap: "16px", minWidth: 0 },
-  error: { color: v5.danger, fontSize: "12.5px", margin: 0 },
-  muted: { color: v5.ink2, fontSize: "12.5px", margin: 0 },
+  error: { color: v5.danger, fontSize: typeScale.label, margin: 0 },
+  muted: { color: v5.ink2, fontSize: typeScale.label, margin: 0 },
   scroller: {
     borderColor: v5.line,
-    borderRadius: "8px",
+    borderRadius: radii.control,
     borderStyle: "solid",
     borderWidth: "1px",
     overflowX: "auto",
@@ -54,8 +56,8 @@ const styles = stylex.create({
     width: `${LABEL_PX}px`,
     zIndex: 2,
   },
-  teamName: { color: v5.ink, fontSize: "13px", fontWeight: 500 },
-  teamZone: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "10.5px" },
+  teamName: { color: v5.ink, fontSize: typeScale.ui, fontWeight: 500 },
+  teamZone: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: typeScale.caption },
   track: { flexShrink: 0, position: "relative" },
   tick: {
     borderLeftColor: v5.line,
@@ -63,7 +65,7 @@ const styles = stylex.create({
     borderLeftWidth: "1px",
     color: v5.ink3,
     fontFamily: v5.fontMono,
-    fontSize: "10.5px",
+    fontSize: typeScale.caption,
     height: "28px",
     lineHeight: "28px",
     paddingInline: "4px",
@@ -81,7 +83,7 @@ const styles = stylex.create({
   },
   laneNote: {
     color: v5.ink2,
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     left: "12px",
     margin: 0,
     position: "absolute",
@@ -91,7 +93,7 @@ const styles = stylex.create({
     alignItems: "center",
     backgroundColor: { ":hover": v5.hov, default: v5.chip },
     borderColor: v5.line2,
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "solid",
     borderWidth: "1px",
     boxSizing: "border-box",
@@ -99,7 +101,7 @@ const styles = stylex.create({
     cursor: "pointer",
     display: "flex",
     fontFamily: "inherit",
-    fontSize: "12px",
+    fontSize: typeScale.small,
     gap: "6px",
     height: "32px",
     outlineColor: v5Accent.acc,
@@ -118,7 +120,7 @@ const styles = stylex.create({
   detail: {
     backgroundColor: v5.surf,
     borderColor: v5.line,
-    borderRadius: "8px",
+    borderRadius: radii.control,
     borderStyle: "solid",
     borderWidth: "1px",
     display: "flex",
@@ -126,16 +128,16 @@ const styles = stylex.create({
     gap: "10px",
     padding: "14px",
   },
-  detailTitle: { color: v5.ink, fontSize: "14px", fontWeight: 600, margin: 0 },
+  detailTitle: { color: v5.ink, fontSize: typeScale.body, fontWeight: 600, margin: 0 },
   detailMeta: {
     alignItems: "center",
     color: v5.ink2,
     display: "flex",
     flexWrap: "wrap",
-    fontSize: "12px",
+    fontSize: typeScale.small,
     gap: "10px",
   },
-  dates: { fontFamily: v5.fontMono, fontSize: "11.5px" },
+  dates: { fontFamily: v5.fontMono, fontSize: typeScale.mono },
   actions: { alignItems: "center", display: "flex", flexWrap: "wrap", gap: "8px" },
   blockedButton: { opacity: 0.5, cursor: "not-allowed" },
 });

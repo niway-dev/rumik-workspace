@@ -9,6 +9,7 @@ import {
   type KeyboardEvent,
   type RefObject,
 } from "react";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { currentOs, matchesShortcut, shortcutKeys } from "../../lib/shortcuts";
 import { Button } from "../ui/button";
@@ -52,7 +53,7 @@ const styles = stylex.create({
     color: v5.ink2,
     display: "flex",
     flex: "1 1 auto",
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     fontWeight: 500,
     gap: "4px",
     margin: 0,
@@ -66,7 +67,7 @@ const styles = stylex.create({
     borderWidth: "1px",
     color: v5.ink,
     fontFamily: v5.fontMono,
-    fontSize: "11px",
+    fontSize: typeScale.caption,
     lineHeight: "18px",
     paddingInline: "6px",
   },
@@ -112,7 +113,7 @@ const styles = stylex.create({
     alignItems: "center",
     backgroundColor: { ":hover": v5.hov, default: "transparent" },
     borderColor: v5.line,
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "solid",
     borderWidth: "1px",
     color: v5.ink2,
@@ -122,7 +123,7 @@ const styles = stylex.create({
     justifyContent: "center",
     width: "28px",
   },
-  error: { color: v5.danger, fontSize: "12.5px", margin: 0, paddingInline: "16px" },
+  error: { color: v5.danger, fontSize: typeScale.label, margin: 0, paddingInline: "16px" },
   footer: {
     alignItems: "center",
     borderTopColor: v5.line,
@@ -139,7 +140,7 @@ const styles = stylex.create({
     color: v5.ink2,
     cursor: "pointer",
     display: "inline-flex",
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     gap: "8px",
     userSelect: "none",
   },

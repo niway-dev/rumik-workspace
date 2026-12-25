@@ -1,5 +1,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { Button } from "../ui/button";
 import {
@@ -16,21 +18,27 @@ import { Textarea } from "../ui/textarea";
 const styles = stylex.create({
   body: { display: "flex", flexDirection: "column", gap: "10px" },
   field: { display: "flex", flexDirection: "column", gap: "4px" },
-  label: { color: v5.ink2, fontSize: "12.5px", fontWeight: 500 },
+  label: { color: v5.ink2, fontSize: typeScale.label, fontWeight: 500 },
   input: {
     backgroundColor: "transparent",
     borderColor: v5.line,
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "solid",
     borderWidth: "1px",
     color: v5.ink,
     fontFamily: v5.fontMono,
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     padding: "6px 8px",
   },
-  error: { color: v5.danger, fontSize: "12.5px", margin: 0 },
-  hint: { color: v5.ink3, fontSize: "12.5px", margin: 0 },
-  check: { alignItems: "center", color: v5.ink, display: "flex", fontSize: "13px", gap: "8px" },
+  error: { color: v5.danger, fontSize: typeScale.label, margin: 0 },
+  hint: { color: v5.ink3, fontSize: typeScale.label, margin: 0 },
+  check: {
+    alignItems: "center",
+    color: v5.ink,
+    display: "flex",
+    fontSize: typeScale.ui,
+    gap: "8px",
+  },
   mono: { fontFamily: v5.fontMono, wordBreak: "break-all" },
 });
 
