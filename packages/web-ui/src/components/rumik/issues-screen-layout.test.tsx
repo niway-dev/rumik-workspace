@@ -102,6 +102,13 @@ describe("IssuesScreenLayout focus after the peek closes", () => {
     expect(screen.getByText("Card")).toHaveFocus();
   });
 
+  it("survives a peek id from the URL that is not a valid selector", () => {
+    const { rerender } = render(view('x"] \\'));
+    act(() => screen.getByRole("button", { name: "In the peek" }).focus());
+
+    expect(() => rerender(view(null))).not.toThrow();
+  });
+
   it("goes to the card when the modal backdrop closes the peek", () => {
     act(() => setPeekLayout("modal"));
     const { rerender } = render(view("i1"));

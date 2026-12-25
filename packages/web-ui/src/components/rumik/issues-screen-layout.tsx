@@ -227,9 +227,11 @@ function Content({ children, peek, onDismissPeek, peekIssueId = null }: IssuesSc
     const active = document.activeElement;
     // Focus that went somewhere else on purpose stays there.
     if (active !== null && active !== document.body && !peekBox.current?.contains(active)) return;
+    // The id can be the raw `?peek=` of the URL: quoted, so it cannot break the selector.
+    const id = JSON.stringify(closed);
     content.current
       ?.querySelector<HTMLElement>(
-        `[data-board-card="${closed}"], [data-calendar-card="${closed}"], [data-issue-row="${closed}"] [data-issue-title]`,
+        `[data-board-card=${id}], [data-calendar-card=${id}], [data-issue-row=${id}] [data-issue-title]`,
       )
       ?.focus();
   }, [peekIssueId]);
