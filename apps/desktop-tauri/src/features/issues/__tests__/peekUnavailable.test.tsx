@@ -67,6 +67,24 @@ describe("the peek when its issue disappears", () => {
     expect(mutation).not.toHaveBeenCalled();
   });
 
+  it("does not drop the unsaved text on an Escape pressed outside it", async () => {
+    const user = userEvent.setup();
+    const { store, refresh } = await renderShell({ body: { rev: 3, content: doc("Steps") } });
+    await openPeek(user);
+    await typeUnsaved(user, "typed ");
+    await store.applyBatch({ upserts: [archived], deletes: [] });
+    await refresh();
+    await screen.findByText(BANNER);
+    // The editor that held the focus is gone, so it fell to the page.
+    expect(document.body).toHaveFocus();
+
+    await user.keyboard("{Escape}");
+
+    expect(screen.getByRole("complementary", { name: "Issue peek" })).toHaveTextContent(
+      "typed Steps",
+    );
+  });
+
   it("keeps it when the issue is deleted from the replica", async () => {
     const user = userEvent.setup();
     const { store, refresh } = await renderShell({ body: { rev: 3, content: doc("Steps") } });

@@ -85,6 +85,7 @@ export const IssueRow = memo(function IssueRow({
       <StatusGlyph category={statusCategory} label={statusName} specReview={specReview} />
       <button
         type="button"
+        data-issue-title
         aria-current={selected ? "true" : undefined}
         disabled={issueKey === null && !unsynced}
         onClick={(event) => {

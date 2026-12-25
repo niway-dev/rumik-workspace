@@ -9,6 +9,7 @@ export {
   SHORTCUT_BLOCK_ATTRIBUTE,
   SHORTCUT_CAPTURE_ATTRIBUTE,
   isDialogOpen,
+  isOverlayOpen,
   isShortcutSuppressed,
   isTypingTarget,
   type GuardOptions,

@@ -202,6 +202,7 @@ export function IssueCard({
       </div>
       <button
         type="button"
+        data-issue-title
         aria-current={selected ? "true" : undefined}
         disabled={issueKey === null && !unsynced}
         tabIndex={focusable ? undefined : -1}

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { getFunctionName } from "convex/server";
@@ -134,6 +135,37 @@ describe("Escape in the peek", () => {
     pressOn(screen.getByRole("option", { name: "High" }), "Escape");
 
     expect(onSearchChange).not.toHaveBeenCalled();
+  });
+});
+
+describe("focus after the peek closes", () => {
+  /** The page's `?peek=` as local state, so a close really closes. */
+  function Page({ layout }: { layout: "board" | "list" }) {
+    const [peek, setPeek] = useState<string | undefined>("NIW-1");
+    return (
+      <TeamIssues
+        {...props()}
+        layout={layout}
+        peek={peek}
+        onSearchChange={(next) => {
+          if ("peek" in next) setPeek(next.peek);
+        }}
+      />
+    );
+  }
+
+  it.each([
+    ["board", () => screen.getByRole("group", { name: /^NIW-1/ })],
+    ["list", () => screen.getByRole("button", { name: "Issue i1" })],
+  ] as const)("returns it to the issue on the %s", async (layout, holder) => {
+    renderInSync(<Page layout={layout} />, await twoIssues());
+    const close = await screen.findByRole("button", { name: "Close peek" });
+    await screen.findByRole("button", { name: "Add dates" });
+    close.focus();
+
+    pressOn(close, "Escape");
+
+    await waitFor(() => expect(holder()).toHaveFocus());
   });
 });
 

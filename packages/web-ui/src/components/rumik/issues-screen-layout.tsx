@@ -1,5 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
-import type { ReactNode } from "react";
+import { useLayoutEffect, useRef, type FocusEvent, type ReactNode } from "react";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { usePeekLayout } from "../../lib/peek-layout-preference";
 import { TeamMark } from "./team-mark";
@@ -192,6 +192,11 @@ export type IssuesScreenContentProps = {
    * backdrop still dims, and the peek closes from its own Close button or Escape.
    */
   onDismissPeek?(): void;
+  /**
+   * The issue the peek is open for, `null` once it closes (also while it slides out). When a peek
+   * that held focus closes, focus returns to that issue's card, row or calendar chip.
+   */
+  peekIssueId?: string | null;
 };
 
 /**
@@ -199,23 +204,58 @@ export type IssuesScreenContentProps = {
  * device's peek layout (`usePeekLayout`): over the right side, centered as a modal, or over the
  * whole row.
  */
-function Content({ children, peek, onDismissPeek }: IssuesScreenContentProps) {
+function Content({ children, peek, onDismissPeek, peekIssueId = null }: IssuesScreenContentProps) {
   const [layout] = usePeekLayout();
   const open = !(peek === undefined || peek === null || peek === false);
+  const content = useRef<HTMLDivElement>(null);
+  const peekBox = useRef<HTMLDivElement>(null);
+  const shownIssue = useRef<string | null>(null);
+  // Not `activeElement` at close time: a peek that unmounted has already dropped focus on the page.
+  const peekHadFocus = useRef(false);
+  const onPeekBlur = (event: FocusEvent<HTMLElement>) => {
+    const next = event.relatedTarget;
+    if (!(next instanceof Element) || event.currentTarget.contains(next)) return;
+    // A click on the modal's backdrop is a way of closing, not of leaving.
+    if (!next.hasAttribute("data-peek-backdrop")) peekHadFocus.current = false;
+  };
+
+  useLayoutEffect(() => {
+    const closed = shownIssue.current;
+    shownIssue.current = peekIssueId;
+    if (peekIssueId !== null || closed === null || !peekHadFocus.current) return;
+    peekHadFocus.current = false;
+    const active = document.activeElement;
+    // Focus that went somewhere else on purpose stays there.
+    if (active !== null && active !== document.body && !peekBox.current?.contains(active)) return;
+    // The id can be the raw `?peek=` of the URL: quoted, so it cannot break the selector.
+    const id = JSON.stringify(closed);
+    content.current
+      ?.querySelector<HTMLElement>(
+        `[data-board-card=${id}], [data-calendar-card=${id}], [data-issue-row=${id}] [data-issue-title]`,
+      )
+      ?.focus();
+  }, [peekIssueId]);
+
   return (
-    <div {...stylex.props(styles.content)}>
+    <div ref={content} {...stylex.props(styles.content)}>
       <div {...stylex.props(styles.main)}>{children}</div>
       {open && layout === "modal" ? (
         <button
           type="button"
           aria-label="Close peek"
           tabIndex={-1}
+          data-peek-backdrop
           onClick={onDismissPeek}
           {...stylex.props(styles.backdrop)}
         />
       ) : null}
       {open ? (
         <div
+          ref={peekBox}
+          onFocus={() => {
+            peekHadFocus.current = true;
+          }}
+          onBlur={onPeekBlur}
           data-peek-layout={layout}
           {...stylex.props(
             styles.peek,

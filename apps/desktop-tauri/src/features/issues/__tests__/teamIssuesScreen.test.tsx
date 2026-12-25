@@ -345,6 +345,66 @@ describe("the peek", () => {
     expect(screen.queryByRole("complementary", { name: "Issue peek" })).not.toBeInTheDocument();
   });
 
+  it.each(["side", "modal", "full"])(
+    "closes the %s peek on Esc while focus is still on the board",
+    async (layout) => {
+      localStorage.setItem("rumik.peekLayout", layout);
+      const user = userEvent.setup();
+      await renderShell({
+        landing: {
+          location: { kind: "team-issues", teamId: "t1", layout: "board", peekIssueId: null },
+        },
+      });
+      await user.click(await screen.findByRole("button", { name: /Fix login redirect/ }));
+      const peek = await screen.findByRole("complementary", { name: "Issue peek" });
+      expect(peek).not.toContainElement(document.activeElement as HTMLElement);
+
+      await user.keyboard("{Escape}");
+
+      await waitFor(() =>
+        expect(screen.queryByRole("complementary", { name: "Issue peek" })).toBeNull(),
+      );
+    },
+  );
+
+  // Board, list and calendar: what holds the issue takes the focus back when the peek closes.
+  it.each([
+    ["board", () => screen.getByRole("group", { name: /Fix login redirect/ })],
+    ["list", () => screen.getByRole("button", { name: "Fix login redirect" })],
+    ["calendar", () => screen.getByRole("button", { name: /RUM-7 Fix login redirect/ })],
+  ] as const)(
+    "returns focus to the issue on the %s when a peek that held it closes",
+    async (layout, holder) => {
+      const user = userEvent.setup();
+      await renderShell({
+        landing: { location: { kind: "team-issues", teamId: "t1", layout, peekIssueId: null } },
+      });
+      await user.click(await screen.findByRole("button", { name: /Fix login redirect/ }));
+      const peek = await screen.findByRole("complementary", { name: "Issue peek" });
+      within(peek).getByRole("button", { name: "Close peek" }).focus();
+
+      await user.keyboard("{Escape}");
+
+      await waitFor(() => expect(holder()).toHaveFocus());
+      expect(screen.queryByRole("complementary", { name: "Issue peek" })).toBeNull();
+    },
+  );
+
+  it("keeps the peek open when Esc closes a menu outside it", async () => {
+    const user = userEvent.setup();
+    await renderShell();
+    await user.click(await issueButton("Fix login redirect"));
+    await screen.findByRole("complementary", { name: "Issue peek" });
+
+    await user.click(screen.getByRole("button", { name: /^Filter/ }));
+    await waitFor(() =>
+      expect(document.querySelector('[data-slot="popover-content"], [role="menu"]')).not.toBeNull(),
+    );
+    await user.keyboard("{Escape}");
+
+    expect(screen.getByRole("complementary", { name: "Issue peek" })).toBeInTheDocument();
+  });
+
   it("says so when the change could not be saved", async () => {
     const user = userEvent.setup();
     const { engine } = await renderShell();
