@@ -1038,7 +1038,13 @@
     "offline": "The timeline needs a connection.",
     "error": "The timeline could not load.",
     "retry": "Try again",
-    "empty": "No published versions yet.",
+    "empty": "No versions yet.",
+    "draftsError": "Your draft versions could not load.",
+    "draftVersion": "Draft version",
+    "closedDraft": "Closed draft",
+    "onlyYou": "Only you",
+    "expires": "Expires {date}",
+    "expired": "This draft expired on {date} and can no longer be opened.",
     "loadMore": "Load more",
     "loadingMore": "Loading…",
     "versions": "{count, plural, one {# version} other {# versions}}",
@@ -1066,7 +1072,8 @@
       "agent": "Agent",
       "github": "GitHub",
       "system": "System",
-      "former": "Former member"
+      "former": "Former member",
+      "unnamed": "Unnamed member"
     }
   }
 }

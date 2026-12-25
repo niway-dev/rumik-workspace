@@ -1192,6 +1192,7 @@ function DocEditor({
           confirmReplace={isPrivate && privateDraft.status !== null}
           memberNames={memberNames}
           formatTime={timelineText.formatTime}
+          formatDay={timelineText.formatDay}
           attachments={{
             urls: resolvedFiles?.urls,
             files: resolvedFiles?.files,

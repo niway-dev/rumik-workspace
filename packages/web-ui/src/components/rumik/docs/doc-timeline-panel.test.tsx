@@ -2,7 +2,13 @@ import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { DocTimelineRevision } from "@rumik/domain/docs";
+import {
+  draftEntry,
+  publishedEntry,
+  type DocTimelineDraftVersion,
+  type DocTimelineEntry,
+  type DocTimelineRevision,
+} from "@rumik/domain/docs";
 import { expectOverlayContract } from "../../../testing";
 import { DocTimelinePanel, type DocTimelinePanelProps } from "./doc-timeline-panel";
 
@@ -21,6 +27,15 @@ const revision = (
   source,
 });
 
+const published = (...args: Parameters<typeof revision>) => publishedEntry(revision(...args));
+
+const draft = (
+  id: string,
+  minutesAgo: number,
+  rest: Partial<DocTimelineDraftVersion> = {},
+): DocTimelineEntry =>
+  draftEntry({ id, kind: "checkpoint", savedAt: 1_000_000_000 - minutesAgo * MINUTE, ...rest });
+
 const content = (text: string) => ({
   type: "doc",
   content: [{ type: "paragraph", content: [{ type: "text", text }] }],
@@ -28,7 +43,8 @@ const content = (text: string) => ({
 
 type Options = Partial<Omit<DocTimelinePanelProps, "timeline">> & {
   status?: DocTimelinePanelProps["timeline"]["status"];
-  revisions?: DocTimelineRevision[];
+  entries?: DocTimelineEntry[];
+  draftsFailed?: boolean;
   hasMore?: boolean;
   outcome?: DocTimelinePanelProps["timeline"]["outcome"];
   goingBack?: boolean;
@@ -37,19 +53,26 @@ type Options = Partial<Omit<DocTimelinePanelProps, "timeline">> & {
 /** The panel with the selection a real timeline would hold. */
 function host(options: Options = {}) {
   const calls = { loadMore: vi.fn(), retry: vi.fn(), goBack: vi.fn(), onClose: vi.fn() };
-  const { status = "ready", revisions = [revision("a", 0)], hasMore = false } = options;
-  function Host({ entries }: { entries: DocTimelineRevision[] }) {
-    const [picked, setPicked] = useState<DocTimelineRevision | null>(null);
+  const { status = "ready", entries: initial = [published("a", 0)] } = options;
+  type Shown = {
+    entries: DocTimelineEntry[];
+    hasMore: boolean;
+    versionStatus: "ready" | "expired";
+  };
+  function Host({ entries, hasMore, versionStatus }: Shown) {
+    const [picked, setPicked] = useState<DocTimelineEntry | null>(null);
     return (
       <DocTimelinePanel
         canGoBack
         memberNames={new Map([["ana", "Ana Ruiz"]])}
         formatTime={(at) => `t${(1_000_000_000 - at) / MINUTE}`}
+        formatDay={(at) => `day ${at}`}
         onClose={calls.onClose}
         {...options}
         timeline={{
           status,
-          revisions: entries,
+          entries,
+          draftsFailed: options.draftsFailed ?? false,
           hasMore,
           loadingMore: false,
           loadMore: calls.loadMore,
@@ -57,7 +80,9 @@ function host(options: Options = {}) {
           selected:
             picked === null
               ? null
-              : { revision: picked, status: "ready", content: content(`text of ${picked.id}`) },
+              : versionStatus === "expired"
+                ? { entry: picked, status: "expired" }
+                : { entry: picked, status: "ready", content: content(`text of ${picked.id}`) },
           select: setPicked,
           retryVersion: () => {},
           goingBack: options.goingBack ?? false,
@@ -67,25 +92,48 @@ function host(options: Options = {}) {
       />
     );
   }
-  const view = render(<Host entries={revisions} />);
+  let current: Shown = {
+    entries: initial,
+    hasMore: options.hasMore ?? false,
+    versionStatus: "ready",
+  };
+  const view = render(<Host {...current} />);
   return {
     calls,
     user: userEvent.setup(),
-    showEntries: (entries: DocTimelineRevision[]) => view.rerender(<Host entries={entries} />),
+    show: (next: Partial<Shown>) => {
+      current = { ...current, ...next };
+      view.rerender(<Host {...current} />);
+    },
   };
 }
 
 const goBackButton = () => screen.queryByRole("button", { name: "Go back to this version" });
+const rows = () => screen.getAllByRole("listitem").map((item) => item.textContent);
 
 describe("DocTimelinePanel states", () => {
   it("says it is loading", () => {
-    host({ status: "loading", revisions: [] });
+    host({ status: "loading", entries: [] });
     expect(screen.getByRole("status").textContent).toBe("Loading the timeline…");
   });
 
   it("says there is nothing yet", () => {
-    host({ revisions: [] });
-    expect(screen.getByText("No published versions yet.")).toBeDefined();
+    host({ entries: [] });
+    expect(screen.getByText("No versions yet.")).toBeDefined();
+  });
+
+  it("does not say there is nothing while older pages remain", () => {
+    host({ entries: [], hasMore: true });
+    expect(screen.queryByText("No versions yet.")).toBeNull();
+    expect(screen.getByRole("button", { name: "Load more" })).toBeDefined();
+  });
+
+  it("keeps the published versions when the drafts cannot load, and offers to try again", async () => {
+    const { user, calls } = host({ draftsFailed: true });
+    expect(screen.getByRole("alert").textContent).toContain("Your draft versions could not load.");
+    expect(screen.getByRole("button", { name: /^t0/ })).toBeDefined();
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(calls.retry).toHaveBeenCalledOnce();
   });
 
   it("says it needs a connection and lists nothing", () => {
@@ -95,7 +143,7 @@ describe("DocTimelinePanel states", () => {
   });
 
   it("says it could not load and offers to try again", async () => {
-    const { user, calls } = host({ status: "error", revisions: [] });
+    const { user, calls } = host({ status: "error", entries: [] });
     expect(screen.getByRole("alert").textContent).toContain("The timeline could not load.");
     await user.click(screen.getByRole("button", { name: "Try again" }));
     expect(calls.retry).toHaveBeenCalledOnce();
@@ -110,23 +158,55 @@ describe("DocTimelinePanel states", () => {
 
 describe("DocTimelinePanel entries", () => {
   it("shows the time, author and origin, and a former member by that name", () => {
-    host({ revisions: [revision("b", 0, "ana", "publish"), revision("a", 90, "gone")] });
-    const entries = screen.getAllByRole("listitem").map((item) => item.textContent);
-    expect(entries).toEqual(["t0Ana Ruiz · Published", "t90Former member · Saved"]);
+    host({ entries: [published("b", 0, "ana", "publish"), published("a", 90, "gone")] });
+    expect(rows()).toEqual(["t0Ana Ruiz · Published", "t90Former member · Saved"]);
+  });
+
+  it("labels a member whose display name is blank", () => {
+    host({
+      entries: [published("a", 0, "blank")],
+      memberNames: new Map([["blank", "   "]]),
+    });
+    expect(rows()).toEqual(["t0Unnamed member · Saved"]);
+  });
+
+  it("marks draft versions as the member's alone, with the day a closed draft expires", () => {
+    host({
+      entries: [
+        draft("d2", 0),
+        draft("d1", 90, { kind: "discarded", expiresAt: 7 }),
+        published("a", 180),
+      ],
+    });
+    expect(rows()).toEqual([
+      "t0Only youDraft version",
+      "t90Only youClosed draft · Expires day 7",
+      "t180Ana Ruiz · Saved",
+    ]);
   });
 
   it("shows a session as one entry that expands, and keeps it open when a page joins it", async () => {
-    const { user, showEntries } = host({ revisions: [revision("c", 0), revision("b", 10)] });
+    const { user, show } = host({ entries: [published("c", 0), published("b", 10)] });
     const session = screen.getByRole("button", { name: /2 versions/ });
     expect(session.getAttribute("aria-expanded")).toBe("false");
     await user.click(session);
     expect(screen.getAllByRole("listitem")).toHaveLength(3);
 
-    showEntries([revision("c", 0), revision("b", 10), revision("a", 20)]);
+    show({ entries: [published("c", 0), published("b", 10), published("a", 20)] });
     expect(screen.getByRole("button", { name: /3 versions/ }).getAttribute("aria-expanded")).toBe(
       "true",
     );
     expect(screen.getByRole("button", { name: /^t20/ })).toBeDefined();
+  });
+
+  it("never puts a draft version in a session", () => {
+    host({ entries: [published("c", 0), draft("d", 5), published("b", 10)] });
+    expect(screen.queryByRole("button", { name: /versions/ })).toBeNull();
+    expect(rows()).toEqual([
+      "t0Ana Ruiz · Saved",
+      "t5Only youDraft version",
+      "t10Ana Ruiz · Saved",
+    ]);
   });
 });
 
@@ -189,22 +269,81 @@ describe("DocTimelinePanel selected version", () => {
     await user.click(screen.getByRole("button", { name: /^t0/ }));
     expect(screen.getByRole("alert").textContent).toMatch(/latest text is not saved/);
   });
+
+  it("shows a draft version as private and goes back to it like any other", async () => {
+    const { user, calls } = host({ entries: [draft("d", 5, { expiresAt: 7 })] });
+    await user.click(screen.getByRole("button", { name: /^t5/ }));
+    expect(screen.getByText("t5 · Draft version · Only you · Expires day 7")).toBeDefined();
+    expect(screen.getByText("text of d")).toBeDefined();
+    await user.click(goBackButton()!);
+    expect(calls.goBack).toHaveBeenCalledOnce();
+  });
+
+  it("says a draft expired and offers neither its text nor going back", async () => {
+    const { user, show } = host({
+      entries: [draft("d", 5, { kind: "discarded", expiresAt: 7 })],
+    });
+    await user.click(screen.getByRole("button", { name: /^t5/ }));
+    show({ versionStatus: "expired", entries: [] });
+    expect(screen.getByRole("alert").textContent).toBe(
+      "This draft expired on day 7 and can no longer be opened.",
+    );
+    expect(screen.queryByText("text of d")).toBeNull();
+    expect(goBackButton()).toBeNull();
+    await user.click(screen.getByRole("button", { name: "All versions" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("does not let a question the expiry removed swallow Escape", async () => {
+    const { user, calls, show } = host({
+      confirmReplace: true,
+      entries: [draft("d", 5, { expiresAt: 7 })],
+    });
+    await user.click(screen.getByRole("button", { name: /^t5/ }));
+    await user.click(goBackButton()!);
+    show({ versionStatus: "expired" });
+    // The question held the focus; the panel takes it.
+    expect(document.activeElement).toBe(screen.getByRole("complementary"));
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(calls.onClose).not.toHaveBeenCalled();
+  });
 });
 
 describe("DocTimelinePanel keyboard", () => {
   it("moves focus into the version and back to its entry, then closes", async () => {
-    const { user, calls } = host({ revisions: [revision("b", 0), revision("a", 90)] });
+    const { user, calls } = host({ entries: [published("b", 0), published("a", 90)] });
     expect(document.activeElement?.getAttribute("aria-label")).toBe("Close timeline");
     await user.tab();
     await user.tab();
-    expect(document.activeElement?.getAttribute("data-revision")).toBe("a");
+    expect(document.activeElement?.getAttribute("data-entry")).toBe("a");
     await user.keyboard("{Enter}");
     expect(document.activeElement?.textContent).toBe("All versions");
     await user.keyboard("{Escape}");
     expect(calls.onClose).not.toHaveBeenCalled();
-    expect(document.activeElement?.getAttribute("data-revision")).toBe("a");
+    expect(document.activeElement?.getAttribute("data-entry")).toBe("a");
     await user.keyboard("{Escape}");
     expect(calls.onClose).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the focus in the panel when the focused entry expires off the list", async () => {
+    const { user, calls, show } = host({
+      entries: [published("b", 0), draft("d", 90, { expiresAt: 7 })],
+    });
+    await user.tab();
+    await user.tab();
+    expect(document.activeElement?.getAttribute("data-entry")).toBe("d");
+    show({ entries: [published("b", 0)] });
+    expect(document.activeElement).toBe(screen.getByRole("complementary"));
+    await user.keyboard("{Escape}");
+    expect(calls.onClose).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the focus in the panel when the last page removes Load more", async () => {
+    const { user, show } = host({ hasMore: true });
+    await user.click(screen.getByRole("button", { name: "Load more" }));
+    show({ hasMore: false });
+    expect(document.activeElement).toBe(screen.getByRole("complementary"));
   });
 
   it("opens from the keyboard and gives focus back to what opened it", async () => {
@@ -220,10 +359,12 @@ describe("DocTimelinePanel keyboard", () => {
               canGoBack={false}
               memberNames={new Map()}
               formatTime={String}
+              formatDay={String}
               onClose={() => setOpen(false)}
               timeline={{
                 status: "ready",
-                revisions: [revision("b", 0), revision("a", 90)],
+                entries: [published("b", 0), draft("d", 90)],
+                draftsFailed: false,
                 hasMore: false,
                 loadingMore: false,
                 loadMore: () => {},

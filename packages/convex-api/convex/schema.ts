@@ -374,7 +374,7 @@ export default defineSchema({
   })
     .index("by_logical_id", ["id"])
     .index("by_changeset_kind", ["changesetId", "kind", "createdAt"])
-    .index("by_doc_scope", ["docId", "scopeKey", "createdAt"]),
+    .index("by_doc_scope", ["docId", "scopeKey", "savedAt"]),
 
   docDraftVersionBodies: defineTable({
     workspaceId: v.string(),

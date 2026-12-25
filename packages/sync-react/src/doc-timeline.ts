@@ -1,57 +1,81 @@
-import { makeFunctionReference } from "convex/server";
+import { makeFunctionReference, type FunctionReference } from "convex/server";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { DocTimelineRevision } from "@rumik/domain/docs";
+import {
+  draftEntry,
+  isTimelineEntryExpired,
+  mergeTimeline,
+  type DocTimelineDraftVersion,
+  type DocTimelineEntry,
+  type DocTimelineRevision,
+} from "@rumik/domain/docs";
 import type { DocCollabClient } from "./ot/doc-collab-api";
 
 export type DocTimelineClient = Pick<DocCollabClient, "query" | "watchQuery">;
 
-type RevisionPage = {
-  page: DocTimelineRevision[];
-  isDone: boolean;
-  continueCursor: string;
-};
+type Page<T> = { page: T[]; isDone: boolean; continueCursor: string };
+
+type ListRef<T> = FunctionReference<
+  "query",
+  "public",
+  { workspaceId: string; docId: string; cursor: string | null },
+  Page<T>
+>;
 
 const ref = {
   list: makeFunctionReference<
     "query",
     { workspaceId: string; docId: string; cursor: string | null },
-    RevisionPage
+    Page<DocTimelineRevision>
   >("docs:listDocRevisions"),
   get: makeFunctionReference<
     "query",
     { workspaceId: string; docId: string; revisionId: string },
     { revision: DocTimelineRevision; content: unknown }
   >("docs:getDocRevision"),
+  listDrafts: makeFunctionReference<
+    "query",
+    { workspaceId: string; docId: string; cursor: string | null },
+    Page<DocTimelineDraftVersion>
+  >("changesets:listDocDraftVersions"),
+  getDraft: makeFunctionReference<
+    "query",
+    { workspaceId: string; docId: string; versionId: string },
+    { contentJson: string }
+  >("changesets:getDocDraftVersion"),
 };
 
-type Listed = {
+/** The longest wait a timer takes; a longer one fires at once. */
+const MAX_TIMER_MS = 2 ** 31 - 1;
+
+type Listed<T> = {
   /** `null` until the first page arrives. */
-  revisions: DocTimelineRevision[] | null;
+  items: T[] | null;
   hasMore: boolean;
   loadingMore: boolean;
   failed: boolean;
 };
 
-const NOTHING: Listed = { revisions: null, hasMore: false, loadingMore: false, failed: false };
+const NOTHING: Listed<never> = { items: null, hasMore: false, loadingMore: false, failed: false };
 
-type PageWatch = {
+type PageWatch<T> = {
   cursor: string | null;
   stop(): void;
-  page?: RevisionPage;
+  page?: Page<T>;
   /** This subscription has answered; until then `page` is the one of the cursor it replaced. */
   fresh: boolean;
 };
 
 /**
- * Watches the pages of a document's published revisions. Each page follows the cursor of the one
- * before it, and is watched again when a new revision moves that cursor.
+ * Watches the pages of one list of a document. Each page follows the cursor of the one before it,
+ * and is watched again when a new item moves that cursor.
  */
-function watchRevisionPages(
+function watchPages<T extends { id: string }>(
   client: DocTimelineClient,
+  list: ListRef<T>,
   scope: { workspaceId: string; docId: string },
-  emit: (listed: Listed) => void,
+  emit: (listed: Listed<T>) => void,
 ) {
-  const watches: PageWatch[] = [];
+  const watches: PageWatch<T>[] = [];
   let wanted = 1;
   let stopped = false;
   let failed = false;
@@ -59,20 +83,20 @@ function watchRevisionPages(
   const publish = () => {
     if (stopped) return;
     const seen = new Set<string>();
-    const revisions: DocTimelineRevision[] = [];
-    let last: RevisionPage | undefined;
+    const items: T[] = [];
+    let last: Page<T> | undefined;
     for (const watch of watches) {
       if (watch.page === undefined) break;
       last = watch.page;
-      for (const revision of watch.page.page) {
-        if (seen.has(revision.id)) continue;
-        seen.add(revision.id);
-        revisions.push(revision);
+      for (const item of watch.page.page) {
+        if (seen.has(item.id)) continue;
+        seen.add(item.id);
+        items.push(item);
       }
     }
     const hasMore = last !== undefined && !last.isDone;
     emit({
-      revisions: watches[0]?.page === undefined ? null : revisions,
+      items: watches[0]?.page === undefined ? null : items,
       hasMore,
       loadingMore: watches.length < wanted ? hasMore : watches.some((watch) => !watch.fresh),
       failed,
@@ -86,13 +110,13 @@ function watchRevisionPages(
   const follow = (index: number, cursor: string | null) => {
     const replaced = watches[index];
     replaced?.stop();
-    const watch: PageWatch = { cursor, stop: () => {}, fresh: false };
+    const watch: PageWatch<T> = { cursor, stop: () => {}, fresh: false };
     if (replaced?.page !== undefined) watch.page = replaced.page;
     watches[index] = watch;
-    const watched = client.watchQuery(ref.list, { ...scope, cursor });
+    const watched = client.watchQuery(list, { ...scope, cursor });
     const read = () => {
       if (stopped || watches[index] !== watch) return;
-      let page: RevisionPage | undefined;
+      let page: Page<T> | undefined;
       try {
         page = watched.localQueryResult();
       } catch {
@@ -151,8 +175,9 @@ function watchRevisionPages(
 }
 
 export type DocTimelineSelection = {
-  revision: DocTimelineRevision;
-  status: "loading" | "ready" | "error";
+  entry: DocTimelineEntry;
+  /** `expired`: a closed draft whose text stopped being recoverable while it was open here. */
+  status: "loading" | "ready" | "error" | "expired";
   content?: unknown;
 };
 
@@ -194,22 +219,67 @@ export type UseDocTimelineOptions = {
 
 export type DocTimeline = {
   status: "loading" | "offline" | "error" | "ready";
-  revisions: readonly DocTimelineRevision[];
+  entries: readonly DocTimelineEntry[];
+  /** The published versions are listed, the member's own drafts could not load. */
+  draftsFailed: boolean;
   hasMore: boolean;
   loadingMore: boolean;
   loadMore(): void;
+  /** Loads again what failed. */
   retry(): void;
   selected: DocTimelineSelection | null;
-  select(revision: DocTimelineRevision | null): void;
+  select(entry: DocTimelineEntry | null): void;
   retryVersion(): void;
   goingBack: boolean;
   outcome: GoBackOutcome | null;
   goBack(): void;
 };
 
+function useWatchedPages<T extends { id: string }>(
+  client: DocTimelineClient,
+  list: ListRef<T>,
+  { workspaceId, docId }: { workspaceId: string; docId: string },
+  watching: boolean,
+) {
+  const key = `${workspaceId}|${docId}`;
+  const [listed, setListed] = useState<Listed<T> & { key: string }>({ ...NOTHING, key });
+  const [attempt, setAttempt] = useState(0);
+  const pages = useRef<ReturnType<typeof watchPages<T>> | null>(null);
+  useEffect(() => {
+    if (!watching) return;
+    const watch = watchPages(client, list, { workspaceId, docId }, (next) =>
+      setListed({ ...next, key }),
+    );
+    pages.current = watch;
+    return () => {
+      pages.current = null;
+      watch.stop();
+    };
+  }, [client, list, workspaceId, docId, key, watching, attempt]);
+  const current: Listed<T> = listed.key === key ? listed : NOTHING;
+  return {
+    ...current,
+    loadMore: () => pages.current?.loadMore(),
+    restart: () => setAttempt((count) => count + 1),
+  };
+}
+
+/** Draws again at `at`, so what expires then leaves the screen. */
+function useRedrawAt(at: number | undefined): () => void {
+  const [tick, setTick] = useState(0);
+  const redraw = useCallback(() => setTick((count) => count + 1), []);
+  useEffect(() => {
+    if (at === undefined) return;
+    const timer = setTimeout(redraw, Math.min(at - Date.now(), MAX_TIMER_MS));
+    return () => clearTimeout(timer);
+  }, [at, tick, redraw]);
+  return redraw;
+}
+
 /**
- * The published versions of a document, by page. Only metadata is listed; a version's text is
- * loaded when it is selected. It reads the server, so it needs a connection.
+ * A document's published versions and the member's own draft versions, newest first, by page. Only
+ * metadata is listed; a version's text is loaded when it is selected. It reads the server, so it
+ * needs a connection.
  */
 export function useDocTimeline({
   client,
@@ -221,52 +291,69 @@ export function useDocTimeline({
 }: UseDocTimelineOptions): DocTimeline {
   const key = `${workspaceId}|${docId}`;
   const watching = open && online;
+  const scope = { workspaceId, docId };
+  const published = useWatchedPages(client, ref.list, scope, watching);
+  const drafts = useWatchedPages(client, ref.listDrafts, scope, watching);
 
-  const [listed, setListed] = useState<Listed & { key: string }>({ ...NOTHING, key });
-  const [attempt, setAttempt] = useState(0);
-  const pages = useRef<ReturnType<typeof watchRevisionPages> | null>(null);
-  useEffect(() => {
-    if (!watching) return;
-    const watch = watchRevisionPages(client, { workspaceId, docId }, (next) =>
-      setListed({ ...next, key }),
-    );
-    pages.current = watch;
-    return () => {
-      pages.current = null;
-      watch.stop();
-    };
-  }, [client, workspaceId, docId, key, watching, attempt]);
-  const current: Listed = listed.key === key ? listed : NOTHING;
+  const [picked, setPicked] = useState<{ key: string; entry: DocTimelineEntry } | null>(null);
+  const kept = open && picked?.key === key ? picked.entry : null;
+  // What the list says now wins: the draft may have closed since the entry was opened.
+  const listedVersion =
+    kept?.type === "draft" ? drafts.items?.find((version) => version.id === kept.id) : undefined;
+  const entry = listedVersion === undefined ? kept : draftEntry(listedVersion);
 
-  const [picked, setPicked] = useState<{ key: string; revision: DocTimelineRevision } | null>(null);
-  const revision = open && picked?.key === key ? picked.revision : null;
-  // A revision never changes, so its text is kept once it arrived.
+  const now = Date.now();
+  const expired = entry !== null && isTimelineEntryExpired(entry, now);
+  const expiries = [
+    ...(drafts.items ?? []).map((version) => version.expiresAt),
+    entry?.type === "draft" ? entry.version.expiresAt : undefined,
+  ].filter((at): at is number => at !== undefined && at > now);
+  const redraw = useRedrawAt(watching && expiries.length > 0 ? Math.min(...expiries) : undefined);
+
+  const merged = mergeTimeline(
+    { items: published.items ?? [], hasMore: published.hasMore },
+    // A list that failed cannot be asked for more, so it holds nothing back.
+    { items: drafts.items ?? [], hasMore: !drafts.failed && drafts.hasMore },
+    now,
+  );
+
+  // A version never changes, so its text is kept once it arrived.
   const [text, setText] = useState<{ id: string; failed: boolean; content?: unknown } | null>(null);
   const [textAttempt, setTextAttempt] = useState(0);
-  const revisionId = revision?.id;
-  const haveText = text !== null && text.id === revisionId && !text.failed;
+  const entryId = entry?.id;
+  const entryType = entry?.type;
+  const haveText = text !== null && text.id === entryId && !text.failed;
   useEffect(() => {
-    if (revisionId === undefined || !online || haveText) return;
+    if (entryId === undefined || !online || haveText || expired) return;
     let stale = false;
     setText(null);
-    client.query(ref.get, { workspaceId, docId, revisionId }).then(
-      (result) => {
-        if (!stale) setText({ id: revisionId, failed: false, content: result.content });
+    const read =
+      entryType === "draft"
+        ? client
+            .query(ref.getDraft, { workspaceId, docId, versionId: entryId })
+            .then((result): unknown => JSON.parse(result.contentJson))
+        : client
+            .query(ref.get, { workspaceId, docId, revisionId: entryId })
+            .then((result) => result.content);
+    read.then(
+      (content) => {
+        if (!stale) setText({ id: entryId, failed: false, content });
       },
       () => {
-        if (!stale) setText({ id: revisionId, failed: true });
+        if (!stale) setText({ id: entryId, failed: true });
       },
     );
     return () => {
       stale = true;
     };
-  }, [client, workspaceId, docId, revisionId, online, haveText, textAttempt]);
+  }, [client, workspaceId, docId, entryId, entryType, online, haveText, expired, textAttempt]);
 
   let selected: DocTimelineSelection | null = null;
-  if (revision !== null) {
-    if (text === null || text.id !== revision.id) selected = { revision, status: "loading" };
-    else if (text.failed) selected = { revision, status: "error" };
-    else selected = { revision, status: "ready", content: text.content };
+  if (entry !== null) {
+    if (expired) selected = { entry, status: "expired" };
+    else if (text === null || text.id !== entry.id) selected = { entry, status: "loading" };
+    else if (text.failed) selected = { entry, status: "error" };
+    else selected = { entry, status: "ready", content: text.content };
   }
 
   const [going, setGoing] = useState(false);
@@ -280,29 +367,36 @@ export function useDocTimeline({
   // A save can take long: closing the panel, another document or a lost connection calls it off.
   useEffect(() => forget, [forget, key, watching]);
   useEffect(() => {
+    if (expired) forget();
+  }, [expired, forget]);
+  useEffect(() => {
     if (!open) setPicked(null);
   }, [open]);
   const select = useCallback(
-    (next: DocTimelineRevision | null) => {
+    (next: DocTimelineEntry | null) => {
       forget();
-      setPicked(next === null ? null : { key, revision: next });
+      setPicked(next === null ? null : { key, entry: next });
     },
     [forget, key],
   );
 
   const goBack = () => {
     if (selected?.status !== "ready" || !online || goingRef.current !== null) return;
+    const target = selected.entry;
+    // The timer that hides it may not have run yet, after the computer slept.
+    if (isTimelineEntryExpired(target, Date.now())) return redraw();
     const going = {};
     goingRef.current = going;
-    const wanted = () => goingRef.current === going;
+    const wanted = () => goingRef.current === going && !isTimelineEntryExpired(target, Date.now());
     setGoing(true);
     setResult(null);
     void goBackToVersion(editor(), selected.content, wanted)
       .catch((): GoBackOutcome => "refused")
       .then((outcome) => {
-        if (outcome === undefined || !wanted()) return;
+        if (goingRef.current !== going) return;
         goingRef.current = null;
         setGoing(false);
+        if (outcome === undefined) return redraw();
         setResult({ key, outcome });
         if (outcome === "done") setPicked(null);
       });
@@ -311,16 +405,23 @@ export function useDocTimeline({
   return {
     status: !online
       ? "offline"
-      : current.failed
+      : published.failed
         ? "error"
-        : current.revisions === null
+        : published.items === null || (drafts.items === null && !drafts.failed)
           ? "loading"
           : "ready",
-    revisions: current.revisions ?? [],
-    hasMore: current.hasMore,
-    loadingMore: current.loadingMore,
-    loadMore: () => pages.current?.loadMore(),
-    retry: () => setAttempt((count) => count + 1),
+    entries: merged.entries,
+    draftsFailed: drafts.failed,
+    hasMore: merged.waitingOn.published || merged.waitingOn.drafts,
+    loadingMore: published.loadingMore || drafts.loadingMore,
+    loadMore: () => {
+      if (merged.waitingOn.published) published.loadMore();
+      if (merged.waitingOn.drafts) drafts.loadMore();
+    },
+    retry: () => {
+      if (published.failed) published.restart();
+      if (drafts.failed) drafts.restart();
+    },
     selected,
     select,
     retryVersion: () => {

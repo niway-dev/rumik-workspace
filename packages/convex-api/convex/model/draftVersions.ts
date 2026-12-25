@@ -1,3 +1,4 @@
+import { closedDraftExpiresAt } from "@rumik/domain/docs";
 import { newLogicalId, scopeKey } from "@rumik/domain/scope";
 import type { Doc } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
@@ -103,7 +104,23 @@ function metadata(row: Doc<"docDraftVersions">) {
   return { id, changesetId, docId, kind, savedAt, createdAt };
 }
 
-/** The caller's versions of a doc they can read, newest first. Metadata only. */
+/** When the text of a changeset's versions stops being recoverable; `undefined` while it is open. */
+async function expiryOf(ctx: ReadCtx, changesetId: string): Promise<number | undefined> {
+  const changeset = await ctx.db
+    .query("changesets")
+    .withIndex("by_logical_id", (q) => q.eq("id", changesetId))
+    .first();
+  // A closed changeset refuses writes, so `updatedAt` is its closing time.
+  return changeset === null || changeset.status === "open"
+    ? undefined
+    : closedDraftExpiresAt(changeset.updatedAt);
+}
+
+/**
+ * The caller's versions of a doc they can read, in the order of the texts they hold, newest first.
+ * Metadata only. Versions of a closed draft carry `expiresAt`; an expired one stays listed until it
+ * is deleted, so the caller's pages have no holes, and `getDocDraftVersion` no longer reads it.
+ */
 export async function listDocDraftVersions(
   ctx: ReadCtx,
   access: Access,
@@ -118,8 +135,15 @@ export async function listDocDraftVersions(
     )
     .order("desc")
     .paginate({ numItems: PAGE_SIZE, cursor: input.cursor ?? null });
+  const expiry = new Map<string, number | undefined>();
+  for (const { changesetId } of result.page) {
+    if (!expiry.has(changesetId)) expiry.set(changesetId, await expiryOf(ctx, changesetId));
+  }
   return {
-    page: result.page.map(metadata),
+    page: result.page.map((row) => {
+      const expiresAt = expiry.get(row.changesetId);
+      return { ...metadata(row), ...(expiresAt === undefined ? {} : { expiresAt }) };
+    }),
     isDone: result.isDone,
     continueCursor: result.continueCursor,
   };
@@ -139,6 +163,8 @@ export async function getDocDraftVersion(
     .withIndex("by_logical_id", (q) => q.eq("id", input.versionId))
     .first();
   if (row === null || row.docId !== doc.id) throw notFound();
+  const expiresAt = await expiryOf(ctx, row.changesetId);
+  if (expiresAt !== undefined && expiresAt <= Date.now()) throw notFound();
   let contentJson: unknown;
   if (row.kind === "checkpoint") {
     const body = await ctx.db
@@ -155,5 +181,5 @@ export async function getDocDraftVersion(
     contentJson = (op?.patch as { contentJson?: unknown } | undefined)?.contentJson;
   }
   if (typeof contentJson !== "string") throw notFound();
-  return { ...metadata(row), contentJson };
+  return { ...metadata(row), ...(expiresAt === undefined ? {} : { expiresAt }), contentJson };
 }

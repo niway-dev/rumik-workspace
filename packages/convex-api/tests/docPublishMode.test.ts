@@ -1515,6 +1515,64 @@ describe("safety versions of a draft", () => {
     expect(second.isDone).toBe(true);
   });
 
+  it("lists by when each text was written, not by when a draft was closed", async () => {
+    const d = await draft();
+    const old = await d.write(json("thrown away"));
+    d.wait(1);
+    const other = newLogicalId();
+    const first = await d.x.saveDraft(d.x.alice, d.docId, other, { contentJson: json("b1") });
+    await d.x.saveDraft(d.x.alice, d.docId, other, {
+      expectedSavedAt: first.savedAt,
+      contentJson: json("b2"),
+    });
+    d.wait(30);
+    await d.discard();
+    expect((await d.list()).page.map((v) => [v.kind, v.savedAt])).toEqual([
+      ["checkpoint", first.savedAt],
+      ["discarded", old.savedAt],
+    ]);
+  });
+
+  it("gives the versions of a closed draft the time they expire, and an open draft's none", async () => {
+    const d = await draft();
+    await d.write(json("a"));
+    await d.write(json("b"));
+    expect((await d.list()).page[0]).not.toHaveProperty("expiresAt");
+    d.wait(5);
+    const closedAt = Date.now();
+    await d.discard();
+    const expiresAt = closedAt + CLOSED_DRAFT_RETENTION_MS;
+    const page = (await d.list()).page;
+    expect(page.map((v) => [v.kind, v.expiresAt])).toEqual([
+      ["discarded", expiresAt],
+      ["checkpoint", expiresAt],
+    ]);
+    expect((await d.read(page[0]!.id)).expiresAt).toBe(expiresAt);
+  });
+
+  it.each([
+    ["discarded", undefined],
+    ["published", "published" as const],
+  ])("reads a %s draft until the seventh day and not from it", async (_status, reason) => {
+    const d = await draft();
+    await d.write(json("a"));
+    await d.write(json("b"));
+    await d.discard(reason === undefined ? {} : { reason });
+    const versions = (await d.list()).page;
+    const expiresAt = versions[0]!.expiresAt!;
+    // A transaction's clock can run a few milliseconds past the one that was set.
+    vi.setSystemTime(expiresAt - 1000);
+    for (const version of versions) {
+      expect((await d.read(version.id)).contentJson).toEqual(expect.any(String));
+    }
+    vi.setSystemTime(expiresAt);
+    for (const version of versions) {
+      expect(await errorOf(() => d.read(version.id))).toMatchObject({ code: "NOT_FOUND" });
+    }
+    // Still listed, so a page boundary stays where it was: the client hides it.
+    expect((await d.list()).page).toHaveLength(versions.length);
+  });
+
   it("never reaches the feed or a bootstrap", async () => {
     const d = await draft();
     await d.write(json("a"));

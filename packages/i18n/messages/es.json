@@ -1038,7 +1038,13 @@
     "offline": "El historial necesita conexión.",
     "error": "No se pudo cargar el historial.",
     "retry": "Reintentar",
-    "empty": "Todavía no hay versiones publicadas.",
+    "empty": "Todavía no hay versiones.",
+    "draftsError": "No se pudieron cargar las versiones de tu borrador.",
+    "draftVersion": "Versión del borrador",
+    "closedDraft": "Borrador cerrado",
+    "onlyYou": "Solo tú",
+    "expires": "Caduca el {date}",
+    "expired": "Este borrador caducó el {date} y ya no se puede abrir.",
     "loadMore": "Cargar más",
     "loadingMore": "Cargando…",
     "versions": "{count, plural, one {# versión} other {# versiones}}",
@@ -1066,7 +1072,8 @@
       "agent": "Agente",
       "github": "GitHub",
       "system": "Sistema",
-      "former": "Ex miembro"
+      "former": "Ex miembro",
+      "unnamed": "Miembro sin nombre"
     }
   }
 }
