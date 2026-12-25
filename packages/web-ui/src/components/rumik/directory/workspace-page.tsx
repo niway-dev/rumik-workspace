@@ -1,9 +1,9 @@
 import * as stylex from "@stylexjs/stylex";
 import { typeScale } from "@rumik/tokens/type.stylex";
-import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { useState } from "react";
 import { Button } from "../../ui/button";
+import { Textarea } from "../../ui/textarea";
 import { Chip } from "../chip";
 import { PageHeader } from "../page-header";
 import { RoleCapabilityTable, type RoleCapabilityTableProps } from "./role-capability-table";
@@ -43,18 +43,7 @@ const styles = stylex.create({
     padding: 0,
     textAlign: "left",
   },
-  textarea: {
-    borderColor: v5.line,
-    borderRadius: radii.chip,
-    borderStyle: "solid",
-    borderWidth: "1px",
-    boxSizing: "border-box",
-    color: v5.ink,
-    font: "inherit",
-    minHeight: "72px",
-    padding: "8px",
-    width: "100%",
-  },
+  textarea: { minHeight: "72px" },
   actions: { display: "flex", gap: "8px", marginBlockStart: "8px" },
 });
 
@@ -144,11 +133,11 @@ export function WorkspacePage(props: WorkspacePageProps) {
                 setEditing(false);
               }}
             >
-              <textarea
+              <Textarea
                 aria-label="Workspace description"
                 value={draft}
                 onChange={(event) => setDraft(event.target.value)}
-                {...stylex.props(styles.textarea)}
+                style={styles.textarea}
               />
               <div {...stylex.props(styles.actions)}>
                 <Button type="submit" size="sm">

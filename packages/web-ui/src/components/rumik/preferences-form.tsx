@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { Button } from "../ui/button";
+import { Checkbox } from "../ui/checkbox";
 import {
   READING_FONTS,
   READING_FONT_LABEL,
@@ -228,11 +229,13 @@ export function PreferencesForm(props: PreferencesFormProps) {
 
       <section {...stylex.props(styles.section)}>
         <h2 {...stylex.props(styles.heading)}>Branches</h2>
-        <label {...stylex.props(styles.check)}>
-          <input
-            type="checkbox"
+        <label htmlFor="preferences-auto-start" {...stylex.props(styles.check)}>
+          <Checkbox
+            id="preferences-auto-start"
+            nativeButton
+            render={<button type="button" />}
             checked={props.autoStart}
-            onChange={(event) => props.onAutoStartChange(event.target.checked)}
+            onCheckedChange={(checked) => props.onAutoStartChange(checked)}
           />
           Start the issue when I copy its branch name
         </label>
