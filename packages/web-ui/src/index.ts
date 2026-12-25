@@ -248,6 +248,7 @@ export type {
 } from "./components/rumik/settings/issues-workspace-settings";
 export {
   DEFAULT_TEAMS_COPY,
+  NewTeamButton,
   NewTeamDialog,
   TeamsSettings,
 } from "./components/rumik/settings/teams-settings";

@@ -3,9 +3,8 @@ import { convexQuery } from "@convex-dev/react-query";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useMutation } from "convex/react";
-import { Plus } from "lucide-react";
 import { toast } from "sonner";
-import { Button, NewTeamDialog, TeamsSettings } from "@rumik/web-ui";
+import { NewTeamButton, NewTeamDialog, TeamsSettings } from "@rumik/web-ui";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { useWorkspaceDirectory } from "@rumik/sync-react";
 
@@ -51,12 +50,7 @@ export function TeamsSettingsPage({
       page="teams"
       {...(isAdmin
         ? {
-            action: (
-              <Button size="sm" onClick={() => setCreating(true)}>
-                <Plus size={14} aria-hidden />
-                New team
-              </Button>
-            ),
+            action: <NewTeamButton label="New team" onClick={() => setCreating(true)} />,
           }
         : {})}
     >
