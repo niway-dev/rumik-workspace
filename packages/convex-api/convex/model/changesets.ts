@@ -3,6 +3,7 @@ import { collectAttachmentReferences } from "@rumik/markdown/attachments";
 import { neutralizeMentionLabels } from "@rumik/markdown/mentions";
 import { ConvexError, getDocumentSize, type Value } from "convex/values";
 import type { Doc } from "../_generated/dataModel";
+import { withoutDraftText } from "../lib/draftText";
 import { appError, type AppErrorData } from "../lib/errors";
 import type { Access } from "../lib/guard";
 import { formatIssueKey } from "../lib/issueKey";
@@ -785,7 +786,8 @@ export async function getChangeset(ctx: ReadCtx, access: Access, input: { change
     .first();
   if (row === null || row.workspaceId !== access.workspaceId) return null;
   const ops = await opsOf(ctx, row.id, MAX_CHANGESET_READ_BYTES);
-  return { ...stripSystem(row), ops: ops.map(stripSystem) };
+  const { detailPrunedAt: _pruned, publishedRefs: _refs, ...changeset } = stripSystem(row);
+  return { ...changeset, ops: ops.map(stripSystem) };
 }
 
 export async function discardChangeset(
@@ -855,8 +857,7 @@ function draftJson(text: string, field: string): string {
  * Takes the text out of the draft's last feed entry, which the save about to be logged replaces. The
  * feed would otherwise keep one whole copy of the document per autosave. The row, its `seq` and the
  * keys a retry reads (`savedAt`) stay, so no cursor moves. A device that had not pulled it yet gets
- * the text from the newer entry: a first entry keeps an empty `patch` because it stands for a whole
- * row, and a replacement drops the key so the device keeps the text it already has until then.
+ * the text from the newer entry.
  */
 async function dropReplacedDraftText(ctx: WriteCtx, changeset: Changeset, opId: string) {
   const entry = await ctx.sys.db
@@ -871,10 +872,7 @@ async function dropReplacedDraftText(ctx: WriteCtx, changeset: Changeset, opId: 
     .order("desc")
     .first();
   if (entry === null || entry.entityKind !== "changesetOp" || entry.entityId !== opId) return;
-  const { patch: _text, ...rest } = entry.patch as Record<string, unknown>;
-  await ctx.sys.db.patch(entry._id, {
-    patch: typeof rest.id === "string" ? { ...rest, patch: {} } : rest,
-  });
+  await ctx.sys.db.patch(entry._id, { patch: withoutDraftText(entry.patch) });
 }
 
 /**
@@ -1334,7 +1332,11 @@ async function applyChangesetOp(
 }
 
 /** `{ seq, targetId, key }` per op; `key` is the target issue's current key, `null` when unreadable. */
-async function publishedResult(ctx: ReadCtx, access: Access, ops: ChangesetOp[]) {
+async function publishedResult(
+  ctx: ReadCtx,
+  access: Access,
+  ops: Pick<ChangesetOp, "seq" | "targetKind" | "targetId">[],
+) {
   const workspace = await workspaceOf(ctx, access);
   const published = [];
   for (const op of ops) {
@@ -1376,7 +1378,11 @@ export async function publishChangeset(
   });
   // A published changeset was read whole by the publish that published it.
   if (replay !== null) {
-    return await publishedResult(ctx, access, await opsOf(ctx, changeset.id, Infinity));
+    // The cleanup deletes ops in `seq` order, so the ones it saved come before the ones left.
+    return await publishedResult(ctx, access, [
+      ...(changeset.publishedRefs ?? []),
+      ...(await opsOf(ctx, changeset.id, Infinity)),
+    ]);
   }
 
   requireLogicalId(input.operationId, "operationId");

@@ -71,9 +71,12 @@ export function isRootKind(value: string): value is RootKind {
 /** Server-only fields of an `issueLeases` row: they never leave the server, not even in a patch. */
 const ISSUE_LEASE_SERVER_FIELDS = ["tokenHash", "expireJobId"] as const;
 
+/** The cleanup's bookkeeping on a closed changeset (`draftRetention.ts`): server only. */
+const CHANGESET_SERVER_FIELDS = ["detailPrunedAt", "publishedRefs"] as const;
+
 /**
  * The logical fields of a row (or of a partial patch) as a client may see them: no `_id` or
- * `_creationTime`; for `members` also no `email` and no `userId` (member privacy holds on the feed,
+ * `_creationTime`; for `changesets` no `detailPrunedAt` and no `publishedRefs`; for `members` also no `email` and no `userId` (member privacy holds on the feed,
  * admins read emails through `listMembers`); for `issueLeases` no `tokenHash` and no `expireJobId`; for `docs` only `otSession.{ epoch, baseBodyRev, activeUntil, oversized? }` (no job id, materialized version or last editor).
  * `externalIdentities` stay whole. Used for bootstrap rows, `fetchRoot`, the `enter` operation of a
  * scope move and, as a last defense, for every operation patch the feed serves.
@@ -86,6 +89,9 @@ export function toLogicalRow(table: string, row: Record<string, unknown>) {
   }
   if (table === "issueLeases") {
     for (const field of ISSUE_LEASE_SERVER_FIELDS) delete out[field];
+  }
+  if (table === "changesets") {
+    for (const field of CHANGESET_SERVER_FIELDS) delete out[field];
   }
   if (table === "docs" && typeof out.otSession === "object" && out.otSession !== null) {
     // `DocView` declares `{ epoch, baseBodyRev, activeUntil, oversized? }`: the server's bookkeeping stays home.
