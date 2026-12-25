@@ -1,9 +1,11 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
 import { useState } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryLocalStore } from "@rumik/infra-sync";
+import { I18nProvider, messages } from "@rumik/i18n";
 import { SyncContextProvider } from "@rumik/sync-react";
 import type { SyncEngine } from "@rumik/application/sync";
 import type { LocalRow } from "@rumik/domain/repositories";
@@ -35,6 +37,11 @@ const convexClient = vi.hoisted(() => ({
     return handler(args as Record<string, unknown>);
   },
   connectionState: () => ({ isWebSocketConnected: true, connectionCount: 1 }),
+  // The timeline watches its pages: the answer is there at once.
+  watchQuery: (ref: never, _args: unknown) => ({
+    onUpdate: () => () => {},
+    localQueryResult: () => h.queries[getFunctionName(ref)],
+  }),
 }));
 vi.mock("@/features/sync/desktop-sync-provider", () => ({
   useConvexClient: () => convexClient,
@@ -244,9 +251,11 @@ function renderScreen() {
     );
   }
   return render(
-    <SyncContextProvider engine={sync.engine} store={store}>
-      <Host />
-    </SyncContextProvider>,
+    <I18nProvider initialLocale="en" messagesByLocale={messages}>
+      <SyncContextProvider engine={sync.engine} store={store}>
+        <Host />
+      </SyncContextProvider>
+    </I18nProvider>,
   );
 }
 
@@ -514,5 +523,60 @@ describe("DesktopDocsScreen: a doc in publish mode", () => {
     expect(
       await screen.findByText("Only people with full access to this doc can change this."),
     ).toBeInTheDocument();
+  });
+});
+
+describe("DesktopDocsScreen: going back to a version from the timeline", () => {
+  const version = { id: "r1", createdAt: 1, author: { kind: "member", id: "m1" }, source: "save" };
+
+  beforeEach(() => {
+    h.queries["docs:listDocRevisions"] = { page: [version], isDone: true, continueCursor: "" };
+    h.queries["docs:getDocRevision"] = { revision: version, content: doc("Older text") };
+  });
+
+  const timelinePanel = () => screen.getByRole("complementary", { name: "Timeline" });
+
+  async function goBackToTheVersion(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(screen.getByRole("button", { name: "Timeline" }));
+    await user.click(within(timelinePanel()).getByRole("button", { name: /Saved/ }));
+    await within(timelinePanel()).findByText("Older text");
+    await user.click(
+      within(timelinePanel()).getByRole("button", { name: "Go back to this version" }),
+    );
+  }
+
+  const undoInBody = async () => {
+    const editor = await bodyBox();
+    act(() => void fireEvent.keyDown(editor, { key: "z", ctrlKey: true }));
+  };
+
+  it("saves the old text as a normal edit in live mode, and undo brings the text back", async () => {
+    h.queries["docs:getDoc"] = docView({ editMode: undefined });
+    saveBody.mockImplementation(async (args: Args) => ({ rev: args.baseRev + 1 }));
+    renderScreen();
+    const user = await typeInBody("Mine ");
+    await goBackToTheVersion(user);
+
+    await waitFor(() => expect(saveBody).toHaveBeenCalledTimes(2));
+    const [typed, restored] = saveBody.mock.calls.map(([args]) => args as Args);
+    expect(JSON.stringify(typed!.content)).toContain("Mine");
+    expect(JSON.stringify(restored!.content)).toContain("Older text");
+    expect(restored).not.toHaveProperty("publish");
+    await undoInBody();
+    expect(await bodyBox()).toHaveTextContent("Mine");
+  });
+
+  it("asks first, then puts the old text in the private draft in publish mode", async () => {
+    renderScreen();
+    const user = await typeInBody("Mine ");
+    await blur(user);
+    await waitFor(() => expect(openDrafts()[0]?.content).toContain("Mine"));
+    await goBackToTheVersion(user);
+    expect(await bodyBox()).toHaveTextContent("Mine");
+
+    await user.click(within(timelinePanel()).getByRole("button", { name: "Replace my draft" }));
+    await waitFor(() => expect(openDrafts()[0]?.content).toContain("Older text"));
+    expect(openDrafts()).toHaveLength(1);
+    expect(saveBody).not.toHaveBeenCalled();
   });
 });

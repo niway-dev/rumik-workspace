@@ -1081,7 +1081,12 @@ export function DescriptionEditorView({
       if (next.type.name !== "doc") return false;
       next.check();
       const { state } = target;
-      target.view.dispatch(state.tr.replaceWith(0, state.doc.content.size, next.content));
+      // Its own undo step: closed against what was typed just before and what is typed after.
+      const replace = state.tr.replaceWith(0, state.doc.content.size, next.content);
+      target.view.dispatch(closeHistory(replace));
+      // A plugin can refuse the transaction (the size limit): then nothing was replaced.
+      if (target.state.doc === state.doc && !next.content.eq(state.doc.content)) return false;
+      target.view.dispatch(closeHistory(target.state.tr));
     } catch {
       return false;
     }

@@ -1030,5 +1030,43 @@
       "working": "En ello",
       "notReady": "Abre Rumik para empezar a grabar."
     }
+  },
+  "docTimeline": {
+    "title": "Historial",
+    "close": "Cerrar el historial",
+    "loading": "Cargando el historial…",
+    "offline": "El historial necesita conexión.",
+    "error": "No se pudo cargar el historial.",
+    "retry": "Reintentar",
+    "empty": "Todavía no hay versiones publicadas.",
+    "loadMore": "Cargar más",
+    "loadingMore": "Cargando…",
+    "versions": "{count, plural, one {# versión} other {# versiones}}",
+    "back": "Todas las versiones",
+    "versionLoading": "Cargando esta versión…",
+    "versionError": "No se pudo cargar esta versión. Puede que ya no se conserve.",
+    "emptyVersion": "Esta versión no tiene texto.",
+    "goBack": "Volver a esta versión",
+    "goingBack": "Volviendo…",
+    "confirmText": "Tu borrador tiene cambios sin publicar. Volver reemplaza su texto. Puedes deshacerlo mientras el documento siga abierto.",
+    "confirm": "Reemplazar mi borrador",
+    "cancel": "Cancelar",
+    "done": "El texto ahora es esa versión. Deshacer en el texto recupera el anterior.",
+    "blocked": "Tu último texto no está guardado. Guárdalo o recárgalo antes de volver.",
+    "refused": "El editor no pudo aplicar esta versión. Inténtalo de nuevo en un momento.",
+    "readOnly": "Podrás volver cuando el documento se pueda editar aquí.",
+    "sources": {
+      "save": "Guardado",
+      "publish": "Publicado",
+      "ot_snapshot": "Edición en vivo",
+      "agent": "Edición de agente",
+      "mirror": "Espejo"
+    },
+    "authors": {
+      "agent": "Agente",
+      "github": "GitHub",
+      "system": "Sistema",
+      "former": "Ex miembro"
+    }
   }
 }

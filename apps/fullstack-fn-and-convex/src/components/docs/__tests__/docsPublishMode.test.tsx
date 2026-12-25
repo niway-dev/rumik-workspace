@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
@@ -53,6 +53,11 @@ const convexClient = vi.hoisted(() => ({
     return handler(args as Record<string, unknown>);
   },
   connectionState: () => ({ isWebSocketConnected: true, connectionCount: 1 }),
+  // The timeline watches its pages: the answer is there at once.
+  watchQuery: (ref: never, _args: unknown) => ({
+    onUpdate: () => () => {},
+    localQueryResult: () => h.queries[getFunctionName(ref)],
+  }),
 }));
 vi.mock("convex/react", () => ({
   useConvex: () => convexClient,
@@ -537,5 +542,123 @@ describe("DocsScreen: a doc in publish mode", () => {
     expect(
       await screen.findByText("Only people with full access to this doc can change this."),
     ).toBeInTheDocument();
+  });
+});
+
+describe("DocsScreen: going back to a version from the timeline", () => {
+  const version = { id: "r1", createdAt: 1, author: { kind: "member", id: "m1" }, source: "save" };
+
+  beforeEach(() => {
+    h.queries["docs:listDocRevisions"] = { page: [version], isDone: true, continueCursor: "" };
+    h.queries["docs:getDocRevision"] = { revision: version, content: doc("Older text") };
+  });
+
+  const timelinePanel = () => screen.getByRole("complementary", { name: "Timeline" });
+
+  /** Opens the timeline and selects its one version. */
+  async function selectVersion(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(screen.getByRole("button", { name: "Timeline" }));
+    await user.click(within(timelinePanel()).getByRole("button", { name: /Saved/ }));
+    await within(timelinePanel()).findByText("Older text");
+  }
+
+  const goBack = () =>
+    within(timelinePanel()).getByRole("button", { name: "Go back to this version" });
+
+  const undoInBody = async () => {
+    const editor = await bodyBox();
+    act(() => void fireEvent.keyDown(editor, { key: "z", ctrlKey: true }));
+  };
+
+  it("saves the old text as a normal edit in live mode, and undo brings the text back", async () => {
+    h.queries["docs:getDoc"] = docView({ editMode: undefined });
+    saveBody.mockImplementation(async (args: Args) => ({ rev: args.baseRev + 1 }));
+    renderScreen();
+    const user = await typeInBody("Mine ");
+    await selectVersion(user);
+    await user.click(goBack());
+
+    await waitFor(async () => expect(await bodyBox()).toHaveTextContent("Older text"));
+    await waitFor(() => expect(saveBody).toHaveBeenCalledTimes(2));
+    // What was typed was saved first, then the old text over it: no publish, no restore call.
+    const [typed, restored] = saveBody.mock.calls.map(([args]) => args as Args);
+    expect(JSON.stringify(typed!.content)).toContain("Mine");
+    expect(restored).toMatchObject({ baseRev: 4, content: { type: "doc" } });
+    expect(JSON.stringify(restored!.content)).toContain("Older text");
+    expect(published()).toHaveLength(0);
+    expect(within(timelinePanel()).getByRole("status")).toHaveTextContent(/now that version/);
+
+    await undoInBody();
+    expect(await bodyBox()).toHaveTextContent("Mine");
+  });
+
+  it("asks first, then puts the old text in the private draft in publish mode", async () => {
+    renderScreen();
+    const typing = await typeInBody("Mine ");
+    await blur(typing);
+    await waitFor(() => expect(openDrafts()[0]?.content).toContain("Mine"));
+    await selectVersion(typing);
+    await typing.click(goBack());
+    expect(within(timelinePanel()).getByText(/unpublished changes/)).toBeInTheDocument();
+    expect(await bodyBox()).toHaveTextContent("Mine");
+
+    await typing.click(within(timelinePanel()).getByRole("button", { name: "Replace my draft" }));
+    await waitFor(async () => expect(await bodyBox()).toHaveTextContent("Older text"));
+    await waitFor(() => expect(openDrafts()[0]?.content).toContain("Older text"));
+    expect(openDrafts()).toHaveLength(1);
+    expect(saveBody).not.toHaveBeenCalled();
+
+    await undoInBody();
+    expect(await bodyBox()).toHaveTextContent("Mine");
+  });
+
+  it("offers a reader no way back", async () => {
+    h.queries["docs:getDoc"] = docView({ editMode: undefined, access: "view" });
+    renderScreen();
+    await bodyBox();
+    await selectVersion(userEvent.setup());
+    expect(
+      within(timelinePanel()).queryByRole("button", { name: "Go back to this version" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("keeps the typed text and says why when it cannot be saved", async () => {
+    h.queries["docs:getDoc"] = docView({ editMode: undefined });
+    saveBody.mockImplementation(async () => {
+      throw new ConvexError({ code: "VALIDATION", message: "Refused" });
+    });
+    renderScreen();
+    const user = await typeInBody("Mine ");
+    await selectVersion(user);
+    await user.click(goBack());
+    expect(await within(timelinePanel()).findByRole("alert")).toHaveTextContent(
+      /latest text is not saved/,
+    );
+    expect(await bodyBox()).toHaveTextContent("Mine");
+  });
+
+  it("needs a connection, and waits for text typed offline to be merged", async () => {
+    h.queries["docs:getDoc"] = docView({ editMode: undefined });
+    // The reconnect merge cannot publish, so the offline text stays on this device.
+    saveBody.mockImplementation(async () => {
+      throw new ConvexError({ code: "VALIDATION", message: "Refused" });
+    });
+    renderScreen();
+    await editableBody();
+    await setOnline(false);
+    const user = await typeInBody("Offline ");
+    await blur(user);
+    await user.click(screen.getByRole("button", { name: "Timeline" }));
+    expect(timelinePanel()).toHaveTextContent("The timeline needs a connection.");
+
+    await setOnline(true);
+    await user.click(await within(timelinePanel()).findByRole("button", { name: /Saved/ }));
+    await within(timelinePanel()).findByText("Older text");
+    expect(goBack()).toBeDisabled();
+    expect(
+      within(timelinePanel()).getByText(/once the document can be edited/),
+    ).toBeInTheDocument();
+    expect(await bodyBox()).toHaveTextContent("Offline");
+    expect((await store.getOfflineDraft("d1"))?.draftContent).toBeDefined();
   });
 });

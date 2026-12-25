@@ -359,3 +359,13 @@ export {
   useOrphanedNoteDrafts,
 } from "./offline-note-merge";
 export type { OfflineNoteDraftActions, OfflineNoteMergeOptions } from "./offline-note-merge";
+
+export { goBackToVersion, useDocTimeline } from "./doc-timeline";
+export type {
+  DocTimeline,
+  DocTimelineClient,
+  DocTimelineSelection,
+  GoBackOutcome,
+  TimelineEditor,
+  UseDocTimelineOptions,
+} from "./doc-timeline";
