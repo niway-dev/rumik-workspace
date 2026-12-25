@@ -66,6 +66,15 @@ describe("the settings registry", () => {
     expect(pageIds({ role: "admin" })).toEqual(expect.arrayContaining(["integrations", "usage"]));
   });
 
+  it("shows pending invitations only to admins", () => {
+    const members = (role: "owner" | "admin" | "member") =>
+      findSettingsPage(view({ role }), { page: "members" })!.page.settings.map((s) => s.id);
+    expect(members("member")).not.toContain("invitations");
+    expect(members("member")).toContain("people");
+    expect(members("admin")).toContain("invitations");
+    expect(members("owner")).toContain("invitations");
+  });
+
   it("marks the pages the desktop opens in the browser", () => {
     const opens = (app: "web" | "desktop") =>
       view({ app, role: "owner" })

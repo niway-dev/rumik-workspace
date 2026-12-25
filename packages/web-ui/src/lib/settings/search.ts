@@ -28,7 +28,7 @@ export type SettingsSearchResult = {
 
 export const SEARCH_RESULT_LIMIT = 12;
 /** So several teams repeating one setting do not bury the rest. */
-export const SEARCH_TEAM_RESULT_LIMIT = 6;
+export const SEARCH_TEAMS_PER_SETTING = 3;
 
 /** Lower case without accents, with the index in `text` each folded character came from. */
 function fold(text: string): { folded: string; at: number[] } {
@@ -176,26 +176,34 @@ export function searchSettings(query: string, visible: VisibleSettings): Setting
       a.candidate.teamIndex - b.candidate.teamIndex,
   );
 
-  // The cap is for repetition: a query that only one team answers keeps all of its results.
-  const teamsFound = new Set(
-    unique.map(({ candidate }) => candidate.teamIndex).filter((index) => index >= 0),
-  );
-  let teamResults = 0;
-  const capped = unique.filter(({ candidate }) => {
-    if (candidate.teamIndex < 0 || teamsFound.size < 2) return true;
-    teamResults += 1;
-    return teamResults <= SEARCH_TEAM_RESULT_LIMIT;
+  // Which team this is among those repeating the same page or setting; 0 outside the teams.
+  const seen = new Map<string, number>();
+  const ranked = unique.map(({ candidate }) => {
+    const same = `${candidate.pageIndex}:${candidate.settingIndex}`;
+    const repeat = seen.get(same) ?? 0;
+    seen.set(same, repeat + 1);
+    return { candidate, repeat };
   });
+  // Every setting's first team goes in before any second one, so repetition never pushes a
+  // matching setting out. The sort is stable: rank still decides within each round.
+  const kept = new Set(
+    ranked
+      .filter(({ repeat }) => repeat < SEARCH_TEAMS_PER_SETTING)
+      .sort((a, b) => a.repeat - b.repeat)
+      .slice(0, SEARCH_RESULT_LIMIT),
+  );
 
-  return capped.slice(0, SEARCH_RESULT_LIMIT).map(({ candidate }) => ({
-    key: [candidate.target.page, candidate.target.teamId, candidate.target.settingId]
-      .filter(Boolean)
-      .join(":"),
-    target: candidate.target,
-    label: candidate.label,
-    matches: matchRanges(candidate.label, words),
-    crumb: candidate.crumb,
-    icon: candidate.icon,
-    opensBrowser: candidate.opensBrowser,
-  }));
+  return ranked
+    .filter((entry) => kept.has(entry))
+    .map(({ candidate }) => ({
+      key: [candidate.target.page, candidate.target.teamId, candidate.target.settingId]
+        .filter(Boolean)
+        .join(":"),
+      target: candidate.target,
+      label: candidate.label,
+      matches: matchRanges(candidate.label, words),
+      crumb: candidate.crumb,
+      icon: candidate.icon,
+      opensBrowser: candidate.opensBrowser,
+    }));
 }

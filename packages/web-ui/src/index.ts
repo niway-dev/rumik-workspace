@@ -111,7 +111,7 @@ export type {
 } from "./lib/settings/registry";
 export {
   SEARCH_RESULT_LIMIT,
-  SEARCH_TEAM_RESULT_LIMIT,
+  SEARCH_TEAMS_PER_SETTING,
   searchSettings,
 } from "./lib/settings/search";
 export type { SettingsSearchResult } from "./lib/settings/search";
@@ -289,6 +289,8 @@ export type {
 export { NativeSelect } from "./components/rumik/native-select";
 export { ChoiceMenu } from "./components/rumik/choice-menu";
 export type { ChoiceMenuProps, ChoiceOption } from "./components/rumik/choice-menu";
+export { SegmentedControl } from "./components/rumik/segmented-control";
+export type { SegmentedControlProps } from "./components/rumik/segmented-control";
 export { consumeNewDocFocus, markNewDocFocus } from "./components/rumik/docs/new-doc-focus";
 export { ChipPicker } from "./components/rumik/chip-picker";
 export type { ChipOption, ChipPickerProps } from "./components/rumik/chip-picker";

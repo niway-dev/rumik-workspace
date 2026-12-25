@@ -289,7 +289,10 @@ export function SettingsPanel({
   const list = useRef<HTMLDivElement>(null);
   const listId = useId();
   const currentTeam = current?.teamId;
-  const [openTeams, setOpenTeams] = useState<Readonly<Record<string, boolean>>>({});
+  // From the first paint, or the current team's pages would pop in under it.
+  const [openTeams, setOpenTeams] = useState<Readonly<Record<string, boolean>>>(() =>
+    currentTeam === undefined ? {} : { [currentTeam]: true },
+  );
 
   // Navigating to another team's page opens that team, whatever was closed before.
   useEffect(() => {

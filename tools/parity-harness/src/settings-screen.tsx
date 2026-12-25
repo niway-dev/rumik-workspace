@@ -3,7 +3,6 @@
  * the approved design. ?view=settings, add &page=shortcuts or &page=members.
  */
 import * as stylex from "@stylexjs/stylex";
-import { radii } from "@rumik/tokens/radii.stylex";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import {
@@ -13,6 +12,7 @@ import {
   findSettingsPage,
   Keycap,
   NavShell,
+  SegmentedControl,
   SettingsGroup,
   SettingsPage,
   SettingsPanel,
@@ -26,16 +26,6 @@ import {
 import { useState, type ReactNode } from "react";
 
 const styles = stylex.create({
-  segmented: {
-    backgroundColor: v5.bg,
-    borderColor: v5.line2,
-    borderRadius: radii.control,
-    borderStyle: "solid",
-    borderWidth: "1px",
-    display: "inline-flex",
-    gap: "2px",
-    padding: "1px",
-  },
   bare: { display: "flex", flexDirection: "column", height: "100%" },
   keys: { display: "inline-flex", gap: "4px" },
   muted: { color: v5.ink2, fontSize: typeScale.label },
@@ -67,20 +57,12 @@ function Choice({ label, options }: { label: string; options: readonly string[] 
 function Theme() {
   const [theme, setTheme] = useState("System");
   return (
-    <span role="group" aria-label="Theme" {...stylex.props(styles.segmented)}>
-      {["System", "Light", "Dark"].map((option) => (
-        <Button
-          key={option}
-          type="button"
-          size="sm"
-          variant={option === theme ? "secondary" : "ghost"}
-          aria-pressed={option === theme}
-          onClick={() => setTheme(option)}
-        >
-          {option}
-        </Button>
-      ))}
-    </span>
+    <SegmentedControl
+      label="Theme"
+      value={theme}
+      options={["System", "Light", "Dark"].map((option) => ({ value: option, label: option }))}
+      onChange={setTheme}
+    />
   );
 }
 

@@ -240,7 +240,7 @@ export const SETTINGS_PAGES: readonly SettingsPageDefinition[] = [
     group: "workspace",
     icon: "usage",
     title: "Usage",
-    description: "What this workspace has used on the Free plan.",
+    description: "Quotas, usage and estimated cost for this workspace.",
     aliases: "quota plan billing limits uso",
     apps: BOTH,
     needs: "admin",
@@ -604,6 +604,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     hint: "",
     aliases: "invite invitation email invitar pending",
     scope: "workspace",
+    needs: "admin",
   },
 
   {

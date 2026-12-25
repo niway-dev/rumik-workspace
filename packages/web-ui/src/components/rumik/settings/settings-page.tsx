@@ -184,7 +184,9 @@ const FOCUSABLE = "input, select, textarea, button, a[href], [tabindex]";
 function firstControl(root: HTMLElement): HTMLElement | undefined {
   return [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].find(
     (element) =>
-      element.tabIndex >= 0 &&
+      // A radio group is entered on its chosen option, which may not be its tab stop yet on the
+      // first paint.
+      (element.tabIndex >= 0 || element.matches("[role='radio'][aria-checked='true']")) &&
       !element.matches(":disabled, [aria-disabled='true'], [aria-hidden='true']"),
   );
 }

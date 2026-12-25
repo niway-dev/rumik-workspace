@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { visibleSettings, type SettingsViewer } from "./registry";
-import { searchSettings, SEARCH_RESULT_LIMIT, SEARCH_TEAM_RESULT_LIMIT } from "./search";
+import { searchSettings, SEARCH_RESULT_LIMIT, SEARCH_TEAMS_PER_SETTING } from "./search";
 
 const team = (id: string, name: string) => ({
   id,
@@ -78,14 +78,22 @@ describe("searchSettings", () => {
     expect(first!.target.settingId).toBeUndefined();
   });
 
-  it("gives one result per team, naming the team, and caps the repetition", () => {
-    const teams = Array.from({ length: 9 }, (_, index) => team(`t${index}`, `Team ${index}`));
-    const results = searchSettings("workflow", view({ teams }));
-    const perTeam = results.filter((result) => result.target.teamId !== undefined);
-    expect(perTeam).toHaveLength(SEARCH_TEAM_RESULT_LIMIT);
-    expect(perTeam[0]!.crumb[0]).toBe("Team 0");
+  const manyTeams = Array.from({ length: 9 }, (_, index) => team(`t${index}`, `Team ${index}`));
+
+  it("gives one result per team, naming the team, and caps the teams per setting", () => {
+    const results = searchSettings("workflow", view({ teams: manyTeams }));
+    const statuses = results.filter((r) => r.target.settingId === "status-workflow");
+    expect(statuses).toHaveLength(SEARCH_TEAMS_PER_SETTING);
+    expect(statuses[0]!.crumb[0]).toBe("Team 0");
     expect(new Set(results.map((result) => result.key)).size).toBe(results.length);
     expect(results.length).toBeLessThanOrEqual(SEARCH_RESULT_LIMIT);
+  });
+
+  it("keeps every matching setting when many teams repeat them", () => {
+    const found = (teams: typeof manyTeams) => new Set(settingIds("time", { teams }));
+    const all = found([team("core", "Core")]);
+    expect(all).toContain("sprint-close");
+    expect(found(manyTeams)).toEqual(all);
   });
 
   it("never returns a page the viewer cannot open", () => {

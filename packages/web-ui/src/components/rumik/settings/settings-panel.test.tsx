@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
+import { useLayoutEffect } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { visibleSettings } from "../../../lib/settings/registry";
 import { SettingsPanel, type SettingsPanelProps } from "./settings-panel";
@@ -59,6 +60,29 @@ describe("SettingsPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Core" }));
     fireEvent.click(screen.getAllByRole("button", { name: "Statuses" })[0]!);
     expect(open).toHaveBeenCalledWith({ page: "team-statuses", teamId: "core" });
+  });
+
+  it("draws the current team open on the first paint", () => {
+    let open: (string | null)[] = [];
+    // A layout effect sees what is painted first, before the passive effects run.
+    function FirstPaint() {
+      useLayoutEffect(() => {
+        const buttons = document.querySelectorAll('button[aria-expanded="true"]');
+        open = [...buttons].map((button) => button.textContent);
+      }, []);
+      return null;
+    }
+    render(
+      <>
+        <SettingsPanel
+          visible={visible}
+          current={{ page: "team-labels", teamId: "web" }}
+          resolve={() => ({})}
+        />
+        <FirstPaint />
+      </>,
+    );
+    expect(open).toEqual(["WWeb"]);
   });
 
   it("replaces the groups with results and moves through them from the field", () => {
