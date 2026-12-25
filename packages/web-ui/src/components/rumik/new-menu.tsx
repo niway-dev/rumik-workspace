@@ -1,4 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { BookText, CircleDot, Mic, NotebookPen } from "lucide-react";
 import type { ReactNode } from "react";
@@ -25,7 +27,7 @@ const styles = stylex.create({
   tile: {
     alignItems: "center",
     borderColor: v5.line,
-    borderRadius: "8px",
+    borderRadius: radii.control,
     borderStyle: "solid",
     borderWidth: "1px",
     boxSizing: "border-box",
@@ -39,8 +41,8 @@ const styles = stylex.create({
   // Notes and meetings are private to the person: the same dashed edge as the Notes area.
   tilePrivate: { borderStyle: "dashed", color: v5.dbadge },
   text: { display: "flex", flexDirection: "column", gap: "1px", minWidth: 0 },
-  label: { color: v5.ink, fontSize: "13px", lineHeight: "16px" },
-  note: { color: v5.ink3, fontSize: "11.5px", lineHeight: "14px" },
+  label: { color: v5.ink, fontSize: typeScale.ui, lineHeight: "16px" },
+  note: { color: v5.ink3, fontSize: typeScale.small, lineHeight: "14px" },
 });
 
 /** The words of the menu. The apps pass their own (localized) copy; English is the default. */

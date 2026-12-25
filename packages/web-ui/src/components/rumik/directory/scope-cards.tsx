@@ -1,4 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { scopeCopy, type ScopeKind } from "../../../lib/scope-copy";
 
@@ -10,7 +12,7 @@ const styles = stylex.create({
   },
   card: {
     borderColor: v5.line,
-    borderRadius: "8px",
+    borderRadius: radii.control,
     borderStyle: "solid",
     borderWidth: "1px",
     display: "flex",
@@ -18,9 +20,9 @@ const styles = stylex.create({
     gap: "4px",
     padding: "10px 12px",
   },
-  name: { color: v5.ink, fontSize: "13px", fontWeight: 500 },
-  count: { color: v5.ink2, fontSize: "12px" },
-  who: { color: v5.ink3, fontSize: "12px", margin: 0 },
+  name: { color: v5.ink, fontSize: typeScale.ui, fontWeight: 500 },
+  count: { color: v5.ink2, fontSize: typeScale.small },
+  who: { color: v5.ink3, fontSize: typeScale.small, margin: 0 },
 });
 
 /** What the viewer can count; `null` means this replica cannot say (Private is yours alone, shares need a connection). */

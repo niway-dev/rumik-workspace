@@ -1,6 +1,8 @@
 import * as stylex from "@stylexjs/stylex";
 import { Search } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { DialogContent, DialogTitle } from "../ui/dialog";
 import { isComposingKey } from "../../hooks/use-keyboard-layer";
@@ -8,7 +10,7 @@ import { isComposingKey } from "../../hooks/use-keyboard-layer";
 export const paletteStyles = stylex.create({
   content: {
     backgroundColor: v5.surf,
-    borderRadius: "14px",
+    borderRadius: radii.dialog,
     boxShadow: `0 0 0 1px ${v5.line2}, ${v5.shadow}`,
     gap: 0,
     maxWidth: { default: "calc(100% - 2rem)", "@media (min-width: 640px)": "680px" },
@@ -64,7 +66,7 @@ export const paletteStyles = stylex.create({
     color: v5.ink,
     cursor: "pointer",
     display: "flex",
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     gap: "12px",
     minHeight: "40px",
     paddingBlock: "6px",
@@ -85,7 +87,7 @@ export const paletteStyles = stylex.create({
     color: v5.ink3,
     flexShrink: 0,
     fontFamily: v5.fontMono,
-    fontSize: "11.5px",
+    fontSize: typeScale.mono,
     minWidth: "48px",
   },
   label: {
@@ -98,7 +100,7 @@ export const paletteStyles = stylex.create({
   mark: { backgroundColor: "transparent", color: v5Accent.acc, fontWeight: 600 },
   path: {
     color: v5.ink3,
-    fontSize: "12px",
+    fontSize: typeScale.small,
     maxWidth: "55%",
     overflow: "hidden",
     textOverflow: "ellipsis",
@@ -106,7 +108,7 @@ export const paletteStyles = stylex.create({
   },
   empty: {
     color: v5.ink2,
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     margin: 0,
     paddingBlock: "14px 6px",
     paddingInline: "16px",
@@ -114,7 +116,7 @@ export const paletteStyles = stylex.create({
   section: {
     color: v5.ink3,
     fontFamily: v5.fontMono,
-    fontSize: "10.5px",
+    fontSize: typeScale.caption,
     letterSpacing: "0.08em",
     margin: 0,
     paddingBlock: "8px 4px",
@@ -128,7 +130,7 @@ export const paletteStyles = stylex.create({
     borderTopWidth: "1px",
     color: v5.ink3,
     display: "flex",
-    fontSize: "12px",
+    fontSize: typeScale.small,
     gap: "16px",
     height: "36px",
     paddingInline: "16px",
@@ -137,12 +139,12 @@ export const paletteStyles = stylex.create({
   kbd: {
     backgroundColor: v5.chip,
     borderColor: v5.line,
-    borderRadius: "4px",
+    borderRadius: radii.chip,
     borderStyle: "solid",
     borderWidth: "1px",
     color: v5.ink2,
     fontFamily: v5.fontMono,
-    fontSize: "10.5px",
+    fontSize: typeScale.caption,
     lineHeight: "16px",
     minWidth: "16px",
     paddingInline: "4px",

@@ -1,4 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import {
   BookText,
@@ -40,7 +41,7 @@ const styles = stylex.create({
   item: {
     alignItems: "center",
     backgroundColor: { ":hover": v5.hov, default: "transparent" },
-    borderRadius: "8px",
+    borderRadius: radii.control,
     borderStyle: "none",
     boxSizing: "border-box",
     color: v5.ink2,
@@ -68,7 +69,7 @@ const styles = stylex.create({
   badge: {
     alignItems: "center",
     backgroundColor: v5Accent.acc,
-    borderRadius: "999px",
+    borderRadius: radii.pill,
     color: v5.ctaInk,
     display: "flex",
     fontFamily: v5.fontMono,

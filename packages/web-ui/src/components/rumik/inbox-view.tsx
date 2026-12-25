@@ -1,4 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { Archive, Circle, CircleCheck } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -100,7 +102,7 @@ const styles = stylex.create({
     alignItems: "center",
     backgroundColor: v5.chip,
     borderColor: v5.line,
-    borderRadius: "8px",
+    borderRadius: radii.control,
     borderStyle: "solid",
     borderWidth: "1px",
     display: "inline-flex",
@@ -111,12 +113,12 @@ const styles = stylex.create({
     alignItems: "center",
     backgroundColor: { ":hover": v5.hov, default: "transparent" },
     borderStyle: "none",
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     color: v5.ink2,
     cursor: "pointer",
     display: "inline-flex",
     fontFamily: "inherit",
-    fontSize: "12px",
+    fontSize: typeScale.small,
     fontWeight: 500,
     gap: "6px",
     minHeight: "26px",
@@ -124,11 +126,11 @@ const styles = stylex.create({
     paddingInline: "10px",
   },
   tabSelected: { backgroundColor: v5.hov, color: v5.ink },
-  tabCount: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "10.5px" },
+  tabCount: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: typeScale.caption },
   list: {
     backgroundColor: v5.col,
     borderColor: v5.line,
-    borderRadius: "10px",
+    borderRadius: radii.menu,
     borderStyle: "solid",
     borderWidth: "1px",
     display: "flex",
@@ -156,7 +158,7 @@ const styles = stylex.create({
     display: "flex",
     flex: "1 1 auto",
     fontFamily: "inherit",
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     gap: "10px",
     minWidth: 0,
     paddingBlock: "10px",
@@ -165,7 +167,7 @@ const styles = stylex.create({
   },
   dot: {
     backgroundColor: v5Accent.acc,
-    borderRadius: "999px",
+    borderRadius: radii.pill,
     flexShrink: 0,
     height: "7px",
     marginBlockStart: "5px",
@@ -174,13 +176,18 @@ const styles = stylex.create({
   dotSpacer: { flexShrink: 0, width: "7px" },
   content: { display: "flex", flexDirection: "column", gap: "2px", minWidth: 0 },
   meta: { alignItems: "baseline", display: "flex", flexWrap: "wrap", gap: "6px" },
-  actor: { color: v5.ink, fontSize: "12.5px", fontWeight: 600 },
-  kind: { color: v5.ink2, fontSize: "12.5px" },
-  issueKey: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "11px" },
-  ago: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "11px", marginInlineStart: "auto" },
+  actor: { color: v5.ink, fontSize: typeScale.label, fontWeight: 600 },
+  kind: { color: v5.ink2, fontSize: typeScale.label },
+  issueKey: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: typeScale.caption },
+  ago: {
+    color: v5.ink3,
+    fontFamily: v5.fontMono,
+    fontSize: typeScale.caption,
+    marginInlineStart: "auto",
+  },
   title: {
     color: v5.ink,
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     overflow: "hidden",
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
@@ -188,7 +195,7 @@ const styles = stylex.create({
   titleRead: { color: v5.ink2 },
   preview: {
     color: v5.ink2,
-    fontSize: "12px",
+    fontSize: typeScale.small,
     overflow: "hidden",
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
@@ -203,7 +210,7 @@ const styles = stylex.create({
   action: {
     alignItems: "center",
     backgroundColor: { ":hover": v5.hov, default: "transparent" },
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "none",
     color: v5.ink3,
     cursor: "pointer",
@@ -218,7 +225,7 @@ const styles = stylex.create({
     color: v5.ink2,
     display: "flex",
     flexDirection: "column",
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     gap: "6px",
     paddingBlock: "34px",
     paddingInline: "20px",

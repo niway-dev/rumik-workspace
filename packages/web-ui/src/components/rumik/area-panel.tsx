@@ -1,4 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import {
   Bot,
@@ -51,7 +53,7 @@ const styles = stylex.create({
   },
   title: {
     color: v5.ink,
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     fontWeight: 600,
     margin: 0,
     paddingBlock: "12px 8px",
@@ -70,7 +72,7 @@ const styles = stylex.create({
   section: { display: "flex", flexDirection: "column", gap: "1px" },
   sectionLabel: {
     color: v5.ink3,
-    fontSize: "11px",
+    fontSize: typeScale.caption,
     fontWeight: 500,
     letterSpacing: "0.04em",
     paddingBlock: "4px",
@@ -80,13 +82,13 @@ const styles = stylex.create({
   groupRow: {
     alignItems: "center",
     backgroundColor: { ":hover": v5.hov, default: "transparent" },
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "none",
     color: v5.ink2,
     cursor: "pointer",
     display: "flex",
     fontFamily: "inherit",
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     gap: "8px",
     minHeight: "28px",
     paddingInline: "8px",
@@ -107,7 +109,7 @@ const styles = stylex.create({
   pinRow: { alignItems: "center", display: "flex", position: "relative", width: "100%" },
   pinError: {
     color: v5.danger,
-    fontSize: "11.5px",
+    fontSize: typeScale.small,
     margin: 0,
     paddingBlock: "2px",
     paddingInline: "8px",
@@ -115,7 +117,7 @@ const styles = stylex.create({
   unpin: {
     alignItems: "center",
     backgroundColor: { ":hover": v5.hov, default: "transparent" },
-    borderRadius: "5px",
+    borderRadius: radii.chip,
     borderStyle: "none",
     color: v5.ink3,
     cursor: "pointer",

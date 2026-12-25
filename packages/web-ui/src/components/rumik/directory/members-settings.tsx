@@ -1,4 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { MoreHorizontal } from "lucide-react";
 import { useId, useState, type FormEvent } from "react";
@@ -27,10 +29,10 @@ import { Section } from "./section";
 
 const styles = stylex.create({
   page: { boxSizing: "border-box", maxWidth: "860px", padding: "16px" },
-  table: { borderCollapse: "collapse", fontSize: "13px", width: "100%" },
+  table: { borderCollapse: "collapse", fontSize: typeScale.ui, width: "100%" },
   th: {
     color: v5.ink3,
-    fontSize: "12px",
+    fontSize: typeScale.small,
     fontWeight: 500,
     padding: "6px 8px",
     textAlign: "left",
@@ -43,12 +45,12 @@ const styles = stylex.create({
     padding: "6px 8px",
     verticalAlign: "middle",
   },
-  muted: { color: v5.ink3, fontSize: "12px" },
+  muted: { color: v5.ink3, fontSize: typeScale.small },
   chips: { display: "flex", flexWrap: "wrap", gap: "4px" },
   select: {
     backgroundColor: v5.bg,
     borderColor: v5.line,
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "solid",
     borderWidth: "1px",
     color: v5.ink,
@@ -56,10 +58,10 @@ const styles = stylex.create({
     padding: "3px 6px",
   },
   field: { display: "flex", flexDirection: "column", gap: "4px", marginBottom: "12px" },
-  label: { color: v5.ink2, fontSize: "12px" },
+  label: { color: v5.ink2, fontSize: typeScale.small },
   input: {
     borderColor: v5.line,
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "solid",
     borderWidth: "1px",
     boxSizing: "border-box",
@@ -69,7 +71,7 @@ const styles = stylex.create({
     width: "100%",
   },
   checks: { display: "flex", flexWrap: "wrap", gap: "12px" },
-  check: { alignItems: "center", display: "flex", fontSize: "13px", gap: "6px" },
+  check: { alignItems: "center", display: "flex", fontSize: typeScale.ui, gap: "6px" },
   linkBanner: {
     display: "flex",
     flexDirection: "column",
@@ -79,18 +81,18 @@ const styles = stylex.create({
   linkBox: {
     alignItems: "center",
     backgroundColor: v5.hov,
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     display: "flex",
     fontFamily: v5.fontMono,
-    fontSize: "12px",
+    fontSize: typeScale.small,
     gap: "8px",
     padding: "8px",
     wordBreak: "break-all",
   },
-  error: { color: v5.danger, fontSize: "12px" },
+  error: { color: v5.danger, fontSize: typeScale.small },
   menuHint: {
     color: v5.ink3,
-    fontSize: "12px",
+    fontSize: typeScale.small,
     lineHeight: "16px",
     margin: 0,
     paddingBottom: "4px",

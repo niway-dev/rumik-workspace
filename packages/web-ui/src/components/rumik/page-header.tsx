@@ -1,4 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import type { ReactNode } from "react";
 
@@ -15,7 +16,7 @@ const styles = stylex.create({
     minHeight: "44px",
     paddingInline: "16px",
   },
-  title: { color: v5.ink, fontSize: "14px", fontWeight: 500, margin: 0 },
+  title: { color: v5.ink, fontSize: typeScale.body, fontWeight: 500, margin: 0 },
   actions: { alignItems: "center", display: "flex", gap: "8px" },
 });
 

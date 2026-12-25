@@ -1,4 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { Button } from "../../ui/button";
 import { Chip } from "../chip";
@@ -7,8 +9,13 @@ import { Section } from "./section";
 
 const styles = stylex.create({
   page: { boxSizing: "border-box", maxWidth: "860px", padding: "16px" },
-  description: { color: v5.ink2, fontSize: "13px", margin: "0 0 4px", whiteSpace: "pre-wrap" },
-  muted: { color: v5.ink3, fontSize: "12px", margin: 0 },
+  description: {
+    color: v5.ink2,
+    fontSize: typeScale.ui,
+    margin: "0 0 4px",
+    whiteSpace: "pre-wrap",
+  },
+  muted: { color: v5.ink3, fontSize: typeScale.small, margin: 0 },
   list: { listStyle: "none", margin: 0, padding: 0 },
   row: {
     alignItems: "center",
@@ -21,10 +28,10 @@ const styles = stylex.create({
     paddingBlock: "4px",
   },
   grow: { flexGrow: 1 },
-  name: { color: v5.ink, fontSize: "13px" },
+  name: { color: v5.ink, fontSize: typeScale.ui },
   counts: { display: "flex", gap: "24px" },
-  count: { color: v5.ink, fontSize: "20px", fontWeight: 500 },
-  countLabel: { color: v5.ink3, fontSize: "12px" },
+  count: { color: v5.ink, fontSize: typeScale.h2, fontWeight: 500 },
+  countLabel: { color: v5.ink3, fontSize: typeScale.small },
   link: {
     backgroundColor: "transparent",
     borderStyle: "none",
@@ -38,7 +45,7 @@ const styles = stylex.create({
   gate: {
     alignItems: "flex-start",
     borderColor: v5.line,
-    borderRadius: "8px",
+    borderRadius: radii.control,
     borderStyle: "dashed",
     borderWidth: "1px",
     display: "flex",

@@ -1,12 +1,13 @@
 import * as stylex from "@stylexjs/stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import type { ReactNode } from "react";
 
 const styles = stylex.create({
   section: { display: "flex", flexDirection: "column", gap: "8px", marginBottom: "24px" },
   head: { alignItems: "baseline", display: "flex", gap: "8px", justifyContent: "space-between" },
-  title: { color: v5.ink, fontSize: "13px", fontWeight: 500, margin: 0 },
-  hint: { color: v5.ink3, fontSize: "12px" },
+  title: { color: v5.ink, fontSize: typeScale.ui, fontWeight: 500, margin: 0 },
+  hint: { color: v5.ink3, fontSize: typeScale.small },
 });
 
 export type SectionProps = {

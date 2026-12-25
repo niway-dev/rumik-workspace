@@ -1,5 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useState } from "react";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { Button } from "../ui/button";
 import {
@@ -22,11 +23,17 @@ import { NativeSelect } from "./native-select";
 const styles = stylex.create({
   root: { display: "flex", flexDirection: "column", gap: "20px", maxWidth: "520px" },
   section: { display: "flex", flexDirection: "column", gap: "8px" },
-  heading: { color: v5.ink, fontSize: "13px", fontWeight: 500, margin: 0 },
-  hint: { color: v5.ink2, fontSize: "12px", margin: 0 },
+  heading: { color: v5.ink, fontSize: typeScale.ui, fontWeight: 500, margin: 0 },
+  hint: { color: v5.ink2, fontSize: typeScale.small, margin: 0 },
   row: { alignItems: "center", display: "flex", flexWrap: "wrap", gap: "8px" },
-  error: { color: v5.danger, fontSize: "12px", margin: 0 },
-  check: { alignItems: "center", color: v5.ink, display: "flex", fontSize: "13px", gap: "8px" },
+  error: { color: v5.danger, fontSize: typeScale.small, margin: 0 },
+  check: {
+    alignItems: "center",
+    color: v5.ink,
+    display: "flex",
+    fontSize: typeScale.ui,
+    gap: "8px",
+  },
 });
 
 const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];

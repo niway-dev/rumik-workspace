@@ -1,4 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { useState } from "react";
 import { Button } from "../../ui/button";
@@ -10,8 +12,13 @@ import { Section } from "./section";
 
 const styles = stylex.create({
   page: { boxSizing: "border-box", maxWidth: "860px", padding: "16px" },
-  description: { color: v5.ink2, fontSize: "13px", margin: "0 0 4px", whiteSpace: "pre-wrap" },
-  muted: { color: v5.ink3, fontSize: "12px" },
+  description: {
+    color: v5.ink2,
+    fontSize: typeScale.ui,
+    margin: "0 0 4px",
+    whiteSpace: "pre-wrap",
+  },
+  muted: { color: v5.ink3, fontSize: typeScale.small },
   list: { listStyle: "none", margin: 0, padding: 0 },
   row: {
     alignItems: "center",
@@ -24,9 +31,9 @@ const styles = stylex.create({
     minHeight: "36px",
     paddingBlock: "6px",
   },
-  name: { color: v5.ink, fontSize: "13px" },
+  name: { color: v5.ink, fontSize: typeScale.ui },
   grow: { flexGrow: 1 },
-  agentLine: { color: v5.agent, fontSize: "12px", paddingInlineStart: "16px" },
+  agentLine: { color: v5.agent, fontSize: typeScale.small, paddingInlineStart: "16px" },
   link: {
     backgroundColor: "transparent",
     borderStyle: "none",
@@ -38,7 +45,7 @@ const styles = stylex.create({
   },
   textarea: {
     borderColor: v5.line,
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "solid",
     borderWidth: "1px",
     boxSizing: "border-box",
