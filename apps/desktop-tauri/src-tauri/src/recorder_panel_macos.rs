@@ -29,8 +29,14 @@ const FADE_IN: f64 = 0.12;
 const FADE_OUT: f64 = 0.1;
 
 define_class!(
-    // The window keeps tao's instance memory: `NSPanel` adds no instance variables to `NSWindow`
-    // (both are 520 bytes on macOS 26), so tao's own fields stay where tao reads them.
+    // This replaces tao's own window class (`TaoWindow`, an `NSWindow` subclass), not a subclass
+    // of it. The window keeps tao's instance memory: `NSPanel` adds no instance variables to
+    // `NSWindow` (both are 520 bytes on macOS 26), so tao's two `Cell<bool>` fields stay where tao
+    // reads them, and skipping their drop leaks nothing. What `TaoWindow` overrides is not needed
+    // here: `canBecomeKeyWindow` and `canBecomeMainWindow` are overridden below, the zoom button
+    // update in `setStyleMask:` has no button to update, and the drag in `sendEvent:` only runs for
+    // windows movable by their background. Focus events are unaffected: tao sends `Focused` from
+    // its window delegate (`windowDidBecomeKey:` and `windowDidResignKey:`), which stays in place.
     #[unsafe(super(NSPanel, NSWindow, NSResponder, NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "RumikRecorderPanel"]

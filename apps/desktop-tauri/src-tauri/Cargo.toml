@@ -71,7 +71,7 @@ cpal = { version = "0.18", features = ["pulseaudio"] }
 # The same versions Tauri already builds (tao and wry), so nothing new is downloaded.
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSAnimation", "NSAnimationContext", "NSColor", "NSPanel", "NSResponder", "NSWindow"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "block2", "NSAnimation", "NSAnimationContext", "NSColor", "NSPanel", "NSResponder", "NSWindow"] }
 block2 = "0.6"
 
 [target.'cfg(any(target_os = "linux", target_os = "windows"))'.dependencies]

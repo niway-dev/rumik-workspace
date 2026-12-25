@@ -339,6 +339,11 @@ fn reveal(app: &AppHandle, state: &PanelState, generation: u64) {
     let Some(window) = panel_window(app) else {
         return;
     };
+    // A click that reopens the panel during its fade-out finds the window still on screen and
+    // still key, so no new `Focused(true)` will arrive to arm the hide on blur: arm it here.
+    if window.is_focused().unwrap_or(false) {
+        lock(state).focused_once = true;
+    }
     position(app, &window, anchor, height);
     #[cfg(target_os = "macos")]
     macos::fade_in(&window);
