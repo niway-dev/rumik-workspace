@@ -29,8 +29,7 @@ use tauri::WebviewWindow;
 const FADE_IN: f64 = 0.12;
 const FADE_OUT: f64 = 0.1;
 
-/// The same instance variables as tao's `WindowState`, so the panel class is as large as
-/// `TaoWindow` on every macOS version. Nothing here reads them; tao does.
+/// Mirrors tao's `WindowState`; see the `NSPanel` decision in docs/features/desktop-tauri.md.
 #[allow(dead_code)]
 struct TaoWindowState {
     focusable: Cell<bool>,
@@ -86,7 +85,6 @@ pub fn make_panel(window: &WebviewWindow) {
         let object: &AnyObject = ns_window.as_ref();
         let (current, wanted) = (object.class(), RecorderPanel::class());
         if current.instance_size() != wanted.instance_size() {
-            // A tao or macOS update changed the layout: keep the plain window, do not crash.
             eprintln!(
                 "the recorder panel stays a plain window: {} is {} bytes and the panel class {}",
                 current.name().to_string_lossy(),
