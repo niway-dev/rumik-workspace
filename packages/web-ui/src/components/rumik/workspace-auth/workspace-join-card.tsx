@@ -1,6 +1,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useId, useState, type FormEvent } from "react";
 import type { DeploymentIdentity, DeploymentMode } from "@rumik/domain/deployment";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 
 import { AuthScreenFrame, authStyles } from "./auth-screen-frame";
@@ -11,7 +12,7 @@ const styles = stylex.create({
     alignItems: "flex-start",
     color: v5.ink,
     display: "flex",
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     gap: "8px",
     lineHeight: 1.55,
   },

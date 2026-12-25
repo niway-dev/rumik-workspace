@@ -1,5 +1,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 
 import { Button } from "../../ui/button";
@@ -19,7 +21,7 @@ const styles = stylex.create({
   box: {
     backgroundColor: v5.chip,
     borderColor: v5.line,
-    borderRadius: "8px",
+    borderRadius: radii.control,
     borderStyle: "solid",
     borderWidth: "1px",
     boxSizing: "border-box",
@@ -33,7 +35,7 @@ const styles = stylex.create({
   peek: {
     color: v5.ink2,
     fontFamily: v5.fontMono,
-    fontSize: "11.5px",
+    fontSize: typeScale.mono,
     lineHeight: 1.6,
     margin: 0,
     maxHeight: "4.8em",
@@ -50,7 +52,7 @@ const styles = stylex.create({
     position: "absolute",
     right: 0,
   },
-  meta: { color: v5.ink3, fontSize: "12px" },
+  meta: { color: v5.ink3, fontSize: typeScale.small },
   actions: { alignItems: "center", display: "flex", flexWrap: "wrap", gap: "8px" },
   dialog: {
     gridTemplateColumns: "minmax(0, 1fr)",
@@ -64,13 +66,13 @@ const styles = stylex.create({
   full: {
     backgroundColor: v5.chip,
     borderColor: v5.line,
-    borderRadius: "8px",
+    borderRadius: radii.control,
     borderStyle: "solid",
     borderWidth: "1px",
     boxSizing: "border-box",
     color: v5.ink,
     fontFamily: v5.fontMono,
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     lineHeight: 1.65,
     margin: 0,
     maxHeight: "min(60dvh, 34rem)",

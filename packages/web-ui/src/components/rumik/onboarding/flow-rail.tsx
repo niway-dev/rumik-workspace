@@ -1,4 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 
 import { StoneProgress } from "../stone-progress";
@@ -43,7 +45,7 @@ const styles = stylex.create({
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
   },
-  progress: { color: v5.ink3, fontSize: "11px" },
+  progress: { color: v5.ink3, fontSize: typeScale.small },
   list: {
     display: "flex",
     flexDirection: "column",
@@ -55,7 +57,7 @@ const styles = stylex.create({
   step: {
     alignItems: "flex-start",
     backgroundColor: { default: "transparent", ":hover": v5.hov },
-    borderRadius: "8px",
+    borderRadius: radii.control,
     borderWidth: 0,
     color: v5.ink2,
     cursor: { default: "pointer", ":disabled": "default" },
@@ -87,7 +89,7 @@ const styles = stylex.create({
     display: "inline-flex",
     flexShrink: 0,
     fontFamily: v5.fontMono,
-    fontSize: "10px",
+    fontSize: typeScale.caption,
     height: "22px",
     justifyContent: "center",
     width: "22px",
@@ -102,9 +104,9 @@ const styles = stylex.create({
   },
   indTodo: { backgroundColor: "transparent", borderColor: v5.line2, color: v5.ink3 },
   text: { display: "flex", flexDirection: "column", gap: "1px", minWidth: 0, paddingTop: "2px" },
-  label: { fontSize: "13px", fontWeight: 500 },
+  label: { fontSize: typeScale.ui, fontWeight: 500 },
   labelStrong: { color: v5.ink },
-  sub: { color: v5.ink3, fontSize: "11.5px" },
+  sub: { color: v5.ink3, fontSize: typeScale.small },
   subSkipped: { color: v5.dink },
   foot: {
     borderTopColor: v5.line,

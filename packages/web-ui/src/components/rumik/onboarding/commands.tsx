@@ -1,5 +1,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 
 import { Button } from "../../ui/button";
@@ -12,13 +14,13 @@ const styles = stylex.create({
   code: {
     backgroundColor: v5.chip,
     borderColor: v5.line,
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "solid",
     borderWidth: "1px",
     boxSizing: "border-box",
     color: v5.ink,
     fontFamily: v5.fontMono,
-    fontSize: "12px",
+    fontSize: typeScale.small,
     lineHeight: 1.6,
     margin: 0,
     maxWidth: "100%",

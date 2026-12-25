@@ -2,6 +2,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useId, useState } from "react";
 import type { DeploymentMode } from "@rumik/domain/deployment";
 import { radii } from "@rumik/tokens/radii.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 
 import {
@@ -42,7 +43,7 @@ const styles = stylex.create({
     display: "flex",
     flexGrow: 1,
     fontFamily: "inherit",
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     gap: "12px",
     minWidth: 0,
     padding: "12px",
@@ -50,10 +51,10 @@ const styles = stylex.create({
   },
   rowInfo: { display: "flex", flexDirection: "column", gap: "2px", flexGrow: 1, minWidth: 0 },
   rowRight: { alignItems: "center", display: "flex", gap: "6px", paddingRight: "8px" },
-  rowStatusIn: { color: v5.live, fontSize: "11.5px", fontWeight: 500, whiteSpace: "nowrap" },
-  rowStatusOut: { color: v5.ink3, fontSize: "11.5px", whiteSpace: "nowrap" },
-  rowMeta: { color: v5.ink3, fontSize: "11.5px", lineHeight: 1.4, overflowWrap: "anywhere" },
-  rowHost: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "11px" },
+  rowStatusIn: { color: v5.live, fontSize: typeScale.small, fontWeight: 500, whiteSpace: "nowrap" },
+  rowStatusOut: { color: v5.ink3, fontSize: typeScale.small, whiteSpace: "nowrap" },
+  rowMeta: { color: v5.ink3, fontSize: typeScale.small, lineHeight: 1.4, overflowWrap: "anywhere" },
+  rowHost: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: typeScale.mono },
   overflowBtn: {
     alignItems: "center",
     backgroundColor: { default: "transparent", ":hover": v5.hov },
@@ -79,7 +80,7 @@ const styles = stylex.create({
     gap: "8px",
     padding: "10px 12px",
   },
-  confirmText: { color: v5.ink2, flexGrow: 1, fontSize: "12px", margin: 0 },
+  confirmText: { color: v5.ink2, flexGrow: 1, fontSize: typeScale.small, margin: 0 },
   dangerBtn: {
     backgroundColor: { default: "transparent", ":hover": v5.hov },
     borderColor: v5.danger,
@@ -89,7 +90,7 @@ const styles = stylex.create({
     color: v5.danger,
     cursor: "pointer",
     fontFamily: "inherit",
-    fontSize: "12px",
+    fontSize: typeScale.small,
     fontWeight: 500,
     height: "32px",
     paddingInline: "10px",
@@ -103,7 +104,7 @@ const styles = stylex.create({
     color: v5.ink,
     cursor: "pointer",
     fontFamily: "inherit",
-    fontSize: "12px",
+    fontSize: typeScale.small,
     fontWeight: 500,
     height: "32px",
     paddingInline: "10px",
