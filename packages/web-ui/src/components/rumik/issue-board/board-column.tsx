@@ -33,11 +33,11 @@ const styles = stylex.create({
     flexShrink: 0,
     fontSize: typeScale.ui,
     gap: "8px",
-    height: "30px",
+    height: "32px",
     paddingLeft: "8px",
     paddingRight: "2px",
   },
-  name: { fontWeight: 600 },
+  name: { fontWeight: 500 },
   // The column title, as a button: it collapses the column (the header has no chevron).
   title: {
     alignItems: "center",

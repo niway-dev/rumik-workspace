@@ -130,7 +130,7 @@ const styles = stylex.create({
     fontSize: typeScale.ui,
     fontWeight: 500,
     gap: "8px",
-    lineHeight: 1.4,
+    lineHeight: 1.35,
     padding: 0,
     textAlign: "left",
     width: "100%",

@@ -23,7 +23,7 @@ const styles = stylex.create({
     cursor: "pointer",
     display: "flex",
     gap: "10px",
-    minHeight: "32px",
+    minHeight: "34px",
     paddingBlock: 0,
     paddingInline: "12px 10px",
   },
