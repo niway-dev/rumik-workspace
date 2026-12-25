@@ -1,11 +1,11 @@
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
-import { paperTheme, slatePaper, v5 } from "@rumik/tokens/v5.stylex";
+import { v5 } from "@rumik/tokens/v5.stylex";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { layers } from "@rumik/tokens/layers.stylex";
 
-import { usePublicTheme } from "@/lib/public-theme";
+import { setThemePreference, useIsDark } from "@/lib/theme/store";
 
 const styles = stylex.create({
   page: {
@@ -51,12 +51,12 @@ const styles = stylex.create({
   },
 });
 
-/** Applies the public Obsidian/Paper theme outside the shared pre-session cards. */
+/** The Obsidian/Paper switch of the pre-session pages; it sets the same choice as Preferences. */
 export function PublicThemeFrame({ children }: { children: ReactNode }) {
-  const { isPaper, setTheme } = usePublicTheme();
+  const dark = useIsDark();
 
   return (
-    <div {...stylex.props(isPaper && paperTheme, isPaper && slatePaper, styles.page)}>
+    <div {...stylex.props(styles.page)}>
       <div
         role="group"
         aria-label="Theme"
@@ -65,17 +65,17 @@ export function PublicThemeFrame({ children }: { children: ReactNode }) {
       >
         <button
           type="button"
-          aria-pressed={!isPaper}
-          onClick={() => setTheme("obsidian")}
-          {...stylex.props(styles.themeBtn, !isPaper && styles.themeBtnActive)}
+          aria-pressed={dark}
+          onClick={() => setThemePreference("dark")}
+          {...stylex.props(styles.themeBtn, dark && styles.themeBtnActive)}
         >
           Obsidian
         </button>
         <button
           type="button"
-          aria-pressed={isPaper}
-          onClick={() => setTheme("paper")}
-          {...stylex.props(styles.themeBtn, isPaper && styles.themeBtnActive)}
+          aria-pressed={!dark}
+          onClick={() => setThemePreference("light")}
+          {...stylex.props(styles.themeBtn, !dark && styles.themeBtnActive)}
         >
           Paper
         </button>

@@ -38,9 +38,16 @@ describe("the settings registry", () => {
     const ids = web.pages.flatMap((page) => [page.id, ...page.settings.map((s) => s.id)]);
     expect(ids).not.toContain("notes");
     expect(ids).not.toContain("ai");
-    expect(ids).not.toContain("theme");
     expect(ids).not.toContain("mirror-folder");
     expect(ids).not.toContain("global-shortcut-new-note");
+  });
+
+  it("offers the theme on both apps", () => {
+    for (const app of ["web", "desktop"] as const) {
+      expect(view({ app }).pages.flatMap((page) => page.settings.map((s) => s.id))).toContain(
+        "theme",
+      );
+    }
   });
 
   it("shows a signed-out desktop only what stays on the device", () => {

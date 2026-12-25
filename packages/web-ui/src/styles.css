@@ -30,6 +30,16 @@
     color: var(--foreground);
   }
 
+  /* The ring around an avatar blends with its image: the direction follows the app's theme, which
+     can differ from the operating system's. */
+  :root {
+    --avatar-ring-blend: darken;
+  }
+
+  .dark {
+    --avatar-ring-blend: lighten;
+  }
+
   /* Wide code and tables scroll inside the page instead of widening it. */
   [data-presentation="page"] .ProseMirror :is(pre, .tableWrapper),
   .rumik-md .tableWrapper {

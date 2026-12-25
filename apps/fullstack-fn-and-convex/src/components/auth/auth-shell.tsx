@@ -2,12 +2,12 @@ import { Link } from "@tanstack/react-router";
 import * as stylex from "@stylexjs/stylex";
 import { ArrowLeft, Lock, ShieldCheck } from "lucide-react";
 import type { ReactNode } from "react";
-import { paperTheme, slatePaper, v5, v5Accent } from "@rumik/tokens/v5.stylex";
+import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { layers } from "@rumik/tokens/layers.stylex";
 import { IssueCard, LeaseChip, RumikMark, SyncStatus } from "@rumik/web-ui";
-import { usePublicTheme } from "@/lib/public-theme";
+import { setThemePreference, useIsDark } from "@/lib/theme/store";
 import { HeroTerrain } from "./hero-terrain";
 
 /** Fixed reference clock so `LeaseChip` renders deterministically in SSR and client. */
@@ -305,10 +305,10 @@ export function AuthShell({
   redirect,
   children,
 }: AuthShellProps) {
-  const { isPaper, setTheme } = usePublicTheme();
+  const dark = useIsDark();
 
   return (
-    <main {...stylex.props(isPaper && paperTheme, isPaper && slatePaper, styles.page)}>
+    <main {...stylex.props(styles.page)}>
       <section aria-label={title} {...stylex.props(styles.leftPane)}>
         <div {...stylex.props(styles.topBar)}>
           <a href={PUBLIC_SITE_URL} aria-label="Rumik home" {...stylex.props(styles.brandLink)}>
@@ -320,17 +320,17 @@ export function AuthShell({
             <div role="group" aria-label="Theme" {...stylex.props(styles.themeGroup)}>
               <button
                 type="button"
-                aria-pressed={!isPaper}
-                onClick={() => setTheme("obsidian")}
-                {...stylex.props(styles.themeBtn, !isPaper && styles.themeBtnActive)}
+                aria-pressed={dark}
+                onClick={() => setThemePreference("dark")}
+                {...stylex.props(styles.themeBtn, dark && styles.themeBtnActive)}
               >
                 Obsidian
               </button>
               <button
                 type="button"
-                aria-pressed={isPaper}
-                onClick={() => setTheme("paper")}
-                {...stylex.props(styles.themeBtn, isPaper && styles.themeBtnActive)}
+                aria-pressed={!dark}
+                onClick={() => setThemePreference("light")}
+                {...stylex.props(styles.themeBtn, !dark && styles.themeBtnActive)}
               >
                 Paper
               </button>

@@ -12,6 +12,7 @@ import {
 import {
   Button,
   ChoiceMenu,
+  SegmentedControl,
   SettingsGroup,
   SettingsRow,
   TimeZoneField,
@@ -23,6 +24,8 @@ import {
 import { WebSettingsPage } from "@/components/settings/web-settings-page";
 import { errorMessage } from "@/lib/convex-errors";
 import { settingText } from "@/lib/settings/settings-text";
+import { THEME_PREFERENCES, isThemePreference } from "@/lib/theme/preference";
+import { setThemePreference, useThemePreference } from "@/lib/theme/store";
 
 const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
@@ -34,9 +37,31 @@ const WEEK_OPTIONS = [
   ...WEEKDAYS.map((label, index) => ({ value: String(index + 1), label })),
 ];
 
+const THEME_LABEL = { system: "System", light: "Light", dark: "Dark" } as const;
+
 const styles = stylex.create({
   control: { width: "260px", maxWidth: "100%" },
 });
+
+/** The theme stays on this device, in a cookie the server reads. */
+function AppearanceGroup() {
+  const preference = useThemePreference();
+  const text = settingText("theme");
+  return (
+    <SettingsGroup title="Appearance" scope="device">
+      <SettingsRow settingId="theme" {...text}>
+        <SegmentedControl
+          label={text.label}
+          value={preference}
+          options={THEME_PREFERENCES.map((value) => ({ value, label: THEME_LABEL[value] }))}
+          onChange={(value) => {
+            if (isThemePreference(value)) setThemePreference(value);
+          }}
+        />
+      </SettingsRow>
+    </SettingsGroup>
+  );
+}
 
 /** Reading stays on this device, so it needs no signed-in member and no synced replica. */
 function ReadingGroup() {
@@ -146,6 +171,7 @@ function DatesGroup() {
 export function PreferencesScreen() {
   return (
     <WebSettingsPage page="preferences">
+      <AppearanceGroup />
       <ReadingGroup />
       <DatesGroup />
     </WebSettingsPage>

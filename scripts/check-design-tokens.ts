@@ -282,9 +282,10 @@ export const EXCEPTIONS: Exceptions = {
   "packages/web-ui/src/components/rumik/rumik-mark.tsx": {
     reason: "The brand mark: its two stone colors are the same in every theme.",
   },
-  "apps/fullstack-fn-and-convex/src/routes/__root.tsx": {
-    counts: { color: 2 },
-    reason: "Critical styles, painted before the stylesheet that defines the tokens loads.",
+  "apps/fullstack-fn-and-convex/src/components/theme/theme-document.tsx": {
+    counts: { color: 4 },
+    reason:
+      "Critical styles of both themes, painted before the stylesheet that defines the tokens loads.",
   },
   "packages/web-ui/src/components/rumik/issues-toolbar/view-tabs.tsx": {
     counts: { color: 4 },

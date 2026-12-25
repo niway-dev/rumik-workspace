@@ -15,7 +15,7 @@ import { PrivacyPolicyContent } from "../legal/privacy-content";
 import { TermsOfServiceContent } from "../legal/terms-content";
 
 beforeEach(() => {
-  window.localStorage.clear();
+  document.cookie = "rumik-theme=; Max-Age=0; Path=/";
   document.documentElement.classList.add("dark");
 });
 
@@ -54,6 +54,7 @@ describe("Legal pages", () => {
     const paperBtn = screen.getByRole("button", { name: "Paper" });
     fireEvent.click(paperBtn);
     expect(paperBtn).toHaveAttribute("aria-pressed", "true");
-    expect(window.localStorage.getItem("rumik-public-theme")).toBe("paper");
+    expect(document.cookie).toContain("rumik-theme=light");
+    expect(document.documentElement).not.toHaveClass("dark");
   });
 });
