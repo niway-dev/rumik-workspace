@@ -1,6 +1,7 @@
 // The rows of the recording card that report on the recording itself: the silence warning above the
 // transcript, the closing line of a paused card and the footer of a saved one.
 import * as stylex from "@stylexjs/stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import type { RecordingBlockLabels } from "./recording-block-context";
 import { RecordingButton } from "./recording-controls";
@@ -16,7 +17,7 @@ const styles = stylex.create({
     borderTopWidth: "1px",
     color: v5.ink,
     display: "flex",
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     gap: "10px",
     paddingBlock: "8px",
     paddingInline: "14px 10px",
@@ -32,15 +33,15 @@ const styles = stylex.create({
     color: v5.ink,
     display: "flex",
     flexWrap: "wrap",
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     gap: "2px 10px",
     paddingBlock: "9px",
     paddingInline: "14px",
   },
   closingIcon: { color: v5.dink, display: "inline-flex" },
-  closingRight: { color: v5.ink2, fontSize: "12px", marginInlineStart: "auto" },
+  closingRight: { color: v5.ink2, fontSize: typeScale.small, marginInlineStart: "auto" },
   footer: { color: v5.ink2 },
-  footerText: { fontSize: "12px" },
+  footerText: { fontSize: typeScale.small },
 });
 
 /** Prolonged silence: what it means and, while the automatic stop is on, when it fires. */

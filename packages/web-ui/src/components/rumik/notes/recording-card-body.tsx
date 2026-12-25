@@ -2,6 +2,8 @@
 // paused, the words being heard right now, and the hint that says what the card waits for.
 import * as stylex from "@stylexjs/stylex";
 import type { RecordingLine, RecordingPause } from "@rumik/markdown";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import type { ReactNode } from "react";
 import type { RecordingBlockLabels } from "./recording-block-context";
@@ -22,7 +24,7 @@ const styles = stylex.create({
   },
   line: {
     display: "flex",
-    fontSize: "13.5px",
+    fontSize: typeScale.ui,
     gap: "10px",
     lineHeight: 1.5,
     paddingBlock: "4px",
@@ -32,7 +34,7 @@ const styles = stylex.create({
   who: {
     color: v5.ink2,
     flex: "none",
-    fontSize: "11px",
+    fontSize: typeScale.caption,
     fontWeight: 600,
     letterSpacing: "0.04em",
     paddingTop: "2px",
@@ -47,7 +49,7 @@ const styles = stylex.create({
     color: v5.ink3,
     flex: "none",
     fontFamily: v5.fontMono,
-    fontSize: "11px",
+    fontSize: typeScale.caption,
     fontVariantNumeric: "tabular-nums",
     paddingTop: "2px",
   },
@@ -82,14 +84,14 @@ const styles = stylex.create({
     alignItems: "center",
     color: v5.ink3,
     display: "flex",
-    fontSize: "11.5px",
+    fontSize: typeScale.small,
     gap: "10px",
     paddingBlock: "5px",
     paddingInline: "14px",
   },
   hint: {
     color: v5.ink3,
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     paddingBlock: "4px",
     paddingInline: "68px 14px",
   },
@@ -97,11 +99,11 @@ const styles = stylex.create({
     alignSelf: "flex-start",
     backgroundColor: { default: "transparent", ":hover": v5.hov },
     borderStyle: "none",
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     color: v5.ink2,
     cursor: "pointer",
     fontFamily: "inherit",
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     lineHeight: "inherit",
     marginBlock: "3px 0",
     marginInline: "62px 0",
@@ -113,7 +115,7 @@ const styles = stylex.create({
     color: v5.ink3,
     display: "flex",
     flexWrap: "wrap",
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     gap: "8px",
     paddingBlock: "4px",
     paddingInline: "14px",

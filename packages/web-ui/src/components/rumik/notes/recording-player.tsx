@@ -1,6 +1,7 @@
 // Playback of the saved audio of one recording: the hook that owns the `<audio>` element and the
 // row that shows it, with one piece of track per saved part, sized by its length.
 import * as stylex from "@stylexjs/stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import {
   useEffect,
@@ -27,7 +28,7 @@ const styles = stylex.create({
     borderTopWidth: "1px",
     color: v5.ink2,
     display: "flex",
-    fontSize: "11.5px",
+    fontSize: typeScale.small,
     gap: "10px",
     paddingBlock: "9px",
     paddingInline: "10px 14px",
@@ -62,7 +63,7 @@ const styles = stylex.create({
   },
   fillWidth: (percent: number) => ({ width: `${percent}%` }),
   pieceWidth: (percent: number) => ({ flexBasis: "auto", flexShrink: 1, width: `${percent}%` }),
-  error: { color: v5.danger, fontSize: "12px", margin: 0, paddingInline: "14px" },
+  error: { color: v5.danger, fontSize: typeScale.small, margin: 0, paddingInline: "14px" },
 });
 
 export type RecordingPlayback = {

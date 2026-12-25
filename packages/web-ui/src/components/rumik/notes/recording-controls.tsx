@@ -2,6 +2,8 @@
 // More menu once it is saved. Labels are stacked in one grid cell, so a button keeps the width of
 // its longest label and nothing beside it moves when the state flips.
 import * as stylex from "@stylexjs/stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { useState, type ComponentProps, type ReactNode } from "react";
 import type { CardPhase } from "./recording-card-model";
@@ -16,7 +18,7 @@ const styles = stylex.create({
     alignItems: "center",
     backgroundColor: { default: "transparent", ":hover": v5.hov },
     borderColor: v5.line2,
-    borderRadius: "7px",
+    borderRadius: radii.control,
     borderStyle: "solid",
     borderWidth: "1px",
     boxSizing: "border-box",
@@ -25,7 +27,7 @@ const styles = stylex.create({
     display: "inline-flex",
     flex: "none",
     fontFamily: "inherit",
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     fontWeight: 500,
     gap: "7px",
     height: "30px",
@@ -70,7 +72,7 @@ const styles = stylex.create({
     alignItems: "center",
     backgroundColor: v5.surf,
     borderColor: v5.line2,
-    borderRadius: "7px",
+    borderRadius: radii.chip,
     borderStyle: "solid",
     borderWidth: "1px",
     boxShadow: "0 8px 22px rgba(0,0,0,.3)",
@@ -78,7 +80,7 @@ const styles = stylex.create({
     color: v5.ink,
     display: "flex",
     fontFamily: v5.fontUi,
-    fontSize: "12px",
+    fontSize: typeScale.small,
     fontWeight: 400,
     height: "28px",
     opacity: 0,
