@@ -53,7 +53,8 @@ function useNow(override: number | undefined): number {
 }
 
 const styles = stylex.create({
-  wrap: { alignItems: "center", display: "inline-flex", flexWrap: "wrap", gap: "6px", minWidth: 0 },
+  // No `minWidth: 0`: in a narrow row the title shrinks, not this, or the chip covers the avatar.
+  wrap: { alignItems: "center", display: "inline-flex", flexWrap: "wrap", gap: "6px" },
   name: { maxWidth: "140px", overflow: "hidden", textOverflow: "ellipsis" },
   time: { color: v5.ink2, fontFamily: v5.fontMono, fontSize: typeScale.caption },
   link: {
