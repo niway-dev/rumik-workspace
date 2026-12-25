@@ -94,7 +94,6 @@ export function TeamProjects({
     <TeamProjectsSettings
       teamName={team.name}
       canRead={canRead}
-      // Team projects need team membership: an admin outside the team reads them only.
       canManage={canManage && isMember}
       projects={projects.data?.filter((row) => row.scopeKey === scope)}
       onCreate={(name) =>

@@ -202,7 +202,6 @@ export function TeamGitHubSettings(props: TeamGitHubSettingsProps) {
   const copy = { ...DEFAULT_TEAM_GITHUB_COPY, ...props.copy };
   const ruleCopy = copy.rule ?? DEFAULT_GIT_RULE_COPY;
   const [linking, setLinking] = useState(false);
-  /** `"new"`, the rule being edited, or closed. */
   const [editing, setEditing] = useState<"new" | TeamGitRule | null>(null);
 
   if (!props.canRead) return <SettingsNote>{copy.join(props.teamName)}</SettingsNote>;
@@ -225,7 +224,6 @@ export function TeamGitHubSettings(props: TeamGitHubSettingsProps) {
     .filter((status) => status.archivedAt === undefined)
     .sort((a, b) => a.position - b.position);
 
-  /** What the rule does, then the filters that narrow it. */
   const describe = (rule: TeamGitRule) => {
     const { action, repoLinkId, targetBranchGlob } = rule;
     return [

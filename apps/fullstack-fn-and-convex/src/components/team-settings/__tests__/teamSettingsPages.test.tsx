@@ -166,15 +166,31 @@ describe("team General", () => {
     expect(toastSuccess).not.toHaveBeenCalled();
   });
 
-  it("stays on the old key when the server refuses the new one", async () => {
+  it("shows a refused key on its field and stays on the old one", async () => {
     const user = userEvent.setup();
     as("a lead");
-    calls.mockRejectedValue(new Error("That key is taken"));
+    calls.mockRejectedValue(
+      new ConvexError({ code: "CONFLICT", field: "key", message: "Team key is already taken" }),
+    );
     general();
 
     await user.type(screen.getByRole("textbox", { name: "Key" }), "X{Enter}");
 
-    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent("That team key is already in use.");
+    expect(toastError).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it("only toasts a failure that names no field, and stays on the old key", async () => {
+    const user = userEvent.setup();
+    as("a lead");
+    calls.mockRejectedValue(new Error("Network down"));
+    general();
+
+    await user.type(screen.getByRole("textbox", { name: "Key" }), "X{Enter}");
+
+    await waitFor(() => expect(toastError).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(navigate).not.toHaveBeenCalled();
   });
 });

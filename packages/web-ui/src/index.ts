@@ -142,7 +142,11 @@ export type {
   SettingsRowProps,
   SettingsTableProps,
 } from "./components/rumik/settings/settings-page";
-export { TextSetting, useDraft } from "./components/rumik/settings/text-setting";
+export {
+  TextSetting,
+  useDraft,
+  type FieldSaveResult,
+} from "./components/rumik/settings/text-setting";
 export type { TextSettingProps } from "./components/rumik/settings/text-setting";
 export {
   DEFAULT_TEAM_GENERAL_COPY,

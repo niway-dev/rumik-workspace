@@ -103,7 +103,6 @@ const styles = stylex.create({
     gap: "2px",
     minWidth: 0,
   },
-  // The mark before a row's name, on the name's line however narrow the row is.
   rowStart: {
     alignItems: "center",
     display: "flex",

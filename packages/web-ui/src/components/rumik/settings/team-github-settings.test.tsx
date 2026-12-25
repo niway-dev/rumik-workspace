@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { TeamGitHubSettings, type TeamGitHubSettingsProps } from "./team-github-settings";
@@ -60,5 +61,31 @@ describe("TeamGitHubSettings", () => {
     github({ canManage: false, rules: [] });
     expect(screen.getByText(/No rules\./)).toBeInTheDocument();
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("makes a rule of an unlinked repository choose again before it saves", async () => {
+    const user = userEvent.setup();
+    const onUpdateRule = vi.fn(async () => true);
+    github({ links: [], onUpdateRule });
+
+    await user.click(screen.getByRole("button", { name: /Actions for rule/ }));
+    await user.click(await screen.findByRole("menuitem", { name: "Edit" }));
+
+    expect(
+      screen.getByRole("button", { name: "Repository: An unlinked repository" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("no longer linked");
+    expect(screen.getByRole("button", { name: "Save rule" })).toBeDisabled();
+
+    await user.click(screen.getByRole("button", { name: /^Repository:/ }));
+    await user.click(await screen.findByRole("menuitemradio", { name: "Any linked repository" }));
+    await user.click(screen.getByRole("button", { name: "Save rule" }));
+
+    expect(onUpdateRule).toHaveBeenCalledWith("r1", {
+      trigger: "any_open",
+      repoLinkId: null,
+      targetBranchGlob: "release/*",
+      action: { kind: "set_status", statusId: "s1" },
+    });
   });
 });

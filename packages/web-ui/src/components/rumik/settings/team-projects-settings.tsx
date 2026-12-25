@@ -86,7 +86,6 @@ function ProjectDialog({
 
 export function TeamProjectsSettings(props: TeamProjectsSettingsProps) {
   const copy = { ...DEFAULT_TEAM_PROJECTS_COPY, ...props.copy };
-  /** `"new"`, the project being renamed, or closed. */
   const [open, setOpen] = useState<"new" | TeamProjectRow | null>(null);
   if (!props.canRead) return <SettingsNote>{copy.join(props.teamName)}</SettingsNote>;
   const { canManage, projects } = props;

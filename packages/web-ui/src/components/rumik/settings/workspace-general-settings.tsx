@@ -5,12 +5,12 @@
 import * as stylex from "@stylexjs/stylex";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { settingDefaults } from "../../../lib/settings/registry";
 import { TimeZoneField } from "../onboarding/time-zone-field";
 import { SettingsGroup, SettingsRow } from "./settings-page";
-import { TextSetting, useDraft } from "./text-setting";
+import { TextSetting, useDraft, type FieldSaveResult } from "./text-setting";
 
 const MAX_NAME_LENGTH = 80;
 
@@ -49,9 +49,8 @@ export type WorkspaceGeneralSettingsProps = {
   timezone: string;
   deviceZone: string;
   canEdit: boolean;
-  /** Each save resolves with what the server refused, or `null` once it is stored. */
-  onSaveName(name: string): Promise<string | null>;
-  onSaveTimeZone(timezone: string): Promise<string | null>;
+  onSaveName(name: string): Promise<FieldSaveResult>;
+  onSaveTimeZone(timezone: string): Promise<FieldSaveResult>;
   copy?: Partial<WorkspaceGeneralSettingsCopy>;
 };
 
@@ -63,6 +62,7 @@ export function WorkspaceGeneralSettings(props: WorkspaceGeneralSettingsProps) {
   const [nameRefusal, setNameRefusal] = useState<string | null>(null);
   const [sentZone, setSentZone] = useState<string | null>(null);
   const [zoneError, setZoneError] = useState<string | null>(null);
+  const zoneRequest = useRef(0);
 
   const validate = (value: string) => {
     const trimmed = value.trim();
@@ -79,15 +79,17 @@ export function WorkspaceGeneralSettings(props: WorkspaceGeneralSettingsProps) {
     const refused = await props.onSaveName(sent.trim());
     setSaving(false);
     if (refused === null) name.saved(sent);
-    else setNameRefusal(refused);
+    else if (refused !== false) setNameRefusal(refused);
   };
 
   const saveZone = async (zone: string) => {
-    if (zone.trim() === "" || zone === props.timezone) return;
+    if (zone.trim() === "" || zone === (sentZone ?? props.timezone)) return;
+    const request = ++zoneRequest.current;
     setSentZone(zone);
     setZoneError(null);
     const refused = await props.onSaveTimeZone(zone);
-    setZoneError(refused);
+    if (request !== zoneRequest.current) return;
+    setZoneError(refused === false ? null : refused);
     setSentZone(null);
   };
 

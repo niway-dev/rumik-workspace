@@ -51,6 +51,8 @@ export type GitRuleCopy = {
   status: string;
   selectStatus: string;
   unknownStatus: string;
+  unknownRepository: string;
+  repositoryUnlinked: string;
   enabled: string;
 };
 
@@ -77,6 +79,8 @@ export const DEFAULT_GIT_RULE_COPY: GitRuleCopy = {
   status: "Status",
   selectStatus: "Select a status",
   unknownStatus: "A status",
+  unknownRepository: "An unlinked repository",
+  repositoryUnlinked: "This repository is no longer linked. Choose another one.",
   enabled: "Enabled",
 };
 
@@ -109,10 +113,15 @@ export function GitRuleDialog({
   const [enabled, setEnabled] = useState(rule?.enabled ?? true);
 
   const globProblem = glob === "" ? null : validateBranchGlob(glob);
+  const repoUnlinked = repoLinkId !== "" && !links.some((link) => link.id === repoLinkId);
+  const repoOptions = [
+    { value: "", label: copy.anyRepository },
+    ...links.map((link) => ({ value: link.id, label: link.repoFullName })),
+    ...(repoUnlinked ? [{ value: repoLinkId, label: copy.unknownRepository }] : []),
+  ];
   const statusOptions = [
     { value: "", label: copy.selectStatus },
     ...statuses.map((row) => ({ value: row.id, label: row.name })),
-    // A rule may still name an archived status: show it as chosen, not as a raw id.
     ...(statusId === "" || statuses.some((row) => row.id === statusId)
       ? []
       : [{ value: statusId, label: copy.unknownStatus }]),
@@ -122,7 +131,7 @@ export function GitRuleDialog({
     <SettingsDialog
       title={rule === null ? copy.newRule : copy.editRule}
       submitLabel={rule === null ? copy.add : copy.save}
-      canSubmit={globProblem === null && (kind === "no_action" || statusId !== "")}
+      canSubmit={globProblem === null && !repoUnlinked && (kind === "no_action" || statusId !== "")}
       onSubmit={() =>
         onSubmit({
           trigger,
@@ -151,12 +160,10 @@ export function GitRuleDialog({
           field
           label={copy.repository}
           value={repoLinkId}
-          options={[
-            { value: "", label: copy.anyRepository },
-            ...links.map((link) => ({ value: link.id, label: link.repoFullName })),
-          ]}
+          options={repoOptions}
           onChange={setRepoLinkId}
         />
+        {repoUnlinked ? <FieldError>{copy.repositoryUnlinked}</FieldError> : null}
       </Field>
       <Field>
         <FieldLabel htmlFor="git-rule-branch">{copy.branch}</FieldLabel>

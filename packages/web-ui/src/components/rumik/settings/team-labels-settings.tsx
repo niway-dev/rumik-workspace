@@ -116,7 +116,6 @@ function LabelDialog({
 
 export function TeamLabelsSettings(props: TeamLabelsSettingsProps) {
   const copy = { ...DEFAULT_TEAM_LABELS_COPY, ...props.copy };
-  /** `"new"`, the label being edited, or closed. */
   const [open, setOpen] = useState<"new" | TeamLabelRow | null>(null);
   if (!props.canRead) return <SettingsNote>{copy.join(props.teamName)}</SettingsNote>;
   const { canManage, labels } = props;

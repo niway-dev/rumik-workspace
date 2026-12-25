@@ -55,7 +55,6 @@ export function TeamGitHub({ workspaceId, team, canManage, canRead }: TeamSettin
           toast.success("Refreshing the repository list from GitHub");
         })
       }
-      // A new rule leaves out a filter it does not use; an edit sends `null` to clear it.
       onCreateRule={({ repoLinkId, targetBranchGlob, ...draft }) =>
         attempt(() =>
           create({

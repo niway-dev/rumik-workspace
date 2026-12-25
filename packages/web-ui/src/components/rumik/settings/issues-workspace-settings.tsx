@@ -17,7 +17,7 @@ import { settingDefaults } from "../../../lib/settings/registry";
 import { Button } from "../../ui/button";
 import { SettingsGroup, SettingsRow } from "./settings-page";
 import { SettingsLine } from "./settings-states";
-import { TextSetting, useDraft } from "./text-setting";
+import { TextSetting, useDraft, type FieldSaveResult } from "./text-setting";
 
 const styles = stylex.create({
   preview: {
@@ -68,8 +68,8 @@ export type IssuesWorkspaceSettingsProps = {
   failed?: boolean;
   onRetry(): void;
   canEdit: boolean;
-  /** `null` restores the default. Resolves with what the server refused, or `null` once stored. */
-  onSaveTemplate(template: string | null): Promise<string | null>;
+  /** `null` restores the default. */
+  onSaveTemplate(template: string | null): Promise<FieldSaveResult>;
   copy?: Partial<IssuesWorkspaceSettingsCopy>;
 };
 
@@ -127,7 +127,7 @@ function TemplateEditor({
     const refused = await onSaveTemplate(typed === "" ? null : typed);
     setSaving(false);
     if (refused === null) draft.saved(sent);
-    else setRefusal(refused);
+    else if (refused !== false) setRefusal(refused);
   };
 
   return (

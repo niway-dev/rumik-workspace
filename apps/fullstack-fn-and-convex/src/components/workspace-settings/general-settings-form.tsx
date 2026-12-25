@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { WorkspaceGeneralSettings } from "@rumik/web-ui";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 
-import { errorData, errorMessage } from "@/lib/convex-errors";
+import { saveField } from "@/lib/attempt";
 
 export type GeneralSettingsFormProps = {
   workspaceId: string;
@@ -24,18 +24,11 @@ export function GeneralSettingsForm({ workspaceId, canEdit, workspace }: General
   const updateWorkspace = useMutation(api.workspaces.updateWorkspace);
   const [deviceZone] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
 
-  /** `null` once stored; a refusal of the field itself goes back to it, anything else is a toast. */
-  const save = async (patch: { name?: string; timezone?: string }): Promise<string | null> => {
-    try {
-      await updateWorkspace({ workspaceId, ...patch });
+  const save = (field: "name" | "timezone", value: string) =>
+    saveField(field, async () => {
+      await updateWorkspace({ workspaceId, [field]: value });
       toast.success("Workspace settings saved");
-      return null;
-    } catch (error) {
-      const data = errorData(error);
-      if (data?.field === undefined) toast.error(errorMessage(error));
-      return data?.code === "VALIDATION" ? data.message : errorMessage(error);
-    }
-  };
+    });
 
   return (
     <WorkspaceGeneralSettings
@@ -44,8 +37,8 @@ export function GeneralSettingsForm({ workspaceId, canEdit, workspace }: General
       timezone={workspace.timezone}
       deviceZone={deviceZone}
       canEdit={canEdit}
-      onSaveName={(name) => save({ name })}
-      onSaveTimeZone={(timezone) => save({ timezone })}
+      onSaveName={(name) => save("name", name)}
+      onSaveTimeZone={(timezone) => save("timezone", timezone)}
     />
   );
 }

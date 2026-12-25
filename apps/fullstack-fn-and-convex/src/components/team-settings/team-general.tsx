@@ -9,7 +9,7 @@ import { api } from "@rumik/convex-api/convex/_generated/api";
 import { useReplicaRows } from "@rumik/sync-react";
 
 import type { TeamSettingsContext } from "@/components/team-settings/team-settings-page";
-import { errorData, errorMessage } from "@/lib/convex-errors";
+import { attempt, saveField } from "@/lib/attempt";
 
 /** A team's General page: reads the description and the workspace's zone, and saves each field. */
 export function TeamGeneral({ slug, workspaceId, team, canManage, canRead }: TeamSettingsContext) {
@@ -29,24 +29,12 @@ export function TeamGeneral({ slug, workspaceId, team, canManage, canRead }: Tea
         ? storedWorkspaceZone
         : "UTC";
 
-  /**
-   * `null` once stored, else why not. A field that shows its own refusal (`inline`) gets one about
-   * itself back without a toast; anything else is a toast.
-   */
-  const save = async (
+  const update = async (
     patch: { name?: string; key?: string; description?: string; timezone?: string | null },
     success: string,
-    { inline = true }: { inline?: boolean } = {},
-  ): Promise<string | null> => {
-    try {
-      await updateTeam({ workspaceId, teamId, ...patch });
-      toast.success(success);
-      return null;
-    } catch (error) {
-      const message = errorMessage(error);
-      if (!inline || errorData(error)?.field === undefined) toast.error(message);
-      return message;
-    }
+  ) => {
+    await updateTeam({ workspaceId, teamId, ...patch });
+    toast.success(success);
   };
 
   return (
@@ -59,10 +47,9 @@ export function TeamGeneral({ slug, workspaceId, team, canManage, canRead }: Tea
       deviceZone={deviceZone}
       canRead={canRead}
       canManage={canManage}
-      onSaveName={(name) => save({ name }, "Team updated")}
+      onSaveName={(name) => saveField("name", () => update({ name }, "Team updated"))}
       onSaveKey={async (key) => {
-        const refused = await save({ key }, "Team updated");
-        // The key is in the address: move to the new one, on the same page.
+        const refused = await saveField("key", () => update({ key }, "Team updated"));
         if (refused === null) {
           await navigate({
             to: "/w/$slug/team/$teamKey/settings",
@@ -72,9 +59,10 @@ export function TeamGeneral({ slug, workspaceId, team, canManage, canRead }: Tea
         }
         return refused;
       }}
-      onSaveDescription={(description) => save({ description }, "Description updated")}
-      // The zone picker has no place for a message.
-      onZoneChange={(timezone) => void save({ timezone }, "Time zone updated", { inline: false })}
+      onSaveDescription={(description) =>
+        saveField("description", () => update({ description }, "Description updated"))
+      }
+      onZoneChange={(timezone) => void attempt(() => update({ timezone }, "Time zone updated"))}
     />
   );
 }

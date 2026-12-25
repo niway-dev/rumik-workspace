@@ -8,7 +8,7 @@ import { Button, IssuesWorkspaceSettings, SettingsGroup, SettingsRow, Switch } f
 import { api } from "@rumik/convex-api/convex/_generated/api";
 
 import { WebSettingsPage } from "@/components/settings/web-settings-page";
-import { errorData, errorMessage } from "@/lib/convex-errors";
+import { saveField } from "@/lib/attempt";
 import { pageText, settingText } from "@/lib/settings/settings-text";
 import type { WorkspaceRole } from "@/hooks/use-workspace";
 
@@ -18,18 +18,11 @@ function WorkspaceGroup({ workspaceId, canEdit }: Props) {
   const details = useQuery(convexQuery(api.workspaces.getWorkspace, { workspaceId }));
   const update = useMutation(api.workspaces.updateWorkspace);
 
-  /** `null` once stored; a refusal of the field itself goes back to it, anything else is a toast. */
-  const saveTemplate = async (branchNameTemplate: string | null): Promise<string | null> => {
-    try {
+  const saveTemplate = (branchNameTemplate: string | null) =>
+    saveField("branchNameTemplate", async () => {
       await update({ workspaceId, branchNameTemplate });
       toast.success("Workspace settings saved");
-      return null;
-    } catch (error) {
-      const data = errorData(error);
-      if (data?.field === undefined) toast.error(errorMessage(error));
-      return data?.code === "VALIDATION" ? data.message : errorMessage(error);
-    }
-  };
+    });
 
   return (
     <IssuesWorkspaceSettings

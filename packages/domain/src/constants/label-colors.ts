@@ -1,5 +1,3 @@
-// The colors offered when a label is created or recolored. They are shortcuts, not a limit: the
-// server takes any `#rrggbb`, and the editor keeps a field to type one.
 export const LABEL_COLOR_PRESETS = [
   { id: "gray", value: "#6b7280" },
   { id: "red", value: "#ef4444" },

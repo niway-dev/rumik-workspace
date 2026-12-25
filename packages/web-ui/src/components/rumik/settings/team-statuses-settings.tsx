@@ -167,11 +167,6 @@ export function TeamStatusesSettings(props: TeamStatusesSettingsProps) {
       ? undefined
       : [...props.statuses].sort((a, b) => a.position - b.position || a.name.localeCompare(b.name));
 
-  /**
-   * Moves one status past its neighbour with a single write: its new `position` sits between the
-   * neighbour and the status beyond it, so no two statuses ever share a position and a failed
-   * call changes nothing.
-   */
   const move = (index: number, delta: -1 | 1) => {
     const moving = rows?.[index];
     const neighbour = rows?.[index + delta];
