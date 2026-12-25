@@ -237,6 +237,16 @@ function onWindowPointerMove() {
   if (dragProbeActive) dragPointerMoves += 1;
 }
 
+/** The element that really scrolls: the host for a list, the board's own root for a board. */
+function verticalScroller(host: HTMLElement | null): HTMLElement | null {
+  if (host === null) return null;
+  for (const el of [host, ...host.querySelectorAll<HTMLElement>("*")]) {
+    if (el.scrollHeight <= el.clientHeight + 1) continue;
+    if (/auto|scroll/.test(getComputedStyle(el).overflowY)) return el;
+  }
+  return null;
+}
+
 function BenchHarness() {
   const [mounted, setMounted] = useState(false);
   const [listGroups, setListGroups] = useState<IssueListGroup<BoardItem>[]>(initialListGroups);
@@ -382,7 +392,7 @@ function BenchHarness() {
       },
 
       async scroll(steps = 60, deltaPx = 600) {
-        const scroller = scrollRef.current;
+        const scroller = verticalScroller(scrollRef.current);
         if (scroller === null) {
           return {
             frames: 0,
@@ -415,6 +425,8 @@ function BenchHarness() {
           requestAnimationFrame(tick);
         });
         const scrolledPx = scroller.scrollTop - startTop;
+        scroller.scrollTop = 0;
+        await afterPaint();
         return { frames: deltas.length, ...summarizeFrames(deltas), scrolledPx };
       },
 

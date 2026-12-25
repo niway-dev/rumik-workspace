@@ -137,6 +137,7 @@ async function runScenario(
     const updFull = await page.evaluate(() => window.__bench!.updateFullBuildBoard());
     const updStable = await page.evaluate(() => window.__bench!.updateStableRef());
     const scroll = await page.evaluate(() => window.__bench!.scroll(60, 600));
+    if (scroll.scrolledPx <= 0) throw new Error(`${surface} n=${count}: nothing scrolled.`);
 
     let dragResult:
       | {
@@ -151,10 +152,6 @@ async function runScenario(
       | undefined;
 
     if (surface === "board" || surface === "board-cv") {
-      await page.evaluate(() => {
-        const scroller = document.getElementById("bench-scroll");
-        if (scroller) scroller.scrollTop = 0;
-      });
       await page.waitForTimeout(30);
       const sourceCard = page.locator('[data-board-column="s-backlog"] [data-board-card]').first();
       const targetColumn = page.locator('[data-board-column="s-todo"]');
