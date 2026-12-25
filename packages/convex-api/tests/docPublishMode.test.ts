@@ -1,3 +1,5 @@
+import { applyOp } from "@rumik/application/sync";
+import type { FeedOp, LocalRow } from "@rumik/domain/repositories";
 import { newLogicalId } from "@rumik/domain/scope";
 import { mentionTextNode } from "@rumik/markdown/mentions";
 import { editorSchema } from "@rumik/markdown/schema";
@@ -591,6 +593,73 @@ describe("changesets:saveDocDraft", () => {
     } while (page !== null);
     expect(rows).toMatchObject([{ id: made!.id, savedAt: second.savedAt }]);
     expect(rows[0]!.patch.contentJson).toBe(json("one", "v2"));
+  });
+
+  it("keeps the text only in the last feed entry, and every device still ends with it", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const x = await setup();
+    const docId = await x.publishDocIn();
+    const changesetId = newLogicalId();
+    const scopeKey = `user:${x.s.alice.memberId}`;
+    const saves: { operationId: string; expectedSavedAt?: number; contentJson: string }[] = [];
+    const answers: { changesetId: string; savedAt: number }[] = [];
+    for (let i = 1; i <= 6; i += 1) {
+      vi.setSystemTime(Date.now() + 60_000);
+      const last = answers.at(-1);
+      saves.push({
+        operationId: newLogicalId(),
+        contentJson: json("one", `v${i}`),
+        ...(last === undefined ? {} : { expectedSavedAt: last.savedAt }),
+      });
+      answers.push(await x.saveDraft(x.alice, docId, changesetId, saves.at(-1)));
+    }
+
+    const feed = await x.t.run(async (ctx) =>
+      (await ctx.db.query("operations").collect())
+        .filter((o) => o.scopeKey === scopeKey && o.rootId === changesetId)
+        .sort((a, b) => a.seq - b.seq),
+    );
+    // The changeset's `create`, then one entry per save: no row is gone and no `seq` is skipped.
+    expect(feed).toHaveLength(7);
+    expect(feed.map((o) => o.seq)).toEqual(feed.map((_, i) => feed[0]!.seq + i));
+    const texts = feed.map((o) => (o.patch as Json).patch?.contentJson).filter(Boolean);
+    expect(texts).toEqual([json("one", "v6")]);
+
+    // A retry of any save, its text gone or not, gets its first answer.
+    for (const [i, save] of saves.entries()) {
+      expect(await x.saveDraft(x.alice, docId, changesetId, save)).toEqual(answers[i]);
+    }
+
+    // A device that stopped after any entry, with the row as it was then, catches up.
+    const pulled = await x.alice.query(api.sync.syncPull, {
+      ...x.w,
+      clientAccessVersion: (await x.alice.query(api.sync.syncHeads, x.w)).accessVersion,
+      cursors: { [scopeKey]: feed[0]!.seq - 1 },
+    });
+    const ops = (pulled as Json).scopes.find((s: Json) => s.scopeKey === scopeKey).ops as FeedOp[];
+    const [stored] = await x.changesetOps(changesetId);
+    for (let seen = 0; seen < feed.length; seen += 1) {
+      const had =
+        seen < 2
+          ? null
+          : {
+              ...stored!,
+              savedAt: answers[seen - 2]!.savedAt,
+              patch: { contentJson: json("one", `v${seen - 1}`), baseContentJson: json("one") },
+            };
+      let row: LocalRow | null =
+        had === null
+          ? null
+          : { table: "changesetOps", id: stored!.id, scopeKey, rev: 0, data: had };
+      for (const feedOp of ops.slice(seen)) {
+        if (feedOp.entityKind !== "changesetOp") continue;
+        row = applyOp(feedOp, row).batch.upserts[0] ?? row;
+      }
+      expect(row?.data).toMatchObject({
+        savedAt: answers.at(-1)!.savedAt,
+        patch: { contentJson: json("one", "v6"), baseContentJson: json("one") },
+      });
+    }
   });
 
   it("answers DRAFT_MOVED when another device saved, and writes nothing", async () => {

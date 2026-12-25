@@ -836,6 +836,32 @@ function draftJson(text: string, field: string): string {
 }
 
 /**
+ * Takes the text out of the draft's last feed entry, which the save about to be logged replaces. The
+ * feed would otherwise keep one whole copy of the document per autosave. The row, its `seq` and the
+ * keys a retry reads (`savedAt`) stay, so no cursor moves. A device that had not pulled it yet gets
+ * the text from the newer entry: a first entry keeps an empty `patch` because it stands for a whole
+ * row, and a replacement drops the key so the device keeps the text it already has until then.
+ */
+async function dropReplacedDraftText(ctx: WriteCtx, changeset: Changeset, opId: string) {
+  const entry = await ctx.sys.db
+    .query("operations")
+    .withIndex("by_ws_root_kind_rev", (q) =>
+      q
+        .eq("workspaceId", changeset.workspaceId)
+        .eq("rootId", changeset.id)
+        .eq("rootKind", "changeset")
+        .eq("kind", "update"),
+    )
+    .order("desc")
+    .first();
+  if (entry === null || entry.entityKind !== "changesetOp" || entry.entityId !== opId) return;
+  const { patch: _text, ...rest } = entry.patch as Record<string, unknown>;
+  await ctx.sys.db.patch(entry._id, {
+    patch: typeof rest.id === "string" ? { ...rest, patch: {} } : rest,
+  });
+}
+
+/**
  * The editor's own draft of a doc: an `app` changeset with one `update` op, created by the first
  * call and replaced in place by the next ones, which keep the first `baseRev` and base text.
  * `expectedSavedAt` is the `savedAt` (else `createdAt`) the caller last saw, so two devices never
@@ -980,6 +1006,7 @@ export async function saveDocDraft(
     // A doc that moved since the last save is published where it now is.
     await ctx.db.patch(previous._id, { patch, savedAt, targetScopeKey: doc.scopeKey });
     await ctx.db.patch(changeset._id, { rev, updatedAt: now });
+    await dropReplacedDraftText(ctx, changeset, previous.id);
   }
   await ctx.sys.appendOperation({
     operationId: input.operationId,
