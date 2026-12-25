@@ -11,7 +11,7 @@ const styles = stylex.create({
     fontSize: typeScale.caption,
     gap: "6px",
   },
-  dot: { borderRadius: "50%", boxSizing: "border-box", flexShrink: 0, height: "6px", width: "6px" },
+  dot: { borderRadius: "50%", boxSizing: "border-box", flexShrink: 0, height: "7px", width: "7px" },
   synced: { backgroundColor: v5.live },
   syncing: {
     backgroundColor: "transparent",
@@ -26,7 +26,7 @@ const styles = stylex.create({
 export type SyncState = "synced" | "syncing" | "offline" | "conflict";
 export type SyncStatusProps = { state: SyncState; label: string };
 
-/** A 6px state dot and a mono label, announced politely as a status. */
+/** A 7px state dot and a mono label, announced politely as a status. */
 export function SyncStatus({ state, label }: SyncStatusProps) {
   return (
     <span role="status" {...stylex.props(styles.root)}>

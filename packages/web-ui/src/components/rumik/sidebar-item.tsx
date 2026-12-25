@@ -28,7 +28,7 @@ const styles = stylex.create({
     textDecoration: "none",
     width: "100%",
   },
-  selected: { backgroundColor: v5.hov, color: v5.ink, fontWeight: 500 },
+  selected: { backgroundColor: v5Accent.accSoft, color: v5.ink },
   level0: { paddingLeft: "8px" },
   level1: { paddingLeft: "26px" },
   level2: { paddingLeft: "42px" },

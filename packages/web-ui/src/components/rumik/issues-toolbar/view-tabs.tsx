@@ -3,25 +3,25 @@ import { Lock, Plus, Users } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { radii } from "@rumik/tokens/radii.stylex";
-import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
+import { v5 } from "@rumik/tokens/v5.stylex";
 
 const FADE = "24px";
-// Tab padding plus 1px; see the view-tabs decision in docs/features/web-ui-and-tokens.md.
-const EDGE_SLOP = 10;
+// Tab border and side padding plus 1px; see the view-tabs decision in docs/features/web-ui-and-tokens.md.
+const EDGE_SLOP = 12;
 
 const styles = stylex.create({
   row: {
     alignItems: "center",
     display: "flex",
     flex: "1 1 auto",
-    gap: "2px",
+    gap: "6px",
     minWidth: 0,
   },
   track: {
     alignItems: "center",
     display: "flex",
     flex: "1 1 auto",
-    gap: "2px",
+    gap: "6px",
     minWidth: 0,
     overflowX: "auto",
     overflowY: "hidden",
@@ -32,35 +32,47 @@ const styles = stylex.create({
   tab: {
     alignItems: "center",
     backgroundColor: { default: "transparent", ":hover": v5.hov },
-    borderRadius: radii.chip,
-    borderStyle: "none",
-    color: v5.ink2,
+    borderColor: v5.line,
+    borderRadius: radii.pill,
+    borderStyle: "solid",
+    borderWidth: "1px",
+    boxSizing: "border-box",
+    color: { default: v5.ink2, ":hover": v5.ink },
     cursor: "pointer",
     display: "inline-flex",
     flexShrink: 0,
     fontFamily: "inherit",
     fontSize: typeScale.label,
-    gap: "5px",
-    height: "24px",
-    paddingInline: "9px",
+    gap: "6px",
+    height: "26px",
+    paddingInline: "10px",
   },
-  tabOn: { backgroundColor: v5Accent.accSoft, color: v5Accent.acc, fontWeight: 500 },
+  tabOn: {
+    backgroundColor: v5.surf,
+    borderColor: v5.line2,
+    boxShadow: v5.sheen,
+    color: v5.ink,
+  },
   count: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: typeScale.caption },
   lock: { color: v5.dink },
   shared: { color: v5.ink3 },
   add: {
     alignItems: "center",
     backgroundColor: "transparent",
-    borderRadius: radii.chip,
-    borderStyle: "none",
+    borderColor: v5.line2,
+    borderRadius: radii.pill,
+    borderStyle: "dashed",
+    borderWidth: "1px",
+    boxSizing: "border-box",
     color: v5.ink3,
     cursor: { ":disabled": "default", default: "pointer" },
     display: "inline-flex",
     flexShrink: 0,
-    height: "24px",
+    height: "26px",
     justifyContent: "center",
     opacity: { ":disabled": 0.5, default: 1 },
-    width: "24px",
+    padding: 0,
+    width: "26px",
   },
 });
 

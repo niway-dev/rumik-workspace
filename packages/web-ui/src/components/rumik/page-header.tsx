@@ -13,7 +13,7 @@ const styles = stylex.create({
     display: "flex",
     gap: "12px",
     justifyContent: "space-between",
-    minHeight: "44px",
+    minHeight: "48px",
     paddingInline: "16px",
   },
   title: { color: v5.ink, fontSize: typeScale.body, fontWeight: 500, margin: 0 },

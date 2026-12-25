@@ -11,6 +11,7 @@ const styles = stylex.create({
     flexShrink: 0,
     fontFamily: v5.fontMono,
     fontSize: "8.5px",
+    fontWeight: 500,
     height: "18px",
     justifyContent: "center",
     textTransform: "uppercase",
