@@ -12,18 +12,27 @@
  * expansion, scroll frame times (fast fling of 600px/frame), DOM node counts, JS heap memory
  * (Chromium CDP), and board pointer drag.
  */
-import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { chromium, webkit, type Browser } from "playwright-core";
+import type { Browser } from "playwright-core";
 import { build } from "vite";
+import {
+  launchBrowser,
+  parseArg,
+  parseChoices,
+  parseRuns,
+  serveStatic,
+  stat,
+  type Engine,
+} from "./bench-common";
 
 const here = dirname(fileURLToPath(import.meta.url));
 process.chdir(here);
 
-type Surface = "list" | "board" | "list-cv" | "board-cv" | "inbox";
-type Engine = "chromium" | "webkit";
+const ALL_SURFACES = ["list", "list-cv", "board", "board-cv", "inbox"] as const;
+type Surface = (typeof ALL_SURFACES)[number];
 
 type RunResult = {
   mountSyncMs: number;
@@ -37,8 +46,8 @@ type RunResult = {
   updateBuildBoardMs: number;
   updateStableSyncMs: number;
   updateStablePaintMs: number;
-  expandDonePaintMs: number;
-  expandDoneNodes: number;
+  expandDonePaintMs: number | null;
+  expandDoneNodes: number | null;
   scrollMedianMs: number;
   scrollP95Ms: number;
   scrollMaxMs: number;
@@ -54,71 +63,15 @@ type RunResult = {
   dragLastMoveStatusId?: string | null;
 };
 
-type Stat = { median: number; min: number; max: number };
-
-function stat(values: number[]): Stat {
-  const sorted = [...values].sort((a, b) => a - b);
-  return {
-    median: Number(sorted[Math.floor(sorted.length / 2)]!.toFixed(2)),
-    min: Number(sorted[0]!.toFixed(2)),
-    max: Number(sorted[sorted.length - 1]!.toFixed(2)),
-  };
-}
-
-function parseArg(name: string, fallback: string): string {
-  const prefix = `--${name}=`;
-  const found = process.argv.find((arg) => arg.startsWith(prefix));
-  return found === undefined ? fallback : found.slice(prefix.length);
-}
-
-const RUNS = Number(parseArg("runs", "5"));
-const ENGINE = parseArg("engine", "chromium") as Engine;
+const RUNS = parseRuns("5");
+const ENGINE = parseChoices("engine", "chromium", ["chromium", "webkit"])[0]!;
 const COUNTS = parseArg("counts", "500,2000,5000")
   .split(",")
   .map((s) => Number(s.trim()))
   .filter((n) => Number.isFinite(n) && n > 0);
-const SURFACES = parseArg("surfaces", "list,list-cv,board,board-cv,inbox")
-  .split(",")
-  .map((s) => s.trim()) as Surface[];
+const SURFACES = parseChoices("surfaces", ALL_SURFACES.join(","), ALL_SURFACES);
 
 const outDir = mkdtempSync(join(tmpdir(), "rumik-bench-lists-"));
-
-function findCachedWebKit(): string | undefined {
-  const cacheDir = join(homedir(), "Library", "Caches", "ms-playwright");
-  if (!existsSync(cacheDir)) return undefined;
-  const dirs = readdirSync(cacheDir)
-    .filter((name) => name.startsWith("webkit-"))
-    .sort()
-    .reverse();
-  for (const dir of dirs) {
-    const candidate = join(cacheDir, dir, "pw_run.sh");
-    if (existsSync(candidate)) return candidate;
-  }
-  return undefined;
-}
-
-async function launchBrowser(engine: Engine): Promise<Browser> {
-  if (engine === "webkit") {
-    if (process.env.WEBKIT_BIN) {
-      return webkit.launch({ headless: true, executablePath: process.env.WEBKIT_BIN });
-    }
-    try {
-      return await webkit.launch({ headless: true });
-    } catch {
-      const cached = findCachedWebKit();
-      if (cached) return webkit.launch({ headless: true, executablePath: cached });
-      throw new Error("No WebKit binary found; set WEBKIT_BIN or install Playwright WebKit.");
-    }
-  }
-  if (process.env.CHROMIUM_BIN) {
-    return chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_BIN });
-  }
-  try {
-    return await chromium.launch({ headless: true });
-  } catch {
-    return chromium.launch({ headless: true, channel: "chrome" });
-  }
-}
 
 async function getMetricMap(cdp: { send(method: string): Promise<unknown> }) {
   const { metrics } = (await cdp.send("Performance.getMetrics")) as {
@@ -207,26 +160,23 @@ async function runScenario(
       const targetColumn = page.locator('[data-board-column="s-todo"]');
       const srcBox = await sourceCard.boundingBox();
       const dstBox = await targetColumn.boundingBox();
-      if (srcBox && dstBox) {
-        const startX = srcBox.x + srcBox.width / 2;
-        const startY = srcBox.y + srcBox.height / 2;
-        const endX = dstBox.x + dstBox.width / 2;
-        const endY = Math.min(760, Math.max(200, dstBox.y + 420));
-        await page.mouse.move(startX, startY);
-        await page.evaluate(() => window.__bench!.startDragProbe());
-        await page.mouse.down();
-        await page.mouse.move(startX + 10, startY + 10, { steps: 3 });
-        await page.mouse.move(endX, endY, { steps: 30 });
-        await page.mouse.up();
-        await page.waitForTimeout(50);
-        dragResult = await page.evaluate(() => window.__bench!.stopDragProbe());
-      }
+      if (!srcBox || !dstBox) throw new Error(`${surface} n=${count}: no card to drag.`);
+      const startX = srcBox.x + srcBox.width / 2;
+      const startY = srcBox.y + srcBox.height / 2;
+      const endX = dstBox.x + dstBox.width / 2;
+      const endY = Math.min(760, Math.max(200, dstBox.y + 420));
+      await page.mouse.move(startX, startY);
+      await page.evaluate(() => window.__bench!.startDragProbe());
+      await page.mouse.down();
+      await page.mouse.move(startX + 10, startY + 10, { steps: 3 });
+      await page.mouse.move(endX, endY, { steps: 30 });
+      await page.mouse.up();
+      await page.waitForTimeout(50);
+      dragResult = await page.evaluate(() => window.__bench!.stopDragProbe());
     }
 
     const expandDone =
-      surface === "inbox"
-        ? { syncMs: 0, paintMs: 0, domNodes: mount.domNodes }
-        : await page.evaluate(() => window.__bench!.expandDone());
+      surface === "inbox" ? null : await page.evaluate(() => window.__bench!.expandDone());
 
     results.push({
       mountSyncMs: mount.mountSyncMs,
@@ -240,8 +190,8 @@ async function runScenario(
       updateBuildBoardMs: updFull.buildBoardMs,
       updateStableSyncMs: updStable.syncMs,
       updateStablePaintMs: updStable.paintMs,
-      expandDonePaintMs: expandDone.paintMs,
-      expandDoneNodes: expandDone.domNodes,
+      expandDonePaintMs: expandDone?.paintMs ?? null,
+      expandDoneNodes: expandDone?.domNodes ?? null,
       scrollMedianMs: scroll.medianMs,
       scrollP95Ms: scroll.p95Ms,
       scrollMaxMs: scroll.maxMs,
@@ -278,13 +228,18 @@ async function runScenario(
         }
       : {}),
     domNodes: results[0]!.domNodes,
-    expandDoneNodes: results[0]!.expandDoneNodes,
     updateFullSyncMs: stat(results.map((r) => r.updateFullSyncMs)),
     updateFullPaintMs: stat(results.map((r) => r.updateFullPaintMs)),
     updateBuildBoardMs: stat(results.map((r) => r.updateBuildBoardMs)),
     updateStableSyncMs: stat(results.map((r) => r.updateStableSyncMs)),
     updateStablePaintMs: stat(results.map((r) => r.updateStablePaintMs)),
-    expandDonePaintMs: stat(results.map((r) => r.expandDonePaintMs)),
+    ...(surface === "inbox"
+      ? {}
+      : {
+          expandDoneNodes: results[0]!.expandDoneNodes,
+          expandDonePaintMs: stat(results.map((r) => r.expandDonePaintMs!)),
+        }),
+    scrolledPx: stat(results.map((r) => r.scrolledPx)),
     scrollMedianMs: stat(results.map((r) => r.scrollMedianMs)),
     scrollP95Ms: stat(results.map((r) => r.scrollP95Ms)),
     scrollMaxMs: stat(results.map((r) => r.scrollMaxMs)),
@@ -292,10 +247,10 @@ async function runScenario(
     scrollOver50: stat(results.map((r) => r.scrollOver50)),
     ...(surface === "board" || surface === "board-cv"
       ? {
-          dragMedianFrameMs: stat(results.map((r) => r.dragMedianFrameMs ?? 0)),
-          dragMaxFrameMs: stat(results.map((r) => r.dragMaxFrameMs ?? 0)),
-          dragOver20: stat(results.map((r) => r.dragOver20 ?? 0)),
-          dragOver50: stat(results.map((r) => r.dragOver50 ?? 0)),
+          dragMedianFrameMs: stat(results.map((r) => r.dragMedianFrameMs!)),
+          dragMaxFrameMs: stat(results.map((r) => r.dragMaxFrameMs!)),
+          dragOver20: stat(results.map((r) => r.dragOver20!)),
+          dragOver50: stat(results.map((r) => r.dragOver50!)),
           dragMovesCommitted: results.map((r) => r.dragMovesCommitted ?? 0),
           dragLastMoveStatusIds: results.map((r) => r.dragLastMoveStatusId ?? null),
         }
@@ -321,17 +276,7 @@ try {
     },
   });
 
-  server = Bun.serve({
-    port: 0,
-    hostname: "127.0.0.1",
-    async fetch(req) {
-      const url = new URL(req.url);
-      const pathname = url.pathname === "/" ? "/bench-lists.html" : url.pathname;
-      const file = Bun.file(join(outDir, pathname));
-      if (await file.exists()) return new Response(file);
-      return new Response("Not found", { status: 404 });
-    },
-  });
+  server = serveStatic(outDir, "bench-lists.html");
   const baseUrl = `http://127.0.0.1:${server.port}`;
 
   browser = await launchBrowser(ENGINE);
@@ -345,7 +290,7 @@ try {
       output.push(summary);
       console.error(
         `[${ENGINE}] ${surface} n=${count}: mountSync=${summary.mountSyncMs.median}ms mountPaint=${summary.mountPaintMs.median}ms dom=${summary.domNodes} updFullSync=${summary.updateFullSyncMs.median}ms updStableSync=${summary.updateStableSyncMs.median}ms scrollMax=${summary.scrollMaxMs.median}ms(>20=${summary.scrollOver20.median},>50=${summary.scrollOver50.median})` +
-          ("dragMaxFrameMs" in summary
+          (summary.dragMaxFrameMs && summary.dragOver50
             ? ` dragMax=${summary.dragMaxFrameMs.median}ms(>50=${summary.dragOver50.median}) moves=${JSON.stringify(summary.dragMovesCommitted)}`
             : ""),
       );

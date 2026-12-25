@@ -370,7 +370,7 @@ function BenchHarness() {
         }
         await nextFrame();
         const started = performance.now();
-        doneButton.click();
+        flushSync(() => doneButton.click());
         void scrollRef.current?.scrollHeight;
         const syncMs = Number((performance.now() - started).toFixed(2));
         await afterPaint();

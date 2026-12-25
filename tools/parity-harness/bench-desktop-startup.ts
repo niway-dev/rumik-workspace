@@ -10,19 +10,26 @@
  * paint in Playwright WebKit (substitute for macOS WKWebView) and Chromium over localhost with a
  * minimal `__TAURI_INTERNALS__` stub so the real production bundle renders through `bootstrap()`.
  */
-import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
-import { chromium, webkit, type Browser } from "playwright-core";
+import type { Browser } from "playwright-core";
 import { build } from "vite";
+import {
+  launchBrowser,
+  parseChoices,
+  parseRuns,
+  serveStatic,
+  stat,
+  type Engine,
+  type Stat,
+} from "./bench-common";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, "../..");
 const desktopDir = join(repoRoot, "apps/desktop-tauri");
-
-type Engine = "webkit" | "chromium";
 
 type ChunkStat = {
   fileName: string;
@@ -46,68 +53,12 @@ type StartupSample = {
   errors: string[];
 };
 
-type Stat = { median: number; min: number; max: number };
-
-function stat(values: number[]): Stat {
-  const sorted = [...values].sort((a, b) => a - b);
-  return {
-    median: Number(sorted[Math.floor(sorted.length / 2)]!.toFixed(2)),
-    min: Number(sorted[0]!.toFixed(2)),
-    max: Number(sorted[sorted.length - 1]!.toFixed(2)),
-  };
-}
-
-function parseArg(name: string, fallback: string): string {
-  const prefix = `--${name}=`;
-  const found = process.argv.find((arg) => arg.startsWith(prefix));
-  return found === undefined ? fallback : found.slice(prefix.length);
-}
-
-const RUNS = Number(parseArg("runs", "7"));
-const ENGINES = parseArg("engines", "webkit,chromium")
-  .split(",")
-  .map((s) => s.trim()) as Engine[];
-
-function findCachedWebKit(): string | undefined {
-  const cacheDir = join(homedir(), "Library", "Caches", "ms-playwright");
-  if (!existsSync(cacheDir)) return undefined;
-  const dirs = readdirSync(cacheDir)
-    .filter((name) => name.startsWith("webkit-"))
-    .sort()
-    .reverse();
-  for (const dir of dirs) {
-    const candidate = join(cacheDir, dir, "pw_run.sh");
-    if (existsSync(candidate)) return candidate;
-  }
-  return undefined;
-}
-
-async function launchBrowser(engine: Engine): Promise<Browser> {
-  if (engine === "webkit") {
-    if (process.env.WEBKIT_BIN) {
-      return webkit.launch({ headless: true, executablePath: process.env.WEBKIT_BIN });
-    }
-    try {
-      return await webkit.launch({ headless: true });
-    } catch {
-      const cached = findCachedWebKit();
-      if (cached) return webkit.launch({ headless: true, executablePath: cached });
-      throw new Error("No WebKit binary found; set WEBKIT_BIN or install Playwright WebKit.");
-    }
-  }
-  if (process.env.CHROMIUM_BIN) {
-    return chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_BIN });
-  }
-  try {
-    return await chromium.launch({ headless: true });
-  } catch {
-    return chromium.launch({ headless: true, channel: "chrome" });
-  }
-}
+const RUNS = parseRuns("7");
+const ENGINES = parseChoices("engines", "webkit,chromium", ["webkit", "chromium"]);
 
 /**
  * Minimal Tauri IPC mock injected before module execution so the real production bundle completes
- * `bootstrap()` (`settings_get`, `auth_session_get`, event listeners) without a Rust backend.
+ * `bootstrap()` without a Rust backend. No stored session: the main window paints the sign-in screen.
  */
 const TAURI_STUB_SCRIPT = `
 (() => {
@@ -166,12 +117,7 @@ const TAURI_STUB_SCRIPT = `
     },
     async invoke(cmd, args) {
       if (cmd === "settings_get") return { locale: "en", theme: "dark" };
-      if (cmd === "auth_session_get") return { status: "ok", data: null };
-      if (cmd === "auth_session_set" || cmd === "auth_session_clear") return { status: "ok", data: null };
-      if (cmd === "open_note_peek_pending") return null;
-      if (cmd === "recorder_panel_fit") return null;
       if (cmd.startsWith("plugin:event|")) return 1;
-      if (cmd.startsWith("plugin:window|")) return null;
       return null;
     },
   };
@@ -354,17 +300,7 @@ try {
   const asyncJs = chunks.filter((c) => c.kind === "async-js");
   const css = chunks.filter((c) => c.kind === "css");
 
-  server = Bun.serve({
-    port: 0,
-    hostname: "127.0.0.1",
-    async fetch(req) {
-      const url = new URL(req.url);
-      const pathname = url.pathname === "/" ? "/index.html" : url.pathname;
-      const file = Bun.file(join(outDir, pathname));
-      if (await file.exists()) return new Response(file);
-      return new Response("Not found", { status: 404 });
-    },
-  });
+  server = serveStatic(outDir, "index.html");
   const baseUrl = `http://127.0.0.1:${server.port}`;
 
   const runtime: Record<string, unknown> = {};

@@ -1,0 +1,477 @@
+{
+  "runs": 7,
+  "totals": {
+    "entryJsRawKb": 2150.85,
+    "entryJsGzipKb": 680.62,
+    "asyncJsRawKb": 1284.01,
+    "asyncJsGzipKb": 407.42,
+    "cssRawKb": 153.49,
+    "cssGzipKb": 44.42
+  },
+  "chunks": [
+    {
+      "fileName": "assets/index-BOUK3OQG.js",
+      "kind": "entry",
+      "rawBytes": 2150850,
+      "gzipBytes": 680619,
+      "rawKb": 2150.85,
+      "gzipKb": 680.62,
+      "modules": 910
+    },
+    {
+      "fileName": "assets/notes-screen-CfzXH-op.js",
+      "kind": "async-js",
+      "rawBytes": 397441,
+      "gzipBytes": 114129,
+      "rawKb": 397.44,
+      "gzipKb": 114.13,
+      "modules": 128
+    },
+    {
+      "fileName": "assets/description-editor-view.es-CaEXf4dP.js",
+      "kind": "async-js",
+      "rawBytes": 280179,
+      "gzipBytes": 93793,
+      "rawKb": 280.18,
+      "gzipKb": 93.79,
+      "modules": 88
+    },
+    {
+      "fileName": "assets/team-issues-screen-C5ft2F5j.js",
+      "kind": "async-js",
+      "rawBytes": 210878,
+      "gzipBytes": 67953,
+      "rawKb": 210.88,
+      "gzipKb": 67.95,
+      "modules": 142
+    },
+    {
+      "fileName": "assets/docs-screen-CADEro4M.js",
+      "kind": "async-js",
+      "rawBytes": 155958,
+      "gzipBytes": 51528,
+      "rawKb": 155.96,
+      "gzipKb": 51.53,
+      "modules": 74
+    },
+    {
+      "fileName": "assets/index-sBtWMn9E.css",
+      "kind": "css",
+      "rawBytes": 152904,
+      "gzipBytes": 44104,
+      "rawKb": 152.9,
+      "gzipKb": 44.1,
+      "modules": 0
+    },
+    {
+      "fileName": "assets/date-picker.es-DnXgnRSs.js",
+      "kind": "async-js",
+      "rawBytes": 78272,
+      "gzipBytes": 23452,
+      "rawKb": 78.27,
+      "gzipKb": 23.45,
+      "modules": 166
+    },
+    {
+      "fileName": "assets/desktop-settings-tab-DfKQm-jR.js",
+      "kind": "async-js",
+      "rawBytes": 44610,
+      "gzipBytes": 13772,
+      "rawKb": 44.61,
+      "gzipKb": 13.77,
+      "modules": 15
+    },
+    {
+      "fileName": "assets/panel-portal-JfA3z5VA.js",
+      "kind": "async-js",
+      "rawBytes": 32311,
+      "gzipBytes": 10492,
+      "rawKb": 32.31,
+      "gzipKb": 10.49,
+      "modules": 8
+    },
+    {
+      "fileName": "assets/panel-entry-BIOibhYc.js",
+      "kind": "async-js",
+      "rawBytes": 26155,
+      "gzipBytes": 7311,
+      "rawKb": 26.16,
+      "gzipKb": 7.31,
+      "modules": 4
+    },
+    {
+      "fileName": "assets/desktop-sprints-screen-DLTAFl4D.js",
+      "kind": "async-js",
+      "rawBytes": 9479,
+      "gzipBytes": 3656,
+      "rawKb": 9.48,
+      "gzipKb": 3.66,
+      "modules": 4
+    },
+    {
+      "fileName": "assets/desktop-calendar-screen-_mfMb3U6.js",
+      "kind": "async-js",
+      "rawBytes": 9366,
+      "gzipBytes": 3623,
+      "rawKb": 9.37,
+      "gzipKb": 3.62,
+      "modules": 3
+    },
+    {
+      "fileName": "assets/desktop-inbox-screen-DSVlVINz.js",
+      "kind": "async-js",
+      "rawBytes": 8071,
+      "gzipBytes": 3100,
+      "rawKb": 8.07,
+      "gzipKb": 3.1,
+      "modules": 4
+    },
+    {
+      "fileName": "assets/desktop-team-page-BgM3ssAS.js",
+      "kind": "async-js",
+      "rawBytes": 7078,
+      "gzipBytes": 2301,
+      "rawKb": 7.08,
+      "gzipKb": 2.3,
+      "modules": 2
+    },
+    {
+      "fileName": "assets/desktop-workspace-page-CqSZo2KF.js",
+      "kind": "async-js",
+      "rawBytes": 6403,
+      "gzipBytes": 2540,
+      "rawKb": 6.4,
+      "gzipKb": 2.54,
+      "modules": 3
+    },
+    {
+      "fileName": "assets/directory-support-BA6Uz4wC.js",
+      "kind": "async-js",
+      "rawBytes": 3170,
+      "gzipBytes": 1348,
+      "rawKb": 3.17,
+      "gzipKb": 1.35,
+      "modules": 2
+    },
+    {
+      "fileName": "assets/input.es-DEmtrcgc.js",
+      "kind": "async-js",
+      "rawBytes": 2285,
+      "gzipBytes": 1379,
+      "rawKb": 2.29,
+      "gzipKb": 1.38,
+      "modules": 3
+    },
+    {
+      "fileName": "assets/my-day-screen-CIReegbb.js",
+      "kind": "async-js",
+      "rawBytes": 1809,
+      "gzipBytes": 926,
+      "rawKb": 1.81,
+      "gzipKb": 0.93,
+      "modules": 2
+    },
+    {
+      "fileName": "assets/role-capability-table.es-B2F_JzCA.js",
+      "kind": "async-js",
+      "rawBytes": 1534,
+      "gzipBytes": 719,
+      "rawKb": 1.53,
+      "gzipKb": 0.72,
+      "modules": 1
+    },
+    {
+      "fileName": "assets/sprint-close-dialog.es-CtX6BclV.js",
+      "kind": "async-js",
+      "rawBytes": 1454,
+      "gzipBytes": 693,
+      "rawKb": 1.45,
+      "gzipKb": 0.69,
+      "modules": 1
+    },
+    {
+      "fileName": "assets/reading-preferences.es-CjTkZi9b.js",
+      "kind": "async-js",
+      "rawBytes": 1199,
+      "gzipBytes": 640,
+      "rawKb": 1.2,
+      "gzipKb": 0.64,
+      "modules": 2
+    },
+    {
+      "fileName": "assets/scope-copy.es-DvgS33m_.js",
+      "kind": "async-js",
+      "rawBytes": 1198,
+      "gzipBytes": 643,
+      "rawKb": 1.2,
+      "gzipKb": 0.64,
+      "modules": 1
+    },
+    {
+      "fileName": "assets/note-audio-model-DWkDbExC.js",
+      "kind": "async-js",
+      "rawBytes": 916,
+      "gzipBytes": 522,
+      "rawKb": 0.92,
+      "gzipKb": 0.52,
+      "modules": 2
+    },
+    {
+      "fileName": "assets/date-iso.es-oVGjqwDg.js",
+      "kind": "async-js",
+      "rawBytes": 916,
+      "gzipBytes": 524,
+      "rawKb": 0.92,
+      "gzipKb": 0.52,
+      "modules": 1
+    },
+    {
+      "fileName": "assets/use-ade-resolver-DL1urYYI.js",
+      "kind": "async-js",
+      "rawBytes": 881,
+      "gzipBytes": 586,
+      "rawKb": 0.88,
+      "gzipKb": 0.59,
+      "modules": 3
+    },
+    {
+      "fileName": "assets/choice-menu.es-Ek9ysaDN.js",
+      "kind": "async-js",
+      "rawBytes": 781,
+      "gzipBytes": 506,
+      "rawKb": 0.78,
+      "gzipKb": 0.51,
+      "modules": 1
+    },
+    {
+      "fileName": "assets/desktop-settings-tab-ClAAQmfT.css",
+      "kind": "css",
+      "rawBytes": 582,
+      "gzipBytes": 317,
+      "rawKb": 0.58,
+      "gzipKb": 0.32,
+      "modules": 0
+    },
+    {
+      "fileName": "assets/section.es-nq5BUfIu.js",
+      "kind": "async-js",
+      "rawBytes": 449,
+      "gzipBytes": 311,
+      "rawKb": 0.45,
+      "gzipKb": 0.31,
+      "modules": 1
+    },
+    {
+      "fileName": "assets/use-live-query-DBEMt7Fi.js",
+      "kind": "async-js",
+      "rawBytes": 395,
+      "gzipBytes": 292,
+      "rawKb": 0.4,
+      "gzipKb": 0.29,
+      "modules": 1
+    },
+    {
+      "fileName": "assets/ticket-prefill-DHH5u-p2.js",
+      "kind": "async-js",
+      "rawBytes": 268,
+      "gzipBytes": 180,
+      "rawKb": 0.27,
+      "gzipKb": 0.18,
+      "modules": 1
+    },
+    {
+      "fileName": "assets/ellipsis-BctNsC_G.js",
+      "kind": "async-js",
+      "rawBytes": 228,
+      "gzipBytes": 168,
+      "rawKb": 0.23,
+      "gzipKb": 0.17,
+      "modules": 1
+    },
+    {
+      "fileName": "assets/panel-right-BvLm1wVI.js",
+      "kind": "async-js",
+      "rawBytes": 191,
+      "gzipBytes": 181,
+      "rawKb": 0.19,
+      "gzipKb": 0.18,
+      "modules": 1
+    },
+    {
+      "fileName": "assets/chevron-left-DIyxBwEW.js",
+      "kind": "async-js",
+      "rawBytes": 132,
+      "gzipBytes": 147,
+      "rawKb": 0.13,
+      "gzipKb": 0.15,
+      "modules": 1
+    }
+  ],
+  "runtime": {
+    "webkit": {
+      "browser": "WebKit 26.0",
+      "main": {
+        "runs": 7,
+        "dclMs": {
+          "median": 61,
+          "min": 60,
+          "max": 69
+        },
+        "entryTransferMs": {
+          "median": 1,
+          "min": 1,
+          "max": 2
+        },
+        "parseEvalApproxMs": {
+          "median": 57,
+          "min": 57,
+          "max": 60
+        },
+        "fcpMs": {
+          "median": 67,
+          "min": 67,
+          "max": 76
+        },
+        "firstRootChildMs": {
+          "median": 65,
+          "min": 65,
+          "max": 74
+        },
+        "firstAppPaintMs": {
+          "median": 67,
+          "min": 67,
+          "max": 76
+        },
+        "jsScriptMs": null,
+        "jsHeapMb": null,
+        "errorCount": 14,
+        "sampleErrors": [
+          "/bench.invalid/api/query due to access control checks.",
+          "/bench-site.invalid/api/auth/get-session due to access control checks."
+        ]
+      },
+      "recorder": {
+        "runs": 7,
+        "dclMs": {
+          "median": 60,
+          "min": 60,
+          "max": 61
+        },
+        "entryTransferMs": {
+          "median": 1,
+          "min": 1,
+          "max": 1
+        },
+        "parseEvalApproxMs": {
+          "median": 57,
+          "min": 57,
+          "max": 58
+        },
+        "fcpMs": null,
+        "firstRootChildMs": {
+          "median": 66,
+          "min": 66,
+          "max": 67
+        },
+        "firstAppPaintMs": {
+          "median": 71,
+          "min": 70,
+          "max": 72
+        },
+        "jsScriptMs": null,
+        "jsHeapMb": null,
+        "errorCount": 0,
+        "sampleErrors": []
+      }
+    },
+    "chromium": {
+      "browser": "Chromium 159.0.8154.113",
+      "main": {
+        "runs": 7,
+        "dclMs": {
+          "median": 67.8,
+          "min": 67.2,
+          "max": 69.9
+        },
+        "entryTransferMs": {
+          "median": 2.2,
+          "min": 2.1,
+          "max": 2.7
+        },
+        "parseEvalApproxMs": {
+          "median": 63,
+          "min": 62.4,
+          "max": 63.6
+        },
+        "fcpMs": {
+          "median": 96,
+          "min": 92,
+          "max": 100
+        },
+        "firstRootChildMs": {
+          "median": 70.6,
+          "min": 70.1,
+          "max": 72.8
+        },
+        "firstAppPaintMs": {
+          "median": 82.1,
+          "min": 73.4,
+          "max": 87.4
+        },
+        "jsScriptMs": {
+          "median": 47.79,
+          "min": 47.17,
+          "max": 48.45
+        },
+        "jsHeapMb": {
+          "median": 6.54,
+          "min": 6.51,
+          "max": 6.54
+        },
+        "errorCount": 0,
+        "sampleErrors": []
+      },
+      "recorder": {
+        "runs": 7,
+        "dclMs": {
+          "median": 66.8,
+          "min": 66.3,
+          "max": 67.9
+        },
+        "entryTransferMs": {
+          "median": 2.2,
+          "min": 2,
+          "max": 2.8
+        },
+        "parseEvalApproxMs": {
+          "median": 62.4,
+          "min": 61.5,
+          "max": 62.9
+        },
+        "fcpMs": null,
+        "firstRootChildMs": {
+          "median": 70.4,
+          "min": 69.8,
+          "max": 71.3
+        },
+        "firstAppPaintMs": {
+          "median": 74.3,
+          "min": 73.7,
+          "max": 89.8
+        },
+        "jsScriptMs": {
+          "median": 41.07,
+          "min": 40.58,
+          "max": 41.21
+        },
+        "jsHeapMb": {
+          "median": 6.3,
+          "min": 6.3,
+          "max": 6.31
+        },
+        "errorCount": 0,
+        "sampleErrors": []
+      }
+    }
+  }
+}

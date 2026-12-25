@@ -9,7 +9,7 @@
 **Split `main.tsx` from `bootstrap.tsx` and lazy-load the five heavy screen groups inside `DesktopShell`.** Measuring the production `apps/desktop-tauri` bundle and running two throwaway local code-splitting experiments (fully reverted afterward) in Playwright WebKit 26.0 and Chromium 159 shows:
 
 1. **Today's desktop frontend loads 3,404.40 kB raw (1,060.40 kB gzip, 1,571 modules) of JS before first paint for _both_ the main window and the menu-bar recorder panel.** `DesktopShell` statically imports every screen, and `main.tsx` statically imports `App`, `ConvexBetterAuthProvider`, and `ServerSessionProvider` at the top of the file before branching on `?window=recorder`.
-2. **Accidental `main.tsx` coupling penalizes the menu-bar recorder panel by +2,417 kB (+245%).** Moving main-window startup behind `import("./app/bootstrap")` drops total JS loaded by `?window=recorder` from **3,404.40 + 26.16 = 3,430.56 kB raw (1,067.71 kB gz)** to **987.76 kB raw (313.18 kB gz, −71.2%)**, cutting recorder first app paint from **97 ms (95–98) → 42 ms (42–42) (−57%) in WebKit 26.0** and **106.9 ms (103.5–111.0) → 39.0 ms (36.3–41.4) (−64%) in Chromium 159** (Chromium JS heap **7.25 → 3.69 MB**).
+2. **Accidental `main.tsx` coupling penalizes the menu-bar recorder panel by +2,443 kB (+247%).** Moving main-window startup behind `import("./app/bootstrap")` drops total JS loaded by `?window=recorder` from **3,404.40 + 26.16 = 3,430.56 kB raw (1,067.71 kB gz)** to **987.76 kB raw (313.18 kB gz, −71.2%)**, cutting recorder first app paint from **97 ms (95–98) → 42 ms (42–42) (−57%) in WebKit 26.0** and **106.9 ms (103.5–111.0) → 39.0 ms (36.3–41.4) (−64%) in Chromium 159** (Chromium JS heap **7.25 → 3.69 MB**).
 3. **Lazy-loading screens inside `DesktopShell` (Experiment 1, `DesktopHomeScreen` eager) cuts total JS loaded for the main window from 3,404.40 kB → 2,150.85 kB raw (−36.8%) / 1,060.40 → 680.62 kB gzip (−35.8%)**, cutting cold first app paint of the real signed-out `SignInScreen` from **94 ms (93–102) → 67 ms (67–76) (−29%) in WebKit** and **107.5 ms (101.8–116.3) → 82.1 ms (73.4–87.4) (−24%) in Chromium**.
 4. **Almost all savings come from five screen groups (not all ten screens):** `DesktopNotesScreen` (**397.44 kB**, pulls `@tanstack/ai`), `TeamIssuesScreen` (**210.88 kB**), `DesktopDocsScreen` (**155.96 kB**), `DesktopSprintsScreen` (**9.48 kB**, _must_ be lazy alongside `TeamIssuesScreen` to unlock the **78.27 kB** `react-day-picker`/`date-fns` chunk), and `DesktopSettingsTab` (**44.61 kB**). Making Notes, Docs, and Team Issues all lazy simultaneously unlocks the **280.18 kB** shared Tiptap/ProseMirror/`highlight.js` editor chunk (`description-editor-view.es`). The other six screens (`Home`, `Calendar`, `Inbox`, `Team`, `Workspace`, `MyDay`) are only **1.81–15.76 kB raw each**.
 5. **Splitting `DesktopShell` itself (Experiment 2) gave an additional gain on Chromium (`82.1 → 55.0 ms`) for signed-out boot, but on WebKit `main` its range overlapped Experiment 1 (`67 (67–76)` vs `62 (62–68) ms` — not conclusive)** and adds an extra `<Suspense>` layer in front of `DesktopDictationProvider` / `RecorderPanelBridge` once signed in.
@@ -30,7 +30,7 @@
   - On `/` (`main` window): `#root` rendered the **real signed-out `SignInScreen` + `WindowChrome`** ("Sign in to Rumik / Welcome back. / Email / Password / Sign in…"), verified via DOM inspection (`data-boot` was `null`; no `BootSplash` wait because `hasSession()` was false).
   - On `/?window=recorder&frame=flush`: `#root` mounted `RecorderPanelWindow`, which renders its container awaiting either a `recorder-panel:snapshot` from the main window or the 800 ms signed-out fallback card (hence `fcpMs` is `null` in the first 100 ms; `firstAppPaintMs` marks the first painted frame after `#root` mounts `RecorderPanelWindow`).
 - **Distinction between entry shim and total JS loaded before first useful paint:** In Experiment 2, `index-*.js` is a **2.11 kB** bootstrapper that immediately dynamically imports `bootstrap-*.js` + `native-window-*.js` (**1,820.76 kB total**) for `main`, or `panel-entry-*.js` + `native-window-*.js` + `recording-glyphs-*.js` (**987.76 kB total**) for `recorder`. The table below always reports **total JS loaded before first useful paint**, never the 2.11 kB shim alone.
-- **Units & raw files:** Sizes are SI `kB` (`bytes / 1,000`, matching Vite CLI) with Node `zlib.gzipSync`. Raw JSONs are saved at `/tmp/rumik-perf-results/desktop-baseline.json`, `/tmp/rumik-perf-results/desktop-exp1-lazy-screens.json`, and `/tmp/rumik-perf-results/desktop-exp2-full-split.json`. All throwaway edits in `apps/desktop-tauri` were reverted cleanly.
+- **Units & raw files:** Sizes are SI `kB` (`bytes / 1,000`, matching Vite CLI) with Node `zlib.gzipSync`. Raw results: [baseline](data/2026-12-24-performance/desktop-baseline.json), [experiment 1](data/2026-12-24-performance/desktop-exp1-lazy-screens.json) and [experiment 2](data/2026-12-24-performance/desktop-exp2-full-split.json). The rerun command reproduces only the baseline; the experiments were temporary edits. All throwaway edits in `apps/desktop-tauri` were reverted cleanly.
 - **Exact rerun command (baseline):**
 
 ```bash
@@ -104,7 +104,7 @@ Note: `MirrorSyncProvider` (`apps/desktop-tauri/src/features/mirror/mirror-sync-
   3. **`TeamIssuesScreen`** (`210.88 kB` + unlocks `description-editor-view` `280.18 kB` and `date-picker` `78.27 kB`).
   4. **`DesktopDocsScreen`** (`155.96 kB` + unlocks `description-editor-view` `280.18 kB` and `panel-portal` `32.31 kB`).
   5. **`DesktopSprintsScreen`** (`9.48 kB`, required to unlock `date-picker` `78.27 kB`).
-  6. **`DesktopSettingsTab`** (`44.61 kB`, grouping `SettingsPage` + the 7 settings cards in `desktop-shell.tsx:705-734`).
+  6. **`DesktopSettingsTab`** (`44.61 kB`, grouping `SettingsPage` + the 7 settings cards in `desktop-shell.tsx`).
 - **Keep eager:** `DesktopHomeScreen` (`15.76 kB`, default first-launch tab), `DesktopCalendarScreen` (`9.37 kB`), `DesktopInboxScreen` (`8.07 kB`), `DesktopTeamPage` (`7.08 kB`), `DesktopWorkspacePage` (`6.40 kB`), `MyDayScreen` (`1.81 kB`), and `DesktopShell` (`294.68 kB`, under Option B).
 
 ### 2. Preloading after first paint
@@ -118,8 +118,8 @@ Maintain a small `lazy-screens.tsx` loader registry (exporting both retryable `l
 
 ### 3. What the user sees while a screen loads
 
-- **Delayed skeleton (`DelayedShellLoading`, 150 ms delay):** Local chunks on `tauri://localhost` typically resolve in ~5–25 ms. Rendering `ShellLoading` immediately on frame 0 causes a 1-frame skeleton flash on fast switches. Render an empty themed box inside `<Suspense>` for the first **150 ms** and show `ShellLoading` (`desktop-shell.tsx:161`) only if the import takes longer.
-- **Portal panel slots (`docs-explorer` and `notes-list`):** While `DesktopDocsScreen` or `DesktopNotesScreen` is suspended, extend `NavShell.panel.slotPending` (`desktop-shell.tsx:644`) with a chunk-pending state so `AreaPanel` keeps its header instead of showing an empty panel column.
+- **Delayed skeleton (`DelayedShellLoading`, 150 ms delay):** Local chunks on `tauri://localhost` typically resolve in ~5–25 ms. Rendering `ShellLoading` immediately on frame 0 causes a 1-frame skeleton flash on fast switches. Render an empty themed box inside `<Suspense>` for the first **150 ms** and show `ShellLoading` (`desktop-shell.tsx`) only if the import takes longer.
+- **Portal panel slots (`docs-explorer` and `notes-list`):** While `DesktopDocsScreen` or `DesktopNotesScreen` is suspended, extend `NavShell.panel.slotPending` (`desktop-shell.tsx`) with a chunk-pending state so `AreaPanel` keeps its header instead of showing an empty panel column.
 
 ### 4. Offline behaviour
 
@@ -128,7 +128,7 @@ Maintain a small `lazy-screens.tsx` loader registry (exporting both retryable `l
 
 ### 5. Error handling
 
-- Wrap `<Suspense>` inside `DesktopShellBody`'s `role="tabpanel"` (`desktop-shell.tsx:698`) with a `ScreenChunkErrorBoundary` keyed by `${active?.tab.id}|${location?.kind}` so switching to another working tab automatically recovers.
+- Wrap `<Suspense>` inside `DesktopShellBody`'s `role="tabpanel"` (`desktop-shell.tsx`) with a `ScreenChunkErrorBoundary` keyed by `${active?.tab.id}|${location?.kind}` so switching to another working tab automatically recovers.
 - Each `load*()` caches its promise only on success; a rejected import clears the cache so the boundary's **Retry** button genuinely re-runs `import()`, alongside a **Reload window** fallback.
 - Because the boundary lives inside `role="tabpanel"`, a chunk failure never unmounts `NavShell`, `DesktopTabBar`, `DesktopSyncProvider`, `MirrorSyncProvider`, `DesktopDictationProvider`, or `RecorderPanelBridge`.
 
@@ -137,10 +137,10 @@ Maintain a small `lazy-screens.tsx` loader registry (exporting both retryable `l
 Verified in `apps/desktop-tauri/src/features/issues/desktop-shell.tsx`:
 
 - **Always mounted in `DesktopShell` (outside lazy `DesktopNotesScreen`):**
-  - `DesktopDictationProvider` (`desktop-shell.tsx:136`) — owns `createTauriDictationApi()`, `DictationProvider`, continuation note creation, and Rust dictation listeners.
-  - `RecorderPanelBridge` (`desktop-shell.tsx:689`) — owns panel snapshots (`recorder-panel:snapshot`, `hello`, `bye`) and all intents (`record voice/meeting`, `continue`, `quick note`, `add-a-line`).
-  - `RecordingAnnouncer` (`desktop-shell.tsx:690`), `DictationIndicator` (`desktop-shell.tsx:691`), `useRecordAction` (`desktop-shell.tsx:346`), `useOpenNoteRequests` (`desktop-shell.tsx:347`), and `useNoteActionRequests` (`desktop-shell.tsx:351`).
-- **Async command delivery:** Calling `recordNote`, `createNote`, `createDoc`, or `openNewIssue` (`desktop-shell.tsx:284-329`) invokes `registry?.request(...)` and navigates to the target screen. `createCommandRegistry` (`packages/web-ui/src/components/rumik/command-registry.tsx:25,34`) defaults to `wait: true` and holds pending requests for **`PENDING_MS = 5_000` ms**, firing the handler (`useCommandHandler("record-note", onRecordNote)` at `notes-screen.tsx:321`) as soon as the lazy screen resolves and mounts.
+  - `DesktopDictationProvider` (`desktop-shell.tsx`) — owns `createTauriDictationApi()`, `DictationProvider`, continuation note creation, and Rust dictation listeners.
+  - `RecorderPanelBridge` (`desktop-shell.tsx`) — owns panel snapshots (`recorder-panel:snapshot`, `hello`, `bye`) and all intents (`record voice/meeting`, `continue`, `quick note`, `add-a-line`).
+  - `RecordingAnnouncer` (`desktop-shell.tsx`), `DictationIndicator` (`desktop-shell.tsx`), `useRecordAction` (`desktop-shell.tsx`), `useOpenNoteRequests` (`desktop-shell.tsx`), and `useNoteActionRequests` (`desktop-shell.tsx`).
+- **Async command delivery:** Calling `recordNote`, `createNote`, `createDoc`, or `openNewIssue` (`desktop-shell.tsx`) invokes `registry?.request(...)` and navigates to the target screen. `createCommandRegistry` (`packages/web-ui/src/components/rumik/command-registry.tsx:25,34`) defaults to `wait: true` and holds pending requests for **`PENDING_MS = 5_000` ms**, firing the handler (`useCommandHandler("record-note", onRecordNote)` at `notes-screen.tsx:321`) as soon as the lazy screen resolves and mounts.
 - **Rust tray (`src-tauri/src/tray.rs`) & recorder panel (`?window=recorder`):** Rust tray controls speak to Rust `DictationService` directly. Splitting `main.tsx` makes the recorder panel **57–64% faster** without changing `panel-entry.tsx` or `capabilities/recorder.json`.
 - **Guardrail if Option C (lazy `DesktopShell`) is chosen:** Preload `DesktopShell` immediately when `AuthSessionStore.hasSession()` is true so `RecorderPanelBridge` never delays a tray intent toward the panel's 6-second timeout.
 

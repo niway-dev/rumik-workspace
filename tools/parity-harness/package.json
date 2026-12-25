@@ -8,6 +8,8 @@
     "dev": "vite",
     "shoot": "bun shoot.ts",
     "a11y": "bun a11y.ts",
+    "bench:lists": "bun bench-lists.ts",
+    "bench:startup": "bun bench-desktop-startup.ts",
     "check-types": "tsc --noEmit"
   },
   "dependencies": {
