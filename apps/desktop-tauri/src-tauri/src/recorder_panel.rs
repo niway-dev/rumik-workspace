@@ -42,8 +42,8 @@ const REVEAL_FALLBACK: Duration = Duration::from_millis(400);
 /// the panel is already closed by the blur and that same click must not open it again.
 const BLUR_REOPEN_GUARD: Duration = Duration::from_millis(350);
 
-/// Emitted whenever the panel starts opening or is hidden. The main window sends its snapshots
-/// only while the panel is open, and sends one at once when it opens.
+/// Emitted whenever the panel starts opening or is hidden. The main window sends a
+/// snapshot at once when it opens, and sends them less often while it is hidden.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, Event)]
 #[serde(rename_all = "camelCase")]
 pub struct RecorderPanelVisibility {

@@ -710,8 +710,8 @@ export type QueueCountsDto = {
 };
 
 /**
- *  Emitted whenever the panel starts opening or is hidden. The main window sends its snapshots
- *  only while the panel is open, and sends one at once when it opens.
+ *  Emitted whenever the panel starts opening or is hidden. The main window sends a
+ *  snapshot at once when it opens, and sends them less often while it is hidden.
  */
 export type RecorderPanelVisibility = {
 	visible: boolean,
