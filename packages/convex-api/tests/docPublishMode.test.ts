@@ -1286,7 +1286,6 @@ describe("safety versions of a draft", () => {
       await who.query(api.changesets.listDocDraftVersions, { ...x.w, docId, cursor });
     const read = (versionId: string, who = x.alice) =>
       who.query(api.changesets.getDocDraftVersion, { ...x.w, docId, versionId });
-    /** The text of every listed version, newest first. */
     const texts = async () =>
       await Promise.all((await list()).page.map(async (v) => (await read(v.id)).contentJson));
     const discard = (input: { reason?: "published"; operationId?: string } = {}) =>
@@ -1294,7 +1293,6 @@ describe("safety versions of a draft", () => {
     return { x, docId, changesetId, write, wait, stored, list, read, texts, discard };
   }
 
-  /** A document whose stored JSON is exactly `length` characters. */
   const sized = (length: number) => json("x".repeat(length - json("x").length + 1));
 
   it("keeps the text of every tenth minute across 30 saves a minute apart", async () => {
@@ -1331,7 +1329,6 @@ describe("safety versions of a draft", () => {
     await d.write(json("b"));
     await d.write(json("a"));
     d.wait(11);
-    // The text being replaced is the newest version already.
     await d.write(json("c"));
     expect(await d.texts()).toEqual([json("a")]);
     d.wait(11);

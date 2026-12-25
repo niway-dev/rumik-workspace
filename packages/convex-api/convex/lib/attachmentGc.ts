@@ -133,6 +133,7 @@ export async function collectAttachmentGarbage(
       if (outOfBudget()) return null;
       // A discarded row has no text of its own: its op is read above while the window lasts.
       if (version.kind !== "checkpoint") continue;
+      draftRows += 1;
       const body = await ctx.db
         .query("docDraftVersionBodies")
         .withIndex("by_version", (q) => q.eq("versionId", version.id))

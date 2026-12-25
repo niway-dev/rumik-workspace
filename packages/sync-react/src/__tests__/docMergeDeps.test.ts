@@ -33,20 +33,27 @@ describe("docMergeDeps", () => {
     expect(sent[1]).not.toHaveProperty("reason");
   });
 
-  it("closes the draft on a server that does not take the reason yet", async () => {
-    const { sent, discard } = discarding(
-      new Error("Server Error\nArgumentValidationError: Object contains extra field `reason`"),
-    );
+  it.each([
+    "Server Error\nArgumentValidationError: Object contains extra field `reason`",
+    "[CONVEX M(changesets:discardChangeset)] [Request ID: abc] Server Error",
+  ])("closes the draft on a server that does not take the reason yet: %s", async (message) => {
+    const { sent, discard } = discarding(new Error(message));
     await discard("cs1", 7, "published");
     expect(sent).toHaveLength(2);
-    expect(sent[1]).toMatchObject({ changesetId: "cs1", expectedSavedAt: 7 });
+    expect(sent[1]).toMatchObject({
+      changesetId: "cs1",
+      expectedSavedAt: 7,
+      operationId: sent[0]!.operationId,
+    });
     expect(sent[1]).not.toHaveProperty("reason");
   });
 
-  it("does not retry any other refusal", async () => {
-    const moved = conflict("DRAFT_MOVED");
-    const { sent, discard } = discarding(moved);
-    await expect(discard("cs1", 7, "published")).rejects.toBe(moved);
-    expect(sent).toHaveLength(1);
-  });
+  it.each([conflict("DRAFT_MOVED"), new Error("Failed to fetch")])(
+    "does not retry any other failure: %s",
+    async (moved) => {
+      const { sent, discard } = discarding(moved);
+      await expect(discard("cs1", 7, "published")).rejects.toBe(moved);
+      expect(sent).toHaveLength(1);
+    },
+  );
 });

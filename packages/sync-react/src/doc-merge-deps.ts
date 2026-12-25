@@ -99,10 +99,13 @@ function discardOf(client: DocMergeClient, workspaceId: string) {
     try {
       await client.mutation(ref.discardChangeset, { ...args, reason });
     } catch (error) {
-      // A server older than `reason` refuses the argument before running: close without it.
-      if (!(error instanceof Error) || !error.message.includes("ArgumentValidationError")) {
-        throw error;
-      }
+      // A server older than `reason` refuses the argument. Production hides why ("Server Error"), so
+      // that is tried again too, with the same `operationId`: a discard that did run is not run twice.
+      const refused =
+        error instanceof Error &&
+        (error as { data?: unknown }).data === undefined &&
+        /ArgumentValidationError|Validator error|Server Error/.test(error.message);
+      if (!refused) throw error;
       await client.mutation(ref.discardChangeset, args);
     }
   };
