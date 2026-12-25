@@ -1,6 +1,6 @@
 # Draft retention and document timeline design
 
-- **Status:** rules approved by the owner (2026-12-24): 5 safety versions, 7 days after closing, a timeline. Steps 1, 2 and 3 are implemented; no scheduled deletion exists.
+- **Status:** rules approved by the owner (2026-12-24): 5 safety versions, 7 days after closing, a timeline. Steps 1 to 4 are implemented; no scheduled deletion exists.
 - **Release strategy:** `safe` until step 5, which turns deletion on. Deleted rows need a database backup to come back.
 - **Risk:** HIGH. It changes the schema, the sync feed and, in the last step, deletes member-written text.
 - **Audit item:** `C-PERF-2` in [the code audit](../plans/code-audit.md), retention part only.

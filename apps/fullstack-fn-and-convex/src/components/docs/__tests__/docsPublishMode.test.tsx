@@ -551,6 +551,7 @@ describe("DocsScreen: going back to a version from the timeline", () => {
   beforeEach(() => {
     h.queries["docs:listDocRevisions"] = { page: [version], isDone: true, continueCursor: "" };
     h.queries["docs:getDocRevision"] = { revision: version, content: doc("Older text") };
+    h.queries["changesets:listDocDraftVersions"] = { page: [], isDone: true, continueCursor: "" };
   });
 
   const timelinePanel = () => screen.getByRole("complementary", { name: "Timeline" });
@@ -610,6 +611,94 @@ describe("DocsScreen: going back to a version from the timeline", () => {
 
     await undoInBody();
     expect(await bodyBox()).toHaveTextContent("Mine");
+  });
+
+  /** One closed draft in the timeline, with the changeset it came from still discarded. */
+  async function discardedDraft() {
+    const entry = { id: "v1", kind: "discarded", savedAt: 2, expiresAt: Date.now() + 86_400_000 };
+    h.queries["changesets:listDocDraftVersions"] = {
+      page: [entry],
+      isDone: true,
+      continueCursor: "",
+    };
+    h.queries["changesets:getDocDraftVersion"] = {
+      ...entry,
+      contentJson: JSON.stringify(doc("Discarded text")),
+    };
+  }
+
+  async function recoverIt(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(screen.getByRole("button", { name: "Timeline" }));
+    await user.click(within(timelinePanel()).getByRole("button", { name: /Closed draft/ }));
+    await within(timelinePanel()).findByText("Discarded text");
+    await user.click(goBack());
+  }
+
+  it("asks before a discarded draft reaches the readers of a live document", async () => {
+    h.queries["docs:getDoc"] = docView({ editMode: undefined });
+    await discardedDraft();
+    renderScreen();
+    await editableBody();
+    const user = userEvent.setup();
+    await recoverIt(user);
+
+    expect(saveBody).not.toHaveBeenCalled();
+    expect(await bodyBox()).not.toHaveTextContent("Discarded text");
+    await user.click(within(timelinePanel()).getByRole("button", { name: "Show it to everyone" }));
+    await waitFor(() => expect(saveBody).toHaveBeenCalledTimes(1));
+    expect(JSON.stringify(saveBody.mock.calls[0]![0])).toContain("Discarded text");
+    expect(published()).toHaveLength(0);
+    // It went into the document: no draft holds it.
+    expect(JSON.stringify(saveDocDraft.mock.calls)).not.toContain("Discarded text");
+  });
+
+  it("does not ask in the member's own private document, which nobody else reads", async () => {
+    h.queries["docs:getDoc"] = docView({ editMode: undefined, scopeKey: "user:m1" });
+    await discardedDraft();
+    renderScreen();
+    await editableBody();
+    await recoverIt(userEvent.setup());
+    await waitFor(() => expect(saveBody).toHaveBeenCalledTimes(1));
+    expect(JSON.stringify(saveBody.mock.calls[0]![0])).toContain("Discarded text");
+  });
+
+  it("recovers a discarded draft in publish mode into a new draft, never the closed one", async () => {
+    await discardedDraft();
+    await deliver({
+      id: "cs-old",
+      savedAt: 2,
+      content: JSON.stringify(doc("Discarded text")),
+      base: JSON.stringify(doc("Loaded")),
+      status: "discarded",
+    });
+    renderScreen();
+    await editableBody();
+    await recoverIt(userEvent.setup());
+
+    await waitFor(() => expect(openDrafts()[0]?.content).toContain("Discarded text"));
+    expect(openDrafts()).toHaveLength(1);
+    expect(openDrafts()[0]!.id).not.toBe("cs-old");
+    expect(drafts.get("cs-old")?.status).toBe("discarded");
+    expect(saveBody).not.toHaveBeenCalled();
+  });
+
+  it("asks before a discarded draft replaces a newer one", async () => {
+    await discardedDraft();
+    renderScreen();
+    const user = await typeInBody("Newer ");
+    await blur(user);
+    await waitFor(() => expect(openDrafts()[0]?.content).toContain("Newer"));
+    await recoverIt(user);
+    expect(within(timelinePanel()).getByText(/unpublished changes/)).toBeInTheDocument();
+    expect(openDrafts()[0]?.content).toContain("Newer");
+
+    await user.click(within(timelinePanel()).getByRole("button", { name: "Replace my draft" }));
+    await waitFor(() => expect(openDrafts()[0]?.content).toContain("Discarded text"));
+    expect(openDrafts()).toHaveLength(1);
+    expect(saveBody).not.toHaveBeenCalled();
+
+    await undoInBody();
+    expect(await bodyBox()).toHaveTextContent("Newer");
   });
 
   it("offers a reader no way back", async () => {

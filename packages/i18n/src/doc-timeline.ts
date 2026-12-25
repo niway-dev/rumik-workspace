@@ -13,8 +13,10 @@ export function useDocTimelineCopy() {
       hour: "numeric",
       minute: "2-digit",
     });
+    const day = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" });
     return {
       formatTime: (at: number) => time.format(at),
+      formatDay: (at: number) => day.format(at),
       /** Why going back waits while the document is read-only here. */
       readOnly: t("readOnly"),
       copy: {
@@ -25,6 +27,12 @@ export function useDocTimelineCopy() {
         error: t("error"),
         retry: t("retry"),
         empty: t("empty"),
+        draftsError: t("draftsError"),
+        draftVersion: t("draftVersion"),
+        closedDraft: t("closedDraft"),
+        onlyYou: t("onlyYou"),
+        expires: (date: string) => t("expires", { date }),
+        expired: (date: string) => t("expired", { date }),
         loadMore: t("loadMore"),
         loadingMore: t("loadingMore"),
         versions: (count: number) => t("versions", { count }),
@@ -36,6 +44,8 @@ export function useDocTimelineCopy() {
         goingBack: t("goingBack"),
         confirmText: t("confirmText"),
         confirm: t("confirm"),
+        shareText: t("shareText"),
+        share: t("share"),
         cancel: t("cancel"),
         done: t("done"),
         blocked: t("blocked"),
@@ -52,6 +62,7 @@ export function useDocTimelineCopy() {
           github: t("authors.github"),
           system: t("authors.system"),
           former: t("authors.former"),
+          unnamed: t("authors.unnamed"),
         },
       },
     };

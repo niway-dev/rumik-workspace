@@ -1,7 +1,15 @@
 import * as stylex from "@stylexjs/stylex";
-import { ArrowLeft, ChevronDown, ChevronRight, RotateCcw, X } from "lucide-react";
+import { ArrowLeft, ChevronDown, ChevronRight, Lock, RotateCcw, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { blocksOfDoc, groupTimelineSessions, type DocTimelineRevision } from "@rumik/domain/docs";
+import {
+  blocksOfDoc,
+  draftEntry,
+  groupTimelineEntries,
+  publishedEntry,
+  type DocTimelineDraftVersion,
+  type DocTimelineEntry,
+  type DocTimelineRevision,
+} from "@rumik/domain/docs";
 import type { Actor } from "@rumik/domain/scope";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { useKeyboardLayer } from "../../../hooks/use-keyboard-layer";
@@ -70,7 +78,26 @@ const styles = stylex.create({
     width: "100%",
   },
   entryText: { display: "flex", flexDirection: "column", gap: "2px", minWidth: 0 },
-  entryTime: { fontSize: "12.5px", fontWeight: 500 },
+  entryTime: {
+    alignItems: "center",
+    display: "flex",
+    flexWrap: "wrap",
+    fontSize: "12.5px",
+    fontWeight: 500,
+    gap: "6px",
+  },
+  onlyYou: {
+    alignItems: "center",
+    backgroundColor: v5.chip,
+    borderRadius: "4px",
+    color: v5.ink2,
+    display: "inline-flex",
+    fontSize: "10.5px",
+    fontWeight: 500,
+    gap: "3px",
+    paddingBlock: "1px",
+    paddingInline: "5px",
+  },
   entryMeta: { color: v5.ink3, fontSize: "11.5px" },
   chevron: { color: v5.ink3, flex: "none", marginTop: "3px" },
   leaf: { paddingLeft: "26px" },
@@ -97,6 +124,7 @@ const styles = stylex.create({
   },
   versionMeta: { color: v5.ink2, fontSize: "12px", margin: 0 },
   actions: { alignItems: "center", display: "flex", flexWrap: "wrap", gap: "8px" },
+  question: { display: "flex", flexDirection: "column", gap: "8px" },
   note: { color: v5.ink2, fontSize: "12px", margin: 0 },
   warning: { color: v5.dink },
   done: {
@@ -121,6 +149,12 @@ export type DocTimelineCopy = {
   error: string;
   retry: string;
   empty: string;
+  draftsError: string;
+  draftVersion: string;
+  closedDraft: string;
+  onlyYou: string;
+  expires(day: string): string;
+  expired(day: string): string;
   loadMore: string;
   loadingMore: string;
   versions(count: number): string;
@@ -132,12 +166,14 @@ export type DocTimelineCopy = {
   goingBack: string;
   confirmText: string;
   confirm: string;
+  shareText: string;
+  share: string;
   cancel: string;
   done: string;
   blocked: string;
   refused: string;
   sources: Record<DocTimelineRevision["source"], string>;
-  authors: { agent: string; github: string; system: string; former: string };
+  authors: { agent: string; github: string; system: string; former: string; unnamed: string };
 };
 
 export const DEFAULT_DOC_TIMELINE_COPY: DocTimelineCopy = {
@@ -147,7 +183,13 @@ export const DEFAULT_DOC_TIMELINE_COPY: DocTimelineCopy = {
   offline: "The timeline needs a connection.",
   error: "The timeline could not load.",
   retry: "Try again",
-  empty: "No published versions yet.",
+  empty: "No versions yet.",
+  draftsError: "Your draft versions could not load.",
+  draftVersion: "Draft version",
+  closedDraft: "Closed draft",
+  onlyYou: "Only you",
+  expires: (day) => `Expires ${day}`,
+  expired: (day) => `This draft expired on ${day} and can no longer be opened.`,
   loadMore: "Load more",
   loadingMore: "Loading…",
   versions: (count) => `${count} versions`,
@@ -160,6 +202,9 @@ export const DEFAULT_DOC_TIMELINE_COPY: DocTimelineCopy = {
   confirmText:
     "Your draft has unpublished changes. Going back replaces its text. You can undo it while the document stays open.",
   confirm: "Replace my draft",
+  shareText:
+    "Only you can see this draft. In this document, everyone who can read it will see the text.",
+  share: "Show it to everyone",
   cancel: "Cancel",
   done: "The text is now that version. Undo in the text brings the previous one back.",
   blocked: "Your latest text is not saved. Save or reload it before going back.",
@@ -171,23 +216,30 @@ export const DEFAULT_DOC_TIMELINE_COPY: DocTimelineCopy = {
     agent: "Agent edit",
     mirror: "Mirror",
   },
-  authors: { agent: "Agent", github: "GitHub", system: "System", former: "Former member" },
+  authors: {
+    agent: "Agent",
+    github: "GitHub",
+    system: "System",
+    former: "Former member",
+    unnamed: "Unnamed member",
+  },
 };
 
 /** What the panel shows and does; `useDocTimeline` in `@rumik/sync-react` has this shape. */
 export type DocTimelineState = {
   status: "loading" | "offline" | "error" | "ready";
-  revisions: readonly DocTimelineRevision[];
+  entries: readonly DocTimelineEntry[];
+  draftsFailed: boolean;
   hasMore: boolean;
   loadingMore: boolean;
   loadMore(): void;
   retry(): void;
   selected: {
-    revision: DocTimelineRevision;
-    status: "loading" | "ready" | "error";
+    entry: DocTimelineEntry;
+    status: "loading" | "ready" | "error" | "expired";
     content?: unknown;
   } | null;
-  select(revision: DocTimelineRevision | null): void;
+  select(entry: DocTimelineEntry | null): void;
   retryVersion(): void;
   goingBack: boolean;
   outcome: "done" | "blocked" | "refused" | null;
@@ -202,8 +254,12 @@ export type DocTimelinePanelProps = {
   blockedReason?: string | undefined;
   /** The member's own draft has unpublished changes that going back would replace: ask first. */
   confirmReplace?: boolean;
+  /** Edits reach every reader at once: ask before the member's own draft text does. */
+  editsAreShared?: boolean;
   memberNames: ReadonlyMap<string, string>;
   formatTime(at: number): string;
+  /** The day a closed draft expires. */
+  formatDay(at: number): string;
   attachments?: DocBlocksAttachments;
   onClose(): void;
   copy?: DocTimelineCopy;
@@ -214,31 +270,38 @@ function authorName(
   names: ReadonlyMap<string, string>,
   copy: DocTimelineCopy,
 ): string {
-  if (author.kind === "member") return names.get(author.id) ?? copy.authors.former;
+  if (author.kind === "member") {
+    const name = names.get(author.id);
+    if (name === undefined) return copy.authors.former;
+    return name.trim() === "" ? copy.authors.unnamed : name;
+  }
   if (author.kind === "agent") return copy.authors.agent;
   return author.kind === "integration" ? copy.authors.github : copy.authors.system;
 }
 
 /**
- * The published versions of a document, newest first. Versions one author wrote close together are
- * one session that expands. A selected version is shown read-only next to the current text.
+ * The published versions of a document and the member's own draft versions, newest first. Published
+ * versions one author wrote close together are one session that expands. A selected version is
+ * shown read-only next to the current text.
  */
 export function DocTimelinePanel({
   timeline,
   canGoBack,
   blockedReason,
   confirmReplace = false,
+  editsAreShared = false,
   memberNames,
   formatTime,
+  formatDay,
   attachments,
   onClose,
   copy = DEFAULT_DOC_TIMELINE_COPY,
 }: DocTimelinePanelProps) {
   const { selected, status } = timeline;
-  const selectedId = selected?.revision.id ?? null;
+  const selectedId = selected?.entry.id ?? null;
   // Revision ids, so a session stays open when a newer or an older page joins it.
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
-  const [confirming, setConfirming] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState<{ id: string; text: string } | null>(null);
 
   // The question holds the focus: closing it hands the focus back, or Escape stops reaching the panel.
   const refocus = useRef(false);
@@ -247,12 +310,27 @@ export function DocTimelinePanel({
     setConfirming(null);
   };
 
+  // Only while it can be answered: what cannot be gone back to asks nothing.
+  let question: { text: string; confirm: string } | null = null;
+  if (confirmReplace) question = { text: copy.confirmText, confirm: copy.confirm };
+  else if (editsAreShared && selected?.entry.type === "draft") {
+    question = { text: copy.shareText, confirm: copy.share };
+  }
+  // The answer is only good for the question that was asked, not for one that took its place.
+  const asking =
+    selected?.status === "ready" &&
+    blockedReason === undefined &&
+    confirming?.id === selectedId &&
+    confirming?.text === question?.text
+      ? question
+      : null;
+
   const layer = useKeyboardLayer<HTMLElement>({
     open: true,
     onEscape: () => {
       // Offline or failed, neither the question nor the version is on screen.
       if (status !== "ready") onClose();
-      else if (confirming !== null) closeQuestion();
+      else if (asking !== null) closeQuestion();
       else if (selected !== null) timeline.select(null);
       else onClose();
     },
@@ -265,7 +343,7 @@ export function DocTimelinePanel({
     shown.current = selectedId;
     if (before === selectedId) return;
     setConfirming(null);
-    const target = selectedId === null ? `[data-revision="${before}"]` : "[data-timeline-back]";
+    const target = selectedId === null ? `[data-entry="${before}"]` : "[data-timeline-back]";
     const panel = layer.ref.current;
     (panel?.querySelector<HTMLElement>(target) ?? panel)?.focus();
   }, [selectedId, layer.ref]);
@@ -276,21 +354,63 @@ export function DocTimelinePanel({
     layer.ref.current?.querySelector<HTMLElement>("[data-timeline-go-back]")?.focus();
   }, [confirming, layer.ref]);
 
+  // What held the focus can leave the screen on its own: an entry that expires or a retry that
+  // worked. The panel takes the focus then, so it never falls to the page and Escape still works.
+  const focused = useRef<Element | null>(null);
+  useEffect(() => {
+    const last = focused.current;
+    if (last === null || last.isConnected || document.activeElement !== document.body) return;
+    focused.current = null;
+    layer.ref.current?.focus();
+  });
+
   const origin = (revision: DocTimelineRevision) => copy.sources[revision.source];
   const describe = (revision: DocTimelineRevision) =>
     `${authorName(revision.author, memberNames, copy)} · ${origin(revision)}`;
+
+  const draftKind = (version: DocTimelineDraftVersion) =>
+    version.kind === "discarded" ? copy.closedDraft : copy.draftVersion;
+  const expiry = (version: DocTimelineDraftVersion) =>
+    version.expiresAt === undefined ? [] : [copy.expires(formatDay(version.expiresAt))];
+  const onlyYou = () => (
+    <span {...stylex.props(styles.onlyYou)}>
+      <Lock size={9} aria-hidden="true" />
+      {copy.onlyYou}
+    </span>
+  );
 
   const entry = (revision: DocTimelineRevision, nested: boolean) => (
     <li key={revision.id}>
       <button
         type="button"
-        data-revision={revision.id}
+        data-entry={revision.id}
         {...stylex.props(styles.entry, !nested && styles.leaf)}
-        onClick={() => timeline.select(revision)}
+        onClick={() => timeline.select(publishedEntry(revision))}
       >
         <span {...stylex.props(styles.entryText)}>
           <span {...stylex.props(styles.entryTime)}>{formatTime(revision.createdAt)}</span>
           <span {...stylex.props(styles.entryMeta)}>{describe(revision)}</span>
+        </span>
+      </button>
+    </li>
+  );
+
+  const draftItem = (version: DocTimelineDraftVersion) => (
+    <li key={version.id}>
+      <button
+        type="button"
+        data-entry={version.id}
+        {...stylex.props(styles.entry, styles.leaf)}
+        onClick={() => timeline.select(draftEntry(version))}
+      >
+        <span {...stylex.props(styles.entryText)}>
+          <span {...stylex.props(styles.entryTime)}>
+            {formatTime(version.savedAt)}
+            {onlyYou()}
+          </span>
+          <span {...stylex.props(styles.entryMeta)}>
+            {[draftKind(version), ...expiry(version)].join(" · ")}
+          </span>
         </span>
       </button>
     </li>
@@ -303,11 +423,23 @@ export function DocTimelinePanel({
           {copy.done}
         </p>
       ) : null}
-      {timeline.revisions.length === 0 ? (
-        <p {...stylex.props(styles.message)}>{copy.empty}</p>
+      {timeline.draftsFailed ? (
+        <div role="alert" {...stylex.props(styles.message)}>
+          <span>{copy.draftsError}</span>
+          <Button size="sm" variant="outline" onClick={timeline.retry}>
+            {copy.retry}
+          </Button>
+        </div>
+      ) : null}
+      {timeline.entries.length === 0 ? (
+        timeline.hasMore ? null : (
+          <p {...stylex.props(styles.message)}>{copy.empty}</p>
+        )
       ) : (
         <ul {...stylex.props(styles.list)}>
-          {groupTimelineSessions(timeline.revisions).map(({ revisions }) => {
+          {groupTimelineEntries(timeline.entries).map((group) => {
+            if (group.type === "draft") return draftItem(group.version);
+            const { revisions } = group;
             const [newest] = revisions;
             if (revisions.length === 1) return entry(newest, false);
             const open = revisions.some((revision) => expanded.has(revision.id));
@@ -369,10 +501,10 @@ export function DocTimelinePanel({
 
   const goBackActions = (version: NonNullable<DocTimelineState["selected"]>) => {
     const disabled = version.status !== "ready" || blockedReason !== undefined;
-    if (confirming === version.revision.id && !disabled) {
+    if (asking !== null) {
       return (
-        <div role="group" aria-label={copy.confirm}>
-          <p {...stylex.props(styles.note)}>{copy.confirmText}</p>
+        <div role="group" aria-label={asking.confirm} {...stylex.props(styles.question)}>
+          <p {...stylex.props(styles.note)}>{asking.text}</p>
           <div {...stylex.props(styles.actions)}>
             <Button
               size="sm"
@@ -381,7 +513,7 @@ export function DocTimelinePanel({
                 timeline.goBack();
               }}
             >
-              {copy.confirm}
+              {asking.confirm}
             </Button>
             <Button size="sm" variant="ghost" autoFocus onClick={closeQuestion}>
               {copy.cancel}
@@ -399,7 +531,7 @@ export function DocTimelinePanel({
           aria-disabled={disabled || timeline.goingBack}
           onClick={() => {
             if (timeline.goingBack) return;
-            if (confirmReplace) setConfirming(version.revision.id);
+            if (question !== null) setConfirming({ id: version.entry.id, text: question.text });
             else timeline.goBack();
           }}
         >
@@ -409,6 +541,11 @@ export function DocTimelinePanel({
       </div>
     );
   };
+
+  const versionMeta = ({ entry: picked }: NonNullable<DocTimelineState["selected"]>) =>
+    picked.type === "published"
+      ? [formatTime(picked.at), describe(picked.revision)]
+      : [formatTime(picked.at), draftKind(picked.version), copy.onlyYou, ...expiry(picked.version)];
 
   const versionText = (version: NonNullable<DocTimelineState["selected"]>) => {
     if (version.status === "loading") {
@@ -451,12 +588,23 @@ export function DocTimelinePanel({
       );
     }
     if (selected === null) return list();
+    if (selected.entry.type === "draft" && selected.status === "expired") {
+      const { expiresAt, savedAt } = selected.entry.version;
+      return (
+        <div {...stylex.props(styles.bar)}>
+          <p {...stylex.props(styles.versionMeta)}>
+            {[formatTime(savedAt), draftKind(selected.entry.version), copy.onlyYou].join(" · ")}
+          </p>
+          <p role="alert" {...stylex.props(styles.note, styles.warning)}>
+            {copy.expired(formatDay(expiresAt ?? savedAt))}
+          </p>
+        </div>
+      );
+    }
     return (
       <>
         <div {...stylex.props(styles.bar)}>
-          <p {...stylex.props(styles.versionMeta)}>
-            {formatTime(selected.revision.createdAt)} · {describe(selected.revision)}
-          </p>
+          <p {...stylex.props(styles.versionMeta)}>{versionMeta(selected).join(" · ")}</p>
           {canGoBack ? goBackActions(selected) : null}
           {canGoBack && blockedReason !== undefined ? (
             <p {...stylex.props(styles.note)}>{blockedReason}</p>
@@ -478,6 +626,7 @@ export function DocTimelinePanel({
     <aside
       ref={layer.ref}
       onKeyDown={layer.onKeyDown}
+      onFocus={(event) => (focused.current = event.target)}
       aria-label={copy.title}
       tabIndex={-1}
       {...stylex.props(

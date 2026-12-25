@@ -1038,7 +1038,13 @@
     "offline": "The timeline needs a connection.",
     "error": "The timeline could not load.",
     "retry": "Try again",
-    "empty": "No published versions yet.",
+    "empty": "No versions yet.",
+    "draftsError": "Your draft versions could not load.",
+    "draftVersion": "Draft version",
+    "closedDraft": "Closed draft",
+    "onlyYou": "Only you",
+    "expires": "Expires {date}",
+    "expired": "This draft expired on {date} and can no longer be opened.",
     "loadMore": "Load more",
     "loadingMore": "Loading…",
     "versions": "{count, plural, one {# version} other {# versions}}",
@@ -1050,6 +1056,8 @@
     "goingBack": "Going back…",
     "confirmText": "Your draft has unpublished changes. Going back replaces its text. You can undo it while the document stays open.",
     "confirm": "Replace my draft",
+    "shareText": "Only you can see this draft. In this document, everyone who can read it will see the text.",
+    "share": "Show it to everyone",
     "cancel": "Cancel",
     "done": "The text is now that version. Undo in the text brings the previous one back.",
     "blocked": "Your latest text is not saved. Save or reload it before going back.",
@@ -1066,7 +1074,8 @@
       "agent": "Agent",
       "github": "GitHub",
       "system": "System",
-      "former": "Former member"
+      "former": "Former member",
+      "unnamed": "Unnamed member"
     }
   }
 }

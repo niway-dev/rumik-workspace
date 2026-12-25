@@ -532,6 +532,7 @@ describe("DesktopDocsScreen: going back to a version from the timeline", () => {
   beforeEach(() => {
     h.queries["docs:listDocRevisions"] = { page: [version], isDone: true, continueCursor: "" };
     h.queries["docs:getDocRevision"] = { revision: version, content: doc("Older text") };
+    h.queries["changesets:listDocDraftVersions"] = { page: [], isDone: true, continueCursor: "" };
   });
 
   const timelinePanel = () => screen.getByRole("complementary", { name: "Timeline" });
@@ -578,5 +579,78 @@ describe("DesktopDocsScreen: going back to a version from the timeline", () => {
     await waitFor(() => expect(openDrafts()[0]?.content).toContain("Older text"));
     expect(openDrafts()).toHaveLength(1);
     expect(saveBody).not.toHaveBeenCalled();
+  });
+
+  /** One closed draft in the timeline; going back to it is one click, plus the answer when it asks. */
+  async function recoverDiscardedDraft(user: ReturnType<typeof userEvent.setup>) {
+    const entry = { id: "v1", kind: "discarded", savedAt: 2, expiresAt: Date.now() + 86_400_000 };
+    h.queries["changesets:listDocDraftVersions"] = {
+      page: [entry],
+      isDone: true,
+      continueCursor: "",
+    };
+    h.queries["changesets:getDocDraftVersion"] = {
+      ...entry,
+      contentJson: JSON.stringify(doc("Discarded text")),
+    };
+    await user.click(screen.getByRole("button", { name: "Timeline" }));
+    await user.click(within(timelinePanel()).getByRole("button", { name: /Closed draft/ }));
+    await within(timelinePanel()).findByText("Discarded text");
+    await user.click(
+      within(timelinePanel()).getByRole("button", { name: "Go back to this version" }),
+    );
+  }
+
+  it("asks before a discarded draft reaches the readers of a live document", async () => {
+    h.queries["docs:getDoc"] = docView({ editMode: undefined });
+    renderScreen();
+    await editableBody();
+    const user = userEvent.setup();
+    await recoverDiscardedDraft(user);
+
+    expect(saveBody).not.toHaveBeenCalled();
+    expect(await bodyBox()).not.toHaveTextContent("Discarded text");
+    await user.click(within(timelinePanel()).getByRole("button", { name: "Show it to everyone" }));
+    await waitFor(() => expect(saveBody).toHaveBeenCalledTimes(1));
+    expect(JSON.stringify(saveBody.mock.calls[0]![0])).toContain("Discarded text");
+    expect(published()).toHaveLength(0);
+    expect(JSON.stringify(saveDocDraft.mock.calls)).not.toContain("Discarded text");
+  });
+
+  it("recovers a discarded draft in publish mode into a new draft, never the closed one", async () => {
+    await deliver({
+      id: "cs-old",
+      savedAt: 2,
+      content: JSON.stringify(doc("Discarded text")),
+      base: JSON.stringify(doc("Loaded")),
+      status: "discarded",
+    });
+    renderScreen();
+    await editableBody();
+    await recoverDiscardedDraft(userEvent.setup());
+
+    await waitFor(() => expect(openDrafts()[0]?.content).toContain("Discarded text"));
+    expect(openDrafts()).toHaveLength(1);
+    expect(openDrafts()[0]!.id).not.toBe("cs-old");
+    expect(drafts.get("cs-old")?.status).toBe("discarded");
+    expect(saveBody).not.toHaveBeenCalled();
+  });
+
+  it("asks before a discarded draft replaces a newer one", async () => {
+    renderScreen();
+    const user = await typeInBody("Newer ");
+    await blur(user);
+    await waitFor(() => expect(openDrafts()[0]?.content).toContain("Newer"));
+    await recoverDiscardedDraft(user);
+    expect(within(timelinePanel()).getByText(/unpublished changes/)).toBeInTheDocument();
+    expect(openDrafts()[0]?.content).toContain("Newer");
+
+    await user.click(within(timelinePanel()).getByRole("button", { name: "Replace my draft" }));
+    await waitFor(() => expect(openDrafts()[0]?.content).toContain("Discarded text"));
+    expect(openDrafts()).toHaveLength(1);
+    expect(saveBody).not.toHaveBeenCalled();
+
+    await undoInBody();
+    expect(await bodyBox()).toHaveTextContent("Newer");
   });
 });
