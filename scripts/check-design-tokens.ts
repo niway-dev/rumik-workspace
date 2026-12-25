@@ -189,7 +189,13 @@ function countPixels(value: string): number {
   const source = dropKeys(value);
   const strings = source.match(STRING) ?? [];
   const inStrings = strings.filter((text) => /(?<![\w.-])(?!0px)(?:\d*\.)?\d+px\b/.test(text));
-  const bare = source.replace(STRING, " ").match(/(?<![\w.$%*/]\s?)(?:\d*\.)?\d+(?![\w.%])/g) ?? [];
+  // A template can set the number inside `${…}` and the unit after it.
+  const interpolated = strings.flatMap((text) =>
+    [...text.matchAll(/\$\{([^}]*)\}px\b/g)].map((match) => match[1]),
+  );
+  const bare = [source.replace(STRING, " "), ...interpolated].flatMap(
+    (part) => part.match(/(?<![\w.$%*/]\s?)(?:\d*\.)?\d+(?![\w.%])/g) ?? [],
+  );
   return inStrings.length + bare.filter((number) => Number(number) !== 0).length;
 }
 

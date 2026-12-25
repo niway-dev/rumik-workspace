@@ -118,6 +118,8 @@ test("counts sizes and radii set in pixels, in conditions too", () => {
     count(`({ borderRadius: 999, borderTopLeftRadius: "8px", borderStartEndRadius: 4 })`),
   ).toEqual({ borderRadius: 3 });
   expect(count(`({ fontSize: compact ? "11px" : "13px" })`)).toEqual({ fontSize: 2 });
+  expect(count("({ fontSize: `${compact ? 12 : 14}px` })")).toEqual({ fontSize: 2 });
+  expect(count("({ borderRadius: `${radius}px` })")).toEqual({});
 });
 
 test("a token, zero, a share or a relative size is not a literal", () => {
