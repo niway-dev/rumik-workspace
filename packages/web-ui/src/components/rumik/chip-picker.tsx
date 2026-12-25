@@ -2,7 +2,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useState, useRef } from "react";
 import type { ReactNode } from "react";
 import { radii } from "@rumik/tokens/radii.stylex";
-import { typeScale } from "@rumik/tokens/type.stylex";
+import { fieldText, typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import {
   Combobox,
@@ -72,7 +72,7 @@ const styles = stylex.create({
   empty: { color: v5.ink3 },
   text: { overflow: "hidden", textOverflow: "ellipsis" },
   icon: { alignItems: "center", display: "inline-flex", flexShrink: 0 },
-  search: { fontSize: typeScale.label },
+  search: { fontSize: { default: typeScale.label, "@media (pointer: coarse)": fieldText.touch } },
   option: { alignItems: "center", display: "flex", gap: "8px", minWidth: 0 },
   // A square checkbox drawn with spans (no native control), for the multiple picker's rows.
   checkbox: {

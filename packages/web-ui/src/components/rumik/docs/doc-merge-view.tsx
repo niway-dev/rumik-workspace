@@ -25,7 +25,7 @@ import {
 import type { Block, ConflictReason, StableOrigin } from "@rumik/domain/docs";
 import { matchSingleKeyShortcut, type ShortcutRef } from "@rumik/domain/shortcuts";
 import { markdownToBlocks } from "@rumik/markdown";
-import { typeScale } from "@rumik/tokens/type.stylex";
+import { fieldText, typeScale } from "@rumik/tokens/type.stylex";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { currentOs, isShortcutSuppressed } from "../../../lib/shortcuts";
@@ -439,7 +439,7 @@ const styles = stylex.create({
   },
   textarea: {
     backgroundColor: v5.bg,
-    fontSize: typeScale.body,
+    fontSize: { default: typeScale.body, "@media (pointer: coarse)": fieldText.touch },
     lineHeight: 1.5,
     minHeight: "84px",
     paddingBlock: "9px",

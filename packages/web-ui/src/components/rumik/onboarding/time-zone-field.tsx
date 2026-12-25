@@ -1,6 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
 import { useMemo } from "react";
-import { typeScale } from "@rumik/tokens/type.stylex";
+import { fieldText, typeScale } from "@rumik/tokens/type.stylex";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 
@@ -28,12 +28,12 @@ const CITIES_SHOWN = 3;
 const controlStyles = stylex.create({
   input: {
     borderRadius: radii.control,
-    fontSize: typeScale.ui,
+    fontSize: { default: typeScale.ui, "@media (pointer: coarse)": fieldText.touch },
     height: "36px",
   },
   mono: {
     fontFamily: v5.fontMono,
-    fontSize: typeScale.label,
+    fontSize: { default: typeScale.label, "@media (pointer: coarse)": fieldText.touch },
   },
 });
 
