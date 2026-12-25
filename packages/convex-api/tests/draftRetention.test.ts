@@ -367,7 +367,30 @@ describe("closed draft cleanup", () => {
     for (const [i, [name, body]] of proposals.entries()) {
       expect(await call(name, body)).toEqual(answers[i]);
     }
-    expect(await x.snapshot()).toEqual(before);
+    // A new proposal into the cleaned draft is refused too, not only a repeated one.
+    const late = { operationId: newLogicalId(), changesetId, op: x.issueOp() };
+    expect((await call("drafts.create", late)).status).toBe(409);
+    const own = await x.newChangeset();
+    await x.append(own, x.issueOp());
+    await x.discard(own);
+    expire();
+    await x.drain();
+    await expect(x.append(own, x.issueOp())).rejects.toThrow(/CONFLICT/);
+    expect(await x.rows("changesetOps")).toEqual([]);
+  });
+
+  it("lists a cleaned draft without its team and without the cleanup's own fields", async () => {
+    const x = await setup();
+    const changesetId = await x.issueDraft(1);
+    await x.publish(changesetId);
+    const list = () =>
+      x.alice.query(api.changesets.listMyChangesets, { ...x.w, status: "published" });
+    const [before] = await list();
+    expect(before).toMatchObject({ changesetId, teamId: x.s.teamA });
+    expire();
+    await x.drain();
+    expect((await x.changeset(changesetId)).detailPrunedAt).toBeTypeOf("number");
+    expect(await list()).toEqual([{ ...before, teamId: null }]);
   });
 
   it("drains rows near 1 MiB in passes that stay inside the transaction limits", async () => {

@@ -346,8 +346,8 @@ It acts on a changeset that is `published` or `discarded` and was closed at leas
 Run these from `packages/convex-api`. Without `--prod` each command acts on your dev deployment.
 
 1. Ship this code with a normal release. It does nothing by itself.
-2. Back up: `bunx convex export --prod --path <folder>/rumik-before-draft-cleanup.zip`.
-3. Count: `bunx convex run --prod draftRetention:countPrunableDrafts`. It writes nothing (it does read every row it counts). It prints JSON like this (the figures are made up):
+2. Back up: `bunx convex export --prod --include-file-storage --path <folder>/rumik-before-draft-cleanup.zip`. The flag adds the images stored in Convex, because the attachment cleanup later collects the ones only a deleted draft named. Images stored in R2 are not in this export.
+3. Count: `bunx convex run --prod draftRetention:countPrunableDrafts`. It writes nothing (it does read every row it counts). An action stops after 10 minutes: if there is too much to count in that time it fails without a total and changes nothing. It prints JSON like this (the figures are made up):
 
    ```json
    {
