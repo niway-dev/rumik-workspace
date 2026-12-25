@@ -15,6 +15,8 @@
 5. **Splitting `DesktopShell` itself (Experiment 2) gave an additional gain on Chromium (`82.1 → 55.0 ms`) for signed-out boot, but on WebKit `main` its range overlapped Experiment 1 (`67 (67–76)` vs `62 (62–68) ms` — not conclusive)** and adds an extra `<Suspense>` layer in front of `DesktopDictationProvider` / `RecorderPanelBridge` once signed in.
 6. **Dictation and the tray stay completely unaffected** because `DesktopDictationProvider`, `RecorderPanelBridge`, `RecordingAnnouncer`, `DictationIndicator`, `useOpenNoteRequests`, `useNoteActionRequests`, and `MirrorSyncProvider` live inside `DesktopShell` (`apps/desktop-tauri/src/features/issues/desktop-shell.tsx`), never inside `DesktopNotesScreen`.
 
+7. **In absolute terms the measured gain is small:** about 27 ms on the main window and 55 ms on the recorder panel (WebKit, Apple M5). The panel webview is created on its first open and then hidden and reused (`recorder_panel.rs`, `ensure_window` / `close`), so its load-time gain applies once per app run. Total native startup was not measured, so this does not show that a user would notice it.
+
 ## Measurements
 
 ### Machine, engines, and harness disclosure
