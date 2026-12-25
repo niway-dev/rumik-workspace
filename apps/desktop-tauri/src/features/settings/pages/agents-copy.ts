@@ -138,5 +138,7 @@ export function useAgentsCopy(page: { title: string; description: string }) {
     needsConnection: t("errors.needsConnection"),
     offlineError: t("errors.offline"),
     loadFailed: t("errors.loadFailed"),
+    keysLoading: t("keysLoading"),
+    keysLoadFailed: t("errors.keysLoadFailed"),
   };
 }

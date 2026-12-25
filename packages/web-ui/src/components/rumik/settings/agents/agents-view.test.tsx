@@ -162,6 +162,26 @@ describe("minting a key", () => {
     expect(onMint).not.toHaveBeenCalled();
   });
 
+  it("cannot be closed while a mint is in flight, so the key is not lost", async () => {
+    let finish: (key: { key: string; keyPrefix: string }) => void = () => {};
+    setup({
+      onMint: vi.fn(
+        () =>
+          new Promise<{ key: string; keyPrefix: string }>((resolve) => {
+            finish = resolve;
+          }),
+      ),
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Mint key" }));
+    await userEvent.click(
+      within(screen.getByRole("dialog")).getByRole("button", { name: "Mint key" }),
+    );
+    await userEvent.keyboard("{Escape}");
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    finish({ key: "rmk_FAKEFAKEFAKE", keyPrefix: "rmk_FAKE" });
+    expect(await screen.findByText("rmk_FAKEFAKEFAKE")).toBeInTheDocument();
+  });
+
   it("asks before Escape closes a new key that was not copied", async () => {
     const user = userEvent.setup();
     setup();

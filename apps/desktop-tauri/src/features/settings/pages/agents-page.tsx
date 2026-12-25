@@ -55,7 +55,15 @@ export function DesktopAgentsPage({
   const args = online ? { workspaceId } : "skip";
   const agents = useLiveQueryState(api.agents.listAgents, args);
   const teams = useLiveQuery(api.teams.listTeams, args) ?? [];
-  const { copy, errorText, needsConnection, offlineError, loadFailed } = useAgentsCopy({
+  const {
+    copy,
+    errorText,
+    needsConnection,
+    offlineError,
+    loadFailed,
+    keysLoading,
+    keysLoadFailed,
+  } = useAgentsCopy({
     title,
     description,
   });
@@ -90,7 +98,8 @@ export function DesktopAgentsPage({
           agent={agent}
           teams={teams}
           copy={copy}
-          failedText={loadFailed}
+          loadingText={keysLoading}
+          failedText={keysLoadFailed}
           onRevoke={(keyId) =>
             void run(() =>
               client.mutation(api.agents.revokeAgentKey, {
@@ -131,6 +140,7 @@ function AgentKeys({
   agent,
   teams,
   copy,
+  loadingText,
   failedText,
   onRevoke,
 }: {
@@ -138,6 +148,7 @@ function AgentKeys({
   agent: AgentView;
   teams: TeamOption[];
   copy: AgentsCopy;
+  loadingText: string;
   failedText: string;
   onRevoke(keyId: string): void;
 }) {
@@ -145,7 +156,7 @@ function AgentKeys({
   if (keys.value === undefined) {
     return (
       <p role="status" {...stylex.props(styles.notice)}>
-        {keys.failed ? failedText : copy.loading}
+        {keys.failed ? failedText : loadingText}
       </p>
     );
   }

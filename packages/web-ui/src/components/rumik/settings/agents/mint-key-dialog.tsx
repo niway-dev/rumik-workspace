@@ -208,7 +208,8 @@ export function MintKeyDialog({
     <Dialog
       open
       onOpenChange={(open) => {
-        if (open) return;
+        // Closing while the mint is in flight would create a key nobody ever sees.
+        if (open || busy) return;
         // The key is shown once: Escape, the X or a press outside must not lose it silently.
         if (minted !== null && !copied) setLeaving(true);
         else onClose();
@@ -300,7 +301,7 @@ export function MintKeyDialog({
               </p>
             )}
             <DialogFooter>
-              <Button type="button" variant="ghost" onClick={onClose}>
+              <Button type="button" variant="ghost" onClick={onClose} disabled={busy}>
                 {text.cancel}
               </Button>
               <Button type="submit" disabled={!canMint}>

@@ -286,7 +286,7 @@ function NewAgentDialog({
   };
 
   return (
-    <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
+    <Dialog open onOpenChange={(open) => (open || busy ? undefined : onClose())}>
       <DialogContent closeLabel={copy.close}>
         <form
           onSubmit={(event) => {
@@ -316,7 +316,7 @@ function NewAgentDialog({
             </p>
           )}
           <DialogFooter>
-            <Button type="button" variant="ghost" onClick={onClose}>
+            <Button type="button" variant="ghost" onClick={onClose} disabled={busy}>
               {copy.cancel}
             </Button>
             <Button type="submit" disabled={name.trim() === "" || busy}>
