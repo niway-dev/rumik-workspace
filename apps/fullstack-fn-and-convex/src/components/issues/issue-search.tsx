@@ -2,6 +2,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useMemo } from "react";
 import { useReplicaRows } from "@rumik/sync-react";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { StatusGlyph, UNSYNCED_LABEL } from "@rumik/web-ui";
 
 import { searchIssues } from "@/lib/issue-search";
@@ -43,17 +44,17 @@ const styles = stylex.create({
     cursor: "pointer",
     display: "flex",
     fontFamily: "inherit",
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     gap: "10px",
     height: "38px",
     paddingInline: "12px",
     textAlign: "left",
     width: "100%",
   },
-  key: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "11px", minWidth: "64px" },
+  key: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: typeScale.caption, minWidth: "64px" },
   title: { flex: "1 1 auto", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" },
-  team: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "10.5px" },
-  empty: { color: v5.ink2, fontSize: "13px", padding: "20px 16px" },
+  team: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: typeScale.caption },
+  empty: { color: v5.ink2, fontSize: typeScale.ui, padding: "20px 16px" },
 });
 
 /**

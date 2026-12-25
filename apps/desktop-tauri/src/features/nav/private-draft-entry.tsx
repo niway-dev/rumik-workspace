@@ -1,3 +1,4 @@
+import { typeScale } from "@rumik/tokens/type.stylex";
 import type { MouseEvent } from "react";
 import { SidebarItem } from "@rumik/web-ui";
 
@@ -43,7 +44,7 @@ export function DesktopPrivateDraftEntry({
   if (draft === null) return null;
   return (
     <section aria-label={label}>
-      <div style={{ fontSize: 11, opacity: 0.7, padding: "4px 8px" }}>{label}</div>
+      <div style={{ fontSize: typeScale.caption, opacity: 0.7, padding: "4px 8px" }}>{label}</div>
       <SidebarItem
         label={draft.name}
         count={draft.count}

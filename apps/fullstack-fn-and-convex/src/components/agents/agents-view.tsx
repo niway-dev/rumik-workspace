@@ -1,9 +1,12 @@
 import * as stylex from "@stylexjs/stylex";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import {
   Badge,
   Button,
+  Checkbox,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -83,11 +86,11 @@ const EXPIRY_OPTIONS = [
 const styles = stylex.create({
   lists: { display: "flex", flexDirection: "column", gap: "12px", marginTop: "24px" },
   keys: { display: "flex", flexDirection: "column", gap: "6px", paddingBlock: "4px 14px" },
-  prefix: { color: v5.ink, fontFamily: v5.fontMono, fontSize: "12px" },
+  prefix: { color: v5.ink, fontFamily: v5.fontMono, fontSize: typeScale.small },
   dim: { color: v5.ink3 },
   checks: { display: "flex", flexDirection: "column", gap: "6px" },
-  check: { alignItems: "baseline", display: "flex", fontSize: "13px", gap: "6px" },
-  checkHint: { color: v5.ink3, fontSize: "12px" },
+  check: { alignItems: "center", display: "flex", fontSize: typeScale.ui, gap: "6px" },
+  checkHint: { color: v5.ink3, fontSize: typeScale.small },
   warn: { color: v5.dink },
   form: { display: "flex", flexDirection: "column", gap: "14px", minWidth: 0 },
   dialogShell: {
@@ -113,13 +116,13 @@ const styles = stylex.create({
   reveal: {
     backgroundColor: v5.chip,
     borderColor: v5.line,
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "solid",
     borderWidth: "1px",
     color: v5.ink,
     flex: "1 1 auto",
     fontFamily: v5.fontMono,
-    fontSize: "12px",
+    fontSize: typeScale.small,
     minWidth: 0,
     overflowWrap: "anywhere",
     padding: "10px 12px",
@@ -136,13 +139,13 @@ const styles = stylex.create({
   setupTab: {
     backgroundColor: { ":hover": v5.hov, default: "transparent" },
     borderColor: "transparent",
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "solid",
     borderWidth: "1px",
     color: v5.ink2,
     cursor: "pointer",
     fontFamily: "inherit",
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     fontWeight: 500,
     paddingBlock: "5px",
     paddingInline: "10px",
@@ -371,6 +374,7 @@ type MintDialogProps = {
  * dialog unmounts it, and nothing else (no query, no storage) ever holds it.
  */
 export function MintKeyDialog({ agent, teams, siteUrl, onMint, onClose }: MintDialogProps) {
+  const checkId = useId();
   const [label, setLabel] = useState("");
   const [scopes, setScopes] = useState<AgentScope[]>(DEFAULT_SCOPES);
   const [allTeams, setAllTeams] = useState(true);
@@ -453,11 +457,17 @@ export function MintKeyDialog({ agent, teams, siteUrl, onMint, onClose }: MintDi
             <fieldset {...stylex.props(styles.checks)}>
               <legend>Scopes</legend>
               {SCOPE_ORDER.map((scope) => (
-                <label key={scope} {...stylex.props(styles.check)}>
-                  <input
-                    type="checkbox"
+                <label
+                  key={scope}
+                  id={`${checkId}-${scope}`}
+                  htmlFor={`${checkId}-${scope}-box`}
+                  {...stylex.props(styles.check)}
+                >
+                  <Checkbox
+                    id={`${checkId}-${scope}-box`}
+                    aria-labelledby={`${checkId}-${scope}`}
                     checked={scopes.includes(scope)}
-                    onChange={() => setScopes((current) => toggle(current, scope))}
+                    onCheckedChange={() => setScopes((current) => toggle(current, scope))}
                   />
                   <span>{SCOPE_COPY[scope].label}</span>
                   <span {...stylex.props(styles.checkHint, scope === "publish" && styles.warn)}>
@@ -468,32 +478,50 @@ export function MintKeyDialog({ agent, teams, siteUrl, onMint, onClose }: MintDi
             </fieldset>
             <fieldset {...stylex.props(styles.checks)}>
               <legend>Teams</legend>
-              <label {...stylex.props(styles.check)}>
-                <input
-                  type="checkbox"
+              <label
+                id={`${checkId}-all`}
+                htmlFor={`${checkId}-all-box`}
+                {...stylex.props(styles.check)}
+              >
+                <Checkbox
+                  id={`${checkId}-all-box`}
+                  aria-labelledby={`${checkId}-all`}
                   checked={allTeams}
-                  onChange={(event) => setAllTeams(event.target.checked)}
+                  onCheckedChange={setAllTeams}
                 />
                 <span>All my teams</span>
               </label>
               {allTeams
                 ? null
                 : teams.map((team) => (
-                    <label key={team.teamId} {...stylex.props(styles.check)}>
-                      <input
-                        type="checkbox"
+                    <label
+                      key={team.teamId}
+                      id={`${checkId}-${team.teamId}`}
+                      htmlFor={`${checkId}-${team.teamId}-box`}
+                      {...stylex.props(styles.check)}
+                    >
+                      <Checkbox
+                        id={`${checkId}-${team.teamId}-box`}
+                        aria-labelledby={`${checkId}-${team.teamId}`}
                         checked={teamIds.includes(team.teamId)}
-                        onChange={() => setTeamIds((current) => toggle(current, team.teamId))}
+                        onCheckedChange={() =>
+                          setTeamIds((current) => toggle(current, team.teamId))
+                        }
                       />
                       <span>{team.name}</span>
                     </label>
                   ))}
             </fieldset>
-            <label {...stylex.props(styles.check)}>
-              <input
-                type="checkbox"
+            <label
+              id={`${checkId}-personal`}
+              htmlFor={`${checkId}-personal-box`}
+              {...stylex.props(styles.check)}
+            >
+              <Checkbox
+                id={`${checkId}-personal-box`}
+                aria-labelledby={`${checkId}-personal`}
                 checked={personalScope}
-                onChange={(event) => setPersonalScope(event.target.checked)}
+                onCheckedChange={setPersonalScope}
               />
               <span>Personal scope</span>
               <span {...stylex.props(styles.checkHint)}>read your private drafts</span>

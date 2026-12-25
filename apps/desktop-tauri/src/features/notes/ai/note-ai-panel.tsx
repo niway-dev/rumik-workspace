@@ -9,8 +9,10 @@ import {
   type FeatureTicket,
   type FormalDoc,
 } from "@rumik/domain/docs";
-import { AgentHandoffDialog, Button, NativeSelect, NoteDiff } from "@rumik/web-ui";
+import { AgentHandoffDialog, Button, Checkbox, Input, NativeSelect, NoteDiff } from "@rumik/web-ui";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { commands, type ProviderView } from "@/bindings";
 import { useAdeConfigured } from "@/features/docs/use-ade-resolver";
 import {
@@ -45,7 +47,7 @@ const styles = stylex.create({
   root: { display: "flex", flexDirection: "column", gap: "10px" },
   panel: {
     borderColor: v5.line,
-    borderRadius: "8px",
+    borderRadius: radii.control,
     borderStyle: "solid",
     borderWidth: "1px",
     display: "flex",
@@ -55,9 +57,9 @@ const styles = stylex.create({
   },
   closed: { display: "none" },
   row: { alignItems: "center", display: "flex", flexWrap: "wrap", gap: "8px" },
-  muted: { color: v5.ink3, fontSize: "12.5px", margin: 0 },
-  heading: { color: v5.ink2, fontSize: "12.5px", fontWeight: 600, margin: 0 },
-  error: { color: v5.danger, fontSize: "12.5px", margin: 0 },
+  muted: { color: v5.ink3, fontSize: typeScale.label, margin: 0 },
+  heading: { color: v5.ink2, fontSize: typeScale.label, fontWeight: 600, margin: 0 },
+  error: { color: v5.danger, fontSize: typeScale.label, margin: 0 },
   blocks: {
     display: "flex",
     flexDirection: "column",
@@ -71,35 +73,24 @@ const styles = stylex.create({
     alignItems: "center",
     color: v5.ink,
     display: "flex",
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     gap: "8px",
     listStyle: "none",
   },
   live: {
     borderColor: v5.line,
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "solid",
     borderWidth: "1px",
     color: v5.ink2,
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     margin: 0,
     maxHeight: "160px",
     overflowY: "auto",
     padding: "6px 8px",
     whiteSpace: "pre-wrap",
   },
-  askInput: {
-    backgroundColor: "transparent",
-    borderColor: v5.line,
-    borderRadius: "6px",
-    borderStyle: "solid",
-    borderWidth: "1px",
-    color: v5.ink,
-    flexGrow: 1,
-    fontSize: "13px",
-    minWidth: "200px",
-    padding: "6px 8px",
-  },
+  askInput: { flexGrow: 1, minWidth: "200px", width: "auto" },
 });
 
 export type NoteAiTeam = { id: string; name: string };
@@ -416,10 +407,9 @@ export function NoteAiPanel({
                 {rows.map((row) => (
                   <li key={row.index} {...stylex.props(styles.block)}>
                     <label {...stylex.props(styles.block)}>
-                      <input
-                        type="checkbox"
+                      <Checkbox
                         checked={selected.has(row.index)}
-                        onChange={() => toggle(row.index)}
+                        onCheckedChange={() => toggle(row.index)}
                         aria-label={t("blockLabel", { text: row.preview })}
                       />
                       <span>{row.preview}</span>
@@ -453,13 +443,13 @@ export function NoteAiPanel({
             if (!busy && question.trim() !== "") void start("askAi");
           }}
         >
-          <input
+          <Input
             aria-label={t("askLabel")}
             placeholder={t("askPlaceholder")}
             value={question}
             maxLength={2000}
             onChange={(event) => setQuestion(event.target.value)}
-            {...stylex.props(styles.askInput)}
+            style={styles.askInput}
           />
           <Button size="sm" type="submit" disabled={busy || question.trim() === ""}>
             {t("ask")}
@@ -688,12 +678,12 @@ function DocResult({
       <p {...stylex.props(styles.heading)}>{t("docHeading")}</p>
       <label {...stylex.props(styles.row)}>
         <span {...stylex.props(styles.muted)}>{t("titleField")}</span>
-        <input
+        <Input
           value={title}
           maxLength={200}
           disabled={created !== null}
           onChange={(event) => setTitle(event.target.value)}
-          {...stylex.props(styles.askInput)}
+          style={styles.askInput}
         />
       </label>
       {compare}

@@ -22,8 +22,11 @@ import {
   type NoteRow,
 } from "@rumik/sync-react";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import {
   Button,
+  Input,
   DescriptionEditorView,
   DropdownMenu,
   DropdownMenuContent,
@@ -88,21 +91,8 @@ const styles = stylex.create({
     width: "100%",
   },
   listHead: { alignItems: "center", display: "flex", gap: "8px", justifyContent: "space-between" },
-  heading: { color: v5.ink, fontSize: "14px", fontWeight: 600, margin: 0 },
+  heading: { color: v5.ink, fontSize: typeScale.body, fontWeight: 600, margin: 0 },
   tools: { alignItems: "center", display: "flex", gap: "4px" },
-  search: {
-    backgroundColor: v5.surf,
-    borderColor: v5.line2,
-    borderRadius: "6px",
-    borderStyle: "solid",
-    borderWidth: "1px",
-    boxSizing: "border-box",
-    color: v5.ink,
-    fontFamily: "inherit",
-    fontSize: "13px",
-    padding: "6px 8px",
-    width: "100%",
-  },
   rows: {
     display: "flex",
     flexDirection: "column",
@@ -113,7 +103,7 @@ const styles = stylex.create({
   },
   row: {
     backgroundColor: { default: "transparent", ":hover": v5.hov },
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "none",
     color: v5.ink,
     cursor: "pointer",
@@ -134,7 +124,7 @@ const styles = stylex.create({
   rowTitleAmber: { color: v5.dink },
   rowTop: { alignItems: "center", display: "flex", gap: "6px", justifyContent: "space-between" },
   rowTitle: {
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     fontWeight: 500,
     overflow: "hidden",
     textOverflow: "ellipsis",
@@ -142,17 +132,17 @@ const styles = stylex.create({
   },
   excerpt: {
     color: v5.ink2,
-    fontSize: "12px",
+    fontSize: typeScale.small,
     overflow: "hidden",
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
   },
   pill: {
     backgroundColor: v5.chip,
-    borderRadius: "999px",
+    borderRadius: radii.pill,
     color: v5.ink2,
     flex: "0 0 auto",
-    fontSize: "11px",
+    fontSize: typeScale.mono,
     padding: "1px 8px",
   },
   main: {
@@ -171,7 +161,7 @@ const styles = stylex.create({
     paddingTop: "18vh",
     textAlign: "center",
   },
-  emptyTitle: { color: v5.ink2, fontSize: "14px", margin: 0 },
+  emptyTitle: { color: v5.ink2, fontSize: typeScale.body, margin: 0 },
   emptyActions: {
     alignItems: "center",
     display: "flex",
@@ -179,25 +169,25 @@ const styles = stylex.create({
     gap: "8px",
     justifyContent: "center",
   },
-  note: { color: v5.ink3, fontSize: "13px", margin: "8px 0" },
+  note: { color: v5.ink3, fontSize: typeScale.ui, margin: "8px 0" },
   warning: {
     backgroundColor: v5.dbadge,
     borderColor: v5.dline,
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "solid",
     borderWidth: "1px",
     color: v5.dink,
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     margin: "8px 0",
     padding: "8px 10px",
   },
   error: {
     borderColor: v5.danger,
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "solid",
     borderWidth: "1px",
     color: v5.danger,
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     margin: "8px 0",
     padding: "8px 10px",
   },
@@ -213,7 +203,7 @@ const styles = stylex.create({
     borderStyle: "none",
     color: v5.ink,
     fontFamily: "inherit",
-    fontSize: "28px",
+    fontSize: typeScale.h1,
     fontWeight: 600,
     outline: "none",
     padding: 0,
@@ -222,11 +212,11 @@ const styles = stylex.create({
   badge: {
     backgroundColor: v5.dbadge,
     borderColor: v5.dline,
-    borderRadius: "999px",
+    borderRadius: radii.pill,
     borderStyle: "dashed",
     borderWidth: "1px",
     color: v5.dink,
-    fontSize: "11.5px",
+    fontSize: typeScale.mono,
     padding: "1px 8px",
   },
   skeletonShort: { height: "120px" },
@@ -357,13 +347,12 @@ export function DesktopNotesScreen({
           <Keys keys={newNoteKeys} />
         </Button>
       </div>
-      <input
+      <Input
         type="search"
         aria-label={t("searchLabel")}
         placeholder={t("searchPlaceholder")}
         value={search}
         onChange={(event) => setSearch(event.target.value)}
-        {...stylex.props(styles.search)}
       />
       {failure === null ? null : (
         <p role="alert" {...stylex.props(styles.error)}>

@@ -4,7 +4,7 @@ import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMutation } from "convex/react";
 import { useState } from "react";
 import { toast } from "sonner";
-import { Button, Field, FieldLabel, Input, PageHeader } from "@rumik/web-ui";
+import { Button, Field, FieldLabel, Input, PageHeader, Textarea } from "@rumik/web-ui";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { useReplicaRows } from "@rumik/sync-react";
 
@@ -388,13 +388,12 @@ function TeamDescription({ workspaceId, teamId }: { workspaceId: string; teamId:
     >
       <Field>
         <FieldLabel htmlFor="team-description">Description</FieldLabel>
-        <textarea
+        <Textarea
           id="team-description"
           value={value}
           maxLength={DESCRIPTION_MAX}
           rows={3}
           onChange={(event) => setDraft(event.target.value)}
-          style={{ font: "inherit", padding: "6px 8px", resize: "vertical" }}
         />
       </Field>
       <Button type="submit" size="sm" disabled={!dirty}>

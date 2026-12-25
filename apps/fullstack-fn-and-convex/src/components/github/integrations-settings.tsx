@@ -1,11 +1,21 @@
 import { convexQuery } from "@convex-dev/react-query";
 import { useQuery } from "@tanstack/react-query";
 import { useMutation } from "convex/react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { toast } from "sonner";
 import * as stylex from "@stylexjs/stylex";
-import { Button, Chip, Field, FieldLabel, Input, isSafePullRequestUrl } from "@rumik/web-ui";
+import {
+  Button,
+  Checkbox,
+  Chip,
+  Field,
+  FieldLabel,
+  Input,
+  isSafePullRequestUrl,
+} from "@rumik/web-ui";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 
 import { CommandBox } from "@/components/agents/connect-cli";
@@ -25,7 +35,7 @@ const styles = stylex.create({
   card: {
     backgroundColor: v5.surf,
     borderColor: v5.line,
-    borderRadius: "10px",
+    borderRadius: radii.card,
     borderStyle: "solid",
     borderWidth: "1px",
     boxShadow: v5.sheen,
@@ -36,16 +46,17 @@ const styles = stylex.create({
     paddingInline: "16px",
   },
   statusRow: { alignItems: "center", display: "flex", flexWrap: "wrap", gap: "8px" },
-  body: { color: v5.ink2, fontSize: "12.5px", lineHeight: 1.55, margin: 0 },
-  works: { color: v5.ink, fontSize: "12.5px", lineHeight: 1.55, margin: 0 },
+  body: { color: v5.ink2, fontSize: typeScale.label, lineHeight: 1.55, margin: 0 },
+  check: { alignItems: "center", display: "inline-flex", gap: "6px" },
+  works: { color: v5.ink, fontSize: typeScale.label, lineHeight: 1.55, margin: 0 },
   code: {
     backgroundColor: v5.chip,
     borderColor: v5.line,
-    borderRadius: "4px",
+    borderRadius: radii.chip,
     borderStyle: "solid",
     borderWidth: "1px",
     fontFamily: v5.fontMono,
-    fontSize: "11.5px",
+    fontSize: typeScale.mono,
     paddingBlock: "1px",
     paddingInline: "5px",
   },
@@ -55,7 +66,7 @@ const styles = stylex.create({
     borderTopWidth: "1px",
     paddingTop: "10px",
   },
-  summary: { color: v5.ink2, cursor: "pointer", fontSize: "12.5px", fontWeight: 500 },
+  summary: { color: v5.ink2, cursor: "pointer", fontSize: typeScale.label, fontWeight: 500 },
   operatorBody: { display: "flex", flexDirection: "column", gap: "8px", marginTop: "10px" },
 });
 
@@ -169,6 +180,7 @@ export function IntegrationsSettings({ workspaceId, slug, isOwner }: Props) {
   const disconnect = useMutation(api.github.disconnectInstallation);
   const [orgLogin, setOrgLogin] = useState("");
   const [isPublic, setIsPublic] = useState(false);
+  const publicId = useId();
   const returnPath = returnPathOf(slug, "settings/integrations");
 
   const data = status.data;
@@ -242,14 +254,16 @@ export function IntegrationsSettings({ workspaceId, slug, isOwner }: Props) {
                 />
               </Field>
               {orgLogin.trim() === "" ? null : (
-                <label>
-                  <input
-                    type="checkbox"
+                <div {...stylex.props(styles.check)}>
+                  <Checkbox
+                    nativeButton
+                    render={<button type="button" />}
+                    id={publicId}
                     checked={isPublic}
-                    onChange={(event) => setIsPublic(event.target.checked)}
-                  />{" "}
-                  Public App (installable by other organizations)
-                </label>
+                    onCheckedChange={setIsPublic}
+                  />
+                  <label htmlFor={publicId}>Public App (installable by other organizations)</label>
+                </div>
               )}
               <Button type="submit" size="sm">
                 Create GitHub App

@@ -1,3 +1,4 @@
+import * as stylex from "@stylexjs/stylex";
 import { useRef, useState } from "react";
 import { EditorContent, useEditor } from "@tiptap/react";
 import {
@@ -6,6 +7,12 @@ import {
   prosemirrorToMarkdown,
   UnsupportedMarkdownError,
 } from "@rumik/markdown";
+import { v5 } from "@rumik/tokens/v5.stylex";
+import { Textarea } from "@rumik/web-ui";
+
+const styles = stylex.create({
+  source: { fontFamily: v5.fontMono, minHeight: "320px" },
+});
 
 const SAMPLE = `# Round trip
 
@@ -62,26 +69,21 @@ export default function MarkdownRoundTrip() {
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
         <section aria-label="Editor">
           <h2>Editor</h2>
-          <div style={{ border: "1px solid #888", padding: 8, minHeight: 320 }}>
+          <div style={{ border: `1px solid ${v5.line2}`, padding: 8, minHeight: 320 }}>
             <EditorContent editor={editor} />
           </div>
         </section>
         <section aria-label="Markdown">
           <h2>Markdown</h2>
-          <textarea
+          <Textarea
             aria-label="Markdown source"
             value={markdown}
             onChange={(event) => onMarkdownChange(event.target.value)}
             spellCheck={false}
-            style={{
-              width: "100%",
-              minHeight: 320,
-              fontFamily: "monospace",
-              boxSizing: "border-box",
-            }}
+            style={styles.source}
           />
           {failure ? (
-            <p role="alert" style={{ color: "#b00020" }}>
+            <p role="alert" style={{ color: v5.danger }}>
               Unsupported Markdown, the editor keeps its last good state. line:{" "}
               <strong data-testid="failure-line">{failure.line}</strong> construct:{" "}
               <strong data-testid="failure-construct">{failure.construct}</strong>

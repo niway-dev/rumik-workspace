@@ -1,5 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import type { ReactNode } from "react";
 
 const styles = stylex.create({
@@ -17,7 +18,7 @@ const styles = stylex.create({
   sectionTitle: {
     color: v5.ink3,
     fontFamily: v5.fontMono,
-    fontSize: "10.5px",
+    fontSize: typeScale.caption,
     letterSpacing: "0.08em",
     margin: 0,
     textTransform: "uppercase",
@@ -30,14 +31,14 @@ const styles = stylex.create({
     borderBottomWidth: "1px",
     color: v5.ink,
     display: "flex",
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     gap: "12px",
     minHeight: "40px",
     paddingBlock: "6px",
   },
   grow: { flex: "1 1 auto", minWidth: 0 },
-  muted: { color: v5.ink2, fontSize: "12.5px", margin: 0 },
-  mono: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "11px" },
+  muted: { color: v5.ink2, fontSize: typeScale.label, margin: 0 },
+  mono: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: typeScale.caption },
   center: {
     alignItems: "center",
     color: v5.ink,

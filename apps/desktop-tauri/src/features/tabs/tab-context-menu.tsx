@@ -3,12 +3,15 @@ import { useEffect, useRef, type KeyboardEvent } from "react";
 import { isPlainEscape } from "@rumik/web-ui";
 import { useTranslations } from "@rumik/i18n";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { layers } from "@rumik/tokens/layers.stylex";
 
 const styles = stylex.create({
   menu: {
     backgroundColor: v5.surf,
     borderColor: v5.line2,
-    borderRadius: "8px",
+    borderRadius: radii.menu,
     borderStyle: "solid",
     borderWidth: "1px",
     boxShadow: v5.shadow,
@@ -17,16 +20,16 @@ const styles = stylex.create({
     display: "flex",
     flexDirection: "column",
     fontFamily: v5.fontUi,
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     minWidth: "176px",
     padding: "4px",
     position: "fixed",
-    zIndex: 60,
+    zIndex: layers.popover,
   },
   off: { color: v5.ink3 },
   item: {
     backgroundColor: { ":focus": v5.hov, ":hover": v5.hov, default: "transparent" },
-    borderRadius: "5px",
+    borderRadius: radii.chip,
     borderStyle: "none",
     color: v5.ink,
     cursor: "default",

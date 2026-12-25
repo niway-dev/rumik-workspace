@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import * as stylex from "@stylexjs/stylex";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
 
 import { Muted, Section } from "@/components/page";
 
@@ -13,7 +14,7 @@ const styles = stylex.create({
     alignItems: "baseline",
     color: v5.ink,
     display: "flex",
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     justifyContent: "space-between",
   },
   figure: { color: v5.ink2, fontVariantNumeric: "tabular-nums" },

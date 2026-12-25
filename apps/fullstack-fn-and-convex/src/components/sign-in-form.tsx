@@ -5,6 +5,8 @@ import * as stylex from "@stylexjs/stylex";
 import { toast } from "sonner";
 import { Button, WorkspaceSignInCard } from "@rumik/web-ui";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { sessionKeys } from "@/hooks/use-session";
 import { env } from "@/env/client";
 import { authClient } from "@/lib/auth/auth-client";
@@ -25,12 +27,12 @@ const styles = stylex.create({
   oauthNotice: {
     backgroundColor: v5.col,
     borderColor: v5.dline,
-    borderRadius: "8px",
+    borderRadius: radii.control,
     borderStyle: "solid",
     borderWidth: "1px",
     boxSizing: "border-box",
     color: v5.ink,
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     lineHeight: 1.5,
     margin: 0,
     padding: "10px 12px",

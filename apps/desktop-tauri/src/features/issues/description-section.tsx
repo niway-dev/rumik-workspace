@@ -5,6 +5,7 @@ import { errorData, errorMessage } from "@rumik/convex-api/convex/lib/errors";
 import { newLogicalId } from "@rumik/domain/scope";
 import { useSyncEngine, useSyncStatus } from "@rumik/sync-react";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import {
   DescriptionEditorView,
   type DescriptionBody,
@@ -15,7 +16,7 @@ import { useTabDirtyRegistry } from "@/features/tabs/desktop-tabs-provider";
 import { useImageUpload, useIssueImageUrls } from "./use-issue-images";
 
 const styles = stylex.create({
-  muted: { color: v5.ink2, fontSize: "12.5px", margin: 0 },
+  muted: { color: v5.ink2, fontSize: typeScale.label, margin: 0 },
 });
 
 /** `undefined` while the body is being read, `"unavailable"` when it is not on this device. */

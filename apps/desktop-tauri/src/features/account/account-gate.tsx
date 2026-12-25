@@ -10,6 +10,11 @@ import {
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { resolveDisplayMode } from "@rumik/domain/deployment";
 import type { ConvexSyncClient } from "@rumik/infra-sync";
+import * as stylex from "@stylexjs/stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { v5 } from "@rumik/tokens/v5.stylex";
+import { Button } from "@rumik/web-ui";
 import { DesktopSyncProvider, type OpenStore } from "@/features/sync/desktop-sync-provider";
 import {
   formatErrorMessage,
@@ -25,7 +30,6 @@ import {
   type ServerProfile,
 } from "@/lib/server-profile";
 import { useOnline } from "@/lib/use-online";
-import { Button } from "@/ui/button";
 import {
   clearLastProfile,
   clearLastWorkspace,
@@ -52,6 +56,31 @@ import { SignInScreen, type SignInClient } from "./sign-in-screen";
 import { WorkspacePicker } from "./workspace-picker";
 import { useGoogleEnabled } from "./use-google-enabled";
 import styles from "./account.module.css";
+
+// The keychain notices use the amber of the design system, which a CSS module cannot reach.
+const notices = stylex.create({
+  warning: {
+    backgroundColor: v5.dbadge,
+    borderColor: v5.dline,
+    borderRadius: radii.chip,
+    borderStyle: "solid",
+    borderWidth: "1px",
+    color: v5.ink,
+    display: "flex",
+    flexDirection: "column",
+    fontSize: typeScale.label,
+    gap: "8px",
+    margin: 0,
+    padding: "8px 10px",
+  },
+  banner: {
+    backgroundColor: v5.dbadge,
+    borderBottomColor: v5.line,
+    borderBottomStyle: "solid",
+    borderBottomWidth: "1px",
+    padding: "8px 12px",
+  },
+});
 
 /** How long a launch waits for a connection before it trusts the cached profile. */
 const OFFLINE_WAIT_MS = 3000;
@@ -425,7 +454,7 @@ export function AccountGate({
 
   const keychainStorageNotice =
     sessionState.hydrationState === "failed" ? (
-      <div role="alert" className={styles.warning}>
+      <div role="alert" {...stylex.props(notices.warning)}>
         <span>
           OS keychain is unavailable or locked
           {sessionState.hydrationError ? ` (${sessionState.hydrationError})` : ""}. Sessions are
@@ -435,7 +464,7 @@ export function AccountGate({
           <div className={styles.noticeActions}>
             <Button
               type="button"
-              variant="secondary"
+              variant="outline"
               disabled={retryingKeychain}
               onClick={() => void retryKeychain()}
             >
@@ -445,7 +474,7 @@ export function AccountGate({
         ) : null}
       </div>
     ) : sessionState.persistenceError !== null ? (
-      <div role="alert" className={styles.warning}>
+      <div role="alert" {...stylex.props(notices.warning)}>
         <span>
           Could not save your session to the OS keychain ({sessionState.persistenceError}). Your
           session will stay active in this window but will not survive a restart.
@@ -470,7 +499,7 @@ export function AccountGate({
   const withKeychainBanner = (content: ReactNode) => (
     <div className={styles.gateWithBanner}>
       {keychainStorageNotice !== null ? (
-        <div className={styles.gateBanner}>{keychainStorageNotice}</div>
+        <div {...stylex.props(notices.banner)}>{keychainStorageNotice}</div>
       ) : null}
       <div className={styles.gateBody}>{content}</div>
     </div>

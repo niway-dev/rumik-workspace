@@ -7,6 +7,8 @@ import { I18nProvider, messages, useLocale, useTranslations } from "@rumik/i18n"
 import { detectLocaleWeb, persistLocaleWeb } from "@rumik/i18n/web";
 import { blocksToMarkdown, markdownToBlocks } from "@rumik/markdown";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import {
   NOTE_BODY_LIMIT_BYTES,
   mergeReviewCopy,
@@ -27,7 +29,9 @@ import {
   createNoteBlockMovePlanner,
 } from "@rumik/sync-react";
 import {
+  Button,
   DocMergeView,
+  Input,
   OrphanedDraftsNotice,
   Skeleton,
   type DescriptionEditorHandle,
@@ -65,20 +69,7 @@ const styles = stylex.create({
   },
   listInPanel: { borderRightStyle: "none", flex: "1 1 auto", width: "100%" },
   listHead: { alignItems: "center", display: "flex", gap: "8px", justifyContent: "space-between" },
-  heading: { color: v5.ink, fontSize: "14px", fontWeight: 600, margin: 0 },
-  search: {
-    backgroundColor: v5.surf,
-    borderColor: v5.line2,
-    borderRadius: "6px",
-    borderStyle: "solid",
-    borderWidth: "1px",
-    boxSizing: "border-box",
-    color: v5.ink,
-    fontFamily: "inherit",
-    fontSize: "13px",
-    padding: "6px 8px",
-    width: "100%",
-  },
+  heading: { color: v5.ink, fontSize: typeScale.body, fontWeight: 600, margin: 0 },
   rows: {
     display: "flex",
     flexDirection: "column",
@@ -89,7 +80,7 @@ const styles = stylex.create({
   },
   row: {
     backgroundColor: { default: "transparent", ":hover": v5.hov },
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "none",
     color: v5.ink,
     cursor: "pointer",
@@ -104,7 +95,7 @@ const styles = stylex.create({
   rowSelected: { backgroundColor: v5.dbadge, color: v5.dink },
   rowTop: { alignItems: "center", display: "flex", gap: "6px", justifyContent: "space-between" },
   rowTitle: {
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     fontWeight: 500,
     overflow: "hidden",
     textOverflow: "ellipsis",
@@ -112,30 +103,18 @@ const styles = stylex.create({
   },
   excerpt: {
     color: v5.ink3,
-    fontSize: "12px",
+    fontSize: typeScale.small,
     overflow: "hidden",
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
   },
   pill: {
     backgroundColor: v5.chip,
-    borderRadius: "999px",
+    borderRadius: radii.pill,
     color: v5.ink2,
     flex: "0 0 auto",
-    fontSize: "11px",
+    fontSize: typeScale.mono,
     padding: "1px 8px",
-  },
-  button: {
-    backgroundColor: v5.chip,
-    borderColor: v5.line2,
-    borderRadius: "6px",
-    borderStyle: "solid",
-    borderWidth: "1px",
-    color: v5.ink,
-    cursor: "pointer",
-    fontFamily: "inherit",
-    fontSize: "12px",
-    padding: "4px 10px",
   },
   linkButton: {
     backgroundColor: "transparent",
@@ -143,7 +122,7 @@ const styles = stylex.create({
     color: v5.ink,
     cursor: "pointer",
     fontFamily: "inherit",
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     padding: 0,
     textDecorationLine: "underline",
   },
@@ -155,25 +134,25 @@ const styles = stylex.create({
     padding: "20px 32px 20px 68px",
   },
   canvas: { fontSize: "16px", margin: "0 auto", maxWidth: "78ch" },
-  note: { color: v5.ink3, fontSize: "13px", margin: "8px 0" },
+  note: { color: v5.ink3, fontSize: typeScale.ui, margin: "8px 0" },
   warning: {
     backgroundColor: v5.dbadge,
     borderColor: v5.dline,
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "solid",
     borderWidth: "1px",
     color: v5.dink,
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     margin: "8px 0",
     padding: "8px 10px",
   },
   error: {
     borderColor: v5.danger,
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "solid",
     borderWidth: "1px",
     color: v5.danger,
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     margin: "8px 0",
     padding: "8px 10px",
   },
@@ -189,7 +168,7 @@ const styles = stylex.create({
     borderStyle: "none",
     color: v5.ink,
     fontFamily: "inherit",
-    fontSize: "28px",
+    fontSize: typeScale.h1,
     fontWeight: 600,
     outline: "none",
     padding: 0,
@@ -198,11 +177,11 @@ const styles = stylex.create({
   badge: {
     backgroundColor: v5.dbadge,
     borderColor: v5.dline,
-    borderRadius: "999px",
+    borderRadius: radii.pill,
     borderStyle: "dashed",
     borderWidth: "1px",
     color: v5.dink,
-    fontSize: "11.5px",
+    fontSize: typeScale.mono,
     padding: "1px 8px",
   },
   skeletonShort: { height: "120px" },
@@ -341,17 +320,16 @@ function WebNotesScreenBody({
         </div>
       )}
       <div {...stylex.props(styles.listHead)}>
-        <button type="button" onClick={() => void create()} {...stylex.props(styles.button)}>
+        <Button type="button" variant="secondary" size="xs" onClick={() => void create()}>
           {COPY.newNote}
-        </button>
+        </Button>
       </div>
-      <input
+      <Input
         type="search"
         aria-label={COPY.searchLabel}
         placeholder={COPY.searchPlaceholder}
         value={search}
         onChange={(event) => setSearch(event.target.value)}
-        {...stylex.props(styles.search)}
       />
       {failure === null ? null : (
         <p role="alert" {...stylex.props(styles.error)}>
@@ -585,17 +563,18 @@ function WebNoteView({
         </span>
         <span {...stylex.props(styles.badge)}>{COPY.private}</span>
         <span {...stylex.props(styles.spacer)} />
-        <button
+        <Button
           type="button"
+          variant="secondary"
+          size="xs"
           onClick={() =>
             void actions
               .archiveNote(noteId)
               .then(onArchived, (error: unknown) => setMessage(errorMessage(error)))
           }
-          {...stylex.props(styles.button)}
         >
           {COPY.archive}
-        </button>
+        </Button>
       </div>
       {/* The web records nothing: the toolbar only writes. */}
       <div {...stylex.props(styles.toolbar)}>

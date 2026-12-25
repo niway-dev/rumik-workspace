@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import * as stylex from "@stylexjs/stylex";
 import { useLocale, useTranslations } from "@rumik/i18n";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -43,7 +45,7 @@ const tauriNoteAudioApi: NoteAudioApi = {
 const styles = stylex.create({
   region: {
     borderColor: v5.line,
-    borderRadius: "8px",
+    borderRadius: radii.control,
     borderStyle: "solid",
     borderWidth: "1px",
     display: "flex",
@@ -53,25 +55,25 @@ const styles = stylex.create({
     padding: "10px 12px",
   },
   part: { display: "flex", flexDirection: "column", gap: "4px" },
-  caption: { color: v5.ink2, fontSize: "13px" },
+  caption: { color: v5.ink2, fontSize: typeScale.ui },
   wave: { color: v5.ink2, height: "28px", width: "100%" },
   audio: { width: "100%" },
   channels: { alignItems: "center", display: "flex", gap: "4px" },
   channelButton: {
     backgroundColor: v5.chip,
     borderColor: v5.line2,
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "solid",
     borderWidth: "1px",
     color: v5.ink2,
     cursor: "pointer",
     fontFamily: "inherit",
-    fontSize: "12px",
+    fontSize: typeScale.small,
     padding: "2px 8px",
   },
   channelSelected: { backgroundColor: v5.dbadge, color: v5.dink },
-  error: { color: v5.danger, fontSize: "13px", margin: 0 },
-  header: { color: v5.ink3, fontSize: "12px", margin: 0 },
+  error: { color: v5.danger, fontSize: typeScale.ui, margin: 0 },
+  header: { color: v5.ink3, fontSize: typeScale.small, margin: 0 },
   actions: { alignItems: "center", display: "flex", flexWrap: "wrap", gap: "8px" },
   partActions: { alignItems: "center", display: "flex", flexWrap: "wrap", gap: "8px" },
 });

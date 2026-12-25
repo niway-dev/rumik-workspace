@@ -1,14 +1,15 @@
 import * as stylex from "@stylexjs/stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { CommandBox, connectMcpCommand, connectMcpJson } from "@rumik/web-ui";
 
 import { Muted } from "@/components/page";
 
 const styles = stylex.create({
-  details: { color: v5.ink, fontSize: "13px", marginTop: "20px" },
+  details: { color: v5.ink, fontSize: typeScale.ui, marginTop: "20px" },
   summary: { cursor: "pointer", fontWeight: 500 },
   body: { display: "flex", flexDirection: "column", gap: "10px", marginTop: "10px" },
-  label: { color: v5.ink, fontSize: "12px", fontWeight: 500, margin: 0 },
+  label: { color: v5.ink, fontSize: typeScale.small, fontWeight: 500, margin: 0 },
 });
 
 export { connectMcpCommand, connectMcpJson };

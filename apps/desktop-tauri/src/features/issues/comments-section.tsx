@@ -7,11 +7,12 @@ import { newLogicalId } from "@rumik/domain/scope";
 import { useFormatter, useTranslations } from "@rumik/i18n";
 import { useIsSyncOffline } from "@rumik/sync-react";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { CommentsView } from "@rumik/web-ui";
 import { useConvexClient } from "@/features/sync/desktop-sync-provider";
 
 const styles = stylex.create({
-  error: { color: v5.danger, fontSize: "12.5px", margin: 0 },
+  error: { color: v5.danger, fontSize: typeScale.label, margin: 0 },
 });
 
 const MINUTE = 60_000;

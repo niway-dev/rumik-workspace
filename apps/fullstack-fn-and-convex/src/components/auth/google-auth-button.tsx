@@ -3,6 +3,7 @@ import * as stylex from "@stylexjs/stylex";
 import { toast } from "sonner";
 import { GoogleButton } from "@rumik/web-ui";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { useCloudIdentity } from "@/components/auth/use-deployment-identity";
 import { authErrorMessage } from "@/lib/auth/auth-errors";
 import { authClient } from "@/lib/auth/auth-client";
@@ -19,7 +20,7 @@ const styles = stylex.create({
     color: v5.ink3,
     display: "flex",
     fontFamily: v5.fontMono,
-    fontSize: "11px",
+    fontSize: typeScale.caption,
     gap: "10px",
     letterSpacing: "0.02em",
     marginBlock: "2px",

@@ -1,5 +1,5 @@
-import { Button } from "@/ui/button";
-import { Card } from "@/ui/card";
+import { Button } from "@rumik/web-ui";
+import { TitledCard } from "@/components/titled-card";
 import styles from "./account.module.css";
 
 /** What went wrong while opening the account, in the plain sentence the member reads. */
@@ -52,7 +52,7 @@ export function GateProblem({
   const { title, body } = copyOf(kind, workspaceName);
   return (
     <div className={styles.center}>
-      <Card
+      <TitledCard
         title={title}
         description={
           hostLabel === undefined || hostLabel === "" ? undefined : (
@@ -67,16 +67,16 @@ export function GateProblem({
           </p>
         )}
         <div className={styles.noticeActions}>
-          <Button type="button" onClick={onRetry}>
+          <Button type="button" variant="outline" onClick={onRetry}>
             Try again
           </Button>
           {onWorkOffline === undefined || kind !== "timeout" ? null : (
-            <Button type="button" variant="secondary" onClick={onWorkOffline}>
+            <Button type="button" variant="outline" onClick={onWorkOffline}>
               Work offline
             </Button>
           )}
           {onSwitchWorkspace === undefined ? null : (
-            <Button type="button" variant="secondary" onClick={onSwitchWorkspace}>
+            <Button type="button" variant="outline" onClick={onSwitchWorkspace}>
               Switch workspace
             </Button>
           )}
@@ -84,7 +84,7 @@ export function GateProblem({
             Sign out
           </Button>
         </div>
-      </Card>
+      </TitledCard>
     </div>
   );
 }

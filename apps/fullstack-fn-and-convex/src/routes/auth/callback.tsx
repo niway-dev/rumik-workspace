@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import * as stylex from "@stylexjs/stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { env } from "@/env/client";
 import { sessionKeys } from "@/hooks/use-session";
 import { safeRedirect } from "@/lib/redirect";
@@ -15,7 +16,7 @@ const styles = stylex.create({
     color: "var(--muted-foreground)",
     display: "flex",
     fontFamily: v5.fontMono,
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     justifyContent: "center",
     minHeight: "100svh",
   },

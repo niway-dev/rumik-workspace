@@ -2,6 +2,7 @@ import { useNavigate, useRouter } from "@tanstack/react-router";
 import { FileText } from "lucide-react";
 import { SidebarItem } from "@rumik/web-ui";
 import { useOpenChangeset, useReplicaRows } from "@rumik/sync-react";
+import { typeScale } from "@rumik/tokens/type.stylex";
 
 type LiveTeam = { teamId: string; key: string };
 
@@ -40,7 +41,9 @@ export function PrivateDraftEntry({
   } as const;
   return (
     <section aria-label="Private drafts">
-      <div style={{ fontSize: 11, opacity: 0.7, padding: "4px 8px" }}>Private drafts</div>
+      <div style={{ fontSize: typeScale.caption, opacity: 0.7, padding: "4px 8px" }}>
+        Private drafts
+      </div>
       <SidebarItem
         label={changeset.name}
         count={changeset.ops.length}

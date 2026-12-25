@@ -1,94 +1,15 @@
 {
-  "apps/desktop-tauri/src/features/account/account-menu.tsx": {
-    "borderRadius": 1
-  },
   "apps/desktop-tauri/src/features/account/google-handoff.tsx": {
-    "fontSize": 7,
-    "borderRadius": 3,
-    "field": 1
-  },
-  "apps/desktop-tauri/src/features/account/inline-auth-screens.tsx": {
-    "fontSize": 7,
-    "field": 3
-  },
-  "apps/desktop-tauri/src/features/calendar/desktop-calendar-screen.tsx": {
     "fontSize": 1
   },
   "apps/desktop-tauri/src/features/docs/docs-screen.tsx": {
-    "fontSize": 5
-  },
-  "apps/desktop-tauri/src/features/issues/comments-section.tsx": {
     "fontSize": 1
-  },
-  "apps/desktop-tauri/src/features/issues/description-section.tsx": {
-    "fontSize": 1
-  },
-  "apps/desktop-tauri/src/features/issues/issue-search.tsx": {
-    "fontSize": 1,
-    "borderRadius": 1,
-    "field": 1
-  },
-  "apps/desktop-tauri/src/features/issues/team-issues-screen.tsx": {
-    "fontSize": 3
-  },
-  "apps/desktop-tauri/src/features/issues/unavailable-peek.tsx": {
-    "color": 1,
-    "fontSize": 3
-  },
-  "apps/desktop-tauri/src/features/nav/private-draft-entry.tsx": {
-    "fontSize": 1
-  },
-  "apps/desktop-tauri/src/features/notes/ai/note-ai-panel.tsx": {
-    "fontSize": 6,
-    "borderRadius": 3,
-    "field": 3
-  },
-  "apps/desktop-tauri/src/features/notes/dictation/dictation-indicator.tsx": {
-    "fontSize": 3,
-    "borderRadius": 3
-  },
-  "apps/desktop-tauri/src/features/notes/dictation/dictation-note-status.tsx": {
-    "fontSize": 5,
-    "borderRadius": 1
-  },
-  "apps/desktop-tauri/src/features/notes/dictation/recording-row-status.tsx": {
-    "fontSize": 1
-  },
-  "apps/desktop-tauri/src/features/notes/dictation/recording-segment.tsx": {
-    "color": 1,
-    "fontSize": 3,
-    "borderRadius": 2,
-    "zIndex": 2
-  },
-  "apps/desktop-tauri/src/features/notes/note-audio.tsx": {
-    "fontSize": 4,
-    "borderRadius": 2
   },
   "apps/desktop-tauri/src/features/notes/notes-screen.tsx": {
-    "fontSize": 12,
-    "borderRadius": 6,
-    "field": 2
-  },
-  "apps/desktop-tauri/src/features/servers/pre-session-screens.tsx": {
-    "fontSize": 1
-  },
-  "apps/desktop-tauri/src/features/sprints/desktop-sprints-screen.tsx": {
-    "fontSize": 1
+    "fontSize": 1,
+    "field": 1
   },
   "apps/desktop-tauri/src/features/tabs/desktop-tab-bar.tsx": {
-    "fontSize": 1,
-    "borderRadius": 5
-  },
-  "apps/desktop-tauri/src/features/tabs/leave-bar.tsx": {
-    "fontSize": 1
-  },
-  "apps/desktop-tauri/src/features/tabs/tab-context-menu.tsx": {
-    "fontSize": 1,
-    "borderRadius": 2,
-    "zIndex": 1
-  },
-  "apps/desktop-tauri/src/features/tabs/window-chrome.tsx": {
-    "fontSize": 2,
     "borderRadius": 1
   },
   "apps/desktop-tauri/src/ui/select.tsx": {
@@ -97,109 +18,14 @@
   "apps/desktop-tauri/src/ui/text-field.tsx": {
     "field": 1
   },
-  "apps/fullstack-fn-and-convex/src/components/agents/agents-view.tsx": {
-    "fontSize": 5,
-    "borderRadius": 2,
-    "field": 4
-  },
-  "apps/fullstack-fn-and-convex/src/components/agents/connect-cli.tsx": {
-    "fontSize": 1
-  },
-  "apps/fullstack-fn-and-convex/src/components/agents/connect-mcp.tsx": {
-    "fontSize": 2
-  },
-  "apps/fullstack-fn-and-convex/src/components/auth-shell.tsx": {
-    "color": 1,
-    "fontSize": 8,
-    "borderRadius": 5
-  },
   "apps/fullstack-fn-and-convex/src/components/auth/auth-shell.tsx": {
-    "color": 2,
-    "fontSize": 12,
-    "borderRadius": 6,
-    "zIndex": 2
-  },
-  "apps/fullstack-fn-and-convex/src/components/auth/check-email.tsx": {
-    "fontSize": 2,
-    "borderRadius": 1
-  },
-  "apps/fullstack-fn-and-convex/src/components/auth/google-auth-button.tsx": {
-    "fontSize": 1
-  },
-  "apps/fullstack-fn-and-convex/src/components/auth/public-theme-frame.tsx": {
-    "fontSize": 1,
-    "borderRadius": 2,
-    "zIndex": 1
-  },
-  "apps/fullstack-fn-and-convex/src/components/auth/reset-password-form.tsx": {
-    "fontSize": 1
+    "color": 2
   },
   "apps/fullstack-fn-and-convex/src/components/docs/docs-screen.tsx": {
-    "fontSize": 4
-  },
-  "apps/fullstack-fn-and-convex/src/components/github/integrations-settings.tsx": {
-    "fontSize": 4,
-    "borderRadius": 2,
-    "field": 1
-  },
-  "apps/fullstack-fn-and-convex/src/components/github/team-github-section.tsx": {
-    "field": 2
-  },
-  "apps/fullstack-fn-and-convex/src/components/issues/issue-search.tsx": {
-    "fontSize": 4
-  },
-  "apps/fullstack-fn-and-convex/src/components/issues/peek-drawer.tsx": {
-    "fontSize": 1
-  },
-  "apps/fullstack-fn-and-convex/src/components/issues/team-issues.tsx": {
-    "fontSize": 2,
-    "zIndex": 1
-  },
-  "apps/fullstack-fn-and-convex/src/components/markdown-round-trip.tsx": {
-    "color": 2,
-    "field": 1
-  },
-  "apps/fullstack-fn-and-convex/src/components/nav/account-menu.tsx": {
-    "borderRadius": 1
-  },
-  "apps/fullstack-fn-and-convex/src/components/nav/private-draft-entry.tsx": {
     "fontSize": 1
   },
   "apps/fullstack-fn-and-convex/src/components/notes/notes-screen.tsx": {
-    "fontSize": 13,
-    "borderRadius": 7,
-    "field": 2
-  },
-  "apps/fullstack-fn-and-convex/src/components/page.tsx": {
-    "fontSize": 4
-  },
-  "apps/fullstack-fn-and-convex/src/components/route-fallbacks.tsx": {
-    "color": 1,
-    "fontSize": 3,
-    "borderRadius": 2
-  },
-  "apps/fullstack-fn-and-convex/src/components/sign-in-form.tsx": {
     "fontSize": 1,
-    "borderRadius": 1
-  },
-  "apps/fullstack-fn-and-convex/src/components/sign-up-form.tsx": {
-    "fontSize": 6
-  },
-  "apps/fullstack-fn-and-convex/src/components/usage/trial-quota-card.tsx": {
-    "fontSize": 1
-  },
-  "apps/fullstack-fn-and-convex/src/components/workspace-settings/general-settings-form.tsx": {
-    "fontSize": 2,
-    "borderRadius": 1
-  },
-  "apps/fullstack-fn-and-convex/src/routes/_authenticated/w/$slug/team/$teamKey/settings.tsx": {
     "field": 1
-  },
-  "apps/fullstack-fn-and-convex/src/routes/auth/callback.tsx": {
-    "fontSize": 1
-  },
-  "apps/fullstack-fn-and-convex/src/routes/invite/$token.tsx": {
-    "fontSize": 2,
-    "borderRadius": 1
   }
 }

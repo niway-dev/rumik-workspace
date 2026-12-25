@@ -56,8 +56,10 @@ import {
   useSyncStatus,
 } from "@rumik/sync-react";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { PanelPortal, type PanelHost } from "@/features/nav/panel-portal";
 import {
+  Button,
   DocsPageEditor,
   DocDraftBanner,
   type DocSplitControl,
@@ -136,12 +138,12 @@ const styles = stylex.create({
   },
   // One measure for the title, the properties and the page: 78 characters of 16px body text.
   canvas: { fontSize: "16px", margin: "0 auto", maxWidth: "78ch" },
-  note: { color: v5.ink3, fontSize: "13px", margin: "8px 0" },
+  note: { color: v5.ink3, fontSize: typeScale.ui, margin: "8px 0" },
   tagFilter: {
     alignItems: "center",
     color: v5.ink2,
     display: "flex",
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     gap: "8px",
     marginBottom: "10px",
   },
@@ -151,11 +153,11 @@ const styles = stylex.create({
     color: v5.ink,
     cursor: "pointer",
     fontFamily: "inherit",
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     padding: 0,
     textDecorationLine: "underline",
   },
-  error: { color: v5.ink2, fontSize: "12.5px", margin: "6px 0" },
+  error: { color: v5.ink2, fontSize: typeScale.label, margin: "6px 0" },
 });
 
 export type DocsLocation = { docId: string | null; tab: "editor" | "table" };
@@ -1266,9 +1268,9 @@ function DocEditor({
               {messageAction !== null && messageAction.forMessage === message ? (
                 <>
                   {" "}
-                  <button type="button" onClick={messageAction.run}>
+                  <Button type="button" variant="link" onClick={messageAction.run}>
                     {messageAction.label}
-                  </button>
+                  </Button>
                 </>
               ) : null}
             </p>

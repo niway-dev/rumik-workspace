@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import z from "zod";
 import { Field, FieldError, FieldLabel, Input } from "@rumik/web-ui";
 import { radii } from "@rumik/tokens/radii.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { AuthScreenFrame } from "@rumik/web-ui";
 import { authClient } from "@/lib/auth/auth-client";
@@ -36,16 +37,16 @@ const styles = stylex.create({
   headerStack: { display: "flex", flexDirection: "column", gap: "6px" },
   heading: {
     color: v5.ink,
-    fontSize: "20px",
+    fontSize: typeScale.h2,
     fontWeight: 600,
     letterSpacing: "-0.015em",
     lineHeight: 1.25,
     margin: 0,
   },
-  note: { color: v5.ink2, fontSize: "13px", lineHeight: 1.55, margin: 0 },
+  note: { color: v5.ink2, fontSize: typeScale.ui, lineHeight: 1.55, margin: 0 },
   form: { display: "flex", flexDirection: "column", gap: "12px" },
   field: { display: "flex", flexDirection: "column", gap: "6px", minWidth: 0 },
-  label: { color: v5.ink, fontSize: "12.5px", fontWeight: 500 },
+  label: { color: v5.ink, fontSize: typeScale.label, fontWeight: 500 },
   input: {
     backgroundColor: v5.bg,
     borderColor: v5.line2,
@@ -55,7 +56,7 @@ const styles = stylex.create({
     boxSizing: "border-box",
     color: v5.ink,
     fontFamily: "inherit",
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     height: "38px",
     outlineColor: v5Accent.acc,
     outlineOffset: "1px",
@@ -75,7 +76,7 @@ const styles = stylex.create({
     cursor: { default: "pointer", ":disabled": "not-allowed" },
     display: "inline-flex",
     fontFamily: "inherit",
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     fontWeight: 600,
     height: "38px",
     justifyContent: "center",
@@ -89,7 +90,7 @@ const styles = stylex.create({
   },
   footer: {
     color: v5.ink2,
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     lineHeight: 1.5,
     margin: 0,
     textAlign: "center",

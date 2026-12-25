@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import z from "zod";
 import { Button, Field, FieldError, FieldLabel, Input } from "@rumik/web-ui";
 import { v5Accent } from "@rumik/tokens/v5.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { controlStyles } from "@/components/auth-shell";
 import { authErrorMessage } from "@/lib/auth/auth-errors";
 import { authClient } from "@/lib/auth/auth-client";
@@ -12,7 +13,7 @@ import { authClient } from "@/lib/auth/auth-client";
 const styles = stylex.create({
   actionLink: {
     color: v5Accent.acc,
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     fontWeight: 500,
     textAlign: "center",
     textDecorationLine: {

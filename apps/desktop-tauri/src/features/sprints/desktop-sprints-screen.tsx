@@ -1,3 +1,4 @@
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { useMemo, useState } from "react";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { sprintErrorMessage } from "@rumik/convex-api/convex/lib/errors";
@@ -91,7 +92,7 @@ export function DesktopSprintsScreen({ workspaceId, teamId }: Props) {
 
   return (
     <div style={{ overflow: "auto", flex: "1 1 0", minHeight: 0, padding: "14px 16px" }}>
-      <h1 style={{ fontSize: 18, fontWeight: 600, margin: "0 0 12px" }}>
+      <h1 style={{ fontSize: typeScale.h3, fontWeight: 600, margin: "0 0 12px" }}>
         {t("title", { team: team.name })}
       </h1>
       {ready ? (

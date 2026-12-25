@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import * as stylex from "@stylexjs/stylex";
 import type { StyleXStyles } from "@stylexjs/stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { specDocCandidates } from "@rumik/domain/docs";
 import { useDocsExplorer, type IssueLeaseView } from "@rumik/sync-react";
@@ -51,7 +52,7 @@ import { describeMove } from "@/lib/issue-move-activity";
 import { useWebCreatableProjectAndLabel } from "./use-creatable-project-label";
 
 const styles = stylex.create({
-  muted: { color: v5.ink2, fontSize: "12.5px", margin: 0 },
+  muted: { color: v5.ink2, fontSize: typeScale.label, margin: 0 },
 });
 
 type Patch = {

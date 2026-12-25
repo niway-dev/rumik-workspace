@@ -1,5 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import {
   WorkspaceChooserCard,
   WorkspaceInviteCard,
@@ -17,7 +18,7 @@ import { useServers, type ServersApi } from "./servers-context";
 const DOCS_URL = "https://rumik.dev/docs/deployment";
 
 const styles = stylex.create({
-  notice: { color: v5.ink2, fontSize: "12.5px", lineHeight: 1.5, margin: 0 },
+  notice: { color: v5.ink2, fontSize: typeScale.label, lineHeight: 1.5, margin: 0 },
 });
 
 function chooserEntries(servers: ServersApi): ChooserWorkspaceEntry[] {

@@ -1,8 +1,9 @@
 import * as stylex from "@stylexjs/stylex";
 import { useId, useState, type FormEvent } from "react";
-import { AuthScreenFrame } from "@rumik/web-ui";
+import { AuthScreenFrame, Button, Input } from "@rumik/web-ui";
 import { radii } from "@rumik/tokens/radii.stylex";
-import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { v5 } from "@rumik/tokens/v5.stylex";
 import { signUpErrorMessage, signInErrorMessage } from "@/lib/oauth-errors";
 
 const styles = stylex.create({
@@ -24,56 +25,19 @@ const styles = stylex.create({
   header: { display: "flex", flexDirection: "column", gap: "6px" },
   heading: {
     color: v5.ink,
-    fontSize: "20px",
+    fontSize: typeScale.h2,
     fontWeight: 600,
     letterSpacing: "-0.015em",
     lineHeight: 1.25,
     margin: 0,
   },
-  note: { color: v5.ink2, fontSize: "13px", lineHeight: 1.55, margin: 0 },
+  note: { color: v5.ink2, fontSize: typeScale.ui, lineHeight: 1.55, margin: 0 },
   form: { display: "flex", flexDirection: "column", gap: "12px" },
   field: { display: "flex", flexDirection: "column", gap: "6px", minWidth: 0 },
-  label: { color: v5.ink, fontSize: "12.5px", fontWeight: 500 },
-  input: {
-    backgroundColor: v5.bg,
-    borderColor: v5.line2,
-    borderRadius: radii.control,
-    borderStyle: "solid",
-    borderWidth: "1px",
-    boxSizing: "border-box",
-    color: v5.ink,
-    fontFamily: "inherit",
-    fontSize: "13px",
-    height: "38px",
-    outlineColor: v5Accent.acc,
-    outlineOffset: "1px",
-    outlineStyle: { default: "none", ":focus-visible": "solid" },
-    outlineWidth: "2px",
-    paddingInline: "12px",
-    width: "100%",
-  },
-  primary: {
-    alignItems: "center",
-    backgroundColor: { default: v5.cta, ":hover": v5.cta, ":disabled": v5.cta },
-    borderStyle: "none",
-    borderWidth: 0,
-    borderRadius: radii.control,
-    color: v5.ctaInk,
-    cursor: { default: "pointer", ":disabled": "not-allowed" },
-    display: "inline-flex",
-    fontFamily: "inherit",
-    fontSize: "13px",
-    fontWeight: 600,
-    height: "38px",
-    justifyContent: "center",
-    opacity: { default: 1, ":hover": 0.9, ":disabled": 0.55 },
-    outlineColor: v5Accent.acc,
-    outlineOffset: "1px",
-    outlineStyle: { default: "none", ":focus-visible": "solid" },
-    outlineWidth: "2px",
-    paddingInline: "14px",
-    width: "100%",
-  },
+  label: { color: v5.ink, fontSize: typeScale.label, fontWeight: 500 },
+  // The pre-session fields and their action are 38 px tall.
+  input: { height: "38px" },
+  primary: { fontWeight: 600, height: "38px", width: "100%" },
   quiet: {
     alignSelf: "center",
     backgroundColor: "transparent",
@@ -81,11 +45,11 @@ const styles = stylex.create({
     color: { default: v5.ink2, ":hover": v5.ink },
     cursor: "pointer",
     fontFamily: "inherit",
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     padding: 0,
     textDecorationLine: { default: "none", ":hover": "underline" },
   },
-  error: { color: v5.danger, fontSize: "12.5px", lineHeight: 1.5, margin: 0 },
+  error: { color: v5.danger, fontSize: typeScale.label, lineHeight: 1.5, margin: 0 },
 });
 
 export type InlineSignUpClient = {
@@ -166,7 +130,7 @@ export function InlineSignUpScreen({
               <label htmlFor={nameId} {...stylex.props(styles.label)}>
                 Name
               </label>
-              <input
+              <Input
                 id={nameId}
                 type="text"
                 autoComplete="name"
@@ -175,14 +139,14 @@ export function InlineSignUpScreen({
                 disabled={busy}
                 value={name}
                 onChange={(event) => setName(event.target.value)}
-                {...stylex.props(styles.input)}
+                style={styles.input}
               />
             </div>
             <div {...stylex.props(styles.field)}>
               <label htmlFor={emailId} {...stylex.props(styles.label)}>
                 Email
               </label>
-              <input
+              <Input
                 id={emailId}
                 type="email"
                 autoComplete="email"
@@ -191,14 +155,14 @@ export function InlineSignUpScreen({
                 disabled={busy}
                 value={email}
                 onChange={(event) => setEmail(event.target.value)}
-                {...stylex.props(styles.input)}
+                style={styles.input}
               />
             </div>
             <div {...stylex.props(styles.field)}>
               <label htmlFor={passwordId} {...stylex.props(styles.label)}>
                 Password
               </label>
-              <input
+              <Input
                 id={passwordId}
                 type="password"
                 autoComplete="new-password"
@@ -208,7 +172,7 @@ export function InlineSignUpScreen({
                 disabled={busy}
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
-                {...stylex.props(styles.input)}
+                style={styles.input}
               />
             </div>
             {error === null ? null : (
@@ -216,9 +180,9 @@ export function InlineSignUpScreen({
                 {error}
               </p>
             )}
-            <button type="submit" disabled={busy} {...stylex.props(styles.primary)}>
+            <Button type="submit" disabled={busy} style={styles.primary}>
               Create account
-            </button>
+            </Button>
             <button type="button" {...stylex.props(styles.quiet)} onClick={() => onBack()}>
               Back to sign in
             </button>

@@ -64,6 +64,7 @@ import {
 import { I18nProvider, messages, useDocTimelineCopy } from "@rumik/i18n";
 import { detectLocaleWeb, persistLocaleWeb } from "@rumik/i18n/web";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { blocksToMarkdown, markdownToBlocks } from "@rumik/markdown";
 import {
   audienceCopy,
@@ -120,12 +121,12 @@ const styles = stylex.create({
   },
   // One measure for the title, the properties and the page: 78 characters of 16px body text.
   canvas: { fontSize: "16px", margin: "0 auto", maxWidth: "78ch" },
-  note: { color: v5.ink3, fontSize: "13px", margin: "8px 0" },
+  note: { color: v5.ink3, fontSize: typeScale.ui, margin: "8px 0" },
   tagFilter: {
     alignItems: "center",
     color: v5.ink2,
     display: "flex",
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     gap: "8px",
     marginBottom: "10px",
   },
@@ -135,7 +136,7 @@ const styles = stylex.create({
     color: v5.ink,
     cursor: "pointer",
     fontFamily: "inherit",
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     padding: 0,
     textDecorationLine: "underline",
   },

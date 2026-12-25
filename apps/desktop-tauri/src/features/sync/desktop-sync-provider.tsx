@@ -17,11 +17,11 @@ import {
   type ReplicaErrorCode,
   type ReplicaProfile,
 } from "@/infrastructure/tauri-local-store";
+import { Button } from "@rumik/web-ui";
 import { openTabsProfile, type DesktopProfile } from "@/features/tabs/tabs-storage";
 import { inReplicaOrder, replicaOwnerOf } from "@/lib/replica-lifecycle";
 import { useOnline } from "@/lib/use-online";
-import { Button } from "@/ui/button";
-import { Card } from "@/ui/card";
+import { TitledCard } from "@/components/titled-card";
 import styles from "../account/account.module.css";
 
 export type ReplicaStore = ILocalStore & {
@@ -215,13 +215,13 @@ export function DesktopSyncProvider({
   if (failure !== null) {
     return (
       <div className={styles.center}>
-        <Card title="Could not open your local data">
+        <TitledCard title="Could not open your local data">
           <p role="alert">{failure.message}</p>
           <p>{failureGuidance(failure)}</p>
-          <Button variant="primary" onClick={onSignOut}>
+          <Button type="button" onClick={onSignOut}>
             Sign out
           </Button>
-        </Card>
+        </TitledCard>
       </div>
     );
   }

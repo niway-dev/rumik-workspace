@@ -221,7 +221,7 @@ describe("NoteAiPanel", () => {
     await userEvent.click(screen.getByRole("checkbox", { name: /Beta/ }));
     // A new `getEditor` function on every render, as NoteView passes it.
     await userEvent.click(screen.getByRole("button", { name: "re-render parent" }));
-    expect((screen.getByRole("checkbox", { name: /Beta/ }) as HTMLInputElement).checked).toBe(true);
+    expect(screen.getByRole("checkbox", { name: /Beta/ })).toBeChecked();
   });
 
   it("keeps a created document across hide and reopen, so Create cannot run twice", async () => {

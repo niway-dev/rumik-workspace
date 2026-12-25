@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import * as stylex from "@stylexjs/stylex";
 import { toast } from "sonner";
 import { radii } from "@rumik/tokens/radii.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { AuthScreenFrame, WorkspaceInviteCard, type InvitePreview } from "@rumik/web-ui";
 import { api } from "@rumik/convex-api/convex/_generated/api";
@@ -29,7 +30,7 @@ const styles = stylex.create({
     borderWidth: "1px",
     boxSizing: "border-box",
     color: v5.ink2,
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     lineHeight: 1.55,
     margin: 0,
     maxWidth: "520px",
@@ -40,11 +41,11 @@ const styles = stylex.create({
   noticeText: {
     backgroundColor: v5.col,
     borderColor: v5.line,
-    borderRadius: "8px",
+    borderRadius: radii.control,
     borderStyle: "solid",
     borderWidth: "1px",
     color: v5.ink2,
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     lineHeight: 1.5,
     margin: 0,
     padding: "10px 12px",

@@ -68,24 +68,11 @@
 .error {
   margin: 0;
   padding: 8px 10px;
-  border: 1px solid color-mix(in oklab, var(--destructive, #b3261e) 35%, transparent);
+  border: 1px solid color-mix(in oklab, var(--destructive) 35%, transparent);
   border-radius: 6px;
-  background: color-mix(in oklab, var(--destructive, #b3261e) 10%, transparent);
-  color: var(--destructive, #b3261e);
+  background: color-mix(in oklab, var(--destructive) 10%, transparent);
+  color: var(--destructive);
   font-size: 12.5px;
-}
-
-.warning {
-  margin: 0;
-  padding: 8px 10px;
-  border: 1px solid color-mix(in oklab, var(--warning, #b45309) 35%, transparent);
-  border-radius: 6px;
-  background: color-mix(in oklab, var(--warning, #b45309) 10%, transparent);
-  color: var(--foreground);
-  font-size: 12.5px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
 }
 
 .noticeStack {
@@ -107,12 +94,6 @@
   flex-direction: column;
   height: 100%;
   min-height: 0;
-}
-
-.gateBanner {
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--border);
-  background: color-mix(in oklab, var(--warning, #b45309) 10%, var(--card));
 }
 
 /* The workspace (or the picker) fades in over 160 ms, in the boxes the skeleton already drew. */
@@ -231,7 +212,7 @@
 }
 
 .confirm {
-  color: var(--destructive, #b3261e);
+  color: var(--destructive);
 }
 
 .splash {
@@ -261,29 +242,10 @@
   font-weight: 500;
 }
 
-.onboardingNotice {
-  position: fixed;
-  left: 50%;
-  bottom: 16px;
-  z-index: 50;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  max-width: min(32rem, calc(100vw - 32px));
-  padding: 10px 14px;
-  border: 1px solid color-mix(in oklab, var(--destructive, #b3261e) 35%, transparent);
-  border-radius: 8px;
-  background: var(--popover);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
-  color: var(--popover-foreground);
-  font-size: 12.5px;
-  transform: translateX(-50%);
-}
-
 .hostMono {
   color: var(--muted-foreground);
   font-family: "JetBrains Mono Variable", ui-monospace, monospace;
-  font-size: 11px;
+  font-size: 10.5px;
   overflow-wrap: anywhere;
 }
 

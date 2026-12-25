@@ -41,6 +41,8 @@ import {
   type ViewGroup,
 } from "@rumik/domain/views";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { layers } from "@rumik/tokens/layers.stylex";
 import type { IssueLeaseView } from "@rumik/sync-react";
 import {
   ActiveFilterChips,
@@ -196,12 +198,12 @@ const styles = stylex.create({
   boardHost: { display: "flex", flexDirection: "column", overflow: "hidden" },
   tipAnchor: { display: "inline-flex", position: "relative" },
   // Zero height, so the board does not move; sticky, so the tip stays put while the board scrolls.
-  tipLayer: { height: 0, left: 0, position: "sticky", top: 0, zIndex: 5 },
+  tipLayer: { height: 0, left: 0, position: "sticky", top: 0, zIndex: layers.sticky },
   // The `/` hint sits after the input on the same line, not under it.
   search: { alignItems: "center", display: "flex", flex: "0 1 180px", minWidth: 0, width: "180px" },
   searchInput: { minWidth: 0, width: "100%" },
-  status: { color: v5.ink2, fontSize: "13px", margin: 0, padding: "24px 16px" },
-  hint: { fontFamily: v5.fontMono, fontSize: "11px", color: v5.ink3, marginLeft: "6px" },
+  status: { color: v5.ink2, fontSize: typeScale.ui, margin: 0, padding: "24px 16px" },
+  hint: { fontFamily: v5.fontMono, fontSize: typeScale.caption, color: v5.ink3, marginLeft: "6px" },
   accent: { color: v5Accent.acc },
   skeletons: { display: "flex", flexDirection: "column", gap: "8px", padding: "14px 16px" },
   skeletonRow: { height: "36px", width: "100%" },

@@ -9,6 +9,8 @@ import {
   validateBranchTemplate,
 } from "@rumik/domain/git";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { Button, Field, FieldError, FieldLabel, Input, TimeZoneField } from "@rumik/web-ui";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 
@@ -43,7 +45,7 @@ const styles = stylex.create({
     alignItems: "center",
     backgroundColor: v5.col,
     borderColor: v5.line,
-    borderRadius: "8px",
+    borderRadius: radii.control,
     borderStyle: "solid",
     borderWidth: "1px",
     display: "flex",
@@ -56,14 +58,14 @@ const styles = stylex.create({
   previewLabel: {
     color: v5.ink3,
     fontFamily: v5.fontMono,
-    fontSize: "11px",
+    fontSize: typeScale.caption,
     letterSpacing: "0.04em",
     textTransform: "uppercase",
   },
   previewValue: {
     color: v5.ink,
     fontFamily: v5.fontMono,
-    fontSize: "12px",
+    fontSize: typeScale.small,
     wordBreak: "break-all",
   },
   rowLabel: {

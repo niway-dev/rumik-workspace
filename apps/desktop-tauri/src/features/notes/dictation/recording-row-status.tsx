@@ -1,10 +1,11 @@
 import * as stylex from "@stylexjs/stylex";
 import { useTranslations } from "@rumik/i18n";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { useActiveRecording } from "./use-active-recording";
 
 const styles = stylex.create({
-  row: { color: v5.ink2, fontSize: "12px" },
+  row: { color: v5.ink2, fontSize: typeScale.small },
 });
 
 /**
