@@ -71,7 +71,7 @@ export type DesktopAuthClient = ServerAuthClient["authClient"];
 /** Default single-server profile built from the Vite environment (`VITE_CONVEX_*`). */
 export const defaultServerProfile: ServerProfile = createDefaultServerProfile();
 
-/** Default server auth session handle; hydrated in `main.tsx` before mounting the auth provider. */
+/** Default server auth session handle; hydrated in `app/bootstrap.tsx` before mounting the auth provider. */
 export const defaultServerAuth: ServerAuthClient = createAuthClientForServer(
   defaultServerProfile.id,
   defaultServerProfile.convexSiteUrl,

@@ -6,7 +6,7 @@ import type { AppSettings } from "@/api/types";
 
 const DEFAULT_SETTINGS: AppSettings = { locale: "en", theme: "system" };
 
-/** Renders inside the same providers `main.tsx` mounts, so components see real translations. */
+/** Renders inside the same providers `app/bootstrap.tsx` mounts, so components see real translations. */
 export function renderWithProviders(ui: ReactElement, settings: AppSettings = DEFAULT_SETTINGS) {
   return rtlRender(
     <SettingsProvider initialSettings={settings}>
