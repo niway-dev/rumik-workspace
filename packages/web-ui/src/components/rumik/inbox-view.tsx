@@ -207,19 +207,6 @@ const styles = stylex.create({
     gap: "2px",
     paddingInline: "8px",
   },
-  action: {
-    alignItems: "center",
-    backgroundColor: { ":hover": v5.hov, default: "transparent" },
-    borderRadius: radii.chip,
-    borderStyle: "none",
-    color: v5.ink3,
-    cursor: "pointer",
-    display: "inline-flex",
-    height: "28px",
-    justifyContent: "center",
-    padding: 0,
-    width: "28px",
-  },
   empty: {
     alignItems: "center",
     color: v5.ink2,
@@ -442,24 +429,26 @@ export function InboxView(props: InboxViewProps) {
                     </span>
                   </button>
                   <div {...stylex.props(styles.actions)}>
-                    <button
+                    <Button
                       type="button"
+                      variant="ghost"
+                      size="icon-sm"
                       aria-label={unread ? copy.markRead : copy.markUnread}
                       title={unread ? copy.markRead : copy.markUnread}
                       onClick={() => (unread ? props.onMarkRead(item) : props.onMarkUnread(item))}
-                      {...stylex.props(styles.action)}
                     >
                       {unread ? <CircleCheck size={14} /> : <Circle size={14} />}
-                    </button>
-                    <button
+                    </Button>
+                    <Button
                       type="button"
+                      variant="ghost"
+                      size="icon-sm"
                       aria-label={copy.archive}
                       title={copy.archive}
                       onClick={() => props.onArchive(item)}
-                      {...stylex.props(styles.action)}
                     >
                       <Archive size={14} />
-                    </button>
+                    </Button>
                   </div>
                 </li>
               );

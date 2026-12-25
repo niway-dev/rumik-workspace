@@ -15,6 +15,9 @@ import {
   AlertDialogTitle,
 } from "../../ui/alert-dialog";
 import { Button } from "../../ui/button";
+import { Checkbox } from "../../ui/checkbox";
+import { fieldStyles } from "../../ui/field-control";
+import { Input } from "../../ui/input";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../ui/dialog";
 import {
   DropdownMenu,
@@ -47,29 +50,11 @@ const styles = stylex.create({
   },
   muted: { color: v5.ink3, fontSize: typeScale.small },
   chips: { display: "flex", flexWrap: "wrap", gap: "4px" },
-  select: {
-    backgroundColor: v5.bg,
-    borderColor: v5.line,
-    borderRadius: radii.chip,
-    borderStyle: "solid",
-    borderWidth: "1px",
-    color: v5.ink,
-    font: "inherit",
-    padding: "3px 6px",
-  },
+  select: { height: "32px", paddingInline: "8px" },
+  rowSelect: { height: "28px", paddingInline: "6px" },
   field: { display: "flex", flexDirection: "column", gap: "4px", marginBottom: "12px" },
   label: { color: v5.ink2, fontSize: typeScale.small },
-  input: {
-    borderColor: v5.line,
-    borderRadius: radii.chip,
-    borderStyle: "solid",
-    borderWidth: "1px",
-    boxSizing: "border-box",
-    color: v5.ink,
-    font: "inherit",
-    padding: "6px 8px",
-    width: "100%",
-  },
+  teams: { borderStyle: "none", margin: 0, marginBlockEnd: "12px", padding: 0 },
   checks: { display: "flex", flexWrap: "wrap", gap: "12px" },
   check: { alignItems: "center", display: "flex", fontSize: typeScale.ui, gap: "6px" },
   linkBanner: {
@@ -345,7 +330,7 @@ export function MembersSettings(props: MembersSettingsProps) {
                             }
                             props.onChangeRole(member.id, next);
                           }}
-                          {...stylex.props(styles.select)}
+                          {...stylex.props(fieldStyles.control, styles.rowSelect)}
                         >
                           <option value="owner">Owner</option>
                           <option value="admin">Admin</option>
@@ -571,13 +556,12 @@ function InviteDialog(props: InviteDialogProps) {
             <label htmlFor="invite-email" {...stylex.props(styles.label)}>
               Email
             </label>
-            <input
+            <Input
               id="invite-email"
               type="email"
               required
               value={email}
               onChange={(event) => setEmail(event.target.value)}
-              {...stylex.props(styles.input)}
             />
           </div>
           <div {...stylex.props(styles.field)}>
@@ -588,26 +572,30 @@ function InviteDialog(props: InviteDialogProps) {
               id="invite-role"
               value={role}
               onChange={(event) => setRole(event.target.value as "admin" | "member")}
-              {...stylex.props(styles.select)}
+              {...stylex.props(fieldStyles.control, styles.select)}
             >
               <option value="member">Member</option>
               {props.canInviteAdmin ? <option value="admin">Admin</option> : null}
             </select>
           </div>
           {props.teamOptions.length > 0 ? (
-            <fieldset style={{ border: "none", margin: "0 0 12px", padding: 0 }}>
+            <fieldset {...stylex.props(styles.teams)}>
               <legend {...stylex.props(styles.label)}>Teams to join</legend>
               <div {...stylex.props(styles.checks)}>
                 {props.teamOptions.map((team) => (
-                  <label key={team.id} {...stylex.props(styles.check)}>
-                    <input
-                      type="checkbox"
+                  <label
+                    key={team.id}
+                    htmlFor={`invite-team-${team.id}`}
+                    {...stylex.props(styles.check)}
+                  >
+                    <Checkbox
+                      nativeButton
+                      render={<button type="button" />}
+                      id={`invite-team-${team.id}`}
                       checked={teamIds.includes(team.id)}
-                      onChange={(event) =>
+                      onCheckedChange={(checked) =>
                         setTeamIds((current) =>
-                          event.target.checked
-                            ? [...current, team.id]
-                            : current.filter((id) => id !== team.id),
+                          checked ? [...current, team.id] : current.filter((id) => id !== team.id),
                         )
                       }
                     />

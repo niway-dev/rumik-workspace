@@ -602,6 +602,8 @@ export function MarkdownImportDialog({
         {hasMeta ? (
           <label htmlFor={`${inputId}-meta`} {...stylex.props(styles.note, styles.option)}>
             <Checkbox
+              nativeButton
+              render={<button type="button" />}
               id={`${inputId}-meta`}
               checked={applyMeta}
               disabled={busy}

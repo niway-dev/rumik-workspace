@@ -1,9 +1,10 @@
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 import { typeScale } from "@rumik/tokens/type.stylex";
-import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { Button } from "../ui/button";
+import { Checkbox } from "../ui/checkbox";
+import { Input } from "../ui/input";
 import {
   Dialog,
   DialogClose,
@@ -19,17 +20,7 @@ const styles = stylex.create({
   body: { display: "flex", flexDirection: "column", gap: "10px" },
   field: { display: "flex", flexDirection: "column", gap: "4px" },
   label: { color: v5.ink2, fontSize: typeScale.label, fontWeight: 500 },
-  input: {
-    backgroundColor: "transparent",
-    borderColor: v5.line,
-    borderRadius: radii.chip,
-    borderStyle: "solid",
-    borderWidth: "1px",
-    color: v5.ink,
-    fontFamily: v5.fontMono,
-    fontSize: typeScale.ui,
-    padding: "6px 8px",
-  },
+  input: { fontFamily: v5.fontMono },
   error: { color: v5.danger, fontSize: typeScale.label, margin: 0 },
   hint: { color: v5.ink3, fontSize: typeScale.label, margin: 0 },
   check: {
@@ -100,7 +91,7 @@ export function AgentHandoffDialog({
               <label htmlFor="handoff-key" {...stylex.props(styles.label)}>
                 {labels.keyLabel}
               </label>
-              <input
+              <Input
                 id="handoff-key"
                 value={keyField.value}
                 maxLength={20}
@@ -109,7 +100,7 @@ export function AgentHandoffDialog({
                   setCopied(false);
                   keyField.onChange(event.target.value);
                 }}
-                {...stylex.props(styles.input)}
+                style={styles.input}
               />
               {keyField.value !== "" && !keyField.valid ? (
                 <p role="alert" {...stylex.props(styles.error)}>
@@ -121,13 +112,15 @@ export function AgentHandoffDialog({
             </div>
           )}
           {audioOption === undefined ? null : (
-            <label {...stylex.props(styles.check)}>
-              <input
-                type="checkbox"
+            <label htmlFor="handoff-audio" {...stylex.props(styles.check)}>
+              <Checkbox
+                nativeButton
+                render={<button type="button" />}
+                id="handoff-audio"
                 checked={audioOption.checked}
-                onChange={(event) => {
+                onCheckedChange={(checked) => {
                   setCopied(false);
-                  audioOption.onCheckedChange(event.target.checked);
+                  audioOption.onCheckedChange(checked);
                 }}
               />
               <span>
