@@ -1,4 +1,10 @@
+import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
+import { radii } from "@rumik/tokens/radii.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { v5 } from "@rumik/tokens/v5.stylex";
+import { Button } from "../../ui/button";
+import { Input } from "../../ui/input";
 import {
   Dialog,
   DialogContent,
@@ -28,6 +34,42 @@ type Props = {
   findExisting?(title: string): DocumentLinkEntry[];
 };
 
+const styles = stylex.create({
+  list: { listStyle: "none", margin: 0, padding: 0 },
+  option: {
+    backgroundColor: { default: "transparent", ":hover": v5.hov },
+    borderRadius: radii.chip,
+    borderWidth: 0,
+    color: v5.ink,
+    cursor: "pointer",
+    fontFamily: "inherit",
+    fontSize: typeScale.ui,
+    paddingBlock: "6px",
+    paddingInline: "8px",
+    textAlign: "start",
+    width: "100%",
+  },
+  where: { color: v5.ink3, fontSize: typeScale.small },
+  label: { display: "flex", flexDirection: "column", gap: "6px", marginBlock: "8px" },
+  twins: { marginBlock: "6px" },
+  twinsNote: { marginBlockEnd: "4px", marginBlockStart: 0 },
+  link: {
+    backgroundColor: "transparent",
+    borderWidth: 0,
+    color: v5.ink,
+    cursor: { default: "pointer", ":disabled": "default" },
+    fontFamily: "inherit",
+    fontSize: typeScale.ui,
+    paddingBlock: "2px",
+    paddingInline: 0,
+    textAlign: "start",
+    textDecorationLine: "underline",
+  },
+  fieldset: { borderWidth: 0, marginBlock: "8px", marginInline: 0, padding: 0 },
+  scope: { display: "block" },
+  actions: { display: "flex", gap: "8px", justifyContent: "flex-end", marginBlockStart: "12px" },
+});
+
 const where = (entry: DocumentLinkEntry) =>
   [entry.scopeLabel, entry.folderLabel, entry.key].filter(Boolean).join(" · ");
 
@@ -55,26 +97,16 @@ export function DocumentChoiceDialog({
                 More than one doc you can read has this title. Choose the one to link.
               </DialogDescription>
             </DialogHeader>
-            <ul
-              aria-label="Docs with this title"
-              style={{ listStyle: "none", margin: 0, padding: 0 }}
-            >
+            <ul aria-label="Docs with this title" {...stylex.props(styles.list)}>
               {request.candidates.map((entry) => (
                 <li key={entry.id}>
                   <button
                     type="button"
                     onClick={() => onChoose(entry)}
-                    style={{
-                      background: "none",
-                      border: 0,
-                      cursor: "pointer",
-                      font: "inherit",
-                      padding: "6px 0",
-                      textAlign: "left",
-                      width: "100%",
-                    }}
+                    {...stylex.props(styles.option)}
                   >
-                    {entry.title === "" ? "Untitled" : entry.title} <small>{where(entry)}</small>
+                    {entry.title === "" ? "Untitled" : entry.title}{" "}
+                    <small {...stylex.props(styles.where)}>{where(entry)}</small>
                   </button>
                 </li>
               ))}
@@ -155,40 +187,31 @@ function CreateForm({
           Nothing is created until you confirm. The link is added once the doc exists.
         </DialogDescription>
       </DialogHeader>
-      <label style={{ display: "block", margin: "8px 0" }}>
+      <label {...stylex.props(styles.label)}>
         Title
-        <input
+        <Input
           autoFocus
           value={title}
           readOnly={busy}
           onChange={(event) => setTitle(event.target.value)}
-          style={{ boxSizing: "border-box", font: "inherit", padding: "6px 8px", width: "100%" }}
         />
       </label>
       {twins.length > 0 ? (
-        <div role="status" style={{ margin: "6px 0" }}>
-          <p style={{ margin: "0 0 4px" }}>
+        <div role="status" {...stylex.props(styles.twins)}>
+          <p {...stylex.props(styles.twinsNote)}>
             {twins.length === 1
               ? "A doc with this title already exists"
               : "Docs with this title already exist"}
             : {twins.map(where).join("; ")}.
           </p>
-          <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
+          <ul {...stylex.props(styles.list)}>
             {twins.map((entry) => (
               <li key={entry.id}>
                 <button
                   type="button"
                   disabled={busy}
                   onClick={() => onChoose(entry)}
-                  style={{
-                    background: "none",
-                    border: 0,
-                    cursor: "pointer",
-                    font: "inherit",
-                    padding: "2px 0",
-                    textAlign: "left",
-                    textDecoration: "underline",
-                  }}
+                  {...stylex.props(styles.link)}
                 >
                   Link existing: {entry.title === "" ? "Untitled" : entry.title} ({where(entry)})
                 </button>
@@ -197,10 +220,10 @@ function CreateForm({
           </ul>
         </div>
       ) : null}
-      <fieldset style={{ border: 0, margin: "8px 0", padding: 0 }}>
+      <fieldset {...stylex.props(styles.fieldset)}>
         <legend>Where it lives</legend>
         {plan.scopes.map((option, index) => (
-          <label key={option.scopeKey} style={{ display: "block" }}>
+          <label key={option.scopeKey} {...stylex.props(styles.scope)}>
             <input
               type="radio"
               name={`scope-${intentId}`}
@@ -214,13 +237,13 @@ function CreateForm({
         ))}
       </fieldset>
       {error === null ? null : <p role="alert">{error}</p>}
-      <div style={{ display: "flex", gap: "8px", justifyContent: "flex-end", marginTop: "12px" }}>
-        <button type="button" onClick={onCancel} disabled={busy}>
+      <div {...stylex.props(styles.actions)}>
+        <Button type="button" variant="outline" onClick={onCancel} disabled={busy}>
           Cancel
-        </button>
-        <button type="submit" disabled={busy || wanted === ""}>
+        </Button>
+        <Button type="submit" disabled={busy || wanted === ""}>
           {error === null ? "Create and link" : "Try again"}
-        </button>
+        </Button>
       </div>
     </form>
   );

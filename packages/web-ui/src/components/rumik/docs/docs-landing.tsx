@@ -12,6 +12,7 @@ import {
   type DocRow,
   type ExplorerSection,
 } from "@rumik/domain/docs";
+import { Button } from "../../ui/button";
 import type { DocsTourStart } from "../../../lib/docs-tour";
 import { Avatar } from "../avatar";
 import { formatLastSynced } from "../sync-footer";
@@ -129,28 +130,7 @@ const styles = stylex.create({
   create: { display: "flex", flexDirection: "column", gap: "14px" },
   lead: { display: "flex", flexDirection: "column", gap: "12px" },
   chips: { alignItems: "center", display: "flex", flexWrap: "wrap", gap: "8px" },
-  chip: {
-    alignItems: "center",
-    backgroundColor: { default: v5.chip, ":hover": v5.hov },
-    borderColor: v5.line,
-    borderRadius: radii.chip,
-    color: v5.ink2,
-    display: "inline-flex",
-    fontSize: typeScale.small,
-    gap: "6px",
-    height: "26px",
-    paddingInline: "8px",
-  },
   dashed: { borderStyle: "dashed" },
-  ghost: {
-    backgroundColor: { default: "transparent", ":hover": v5.hov },
-    borderColor: "transparent",
-    borderRadius: radii.chip,
-    color: v5.ink2,
-    fontSize: typeScale.small,
-    height: "24px",
-    paddingInline: "8px",
-  },
   cards: {
     display: "grid",
     gap: "10px",
@@ -412,24 +392,22 @@ function Home(props: DocsLandingProps & { explorer: { state: "ready" } }) {
           <span {...stylex.props(styles.cta)}>New doc</span>
         </button>
         <div {...stylex.props(styles.chips)}>
-          <button
+          <Button
             type="button"
+            variant="secondary"
+            size="sm"
+            style={styles.dashed}
             aria-describedby={offline ? reasonId : undefined}
             disabled={offline}
             onClick={props.onImport}
-            {...stylex.props(styles.button, styles.chip, styles.dashed)}
           >
             <Upload size={12} aria-hidden />
             Import Markdown
-          </button>
-          <button
-            type="button"
-            onClick={props.onSearch}
-            {...stylex.props(styles.button, styles.chip)}
-          >
+          </Button>
+          <Button type="button" variant="secondary" size="sm" onClick={props.onSearch}>
             <Search size={12} aria-hidden />
             Search docs
-          </button>
+          </Button>
           {hint.length === 0 ? null : <p {...stylex.props(styles.quiet)}>{hint.join(" · ")}</p>}
         </div>
         {offline ? (
@@ -445,13 +423,9 @@ function Home(props: DocsLandingProps & { explorer: { state: "ready" } }) {
               Pick up where you left off
             </h2>
             {props.onOpenTable === undefined ? null : (
-              <button
-                type="button"
-                onClick={props.onOpenTable}
-                {...stylex.props(styles.button, styles.ghost)}
-              >
+              <Button type="button" variant="ghost" size="xs" onClick={props.onOpenTable}>
                 All docs
-              </button>
+              </Button>
             )}
           </div>
           <ul aria-labelledby={recentId} {...stylex.props(styles.cards)}>

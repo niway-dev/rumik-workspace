@@ -11,6 +11,7 @@ import { typeScale } from "@rumik/tokens/type.stylex";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { Button } from "../../ui/button";
+import { Checkbox } from "../../ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -172,21 +173,9 @@ const styles = stylex.create({
   label: { color: v5.ink2, fontSize: typeScale.small },
   grid: { display: "grid", gap: "10px", gridTemplateColumns: "1fr 1fr" },
   note: { color: v5.ink2, fontSize: typeScale.label, margin: 0 },
+  option: { alignItems: "center", display: "flex", gap: "8px" },
   warn: { color: v5.dink, fontSize: typeScale.label, margin: 0 },
   footer: { alignItems: "center", display: "flex", gap: "8px", justifyContent: "flex-end" },
-  publish: {
-    backgroundColor: v5.pub,
-    borderRadius: radii.chip,
-    borderStyle: "none",
-    color: v5.pubInk,
-    cursor: "pointer",
-    fontFamily: "inherit",
-    fontSize: typeScale.ui,
-    fontWeight: 600,
-    minHeight: "32px",
-    opacity: { ":disabled": 0.5, default: 1 },
-    paddingInline: "14px",
-  },
   hidden: { display: "none" },
 });
 
@@ -611,13 +600,13 @@ export function MarkdownImportDialog({
           </>
         ) : null}
         {hasMeta ? (
-          <label {...stylex.props(styles.note)}>
-            <input
-              type="checkbox"
+          <label htmlFor={`${inputId}-meta`} {...stylex.props(styles.note, styles.option)}>
+            <Checkbox
+              id={`${inputId}-meta`}
               checked={applyMeta}
               disabled={busy}
-              onChange={(event) => setApplyMeta(event.target.checked)}
-            />{" "}
+              onCheckedChange={(checked) => setApplyMeta(checked)}
+            />
             Apply status and tags from the frontmatter (the title always applies; id and key never
             do)
           </label>
@@ -632,15 +621,15 @@ export function MarkdownImportDialog({
             Close
           </Button>
           {publishing ? (
-            <button
+            <Button
               type="button"
+              variant="publish"
               data-intent="publish"
               disabled={!online || busy || count === 0}
-              {...stylex.props(styles.publish)}
               onClick={() => void run()}
             >
               {buttonLabel}
-            </button>
+            </Button>
           ) : (
             <Button disabled={!online || busy || count === 0} onClick={() => void run()}>
               {buttonLabel}

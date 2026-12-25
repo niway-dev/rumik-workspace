@@ -5,6 +5,7 @@ import { motion } from "@rumik/tokens/motion.stylex";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
+import { Button } from "../../ui/button";
 import { dismissDocsTour, useDocsTourDocId, type DocsTourStart } from "../../../lib/docs-tour";
 import { useCommandRegistry } from "../command-registry";
 import type { DescriptionEditorPort } from "../description-editor-view";
@@ -182,28 +183,6 @@ const styles = stylex.create({
   cardTitle: { color: v5.ink, fontSize: typeScale.h3, fontWeight: 600 },
   cardNote: { color: v5.ink2, fontSize: typeScale.ui },
   actions: { alignItems: "center", display: "flex", flexWrap: "wrap", gap: "14px" },
-  keep: {
-    backgroundColor: { default: "transparent", ":hover": v5.hov },
-    borderColor: v5.line2,
-    borderRadius: radii.chip,
-    borderWidth: "1px",
-    color: v5.ink,
-    fontSize: typeScale.ui,
-    height: "34px",
-    paddingInline: "10px",
-  },
-  own: {
-    backgroundColor: v5.cta,
-    borderColor: "transparent",
-    borderRadius: radii.control,
-    borderWidth: "1px",
-    color: v5.ctaInk,
-    fontSize: typeScale.ui,
-    fontWeight: 600,
-    height: "36px",
-    opacity: { default: 1, ":hover": 0.9 },
-    paddingInline: "14px",
-  },
 });
 
 /** The first card of the zero state: a real doc that shows what Docs does. */
@@ -352,23 +331,24 @@ function Done({ workspaceId, memberId, port, rev }: DocsTourProgressProps & { me
         <span {...stylex.props(styles.cardNote)}>{DONE_NOTE}</span>
       </span>
       <span {...stylex.props(styles.actions)}>
-        <button
+        <Button
           type="button"
+          variant="outline"
+          size="lg"
           onClick={(event) => {
             focusDoc(event.currentTarget);
             dismissDocsTour(workspaceId, memberId);
           }}
-          {...stylex.props(styles.button, styles.keep)}
         >
           Keep this doc
-        </button>
-        <button
+        </Button>
+        <Button
           type="button"
+          size="lg"
           onClick={() => void registry?.request("new-doc", { wait: false })}
-          {...stylex.props(styles.button, styles.own)}
         >
           Write your own
-        </button>
+        </Button>
       </span>
     </div>
   );

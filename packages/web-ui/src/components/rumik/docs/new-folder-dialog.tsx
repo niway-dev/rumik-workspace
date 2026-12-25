@@ -1,5 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useState } from "react";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { Button } from "../../ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../ui/dialog";
 import { Input } from "../../ui/input";
@@ -13,6 +14,7 @@ export type NewFolderDialogProps = {
 };
 
 const styles = stylex.create({
+  label: { display: "block", fontSize: typeScale.ui },
   // The shared web-ui input: it follows the theme (dark or light). A bare `<input>` keeps the
   // browser's white field, which is why the dialog looked wrong in the dark theme.
   input: { marginTop: "6px" },
@@ -42,7 +44,7 @@ export function NewFolderDialog({ open, onOpenChange, onCreate }: NewFolderDialo
         <DialogHeader>
           <DialogTitle>New folder</DialogTitle>
         </DialogHeader>
-        <label style={{ display: "block", fontSize: 13 }}>
+        <label {...stylex.props(styles.label)}>
           Folder name
           <Input
             autoFocus
