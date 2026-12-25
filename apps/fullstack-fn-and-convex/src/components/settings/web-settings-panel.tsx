@@ -41,12 +41,7 @@ export function WebSettingsPanel({
         const destination = settingsDestinationOf(slug, target, teams);
         if (destination === null) return {};
         return {
-          render: (
-            <Link
-              activeOptions={EXACT}
-              {...(destination as { to: "/w/$slug"; params: { slug: string }; hash?: string })}
-            />
-          ),
+          render: <Link activeOptions={EXACT} {...destination} />,
         };
       }}
     />

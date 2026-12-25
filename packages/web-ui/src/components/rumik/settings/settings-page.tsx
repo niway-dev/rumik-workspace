@@ -447,12 +447,13 @@ export function SettingsTable({ label, columns, rows, empty, settingId }: Settin
       {...stylex.props(styles.card, lit && styles.lit)}
     >
       <div {...stylex.props(styles.tableBox)}>
-        <table aria-label={label} {...stylex.props(styles.table)}>
-          <thead {...stylex.props(styles.thead)}>
-            <tr>
+        <table role="table" aria-label={label} {...stylex.props(styles.table)}>
+          <thead role="rowgroup" {...stylex.props(styles.thead)}>
+            <tr role="row">
               {columns.map((column) => (
                 <th
                   key={column.key}
+                  role="columnheader"
                   scope="col"
                   {...stylex.props(
                     styles.th,
@@ -468,14 +469,19 @@ export function SettingsTable({ label, columns, rows, empty, settingId }: Settin
               ))}
             </tr>
           </thead>
-          <tbody {...stylex.props(styles.tbody)}>
+          <tbody role="rowgroup" {...stylex.props(styles.tbody)}>
             {rows.map((row, rowIndex) => (
-              <tr key={row.id} {...stylex.props(styles.tr, rowIndex === 0 && styles.trFirst)}>
+              <tr
+                key={row.id}
+                role="row"
+                {...stylex.props(styles.tr, rowIndex === 0 && styles.trFirst)}
+              >
                 {columns.map((column, index) => {
                   const name = index === 0 || column.hideHeader ? "" : column.header;
                   return (
                     <td
                       key={column.key}
+                      role="cell"
                       data-label={name === "" ? undefined : name}
                       {...stylex.props(
                         styles.td,

@@ -12,15 +12,17 @@ import {
  * lives, and which one the address shows. The hash carries the setting a search result points at.
  */
 
-export type SettingsDestination = {
-  to: string;
-  params: Record<string, string>;
-  hash?: string;
-};
+export type SettingsDestination = { hash?: string } & (
+  | { to: (typeof PAGE_PATHS)[keyof typeof PAGE_PATHS]; params: { slug: string } }
+  | {
+      to: "/w/$slug/team/$teamKey/settings" | "/w/$slug/team/$teamKey/sprints";
+      params: { slug: string; teamKey: string };
+    }
+);
 
 type TeamRef = { id: string; key: string };
 
-const PAGE_PATHS: Partial<Record<SettingsPageId, string>> = {
+const PAGE_PATHS = {
   preferences: "/w/$slug/preferences",
   shortcuts: "/w/$slug/settings/shortcuts",
   accounts: "/w/$slug/settings/accounts",
@@ -32,7 +34,11 @@ const PAGE_PATHS: Partial<Record<SettingsPageId, string>> = {
   agents: "/w/$slug/settings/agents",
   integrations: "/w/$slug/settings/integrations",
   usage: "/w/$slug/settings/usage",
-};
+} as const satisfies Partial<Record<SettingsPageId, string>>;
+
+function hasWebPage(page: SettingsPageId): page is keyof typeof PAGE_PATHS {
+  return Object.hasOwn(PAGE_PATHS, page);
+}
 
 /**
  * Where a row or a search result leads. `null` for what the web has no screen for (Notes and AI
@@ -58,8 +64,8 @@ export function settingsDestinationOf(
       ...(section === undefined ? {} : { hash: section }),
     };
   }
+  if (!hasWebPage(target.page)) return null;
   const to = PAGE_PATHS[target.page];
-  if (to === undefined) return null;
   return { to, params: { slug }, ...(hash === undefined ? {} : { hash }) };
 }
 

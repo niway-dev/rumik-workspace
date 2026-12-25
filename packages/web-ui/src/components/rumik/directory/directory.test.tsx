@@ -76,6 +76,20 @@ const workspaceProps = (extra: Partial<WorkspacePageProps> = {}): WorkspacePageP
   ...extra,
 });
 
+/** Keeps closing popups on screen, as an exit transition does in a browser. Returns the undo. */
+function holdExitTransition(): () => void {
+  const running = { finished: new Promise(() => {}) } as unknown as Animation;
+  const original = Object.getOwnPropertyDescriptor(Element.prototype, "getAnimations");
+  Object.defineProperty(Element.prototype, "getAnimations", {
+    configurable: true,
+    value: () => [running],
+  });
+  return () => {
+    if (original) Object.defineProperty(Element.prototype, "getAnimations", original);
+    else Reflect.deleteProperty(Element.prototype, "getAnimations");
+  };
+}
+
 describe("RoleCapabilityTable", () => {
   it("draws one row per action and one column per role, with the condition under a yes", () => {
     render(<RoleCapabilityTable rows={ROWS} roles={ROLES} />);
@@ -485,14 +499,7 @@ describe("MembersSettings", () => {
   });
 
   it("keeps the confirmation's text and acts once while the dialog animates out", async () => {
-    // jsdom has no animations, so the dialog would unmount at once. One that never finishes keeps
-    // it on screen, as the exit transition does in a browser.
-    const running = { finished: new Promise(() => {}) } as unknown as Animation;
-    const original = Object.getOwnPropertyDescriptor(Element.prototype, "getAnimations");
-    Object.defineProperty(Element.prototype, "getAnimations", {
-      configurable: true,
-      value: () => [running],
-    });
+    const endExitTransition = holdExitTransition();
     try {
       const props = membersProps();
       render(<MembersSettings {...props} />);
@@ -507,8 +514,7 @@ describe("MembersSettings", () => {
       fireEvent.click(confirm);
       expect(props.onRemove).toHaveBeenCalledTimes(1);
     } finally {
-      if (original) Object.defineProperty(Element.prototype, "getAnimations", original);
-      else Reflect.deleteProperty(Element.prototype, "getAnimations");
+      endExitTransition();
     }
   });
 
@@ -591,15 +597,15 @@ describe("MembersSettings", () => {
     await userEvent.click(screen.getByRole("button", { name: /^Role of Ana Ruiz:/ }));
     const option = await screen.findByRole("menuitemradio", { name: "Member" });
 
-    // jsdom closes a menu at once; a browser takes a transition, and the row can leave during it.
-    const element = Element.prototype as { getAnimations?: () => unknown[] };
-    element.getAnimations = () => [{ finished: new Promise(() => {}) }];
-    fireEvent.click(option);
-    rerender(<MembersSettings {...props} members={without} />);
-    delete element.getAnimations;
+    const endExitTransition = holdExitTransition();
+    try {
+      fireEvent.click(option);
+      rerender(<MembersSettings {...props} members={without} />);
+    } finally {
+      endExitTransition();
+    }
     rerender(<MembersSettings {...props} />);
 
-    // Another row's menu, closed by picking the role that member already has.
     await userEvent.click(screen.getByRole("button", { name: /^Role of Lu Mo:/ }));
     await userEvent.click(await screen.findByRole("menuitemradio", { name: "Member" }));
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
