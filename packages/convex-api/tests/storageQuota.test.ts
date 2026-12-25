@@ -507,3 +507,77 @@ describe("the operator's view of files and bytes per workspace", () => {
     await x.expectCounterMatchesRows();
   });
 });
+
+describe("workspaceQuotas:getWorkspaceStorageUsage", () => {
+  env();
+
+  it("returns zero bytes, zero files and the default convex store when no storage row exists", async () => {
+    const x = await setup();
+    const olivia = x.t.withIdentity(x.s.olivia.identity);
+    const carol = x.t.withIdentity(x.s.carol.identity);
+    expect(await olivia.query(api.workspaceQuotas.getWorkspaceStorageUsage, x.w)).toEqual({
+      bytes: 0,
+      files: 0,
+      store: "convex",
+    });
+    expect(await carol.query(api.workspaceQuotas.getWorkspaceStorageUsage, x.w)).toEqual({
+      bytes: 0,
+      files: 0,
+      store: "convex",
+    });
+  });
+
+  it("returns the workspace's reserved bytes and file count for owners and admins, isolated per workspace", async () => {
+    const x = await setup();
+    await x.upload(bytesOf(PNG, 64));
+    await x.ask(100);
+    await x.t.run((ctx) =>
+      ctx.db.insert("workspaceStorage", {
+        workspaceId: newLogicalId(),
+        bytes: 999_999,
+        files: 99,
+        updatedAt: Date.now(),
+      }),
+    );
+    const olivia = x.t.withIdentity(x.s.olivia.identity);
+    const carol = x.t.withIdentity(x.s.carol.identity);
+    expect(await olivia.query(api.workspaceQuotas.getWorkspaceStorageUsage, x.w)).toEqual({
+      bytes: 164,
+      files: 2,
+      store: "convex",
+    });
+    expect(await carol.query(api.workspaceQuotas.getWorkspaceStorageUsage, x.w)).toEqual({
+      bytes: 164,
+      files: 2,
+      store: "convex",
+    });
+  });
+
+  it("reports r2 when ATTACHMENT_STORE is r2, and null when ATTACHMENT_STORE is invalid", async () => {
+    const x = await setup();
+    await x.setCounter(2_000, 4);
+    const olivia = x.t.withIdentity(x.s.olivia.identity);
+
+    vi.stubEnv("ATTACHMENT_STORE", "r2");
+    expect(await olivia.query(api.workspaceQuotas.getWorkspaceStorageUsage, x.w)).toEqual({
+      bytes: 2_000,
+      files: 4,
+      store: "r2",
+    });
+
+    vi.stubEnv("ATTACHMENT_STORE", "s3");
+    expect(await olivia.query(api.workspaceQuotas.getWorkspaceStorageUsage, x.w)).toEqual({
+      bytes: 2_000,
+      files: 4,
+      store: null,
+    });
+  });
+
+  it("refuses a plain member with FORBIDDEN", async () => {
+    const x = await setup();
+    await x.setCounter(1_000, 3);
+    await expect(
+      x.alice.query(api.workspaceQuotas.getWorkspaceStorageUsage, x.w),
+    ).rejects.toMatchObject(code("FORBIDDEN"));
+  });
+});

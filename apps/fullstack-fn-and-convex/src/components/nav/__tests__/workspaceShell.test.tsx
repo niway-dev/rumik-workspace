@@ -22,25 +22,22 @@ import {
   seedWarmTeam,
 } from "../../issues/__tests__/replicaFixtures";
 
-/** The queries the shell subscribed to, by name. */
-let usageConfigured = false;
-/** Whether the deployment enforces trial caps (the trial meter lives on the same screen). */
-let trialEnforced = false;
 /** The member's teams `listTeams` answers; a test with several sets more. */
 let liveTeams: { teamId: string; key: string; name: string; isMember: boolean }[] = [];
 let liveWorkspaces = [{ workspaceId: "w1", slug: "acme", name: "Acme" }];
+let subscribedQueries: string[] = [];
 vi.mock("@tanstack/react-query", () => ({
   useQuery: (options: { queryKey: unknown[]; enabled?: boolean }) => {
     if (options.queryKey[0] === "usage-availability") {
-      return { data: options.enabled === false ? undefined : { configured: usageConfigured } };
+      subscribedQueries.push("usage-availability");
+      return { data: undefined };
     }
     const name = getFunctionName(options.queryKey[1] as never);
+    subscribedQueries.push(name);
     const data: Record<string, unknown> = {
       "teams:listTeams": liveTeams,
       "auth:getCurrentUser": { email: "ada@example.com", name: "Ada Lovelace" },
       "workspaces:listMyWorkspaces": liveWorkspaces,
-      "workspaces:getTrialQuotaUsage":
-        options.enabled === false || !trialEnforced ? undefined : { enforced: true },
     };
     return { data: data[name], error: null };
   },
@@ -63,7 +60,6 @@ const convexClient = vi.hoisted(() => ({
   mutation: vi.fn(async (): Promise<unknown> => ({ rev: 1 })),
 }));
 vi.mock("convex/react", () => ({ useConvex: () => convexClient }));
-vi.mock("@/lib/usage/usage-fns", () => ({ getUsageAvailability: vi.fn() }));
 vi.mock("@/hooks/use-session", () => ({ useSignOut: () => ({ mutateAsync: vi.fn() }) }));
 /** The footer is drawn by the shell itself, so its renders are the shell's. */
 const shell = vi.hoisted(() => ({ renders: 0 }));
@@ -273,7 +269,7 @@ const selectedArea = () =>
 
 beforeEach(() => {
   vi.clearAllMocks();
-  usageConfigured = false;
+  subscribedQueries = [];
   liveTeams = [{ teamId: TEAM_ID, key: "CORE", name: "Core", isMember: true }];
   liveWorkspaces = [{ workspaceId: "w1", slug: "acme", name: "Acme" }];
   calendarLanes = null;
@@ -579,28 +575,21 @@ describe("the Docs panel (AC4)", () => {
 });
 
 describe("the Settings panel", () => {
-  it("shows the admin pages to an admin, and Usage only with a metering API", async () => {
-    usageConfigured = false;
+  it("shows the admin pages including Usage & Quotas to an owner or admin without metering", async () => {
     await mount("/w/acme/workspace", { isAdmin: true });
     const panel = await screen.findByRole("complementary", { name: "Settings" });
-    for (const name of ["Preferences", "Workspace", "General", "Members", "Integrations"]) {
+    for (const name of [
+      "Preferences",
+      "Workspace",
+      "General",
+      "Members",
+      "Integrations",
+      "Usage & Quotas",
+    ]) {
       expect(within(panel).getByRole("link", { name })).toBeInTheDocument();
     }
-    expect(within(panel).queryByRole("link", { name: "Usage & Quotas" })).not.toBeInTheDocument();
-  });
-
-  it("shows Usage on a trial deployment even without a metering API", async () => {
-    usageConfigured = false;
-    trialEnforced = true;
-    try {
-      await mount("/w/acme/workspace", { isAdmin: true });
-      const panel = await screen.findByRole("complementary", { name: "Settings" });
-      expect(
-        await within(panel).findByRole("link", { name: "Usage & Quotas" }),
-      ).toBeInTheDocument();
-    } finally {
-      trialEnforced = false;
-    }
+    expect(subscribedQueries).not.toContain("usage-availability");
+    expect(subscribedQueries).not.toContain("workspaces:getTrialQuotaUsage");
   });
 
   it("opens a team's settings from its row, staying in Settings, and marks Teams apart from Workspace", async () => {
@@ -630,11 +619,12 @@ describe("the Settings panel", () => {
     );
   });
 
-  it("shows a member no admin page", async () => {
+  it("shows a member no admin page or Usage & Quotas", async () => {
     await mount("/w/acme/workspace");
     const panel = await screen.findByRole("complementary", { name: "Settings" });
     expect(within(panel).queryByRole("link", { name: "Members" })).not.toBeInTheDocument();
     expect(within(panel).queryByRole("link", { name: "General" })).not.toBeInTheDocument();
+    expect(within(panel).queryByRole("link", { name: "Usage & Quotas" })).not.toBeInTheDocument();
   });
 });
 

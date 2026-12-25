@@ -56,6 +56,7 @@ export type ActorTotals = {
   dbReadBytes: number;
   dbWriteBytes: number;
   egressBytes: number;
+  actionGbSeconds: number;
 };
 
 export type MonthlyActorTotals = {
@@ -64,6 +65,13 @@ export type MonthlyActorTotals = {
   dbStorageBytes: number;
   fileStorageBytes: number;
   egressBytes: number;
+  actionGbSeconds: number;
+};
+
+export type StorageUsageSummary = {
+  bytes: number;
+  files: number;
+  store: "convex" | "r2" | null;
 };
 
 export type UsageView = {
@@ -92,6 +100,7 @@ const emptyActor = (): ActorTotals => ({
   dbReadBytes: 0,
   dbWriteBytes: 0,
   egressBytes: 0,
+  actionGbSeconds: 0,
 });
 const emptyMonthly = (): MonthlyActorTotals => ({
   calls: 0,
@@ -99,6 +108,7 @@ const emptyMonthly = (): MonthlyActorTotals => ({
   dbStorageBytes: 0,
   fileStorageBytes: 0,
   egressBytes: 0,
+  actionGbSeconds: 0,
 });
 
 /** `member` rows are the human side; an unknown actor lands under `system`, never lost. */
@@ -106,8 +116,8 @@ const actorKey = (actorType: string): "human" | "agent" | "system" =>
   actorType === "member" ? "human" : actorType === "agent" ? "agent" : "system";
 
 /**
- * Pure. Folds the API answer into the screen's view. Only the fields the screen shows are copied,
- * so a cost field a future API version adds can never reach the browser.
+ * Pure. Folds the API answer into the screen's view. Only the known quantity fields are copied, so
+ * Rumik's internal cost weights or margins can never reach the browser.
  */
 export function buildUsageView(response: MeteringUsageResponse): UsageView {
   const byActor = { human: emptyActor(), agent: emptyActor(), system: emptyActor() };
@@ -121,6 +131,7 @@ export function buildUsageView(response: MeteringUsageResponse): UsageView {
       target.dbReadBytes += row.db_read_bytes;
       target.dbWriteBytes += row.db_write_bytes;
       target.egressBytes += row.egress_bytes;
+      target.actionGbSeconds += row.action_gb_seconds;
     }
     const day = days.get(row.day) ?? { day: row.day, humanCalls: 0, agentCalls: 0 };
     if (actorKey(row.actor_type) === "human") day.humanCalls += row.calls;
@@ -142,6 +153,7 @@ export function buildUsageView(response: MeteringUsageResponse): UsageView {
     target.dbStorageBytes += row.db_storage_bytes;
     target.fileStorageBytes += row.file_storage_bytes;
     target.egressBytes += row.egress_bytes;
+    target.actionGbSeconds += row.action_gb_seconds;
     months.set(row.billing_month, entry);
   }
 

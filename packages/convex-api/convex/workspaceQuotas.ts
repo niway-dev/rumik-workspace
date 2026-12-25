@@ -1,13 +1,16 @@
 import { v } from "convex/values";
 import { internalMutation, type MutationCtx } from "./_generated/server";
 import { appError } from "./lib/errors";
+import { configuredStore, type StoreName } from "./lib/fileStorage";
 import { guardedQuery } from "./lib/guard";
+import { storageUsageOf } from "./lib/storagePlans";
 import {
   QUOTA_ALERT_THRESHOLDS,
   alertLevelFor,
   usageDegradationEnforced,
   type QuotaTier,
 } from "./lib/usagePolicy";
+import { requireAdmin, requireMemberActor } from "./model/access";
 
 const tierValidator = v.union(v.literal("normal"), v.literal("soft_cap"), v.literal("hard_cap"));
 const planValidator = v.union(v.literal("free"), v.literal("pro"), v.literal("enterprise"));
@@ -145,5 +148,21 @@ export const getWorkspaceQuota = guardedQuery({
       // explains why agents are slowed or paused.
       alertLevel: tier === "normal" ? alertLevelFor(row.budgetUsedPct, alertThresholds) : 100,
     };
+  },
+});
+
+export const getWorkspaceStorageUsage = guardedQuery({
+  args: {},
+  handler: async (ctx): Promise<{ bytes: number; files: number; store: StoreName | null }> => {
+    requireMemberActor(ctx.access);
+    requireAdmin(ctx.access);
+    const usage = await storageUsageOf(ctx.sys.db, ctx.access.workspaceId);
+    let store: StoreName | null = null;
+    try {
+      store = configuredStore();
+    } catch {
+      store = null;
+    }
+    return { ...usage, store };
   },
 });

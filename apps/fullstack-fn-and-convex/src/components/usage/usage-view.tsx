@@ -1,5 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
+import { v5 } from "@rumik/tokens/v5.stylex";
 import {
   Alert,
   AlertDescription,
@@ -18,12 +19,36 @@ import {
   quotaBanner,
   type MonthlyActorTotals,
   type QuotaSummary,
+  type StorageUsageSummary,
   type UsageView,
 } from "@/lib/usage/usage-model";
+import {
+  PRICES_CHECKED_DATE,
+  PRICE_SOURCES,
+  R2_PRICE_CHANGE_NOTE,
+  estimateCost,
+  formatCostQuantity,
+  formatUsd,
+  type CostLine,
+} from "@/lib/usage/usage-prices";
 
 const styles = stylex.create({
   stack: { display: "flex", flexDirection: "column", gap: "12px" },
+  notes: { display: "flex", flexDirection: "column", gap: "4px" },
   num: { fontVariantNumeric: "tabular-nums", textAlign: "right" },
+  headNum: { textAlign: "right" },
+  unmeasured: { color: v5.ink3, fontStyle: "italic" },
+  totalRow: {
+    borderTopColor: v5.line,
+    borderTopStyle: "solid",
+    borderTopWidth: "1px",
+    fontWeight: 600,
+  },
+  link: {
+    color: v5.ink,
+    textDecoration: "underline",
+    textUnderlineOffset: "2px",
+  },
 });
 
 const count = (value: number) => value.toLocaleString("en-US");
@@ -32,12 +57,144 @@ export type UsageViewProps = {
   slug: string;
   quota: QuotaSummary | undefined;
   usage: UsageView;
+  storage?: StorageUsageSummary;
 };
 
+function CostTable({
+  lines,
+  totalUsd,
+  attachmentFiles,
+}: {
+  lines: CostLine[];
+  totalUsd: number | null;
+  attachmentFiles?: number;
+}) {
+  return (
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead>Resource</TableHead>
+          <TableHead {...stylex.props(styles.headNum)}>Quantity</TableHead>
+          <TableHead {...stylex.props(styles.headNum)}>Unit price</TableHead>
+          <TableHead {...stylex.props(styles.headNum)}>Estimated cost</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {lines.map((line) => (
+          <TableRow key={line.id}>
+            <TableCell>{line.label}</TableCell>
+            <TableCell {...stylex.props(styles.num, line.quantity === null && styles.unmeasured)}>
+              {formatCostQuantity(
+                line,
+                attachmentFiles === undefined ? undefined : { attachmentFiles },
+              )}
+            </TableCell>
+            <TableCell
+              {...stylex.props(styles.num, line.unitPriceUsd === null && styles.unmeasured)}
+            >
+              {line.unitLabel}
+            </TableCell>
+            <TableCell {...stylex.props(styles.num, !line.measured && styles.unmeasured)}>
+              {line.measured && line.estimatedCostUsd !== null
+                ? formatUsd(line.estimatedCostUsd)
+                : "Not measured"}
+            </TableCell>
+          </TableRow>
+        ))}
+        <TableRow {...stylex.props(styles.totalRow)}>
+          <TableCell colSpan={3}>Estimated cost</TableCell>
+          <TableCell {...stylex.props(styles.num, totalUsd === null && styles.unmeasured)}>
+            {totalUsd === null ? "Not measured" : formatUsd(totalUsd)}
+          </TableCell>
+        </TableRow>
+      </TableBody>
+    </Table>
+  );
+}
+
+function PricingDisclaimer({ includeR2 }: { includeR2: boolean }) {
+  return (
+    <div {...stylex.props(styles.notes)}>
+      <Muted>
+        Based on public{" "}
+        <a
+          href={PRICE_SOURCES.convex}
+          target="_blank"
+          rel="noopener noreferrer"
+          {...stylex.props(styles.link)}
+        >
+          Convex
+        </a>
+        {includeR2 && (
+          <>
+            {" "}
+            and{" "}
+            <a
+              href={PRICE_SOURCES.cloudflareR2}
+              target="_blank"
+              rel="noopener noreferrer"
+              {...stylex.props(styles.link)}
+            >
+              Cloudflare
+            </a>
+          </>
+        )}{" "}
+        prices checked on {PRICES_CHECKED_DATE}, before included amounts, discounts and seats. Your
+        real bill can differ.
+      </Muted>
+      <Muted>
+        {includeR2
+          ? `Not included in this estimate: each provider's included plan amounts, developer seats, R2 operations, and any resource marked “Not measured”. Byte quantities above use decimal units (1 GB = 1,000,000,000 bytes) to match provider billing. ${R2_PRICE_CHANGE_NOTE}`
+          : "Not included in this estimate: Convex's included plan amounts, developer seats, and any resource marked “Not measured”. Byte quantities above use decimal units (1 GB = 1,000,000,000 bytes) to match provider billing."}
+      </Muted>
+    </div>
+  );
+}
+
+export function AttachmentStorageSection({ storage }: { storage: StorageUsageSummary }) {
+  const estimate = estimateCost({
+    attachmentStorageBytes: storage.bytes,
+    attachmentStore: storage.store,
+  });
+  const lineId =
+    storage.store === "convex"
+      ? "fileStorage"
+      : storage.store === "r2"
+        ? "r2Storage"
+        : "attachmentStorage";
+  const lines = estimate.lines.filter((line) => line.id === lineId);
+  return (
+    <Section title="Attachment storage">
+      <Muted>
+        Includes uploads in progress.{" "}
+        {storage.store === null
+          ? "The attachment store setting is invalid, so cost is not measured."
+          : "The store setting applies to new uploads only; this estimate prices all attachments at the current store's rate."}{" "}
+        Convex function calls, action compute, database storage, database bandwidth
+        {storage.store === "r2" ? ", Convex file storage" : ""} and egress are not measured without
+        usage metering.
+      </Muted>
+      <CostTable lines={lines} totalUsd={estimate.totalUsd} attachmentFiles={storage.files} />
+      <PricingDisclaimer includeR2={storage.store === "r2"} />
+    </Section>
+  );
+}
+
 /** Settings → Usage & Quotas, rendered from data. The two usage blocks never share a number. */
-export function UsageScreen({ slug, quota, usage }: UsageViewProps) {
+export function UsageScreen({ slug, quota, usage, storage }: UsageViewProps) {
   const banner = quota === undefined ? null : quotaBanner(quota);
   const { estimated, reconciled } = usage;
+  const liveEstimate = estimateCost({
+    functionCalls: estimated.total.calls,
+    actionGbSeconds: estimated.total.actionGbSeconds,
+    databaseStorageBytes: null,
+    databaseBandwidthBytes: estimated.total.dbReadBytes + estimated.total.dbWriteBytes,
+    egressBytes: estimated.total.egressBytes,
+    ...(storage === undefined
+      ? {}
+      : { attachmentStorageBytes: storage.bytes, attachmentStore: storage.store }),
+  });
+
   return (
     <>
       {banner !== null && (
@@ -49,20 +206,35 @@ export function UsageScreen({ slug, quota, usage }: UsageViewProps) {
         </div>
       )}
 
+      <Section title="Estimated cost">
+        <Muted>
+          Estimated from live telemetry ({estimated.from} to {estimated.to}) and current attachment
+          storage (includes uploads in progress). The store setting applies to new uploads only;
+          this estimate prices all attachments at the current store&apos;s rate.
+        </Muted>
+        <CostTable
+          lines={liveEstimate.lines}
+          totalUsd={liveEstimate.totalUsd}
+          {...(storage === undefined ? {} : { attachmentFiles: storage.files })}
+        />
+        <PricingDisclaimer includeR2={storage?.store === "r2"} />
+      </Section>
+
       <Section title="Live estimated usage">
         <Muted>
-          {estimated.label}, {estimated.from} to {estimated.to}. An estimate from live telemetry;
-          the reconciled figures below replace it once the month closes.
+          {estimated.label}, {estimated.from} to {estimated.to}. An estimate from live telemetry
+          (byte sizes in binary units, 1 KB = 1,024 B); the reconciled figures below replace it once
+          the month closes.
         </Muted>
         <Table>
           <TableHeader>
             <TableRow>
               <TableHead>Who</TableHead>
-              <TableHead>Calls</TableHead>
-              <TableHead>Errors</TableHead>
-              <TableHead>DB read</TableHead>
-              <TableHead>DB written</TableHead>
-              <TableHead>Egress</TableHead>
+              <TableHead {...stylex.props(styles.headNum)}>Calls</TableHead>
+              <TableHead {...stylex.props(styles.headNum)}>Errors</TableHead>
+              <TableHead {...stylex.props(styles.headNum)}>DB read</TableHead>
+              <TableHead {...stylex.props(styles.headNum)}>DB written</TableHead>
+              <TableHead {...stylex.props(styles.headNum)}>Egress</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -95,7 +267,8 @@ export function UsageScreen({ slug, quota, usage }: UsageViewProps) {
 
       <Section title="Reconciled monthly invoices">
         <Muted>
-          {reconciled.label}. Final figures taken from the Convex invoice of each closed month.
+          {reconciled.label}. Final figures taken from the Convex invoice of each closed month (byte
+          sizes in binary units, 1 KB = 1,024 B).
         </Muted>
         {reconciled.months.length === 0 ? (
           <Muted>No month has been reconciled yet.</Muted>
@@ -105,11 +278,11 @@ export function UsageScreen({ slug, quota, usage }: UsageViewProps) {
               <TableRow>
                 <TableHead>Month</TableHead>
                 <TableHead>Who</TableHead>
-                <TableHead>Calls</TableHead>
-                <TableHead>DB I/O</TableHead>
-                <TableHead>DB storage</TableHead>
-                <TableHead>File storage</TableHead>
-                <TableHead>Egress</TableHead>
+                <TableHead {...stylex.props(styles.headNum)}>Calls</TableHead>
+                <TableHead {...stylex.props(styles.headNum)}>DB I/O</TableHead>
+                <TableHead {...stylex.props(styles.headNum)}>DB storage</TableHead>
+                <TableHead {...stylex.props(styles.headNum)}>File storage</TableHead>
+                <TableHead {...stylex.props(styles.headNum)}>Egress</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>

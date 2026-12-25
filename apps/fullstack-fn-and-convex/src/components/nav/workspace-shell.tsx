@@ -58,7 +58,6 @@ import { docsLocationOf } from "@/lib/docs/docs-nav";
 import { areaDestination, panelTargetOfPath, pinDestination } from "@/lib/nav/web-nav";
 import { errorMessage } from "@/lib/convex-errors";
 import { useOpenIssueCounts } from "@/lib/nav/use-open-issue-counts";
-import { getUsageAvailability } from "@/lib/usage/usage-fns";
 
 /** The areas the web rail shows. */
 const WEB_RAIL_AREAS: readonly AreaId[] = ["home", "inbox", "issues", "docs", "notes", "calendar"];
@@ -130,18 +129,6 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
   const { data: user } = useQuery(convexQuery(api.auth.getCurrentUser, {}));
   const { data: teams } = useQuery(convexQuery(api.teams.listTeams, { workspaceId }));
   const { data: workspaces } = useQuery(convexQuery(api.workspaces.listMyWorkspaces, {}));
-  // Usage & Quotas exists only where a metering API is set up; the answer holds no secret.
-  const { data: usage } = useQuery({
-    queryKey: ["usage-availability"],
-    queryFn: () => getUsageAvailability(),
-    enabled: isAdmin,
-    staleTime: Number.POSITIVE_INFINITY,
-  });
-  // A trial deployment shows the trial meter there too, with or without a metering API.
-  const { data: trialQuota } = useQuery({
-    ...convexQuery(api.workspaces.getTrialQuotaUsage, { workspaceId }),
-    enabled: isAdmin,
-  });
   const replicaTeams = useReplicaRows("teams");
 
   const base = `/w/${slug}`;
@@ -253,7 +240,6 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
     current,
     openIssues,
     isAdmin,
-    usage: usage?.configured === true || trialQuota?.enforced === true,
     homeFilters: true,
     homeCounts: homePanel.counts,
     pins: homePanel.pins.map((pin) => ({ id: pin.id, label: pin.label })),

@@ -8,21 +8,28 @@ vi.mock("@tanstack/react-router", () => ({
   Link: ({ children }: { children?: ReactNode }) => <a href="/docs">{children}</a>,
 }));
 
-import { UsageNotice, UsageScreen } from "../usage-view";
+import { AttachmentStorageSection, UsageNotice, UsageScreen } from "../usage-view";
 
-const actor = (calls: number) => ({
+const actor = (calls: number, over: Partial<UsageView["estimated"]["total"]> = {}) => ({
   calls,
   errorCalls: 1,
   dbReadBytes: 2048,
   dbWriteBytes: 0,
   egressBytes: 0,
+  actionGbSeconds: 0,
+  ...over,
 });
-const monthly = (calls: number) => ({
+const monthly = (
+  calls: number,
+  over: Partial<UsageView["reconciled"]["months"][number]["human"]> = {},
+) => ({
   calls,
   dbIoBytes: 1024 * 1024,
   dbStorageBytes: 0,
   fileStorageBytes: 0,
   egressBytes: 0,
+  actionGbSeconds: 0,
+  ...over,
 });
 const usage: UsageView = {
   estimated: {
@@ -135,6 +142,193 @@ describe("UsageScreen (AC25)", () => {
       />,
     );
     expect(screen.getByText(/No month has been reconciled yet/)).toBeInTheDocument();
+  });
+
+  it("prices attachments in File storage at $0.03 with no R2 line or Cloudflare link when store is convex", () => {
+    const richUsage: UsageView = {
+      ...usage,
+      estimated: {
+        ...usage.estimated,
+        total: actor(1_000_000, {
+          dbReadBytes: 3_000_000_000,
+          dbWriteBytes: 2_000_000_000,
+          egressBytes: 10_000_000_000,
+          actionGbSeconds: 3_600,
+        }),
+      },
+    };
+    render(
+      <UsageScreen
+        slug="acme"
+        quota={undefined}
+        usage={richUsage}
+        storage={{ bytes: 100_000_000_000, files: 42, store: "convex" }}
+      />,
+    );
+    const cost = section("Estimated cost");
+    expect(
+      within(cost).getByRole("row", { name: /Function calls.*1,000,000.*\$2\.00/ }),
+    ).toBeInTheDocument();
+    expect(
+      within(cost).getByRole("row", { name: /Action compute.*1\.00 GB-hours.*\$0\.30/ }),
+    ).toBeInTheDocument();
+    expect(
+      within(cost).getByRole("row", { name: /Database bandwidth.*5\.00 GB.*\$1\.00/ }),
+    ).toBeInTheDocument();
+    expect(
+      within(cost).getByRole("row", { name: /File storage.*100\.00 GB \(42 files\).*\$3\.00/ }),
+    ).toBeInTheDocument();
+    expect(
+      within(cost).getByRole("row", { name: /Egress.*10\.00 GB.*\$1\.20/ }),
+    ).toBeInTheDocument();
+    expect(within(cost).queryByRole("row", { name: /R2/ })).not.toBeInTheDocument();
+    const dbStorageCells = within(
+      within(cost).getByRole("row", { name: /Database storage/ }),
+    ).getAllByRole("cell");
+    expect(dbStorageCells[1]).toHaveTextContent("Not measured");
+    expect(dbStorageCells[3]).toHaveTextContent("Not measured");
+    expect(
+      within(cost).getByRole("row", { name: /^Estimated cost.*\$7\.50$/ }),
+    ).toBeInTheDocument();
+    expect(within(cost).queryByText(/you owe/i)).not.toBeInTheDocument();
+    expect(within(cost).getByRole("link", { name: "Convex" })).toHaveAttribute(
+      "href",
+      "https://www.convex.dev/pricing",
+    );
+    expect(within(cost).queryByRole("link", { name: "Cloudflare" })).not.toBeInTheDocument();
+    expect(within(cost).queryByText(/0\.0185/)).not.toBeInTheDocument();
+    expect(within(cost).getByText(/uploads in progress/i)).toBeInTheDocument();
+    expect(within(cost).getByText(/current store's rate/i)).toBeInTheDocument();
+    expect(within(cost).getByText(/1,000,000,000 bytes/i)).toBeInTheDocument();
+  });
+
+  it("prices attachments in R2 at $0.015 and leaves Convex File storage Not measured when store is r2", () => {
+    const richUsage: UsageView = {
+      ...usage,
+      estimated: {
+        ...usage.estimated,
+        total: actor(1_000_000, {
+          dbReadBytes: 3_000_000_000,
+          dbWriteBytes: 2_000_000_000,
+          egressBytes: 10_000_000_000,
+          actionGbSeconds: 3_600,
+        }),
+      },
+    };
+    render(
+      <UsageScreen
+        slug="acme"
+        quota={undefined}
+        usage={richUsage}
+        storage={{ bytes: 100_000_000_000, files: 42, store: "r2" }}
+      />,
+    );
+    const cost = section("Estimated cost");
+    expect(
+      within(cost).getByRole("row", {
+        name: /Attachment storage \(R2 Standard\).*100\.00 GB \(42 files\).*\$1\.50/,
+      }),
+    ).toBeInTheDocument();
+    const fileStorageCells = within(
+      within(cost).getByRole("row", { name: /File storage/ }),
+    ).getAllByRole("cell");
+    expect(fileStorageCells[1]).toHaveTextContent("Not measured");
+    expect(fileStorageCells[3]).toHaveTextContent("Not measured");
+    expect(
+      within(cost).getByRole("row", { name: /^Estimated cost.*\$6\.00$/ }),
+    ).toBeInTheDocument();
+    expect(within(cost).getByRole("link", { name: "Convex" })).toHaveAttribute(
+      "href",
+      "https://www.convex.dev/pricing",
+    );
+    expect(within(cost).getByRole("link", { name: "Cloudflare" })).toHaveAttribute(
+      "href",
+      "https://developers.cloudflare.com/r2/pricing/",
+    );
+    expect(within(cost).getByText(/included.*developer seats.*R2 operations/i)).toBeInTheDocument();
+    expect(within(cost).getByText(/0\.0185/)).toBeInTheDocument();
+  });
+
+  it("shows attachment quantity with Not measured cost when store is null", () => {
+    render(
+      <UsageScreen
+        slug="acme"
+        quota={undefined}
+        usage={usage}
+        storage={{ bytes: 20_000_000_000, files: 15, store: null }}
+      />,
+    );
+    const cost = section("Estimated cost");
+    const cells = within(
+      within(cost).getByRole("row", { name: /Attachment storage/ }),
+    ).getAllByRole("cell");
+    expect(cells[1]).toHaveTextContent("20.00 GB (15 files)");
+    expect(cells[2]).toHaveTextContent("Not measured");
+    expect(cells[3]).toHaveTextContent("Not measured");
+    expect(within(cost).queryByRole("link", { name: "Cloudflare" })).not.toBeInTheDocument();
+  });
+
+  it("shows one unmeasured attachment line when storage has not loaded yet", () => {
+    render(<UsageScreen slug="acme" quota={undefined} usage={usage} />);
+    const cost = section("Estimated cost");
+    const cells = within(
+      within(cost).getByRole("row", { name: /Attachment storage/ }),
+    ).getAllByRole("cell");
+    expect(cells[1]).toHaveTextContent("Not measured");
+    expect(cells[3]).toHaveTextContent("Not measured");
+    expect(within(cost).queryByRole("row", { name: /File storage/ })).not.toBeInTheDocument();
+    expect(within(cost).queryByRole("row", { name: /R2/ })).not.toBeInTheDocument();
+  });
+});
+
+describe("AttachmentStorageSection", () => {
+  it("prices convex store in File storage at $0.03 without Cloudflare links or R2 notes", () => {
+    render(
+      <AttachmentStorageSection storage={{ bytes: 20_000_000_000, files: 15, store: "convex" }} />,
+    );
+    const box = section("Attachment storage");
+    expect(
+      within(box).getByRole("row", { name: /File storage.*20\.00 GB \(15 files\).*\$0\.60/ }),
+    ).toBeInTheDocument();
+    expect(within(box).getByRole("row", { name: /^Estimated cost.*\$0\.60$/ })).toBeInTheDocument();
+    expect(within(box).getByRole("link", { name: "Convex" })).toHaveAttribute(
+      "href",
+      "https://www.convex.dev/pricing",
+    );
+    expect(within(box).queryByRole("link", { name: "Cloudflare" })).not.toBeInTheDocument();
+    expect(within(box).getByText(/uploads in progress/i)).toBeInTheDocument();
+  });
+
+  it("prices r2 store at $0.015 with Cloudflare link when metering is not configured", () => {
+    render(
+      <AttachmentStorageSection storage={{ bytes: 20_000_000_000, files: 15, store: "r2" }} />,
+    );
+    const box = section("Attachment storage");
+    expect(
+      within(box).getByRole("row", {
+        name: /Attachment storage \(R2 Standard\).*20\.00 GB \(15 files\).*\$0\.30/,
+      }),
+    ).toBeInTheDocument();
+    expect(within(box).getByRole("row", { name: /^Estimated cost.*\$0\.30$/ })).toBeInTheDocument();
+    expect(within(box).getByRole("link", { name: "Cloudflare" })).toHaveAttribute(
+      "href",
+      "https://developers.cloudflare.com/r2/pricing/",
+    );
+  });
+
+  it("shows quantity with Not measured cost when store is null", () => {
+    render(
+      <AttachmentStorageSection storage={{ bytes: 20_000_000_000, files: 15, store: null }} />,
+    );
+    const box = section("Attachment storage");
+    const cells = within(within(box).getByRole("row", { name: /Attachment storage/ })).getAllByRole(
+      "cell",
+    );
+    expect(cells[1]).toHaveTextContent("20.00 GB (15 files)");
+    expect(cells[3]).toHaveTextContent("Not measured");
+    expect(
+      within(box).getByRole("row", { name: /^Estimated cost.*Not measured$/ }),
+    ).toBeInTheDocument();
   });
 });
 
