@@ -21,6 +21,9 @@ const styles = stylex.create({
     outlineWidth: "2px",
     userSelect: "none",
   },
+  // The selected frame already reaches 1px out: the focus ring overlaps it, so together they read as
+  // one 3px frame, still thicker than the 2px of a selected card without focus.
+  selected: { outlineOffset: "0px" },
   // The whole card opens the issue, so all of it shows the hand, not only the title.
   clickable: { cursor: "pointer" },
   lifted: { boxShadow: v5.shadow, transform: "scale(1.02)" },
@@ -125,6 +128,7 @@ export const BoardCard = memo(function BoardCard({
       {...stylex.props(
         styles.wrap,
         item.issueKey !== null || item.unsynced ? styles.clickable : null,
+        selected && styles.selected,
         lifted && styles.lifted,
         flash && styles.flash,
       )}
