@@ -242,7 +242,7 @@ function onWindowPointerMove() {
   if (dragProbeActive) dragPointerMoves += 1;
 }
 
-/** The element that really scrolls: the host for a list, the board's own root for a board. */
+/** The element that really scrolls: the host for a list, the first tall column for a board. */
 function verticalScroller(host: HTMLElement | null): HTMLElement | null {
   if (host === null) return null;
   for (const el of [host, ...host.querySelectorAll<HTMLElement>("*")]) {

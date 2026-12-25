@@ -378,6 +378,26 @@ describe("IssueBoard leased card", () => {
   });
 });
 
+describe("IssueBoard column scroll", () => {
+  it("scrolls the cards of the column under a drag near its bottom, not the board", async () => {
+    setup();
+    const column = document.querySelector<HTMLElement>('[data-board-column="todo"]')!;
+    const cards = column.querySelector<HTMLElement>("[data-board-cards]")!;
+    // An own property: `spyOn` would reuse the prototype's mock and change every element.
+    cards.getBoundingClientRect = () => ({ top: 40, bottom: 400 }) as DOMRect;
+
+    pointer("pointerDown", 20, 60, cardEl("a"));
+    pointer("pointerMove", 300, 200);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(cards.scrollTop).toBe(0);
+
+    pointer("pointerMove", 300, 390);
+    await waitFor(() => expect(cards.scrollTop).toBeGreaterThan(0));
+    expect(screen.getByRole("region", { name: "Issue board" }).scrollTop).toBe(0);
+    pointer("pointerCancel", 300, 390);
+  });
+});
+
 describe("IssueBoard scroll memory", () => {
   it("restores the remembered horizontal scroll and reports new positions", () => {
     const onScrollLeft = vi.fn();

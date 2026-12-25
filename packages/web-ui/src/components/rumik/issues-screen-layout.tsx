@@ -1,5 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
-import { useLayoutEffect, useRef, type FocusEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, type FocusEvent, type ReactNode } from "react";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { usePeekLayout } from "../../lib/peek-layout-preference";
 import { TeamMark } from "./team-mark";
@@ -197,14 +197,42 @@ export type IssuesScreenContentProps = {
    * that held focus closes, focus returns to that issue's card, row or calendar chip.
    */
   peekIssueId?: string | null;
+  /**
+   * An issue to move focus to, e.g. one just created. Its card, row or calendar chip takes focus as
+   * soon as it is on screen; an issue the view does not show gives focus to its peek instead.
+   */
+  focusIssueId?: string | null;
+  /** Focus moved (or the member did something else first): clear `focusIssueId`. */
+  onIssueFocused?(): void;
 };
+
+/** How long a new issue has to show up in the view before its peek takes the focus. */
+const FOCUS_ISSUE_TIMEOUT_MS = 1000;
+
+/** The card, row title or calendar chip of an issue. */
+function issueElement(root: HTMLElement | null, issueId: string): HTMLElement | null {
+  // The id can be the raw `?peek=` of the URL: quoted, so it cannot break the selector.
+  const id = JSON.stringify(issueId);
+  return (
+    root?.querySelector<HTMLElement>(
+      `[data-board-card=${id}], [data-calendar-card=${id}], [data-issue-row=${id}] [data-issue-title]`,
+    ) ?? null
+  );
+}
 
 /**
  * The content row: the board or list (min width 0, scrolls) and, when open, the peek, placed by the
  * device's peek layout (`usePeekLayout`): over the right side, centered as a modal, or over the
  * whole row.
  */
-function Content({ children, peek, onDismissPeek, peekIssueId = null }: IssuesScreenContentProps) {
+function Content({
+  children,
+  peek,
+  onDismissPeek,
+  peekIssueId = null,
+  focusIssueId = null,
+  onIssueFocused,
+}: IssuesScreenContentProps) {
   const [layout] = usePeekLayout();
   const open = !(peek === undefined || peek === null || peek === false);
   const content = useRef<HTMLDivElement>(null);
@@ -227,14 +255,46 @@ function Content({ children, peek, onDismissPeek, peekIssueId = null }: IssuesSc
     const active = document.activeElement;
     // Focus that went somewhere else on purpose stays there.
     if (active !== null && active !== document.body && !peekBox.current?.contains(active)) return;
-    // The id can be the raw `?peek=` of the URL: quoted, so it cannot break the selector.
-    const id = JSON.stringify(closed);
-    content.current
-      ?.querySelector<HTMLElement>(
-        `[data-board-card=${id}], [data-calendar-card=${id}], [data-issue-row=${id}] [data-issue-title]`,
-      )
-      ?.focus();
+    issueElement(content.current, closed)?.focus();
   }, [peekIssueId]);
+
+  const issueFocused = useRef(onIssueFocused);
+  issueFocused.current = onIssueFocused;
+  // The replica shows a new row a moment after its write, and the dialog that created it gives focus
+  // back to its opener as it closes: so this looks once per frame, never in the commit itself.
+  useEffect(() => {
+    if (focusIssueId === null) return;
+    const deadline = performance.now() + FOCUS_ISSUE_TIMEOUT_MS;
+    let frame = 0;
+    const stop = () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("pointerdown", finish, true);
+      window.removeEventListener("keydown", onKey, true);
+    };
+    const finish = () => {
+      stop();
+      issueFocused.current?.();
+    };
+    // Holding the keys that created the issue is not a new choice.
+    const onKey = (event: KeyboardEvent) => {
+      if (!event.repeat) finish();
+    };
+    const look = () => {
+      const target =
+        issueElement(content.current, focusIssueId) ??
+        (performance.now() < deadline
+          ? null
+          : peekBox.current?.querySelector<HTMLElement>("button:not(:disabled)"));
+      if (target != null) target.focus();
+      if (target != null || performance.now() >= deadline) finish();
+      else frame = requestAnimationFrame(look);
+    };
+    frame = requestAnimationFrame(look);
+    // A member who clicks or types first has chosen where focus goes.
+    window.addEventListener("pointerdown", finish, true);
+    window.addEventListener("keydown", onKey, true);
+    return stop;
+  }, [focusIssueId]);
 
   return (
     <div ref={content} {...stylex.props(styles.content)}>

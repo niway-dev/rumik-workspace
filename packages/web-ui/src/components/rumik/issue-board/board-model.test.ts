@@ -154,12 +154,11 @@ describe("focus and pointer geometry", () => {
   });
 
   it("scrolls only within 48px of an edge, faster at the edge", () => {
-    const board = { left: 0, right: 1000 };
-    expect(autoScrollDelta(500, board)).toBe(0);
-    expect(autoScrollDelta(40, board)).toBeLessThan(0);
-    expect(autoScrollDelta(960, board)).toBeGreaterThan(0);
-    expect(autoScrollDelta(2, board)).toBeLessThan(autoScrollDelta(40, board));
-    expect(autoScrollDelta(-5, board)).toBe(0);
+    expect(autoScrollDelta(500, 0, 1000)).toBe(0);
+    expect(autoScrollDelta(40, 0, 1000)).toBeLessThan(0);
+    expect(autoScrollDelta(960, 0, 1000)).toBeGreaterThan(0);
+    expect(autoScrollDelta(2, 0, 1000)).toBeLessThan(autoScrollDelta(40, 0, 1000));
+    expect(autoScrollDelta(-5, 0, 1000)).toBe(0);
   });
 });
 

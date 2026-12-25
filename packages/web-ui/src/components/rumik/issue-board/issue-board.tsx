@@ -41,15 +41,19 @@ import { MoveMenu, type MenuChoice } from "./move-menu";
 import { v5 } from "@rumik/tokens/v5.stylex";
 
 const styles = stylex.create({
+  // Only the columns' card stacks scroll vertically (see `BoardColumn`), so the host must give the
+  // board a bounded height: a flex column. The board itself scrolls sideways.
   board: {
     alignItems: "flex-start",
     boxSizing: "border-box",
     display: "flex",
-    flex: "1 1 auto",
+    flex: "1 1 0",
     gap: "12px",
-    minHeight: "100%",
+    minHeight: 0,
+    minWidth: 0,
     overflowX: "auto",
-    padding: "14px 16px 92px",
+    overflowY: "hidden",
+    padding: "14px 16px",
   },
   dragging: { cursor: "grabbing", userSelect: "none" },
   hidden: {
@@ -497,7 +501,8 @@ export function IssueBoard({
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [press]);
 
-  // Within 48px of the board's edge the board scrolls, and the slot is worked out again.
+  // Within 48px of an edge the board scrolls sideways and the column under the pointer scrolls its
+  // cards; the slot is then worked out again.
   useEffect(() => {
     if (!dragging) return;
     let frame = 0;
@@ -506,11 +511,29 @@ export function IssueBoard({
       const p = pointer.current;
       const s = session.current;
       if (board !== null && p !== null && s !== null) {
-        const delta = autoScrollDelta(p.x, board.getBoundingClientRect());
-        if (delta !== 0) {
-          board.scrollLeft += delta;
-          track(p.x, p.y, s);
+        const box = board.getBoundingClientRect();
+        let moved = false;
+        const across = autoScrollDelta(p.x, box.left, box.right);
+        if (across !== 0) {
+          board.scrollLeft += across;
+          moved = true;
         }
+        const held = drag.current;
+        const cards =
+          held === null || held.ghost.outside
+            ? null
+            : columnEls.current
+                .get(held.lift.statusId)
+                ?.querySelector<HTMLElement>("[data-board-cards]");
+        if (cards != null) {
+          const { top, bottom } = cards.getBoundingClientRect();
+          // Over the column's header or under its last row counts as being at that edge.
+          const down = autoScrollDelta(Math.min(Math.max(p.y, top), bottom), top, bottom);
+          const before = cards.scrollTop;
+          if (down !== 0) cards.scrollTop += down;
+          if (cards.scrollTop !== before) moved = true;
+        }
+        if (moved) track(p.x, p.y, s);
       }
       frame = requestAnimationFrame(tick);
     };
