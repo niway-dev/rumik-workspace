@@ -112,7 +112,7 @@ const styles = stylex.create({
     position: "absolute",
     top: "calc(100% + 7px)",
     whiteSpace: "nowrap",
-    zIndex: layers.tooltip,
+    zIndex: layers.raised,
   },
 });
 

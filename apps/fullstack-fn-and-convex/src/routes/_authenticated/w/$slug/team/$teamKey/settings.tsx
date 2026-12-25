@@ -1,3 +1,4 @@
+import * as stylex from "@stylexjs/stylex";
 import { convexQuery } from "@convex-dev/react-query";
 import { useQuery } from "@tanstack/react-query";
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
@@ -27,6 +28,10 @@ import { StatusesSection } from "@/components/team-settings/statuses-section";
 import { TeamTimezone } from "@/components/team-settings/team-timezone";
 import { useTeamByKey, useWorkspaceBySlug } from "@/hooks/use-workspace";
 import { errorMessage } from "@/lib/convex-errors";
+
+const styles = stylex.create({
+  description: { resize: "vertical" },
+});
 
 export const Route = createFileRoute("/_authenticated/w/$slug/team/$teamKey/settings")({
   component: TeamSettingsPage,
@@ -394,6 +399,7 @@ function TeamDescription({ workspaceId, teamId }: { workspaceId: string; teamId:
           maxLength={DESCRIPTION_MAX}
           rows={3}
           onChange={(event) => setDraft(event.target.value)}
+          style={styles.description}
         />
       </Field>
       <Button type="submit" size="sm" disabled={!dirty}>

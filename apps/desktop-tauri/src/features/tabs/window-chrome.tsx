@@ -61,6 +61,7 @@ const styles = stylex.create({
     marginInline: "2px",
     width: "1px",
   },
+  settings: { cursor: "default" },
   settingsOn: { borderColor: v5.line2, color: v5.ink },
 });
 
@@ -166,7 +167,7 @@ export function WindowChrome() {
             size="sm"
             aria-pressed={settingsOpen}
             onClick={toggleSettings}
-            style={settingsOpen && styles.settingsOn}
+            style={[styles.settings, settingsOpen && styles.settingsOn]}
           >
             {t("settings.title")}
           </Button>
