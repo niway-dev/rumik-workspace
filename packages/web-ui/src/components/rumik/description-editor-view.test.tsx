@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createRef } from "react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -520,6 +520,22 @@ describe("DescriptionEditorView append", () => {
     expect(paragraphs(handle.current!.getContent())).toEqual(["First", "Second"]);
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
     expect(paragraphs(onSave.mock.calls[0]![0].content)).toEqual(["First", "Second"]);
+  });
+
+  it("undoes a replacement on its own, without the edit made just before it", async () => {
+    const { handle } = withHandle();
+    await editable();
+    act(() => {
+      handle.current!.appendParagraph("Typed");
+      expect(handle.current!.replaceContent(doc("Older"))).toBe(true);
+      handle.current!.appendParagraph("After");
+    });
+    const textbox = screen.getByRole("textbox", { name: "Description" });
+    const undo = () => act(() => void fireEvent.keyDown(textbox, { key: "z", ctrlKey: true }));
+    undo();
+    expect(paragraphs(handle.current!.getContent())).toEqual(["Older"]);
+    undo();
+    expect(paragraphs(handle.current!.getContent())).toEqual(["Loaded", "Typed"]);
   });
 
   it("refuses a replacement that does not fit the schema and keeps the text", async () => {

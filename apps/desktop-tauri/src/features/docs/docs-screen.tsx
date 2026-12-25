@@ -50,6 +50,7 @@ import {
   useOrphanedDrafts,
   useReplicaRows,
   useSettledOnline,
+  useDocTimeline,
   useSoloMovePlanner,
   useSyncEngine,
   useSyncStatus,
@@ -62,6 +63,7 @@ import {
   type DocSplitControl,
   DocSplitDialog,
   DocInspectorDrawer,
+  DocTimelinePanel,
   DocPropertiesStrip,
   DocSharePopover,
   DocsExplorerSidebar,
@@ -106,6 +108,7 @@ import {
   useOptimisticStatus,
   useOptimisticTags,
 } from "@rumik/web-ui";
+import { useDocTimelineCopy } from "@rumik/i18n";
 import { MirrorContext } from "@/features/mirror/mirror-sync-provider";
 import { useConvexClient } from "@/features/sync/desktop-sync-provider";
 import { useTabDirtyRegistry } from "@/features/tabs/desktop-tabs-provider";
@@ -294,6 +297,10 @@ export function DesktopDocsScreen({
   // Both are keyed by what the editor shows: another doc, or the same doc after a publish (a new
   // scope and body revision), starts from a fresh revision and a closed Share panel.
   const editorKey = doc ? `${doc.id}|${doc.scopeKey}` : null;
+  // Like the Share panel, the timeline belongs to the document it was opened on.
+  const [timelineFor, setTimelineFor] = useState<string | null>(null);
+  const timelineOpen = editorKey !== null && location.tab === "editor" && timelineFor === editorKey;
+  const timelineTitle = useDocTimelineCopy().copy.title;
   // The editor writes its typed text into the draft before the reconnect merge starts.
   const editorHandle = useRef<DescriptionEditorHandle>(null);
   const online = useSettledOnline(isOnline, editorHandle);
@@ -483,8 +490,21 @@ export function DesktopDocsScreen({
           : {}),
         ...(location.tab === "editor" && doc ? { split: split.action } : {}),
         ...(canShare ? { onShare: () => setSharingFor(sharing ? null : editorKey) } : {}),
-        inspectorOpen,
-        onToggleInspector: () => setInspectorOpen((open) => !open),
+        ...(location.tab === "editor" && doc
+          ? {
+              timeline: {
+                label: timelineTitle,
+                open: timelineOpen,
+                onToggle: () => setTimelineFor(timelineOpen ? null : editorKey),
+              },
+            }
+          : {}),
+        // The timeline takes the inspector's place: asking for the inspector closes it.
+        inspectorOpen: inspectorOpen && !timelineOpen,
+        onToggleInspector: () => {
+          setInspectorOpen((open) => timelineOpen || !open);
+          setTimelineFor(null);
+        },
         sharePanel:
           doc && canShare && sharing ? (
             <ShareHost
@@ -626,6 +646,8 @@ export function DesktopDocsScreen({
             onNavigate({ docId, tab: "table" });
           }}
           inspectorOpen={inspectorOpen}
+          timelineOpen={timelineOpen}
+          onCloseTimeline={() => setTimelineFor(null)}
           online={online}
           rev={rev}
           onRev={onRev}
@@ -805,6 +827,8 @@ function DocEditor({
   onOpenDoc,
   onTagFilter,
   inspectorOpen,
+  timelineOpen,
+  onCloseTimeline,
   online,
   rev,
   onRev,
@@ -831,6 +855,9 @@ function DocEditor({
   /** A writer clicked `#tag`: show the readable docs that carry it. */
   onTagFilter(filter: TagFilter): void;
   inspectorOpen: boolean;
+  /** The timeline is shown in the inspector's place. */
+  timelineOpen: boolean;
+  onCloseTimeline(): void;
   /** Online once the typed text was written into the draft: `useSettledOnline` of the screen. */
   online: boolean;
   rev: number | null;
@@ -934,6 +961,19 @@ function DocEditor({
   // Live collaboration (Layer 7.4): presence, and OT once a second editor is here. Only for a doc
   // this member can edit, while online and with no offline draft waiting for its merge.
   const [port, setPort] = useState<DescriptionEditorPort | null>(null);
+  const timelineText = useDocTimelineCopy();
+  const timeline = useDocTimeline({
+    client,
+    workspaceId,
+    docId: doc.id,
+    online,
+    open: timelineOpen,
+    editor: () => handle.current,
+  });
+  const memberNames = useMemo(
+    () => new Map((members ?? []).map((row) => [row.id, String(row.data.displayName ?? "")])),
+    [members],
+  );
   const tourProgress = {
     workspaceId,
     memberId: explorer.state === "ready" ? explorer.memberId : undefined,
@@ -1352,7 +1392,25 @@ function DocEditor({
           {menus.dialog}
         </div>
       </div>
-      {inspectorOpen ? (
+      {timelineOpen ? (
+        <DocTimelinePanel
+          timeline={timeline}
+          canGoBack={doc.access !== "view" && doc.archivedAt === undefined}
+          blockedReason={readOnlyBody || !canEditBodyOnline ? timelineText.readOnly : undefined}
+          // Going back replaces the text of the member's own draft: ask first.
+          confirmReplace={isPrivate && privateDraft.status !== null}
+          memberNames={memberNames}
+          formatTime={timelineText.formatTime}
+          attachments={{
+            urls: resolvedFiles?.urls,
+            files: resolvedFiles?.files,
+            offline: !online,
+            loading: online && resolvedFiles === undefined,
+          }}
+          onClose={onCloseTimeline}
+          copy={timelineText.copy}
+        />
+      ) : inspectorOpen ? (
         <DocInspectorDrawer
           outline={liveOutline ?? extractOutline(bodyData?.content)}
           activeHeading={activeHeading}

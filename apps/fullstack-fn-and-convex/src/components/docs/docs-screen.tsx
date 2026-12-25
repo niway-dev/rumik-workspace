@@ -28,6 +28,7 @@ import {
   type DocSplitControl,
   DocSplitDialog,
   DocInspectorDrawer,
+  DocTimelinePanel,
   DocPropertiesStrip,
   DocSharePopover,
   DocsLanding,
@@ -60,6 +61,8 @@ import {
   useOptimisticStatus,
   useOptimisticTags,
 } from "@rumik/web-ui";
+import { I18nProvider, messages, useDocTimelineCopy } from "@rumik/i18n";
+import { detectLocaleWeb, persistLocaleWeb } from "@rumik/i18n/web";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { blocksToMarkdown, markdownToBlocks } from "@rumik/markdown";
 import {
@@ -90,6 +93,7 @@ import {
   useOrphanedDrafts,
   useReplicaRows,
   useSettledOnline,
+  useDocTimeline,
   useSoloMovePlanner,
   useSyncEngine,
 } from "@rumik/sync-react";
@@ -150,7 +154,20 @@ type Props = {
 };
 
 /** The Docs workspace page: header, then the Editor or the Knowledge bank table. */
-export function DocsScreen({ slug, workspaceId, teamKey, teamId, search }: Props) {
+export function DocsScreen(props: Props) {
+  const [initialLocale] = useState(detectLocaleWeb);
+  return (
+    <I18nProvider
+      initialLocale={initialLocale}
+      messagesByLocale={messages}
+      onLocaleChange={persistLocaleWeb}
+    >
+      <DocsScreenBody {...props} />
+    </I18nProvider>
+  );
+}
+
+function DocsScreenBody({ slug, workspaceId, teamKey, teamId, search }: Props) {
   const goDocs = useDocsNavigate(slug, teamKey);
   const explorer = useDocsExplorer(teamId === undefined ? {} : { teamId });
   const [inspectorOpen, setInspectorOpen] = useState(() =>
@@ -194,6 +211,10 @@ export function DocsScreen({ slug, workspaceId, teamKey, teamId, search }: Props
   // Both are keyed by what the editor shows: another doc, or the same doc after a publish (a new
   // scope and body revision), starts from a fresh revision and a closed Share panel.
   const editorKey = doc ? `${doc.id}|${doc.scopeKey}` : null;
+  // Like the Share panel, the timeline belongs to the document it was opened on.
+  const [timelineFor, setTimelineFor] = useState<string | null>(null);
+  const timelineOpen = editorKey !== null && search.tab === "editor" && timelineFor === editorKey;
+  const timelineTitle = useDocTimelineCopy().copy.title;
   // The editor writes its typed text into the draft before the reconnect merge starts.
   const editorHandle = useRef<DescriptionEditorHandle>(null);
   const online = useSettledOnline(isOnline, editorHandle);
@@ -358,8 +379,21 @@ export function DocsScreen({ slug, workspaceId, teamKey, teamId, search }: Props
           : {}),
         ...(search.tab === "editor" && doc ? { split: split.action } : {}),
         ...(canShare ? { onShare: () => setSharingFor(sharing ? null : editorKey) } : {}),
-        inspectorOpen,
-        onToggleInspector: () => setInspectorOpen((open) => !open),
+        ...(search.tab === "editor" && doc
+          ? {
+              timeline: {
+                label: timelineTitle,
+                open: timelineOpen,
+                onToggle: () => setTimelineFor(timelineOpen ? null : editorKey),
+              },
+            }
+          : {}),
+        // The timeline takes the inspector's place: asking for the inspector closes it.
+        inspectorOpen: inspectorOpen && !timelineOpen,
+        onToggleInspector: () => {
+          setInspectorOpen((open) => timelineOpen || !open);
+          setTimelineFor(null);
+        },
         sharePanel:
           doc && canShare && sharing ? (
             <ShareHost
@@ -439,6 +473,8 @@ export function DocsScreen({ slug, workspaceId, teamKey, teamId, search }: Props
             void goDocs({ doc: search.doc, tab: "table" });
           }}
           inspectorOpen={inspectorOpen}
+          timelineOpen={timelineOpen}
+          onCloseTimeline={() => setTimelineFor(null)}
           online={online}
           rev={rev}
           onRev={onRev}
@@ -636,6 +672,8 @@ function DocEditor({
   onOpenDoc,
   onTagFilter,
   inspectorOpen,
+  timelineOpen,
+  onCloseTimeline,
   online,
   rev,
   onRev,
@@ -662,6 +700,9 @@ function DocEditor({
   /** A writer clicked `#tag`: show the readable docs that carry it. */
   onTagFilter(filter: TagFilter): void;
   inspectorOpen: boolean;
+  /** The timeline is shown in the inspector's place. */
+  timelineOpen: boolean;
+  onCloseTimeline(): void;
   /** Online once the typed text was written into the draft: `useSettledOnline` of the screen. */
   online: boolean;
   rev: number | null;
@@ -750,6 +791,19 @@ function DocEditor({
   // Live collaboration (Layer 7.4): presence, and OT once a second editor is here. Only for a doc
   // this member can edit, while online and with no offline draft waiting for its merge.
   const [port, setPort] = useState<DescriptionEditorPort | null>(null);
+  const timelineText = useDocTimelineCopy();
+  const timeline = useDocTimeline({
+    client: convexClient,
+    workspaceId,
+    docId: doc.id,
+    online,
+    open: timelineOpen,
+    editor: () => handle.current,
+  });
+  const memberNames = useMemo(
+    () => new Map((members ?? []).map((row) => [row.id, String(row.data.displayName ?? "")])),
+    [members],
+  );
   const tourProgress = {
     workspaceId,
     memberId: explorer.state === "ready" ? explorer.memberId : undefined,
@@ -1129,7 +1183,25 @@ function DocEditor({
           {menus.dialog}
         </div>
       </div>
-      {inspectorOpen ? (
+      {timelineOpen ? (
+        <DocTimelinePanel
+          timeline={timeline}
+          canGoBack={doc.access !== "view" && doc.archivedAt === undefined}
+          blockedReason={readOnlyBody || !canEditBodyOnline ? timelineText.readOnly : undefined}
+          // Going back replaces the text of the member's own draft: ask first.
+          confirmReplace={isPrivate && privateDraft.status !== null}
+          memberNames={memberNames}
+          formatTime={timelineText.formatTime}
+          attachments={{
+            urls: resolvedFiles?.urls,
+            files: resolvedFiles?.files,
+            offline: !online,
+            loading: online && resolvedFiles === undefined,
+          }}
+          onClose={onCloseTimeline}
+          copy={timelineText.copy}
+        />
+      ) : inspectorOpen ? (
         <DocInspectorDrawer
           outline={liveOutline ?? extractOutline(bodyData?.content)}
           activeHeading={activeHeading}

@@ -1,5 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
-import { PanelRight, Pencil, Share2 } from "lucide-react";
+import { History, PanelRight, Pencil, Share2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { Button } from "../../ui/button";
@@ -134,6 +134,8 @@ export type DocsHeaderBarProps = {
   publishDisabled?: boolean;
   inspectorOpen: boolean;
   onToggleInspector(): void;
+  /** The toggle of the document's timeline; absent when no document is open. */
+  timeline?: { label: string; open: boolean; onToggle(): void };
   /** Rendered next to the Share button: the share popover's panel anchors here. */
   sharePanel?: ReactNode;
 };
@@ -162,6 +164,7 @@ export function DocsHeaderBar({
   publishDisabled = false,
   inspectorOpen,
   onToggleInspector,
+  timeline,
   sharePanel,
 }: DocsHeaderBarProps) {
   const tabs: { id: DocsTab; label: string; count?: number }[] = [
@@ -238,6 +241,18 @@ export function DocsHeaderBar({
               {...(editMode === undefined ? {} : { editMode })}
               {...(split === undefined ? {} : { split })}
             />
+          )}
+          {timeline === undefined ? null : (
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label={timeline.label}
+              title={timeline.label}
+              aria-pressed={timeline.open}
+              onClick={timeline.onToggle}
+            >
+              <History size={14} aria-hidden />
+            </Button>
           )}
           <Button
             size="icon-sm"

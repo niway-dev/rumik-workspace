@@ -497,6 +497,15 @@ export type {
   DocScopeOption,
   DocScopeTeam,
 } from "./components/rumik/docs/doc-scope";
+export {
+  DEFAULT_DOC_TIMELINE_COPY,
+  DocTimelinePanel,
+} from "./components/rumik/docs/doc-timeline-panel";
+export type {
+  DocTimelineCopy,
+  DocTimelinePanelProps,
+  DocTimelineState,
+} from "./components/rumik/docs/doc-timeline-panel";
 export { DocInspectorDrawer } from "./components/rumik/docs/doc-inspector-drawer";
 export type {
   DocInspectorDrawerProps,

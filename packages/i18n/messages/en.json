@@ -1030,5 +1030,43 @@
       "working": "Working on it",
       "notReady": "Open Rumik to start recording."
     }
+  },
+  "docTimeline": {
+    "title": "Timeline",
+    "close": "Close timeline",
+    "loading": "Loading the timeline…",
+    "offline": "The timeline needs a connection.",
+    "error": "The timeline could not load.",
+    "retry": "Try again",
+    "empty": "No published versions yet.",
+    "loadMore": "Load more",
+    "loadingMore": "Loading…",
+    "versions": "{count, plural, one {# version} other {# versions}}",
+    "back": "All versions",
+    "versionLoading": "Loading this version…",
+    "versionError": "This version could not load. It may no longer be kept.",
+    "emptyVersion": "This version has no text.",
+    "goBack": "Go back to this version",
+    "goingBack": "Going back…",
+    "confirmText": "Your draft has unpublished changes. Going back replaces its text. You can undo it while the document stays open.",
+    "confirm": "Replace my draft",
+    "cancel": "Cancel",
+    "done": "The text is now that version. Undo in the text brings the previous one back.",
+    "blocked": "Your latest text is not saved. Save or reload it before going back.",
+    "refused": "The editor could not take this version. Try again in a moment.",
+    "readOnly": "You can go back once the document can be edited here.",
+    "sources": {
+      "save": "Saved",
+      "publish": "Published",
+      "ot_snapshot": "Live editing",
+      "agent": "Agent edit",
+      "mirror": "Mirror"
+    },
+    "authors": {
+      "agent": "Agent",
+      "github": "GitHub",
+      "system": "System",
+      "former": "Former member"
+    }
   }
 }

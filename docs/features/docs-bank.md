@@ -1,6 +1,6 @@
 ---
 title: Docs bank
-description: The Markdown dialect and round trip, the Convex data model for documents, the Docs workspace UI (explorer, editor, Knowledge bank table, spec doc picker), live editing, offline drafts, agent routes and the desktop `.md` mirror
+description: The Markdown dialect and round trip, the Convex data model for documents, the Docs workspace UI (explorer, editor, Knowledge bank table, spec doc picker), live editing, offline drafts, the version timeline, agent routes and the desktop `.md` mirror
 lastVerified: 2026-12-24
 paths:
   - packages/markdown
@@ -38,6 +38,8 @@ paths:
   - packages/sync-react/src/offline-drafts.ts
   - packages/sync-react/src/offline-doc-merge.ts
   - packages/sync-react/src/doc-proposals.ts
+  - packages/sync-react/src/doc-timeline.ts
+  - packages/i18n/src/doc-timeline.ts
   - packages/sync-react/src/doc-merge-deps.ts
   - packages/sync-react/src/unpublished-docs.ts
   - packages/sync-react/src/doc-split.ts
@@ -303,6 +305,18 @@ The two apps share `useDocPrivateDraft`, `usePrivateDraftEditor` and `useDocUnpu
 
 **Known limit:** if a document goes back to live while you are offline, the text you typed offline merges on reconnect as in any live document.
 
+## Timeline
+
+A `Timeline` button in the document header (web and desktop) opens a panel that takes the inspector's place. It lists the document's **published versions**, newest first, to everyone who can read the document. Draft versions and discarded drafts are not listed yet.
+
+- **What is listed.** The kept `docRevisions` (the latest 50), read with `docs:listDocRevisions` as metadata only, 50 per page with `Load more`. Each entry shows its time, author and origin (`Saved`, `Published`, `Live editing`, `Agent edit`, `Mirror`). Versions by the same author less than 30 minutes apart show as one session that expands (`groupTimelineSessions`, `@rumik/domain/docs`); the grouping runs over every loaded page, so a session cut by a page boundary joins when the next page loads.
+- **Looking.** Selecting an entry loads its text (`docs:getDocRevision`) and shows it read-only beside the current text.
+- **Go back to this version** is a normal edit in the open editor: what is typed is saved first, then the text is replaced as one undo step of its own. There is no restore mutation. In a live document it is saved and synced like typing. In publish mode it becomes the member's private draft and publishes nothing; when the member already has a draft, the panel asks before replacing its text.
+- **When it cannot.** A reader and an archived document get no button. The button is disabled, with the reason, while the body is read-only here (for example an offline draft waiting for its merge). When the latest text is not saved (a conflict or a failed save), nothing is replaced and the panel says so.
+- **Offline** the panel says that the timeline needs a connection.
+
+Code: `useDocTimeline` (`@rumik/sync-react`) reads and goes back; `DocTimelinePanel` (`@rumik/web-ui`) draws it; `useDocTimelineCopy` (`@rumik/i18n`) holds the copy in both locales.
+
 ## Unpublished changes reminder
 
 Unpublished edits across shared documents (Markdown mirror files, in-app doc drafts, offline edits and agent proposals) follow the member around web and desktop using `useUnpublishedDocsSummary()` and the shared hooks (`useUnpublishedReminderSection`, `useDocUnpublishedBanner`, `docMergeDeps`) in `@rumik/sync-react` with no new server call and no document body text in shell state. When there are no open doc changesets/ops and no offline drafts, `readUnpublishedEntries` returns early without reading `docs`, `docGrants`, `$access`, `$cursors`, `$outbox` or `$rejected`. When one document has multiple origins, `summarizeUnpublishedDocs` prefers an actionable entry (`ready` ahead of `syncing` and `noAccess`) while keeping all origins listed and acting on one origin at a time (the row stays for the others, and the discard confirmation names them):
@@ -335,6 +349,9 @@ Unpublished edits across shared documents (Markdown mirror files, in-app doc dra
 - **The feed holds a draft's text once:** a save empties the text of the draft's previous `operations` row in the same transaction and keeps the row, its `seq` and `savedAt`, so cursors and retries work and a device that was offline takes the text from the newest entry. Before, 30 autosaves of a 14 KB document left 1.8 MB in the feed. _Rejected:_ deleting the rows (a retry would save twice), and sending only what changed (the replica replaces `patch` whole). _Reopen when:_ the feed gets real retention (see the [draft retention design](../specs/2026-12-24-changeset-retention-design.md)).
 - **A draft keeps up to 5 earlier texts, chosen by age and size:** an autosave can run every minute, so the last 5 saves could all contain the mistake; one version every 10 minutes reaches further back, and a cut of over one third is kept at once. _Rejected:_ keeping every save (the growth the feed rule removed). _Reopen when:_ members lose work that fell between versions.
 - **Draft versions are the owner's alone and never synced:** they live in the owner's `user:` scope in two tables outside the feed and the bootstrap, so a new device does not download them and a draft stays private; agents, teammates and admins get nothing. _Rejected:_ replica rows (every device would hold several copies of each draft). _Reopen when:_ shared drafts exist.
+- **Going back is a normal edit, not a restore:** the old text goes into the open editor, so it follows the document's mode (live or publish), existing permissions apply and it can be undone. _Rejected:_ a restore mutation, a second write path with its own permission, live-session and draft rules. _Reopen when:_ an agent or the CLI needs to go back.
+- **Going back over an unpublished draft asks first:** the undo lasts only while the document stays open, and a safety version is stored only when the draft rules say so and has no screen yet. _Rejected:_ replacing at once, which can lose the member's draft after they leave the document. _Reopen when:_ the timeline lists the member's draft versions, so the replaced text is one click away.
+- **The timeline reads the server and takes the inspector's place:** revisions are not synced, so offline it only says it needs a connection, and two side panels would leave no room to read a version beside the current text. _Rejected:_ syncing revision metadata into the replica, and a fourth column. _Reopen when:_ members need history offline.
 - **A discard says when it was a publish:** the editor closes a published draft by discarding its changeset, so the status cannot tell the two apart and the client sends `reason: "published"`. A client older than the reason is listed as discarded, and a client newer than the server retries without it. _Rejected:_ comparing the draft with the published body (a merged publish differs from the draft). _Reopen when:_ publishing a draft closes it on the server in one mutation.
 - **A draft belongs to one member:** it lives in their `user:` scope as an ordinary changeset, so a teammate sees neither the text, its images nor that it exists, and the review screens already read it. `saveDocDraft` refuses any changeset it did not make that way (`NOT_A_DRAFT`), so an agent's proposal or a mirror edit is never overwritten. _Rejected:_ branches shared between people (they need their own merges, permissions and presence). _Reopen when:_ two people ask to work on one draft together.
 - **An agent never publishes a publish-mode document:** not with `docs.update`, `drafts.publish` or any key scope; `rumik docs push` and `rumik_doc_write` turn the refused write into a proposal. The answer is `FORBIDDEN`, not `CONFLICT`, because published CLI versions merge and retry a `CONFLICT` and would write a false conflict report. _Rejected:_ a key scope that allows it (the mode would no longer mean that a person publishes). _Reopen when:_ a team asks for one trusted automation to publish such a document.

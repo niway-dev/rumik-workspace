@@ -21,3 +21,5 @@ export * from "./body-size";
 export * from "./split";
 // How long closed drafts stay recoverable.
 export * from "./retention";
+// Sessions of the document timeline.
+export * from "./timeline";
