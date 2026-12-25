@@ -39,24 +39,22 @@ import {
   type NewMenuCopy,
   type PanelResolver,
   type PanelTarget,
+  type SettingsTarget,
 } from "@rumik/web-ui";
 import { openExternalUrl } from "@/lib/open-external-url";
 import { AccountMenu } from "@/features/account/account-menu";
 import { DesktopWorkspaceSwitcher } from "./desktop-workspace-switcher";
 import { useServers } from "@/features/servers/servers-context";
 import { useSettings } from "@/app/settings-context";
-import { agentsUrlOf, preferencesUrlOf, teamSettingsUrlOf } from "@/features/settings/agents-url";
-import { DesktopMembersSettings } from "@/features/directory/desktop-members-settings";
+import { agentsUrlOf, teamSettingsUrlOf } from "@/features/settings/agents-url";
 import { DesktopTeamPage } from "@/features/directory/desktop-team-page";
 import { DesktopWorkspacePage } from "@/features/directory/desktop-workspace-page";
-import { AdeSettingsCard } from "@/features/settings/ade-settings-card";
-import { AiProvidersCard } from "@/features/settings/ai-providers-card";
-import { DictationSettingsCard } from "@/features/settings/dictation-settings-card";
-import { ShortcutsSettingsCard } from "@/features/settings/shortcuts-settings-card";
-import { MirrorSettingsCard } from "@/features/mirror/mirror-settings-card";
 import { MirrorSyncProvider } from "@/features/mirror/mirror-sync-provider";
-import { MemberPreferencesCard } from "@/features/settings/member-preferences-card";
-import { SettingsPage } from "@/features/settings/settings-page";
+import {
+  SignedInSettingsPage,
+  SignedInSettingsPanel,
+} from "@/features/settings/signed-in-settings";
+import { useSettingsHighlight } from "@/features/settings/use-settings-highlight";
 import type { DesktopLocation } from "@/features/tabs/desktop-location";
 import { DesktopTabBar, TAB_PANEL_ID, tabDomId } from "@/features/tabs/desktop-tab-bar";
 import { useDesktopTabs } from "@/features/tabs/desktop-tabs-provider";
@@ -119,6 +117,11 @@ function DesktopSyncFooter() {
       onDismiss={dismiss}
     />
   );
+}
+
+/** The tab location a row of the Settings sidebar leads to. */
+function settingsPlace({ page, teamId }: SettingsTarget): DesktopLocation {
+  return { kind: "settings", page, ...(teamId === undefined ? {} : { teamId }) };
 }
 
 /** Every shortcut the desktop handles, for the command menu's list (the registry's table). */
@@ -227,6 +230,10 @@ function DesktopShellBody() {
   const shellLoading = scopes === undefined || teams === undefined || !scopes.ready.includes("ws");
 
   const location = active?.location ?? null;
+  // The row a search result points at: the shell's own, never part of the tab.
+  const [highlight, pointAtSetting] = useSettingsHighlight(
+    location?.kind === "settings" ? location : null,
+  );
   // A team the server takes away keeps its tab, which says so, instead of the app jumping to
   // another team under the member's hands.
   const currentId = location?.kind === "team-issues" ? location.teamId : null;
@@ -462,6 +469,7 @@ function DesktopShellBody() {
           })),
         }
       : {}),
+    settingsSlot: true,
     copy: {
       myWork: tSidebar("myWork"),
       assignedToMe: tSidebar("assignedToMe"),
@@ -488,7 +496,7 @@ function DesktopShellBody() {
     },
   });
 
-  // Agents and Preferences are web screens: the desktop opens them in the browser.
+  // Agents is still a web screen: the desktop opens it in the browser.
   const webUrl = activeServer?.webUrl ?? import.meta.env.VITE_WEB_URL;
   const workspaceSlug = typeof workspace?.data.slug === "string" ? workspace.data.slug : null;
   const agentsHref = agentsUrlOf(webUrl, workspaceSlug);
@@ -605,7 +613,11 @@ function DesktopShellBody() {
             settings: tSidebar("settings"),
           },
           newLabel: tNew("label"),
-          account: <AccountMenu preferencesUrl={preferencesUrlOf(webUrl, workspaceSlug)} />,
+          account: (
+            <AccountMenu
+              onOpenPreferences={() => openPlace({ kind: "settings", page: "preferences" })}
+            />
+          ),
           newMenu: {
             open: newMenuOpen,
             onOpenChange: setNewMenuOpen,
@@ -653,6 +665,16 @@ function DesktopShellBody() {
             </>
           ),
           slots: {
+            settings: (
+              <SignedInSettingsPanel
+                location={location}
+                onOpen={(target, event) => {
+                  pointAtSetting(target);
+                  openPlace(settingsPlace(target), event);
+                }}
+                onOpenNewTab={(target, event) => openInNewTab(settingsPlace(target), event)}
+              />
+            ),
             "docs-explorer": <div ref={setDocsHost} style={slotStyle} />,
             "notes-list": <div ref={setNotesHost} style={slotStyle} />,
           },
@@ -713,31 +735,18 @@ function DesktopShellBody() {
           }}
         >
           {location?.kind === "settings" ? (
-            <div style={{ overflow: "auto", flex: "1 1 0", minHeight: 0 }}>
-              <SettingsPage
-                agentsUrl={agentsUrlOf(
-                  activeServer?.webUrl ?? import.meta.env.VITE_WEB_URL,
-                  typeof workspace?.data.slug === "string" ? workspace.data.slug : null,
-                )}
-              />
-              <MemberPreferencesCard
-                githubUrl={preferencesUrlOf(
-                  activeServer?.webUrl ?? import.meta.env.VITE_WEB_URL,
-                  typeof workspace?.data.slug === "string" ? workspace.data.slug : null,
-                )}
-              />
-              <AdeSettingsCard />
-              <AiProvidersCard />
-              <ShortcutsSettingsCard />
-              <DictationSettingsCard />
-              <MirrorSettingsCard />
-              {workspace === null ? null : (
-                <DesktopMembersSettings
-                  workspaceId={workspace.id}
-                  siteUrl={activeServer?.convexSiteUrl ?? import.meta.env.VITE_CONVEX_SITE_URL}
-                />
-              )}
-            </div>
+            <SignedInSettingsPage
+              location={location}
+              highlight={highlight}
+              // A bundled server's web app is configured; a self-hosted one may have none.
+              webUrl={
+                activeServer === undefined
+                  ? import.meta.env.VITE_WEB_URL
+                  : (activeServer.webUrl ?? "")
+              }
+              siteUrl={activeServer?.convexSiteUrl ?? import.meta.env.VITE_CONVEX_SITE_URL}
+              open={openPlace}
+            />
           ) : location?.kind === "home" ? (
             <DesktopHomeScreen
               {...(location.filter === undefined ? {} : { filter: location.filter })}
@@ -845,7 +854,7 @@ function DesktopShellBody() {
                     id: createTabId(),
                   })
                 }
-                onOpenAgents={() => openPlace({ kind: "settings" })}
+                onOpenAgents={() => openPlace({ kind: "settings", page: "agents" })}
                 panelHost={docsHost}
                 onOpenIssue={(teamId, issueId) =>
                   dispatch({
@@ -885,7 +894,7 @@ function DesktopShellBody() {
                     id: createTabId(),
                   })
                 }
-                onOpenSettings={() => openPlace({ kind: "settings" })}
+                onOpenSettings={() => openPlace({ kind: "settings", page: "notes" })}
               />
             )
           ) : location?.kind === "sprints" ? (
@@ -905,7 +914,7 @@ function DesktopShellBody() {
               <DesktopWorkspacePage
                 workspaceId={workspace.id}
                 onOpenTeam={(teamId) => openPlace({ kind: "team", teamId })}
-                onOpenMembersSettings={() => openPlace({ kind: "settings" })}
+                onOpenMembersSettings={() => openPlace({ kind: "settings", page: "members" })}
               />
             )
           ) : location?.kind === "team" ? (

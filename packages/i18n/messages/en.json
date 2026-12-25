@@ -62,7 +62,7 @@
   "aiProviders": {
     "title": "AI providers (your own key)",
     "description": "Run the note AI tools with your own account at a provider, or with Ollama on this computer. The key is stored in your system keychain and is never shown again.",
-    "empty": "No provider yet. Add one below.",
+    "empty": "No provider yet.",
     "addHeading": "Add a provider",
     "kindLabel": "Provider",
     "kind": {
@@ -78,8 +78,8 @@
     "newKeyLabel": "API key",
     "keyHint": "The text you run a request on is sent to the provider's address. Ollama on this computer never leaves it. The key is never shown again.",
     "add": "Add provider",
-    "hostRemote": "sends text to {host}",
-    "hostLocal": "stays on this computer ({host})",
+    "hostRemote": "Sends text to {host}.",
+    "hostLocal": "Stays on this computer ({host}).",
     "keyStored": "A key is stored.",
     "keyMissing": "No key stored: this provider is not offered until you add one.",
     "keyFor": "API key for {name}",
@@ -101,7 +101,7 @@
     "cli": {
       "title": "Working with AI agents?",
       "body": "This folder is for your own editing. To give an AI agent the full context (issues, docs, and the ability to create new files), use the Rumik CLI: it reads and writes through the API, with revision checks, instead of touching these files.",
-      "hint": "Mint a key in Settings → Agents on the web, then run the command; rumik doctor tells you what is still missing.",
+      "hint": "Mint a key in Settings → Agents and keys, then run the command; rumik doctor tells you what is still missing.",
       "copy": "Copy install command",
       "copied": "Copied"
     },
@@ -1081,5 +1081,371 @@
       "former": "Former member",
       "unnamed": "Unnamed member"
     }
+  },
+  "settingsRegistry": {
+    "groups": {
+      "account": "Account",
+      "features": "Features",
+      "workspace": "Workspace",
+      "team": "Teams"
+    },
+    "pages": {
+      "preferences": {
+        "title": "Preferences",
+        "description": "How Rumik looks, reads and counts days for you."
+      },
+      "shortcuts": {
+        "title": "Keyboard shortcuts",
+        "description": "Every key Rumik listens to, in one list."
+      },
+      "accounts": {
+        "title": "Connected accounts",
+        "description": "Services linked to you, not to the workspace."
+      },
+      "issues": {
+        "title": "Issues",
+        "description": "Branch names and keys. Statuses, labels and projects belong to each team."
+      },
+      "docs": {
+        "title": "Docs",
+        "description": "Edit your docs as files, in any editor."
+      },
+      "notes": {
+        "title": "Notes",
+        "description": "Write notes by speaking, and record meetings."
+      },
+      "ai": {
+        "title": "AI",
+        "description": "Runs note tools and merge proposals with your own accounts."
+      },
+      "general": {
+        "title": "General",
+        "description": "The workspace’s name and defaults."
+      },
+      "members": {
+        "title": "Members",
+        "description": "People in the workspace. Agents have their own page."
+      },
+      "teams": {
+        "title": "Teams",
+        "description": "Each team has its own statuses, labels, projects and sprints."
+      },
+      "agents": {
+        "title": "Agents and keys",
+        "description": "Agents act as members of the workspace, each with its own API keys."
+      },
+      "integrations": {
+        "title": "Integrations",
+        "description": "Tools connected for the whole workspace."
+      },
+      "usage": {
+        "title": "Usage",
+        "description": "Quotas, usage and estimated cost for this workspace."
+      },
+      "team-general": {
+        "title": "General",
+        "description": "The team’s name, key and time zone."
+      },
+      "team-members": {
+        "title": "Members",
+        "description": "Who is in the team, and who leads it."
+      },
+      "team-statuses": {
+        "title": "Statuses",
+        "description": "The steps an issue moves through, in order."
+      },
+      "team-labels": {
+        "title": "Labels",
+        "description": "Tags for this team’s issues."
+      },
+      "team-projects": {
+        "title": "Projects",
+        "description": "Groups of issues with one goal."
+      },
+      "team-sprints": {
+        "title": "Sprints",
+        "description": "Unfinished issues move to the next sprint when one closes."
+      },
+      "team-github": {
+        "title": "GitHub",
+        "description": "Which repositories and pull requests move this team’s issues."
+      }
+    },
+    "settings": {
+      "theme": {
+        "label": "Theme",
+        "hint": "System follows your operating system."
+      },
+      "language": {
+        "label": "Language",
+        "hint": "Applies to the window and the tray menu."
+      },
+      "text-size": {
+        "label": "Text size",
+        "hint": "Issue descriptions and docs."
+      },
+      "reading-font": {
+        "label": "Font",
+        "hint": "Issue descriptions and docs."
+      },
+      "time-zone": {
+        "label": "Time zone",
+        "hint": "Decides what Today and This week mean for you."
+      },
+      "week-start": {
+        "label": "Week starts on",
+        "hint": "Used by This week and the calendar."
+      },
+      "github-account": {
+        "label": "GitHub",
+        "hint": "Connect it so pull requests you open are credited to you."
+      },
+      "start-on-branch-copy": {
+        "label": "Start the issue when I copy its branch name",
+        "hint": "Moves it to the team’s first started status."
+      },
+      "branch-template": {
+        "label": "Branch name template",
+        "hint": "Uses {type}, {key} and {slug}. A name is cut at 72 characters."
+      },
+      "issue-prefix": {
+        "label": "Issue prefix",
+        "hint": "Fixed when the workspace was created."
+      },
+      "team-workflow-links": {
+        "label": "Statuses, labels and projects",
+        "hint": "Open a team to change them."
+      },
+      "mirror-folder": {
+        "label": "Mirror folder",
+        "hint": "An existing folder. Docs appear under workspace/, teams/ and drafts/."
+      },
+      "mirror-sync": {
+        "label": "Sync",
+        "hint": "A file you edit becomes an edit in your private draft."
+      },
+      "rumik-cli": {
+        "label": "Rumik CLI",
+        "hint": "Gives an agent your issues and docs through the API instead of these files."
+      },
+      "dictation": {
+        "label": "Dictation",
+        "hint": "Speech is recognized on this computer."
+      },
+      "speech-model": {
+        "label": "Speech model",
+        "hint": "About 670 MB, downloaded once."
+      },
+      "microphone": {
+        "label": "Microphone access"
+      },
+      "silence-auto-stop": {
+        "label": "Auto-stop",
+        "hint": "The warning appears either way. With this off, nothing stops by itself."
+      },
+      "save-audio": {
+        "label": "Save audio on this device",
+        "hint": "Never uploaded. An indicator stays on while audio is being saved."
+      },
+      "audio-retention": {
+        "label": "Keep saved audio",
+        "hint": "The text stays after the audio is deleted."
+      },
+      "meeting-mode": {
+        "label": "Meeting mode",
+        "hint": "Records your microphone and this computer’s sound, and labels who spoke: Me and Them."
+      },
+      "recording-consent": {
+        "label": "Recording consent",
+        "hint": "Tell everyone in the meeting that you are transcribing it. You are asked to confirm this when you turn meeting mode on."
+      },
+      "ai-providers": {
+        "label": "Providers",
+        "hint": "Your own key, or a model on this computer."
+      },
+      "claude-binary": {
+        "label": "Claude binary",
+        "hint": "Proposes a merge when your offline edit conflicts with your team’s. Nothing is saved until you accept."
+      },
+      "workspace-name": {
+        "label": "Name"
+      },
+      "workspace-url": {
+        "label": "URL",
+        "hint": "Fixed when the workspace was created."
+      },
+      "workspace-time-zone": {
+        "label": "Time zone",
+        "hint": "For schedules, and for members who have not chosen their own."
+      },
+      "people": {
+        "label": "People",
+        "hint": "Roles, teams and access."
+      },
+      "invitations": {
+        "label": "Pending invitations"
+      },
+      "team-list": {
+        "label": "Teams"
+      },
+      "agent-list": {
+        "label": "Agents"
+      },
+      "github-app": {
+        "label": "GitHub App",
+        "hint": "Links pull requests that name an issue key."
+      },
+      "github-repositories": {
+        "label": "Repositories and rules",
+        "hint": "Each team links its own repositories."
+      },
+      "usage-agent-writes": {
+        "label": "Agent writes"
+      },
+      "usage-storage": {
+        "label": "File storage"
+      },
+      "team-name": {
+        "label": "Name"
+      },
+      "team-key": {
+        "label": "Key",
+        "hint": "Short name shown next to the team."
+      },
+      "team-description": {
+        "label": "Description",
+        "hint": "Members see it on the team’s overview."
+      },
+      "team-time-zone": {
+        "label": "Time zone",
+        "hint": "Sprints start and end at midnight in this zone."
+      },
+      "team-people": {
+        "label": "In the team"
+      },
+      "team-join-requests": {
+        "label": "Requests to join"
+      },
+      "status-workflow": {
+        "label": "Workflow"
+      },
+      "label-list": {
+        "label": "Labels"
+      },
+      "project-list": {
+        "label": "Projects"
+      },
+      "sprint-close": {
+        "label": "Closes at midnight",
+        "hint": "In the team’s time zone."
+      },
+      "sprint-list": {
+        "label": "Sprints"
+      },
+      "team-repositories": {
+        "label": "Repositories"
+      },
+      "team-git-rules": {
+        "label": "Rules"
+      }
+    }
+  },
+  "settingsPanel": {
+    "title": "Settings",
+    "search": "Search settings",
+    "clearSearch": "Clear search",
+    "results": "{count, plural, one {# result} other {# results}}",
+    "noMatch": "No settings match “{query}”",
+    "noMatchHint": "Try a shorter word, or browse all settings.",
+    "showAll": "Show all settings",
+    "opensBrowser": "Opens in your browser"
+  },
+  "settingsScope": {
+    "device": "This device only",
+    "account": "Saved to your account",
+    "workspace": "Everyone in the workspace",
+    "team": "Everyone in {team}"
+  },
+  "settingsDesktop": {
+    "groups": {
+      "appearance": "Appearance",
+      "reading": "Reading",
+      "dates": "Dates",
+      "anyApp": "From any app",
+      "inApp": "Inside Rumik",
+      "accounts": "Accounts",
+      "forYou": "For you",
+      "forWorkspace": "For the workspace",
+      "setByTeam": "Set by each team",
+      "mirror": "Markdown mirror",
+      "agentsCli": "For AI agents",
+      "dictation": "Dictation",
+      "silence": "Silence",
+      "savedAudio": "Saved audio",
+      "meetings": "Meetings",
+      "providers": "Providers",
+      "offlineMerges": "Offline merges",
+      "workspace": "Workspace",
+      "teams": "Teams",
+      "agents": "Agents",
+      "github": "GitHub",
+      "usage": "This month",
+      "team": "Team"
+    },
+    "syncing": "Syncing your workspace",
+    "unavailable": "That settings page is not available to you here. These are your Preferences.",
+    "open": "Open",
+    "openNamed": "Open {name} on the web",
+    "copyLink": "Copy link",
+    "copied": "Copied",
+    "copyNamed": "Copy the link to {name}",
+    "webManaged": "This page is managed on the web for now. Open it in your browser.",
+    "noWeb": "This server has no web app, so these cannot be changed from the desktop.",
+    "openSprints": "Open sprints",
+    "teamCount": "{count, plural, one {# team} other {# teams}}",
+    "noDescription": "No description",
+    "members": "Members",
+    "size": {
+      "small": "Small",
+      "default": "Default",
+      "large": "Large"
+    },
+    "font": {
+      "sans": "Sans",
+      "serif": "Serif"
+    },
+    "workspaceZone": "Workspace zone ({zone})",
+    "deviceZone": "This device’s zone ({zone})",
+    "useDeviceZone": "Use this device’s zone",
+    "useWorkspaceZone": "Use the workspace’s zone",
+    "searchZone": "Search a city or zone",
+    "noZone": "No time zone matches.",
+    "zoneOptions": "Time zones",
+    "showOptions": "Show time zones",
+    "zoneSaveFailed": "Could not save the time zone.",
+    "weekSaveFailed": "Could not save the week start.",
+    "weekdays": {
+      "default": "Monday (default)",
+      "1": "Monday",
+      "2": "Tuesday",
+      "3": "Wednesday",
+      "4": "Thursday",
+      "5": "Friday",
+      "6": "Saturday",
+      "7": "Sunday"
+    },
+    "addProvider": "Add provider",
+    "cancelAdd": "Cancel",
+    "copyCommand": "Copy install command",
+    "copiedCommand": "Copied",
+    "zoneInvalid": "Your saved time zone “{zone}” is not available on this device, so Rumik uses {effective}.",
+    "replaceKey": "Replace key",
+    "save": "Save",
+    "zoneLabel": "Time zone",
+    "workspaceOverview": "Workspace overview",
+    "workspaceOverviewHint": "Its description, members and the teams you can join.",
+    "teamOverview": "Team overview",
+    "teamOverviewHint": "People, issues and docs of this team.",
+    "openHere": "Open {name}"
   }
 }

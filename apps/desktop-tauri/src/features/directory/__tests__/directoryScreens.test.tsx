@@ -14,9 +14,6 @@ import {
   WORKSPACE_ID,
 } from "../../issues/__tests__/harness";
 
-vi.mock("@/features/settings/settings-page", () => ({
-  SettingsPage: () => <p>device settings</p>,
-}));
 const external = vi.hoisted(() => ({ open: vi.fn() }));
 vi.mock("@/lib/open-external-url", () => ({ openExternalUrl: external.open }));
 
@@ -91,24 +88,33 @@ async function open(options: {
   return renderShell({ store, landing: "home", live: answer, ...options });
 }
 
+/** Opens a page of Settings from the rail, by the row of its sidebar. */
+async function openSettingsPage(name: string) {
+  await userEvent.click(await railButton("settings"));
+  await userEvent.click(await within(await panelOf("settings")).findByRole("button", { name }));
+}
+
 /**
- * A team's entry: its Overview row is in the Settings panel, its Issues row in the Issues panel
- * (where the team's disclosure opens, as the old sidebar's did).
+ * A team's entry: its Overview is a row of its General page in Settings, its Issues row is in the
+ * Issues panel (where the team's disclosure opens, as the old sidebar's did). For the Overview this
+ * returns the button that opens it.
  */
 async function teamEntry(team: RegExp, entry: RegExp): Promise<HTMLElement> {
   if (entry.test("Overview")) {
     await userEvent.click(await railButton("settings"));
-    return within(await panelOf("settings")).getByRole("button", { name: team });
+    const panel = within(await panelOf("settings"));
+    await userEvent.click(await panel.findByRole("button", { name: team }));
+    // The workspace has a General page too; the team's is listed after it.
+    await userEvent.click(panel.getAllByRole("button", { name: "General" }).at(-1)!);
+    return screen.getByRole("button", { name: "Open Team overview" });
   }
   await userEvent.click(await railButton("issues"));
   return teamIssuesEntry(await panelOf("issues"), team);
 }
 
 async function openWorkspacePage() {
-  await userEvent.click(await railButton("settings"));
-  await userEvent.click(
-    await within(await panelOf("settings")).findByRole("button", { name: "Workspace" }),
-  );
+  await openSettingsPage("Teams");
+  await userEvent.click(await screen.findByRole("button", { name: "Open Workspace overview" }));
   await screen.findByText("Where Acme builds.");
 }
 
@@ -166,7 +172,7 @@ describe("the Workspace page tab", () => {
     const view = await open({ role: "admin" });
     await openWorkspacePage();
     await userEvent.click(screen.getByRole("button", { name: "Members settings" }));
-    expect(view.tabs().active?.location).toEqual({ kind: "settings" });
+    expect(view.tabs().active?.location).toEqual({ kind: "settings", page: "members" });
   });
 
   it("opens a team's overview from its card", async () => {
@@ -272,7 +278,7 @@ describe("a team's overview tab", () => {
 
 describe("Members in Settings", () => {
   const openSettings = async () => {
-    await userEvent.click(await railButton("settings"));
+    await openSettingsPage("Members");
     await screen.findByRole("table", { name: "Members" });
   };
 

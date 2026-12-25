@@ -64,7 +64,7 @@ function WorkspaceArea() {
   const { state } = useSyncStatus();
   return (
     <>
-      <AccountMenu preferencesUrl="https://web.example/preferences" />
+      <AccountMenu onOpenPreferences={() => {}} />
       <span>{state === "offline" ? "Offline" : state === "syncing" ? "Syncing…" : "Synced"}</span>
       <p>workspace area</p>
     </>

@@ -1,11 +1,45 @@
+import * as stylex from "@stylexjs/stylex";
 import { useEffect, useState } from "react";
 import { useTranslations } from "@rumik/i18n";
+import { radii } from "@rumik/tokens/radii.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { v5 } from "@rumik/tokens/v5.stylex";
+import { Button, Keycap, SettingsGroup, SettingsRow } from "@rumik/web-ui";
 import { setCapturingShortcut } from "@/lib/shortcut-capture";
 import { commands, type ShortcutAction, type ShortcutsReport } from "@/bindings";
-import { Button } from "@/ui/button";
-import { Card } from "@/ui/card";
 import { acceleratorFromKeyEvent, fallbackCommand, fallbackEntries } from "./shortcuts-model";
-import styles from "./settings.module.css";
+import { globalShortcutSettingId } from "./settings-copy";
+
+const styles = stylex.create({
+  state: { display: "block", fontFeatureSettings: '"tnum"', marginBlockStart: "4px" },
+  failed: { color: v5.danger },
+  actions: { alignItems: "center", display: "flex", gap: "4px" },
+  keys: { display: "flex", gap: "4px", marginInlineEnd: "8px" },
+  unset: { color: v5.ink3, fontSize: typeScale.label, marginInlineEnd: "8px" },
+  notice: {
+    borderTopColor: v5.line,
+    borderTopStyle: "solid",
+    borderTopWidth: "1px",
+    padding: "14px 16px",
+  },
+  noticeTitle: { fontSize: typeScale.ui, fontWeight: 600, margin: 0 },
+  noticeBody: { color: v5.ink3, fontSize: typeScale.label, lineHeight: 1.5, margin: "4px 0 0" },
+  command: {
+    backgroundColor: v5.chip,
+    borderColor: v5.line,
+    borderRadius: radii.chip,
+    borderStyle: "solid",
+    borderWidth: "1px",
+    display: "block",
+    fontFamily: v5.fontMono,
+    fontSize: typeScale.label,
+    marginBlockStart: "8px",
+    overflowX: "auto",
+    padding: "6px 8px",
+    whiteSpace: "pre",
+  },
+  alert: { color: v5.danger, fontSize: typeScale.label, margin: 0, padding: "0 16px 12px" },
+});
 
 type ShortcutsApi = {
   get(): Promise<ShortcutsReport>;
@@ -28,7 +62,7 @@ const tauriShortcutsApi: ShortcutsApi = {
 
 /**
  * The Quick Notes global shortcuts (`docs/features/notes.md`). The Rust core registers them and
- * reports what the OS did; on Wayland, or when the OS refuses one, the card lists the
+ * reports what the OS did; on Wayland, or when the OS refuses one, the group lists the
  * `rumik://notes/*` commands to bind in the desktop's own keyboard settings.
  */
 export function ShortcutsSettingsCard({ api = tauriShortcutsApi }: { api?: ShortcutsApi }) {
@@ -44,7 +78,7 @@ export function ShortcutsSettingsCard({ api = tauriShortcutsApi }: { api?: Short
       .then((next) => {
         if (live) setReport(next);
       })
-      // No native core (a browser preview, a test): the card stays empty.
+      // No native core (a browser preview, a test): the group stays empty.
       .catch(() => {});
     return () => {
       live = false;
@@ -104,67 +138,94 @@ export function ShortcutsSettingsCard({ api = tauriShortcutsApi }: { api?: Short
   const fallback = fallbackEntries(report);
 
   return (
-    <Card title={t("shortcuts.title")} description={t("shortcuts.description")}>
-      {report.entries.map((entry) => (
-        <div key={entry.action} className={styles.row}>
-          <div>
-            <span className={styles.label}>{t(`shortcuts.actions.${entry.action}.label`)}</span>
-            <p className={styles.hint}>{t(`shortcuts.actions.${entry.action}.hint`)}</p>
-            <p className={styles.hint} title={entry.detail ?? undefined}>
-              {recording === entry.action
-                ? t("shortcuts.recording")
-                : entry.accelerator === null
-                  ? t("shortcuts.notSet")
-                  : `${entry.accelerator} · ${t(`shortcuts.states.${entry.state}`)}`}
-            </p>
-          </div>
-          <div>
-            <Button
-              variant="primary"
-              aria-label={`${t("shortcuts.change")}: ${t(`shortcuts.actions.${entry.action}.label`)}`}
-              onClick={() => setRecording(entry.action)}
-            >
-              {t("shortcuts.change")}
-            </Button>{" "}
-            <Button
-              variant="ghost"
-              aria-label={`${t("shortcuts.clear")}: ${t(`shortcuts.actions.${entry.action}.label`)}`}
-              disabled={entry.accelerator === null}
-              onClick={() => void run(() => api.set(entry.action, null))}
-            >
-              {t("shortcuts.clear")}
-            </Button>{" "}
-            <Button
-              variant="ghost"
-              aria-label={`${t("shortcuts.reset")}: ${t(`shortcuts.actions.${entry.action}.label`)}`}
-              disabled={entry.accelerator === entry.defaultAccelerator}
-              onClick={() => void run(() => api.reset(entry.action))}
-            >
-              {t("shortcuts.reset")}
-            </Button>
-          </div>
-        </div>
-      ))}
+    <SettingsGroup title={t("settingsDesktop.groups.anyApp")} scope="device">
+      {report.entries.map((entry) => {
+        const label = t(`shortcuts.actions.${entry.action}.label`);
+        return (
+          <SettingsRow
+            key={entry.action}
+            settingId={globalShortcutSettingId(entry.action)}
+            label={label}
+            hint={
+              <>
+                {t(`shortcuts.actions.${entry.action}.hint`)}
+                {recording === entry.action || entry.accelerator !== null ? (
+                  <span
+                    {...stylex.props(styles.state, entry.state === "unavailable" && styles.failed)}
+                    title={entry.detail ?? undefined}
+                  >
+                    {recording === entry.action
+                      ? t("shortcuts.recording")
+                      : t(`shortcuts.states.${entry.state}`)}
+                  </span>
+                ) : null}
+              </>
+            }
+          >
+            <span {...stylex.props(styles.actions)}>
+              {entry.accelerator === null ? (
+                <span {...stylex.props(styles.unset)}>{t("shortcuts.notSet")}</span>
+              ) : (
+                <span {...stylex.props(styles.keys)} role="group" aria-label={entry.accelerator}>
+                  {entry.accelerator.split("+").map((key) => (
+                    <Keycap key={key}>{key}</Keycap>
+                  ))}
+                </span>
+              )}
+              <Button
+                variant="outline"
+                size="sm"
+                aria-label={`${t("shortcuts.change")}: ${label}`}
+                onClick={() => setRecording(entry.action)}
+              >
+                {t("shortcuts.change")}
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-label={`${t("shortcuts.clear")}: ${label}`}
+                disabled={entry.accelerator === null}
+                onClick={() => void run(() => api.set(entry.action, null))}
+              >
+                {t("shortcuts.clear")}
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-label={`${t("shortcuts.reset")}: ${label}`}
+                disabled={entry.accelerator === entry.defaultAccelerator}
+                onClick={() => void run(() => api.reset(entry.action))}
+              >
+                {t("shortcuts.reset")}
+              </Button>
+            </span>
+          </SettingsRow>
+        );
+      })}
       {fallback.length === 0 ? null : (
-        <div className={styles.notice} role="note">
-          <p className={styles.noticeTitle}>
+        <div {...stylex.props(styles.notice)} role="note">
+          <p {...stylex.props(styles.noticeTitle)}>
             {report.wayland
               ? t("shortcuts.fallbackWaylandTitle")
               : t("shortcuts.fallbackConflictTitle")}
           </p>
-          <p className={styles.hint}>
+          <p {...stylex.props(styles.noticeBody)}>
             {report.wayland
               ? t("shortcuts.fallbackWaylandBody")
               : t("shortcuts.fallbackConflictBody")}
           </p>
           {fallback.map((entry) => (
-            <code key={entry.action} className={styles.noticeCommand}>
+            <code key={entry.action} {...stylex.props(styles.command)}>
               {report.wayland ? fallbackCommand(entry) : entry.deepLink}
             </code>
           ))}
         </div>
       )}
-      {failure === null ? null : <p role="alert">{failure}</p>}
-    </Card>
+      {failure === null ? null : (
+        <p role="alert" {...stylex.props(styles.alert)}>
+          {failure}
+        </p>
+      )}
+    </SettingsGroup>
   );
 }

@@ -301,7 +301,11 @@ export function RecorderPanelBridge() {
       },
       openNote,
       openSettings: () =>
-        latest.current.dispatch({ type: "go", location: { kind: "settings" }, id: createTabId() }),
+        latest.current.dispatch({
+          type: "go",
+          location: { kind: "settings", page: "notes" },
+          id: createTabId(),
+        }),
       quickNote: async (text) => {
         const first = text.split(/\n+/)[0] ?? text;
         await latest.current.actions.createNote({

@@ -52,6 +52,7 @@ describe("AiProvidersCard", () => {
     window.addEventListener(AI_PROVIDERS_CHANGED, changed);
     renderWithProviders(<AiProvidersCard api={api} />);
 
+    await user.click(screen.getByRole("button", { name: "Add provider" }));
     await user.type(screen.getByLabelText("Name"), "My Claude");
     await user.type(screen.getByLabelText("Model"), "claude-x");
     const keyField = screen.getByLabelText("API key") as HTMLInputElement;
@@ -69,8 +70,10 @@ describe("AiProvidersCard", () => {
     expect(api.save.mock.calls[0]?.[0].id).toMatch(/^anthropic-[0-9a-f]{8}$/);
     expect(api.setKey.mock.calls[0]?.[1]).toBe("sk-secret-123");
     expect(await screen.findByText("A key is stored.")).toBeTruthy();
-    // The key is never rendered back and the field is empty again.
+    // The key is never rendered back and the form is closed and empty again.
     expect(document.body.textContent).not.toContain("sk-secret-123");
+    expect(screen.queryByLabelText("API key")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Add provider" }));
     expect((screen.getByLabelText("API key") as HTMLInputElement).value).toBe("");
     expect(changed).toHaveBeenCalled();
     window.removeEventListener(AI_PROVIDERS_CHANGED, changed);
@@ -91,6 +94,10 @@ describe("AiProvidersCard", () => {
     expect(api.setKey).toHaveBeenCalledWith("anthropic-1", "sk-live");
     expect(await screen.findByText("A key is stored.")).toBeTruthy();
     expect(document.body.textContent).not.toContain("sk-live");
+    // A stored key is replaced on request only.
+    expect(screen.queryByLabelText("API key for My Claude")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Replace key" }));
+    expect(screen.getByLabelText("API key for My Claude")).toHaveValue("");
 
     await user.click(screen.getByRole("button", { name: "Remove key" }));
     expect(api.clearKey).toHaveBeenCalledWith("anthropic-1");
@@ -109,7 +116,7 @@ describe("AiProvidersCard", () => {
       }),
     ]);
     renderWithProviders(<AiProvidersCard api={api} />);
-    expect(await screen.findByText(/stays on this computer \(127\.0\.0\.1:11434\)/)).toBeTruthy();
+    expect(await screen.findByText(/Stays on this computer \(127\.0\.0\.1:11434\)/)).toBeTruthy();
     expect(screen.queryByLabelText("API key for Local")).toBeNull();
   });
 
@@ -122,6 +129,7 @@ describe("AiProvidersCard", () => {
     await waitFor(() => expect(screen.queryByText("My Claude")).toBeNull());
 
     api.save.mockRejectedValueOnce("The address must use https.");
+    await user.click(screen.getByRole("button", { name: "Add provider" }));
     await user.type(screen.getByLabelText("Name"), "X");
     await user.type(screen.getByLabelText("Model"), "m");
     await user.click(screen.getByRole("button", { name: "Add provider" }));

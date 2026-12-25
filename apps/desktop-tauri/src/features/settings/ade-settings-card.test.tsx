@@ -20,7 +20,8 @@ describe("AdeSettingsCard", () => {
     };
     renderWithProviders(<AdeSettingsCard api={api} />);
     expect(await screen.findByText("Resolve with Claude is off.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    // Save shows only once something is typed.
+    expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
 
     await user.type(screen.getByLabelText("Claude binary"), "/usr/local/bin/claude");
     await user.click(screen.getByRole("button", { name: "Save" }));
@@ -41,8 +42,10 @@ describe("AdeSettingsCard", () => {
     };
     renderWithProviders(<AdeSettingsCard api={api} />);
     await waitFor(() => expect(screen.getByLabelText("Claude binary")).toHaveValue("/bin/claude"));
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.type(screen.getByLabelText("Claude binary"), "-beta{Enter}");
     expect(await screen.findByRole("alert")).toHaveTextContent("The binary must be named claude.");
+    // The refused path stays in the field, to be corrected.
+    expect(screen.getByLabelText("Claude binary")).toHaveValue("/bin/claude-beta");
     await user.click(screen.getByRole("button", { name: "Turn off" }));
     expect(await screen.findByText("Resolve with Claude is off.")).toBeInTheDocument();
   });

@@ -16,7 +16,7 @@ const DRAFT = {
   updatedAt: 1,
 };
 
-async function removeLocalData(store: MemoryLocalStore, pending = 0) {
+async function openMenu(store: MemoryLocalStore, pending = 0, onOpenPreferences = () => {}) {
   const status = { state: "idle", pending, rejected: 0, skippedOps: 0, lastSyncedAt: null };
   const engine = {
     subscribe: () => () => {},
@@ -28,18 +28,30 @@ async function removeLocalData(store: MemoryLocalStore, pending = 0) {
   render(
     <SyncContextProvider engine={engine} store={store}>
       <AccountActionsContext.Provider value={close}>
-        <AccountMenu />
+        <AccountMenu onOpenPreferences={onOpenPreferences} />
       </AccountActionsContext.Provider>
     </SyncContextProvider>,
   );
   await act(async () => {});
   const user = userEvent.setup();
   await user.click(screen.getByRole("button", { name: "Account" }));
+  return { close, user };
+}
+
+async function removeLocalData(store: MemoryLocalStore, pending = 0) {
+  const { close, user } = await openMenu(store, pending);
   await user.click(await screen.findByRole("menuitem", { name: "Sign out and remove local data" }));
   return { close };
 }
 
 describe("AccountMenu", () => {
+  it("opens Preferences inside the app", async () => {
+    const onOpenPreferences = vi.fn();
+    const { user } = await openMenu(new MemoryLocalStore(), 0, onOpenPreferences);
+    await user.click(await screen.findByRole("menuitem", { name: "Preferences" }));
+    expect(onOpenPreferences).toHaveBeenCalledOnce();
+  });
+
   it("asks before removing a doc draft that is only on this device", async () => {
     const store = new MemoryLocalStore();
     await store.putOfflineDraft(DRAFT);

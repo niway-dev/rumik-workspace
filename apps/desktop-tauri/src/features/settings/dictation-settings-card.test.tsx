@@ -257,7 +257,7 @@ describe("DictationSettingsCard", () => {
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
   });
 
-  it("dims the body and blocks turning things on while dictation is off", async () => {
+  it("blocks turning things on while dictation is off", async () => {
     installFakeApi();
     const user = userEvent.setup();
     const f = fake({ saveAudio: false }, status({}, { installed: true }));

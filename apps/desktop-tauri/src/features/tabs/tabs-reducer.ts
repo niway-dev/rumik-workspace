@@ -123,12 +123,24 @@ function focusMatch(state: TabsState, location: DesktopLocation): TabsState | nu
   return match === undefined ? null : activate(state, match.id);
 }
 
+/**
+ * Focuses the tab already showing the place. Settings is one place with pages, so that tab also
+ * moves to the page asked for; asking for no page only focuses it.
+ */
+function focusPlace(state: TabsState, location: DesktopLocation, id: string): TabsState | null {
+  if (location.kind !== "settings") return focusMatch(state, location);
+  const onSettings = currentLocation(activeTab(state)).kind === "settings";
+  const focused = onSettings ? state : focusMatch(state, location);
+  if (focused === null || location.page === undefined) return focused;
+  return navigate(focused, location, id);
+}
+
 function navigate(state: TabsState, location: DesktopLocation, id: string): TabsState {
   const tab = activeTab(state);
   const here = currentLocation(tab);
   if (sameLocation(here, location)) return state;
   if (tab.pinned && rootKey(here) !== rootKey(location)) {
-    return focusMatch(state, location) ?? insertNew(state, freshTab(id, location), true);
+    return focusPlace(state, location, id) ?? insertNew(state, freshTab(id, location), true);
   }
   const kept = [...tab.history.slice(0, tab.historyIndex + 1), location];
   const history = kept.length > MAX_HISTORY ? kept.slice(kept.length - MAX_HISTORY) : kept;
@@ -235,7 +247,9 @@ function step(state: TabsState, by: 1 | -1): TabsState {
 export function tabsReducer(state: TabsState, action: TabsAction): TabsState {
   switch (action.type) {
     case "go":
-      return focusMatch(state, action.location) ?? navigate(state, action.location, action.id);
+      return (
+        focusPlace(state, action.location, action.id) ?? navigate(state, action.location, action.id)
+      );
     case "navigate":
       return navigate(state, action.location, action.id);
     case "replace": {

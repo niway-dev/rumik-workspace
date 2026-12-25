@@ -368,3 +368,42 @@ describe("the inbox location", () => {
     expect(parseLocation({ kind: "inbox", filter: "assigned" })).toEqual(inbox);
   });
 });
+
+describe("settings pages", () => {
+  const preferences: DesktopLocation = { kind: "settings", page: "preferences" };
+  const members: DesktopLocation = { kind: "settings", page: "members" };
+
+  it("is one tab and one root, whatever the page", () => {
+    expect(dedupKey(members)).toBe("settings");
+    expect(rootKey(members)).toBe("settings");
+    expect(rootKey(preferences)).toBe(rootKey(members));
+  });
+
+  it("compares the page and the team, a bare location being Preferences", () => {
+    expect(sameLocation({ kind: "settings" }, preferences)).toBe(true);
+    expect(sameLocation(preferences, members)).toBe(false);
+    expect(
+      sameLocation(
+        { kind: "settings", page: "team-general", teamId: "t1" },
+        { kind: "settings", page: "team-general", teamId: "t2" },
+      ),
+    ).toBe(false);
+  });
+
+  it("loads a tab stored before pages existed, and drops what it cannot read, not the tab", () => {
+    expect(parseLocation({ kind: "settings" })).toEqual({ kind: "settings" });
+    expect(parseLocation(members)).toEqual(members);
+    expect(parseLocation({ kind: "settings", page: "nope" })).toEqual({ kind: "settings" });
+    expect(parseLocation({ kind: "settings", page: 4 })).toEqual({ kind: "settings" });
+    expect(parseLocation({ kind: "settings", page: "members", teamId: "t1" })).toEqual(members);
+    expect(parseLocation({ kind: "settings", page: "team-labels", teamId: "t1" })).toEqual({
+      kind: "settings",
+      page: "team-labels",
+      teamId: "t1",
+    });
+    expect(parseLocation({ kind: "settings", page: "team-labels" })).toEqual({ kind: "settings" });
+    expect(parseLocation({ kind: "settings", page: "team-labels", teamId: "" })).toEqual({
+      kind: "settings",
+    });
+  });
+});

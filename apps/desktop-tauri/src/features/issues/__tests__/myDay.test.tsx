@@ -1,13 +1,8 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expectNoAxeViolations } from "@rumik/web-ui/testing";
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { ROWS, panelOf, railButton, renderShell, row, seedStore } from "./harness";
-
-// The device settings read the Rust core; the member preferences card is what this file checks.
-vi.mock("@/features/settings/settings-page", () => ({
-  SettingsPage: () => <p>device settings</p>,
-}));
 
 beforeAll(() => {
   Element.prototype.hasPointerCapture = () => false;
@@ -82,8 +77,8 @@ describe("the preferences card in Settings (AC26)", () => {
     const { engine } = await renderShell({ store: await seedMember() });
     await user.click(await railButton("settings"));
 
-    expect(await screen.findByText("Your preferences")).toBeInTheDocument();
-    fireEvent.change(await screen.findByLabelText("Week starts on"), { target: { value: "7" } });
+    await user.click(await screen.findByRole("button", { name: /^Week starts on:/ }));
+    await user.click(await screen.findByRole("menuitemradio", { name: "Sunday" }));
 
     await waitFor(() => expect(engine.write).toHaveBeenCalledTimes(1));
     expect(

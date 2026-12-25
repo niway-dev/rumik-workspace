@@ -545,3 +545,52 @@ describe("settings tabs", () => {
     expect(state.tabs.filter((tab) => currentLocation(tab).kind === "settings")).toHaveLength(1);
   });
 });
+
+describe("settings pages", () => {
+  const members: DesktopLocation = { kind: "settings", page: "members" };
+  const usage: DesktopLocation = { kind: "settings", page: "usage" };
+  const go = (location: DesktopLocation): TabsAction => ({ type: "go", location, id: "z" });
+
+  it("changes the page of the tab already on Settings", () => {
+    const state = run(createTabsState(SETTINGS, "a"), go(members));
+    expect(ids(state)).toEqual(["a"]);
+    expect(where(state, "a")).toEqual(members);
+  });
+
+  it("focuses the Settings tab and takes it to the page asked for", () => {
+    const state = run(three(), { type: "new-tab", location: usage, id: "s" });
+    const moved = run(state, { type: "activate", tabId: "a" }, go(members));
+    expect(moved.activeTabId).toBe("s");
+    expect(where(moved, "s")).toEqual(members);
+    expect(where(moved, "a")).toEqual(team("t1"));
+  });
+
+  it("only focuses it when no page is named, keeping the page the member was on", () => {
+    const state = run(
+      three(),
+      { type: "new-tab", location: usage, id: "s" },
+      { type: "activate", tabId: "a" },
+      go(SETTINGS),
+    );
+    expect(state.activeTabId).toBe("s");
+    expect(where(state, "s")).toEqual(usage);
+  });
+
+  it("lets a pinned Settings tab change page", () => {
+    const state = run(createTabsState(SETTINGS, "a"), { type: "pin", tabId: "a" }, go(members));
+    expect(ids(state)).toEqual(["a"]);
+    expect(where(state, "a")).toEqual(members);
+  });
+
+  it("takes a pinned team tab's request to Settings in another tab, on that page", () => {
+    const state = run(createTabsState(team("t1"), "a"), { type: "pin", tabId: "a" }, go(members));
+    expect(where(state, "a")).toEqual(team("t1"));
+    expect(where(state, "z")).toEqual(members);
+  });
+
+  it("goes back and forward between pages", () => {
+    const state = run(createTabsState(SETTINGS, "a"), go(members), go(usage), { type: "back" });
+    expect(where(state, "a")).toEqual(members);
+    expect(where(run(state, { type: "forward" }), "a")).toEqual(usage);
+  });
+});
