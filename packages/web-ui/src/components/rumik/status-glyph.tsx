@@ -1,21 +1,19 @@
 import * as stylex from "@stylexjs/stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 
-// Wedge colours are literals: issue 04 defines no token for them.
-const SPEC_REVIEW = "#4CC38A";
-const STARTED = "#7C9BEA";
-const REVIEW = "#968AC9";
-
 const styles = stylex.create({
   svg: { flexShrink: 0, display: "block" },
   backlog: { stroke: v5.ink3 },
   unstarted: { stroke: v5.ink2 },
-  started: { stroke: STARTED },
-  review: { stroke: REVIEW },
+  started: { stroke: v5.started },
+  review: { stroke: v5.review },
   completed: { stroke: v5.live },
   canceled: { stroke: v5.ink3 },
   check: { stroke: v5.live },
   x: { stroke: v5.ink3 },
+  specWedge: { fill: v5.spec },
+  startedWedge: { fill: v5.started },
+  reviewWedge: { fill: v5.review },
 });
 
 export type StatusCategory =
@@ -60,10 +58,14 @@ export function StatusGlyph({ category, label, specReview = false }: StatusGlyph
         {...stylex.props(styles[category])}
       />
       {category === "unstarted" && specReview ? (
-        <path d={QUARTER} fill={SPEC_REVIEW} stroke="none" />
+        <path d={QUARTER} stroke="none" {...stylex.props(styles.specWedge)} />
       ) : null}
-      {category === "started" ? <path d={HALF} fill={STARTED} stroke="none" /> : null}
-      {category === "review" ? <path d={THREE_QUARTER} fill={REVIEW} stroke="none" /> : null}
+      {category === "started" ? (
+        <path d={HALF} stroke="none" {...stylex.props(styles.startedWedge)} />
+      ) : null}
+      {category === "review" ? (
+        <path d={THREE_QUARTER} stroke="none" {...stylex.props(styles.reviewWedge)} />
+      ) : null}
       {category === "completed" ? (
         <path d={CHECK} fill="none" strokeWidth="1.5" {...stylex.props(styles.check)} />
       ) : null}

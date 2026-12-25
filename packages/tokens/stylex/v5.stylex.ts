@@ -43,6 +43,13 @@ export const v5 = stylex.defineVars({
   urgent: "#E57343",
   urgentInk: "#1B0D06",
   danger: "#E07A7A",
+  // Status wedges and pull request states: a fill or a dot, never text.
+  started: "#7C9BEA",
+  review: "#968AC9",
+  spec: "#4CC38A",
+  prOpen: "#4CC38A",
+  // The backdrop behind a dialog or a sheet.
+  scrim: "rgba(0,0,0,.1)",
   sheen: "inset 0 1px 0 rgba(255,255,255,.04)",
   shadow: "0 18px 48px rgba(0,0,0,.7)",
   fontUi: '"Inter Variable", system-ui, sans-serif',
@@ -75,6 +82,11 @@ export const pitchTheme = stylex.createTheme(v5, {
   urgent: "#E57343",
   urgentInk: "#1B0D06",
   danger: "#E07A7A",
+  started: "#7C9BEA",
+  review: "#968AC9",
+  spec: "#4CC38A",
+  prOpen: "#4CC38A",
+  scrim: "rgba(0,0,0,.1)",
   sheen: "inset 0 1px 0 rgba(255,255,255,.05)",
   shadow: "0 18px 48px rgba(0,0,0,.8)",
 });
@@ -105,6 +117,11 @@ export const paperTheme = stylex.createTheme(v5, {
   urgent: "#C84B1F",
   urgentInk: "#FFFFFF",
   danger: "#B93A3A",
+  started: "#5577D6",
+  review: "#7A6CB8",
+  spec: "#2E9E6A",
+  prOpen: "#2E9E6A",
+  scrim: "rgba(24,24,22,.28)",
   sheen: "0 0 transparent",
   shadow: "0 18px 48px rgba(24,24,22,.16)",
 });

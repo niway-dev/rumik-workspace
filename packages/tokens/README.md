@@ -22,6 +22,8 @@ palette is separate from the web one above.
 | `@rumik/tokens/stylex`        | same file as above                   |
 | `@rumik/tokens/motion.stylex` | `motion` consts: durations, easings  |
 | `@rumik/tokens/radii.stylex`  | `radii` consts: radius per surface   |
+| `@rumik/tokens/type.stylex`   | `typeScale` consts: interface text   |
+| `@rumik/tokens/layers.stylex` | `layers` consts: z-index per role    |
 | `@rumik/tokens/css/theme.css` | shadcn variables (light + `.dark`)   |
 | `@rumik/tokens/css`           | `--mt-*` stylesheet (generated)      |
 | `@rumik/tokens/css/desktop`   | unprefixed desktop sheet (generated) |

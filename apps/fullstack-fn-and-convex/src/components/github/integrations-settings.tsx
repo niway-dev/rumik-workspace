@@ -91,7 +91,7 @@ const CREDENTIAL_COMMANDS = [
 ].join("\n");
 
 const STATUS_LABEL = { active: "Active", degraded: "Degraded", suspended: "Suspended" } as const;
-const STATUS_DOT = { active: "#4CC38A", degraded: "#D9A04A", suspended: "#E07A7A" } as const;
+const STATUS_DOT = { active: v5.live, degraded: v5.dink, suspended: v5.danger } as const;
 
 async function attempt(action: () => Promise<unknown>): Promise<void> {
   try {

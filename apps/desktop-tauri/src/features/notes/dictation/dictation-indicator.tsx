@@ -23,7 +23,7 @@ const styles = stylex.create({
     padding: "6px 12px",
   },
   dot: {
-    backgroundColor: "#d93636",
+    backgroundColor: v5.danger,
     borderRadius: "999px",
     flex: "0 0 auto",
     height: "9px",

@@ -2,10 +2,6 @@ import * as stylex from "@stylexjs/stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { Chip } from "./chip";
 
-const MERGED = "#968AC9";
-const OPEN = "#4CC38A";
-const IDLE = "#85857D";
-
 const styles = stylex.create({
   section: { display: "flex", flexDirection: "column", gap: "8px" },
   title: {
@@ -125,10 +121,10 @@ export function isSafePullRequestUrl(url: string | undefined): boolean {
 }
 
 const STATE_DOT: Record<PullRequestState, string> = {
-  draft: IDLE,
-  open: OPEN,
-  merged: MERGED,
-  closed: IDLE,
+  draft: v5.ink3,
+  open: v5.prOpen,
+  merged: v5.review,
+  closed: v5.ink3,
 };
 
 export type PullRequestLinksSectionProps = {

@@ -1,10 +1,17 @@
+import * as stylex from "@stylexjs/stylex";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { CAPABILITY_ROLES, CAPABILITY_ROLE_LABELS, ROLE_CAPABILITIES } from "@rumik/domain/access";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { errorMessage } from "@rumik/convex-api/convex/lib/errors";
 import { useSyncStatus, type AgentsSource, type SharedOutGrant } from "@rumik/sync-react";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { v5 } from "@rumik/tokens/v5.stylex";
 import { useLiveQuery } from "@/features/docs/use-live-query";
 import { useConvexClient } from "@/features/sync/desktop-sync-provider";
+
+const styles = stylex.create({
+  actionError: { color: v5.danger, fontSize: typeScale.ui, margin: "8px 16px 0" },
+});
 
 /** The table behind "What each role can do", in the shape the shared components take. */
 export const CAPABILITIES = {
@@ -59,10 +66,7 @@ export function useAction() {
 export function ActionError({ message }: { message: string | null }): ReactNode {
   if (message === null) return null;
   return (
-    <p
-      role="alert"
-      style={{ color: "var(--v5-danger, #e5484d)", fontSize: 13, margin: "8px 16px 0" }}
-    >
+    <p role="alert" {...stylex.props(styles.actionError)}>
       {message}
     </p>
   );

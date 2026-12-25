@@ -142,9 +142,9 @@ const styles = stylex.create({
 
 const STATE_DOT: Record<SprintsPanelItem["state"], string | undefined> = {
   upcoming: undefined,
-  active: "#3FB984",
-  ended: "#E0AE5B",
-  closing: "#56B6C2",
+  active: v5.live,
+  ended: v5.dink,
+  closing: v5.agent,
   closed: undefined,
 };
 
@@ -369,7 +369,7 @@ export function SprintCalendar({
                             <span
                               aria-hidden
                               {...stylex.props(styles.dot)}
-                              style={{ backgroundColor: STATE_DOT[sprint.state] ?? "#85857D" }}
+                              style={{ backgroundColor: STATE_DOT[sprint.state] ?? v5.ink3 }}
                             />
                             <span {...stylex.props(styles.barLabel)}>{sprint.label}</span>
                           </button>

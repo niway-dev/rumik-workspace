@@ -42,9 +42,9 @@ const styles = stylex.create({
     width: "1px",
   },
   same: { color: v5.ink2 },
-  add: { backgroundColor: "color-mix(in srgb, #3FB950 18%, transparent)" },
+  add: { backgroundColor: `color-mix(in srgb, ${v5.live} 18%, transparent)` },
   remove: {
-    backgroundColor: "color-mix(in srgb, #E07A7A 18%, transparent)",
+    backgroundColor: `color-mix(in srgb, ${v5.danger} 18%, transparent)`,
     textDecoration: "line-through",
   },
 });

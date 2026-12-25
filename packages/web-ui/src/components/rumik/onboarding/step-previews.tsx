@@ -66,9 +66,9 @@ import { ICONS, Icon, Keys, ui } from "./flow-ui";
 const reduced = motion.reducedMotion;
 
 const ping = stylex.keyframes({
-  "0%": { boxShadow: "0 0 0 0 rgba(86,182,194,.45)" },
-  "70%": { boxShadow: "0 0 0 6px rgba(86,182,194,0)" },
-  "100%": { boxShadow: "0 0 0 6px rgba(86,182,194,0)" },
+  "0%": { boxShadow: `0 0 0 0 color-mix(in srgb, ${v5.agent} 45%, transparent)` },
+  "70%": { boxShadow: "0 0 0 6px transparent" },
+  "100%": { boxShadow: "0 0 0 6px transparent" },
 });
 
 const blink = stylex.keyframes({ "50%": { opacity: 0 } });
@@ -549,13 +549,13 @@ const s = stylex.create({
     overflow: "hidden",
   },
   minus: {
-    backgroundColor: "rgba(224,122,122,.10)",
+    backgroundColor: `color-mix(in srgb, ${v5.danger} 10%, transparent)`,
     color: v5.ink2,
     paddingBlock: "7px",
     paddingInline: "10px",
   },
   plus: {
-    backgroundColor: "rgba(63,185,132,.10)",
+    backgroundColor: `color-mix(in srgb, ${v5.live} 10%, transparent)`,
     color: v5.ink,
     paddingBlock: "7px",
     paddingInline: "10px",
