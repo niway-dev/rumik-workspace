@@ -2,6 +2,8 @@ import * as stylex from "@stylexjs/stylex";
 import { Lock } from "lucide-react";
 import { v5 } from "@rumik/tokens/v5.stylex";
 
+import { Button } from "../ui/button";
+
 const styles = stylex.create({
   // The dock sits in the content column under the board or list, centered, and takes its own height
   // so it never covers a card (design Main.dc.html: a bottom-centered card, 10 px radius).
@@ -71,23 +73,6 @@ const styles = stylex.create({
     whiteSpace: "nowrap",
     opacity: { ":disabled": 0.5, default: 1 },
     cursor: { ":disabled": "not-allowed", default: "pointer" },
-  },
-  publish: {
-    alignItems: "center",
-    backgroundColor: v5.pub,
-    borderRadius: "6px",
-    borderStyle: "none",
-    color: v5.pubInk,
-    cursor: { ":disabled": "not-allowed", default: "pointer" },
-    display: "inline-flex",
-    fontFamily: "inherit",
-    fontSize: "13px",
-    fontWeight: 600,
-    height: "28px",
-    opacity: { ":disabled": 0.5, default: 1 },
-    paddingLeft: "12px",
-    paddingRight: "12px",
-    whiteSpace: "nowrap",
   },
   message: {
     backgroundColor: v5.surf,
@@ -184,14 +169,15 @@ export function DraftBar({
               </button>
             </span>
             <span title={disabledReason ?? undefined}>
-              <button
+              <Button
                 type="button"
+                variant="publish"
+                size="sm"
                 disabled={busy || summary.total === 0 || disabledReason !== null}
                 onClick={onPublish}
-                {...stylex.props(styles.publish)}
               >
                 Publish {summary.total}
-              </button>
+              </Button>
             </span>
           </div>
         </div>

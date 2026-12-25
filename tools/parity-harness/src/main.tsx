@@ -3,6 +3,7 @@ import * as stylex from "@stylexjs/stylex";
 import { paperTheme, slatePaper } from "@rumik/tokens/v5.stylex";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { ControlsScreen } from "./controls-screen";
 import {
   BoardScreen,
   CalendarScreen,
@@ -11,13 +12,15 @@ import {
   EmptyBoardScreen,
   FiltersScreen,
   ListScreen,
+  NewIssueScreen,
   ReadingDocScreen,
   ReadingPeekScreen,
 } from "./screens";
 
 // Routes: ?view=board (default), ?view=empty-board, ?view=list, ?view=calendar (add &locked for a read-only member), ?view=filters (shoot.ts opens the Filter popover),
 // ?view=reading-peek and ?view=reading-doc (a long description and a doc body), ?view=docs and
-// ?view=docs-desktop (the v7 Editor screen; the desktop one adds the .md mirror).
+// ?view=docs-desktop (the v7 Editor screen; the desktop one adds the .md mirror), ?view=new-issue
+// (the New issue dialog over the board) and ?view=controls (every shared primitive and its states).
 // Any route takes &theme=paper for the light theme, put on the document as the desktop app does.
 const params = new URLSearchParams(window.location.search);
 if (params.get("theme") === "paper") {
@@ -36,6 +39,8 @@ const SCREENS = {
   "reading-doc": ReadingDocScreen,
   docs: DocsScreen,
   "docs-desktop": DocsDesktopScreen,
+  "new-issue": NewIssueScreen,
+  controls: ControlsScreen,
 } as const;
 const Screen = SCREENS[view as keyof typeof SCREENS] ?? BoardScreen;
 

@@ -6,11 +6,15 @@ import type { StyleXStyles } from "@stylexjs/stylex";
 import { XIcon } from "lucide-react";
 import * as React from "react";
 
-import { colors, radius } from "@/lib/tokens.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
+import { v5 } from "@rumik/tokens/v5.stylex";
+
+import { colors } from "@/lib/tokens.stylex";
 import { customClassName } from "@/lib/utils.stylex";
 import { useDialogFocus } from "@/components/ui/dialog-focus";
 import { overlayMotion } from "@/components/ui/motion";
 import { Button } from "@/components/ui/button";
+import { DialogLayer, popupStyles } from "@/components/ui/popup";
 
 const styles = stylex.create({
   closeButton: {
@@ -20,9 +24,9 @@ const styles = stylex.create({
   },
   content: {
     backgroundClip: "padding-box",
-    backgroundColor: colors.popover,
-    boxShadow: "0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -4px rgba(0, 0, 0, 0.1)",
-    color: colors.popoverForeground,
+    backgroundColor: v5.surf,
+    boxShadow: `${v5.sheen}, ${v5.shadow}`,
+    color: v5.ink,
     display: "flex",
     flexDirection: "column",
     fontSize: "0.875rem",
@@ -30,7 +34,6 @@ const styles = stylex.create({
     lineHeight: "1.25rem",
     outline: "none",
     position: "fixed",
-    zIndex: 50,
   },
   description: {
     color: colors.mutedForeground,
@@ -51,18 +54,10 @@ const styles = stylex.create({
     gap: "0.125rem",
     padding: "1rem",
   },
-  overlay: {
-    WebkitBackdropFilter: "blur(4px)",
-    backdropFilter: "blur(4px)",
-    backgroundColor: "color-mix(in oklab, black 10%, transparent)",
-    inset: 0,
-    position: "fixed",
-    zIndex: 50,
-  },
   sideBottom: {
-    borderTopLeftRadius: radius["2xl"],
-    borderTopRightRadius: radius["2xl"],
-    borderTopColor: colors.border,
+    borderTopLeftRadius: radii.dialog,
+    borderTopRightRadius: radii.dialog,
+    borderTopColor: v5.line2,
     borderTopStyle: "solid",
     borderTopWidth: "1px",
     bottom: 0,
@@ -71,9 +66,9 @@ const styles = stylex.create({
     right: 0,
   },
   sideLeft: {
-    borderBottomRightRadius: radius["2xl"],
-    borderTopRightRadius: radius["2xl"],
-    borderRightColor: colors.border,
+    borderBottomRightRadius: radii.dialog,
+    borderTopRightRadius: radii.dialog,
+    borderRightColor: v5.line2,
     borderRightStyle: "solid",
     borderRightWidth: "1px",
     bottom: 0,
@@ -87,9 +82,9 @@ const styles = stylex.create({
     width: "75%",
   },
   sideRight: {
-    borderBottomLeftRadius: radius["2xl"],
-    borderTopLeftRadius: radius["2xl"],
-    borderLeftColor: colors.border,
+    borderBottomLeftRadius: radii.dialog,
+    borderTopLeftRadius: radii.dialog,
+    borderLeftColor: v5.line2,
     borderLeftStyle: "solid",
     borderLeftWidth: "1px",
     bottom: 0,
@@ -103,9 +98,9 @@ const styles = stylex.create({
     width: "75%",
   },
   sideTop: {
-    borderBottomLeftRadius: radius["2xl"],
-    borderBottomRightRadius: radius["2xl"],
-    borderBottomColor: colors.border,
+    borderBottomLeftRadius: radii.dialog,
+    borderBottomRightRadius: radii.dialog,
+    borderBottomColor: v5.line2,
     borderBottomStyle: "solid",
     borderBottomWidth: "1px",
     height: "auto",
@@ -174,7 +169,7 @@ const SheetOverlay = ({ className, style, ...props }: SheetOverlayProps) => (
     data-slot="sheet-overlay"
     className={(state) =>
       stylex.props(
-        styles.overlay,
+        popupStyles.overlay,
         ...overlayMotion("backdrop", state.transitionStatus),
         customClassName(className),
         style,
@@ -210,6 +205,7 @@ const SheetContent = ({
         data-side={side}
         className={(state) =>
           stylex.props(
+            popupStyles.layerDialog,
             styles.content,
             sideStyles[side],
             ...overlayMotion(`sheet-${side}`, state.transitionStatus),
@@ -219,19 +215,21 @@ const SheetContent = ({
         }
         {...props}
       >
-        {probe}
-        {children}
-        {showCloseButton && (
-          <SheetPrimitive.Close
-            data-slot="sheet-close"
-            render={
-              <Button variant="ghost" size="icon-sm" style={styles.closeButton}>
-                <XIcon />
-                <span {...stylex.props(styles.srOnly)}>Close</span>
-              </Button>
-            }
-          />
-        )}
+        <DialogLayer>
+          {probe}
+          {children}
+          {showCloseButton && (
+            <SheetPrimitive.Close
+              data-slot="sheet-close"
+              render={
+                <Button variant="ghost" size="icon-sm" style={styles.closeButton}>
+                  <XIcon />
+                  <span {...stylex.props(styles.srOnly)}>Close</span>
+                </Button>
+              }
+            />
+          )}
+        </DialogLayer>
       </SheetPrimitive.Popup>
     </SheetPortal>
   );

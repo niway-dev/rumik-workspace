@@ -6,25 +6,24 @@ import type { StyleXStyles } from "@stylexjs/stylex";
 import { CheckIcon, ChevronDownIcon, ChevronUpIcon } from "lucide-react";
 import * as React from "react";
 
-import { colors, radius } from "@/lib/tokens.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { v5 } from "@rumik/tokens/v5.stylex";
+
 import { customClassName } from "@/lib/utils.stylex";
+import { fieldStyles, isAriaInvalid } from "@/components/ui/field-control";
 import { overlayMotion } from "@/components/ui/motion";
+import { popupStyles, usePopupLayer } from "@/components/ui/popup";
 
 const styles = stylex.create({
   content: {
-    backgroundColor: colors.popover,
-    borderRadius: radius.xl,
-    boxShadow: `0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -2px rgba(0, 0, 0, 0.1), 0 0 0 1px color-mix(in oklab, ${colors.foreground} 10%, transparent)`,
-    color: colors.popoverForeground,
     isolation: "isolate",
     maxHeight: "var(--available-height)",
     minWidth: "9rem",
-    outline: "none",
     overflowX: "hidden",
     overflowY: "auto",
     position: "relative",
     width: "var(--anchor-width)",
-    zIndex: 50,
   },
   group: {
     scrollMarginBlock: "0.25rem",
@@ -42,41 +41,13 @@ const styles = stylex.create({
       pointerEvents: "none",
       width: "1rem",
     },
-    alignItems: "center",
     backgroundColor: {
-      ":focus": colors.accent,
-      ":hover": colors.accent,
+      ":focus": v5.hov,
+      ":hover": v5.hov,
       default: "transparent",
     },
-    borderRadius: radius.md,
-    boxSizing: "border-box",
-    color: {
-      ":focus": colors.accentForeground,
-      ":hover": colors.accentForeground,
-      default: colors.foreground,
-    },
-    cursor: "default",
-    display: "flex",
-    fontSize: "0.875rem",
-    gap: "0.375rem",
-    lineHeight: "1.25rem",
-    outline: "none",
-    paddingBottom: "0.25rem",
-    paddingLeft: "0.375rem",
     paddingRight: "2rem",
-    paddingTop: "0.25rem",
-    position: "relative",
-    userSelect: "none",
     width: "100%",
-  },
-  itemDisabled: {
-    cursor: "not-allowed",
-    opacity: 0.5,
-    pointerEvents: "none",
-  },
-  itemHighlighted: {
-    backgroundColor: colors.accent,
-    color: colors.accentForeground,
   },
   itemIndicator: {
     alignItems: "center",
@@ -95,28 +66,17 @@ const styles = stylex.create({
     gap: "0.5rem",
     whiteSpace: "nowrap",
   },
-  label: {
-    color: colors.mutedForeground,
-    fontSize: "0.75rem",
-    fontWeight: 500,
-    lineHeight: "1rem",
-    paddingBottom: "0.375rem",
-    paddingLeft: "0.5rem",
-    paddingRight: "0.5rem",
-    paddingTop: "0.375rem",
-  },
   list: {
     boxSizing: "border-box",
-    padding: "0.25rem",
+    padding: "5px",
   },
   positioner: {
     isolation: "isolate",
     outline: "none",
-    zIndex: 50,
   },
   scrollButton: {
     alignItems: "center",
-    backgroundColor: colors.popover,
+    backgroundColor: v5.surf,
     cursor: "default",
     display: "flex",
     justifyContent: "center",
@@ -131,13 +91,6 @@ const styles = stylex.create({
   scrollButtonUp: {
     top: 0,
   },
-  separator: {
-    backgroundColor: colors.border,
-    height: "1px",
-    marginBlock: "0.25rem",
-    marginInline: "-0.25rem",
-    pointerEvents: "none",
-  },
   trigger: {
     ":is(svg)": {
       flexShrink: 0,
@@ -146,66 +99,41 @@ const styles = stylex.create({
       width: "1rem",
     },
     alignItems: "center",
-    backgroundColor: "transparent",
-    borderColor: {
-      ":focus-visible": colors.ring,
-      default: colors.input,
-    },
-    borderRadius: radius.lg,
-    borderStyle: "solid",
-    borderWidth: "1px",
-    boxShadow: {
-      ":focus-visible": `0 0 0 3px color-mix(in oklab, ${colors.ring} 50%, transparent)`,
-      default: null,
-    },
     cursor: {
       ":disabled": "not-allowed",
       default: "pointer",
     },
     display: "flex",
-    fontSize: "0.875rem",
     gap: "0.375rem",
     justifyContent: "space-between",
-    lineHeight: "1.25rem",
-    opacity: {
-      ":disabled": 0.5,
-      default: 1,
-    },
-    outline: "none",
-    paddingBottom: "0.5rem",
-    paddingLeft: "0.625rem",
-    paddingRight: "0.5rem",
-    paddingTop: "0.5rem",
+    paddingBlock: 0,
+    paddingLeft: "10px",
+    paddingRight: "8px",
     pointerEvents: {
       ":disabled": "none",
       default: null,
     },
-    transitionDuration: "150ms",
-    transitionProperty: "color, background-color, border-color, box-shadow",
     userSelect: "none",
     whiteSpace: "nowrap",
     width: "100%",
   },
-  triggerAriaInvalid: {
-    borderColor: colors.destructive,
-    boxShadow: {
-      ":focus-visible": `0 0 0 3px color-mix(in oklab, ${colors.destructive} 40%, transparent)`,
-      default: `0 0 0 3px color-mix(in oklab, ${colors.destructive} 20%, transparent)`,
-    },
-  },
   triggerDefault: {
-    height: "2rem",
+    height: "32px",
   },
   triggerIcon: {
-    color: colors.mutedForeground,
+    color: v5.ink3,
     flexShrink: 0,
     height: "1rem",
     pointerEvents: "none",
     width: "1rem",
   },
   triggerSm: {
-    borderRadius: `min(${radius.lg}, 10px)`,
-    height: "1.75rem",
+    borderRadius: radii.chip,
+    fontSize: {
+      "@media (pointer: coarse)": "16px",
+      default: typeScale.label,
+    },
+    height: "28px",
   },
   value: {
     display: "flex",
@@ -260,16 +188,15 @@ const SelectTrigger = ({
   style,
   ...props
 }: SelectTriggerProps) => {
-  const isInvalid = props["aria-invalid"] === true || props["aria-invalid"] === "true";
-
   return (
     <SelectPrimitive.Trigger
       data-slot="select-trigger"
       data-size={size}
       {...stylex.props(
+        fieldStyles.control,
         styles.trigger,
         size === "sm" ? styles.triggerSm : styles.triggerDefault,
-        isInvalid && styles.triggerAriaInvalid,
+        isAriaInvalid(props["aria-invalid"]) && fieldStyles.invalid,
         customClassName(className),
         style,
       )}
@@ -341,38 +268,43 @@ const SelectContent = ({
   alignItemWithTrigger = true,
   style,
   ...props
-}: SelectContentProps) => (
-  <SelectPrimitive.Portal>
-    <SelectPrimitive.Positioner
-      side={side}
-      sideOffset={sideOffset}
-      align={align}
-      alignOffset={alignOffset}
-      alignItemWithTrigger={alignItemWithTrigger}
-      {...stylex.props(styles.positioner)}
-    >
-      <SelectPrimitive.Popup
-        data-slot="select-content"
-        data-align-trigger={alignItemWithTrigger}
-        className={(state) =>
-          stylex.props(
-            styles.content,
-            // Aligned with the trigger, Base UI measures the popup and owns its transform origin,
-            // so it only fades; unaligned it scales from the trigger like every other menu.
-            ...overlayMotion(alignItemWithTrigger ? "menu-fade" : "menu", state.transitionStatus),
-            customClassName(className),
-            style,
-          ).className
-        }
-        {...props}
+}: SelectContentProps) => {
+  const layer = usePopupLayer();
+  return (
+    <SelectPrimitive.Portal>
+      <SelectPrimitive.Positioner
+        side={side}
+        sideOffset={sideOffset}
+        align={align}
+        alignOffset={alignOffset}
+        alignItemWithTrigger={alignItemWithTrigger}
+        {...stylex.props(styles.positioner, layer)}
       >
-        <SelectScrollUpButton />
-        <SelectPrimitive.List {...stylex.props(styles.list)}>{children}</SelectPrimitive.List>
-        <SelectScrollDownButton />
-      </SelectPrimitive.Popup>
-    </SelectPrimitive.Positioner>
-  </SelectPrimitive.Portal>
-);
+        <SelectPrimitive.Popup
+          data-slot="select-content"
+          data-align-trigger={alignItemWithTrigger}
+          className={(state) =>
+            stylex.props(
+              popupStyles.surface,
+              popupStyles.menuShape,
+              styles.content,
+              // Aligned with the trigger, Base UI measures the popup and owns its transform
+              // origin, so it only fades; unaligned it scales from the trigger like every menu.
+              ...overlayMotion(alignItemWithTrigger ? "menu-fade" : "menu", state.transitionStatus),
+              customClassName(className),
+              style,
+            ).className
+          }
+          {...props}
+        >
+          <SelectScrollUpButton />
+          <SelectPrimitive.List {...stylex.props(styles.list)}>{children}</SelectPrimitive.List>
+          <SelectScrollDownButton />
+        </SelectPrimitive.Popup>
+      </SelectPrimitive.Positioner>
+    </SelectPrimitive.Portal>
+  );
+};
 
 type SelectLabelProps = Omit<SelectPrimitive.GroupLabel.Props, "style"> & {
   className?: string;
@@ -382,7 +314,7 @@ type SelectLabelProps = Omit<SelectPrimitive.GroupLabel.Props, "style"> & {
 const SelectLabel = ({ className, style, ...props }: SelectLabelProps) => (
   <SelectPrimitive.GroupLabel
     data-slot="select-label"
-    {...stylex.props(styles.label, customClassName(className), style)}
+    {...stylex.props(popupStyles.optionLabel, customClassName(className), style)}
     {...props}
   />
 );
@@ -397,9 +329,10 @@ const SelectItem = ({ className, children, style, ...props }: SelectItemProps) =
     data-slot="select-item"
     className={(state) =>
       stylex.props(
+        popupStyles.option,
         styles.item,
-        state.highlighted && styles.itemHighlighted,
-        state.disabled && styles.itemDisabled,
+        state.highlighted && popupStyles.optionHighlighted,
+        state.disabled && popupStyles.optionDisabled,
         customClassName(className),
         style,
       ).className
@@ -427,7 +360,7 @@ type SelectSeparatorProps = Omit<SelectPrimitive.Separator.Props, "style"> & {
 const SelectSeparator = ({ className, style, ...props }: SelectSeparatorProps) => (
   <SelectPrimitive.Separator
     data-slot="select-separator"
-    {...stylex.props(styles.separator, customClassName(className), style)}
+    {...stylex.props(popupStyles.separator, customClassName(className), style)}
     {...props}
   />
 );

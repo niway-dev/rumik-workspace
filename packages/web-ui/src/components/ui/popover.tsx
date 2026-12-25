@@ -4,38 +4,28 @@ import { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 import * as stylex from "@stylexjs/stylex";
 import type { StyleXStyles } from "@stylexjs/stylex";
 
-import { colors, radius } from "@/lib/tokens.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { v5 } from "@rumik/tokens/v5.stylex";
+
 import { customClassName } from "@/lib/utils.stylex";
 import { overlayMotion } from "@/components/ui/motion";
+import { popupStyles, usePopupLayer } from "@/components/ui/popup";
 
 const styles = stylex.create({
   description: {
-    color: colors.mutedForeground,
-    fontSize: "0.8125rem",
+    color: v5.ink2,
+    fontSize: typeScale.label,
     lineHeight: "1.25rem",
     margin: 0,
   },
   popup: {
-    backgroundColor: colors.popover,
-    borderColor: colors.border,
-    borderRadius: radius.xl,
-    borderStyle: "solid",
-    borderWidth: "1px",
-    boxShadow: "0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1)",
-    boxSizing: "border-box",
-    color: colors.popoverForeground,
-    fontSize: "0.875rem",
-    outline: "none",
+    fontSize: typeScale.ui,
     padding: "0.5rem",
     width: "max-content",
-    zIndex: 50,
-  },
-  positioner: {
-    zIndex: 50,
   },
   title: {
-    color: colors.foreground,
-    fontSize: "0.875rem",
+    color: v5.ink,
+    fontSize: typeScale.ui,
     fontWeight: 600,
     margin: 0,
   },
@@ -85,34 +75,39 @@ const PopoverContent = ({
   collisionPadding,
   children,
   ...props
-}: PopoverContentProps) => (
-  <PopoverPrimitive.Portal>
-    <PopoverPrimitive.Positioner
-      align={align}
-      alignOffset={alignOffset}
-      anchor={anchor}
-      collisionPadding={collisionPadding}
-      side={side}
-      sideOffset={sideOffset}
-      {...stylex.props(styles.positioner)}
-    >
-      <PopoverPrimitive.Popup
-        data-slot="popover-content"
-        className={(state) =>
-          stylex.props(
-            styles.popup,
-            ...overlayMotion("menu", state.transitionStatus),
-            customClassName(className),
-            style,
-          ).className
-        }
-        {...props}
+}: PopoverContentProps) => {
+  const layer = usePopupLayer();
+  return (
+    <PopoverPrimitive.Portal>
+      <PopoverPrimitive.Positioner
+        align={align}
+        alignOffset={alignOffset}
+        anchor={anchor}
+        collisionPadding={collisionPadding}
+        side={side}
+        sideOffset={sideOffset}
+        {...stylex.props(layer)}
       >
-        {children}
-      </PopoverPrimitive.Popup>
-    </PopoverPrimitive.Positioner>
-  </PopoverPrimitive.Portal>
-);
+        <PopoverPrimitive.Popup
+          data-slot="popover-content"
+          className={(state) =>
+            stylex.props(
+              popupStyles.surface,
+              popupStyles.menuShape,
+              styles.popup,
+              ...overlayMotion("menu", state.transitionStatus),
+              customClassName(className),
+              style,
+            ).className
+          }
+          {...props}
+        >
+          {children}
+        </PopoverPrimitive.Popup>
+      </PopoverPrimitive.Positioner>
+    </PopoverPrimitive.Portal>
+  );
+};
 
 type PopoverTitleProps = Omit<PopoverPrimitive.Title.Props, "style"> & {
   className?: string;

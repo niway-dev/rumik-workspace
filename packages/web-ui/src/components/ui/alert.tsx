@@ -1,10 +1,12 @@
 "use client";
 
 import * as stylex from "@stylexjs/stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { v5 } from "@rumik/tokens/v5.stylex";
 import type { StyleXStyles } from "@stylexjs/stylex";
 import * as React from "react";
 
-import { colors, radius } from "@/lib/tokens.stylex";
 import { customClassName } from "@/lib/utils.stylex";
 
 const styles = stylex.create({
@@ -16,49 +18,49 @@ const styles = stylex.create({
   base: {
     // Icon sizing is not set here: StyleX has no descendant selectors, so size the
     // icon at the call site (for example lucide's `size={16}`).
-    borderColor: colors.border,
-    borderRadius: radius.xl,
+    borderColor: v5.line2,
+    borderRadius: radii.control,
     borderStyle: "solid",
     borderWidth: "1px",
+    boxShadow: v5.sheen,
+    boxSizing: "border-box",
     display: "grid",
-    fontSize: "0.875rem",
-    lineHeight: "1.25rem",
-    paddingBlock: "0.5rem",
-    paddingInline: "0.625rem",
+    fontSize: typeScale.ui,
+    lineHeight: typeScale.uiLine,
+    paddingBlock: "10px",
+    paddingInline: "12px",
     position: "relative",
-    rowGap: "0.125rem",
+    rowGap: "2px",
     textAlign: "left",
     width: "100%",
   },
   default: {
-    backgroundColor: colors.card,
-    color: colors.cardForeground,
+    backgroundColor: v5.surf,
+    color: v5.ink,
   },
   description: {
-    color: colors.mutedForeground,
-    fontSize: "0.875rem",
-    lineHeight: "1.25rem",
+    color: v5.ink2,
+    fontSize: typeScale.ui,
+    lineHeight: typeScale.uiLine,
     textWrap: "balance",
-  },
-  descriptionDestructive: {
-    color: `color-mix(in oklab, ${colors.destructive} 90%, transparent)`,
   },
   descriptionWithIcon: {
     gridColumnStart: 2,
   },
   destructive: {
-    backgroundColor: colors.card,
-    color: colors.destructive,
+    backgroundColor: v5.surf,
+    backgroundImage: `linear-gradient(color-mix(in srgb, ${v5.danger} 8%, transparent), color-mix(in srgb, ${v5.danger} 8%, transparent))`,
+    borderColor: v5.danger,
+    color: v5.danger,
   },
   title: {
-    fontWeight: 500,
-    lineHeight: "1rem",
+    fontWeight: 600,
   },
   titleWithIcon: {
     gridColumnStart: 2,
   },
   withIcon: {
-    columnGap: "0.625rem",
+    columnGap: "10px",
     gridTemplateColumns: "auto 1fr",
   },
 });
@@ -138,14 +140,13 @@ export type AlertDescriptionProps = Omit<React.ComponentProps<"div">, "style"> &
 };
 
 const AlertDescription = ({ className, style, ...props }: AlertDescriptionProps) => {
-  const { variant, hasIcon } = React.useContext(AlertContext);
+  const { hasIcon } = React.useContext(AlertContext);
   return (
     <div
       data-slot="alert-description"
       {...stylex.props(
         styles.description,
         hasIcon && styles.descriptionWithIcon,
-        variant === "destructive" && styles.descriptionDestructive,
         customClassName(className),
         style,
       )}

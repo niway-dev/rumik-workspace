@@ -2,10 +2,13 @@
 
 import { Accordion as AccordionPrimitive } from "@base-ui/react/accordion";
 import * as stylex from "@stylexjs/stylex";
+import { motion } from "@rumik/tokens/motion.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import type { StyleXStyles } from "@stylexjs/stylex";
 import { ChevronDownIcon } from "lucide-react";
 
-import { colors, radius } from "@/lib/tokens.stylex";
+import { colors } from "@/lib/tokens.stylex";
 import { customClassName } from "@/lib/utils.stylex";
 
 const accordionDown = stylex.keyframes({
@@ -20,8 +23,11 @@ const accordionUp = stylex.keyframes({
 
 const styles = stylex.create({
   contentBody: {
+    color: v5.ink2,
     height: "var(--accordion-panel-height)",
-    paddingBottom: "0.625rem",
+    lineHeight: 1.55,
+    paddingBottom: "14px",
+    paddingInline: "14px",
     paddingTop: 0,
   },
   header: {
@@ -29,22 +35,24 @@ const styles = stylex.create({
     margin: 0,
   },
   icon: {
-    color: colors.mutedForeground,
+    color: v5.ink3,
     flexShrink: 0,
-    height: "1rem",
+    height: "13px",
     marginLeft: "auto",
     pointerEvents: "none",
-    transitionDuration: "200ms",
+    transitionDuration: {
+      default: "150ms",
+      [motion.reducedMotion]: "0s",
+    },
     transitionProperty: "transform",
-    transitionTimingFunction: "cubic-bezier(0.87, 0, 0.13, 1)",
-    width: "1rem",
+    width: "13px",
   },
   iconOpen: {
     transform: "rotate(180deg)",
   },
   item: {
     ":not(:last-child)": {
-      borderBottomColor: colors.border,
+      borderBottomColor: v5.line,
       borderBottomStyle: "solid",
       borderBottomWidth: "1px",
     },
@@ -58,8 +66,7 @@ const styles = stylex.create({
     textUnderlineOffset: "3px",
   },
   panel: {
-    fontSize: "0.875rem",
-    lineHeight: "1.25rem",
+    fontSize: typeScale.ui,
     overflow: "hidden",
   },
   panelClosed: {
@@ -84,54 +91,36 @@ const styles = stylex.create({
     width: "100%",
   },
   trigger: {
-    alignItems: "flex-start",
-    backgroundColor: "transparent",
-    borderBottomWidth: 0,
-    borderLeftWidth: 0,
-    borderRadius: radius.md,
-    borderRightWidth: 0,
-    borderStyle: "none",
-    borderTopWidth: 0,
-    boxShadow: {
-      ":focus-visible": `0 0 0 3px color-mix(in oklab, ${colors.ring} 50%, transparent)`,
-      default: null,
+    alignItems: "center",
+    backgroundColor: {
+      ":hover": v5.hov,
+      default: "transparent",
     },
-    color: colors.foreground,
+    borderStyle: "none",
+    borderWidth: 0,
+    boxSizing: "border-box",
+    color: v5.ink,
     cursor: "pointer",
     display: "flex",
     flex: 1,
     fontFamily: "inherit",
-    fontSize: "0.875rem",
+    fontSize: typeScale.ui,
     fontWeight: 500,
-    gap: "1rem",
+    gap: "10px",
     justifyContent: "space-between",
-    lineHeight: "1.25rem",
-    outline: "none",
-    outlineColor: {
-      ":focus-visible": colors.ring,
-      default: null,
-    },
+    lineHeight: typeScale.uiLine,
+    minHeight: "42px",
+    outlineColor: v5Accent.acc,
+    outlineOffset: "-2px",
     outlineStyle: {
       ":focus-visible": "solid",
-      default: null,
-    },
-    outlineWidth: {
-      ":focus-visible": "1px",
-      default: null,
-    },
-    paddingBottom: "0.625rem",
-    paddingLeft: 0,
-    paddingRight: 0,
-    paddingTop: "0.625rem",
-    position: "relative",
-    textAlign: "left",
-    textDecorationLine: {
-      ":hover": "underline",
       default: "none",
     },
-    transitionDuration: "150ms",
-    transitionProperty: "all",
-    transitionTimingFunction: "cubic-bezier(0.4, 0, 0.2, 1)",
+    outlineWidth: "2px",
+    paddingBlock: "8px",
+    paddingInline: "14px",
+    position: "relative",
+    textAlign: "left",
   },
   triggerDisabled: {
     opacity: 0.5,

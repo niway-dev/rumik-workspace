@@ -1,10 +1,12 @@
 "use client";
 
 import * as stylex from "@stylexjs/stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { v5 } from "@rumik/tokens/v5.stylex";
 import type { StyleXStyles } from "@stylexjs/stylex";
 import * as React from "react";
 
-import { colors, radius } from "@/lib/tokens.stylex";
 import { customClassName } from "@/lib/utils.stylex";
 
 export type CardSize = "default" | "sm";
@@ -32,14 +34,14 @@ const styles = stylex.create({
     ":has([data-slot=card-footer])": {
       paddingBottom: 0,
     },
-    backgroundColor: colors.card,
-    borderRadius: radius.xl,
-    boxShadow: `0 0 0 1px color-mix(in oklab, ${colors.foreground} 10%, transparent)`,
-    color: colors.cardForeground,
+    backgroundColor: v5.surf,
+    borderRadius: radii.card,
+    boxShadow: `0 0 0 1px ${v5.line}, ${v5.sheen}`,
+    color: v5.ink,
     display: "flex",
     flexDirection: "column",
-    fontSize: "0.875rem",
-    lineHeight: "1.25rem",
+    fontSize: typeScale.ui,
+    lineHeight: typeScale.uiLine,
     overflow: "hidden",
   },
   cardDefault: {
@@ -60,16 +62,15 @@ const styles = stylex.create({
     paddingInline: "var(--card-spacing, 0.75rem)",
   },
   description: {
-    color: colors.mutedForeground,
-    fontSize: "0.875rem",
-    lineHeight: "1.25rem",
+    color: v5.ink2,
+    fontSize: typeScale.ui,
+    lineHeight: typeScale.uiLine,
   },
   footer: {
     alignItems: "center",
-    backgroundColor: `color-mix(in oklab, ${colors.muted} 50%, transparent)`,
-    borderBottomLeftRadius: radius.xl,
-    borderBottomRightRadius: radius.xl,
-    borderTopColor: colors.border,
+    borderBottomLeftRadius: radii.card,
+    borderBottomRightRadius: radii.card,
+    borderTopColor: v5.line,
     borderTopStyle: "solid",
     borderTopWidth: "1px",
     display: "flex",
@@ -88,8 +89,8 @@ const styles = stylex.create({
       gridTemplateRows: "auto auto",
     },
     alignItems: "start",
-    borderTopLeftRadius: radius.xl,
-    borderTopRightRadius: radius.xl,
+    borderTopLeftRadius: radii.card,
+    borderTopRightRadius: radii.card,
     display: "grid",
     gap: "0.25rem",
     gridAutoRows: "min-content",
@@ -101,12 +102,12 @@ const styles = stylex.create({
     paddingInline: "var(--card-spacing, 0.75rem)",
   },
   title: {
-    fontSize: "1rem",
-    fontWeight: 500,
+    fontSize: typeScale.body,
+    fontWeight: 600,
     lineHeight: "1.375",
   },
   titleSm: {
-    fontSize: "0.875rem",
+    fontSize: typeScale.ui,
   },
 });
 

@@ -18,7 +18,8 @@
     "@rumik/web-ui": "workspace:*",
     "@stylexjs/stylex": "catalog:",
     "react": "catalog:",
-    "react-dom": "catalog:"
+    "react-dom": "catalog:",
+    "sonner": "^2.0.3"
   },
   "devDependencies": {
     "@babel/core": "^7.28.0",
