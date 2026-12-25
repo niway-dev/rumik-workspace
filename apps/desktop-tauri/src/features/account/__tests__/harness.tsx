@@ -131,7 +131,7 @@ export function fakeOpenStore() {
   return { openStore, stores };
 }
 
-/** The same provider order as `main.tsx`, with the Convex auth state the real provider would give. */
+/** The same provider order as `app/bootstrap.tsx`, with the Convex auth state the real provider would give. */
 export function Providers({
   convex,
   authenticated = true,
