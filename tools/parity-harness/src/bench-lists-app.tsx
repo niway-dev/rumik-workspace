@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import {
   buildBoard,
   listGroupsOf,
+  reuseUnchangedItems,
   type BoardColumn,
   type BoardInput,
   type BoardItem,
@@ -225,6 +226,10 @@ const initialBoardData: BoardColumnData[] = toBoardData(initialColumns);
 const initialListGroups: IssueListGroup<BoardItem>[] = toListGroups(initialColumns);
 const initialInboxItems: InboxViewItem[] = surface === "inbox" ? makeInboxItems(count) : [];
 
+// The previous items of the two passes production runs (`useStableItems`), seeded with the mounted data.
+let columnsById = reuseUnchangedItems<BoardColumn>(new Map(), initialColumns).byId;
+let cardsById = reuseUnchangedItems<BoardColumnData>(new Map(), initialBoardData).byId;
+
 let moveCount = 0;
 let lastMoveStatusId: string | null = null;
 let dragProbeActive = false;
@@ -316,11 +321,16 @@ function BenchHarness() {
         const t0 = performance.now();
         const nextCols = buildBoard(nextInput);
         const buildBoardMs = Number((performance.now() - t0).toFixed(2));
+        // As the screens do: unchanged issues keep their objects, and the board compares its cards again.
+        const stable = reuseUnchangedItems(columnsById, nextCols);
+        columnsById = stable.byId;
         flushSync(() => {
           if (surface === "list" || surface === "list-cv") {
-            setListGroups(toListGroups(nextCols));
+            setListGroups(toListGroups(stable.groups));
           } else {
-            setBoardData(toBoardData(nextCols));
+            const cards = reuseUnchangedItems(cardsById, toBoardData(stable.groups));
+            cardsById = cards.byId;
+            setBoardData(cards.groups);
           }
         });
         void scrollRef.current?.scrollHeight;

@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import type { IssueLeaseView } from "@rumik/sync-react";
+import { useStableItems, type IssueLeaseView } from "@rumik/sync-react";
 import {
   IssueBoard,
   type BoardCardItem,
@@ -52,7 +52,7 @@ export function Board({
     () => new Map(columns.flatMap((column) => column.items).map((item) => [item.id, item])),
     [columns],
   );
-  const data: BoardColumnData[] = useMemo(
+  const cardColumns: BoardColumnData[] = useMemo(
     () =>
       columns.map(({ status, items }) => ({
         status: { id: status.id, name: status.name, category: status.category },
@@ -64,6 +64,8 @@ export function Board({
       })),
     [columns, leases, queuedIds],
   );
+  // A second pass: the lease chip and the queued flag above make a new object for every card.
+  const data = useStableItems(cardColumns);
   const selectedId = columns
     .flatMap((column) => column.items)
     .find((item) => isSelected(item, selectedKey))?.id;

@@ -28,6 +28,8 @@ import {
   useReplicaScopes,
   useQueuedMoves,
   useScopeReady,
+  useStableItems,
+  useStableMap,
   useSyncEngine,
   useIsSyncOffline,
   useSyncPendingCount,
@@ -432,7 +434,7 @@ export function TeamIssuesScreen({
   );
   // The cards: live issues with the member's drafted edits laid over them, and their draft creates
   // above. Only the author's replica holds the `user:` scope, so nobody else sees either.
-  const cards = useMemo(
+  const builtColumns = useMemo(
     () =>
       buildBoard({
         teamId,
@@ -445,7 +447,7 @@ export function TeamIssuesScreen({
         members: toMemberRows(members ?? []),
         projects,
         ops,
-      }).flatMap((column) => column.items),
+      }),
     [
       teamId,
       teamDefaultStatusId,
@@ -459,6 +461,9 @@ export function TeamIssuesScreen({
       ops,
     ],
   );
+  // An issue that did not change keeps its object, so its memoized row or card does not re-render.
+  const columns = useStableItems(builtColumns);
+  const cards = useMemo(() => columns.flatMap((column) => column.items), [columns]);
   // The team's own labels and projects, with the workspace's: what the filter bar can offer.
   const labelRows = useMemo(
     () =>
@@ -514,10 +519,12 @@ export function TeamIssuesScreen({
 
   // The chip ticks on its own, but the set of live leases is recomputed with the replica rows.
   const leases = useMemo(() => leasesByIssue(leaseRows ?? [], Date.now()), [leaseRows]);
-  const leasesById = useMemo(
+  // A chip that did not change keeps its object: one lease change re-renders only its row.
+  const chips = useMemo(
     () => new Map([...leases].map(([id, lease]) => [id, leaseChipOf(lease)] as const)),
     [leases],
   );
+  const leasesById = useStableMap(chips);
   const openRef = useRef(onPeekChange);
   openRef.current = onPeekChange;
   const openId = useCallback((id: string) => openRef.current(id), []);
@@ -914,7 +921,7 @@ export function TeamIssuesScreen({
   const [moveError, setMoveError] = useState<string | null>(null);
   const boardCanWrite = workspace !== null && warm !== false;
   const boardOrdering = views.display.orderBy === "manual" ? "manual" : "sorted";
-  const boardData = useMemo<BoardColumnData[]>(
+  const cardColumns = useMemo<BoardColumnData[]>(
     () =>
       boardColumns(cards, teamStatuses).map(({ status }) => ({
         status: { id: status.id, name: status.name, category: status.category },
@@ -931,6 +938,8 @@ export function TeamIssuesScreen({
       })),
     [cards, teamStatuses, rows, leases, queuedIds],
   );
+  // A second pass: the lease chip and the queued flag above make a new object for every card.
+  const boardData = useStableItems(cardColumns);
   // The month calendar writes a due date (and the start date with it) as one `updateIssue` patch,
   // on the board's path. It is refused in Draft mode and where the member cannot write.
   const calendarItems = useMemo(
@@ -1338,7 +1347,7 @@ function SearchResults({
   workspace: LocalRow | null;
   ctx: ReturnType<typeof lookups>;
   teamKeyOf: Map<string, string>;
-  leasesById: Map<string, ReturnType<typeof leaseChipOf>>;
+  leasesById: ReadonlyMap<string, ReturnType<typeof leaseChipOf>>;
   peekId: string | null;
   openId(id: string): void;
   openInNewTab(id: string): void;

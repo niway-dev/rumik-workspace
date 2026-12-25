@@ -18,6 +18,7 @@ import {
   useReplicaRows,
   useReplicaScopes,
   useScopeReady,
+  useStableItems,
   useSyncEngine,
   useTeamViews,
   useQueuedMoves,
@@ -366,6 +367,8 @@ function ReplicaTeam(props: TeamIssuesProps) {
 
 // ---- the live source (an admin outside the team) --------------------------------------------
 
+const NO_LEASES = new Map<string, IssueLeaseView>();
+
 function LiveTeam(props: TeamIssuesProps) {
   const { workspaceId, team, peek } = props;
   const { teamId } = team;
@@ -402,7 +405,7 @@ function LiveTeam(props: TeamIssuesProps) {
       peeked: peek === undefined ? undefined : (peeked.data as IssueLike | null | undefined),
       moveTargets: [],
       // The live path (an admin outside the team) reads no replica, so it shows no lease chip.
-      leases: new Map<string, IssueLeaseView>(),
+      leases: NO_LEASES,
       memberId: workspaceInfo.data?.me.memberId ?? "",
     }),
     [
@@ -511,7 +514,7 @@ function TeamIssuesView({
   const ops = draft?.changeset?.ops ?? EMPTY_OPS;
   const updateOps = useMemo(() => updateOpsOf(ops), [ops]);
 
-  const columns = useMemo(
+  const builtColumns = useMemo(
     () =>
       buildBoard({
         teamId,
@@ -534,6 +537,8 @@ function TeamIssuesView({
       ops,
     ],
   );
+  // An issue that did not change keeps its object, so its memoized row or card does not re-render.
+  const columns = useStableItems(builtColumns);
 
   const setSearch = (next: SearchChange) => onSearchChange(next);
 

@@ -1,5 +1,5 @@
-import { useCallback, useMemo, useRef } from "react";
-import { listGroupsOf, type IssueLeaseView } from "@rumik/sync-react";
+import { memo, useCallback, useMemo, useRef } from "react";
+import { listGroupsOf, useStableMap, type IssueLeaseView } from "@rumik/sync-react";
 import { IssueList as SharedIssueList, IssueRow } from "@rumik/web-ui";
 
 import type { ViewGroup } from "@rumik/domain/views";
@@ -19,7 +19,7 @@ type Props = {
   emptyText?: string | undefined;
 };
 
-function ListRow({
+const ListRow = memo(function ListRow({
   item,
   selected,
   lease,
@@ -35,7 +35,7 @@ function ListRow({
     if (token !== null) onOpen(token);
   }, [token, onOpen]);
   return <IssueRow {...item} selected={selected} lease={lease} onOpen={open} />;
-}
+});
 
 /** The team's rows in their view groups, drawn by the shared `IssueList`: a status group has a `+`. */
 export function IssueList({ groups, leases, selectedKey, onOpen, onAdd, emptyText }: Props) {
@@ -43,11 +43,13 @@ export function IssueList({ groups, leases, selectedKey, onOpen, onAdd, emptyTex
   onOpenRef.current = onOpen;
   const open = useCallback((key: string) => onOpenRef.current(key), []);
   const listGroups = useMemo(() => listGroupsOf(groups), [groups]);
-  // One stable chip object per issue while the lease rows do not change, so memoized rows hold.
-  const leasesById = useMemo(
+  // `leases` is a new map after most replica changes; a chip that did not change keeps its object,
+  // so memoized rows hold.
+  const chips = useMemo(
     () => new Map([...leases].map(([id, lease]) => [id, leaseChipOf(lease)] as const)),
     [leases],
   );
+  const leasesById = useStableMap(chips);
   const renderRow = useCallback(
     (item: BoardItem) => (
       <ListRow
