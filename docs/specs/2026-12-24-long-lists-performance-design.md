@@ -79,7 +79,7 @@ bun tools/parity-harness/bench-lists.ts --runs=5 --counts=500,2000,5000 --surfac
 
 ‡ _Board scroll cells were re-measured after a harness bug: the first version moved a container that does not scroll for a board, so it timed idle frames. The harness now scrolls the board's own element and fails when nothing moves. Raw results: [Chromium](data/2026-12-24-performance/rerun-board-scroll-chromium.json) and [WebKit](data/2026-12-24-performance/rerun-board-scroll-webkit.json); ignore the board `scroll*` fields of the original files._
 
-_In that rerun the board had been scrolled before the drag, and the worst WebKit drag frame at 5,000 cards was 36 ms (32–44) without CV and 24 ms (20–27) with it, against 53 and 26 ms in the table. The drag gain holds but is smaller in that state._
+_In that rerun the board had been scrolled before the drag, and the worst WebKit drag frame at 5,000 cards was 36 ms (32–44) without CV and 24 ms (20–27) with it, against 53 and 26 ms in the table. The drag gain holds but is smaller in that state. The committed script returns to the top after the scroll test, so it reproduces the board drags in the table, not the drags of that rerun. The list `expand Done` times in the table were taken with the list still scrolled to the end; the committed script takes them from the top, so they are not directly comparable._
 
 ### Production vs. harness: why every row still re-renders on a single issue edit
 
