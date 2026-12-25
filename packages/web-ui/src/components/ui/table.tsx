@@ -3,7 +3,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { typeScale } from "@rumik/tokens/type.stylex";
-import { v5 } from "@rumik/tokens/v5.stylex";
+import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import type { StyleXStyles } from "@stylexjs/stylex";
 import * as React from "react";
 
@@ -91,7 +91,7 @@ const styles = stylex.create({
     backgroundColor: {
       ":has([aria-expanded=true])": v5.hov,
       ":hover": v5.hov,
-      ":nth-child(n)[data-state=selected]": v5.hov,
+      ":nth-child(n)[data-state=selected]": v5Accent.accSoft,
       default: "transparent",
     },
     borderBottomColor: v5.line,

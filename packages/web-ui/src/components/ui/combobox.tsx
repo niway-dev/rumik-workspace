@@ -11,7 +11,7 @@ import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 
 import { customClassName } from "@/lib/utils.stylex";
-import { fieldStyles } from "@/components/ui/field-control";
+import { fieldStyles, isAriaInvalid } from "@/components/ui/field-control";
 import { overlayMotion } from "@/components/ui/motion";
 import { popupStyles, usePopupLayer } from "@/components/ui/popup";
 
@@ -219,6 +219,7 @@ const ComboboxInput = ({
           fieldStyles.control,
           styles.input,
           props.readOnly && fieldStyles.readOnly,
+          isAriaInvalid(props["aria-invalid"]) && fieldStyles.invalid,
           customClassName(className),
           style,
         )}

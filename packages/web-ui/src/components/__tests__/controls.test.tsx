@@ -1,3 +1,4 @@
+import { layers } from "@rumik/tokens/layers.stylex";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as stylex from "@stylexjs/stylex";
@@ -85,5 +86,9 @@ describe("a popup opened inside a dialog", () => {
       expect(positioner().classList).toContain(name);
     }
     expect(classesOf(popupStyles.layerDialog)).not.toEqual(classesOf(popupStyles.layerPopover));
+  });
+
+  it("stays under a tooltip", () => {
+    expect(layers.tooltip).toBeGreaterThan(layers.dialog);
   });
 });

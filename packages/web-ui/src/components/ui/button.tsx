@@ -68,15 +68,18 @@ const styles = create({
       default: 1,
     },
   },
-  // Mixed with `surf`, not transparent, and in lighter steps than the design page (12/20/28):
-  // on Paper the red label on a tint over `bg` falls under 4.5:1.
+  // Contrast reasons for these mixes: docs/features/web-ui-and-tokens.md.
   destructive: {
     backgroundColor: {
       ":active": `color-mix(in srgb, ${v5.danger} 18%, ${v5.surf})`,
       ":hover": `color-mix(in srgb, ${v5.danger} 15%, ${v5.surf})`,
       default: `color-mix(in srgb, ${v5.danger} 12%, ${v5.surf})`,
     },
-    color: v5.danger,
+    color: {
+      ":active": `color-mix(in srgb, ${v5.danger} 85%, ${v5.ink})`,
+      ":hover": `color-mix(in srgb, ${v5.danger} 85%, ${v5.ink})`,
+      default: v5.danger,
+    },
     outlineColor: v5.danger,
   },
   ghost: {
@@ -124,12 +127,18 @@ const styles = create({
   },
   // Publishing a private draft, the only green button.
   publish: {
-    backgroundColor: v5.pub,
-    borderColor: v5.pub,
+    // Pressed changes the fill, not the opacity, so the label keeps 4.5:1.
+    backgroundColor: {
+      ":active": `color-mix(in srgb, ${v5.pub} 85%, ${v5.ink})`,
+      default: v5.pub,
+    },
+    borderColor: {
+      ":active": `color-mix(in srgb, ${v5.pub} 85%, ${v5.ink})`,
+      default: v5.pub,
+    },
     color: v5.pubInk,
     fontWeight: 600,
     opacity: {
-      ":active": 0.78,
       ":disabled": 0.42,
       ":hover": 0.9,
       default: 1,

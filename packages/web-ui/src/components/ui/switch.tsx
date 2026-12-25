@@ -38,6 +38,7 @@ const styles = stylex.create({
       default: "none",
     },
     outlineWidth: "2px",
+    padding: 0,
     position: "relative",
     transitionDuration: {
       default: "140ms",
