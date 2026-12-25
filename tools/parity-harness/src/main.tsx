@@ -4,6 +4,7 @@ import { paperTheme, slatePaper } from "@rumik/tokens/v5.stylex";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { ControlsScreen } from "./controls-screen";
+import { GALLERY } from "./gallery-screens";
 import {
   BoardScreen,
   CalendarScreen,
@@ -21,6 +22,7 @@ import {
 // ?view=reading-peek and ?view=reading-doc (a long description and a doc body), ?view=docs and
 // ?view=docs-desktop (the v7 Editor screen; the desktop one adds the .md mirror), ?view=new-issue
 // (the New issue dialog over the board) and ?view=controls (every shared primitive and its states).
+// ?view=gallery-* (gallery-screens.tsx) draws the other product components.
 // Any route takes &theme=paper for the light theme, put on the document as the desktop app does.
 const params = new URLSearchParams(window.location.search);
 if (params.get("theme") === "paper") {
@@ -41,6 +43,7 @@ const SCREENS = {
   "docs-desktop": DocsDesktopScreen,
   "new-issue": NewIssueScreen,
   controls: ControlsScreen,
+  ...GALLERY,
 } as const;
 const Screen = SCREENS[view as keyof typeof SCREENS] ?? BoardScreen;
 
