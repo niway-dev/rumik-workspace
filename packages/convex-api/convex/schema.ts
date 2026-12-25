@@ -485,9 +485,17 @@ export default defineSchema({
     source: changesetSourceValidator,
     publishedAt: v.optional(v.number()),
     opCount: v.number(),
+    /** When the cleanup (`draftRetention.ts`) finished deleting what this closed draft held. */
+    detailPrunedAt: v.optional(v.number()),
+    /** The ops of a published changeset the cleanup deleted: a retried publish answers from them. */
+    publishedRefs: v.optional(
+      v.array(v.object({ seq: v.number(), targetKind: rootKindValidator, targetId: v.string() })),
+    ),
   })
     .index("by_logical_id", ["id"])
     .index("by_ws_owner_status", ["workspaceId", "ownerMemberId", "status"])
+    // The cleanup reads only the closed changesets it has not finished.
+    .index("by_pruned_status_updated", ["detailPrunedAt", "status", "updatedAt"])
     // Attachment GC reads only the drafts closed within the retention window.
     .index("by_ws_owner_status_updated", ["workspaceId", "ownerMemberId", "status", "updatedAt"])
     .index("by_ws_scope", ["workspaceId", "scopeKey"]),
