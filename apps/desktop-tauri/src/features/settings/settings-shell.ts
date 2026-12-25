@@ -8,6 +8,8 @@ export type SettingsShell = {
   /** The replica is still loading: device pages work, workspace pages wait. */
   syncing: boolean;
   workspaceId: string | null;
+  /** The viewer owns or administers the workspace. */
+  isAdmin: boolean;
   workspace: {
     name?: string;
     slug?: string;
@@ -15,13 +17,6 @@ export type SettingsShell = {
     issuePrefix?: string;
     branchNameTemplate?: string;
   };
-  teams: readonly {
-    id: string;
-    key: string;
-    name: string;
-    description?: string;
-    memberCount: number;
-  }[];
   /** The server's web app; empty when it has none. */
   webUrl: string;
   /** The deployment's Convex site origin, the target of an invite link. */

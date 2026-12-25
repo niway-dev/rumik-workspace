@@ -6,11 +6,3 @@ export function accountsUrlOf(webUrl: string, slug: string | null): string {
   const base = webUrl.replace(/\/+$/, "");
   return slug === null ? base : `${base}/w/${slug}/settings/accounts`;
 }
-
-/**
- * The web's settings address of one team (members, join requests, labels, description). The
- * desktop's team overview points there for a lead or an admin.
- */
-export function teamSettingsUrlOf(webUrl: string, slug: string, teamKey: string): string {
-  return `${webUrl.replace(/\/+$/, "")}/w/${slug}/team/${teamKey}/settings`;
-}

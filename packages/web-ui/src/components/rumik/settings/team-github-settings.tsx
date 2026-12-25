@@ -8,14 +8,13 @@ import { v5 } from "@rumik/tokens/v5.stylex";
 import { Plus } from "lucide-react";
 import { useState } from "react";
 
-import { settingDefaults } from "../../../lib/settings/registry";
 import { Button } from "../../ui/button";
 import { Field, FieldTitle } from "../../ui/field";
 import { Switch } from "../../ui/switch";
 import { ChoiceMenu } from "../choice-menu";
 import { RowMenu } from "./row-menu";
 import { SettingsDialog, type SettingsDialogCopy } from "./settings-dialog";
-import { SettingsGroup, SettingsRow } from "./settings-page";
+import { SettingsGroup, SettingsRow, useSettingText } from "./settings-page";
 import { SettingsLine, SettingsNote } from "./settings-states";
 import {
   DEFAULT_GIT_RULE_COPY,
@@ -199,6 +198,7 @@ function LinkDialog({
 }
 
 export function TeamGitHubSettings(props: TeamGitHubSettingsProps) {
+  const setting = useSettingText();
   const copy = { ...DEFAULT_TEAM_GITHUB_COPY, ...props.copy };
   const ruleCopy = copy.rule ?? DEFAULT_GIT_RULE_COPY;
   const [linking, setLinking] = useState(false);
@@ -206,7 +206,7 @@ export function TeamGitHubSettings(props: TeamGitHubSettingsProps) {
 
   if (!props.canRead) return <SettingsNote>{copy.join(props.teamName)}</SettingsNote>;
   const { canManage, connected, links, rules } = props;
-  const repositories = settingDefaults("team-repositories").label;
+  const repositories = setting("team-repositories").label;
 
   if (connected !== true) {
     return (
@@ -286,7 +286,7 @@ export function TeamGitHubSettings(props: TeamGitHubSettingsProps) {
       {links === undefined ? null : (
         <div {...stylex.props(styles.rules)}>
           <SettingsGroup
-            title={settingDefaults("team-git-rules").label}
+            title={setting("team-git-rules").label}
             scope="team"
             settingId="team-git-rules"
             {...(canManage ? { action: addButton(ruleCopy.newRule, () => setEditing("new")) } : {})}

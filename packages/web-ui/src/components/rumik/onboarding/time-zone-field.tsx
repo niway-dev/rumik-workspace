@@ -113,12 +113,27 @@ function metaOf(row: TimeZoneGroup): string {
   return row.countries.length > 0 ? `${places} · ${row.countries.join(", ")}` : places;
 }
 
+export type TimeZoneFieldCopy = {
+  search: string;
+  none: string;
+  list: string;
+  yourDevice: string;
+};
+
+export const DEFAULT_TIME_ZONE_FIELD_COPY: TimeZoneFieldCopy = {
+  search: "Search a city, zone or offset",
+  none: "No time zone matches.",
+  list: "Time zones",
+  yourDevice: "Your device",
+};
+
 export type TimeZoneFieldProps = {
   id: string;
   value: string;
   /** The device's own zone, listed first-class and marked "Your device". */
   deviceZone: string;
   onValueChange: (zone: string) => void;
+  copy?: Partial<TimeZoneFieldCopy>;
 };
 
 /**
@@ -126,7 +141,14 @@ export type TimeZoneFieldProps = {
  * under their GMT offset. The closed field shows `Eastern Time · GMT-5`; typing filters by generic
  * name, offset, city, country or zone id.
  */
-export function TimeZoneField({ id, value, deviceZone, onValueChange }: TimeZoneFieldProps) {
+export function TimeZoneField({
+  id,
+  value,
+  deviceZone,
+  onValueChange,
+  copy: given,
+}: TimeZoneFieldProps) {
+  const copy = { ...DEFAULT_TIME_ZONE_FIELD_COPY, ...given };
   const rows = useMemo(() => listTimeZoneGroups(deviceZone), [deviceZone]);
   const rowByValue = useMemo(() => new Map(rows.map((row) => [row.value, row])), [rows]);
   const sections = useMemo(() => sectionsOf(rows), [rows]);
@@ -147,14 +169,10 @@ export function TimeZoneField({ id, value, deviceZone, onValueChange }: TimeZone
         return row ? timeZoneGroupDisplay(row) : zone;
       }}
     >
-      <ComboboxInput
-        id={id}
-        placeholder="Search a city, zone or offset"
-        style={controlStyles.input}
-      />
+      <ComboboxInput id={id} placeholder={copy.search} style={controlStyles.input} />
       <ComboboxContent>
-        <ComboboxEmpty>No time zone matches.</ComboboxEmpty>
-        <ComboboxList aria-label="Time zones">
+        <ComboboxEmpty>{copy.none}</ComboboxEmpty>
+        <ComboboxList aria-label={copy.list}>
           {(section: OffsetSection) => (
             <ComboboxGroup key={section.value} items={section.items}>
               <ComboboxGroupLabel>
@@ -174,7 +192,7 @@ export function TimeZoneField({ id, value, deviceZone, onValueChange }: TimeZone
                             {row.longName || row.cities[0]}
                           </span>
                           {row.zones.includes(deviceZone) && (
-                            <span {...stylex.props(styles.device)}>Your device</span>
+                            <span {...stylex.props(styles.device)}>{copy.yourDevice}</span>
                           )}
                         </span>
                         <span {...stylex.props(styles.meta)}>{metaOf(row)}</span>

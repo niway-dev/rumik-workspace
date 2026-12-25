@@ -40,7 +40,7 @@ function shell(change: Partial<SettingsShell> = {}): SettingsShell {
     syncing: false,
     workspaceId: "w1",
     workspace: { name: "Acme Labs", slug: "acme", timezone: "UTC" },
-    teams: [{ ...TEAM, memberCount: 3 }],
+    isAdmin: true,
     webUrl: "https://web.example/",
     siteUrl: "https://site.example",
     open: vi.fn(),
@@ -106,13 +106,17 @@ describe("SettingsPage", () => {
     }
   });
 
-  it("falls back to Preferences with a notice for a team that is gone", () => {
-    renderPage({ page: "team-general", teamId: "gone" });
-    expect(screen.getByText(/That settings page is not available to you/)).toBeInTheDocument();
-    expect(theme()).toBeInTheDocument();
+  it("says a team that is gone is not available, with the way back to Teams", async () => {
+    const user = userEvent.setup();
+    const { shell: value } = renderPage({ page: "team-general", teamId: "gone" });
+
+    expect(screen.getByRole("heading", { name: "Team not available" })).toBeInTheDocument();
+    expect(theme()).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Back to Teams" }));
+    expect(value.open).toHaveBeenCalledWith({ kind: "settings", page: "teams" });
   });
 
-  it("does the same for a page only admins can open", () => {
+  it("falls back to Preferences with a notice for a page the viewer cannot open", () => {
     renderPage({ page: "usage" }, { role: "member" });
     expect(screen.getByText(/That settings page is not available to you/)).toBeInTheDocument();
     expect(theme()).toBeInTheDocument();
@@ -128,34 +132,22 @@ describe("SettingsPage", () => {
     expect(theme()).toBeInTheDocument();
   });
 
-  it("shows what the replica knows and opens the web page that changes it", async () => {
+  it("opens the web page of what the desktop does not manage", async () => {
     const user = userEvent.setup();
-    const { shell: value } = renderPage({ page: "general" });
+    renderPage({ page: "integrations" });
 
-    expect(screen.getByText("Acme Labs")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Open Name on the web" }));
-    expect(openExternalUrl).toHaveBeenCalledWith("https://web.example/w/acme/settings/general");
-
-    await user.click(screen.getByRole("button", { name: "Open Workspace overview" }));
-    expect(value.open).toHaveBeenCalledWith({ kind: "workspace" });
+    await user.click(screen.getAllByRole("button", { name: /^Open .+ on the web$/ })[0]!);
+    expect(openExternalUrl).toHaveBeenCalledWith(
+      "https://web.example/w/acme/settings/integrations",
+    );
   });
 
   it("disables the way to the web on a server without a web app, and says why", () => {
-    renderPage({ page: "general" }, { webUrl: "" });
-    expect(screen.getByRole("button", { name: "Open Name on the web" })).toBeDisabled();
+    renderPage({ page: "integrations" }, { webUrl: "" });
+    for (const button of screen.getAllByRole("button", { name: /^Open .+ on the web$/ })) {
+      expect(button).toBeDisabled();
+    }
     expect(screen.getByText(/This server has no web app/)).toBeInTheDocument();
-  });
-
-  it("opens a team's sprints and overview inside the app", async () => {
-    const user = userEvent.setup();
-    const first = renderPage({ page: "team-sprints", teamId: "t1" });
-    await user.click(screen.getByRole("button", { name: "Open sprints" }));
-    expect(first.shell.open).toHaveBeenCalledWith({ kind: "sprints", teamId: "t1" });
-    first.unmount();
-
-    const second = renderPage({ page: "team-general", teamId: "t1" });
-    await user.click(screen.getByRole("button", { name: "Open Team overview" }));
-    expect(second.shell.open).toHaveBeenCalledWith({ kind: "team", teamId: "t1" });
   });
 
   it("takes the reader to the row a search result pointed at", () => {

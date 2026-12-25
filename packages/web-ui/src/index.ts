@@ -117,6 +117,7 @@ export {
 } from "./lib/settings/search";
 export type { SettingsSearchResult } from "./lib/settings/search";
 export { Keycap } from "./components/rumik/settings/keycap";
+export { SettingsLine, SettingsNote } from "./components/rumik/settings/settings-states";
 export {
   DEFAULT_SETTINGS_PANEL_COPY,
   SettingsPanel,
@@ -133,6 +134,7 @@ export {
   SettingsPage,
   SettingsRow,
   SettingsTable,
+  useSettingText,
 } from "./components/rumik/settings/settings-page";
 export type {
   SettingsColumn,
@@ -175,7 +177,10 @@ export type {
   TeamSprintsSettingsCopy,
   TeamSprintsSettingsProps,
 } from "./components/rumik/settings/team-sprints-settings";
-export { DEFAULT_SETTINGS_DIALOG_COPY } from "./components/rumik/settings/settings-dialog";
+export {
+  DEFAULT_SETTINGS_DIALOG_COPY,
+  SettingsDialogRefusal,
+} from "./components/rumik/settings/settings-dialog";
 export type { SettingsDialogCopy } from "./components/rumik/settings/settings-dialog";
 export { DEFAULT_LABEL_COLOR_COPY } from "./components/rumik/settings/label-color-field";
 export type { LabelColorCopy } from "./components/rumik/settings/label-color-field";
@@ -964,7 +969,10 @@ export {
   KEY_PLACEHOLDER,
 } from "./components/rumik/onboarding/commands";
 export { TimeZoneField } from "./components/rumik/onboarding/time-zone-field";
-export type { TimeZoneFieldProps } from "./components/rumik/onboarding/time-zone-field";
+export type {
+  TimeZoneFieldCopy,
+  TimeZoneFieldProps,
+} from "./components/rumik/onboarding/time-zone-field";
 export { CopyButton, KeysPractice, StepForm } from "./components/rumik/onboarding/step-forms";
 export type { StepFormProps } from "./components/rumik/onboarding/step-forms";
 export { StepPreview } from "./components/rumik/onboarding/step-previews";

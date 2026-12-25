@@ -5,12 +5,11 @@
 import { Plus } from "lucide-react";
 import { useState } from "react";
 
-import { settingDefaults } from "../../../lib/settings/registry";
 import { Button } from "../../ui/button";
 import { NameField } from "./name-field";
 import { RowMenu } from "./row-menu";
 import { SettingsDialog, type SettingsDialogCopy } from "./settings-dialog";
-import { SettingsGroup, SettingsRow } from "./settings-page";
+import { SettingsGroup, SettingsRow, useSettingText } from "./settings-page";
 import { SettingsLine, SettingsNote } from "./settings-states";
 
 export type TeamProjectRow = { id: string; name: string };
@@ -85,6 +84,7 @@ function ProjectDialog({
 }
 
 export function TeamProjectsSettings(props: TeamProjectsSettingsProps) {
+  const setting = useSettingText();
   const copy = { ...DEFAULT_TEAM_PROJECTS_COPY, ...props.copy };
   const [open, setOpen] = useState<"new" | TeamProjectRow | null>(null);
   if (!props.canRead) return <SettingsNote>{copy.join(props.teamName)}</SettingsNote>;
@@ -93,7 +93,7 @@ export function TeamProjectsSettings(props: TeamProjectsSettingsProps) {
   return (
     <>
       <SettingsGroup
-        title={settingDefaults("project-list").label}
+        title={setting("project-list").label}
         scope="team"
         settingId="project-list"
         {...(canManage

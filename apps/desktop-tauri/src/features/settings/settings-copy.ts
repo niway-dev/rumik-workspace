@@ -1,7 +1,12 @@
 import { useMemo } from "react";
 import { isLocale, messages, useLocale, useTranslations, type Locale } from "@rumik/i18n";
 import { GLOBAL_SHORTCUT_ACTIONS, SHORTCUT_LIST } from "@rumik/domain/shortcuts";
-import type { SettingsPageCopy, SettingsPanelCopy, SettingsRegistryCopy } from "@rumik/web-ui";
+import {
+  settingDefaults,
+  type SettingsPageCopy,
+  type SettingsPanelCopy,
+  type SettingsRegistryCopy,
+} from "@rumik/web-ui";
 
 export function globalShortcutSettingId(action: (typeof GLOBAL_SHORTCUT_ACTIONS)[number]): string {
   return `global-shortcut-${action.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`;
@@ -61,6 +66,12 @@ export function useSettingsCopy(): SettingsCopy {
       scopeAccount: scope("account"),
       scopeWorkspace: scope("workspace"),
       scopeTeam: (team) => scope("team", { team }),
+      // The rows of the shared views take their words from the registry, like search results.
+      setting: (id) => {
+        const fallback = settingDefaults(id);
+        const words = registry.settings?.[id];
+        return { label: words?.label ?? fallback.label, hint: words?.hint ?? fallback.hint };
+      },
     },
   };
 }

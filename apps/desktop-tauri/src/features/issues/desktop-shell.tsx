@@ -41,12 +41,10 @@ import {
   type PanelTarget,
   type SettingsTarget,
 } from "@rumik/web-ui";
-import { openExternalUrl } from "@/lib/open-external-url";
 import { AccountMenu } from "@/features/account/account-menu";
 import { DesktopWorkspaceSwitcher } from "./desktop-workspace-switcher";
 import { useServers } from "@/features/servers/servers-context";
 import { useSettings } from "@/app/settings-context";
-import { teamSettingsUrlOf } from "@/features/settings/agents-url";
 import { DesktopTeamPage } from "@/features/directory/desktop-team-page";
 import { DesktopWorkspacePage } from "@/features/directory/desktop-workspace-page";
 import { MirrorSyncProvider } from "@/features/mirror/mirror-sync-provider";
@@ -495,7 +493,6 @@ function DesktopShellBody() {
   });
 
   const webUrl = activeServer?.webUrl ?? import.meta.env.VITE_WEB_URL ?? "";
-  const workspaceSlug = typeof workspace?.data.slug === "string" ? workspace.data.slug : null;
   const at = (place: DesktopLocation) => ({
     onClick: (event?: MouseEvent) => openPlace(place, event),
     onAuxClick: (event: MouseEvent) => openInNewTab(place, event),
@@ -564,7 +561,7 @@ function DesktopShellBody() {
         {tabsState === null ? null : <ChromeBrandMark />}
         <DesktopWorkspaceSwitcher
           onSettings={() => {
-            if (tabsState !== null) openPlace({ kind: "settings" });
+            if (tabsState !== null) openPlace({ kind: "settings", page: "general" });
             else if (chrome?.settingsOpen === false) chrome.toggleSettings();
           }}
         />
@@ -919,12 +916,9 @@ function DesktopShellBody() {
                 onOpenDoc={(teamId, docId) =>
                   openPlace({ kind: "docs", docId, tab: "editor", teamId })
                 }
-                {...(workspaceSlug === null
-                  ? {}
-                  : {
-                      onOpenSettings: (teamKey: string) =>
-                        openExternalUrl(teamSettingsUrlOf(webUrl, workspaceSlug, teamKey)),
-                    })}
+                onOpenSettings={() =>
+                  openPlace({ kind: "settings", page: "team-general", teamId: location.teamId })
+                }
               />
             )
           ) : location?.kind === "my-day" ? (

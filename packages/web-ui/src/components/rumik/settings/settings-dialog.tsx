@@ -3,14 +3,33 @@
  * fields and what they send belong to the page that opens it.
  */
 import * as stylex from "@stylexjs/stylex";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { v5 } from "@rumik/tokens/v5.stylex";
+import { createContext, useContext, useState, type FormEvent, type ReactNode } from "react";
 
 import { Button } from "../../ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../ui/dialog";
 
 const styles = stylex.create({
   form: { display: "flex", flexDirection: "column", gap: "16px", minWidth: 0 },
+  refusal: { color: v5.danger, fontSize: typeScale.label, margin: 0 },
 });
+
+const RefusalContext = createContext<string | null>(null);
+
+/**
+ * What refused the page's last write. A dialog opened inside says it after its own submit fails,
+ * because the page that shows it is behind the dialog.
+ */
+export function SettingsDialogRefusal({
+  message,
+  children,
+}: {
+  message: string | null;
+  children: ReactNode;
+}) {
+  return <RefusalContext.Provider value={message}>{children}</RefusalContext.Provider>;
+}
 
 export type SettingsDialogCopy = {
   cancel: string;
@@ -47,13 +66,17 @@ export function SettingsDialog({
 }: SettingsDialogProps) {
   const copy = { ...DEFAULT_SETTINGS_DIALOG_COPY, ...given };
   const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const refusal = useContext(RefusalContext);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (saving || !canSubmit) return;
     setSaving(true);
-    if (await onSubmit()) onClose();
-    else setSaving(false);
+    setFailed(false);
+    if (await onSubmit()) return onClose();
+    setFailed(true);
+    setSaving(false);
   };
 
   return (
@@ -64,6 +87,11 @@ export function SettingsDialog({
             <DialogTitle>{title}</DialogTitle>
           </DialogHeader>
           {children}
+          {failed && refusal !== null ? (
+            <p role="alert" {...stylex.props(styles.refusal)}>
+              {refusal}
+            </p>
+          ) : null}
           <DialogFooter>
             <Button type="button" variant="outline" size="sm" onClick={onClose}>
               {copy.cancel}

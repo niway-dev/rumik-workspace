@@ -22,6 +22,7 @@ const page = findSettingsPage(visible, { page: "issues" })!.page;
 
 function renderPage(props: Partial<Parameters<typeof IssuesSettings>[0]> = {}) {
   const open = vi.fn();
+  const onSaveTemplate = vi.fn(async () => null);
   renderWithProviders(
     <IssuesSettings
       page={page}
@@ -29,11 +30,13 @@ function renderPage(props: Partial<Parameters<typeof IssuesSettings>[0]> = {}) {
       template="{prefix}/{key}"
       prefix="RUM"
       syncing={false}
+      canEdit={false}
+      onSaveTemplate={onSaveTemplate}
       open={open}
       {...props}
     />,
   );
-  return { open };
+  return { open, onSaveTemplate };
 }
 
 describe("Issues page", () => {
@@ -60,17 +63,22 @@ describe("Issues page", () => {
     expect(open).toHaveBeenCalledWith({ kind: "settings", page: "team-statuses", teamId: "t1" });
   });
 
-  it("says a workspace without a prefix has none set", () => {
-    renderPage({ prefix: undefined });
+  it("lets an admin save the branch name template", async () => {
+    const user = userEvent.setup();
+    const { onSaveTemplate } = renderPage({ canEdit: true });
 
-    expect(screen.getByText("Not set")).toBeInTheDocument();
-    expect(screen.queryByText(/not available to you/)).not.toBeInTheDocument();
+    const field = screen.getByRole("textbox", { name: "Branch name template" });
+    await user.clear(field);
+    await user.type(field, "{{type}/{{key}{Enter}");
+
+    expect(onSaveTemplate).toHaveBeenCalledWith("{type}/{key}");
   });
 
   it("waits for the replica before showing any workspace value", () => {
     renderPage({ syncing: true, prefix: undefined, template: undefined });
 
-    expect(screen.getAllByText("Syncing your workspace")).toHaveLength(3);
-    expect(screen.queryByText("Not set")).not.toBeInTheDocument();
+    expect(screen.getByText(/^Loading/)).toBeInTheDocument();
+    expect(screen.getByText("Syncing your workspace")).toBeInTheDocument();
+    expect(screen.queryByText("RUM")).not.toBeInTheDocument();
   });
 });

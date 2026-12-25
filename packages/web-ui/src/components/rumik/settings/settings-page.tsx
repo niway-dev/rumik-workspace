@@ -10,7 +10,7 @@ import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { Monitor, User, Users } from "lucide-react";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import type { SettingsScope } from "../../../lib/settings/registry";
+import { settingDefaults, type SettingsScope } from "../../../lib/settings/registry";
 
 /** How long the row a search result points at stays lit. */
 export const SETTING_HIGHLIGHT_MS = 2000;
@@ -214,6 +214,8 @@ export type SettingsPageCopy = {
   scopeAccount: string;
   scopeWorkspace: string;
   scopeTeam(team: string): string;
+  /** A setting's label and hint, for a view that draws its own row. */
+  setting(id: string): { label: string; hint: string };
 };
 
 export const DEFAULT_SETTINGS_PAGE_COPY: SettingsPageCopy = {
@@ -221,6 +223,7 @@ export const DEFAULT_SETTINGS_PAGE_COPY: SettingsPageCopy = {
   scopeAccount: "Saved to your account",
   scopeWorkspace: "Everyone in the workspace",
   scopeTeam: (team) => `Everyone in ${team}`,
+  setting: settingDefaults,
 };
 
 type PageContext = {
@@ -236,6 +239,11 @@ const SettingsPageContext = createContext<PageContext>({
   teamName: "",
   copy: DEFAULT_SETTINGS_PAGE_COPY,
 });
+
+/** The page's words for a setting, in the app's language. */
+export function useSettingText(): SettingsPageCopy["setting"] {
+  return useContext(SettingsPageContext).copy.setting;
+}
 
 const FOCUSABLE = "input, select, textarea, button, a[href], [tabindex]";
 

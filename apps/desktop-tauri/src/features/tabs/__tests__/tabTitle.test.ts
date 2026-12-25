@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { LocalRow } from "@rumik/domain/repositories";
 import type { DesktopLocation } from "../desktop-location";
-import { tabTitle, type TitleRows } from "../tab-title";
+import { tabTitle, tabTitleState, type TitleRows } from "../tab-title";
 
 const row = (
   table: string,
@@ -35,6 +35,9 @@ const team = (peekIssueId: string | null, teamId = "t1"): DesktopLocation => ({
 describe("tabTitle", () => {
   it("names Settings and Inbox", () => {
     expect(tabTitle({ kind: "settings" }, rows)).toBe("Settings");
+    expect(tabTitleState({ kind: "settings" }, rows, { settings: "Ajustes" }).title).toBe(
+      "Ajustes",
+    );
     expect(tabTitle({ kind: "inbox" }, rows)).toBe("Inbox");
   });
 

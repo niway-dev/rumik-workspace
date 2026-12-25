@@ -26,7 +26,7 @@ describe("Settings in a build with no web app address", () => {
     await renderShell({
       store,
       servers: { ...testServersApi(), profiles: [] },
-      landing: { location: { kind: "settings", page: "general" } },
+      landing: { location: { kind: "settings", page: "integrations" } },
     });
 
     expect(await screen.findByText(/This server has no web app/)).toBeInTheDocument();

@@ -13,8 +13,7 @@ import {
 
 /**
  * A team's overview page of the desktop: the shared page, fed by the replica and the live reads.
- * The team's settings (members, requests, labels) are web screens: a lead or an admin opens them
- * in the browser, as Agents and Preferences are.
+ * A lead or an admin goes from here to the team's pages in Settings.
  */
 export function DesktopTeamPage({
   workspaceId,
@@ -27,8 +26,7 @@ export function DesktopTeamPage({
   teamId: string;
   onOpenIssues: (teamId: string) => void;
   onOpenDoc: (teamId: string, docId: string) => void;
-  /** Opens the team's settings on the web; absent when the page cannot name the address. */
-  onOpenSettings?: (teamKey: string) => void;
+  onOpenSettings: () => void;
 }) {
   const client = useConvexClient();
   const online = useIsOnline();
@@ -96,9 +94,7 @@ export function DesktopTeamPage({
             }),
           )
         }
-        {...(onOpenSettings === undefined
-          ? {}
-          : { onOpenSettings: () => onOpenSettings(team.key) })}
+        onOpenSettings={onOpenSettings}
         // An admin outside the team has no warm scope for it on this device, and the desktop's
         // issues screen reads only warm scopes, so the link would open a "no access" tab.
         {...(overview.view === "admin-outside"

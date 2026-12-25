@@ -7,6 +7,9 @@ import { v5 } from "@rumik/tokens/v5.stylex";
 import {
   Button,
   findSettingsPage,
+  isTeamSettingsPageId,
+  SettingsGroup,
+  SettingsNote,
   SettingsPage as SettingsLayout,
   SettingsRow,
   type SettingsPageId,
@@ -16,16 +19,26 @@ import {
 } from "@rumik/web-ui";
 import { DesktopMembersSettings } from "@/features/directory/desktop-members-settings";
 import { MirrorSettingsCard } from "@/features/mirror/mirror-settings-card";
-import { accountsUrlOf, teamSettingsUrlOf } from "./agents-url";
+import type { DesktopLocation } from "@/features/tabs/desktop-location";
+import { accountsUrlOf } from "./agents-url";
 import { AdeSettingsCard } from "./ade-settings-card";
 import { AiProvidersCard } from "./ai-providers-card";
 import { DictationSettingsCard } from "./dictation-settings-card";
 import { AccountsSettings } from "./pages/accounts";
 import { DesktopAgentsPage } from "./pages/agents-page";
-import { IssuesSettings } from "./pages/issues";
+import { DesktopIssuesSettings } from "./pages/issues";
 import { PreferencesSettings } from "./pages/preferences";
 import { ShortcutsSettings } from "./pages/shortcuts";
+import { DesktopTeamLabels, DesktopTeamProjects, DesktopTeamStatuses } from "./pages/team-catalogs";
+import type { TeamPageProps } from "./pages/team-frame";
+import { DesktopTeamGeneral } from "./pages/team-general";
+import { DesktopTeamGitHub } from "./pages/team-github";
+import { DesktopTeamMembers } from "./pages/team-members";
+import { useTeamSettingsCopy } from "./pages/team-settings-copy";
+import { DesktopTeamSprints } from "./pages/team-sprints";
+import { DesktopTeamsPage } from "./pages/teams";
 import { WebManagedSettings } from "./pages/web-managed";
+import { DesktopWorkspaceGeneral } from "./pages/workspace-general";
 import { useSettingsCopy } from "./settings-copy";
 import type { SettingsShell } from "./settings-shell";
 
@@ -55,8 +68,9 @@ export type SettingsHighlight = {
 };
 
 /**
- * One Settings page: the one `location` names, or Preferences with a notice when the viewer cannot
- * open it (a team they left, a page for admins).
+ * One Settings page: the one `location` names. A page of a team that was archived, or that the
+ * viewer lost, says so with a way back; any other page they cannot open (one for admins) is
+ * Preferences with a notice.
  */
 export function SettingsPage({
   visible,
@@ -89,6 +103,13 @@ export function SettingsPage({
       </SettingsLayout>
     );
   }
+  if (
+    shell !== undefined &&
+    isTeamSettingsPageId(requested) &&
+    !visible.teams.some((candidate) => candidate.id === location.teamId)
+  ) {
+    return <LostTeam visible={visible} shell={shell} />;
+  }
   const page = found?.page ?? findSettingsPage(visible, { page: "preferences" })?.page;
   if (page === undefined) return null;
   const team = found?.team ?? null;
@@ -101,6 +122,20 @@ export function SettingsPage({
       <DesktopMembersSettings
         workspaceId={shell.workspaceId}
         siteUrl={shell.siteUrl}
+        {...(lit ? { target: highlight.settingId, targetKey: highlight.seq } : {})}
+      />
+    );
+  }
+  // Teams has "New team" beside its title.
+  if (page.id === "teams" && shell !== undefined && shell.workspaceId !== null) {
+    return (
+      <DesktopTeamsPage
+        key={shell.workspaceId}
+        workspaceId={shell.workspaceId}
+        title={page.title}
+        description={page.description}
+        pageCopy={copy.page}
+        open={shell.open}
         {...(lit ? { target: highlight.settingId, targetKey: highlight.seq } : {})}
       />
     );
@@ -152,6 +187,7 @@ function PageBody({
   shell: SettingsShell | undefined;
 }): ReactNode {
   const t = useTranslations("settingsDesktop");
+  const copy = useTeamSettingsCopy();
   // The device pages, which also render signed out.
   if (page.id === "preferences") return <PreferencesSettings page={page} />;
   if (page.id === "shortcuts") return <ShortcutsSettings page={page} />;
@@ -167,14 +203,14 @@ function PageBody({
   if (shell === undefined) return null;
   if (page.id === "docs") return <MirrorSettingsCard />;
 
-  const { workspace, webUrl } = shell;
-  const overview = (
-    <SettingsRow label={t("workspaceOverview")} hint={t("workspaceOverviewHint")}>
+  const { workspace, workspaceId, webUrl, isAdmin } = shell;
+  const overview = (label: string, hint: string, location: DesktopLocation) => (
+    <SettingsRow label={label} hint={hint}>
       <Button
         variant="outline"
         size="sm"
-        aria-label={t("openHere", { name: t("workspaceOverview") })}
-        onClick={() => shell.open({ kind: "workspace" })}
+        aria-label={t("openHere", { name: label })}
+        onClick={() => shell.open(location)}
       >
         {t("open")}
       </Button>
@@ -190,41 +226,6 @@ function PageBody({
       return (
         <AccountsSettings page={page} url={base === "" ? undefined : accountsUrlOf(webUrl, slug)} />
       );
-    case "issues":
-      return (
-        <IssuesSettings
-          page={page}
-          teams={visible.teams}
-          template={workspace.branchNameTemplate}
-          prefix={workspace.issuePrefix}
-          syncing={shell.syncing}
-          open={shell.open}
-        />
-      );
-    case "general":
-      return (
-        <WebManagedSettings
-          page={page}
-          title={t("groups.workspace")}
-          url={onWeb("/settings/general")}
-          values={{
-            "workspace-name": workspace.name,
-            "workspace-url": slug === null ? undefined : `/w/${slug}`,
-            "workspace-time-zone": workspace.timezone,
-          }}
-          extra={overview}
-        />
-      );
-    case "teams":
-      return (
-        <WebManagedSettings
-          page={page}
-          title={t("groups.teams")}
-          url={onWeb("/teams")}
-          values={{ "team-list": t("teamCount", { count: shell.teams.length }) }}
-          extra={overview}
-        />
-      );
     case "integrations":
       return (
         <WebManagedSettings
@@ -237,55 +238,92 @@ function PageBody({
       return (
         <WebManagedSettings page={page} title={t("groups.usage")} url={onWeb("/settings/usage")} />
       );
-    default: {
-      if (team === null) return null;
-      const details = shell.teams.find((candidate) => candidate.id === team.id);
+  }
+  if (workspaceId === null) return null;
+  switch (page.id) {
+    case "issues":
       return (
-        <WebManagedSettings
+        <DesktopIssuesSettings
+          workspaceId={workspaceId}
           page={page}
-          title={page.id === "team-github" ? t("groups.github") : t("groups.team")}
-          url={
-            base === ""
-              ? undefined
-              : slug === null
-                ? base
-                : teamSettingsUrlOf(webUrl, slug, team.key)
-          }
-          values={{
-            "team-name": team.name,
-            "team-key": team.key,
-            "team-description":
-              details === undefined ? undefined : (details.description ?? t("noDescription")),
-            "team-people": details?.memberCount,
-          }}
-          actions={{
-            // Sprints are already a desktop screen.
-            "sprint-list": (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => shell.open({ kind: "sprints", teamId: team.id })}
-              >
-                {t("openSprints")}
-              </Button>
-            ),
-          }}
-          extra={
-            page.id === "team-general" ? (
-              <SettingsRow label={t("teamOverview")} hint={t("teamOverviewHint")}>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  aria-label={t("openHere", { name: t("teamOverview") })}
-                  onClick={() => shell.open({ kind: "team", teamId: team.id })}
-                >
-                  {t("open")}
-                </Button>
-              </SettingsRow>
-            ) : null
-          }
+          teams={visible.teams}
+          template={workspace.branchNameTemplate}
+          prefix={workspace.issuePrefix}
+          syncing={shell.syncing}
+          canEdit={isAdmin}
+          open={shell.open}
         />
       );
+    case "general":
+      return (
+        <DesktopWorkspaceGeneral
+          workspaceId={workspaceId}
+          workspace={workspace}
+          canEdit={isAdmin}
+          overview={overview(t("workspaceOverview"), t("workspaceOverviewHint"), {
+            kind: "workspace",
+          })}
+        />
+      );
+    default: {
+      if (team === null) return null;
+      const props: TeamPageProps = {
+        workspaceId,
+        team: { id: team.id, name: team.name, key: team.key },
+        canManage: team.canManage,
+        isMember: team.isMember,
+      };
+      switch (page.id) {
+        case "team-general":
+          return (
+            <>
+              <DesktopTeamGeneral {...props} workspaceTimezone={workspace.timezone ?? "UTC"} />
+              <SettingsGroup title={copy.more} scope="team">
+                {overview(t("teamOverview"), t("teamOverviewHint"), {
+                  kind: "team",
+                  teamId: team.id,
+                })}
+              </SettingsGroup>
+            </>
+          );
+        case "team-members":
+          return <DesktopTeamMembers {...props} />;
+        case "team-statuses":
+          return <DesktopTeamStatuses {...props} />;
+        case "team-labels":
+          return <DesktopTeamLabels {...props} />;
+        case "team-projects":
+          return <DesktopTeamProjects {...props} />;
+        case "team-sprints":
+          return <DesktopTeamSprints {...props} open={shell.open} />;
+        case "team-github":
+          return <DesktopTeamGitHub {...props} isAdmin={isAdmin} open={shell.open} />;
+        default:
+          return null;
+      }
     }
   }
+}
+
+/** The page of a team that is archived, or that the viewer no longer has. */
+function LostTeam({ visible, shell }: { visible: VisibleSettings; shell: SettingsShell }) {
+  const t = useTranslations("settingsTeam.lost");
+  const copy = useSettingsCopy();
+  const teams = findSettingsPage(visible, { page: "teams" }) !== null;
+  return (
+    <SettingsLayout title={t("title")} copy={copy.page}>
+      <div role="status">
+        <SettingsNote>{t("body")}</SettingsNote>
+      </div>
+      <div>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => shell.open({ kind: "settings", page: teams ? "teams" : "preferences" })}
+        >
+          {teams ? t("toTeams") : t("toPreferences")}
+        </Button>
+      </div>
+    </SettingsLayout>
+  );
 }

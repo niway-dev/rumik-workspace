@@ -101,7 +101,9 @@ describe("the desktop workspace switcher adapter", () => {
 
     await openSwitcher(user);
     await user.click(within(popover()).getByRole("button", { name: "Workspace settings" }));
-    await waitFor(() => expect(activeLocation(shell)).toMatchObject({ kind: "settings" }));
+    await waitFor(() =>
+      expect(activeLocation(shell)).toEqual({ kind: "settings", page: "general" }),
+    );
 
     await openSwitcher(user);
     await user.click(within(popover()).getByRole("button", { name: "Sign out of Acme" }));
