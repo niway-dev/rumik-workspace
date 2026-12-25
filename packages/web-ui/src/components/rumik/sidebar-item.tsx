@@ -36,6 +36,8 @@ const styles = stylex.create({
   iconSelected: { color: v5Accent.acc },
   label: { flex: "1 1 auto", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
   count: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: typeScale.caption },
+  // `ink3` on the selected tint is under 4.5:1 on Paper.
+  countSelected: { color: v5.ink2 },
   guide: {
     backgroundColor: v5.line,
     bottom: 0,
@@ -94,7 +96,9 @@ export function SidebarItem({
         </span>
       ) : null}
       <span {...stylex.props(styles.label)}>{label}</span>
-      {count ? <span {...stylex.props(styles.count)}>{count}</span> : null}
+      {count ? (
+        <span {...stylex.props(styles.count, selected && styles.countSelected)}>{count}</span>
+      ) : null}
       {trailing}
     </>
   );
