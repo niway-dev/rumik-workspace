@@ -50,6 +50,7 @@ export const v5 = stylex.defineVars({
   prOpen: "#4CC38A",
   // The backdrop behind a dialog or a sheet.
   scrim: "rgba(0,0,0,.1)",
+  scrimPeek: "rgba(0,0,0,.55)",
   sheen: "inset 0 1px 0 rgba(255,255,255,.04)",
   shadow: "0 18px 48px rgba(0,0,0,.7)",
   fontUi: '"Inter Variable", system-ui, sans-serif',
@@ -87,6 +88,7 @@ export const pitchTheme = stylex.createTheme(v5, {
   spec: "#4CC38A",
   prOpen: "#4CC38A",
   scrim: "rgba(0,0,0,.1)",
+  scrimPeek: "rgba(0,0,0,.55)",
   sheen: "inset 0 1px 0 rgba(255,255,255,.05)",
   shadow: "0 18px 48px rgba(0,0,0,.8)",
 });
@@ -122,6 +124,7 @@ export const paperTheme = stylex.createTheme(v5, {
   spec: "#269865",
   prOpen: "#269865",
   scrim: "rgba(24,24,22,.28)",
+  scrimPeek: "rgba(0,0,0,.55)",
   sheen: "0 0 transparent",
   shadow: "0 18px 48px rgba(24,24,22,.16)",
 });

@@ -181,7 +181,7 @@ export const authStyles = stylex.create({
   },
   // The pre-session forms sit a step taller than the shared field, level with their `lg` buttons.
   input: { height: "36px" },
-  inputMono: { fontFamily: v5.fontMono, fontSize: typeScale.small },
+  inputMono: { fontFamily: v5.fontMono },
   field: { display: "flex", flexDirection: "column", gap: "6px", minWidth: 0 },
   fieldLabelRow: {
     alignItems: "center",

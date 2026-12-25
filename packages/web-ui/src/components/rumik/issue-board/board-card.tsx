@@ -48,7 +48,7 @@ const styles = stylex.create({
     position: "fixed",
     top: 0,
     transform: "scale(1.02)",
-    zIndex: layers.raised,
+    zIndex: layers.popover,
   },
 });
 

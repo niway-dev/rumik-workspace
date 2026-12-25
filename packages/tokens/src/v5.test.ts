@@ -44,6 +44,7 @@ const V5_KEYS = [
   "spec",
   "prOpen",
   "scrim",
+  "scrimPeek",
   "sheen",
   "shadow",
   "fontUi",
