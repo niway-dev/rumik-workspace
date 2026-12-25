@@ -37,51 +37,152 @@ const SKIPPED =
 
 const STRING = /"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`/g;
 
-const COLOR_NAMES = "white|black|red|green|blue|gray|grey|orange|yellow|purple";
+/** The CSS named colors. */
+const COLOR_NAMES = (
+  "aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet " +
+  "brown burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan " +
+  "darkblue darkcyan darkgoldenrod darkgray darkgreen darkgrey darkkhaki darkmagenta " +
+  "darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen darkslateblue " +
+  "darkslategray darkslategrey darkturquoise darkviolet deeppink deepskyblue dimgray dimgrey " +
+  "dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite gold goldenrod gray " +
+  "green greenyellow grey honeydew hotpink indianred indigo ivory khaki lavender lavenderblush " +
+  "lawngreen lemonchiffon lightblue lightcoral lightcyan lightgoldenrodyellow lightgray " +
+  "lightgreen lightgrey lightpink lightsalmon lightseagreen lightskyblue lightslategray " +
+  "lightslategrey lightsteelblue lightyellow lime limegreen linen magenta maroon " +
+  "mediumaquamarine mediumblue mediumorchid mediumpurple mediumseagreen mediumslateblue " +
+  "mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream mistyrose moccasin " +
+  "navajowhite navy oldlace olive olivedrab orange orangered orchid palegoldenrod palegreen " +
+  "paleturquoise palevioletred papayawhip peachpuff peru pink plum powderblue purple " +
+  "rebeccapurple red rosybrown royalblue saddlebrown salmon sandybrown seagreen seashell sienna " +
+  "silver skyblue slateblue slategray slategrey snow springgreen steelblue tan teal thistle " +
+  "tomato turquoise violet wheat white whitesmoke yellow yellowgreen"
+).split(" ");
+
+const NAMED = new Set(COLOR_NAMES);
+
+/** The other words a CSS value is written with. A string with any other word is copy, not CSS. */
+const CSS_WORDS = new Set(
+  (
+    "solid dashed dotted double groove ridge inset outset none hidden transparent currentcolor " +
+    "inherit initial unset revert important !important thin medium thick auto center top bottom " +
+    "left right repeat no-repeat cover contain fixed scroll local padding-box border-box " +
+    "content-box to at circle ellipse closest-side farthest-corner underline line-through " +
+    "overline wavy linear-gradient radial-gradient conic-gradient repeating-linear-gradient " +
+    "repeating-radial-gradient drop-shadow var calc url + - *"
+  ).split(" "),
+);
+
+/** The properties whose value can hold a color. */
+const COLOR_PROPERTY =
+  "(?:\\w*[Cc]olor|\\w*[Ss]hadow|(?:background|border|outline|textDecoration|columnRule)\\w*|fill|stroke)";
+
 const COLORS = [
   // Not `&#39;`, `/#add` or `abc#123`.
   /(?<![\w&#/])#(?:[\da-f]{8}|[\da-f]{6}|[\da-f]{3,4})(?![\w-])/gi,
-  /\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\(/g,
+  /\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\(/gi,
   new RegExp(
-    `\\b(?:[\\w]*[Cc]olor|background|fill|stroke|border\\w*|outline)\\s*[:=]\\s*\\{?\\s*["'\`](?:${COLOR_NAMES})\\b`,
-    "g",
-  ),
-  new RegExp(
-    `color-mix\\((?:\\$\\{[^}]*\\}|[^"'\`$])*?(?<![\\w.-])(?:${COLOR_NAMES})(?![\\w.-])`,
-    "g",
+    `color-mix\\((?:\\$\\{[^}]*\\}|[^"'\`$])*?(?<![\\w.-])(?:${COLOR_NAMES.join("|")})(?![\\w.-])`,
+    "gi",
   ),
 ];
 
-/** `#000` in a gradient is a mask's opacity, not a color anyone sees. */
-const dropMasks = (source: string) =>
-  source.replace(STRING, (text) =>
-    text.includes("gradient(") ? text.replace(/#000(?![\da-f])/gi, "") : text,
-  );
+/** `href="#cafe"`, `url(#a1b)` and `querySelector("#fab")` point at an element: not colors. */
+const REFERENCE =
+  /(\burl\(\s*\\?["']?|\b(?:href|xlinkHref)\s*[=:]\s*\{?\s*["'`]|\b(?:querySelector(?:All)?|closest|matches)\(\s*["'`])#[\w-]+/g;
 
-/** What follows `property:` or `property=`: a whole `{…}`, or up to the end of the entry. */
-function valuesOf(source: string, property: string): string[] {
-  const starts = source.matchAll(new RegExp(`\\b${property}\\s*(?::|=(?!=))\\s*`, "g"));
+type Span = { start: number; end: number };
+
+/**
+ * Where the value of each `property:` or `property=` is. A JSX attribute ends with its own brace
+ * or quote; anything else at the `,`, `;` or closing bracket of its entry, across lines.
+ */
+function valuesOf(source: string, property: string): Span[] {
+  const starts = source.matchAll(new RegExp(`\\b${property}(\\s*(?::|=(?!=))\\s*)`, "g"));
   return [...starts].map((match) => {
     const start = match.index + match[0].length;
-    const token = new RegExp(`${STRING.source}|[{}()\\[\\],;\\n]`, "g");
+    // The formatter spaces every assignment, so a bare `=` is a JSX attribute.
+    const attribute = match[1] === "=";
+    const token = new RegExp(`${STRING.source}|[{}()\\[\\],;]`, "g");
     token.lastIndex = start;
     let depth = 0;
     for (let found = token.exec(source); found; found = token.exec(source)) {
       const char = found[0];
-      if (char.length > 1) continue;
-      if ("{([".includes(char)) depth += 1;
+      if (char.length > 1) {
+        if (attribute && found.index === start) return { start, end: token.lastIndex };
+      } else if ("{([".includes(char)) depth += 1;
       else if ("})]".includes(char)) {
-        if (depth === 0) return source.slice(start, found.index);
+        if (depth === 0) return { start, end: found.index };
         depth -= 1;
-      } else if (depth === 0 && ",;\n".includes(char)) return source.slice(start, found.index);
+        if (attribute && depth === 0 && source[start] === "{") {
+          return { start, end: token.lastIndex };
+        }
+      } else if (depth === 0 && (char === "," || char === ";")) return { start, end: found.index };
     }
-    return source.slice(start);
+    return { start, end: source.length };
   });
 }
 
+const textsOf = (source: string, property: string) =>
+  valuesOf(source, property).map(({ start, end }) => source.slice(start, end));
+
+/** `#000` in a mask is its opacity, not a color anyone sees. */
+function dropMasks(source: string): string {
+  let result = source;
+  for (const { start, end } of valuesOf(source, "(?:[Ww]ebkit)?[Mm]ask(?:Image)?")) {
+    const value = result.slice(start, end).replace(/#000(?![\da-f])/gi, "    ");
+    result = result.slice(0, start) + value + result.slice(end);
+  }
+  return result;
+}
+
+const INTERPOLATION = /\$\{([^}]*)\}/g;
+
+/**
+ * How many color names a string holds, if the whole of it reads as a CSS value. The strings inside
+ * its `${…}` are read the same way.
+ */
+function namedIn(text: string): number {
+  const inside = [...text.matchAll(INTERPOLATION)]
+    .flatMap(([, expression]) => expression!.match(STRING) ?? [])
+    .reduce((total, string) => total + namedIn(string), 0);
+  const words = text
+    .slice(1, -1)
+    .replace(INTERPOLATION, " ")
+    // Counted by its own pattern in `COLORS`.
+    .replace(/color-mix\((?:[^()]|\([^()]*\))*\)/gi, " ")
+    .replace(/#[\da-f]+/gi, " ")
+    .toLowerCase()
+    .split(/[\s,()/]+/)
+    .filter(Boolean);
+  const isCss = (word: string) =>
+    NAMED.has(word) ||
+    CSS_WORDS.has(word) ||
+    word.startsWith("--") ||
+    /^-?(?:\d*\.)?\d+(?:px|em|rem|%|deg|turn|rad|vh|vw|ch|fr|m?s)?$/.test(word);
+  return inside + (words.every(isCss) ? words.filter((word) => NAMED.has(word)).length : 0);
+}
+
+/**
+ * Color names in the strings of a color property's value: a ternary, a conditional object or a
+ * shorthand. A string that is compared with, like `tone === "green"`, is data and is skipped.
+ */
+function countNamedColors(source: string): number {
+  const blank = (text: string) => " ".repeat(text.length);
+  const compared = new RegExp(`[!=]==?\\s*(?:${STRING.source})`, "g");
+  // By position, so a value inside another value is counted once.
+  const found = new Map<number, number>();
+  for (const { start, end } of valuesOf(source, COLOR_PROPERTY)) {
+    const value = dropKeys(source.slice(start, end), blank).replace(compared, blank);
+    for (const string of value.matchAll(STRING)) {
+      found.set(start + string.index, namedIn(string[0]));
+    }
+  }
+  return [...found.values()].reduce((total, count) => total + count, 0);
+}
+
 /** The keys of a conditional value are not values: `"@media (max-width: 760px)": "13px"`. */
-const dropKeys = (value: string) =>
-  value.replace(/(?<=[{,]\s*)(?:"[^"\n]*"|'[^'\n]*'|\[[^\]\n]*\])\s*:/g, " ");
+const dropKeys = (value: string, by: (key: string) => string = () => " ") =>
+  value.replace(/(?<=[{,]\s*)(?:"[^"\n]*"|'[^'\n]*'|\[[^\]\n]*\])\s*:/g, by);
 
 /** Pixel literals: `"13px"` and `13`, which StyleX reads as pixels. Zero is not a size. */
 function countPixels(value: string): number {
@@ -95,15 +196,18 @@ function countPixels(value: string): number {
 /** The literals in one file, by rule. Rules with none are left out. */
 export function countLiterals(file: string, code: string): Counts {
   const source = stripComments(code);
-  const colorSource = dropMasks(source);
+  const colorSource = dropMasks(source.replace(REFERENCE, "$1"));
   const sum = (values: string[], count: (value: string) => number) =>
     values.reduce((total, value) => total + count(value), 0);
   const all: Record<Rule, number> = {
-    color: COLORS.reduce((total, pattern) => total + (colorSource.match(pattern)?.length ?? 0), 0),
-    fontSize: sum(valuesOf(source, "fontSize"), countPixels),
-    borderRadius: sum(valuesOf(source, "border\\w*Radius"), countPixels),
+    color: COLORS.reduce(
+      (total, pattern) => total + (colorSource.match(pattern)?.length ?? 0),
+      countNamedColors(colorSource),
+    ),
+    fontSize: sum(textsOf(source, "fontSize"), countPixels),
+    borderRadius: sum(textsOf(source, "border\\w*Radius"), countPixels),
     zIndex: sum(
-      valuesOf(source, "zIndex"),
+      textsOf(source, "zIndex"),
       (value) => dropKeys(value).match(/(?<![\w.$])\d+(?![\w.%])/g)?.length ?? 0,
     ),
     field: file.endsWith(".tsx")
@@ -175,6 +279,10 @@ export const EXCEPTIONS: Exceptions = {
   "apps/fullstack-fn-and-convex/src/routes/__root.tsx": {
     counts: { color: 2 },
     reason: "Critical styles, painted before the stylesheet that defines the tokens loads.",
+  },
+  "packages/web-ui/src/components/rumik/issues-toolbar/view-tabs.tsx": {
+    counts: { color: 4 },
+    reason: "Mask stops of the scrolling tab track, built by a helper: only their alpha is used.",
   },
   "apps/desktop-tauri/src/features/issues/use-creatable-project-label.ts": {
     counts: { color: 1 },

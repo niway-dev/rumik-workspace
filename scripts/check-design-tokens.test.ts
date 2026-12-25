@@ -40,6 +40,75 @@ test("tokens, anchors, comments and masks are not colors", () => {
   });
 });
 
+test("#000 is exempt in a mask only, not in a gradient you can see", () => {
+  expect(
+    count(`({
+      WebkitMaskImage: "linear-gradient(90deg, transparent, #000 50%)",
+      maskImage: { default: "linear-gradient(#000, transparent)", [NARROW]: "none" },
+    })`),
+  ).toEqual({});
+  expect(count(`({ backgroundImage: "linear-gradient(#000, transparent)" })`)).toEqual({
+    color: 1,
+  });
+});
+
+test("an anchor or an element id that looks like hex is not a color", () => {
+  expect(count(`<a href="#cafe" /><use xlinkHref={"#bad"} /><path fill="url(#a1b)" />`)).toEqual(
+    {},
+  );
+  expect(count(`({ href: "#add", mask: "url('#fade')" }); el.querySelector("#fab")`)).toEqual({});
+  expect(count(`<a href="#cafe" style={{ color: "#cafe" }} />`)).toEqual({ color: 1 });
+});
+
+test("a JSX value ends at its own brace or quote, not at the end of the tag", () => {
+  expect(count(`<text fontSize={11} width={100} height={20} />`)).toEqual({ fontSize: 1 });
+  expect(count(`<rect borderRadius="8px" data-gap="4px" zIndex={2} tabIndex={0} />`)).toEqual({
+    borderRadius: 1,
+    zIndex: 1,
+  });
+});
+
+test("a value split over lines is read whole", () => {
+  expect(
+    count(`({
+      fontSize: compact
+        ? "11px"
+        : "13px",
+      zIndex: open
+        ? 40
+        : 1,
+      lineHeight: "20px",
+    })`),
+  ).toEqual({ fontSize: 2, zIndex: 2 });
+  expect(count(`({\n  color: on\n    ? "white"\n    : v5.ink,\n})`)).toEqual({ color: 1 });
+});
+
+test("a named color counts in a ternary, a condition or a shorthand, in any case", () => {
+  expect(count(`({ color: active ? "White" : v5.ink })`)).toEqual({ color: 1 });
+  expect(count(`<path stroke={on ? v5.ink : "red"} fill="Tomato" />`)).toEqual({ color: 2 });
+  expect(count(`({ color: { default: v5.ink, ":hover": "crimson" } })`)).toEqual({ color: 1 });
+  expect(
+    count(`({ border: "1px solid red", boxShadow: "0 0 0 2px BLACK, inset 0 1px 0 white" })`),
+  ).toEqual({ color: 3 });
+  expect(count("({ outline: `2px solid ${on ? v5.acc : 'blue'} red` })")).toEqual({ color: 2 });
+  expect(
+    count(`({ a: "RGB(0 0 0)", b: "#ABCDEF", c: "Color-Mix(in srgb, White 8%, x)" })`),
+  ).toEqual({
+    color: 3,
+  });
+});
+
+test("a color word in copy or data is not a color", () => {
+  expect(
+    count(`({
+      title: "The red button",
+      background: "Runs in the green room",
+      color: tone === "green" ? v5.live : v5.ink,
+      label: "Orange",
+    })`),
+  ).toEqual({});
+});
+
 test("counts sizes and radii set in pixels, in conditions too", () => {
   expect(count(`({ fontSize: "13px" }); <text fontSize={11} />`)).toEqual({ fontSize: 2 });
   expect(

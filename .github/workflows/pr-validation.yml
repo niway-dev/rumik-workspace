@@ -1,7 +1,7 @@
 name: PR Validation
 
 # Tier: every non-draft pull request (docs/features/ci-and-release.md; hub: monorepos/release-gated-verification.md).
-# A normal pull request runs `bun run verify:pr` (lint, format check, env:check, package builds,
+# A normal pull request runs `bun run verify:pr` (lint, format check, env:check, tokens:check, package builds,
 # type-check) plus the web build, on a clean Ubuntu install: the install-shaped failures the
 # owner's warm pre-push cannot see (the v0.1.0 duplicate `convex` instance) surface here, in
 # about 2.5 minutes instead of 11. The tests run on `main` after each merge (test-main.yml)

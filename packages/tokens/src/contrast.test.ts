@@ -61,8 +61,10 @@ const THEMES = [
 
 const SURFACES = ["side", "chrome", "bg", "col", "surf", "hov", "chip"];
 const TEXT = ["ink", "ink2", "ink3", "live", "dink", "agent", "danger"];
-/** Status wedges and pull request dots on the canvas: graphics, never text. */
+/** Status wedges and pull request dots: graphics, never text. */
 const WEDGES = ["started", "review", "spec", "prOpen"];
+/** Where they are drawn: the canvas, a board column and a hovered row. */
+const WEDGE_SURFACES = ["bg", "col", "hov"];
 /** Text on its own fill. */
 const FILLS = [
   ["ctaInk", "cta"],
@@ -99,7 +101,11 @@ describe("v5 contrast", () => {
       }
     }
     for (const [text, fill] of FILLS) check(`${text} on ${fill}`, color(text!), color(fill!), 4.5);
-    for (const wedge of WEDGES) check(`${wedge} on bg`, color(wedge), color("bg"), 3);
+    for (const wedge of WEDGES) {
+      for (const surface of WEDGE_SURFACES) {
+        check(`${wedge} on ${surface}`, color(wedge), color(surface), 3);
+      }
+    }
     // The selected day of the date picker: ink on an accent fill.
     for (const accent of accents) {
       check(`ctaInk on ${accent}`, color("ctaInk"), parse(groups[accent]!.acc!), 4.5);
