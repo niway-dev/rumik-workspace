@@ -29,6 +29,8 @@ export type IssueView = {
   parentIssueId?: string;
   specDocId?: string;
   archivedAt?: number;
+  /** Set while the issue is in the Trash; `archivedAt` is then set too. */
+  deletedAt?: number;
   [field: string]: unknown;
 };
 

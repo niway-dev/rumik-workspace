@@ -373,6 +373,9 @@ export async function applyPullRequestSnapshot(
   });
   // Private drafts live in `changesets`, not `issues`, so an unpublished draft cannot be named here.
   const matched = new Map<string, { issue: Doc<"issues">; isClosing: boolean }>();
+  // Archived (and so trashed) issues the pull request still names: a link they have stays, and
+  // they get no new link and no rule run.
+  const held = new Map<string, { isClosing: boolean; teamId: string }>();
   for (const reference of references) {
     const issue = await db
       .query("issues")
@@ -380,8 +383,11 @@ export async function applyPullRequestSnapshot(
         q.eq("workspaceId", workspaceId).eq("number", reference.number),
       )
       .first();
-    if (issue !== null && issue.archivedAt === undefined) {
+    if (issue === null) continue;
+    if (issue.archivedAt === undefined) {
       matched.set(issue.id, { issue, isClosing: reference.isClosing });
+    } else {
+      held.set(issue.id, { isClosing: reference.isClosing, teamId: issue.teamId });
     }
   }
 
@@ -397,7 +403,7 @@ export async function applyPullRequestSnapshot(
   // Issues the pull request no longer names (an edit, or a `skip` directive) lose their link.
   const affected = new Map<string, Doc<"issues"> | null>();
   for (const row of existing) {
-    if (row.unlinkedAt === undefined && !matched.has(row.rootId)) {
+    if (row.unlinkedAt === undefined && !matched.has(row.rootId) && !held.has(row.rootId)) {
       await db.patch(row._id, { unlinkedAt: now, updatedAt: now });
       affected.set(row.rootId, null);
     }
@@ -415,6 +421,24 @@ export async function applyPullRequestSnapshot(
     authorLogin: pr.authorLogin,
     externalUpdatedAt: pr.externalUpdatedAt,
   };
+  // A held link still follows the pull request, so it is current when the issue is restored.
+  for (const [issueId, { isClosing, teamId }] of held) {
+    const own = existing.find((row) => row.rootId === issueId && row.unlinkedAt === undefined);
+    if (own === undefined) continue;
+    const trusted = await isTrustedLink(
+      db,
+      workspaceId,
+      { isFork, state: pr.state, authorExternalId: pr.authorExternalId },
+      teamId,
+    );
+    await db.patch(own._id, {
+      ...fields,
+      reviewState: input.reviewState,
+      isClosing,
+      trusted,
+      updatedAt: now,
+    });
+  }
   for (const [issueId, { issue, isClosing }] of matched) {
     const trusted = await isTrustedLink(
       db,

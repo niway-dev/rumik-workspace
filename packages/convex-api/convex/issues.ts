@@ -2,6 +2,7 @@ import { v } from "convex/values";
 import { guardedMutation, guardedQuery } from "./lib/guard";
 import * as model from "./model/issues";
 import * as leaseModel from "./model/leases";
+import * as trashModel from "./model/issueTrash";
 import * as moveModel from "./model/moveIssue";
 
 const nullableString = v.optional(v.union(v.string(), v.null()));
@@ -58,6 +59,18 @@ export const updateIssue = guardedMutation({
 export const archiveIssue = guardedMutation({
   args: { operationId: v.string(), issueId: v.string() },
   handler: (ctx, args) => model.archiveIssue(ctx, ctx.access, args),
+});
+
+/** Moves 1 to 50 issues to the Trash. */
+export const deleteIssues = guardedMutation({
+  args: { operationId: v.string(), issueIds: v.array(v.string()) },
+  handler: (ctx, args) => trashModel.deleteIssues(ctx, ctx.access, args),
+});
+
+/** Brings 1 to 50 issues back from the Trash or the archive. */
+export const restoreIssues = guardedMutation({
+  args: { operationId: v.string(), issueIds: v.array(v.string()) },
+  handler: (ctx, args) => trashModel.restoreIssues(ctx, ctx.access, args),
 });
 
 export const moveIssue = guardedMutation({

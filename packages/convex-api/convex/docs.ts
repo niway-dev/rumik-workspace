@@ -103,6 +103,21 @@ export const splitDoc = guardedMutation({
     }),
 });
 
+/** Moves the doc to the Trash, with the last text of a live session written into its body first. */
+export const deleteDoc = guardedMutation({
+  args: { operationId: v.string(), docId: v.string() },
+  handler: (ctx, args) =>
+    model.deleteDoc(ctx, ctx.access, args, {
+      endLiveSession: () => flushOtSession(ctx, args.docId),
+    }),
+});
+
+/** Brings a doc back from the Trash or the archive. */
+export const restoreDoc = guardedMutation({
+  args: { operationId: v.string(), docId: v.string() },
+  handler: (ctx, args) => model.restoreDoc(ctx, ctx.access, args),
+});
+
 export const archiveDoc = guardedMutation({
   args: { operationId: v.string(), docId: v.string() },
   handler: (ctx, args) =>

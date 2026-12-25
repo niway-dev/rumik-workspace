@@ -1698,3 +1698,80 @@ describe("rule administration", () => {
     ).toBe("VALIDATION");
   });
 });
+
+describe("pull requests of archived and trashed issues", () => {
+  const trash = (h: Harness, issueId: string) =>
+    h.olivia.mutation(api.issues.deleteIssues, {
+      ...h.w,
+      operationId: newLogicalId(),
+      issueIds: [issueId],
+    });
+  const restore = (h: Harness, issueId: string) =>
+    h.olivia.mutation(api.issues.restoreIssues, {
+      ...h.w,
+      operationId: newLogicalId(),
+      issueIds: [issueId],
+    });
+  const archive = (h: Harness, issueId: string) =>
+    h.olivia.mutation(api.issues.archiveIssue, {
+      ...h.w,
+      operationId: newLogicalId(),
+      issueId,
+    });
+  const merged = () => ({
+    state: "closed" as const,
+    merged: true,
+    merged_at: new Date(Date.now()).toISOString(),
+  });
+
+  it.each([
+    ["trashed", trash],
+    ["archived", archive],
+  ])("keeps the link of a %s issue, and runs no rule for it", async (_name, remove) => {
+    const h = await seed();
+    const issue = await createIssue(h, "Wire it up");
+    const title = `${issue.key}: wire it up`;
+    putPr(makePr(7, { title }));
+    await process(h, 7);
+    expect((await activeLinks(h)).map((link) => link.rootId)).toEqual([issue.issueId]);
+
+    await remove(h, issue.issueId);
+    const statusId = await statusOf(h, issue.issueId);
+    putPr(makePr(7, { title, ...merged() }));
+    await process(h, 7, "pull_request", "closed");
+    const links = await linksOf(h);
+    expect(links).toHaveLength(1);
+    // The link stays and follows the pull request; the issue's status does not move.
+    expect(links[0]).toMatchObject({ rootId: issue.issueId, state: "merged" });
+    expect(links[0]).not.toHaveProperty("unlinkedAt");
+    expect(await statusOf(h, issue.issueId)).toBe(statusId);
+
+    await restore(h, issue.issueId);
+    expect((await activeLinks(h)).map((link) => link.rootId)).toEqual([issue.issueId]);
+  });
+
+  it.each([
+    ["trashed", trash],
+    ["archived", archive],
+  ])("creates no link to a %s issue", async (_name, remove) => {
+    const h = await seed();
+    const issue = await createIssue(h, "Wire it up");
+    await remove(h, issue.issueId);
+    const statusId = await statusOf(h, issue.issueId);
+    putPr(makePr(8, { title: `${issue.key}: wire it up`, ...merged() }));
+    await process(h, 8, "pull_request", "closed");
+    expect(await linksOf(h)).toEqual([]);
+    expect(await statusOf(h, issue.issueId)).toBe(statusId);
+  });
+
+  it("unlinks a trashed issue the pull request stopped naming", async () => {
+    const h = await seed();
+    const issue = await createIssue(h, "Wire it up");
+    putPr(makePr(9, { title: `${issue.key}: wire it up` }));
+    await process(h, 9);
+    await trash(h, issue.issueId);
+    putPr(makePr(9, { title: "Something else" }));
+    await process(h, 9, "pull_request", "edited");
+    expect(await activeLinks(h)).toEqual([]);
+  });
+});

@@ -225,9 +225,13 @@ export default defineSchema({
     canceledAt: v.optional(v.number()),
     /** The document that specifies this issue; the doc outlives the issue (`docs/features/docs-bank.md`). */
     specDocId: v.optional(v.string()),
+    /** Set while the issue is in the Trash; `archivedAt` is then set too. */
+    deletedAt: v.optional(v.number()),
   })
     .index("by_logical_id", ["id"])
     .index("by_ws_number", ["workspaceId", "number"])
+    .index("by_deleted", ["deletedAt"])
+    .index("by_ws_parent", ["workspaceId", "parentIssueId"])
     .index("by_ws_team_sort", ["workspaceId", "teamId", "sortKey"])
     // Live rows in `(sortKey, id)` order: `archivedAt` absent is an index value of its own.
     .index("by_ws_team_archived_sort_id", ["workspaceId", "teamId", "archivedAt", "sortKey", "id"])
@@ -270,6 +274,8 @@ export default defineSchema({
      */
     inlineTags: v.optional(v.array(v.string())),
     publishedAt: v.optional(v.number()),
+    /** Set while the doc is in the Trash; `archivedAt` is then set too. */
+    deletedAt: v.optional(v.number()),
     /**
      * `publish`: each member's edits wait in their own draft until they publish. Absent is live
      * editing. Unrelated to `status: "published"` and to `publishDoc`.
@@ -295,6 +301,7 @@ export default defineSchema({
   })
     .index("by_logical_id", ["id"])
     .index("by_ws_number", ["workspaceId", "number"])
+    .index("by_deleted", ["deletedAt"])
     .index("by_ws_scope", ["workspaceId", "scopeKey"])
     .index("by_ws_scope_folder", ["workspaceId", "scopeKey", "folderId"])
     .index("by_ws_scope_archived_number", ["workspaceId", "scopeKey", "archivedAt", "number"])
@@ -522,6 +529,7 @@ export default defineSchema({
     .index("by_logical_id", ["id"])
     .index("by_changeset_seq", ["changesetId", "seq"])
     .index("by_changeset_target", ["changesetId", "targetId"])
+    .index("by_ws_target", ["workspaceId", "targetId"])
     .index("by_ws_scope", ["workspaceId", "scopeKey"]),
 
   /**
@@ -630,7 +638,8 @@ export default defineSchema({
   })
     .index("by_logical_id", ["id"])
     .index("by_ws_scope", ["workspaceId", "scopeKey"])
-    .index("by_ws_scope_read_archived", ["workspaceId", "scopeKey", "readAt", "archivedAt"]),
+    .index("by_ws_scope_read_archived", ["workspaceId", "scopeKey", "readAt", "archivedAt"])
+    .index("by_ws_issue", ["workspaceId", "issueId"]),
 
   // The body of a note, database text like `bodies` (no `workspaceStorage` bytes). Not a root: it
   // never rides the operations feed or a bootstrap, only a `pointer` operation names its head.
