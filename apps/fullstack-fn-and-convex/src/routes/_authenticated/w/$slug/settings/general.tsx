@@ -1,13 +1,14 @@
 import { convexQuery } from "@convex-dev/react-query";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { Button, PageHeader } from "@rumik/web-ui";
+import { Button, SettingsRow } from "@rumik/web-ui";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 
 import Loader from "@/components/loader";
-import { Notice, PageBody } from "@/components/page";
+import { WebSettingsPage } from "@/components/settings/web-settings-page";
 import { GeneralSettingsForm } from "@/components/workspace-settings/general-settings-form";
 import { useWorkspaceBySlug } from "@/hooks/use-workspace";
+import { pageText } from "@/lib/settings/settings-text";
 
 export const Route = createFileRoute("/_authenticated/w/$slug/settings/general")({
   component: GeneralSettingsPage,
@@ -35,35 +36,26 @@ function GeneralSettingsLoader({
 }) {
   const details = useQuery(convexQuery(api.workspaces.getWorkspace, { workspaceId }));
 
-  if (details.isError) {
-    return (
-      <>
-        <PageHeader title="General settings" />
-        <Notice>
-          <p>Could not load workspace settings.</p>
+  return (
+    <WebSettingsPage
+      page="general"
+      {...(canEdit
+        ? {}
+        : {
+            description: `${pageText("general").description} Only owners and admins can change them.`,
+          })}
+    >
+      {details.isError ? (
+        <SettingsRow label="Could not load workspace settings.">
           <Button type="button" variant="outline" size="sm" onClick={() => void details.refetch()}>
             Try again
           </Button>
-        </Notice>
-      </>
-    );
-  }
-
-  if (details.data === undefined) {
-    return (
-      <>
-        <PageHeader title="General settings" />
+        </SettingsRow>
+      ) : details.data === undefined ? (
         <Loader />
-      </>
-    );
-  }
-
-  return (
-    <>
-      <PageHeader title="General settings" />
-      <PageBody>
+      ) : (
         <GeneralSettingsForm workspaceId={workspaceId} canEdit={canEdit} workspace={details.data} />
-      </PageBody>
-    </>
+      )}
+    </WebSettingsPage>
   );
 }

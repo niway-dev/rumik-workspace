@@ -1,6 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { GitHubAccountCard } from "@/components/github/github-account-card";
 import { validateGitHubSearch } from "@/components/github/github-search";
 import { useGitHubConfirmation } from "@/components/github/use-github-confirmation";
 import { PreferencesScreen } from "@/components/preferences/preferences-screen";
@@ -15,14 +14,14 @@ function PreferencesPage() {
   const { slug } = Route.useParams();
   const workspace = useWorkspaceBySlug(slug);
   if (workspace.status !== "ready") return <PreferencesScreen />;
-  return <WithGitHub slug={slug} workspaceId={workspace.workspaceId} />;
+  return <ConfirmingPreferences workspaceId={workspace.workspaceId} />;
 }
 
-function WithGitHub({ slug, workspaceId }: { slug: string; workspaceId: string }) {
+/**
+ * The account card lives on Connected accounts, but flows started before it moved, and older
+ * desktop builds, still come back here: the confirmation runs on both routes.
+ */
+function ConfirmingPreferences({ workspaceId }: { workspaceId: string }) {
   useGitHubConfirmation(workspaceId, Route.useSearch());
-  return (
-    <PreferencesScreen>
-      <GitHubAccountCard workspaceId={workspaceId} slug={slug} />
-    </PreferencesScreen>
-  );
+  return <PreferencesScreen />;
 }

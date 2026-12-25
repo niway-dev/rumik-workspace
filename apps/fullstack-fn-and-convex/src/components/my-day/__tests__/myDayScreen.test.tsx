@@ -1,4 +1,5 @@
 import { fireEvent, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { expectNoAxeViolations } from "@rumik/web-ui/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryLocalStore } from "@rumik/infra-sync";
@@ -6,7 +7,11 @@ import type { LocalRow } from "@rumik/domain/repositories";
 import { renderInSync, row } from "../../issues/__tests__/replicaFixtures";
 
 const navigate = vi.fn();
-vi.mock("@tanstack/react-router", () => ({ useNavigate: () => navigate }));
+vi.mock("@tanstack/react-router", () => ({
+  useNavigate: () => navigate,
+  useLocation: ({ select }: { select: (location: unknown) => unknown }) =>
+    select({ hash: "", state: {} }),
+}));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 import { PreferencesScreen } from "../../preferences/preferences-screen";
@@ -115,15 +120,16 @@ describe("This week on the web", () => {
 });
 
 describe("Preferences on the web (AC26)", () => {
-  it("writes the zone and the week start to memberPrefs", async () => {
+  it("saves the zone and the week start to memberPrefs as each is picked", async () => {
+    const user = userEvent.setup();
     const store = new MemoryLocalStore();
     await seed(store);
     const { engine } = renderInSync(<PreferencesScreen />, store);
 
-    fireEvent.change(await screen.findByLabelText("Time zone"), {
-      target: { value: "America/Lima" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Save zone" }));
+    const timezone = await screen.findByRole("combobox", { name: "Time zone" });
+    await user.clear(timezone);
+    await user.type(timezone, "lima");
+    await user.click(await screen.findByRole("option", { name: /Peru Standard Time/ }));
     await waitFor(() => expect(engine.write).toHaveBeenCalledTimes(1));
     const zone = engine.write.mock.calls[0]![0] as { fn: string; scopeKey: string; args: unknown };
     expect(zone).toMatchObject({
@@ -132,7 +138,8 @@ describe("Preferences on the web (AC26)", () => {
       args: { timezone: "America/Lima" },
     });
 
-    fireEvent.change(screen.getByLabelText("Week starts on"), { target: { value: "7" } });
+    await user.click(screen.getByRole("button", { name: /^Week starts on:/ }));
+    await user.click(await screen.findByRole("menuitemradio", { name: "Sunday" }));
     await waitFor(() => expect(engine.write).toHaveBeenCalledTimes(2));
     expect(engine.write.mock.calls[1]![0]).toMatchObject({ args: { weekStartsOn: 7 } });
   });

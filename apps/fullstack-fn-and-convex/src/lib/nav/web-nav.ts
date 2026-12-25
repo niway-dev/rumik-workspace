@@ -92,12 +92,14 @@ export type RouteDescriptor = {
   to: string;
   params: Record<string, string>;
   search?: Record<string, unknown>;
+  hash?: string;
 };
 
 /**
  * Where a rail area (or its `G` chord) goes on the web: the same place the old sidebar's row
- * went. Issues keeps the team the member is in, else the first team, else Agents (a workspace
- * with no team still has somewhere to land). `null` for an area with no web screen.
+ * went. Issues keeps the team the member is in, else the first team, else the Workspace page's
+ * teams list (where a member with no team joins or requests one). `null` for an area with no web
+ * screen.
  */
 export function areaDestination(area: AreaId, context: AreaContext): RouteDescriptor | null {
   const { slug } = context;
@@ -108,7 +110,9 @@ export function areaDestination(area: AreaId, context: AreaContext): RouteDescri
       return { to: "/w/$slug/inbox", params: { slug } };
     case "issues": {
       const teamKey = context.teamKey ?? context.firstTeamKey;
-      if (teamKey === undefined) return { to: "/w/$slug/settings/agents", params: { slug } };
+      if (teamKey === undefined) {
+        return { to: "/w/$slug/workspace", params: { slug }, hash: "teams" };
+      }
       return {
         to: "/w/$slug/team/$teamKey/issues",
         params: { slug, teamKey },

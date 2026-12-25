@@ -1,7 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { PageHeader } from "@rumik/web-ui";
-
-import { PageBody } from "@/components/page";
+import { WebSettingsPage } from "@/components/settings/web-settings-page";
 import { UsageSettings } from "@/components/usage/usage-settings";
 import { useWorkspaceBySlug } from "@/hooks/use-workspace";
 
@@ -14,16 +12,13 @@ function UsagePage() {
   const workspace = useWorkspaceBySlug(slug);
   if (workspace.status !== "ready") return null;
   return (
-    <>
-      <PageHeader title="Usage & Quotas" />
-      <PageBody>
-        <UsageSettings
-          key={workspace.workspaceId}
-          slug={slug}
-          workspaceId={workspace.workspaceId}
-          isAdmin={workspace.role === "owner" || workspace.role === "admin"}
-        />
-      </PageBody>
-    </>
+    <WebSettingsPage page="usage">
+      <UsageSettings
+        key={workspace.workspaceId}
+        slug={slug}
+        workspaceId={workspace.workspaceId}
+        isAdmin={workspace.role === "owner" || workspace.role === "admin"}
+      />
+    </WebSettingsPage>
   );
 }

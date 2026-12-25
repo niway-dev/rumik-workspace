@@ -443,6 +443,7 @@ export type {
 } from "./components/rumik/pull-request-links-section";
 export { PreferencesForm } from "./components/rumik/preferences-form";
 export type { PreferencesFormProps } from "./components/rumik/preferences-form";
+export { setReadingFont, setReadingSize, useReadingPreferences } from "./lib/reading-preferences";
 export { IssuesScreenLayout } from "./components/rumik/issues-screen-layout";
 export {
   CoachCode,

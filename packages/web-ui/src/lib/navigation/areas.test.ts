@@ -53,7 +53,8 @@ describe("web route to area matrix", () => {
     ["/w/acme/team/ENG/", "issues"],
     ["/w/acme/team/ENG/issues", "issues"],
     ["/w/acme/team/ENG/sprints", "issues"],
-    ["/w/acme/settings/agents", "issues"],
+    ["/w/acme/settings/agents", "settings"],
+    ["/w/acme/settings/teams", "settings"],
     ["/w/acme/docs", "docs"],
     ["/w/acme/docs/some-doc", "docs"],
     ["/w/acme/notes", "notes"],
@@ -90,13 +91,12 @@ describe("web route to area matrix", () => {
     expect(areaOfWebPath("/w/acme/nowhere")).toBeNull();
   });
 
-  it("answers the first matching row, so settings/agents is Issues and not Settings", () => {
-    expect(areaOfWebPath("/w/acme/settings/agents")).toBe("issues");
-    expect(areaOfWebPath("/w/acme/settings/agents/new")).toBe("issues");
-    const agents = WEB_AREA_ROUTES.findIndex((row) => row.pattern === "/settings/agents");
-    const rest = WEB_AREA_ROUTES.findIndex((row) => row.pattern === "/settings/*");
-    expect(agents).toBeGreaterThanOrEqual(0);
-    expect(agents).toBeLessThan(rest);
+  it("answers the first matching row, so a team's settings are Settings and not Issues", () => {
+    expect(areaOfWebPath("/w/acme/team/ENG/settings/labels")).toBe("settings");
+    const settings = WEB_AREA_ROUTES.findIndex((row) => row.pattern === "/team/$teamKey/settings");
+    const team = WEB_AREA_ROUTES.findIndex((row) => row.pattern === "/team/$teamKey");
+    expect(settings).toBeGreaterThanOrEqual(0);
+    expect(settings).toBeLessThan(team);
   });
 
   it("lists every row once", () => {
