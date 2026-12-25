@@ -10,8 +10,8 @@ import { holdsDraftText, withoutDraftText } from "./lib/draftText";
 // (docs/specs/2026-12-24-changeset-retention-design.md, "The cleanup job"): its ops, its safety
 // versions and the text in its feed entries. The `changesets` and `operations` rows stay.
 //
-// NOT SCHEDULED. Nothing runs `pruneClosedDrafts` until a cron entry is added; see
-// docs/features/docs-bank.md, "Closed draft cleanup", for the steps that come first.
+// `crons.ts` runs `pruneClosedDrafts` daily. Deletion cannot be undone; see
+// docs/features/docs-bank.md, "Closed draft cleanup".
 
 /** One pass stops at whichever it reaches first. A write reads its row again, which also counts. */
 const BATCH_BYTES = 4 * 1024 * 1024;
@@ -330,7 +330,7 @@ export const countPrunableDraftsPage = internalQuery({
 });
 
 /**
- * The read-only count an owner runs before enabling the cleanup: every page of
+ * The read-only count of what the next cleanup would remove: every page of
  * `countPrunableDraftsPage` added up. It writes nothing.
  */
 export const countPrunableDrafts = internalAction({

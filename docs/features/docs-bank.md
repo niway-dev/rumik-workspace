@@ -313,7 +313,7 @@ A `Timeline` button in the document header (web and desktop) opens a panel that 
 
 - **Published versions.** The kept `docRevisions` (the latest 50), read with `docs:listDocRevisions` as metadata only, 50 per page. Each entry shows its time, author and origin (`Saved`, `Published`, `Live editing`, `Agent edit`, `Mirror`). Versions by the same author less than 30 minutes apart show as one session that expands.
 - **Draft versions**, marked `Only you`. The [safety versions](#publish-mode) of the member's drafts of this document, open or closed: `Draft version` is an earlier text a save replaced (up to 5 per draft), `Closed draft` is the text of a discarded one. A draft closed by a client older than `reason: "published"` is listed as closed too, also when it was in fact published. They are read with `changesets:listDocDraftVersions`, and they never join a session.
-- **Expiry.** A version of a closed draft shows the day it expires: the closing time plus `CLOSED_DRAFT_RETENTION_MS` (7 days). From then on it leaves the list, the server refuses its text, and a panel that has it open says that it expired and offers nothing to go back to. The rows stay listed by the server until the [closed draft cleanup](#closed-draft-cleanup) deletes them, which is not enabled yet.
+- **Expiry.** A version of a closed draft shows the day it expires: the closing time plus `CLOSED_DRAFT_RETENTION_MS` (7 days). From then on it leaves the list, the server refuses its text, and a panel that has it open says that it expired and offers nothing to go back to. The rows stay listed by the server until the [closed draft cleanup](#closed-draft-cleanup) deletes them, within a day.
 - **One order, two lists.** Both are paged apart. An entry is shown only once no unloaded page of the other list could hold a newer one (`mergeTimeline`, `@rumik/domain/docs`), and `Load more` reads the next page of each. Sessions are grouped over every entry shown (`groupTimelineEntries`), so a session cut by a page boundary joins when the next page loads. When the draft versions cannot load, the published ones are still listed, with `Try again`.
 - **Looking.** Selecting an entry loads its text (`docs:getDocRevision` or `changesets:getDocDraftVersion`) and shows it read-only beside the current text.
 - **Go back to this version** is a normal edit in the open editor: what is typed is saved first, then the text is replaced as one undo step of its own. There is no restore mutation. In a live document it is saved and synced like typing, so a draft version there would become readable by everyone who can read the document: the panel asks first, except in the member's own private document. In publish mode it becomes the member's private draft and publishes nothing; when the member already has a draft, the panel asks before replacing its text. Going back to a closed draft never reopens its changeset: without an open draft it starts a new one.
@@ -324,7 +324,7 @@ Code: `useDocTimeline` (`@rumik/sync-react`) reads and goes back; `DocTimelinePa
 
 ## Closed draft cleanup
 
-`draftRetention.ts` deletes what a closed draft still holds. **It is written and tested, and it is not enabled**: there is no cron entry and nothing calls it, and a test fails if something does.
+`draftRetention.ts` deletes what a closed draft still holds. A cron runs it every day at 04:25 UTC, and nothing else calls it.
 
 It acts on a changeset that is `published` or `discarded` and was closed at least 7 days ago (`CLOSED_DRAFT_RETENTION_MS`, counted from `updatedAt`), of every kind of draft, issue drafts and agent proposals included.
 
@@ -341,37 +341,24 @@ It acts on a changeset that is `published` or `discarded` and was closed at leas
 - **Devices** get no new operation: a cursor anywhere in the feed still reads on, and a device that already holds a draft's ops or text keeps them. This is not a privacy deletion.
 - **Images** that only a deleted draft or version named become unreferenced, and the daily attachment cleanup collects them.
 
-### Enabling it (an owner's decision)
+### Counting what it would delete
 
-Run these from `packages/convex-api`. Without `--prod` each command acts on your dev deployment.
+`bunx convex run --prod draftRetention:countPrunableDrafts`, from `packages/convex-api` (without `--prod` it reads your dev deployment). It writes nothing, but it does read every row it counts. An action stops after 10 minutes: if there is too much to count in that time it fails without a total and changes nothing. It prints JSON like this (the figures are made up):
 
-1. Ship this code with a normal release. It does nothing by itself.
-2. Back up: `bunx convex export --prod --include-file-storage --path <folder>/rumik-before-draft-cleanup.zip`. The flag adds the images stored in Convex, because the attachment cleanup later collects the ones only a deleted draft named. Images stored in R2 are not in this export.
-3. Count: `bunx convex run --prod draftRetention:countPrunableDrafts`. It writes nothing (it does read every row it counts). An action stops after 10 minutes: if there is too much to count in that time it fails without a total and changes nothing. It prints JSON like this (the figures are made up):
+```json
+{
+  "closedBefore": "2026-12-18T00:00:00.000Z",
+  "changesets": { "published": 12, "discarded": 30 },
+  "changesetOps": { "rows": 80, "bytes": 1200000 },
+  "docDraftVersions": { "rows": 40, "bytes": 16000 },
+  "docDraftVersionBodies": { "rows": 25, "bytes": 900000 },
+  "feedEntriesEmptied": { "rows": 300, "bytes": 9000000 }
+}
+```
 
-   ```json
-   {
-     "closedBefore": "2026-12-18T00:00:00.000Z",
-     "changesets": { "published": 12, "discarded": 30 },
-     "changesetOps": { "rows": 80, "bytes": 1200000 },
-     "docDraftVersions": { "rows": 40, "bytes": 16000 },
-     "docDraftVersionBodies": { "rows": 25, "bytes": 900000 },
-     "feedEntriesEmptied": { "rows": 300, "bytes": 9000000 }
-   }
-   ```
+`rows` and `bytes` are what would be deleted, except `feedEntriesEmptied`: those rows stay, and `bytes` is what emptying them frees.
 
-   `rows` and `bytes` are what would be deleted, except `feedEntriesEmptied`: those rows stay, and `bytes` is what emptying them frees.
-
-4. To enable it, add this to `convex/crons.ts`, update the test `the cleanup is not enabled` in `tests/draftRetention.test.ts`, and release:
-
-   ```ts
-   crons.daily(
-     "drafts: delete what drafts closed 7 days ago still hold",
-     { hourUTC: 4, minuteUTC: 25 },
-     internal.draftRetention.pruneClosedDrafts,
-     {},
-   );
-   ```
+To keep a copy before a change to this job, `bunx convex export --prod --include-file-storage --path <file>.zip` saves the tables and the images stored in Convex; images stored in R2 are not in it. To stop the job, remove its entry from `convex/crons.ts` and release.
 
 Running `draftRetention:pruneClosedDrafts` by hand (`convex run` or the dashboard) deletes, and goes on until nothing qualifies. Do not run it to see what it would do: that is what the count is for.
 
@@ -407,7 +394,7 @@ Unpublished edits across shared documents (Markdown mirror files, in-app doc dra
 - **The feed holds a draft's text once:** a save empties the text of the draft's previous `operations` row in the same transaction and keeps the row, its `seq` and `savedAt`, so cursors and retries work and a device that was offline takes the text from the newest entry. Before, 30 autosaves of a 14 KB document left 1.8 MB in the feed. _Rejected:_ deleting the rows (a retry would save twice), and sending only what changed (the replica replaces `patch` whole). _Reopen when:_ the feed gets real retention (see the [draft retention design](../specs/2026-12-24-changeset-retention-design.md)).
 - **A draft keeps up to 5 earlier texts, chosen by age and size:** an autosave can run every minute, so the last 5 saves could all contain the mistake; one version every 10 minutes reaches further back, and a cut of over one third is kept at once. _Rejected:_ keeping every save (the growth the feed rule removed). _Reopen when:_ members lose work that fell between versions.
 - **The cleanup empties a closed draft and keeps its `changesets` and `operations` rows:** sync cursors point at feed rows and retries read their keys, so removing a row would make a device skip or repeat changes. _Rejected:_ deleting the whole changeset and its feed entries, and writing a feed operation that removes the ops from devices (more sync rules to free space only the server is short of). _Reopen when:_ the feed gets real retention, or a member needs a draft erased from every device.
-- **The cleanup ships without a schedule:** deletion cannot be undone, so the owner reads a count and takes a backup first. _Rejected:_ a cron that ships enabled. _Reopen when:_ the owner has enabled it, at which point the cron is part of the product.
+- **The cleanup runs daily from the first production release:** the owner enabled it (2026-12-25) before anything was deployed to production, so there was no history to count or back up first. Members can recover a closed draft from the timeline during its 7 days. _Rejected:_ shipping it off and enabling it after a count, which would only let closed drafts pile up. _Reopen when:_ members need a closed draft for longer than 7 days.
 - **Draft versions are the owner's alone and never synced:** they live in the owner's `user:` scope in two tables outside the feed and the bootstrap, so a new device does not download them and a draft stays private; agents, teammates and admins get nothing. _Rejected:_ replica rows (every device would hold several copies of each draft). _Reopen when:_ shared drafts exist.
 - **Going back is a normal edit, not a restore:** the old text goes into the open editor, so it follows the document's mode (live or publish), existing permissions apply and it can be undone. _Rejected:_ a restore mutation, a second write path with its own permission, live-session and draft rules. _Reopen when:_ an agent or the CLI needs to go back.
 - **A private draft version asks before it enters a live document:** the entry says `Only you`, and there one click would show its text to every reader. _Rejected:_ going back at once, since undo cannot take back what others already read. _Reopen when:_ a live document can hold a private draft.
