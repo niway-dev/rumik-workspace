@@ -4,6 +4,7 @@ import type { DraftCopyDeps, OfflineMergeDeps } from "@rumik/application/docs";
 import { blocksOfDoc } from "@rumik/domain/docs";
 import { newLogicalId } from "@rumik/domain/scope";
 import { blocksToMarkdown } from "@rumik/markdown";
+import type { DraftDiscardReason } from "./doc-proposals";
 import { createConvexDocCollabApi, type DocCollabClient } from "./ot/doc-collab-api";
 import { loadLiveOtBody } from "./ot/live-body";
 import { saveBodyOverOt } from "./ot/save-over-ot";
@@ -58,7 +59,13 @@ const ref = {
   >("docs:getDocBodyAt"),
   discardChangeset: makeFunctionReference<
     "mutation",
-    { workspaceId: string; operationId: string; changesetId: string; expectedSavedAt?: number },
+    {
+      workspaceId: string;
+      operationId: string;
+      changesetId: string;
+      expectedSavedAt?: number;
+      reason?: DraftDiscardReason;
+    },
     unknown
   >("changesets:discardChangeset"),
 };
@@ -78,13 +85,26 @@ export function copyDocBodyMarkdown(content: unknown): void {
 const DRAFT_GONE = new Set(["DRAFT_MOVED", "NOT_A_DRAFT", "discarded", "published"]);
 
 function discardOf(client: DocMergeClient, workspaceId: string) {
-  return async (changesetId: string, expectedSavedAt?: number) => {
-    await client.mutation(ref.discardChangeset, {
+  return async (changesetId: string, expectedSavedAt?: number, reason?: DraftDiscardReason) => {
+    const args = {
       workspaceId,
       operationId: newLogicalId(),
       changesetId,
       ...(expectedSavedAt === undefined ? {} : { expectedSavedAt }),
-    });
+    };
+    if (reason === undefined) {
+      await client.mutation(ref.discardChangeset, args);
+      return;
+    }
+    try {
+      await client.mutation(ref.discardChangeset, { ...args, reason });
+    } catch (error) {
+      // A server older than `reason` refuses the argument before running: close without it.
+      if (!(error instanceof Error) || !error.message.includes("ArgumentValidationError")) {
+        throw error;
+      }
+      await client.mutation(ref.discardChangeset, args);
+    }
   };
 }
 
@@ -110,7 +130,11 @@ export function docDraftDeps(
 
 export type DocMergeServer = {
   deps: Omit<OfflineMergeDeps, "store">;
-  discardChangeset(changesetId: string, expectedSavedAt?: number): Promise<void>;
+  discardChangeset(
+    changesetId: string,
+    expectedSavedAt?: number,
+    reason?: DraftDiscardReason,
+  ): Promise<void>;
 };
 
 export function docMergeDeps(client: DocMergeClient, workspaceId: string): DocMergeServer {

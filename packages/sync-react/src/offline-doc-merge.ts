@@ -24,7 +24,12 @@ import {
   type MergeResult,
   type StableOrigin,
 } from "@rumik/domain/docs";
-import { isAgentProposal, type DocProposalSource, type DocProposalView } from "./doc-proposals";
+import {
+  isAgentProposal,
+  type DocProposalSource,
+  type DocProposalView,
+  type DraftDiscardReason,
+} from "./doc-proposals";
 import { useSyncEngine } from "./hooks";
 import { serializeOfflineDrafts, useOfflineDraft, useOfflineDraftActions } from "./offline-drafts";
 
@@ -88,6 +93,7 @@ export type OfflineDocMergeOptions = {
     changesetId: string,
     opId?: string,
     savedAt?: number,
+    reason?: DraftDiscardReason,
   ): Promise<{ stale?: boolean } | void>;
 };
 
@@ -348,7 +354,12 @@ export function useOfflineMergeSession(
           return;
         }
         try {
-          await optionsRef.current.onDiscardProposal?.(pending.changesetId, pending.opId);
+          await optionsRef.current.onDiscardProposal?.(
+            pending.changesetId,
+            pending.opId,
+            undefined,
+            pending.published ? "published" : undefined,
+          );
           failedDiscard.current = null;
           setPublishError(undefined);
         } catch (error) {
@@ -655,6 +666,7 @@ export function useOfflineMergeSession(
               published.changesetId,
               published.opId,
               published.savedAt,
+              "published",
             );
             failedDiscard.current = null;
           } catch (error) {

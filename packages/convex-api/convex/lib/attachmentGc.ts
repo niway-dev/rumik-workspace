@@ -1,3 +1,5 @@
+import { CLOSED_DRAFT_RETENTION_MS } from "@rumik/domain/docs";
+import { scopeKey } from "@rumik/domain/scope";
 import { getDocumentSize, type Value } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
@@ -25,8 +27,9 @@ export type GcResult = {
 /**
  * The daily collection of attachment garbage, and nothing else:
  * - `pending` rows created more than 24 hours ago (an abandoned modal, a draft that never synced),
- *   except one that an open draft of its uploader on the same doc names: a draft can wait for weeks
- *   before a publish claims the image. A row whose drafts are too many to read is kept too;
+ *   except one that a draft of its uploader on the same doc names: an open one (a draft can wait for
+ *   weeks before a publish claims the image), one closed within the retention window, or a safety
+ *   checkpoint. A row whose drafts are too many to read is kept too;
  * - `orphaned` rows orphaned more than 30 days ago (a deleted image, past its undo window);
  * - `_storage` files created more than 24 hours ago that no row holds (an upload never finalized).
  * An `attached` row is never touched. A Convex row's file is deleted with it unless another row
@@ -68,33 +71,49 @@ export async function collectAttachmentGarbage(
   let draftBytes = 0;
   let draftRows = 0;
   const outOfBudget = () => draftBytes > DRAFT_READ_BYTES || draftRows > DRAFT_READ_ROWS;
-  const openChangesets = new Map<string, string[]>();
-  const openChangesetsOf = async (workspaceId: string, memberId: string) => {
+  // The member's drafts that can still be recovered: the open ones and those closed recently. The
+  // index ends in `updatedAt`, so the rest of the closed history is never read.
+  const liveChangesets = new Map<string, string[]>();
+  const liveChangesetsOf = async (workspaceId: string, memberId: string) => {
     const key = `${workspaceId}:${memberId}`;
-    const known = openChangesets.get(key);
+    const known = liveChangesets.get(key);
     if (known !== undefined) return known;
-    const open: string[] = [];
-    for await (const changeset of ctx.db
-      .query("changesets")
-      .withIndex("by_ws_owner_status", (q) =>
-        q.eq("workspaceId", workspaceId).eq("ownerMemberId", memberId).eq("status", "open"),
-      )) {
-      draftRows += 1;
-      if (outOfBudget()) return null;
-      open.push(changeset.id);
+    const live: string[] = [];
+    for (const status of ["open", "published", "discarded"] as const) {
+      const closedAfter = status === "open" ? 0 : now - CLOSED_DRAFT_RETENTION_MS;
+      for await (const changeset of ctx.db
+        .query("changesets")
+        .withIndex("by_ws_owner_status_updated", (q) =>
+          q
+            .eq("workspaceId", workspaceId)
+            .eq("ownerMemberId", memberId)
+            .eq("status", status)
+            .gt("updatedAt", closedAfter),
+        )) {
+        draftRows += 1;
+        if (outOfBudget()) return null;
+        live.push(changeset.id);
+      }
     }
-    openChangesets.set(key, open);
-    return open;
+    liveChangesets.set(key, live);
+    return live;
   };
   const drafts = new Map<string, string[]>();
   const draftsOf = async (workspaceId: string, memberId: string, docId: string) => {
     const key = `${memberId}:${docId}`;
     const known = drafts.get(key);
     if (known !== undefined) return known;
-    const open = await openChangesetsOf(workspaceId, memberId);
-    if (open === null) return null;
+    const live = await liveChangesetsOf(workspaceId, memberId);
+    if (live === null) return null;
     const texts: string[] = [];
-    for (const changesetId of open) {
+    /** Counts a row against the budget and keeps its text; false once the budget is spent. */
+    const read = (row: object, contentJson: unknown) => {
+      draftBytes += getDocumentSize(row as Record<string, Value>);
+      if (outOfBudget()) return false;
+      if (typeof contentJson === "string") texts.push(contentJson);
+      return true;
+    };
+    for (const changesetId of live) {
       draftRows += 1;
       if (outOfBudget()) return null;
       for await (const op of ctx.db
@@ -102,11 +121,23 @@ export async function collectAttachmentGarbage(
         .withIndex("by_changeset_target", (q) =>
           q.eq("changesetId", changesetId).eq("targetId", docId),
         )) {
-        draftBytes += getDocumentSize(op as Record<string, Value>);
-        if (outOfBudget()) return null;
-        const { contentJson } = op.patch as { contentJson?: unknown };
-        if (typeof contentJson === "string") texts.push(contentJson);
+        if (!read(op, (op.patch as { contentJson?: unknown }).contentJson)) return null;
       }
+    }
+    for await (const version of ctx.db
+      .query("docDraftVersions")
+      .withIndex("by_doc_scope", (q) =>
+        q.eq("docId", docId).eq("scopeKey", scopeKey.user(memberId)),
+      )) {
+      draftRows += 1;
+      if (outOfBudget()) return null;
+      // A discarded row has no text of its own: its op is read above while the window lasts.
+      if (version.kind !== "checkpoint") continue;
+      const body = await ctx.db
+        .query("docDraftVersionBodies")
+        .withIndex("by_version", (q) => q.eq("versionId", version.id))
+        .first();
+      if (body !== null && !read(body, body.contentJson)) return null;
     }
     drafts.set(key, texts);
     return texts;

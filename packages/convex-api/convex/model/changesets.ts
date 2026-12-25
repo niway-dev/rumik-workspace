@@ -25,6 +25,7 @@ import {
 } from "./children";
 import { requireMemberActor } from "./access";
 import { requireDocScope } from "./docFolders";
+import { recordDiscardedDraft, recordDraftCheckpoint } from "./draftVersions";
 import {
   applyDocCreate,
   archiveDoc,
@@ -790,7 +791,13 @@ export async function getChangeset(ctx: ReadCtx, access: Access, input: { change
 export async function discardChangeset(
   ctx: WriteCtx,
   access: Access,
-  input: { operationId: string; changesetId: string; expectedSavedAt?: number },
+  input: {
+    operationId: string;
+    changesetId: string;
+    expectedSavedAt?: number;
+    /** The draft is closed because its text reached the doc, so it is not listed as discarded. */
+    reason?: "published";
+  },
 ): Promise<null> {
   const changeset = await loadChangeset(ctx, access, input.changesetId);
   const replay = await findChangesetReplay(ctx, access, input.operationId, changeset, {
@@ -802,15 +809,14 @@ export async function discardChangeset(
   if (changeset.status !== "open") {
     throw appError("CONFLICT", "The changeset is not open", { reason: changeset.status });
   }
-  if (input.expectedSavedAt !== undefined) {
-    // `saveDocDraft` rewrites its op in place, so the op id alone does not show newer text.
-    const ops = await ctx.db
-      .query("changesetOps")
-      .withIndex("by_changeset_seq", (q) => q.eq("changesetId", changeset.id))
-      .take(2);
-    if (ops.length === 1 && (ops[0]!.savedAt ?? 0) > input.expectedSavedAt) {
-      throw appError("CONFLICT", "The draft was saved somewhere else", { reason: "DRAFT_MOVED" });
-    }
+  const ops = await ctx.db
+    .query("changesetOps")
+    .withIndex("by_changeset_seq", (q) => q.eq("changesetId", changeset.id))
+    .take(2);
+  const only = ops.length === 1 ? ops[0] : undefined;
+  // `saveDocDraft` rewrites its op in place, so the op id alone does not show newer text.
+  if (input.expectedSavedAt !== undefined && (only?.savedAt ?? 0) > input.expectedSavedAt) {
+    throw appError("CONFLICT", "The draft was saved somewhere else", { reason: "DRAFT_MOVED" });
   }
   const now = Date.now();
   const rev = changeset.rev + 1;
@@ -827,6 +833,16 @@ export async function discardChangeset(
     entityId: changeset.id,
     patch: { archivedAt: now, status: "discarded" },
   });
+  // The editor's own draft of a doc, thrown away: its owner can find it for a while.
+  if (
+    input.reason !== "published" &&
+    access.actor.kind === "member" &&
+    changeset.source === "app" &&
+    only?.opType === "update" &&
+    only.targetKind === "doc"
+  ) {
+    await recordDiscardedDraft(ctx, changeset, only);
+  }
   return null;
 }
 
@@ -1003,6 +1019,13 @@ export async function saveDocDraft(
     await ctx.db.insert("changesetOps", next);
     await ctx.db.patch(changeset._id, { opCount: 1, rev, updatedAt: now });
   } else {
+    // Before the text is replaced, so a member who wrecks the draft can get it back.
+    await recordDraftCheckpoint(ctx, changeset, {
+      docId: doc.id,
+      previousJson: (previous.patch as { contentJson?: unknown }).contentJson,
+      nextJson: contentJson,
+      savedAt: previous.savedAt ?? previous.createdAt,
+    });
     // A doc that moved since the last save is published where it now is.
     await ctx.db.patch(previous._id, { patch, savedAt, targetScopeKey: doc.scopeKey });
     await ctx.db.patch(changeset._id, { rev, updatedAt: now });

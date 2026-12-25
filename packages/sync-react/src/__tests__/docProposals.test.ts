@@ -275,7 +275,7 @@ describe("finishChangesetDoc", () => {
       savedAt: 7,
       discardChangeset,
     });
-    expect(discardChangeset).toHaveBeenCalledWith("c1", 7);
+    expect(discardChangeset).toHaveBeenCalledWith("c1", 7, undefined);
     expect(result).toEqual({ discarded: false, stale: true });
     expect(discardedChangesetsOf(store).has("c1")).toBe(false);
   });

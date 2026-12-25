@@ -95,6 +95,12 @@ export const CHANGED_DURING_DISCARD =
   "This draft changed after you asked to discard it. Confirm again to discard the newer edits.";
 
 /**
+ * Why a draft's changeset is discarded. `published`: its text reached the doc, so the server does not
+ * list it among the drafts the member threw away. Absent for a discard the member asked for.
+ */
+export type DraftDiscardReason = "published";
+
+/**
  * Finishes one document inside a changeset without ever losing another document in a legacy mixed
  * changeset or a newer op appended while this doc was being published/reviewed: discards the
  * changeset on the server only once its last unhandled target is done and no newer live op exists.
@@ -108,7 +114,12 @@ export async function finishChangesetDoc(input: {
   opId?: string;
   /** The `savedAt` of the text the caller handled: a draft rewritten since is kept. */
   savedAt?: number;
-  discardChangeset(changesetId: string, expectedSavedAt?: number): Promise<void>;
+  reason?: DraftDiscardReason;
+  discardChangeset(
+    changesetId: string,
+    expectedSavedAt?: number,
+    reason?: DraftDiscardReason,
+  ): Promise<void>;
 }): Promise<{ discarded: boolean; stale?: boolean }> {
   const { store, reader, engine, changesetId, docId, opId, savedAt, discardChangeset } = input;
   const [opRows, rejectedItems] = await Promise.all([
@@ -156,7 +167,7 @@ export async function finishChangesetDoc(input: {
     return { discarded: false };
   }
   try {
-    await discardChangeset(changesetId, savedAt);
+    await discardChangeset(changesetId, savedAt, input.reason);
   } catch (error) {
     if ((error as { data?: { reason?: string } }).data?.reason !== "DRAFT_MOVED") throw error;
     await engine.syncOnce().catch(() => {});

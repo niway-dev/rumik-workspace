@@ -353,6 +353,37 @@ export default defineSchema({
     .index("by_revision", ["revisionId"])
     .index("by_root", ["rootId"]),
 
+  // Safety copies of a member's own draft of a doc, in their `user:` scope; never synced. A
+  // `checkpoint` is an earlier text (its payload in `docDraftVersionBodies`); a `discarded` row marks
+  // a draft the owner threw away and points at its `changesetOps` row instead of copying it.
+  docDraftVersions: defineTable({
+    id: v.string(),
+    workspaceId: v.string(),
+    scopeKey: v.string(),
+    changesetId: v.string(),
+    docId: v.string(),
+    kind: v.union(v.literal("checkpoint"), v.literal("discarded")),
+    /** `discarded` rows: the `changesetOps` row that holds the text. */
+    opId: v.optional(v.string()),
+    /** `checkpoint` rows. */
+    contentHash: v.optional(v.string()),
+    /** When the draft held this text. */
+    savedAt: v.number(),
+    /** When the row was written: for a `discarded` row, when the draft was closed. */
+    createdAt: v.number(),
+  })
+    .index("by_logical_id", ["id"])
+    .index("by_changeset_kind", ["changesetId", "kind", "createdAt"])
+    .index("by_doc_scope", ["docId", "scopeKey", "createdAt"]),
+
+  docDraftVersionBodies: defineTable({
+    workspaceId: v.string(),
+    scopeKey: v.string(),
+    versionId: v.string(),
+    /** ProseMirror JSON text, as the draft held it. */
+    contentJson: v.string(),
+  }).index("by_version", ["versionId"]),
+
   // The wiki links of a doc's body, rebuilt on every body save. A ghost has no `targetId`.
   docLinks: defineTable({
     id: v.string(),
@@ -457,6 +488,8 @@ export default defineSchema({
   })
     .index("by_logical_id", ["id"])
     .index("by_ws_owner_status", ["workspaceId", "ownerMemberId", "status"])
+    // Attachment GC reads only the drafts closed within the retention window.
+    .index("by_ws_owner_status_updated", ["workspaceId", "ownerMemberId", "status", "updatedAt"])
     .index("by_ws_scope", ["workspaceId", "scopeKey"]),
 
   changesetOps: defineTable({

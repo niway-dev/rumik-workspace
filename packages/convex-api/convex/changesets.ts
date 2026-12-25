@@ -2,6 +2,7 @@ import { v } from "convex/values";
 import { guardedMutation, guardedQuery } from "./lib/guard";
 import { mergeIntoOtSession, wakeParkedOtSession } from "./docsCollab";
 import * as model from "./model/changesets";
+import * as draftVersions from "./model/draftVersions";
 
 // `opType`, `targetKind` and `source` stay plain strings so a bad value is the app's `VALIDATION`,
 // not Convex's own argument error.
@@ -45,6 +46,7 @@ export const discardChangeset = guardedMutation({
     operationId: v.string(),
     changesetId: v.string(),
     expectedSavedAt: v.optional(v.number()),
+    reason: v.optional(v.literal("published")),
   },
   handler: (ctx, args) => model.discardChangeset(ctx, ctx.access, args),
 });
@@ -70,4 +72,15 @@ export const publishChangeset = guardedMutation({
       mergeIntoOtSession: (doc, input) => mergeIntoOtSession(ctx, doc, input),
       afterArchiveDoc: (doc) => wakeParkedOtSession(ctx, doc),
     }),
+});
+
+/** The caller's safety copies of their drafts of a doc, newest first. Metadata only. */
+export const listDocDraftVersions = guardedQuery({
+  args: { docId: v.string(), cursor: v.optional(v.union(v.string(), v.null())) },
+  handler: (ctx, args) => draftVersions.listDocDraftVersions(ctx, ctx.access, args),
+});
+
+export const getDocDraftVersion = guardedQuery({
+  args: { docId: v.string(), versionId: v.string() },
+  handler: (ctx, args) => draftVersions.getDocDraftVersion(ctx, ctx.access, args),
 });
