@@ -8,6 +8,7 @@ import { convexTest } from "convex-test";
 import { getDocumentSize } from "convex/values";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, internal } from "../convex/_generated/api";
+import crons from "../convex/crons";
 import schema from "../convex/schema";
 import { seedAgent } from "./agentHelpers";
 import { modules, seedWorkspace } from "./helpers";
@@ -564,19 +565,27 @@ describe("closed draft cleanup", () => {
   });
 });
 
-describe("the cleanup is not enabled", () => {
-  // Enabling it is the owner's decision (docs/features/docs-bank.md, "Closed draft cleanup").
-  it("has no cron entry and no caller", () => {
+describe("the cleanup's schedule", () => {
+  it("runs once a day from the crons, and nothing else calls it", () => {
     const sources = import.meta.glob("../convex/**/*.ts", {
       query: "?raw",
       import: "default",
       eager: true,
     }) as Record<string, string>;
-    expect(Object.keys(sources)).toContain("../convex/crons.ts");
     const referring = Object.entries(sources)
       .filter(([path]) => !path.includes("/_generated/"))
       .filter(([, source]) => /(internal|api)\.draftRetention|draftRetention:/.test(source))
-      .map(([path]) => path);
-    expect(referring).toEqual(["../convex/draftRetention.ts"]);
+      .map(([path]) => path)
+      .sort();
+    expect(referring).toEqual(["../convex/crons.ts", "../convex/draftRetention.ts"]);
+
+    const jobs = Object.values(crons.crons).filter((job) => job.name.startsWith("draftRetention:"));
+    expect(jobs).toEqual([
+      {
+        name: "draftRetention:pruneClosedDrafts",
+        args: [{}],
+        schedule: { type: "daily", hourUTC: 4, minuteUTC: 25 },
+      },
+    ]);
   });
 });

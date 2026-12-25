@@ -34,6 +34,15 @@ crons.daily(
   {},
 );
 
+// Drafts published or discarded 7 days ago: their ops, safety versions and text in the feed
+// (`draftRetention.ts`).
+crons.daily(
+  "drafts: delete what drafts closed 7 days ago still hold",
+  { hourUTC: 4, minuteUTC: 25 },
+  internal.draftRetention.pruneClosedDrafts,
+  {},
+);
+
 // Attachment garbage: pending uploads over 24 hours, orphaned images over 30 days and unreferenced
 // files over 24 hours (`lib/attachmentGc.ts`).
 crons.daily(

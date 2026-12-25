@@ -1,8 +1,8 @@
 # Draft retention and document timeline design
 
-- **Status:** rules approved by the owner (2026-12-24): 5 safety versions, 7 days after closing, a timeline. Steps 1 to 4 are implemented. Step 5 (the cleanup job and its count) is implemented and **not enabled**: no scheduled deletion exists, and it has not run against any deployment. How to enable it: [Closed draft cleanup](../features/docs-bank.md#closed-draft-cleanup).
-- **Release strategy:** `safe`: nothing is deleted until the owner adds the cron entry of step 5. Deleted rows need a database backup to come back.
-- **Risk:** HIGH. It changes the schema, the sync feed and, once the owner enables step 5, deletes member-written text.
+- **Status:** rules approved by the owner (2026-12-24): 5 safety versions, 7 days after closing, a timeline. All five steps are implemented, and the owner enabled the daily cleanup on 2026-12-25, before the first production deploy. How it works: [Closed draft cleanup](../features/docs-bank.md#closed-draft-cleanup).
+- **Release strategy:** the daily cleanup is on from the first production deploy, which has no older drafts to delete. Deleted rows need a database backup to come back.
+- **Risk:** HIGH. It changes the schema, the sync feed and, in step 5, deletes member-written text.
 - **Audit item:** `C-PERF-2` in [the code audit](../plans/code-audit.md), retention part only.
 
 ## Summary (one minute)
@@ -117,7 +117,7 @@ One small pull request each:
 2. **Safety versions.** The two tables, the 5-version rule, `reason`, and the image rule.
 3. **Timeline of published versions.** Web and desktop, using the queries that already exist.
 4. **Drafts in the timeline.** Your versions and discarded drafts.
-5. **Cleanup.** The fields, the retry fix, the job and the count first; the daily cron only after the owner sees the count.
+5. **Cleanup.** The fields, the retry fix, the job and the count first; then the daily cron, enabled by the owner before the first production deploy.
 
 Deletion comes last on purpose: nothing is deleted on a schedule until a member can recover it from the app. Step 1 does drop intermediate autosaves earlier, but no screen can read those today.
 
