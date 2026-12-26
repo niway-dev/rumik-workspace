@@ -11,7 +11,7 @@ configure({ asyncUtilTimeout: 5_000 });
 
 // `@tiptap/react` schedules `editor.destroy()` via `setTimeout(..., 1)` on unmount to survive
 // StrictMode double-mounts. When a Vitest worker runs multiple files sequentially (such as under
-// `--maxWorkers=6`), jsdom tears down `window` immediately after the file's final `afterEach`,
+// `--maxWorkers=40%`), jsdom tears down `window` immediately after the file's final `afterEach`,
 // letting that 1 ms timer fire with `ReferenceError: window is not defined`. Draining real timers
 // once per file in `afterAll` lets Tiptap finish destroying while `window` is still mounted.
 afterAll(async () => {
