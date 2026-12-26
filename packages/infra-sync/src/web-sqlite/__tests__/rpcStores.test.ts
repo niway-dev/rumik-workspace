@@ -54,16 +54,21 @@ describe("leader endpoint and remote store", () => {
     });
   }
 
-  it("a follower never sends getRows or applyBatchChecked: an older leader would not know them", async () => {
-    const { endpoint } = leader("A");
+  it("a follower that covers for its leader writes a checked batch on the leader's store", async () => {
+    const { endpoint, store } = leader("A");
     endpoint.markReady();
     const remote = follower("B");
-    await settle();
-    await expect(remote.getRows([{ table: "issues", id: "i1" }])).rejects.toThrow(/not available/);
-    await expect(remote.applyBatchChecked({ upserts: [], deletes: [] }, "t")).rejects.toThrow(
-      /not available/,
-    );
-    expect(network.sent(CHANNEL, "rpc")).toHaveLength(0);
+    const keys = [{ table: "issues", id: "i1" }];
+    const batch = {
+      upserts: [{ table: "issues", id: "i1", scopeKey: "team:A", rev: 1, data: { id: "i1" } }],
+      deletes: [],
+    };
+    const { rows, token } = await remote.getRows(keys);
+    expect(rows).toEqual([null]);
+    expect(await remote.applyBatchChecked(batch, token)).toEqual({ committed: true });
+    expect(await store.getRow("issues", "i1")).toMatchObject({ rev: 1 });
+    // The rows moved since the read, so the same token is refused.
+    expect(await remote.applyBatchChecked(batch, token)).toEqual({ committed: false });
     remote.close();
     endpoint.close();
   });

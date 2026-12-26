@@ -257,10 +257,14 @@ describe("handing the lead to a tab that can sync", () => {
       expect([...seen].sort()).toEqual(["idle", "syncing"]);
     });
 
-    it("says it when the handover does not come (a leader of an older build)", async () => {
+    it("says it when the handover does not come and this tab is out of sight", async () => {
       const transport = new TabClient();
       const a = await world.tab("A", { transport });
-      const b = await openTab("B");
+      const b = await world.tab("B", {
+        transport: new TabClient(),
+        canSync: () => true,
+        isVisible: () => false,
+      });
       transport.able = false;
       void a.engine.syncOnce();
       await settle();
