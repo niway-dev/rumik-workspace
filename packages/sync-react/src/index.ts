@@ -75,7 +75,7 @@ export {
   mergeOps,
   openChangesetOf,
   openTokenOf,
-  projectColourOf,
+  toProjectRow,
   publishFailureCopy,
 } from "./draft-overlay";
 export type {

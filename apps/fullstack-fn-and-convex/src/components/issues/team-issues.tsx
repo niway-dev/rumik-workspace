@@ -43,7 +43,7 @@ import {
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { layers } from "@rumik/tokens/layers.stylex";
-import type { IssueLeaseView } from "@rumik/sync-react";
+import type { IssueLeaseView, ProjectRow } from "@rumik/sync-react";
 import {
   ActiveFilterChips,
   Button,
@@ -162,7 +162,7 @@ type TeamData = {
   issues: IssueLike[];
   labels: LabelRow[];
   members: MemberRow[];
-  projects: { id: string; name: string }[];
+  projects: ProjectRow[];
   /**
    * The team's sprints for the peek's Sprint property: open ones first, closed ones after. `null`
    * when they are not readable (an admin outside the team has no replica), which hides the row.

@@ -94,6 +94,48 @@ describe("team catalog settings", () => {
     expect(screen.getByRole("button", { name: "Move Done down" })).toBeDisabled();
   });
 
+  it("creates a project with a chosen icon and color, starting from a cube", async () => {
+    const user = userEvent.setup();
+    const onCreate = vi.fn(async () => true);
+    render(
+      <TeamProjectsSettings {...access} projects={[]} onCreate={onCreate} onUpdate={vi.fn()} />,
+    );
+    await user.click(screen.getByRole("button", { name: "New project" }));
+    expect(screen.getByRole("radio", { name: "Cube" })).toBeChecked();
+    await user.type(screen.getByLabelText("Name"), "Launch");
+    await user.click(screen.getByRole("radio", { name: "Rocket" }));
+    await user.click(screen.getByRole("radio", { name: "Blue" }));
+    await user.click(screen.getByRole("button", { name: "Add project" }));
+    expect(onCreate).toHaveBeenCalledWith({ name: "Launch", icon: "rocket", color: "#3b82f6" });
+  });
+
+  it("sends only what changed, so a rename keeps an automatic color automatic", async () => {
+    const user = userEvent.setup();
+    const onUpdate = vi.fn(async () => true);
+    render(
+      <TeamProjectsSettings
+        {...access}
+        projects={projects}
+        onCreate={vi.fn()}
+        onUpdate={onUpdate}
+      />,
+    );
+    const edit = async () => {
+      await user.click(screen.getByRole("button", { name: "Actions for Roadmap" }));
+      await user.click(await screen.findByRole("menuitem", { name: "Edit" }));
+    };
+    await edit();
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    await user.type(screen.getByLabelText("Name"), " 2");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(onUpdate).toHaveBeenLastCalledWith("p1", { name: "Roadmap 2" });
+
+    await edit();
+    await user.click(screen.getByRole("radio", { name: "Book" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(onUpdate).toHaveBeenLastCalledWith("p1", { icon: "book" });
+  });
+
   it("shows a member every value with no control", () => {
     render(
       <>
@@ -117,7 +159,7 @@ describe("team catalog settings", () => {
           canManage={false}
           projects={projects}
           onCreate={vi.fn()}
-          onRename={vi.fn()}
+          onUpdate={vi.fn()}
         />
       </>,
     );

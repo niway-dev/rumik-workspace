@@ -20,6 +20,8 @@ import {
   leasesByIssue,
   mergeOps,
   openTokenOf,
+  toProjectRow,
+  type ProjectRow,
   publishFailureCopy,
   useAutoStartOnBranchCopy,
   useReplicaRows,
@@ -474,10 +476,7 @@ export function TeamIssuesScreen({
     () =>
       (projectRows ?? [])
         .filter((row) => isLive(row) && (row.scopeKey === "ws" || row.scopeKey === scopeKey))
-        .map((row) => ({
-          id: row.id,
-          name: typeof row.data.name === "string" ? row.data.name : row.id,
-        })),
+        .map(toProjectRow),
     [projectRows, scopeKey],
   );
   // The cards: live issues with the member's drafted edits laid over them, and their draft creates
@@ -652,14 +651,14 @@ export function TeamIssuesScreen({
     () =>
       (projectRows ?? [])
         .filter((row) => isLive(row) && (row.scopeKey === "ws" || row.scopeKey === peekScopeKey))
-        .map((row) => ({ id: row.id, name: String(row.data.name ?? row.id) })),
+        .map(toProjectRow),
     [projectRows, peekScopeKey],
   );
 
   // The projects and labels this screen created. The peek lists them until the replica holds their
   // rows: otherwise the peek's own fallback shows the new value as an archived one.
   const [createdHere, setCreatedHere] = useState<{
-    projects: { id: string; name: string }[];
+    projects: ProjectRow[];
     labels: { id: string; name: string; color: string }[];
   }>({ projects: [], labels: [] });
   // The creates the peek and the dialog offer: they run in this team's scope, as the web's do.
@@ -915,13 +914,6 @@ export function TeamIssuesScreen({
         .filter((row) => isLive(row) && (row.scopeKey === "ws" || row.scopeKey === scopeKey))
         .map((row) => ({ id: row.id, name: String(row.data.name ?? row.id) })),
     [labels, scopeKey],
-  );
-  const dialogProjects = useMemo(
-    () =>
-      (projectRows ?? [])
-        .filter((row) => isLive(row) && (row.scopeKey === "ws" || row.scopeKey === scopeKey))
-        .map((row) => ({ id: row.id, name: String(row.data.name ?? row.id) })),
-    [projectRows, scopeKey],
   );
   const dialogMembers = useMemo(
     () =>
@@ -1386,7 +1378,7 @@ export function TeamIssuesScreen({
         initialStatusId={newIssueStatusId ?? initialStatusId}
         labels={dialogLabels}
         members={dialogMembers}
-        projects={dialogProjects}
+        projects={projects}
         // A create is a live write: the dialog offers none while offline.
         onCreateProject={online && workspace !== null ? creatable.onCreateProject : undefined}
         onCreateLabel={online && workspace !== null ? creatable.onCreateLabel : undefined}

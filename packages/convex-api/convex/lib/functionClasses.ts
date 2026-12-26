@@ -443,6 +443,7 @@ export const FUNCTION_CLASSES: Record<string, FunctionClass> = {
   "model/validation:validateIssuePrefix": "content",
   "model/validation:validateTimezone": "content",
   "model/validation:validateColor": "content",
+  "model/validation:validateProjectIcon": "content",
   "model/validation:validateDate": "content",
   "model/validation:validateDateOrder": "content",
   "model/validation:validateBranchNameTemplate": "content",

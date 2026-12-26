@@ -50,7 +50,7 @@ describe("IssueCard (v5 layout)", () => {
       <IssueCard
         {...props}
         parentName="Auth and sync"
-        project={{ name: "Core Sync", color: "#6E93C4" }}
+        project={{ name: "Core Sync", icon: "cube", color: "#6E93C4" }}
         subIssues={{ done: 1, total: 3 }}
         labels={[{ name: "auth", color: "#9A8BC4" }]}
       />,

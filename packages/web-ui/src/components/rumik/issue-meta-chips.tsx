@@ -1,30 +1,17 @@
+import type { ProjectAppearance } from "@rumik/domain/constants";
 import * as stylex from "@stylexjs/stylex";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { Chip } from "./chip";
+import { ProjectGlyph } from "./project-glyph";
 
 const styles = stylex.create({
   mono: { fontFamily: v5.fontMono, fontSize: typeScale.caption },
 });
 
-/** The project chip: a hexagon in the project's colour, then its name. */
-export function ProjectChip({ name, color }: { name: string; color: string }) {
-  return (
-    <Chip
-      icon={
-        <svg width={12} height={12} viewBox="0 0 16 16" aria-hidden fill="none">
-          <path
-            d="M8 1.8 13.5 4.9v6.2L8 14.2 2.5 11.1V4.9z M2.5 4.9 8 8l5.5-3.1 M8 8v6.2"
-            stroke={color}
-            strokeWidth="1.5"
-            strokeLinejoin="round"
-          />
-        </svg>
-      }
-    >
-      {name}
-    </Chip>
-  );
+/** The project chip: its icon in its color, then its name. */
+export function ProjectChip({ name, icon, color }: { name: string } & ProjectAppearance) {
+  return <Chip icon={<ProjectGlyph icon={icon} color={color} />}>{name}</Chip>;
 }
 
 /** The sub-issue chip: a ring filled clockwise by `done / total`, then the count in mono. */

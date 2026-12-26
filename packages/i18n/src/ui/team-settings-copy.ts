@@ -4,9 +4,11 @@ import { useLocale } from "../provider";
 import { errorData } from "@rumik/convex-api/convex/lib/errors";
 import {
   DEFAULT_LABEL_COLOR_COPY,
+  DEFAULT_PROJECT_ICON_COPY,
   type GitRuleCopy,
   type IssuesWorkspaceSettingsCopy,
   type LabelColorCopy,
+  type ProjectIconCopy,
   type SettingsDialogCopy,
   type TeamGeneralSettingsCopy,
   type TeamGitHubSettingsCopy,
@@ -47,6 +49,9 @@ const FIELD_KEYS = {
 const PRESETS = Object.keys(
   DEFAULT_LABEL_COLOR_COPY.presets,
 ) as (keyof LabelColorCopy["presets"])[];
+const PROJECT_ICONS = Object.keys(
+  DEFAULT_PROJECT_ICON_COPY.icons,
+) as (keyof ProjectIconCopy["icons"])[];
 const CATEGORIES = ["backlog", "unstarted", "started", "review", "completed", "canceled"] as const;
 const TRIGGERS = [
   "all_draft",
@@ -208,12 +213,19 @@ export function useTeamSettingsCopy() {
       loading: t("projects.loading"),
       none: t("projects.none"),
       newProject: t("projects.newProject"),
-      renameProject: t("projects.renameProject"),
+      editProject: t("projects.editProject"),
       name: t("projects.name"),
       add: t("projects.add"),
       save,
-      rename: t("projects.rename"),
+      edit: t("projects.edit"),
       actionsFor: (name) => t("projects.actionsFor", { name }),
+      color,
+      icon: {
+        icon: t("projects.icon"),
+        icons: Object.fromEntries(
+          PROJECT_ICONS.map((id) => [id, t(`projects.icons.${id}`)]),
+        ) as ProjectIconCopy["icons"],
+      },
       dialog,
     };
 
