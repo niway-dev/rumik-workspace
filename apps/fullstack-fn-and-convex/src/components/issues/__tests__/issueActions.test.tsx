@@ -185,6 +185,37 @@ describe("archive and move from the peek", () => {
     expect(toastSuccess).toHaveBeenCalledWith("“Sign in” archived", expect.anything());
   });
 
+  it("leaves another issue's peek open when the archive finishes late", async () => {
+    const store = await warmTeams([
+      issueRow("i1", 1, { title: "Sign in", sortKey: "a0" }),
+      issueRow("i2", 2, { title: "Sign out", sortKey: "a1" }),
+    ]);
+    const { engine, rerender } = renderInSync(<TeamIssues {...props()} peek="NIW-1" />, store);
+    let finish = () => {};
+    engine.write.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const user = userEvent.setup();
+    await openMenu(user);
+    await user.click(await screen.findByRole("menuitem", { name: "Archive issue" }));
+    await waitFor(() => expect(engine.write).toHaveBeenCalledTimes(1));
+
+    rerender(
+      <SyncContextProvider engine={engine} store={store}>
+        <TeamIssues {...props()} peek="NIW-2" />
+      </SyncContextProvider>,
+    );
+    finish();
+
+    await waitFor(() =>
+      expect(toastSuccess).toHaveBeenCalledWith("“Sign in” archived", expect.anything()),
+    );
+    expect(onSearchChange).not.toHaveBeenCalled();
+  });
+
   it("keeps the peek open and toasts when the archive cannot be queued", async () => {
     const store = await warmTeams();
     const { engine } = renderInSync(<TeamIssues {...props()} peek="NIW-1" />, store);

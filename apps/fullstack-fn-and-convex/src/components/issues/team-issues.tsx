@@ -940,6 +940,13 @@ function TeamIssuesView({
       ? errorMessage(result.error)
       : ISSUE_WRITE_REASON_COPY[result.reason];
 
+  // The member may open another issue while a write runs: only the peek it came from closes.
+  const currentPeekRef = useRef(peek);
+  currentPeekRef.current = peek;
+  const closePeekFrom = (startedOn: string | undefined) => {
+    if (currentPeekRef.current === startedOn) setSearch({ peek: undefined });
+  };
+
   // Archive and Delete are both reversible, so neither asks first: the toast offers Undo.
   const removeIssue = async (issue: IssueLike, action: "archive" | "delete") => {
     const reason = action === "archive" ? actionsDisabledReason : deleteDisabledReason;
@@ -954,7 +961,7 @@ function TeamIssuesView({
       toast.error(writeFailureCopy(result));
       return;
     }
-    setSearch({ peek: undefined });
+    closePeekFrom(peek);
     const undo = async () => {
       const restored = firstTrashFailure(await writes.restoreIssues([id]));
       if (restored.ok) return;
@@ -982,7 +989,7 @@ function TeamIssuesView({
       return;
     }
     toast.success(success);
-    setSearch({ peek: undefined });
+    closePeekFrom(peek);
   };
 
   const run = async (

@@ -79,7 +79,6 @@ import {
   useUiCopy,
   useUiLocale,
 } from "@rumik/web-ui";
-import { useTranslations } from "@rumik/i18n";
 import { isMac } from "@/features/tabs/native-window";
 import { useConvexClient } from "@/features/sync/desktop-sync-provider";
 import { useImageUpload } from "./use-issue-images";
@@ -850,6 +849,13 @@ export function TeamIssuesScreen({
         })),
     [teams, scopes, peekItem?.teamId],
   );
+  // The member may open another issue while a write runs: only the peek it came from closes.
+  const currentPeekRef = useRef(peekId);
+  currentPeekRef.current = peekId;
+  const closePeekOf = (id: string) => {
+    if (currentPeekRef.current === id) onPeekChange(null);
+  };
+
   // Archive and Delete are both reversible, so neither asks first: the toast offers Undo.
   const removePeeked = async (action: "archive" | "delete") => {
     if (peekItem === null || workspace === null) return;
@@ -865,16 +871,16 @@ export function TeamIssuesScreen({
       else if (result.reason === "missing-issue") setWriteError(writeRefusals[result.reason]);
       return;
     }
-    onPeekChange(null);
+    closePeekOf(id);
     const trash = { onOpenTrash, trashLabel: tPeek("removed.openTrash") };
-    // The peek is closed by now: the Undo speaks through toasts, not the screen's error line.
+    // The issue's peek is closed by now: the Undo speaks through toasts, not the screen's error line.
     const undo = async () => {
       const restored = firstTrashFailure(await writes.restoreIssues([id]));
       if (restored.ok) return;
       const reason =
         restored.reason === "failed"
           ? errorMessage(restored.error)
-          : ISSUE_WRITE_REASON_COPY[restored.reason];
+          : writeRefusals[restored.reason];
       toastUndoFailed({ ...trash, message: tPeek("removed.undoFailed", { title, reason }) });
     };
     toastRemoved({
@@ -892,7 +898,7 @@ export function TeamIssuesScreen({
       if (result.reason === "failed") setWriteError(errorMessage(result.error));
       return;
     }
-    onPeekChange(null);
+    closePeekOf(peekItem.id);
   };
 
   const team = teamRow;

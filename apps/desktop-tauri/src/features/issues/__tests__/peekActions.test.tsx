@@ -111,6 +111,33 @@ describe("archive and move from the peek (desktop)", () => {
     expect(screen.getByRole("button", { name: "Write the docs" })).toBeInTheDocument();
   });
 
+  it("leaves another issue's peek open when the archive finishes late", async () => {
+    const user = userEvent.setup();
+    const { engine } = await renderShell();
+    const write = vi.mocked(engine.write);
+    const queue = write.getMockImplementation();
+    let finish = () => {};
+    const held = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    write.mockImplementationOnce(async (item) => {
+      await held;
+      return queue!(item);
+    });
+    const peek = await openPeek(user);
+    await user.click(menuOf(peek));
+    await user.click(await screen.findByRole("menuitem", { name: "Archive issue" }));
+    await user.click(screen.getByRole("button", { name: "Write the docs" }));
+
+    finish();
+
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Fix login redirect" })).not.toBeInTheDocument(),
+    );
+    const open = screen.getByRole("complementary", { name: "Issue peek" });
+    expect(within(open).getByDisplayValue("Write the docs")).toBeInTheDocument();
+  });
+
   it("moves with a live moveIssue to the chosen team, and closes the peek", async () => {
     const user = userEvent.setup();
     const mutation = vi.fn(async () => ({}));
