@@ -98,7 +98,7 @@ describe("applyPulled writes a reply as one checked batch", () => {
 
     expect(w.count("applyBatchChecked")).toBe(3);
     expect(w.count("getRows")).toBe(3);
-    expect(w.count("getRow")).toBe(1); // `lastSyncedAt`, not a pulled operation
+    expect(w.count("getRow")).toBe(2); // `lastSyncedAt` and `docMovePending`, not a pulled operation
     expect((await w.store.getCursors())["team:A"]).toBe(500);
     expect((await w.store.getRow("issues", "i500"))?.data.priority).toBe(1);
   });

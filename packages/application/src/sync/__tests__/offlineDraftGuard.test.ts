@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { OfflineDocDraft, SyncPullResult } from "@rumik/domain/repositories";
-import { emptyPull, setup, warm, type FakeTransport } from "./helpers";
+import { emptyPull, op, setup, TransportError, warm, type FakeTransport } from "./helpers";
 
 const draft = (docId: string, scopeKey: string): OfflineDocDraft => ({
   docId,
@@ -99,6 +99,71 @@ describe("export-before-purge guard for offline doc drafts", () => {
       "deleted",
       "gone",
     ]);
+  });
+
+  /** `d1` leaves `team:A` in this page; its `enter` into `team:B` is still on the server. */
+  function moveSplitAcrossPages(): SyncPullResult {
+    const exit = op({
+      seq: 5,
+      operationId: "op-exit",
+      kind: "exit",
+      scopeKey: "team:A",
+      fromScopeKey: "team:A",
+      rootKind: "doc",
+      rootId: "d1",
+      entityKind: "doc",
+      entityId: "d1",
+      rootRev: 2,
+    });
+    return {
+      kind: "ok",
+      accessVersion: 1,
+      scopes: [
+        { scopeKey: "team:A", ops: [exit], hasMore: false },
+        { scopeKey: "team:B", ops: [], hasMore: true },
+      ],
+    };
+  }
+
+  async function draftOfMovingDoc() {
+    const context = setup();
+    await warm(context.store, 1, { "team:A": 4, "team:B": 4 });
+    await context.store.putOfflineDraft(draft("d1", "team:A"));
+    await context.store.applyBatch({
+      upserts: [{ table: "docs", id: "d1", scopeKey: "team:A", rev: 1, data: { id: "d1" } }],
+      deletes: [],
+    });
+    return context;
+  }
+
+  it("does not report the draft of a doc whose move is only half pulled", async () => {
+    const { store, transport, engine } = await draftOfMovingDoc();
+    let pulls = 0;
+    transport.onPull = () => {
+      pulls += 1;
+      if (pulls === 1) return moveSplitAcrossPages();
+      throw new TransportError("OFFLINE", "You are offline");
+    };
+
+    await engine.syncOnce();
+
+    expect(await store.getRow("docs", "d1")).toBeNull();
+    expect(await engine.listOrphanedDrafts()).toEqual([]);
+    // Another tab, or this one after a reload, knows it too.
+    expect(await setup(1000, { store }).engine.listOrphanedDrafts()).toEqual([]);
+  });
+
+  it("reports the draft once everything is pulled and the doc did not come back", async () => {
+    const { transport, engine } = await draftOfMovingDoc();
+    let pulls = 0;
+    transport.onPull = () => {
+      pulls += 1;
+      return pulls === 1 ? moveSplitAcrossPages() : emptyPull(1, ["team:A", "team:B"]);
+    };
+
+    await engine.syncOnce();
+
+    expect((await engine.listOrphanedDrafts()).map((d) => d.docId)).toEqual(["d1"]);
   });
 
   it("proves nothing about a doc before its scope has a cursor", async () => {
