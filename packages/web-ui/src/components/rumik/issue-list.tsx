@@ -13,6 +13,7 @@ const styles = stylex.create({
     display: "flex",
     flexDirection: "column",
     gap: "12px",
+    minWidth: 0,
     padding: "14px 16px 92px",
   },
   group: {
@@ -21,6 +22,7 @@ const styles = stylex.create({
     borderRadius: radii.card,
     borderStyle: "solid",
     borderWidth: "1px",
+    minWidth: 0,
     overflow: "hidden",
   },
   header: {
@@ -66,7 +68,13 @@ const styles = stylex.create({
     width: "28px",
   },
   // One row of a group: a 38px band with a top rule (design List.dc.html `.lrow`); the row fills it.
-  item: { display: "grid", minHeight: "38px" },
+  // `minmax(0, 1fr)` keeps the track from stretching to a long title's intrinsic width and clipping the right edge.
+  item: {
+    display: "grid",
+    gridTemplateColumns: "minmax(0, 1fr)",
+    minHeight: "38px",
+    minWidth: 0,
+  },
   empty: { color: v5.ink2, fontSize: typeScale.ui, margin: 0, padding: "24px 4px" },
 });
 
