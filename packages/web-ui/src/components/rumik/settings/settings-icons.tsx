@@ -1,0 +1,43 @@
+import {
+  Bot,
+  Building2,
+  CircleDot,
+  Contrast,
+  FileText,
+  Folder,
+  Gauge,
+  GitPullRequest,
+  Keyboard,
+  LayoutGrid,
+  Link2,
+  PencilLine,
+  Plug,
+  RefreshCw,
+  SlidersHorizontal,
+  Sparkles,
+  Tag,
+  Users,
+} from "lucide-react";
+import type { ReactNode } from "react";
+import type { SettingsIcon } from "../../../lib/settings/registry";
+
+export const SETTINGS_ICONS: Record<SettingsIcon, ReactNode> = {
+  preferences: <SlidersHorizontal size={14} />,
+  shortcuts: <Keyboard size={14} />,
+  accounts: <Link2 size={14} />,
+  issues: <CircleDot size={14} />,
+  docs: <FileText size={14} />,
+  notes: <PencilLine size={14} />,
+  ai: <Sparkles size={14} />,
+  general: <Building2 size={14} />,
+  members: <Users size={14} />,
+  teams: <LayoutGrid size={14} />,
+  agents: <Bot size={14} />,
+  integrations: <Plug size={14} />,
+  usage: <Gauge size={14} />,
+  statuses: <Contrast size={14} />,
+  labels: <Tag size={14} />,
+  projects: <Folder size={14} />,
+  sprints: <RefreshCw size={14} />,
+  github: <GitPullRequest size={14} />,
+};

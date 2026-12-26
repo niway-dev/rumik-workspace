@@ -29,6 +29,9 @@ const styles = stylex.create({
     width: "100%",
   },
   selected: { backgroundColor: v5Accent.accSoft, color: v5.ink },
+  selectedQuiet: { backgroundColor: v5.hov, color: v5.ink, fontWeight: 500 },
+  // A quiet row one level in lines up under its group's name, with no guide line.
+  quietLevel1: { paddingLeft: "31px" },
   level0: { paddingLeft: "8px" },
   level1: { paddingLeft: "26px" },
   level2: { paddingLeft: "42px" },
@@ -62,6 +65,8 @@ export type SidebarItemProps = {
   count?: number;
   level?: 0 | 1 | 2;
   selected?: boolean;
+  /** A settings list: the selected row is neutral (the icon keeps the accent) and has no guides. */
+  quiet?: boolean;
   trailing?: ReactNode;
   render?: useRender.RenderProp;
 };
@@ -79,11 +84,19 @@ export function SidebarItem({
   count,
   level = 0,
   selected = false,
+  quiet = false,
   trailing,
   render,
 }: SidebarItemProps) {
-  const styleProps = stylex.props(styles.item, levelStyles[level], selected && styles.selected);
-  const guides = [level >= 1 ? styles.guide1 : null, level >= 2 ? styles.guide2 : null];
+  const styleProps = stylex.props(
+    styles.item,
+    levelStyles[level],
+    quiet && level === 1 && styles.quietLevel1,
+    selected && (quiet ? styles.selectedQuiet : styles.selected),
+  );
+  const guides = quiet
+    ? []
+    : [level >= 1 ? styles.guide1 : null, level >= 2 ? styles.guide2 : null];
 
   const children = (
     <>

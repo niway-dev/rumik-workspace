@@ -154,7 +154,7 @@ const ICONS: Record<PanelIcon, ReactNode> = {
 };
 
 /** Screens that draw their own header row: the panel puts no title over them. */
-const SLOT_OWNS_HEADER: ReadonlySet<PanelModel["slot"]> = new Set(["docs-explorer"]);
+const SLOT_OWNS_HEADER: ReadonlySet<PanelModel["slot"]> = new Set(["docs-explorer", "settings"]);
 
 /** How a row reaches its place in one app: a route link, a tab, or a plain click. */
 export type PanelResolver = (
@@ -264,8 +264,8 @@ export type AreaPanelProps = {
   model: PanelModel;
   resolve: PanelResolver;
   /**
-   * What an area with a `slot` shows (the docs explorer, the notes list). The docs explorer
-   * draws its own header row, so the panel adds no title over it.
+   * What an area with a `slot` shows (the docs explorer, the notes list, `SettingsPanel`). The docs
+   * explorer and `SettingsPanel` draw their own header, so the panel adds no title over them.
    */
   slots?: Partial<Record<NonNullable<PanelModel["slot"]>, ReactNode>>;
   /** Above the body: the workspace switcher, when the app has one. */

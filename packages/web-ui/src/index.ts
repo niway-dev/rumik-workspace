@@ -77,6 +77,70 @@ export {
 } from "./components/rumik/new-menu";
 export { Rail, RAIL_WIDTH, type AreaResolver, type RailProps } from "./components/rumik/rail";
 export { AreaPanel, type AreaPanelProps, type PanelResolver } from "./components/rumik/area-panel";
+// Settings: the registry of pages and settings, its search, the sidebar and the page parts.
+export {
+  findSettingsPage,
+  isSettingsPageId,
+  isTeamSettingsPageId,
+  SETTINGS,
+  SETTINGS_GROUP_LABELS,
+  SETTINGS_PAGE_IDS,
+  SETTINGS_PAGES,
+  TEAM_SETTINGS_PAGE_IDS,
+  visibleSettings,
+} from "./lib/settings/registry";
+export type {
+  SettingDefinition,
+  SettingsApp,
+  SettingsGroupId,
+  SettingsIcon,
+  SettingsNeeds,
+  SettingsPageDefinition,
+  SettingsPageId,
+  SettingsRegistryCopy,
+  SettingsRole,
+  SettingsScope,
+  SettingsTarget,
+  SettingsTeam,
+  SettingsViewer,
+  TeamSettingsPageId,
+  VisibleSetting,
+  VisibleSettings,
+  VisibleSettingsPage,
+  VisibleSettingsTeam,
+} from "./lib/settings/registry";
+export {
+  SEARCH_RESULT_LIMIT,
+  SEARCH_TEAMS_PER_SETTING,
+  searchSettings,
+} from "./lib/settings/search";
+export type { SettingsSearchResult } from "./lib/settings/search";
+export { Keycap } from "./components/rumik/settings/keycap";
+export {
+  DEFAULT_SETTINGS_PANEL_COPY,
+  SettingsPanel,
+} from "./components/rumik/settings/settings-panel";
+export type {
+  SettingsPanelCopy,
+  SettingsPanelProps,
+  SettingsResolver,
+} from "./components/rumik/settings/settings-panel";
+export {
+  DEFAULT_SETTINGS_PAGE_COPY,
+  SETTING_HIGHLIGHT_MS,
+  SettingsGroup,
+  SettingsPage,
+  SettingsRow,
+  SettingsTable,
+} from "./components/rumik/settings/settings-page";
+export type {
+  SettingsColumn,
+  SettingsGroupProps,
+  SettingsPageCopy,
+  SettingsPageProps,
+  SettingsRowProps,
+  SettingsTableProps,
+} from "./components/rumik/settings/settings-page";
 export { NavShell, type NavShellProps } from "./components/rumik/nav-shell";
 export {
   hiddenReminderStorageKey,
@@ -225,6 +289,8 @@ export type {
 export { NativeSelect } from "./components/rumik/native-select";
 export { ChoiceMenu } from "./components/rumik/choice-menu";
 export type { ChoiceMenuProps, ChoiceOption } from "./components/rumik/choice-menu";
+export { SegmentedControl } from "./components/rumik/segmented-control";
+export type { SegmentedControlProps } from "./components/rumik/segmented-control";
 export { consumeNewDocFocus, markNewDocFocus } from "./components/rumik/docs/new-doc-focus";
 export { ChipPicker } from "./components/rumik/chip-picker";
 export type { ChipOption, ChipPickerProps } from "./components/rumik/chip-picker";

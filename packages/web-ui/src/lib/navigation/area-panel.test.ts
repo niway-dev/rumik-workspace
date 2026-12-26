@@ -160,6 +160,13 @@ describe("buildAreaPanel", () => {
     expect(model.sections[1]!.items.map((i) => i.label)).toEqual(["Workspace", "Teams"]);
   });
 
+  it("hands Settings to the settings slot only when the app asks for it", () => {
+    expect(build({ area: "settings" }).slot).toBeNull();
+    const model = build({ area: "settings", settingsSlot: true });
+    expect(model.slot).toBe("settings");
+    expect(model.sections).toEqual([]);
+  });
+
   it("takes each app's translations and keeps the rest English", () => {
     const model = build({
       area: "home",

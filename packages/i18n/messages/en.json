@@ -579,6 +579,10 @@
         "description": "Focus the local issue search input",
         "lesson": "Search everything, locally"
       },
+      "searchSettings": {
+        "label": "Search settings (in Settings)",
+        "description": "Focus the settings search field"
+      },
       "goHome": {
         "label": "Go to Home",
         "description": "Open the Home area",

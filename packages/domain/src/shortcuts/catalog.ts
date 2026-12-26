@@ -104,6 +104,16 @@ export const SHORTCUT_CATALOG = {
     menu: WEB,
     rows: [onWeb(key("/"))],
   },
+  searchSettings: {
+    // Only the Settings panel listens, so the same `/` as search-issues never competes with it.
+    // Out of `menu`: the search field shows its own key.
+    id: "search-settings",
+    scope: "settings",
+    label: "Search settings (in Settings)",
+    description: "Focus the settings search field",
+    i18nKey: "shortcuts.inApp.searchSettings",
+    rows: [everywhere(key("/"))],
+  },
   // The area chords: `G` then the area's letter, on both apps.
   goHome: {
     id: "go-home",

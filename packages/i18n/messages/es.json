@@ -579,6 +579,10 @@
         "description": "Enfoca el campo de búsqueda local de incidencias",
         "lesson": "Busca todo, en local"
       },
+      "searchSettings": {
+        "label": "Buscar ajustes (en Ajustes)",
+        "description": "Enfoca el campo de búsqueda de ajustes"
+      },
       "goHome": {
         "label": "Ir a Inicio",
         "description": "Abre el área de Inicio",
