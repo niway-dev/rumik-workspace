@@ -512,6 +512,34 @@ describe("a trashed issue takes no writes", () => {
     }
   });
 
+  const upload = (
+    x: Awaited<ReturnType<typeof setup>>,
+    who: Awaited<ReturnType<typeof setup>>["alice"],
+    issueId: string,
+  ) =>
+    who.mutation(api.attachments.generateUploadUrl, {
+      ...x.w,
+      teamId: x.s.teamA,
+      rootKind: "issue",
+      rootId: issueId,
+      size: 64,
+      contentType: "image/png",
+    });
+
+  it("refuses an upload, and tells only a writer that the issue is in the Trash", async () => {
+    const x = await setup();
+    const id = await x.createIssue();
+    await x.trash(x.alice, [id]);
+    expect(await errorOf(() => upload(x, x.alice, id))).toMatchObject({
+      code: "CONFLICT",
+      reason: "deleted",
+    });
+    expect(await errorOf(() => upload(x, x.carol, id))).toMatchObject({ code: "FORBIDDEN" });
+    expect(await x.t.run((ctx) => ctx.db.query("attachments").collect())).toEqual([]);
+    await x.restore(x.alice, [id]);
+    expect((await upload(x, x.alice, id)).uploadUrl).toEqual(expect.any(String));
+  });
+
   it("keeps what an archived issue takes today", async () => {
     const x = await setup();
     const id = await x.createIssue();
@@ -522,6 +550,7 @@ describe("a trashed issue takes no writes", () => {
     });
     await comment(x, id);
     await save(x, id);
+    await upload(x, x.alice, id);
     await x.createIssue({ parentIssueId: id });
   });
 

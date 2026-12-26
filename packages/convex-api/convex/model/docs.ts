@@ -747,7 +747,9 @@ export async function deleteDoc(
       .withIndex("by_root", (q) => q.eq("rootId", doc.id))
       .first();
     const tags =
-      body === null ? null : nextInlineTags(current.inlineTags, JSON.parse(body.contentJson));
+      body !== null && body.rootKind === "doc"
+        ? nextInlineTags(current.inlineTags, JSON.parse(body.contentJson))
+        : null;
     if (tags !== null) {
       set.inlineTags = tags;
       patch.inlineTags = tags;
