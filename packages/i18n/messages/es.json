@@ -1881,5 +1881,102 @@
       "toTeams": "Volver a Equipos",
       "toPreferences": "Volver a Preferencias"
     }
+  },
+  "ui": {
+    "common": {
+      "cancel": "Cancelar",
+      "close": "Cerrar",
+      "retry": "Reintentar",
+      "loading": "Cargando…",
+      "untitled": "Sin título",
+      "workspace": "Espacio de trabajo"
+    },
+    "nav": {
+      "rail": {
+        "areas": "Áreas",
+        "new": "Nuevo",
+        "search": "Buscar",
+        "unread": "{count} sin leer",
+        "backToHome": "Volver a Inicio"
+      },
+      "panel": {
+        "resize": "Cambiar el ancho del panel",
+        "resizeHint": "Arrastra para cambiar el ancho. Doble clic para restablecer.",
+        "unpin": "Desfijar {name}",
+        "unpinFailed": "No se pudo desfijar este elemento."
+      },
+      "theme": {
+        "system": "Sistema",
+        "light": "Claro",
+        "dark": "Oscuro",
+        "current": "Tema: {theme}",
+        "switchTo": "Tema: {theme}. Cambiar a {next}"
+      },
+      "commandMenu": {
+        "title": "Menú de comandos",
+        "search": "Busca o salta a…",
+        "actions": "Acciones",
+        "createPrivateDoc": "Crear “{name}” como nuevo documento privado",
+        "createNeedsConnection": "Para crear un documento necesitas conexión.",
+        "noMatch": "No hay documento, issue ni acción llamada “{query}”.",
+        "shortcutsRegion": "Atajos de teclado",
+        "shortcuts": "Atajos",
+        "move": "mover",
+        "open": "abrir",
+        "close": "cerrar",
+        "results": "Resultados",
+        "keys": "Teclas"
+      },
+      "sync": {
+        "justNow": "justo ahora",
+        "minutesAgo": "hace {count} min",
+        "hoursAgo": "hace {count} h",
+        "daysAgo": "hace {count} d",
+        "neverSynced": "Nunca sincronizado en este dispositivo",
+        "lastSynced": "Última sincronización {when}",
+        "needsAttention": "{count, plural, one {{count} cambio requiere atención} other {{count} cambios requieren atención}}",
+        "syncing": "Sincronizando…",
+        "offline": "Sin conexión",
+        "offlineWaiting": "{count, plural, one {Sin conexión: {count} cambio en espera} other {Sin conexión: {count} cambios en espera}}",
+        "signedOut": "Sesión cerrada",
+        "signedOutWaiting": "{count, plural, one {Sesión cerrada: {count} cambio en espera} other {Sesión cerrada: {count} cambios en espera}}",
+        "error": "Error de sincronización",
+        "synced": "Sincronizado"
+      }
+    },
+    "issues": {
+      "presets": {
+        "all-issues": "Todas las incidencias",
+        "active": "Activas",
+        "needs-attention": "Requieren atención",
+        "agent-leases": "Arrendamientos de agentes",
+        "my-active-work": "Mi trabajo activo",
+        "today": "Hoy",
+        "this-week": "Esta semana"
+      }
+    }
+  },
+  "shellNav": {
+    "commands": {
+      "newDoc": "Crear un doc",
+      "newIssue": "Crear una incidencia",
+      "newNote": "Crear una nota"
+    },
+    "docNotCreated": "No se creó el doc",
+    "loadingWorkspace": "Cargando el espacio de trabajo",
+    "workspaceUnavailable": "El espacio de trabajo no está disponible ahora.",
+    "noTeam": "Aún no estás en ningún equipo.",
+    "team": "Equipo",
+    "views": "Vistas",
+    "account": "Cuenta",
+    "preferences": "Preferencias",
+    "general": "General",
+    "members": "Miembros",
+    "unavailable": "No disponible",
+    "knowledgeBank": "Base de conocimiento",
+    "untitled": "Sin título",
+    "recentDocs": "Docs recientes",
+    "recentIssues": "Incidencias recientes",
+    "close": "Cerrar"
   }
 }

@@ -1035,3 +1035,8 @@ export type {
   SwitcherWorkspace,
   WorkspaceSwitcherProps,
 } from "./components/rumik/workspace-switcher";
+export { UiCopyProvider, useUiCopy, useUiLocale } from "./lib/copy/context";
+export type { UiCopy } from "./lib/copy/context";
+export { localizeCopy, msg, plural, toUiMessages } from "./lib/copy/messages";
+export type { Localized, UiTranslator } from "./lib/copy/messages";
+export { UI_COPY } from "./lib/copy/ui-copy";

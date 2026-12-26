@@ -236,6 +236,7 @@
       "name": "@rumik/i18n",
       "version": "1.0.0",
       "dependencies": {
+        "@rumik/web-ui": "workspace:*",
         "use-intl": "catalog:",
       },
       "devDependencies": {

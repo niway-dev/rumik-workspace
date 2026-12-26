@@ -2,6 +2,7 @@ import * as stylex from "@stylexjs/stylex";
 import { layers } from "@rumik/tokens/layers.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { useEffect, useRef, type KeyboardEvent, type PointerEvent } from "react";
+import { useUiCopy } from "../../lib/copy/context";
 import {
   PANEL_LIMITS,
   resetPanelWidth,
@@ -31,6 +32,7 @@ const styles = stylex.create({
  * to the default on a double click. The parent must be `position: relative`.
  */
 export function PanelResizeHandle({ label }: { label: string }) {
+  const copy = useUiCopy().nav.panel;
   const width = usePanelWidth();
   const { min, max } = PANEL_LIMITS;
   const drag = useRef<{ startX: number; startWidth: number } | null>(null);
@@ -85,7 +87,7 @@ export function PanelResizeHandle({ label }: { label: string }) {
       aria-valuemin={min}
       aria-valuemax={max}
       tabIndex={0}
-      title="Drag to resize. Double-click to reset."
+      title={copy.resizeHint}
       onPointerDown={onPointerDown}
       onKeyDown={onKeyDown}
       onDoubleClick={() => resetPanelWidth()}

@@ -122,8 +122,13 @@ function settingsPlace({ page, teamId }: SettingsTarget): DesktopLocation {
 }
 
 /** Every shortcut the desktop handles, for the command menu's list (the registry's table). */
-function desktopShortcuts(): MenuShortcut[] {
-  return menuShortcuts("desktop", isMac() ? "mac" : "other");
+function desktopShortcuts(t: ReturnType<typeof useTranslations>): MenuShortcut[] {
+  return menuShortcuts("desktop", isMac() ? "mac" : "other", (spec) => {
+    const key = spec.i18nKey.replace(/^shortcuts\.inApp\./, "");
+    // The catalog's keys are data here, so they cannot be checked against the message types.
+    const desktop = `${key}.desktopLabel` as never;
+    return t(t.has(desktop) ? desktop : (`${key}.label` as never));
+  });
 }
 
 /** The signed-in desktop screen, inside the command registry its screens register handlers in. */
@@ -160,9 +165,10 @@ const loadingStyles = stylex.create({
 });
 
 function ShellLoading() {
+  const t = useTranslations("shellNav");
   return (
     <div
-      aria-label="Loading workspace"
+      aria-label={t("loadingWorkspace")}
       aria-busy
       role="status"
       {...stylex.props(loadingStyles.root)}
@@ -434,6 +440,8 @@ function DesktopShellBody() {
   const current: PanelTarget | null = panelTargetOfLocation(location, calendarSprintId);
   const tSidebar = useTranslations("sidebar");
   const tNew = useTranslations("newMenu");
+  const tShell = useTranslations("shellNav");
+  const tShortcuts = useTranslations("shortcuts.inApp");
   const newMenuCopy: NewMenuCopy = {
     items: {
       issue: { label: tNew("issue"), note: tNew("issueNote") },
@@ -489,6 +497,13 @@ function DesktopShellBody() {
       issues: tSidebar("issues"),
       sprints: tSidebar("sprints"),
       overview: tSidebar("overview"),
+      views: tShell("views"),
+      account: tShell("account"),
+      preferences: tShell("preferences"),
+      general: tShell("general"),
+      members: tShell("members"),
+      integrations: tSidebar("integrations"),
+      usageAndQuotas: tSidebar("usageAndQuotas"),
     },
   });
 
@@ -678,17 +693,22 @@ function DesktopShellBody() {
           {...(workspace === null ? {} : { onCreatePrivateDoc: privateDoc.create })}
           online={!syncOffline}
           commands={[
-            { id: "new-doc", label: "Create new doc", icon: PLUS_GLYPH, run: createDoc },
+            { id: "new-doc", label: tShell("commands.newDoc"), icon: PLUS_GLYPH, run: createDoc },
             {
               id: "new-issue",
-              label: "Create new issue",
+              label: tShell("commands.newIssue"),
               icon: PLUS_GLYPH,
               keys: ["C"],
               run: () => openNewIssue(),
             },
-            { id: "new-note", label: "Create new note", icon: PLUS_GLYPH, run: createNote },
+            {
+              id: "new-note",
+              label: tShell("commands.newNote"),
+              icon: PLUS_GLYPH,
+              run: createNote,
+            },
           ]}
-          shortcuts={desktopShortcuts()}
+          shortcuts={desktopShortcuts(tShortcuts)}
           useResults={useDesktopMenuResults}
         />
         <AlertDialog
@@ -697,11 +717,11 @@ function DesktopShellBody() {
         >
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>The doc was not created</AlertDialogTitle>
+              <AlertDialogTitle>{tShell("docNotCreated")}</AlertDialogTitle>
               <AlertDialogDescription role="alert">{privateDoc.failure}</AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
-              <AlertDialogCancel>Close</AlertDialogCancel>
+              <AlertDialogCancel>{tShell("close")}</AlertDialogCancel>
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
@@ -739,7 +759,9 @@ function DesktopShellBody() {
             <DesktopHomeScreen
               {...(location.filter === undefined ? {} : { filter: location.filter })}
               workspaceName={
-                typeof workspace?.data.name === "string" ? workspace.data.name : "Workspace"
+                typeof workspace?.data.name === "string"
+                  ? workspace.data.name
+                  : tSidebar("workspace")
               }
               actions={{
                 search: toggleCommandMenu,
@@ -796,7 +818,7 @@ function DesktopShellBody() {
             />
           ) : location?.kind === "calendar" ? (
             workspace === null ? (
-              <p style={{ margin: 0, padding: 24 }}>The workspace is not available right now.</p>
+              <p style={{ margin: 0, padding: 24 }}>{tShell("workspaceUnavailable")}</p>
             ) : (
               <DesktopCalendarScreen
                 key={active?.tab.id}
@@ -872,7 +894,7 @@ function DesktopShellBody() {
                 }
                 teams={warmTeams.map((team) => ({
                   id: team.id,
-                  name: String(team.data.name ?? team.data.key ?? "Team"),
+                  name: String(team.data.name ?? team.data.key ?? tShell("team")),
                 }))}
                 onOpenTeam={(teamId) =>
                   dispatch({
@@ -886,7 +908,7 @@ function DesktopShellBody() {
             )
           ) : location?.kind === "sprints" ? (
             workspace === null ? (
-              <p style={{ margin: 0, padding: 24 }}>The workspace is not available right now.</p>
+              <p style={{ margin: 0, padding: 24 }}>{tShell("workspaceUnavailable")}</p>
             ) : (
               <DesktopSprintsScreen
                 key={`${active?.tab.id}|${location.teamId}`}
@@ -896,7 +918,7 @@ function DesktopShellBody() {
             )
           ) : location?.kind === "workspace" ? (
             workspace === null ? (
-              <p style={{ margin: 0, padding: 24 }}>The workspace is not available right now.</p>
+              <p style={{ margin: 0, padding: 24 }}>{tShell("workspaceUnavailable")}</p>
             ) : (
               <DesktopWorkspacePage
                 workspaceId={workspace.id}
@@ -906,7 +928,7 @@ function DesktopShellBody() {
             )
           ) : location?.kind === "team" ? (
             workspace === null ? (
-              <p style={{ margin: 0, padding: 24 }}>The workspace is not available right now.</p>
+              <p style={{ margin: 0, padding: 24 }}>{tShell("workspaceUnavailable")}</p>
             ) : (
               <DesktopTeamPage
                 key={`${active?.tab.id}|${location.teamId}`}
@@ -986,7 +1008,7 @@ function DesktopShellBody() {
               onSearchFocused={() => clearSearchFocus(active.tab.id)}
             />
           ) : warmTeams.length === 0 ? (
-            <p style={{ margin: 0, padding: 24 }}>You are not in any team yet.</p>
+            <p style={{ margin: 0, padding: 24 }}>{tShell("noTeam")}</p>
           ) : (
             <ShellLoading />
           )}

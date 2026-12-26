@@ -5,6 +5,7 @@ import { typeScale } from "@rumik/tokens/type.stylex";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { DialogContent, DialogTitle } from "../ui/dialog";
+import { useUiCopy } from "../../lib/copy/context";
 import { isComposingKey } from "../../hooks/use-keyboard-layer";
 
 export const paletteStyles = stylex.create({
@@ -246,6 +247,7 @@ export function PaletteContent({
 }: PaletteContentProps) {
   const [activeKey, setActiveKey] = useState<string | undefined>(undefined);
   const listId = useId();
+  const copy = useUiCopy().nav.commandMenu;
   const rows = useMemo(() => sections.flatMap((section) => section.rows), [sections]);
   // The highlight follows a row by key while results arrive; when its row is gone, the first row
   // that may take it (none when every row is passive).
@@ -319,7 +321,7 @@ export function PaletteContent({
       </div>
       <div {...stylex.props(paletteStyles.body)}>
         {notice}
-        <div id={listId} role="listbox" aria-label="Results">
+        <div id={listId} role="listbox" aria-label={copy.results}>
           {sections.map((section) => (
             <div key={section.id} role="group" aria-label={section.label}>
               <p aria-hidden {...stylex.props(paletteStyles.section)}>
@@ -381,7 +383,7 @@ export function PaletteContent({
         {footer}
       </div>
       {hints === undefined ? null : (
-        <footer aria-label="Keys" {...stylex.props(paletteStyles.hints)}>
+        <footer aria-label={copy.keys} {...stylex.props(paletteStyles.hints)}>
           {hints}
         </footer>
       )}

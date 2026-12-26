@@ -5,6 +5,7 @@ import { v5 } from "@rumik/tokens/v5.stylex";
 import { ChevronDown, Monitor, Moon, Search, SquarePen, Sun } from "lucide-react";
 import type { ReactNode } from "react";
 import { useSidebarWidth } from "../../lib/sidebar-width-preferences";
+import { useUiCopy } from "../../lib/copy/context";
 import { Button } from "../ui/button";
 import { SidebarItem, type SidebarItemProps } from "./sidebar-item";
 import { SidebarResizeHandle } from "./sidebar-resize-handle";
@@ -267,11 +268,6 @@ const THEME_NEXT: Record<ThemePreference, ThemePreference> = {
   light: "dark",
   dark: "system",
 };
-const THEME_LABEL: Record<ThemePreference, string> = {
-  system: "System",
-  light: "Light",
-  dark: "Dark",
-};
 
 /** One icon button that cycles System, Light, Dark; the icon shows the current choice. */
 export function RumikSidebarThemeToggle({
@@ -281,14 +277,15 @@ export function RumikSidebarThemeToggle({
   theme: ThemePreference;
   onChange: (next: ThemePreference) => void;
 }) {
+  const copy = useUiCopy().nav.theme;
   const Icon = THEME_ICON[theme];
   return (
     <Button
       type="button"
       variant="ghost"
       size="icon-sm"
-      aria-label={`Theme: ${THEME_LABEL[theme]}. Switch to ${THEME_LABEL[THEME_NEXT[theme]]}`}
-      title={`Theme: ${THEME_LABEL[theme]}`}
+      aria-label={copy.switchTo({ theme: copy[theme], next: copy[THEME_NEXT[theme]] })}
+      title={copy.current({ theme: copy[theme] })}
       onClick={() => onChange(THEME_NEXT[theme])}
     >
       <Icon size={14} aria-hidden />

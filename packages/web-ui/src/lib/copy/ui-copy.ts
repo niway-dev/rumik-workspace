@@ -1,0 +1,15 @@
+/**
+ * The English words of the shared components, grouped by area. Components read them through
+ * `useUiCopy`, and the `ui` block of the message catalogs has the same shape.
+ */
+import { COMMON_COPY } from "./common";
+import { ISSUES_COPY } from "./issues";
+import { NAV_COPY_BY_AREA } from "./nav";
+
+export { toUiMessages } from "./messages";
+
+export const UI_COPY = {
+  common: COMMON_COPY,
+  nav: NAV_COPY_BY_AREA,
+  issues: ISSUES_COPY,
+};

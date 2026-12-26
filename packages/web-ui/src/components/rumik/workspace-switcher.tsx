@@ -8,6 +8,7 @@ import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import { ModePill } from "./workspace-auth/workspace-identity-card";
 import { WorkspaceMark } from "./workspace-auth/workspace-mark";
+import { useUiCopy } from "../../lib/copy/context";
 
 const styles = stylex.create({
   trigger: {
@@ -204,13 +205,14 @@ export function WorkspaceSwitcher({
   copy = DEFAULT_SWITCHER_COPY,
   placement = "rail",
 }: WorkspaceSwitcherProps) {
+  const common = useUiCopy().common;
   const [open, setOpen] = useState(false);
   const currentGroup =
     groups.find((group) => group.workspaces.some((workspace) => workspace.current)) ??
     groups.find((group) => group.active === true) ??
     groups[0];
   const currentWorkspace = currentGroup?.workspaces.find((workspace) => workspace.current);
-  const currentName = currentWorkspace?.name ?? currentGroup?.name ?? "Workspace";
+  const currentName = currentWorkspace?.name ?? currentGroup?.name ?? common.workspace;
   const currentLogo = currentGroup?.logoUrl ?? null;
   const currentOrigin = currentGroup?.deploymentOrigin ?? "";
   const inTitleBar = placement === "title-bar";

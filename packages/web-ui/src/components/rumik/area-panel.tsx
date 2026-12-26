@@ -31,6 +31,7 @@ import type {
   PanelModel,
   PanelTarget,
 } from "../../lib/navigation/area-panel";
+import { useUiCopy } from "../../lib/copy/context";
 import { usePanelWidth } from "../../lib/navigation/panel-width";
 import { PanelResizeHandle } from "./panel-resize-handle";
 import { SidebarItem, type SidebarItemProps } from "./sidebar-item";
@@ -196,6 +197,7 @@ function PanelPinRow({
   resolve: PanelResolver;
   onUnpinPin?: (pinId: string) => void | Promise<void>;
 }) {
+  const copy = useUiCopy().nav.panel;
   const [revealed, setRevealed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const pinId = entry.target.kind === "pin" ? entry.target.pinId : null;
@@ -205,7 +207,7 @@ function PanelPinRow({
       setError(null);
       await onUnpinPin(pinId);
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "Could not unpin this item.");
+      setError(failure instanceof Error ? failure.message : copy.unpinFailed);
     }
   };
   return (
@@ -221,8 +223,8 @@ function PanelPinRow({
         {pinId !== null && onUnpinPin !== undefined ? (
           <button
             type="button"
-            aria-label={`Unpin ${entry.label}`}
-            title={`Unpin ${entry.label}`}
+            aria-label={copy.unpin({ name: entry.label })}
+            title={copy.unpin({ name: entry.label })}
             onClick={() => void unpin()}
             {...stylex.props(styles.unpin, revealed && styles.unpinOn)}
           >
@@ -309,15 +311,16 @@ export function AreaPanel({
   header,
   slotPending = false,
   footer,
-  resizeLabel = "Resize the panel",
+  resizeLabel,
   onUnpinPin,
   stackOnPhone = false,
 }: AreaPanelProps) {
   const width = usePanelWidth();
+  const copy = useUiCopy().nav.panel;
   const trailing = (
     <>
       {footer}
-      <PanelResizeHandle label={resizeLabel} />
+      <PanelResizeHandle label={resizeLabel ?? copy.resize} />
     </>
   );
   return (

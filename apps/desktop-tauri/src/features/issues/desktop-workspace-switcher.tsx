@@ -94,6 +94,7 @@ export function DesktopWorkspaceSwitcher({ onSettings }: { onSettings: () => voi
   const { pending } = useSyncStatus();
   const [confirming, setConfirming] = useState(false);
   const t = useTranslations("workspaceSwitcher");
+  const tSidebar = useTranslations("sidebar");
   const workspaceName =
     typeof workspaceRows?.[0]?.data.name === "string" ? workspaceRows[0].data.name : null;
   const currentWorkspaceId = desktopProfile.workspaceId;
@@ -123,7 +124,7 @@ export function DesktopWorkspaceSwitcher({ onSettings }: { onSettings: () => voi
             workspaces: [
               {
                 id: currentWorkspaceId,
-                name: workspaceName ?? "Workspace",
+                name: workspaceName ?? tSidebar("workspace"),
                 current: true,
               },
             ],

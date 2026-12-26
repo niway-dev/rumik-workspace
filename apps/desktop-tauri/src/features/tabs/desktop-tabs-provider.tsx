@@ -10,7 +10,6 @@ import {
   type ReactNode,
 } from "react";
 import { useReplicaRows, useReplicaScopes } from "@rumik/sync-react";
-import { useTranslations } from "@rumik/i18n";
 import { useDesktopProfile } from "@/features/sync/desktop-sync-provider";
 import { KeepReplicaWarm } from "@/features/sync/keep-replica-warm";
 import type { DesktopLocation } from "./desktop-location";
@@ -27,6 +26,7 @@ import {
 } from "./tabs-reducer";
 import { loadTabs, saveTabs, tabsStorageKey, type DesktopProfile } from "./tabs-storage";
 import { useTabTitleRows } from "./use-tab-title-rows";
+import { useTabWords } from "./use-tab-words";
 
 /** Where a tab's scrollable list or board was last scrolled. In memory only, never persisted. */
 export type ScrollPosition = { top: number; left: number };
@@ -320,7 +320,7 @@ function ProfileTabs({ profile, children }: { profile: DesktopProfile; children:
   }, [state]);
 
   const { issues, docs, notes } = useTabTitleRows(state);
-  const settingsTitle = useTranslations("settingsPanel")("title");
+  const words = useTabWords();
   const warm = useMemo(() => (scopes === undefined ? undefined : new Set(scopes.warm)), [scopes]);
   const { titles, lostTabs } = useMemo(() => {
     const rows = {
@@ -333,14 +333,13 @@ function ProfileTabs({ profile, children }: { profile: DesktopProfile; children:
       warm,
     };
     const states = (state?.tabs ?? []).map(
-      (tab) =>
-        [tab.id, tabTitleState(currentLocation(tab), rows, { settings: settingsTitle })] as const,
+      (tab) => [tab.id, tabTitleState(currentLocation(tab), rows, words)] as const,
     );
     return {
       titles: new Map(states.map(([id, entry]) => [id, entry.title] as const)),
       lostTabs: new Set(states.filter(([, entry]) => entry.lost).map(([id]) => id)),
     };
-  }, [state, workspaces, teams, issues, views, docs, notes, warm, settingsTitle]);
+  }, [state, workspaces, teams, issues, views, docs, notes, warm, words]);
 
   const api = useMemo<DesktopTabsApi>(
     () => ({

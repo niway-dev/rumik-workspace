@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { I18nProvider, messages, type Locale } from "@rumik/i18n";
+import { TranslatedUiCopy } from "@rumik/i18n/ui";
 import { useSettings } from "./settings-context";
 
 /**
@@ -18,7 +19,7 @@ export function I18nRoot({ children }: { children: ReactNode }) {
       onLocaleChange={(locale: Locale) => void setLocale(locale)}
       subscribeExternal={(apply) => window.api.settings.onChanged((next) => apply(next.locale))}
     >
-      {children}
+      <TranslatedUiCopy>{children}</TranslatedUiCopy>
     </I18nProvider>
   );
 }

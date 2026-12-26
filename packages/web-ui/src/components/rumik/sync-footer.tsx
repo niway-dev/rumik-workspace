@@ -3,6 +3,8 @@ import { useState } from "react";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { type UiCopy, useUiCopy } from "../../lib/copy/context";
+import { UI_COPY } from "../../lib/copy/ui-copy";
 import { RejectedDrawer, type RejectedDrawerProps } from "./rejected-drawer";
 import { SyncStatus, type SyncStatusProps } from "./sync-status";
 
@@ -23,24 +25,26 @@ const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
 /** How long ago `at` was, in the footer's short form ("5 min ago"). */
-export function formatLastSynced(at: number, now: number): string {
+export function formatLastSynced(
+  at: number,
+  now: number,
+  copy: SyncCopy = UI_COPY.nav.sync,
+): string {
   const age = Math.max(0, now - at);
-  if (age < MINUTE) return "just now";
-  if (age < HOUR) return `${Math.floor(age / MINUTE)} min ago`;
-  if (age < DAY) return `${Math.floor(age / HOUR)} h ago`;
-  return `${Math.floor(age / DAY)} d ago`;
+  if (age < MINUTE) return copy.justNow;
+  if (age < HOUR) return copy.minutesAgo({ count: Math.floor(age / MINUTE) });
+  if (age < DAY) return copy.hoursAgo({ count: Math.floor(age / HOUR) });
+  return copy.daysAgo({ count: Math.floor(age / DAY) });
 }
 
 /** The "Last synced" line, only while the engine cannot reach the server. */
-function lastSyncedLine(status: FooterStatus, now: number): string | null {
+function lastSyncedLine(status: FooterStatus, now: number, copy: SyncCopy): string | null {
   if (status.state !== "offline" && status.state !== "error") return null;
   if (status.lastSyncedAt === undefined) return null;
   return status.lastSyncedAt === null
-    ? "Never synced on this device"
-    : `Last synced ${formatLastSynced(status.lastSyncedAt, now)}`;
+    ? copy.neverSynced
+    : copy.lastSynced({ when: formatLastSynced(status.lastSyncedAt, now, copy) });
 }
-
-const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
 /** The slice of the sync engine's status the footer reads (`SyncStatus` of `@rumik/application/sync` fits it). */
 export type FooterStatus = {
@@ -55,25 +59,23 @@ export type FooterStatus = {
   lastSyncedAt?: number | null | undefined;
 };
 
+type SyncCopy = UiCopy["nav"]["sync"];
+
 /** The engine's state as the sidebar footer shows it; `rejected > 0` overrides every state. */
-export function footerStateOf(status: FooterStatus): SyncStatusProps {
+export function footerStateOf(
+  status: FooterStatus,
+  copy: SyncCopy = UI_COPY.nav.sync,
+): SyncStatusProps {
   if (status.rejected > 0) {
-    const need = status.rejected === 1 ? "needs" : "need";
-    return {
-      state: "conflict",
-      label: `${plural(status.rejected, "change", "changes")} ${need} attention`,
-    };
+    return { state: "conflict", label: copy.needsAttention({ count: status.rejected }) };
   }
   switch (status.state) {
     case "syncing":
-      return { state: "syncing", label: "Syncing…" };
+      return { state: "syncing", label: copy.syncing };
     case "offline":
       return {
         state: "offline",
-        label:
-          status.pending > 0
-            ? `Offline — ${plural(status.pending, "change", "changes")} waiting`
-            : "Offline",
+        label: status.pending > 0 ? copy.offlineWaiting({ count: status.pending }) : copy.offline,
       };
     case "error":
       return status.errorCode === "UNAUTHENTICATED"
@@ -81,12 +83,12 @@ export function footerStateOf(status: FooterStatus): SyncStatusProps {
             state: "offline",
             label:
               status.pending > 0
-                ? `Signed out — ${plural(status.pending, "change", "changes")} waiting`
-                : "Signed out",
+                ? copy.signedOutWaiting({ count: status.pending })
+                : copy.signedOut,
           }
-        : { state: "conflict", label: "Sync error" };
+        : { state: "conflict", label: copy.error };
     case "idle":
-      return { state: "synced", label: "Synced" };
+      return { state: "synced", label: copy.synced };
   }
 }
 
@@ -101,9 +103,10 @@ export type SyncFooterProps = Pick<
 
 /** The sync state in the sidebar; with rejected changes it opens the rejected drawer. */
 export function SyncFooter({ status, now = Date.now(), ...drawer }: SyncFooterProps) {
+  const copy = useUiCopy().nav.sync;
   const [open, setOpen] = useState(false);
-  const { state, label } = footerStateOf(status);
-  const last = lastSyncedLine(status, now);
+  const { state, label } = footerStateOf(status, copy);
+  const last = lastSyncedLine(status, now, copy);
   return (
     <>
       {status.rejected > 0 ? (

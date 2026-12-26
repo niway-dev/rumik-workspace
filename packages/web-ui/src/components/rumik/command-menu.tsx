@@ -3,6 +3,7 @@ import { Plus } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { useUiCopy } from "../../lib/copy/context";
 import { currentOs } from "../../lib/shortcuts/registry";
 import { Dialog } from "../ui/dialog";
 import {
@@ -147,6 +148,7 @@ function CommandMenuContent({
   online: boolean;
   onClose(): void;
 }) {
+  const copy = useUiCopy().nav.commandMenu;
   const [query, setQuery] = useState("");
   const needle = query.trim();
 
@@ -189,11 +191,11 @@ function CommandMenuContent({
       ? undefined
       : {
           key: "create-private-doc",
-          label: `Create “${needle}” as a new private doc`,
+          label: copy.createPrivateDoc({ name: needle }),
           icon: <Plus size={15} />,
           private: true,
           keys: [currentOs() === "mac" ? "⌘↵" : "Ctrl+↵"],
-          ...(online ? {} : { path: "Creating a doc needs a connection.", disabled: true }),
+          ...(online ? {} : { path: copy.createNeedsConnection, disabled: true }),
           // Last of the actions, so it is the default only when nothing else is listed.
           passive: pending,
           run: () => onCreatePrivateDoc(needle),
@@ -202,28 +204,28 @@ function CommandMenuContent({
   const sections: PaletteSection[] =
     actionRows.length === 0
       ? found
-      : [...found, { id: "actions", label: "Actions", rows: actionRows }];
+      : [...found, { id: "actions", label: copy.actions, rows: actionRows }];
 
   return (
     <PaletteContent
       commandMenu
-      title="Command menu"
-      inputLabel="Search or jump to…"
-      placeholder="Search or jump to…"
+      title={copy.title}
+      inputLabel={copy.search}
+      placeholder={copy.search}
       query={query}
       onQueryChange={setQuery}
       sections={sections}
       notice={
         noMatch ? (
           <p role="status" {...stylex.props(paletteStyles.empty)}>
-            No doc, issue or action is called “{needle}”.
+            {copy.noMatch({ query: needle })}
           </p>
         ) : null
       }
       footer={
         needle === "" && shortcuts.length > 0 ? (
-          <section aria-label="Keyboard shortcuts">
-            <p {...stylex.props(paletteStyles.section)}>Shortcuts</p>
+          <section aria-label={copy.shortcutsRegion}>
+            <p {...stylex.props(paletteStyles.section)}>{copy.shortcuts}</p>
             <dl {...stylex.props(styles.shortcuts)}>
               {shortcuts.map((shortcut) => (
                 <div key={shortcut.label} style={{ display: "contents" }}>
@@ -240,13 +242,13 @@ function CommandMenuContent({
       hints={
         <>
           <span>
-            <Keys keys={["↑↓"]} /> move
+            <Keys keys={["↑↓"]} /> {copy.move}
           </span>
           <span>
-            <Keys keys={["↵"]} /> open
+            <Keys keys={["↵"]} /> {copy.open}
           </span>
           <span>
-            <Keys keys={["esc"]} /> close
+            <Keys keys={["esc"]} /> {copy.close}
           </span>
         </>
       }

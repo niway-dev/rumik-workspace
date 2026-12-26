@@ -1418,14 +1418,14 @@
     "zoneSaveFailed": "Could not save the time zone.",
     "weekSaveFailed": "Could not save the week start.",
     "weekdays": {
-      "default": "Monday (default)",
       "1": "Monday",
       "2": "Tuesday",
       "3": "Wednesday",
       "4": "Thursday",
       "5": "Friday",
       "6": "Saturday",
-      "7": "Sunday"
+      "7": "Sunday",
+      "default": "Monday (default)"
     },
     "addProvider": "Add provider",
     "cancelAdd": "Cancel",
@@ -1881,5 +1881,102 @@
       "toTeams": "Back to Teams",
       "toPreferences": "Back to Preferences"
     }
+  },
+  "ui": {
+    "common": {
+      "cancel": "Cancel",
+      "close": "Close",
+      "retry": "Retry",
+      "loading": "Loading…",
+      "untitled": "Untitled",
+      "workspace": "Workspace"
+    },
+    "nav": {
+      "rail": {
+        "areas": "Areas",
+        "new": "New",
+        "search": "Search",
+        "unread": "{count} unread",
+        "backToHome": "Back to Home"
+      },
+      "panel": {
+        "resize": "Resize the panel",
+        "resizeHint": "Drag to resize. Double-click to reset.",
+        "unpin": "Unpin {name}",
+        "unpinFailed": "Could not unpin this item."
+      },
+      "theme": {
+        "system": "System",
+        "light": "Light",
+        "dark": "Dark",
+        "current": "Theme: {theme}",
+        "switchTo": "Theme: {theme}. Switch to {next}"
+      },
+      "commandMenu": {
+        "title": "Command menu",
+        "search": "Search or jump to…",
+        "actions": "Actions",
+        "createPrivateDoc": "Create “{name}” as a new private doc",
+        "createNeedsConnection": "Creating a doc needs a connection.",
+        "noMatch": "No doc, issue or action is called “{query}”.",
+        "shortcutsRegion": "Keyboard shortcuts",
+        "shortcuts": "Shortcuts",
+        "move": "move",
+        "open": "open",
+        "close": "close",
+        "results": "Results",
+        "keys": "Keys"
+      },
+      "sync": {
+        "justNow": "just now",
+        "minutesAgo": "{count} min ago",
+        "hoursAgo": "{count} h ago",
+        "daysAgo": "{count} d ago",
+        "neverSynced": "Never synced on this device",
+        "lastSynced": "Last synced {when}",
+        "needsAttention": "{count, plural, one {{count} change needs attention} other {{count} changes need attention}}",
+        "syncing": "Syncing…",
+        "offline": "Offline",
+        "offlineWaiting": "{count, plural, one {Offline — {count} change waiting} other {Offline — {count} changes waiting}}",
+        "signedOut": "Signed out",
+        "signedOutWaiting": "{count, plural, one {Signed out — {count} change waiting} other {Signed out — {count} changes waiting}}",
+        "error": "Sync error",
+        "synced": "Synced"
+      }
+    },
+    "issues": {
+      "presets": {
+        "all-issues": "All issues",
+        "active": "Active",
+        "needs-attention": "Needs attention",
+        "agent-leases": "Agent leases",
+        "my-active-work": "My active work",
+        "today": "Today",
+        "this-week": "This week"
+      }
+    }
+  },
+  "shellNav": {
+    "commands": {
+      "newDoc": "Create new doc",
+      "newIssue": "Create new issue",
+      "newNote": "Create new note"
+    },
+    "docNotCreated": "The doc was not created",
+    "loadingWorkspace": "Loading workspace",
+    "workspaceUnavailable": "The workspace is not available right now.",
+    "noTeam": "You are not in any team yet.",
+    "team": "Team",
+    "views": "Views",
+    "account": "Account",
+    "preferences": "Preferences",
+    "general": "General",
+    "members": "Members",
+    "unavailable": "Unavailable",
+    "knowledgeBank": "Knowledge bank",
+    "untitled": "Untitled",
+    "recentDocs": "Recent docs",
+    "recentIssues": "Recent issues",
+    "close": "Close"
   }
 }
