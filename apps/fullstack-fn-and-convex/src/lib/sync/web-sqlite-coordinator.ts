@@ -71,6 +71,8 @@ export const HANDOVER_GRACE_MS = 5_000;
 const ASK_INTERVAL_MS = 1_000;
 /** How long a tab that can sync shows "syncing" for a leader that cannot, before it says so. */
 const HANDOVER_PATIENCE_MS = 20_000;
+/** How long a leader must be failing before a visible tab syncs in its place: just past the grace. */
+const COVER_AFTER_MS = 6_000;
 /** How long a leader that lets go waits for its round, which may hang on a dead connection. */
 const ROUND_TIMEOUT_MS = 2_000;
 
@@ -93,6 +95,8 @@ export type WebSqliteCoordinatorOptions = {
    * the tab neither hands the lead over nor offers to take it.
    */
   canSync?: () => boolean;
+  /** Whether the member is looking at this tab. Default: the document's visibility. */
+  isVisible?: () => boolean;
   /** Called with the reason when this tab falls back to memory. */
   onDegraded?: (reason: DegradeReason, error?: unknown) => void;
   /** How long `close()` waits for the worker to close its database. Default 2 s. */
@@ -284,9 +288,9 @@ class RoundStore extends RpcLocalStore {
  *
  * Every tab spawns a worker that queues for `rumik-sqlite:<profileKey>`. The tab whose worker is
  * granted the lock is the leader: it opens OPFS, runs `engine.start()` and answers the other
- * tabs' RPC. The others are followers: their engine is never started, and their store is an RPC
- * client of the leader. Use `coordinator.store` to build the engine, then `attachEngine` and hand
- * the returned engine to the UI.
+ * tabs' RPC. The others are followers: their store is an RPC client of the leader, and their engine
+ * runs only while they cover for a leader that cannot sync. Use `coordinator.store` to build the
+ * engine, then `attachEngine` and hand the returned engine to the UI.
  */
 export class WebSqliteCoordinator {
   readonly store: ILocalStore;
@@ -334,6 +338,11 @@ export class WebSqliteCoordinator {
   private shownStatus: SyncStatus | null = null;
   private patience: ReturnType<typeof setTimeout> | null = null;
   private patienceOver = false;
+  /** Since when the leader has reported that it cannot reach the server as the member. */
+  private leaderFailingSince: number | null = null;
+  private coverTimer: ReturnType<typeof setInterval> | null = null;
+  /** This follower runs its own engine over the leader's replica (see `considerCover`). */
+  private covering = false;
   private readonly onPageHide = () => this.suspend();
   private readonly onPageShow = (event: unknown) => {
     if ((event as { persisted?: boolean }).persisted === true) this.resume();
@@ -402,9 +411,9 @@ export class WebSqliteCoordinator {
 
   /**
    * Wraps `engine` (built over `this.store`) for the UI. The leader and a degraded tab run it; a
-   * follower never calls `engine.start()`, mirrors the leader's status and leaves sync rounds to
-   * the leader. Its subscribers are also told about every `store-changed`, so a `ReplicaReader`
-   * re-reads in every tab.
+   * follower mirrors the leader's status and leaves sync rounds to it, except while it covers for a
+   * leader that cannot sync. Its subscribers are also told about every `store-changed`, so a
+   * `ReplicaReader` re-reads in every tab.
    */
   attachEngine(engine: SyncEngine): SyncEngine {
     this.engine = engine;
@@ -426,6 +435,7 @@ export class WebSqliteCoordinator {
         this.applyEngine();
       },
       syncOnce: () => {
+        this.considerCover();
         if (this.runsEngine()) return engine.syncOnce();
         this.remote?.nudgeSync();
         return Promise.resolve();
@@ -524,6 +534,7 @@ export class WebSqliteCoordinator {
       onRemoteStatus: (status) => {
         // A leader whose engine is not attached yet has none to report.
         this.remoteStatus = (status as SyncStatus | undefined) ?? null;
+        this.watchLeaderFailure();
         this.showRemoteStatus();
         this.notifyEngineListeners();
       },
@@ -599,6 +610,7 @@ export class WebSqliteCoordinator {
       void this.retire();
       return;
     }
+    this.endCoverWatch();
     if (this.remote !== null) {
       this.remote.close(new LeaderChangedError());
       this.remote = null;
@@ -743,6 +755,63 @@ export class WebSqliteCoordinator {
     return true;
   }
 
+  // ---- covering for a leader that cannot sync ---------------------------------------------------
+
+  /** Follows how long the leader has been failing; only a finished round ends it. */
+  private watchLeaderFailure(): void {
+    const status = this.remoteStatus;
+    if (status === null || status.state === "idle") {
+      this.endCoverWatch();
+      return;
+    }
+    if (status.state !== "offline" && status.errorCode !== "UNAUTHENTICATED") return;
+    this.leaderFailingSince ??= Date.now();
+    this.coverTimer ??= setInterval(() => this.considerCover(), this.heartbeatMs);
+  }
+
+  /**
+   * A leader that cannot sync should hand over, but a tab loaded before the handover existed never
+   * does, and no other tab can take its lock or its open file. It still answers store calls, so the
+   * tab the member is looking at runs its own engine over them. Two visible tabs may both do it:
+   * the server replays an `operationId` it knows, and pulled rows are written with checked batches.
+   */
+  private considerCover(): void {
+    const isFollower = this.currentRole === "follower";
+    const visible = this.isVisible();
+    if (this.covering) {
+      // A tab that goes out of sight first finishes what it was sending.
+      const finished = this.engine?.getStatus().state === "idle";
+      if (!isFollower || !this.checkCanSync() || (!visible && finished)) this.endCover();
+      return;
+    }
+    if (!isFollower || !visible || !this.engineWanted || this.leaderFailingSince === null) return;
+    if (!this.checkCanSync() || Date.now() - this.leaderFailingSince < COVER_AFTER_MS) return;
+    this.covering = true;
+    this.applyEngine();
+    void this.engine?.syncOnce();
+  }
+
+  private endCover(): void {
+    if (!this.covering) return;
+    this.covering = false;
+    // Its round is over wherever it is: a push that landed is replayed by its `operationId`.
+    this.detachEngine();
+    this.applyEngine();
+  }
+
+  /** The leader recovered, changed or is gone. */
+  private endCoverWatch(): void {
+    if (this.coverTimer !== null) clearInterval(this.coverTimer);
+    this.coverTimer = null;
+    this.leaderFailingSince = null;
+    this.endCover();
+  }
+
+  private isVisible(): boolean {
+    if (this.options.isVisible !== undefined) return this.options.isVisible();
+    return typeof document === "undefined" || document.visibilityState === "visible";
+  }
+
   /**
    * What a follower shows of the leader's status. A tab that can sync itself does not repeat that
    * the leader is offline or signed out: the lead is about to move here, so it shows "syncing"
@@ -846,6 +915,7 @@ export class WebSqliteCoordinator {
     handingOver = false,
   ): void {
     if (this.currentRole === "retired" || this.currentRole === "suspended") return;
+    this.endCoverWatch();
     // A handover had stopped the engine: it starts again here, and nothing else would run a round.
     const restarts = this.abandonHandover() || handingOver;
     // The engine runs on a replica that is going away: its round ends on that replica, and a new
@@ -908,7 +978,7 @@ export class WebSqliteCoordinator {
   // ---- engine, status and change notifications --------------------------------------------------
 
   private runsEngine(): boolean {
-    return this.currentRole === "leader" || this.currentRole === "degraded";
+    return this.currentRole === "leader" || this.currentRole === "degraded" || this.covering;
   }
 
   /** Ends the engine's part in this replica: neither its round nor a write under way goes on. */
@@ -976,6 +1046,7 @@ export class WebSqliteCoordinator {
 
   /** Drops the remote store, the endpoint and the worker; ignores what the old election still says. */
   private releaseElection(error: Error): void {
+    this.endCoverWatch();
     this.generation += 1;
     this.remote?.close(error);
     this.remote = null;

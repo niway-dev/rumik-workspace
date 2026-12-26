@@ -222,6 +222,8 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
   let dirty = false;
   /** Counts `stop()` calls: a round that was interrupted by one must not be followed by a catch-up round. */
   let stops = 0;
+  /** Counts `start()` calls: a round sent before one cannot say that the engine it started must stop. */
+  let starts = 0;
   let accessRetries = 0;
   /** Consecutive rounds that ended in a recoverable failure; sets how long the next retry waits. */
   let retryAttempt = 0;
@@ -866,6 +868,7 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
   async function runRound(): Promise<boolean> {
     // A round starting now (a retry, a head change, a manual sync) replaces any scheduled retry.
     clearRetryTimer();
+    const startsBefore = starts;
     setStatus({ state: "syncing" });
     try {
       await live(load());
@@ -893,12 +896,12 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
       await saveLastSynced(at);
     } catch (error) {
       if (error instanceof RoundAbandoned) throw error;
-      await endRound(error);
+      await endRound(error, startsBefore);
     }
     return false;
   }
 
-  async function endRound(error: unknown): Promise<void> {
+  async function endRound(error: unknown, startsBefore: number): Promise<void> {
     if (!(error instanceof RoundEnd)) {
       // A bug or a failing store: surface it without throwing out of a fire-and-forget round.
       setStatus({ state: "error", errorCode: "INTERNAL" });
@@ -909,6 +912,9 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
       setStatus({ state: "offline", errorCode: undefined });
       // Coming back online after an offline stretch starts the backoff fresh.
       retryAttempt = 0;
+    } else if (reason.kind === "error" && reason.stop && started && starts !== startsBefore) {
+      // Sent before this start, with the identity the tab had then: ask again with today's.
+      dirty = true;
     } else if (reason.kind === "error") {
       setStatus({ state: "error", errorCode: reason.code });
       if (reason.stop) stop();
@@ -969,6 +975,7 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
   function start(): void {
     if (started) return;
     started = true;
+    starts += 1;
     // Body subscribers still mounted when `stop()` ended their sessions pick up again.
     cold.resume();
     setStatus({ skippedOps: 0 });
