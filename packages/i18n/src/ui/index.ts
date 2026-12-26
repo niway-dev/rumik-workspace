@@ -9,3 +9,18 @@ export { useSprintsPanelCopy } from "./sprints-copy";
 export { useSprintCalendarCopy } from "./calendar-copy";
 export { useErrorMessage, useSprintErrorMessage } from "./error-copy";
 export { useEmptyNoteLabels, useNoteToolbarLabels, useRecordingLabels } from "./notes-copy";
+export {
+  globalShortcutSettingId,
+  settingsRegistryCopy,
+  type SettingsCopy,
+  useSettingsCopy,
+} from "./settings-copy";
+export { useTeamSettingsCopy } from "./team-settings-copy";
+export { useAgentsCopy } from "./agents-copy";
+export {
+  CONDITION_KEYS,
+  membersCapabilities,
+  useMembersCapabilities,
+  useMembersCopy,
+} from "./members-copy";
+export { useWorkspaceSwitcherCopy } from "./switcher-copy";

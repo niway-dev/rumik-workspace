@@ -3,6 +3,7 @@
  * `useUiCopy`, and the `ui` block of the message catalogs has the same shape.
  */
 import { COMMON_COPY } from "./common";
+import { DIRECTORY_COPY } from "./directory";
 import { DOCS_COPY } from "./docs";
 import { EDITOR_COPY } from "./editor";
 import { HOME_COPY } from "./home";
@@ -18,4 +19,5 @@ export const UI_COPY = {
   editor: EDITOR_COPY,
   docs: DOCS_COPY,
   home: HOME_COPY,
+  directory: DIRECTORY_COPY,
 };

@@ -3,13 +3,8 @@ import { api } from "@rumik/convex-api/convex/_generated/api";
 import { useWorkspaceDirectory } from "@rumik/sync-react";
 import { useLiveQuery } from "@/features/docs/use-live-query";
 import { useConvexClient } from "@/features/sync/desktop-sync-provider";
-import {
-  ActionError,
-  CAPABILITIES,
-  useAction,
-  useIsOnline,
-  useWorkspaceAgents,
-} from "./directory-support";
+import { ActionError, useAction, useIsOnline, useWorkspaceAgents } from "./directory-support";
+import { useMembersCapabilities } from "./members-copy";
 
 /**
  * The Workspace page of the desktop: the shared page, fed by the replica (members, teams, counts)
@@ -28,6 +23,7 @@ export function DesktopWorkspacePage({
   onOpenMembersSettings: () => void;
 }) {
   const client = useConvexClient();
+  const capabilities = useMembersCapabilities();
   const online = useIsOnline();
   const agents = useWorkspaceAgents(workspaceId);
   const directory = useWorkspaceDirectory({ agents });
@@ -77,7 +73,7 @@ export function DesktopWorkspacePage({
           requested: team.join === "can-request" && pending.has(team.id),
         }))}
         agentsState={directory.agents}
-        capabilities={CAPABILITIES}
+        capabilities={capabilities}
         onOpenTeam={(teamKey) => {
           const team = directory.teams.find((candidate) => candidate.key === teamKey);
           if (team !== undefined) onOpenTeam(team.id);

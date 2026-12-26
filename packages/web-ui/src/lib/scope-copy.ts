@@ -1,3 +1,4 @@
+import { DIRECTORY_COPY } from "./copy/directory";
 import { DOCS_COPY } from "./copy/docs";
 import type { Localized } from "./copy/messages";
 
@@ -18,30 +19,39 @@ export type ScopeCopyEntry = {
   whoSees: (input?: ScopeCopyInput) => string;
 };
 
-export const scopeCopy: Record<ScopeKind, ScopeCopyEntry> = {
-  ws: {
-    name: "Workspace",
-    meaning: "Docs and projects the whole workspace shares.",
-    whoSees: (input) =>
-      `Everyone in ${input?.workspaceName ?? "the workspace"} reads and writes. Folders: admins.`,
-  },
-  team: {
-    name: "Team",
-    meaning: "A team's issues and docs.",
-    whoSees: (input) =>
-      `${input?.teamName === undefined ? "A team's" : `${input.teamName}'s`} issues and docs belong to its members. Admins can read every team, but write only after joining.`,
-  },
-  private: {
-    name: "Private",
-    meaning: "Your own drafts, until you publish them.",
-    whoSees: () => "Only you. Not even admins.",
-  },
-  grant: {
-    name: "Shared with a team",
-    meaning: "A team doc lent to another team, to view or to edit.",
-    whoSees: () => "The team it is lent to, besides the team that owns it. Read online only.",
-  },
-};
+/** The four places in one language; the object is built once per set of words. */
+export function scopeEntries(
+  words: Localized<typeof DIRECTORY_COPY.scopes> = DIRECTORY_COPY.scopes,
+): Record<ScopeKind, ScopeCopyEntry> {
+  return {
+    ws: {
+      name: words.ws.name,
+      meaning: words.ws.meaning,
+      whoSees: (input) =>
+        words.ws.whoSees({ workspace: input?.workspaceName ?? words.theWorkspace }),
+    },
+    team: {
+      name: words.team.name,
+      meaning: words.team.meaning,
+      whoSees: (input) =>
+        input?.teamName === undefined
+          ? words.team.whoSeesAny
+          : words.team.whoSees({ team: input.teamName }),
+    },
+    private: {
+      name: words.private.name,
+      meaning: words.private.meaning,
+      whoSees: () => words.private.whoSees,
+    },
+    grant: {
+      name: words.grant.name,
+      meaning: words.grant.meaning,
+      whoSees: () => words.grant.whoSees,
+    },
+  };
+}
+
+export const scopeCopy: Record<ScopeKind, ScopeCopyEntry> = scopeEntries();
 
 /** The kind of a scope key: `ws`, `team:<id>` or `user:<id>`; anything else is not a place. */
 export function scopeKindOf(scopeKey: string): Exclude<ScopeKind, "grant"> | null {

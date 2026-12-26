@@ -3090,6 +3090,101 @@
       "dayView": {
         "syncing": "Sincronizando tu workspace"
       }
+    },
+    "directory": {
+      "scopes": {
+        "ws": {
+          "name": "Espacio de trabajo",
+          "meaning": "Docs y proyectos que comparte todo el espacio de trabajo.",
+          "whoSees": "Todos en {workspace} leen y escriben. Carpetas: administradores."
+        },
+        "team": {
+          "name": "Equipo",
+          "meaning": "Las issues y los docs de un equipo.",
+          "whoSees": "Las issues y los docs de {team} pertenecen a sus miembros. Los administradores pueden leer todos los equipos, pero solo escriben después de unirse.",
+          "whoSeesAny": "Las issues y los docs de un equipo pertenecen a sus miembros. Los administradores pueden leer todos los equipos, pero solo escriben después de unirse."
+        },
+        "private": {
+          "name": "Privado",
+          "meaning": "Tus propios borradores, hasta que los publiques.",
+          "whoSees": "Solo tú. Ni los administradores."
+        },
+        "grant": {
+          "name": "Compartido con un equipo",
+          "meaning": "Un doc de un equipo prestado a otro, para verlo o editarlo.",
+          "whoSees": "El equipo al que se presta, además del equipo dueño. Solo se lee con conexión."
+        },
+        "theWorkspace": "el espacio de trabajo"
+      },
+      "cards": {
+        "docs": "{count, plural, one {{count} doc} other {{count} docs}}",
+        "projects": "{count, plural, one {{count} proyecto} other {{count} proyectos}}",
+        "teams": "{count, plural, one {{count} equipo} other {{count} equipos}}",
+        "drafts": "{count, plural, one {{count} borrador} other {{count} borradores}}",
+        "shares": "{count, plural, one {{count} compartido} other {{count} compartidos}}",
+        "devicesOnly": "Solo en tus dispositivos",
+        "needsConnection": "Necesita conexión"
+      },
+      "people": {
+        "noDescription": "Aún no hay descripción.",
+        "noLead": "Sin líder",
+        "lead": "Líder: {names}",
+        "leadRole": "Líder",
+        "you": "{name} (tú)",
+        "join": "Unirme",
+        "requested": "Solicitado",
+        "requestToJoin": "Pedir unirme",
+        "cancel": "Cancelar",
+        "members": "Miembros",
+        "teams": "Equipos",
+        "agentsNeedConnection": "Los agentes necesitan conexión para mostrarse aquí.",
+        "owner": "Propietario",
+        "admin": "Administrador",
+        "member": "Miembro"
+      },
+      "team": {
+        "notFound": "No se encontró el equipo",
+        "title": "Equipo · {key}",
+        "settings": "Ajustes",
+        "leave": "Salir",
+        "youAreMember": "Eres miembro",
+        "joinToSee": "Únete para ver su trabajo",
+        "belongs": "Las issues y los docs son de los miembros del equipo. Puedes ver quién está en él.",
+        "joinToLoad": "Únete para cargar su trabajo aquí",
+        "adminsRead": "Los administradores leen todos los equipos, pero este dispositivo guarda el trabajo del equipo solo cuando te unes.",
+        "openIssues": "Abrir sus issues",
+        "agentsHere": "Agentes que trabajan aquí",
+        "noAgent": "Aún no trabaja ningún agente aquí.",
+        "agentFor": "para {name}",
+        "work": "Trabajo",
+        "loadingWork": "Cargando el trabajo de este equipo…",
+        "workUnavailable": "El trabajo no está disponible.",
+        "openIssuesLabel": "issues abiertas",
+        "docsLabel": "docs",
+        "sharedIn": "Compartido con este equipo",
+        "noSharedIn": "Ningún otro equipo comparte un doc aquí.",
+        "sharedOut": "Este equipo comparte",
+        "sharedOutOffline": "Lo que comparte este equipo necesita conexión.",
+        "noSharedOut": "Este equipo no comparte ningún doc.",
+        "from": "de {team}",
+        "to": "con {team}",
+        "edit": "editar",
+        "view": "ver"
+      },
+      "workspace": {
+        "membersSettings": "Ajustes de miembros",
+        "about": "Acerca de",
+        "edit": "Editar",
+        "save": "Guardar",
+        "description": "Descripción del espacio de trabajo",
+        "whereThingsLive": "Dónde vive cada cosa",
+        "peopleCount": "{count, plural, one {{count} persona} other {{count} personas}}",
+        "memberCount": "{count, plural, one {{count} miembro} other {{count} miembros}}",
+        "suspended": "Suspendido",
+        "agentLine": "↳ agente {name} · activo",
+        "youAreMember": "Eres miembro",
+        "roleCapabilities": "Qué puede hacer cada rol"
+      }
     }
   },
   "shellNav": {

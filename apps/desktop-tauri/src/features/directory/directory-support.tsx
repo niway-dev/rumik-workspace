@@ -1,6 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { CAPABILITY_ROLES, CAPABILITY_ROLE_LABELS, ROLE_CAPABILITIES } from "@rumik/domain/access";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { errorMessage } from "@rumik/convex-api/convex/lib/errors";
 import { useSyncStatus, type AgentsSource, type SharedOutGrant } from "@rumik/sync-react";
@@ -12,12 +11,6 @@ import { useConvexClient } from "@/features/sync/desktop-sync-provider";
 const styles = stylex.create({
   actionError: { color: v5.danger, fontSize: typeScale.ui, margin: "8px 16px 0" },
 });
-
-/** The table behind "What each role can do", in the shape the shared components take. */
-export const CAPABILITIES = {
-  rows: ROLE_CAPABILITIES,
-  roles: CAPABILITY_ROLES.map((id) => ({ id, label: CAPABILITY_ROLE_LABELS[id] })),
-};
 
 /** Whether the app can reach the server: the sync engine's own reading of its connection. */
 export function useIsOnline(): boolean {

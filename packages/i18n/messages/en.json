@@ -3090,6 +3090,101 @@
       "dayView": {
         "syncing": "Syncing your workspace"
       }
+    },
+    "directory": {
+      "scopes": {
+        "ws": {
+          "name": "Workspace",
+          "meaning": "Docs and projects the whole workspace shares.",
+          "whoSees": "Everyone in {workspace} reads and writes. Folders: admins."
+        },
+        "team": {
+          "name": "Team",
+          "meaning": "A team's issues and docs.",
+          "whoSees": "{team}'s issues and docs belong to its members. Admins can read every team, but write only after joining.",
+          "whoSeesAny": "A team's issues and docs belong to its members. Admins can read every team, but write only after joining."
+        },
+        "private": {
+          "name": "Private",
+          "meaning": "Your own drafts, until you publish them.",
+          "whoSees": "Only you. Not even admins."
+        },
+        "grant": {
+          "name": "Shared with a team",
+          "meaning": "A team doc lent to another team, to view or to edit.",
+          "whoSees": "The team it is lent to, besides the team that owns it. Read online only."
+        },
+        "theWorkspace": "the workspace"
+      },
+      "cards": {
+        "docs": "{count, plural, one {{count} doc} other {{count} docs}}",
+        "projects": "{count, plural, one {{count} project} other {{count} projects}}",
+        "teams": "{count, plural, one {{count} team} other {{count} teams}}",
+        "drafts": "{count, plural, one {{count} draft} other {{count} drafts}}",
+        "shares": "{count, plural, one {{count} share} other {{count} shares}}",
+        "devicesOnly": "Only on your devices",
+        "needsConnection": "Needs a connection"
+      },
+      "people": {
+        "noDescription": "No description yet.",
+        "noLead": "No lead",
+        "lead": "Lead {names}",
+        "leadRole": "Lead",
+        "you": "{name} (you)",
+        "join": "Join",
+        "requested": "Requested",
+        "requestToJoin": "Request to join",
+        "cancel": "Cancel",
+        "members": "Members",
+        "teams": "Teams",
+        "agentsNeedConnection": "Agents need a connection to show here.",
+        "owner": "Owner",
+        "admin": "Admin",
+        "member": "Member"
+      },
+      "team": {
+        "notFound": "Team not found",
+        "title": "Team · {key}",
+        "settings": "Settings",
+        "leave": "Leave",
+        "youAreMember": "You are a member",
+        "joinToSee": "Join to see its work",
+        "belongs": "Issues and docs belong to the team's members. You see who is in it.",
+        "joinToLoad": "Join to load its work here",
+        "adminsRead": "Admins read every team, but this device holds the team's work only after you join.",
+        "openIssues": "Open its issues",
+        "agentsHere": "Agents working here",
+        "noAgent": "No agent works here yet.",
+        "agentFor": "for {name}",
+        "work": "Work",
+        "loadingWork": "Loading this team's work…",
+        "workUnavailable": "Work is not available.",
+        "openIssuesLabel": "open issues",
+        "docsLabel": "docs",
+        "sharedIn": "Shared with this team",
+        "noSharedIn": "No other team shares a doc here.",
+        "sharedOut": "This team shares",
+        "sharedOutOffline": "What this team shares needs a connection.",
+        "noSharedOut": "This team shares no doc.",
+        "from": "from {team}",
+        "to": "to {team}",
+        "edit": "edit",
+        "view": "view"
+      },
+      "workspace": {
+        "membersSettings": "Members settings",
+        "about": "About",
+        "edit": "Edit",
+        "save": "Save",
+        "description": "Workspace description",
+        "whereThingsLive": "Where things live",
+        "peopleCount": "{count, plural, one {{count} person} other {{count} people}}",
+        "memberCount": "{count, plural, one {{count} member} other {{count} members}}",
+        "suspended": "Suspended",
+        "agentLine": "↳ agent {name} · active",
+        "youAreMember": "You're a member",
+        "roleCapabilities": "What each role can do"
+      }
     }
   },
   "shellNav": {

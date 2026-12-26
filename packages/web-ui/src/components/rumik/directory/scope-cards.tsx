@@ -2,7 +2,8 @@ import * as stylex from "@stylexjs/stylex";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
-import { scopeCopy, type ScopeKind } from "../../../lib/scope-copy";
+import { useUiCopy } from "../../../lib/copy/context";
+import { scopeEntries, type ScopeKind } from "../../../lib/scope-copy";
 
 const styles = stylex.create({
   grid: {
@@ -36,36 +37,36 @@ export type ScopeCardCounts = {
 
 export type ScopeCardsProps = { workspaceName: string; counts: ScopeCardCounts };
 
-const plural = (count: number, one: string, many = `${one}s`): string =>
-  `${count} ${count === 1 ? one : many}`;
-
 /** "Where things live": the four places a doc or issue can sit, each with the one line on who sees it. */
 export function ScopeCards({ workspaceName, counts }: ScopeCardsProps) {
+  const { scopes, cards: words } = useUiCopy().directory;
+  const entries = scopeEntries(scopes);
   const cards: { kind: ScopeKind; count: string }[] = [
     {
       kind: "ws",
-      count: `${plural(counts.workspaceDocs, "doc")} · ${plural(counts.workspaceProjects, "project")}`,
+      count: `${words.docs({ count: counts.workspaceDocs })} · ${words.projects({ count: counts.workspaceProjects })}`,
     },
-    { kind: "team", count: plural(counts.teams, "team") },
+    { kind: "team", count: words.teams({ count: counts.teams }) },
     {
       kind: "private",
       count:
         counts.privateDrafts === null
-          ? "Only on your devices"
-          : plural(counts.privateDrafts, "draft"),
+          ? words.devicesOnly
+          : words.drafts({ count: counts.privateDrafts }),
     },
     {
       kind: "grant",
-      count: counts.shares === null ? "Needs a connection" : plural(counts.shares, "share"),
+      count:
+        counts.shares === null ? words.needsConnection : words.shares({ count: counts.shares }),
     },
   ];
   return (
     <div {...stylex.props(styles.grid)}>
       {cards.map(({ kind, count }) => (
         <div key={kind} data-scope={kind} {...stylex.props(styles.card)}>
-          <span {...stylex.props(styles.name)}>{scopeCopy[kind].name}</span>
+          <span {...stylex.props(styles.name)}>{entries[kind].name}</span>
           <span {...stylex.props(styles.count)}>{count}</span>
-          <p {...stylex.props(styles.who)}>{scopeCopy[kind].whoSees({ workspaceName })}</p>
+          <p {...stylex.props(styles.who)}>{entries[kind].whoSees({ workspaceName })}</p>
         </div>
       ))}
     </div>
