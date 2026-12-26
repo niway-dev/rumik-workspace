@@ -72,6 +72,7 @@ function TeamLoader(props: {
       onOpenSprint={() =>
         void navigate({ to: "/w/$slug/team/$teamKey/sprints", params: { slug, teamKey } })
       }
+      onOpenTrash={() => void navigate({ to: "/w/$slug/trash", params: { slug } })}
       onLeave={() => void navigate({ to: "/w/$slug", params: { slug } })}
     />
   );

@@ -370,7 +370,7 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
     if (access === null) return [];
     const held = new Set(access.scopes);
     const cursors = await replica.getCursors();
-    // Read before the rows: a doc that is absent now may arrive in its new scope with the next page.
+    // Read this before the rows: docs/features/docs-bank.md (Orphaned drafts).
     const movePending = (await replica.getRow(SYNC_META_TABLE, DOC_MOVE_PENDING_ID)) !== null;
     const orphans: OfflineDocDraft[] = [];
     for (const draft of await replica.listOfflineDrafts()) {
@@ -673,11 +673,7 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
     return new RoundEnd({ kind: "error", code: "INTERNAL", retry: { retryAfterMs: undefined } });
   }
 
-  /**
-   * A moved doc leaves one scope and enters another, and the two operations can arrive in different
-   * pages. The mark is stored, so a reload or another tab between them knows it too, and stays until
-   * a pass ends with nothing left to pull.
-   */
+  // Store the mark before the exit is applied: docs/features/docs-bank.md (Orphaned drafts).
   async function markDocMovePending(result: Extract<SyncPullResult, { kind: "ok" }>) {
     const docLeaves = result.scopes.some((scope) =>
       scope.ops.some((op) => op.kind === "exit" && op.rootKind === "doc"),

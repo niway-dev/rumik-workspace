@@ -19,7 +19,7 @@
     "@stylexjs/stylex": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
-    "sonner": "^2.0.3"
+    "sonner": "catalog:"
   },
   "devDependencies": {
     "@babel/core": "^7.28.0",

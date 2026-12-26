@@ -19,6 +19,21 @@ export function issueActionsDisabledReason(state: {
   return null;
 }
 
+/**
+ * Why Delete is unavailable on an issue, or `null` when it is on. Unlike Archive and Move it is on
+ * offline: the delete waits in the outbox.
+ */
+export function issueDeleteDisabledReason(state: {
+  readOnly: boolean;
+  draftMode: boolean;
+  unsynced: boolean;
+}): string | null {
+  if (state.readOnly) return "You are not in this team.";
+  if (state.draftMode) return "Delete is not part of a draft. Turn off My drafts first.";
+  if (state.unsynced) return "This issue is still syncing.";
+  return null;
+}
+
 /** The teams an issue can move to: warm teams (the replica has them) other than its own, by key. */
 export function moveTargetsOf(
   teams: readonly LocalRow[] | undefined,

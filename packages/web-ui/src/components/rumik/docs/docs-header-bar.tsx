@@ -7,6 +7,7 @@ import { v5 } from "@rumik/tokens/v5.stylex";
 import { Button } from "../../ui/button";
 import {
   DocEditModeMenu,
+  type DocDeleteControl,
   type DocEditModeControl,
   type DocSplitControl,
 } from "./doc-edit-mode-menu";
@@ -132,6 +133,8 @@ export type DocsHeaderBarProps = {
   editMode?: DocEditModeControl;
   /** "Split into documents" for the open doc. */
   split?: DocSplitControl;
+  /** Delete, last in the document options. */
+  remove?: DocDeleteControl;
   /** In publish mode, where the member's typed text is. */
   draftStatus?: "saving" | "saved" | null;
   onShare?(): void;
@@ -164,6 +167,7 @@ export function DocsHeaderBar({
   privateDraft = false,
   editMode,
   split,
+  remove,
   draftStatus,
   onShare,
   shareDisabled = false,
@@ -242,10 +246,11 @@ export function DocsHeaderBar({
             </Button>
           )}
           {sharePanel}
-          {editMode === undefined && split === undefined ? null : (
+          {editMode === undefined && split === undefined && remove === undefined ? null : (
             <DocEditModeMenu
               {...(editMode === undefined ? {} : { editMode })}
               {...(split === undefined ? {} : { split })}
+              {...(remove === undefined ? {} : { remove })}
             />
           )}
           {timeline === undefined ? null : (

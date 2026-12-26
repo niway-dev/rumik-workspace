@@ -332,6 +332,9 @@ export const ISSUES_COPY = {
   actions: {
     menu: "Issue actions",
     archive: "Archive issue",
+    archiveHint: "Keep, hidden from lists",
+    delete: "Delete issue",
+    deleteHint: "Trash for 30 days",
     moveTo: msg("Move to {name} ({key})"),
     copyLink: "Copy link",
     copyId: "Copy ID",

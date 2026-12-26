@@ -85,3 +85,30 @@ describe("How edits are shared", () => {
     expect(screen.queryByText(/^Saved$/)).not.toBeInTheDocument();
   });
 });
+
+describe("Delete document", () => {
+  it("comes last, says where the doc goes and runs without a second question", async () => {
+    const onDelete = vi.fn();
+    const user = userEvent.setup();
+    header({ split: { onSplit: vi.fn() }, remove: { onDelete } });
+    await open(user);
+    const remove = screen.getByRole("menuitem", { name: "Delete document" });
+    expect(screen.getAllByRole("menuitem").at(-1)).toBe(remove);
+    expect(remove).toHaveAttribute("data-variant", "destructive");
+    expect(remove).toHaveAccessibleDescription("Trash for 30 days");
+    await user.click(remove);
+    expect(onDelete).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens the menu on its own, and is off with its reason", async () => {
+    const onDelete = vi.fn();
+    const user = userEvent.setup();
+    header({ remove: { onDelete, disabledReason: "Deleting a doc needs a connection." } });
+    await open(user);
+    const remove = screen.getByRole("menuitem", { name: "Delete document" });
+    expect(remove).toHaveAttribute("aria-disabled", "true");
+    expect(remove).toHaveAccessibleDescription("Deleting a doc needs a connection.");
+    await user.click(remove);
+    expect(onDelete).not.toHaveBeenCalled();
+  });
+});
