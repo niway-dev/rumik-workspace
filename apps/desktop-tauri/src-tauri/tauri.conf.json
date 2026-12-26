@@ -21,7 +21,10 @@
         "backgroundColor": "#0A0A09",
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,
-        "trafficLightPosition": { "x": 14, "y": 18 }
+        "trafficLightPosition": {
+          "x": 14,
+          "y": 18
+        }
       }
     ],
     "security": {
@@ -48,7 +51,9 @@
   "plugins": {
     "deep-link": {
       "desktop": {
-        "schemes": ["rumik"]
+        "schemes": [
+          "rumik"
+        ]
       }
     },
     "updater": {
