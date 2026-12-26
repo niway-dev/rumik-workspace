@@ -1,3 +1,5 @@
+import { isSettingsPageId, isTeamSettingsPageId, type SettingsPageId } from "@rumik/web-ui";
+
 /**
  * Where a desktop tab is. Pure data: the tab reducer, the persisted state and (from Layer 2) the
  * tab's screen all read it, so it never holds a React or Tauri value.
@@ -17,7 +19,11 @@ export type DesktopLocation =
        */
       view?: string;
     }
-  | { kind: "settings" }
+  /**
+   * Settings: one place with pages. `page` absent is Preferences when opened fresh; `teamId` goes
+   * with a team page and with nothing else.
+   */
+  | { kind: "settings"; page?: SettingsPageId; teamId?: string }
   /** The Issues area for a member with no teams: its canvas shows the next steps, no team tab. */
   | { kind: "issues-empty" }
   /** Inbox: the member's notifications. One place per window, so it holds no fields. */
@@ -96,7 +102,14 @@ export function rootKey(location: DesktopLocation): string {
 }
 
 export function sameLocation(a: DesktopLocation, b: DesktopLocation): boolean {
-  if (a.kind === "settings" || b.kind === "settings") return a.kind === b.kind;
+  if (a.kind === "settings" || b.kind === "settings") {
+    return (
+      a.kind === "settings" &&
+      b.kind === "settings" &&
+      (a.page ?? "preferences") === (b.page ?? "preferences") &&
+      a.teamId === b.teamId
+    );
+  }
   if (a.kind === "issues-empty" || b.kind === "issues-empty") return a.kind === b.kind;
   if (a.kind === "inbox" || b.kind === "inbox") return a.kind === "inbox" && b.kind === "inbox";
   if (a.kind === "home" || b.kind === "home") {
@@ -131,11 +144,20 @@ export function sameLocation(a: DesktopLocation, b: DesktopLocation): boolean {
   );
 }
 
+/** An unknown page, or a team page without a usable team, is dropped, not the tab. */
+function parseSettings(page: unknown, teamId: unknown): DesktopLocation {
+  if (typeof page !== "string" || !isSettingsPageId(page)) return { kind: "settings" };
+  if (!isTeamSettingsPageId(page)) return { kind: "settings", page };
+  return typeof teamId === "string" && teamId !== ""
+    ? { kind: "settings", page, teamId }
+    : { kind: "settings" };
+}
+
 /** Reads one location out of untrusted JSON; rebuilds it so unknown fields never survive. */
 export function parseLocation(value: unknown): DesktopLocation | null {
   if (typeof value !== "object" || value === null) return null;
   const record = value as Record<string, unknown>;
-  if (record.kind === "settings") return { kind: "settings" };
+  if (record.kind === "settings") return parseSettings(record.page, record.teamId);
   if (record.kind === "issues-empty") return { kind: "issues-empty" };
   if (record.kind === "inbox") return { kind: "inbox" };
   if (record.kind === "home") {

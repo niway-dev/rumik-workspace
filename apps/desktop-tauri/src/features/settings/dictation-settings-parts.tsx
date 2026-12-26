@@ -15,62 +15,9 @@ const MOTION = "@media (prefers-reduced-motion: reduce)";
 const focusRing = { default: "none", ":focus-visible": `2px solid ${v5Accent.acc}` } as const;
 
 const s = stylex.create({
-  card: {
-    backgroundColor: v5.surf,
-    borderColor: v5.line,
-    borderRadius: "12px",
-    borderStyle: "solid",
-    borderWidth: "1px",
-    boxSizing: "border-box",
-    color: v5.ink,
-    fontFamily: v5.fontUi,
-    fontSize: "13px",
-    lineHeight: 1.4,
-    paddingBlock: "24px 26px",
-    paddingInline: "28px",
-    textAlign: "left",
-    width: "100%",
-  },
-  head: { alignItems: "center", display: "flex", gap: "24px" },
-  headText: { display: "flex", flex: 1, flexDirection: "column", gap: "3px" },
-  title: {
-    fontSize: "16px",
-    fontWeight: 600,
-    letterSpacing: "-.01em",
-    margin: 0,
-  },
-  note: { color: v5.ink2, fontSize: "12.5px", lineHeight: 1.5, margin: 0 },
+  note: { color: v5.ink2, display: "block", fontSize: "12.5px", lineHeight: 1.45, margin: 0 },
   noteDanger: { color: v5.danger },
-  footer: { marginTop: "14px" },
-  bodyDim: { opacity: 0.45 },
-  body: { transitionDuration: { default: ".14s", [MOTION]: "0s" }, transitionProperty: "opacity" },
-  group: { display: "flex", flexDirection: "column" },
-  cap: {
-    color: v5.ink3,
-    fontFamily: v5.fontMono,
-    fontSize: "10.5px",
-    fontWeight: 400,
-    letterSpacing: ".08em",
-    margin: 0,
-    paddingBlock: "22px 9px",
-    textTransform: "uppercase",
-  },
-  row: {
-    alignItems: "center",
-    borderTopColor: v5.line,
-    borderTopStyle: "solid",
-    borderTopWidth: "1px",
-    boxSizing: "border-box",
-    display: "flex",
-    gap: "24px",
-    minHeight: "60px",
-    paddingBlock: "12px",
-  },
-  rowTop: { alignItems: "flex-start" },
-  rowText: { display: "flex", flex: 1, flexDirection: "column", gap: "2px", minWidth: 0 },
-  rowLabel: { fontWeight: 500 },
-  rowStack: { gap: "4px" },
-  control: { alignItems: "center", display: "flex", flex: "none", gap: "6px" },
+  footer: { margin: 0 },
   chip: {
     alignItems: "center",
     backgroundColor: v5.chip,
@@ -130,6 +77,11 @@ const s = stylex.create({
       transitionProperty: "left, background-color",
       width: "12px",
     },
+  },
+  swMuted: {
+    borderColor: v5.line,
+    cursor: "default",
+    "::after": { backgroundColor: v5.line2 },
   },
   btn: {
     alignItems: "center",
@@ -212,7 +164,6 @@ const s = stylex.create({
     borderCollapse: "collapse",
     color: v5.ink2,
     fontSize: "12.5px",
-    marginBlock: "5.5px -2.5px",
     tableLayout: "fixed",
   },
   th: {
@@ -225,8 +176,9 @@ const s = stylex.create({
   },
   td: { paddingBlock: "2.5px", paddingInline: 0, textAlign: "left" },
   tdName: { color: v5.ink, fontWeight: 400 },
+  tableBox: { paddingBlock: "0 10px", paddingInline: "16px" },
   colA: { width: "104px" },
-  colB: { width: "96px" },
+  colB: { width: "140px" },
   progress: {
     appearance: "none",
     backgroundColor: v5.line2,
@@ -241,47 +193,18 @@ const s = stylex.create({
     "::-webkit-progress-value": { backgroundColor: v5.ink },
     "::-moz-progress-bar": { backgroundColor: v5.ink },
   },
-  asideRow: { minHeight: 0, paddingBottom: "4px" },
   notice: {
-    alignItems: "stretch",
+    borderTopColor: v5.line,
+    borderTopStyle: "solid",
+    borderTopWidth: "1px",
+    display: "flex",
     flexDirection: "column",
     gap: "6px",
-    minHeight: 0,
-    paddingBlock: "12px 4px",
+    padding: "12px 16px",
   },
   noticeTitle: { fontSize: "12.5px", fontWeight: 600, margin: 0 },
   noticeButtons: { display: "flex", gap: "6px", marginTop: "4px" },
 });
-
-export function Panel({
-  title,
-  description,
-  control,
-  dim,
-  footer,
-  children,
-}: {
-  title: string;
-  description: string;
-  control: ReactNode;
-  dim: boolean;
-  footer?: ReactNode;
-  children: ReactNode;
-}) {
-  return (
-    <section {...stylex.props(s.card)}>
-      <div {...stylex.props(s.head)}>
-        <div {...stylex.props(s.headText)}>
-          <h2 {...stylex.props(s.title)}>{title}</h2>
-          <Note>{description}</Note>
-        </div>
-        {control}
-      </div>
-      <div {...stylex.props(s.body, dim && s.bodyDim)}>{children}</div>
-      {footer}
-    </section>
-  );
-}
 
 export function Icon({ path, size = 12 }: { path: string; size?: number }) {
   return (
@@ -308,8 +231,9 @@ export function Alert({ children }: { children: ReactNode }) {
   );
 }
 
+/** A line of explanation. A `span`, so it can sit inside a settings row's hint. */
 export function Note({ children, danger }: { children: ReactNode; danger?: boolean }) {
-  return <p {...stylex.props(s.note, danger && s.noteDanger)}>{children}</p>;
+  return <span {...stylex.props(s.note, danger && s.noteDanger)}>{children}</span>;
 }
 
 export function Chip({ children }: { children: ReactNode }) {
@@ -321,51 +245,9 @@ export function Chip({ children }: { children: ReactNode }) {
   );
 }
 
-export function Group({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section {...stylex.props(s.group)}>
-      <h3 {...stylex.props(s.cap)}>{title}</h3>
-      {children}
-    </section>
-  );
-}
-
-export function Row({
-  title,
-  top,
-  children,
-  control,
-}: {
-  title: ReactNode;
-  /** The label column grows tall (the limits table), so the control stays on the first line. */
-  top?: boolean;
-  children?: ReactNode;
-  control?: ReactNode;
-}) {
-  return (
-    <div {...stylex.props(s.row, top && s.rowTop)}>
-      <div {...stylex.props(s.rowText)}>
-        <span {...stylex.props(s.rowLabel)}>{title}</span>
-        {children}
-      </div>
-      {control === undefined ? null : <div {...stylex.props(s.control)}>{control}</div>}
-    </div>
-  );
-}
-
-/** A divided block that holds extra notes or a notice under a row. */
-export function Aside({ children, control }: { children: ReactNode; control?: ReactNode }) {
-  return (
-    <div {...stylex.props(s.row, s.asideRow)}>
-      <div {...stylex.props(s.rowText, s.rowStack)}>{children}</div>
-      {control === undefined ? null : <div {...stylex.props(s.control)}>{control}</div>}
-    </div>
-  );
-}
-
 export function Notice({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div role="note" {...stylex.props(s.row, s.notice)}>
+    <div role="note" {...stylex.props(s.notice)}>
       <p {...stylex.props(s.noticeTitle)}>{title}</p>
       {children}
     </div>
@@ -387,12 +269,15 @@ export function Switch({
   onToggle,
   disabled = false,
   blocked = false,
+  muted = false,
 }: {
   label: string;
   checked: boolean;
   onToggle(next: boolean): void;
   disabled?: boolean;
   blocked?: boolean;
+  /** Blocked for longer than a write: it waits on dictation being on. */
+  muted?: boolean;
 }) {
   return (
     <button
@@ -405,7 +290,7 @@ export function Switch({
       onClick={() => {
         if (!blocked) onToggle(!checked);
       }}
-      {...stylex.props(s.sw)}
+      {...stylex.props(s.sw, muted && !checked && s.swMuted)}
     />
   );
 }
@@ -450,35 +335,37 @@ export function LimitsTable({
   rows: { name: string; warn: string; stop: string }[];
 }) {
   return (
-    <table {...stylex.props(s.table)}>
-      <colgroup>
-        <col {...stylex.props(s.colA)} />
-        <col {...stylex.props(s.colB)} />
-        <col />
-      </colgroup>
-      <thead>
-        <tr>
-          <td {...stylex.props(s.td)} />
-          <th scope="col" {...stylex.props(s.th)}>
-            {headers[0]}
-          </th>
-          <th scope="col" {...stylex.props(s.th)}>
-            {headers[1]}
-          </th>
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((row) => (
-          <tr key={row.name}>
-            <th scope="row" {...stylex.props(s.td, s.tdName)}>
-              {row.name}
+    <div {...stylex.props(s.tableBox)}>
+      <table {...stylex.props(s.table)}>
+        <colgroup>
+          <col {...stylex.props(s.colA)} />
+          <col {...stylex.props(s.colB)} />
+          <col />
+        </colgroup>
+        <thead>
+          <tr>
+            <td {...stylex.props(s.td)} />
+            <th scope="col" {...stylex.props(s.th)}>
+              {headers[0]}
             </th>
-            <td {...stylex.props(s.td)}>{row.warn}</td>
-            <td {...stylex.props(s.td)}>{row.stop}</td>
+            <th scope="col" {...stylex.props(s.th)}>
+              {headers[1]}
+            </th>
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.name}>
+              <th scope="row" {...stylex.props(s.td, s.tdName)}>
+                {row.name}
+              </th>
+              <td {...stylex.props(s.td)}>{row.warn}</td>
+              <td {...stylex.props(s.td)}>{row.stop}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 

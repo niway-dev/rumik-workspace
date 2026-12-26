@@ -16,7 +16,7 @@ import { WindowChrome, WindowChromeProvider, useWindowChrome } from "@/features/
 import { defaultServerAuth, defaultServerProfile } from "@/lib/auth-client";
 import { getDefaultConvexClient } from "@/lib/convex";
 import { serverHost, type ServerProfile } from "@/lib/server-profile";
-import { SettingsPage } from "@/features/settings/settings-page";
+import { SignedOutSettings } from "@/features/settings/signed-out-settings";
 import styles from "./app.module.css";
 
 export interface AppProps {
@@ -88,7 +88,7 @@ function AppBody({
     if (layer !== null && !layer.contains(document.activeElement)) layer.focus();
   }, [overlay.ref, preSessionScreen]);
   return (
-    <main className={settingsOpen ? styles.main : styles.mainFull}>
+    <main className={styles.mainFull}>
       {/*
         The account gate is hidden, not unmounted, while the strip's own Settings shows (signed
         out only): leaving it must not reset the sign-in screen, nor stop the sync engine or close
@@ -148,11 +148,7 @@ function AppBody({
         )}
       </div>
       {servers?.pendingInvite ? <InviteAcceptor /> : null}
-      {settingsOpen ? (
-        <div className={styles.content}>
-          <SettingsPage />
-        </div>
-      ) : null}
+      {settingsOpen ? <SignedOutSettings /> : null}
     </main>
   );
 }

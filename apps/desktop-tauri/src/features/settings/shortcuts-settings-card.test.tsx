@@ -50,7 +50,13 @@ describe("ShortcutsSettingsCard", () => {
     installFakeApi();
     renderWithProviders(<ShortcutsSettingsCard api={api(report())} />);
     expect(await screen.findByText("New Quick Note")).toBeInTheDocument();
-    expect(screen.getByText("Ctrl+Alt+N · Active")).toBeInTheDocument();
+    const keys = screen.getByRole("group", { name: "Ctrl+Alt+N" });
+    expect([...keys.querySelectorAll("kbd")].map((key) => key.textContent)).toEqual([
+      "Ctrl",
+      "Alt",
+      "N",
+    ]);
+    expect(screen.getAllByText("Active")).toHaveLength(3);
   });
 
   it("saves the combination the member presses and cancels on Escape", async () => {

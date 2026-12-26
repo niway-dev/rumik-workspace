@@ -1,67 +1,158 @@
-import { screen } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { visibleSettings, type SettingsRole } from "@rumik/web-ui";
 import { expectNoAxeViolations } from "@rumik/web-ui/testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { openExternalUrl } from "@/lib/open-external-url";
 import { installFakeApi } from "@/test/fake-api";
 import { renderWithProviders } from "@/test/render";
 import { agentsUrlOf, preferencesUrlOf } from "./agents-url";
-import { SettingsPage } from "./settings-page";
+import { SettingsPage, type SettingsHighlight } from "./settings-page";
+import type { SettingsShell } from "./settings-shell";
+
+vi.mock("@rumik/sync-react", () => ({
+  deviceTimeZone: () => "UTC",
+  useMemberPrefs: () => ({
+    ready: true,
+    timezone: undefined,
+    weekStartsOn: undefined,
+    workspaceTimezone: "UTC",
+    effectiveZone: "UTC",
+    zoneNotice: null,
+    setTimezone: async () => {},
+    setWeekStartsOn: async () => {},
+  }),
+}));
+vi.mock("@/lib/open-external-url", () => ({ openExternalUrl: vi.fn() }));
+
+const TEAM = { id: "t1", key: "ENG", name: "Engineering" };
+
+const visibleTo = (role: SettingsRole) =>
+  visibleSettings({
+    app: "desktop",
+    signedIn: true,
+    role,
+    teams: [{ ...TEAM, canManage: role !== "member", isMember: true }],
+  });
+
+function shell(change: Partial<SettingsShell> = {}): SettingsShell {
+  return {
+    syncing: false,
+    workspaceId: "w1",
+    workspace: { name: "Acme Labs", slug: "acme", timezone: "UTC" },
+    teams: [{ ...TEAM, memberCount: 3 }],
+    webUrl: "https://web.example/",
+    siteUrl: "https://site.example",
+    open: vi.fn(),
+    ...change,
+  };
+}
+
+function renderPage(
+  location: Parameters<typeof SettingsPage>[0]["location"],
+  {
+    role = "owner",
+    highlight = null,
+    ...change
+  }: { role?: SettingsRole; highlight?: SettingsHighlight | null } & Partial<SettingsShell> = {},
+) {
+  const value = shell(change);
+  const result = renderWithProviders(
+    <SettingsPage
+      visible={visibleTo(role)}
+      location={location}
+      highlight={highlight}
+      shell={value}
+    />,
+  );
+  return { ...result, shell: value };
+}
+
+const theme = () => screen.queryByRole("radiogroup", { name: "Theme" });
 
 describe("SettingsPage", () => {
   beforeEach(() => {
     installFakeApi();
+    vi.mocked(openExternalUrl).mockClear();
   });
 
-  it("has no axe violations", async () => {
-    renderWithProviders(<SettingsPage />, { locale: "en", theme: "dark" });
+  it("is Preferences when no page is named, with the synced dates", async () => {
+    renderPage({});
+    expect(theme()).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Dates" })).toBeInTheDocument();
     await expectNoAxeViolations(document.body);
   });
 
-  it("shows the persisted preferences as the selected options", () => {
-    renderWithProviders(<SettingsPage />, { locale: "es", theme: "dark" });
-
-    expect(screen.getByLabelText("Idioma")).toHaveValue("es");
-    expect(screen.getByLabelText("Tema")).toHaveValue("dark");
+  it("falls back to Preferences with a notice for a team that is gone", () => {
+    renderPage({ page: "team-general", teamId: "gone" });
+    expect(screen.getByText(/That settings page is not available to you/)).toBeInTheDocument();
+    expect(theme()).toBeInTheDocument();
   });
 
-  /**
-   * The whole point of routing the locale through the Rust core: switching it
-   * here has to re-render the UI in the new language, not just persist a value.
-   */
-  it("re-renders in the new language when the locale changes", async () => {
+  it("does the same for a page only admins can open", () => {
+    renderPage({ page: "usage" }, { role: "member" });
+    expect(screen.getByText(/That settings page is not available to you/)).toBeInTheDocument();
+    expect(theme()).toBeInTheDocument();
+  });
+
+  it("waits for the workspace on its pages, and not on the pages of this computer", () => {
+    const { unmount } = renderPage({ page: "general" }, { syncing: true });
+    expect(screen.getByRole("status")).toBeInTheDocument();
+    expect(screen.queryByText("Acme Labs")).not.toBeInTheDocument();
+    unmount();
+
+    renderPage({ page: "preferences" }, { syncing: true });
+    expect(theme()).toBeInTheDocument();
+  });
+
+  it("shows what the replica knows and opens the web page that changes it", async () => {
     const user = userEvent.setup();
-    renderWithProviders(<SettingsPage />);
+    const { shell: value } = renderPage({ page: "general" });
 
-    await user.selectOptions(screen.getByLabelText("Language"), "es");
+    expect(screen.getByText("Acme Labs")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Open Name on the web" }));
+    expect(openExternalUrl).toHaveBeenCalledWith("https://web.example/w/acme/settings/general");
 
-    expect(await screen.findByLabelText("Idioma")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Open Workspace overview" }));
+    expect(value.open).toHaveBeenCalledWith({ kind: "workspace" });
   });
 
-  it("persists a theme change through the bridge", async () => {
-    const user = userEvent.setup();
-    const state = installFakeApi();
-    renderWithProviders(<SettingsPage />);
-
-    await user.selectOptions(screen.getByLabelText("Theme"), "dark");
-
-    expect(state.settings.theme).toBe("dark");
+  it("disables the way to the web on a server without a web app, and says why", () => {
+    renderPage({ page: "general" }, { webUrl: "" });
+    expect(screen.getByRole("button", { name: "Open Name on the web" })).toBeDisabled();
+    expect(screen.getByText(/This server has no web app/)).toBeInTheDocument();
   });
 
-  it("shows the web's Agents URL with a copy button, and nothing without a workspace", async () => {
+  it("copies the link to the web's Agents page", async () => {
     const user = userEvent.setup();
     const writeText = vi.fn(async () => {});
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
-    const url = "https://web.example/w/acme/settings/agents";
-    const { unmount } = renderWithProviders(<SettingsPage agentsUrl={url} />);
+    renderPage({ page: "agents" });
 
-    expect(screen.getByText("Agents and keys")).toBeInTheDocument();
-    expect(screen.getByText(url)).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Copy" }));
-    expect(writeText).toHaveBeenCalledWith(url);
+    await user.click(screen.getAllByRole("button", { name: /^Copy the link to/ })[0]!);
+    expect(writeText).toHaveBeenCalledWith("https://web.example/w/acme/settings/agents");
+  });
 
-    unmount();
-    renderWithProviders(<SettingsPage />);
-    expect(screen.queryByText("Agents and keys")).not.toBeInTheDocument();
+  it("opens a team's sprints and overview inside the app", async () => {
+    const user = userEvent.setup();
+    const first = renderPage({ page: "team-sprints", teamId: "t1" });
+    await user.click(screen.getByRole("button", { name: "Open sprints" }));
+    expect(first.shell.open).toHaveBeenCalledWith({ kind: "sprints", teamId: "t1" });
+    first.unmount();
+
+    const second = renderPage({ page: "team-general", teamId: "t1" });
+    await user.click(screen.getByRole("button", { name: "Open Team overview" }));
+    expect(second.shell.open).toHaveBeenCalledWith({ kind: "team", teamId: "t1" });
+  });
+
+  it("takes the reader to the row a search result pointed at", () => {
+    renderPage(
+      { page: "preferences" },
+      { highlight: { page: "preferences", settingId: "language", seq: 1 } },
+    );
+    const row = document.querySelector<HTMLElement>('[data-setting-id="language"]')!;
+    expect(row).toContainElement(document.activeElement as HTMLElement);
+    expect(within(row).getByRole("button", { name: /Language/ })).toHaveFocus();
   });
 });
 

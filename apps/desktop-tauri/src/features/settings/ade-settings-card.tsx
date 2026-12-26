@@ -1,11 +1,17 @@
+import * as stylex from "@stylexjs/stylex";
 import { useEffect, useState } from "react";
 import { useTranslations } from "@rumik/i18n";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { v5 } from "@rumik/tokens/v5.stylex";
+import { Button, SettingsGroup, SettingsRow } from "@rumik/web-ui";
 import { commands, type AdeConfig } from "@/bindings";
-import { Button } from "@/ui/button";
-import { Card } from "@/ui/card";
-import { TextField } from "@/ui/text-field";
 import { ADE_CONFIG_CHANGED } from "@/features/docs/use-ade-resolver";
-import styles from "./settings.module.css";
+import { DirtyField } from "./dirty-field";
+
+const styles = stylex.create({
+  status: { display: "block", marginBlockStart: "4px" },
+  alert: { color: v5.danger, display: "block", fontSize: typeScale.label, marginBlockStart: "4px" },
+});
 
 type AdeApi = {
   get(): Promise<AdeConfig>;
@@ -25,7 +31,6 @@ const tauriAdeApi: AdeApi = {
 export function AdeSettingsCard({ api = tauriAdeApi }: { api?: AdeApi }) {
   const t = useTranslations();
   const [config, setConfig] = useState<AdeConfig | null>(null);
-  const [path, setPath] = useState("");
   const [failure, setFailure] = useState<string | null>(null);
 
   useEffect(() => {
@@ -33,63 +38,62 @@ export function AdeSettingsCard({ api = tauriAdeApi }: { api?: AdeApi }) {
     api
       .get()
       .then((next) => {
-        if (!live) return;
-        setConfig(next);
-        setPath(next.binaryPath ?? "");
+        if (live) setConfig(next);
       })
-      // No native core (a browser preview, a test): the card shows the preset as off.
+      // No native core (a browser preview, a test): the preset shows as off.
       .catch(() => {});
     return () => {
       live = false;
     };
   }, [api]);
 
-  const save = async (preset: "claude" | null, binaryPath: string | null) => {
+  const save = async (preset: "claude" | null, binaryPath: string | null): Promise<boolean> => {
     setFailure(null);
     try {
       const next = await api.set(preset, binaryPath);
       setConfig(next);
-      setPath(next.binaryPath ?? "");
       window.dispatchEvent(new Event(ADE_CONFIG_CHANGED));
+      return true;
     } catch (error) {
       setFailure(typeof error === "string" ? error : t("ade.saveFailed"));
+      return false;
     }
   };
 
+  const on = config?.preset === "claude";
   return (
-    <Card title={t("ade.title")} description={t("ade.description")}>
-      <div className={styles.row}>
-        <div>
-          <label className={styles.label} htmlFor="ade-binary">
-            {t("ade.binaryLabel")}
-          </label>
-          <p className={styles.hint}>{t("ade.binaryHint")}</p>
-        </div>
-        <TextField
+    <SettingsGroup title={t("settingsDesktop.groups.offlineMerges")} scope="device">
+      <SettingsRow
+        settingId="claude-binary"
+        htmlFor="ade-binary"
+        label={t("ade.binaryLabel")}
+        hint={
+          <>
+            {t("settingsRegistry.settings.claude-binary.hint")}
+            <span {...stylex.props(styles.status)}>
+              {on ? t("ade.enabled") : t("ade.disabled")}
+            </span>
+            {failure === null ? null : (
+              <span role="alert" {...stylex.props(styles.alert)}>
+                {failure}
+              </span>
+            )}
+          </>
+        }
+      >
+        <DirtyField
           id="ade-binary"
-          value={path}
+          stored={config?.binaryPath ?? ""}
           placeholder="/usr/local/bin/claude"
-          onChange={(event) => setPath(event.target.value)}
+          saveLabel={t("ade.save")}
+          onSave={(path) => save("claude", path)}
         />
-      </div>
-      <div className={styles.row}>
-        <span className={styles.hint}>
-          {config?.preset === "claude" ? t("ade.enabled") : t("ade.disabled")}
-        </span>
-        <div>
-          <Button
-            variant="primary"
-            disabled={path.trim() === ""}
-            onClick={() => void save("claude", path.trim())}
-          >
-            {t("ade.save")}
-          </Button>{" "}
-          <Button variant="ghost" onClick={() => void save(null, null)}>
+        {on ? (
+          <Button variant="ghost" size="sm" onClick={() => void save(null, null)}>
             {t("ade.clear")}
           </Button>
-        </div>
-      </div>
-      {failure === null ? null : <p role="alert">{failure}</p>}
-    </Card>
+        ) : null}
+      </SettingsRow>
+    </SettingsGroup>
   );
 }

@@ -28,7 +28,7 @@ paths:
   - apps/desktop-tauri/src/features/issues/issue-peek.tsx
   - apps/desktop-tauri/src/features/issues/pull-requests-section.tsx
   - apps/desktop-tauri/src/features/issues/team-issues-screen.tsx
-  - apps/desktop-tauri/src/features/settings/member-preferences-card.tsx
+  - apps/desktop-tauri/src/features/settings/pages/accounts.tsx
 ---
 
 ## What it does

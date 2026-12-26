@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslations } from "@rumik/i18n";
+import { SettingsGroup, SettingsRow } from "@rumik/web-ui";
 import {
   commands,
   type DictationSettings,
@@ -13,18 +14,14 @@ import {
 import { formatBytes } from "@/features/notes/note-audio-model";
 import {
   Alert,
-  Aside,
   Button,
   Chip,
-  Group,
   LimitsTable,
   ListSelect,
   Note,
   Notice,
   NoticeButtons,
-  Panel,
   Progress,
-  Row,
   Switch,
 } from "./dictation-settings-parts";
 
@@ -82,9 +79,9 @@ const isRunning = (install: InstallStatus | null): boolean =>
   install !== null && install.error === null && !install.cancelled;
 
 /**
- * Dictation settings (`docs/features/notes.md`). Everything is opt-in: opening the card or turning
- * dictation on reads state only. A download starts from the Install button alone, after the size is
- * shown, and the card polls the install status only while one runs.
+ * The Notes page: dictation, saved audio and meetings (`docs/features/notes.md`). Everything is
+ * opt-in: opening the page or turning dictation on reads state only. A download starts from the
+ * Install button alone, after the size is shown, and the status is polled only while one runs.
  */
 export function DictationSettingsCard({
   api = tauriApi,
@@ -94,6 +91,8 @@ export function DictationSettingsCard({
   pollMs?: number;
 }) {
   const t = useTranslations("dictationSettings");
+  const row = useTranslations("settingsRegistry.settings");
+  const groups = useTranslations("settingsDesktop.groups");
   const [settings, setSettings] = useState<DictationSettings | null>(null);
   const [status, setStatus] = useState<SttStatus | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -128,7 +127,7 @@ export function DictationSettingsCard({
       .then((next) => {
         if (live.current) setSettings(next);
       })
-      // No native core (a browser preview, a test): the card stays empty.
+      // No native core (a browser preview, a test): the page stays empty.
       .catch(() => {});
     api
       .meetingSupport()
@@ -215,7 +214,7 @@ export function DictationSettingsCard({
   const off = !settings.enabled;
   const autoStop = settings.silenceAutoStop !== false;
   const meetingUnavailable = support !== null && !support.supported;
-  // With dictation off nothing in the body can be turned on, but what is on can still be turned
+  // With dictation off nothing below it can be turned on, but what is on can still be turned
   // off, and consent can always be withdrawn.
   const waiting = (checked: boolean) => busy || (off && !checked);
   const minutes = (value: number | null) =>
@@ -232,162 +231,159 @@ export function DictationSettingsCard({
       : t("retentionHint");
 
   return (
-    <Panel
-      title={t("title")}
-      description={t("description")}
-      dim={off}
-      footer={failure === null ? null : <Alert>{failure}</Alert>}
-      control={
-        <Switch
-          label={t("enableLabel")}
-          checked={settings.enabled}
-          disabled={!runnable && !settings.enabled}
-          blocked={busy}
-          onToggle={(next) => void write({ enabled: next })}
-        />
-      }
-    >
-      <Group title={t("groupSpeech")}>
-        <Row
-          title={t("modelTitle")}
-          control={
-            installing ? (
-              <Button onClick={() => void cancel()}>{t("cancel")}</Button>
-            ) : model !== undefined && runnable && !model.installed ? (
-              <Button solid onClick={() => void install()}>
-                {run !== null ? t("resume") : t("install")}
-              </Button>
-            ) : model?.installed === true && runnable ? (
-              <Chip>{t("installed")}</Chip>
-            ) : undefined
-          }
-        >
-          {status === null ? null : !status.supported ? (
-            <Note>{t("unsupported")}</Note>
-          ) : model === undefined ? (
-            <Note>{t("noModel")}</Note>
-          ) : !model.supported ? (
-            <Note>{t("unsupported")}</Note>
-          ) : model.installed ? (
-            <Note>{t("modelRunsHere")}</Note>
-          ) : (
+    <>
+      <SettingsGroup title={groups("dictation")} scope="device">
+        <SettingsRow settingId="dictation" label={t("enableLabel")} hint={row("dictation.hint")}>
+          <Switch
+            label={t("enableLabel")}
+            checked={settings.enabled}
+            disabled={!runnable && !settings.enabled}
+            blocked={busy}
+            onToggle={(next) => void write({ enabled: next })}
+          />
+        </SettingsRow>
+        <SettingsRow
+          settingId="speech-model"
+          label={t("modelTitle")}
+          hint={
             <>
-              <Note>
-                {model.bytes === null
-                  ? t("modelSizeUnknown", { name: model.displayName })
-                  : t("modelSize", { name: model.displayName, size: formatBytes(model.bytes) })}
-              </Note>
-              {settings.enabled ? <Note>{t("needInstall")}</Note> : null}
+              {status === null ? null : !status.supported ? (
+                <Note>{t("unsupported")}</Note>
+              ) : model === undefined ? (
+                <Note>{t("noModel")}</Note>
+              ) : !model.supported ? (
+                <Note>{t("unsupported")}</Note>
+              ) : model.installed ? (
+                <Note>{t("modelRunsHere")}</Note>
+              ) : (
+                <>
+                  <Note>
+                    {model.bytes === null
+                      ? t("modelSizeUnknown", { name: model.displayName })
+                      : t("modelSize", {
+                          name: model.displayName,
+                          size: formatBytes(model.bytes),
+                        })}
+                  </Note>
+                  {settings.enabled ? <Note>{t("needInstall")}</Note> : null}
+                </>
+              )}
+              {progress === null ? null : (
+                <span role="status">
+                  <Progress
+                    label={t("progressLabel")}
+                    value={progress.done ?? undefined}
+                    max={progress.total ?? undefined}
+                  />
+                  <Note>
+                    {progress.done !== null && progress.total !== null
+                      ? t("progress", {
+                          phase: progress.phase,
+                          done: formatBytes(progress.done),
+                          total: formatBytes(progress.total),
+                        })
+                      : t("progressUnknown", { phase: progress.phase })}
+                  </Note>
+                </span>
+              )}
+              {run === null || isRunning(run) ? null : (
+                <Note>
+                  {run.cancelled
+                    ? t("installCancelled")
+                    : t("installFailed", { reason: run.error ?? "" })}
+                </Note>
+              )}
             </>
-          )}
-          {progress === null ? null : (
-            <div role="status">
-              <Progress
-                label={t("progressLabel")}
-                value={progress.done ?? undefined}
-                max={progress.total ?? undefined}
-              />
-              <Note>
-                {progress.done !== null && progress.total !== null
-                  ? t("progress", {
-                      phase: progress.phase,
-                      done: formatBytes(progress.done),
-                      total: formatBytes(progress.total),
-                    })
-                  : t("progressUnknown", { phase: progress.phase })}
-              </Note>
-            </div>
-          )}
-          {run === null || isRunning(run) ? null : (
-            <Note>
-              {run.cancelled
-                ? t("installCancelled")
-                : t("installFailed", { reason: run.error ?? "" })}
-            </Note>
-          )}
-        </Row>
-        <Row title={t("microphoneTitle")}>
-          <Note>{t("microphoneHint")}</Note>
-        </Row>
-      </Group>
+          }
+        >
+          {installing ? (
+            <Button onClick={() => void cancel()}>{t("cancel")}</Button>
+          ) : model !== undefined && runnable && !model.installed ? (
+            <Button solid onClick={() => void install()}>
+              {run !== null ? t("resume") : t("install")}
+            </Button>
+          ) : model?.installed === true && runnable ? (
+            <Chip>{t("installed")}</Chip>
+          ) : null}
+        </SettingsRow>
+        <SettingsRow
+          settingId="microphone"
+          label={t("microphoneTitle")}
+          hint={t("microphoneHint")}
+        />
+      </SettingsGroup>
 
-      <Group title={t("groupSilence")}>
-        <Row
-          title={t("silenceAutoStopLabel")}
-          top
-          control={
-            <Switch
-              label={t("silenceAutoStopLabel")}
-              checked={autoStop}
-              blocked={waiting(autoStop)}
-              onToggle={(next) => void write({ silenceAutoStop: next })}
-            />
-          }
+      <SettingsGroup title={groups("silence")} scope="device">
+        <SettingsRow
+          settingId="silence-auto-stop"
+          label={t("silenceAutoStopLabel")}
+          hint={t("silenceAutoStopHint")}
         >
-          <Note>{t("silenceAutoStopHint")}</Note>
-          <LimitsTable headers={[t("limitsWarnsAfter"), t("limitsStopsAfter")]} rows={limits} />
-        </Row>
-      </Group>
+          <Switch
+            label={t("silenceAutoStopLabel")}
+            checked={autoStop}
+            blocked={waiting(autoStop)}
+            muted={off}
+            onToggle={(next) => void write({ silenceAutoStop: next })}
+          />
+        </SettingsRow>
+        <LimitsTable headers={[t("limitsWarnsAfter"), t("limitsStopsAfter")]} rows={limits} />
+      </SettingsGroup>
 
-      <Group title={t("groupSavedAudio")}>
-        <Row
-          title={t("saveAudioLabel")}
-          control={
-            <Switch
-              label={t("saveAudioLabel")}
-              checked={settings.saveAudio}
-              blocked={waiting(settings.saveAudio)}
-              onToggle={(next) => void write({ saveAudio: next })}
-            />
-          }
-        >
-          <Note>{t("saveAudioHint")}</Note>
-        </Row>
-        <Row
-          title={t("retentionLabel")}
-          control={
-            <ListSelect
-              label={t("retentionLabel")}
-              value={settings.retention}
-              blocked={busy || !settings.saveAudio || off}
-              options={RETENTIONS.map((entry) => ({ value: entry.value, label: t(entry.label) }))}
-              onChange={(next) => void write({ retention: next })}
-            />
-          }
-        >
-          <Note>{retentionHint}</Note>
-        </Row>
-      </Group>
+      <SettingsGroup title={groups("savedAudio")} scope="device">
+        <SettingsRow settingId="save-audio" label={t("saveAudioLabel")} hint={t("saveAudioHint")}>
+          <Switch
+            label={t("saveAudioLabel")}
+            checked={settings.saveAudio}
+            blocked={waiting(settings.saveAudio)}
+            muted={off}
+            onToggle={(next) => void write({ saveAudio: next })}
+          />
+        </SettingsRow>
+        <SettingsRow settingId="audio-retention" label={t("retentionLabel")} hint={retentionHint}>
+          <ListSelect
+            label={t("retentionLabel")}
+            value={settings.retention}
+            blocked={busy || !settings.saveAudio || off}
+            options={RETENTIONS.map((entry) => ({ value: entry.value, label: t(entry.label) }))}
+            onChange={(next) => void write({ retention: next })}
+          />
+        </SettingsRow>
+      </SettingsGroup>
 
-      <Group title={t("groupMeetings")}>
-        <Row
-          title={t("meetingEnableLabel")}
-          control={
-            <Switch
-              label={t("meetingEnableLabel")}
-              checked={settings.meetingEnabled}
-              disabled={!settings.meetingEnabled && meetingUnavailable}
-              blocked={waiting(settings.meetingEnabled)}
-              onToggle={(next) => {
-                if (!next) {
-                  setAskConsent(false);
-                  void write({ meetingEnabled: false });
-                } else if (settings.meetingConsentAccepted) {
-                  void write({ meetingEnabled: true });
-                } else {
-                  // The consent comes first: nothing is written until it is accepted.
-                  setAskConsent(true);
-                }
-              }}
-            />
+      <SettingsGroup title={groups("meetings")} scope="device">
+        <SettingsRow
+          settingId="meeting-mode"
+          label={t("meetingEnableLabel")}
+          hint={
+            <>
+              <Note>{t("meetingEnableHint")}</Note>
+              {settings.enabled ? null : <Note>{t("meetingNeedsDictation")}</Note>}
+              {support === null || support.supported ? null : (
+                <Note>{t("meetingUnsupported", { reason: support.reason ?? "" })}</Note>
+              )}
+            </>
           }
         >
-          <Note>{t("meetingEnableHint")}</Note>
-          {settings.enabled ? null : <Note>{t("meetingNeedsDictation")}</Note>}
-          {support === null || support.supported ? null : (
-            <Note>{t("meetingUnsupported", { reason: support.reason ?? "" })}</Note>
-          )}
-        </Row>
+          <Switch
+            label={t("meetingEnableLabel")}
+            checked={settings.meetingEnabled}
+            disabled={!settings.meetingEnabled && meetingUnavailable}
+            blocked={waiting(settings.meetingEnabled)}
+            muted={off}
+            onToggle={(next) => {
+              if (!next) {
+                setAskConsent(false);
+                void write({ meetingEnabled: false });
+              } else if (settings.meetingConsentAccepted) {
+                void write({ meetingEnabled: true });
+              } else {
+                // The consent comes first: nothing is written until it is accepted.
+                setAskConsent(true);
+              }
+            }}
+          />
+        </SettingsRow>
 
         {askConsent && !settings.meetingConsentAccepted ? (
           <Notice title={t("meetingConsentTitle")}>
@@ -408,29 +404,33 @@ export function DictationSettingsCard({
           </Notice>
         ) : null}
 
-        {settings.meetingEnabled || settings.meetingConsentAccepted ? (
-          <Aside
-            control={
-              settings.meetingConsentAccepted ? (
-                <Button
-                  blocked={busy}
-                  onClick={() => void write({ meetingConsentAccepted: false })}
-                >
-                  {t("meetingConsentWithdraw")}
-                </Button>
-              ) : undefined
-            }
-          >
-            {settings.meetingEnabled ? (
-              <>
-                <Note>{t("meetingHeadphones")}</Note>
-                <Note>{t("meetingPermissionHint")}</Note>
-              </>
-            ) : null}
-            {settings.meetingConsentAccepted ? <Note>{t("meetingConsentAccepted")}</Note> : null}
-          </Aside>
-        ) : null}
-      </Group>
-    </Panel>
+        <SettingsRow
+          settingId="recording-consent"
+          label={row("recording-consent.label")}
+          hint={
+            <>
+              <Note>
+                {settings.meetingConsentAccepted
+                  ? t("meetingConsentAccepted")
+                  : row("recording-consent.hint")}
+              </Note>
+              {settings.meetingEnabled ? (
+                <>
+                  <Note>{t("meetingHeadphones")}</Note>
+                  <Note>{t("meetingPermissionHint")}</Note>
+                </>
+              ) : null}
+            </>
+          }
+        >
+          {settings.meetingConsentAccepted ? (
+            <Button blocked={busy} onClick={() => void write({ meetingConsentAccepted: false })}>
+              {t("meetingConsentWithdraw")}
+            </Button>
+          ) : null}
+        </SettingsRow>
+      </SettingsGroup>
+      {failure === null ? null : <Alert>{failure}</Alert>}
+    </>
   );
 }

@@ -25,7 +25,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@rumik/web-ui";
-import { openExternalUrl } from "@/lib/open-external-url";
 import { useDesktopProfileOrNull } from "@/features/sync/desktop-sync-provider";
 import { clearTabsForProfile } from "@/features/tabs/tabs-storage";
 import { useAccountIdentity, useCloseProfile } from "./account-actions";
@@ -47,12 +46,12 @@ const styles = stylex.create({
 
 /**
  * The account control at the foot of the rail: the avatar opens who is signed in, Preferences in
- * the browser, and the two sign-out actions. Both sign-out actions drop the cached profile so the
+ * Settings, and the two sign-out actions. Both sign-out actions drop the cached profile so the
  * next offline launch opens nothing; only "remove local data" empties the replica first, and asks
  * first when changes are unsynced or a doc draft is only here. Outside the gate there is no profile
  * to close, so it renders nothing.
  */
-export function AccountMenu({ preferencesUrl }: { preferencesUrl?: string }) {
+export function AccountMenu({ onOpenPreferences }: { onOpenPreferences: () => void }) {
   const onClosed = useCloseProfile();
   const identity = useAccountIdentity();
   const { store, signOutLocal } = useSyncEngine();
@@ -97,11 +96,7 @@ export function AccountMenu({ preferencesUrl }: { preferencesUrl?: string }) {
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" side="right">
           {email === "" ? null : <DropdownMenuLabel>{email}</DropdownMenuLabel>}
-          {preferencesUrl === undefined ? null : (
-            <DropdownMenuItem onClick={() => openExternalUrl(preferencesUrl)}>
-              Preferences
-            </DropdownMenuItem>
-          )}
+          <DropdownMenuItem onClick={onOpenPreferences}>Preferences</DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem disabled={busy} onClick={() => void onClosed()}>
             Sign out

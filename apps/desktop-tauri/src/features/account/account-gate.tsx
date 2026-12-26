@@ -132,7 +132,7 @@ export function AccountGate({
   sessionStore,
   onClearSession,
   openStore,
-  webUrl = import.meta.env.VITE_WEB_URL,
+  webUrl = import.meta.env.VITE_WEB_URL ?? "",
   onGoogleSignIn,
   externalSignInSignal = 0,
   serverProfile,
