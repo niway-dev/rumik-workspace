@@ -84,9 +84,9 @@ const styles = stylex.create({
 /** The colour of a sprint's state dot: green while it runs, amber once it overran, else quiet. */
 const STATE_DOT: Record<SprintsPanelItem["state"], string | undefined> = {
   upcoming: undefined,
-  active: "#3FB984",
-  ended: "#E0AE5B",
-  closing: "#56B6C2",
+  active: v5.live,
+  ended: v5.dink,
+  closing: v5.agent,
   closed: undefined,
 };
 

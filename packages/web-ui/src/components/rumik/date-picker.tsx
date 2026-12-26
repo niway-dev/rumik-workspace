@@ -134,7 +134,7 @@ const styles = stylex.create({
   dayToday: { backgroundColor: v5.chip, fontWeight: 600 },
   daySelected: {
     backgroundColor: v5Accent.acc,
-    color: "#ffffff",
+    color: v5.ctaInk,
     fontWeight: 600,
   },
   dayDisabled: { color: v5.ink3, cursor: "default", opacity: 0.4 },

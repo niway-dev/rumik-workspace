@@ -1,4 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
+import { v5 } from "@rumik/tokens/v5.stylex";
 import { ChevronDown } from "lucide-react";
 import {
   DropdownMenu,
@@ -18,12 +19,12 @@ const STATUS_LABEL: Record<string, string> = {
   deprecated: "Deprecated",
 };
 
-// The dot is the colour; the chip around it stays neutral. Literals: no token names a doc status.
+// The dot is the colour; the chip around it stays neutral.
 const STATUS_DOT: Record<string, string> = {
-  draft: "#85857D",
-  in_review: "#968AC9",
-  published: "#3FB984",
-  deprecated: "#E07A7A",
+  draft: v5.ink3,
+  in_review: v5.review,
+  published: v5.live,
+  deprecated: v5.danger,
 };
 
 /** The label of a doc status (`in_review` is `In review`); an unknown status shows as it is. */

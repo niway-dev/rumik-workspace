@@ -26,6 +26,8 @@
     "./motion.stylex": "./stylex/motion.stylex.ts",
     "./radii.stylex": "./stylex/radii.stylex.ts",
     "./reading.stylex": "./stylex/reading.stylex.ts",
+    "./type.stylex": "./stylex/type.stylex.ts",
+    "./layers.stylex": "./stylex/layers.stylex.ts",
     "./reading": "./src/reading.ts",
     "./css/theme.css": "./css/theme.css",
     "./css/reading.css": "./css/reading.css"
@@ -42,6 +44,8 @@
       "./motion.stylex": "./stylex/motion.stylex.ts",
       "./radii.stylex": "./stylex/radii.stylex.ts",
       "./reading.stylex": "./stylex/reading.stylex.ts",
+      "./type.stylex": "./stylex/type.stylex.ts",
+      "./layers.stylex": "./stylex/layers.stylex.ts",
       "./reading": "./src/reading.ts",
       "./css/theme.css": "./css/theme.css",
       "./css/reading.css": "./css/reading.css"
