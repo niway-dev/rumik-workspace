@@ -75,6 +75,7 @@ export function IssuePeek({
   onCopyBranch,
   moveTargets,
   onArchive,
+  onDelete,
   onMove,
   autoStart,
   onAutoStartChange,
@@ -113,8 +114,9 @@ export function IssuePeek({
   onCopyBranch(): void;
   /** The warm teams other than the issue's own. */
   moveTargets: PeekMoveTarget[];
-  /** Archive and move are live changes: the screen runs them and closes the peek on success. */
+  /** Archive, move and delete: the screen runs them and closes the peek on success. */
   onArchive(): void;
+  onDelete(): void;
   onMove(teamId: string): void;
   /** The member's `autoStartOnBranchCopy`. */
   autoStart: boolean;
@@ -156,6 +158,14 @@ export function IssuePeek({
         : !online
           ? t("actions.offline")
           : null;
+  // Delete is queued in the outbox like any issue write, so being offline does not stop it.
+  const deleteReason = draftMode
+    ? t("actions.deleteDraftMode")
+    : item.unsynced
+      ? t("actions.unsynced")
+      : workspaceId === null
+        ? t("actions.noWorkspace")
+        : null;
   // The docs the issue's whole team can read: the server refuses any other `specDocId`.
   const docs = useDocsExplorer();
   const specCandidates =
@@ -198,10 +208,16 @@ export function IssuePeek({
           // A DRAFT issue has no number yet, so no branch name.
           copyBranchDisabled={item.issueKey === null}
           disabled={actionsReason !== null}
+          onDelete={onDelete}
+          deleteDisabled={deleteReason !== null}
+          deleteDisabledReason={deleteReason}
           disabledReason={actionsReason}
           labels={{
             menu: t("actions.menu"),
             archive: t("actions.archive"),
+            archiveHint: t("actions.archiveHint"),
+            delete: t("actions.delete"),
+            deleteHint: t("actions.deleteHint"),
             moveTo: (name, key) => t("actions.moveTo", { name, key }),
           }}
         />

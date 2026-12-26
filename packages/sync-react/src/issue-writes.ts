@@ -92,6 +92,11 @@ export type IssueTrashResult = {
   failed: IssueTrashFailure[];
 };
 
+/** A one-issue delete or restore read like any other write: its failure, or ok. */
+export function firstTrashFailure(result: IssueTrashResult): IssueWriteResult {
+  return result.failed[0] ?? { ok: true };
+}
+
 export type IssueTrashWrites = {
   /** Moves the issues to the Trash. */
   deleteIssues(issueIds: readonly string[]): Promise<IssueTrashResult>;

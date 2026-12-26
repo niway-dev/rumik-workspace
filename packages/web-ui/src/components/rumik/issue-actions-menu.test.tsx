@@ -57,7 +57,9 @@ describe("IssueActionsMenu", () => {
     await user.click(screen.getByRole("button", { name: "Issue actions" }));
     const archive = await screen.findByRole("menuitem", { name: "Archive issue" });
     expect(archive).toHaveAttribute("aria-disabled", "true");
-    expect(archive).toHaveAttribute("title", "You are offline");
+    expect(archive).toHaveAccessibleDescription("You are offline");
+    expect(archive).toHaveTextContent("You are offline");
+    expect(archive).not.toHaveTextContent("Keep, hidden from lists");
     await user.click(archive);
     expect(onArchive).not.toHaveBeenCalled();
     await user.click(screen.getByRole("menuitem", { name: "Copy link" }));
@@ -83,7 +85,7 @@ describe("IssueActionsMenu", () => {
       "Copy ID",
       "Copy branch name",
       "Move to Platform (PLT)",
-      "Archive issue",
+      "Archive issueKeep, hidden from lists",
     ]);
   });
 
@@ -141,5 +143,67 @@ describe("IssueActionsMenu", () => {
     await user.click(screen.getByRole("button", { name: "Acciones" }));
     expect(await screen.findByRole("menuitem", { name: "Archivar" })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "Mover a Platform" })).toBeInTheDocument();
+  });
+
+  it("adds Delete last, after a separator, and says how it differs from Archive", async () => {
+    const user = userEvent.setup();
+    const onDelete = vi.fn();
+    setup({ onDelete });
+    await user.click(screen.getByRole("button", { name: "Issue actions" }));
+    const remove = await screen.findByRole("menuitem", { name: "Delete issue" });
+    expect(screen.getAllByRole("menuitem").at(-1)).toBe(remove);
+    expect(remove.previousElementSibling).toHaveAttribute("role", "separator");
+    expect(remove).toHaveAttribute("data-variant", "destructive");
+    expect(remove).toHaveAccessibleDescription("Trash for 30 days");
+    expect(screen.getByRole("menuitem", { name: "Archive issue" })).toHaveAccessibleDescription(
+      "Keep, hidden from lists",
+    );
+    await user.click(remove);
+    expect(onDelete).toHaveBeenCalledTimes(1);
+  });
+
+  it("turns Delete off and shows its own reason instead of the helper text", async () => {
+    const user = userEvent.setup();
+    const onDelete = vi.fn();
+    setup({ onDelete, deleteDisabled: true, deleteDisabledReason: "Still syncing" });
+    await user.click(screen.getByRole("button", { name: "Issue actions" }));
+    const remove = await screen.findByRole("menuitem", { name: "Delete issue" });
+    expect(remove).toHaveAttribute("aria-disabled", "true");
+    expect(remove).toHaveAccessibleDescription("Still syncing");
+    expect(screen.getByText("Still syncing")).toBeVisible();
+    expect(screen.queryByText("Trash for 30 days")).not.toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Archive issue" })).toHaveAccessibleDescription(
+      "Keep, hidden from lists",
+    );
+    await user.click(remove);
+    expect(onDelete).not.toHaveBeenCalled();
+  });
+
+  it("still opens for Delete when Archive and Move are off", async () => {
+    const user = userEvent.setup();
+    const onDelete = vi.fn();
+    setup({ disabled: true, disabledReason: "You are offline", onDelete });
+    const trigger = screen.getByRole("button", { name: "Issue actions" });
+    expect(trigger).toBeEnabled();
+    await user.click(trigger);
+    expect(await screen.findByRole("menuitem", { name: "Archive issue" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    await user.click(screen.getByRole("menuitem", { name: "Delete issue" }));
+    expect(onDelete).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not open when Delete is off too", () => {
+    setup({
+      disabled: true,
+      disabledReason: "Draft mode",
+      onDelete: vi.fn(),
+      deleteDisabled: true,
+      deleteDisabledReason: "Draft mode",
+    });
+    const trigger = screen.getByRole("button", { name: "Issue actions" });
+    expect(trigger).toBeDisabled();
+    expect(trigger).toHaveAttribute("title", "Draft mode");
   });
 });

@@ -51,6 +51,8 @@ export const SINGLETONS: readonly Singleton[] = [
   { name: "prosemirror-view", scope: "all" },
   { name: "effect", scope: "all" },
   { name: "use-intl", scope: "all" },
+  // One copy, or the app's `toast` and web-ui's `Toaster` would not see each other.
+  { name: "sonner", scope: "all" },
   { name: "zod", scope: "major" },
   { name: "vite", scope: "major" },
 ];

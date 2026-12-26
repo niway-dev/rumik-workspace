@@ -9,6 +9,7 @@ import { compareSortKeys } from "@rumik/domain/sync";
 import {
   AGENT_LEASES_EMPTY,
   ISSUE_WRITE_REASON_COPY,
+  firstTrashFailure,
   copyIssueBranch,
   createIssueWrites,
   viewCountsOf,
@@ -72,6 +73,8 @@ import {
   useCommandHandler,
   type PeekSprintRow,
   isPlainEscape,
+  toastRemoved,
+  toastUndoFailed,
 } from "@rumik/web-ui";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 
@@ -86,7 +89,11 @@ import { useOpenDraft, type OpenDraft } from "@/hooks/use-draft";
 import { useImageUpload } from "@/hooks/use-issue-images";
 import { useCanReachServer } from "@/hooks/use-online";
 import { errorMessage } from "@/lib/convex-errors";
-import { issueActionsDisabledReason, moveTargetsOf } from "@/lib/issue-actions";
+import {
+  issueActionsDisabledReason,
+  issueDeleteDisabledReason,
+  moveTargetsOf,
+} from "@/lib/issue-actions";
 import {
   buildBoard,
   draftSummary,
@@ -146,6 +153,8 @@ export type TeamIssuesProps = {
   onOpenIssue?(teamKey: string, token: string): void;
   /** Opens this team's Sprints screen from a month-calendar sprint band. */
   onOpenSprint?(sprintId: string): void;
+  /** Opens the Trash screen, from the toast a delete or archive leaves. */
+  onOpenTrash?(): void;
   /** Leaves the team page for the workspace home. */
   onLeave(): void;
 };
@@ -479,6 +488,7 @@ function TeamIssuesView({
   onSearchChange,
   onOpenIssue,
   onOpenSprint,
+  onOpenTrash,
   data,
   draft,
   writes,
@@ -929,7 +939,48 @@ function TeamIssuesView({
     online,
   });
 
-  // Archive and move are live changes: the toast says what happened and the peek closes with it.
+  const deleteDisabledReason = issueDeleteDisabledReason({
+    readOnly: readOnly || writes === null,
+    draftMode,
+    unsynced: peekIssue?.unsynced === true,
+  });
+
+  const writeFailureCopy = (result: Exclude<IssueWriteResult, { ok: true }>) =>
+    result.reason === "failed"
+      ? errorMessage(result.error)
+      : ISSUE_WRITE_REASON_COPY[result.reason];
+
+  // Archive and Delete are both reversible, so neither asks first: the toast offers Undo.
+  const removeIssue = async (issue: IssueLike, action: "archive" | "delete") => {
+    const reason = action === "archive" ? actionsDisabledReason : deleteDisabledReason;
+    if (writes === null || reason !== null) return;
+    const { id } = issue;
+    const title = issue.title || "Untitled";
+    const result =
+      action === "archive"
+        ? await writes.archive(issue)
+        : firstTrashFailure(await writes.deleteIssues([id]));
+    if (!result.ok) {
+      toast.error(writeFailureCopy(result));
+      return;
+    }
+    setSearch({ peek: undefined });
+    const undo = async () => {
+      const restored = firstTrashFailure(await writes.restoreIssues([id]));
+      if (restored.ok) return;
+      toastUndoFailed({
+        message: `Could not restore “${title}”: ${writeFailureCopy(restored)} Restore it from Trash.`,
+        onOpenTrash,
+      });
+    };
+    toastRemoved({
+      message: action === "archive" ? `“${title}” archived` : `“${title}” moved to Trash`,
+      onUndo: () => void undo(),
+      onOpenTrash,
+    });
+  };
+
+  // Move is a live change: the toast says what happened and the peek closes with it.
   const runIssueAction = async (
     action: (live: IssueWrites) => Promise<IssueWriteResult>,
     success: string,
@@ -937,11 +988,7 @@ function TeamIssuesView({
     if (writes === null || actionsDisabledReason !== null) return;
     const result = await action(writes);
     if (!result.ok) {
-      toast.error(
-        result.reason === "failed"
-          ? errorMessage(result.error)
-          : ISSUE_WRITE_REASON_COPY[result.reason],
-      );
+      toast.error(writeFailureCopy(result));
       return;
     }
     toast.success(success);
@@ -1008,9 +1055,12 @@ function TeamIssuesView({
           onCopyBranch: () => void copyBranch(),
           moveTargets: data.moveTargets,
           actionsDisabledReason,
+          deleteDisabledReason,
           onArchive: () => {
-            if (peekIssue == null) return;
-            void runIssueAction((live) => live.archive(peekIssue), "Issue archived");
+            if (peekIssue != null) void removeIssue(peekIssue, "archive");
+          },
+          onDelete: () => {
+            if (peekIssue != null) void removeIssue(peekIssue, "delete");
           },
           onMove: (toTeamId) => {
             if (peekIssue == null) return;

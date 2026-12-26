@@ -120,9 +120,12 @@ type Props = {
   /** The teams the issue can move to (never its own). */
   moveTargets: IssueMoveTarget[];
   onArchive(): void;
+  onDelete(): void;
   onMove(teamId: string): void;
   /** Why Archive and Move are unavailable, or `null` when they are on. */
   actionsDisabledReason: string | null;
+  /** Why Delete is unavailable, or `null` when it is on. */
+  deleteDisabledReason: string | null;
   /** The member's `autoStartOnBranchCopy`. */
   autoStart: boolean;
   onAutoStartChange(value: boolean): void;
@@ -145,6 +148,9 @@ export function PeekDrawer(props: Props) {
           <IssueActionsMenu
             moveTargets={props.moveTargets}
             onArchive={props.onArchive}
+            onDelete={props.onDelete}
+            deleteDisabled={props.deleteDisabledReason !== null}
+            deleteDisabledReason={props.deleteDisabledReason}
             onMove={props.onMove}
             onCopyLink={props.onCopyLink}
             onCopyId={props.onCopyId}

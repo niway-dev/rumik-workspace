@@ -223,7 +223,13 @@ export function fakeEngine(
     },
     getStatus: () => status,
     write: vi.fn(
-      async (input: { optimistic?: LocalRow; fn?: string; args?: object; scopeKey?: string }) => {
+      async (input: {
+        optimistic?: LocalRow;
+        optimisticRows?: LocalRow[];
+        fn?: string;
+        args?: object;
+        scopeKey?: string;
+      }) => {
         if (input.fn?.startsWith("notes:") === true) {
           // A note write is queued like the real engine does: the note screens read the outbox.
           const args = (input.args ?? {}) as Record<string, unknown>;
@@ -240,6 +246,8 @@ export function fakeEngine(
           );
         } else if (input.optimistic !== undefined) {
           await store.applyBatch({ upserts: [input.optimistic], deletes: [] });
+        } else if (input.optimisticRows !== undefined) {
+          await store.applyBatch({ upserts: input.optimisticRows, deletes: [] });
         }
         emit();
       },
@@ -329,6 +337,8 @@ function CaptureTabs({ onTabs }: { onTabs: (api: DesktopTabsApi) => void }) {
 export async function renderShell(
   options: {
     store?: Awaited<ReturnType<typeof seedStore>>;
+    /** A real engine over `store`, in place of the fake one: `status` and `emit` do nothing then. */
+    engine?: SyncEngine;
     status?: Partial<SyncStatus>;
     body?: { rev: number; content: unknown } | null;
     /** The Convex client's `mutation`, for the live writes (a description save). */
@@ -376,7 +386,10 @@ export async function renderShell(
     );
   }
   const store = options.store ?? (await seedStore());
-  const { engine, emit, setStatus } = fakeEngine(store, options);
+  const { engine, emit, setStatus } =
+    options.engine === undefined
+      ? fakeEngine(store, options)
+      : { engine: options.engine, emit: () => {}, setStatus: () => {} };
   let tabsApi: DesktopTabsApi | null = null;
   const results = new Map<string, unknown>([
     [getFunctionName(api.comments.listComments), options.comments ?? []],
