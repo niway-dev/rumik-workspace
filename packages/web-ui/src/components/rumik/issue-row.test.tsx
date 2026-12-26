@@ -29,7 +29,7 @@ describe("IssueRow (v5 list row)", () => {
       <IssueRow
         {...props}
         labels={manyLabels}
-        project={{ name: "Kaipu", color: "#6E93C4" }}
+        project={{ icon: "cube", name: "Kaipu", color: "#6E93C4" }}
         lease={{ agentName: "Claude", expiresAt: NOW + 14 * 60_000, runUrlMode: "text", now: NOW }}
       />,
     );
@@ -70,7 +70,7 @@ describe("IssueRow (v5 list row)", () => {
       <IssueRow
         {...props}
         labels={manyLabels}
-        project={{ name: "Kaipu", color: "#6E93C4" }}
+        project={{ icon: "cube", name: "Kaipu", color: "#6E93C4" }}
         subIssues={{ done: 0, total: 5 }}
         onOpen={onOpen}
       />,
