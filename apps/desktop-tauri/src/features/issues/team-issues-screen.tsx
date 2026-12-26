@@ -849,7 +849,7 @@ export function TeamIssuesScreen({
         })),
     [teams, scopes, peekItem?.teamId],
   );
-  // The member may open another issue while a write runs: only the peek it came from closes.
+  // Close only the peek the action came from: docs/features/issues.md (Delete and Undo).
   const currentPeekRef = useRef(peekId);
   currentPeekRef.current = peekId;
   const closePeekOf = (id: string) => {

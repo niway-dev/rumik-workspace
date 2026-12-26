@@ -940,7 +940,7 @@ function TeamIssuesView({
       ? errorMessage(result.error)
       : ISSUE_WRITE_REASON_COPY[result.reason];
 
-  // The member may open another issue while a write runs: only the peek it came from closes.
+  // Close only the peek the action came from: docs/features/issues.md (Delete and Undo).
   const currentPeekRef = useRef(peek);
   currentPeekRef.current = peek;
   const closePeekFrom = (startedOn: string | undefined) => {

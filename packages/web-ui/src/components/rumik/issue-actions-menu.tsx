@@ -96,7 +96,7 @@ export function IssueActionsMenu({
   const id = useId();
   const canDelete = onDelete !== undefined && !deleteDisabled;
   const off = disabled && !hasCopy && !canDelete;
-  // A disabled row takes no pointer events, so a `title` there is never read: the reason is shown.
+  // Show the reason as text, not as a `title`: docs/features/issues.md (Archive and move).
   const archiveNote = (disabled ? disabledReason : null) ?? text.archiveHint;
   const deleteNote = (deleteDisabled ? deleteDisabledReason : null) ?? text.deleteHint;
   return (
