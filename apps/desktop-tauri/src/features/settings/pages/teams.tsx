@@ -3,7 +3,7 @@ import { api } from "@rumik/convex-api/convex/_generated/api";
 import { errorData } from "@rumik/convex-api/convex/lib/errors";
 import { useWorkspaceDirectory } from "@rumik/sync-react";
 import {
-  Button,
+  NewTeamButton,
   NewTeamDialog,
   SettingsPage as SettingsLayout,
   TeamsSettings,
@@ -65,12 +65,7 @@ export function DesktopTeamsPage({
       targetKey={targetKey}
       {...(isAdmin
         ? {
-            action: (
-              <Button size="sm" onClick={() => setCreating(true)}>
-                <span aria-hidden>+</span>
-                {copy.teams.newTeam}
-              </Button>
-            ),
+            action: <NewTeamButton label={copy.teams.newTeam} onClick={() => setCreating(true)} />,
           }
         : {})}
     >

@@ -7,11 +7,14 @@ import { HeadContent, Outlet, Scripts, createRootRouteWithContext } from "@tanst
 import { TanStackRouterDevtools } from "@tanstack/react-router-devtools";
 
 import * as stylex from "@stylexjs/stylex";
-import { Toaster } from "@rumik/web-ui";
+import { useState } from "react";
 
 import appCss from "../index.css?url";
 import { getAuthSession } from "@/lib/auth/get-auth-session";
 import { convexAuthClient } from "@/lib/auth/auth-client";
+import { ThemeDocument, ThemeEffect, ThemedToaster } from "@/components/theme/theme-document";
+import { getThemePreference } from "@/lib/theme/request-preference";
+import { ServerThemeProvider } from "@/lib/theme/store";
 
 export interface RouterAppContext {
   queryClient: QueryClient;
@@ -64,6 +67,7 @@ export const Route = createRootRouteWithContext<RouterAppContext>()({
       token,
       userId,
       isAuthenticated: token !== null,
+      themePreference: getThemePreference(),
     };
   },
 });
@@ -74,19 +78,10 @@ const styles = stylex.create({
   },
 });
 
-// Critical inline styles to prevent flash of unstyled content
-const criticalStyles = `
-  html, body {
-    background-color: #0a0a09;
-    color: #e6e6e3;
-    color-scheme: dark;
-    margin: 0;
-    padding: 0;
-  }
-`;
-
 function RootDocument() {
-  const { token, convexQueryClient } = Route.useRouteContext();
+  const { token, convexQueryClient, themePreference } = Route.useRouteContext();
+  // The first value only: later choices move classes on the document, not these props.
+  const [renderedTheme] = useState(themePreference);
 
   return (
     <ConvexBetterAuthProvider
@@ -94,23 +89,20 @@ function RootDocument() {
       authClient={convexAuthClient}
       initialToken={token}
     >
-      <html lang="en" className="dark" suppressHydrationWarning>
-        <head>
-          <style dangerouslySetInnerHTML={{ __html: criticalStyles }} />
-          <HeadContent />
-        </head>
-        <body suppressHydrationWarning>
+      <ServerThemeProvider value={renderedTheme}>
+        <ThemeDocument preference={renderedTheme} head={<HeadContent />}>
+          <ThemeEffect />
           <div {...stylex.props(styles.shell)}>
             <div>
               <Outlet />
             </div>
           </div>
-          <Toaster richColors offset={{ bottom: 76 }} mobileOffset={{ bottom: 96 }} />
+          <ThemedToaster />
           <TanStackRouterDevtools position="bottom-left" />
           <ReactQueryDevtools position="bottom" buttonPosition="bottom-right" />
           <Scripts />
-        </body>
-      </html>
+        </ThemeDocument>
+      </ServerThemeProvider>
     </ConvexBetterAuthProvider>
   );
 }

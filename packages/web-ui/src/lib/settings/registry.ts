@@ -362,8 +362,6 @@ export const SETTINGS: readonly SettingDefinition[] = [
     hint: "System follows your operating system.",
     aliases: "dark light mode color appearance tema oscuro claro",
     scope: "device",
-    // The web has no theme choice yet.
-    apps: DESKTOP,
   },
   {
     id: "language",

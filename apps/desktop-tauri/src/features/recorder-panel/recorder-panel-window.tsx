@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { I18nProvider, messages, useTranslations, type Locale } from "@rumik/i18n";
-import { applyColorScheme } from "@/app/theme";
-import { isPlainEscape, type RecordingLevelStore } from "@rumik/web-ui";
+import { applyColorScheme, isPlainEscape, type RecordingLevelStore } from "@rumik/web-ui";
 import { RecorderPanelNotReady, RecorderPanelView } from "./recorder-panel-view";
 import type { PanelLevels, PanelTransport } from "./panel-transport";
 import {

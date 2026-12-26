@@ -42,7 +42,7 @@ describe("searchSettings", () => {
   it("finds a setting by the words people use for it, in Spanish too", () => {
     expect(settingIds("dark")[0]).toBe("theme");
     expect(settingIds("idioma")[0]).toBe("language");
-    expect(settingIds("dark", { app: "web" })).not.toContain("theme");
+    expect(settingIds("dark", { app: "web" })[0]).toBe("theme");
   });
 
   it("ignores case and accents", () => {

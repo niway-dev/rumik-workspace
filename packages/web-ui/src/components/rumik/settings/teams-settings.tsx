@@ -5,6 +5,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { Plus } from "lucide-react";
 import { useState, type ComponentPropsWithRef, type ReactElement, type ReactNode } from "react";
 
 import { Button } from "../../ui/button";
@@ -140,6 +141,16 @@ export function TeamsSettings(props: TeamsSettingsProps) {
         .
       </p>
     </>
+  );
+}
+
+/** The action beside the Teams page title, the same in both apps. */
+export function NewTeamButton({ label, onClick }: { label: string; onClick(): void }) {
+  return (
+    <Button type="button" size="sm" onClick={onClick}>
+      <Plus size={14} aria-hidden />
+      {label}
+    </Button>
   );
 }
 

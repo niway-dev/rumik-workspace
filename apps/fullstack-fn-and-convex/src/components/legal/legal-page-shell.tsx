@@ -2,9 +2,9 @@ import { Link } from "@tanstack/react-router";
 import * as stylex from "@stylexjs/stylex";
 import { ArrowLeft } from "lucide-react";
 import type { ReactNode } from "react";
-import { paperTheme, slatePaper, v5, v5Accent } from "@rumik/tokens/v5.stylex";
+import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { RumikMark } from "@rumik/web-ui";
-import { usePublicTheme } from "@/lib/public-theme";
+import { setThemePreference, useIsDark } from "@/lib/theme/store";
 
 const GITHUB_URL = "https://github.com/niway-dev/rumik-workspace";
 
@@ -253,10 +253,10 @@ export function LegalPageShell({
   current,
   children,
 }: LegalPageShellProps) {
-  const { isPaper, setTheme } = usePublicTheme();
+  const dark = useIsDark();
 
   return (
-    <div {...stylex.props(isPaper && paperTheme, isPaper && slatePaper, legalStyles.page)}>
+    <div {...stylex.props(legalStyles.page)}>
       <header {...stylex.props(legalStyles.header)}>
         <div {...stylex.props(legalStyles.headerInner)}>
           <Link to="/" aria-label="Rumik home" {...stylex.props(legalStyles.brand)}>
@@ -268,17 +268,17 @@ export function LegalPageShell({
             <div role="group" aria-label="Theme" {...stylex.props(legalStyles.themeGroup)}>
               <button
                 type="button"
-                aria-pressed={!isPaper}
-                onClick={() => setTheme("obsidian")}
-                {...stylex.props(legalStyles.themeBtn, !isPaper && legalStyles.themeBtnActive)}
+                aria-pressed={dark}
+                onClick={() => setThemePreference("dark")}
+                {...stylex.props(legalStyles.themeBtn, dark && legalStyles.themeBtnActive)}
               >
                 Obsidian
               </button>
               <button
                 type="button"
-                aria-pressed={isPaper}
-                onClick={() => setTheme("paper")}
-                {...stylex.props(legalStyles.themeBtn, isPaper && legalStyles.themeBtnActive)}
+                aria-pressed={!dark}
+                onClick={() => setThemePreference("light")}
+                {...stylex.props(legalStyles.themeBtn, !dark && legalStyles.themeBtnActive)}
               >
                 Paper
               </button>

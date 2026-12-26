@@ -98,10 +98,7 @@ const styles = stylex.create({
       borderWidth: 1,
       content: '""',
       inset: 0,
-      mixBlendMode: {
-        "@media (prefers-color-scheme: dark)": "lighten",
-        default: "darken",
-      },
+      mixBlendMode: "var(--avatar-ring-blend)",
       position: "absolute",
     },
     borderRadius: radius.full,
