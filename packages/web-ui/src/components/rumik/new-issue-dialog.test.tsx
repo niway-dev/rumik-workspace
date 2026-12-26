@@ -111,6 +111,43 @@ describe("NewIssueDialog project chip", () => {
   });
 });
 
+describe("NewIssueDialog parent issue", () => {
+  const parent = { id: "i-parent", key: "COR-12", title: "Ship the importer" };
+
+  it("shows the parent key and title and sends parentIssueId", async () => {
+    const { user, onSubmit } = setup({ parent });
+    expect(screen.getByText("Sub-issue of COR-12")).toBeVisible();
+    expect(screen.getByText("Ship the importer")).toBeVisible();
+    await user.type(screen.getByLabelText("Title"), "Write the tests");
+    await user.click(screen.getByRole("button", { name: "Create issue" }));
+    expect(onSubmit.mock.calls[0]![0]).toMatchObject({
+      title: "Write the tests",
+      parentIssueId: "i-parent",
+    });
+  });
+
+  it("sends parentIssueId null without a parent", async () => {
+    const { user, onSubmit } = setup();
+    expect(screen.queryByText(/Sub-issue of/)).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText("Title"), "Top level");
+    await user.click(screen.getByRole("button", { name: "Create issue" }));
+    expect(onSubmit.mock.calls[0]![0]).toMatchObject({ parentIssueId: null });
+  });
+
+  it("keeps the parent across Create more for several sub-issues", async () => {
+    const { user, onSubmit } = setup({ parent });
+    await user.click(screen.getByRole("switch", { name: "Create more" }));
+    await user.type(screen.getByLabelText("Title"), "First sub-issue");
+    await user.keyboard("{Meta>}{Enter}{/Meta}");
+    await waitFor(() => expect(screen.getByLabelText("Title")).toHaveValue(""));
+    await user.type(screen.getByLabelText("Title"), "Second sub-issue");
+    await user.keyboard("{Meta>}{Enter}{/Meta}");
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(2));
+    expect(onSubmit.mock.calls[0]![0]).toMatchObject({ parentIssueId: "i-parent" });
+    expect(onSubmit.mock.calls[1]![0]).toMatchObject({ parentIssueId: "i-parent" });
+  });
+});
+
 describe("NewIssueDialog pickers", () => {
   it("filters by typing and picks the first match with Enter alone", async () => {
     const { user, onSubmit } = setup();

@@ -2186,6 +2186,7 @@
         "create": "Crear incidencia",
         "descriptionTooLong": "Esta descripción es demasiado larga para un borrador privado (64 KB). Acórtala o desactiva «Guardar en borrador privado» para crear la incidencia ahora.",
         "heading": "Nueva incidencia",
+        "subIssueOf": "Subincidencia de {key}",
         "reset": "Restablecer propiedades",
         "statusSearch": "Cambiar estado…",
         "prioritySearch": "Definir prioridad…",
@@ -2334,6 +2335,8 @@
         "tomorrow": "Mañana",
         "nextWeek": "La próxima semana",
         "quickPicks": "Fechas rápidas",
+        "pickDate": "Elegir una fecha",
+        "removeDueDate": "Quitar fecha límite",
         "clear": "Quitar",
         "startDate": "Fecha de inicio",
         "start": "Inicio",
@@ -2403,7 +2406,8 @@
         "copy": "Copiar",
         "copyLink": "Copiar enlace",
         "copyId": "Copiar ID",
-        "copyBranch": "Copiar nombre de la rama"
+        "copyBranch": "Copiar nombre de la rama",
+        "createSubIssue": "Crear subincidencia"
       },
       "comments": {
         "title": "Comentarios",

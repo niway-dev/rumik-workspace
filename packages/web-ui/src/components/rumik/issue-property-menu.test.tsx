@@ -10,6 +10,8 @@ import {
   peekAssigneeOptions,
   peekLabelOptions,
   peekPriorityOptions,
+  peekProjectOptions,
+  peekSprintOptions,
   peekStatusOptions,
 } from "./issue-peek/peek-options";
 import { RowMenuButton } from "./row-menu";
@@ -42,6 +44,36 @@ function properties(overrides: Partial<IssueProperties> = {}): IssueProperties {
       value: ["l1"],
       onChange: vi.fn(),
     },
+    project: {
+      options: peekProjectOptions(
+        [
+          { id: "p1", name: "Launch" },
+          { id: "p2", name: "Docs" },
+        ],
+        "p1",
+      ),
+      value: "p1",
+      onChange: vi.fn(),
+    },
+    sprint: {
+      options: peekSprintOptions(
+        [
+          { id: "sp1", label: "Sprint 14", open: true },
+          { id: "sp2", label: "Sprint 13", open: false },
+        ],
+        "sp1",
+      ),
+      value: "sp1",
+      onChange: vi.fn(),
+    },
+    dueDate: {
+      dueDate: "2026-12-20",
+      startDate: "2026-12-10",
+      today: "2026-12-16",
+      locale: "en-US",
+      onChange: vi.fn(),
+      onPickDate: vi.fn(),
+    },
     ...overrides,
   };
 }
@@ -63,7 +95,7 @@ async function openSubmenu(user: ReturnType<typeof userEvent.setup>, name: strin
 }
 
 describe("issue property menu builder", () => {
-  it("lists Status, Priority, Assignee and Labels in order", async () => {
+  it("lists Status, Priority, Assignee, Labels, Project, Sprint and Due date in order", async () => {
     const user = userEvent.setup();
     renderMenu(properties());
     await user.click(screen.getByRole("button", { name: "Actions" }));
@@ -72,7 +104,7 @@ describe("issue property menu builder", () => {
       screen
         .getAllByRole("menuitem")
         .map((item) => item.getAttribute("aria-label") ?? item.textContent),
-    ).toEqual(["Status", "Priority", "Assignee", "Labels"]);
+    ).toEqual(["Status", "Priority", "Assignee", "Labels", "Project", "Sprint", "Due date"]);
     expect(
       screen.getByRole("menuitem", { name: "Status" }).querySelector('svg[aria-label="Todo"]'),
     ).not.toBeNull();
@@ -197,13 +229,108 @@ describe("issue property menu builder", () => {
     expect(onChange).toHaveBeenCalledWith("l1", true, ["l1"]);
   });
 
+  it("marks the current project and sprint and clears them with No project and No sprint", async () => {
+    const user = userEvent.setup();
+    const project = { ...properties().project!, onChange: vi.fn() };
+    const sprint = { ...properties().sprint!, onChange: vi.fn() };
+    renderMenu(properties({ project, sprint }));
+
+    await openSubmenu(user, "Project");
+    expect(await screen.findByRole("menuitemradio", { name: "Launch" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "No project" }));
+    expect(project.onChange).toHaveBeenCalledWith("");
+
+    await openSubmenu(user, "Sprint");
+    expect(await screen.findByRole("menuitemradio", { name: "Sprint 14" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "No sprint" }));
+    expect(sprint.onChange).toHaveBeenCalledWith("");
+  });
+
+  it("runs the due date presets through calendarDropPatch and shows their day", async () => {
+    const user = userEvent.setup();
+    const dueDate = { ...properties().dueDate!, onChange: vi.fn() };
+    renderMenu(properties({ dueDate }));
+    await openSubmenu(user, "Due date");
+
+    expect(await screen.findByRole("menuitem", { name: "Today" })).toHaveAccessibleDescription(
+      "Wed 16",
+    );
+    expect(screen.getByRole("menuitem", { name: "Tomorrow" })).toHaveAccessibleDescription(
+      "Thu 17",
+    );
+    expect(screen.getByRole("menuitem", { name: "Next week" })).toHaveAccessibleDescription(
+      "Wed 23",
+    );
+    expect(screen.getByRole("menuitem", { name: "Remove due date" })).toBeVisible();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Today" }));
+    expect(dueDate.onChange).toHaveBeenCalledWith({ dueDate: "2026-12-16" });
+  });
+
+  it("moves the start date with a due date that lands before it", async () => {
+    const user = userEvent.setup();
+    const dueDate = {
+      ...properties().dueDate!,
+      dueDate: "2026-12-20",
+      startDate: "2026-12-18",
+      onChange: vi.fn(),
+    };
+    renderMenu(properties({ dueDate }));
+    await openSubmenu(user, "Due date");
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Today" }));
+    expect(dueDate.onChange).toHaveBeenCalledWith({
+      dueDate: "2026-12-16",
+      startDate: "2026-12-14",
+    });
+  });
+
+  it("removes the due date, and opens Pick a date after the menu closed", async () => {
+    const user = userEvent.setup();
+    const dueDate = { ...properties().dueDate!, onChange: vi.fn(), onPickDate: vi.fn() };
+    renderMenu(properties({ dueDate }));
+
+    await openSubmenu(user, "Due date");
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Remove due date" }));
+    expect(dueDate.onChange).toHaveBeenCalledWith({ dueDate: null });
+
+    await openSubmenu(user, "Due date");
+    const pick = await screen.findByRole("menuitem", { name: "Pick a date" });
+    fireEvent.click(pick);
+    await vi.waitFor(() => expect(dueDate.onPickDate).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  });
+
+  it("disables Remove due date while no due date is set", async () => {
+    const user = userEvent.setup();
+    const dueDate = { ...properties().dueDate!, dueDate: null, onChange: vi.fn() };
+    renderMenu(properties({ dueDate }));
+    await openSubmenu(user, "Due date");
+    expect(await screen.findByRole("menuitem", { name: "Remove due date" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+  });
+
   it("disables every property with the reason as visible text, not a title", async () => {
     const user = userEvent.setup();
     const reason = "This card is only in your private draft. Publish the draft to edit it.";
     renderMenu(properties(), reason);
     await user.click(screen.getByRole("button", { name: "Actions" }));
     await screen.findByRole("menuitem", { name: "Status" });
-    for (const name of ["Status", "Priority", "Assignee", "Labels"]) {
+    for (const name of [
+      "Status",
+      "Priority",
+      "Assignee",
+      "Labels",
+      "Project",
+      "Sprint",
+      "Due date",
+    ]) {
       const item = screen.getByRole("menuitem", { name });
       expect(item).toHaveAttribute("aria-disabled", "true");
       expect(item).not.toHaveAttribute("title");

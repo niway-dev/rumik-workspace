@@ -168,6 +168,12 @@ export type DatePickerProps = {
   id?: string;
   /** Fires when the popup opens or closes. */
   onOpenChange?(open: boolean): void;
+  /** Controlled open state; a caller that mounts the picker open also closes it on false. */
+  open?: boolean;
+  /** The element the popup anchors to, for a picker opened from a menu without a trigger. */
+  anchor?: Element | null;
+  /** Draws the popup without a trigger button. */
+  hideTrigger?: boolean;
 };
 
 const PRESETS = [
@@ -199,9 +205,13 @@ export function DatePicker({
   style,
   id,
   onOpenChange,
+  open: openProp,
+  anchor,
+  hideTrigger = false,
 }: DatePickerProps) {
   const fallbackId = useId();
-  const [open, setOpen] = useState(false);
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(openProp ?? false);
+  const open = openProp ?? uncontrolledOpen;
   const copy = useUiCopy().issues.dates;
   const uiLocale = useUiLocale();
   const tag =
@@ -229,7 +239,7 @@ export function DatePicker({
       setClockDay(now);
       setMonth(parseIsoDay(value) ?? dayOf(now));
     }
-    setOpen(next);
+    if (openProp === undefined) setUncontrolledOpen(next);
     onOpenChange?.(next);
   };
   const pick = (next: string | null) => {
@@ -254,29 +264,36 @@ export function DatePicker({
 
   return (
     <Popover open={open} onOpenChange={setOpenState}>
-      <PopoverTrigger
-        id={id ?? fallbackId}
-        disabled={disabled}
-        aria-label={label}
-        data-slot="date-picker-trigger"
-        render={<button type="button" />}
-        {...stylex.props(
-          styles.trigger,
-          ...(variant === "chip"
-            ? [styles.triggerChip]
-            : [fieldStyles.control, styles.triggerField]),
-          style,
-        )}
-      >
-        <CalendarIcon aria-hidden="true" {...stylex.props(styles.icon)} />
-        <span {...stylex.props(selected === undefined && styles.empty)}>
-          {selected === undefined ? (placeholder ?? copy.noDate) : formatTrigger(selected)}
-        </span>
-      </PopoverTrigger>
+      {hideTrigger ? null : (
+        <PopoverTrigger
+          id={id ?? fallbackId}
+          disabled={disabled}
+          aria-label={label}
+          data-slot="date-picker-trigger"
+          render={<button type="button" />}
+          {...stylex.props(
+            styles.trigger,
+            ...(variant === "chip"
+              ? [styles.triggerChip]
+              : [fieldStyles.control, styles.triggerField]),
+            style,
+          )}
+        >
+          <CalendarIcon aria-hidden="true" {...stylex.props(styles.icon)} />
+          <span {...stylex.props(selected === undefined && styles.empty)}>
+            {selected === undefined ? (placeholder ?? copy.noDate) : formatTrigger(selected)}
+          </span>
+        </PopoverTrigger>
+      )}
       {/* Focus goes to the chosen day (`DayPicker autoFocus`), not Base UI's first tabbable, which
           would take it one frame later and leave the arrow keys on a preset. It still returns to
           the trigger on close. */}
-      <PopoverContent align="start" aria-label={label} initialFocus={false}>
+      <PopoverContent
+        align="start"
+        aria-label={label}
+        initialFocus={false}
+        {...(anchor == null ? {} : { anchor })}
+      >
         <div {...stylex.props(styles.panel)}>
           <div role="group" aria-label={copy.quickPicks} {...stylex.props(styles.presets)}>
             {PRESETS.map((preset) => {

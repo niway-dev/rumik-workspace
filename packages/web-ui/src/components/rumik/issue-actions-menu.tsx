@@ -1,9 +1,11 @@
-import { ArrowRight, Archive, Copy, Trash2 } from "lucide-react";
+import { ArrowRight, Archive, Copy, Split, Trash2 } from "lucide-react";
 import { createElement, useRef, type ReactNode } from "react";
 import { useUiCopy } from "../../lib/copy/context";
 import {
+  ISSUE_DUE_DATE_COPY,
   ISSUE_PROPERTY_COPY,
   issuePropertyEntries,
+  type IssueDueDateCopy,
   type IssueProperties,
   type IssuePropertyCopy,
 } from "./issue-property-menu";
@@ -30,6 +32,7 @@ export type IssueActionsMenuLabels = {
   copyLink: string;
   copyId: string;
   copyBranch: string;
+  createSubIssue: string;
 };
 
 export type IssueActionsMenuProps = {
@@ -60,6 +63,10 @@ export type IssueActionsMenuProps = {
   deleteDisabledReason?: string | null;
   properties?: IssueProperties;
   propertiesBlock?: string | null;
+  /** Adds "Create sub-issue" after the property submenus when given. */
+  onCreateSubIssue?(): void;
+  createSubIssueDisabled?: boolean;
+  createSubIssueDisabledReason?: string | null;
   labels?: Partial<IssueActionsMenuLabels>;
   selection?: (() => MenuEntry[]) | undefined;
 };
@@ -71,6 +78,7 @@ export function useIssueMenuText(labels?: Partial<IssueActionsMenuLabels>): Issu
 
 export type IssueMenuExtras = {
   propertyCopy?: IssuePropertyCopy;
+  dueDateCopy?: IssueDueDateCopy;
   labelsBase?: readonly string[];
 };
 
@@ -91,6 +99,9 @@ export function issueMenuEntries(
     deleteDisabledReason = null,
     properties,
     propertiesBlock = null,
+    onCreateSubIssue,
+    createSubIssueDisabled = false,
+    createSubIssueDisabledReason = null,
   }: IssueActionsMenuProps,
   text: IssueActionsMenuLabels,
   extras: IssueMenuExtras = {},
@@ -109,11 +120,25 @@ export function issueMenuEntries(
       { ...properties, ...(labels === undefined ? {} : { labels }) },
       extras.propertyCopy ?? ISSUE_PROPERTY_COPY,
       propertiesBlock,
+      extras.dueDateCopy ?? ISSUE_DUE_DATE_COPY,
     );
     if (propertyEntries.length > 0) {
       entries.push(...propertyEntries);
       entries.push({ kind: "separator", id: "after-properties" });
     }
+  }
+
+  if (onCreateSubIssue !== undefined) {
+    entries.push({
+      kind: "item",
+      id: "create-sub-issue",
+      label: text.createSubIssue,
+      icon: icon(Split),
+      hint: createSubIssueDisabled ? (createSubIssueDisabledReason ?? undefined) : undefined,
+      disabled: createSubIssueDisabled,
+      onSelect: onCreateSubIssue,
+    });
+    entries.push({ kind: "separator", id: "after-sub-issue" });
   }
 
   const copyEntries: MenuEntry[] = [];
@@ -204,10 +229,10 @@ export function issueMenuEntries(
 }
 
 function useIssueMenuExtras(actions: () => IssueActionsMenuProps) {
-  const propertyCopy = useUiCopy().issues.peek;
+  const { peek: propertyCopy, dates: dueDateCopy } = useUiCopy().issues;
   const labelsBase = useRef<readonly string[] | undefined>(undefined);
   return {
-    extras: (): IssueMenuExtras => ({ propertyCopy, labelsBase: labelsBase.current }),
+    extras: (): IssueMenuExtras => ({ propertyCopy, dueDateCopy, labelsBase: labelsBase.current }),
     onOpenChange: (open: boolean) => {
       labelsBase.current = open ? actions().properties?.labels?.value : undefined;
     },

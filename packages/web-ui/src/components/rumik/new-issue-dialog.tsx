@@ -127,6 +127,23 @@ const styles = stylex.create({
     width: "28px",
   },
   error: { color: v5.danger, fontSize: typeScale.label, margin: 0, paddingInline: "16px" },
+  parent: {
+    alignItems: "center",
+    color: v5.ink2,
+    display: "flex",
+    fontSize: typeScale.label,
+    gap: "8px",
+    minWidth: 0,
+    paddingBlock: "0 8px",
+    paddingInline: "16px",
+  },
+  parentTitle: {
+    color: v5.ink,
+    minWidth: 0,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
   footer: {
     alignItems: "center",
     borderTopColor: v5.line,
@@ -159,6 +176,8 @@ export type NewIssueMember = { memberId: string; displayName: string; status: st
 export type NewIssueProject = PeekProjectRow;
 /** The team's current sprint, offered as a chip the issue starts in. */
 export type NewIssueSprint = { id: string; label: string };
+/** The issue a new sub-issue belongs to, shown in the dialog and sent as `parentIssueId`. */
+export type NewIssueParent = { id: string; key: string; title: string };
 
 export type NewIssueValues = {
   operationId: string;
@@ -172,6 +191,8 @@ export type NewIssueValues = {
   projectId: string | null;
   /** The chosen sprint; null when none (always present, also when no sprint chip is shown). */
   sprintId: string | null;
+  /** The parent issue of a sub-issue, or null for a top-level issue. */
+  parentIssueId: string | null;
   /**
    * The description as ProseMirror JSON text, the form `createIssue` and a draft op take; null
    * while it is blank (always present).
@@ -217,6 +238,8 @@ export type NewIssueDialogProps = {
    * can switch to No sprint. Leave it out where the team has no current sprint.
    */
   sprint?: NewIssueSprint;
+  /** The issue this one is a sub-issue of: shown under the header and sent with every create. */
+  parent?: NewIssueParent;
   /** Creates a project in the team and resolves to its id; the Project chip then offers it. */
   onCreateProject?: (name: string) => Promise<string>;
   /** Creates a label in the team and resolves to its id; the Labels chip then offers it. */
@@ -319,6 +342,7 @@ function NewIssueContent({
   members,
   projects,
   sprint,
+  parent,
   onCreateProject,
   onCreateLabel,
   draftMode,
@@ -420,6 +444,7 @@ function NewIssueContent({
           labelIds,
           projectId: projectId === "" ? null : projectId,
           sprintId: sprint === undefined || sprintId === "" ? null : sprintId,
+          parentIssueId: parent?.id ?? null,
           descriptionJson: description,
         },
         asDraft,
@@ -567,6 +592,12 @@ function NewIssueContent({
         }}
         {...stylex.props(styles.form)}
       >
+        {parent === undefined ? null : (
+          <div data-slot="new-issue-parent" {...stylex.props(styles.parent)}>
+            <span>{copy.subIssueOf({ key: parent.key })}</span>
+            <span {...stylex.props(styles.parentTitle)}>{parent.title}</span>
+          </div>
+        )}
         <div {...stylex.props(styles.fields)}>
           <input
             ref={titleRef}

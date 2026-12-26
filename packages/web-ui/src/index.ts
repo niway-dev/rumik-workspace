@@ -512,6 +512,7 @@ export type {
   NewIssueInitialValues,
   NewIssueLabel,
   NewIssueMember,
+  NewIssueParent,
   NewIssueProject,
   NewIssueSprint,
   NewIssueStatus,
@@ -536,8 +537,22 @@ export {
   IssueContextMenu,
   issueMenuEntries,
 } from "./components/rumik/issue-actions-menu";
-export { ISSUE_PROPERTY_COPY, issuePropertyEntries } from "./components/rumik/issue-property-menu";
+export {
+  ISSUE_DUE_DATE_COPY,
+  ISSUE_PROPERTY_COPY,
+  assigneeEntry,
+  dueDateEntry,
+  issuePropertyEntries,
+  labelsEntry,
+  priorityEntry,
+  projectEntry,
+  sprintEntry,
+  statusEntry,
+} from "./components/rumik/issue-property-menu";
 export type {
+  IssueDueDateChoice,
+  IssueDueDateCopy,
+  IssueDueDatePatch,
   IssueProperties,
   IssuePropertyChecks,
   IssuePropertyChoice,
