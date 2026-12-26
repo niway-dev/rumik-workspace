@@ -52,6 +52,10 @@ here):
 
 ## Project-specific rules
 
+- **Write code without explanatory comments:** before you finish, reread the comments you added. Delete
+  one that repeats the code. Move a real "why" to `docs/features/<slug>.md` and leave a pointer
+  (`// See docs/features/<slug>.md`). Tool directives (`@ts-expect-error <reason>`) stay. This is for
+  whoever writes the code; a reviewer does not report it as a finding.
 - **Skill Configuration:** Skills in `.claude/skills/` may have a **Configuration** table with paths
   (e.g. `DOCS_BASE`). If a skill's configured path no longer matches the actual project path, update
   the skill's Configuration table directly so future sessions don't re-discover it.
