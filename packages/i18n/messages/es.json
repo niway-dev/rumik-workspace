@@ -1044,6 +1044,22 @@
       "notReady": "Abre Rumik para empezar a grabar."
     }
   },
+  "docDelete": {
+    "name": "Eliminar documento",
+    "action": "Eliminar",
+    "hint": "30 días en la papelera",
+    "noAccess": "Solo quien tiene acceso completo a este documento puede eliminarlo.",
+    "offline": "Eliminar un documento necesita conexión.",
+    "trashed": "“{title}” se movió a la papelera",
+    "undo": "Deshacer",
+    "openTrash": "Abrir la papelera",
+    "undoFailed": "No se pudo restaurar “{title}”: {reason} Sigue en la papelera.",
+    "gone": "Este documento se movió a la papelera. Quien pueda editarlo puede restaurarlo desde allí.",
+    "confirmTitle": "¿Mover “{title}” a la papelera?",
+    "confirmDescription": "Este documento está compartido con otros equipos, que pierden el acceso ahora. Al restaurarlo no se recupera lo compartido.",
+    "cancel": "Cancelar",
+    "confirm": "Mover a la papelera"
+  },
   "docTimeline": {
     "title": "Historial",
     "close": "Cerrar el historial",

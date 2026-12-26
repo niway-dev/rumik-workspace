@@ -4,7 +4,12 @@ import { makeFunctionReference } from "convex/server";
 import { useCallback, useMemo, useRef, useState } from "react";
 import type { DocMergeClient } from "./doc-merge-deps";
 import { useOfflineDraft } from "./offline-drafts";
-import { DEFAULT_TRASH_MESSAGES, useTrashActions, type TrashDocServer } from "./trash";
+import {
+  DEFAULT_TRASH_MESSAGES,
+  useTrashActions,
+  type TrashDocServer,
+  type TrashMessages,
+} from "./trash";
 
 export type DocDeleteDoc = {
   id: string;
@@ -14,11 +19,28 @@ export type DocDeleteDoc = {
   access: string;
 };
 
+/** Every word this hook says, on top of the refusals of the Trash itself. */
+export type DocDeleteMessages = TrashMessages & {
+  /** The member can read the doc but not delete it. */
+  noAccess: string;
+  deleteOffline: string;
+  undoFailed(title: string, reason: string): string;
+};
+
+const DEFAULT_MESSAGES: DocDeleteMessages = {
+  ...DEFAULT_TRASH_MESSAGES,
+  noAccess: "Only people with full access to this doc can delete it.",
+  deleteOffline: "Deleting a doc needs a connection.",
+  undoFailed: (title, reason) => `Could not restore “${title}”: ${reason} It is still in Trash.`,
+};
+
 export type UseDocDeleteInput = {
   client: DocMergeClient;
   workspaceId: string;
   doc: DocDeleteDoc | null;
   online: boolean;
+  /** In the member's language; English without them. Keep it stable between renders. */
+  messages?: DocDeleteMessages;
   /** The words of a refused server call. */
   describeError(error: unknown): string;
   /** The doc is in the Trash. `undo` brings it back, also after the screen has moved on. */
@@ -46,10 +68,6 @@ const ref = {
   >("docGrants:listDocGrants"),
 };
 
-const ACCESS_REFUSAL = "Only people with full access to this doc can delete it.";
-const OFFLINE_REFUSAL = "Deleting a doc needs a connection.";
-
-const titleOf = (doc: DocDeleteDoc) => doc.title || DEFAULT_TRASH_MESSAGES.untitled;
 const itemOf = (doc: DocDeleteDoc) => ({
   kind: "doc" as const,
   id: doc.id,
@@ -58,7 +76,8 @@ const itemOf = (doc: DocDeleteDoc) => ({
 });
 
 export function useDocDelete(input: UseDocDeleteInput): DocDelete {
-  const { client, workspaceId, doc, online } = input;
+  const { client, workspaceId, doc, online, messages = DEFAULT_MESSAGES } = input;
+  const titleOf = (target: DocDeleteDoc) => target.title || messages.untitled;
   const draft = useOfflineDraft(doc?.id ?? "");
   // Read at call time: an Undo outlives the render that offered it.
   const latest = useRef(input);
@@ -78,7 +97,7 @@ export function useDocDelete(input: UseDocDeleteInput): DocDelete {
     docs,
     isOnline,
     describeError,
-    messages: DEFAULT_TRASH_MESSAGES,
+    messages,
   });
 
   const [asking, setAsking] = useState<DocDeleteDoc | null>(null);
@@ -87,9 +106,8 @@ export function useDocDelete(input: UseDocDeleteInput): DocDelete {
   const restore = async (target: DocDeleteDoc) => {
     const [failure] = (await actions.restore([itemOf(target)])).failures;
     if (failure === undefined) return;
-    latest.current.onUndoFailed(
-      `Could not restore “${titleOf(target)}”: ${failure.reason} It is still in Trash.`,
-    );
+    const words = latest.current.messages ?? DEFAULT_MESSAGES;
+    latest.current.onUndoFailed(words.undoFailed(titleOf(target), failure.reason));
   };
 
   const remove = async (target: DocDeleteDoc) => {
@@ -132,9 +150,9 @@ export function useDocDelete(input: UseDocDeleteInput): DocDelete {
     });
 
   const refusal = (target: DocDeleteDoc) => {
-    if (target.access !== "write") return ACCESS_REFUSAL;
-    if (!online) return OFFLINE_REFUSAL;
-    return draft == null ? undefined : DEFAULT_TRASH_MESSAGES.offlineDraft;
+    if (target.access !== "write") return messages.noAccess;
+    if (!online) return messages.deleteOffline;
+    return draft == null ? undefined : messages.offlineDraft;
   };
   const disabledReason = doc === null ? undefined : refusal(doc);
   // The question belongs to the doc it was asked about: another doc on screen closes it.

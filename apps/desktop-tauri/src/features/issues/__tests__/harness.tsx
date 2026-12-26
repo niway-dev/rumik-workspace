@@ -337,6 +337,8 @@ function CaptureTabs({ onTabs }: { onTabs: (api: DesktopTabsApi) => void }) {
 export async function renderShell(
   options: {
     store?: Awaited<ReturnType<typeof seedStore>>;
+    /** A real engine over `store`, in place of the fake one: `status` and `emit` do nothing then. */
+    engine?: SyncEngine;
     status?: Partial<SyncStatus>;
     body?: { rev: number; content: unknown } | null;
     /** The Convex client's `mutation`, for the live writes (a description save). */
@@ -384,7 +386,10 @@ export async function renderShell(
     );
   }
   const store = options.store ?? (await seedStore());
-  const { engine, emit, setStatus } = fakeEngine(store, options);
+  const { engine, emit, setStatus } =
+    options.engine === undefined
+      ? fakeEngine(store, options)
+      : { engine: options.engine, emit: () => {}, setStatus: () => {} };
   let tabsApi: DesktopTabsApi | null = null;
   const results = new Map<string, unknown>([
     [getFunctionName(api.comments.listComments), options.comments ?? []],

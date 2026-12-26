@@ -229,3 +229,74 @@ describe("delete and Undo of a doc (desktop)", () => {
     expect(await screen.findByRole("heading", { name: "Trash" })).toBeInTheDocument();
   });
 });
+
+describe("delete of a doc in Spanish (desktop)", () => {
+  const openSpanish = async (options: Parameters<typeof openDoc>[0] = {}) => {
+    const user = userEvent.setup();
+    const opened = await openDoc({ locale: "es", ...options });
+    return { ...opened, user };
+  };
+  const spanishOptions = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(await screen.findByRole("button", { name: "Document options" }));
+    return screen.findByRole("menuitem", { name: "Eliminar documento" });
+  };
+
+  it("names the action, the toast and a failed Undo in Spanish", async () => {
+    const { user } = await openSpanish({
+      mutation: async (ref: unknown) => {
+        if (getFunctionName(ref as never) === "docs:restoreDoc") {
+          throw new ConvexError({ message: "Not allowed." });
+        }
+        return {};
+      },
+    });
+    const item = await spanishOptions(user);
+    expect(item).toHaveTextContent("Eliminar");
+    expect(item).toHaveAccessibleDescription("30 días en la papelera");
+
+    await user.click(item);
+
+    expect(
+      await screen.findByText("“Engineering runbook” se movió a la papelera"),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Abrir la papelera" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Deshacer" }));
+    expect(
+      await screen.findByText(
+        /^No se pudo restaurar “Engineering runbook”:.*Sigue en la papelera\.$/,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("says why it cannot delete offline", async () => {
+    const { user } = await openSpanish({ status: { state: "offline" } });
+
+    expect(await spanishOptions(user)).toHaveAccessibleDescription(
+      "Eliminar un documento necesita conexión.",
+    );
+  });
+
+  it("asks about a shared doc in Spanish", async () => {
+    const { user } = await openSpanish({ world: { grants: [{ teamId: "t2" }] } });
+
+    await user.click(await spanishOptions(user));
+
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "¿Mover “Engineering runbook” a la papelera?",
+    });
+    expect(dialog).toHaveTextContent("Al restaurarlo no se recupera lo compartido.");
+    expect(within(dialog).getByRole("button", { name: "Cancelar" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Mover a la papelera" })).toBeInTheDocument();
+  });
+
+  it("says where a trashed doc went", async () => {
+    await openSpanish({ world: { doc: { archivedAt: 1, deletedAt: 1 } } });
+
+    expect(
+      await screen.findByText(
+        "Este documento se movió a la papelera. Quien pueda editarlo puede restaurarlo desde allí.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Abrir la papelera" })).toBeInTheDocument();
+  });
+});

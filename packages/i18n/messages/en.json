@@ -1044,6 +1044,22 @@
       "notReady": "Open Rumik to start recording."
     }
   },
+  "docDelete": {
+    "name": "Delete document",
+    "action": "Delete",
+    "hint": "Trash for 30 days",
+    "noAccess": "Only people with full access to this doc can delete it.",
+    "offline": "Deleting a doc needs a connection.",
+    "trashed": "“{title}” moved to Trash",
+    "undo": "Undo",
+    "openTrash": "Open Trash",
+    "undoFailed": "Could not restore “{title}”: {reason} It is still in Trash.",
+    "gone": "This doc was moved to Trash. Someone who can edit it can restore it from Trash.",
+    "confirmTitle": "Move “{title}” to Trash?",
+    "confirmDescription": "This doc is shared with other teams, and they lose access to it now. Restoring it does not bring the sharing back.",
+    "cancel": "Cancel",
+    "confirm": "Move to Trash"
+  },
   "docTimeline": {
     "title": "Timeline",
     "close": "Close timeline",

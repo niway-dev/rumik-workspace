@@ -12,7 +12,8 @@ import {
 } from "../ui/dropdown-menu";
 
 const styles = stylex.create({
-  option: { display: "flex", flexDirection: "column", gap: "2px" },
+  menu: { maxWidth: "min(320px, calc(100vw - 24px))" },
+  option: { display: "flex", flexDirection: "column", gap: "2px", whiteSpace: "normal" },
   hint: { color: v5.ink3, fontSize: "11.5px" },
 });
 
@@ -63,12 +64,13 @@ export type IssueActionsMenuProps = {
    * nothing); without them the whole trigger is disabled.
    */
   disabled?: boolean;
-  /** Shown as the title of what is unavailable (why it is). */
+  /** Why it is unavailable: under Archive, and the title of the other unavailable controls. */
   disabledReason?: string | null;
   /** Adds "Delete issue", last, when given. */
   onDelete?(): void;
   /** Delete has its own condition: unlike Archive and Move it is also queued offline. */
   deleteDisabled?: boolean;
+  /** Takes the place of the helper text under Delete while it is off. */
   deleteDisabledReason?: string | null;
   labels?: Partial<IssueActionsMenuLabels>;
 };
@@ -99,6 +101,9 @@ export function IssueActionsMenu({
   const id = useId();
   const canDelete = onDelete !== undefined && !deleteDisabled;
   const off = disabled && !hasCopy && !canDelete;
+  // A disabled row takes no pointer events, so a `title` there is never read: the reason is shown.
+  const archiveNote = (disabled ? disabledReason : null) ?? text.archiveHint;
+  const deleteNote = (deleteDisabled ? deleteDisabledReason : null) ?? text.deleteHint;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -114,7 +119,7 @@ export function IssueActionsMenu({
       >
         <MoreHorizontal size={14} aria-hidden />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
+      <DropdownMenuContent align="end" {...stylex.props(styles.menu)}>
         {onCopyLink === undefined ? null : (
           <DropdownMenuItem onClick={onCopyLink}>{text.copyLink}</DropdownMenuItem>
         )}
@@ -144,13 +149,12 @@ export function IssueActionsMenu({
           aria-label={text.archive}
           aria-describedby={`${id}-archive`}
           disabled={disabled}
-          title={disabled ? (disabledReason ?? undefined) : undefined}
           onClick={onArchive}
         >
           <span {...stylex.props(styles.option)}>
             <span>{text.archive}</span>
             <span id={`${id}-archive`} {...stylex.props(styles.hint)}>
-              {text.archiveHint}
+              {archiveNote}
             </span>
           </span>
         </DropdownMenuItem>
@@ -162,13 +166,12 @@ export function IssueActionsMenu({
               aria-label={text.delete}
               aria-describedby={`${id}-delete`}
               disabled={deleteDisabled}
-              title={deleteDisabled ? (deleteDisabledReason ?? undefined) : undefined}
               onClick={onDelete}
             >
               <span {...stylex.props(styles.option)}>
                 <span>{text.delete}</span>
                 <span id={`${id}-delete`} {...stylex.props(styles.hint)}>
-                  {text.deleteHint}
+                  {deleteNote}
                 </span>
               </span>
             </DropdownMenuItem>

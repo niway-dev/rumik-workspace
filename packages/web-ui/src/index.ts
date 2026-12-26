@@ -477,7 +477,12 @@ export type { DocsScreenLayoutProps } from "./components/rumik/docs/docs-screen-
 export { docsBreadcrumb, locateDoc } from "./components/rumik/docs/docs-explorer-model";
 export type { LocatedDoc } from "./components/rumik/docs/docs-explorer-model";
 export { DocDeleteDialog } from "./components/rumik/docs/doc-delete-dialog";
-export type { DocDeleteControl, DocSplitControl } from "./components/rumik/docs/doc-edit-mode-menu";
+export type { DocDeleteDialogLabels } from "./components/rumik/docs/doc-delete-dialog";
+export type {
+  DocDeleteControl,
+  DocDeleteLabels,
+  DocSplitControl,
+} from "./components/rumik/docs/doc-edit-mode-menu";
 export { DocsHeaderBar } from "./components/rumik/docs/docs-header-bar";
 export type { DocsHeaderBarProps, DocsTab } from "./components/rumik/docs/docs-header-bar";
 export {

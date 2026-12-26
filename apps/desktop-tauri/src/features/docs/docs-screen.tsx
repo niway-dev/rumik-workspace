@@ -58,6 +58,7 @@ import {
 } from "@rumik/sync-react";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { PanelPortal, type PanelHost } from "@/features/nav/panel-portal";
+import { useDocDeleteCopy } from "./use-doc-delete-copy";
 import {
   Button,
   DocDeleteDialog,
@@ -412,18 +413,27 @@ export function DesktopDocsScreen({
       shownDocId.current = null;
     };
   }, [docId]);
+  const deleteCopy = useDocDeleteCopy();
   const docDelete = useDocDelete({
     client,
     workspaceId,
     doc: location.tab === "editor" ? (headerDoc ?? null) : null,
     online,
+    messages: deleteCopy.messages,
     describeError: errorMessage,
     onDeleted: ({ docId: deleted, title, undo }) => {
       if (shownDocId.current === deleted) onNavigate({ docId: null, tab: "editor" });
-      toastRemoved({ message: `“${title}” moved to Trash`, onUndo: undo, onOpenTrash });
+      toastRemoved({
+        message: deleteCopy.trashed(title),
+        onUndo: undo,
+        undoLabel: deleteCopy.undo,
+        onOpenTrash,
+        trashLabel: deleteCopy.openTrash,
+      });
     },
     onFailed: setFailure,
-    onUndoFailed: (message) => toastUndoFailed({ message, onOpenTrash }),
+    onUndoFailed: (message) =>
+      toastUndoFailed({ message, onOpenTrash, trashLabel: deleteCopy.openTrash }),
   });
   const canShare =
     location.tab === "editor" &&
@@ -522,7 +532,9 @@ export function DesktopDocsScreen({
             }
           : {}),
         ...(location.tab === "editor" && headerDoc ? { split: split.action } : {}),
-        ...(docDelete.action === undefined ? {} : { remove: docDelete.action }),
+        ...(docDelete.action === undefined
+          ? {}
+          : { remove: { ...docDelete.action, labels: deleteCopy.control } }),
         ...(canShare ? { onShare: () => setSharingFor(sharing ? null : editorKey) } : {}),
         ...(location.tab === "editor" && headerDoc
           ? {
@@ -567,7 +579,7 @@ export function DesktopDocsScreen({
             <PanelPortal host={panelHost}>{explorerList}</PanelPortal>
           )}
           <DocSplitDialog {...split.dialog} />
-          <DocDeleteDialog {...docDelete.confirm} />
+          <DocDeleteDialog {...docDelete.confirm} labels={deleteCopy.dialog} />
           <MarkdownImportDialog
             open={importing}
             onOpenChange={setImporting}
@@ -672,11 +684,9 @@ export function DesktopDocsScreen({
         <div style={{ padding: "20px 32px" }}>
           {/* Text typed offline is still on this device: keep the way to it. */}
           {draftBannerProps === null ? null : <DocDraftBanner {...draftBannerProps} />}
-          <p {...stylex.props(styles.note)}>
-            This doc was moved to Trash. Someone who can edit it can restore it from Trash.
-          </p>
+          <p {...stylex.props(styles.note)}>{deleteCopy.gone}</p>
           <Button variant="outline" size="sm" onClick={onOpenTrash}>
-            Open Trash
+            {deleteCopy.openTrash}
           </Button>
         </div>
       ) : (

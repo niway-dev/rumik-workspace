@@ -1,9 +1,11 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ConvexError } from "convex/values";
 import { getFunctionName } from "convex/server";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { createSyncEngine } from "@rumik/application/sync";
 import { api } from "@rumik/convex-api/convex/_generated/api";
+import type { FeedOp, ISyncTransport } from "@rumik/domain/repositories";
 import { ROWS, WORKSPACE_ID, renderShell, row, seedStore } from "./harness";
 
 beforeAll(() => {
@@ -22,6 +24,57 @@ type WriteCall = {
 };
 const writes = (engine: unknown): WriteCall[] =>
   (engine as { write: { mock: { calls: [WriteCall][] } } }).write.mock.calls.map(([call]) => call);
+
+const SERVER_DELETED_AT = 5_000;
+
+/**
+ * The server's side of one issue: unreachable until told otherwise, then it takes the queued call
+ * and feeds the change back with its own time.
+ */
+function issueServer(issueId: string, scopeKey: string) {
+  const server = {
+    reachable: false,
+    calls: [] as { fn: string; args: Record<string, unknown> }[],
+    transport: {} as ISyncTransport,
+  };
+  const deletion: FeedOp = {
+    seq: 2,
+    operationId: "server-op",
+    kind: "update",
+    scopeKey,
+    rootKind: "issue",
+    rootId: issueId,
+    entityKind: "issue",
+    entityId: issueId,
+    patch: { archivedAt: SERVER_DELETED_AT, deletedAt: SERVER_DELETED_AT },
+    rootRev: 2,
+    actor: { kind: "member", id: "m1" },
+    createdAt: SERVER_DELETED_AT,
+  };
+  server.transport = {
+    isOnline: () => server.reachable,
+    watchHeads: () => () => {},
+    pull: async ({ clientAccessVersion, cursors }) => ({
+      kind: "ok",
+      accessVersion: clientAccessVersion,
+      scopes: [
+        {
+          scopeKey,
+          hasMore: false,
+          ops: server.calls.length > 0 && (cursors[scopeKey] ?? 0) < 2 ? [deletion] : [],
+        },
+      ],
+    }),
+    bootstrap: async () => ({ startSeq: 0, rows: [], next: null }),
+    fetchRoot: async () => ({ kind: "gone" }),
+    query: async () => null,
+    call: async (fn, args) => {
+      server.calls.push({ fn, args });
+      return null;
+    },
+  };
+  return server;
+}
 
 const MOVE_ISSUE = getFunctionName(api.issues.moveIssue);
 
@@ -136,8 +189,7 @@ describe("archive and move from the peek (desktop)", () => {
       "aria-disabled",
       "true",
     );
-    expect(screen.getByRole("menuitem", { name: "Archive issue" })).toHaveAttribute(
-      "title",
+    expect(screen.getByRole("menuitem", { name: "Archive issue" })).toHaveAccessibleDescription(
       "Archive and move are live changes. Turn off My drafts first.",
     );
   });
@@ -152,8 +204,7 @@ describe("archive and move from the peek (desktop)", () => {
       "aria-disabled",
       "true",
     );
-    expect(screen.getByRole("menuitem", { name: "Archive issue" })).toHaveAttribute(
-      "title",
+    expect(screen.getByRole("menuitem", { name: "Archive issue" })).toHaveAccessibleDescription(
       "This issue is still syncing.",
     );
   });
@@ -168,8 +219,7 @@ describe("archive and move from the peek (desktop)", () => {
       "aria-disabled",
       "true",
     );
-    expect(screen.getByRole("menuitem", { name: "Archive issue" })).toHaveAttribute(
-      "title",
+    expect(screen.getByRole("menuitem", { name: "Archive issue" })).toHaveAccessibleDescription(
       "You're offline. Archive and move need a connection.",
     );
   });
@@ -255,9 +305,13 @@ describe("delete and Undo from the peek (desktop)", () => {
     await waitFor(() => expect(row1()).toBeInTheDocument());
   });
 
-  it("deletes while offline: the write is queued for the next sync", async () => {
+  it("deletes while offline, and the server gets it when the connection returns", async () => {
     const user = userEvent.setup();
-    const { engine } = await renderShell({ status: { state: "offline" } });
+    const store = await seedStore();
+    const server = issueServer("i1", "team:t1");
+    const engine = createSyncEngine({ store, transport: server.transport, now: () => Date.now() });
+    await renderShell({ store, engine });
+    await act(() => engine.syncOnce());
     await openMenu(user);
     expect(await screen.findByRole("menuitem", { name: "Archive issue" })).toHaveAttribute(
       "aria-disabled",
@@ -267,8 +321,25 @@ describe("delete and Undo from the peek (desktop)", () => {
     await user.click(screen.getByRole("menuitem", { name: "Delete issue" }));
 
     await peekIsGone();
-    expect(writes(engine)).toHaveLength(1);
-    expect(writes(engine)[0]).toMatchObject({ fn: "issues:deleteIssues" });
+    expect(server.calls).toEqual([]);
+    expect(await store.listOutbox()).toHaveLength(1);
+    expect((await store.getRow("issues", "i1"))!.data.deletedAt).toEqual(expect.any(Number));
+
+    server.reachable = true;
+    act(() => void window.dispatchEvent(new Event("online")));
+
+    await waitFor(async () =>
+      expect((await store.getRow("issues", "i1"))!.data.deletedAt).toBe(SERVER_DELETED_AT),
+    );
+    expect(server.calls).toEqual([
+      {
+        fn: "issues:deleteIssues",
+        args: { workspaceId: WORKSPACE_ID, issueIds: ["i1"], operationId: expect.any(String) },
+      },
+    ]);
+    expect(await store.listOutbox()).toEqual([]);
+    expect(await store.listRejected()).toEqual([]);
+    expect(row1()).not.toBeInTheDocument();
   });
 
   it("turns Delete off in Draft mode, with the reason", async () => {
@@ -280,8 +351,7 @@ describe("delete and Undo from the peek (desktop)", () => {
 
     const remove = await screen.findByRole("menuitem", { name: "Delete issue" });
     expect(remove).toHaveAttribute("aria-disabled", "true");
-    expect(remove).toHaveAttribute(
-      "title",
+    expect(remove).toHaveAccessibleDescription(
       "Delete is not part of a draft. Turn off My drafts first.",
     );
     expect(writes(engine)).toHaveLength(0);
@@ -295,6 +365,6 @@ describe("delete and Undo from the peek (desktop)", () => {
 
     const remove = await screen.findByRole("menuitem", { name: "Delete issue" });
     expect(remove).toHaveAttribute("aria-disabled", "true");
-    expect(remove).toHaveAttribute("title", "This issue is still syncing.");
+    expect(remove).toHaveAccessibleDescription("This issue is still syncing.");
   });
 });

@@ -57,7 +57,9 @@ describe("IssueActionsMenu", () => {
     await user.click(screen.getByRole("button", { name: "Issue actions" }));
     const archive = await screen.findByRole("menuitem", { name: "Archive issue" });
     expect(archive).toHaveAttribute("aria-disabled", "true");
-    expect(archive).toHaveAttribute("title", "You are offline");
+    expect(archive).toHaveAccessibleDescription("You are offline");
+    expect(archive).toHaveTextContent("You are offline");
+    expect(archive).not.toHaveTextContent("Keep, hidden from lists");
     await user.click(archive);
     expect(onArchive).not.toHaveBeenCalled();
     await user.click(screen.getByRole("menuitem", { name: "Copy link" }));
@@ -160,14 +162,19 @@ describe("IssueActionsMenu", () => {
     expect(onDelete).toHaveBeenCalledTimes(1);
   });
 
-  it("turns Delete off with its own reason", async () => {
+  it("turns Delete off and shows its own reason instead of the helper text", async () => {
     const user = userEvent.setup();
     const onDelete = vi.fn();
     setup({ onDelete, deleteDisabled: true, deleteDisabledReason: "Still syncing" });
     await user.click(screen.getByRole("button", { name: "Issue actions" }));
     const remove = await screen.findByRole("menuitem", { name: "Delete issue" });
     expect(remove).toHaveAttribute("aria-disabled", "true");
-    expect(remove).toHaveAttribute("title", "Still syncing");
+    expect(remove).toHaveAccessibleDescription("Still syncing");
+    expect(screen.getByText("Still syncing")).toBeVisible();
+    expect(screen.queryByText("Trash for 30 days")).not.toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Archive issue" })).toHaveAccessibleDescription(
+      "Keep, hidden from lists",
+    );
     await user.click(remove);
     expect(onDelete).not.toHaveBeenCalled();
   });

@@ -33,8 +33,7 @@
     "better-auth": "catalog:",
     "convex": "catalog:",
     "react": "catalog:",
-    "react-dom": "catalog:",
-    "sonner": "catalog:"
+    "react-dom": "catalog:"
   },
   "devDependencies": {
     "@babel/core": "^7.28.0",
