@@ -189,7 +189,7 @@ describe("copy branch name (web peek)", () => {
     expect(await copied()).toBe("");
   });
 
-  it("is disabled on a DRAFT issue that has no number", async () => {
+  it("is disabled on an unsynced issue that has no number", async () => {
     const user = userEvent.setup();
     const store = await warmTeam([issueRow("i9", null, { title: "Offline thing" })]);
     renderInSync(<TeamIssues {...props} peek="i9" />, store);

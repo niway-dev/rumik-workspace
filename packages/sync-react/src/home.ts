@@ -223,7 +223,7 @@ export async function readHomeSnapshot(store: ILocalStore): Promise<HomeSnapshot
         sprintId: optStr(data.sprintId),
         title: str(data.title),
         key: issueKeyOf(row, workspace),
-        // A create the server has not numbered yet: the row shows DRAFT.
+        // A create the server has not numbered yet: the row shows "Not synced yet".
         unsynced: typeof data.number !== "number",
         updatedAt: typeof data.updatedAt === "number" ? data.updatedAt : 0,
       };
@@ -315,7 +315,7 @@ export async function readHomeSnapshot(store: ILocalStore): Promise<HomeSnapshot
 /** An issue row of Home, with its status, team and labels resolved. */
 export type HomeIssue = {
   id: string;
-  /** `RMK-12`; `null` for a create the server has not numbered (the row shows DRAFT). */
+  /** `RMK-12`; `null` for a create the server has not numbered (the row shows "Not synced yet"). */
   key: string | null;
   unsynced: boolean;
   title: string;

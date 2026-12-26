@@ -32,7 +32,7 @@ describe("the list", () => {
     await expectNoAxeViolations(document.body);
   });
 
-  it("groups the team's live issues by status in category order, with keys and DRAFT", async () => {
+  it("groups the team's live issues by status in category order, with the key or that it is not synced", async () => {
     await renderShell();
 
     expect(await screen.findByRole("heading", { name: "Engineering" })).toBeInTheDocument();
@@ -43,7 +43,7 @@ describe("the list", () => {
     // Started (In Progress) before unstarted (Todo); inside Todo by sort key.
     expect(titles).toEqual(["Fix login redirect", "Write the docs", "Offline draft login"]);
     expect(screen.getByText("RUM-7")).toBeInTheDocument();
-    expect(screen.getByText("DRAFT")).toBeInTheDocument();
+    expect(screen.getByText("Not synced yet")).toBeInTheDocument();
     expect(screen.queryByText("Archived login thing")).not.toBeInTheDocument();
     expect(screen.queryByText("Rotate login keys")).not.toBeInTheDocument();
   });
@@ -580,7 +580,7 @@ describe("the peek", () => {
     const { engine } = await renderShell();
     await user.click(await issueButton("Offline draft login"));
     const peek = await screen.findByRole("complementary", { name: "Issue peek" });
-    expect(within(peek).getByText("DRAFT")).toBeInTheDocument();
+    expect(within(peek).getByText("Not synced yet")).toBeInTheDocument();
     // A create the server has not accepted has no body to download.
     expect(within(peek).getByText("Description saves when the issue syncs.")).toBeInTheDocument();
     expect(engine.openBody).not.toHaveBeenCalled();

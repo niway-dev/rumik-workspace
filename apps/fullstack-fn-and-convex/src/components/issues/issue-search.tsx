@@ -2,7 +2,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useMemo } from "react";
 import { useReplicaRows } from "@rumik/sync-react";
 import { v5 } from "@rumik/tokens/v5.stylex";
-import { StatusGlyph } from "@rumik/web-ui";
+import { StatusGlyph, UNSYNCED_LABEL } from "@rumik/web-ui";
 
 import { searchIssues } from "@/lib/issue-search";
 import { isLive, toIssueLike, toProjectRow, toStatusRow } from "@/lib/replica-issues";
@@ -111,7 +111,7 @@ export function SearchResults({
       {results.map((result) => (
         <li key={result.id} {...stylex.props(styles.item)}>
           <button type="button" onClick={() => onOpen(result)} {...stylex.props(styles.result)}>
-            <span {...stylex.props(styles.key)}>{result.key ?? "DRAFT"}</span>
+            <span {...stylex.props(styles.key)}>{result.key ?? UNSYNCED_LABEL}</span>
             {result.status === undefined ? null : (
               <StatusGlyph category={result.status.category} label={result.status.name} />
             )}

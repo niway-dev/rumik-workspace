@@ -19,7 +19,7 @@ export type IssueLike = {
   id: string;
   /** `null` for a create the server has not numbered yet (replica rows only). */
   key: string | null;
-  /** A replica row with no `number`: it shows `DRAFT` and opens by its id. */
+  /** A replica row with no `number`: it shows "Not synced yet" and opens by its id. */
   unsynced?: boolean;
   teamId: string;
   title: string;
@@ -83,7 +83,7 @@ export type BoardItem = {
   id: string;
   /** `null` for a draft create and for an unsynced create: neither has a number yet. */
   issueKey: string | null;
-  /** A create the server has not accepted: `DRAFT` key, but the item opens by its id. */
+  /** A create the server has not accepted: "Not synced yet" for a key, but the item opens by its id. */
   unsynced: boolean;
   title: string;
   statusId: string;

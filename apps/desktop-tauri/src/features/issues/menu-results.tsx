@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { useDocSearch, useRecentDocs, useRecentIssues, useReplicaRows } from "@rumik/sync-react";
 import type { LocalRow } from "@rumik/domain/repositories";
-import { StatusGlyph, type MenuResult, type MenuResultGroup } from "@rumik/web-ui";
+import { StatusGlyph, UNSYNCED_LABEL, type MenuResult, type MenuResultGroup } from "@rumik/web-ui";
 import { areaOfLocation } from "@/features/nav/desktop-nav";
 import { useDesktopTabs } from "@/features/tabs/desktop-tabs-provider";
 import { createTabId } from "@/features/tabs/tabs-storage";
@@ -72,7 +72,7 @@ export function useDesktopMenuResults(query: string): MenuResultGroup[] {
       return {
         id: item.id,
         label: item.title,
-        code: item.issueKey ?? "DRAFT",
+        code: item.issueKey ?? UNSYNCED_LABEL,
         icon: <StatusGlyph category={item.statusCategory} label={item.statusName} />,
         run: () =>
           dispatch({

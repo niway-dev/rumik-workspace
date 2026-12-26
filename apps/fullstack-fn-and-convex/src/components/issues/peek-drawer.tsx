@@ -329,15 +329,18 @@ function PeekBody({
         issueId={issue.id}
         skip={issue.unsynced === true}
       />
-      <CommentList
-        workspaceId={workspaceId}
-        issueId={issue.id}
-        members={members}
-        labels={labels}
-        documents={specCandidates}
-        memberId={docs.state === "ready" ? docs.memberId : null}
-        readOnly={readOnly}
-      />
+      {/* The server has no issue to attach a comment to until the create syncs. */}
+      {issue.unsynced === true ? null : (
+        <CommentList
+          workspaceId={workspaceId}
+          issueId={issue.id}
+          members={members}
+          labels={labels}
+          documents={specCandidates}
+          memberId={docs.state === "ready" ? docs.memberId : null}
+          readOnly={readOnly}
+        />
+      )}
 
       <IssuePeekActivity
         rows={(activity.data ?? []).map((entry) => ({

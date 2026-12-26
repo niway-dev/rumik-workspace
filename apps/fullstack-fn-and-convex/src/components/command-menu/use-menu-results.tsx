@@ -2,7 +2,13 @@ import { useLocation, useNavigate, useParams, useSearch } from "@tanstack/react-
 import { FileText } from "lucide-react";
 import { useMemo } from "react";
 import { useDocSearch, useRecentDocs, useRecentIssues } from "@rumik/sync-react";
-import { areaOfWebPath, StatusGlyph, type MenuResult, type MenuResultGroup } from "@rumik/web-ui";
+import {
+  areaOfWebPath,
+  StatusGlyph,
+  UNSYNCED_LABEL,
+  type MenuResult,
+  type MenuResultGroup,
+} from "@rumik/web-ui";
 
 import { useIssueIndex, type SearchResult } from "@/components/issues/issue-search";
 import { searchIssues } from "@/lib/issue-search";
@@ -56,7 +62,7 @@ export function useMenuResults(query: string): MenuResultGroup[] {
     const issueRow = (issue: SearchResult): MenuResult => ({
       id: issue.id,
       label: issue.title,
-      code: issue.key ?? "DRAFT",
+      code: issue.key ?? UNSYNCED_LABEL,
       ...(issue.status === undefined
         ? {}
         : { icon: <StatusGlyph category={issue.status.category} label={issue.status.name} /> }),

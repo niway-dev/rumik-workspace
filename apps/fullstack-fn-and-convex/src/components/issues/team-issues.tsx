@@ -73,6 +73,7 @@ import {
   type PeekSprintRow,
   isOverlayOpen,
   isPlainEscape,
+  UNSYNCED_LABEL,
 } from "@rumik/web-ui";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 
@@ -662,7 +663,7 @@ function TeamIssuesView({
                   issueKey: issue.key,
                   unsynced: issue.unsynced === true,
                 }),
-                key: issue.unsynced === true || issue.key === null ? "DRAFT" : issue.key,
+                key: issue.unsynced === true || issue.key === null ? UNSYNCED_LABEL : issue.key,
                 title: issue.title,
                 statusName: status?.name ?? "",
                 statusCategory: status?.category ?? "unstarted",
@@ -964,7 +965,7 @@ function TeamIssuesView({
       ? null
       : {
           workspaceId,
-          peekKey: peekIssue?.unsynced === true ? "DRAFT" : (peekKey ?? peek),
+          peekKey: peekIssue?.unsynced === true ? UNSYNCED_LABEL : (peekKey ?? peek),
           issue: peekIssue,
           drafted,
           edited: peekEdited,

@@ -17,7 +17,7 @@ export type ItemView = {
   id: string;
   /** `null` while the workspace row is missing, and for a create the server has not numbered. */
   issueKey: string | null;
-  /** A create the server has not accepted: no `number`, `DRAFT` key, still openable by its id. */
+  /** A create the server has not accepted: no `number`, "Not synced yet" for a key, still openable by its id. */
   unsynced: boolean;
   teamId: string;
   title: string;

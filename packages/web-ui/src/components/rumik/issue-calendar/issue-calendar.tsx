@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type MouseEvent, type PointerEvent } from 
 import { placeSprintBands, type CalendarSprint } from "@rumik/domain/views/calendar";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
+import { UNSYNCED_LABEL } from "../issue-card";
 import { StatusGlyph, type StatusCategory } from "../status-glyph";
 
 const styles = stylex.create({
@@ -303,7 +304,7 @@ const DRAG_THRESHOLD = 4;
 /** What the calendar needs of one issue. */
 export type CalendarCardItem = {
   id: string;
-  /** `null` for a draft create, which has no number yet. */
+  /** `null` for a private draft or an unsynced create, which has no number yet. */
   issueKey: string | null;
   title: string;
   statusCategory: StatusCategory;
@@ -314,6 +315,9 @@ export type CalendarCardItem = {
   /** A change to this issue waits in the outbox (offline). */
   queued?: boolean;
 };
+
+const keyTextOf = (item: CalendarCardItem, draft = "DRAFT"): string =>
+  item.issueKey ?? (item.unsynced === true ? UNSYNCED_LABEL : draft);
 
 export type CalendarDay = { date: string; inMonth: boolean };
 
@@ -487,8 +491,8 @@ export function IssueCalendar<T extends CalendarCardItem>({
         key={item.id}
         type="button"
         data-calendar-card={item.id}
-        title={block ?? `${item.issueKey ?? "Draft"} ${item.title}`}
-        aria-label={`${item.issueKey ?? "Draft"} ${item.title}`}
+        title={block ?? `${keyTextOf(item, "Draft")} ${item.title}`}
+        aria-label={`${keyTextOf(item, "Draft")} ${item.title}`}
         aria-pressed={selectedId === item.id}
         onPointerDown={onPointerDown}
         onClick={(event) => {
@@ -510,7 +514,7 @@ export function IssueCalendar<T extends CalendarCardItem>({
           label={item.statusName}
           specReview={item.specReview === true}
         />
-        {withKey ? <span {...stylex.props(styles.chipKey)}>{item.issueKey ?? "DRAFT"}</span> : null}
+        {withKey ? <span {...stylex.props(styles.chipKey)}>{keyTextOf(item)}</span> : null}
         <span {...stylex.props(styles.chipTitle)}>{item.title}</span>
         {item.queued === true ? <span {...stylex.props(styles.queued)}>queued</span> : null}
       </button>
@@ -704,7 +708,7 @@ export function IssueCalendar<T extends CalendarCardItem>({
               label={held.item.statusName}
               specReview={held.item.specReview === true}
             />
-            <span {...stylex.props(styles.chipKey)}>{held.item.issueKey ?? "DRAFT"}</span>
+            <span {...stylex.props(styles.chipKey)}>{keyTextOf(held.item)}</span>
             <span {...stylex.props(styles.chipTitle)}>{held.item.title}</span>
           </div>
         </div>

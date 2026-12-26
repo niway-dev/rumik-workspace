@@ -65,7 +65,7 @@ export function lastSortKey(rows: LocalRow[]): string | null {
 
 /**
  * The optimistic row of a `createIssue` that has not reached the server: no `number` (the screens
- * show `DRAFT`), `rev` 0 so the server's `rev` 1 replaces it, and the sort key the caller also
+ * show "Not synced yet"), `rev` 0 so the server's `rev` 1 replaces it, and the sort key the caller also
  * sends, so the server keeps the position the user saw.
  */
 export function buildCreateIssueRow(input: CreateIssueInput, ctx: CreateIssueContext): LocalRow {

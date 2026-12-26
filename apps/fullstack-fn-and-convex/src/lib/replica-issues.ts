@@ -40,7 +40,7 @@ export { isLive };
 
 /**
  * The slice of an issue row the screens read. `key` is `null` while the workspace row is missing
- * (the card shows `DRAFT` only when `unsynced`, so a missing prefix shows a key skeleton instead).
+ * (the card shows "Not synced yet" only when `unsynced`, so a missing prefix shows a key skeleton instead).
  */
 export function toIssueLike(row: LocalRow, workspace: LocalRow | null | undefined): IssueLike {
   const { data } = row;

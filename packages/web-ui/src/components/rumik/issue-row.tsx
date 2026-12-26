@@ -6,7 +6,7 @@ import { Avatar } from "./avatar";
 import { Chip } from "./chip";
 import { DraftBadge } from "./draft-badge";
 import { LeaseChip } from "./lease-chip";
-import { UNSYNCED_TITLE, type IssueItemProps } from "./issue-card";
+import { UNSYNCED_LABEL, UNSYNCED_TITLE, type IssueItemProps } from "./issue-card";
 import { ProjectChip, SubIssuesChip } from "./issue-meta-chips";
 import { PriorityIcon } from "./priority-icon";
 import { StatusGlyph } from "./status-glyph";
@@ -28,6 +28,8 @@ const styles = stylex.create({
   },
   selected: { backgroundColor: v5Accent.accSoft },
   key: { color: v5.ink3, fontFamily: v5.fontMono, fontSize: "11px", flexShrink: 0, width: "50px" },
+  // A sentence, not a key: it takes the width it needs instead of the key column.
+  keyUnsynced: { fontFamily: "inherit", whiteSpace: "nowrap", width: "auto" },
   title: {
     backgroundColor: "transparent",
     borderStyle: "none",
@@ -79,8 +81,11 @@ export const IssueRow = memo(function IssueRow({
       <Chip tight>
         <PriorityIcon priority={priority} />
       </Chip>
-      <span title={unsynced ? UNSYNCED_TITLE : undefined} {...stylex.props(styles.key)}>
-        {issueKey ?? "DRAFT"}
+      <span
+        title={unsynced ? UNSYNCED_TITLE : undefined}
+        {...stylex.props(styles.key, unsynced && styles.keyUnsynced)}
+      >
+        {issueKey ?? (unsynced ? UNSYNCED_LABEL : "DRAFT")}
       </span>
       <StatusGlyph category={statusCategory} label={statusName} specReview={specReview} />
       <button
