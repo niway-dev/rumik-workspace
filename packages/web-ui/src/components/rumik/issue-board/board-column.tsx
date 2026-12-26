@@ -17,6 +17,8 @@ const styles = stylex.create({
     flex: "1 1 244px",
     flexDirection: "column",
     gap: "8px",
+    // As tall as its cards, up to the board: past that the cards scroll inside it.
+    maxHeight: "100%",
     maxWidth: "320px",
     minWidth: "244px",
     padding: "6px",
@@ -26,6 +28,7 @@ const styles = stylex.create({
     alignItems: "center",
     color: v5.ink,
     display: "flex",
+    flexShrink: 0,
     fontSize: "13px",
     gap: "8px",
     height: "30px",
@@ -63,8 +66,10 @@ const styles = stylex.create({
     flex: "0 0 40px",
     flexDirection: "column",
     gap: "10px",
+    maxHeight: "100%",
     maxWidth: "40px",
     minWidth: "40px",
+    overflow: "hidden",
     paddingBottom: "12px",
     paddingTop: "12px",
     width: "40px",
@@ -102,10 +107,24 @@ const styles = stylex.create({
     marginLeft: "auto",
     width: "28px",
   },
-  cards: { display: "flex", flexDirection: "column", gap: "8px", minHeight: "24px" },
+  // The column's own scroller, under a header that stays put. The padding (taken back by the margin)
+  // leaves room for the focus ring, the selected frame and the insertion line, which it would clip.
+  cards: {
+    display: "flex",
+    flex: "0 1 auto",
+    flexDirection: "column",
+    gap: "8px",
+    margin: "-6px",
+    minHeight: "36px",
+    overflowX: "hidden",
+    overflowY: "auto",
+    overscrollBehaviorY: "contain",
+    padding: "6px",
+  },
   line: {
     backgroundColor: v5Accent.acc,
     borderRadius: "1px",
+    flexShrink: 0,
     height: "2px",
     marginBlock: "-5px",
     position: "relative",
@@ -210,7 +229,9 @@ export function BoardColumn({
         </button>
         {addButton}
       </div>
-      <div {...stylex.props(styles.cards)}>{children}</div>
+      <div data-board-cards {...stylex.props(styles.cards)}>
+        {children}
+      </div>
     </section>
   );
 }

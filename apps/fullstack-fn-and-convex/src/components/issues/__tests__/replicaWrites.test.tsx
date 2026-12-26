@@ -1,7 +1,9 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { getFunctionName } from "convex/server";
+import { useState } from "react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
+import type { LocalRow } from "@rumik/domain/repositories";
 import { MemoryLocalStore } from "@rumik/infra-sync";
 import { TEAM_ID, TEAM_SCOPE, issueRow, renderInSync, seedWarmTeam, team } from "./replicaFixtures";
 
@@ -199,6 +201,44 @@ describe("replica writes", () => {
     // The `C` shortcut must not open the dialog either.
     await userEvent.setup().keyboard("c");
     expect(screen.queryByLabelText("Title")).toBeNull();
+  });
+
+  it("opens the peek of the issue it created and moves focus to it", async () => {
+    me = { data: { me: { memberId: "m1" } } };
+    const store = new MemoryLocalStore();
+    await seedWarmTeam(store, [issueRow("i1", 1, { sortKey: "a0" })]);
+    const user = userEvent.setup();
+    const Screen = () => {
+      const [peek, setPeek] = useState<string | undefined>(undefined);
+      return (
+        <TeamIssues
+          {...props}
+          peek={peek}
+          onSearchChange={(next) => {
+            if ("peek" in next) setPeek(next.peek);
+          }}
+        />
+      );
+    };
+    const { engine, emit } = renderInSync(<Screen />, store);
+    // The real engine puts the optimistic row in the replica before the server answers.
+    engine.write.mockImplementation(async ({ optimistic }: { optimistic: LocalRow }) => {
+      await store.applyBatch({ upserts: [optimistic], deletes: [] });
+      emit();
+    });
+    const button = await screen.findByRole("button", { name: "New issue" });
+    await waitFor(() => expect(button).toBeEnabled());
+    await user.click(button);
+    await user.type(await screen.findByLabelText("Title"), "Fresh one");
+    await user.keyboard("{Meta>}{Enter}{/Meta}");
+
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: /New issue/ })).toBeNull());
+    expect(await screen.findByLabelText("Title")).toHaveValue("Fresh one");
+    await waitFor(() =>
+      expect(
+        document.activeElement?.closest("[data-board-card], [data-issue-row]"),
+      ).toHaveTextContent("Fresh one"),
+    );
   });
 
   it("moves the URL from the id to the key once the server numbers the issue", async () => {

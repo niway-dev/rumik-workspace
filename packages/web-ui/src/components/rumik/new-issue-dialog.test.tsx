@@ -217,6 +217,22 @@ describe("NewIssueDialog Create more", () => {
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
   });
 
+  it("reports the issue it created as it closes, and only then", async () => {
+    const onCreated = vi.fn();
+    const { user, onOpenChange } = setup({ onCreated });
+    await user.click(screen.getByRole("switch", { name: "Create more" }));
+    await user.type(screen.getByLabelText("Title"), "One");
+    await user.keyboard("{Meta>}{Enter}{/Meta}");
+    await waitFor(() => expect(screen.getByLabelText("Title")).toHaveValue(""));
+    expect(onCreated).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("switch", { name: "Create more" }));
+    await user.type(screen.getByLabelText("Title"), "Two");
+    await user.keyboard("{Meta>}{Enter}{/Meta}");
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    expect(onCreated).toHaveBeenCalledExactlyOnceWith("id-4", false);
+  });
+
   it("stays open, mints new ids, clears the title and keeps the pickers", async () => {
     const { user, onSubmit, onOpenChange } = setup();
     await user.click(screen.getByRole("switch", { name: "Create more" }));

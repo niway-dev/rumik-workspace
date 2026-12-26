@@ -220,7 +220,7 @@ const styles = stylex.create({
     flex: "1 1 0",
     flexDirection: "column",
     minHeight: 0,
-    overflowY: "auto",
+    minWidth: 0,
   },
   moveError: { color: v5.danger, fontSize: "12.5px", margin: "10px 16px 0" },
   message: { color: v5.ink2, fontSize: "13px", margin: 0, padding: "24px" },
@@ -358,6 +358,8 @@ export function TeamIssuesScreen({
   });
   // The status a board column or list section asked for with its `+`; `null` takes the team's default.
   const [newIssueStatusId, setNewIssueStatusId] = useState<string | null>(null);
+  // The issue just created: it takes focus once the view shows it.
+  const [createdId, setCreatedId] = useState<string | null>(null);
   const [autoStart, setAutoStart] = useAutoStartOnBranchCopy();
   const found = useIssueSearch(text);
   const online = !useIsSyncOffline();
@@ -1241,6 +1243,8 @@ export function TeamIssuesScreen({
         <IssuesScreenLayout.Content
           onDismissPeek={() => onPeekChange(null)}
           peekIssueId={peekShown ? peekId : null}
+          focusIssueId={createdId}
+          onIssueFocused={() => setCreatedId(null)}
           peek={
             // No selection, no peek: the layout keeps no space for an empty one.
             peekShown ? (
@@ -1336,6 +1340,12 @@ export function TeamIssuesScreen({
         newId={newLogicalId}
         imageUploads={imageUploads}
         onSubmit={submitNewIssue}
+        onCreated={(issueId, asDraft) => {
+          // A private draft has no peek to open.
+          if (asDraft) return;
+          open(issueId);
+          setCreatedId(issueId);
+        }}
       />
     </div>
   );

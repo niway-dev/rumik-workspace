@@ -13,8 +13,10 @@ import { IssueCard } from "../issue-card";
 import { labelOf, type BoardCardItem } from "./board-model";
 
 const styles = stylex.create({
+  // `flexShrink: 0`: the column's stack has a bounded height and must scroll, not squeeze its cards.
   wrap: {
     borderRadius: radii.card,
+    flexShrink: 0,
     outlineColor: v5Accent.acc,
     outlineOffset: "1px",
     outlineStyle: { ":focus-visible": "solid", default: "none" },
@@ -34,6 +36,7 @@ const styles = stylex.create({
     borderStyle: "dashed",
     borderWidth: "1px",
     boxSizing: "border-box",
+    flexShrink: 0,
     opacity: 0.7,
   },
   ghost: {

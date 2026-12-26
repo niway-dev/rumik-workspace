@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { setPeekLayout } from "../../lib/peek-layout-preference";
@@ -126,6 +126,56 @@ describe("IssuesScreenLayout focus after the peek closes", () => {
     act(() => screen.getByRole("button", { name: "Elsewhere" }).focus());
 
     rerender(view(null));
+
+    expect(screen.getByRole("button", { name: "Elsewhere" })).toHaveFocus();
+  });
+});
+
+describe("focus on a new issue", () => {
+  const view = (cards: string[], onIssueFocused = vi.fn()) => (
+    <IssuesScreenLayout>
+      <IssuesScreenLayout.Content
+        peek={<button type="button">In the peek</button>}
+        peekIssueId="new"
+        focusIssueId="new"
+        onIssueFocused={onIssueFocused}
+      >
+        {cards.map((id) => (
+          <div key={id} data-board-card={id} tabIndex={-1}>
+            Card {id}
+          </div>
+        ))}
+        <button type="button">Elsewhere</button>
+      </IssuesScreenLayout.Content>
+    </IssuesScreenLayout>
+  );
+
+  it("waits for the card the replica has not shown yet, then focuses it", async () => {
+    const onIssueFocused = vi.fn();
+    const { rerender } = render(view(["old"], onIssueFocused));
+    expect(screen.getByText("Card old")).not.toHaveFocus();
+
+    rerender(view(["old", "new"], onIssueFocused));
+
+    await waitFor(() => expect(screen.getByText("Card new")).toHaveFocus());
+    expect(onIssueFocused).toHaveBeenCalledTimes(1);
+  });
+
+  it("focuses the peek when the view does not show the issue", async () => {
+    render(view(["old"]));
+    await waitFor(() => expect(screen.getByRole("button", { name: "In the peek" })).toHaveFocus(), {
+      timeout: 2000,
+    });
+  });
+
+  it("leaves focus alone once the member does something else", async () => {
+    const onIssueFocused = vi.fn();
+    const { rerender } = render(view(["old"], onIssueFocused));
+    await userEvent.click(screen.getByRole("button", { name: "Elsewhere" }));
+    expect(onIssueFocused).toHaveBeenCalledTimes(1);
+
+    rerender(view(["old", "new"], onIssueFocused));
+    await new Promise((resolve) => setTimeout(resolve, 50));
 
     expect(screen.getByRole("button", { name: "Elsewhere" })).toHaveFocus();
   });

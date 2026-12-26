@@ -271,17 +271,21 @@ export function columnAt(
   return columns.find((column) => x >= column.left && x <= column.right)?.id ?? null;
 }
 
-/** Pixels to scroll the board by this frame: negative near the left edge, positive near the right. */
+/**
+ * Pixels to scroll by this frame on one axis, for a pointer at `at` over a scroller that goes from
+ * `start` to `end`: negative near the start edge, positive near the end one.
+ */
 export function autoScrollDelta(
-  x: number,
-  board: Pick<Box, "left" | "right">,
+  at: number,
+  start: number,
+  end: number,
   edge = AUTO_SCROLL_EDGE,
 ): number {
-  if (x < board.left || x > board.right) return 0;
-  const fromLeft = x - board.left;
-  const fromRight = board.right - x;
-  if (fromLeft < edge) return -Math.ceil(((edge - fromLeft) / edge) * AUTO_SCROLL_MAX);
-  if (fromRight < edge) return Math.ceil(((edge - fromRight) / edge) * AUTO_SCROLL_MAX);
+  if (at < start || at > end) return 0;
+  const fromStart = at - start;
+  const fromEnd = end - at;
+  if (fromStart < edge) return -Math.ceil(((edge - fromStart) / edge) * AUTO_SCROLL_MAX);
+  if (fromEnd < edge) return Math.ceil(((edge - fromEnd) / edge) * AUTO_SCROLL_MAX);
   return 0;
 }
 

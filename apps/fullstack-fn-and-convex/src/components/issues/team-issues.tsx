@@ -192,6 +192,8 @@ function currentSprintChip(
 
 const styles = stylex.create({
   scroll: { flex: "1 1 0", minHeight: 0, minWidth: 0, overflow: "auto" },
+  // The board scrolls inside its columns, so its host only bounds it.
+  boardHost: { display: "flex", flexDirection: "column", overflow: "hidden" },
   tipAnchor: { display: "inline-flex", position: "relative" },
   // Zero height, so the board does not move; sticky, so the tip stays put while the board scrolls.
   tipLayer: { height: 0, left: 0, position: "sticky", top: 0, zIndex: 5 },
@@ -484,6 +486,8 @@ function TeamIssuesView({
   const { teamId } = team;
 
   const [draftMode, setDraftMode] = useState(false);
+  // The issue just created: it takes focus once the view shows it.
+  const [createdId, setCreatedId] = useState<string | null>(null);
   const [dialog, setDialog] = useState<{ open: boolean; statusId: string | null }>({
     open: false,
     statusId: null,
@@ -1022,6 +1026,9 @@ function TeamIssuesView({
     rows.status !== "syncing" &&
     !searching &&
     effectiveLayout === "board";
+  // The board bounds its own scroll; search results, the list and the loading states scroll here.
+  const showsBoard =
+    !searching && !data.loading && rows.status !== "syncing" && effectiveLayout === "board";
   const tip = !tipsShown ? null : data.issues.length === 0 && tipStep === 1 ? 1 : 2;
   const endTips = () => tips?.dismiss();
   const createIssueKey = shortcutKeysLabel("createIssue", "web", currentOs()) ?? "";
@@ -1126,6 +1133,8 @@ function TeamIssuesView({
           onDismissPeek={() => setSearch({ peek: undefined })}
           // The token stands in while the next issue of a `J`/`K` step is still loading.
           peekIssueId={peek === undefined ? null : (peekIssue?.id ?? peek)}
+          focusIssueId={createdId}
+          onIssueFocused={() => setCreatedId(null)}
           peek={
             sheet.mounted && peekToShow !== null ? (
               <PeekDrawer
@@ -1137,7 +1146,7 @@ function TeamIssuesView({
             ) : undefined
           }
         >
-          <div {...stylex.props(styles.scroll)}>
+          <div {...stylex.props(styles.scroll, showsBoard && styles.boardHost)}>
             {tip === 2 ? (
               <div {...stylex.props(styles.tipLayer)}>
                 <CoachMark
@@ -1241,6 +1250,12 @@ function TeamIssuesView({
         newId={newLogicalId}
         imageUploads={imageUploads}
         onSubmit={submitNewIssue}
+        onCreated={(issueId, asDraft) => {
+          // A private draft has no peek to open.
+          if (asDraft) return;
+          setSearch({ peek: issueId });
+          setCreatedId(issueId);
+        }}
       />
     </>
   );

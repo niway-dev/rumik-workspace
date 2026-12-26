@@ -115,6 +115,22 @@ describe("new issue (desktop)", () => {
     });
   });
 
+  it("opens the peek of the issue it created and moves focus to its card", async () => {
+    const user = userEvent.setup();
+    const { engine } = await renderShell();
+    await screen.findByRole("button", { name: "Fix login redirect" });
+    await user.keyboard("b");
+    await user.click(await screen.findByRole("button", { name: "Add issue to Todo" }));
+    const dialog = await screen.findByRole("dialog", { name: /New issue/ });
+    await user.type(within(dialog).getByLabelText("Title"), "Fresh one");
+    await user.keyboard("{Meta>}{Enter}{/Meta}");
+
+    await waitFor(() => expect(writes(engine)).toHaveLength(1));
+    const id = String(writes(engine)[0]!.args.issueId);
+    await waitFor(() => expect(document.querySelector(`[data-board-card="${id}"]`)).toHaveFocus());
+    expect(await screen.findByLabelText("Title")).toHaveValue("Fresh one");
+  });
+
   it("starts the New menu's issue in the team's current sprint and creates it there", async () => {
     const user = userEvent.setup();
     // Active today: it began long ago and ends far ahead.

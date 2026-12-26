@@ -247,6 +247,11 @@ export type NewIssueDialogProps = {
   error?: string | null;
   /** Resolves when the issue (or the draft op) was saved; the dialog closes or resets then. */
   onSubmit(values: NewIssueValues, asDraft: boolean): Promise<void>;
+  /**
+   * The issue was saved and the dialog is closing because of it: the caller can show the issue.
+   * Not called with Create more on, where the dialog stays open for the next one.
+   */
+  onCreated?(issueId: string, asDraft: boolean): void;
 };
 
 /** The device-wide memory of the Create more toggle. */
@@ -322,6 +327,7 @@ function NewIssueContent({
   error,
   newId,
   onSubmit,
+  onCreated,
   initialValues,
   typedRef,
 }: NewIssueDialogProps & { typedRef: RefObject<boolean> }) {
@@ -435,6 +441,7 @@ function NewIssueContent({
     if (!saved) return;
     if (!createMore) {
       onOpenChange(false);
+      onCreated?.(ids.issueId, asDraft);
       return;
     }
     // A new issue needs new ids: reusing them would replay the create that just succeeded.
