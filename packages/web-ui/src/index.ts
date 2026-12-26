@@ -536,7 +536,15 @@ export {
   IssueContextMenu,
   issueMenuEntries,
 } from "./components/rumik/issue-actions-menu";
-export { RowContextMenu, RowMenuButton } from "./components/rumik/row-menu";
+export { ISSUE_PROPERTY_COPY, issuePropertyEntries } from "./components/rumik/issue-property-menu";
+export type {
+  IssueProperties,
+  IssuePropertyChecks,
+  IssuePropertyChoice,
+  IssuePropertyCopy,
+  IssuePropertyOption,
+} from "./components/rumik/issue-property-menu";
+export { RowContextMenu, RowMenuButton, RowPropertyMenuButton } from "./components/rumik/row-menu";
 export type {
   MenuCheckOption,
   MenuChecksEntry,
@@ -593,6 +601,7 @@ export type {
 export type {
   IssueActionsMenuLabels,
   IssueActionsMenuProps,
+  IssueMenuExtras,
   IssueMoveTarget,
 } from "./components/rumik/issue-actions-menu";
 export { RejectedDrawer, functionName, typedText } from "./components/rumik/rejected-drawer";

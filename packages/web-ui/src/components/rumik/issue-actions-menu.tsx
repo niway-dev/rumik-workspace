@@ -1,6 +1,18 @@
-import type { ReactNode } from "react";
+import { ArrowRight, Archive, Copy, Trash2 } from "lucide-react";
+import { createElement, useRef, type ReactNode } from "react";
 import { useUiCopy } from "../../lib/copy/context";
+import {
+  ISSUE_PROPERTY_COPY,
+  issuePropertyEntries,
+  type IssueProperties,
+  type IssuePropertyCopy,
+} from "./issue-property-menu";
 import { type MenuEntry, RowContextMenu, RowMenuButton } from "./row-menu";
+
+const ICON = 14;
+
+const icon = (Glyph: typeof Copy): ReactNode =>
+  createElement(Glyph, { size: ICON, "aria-hidden": true });
 
 /** A team the issue can move to (never its own). */
 export type IssueMoveTarget = { id: string; name: string; key: string };
@@ -13,6 +25,8 @@ export type IssueActionsMenuLabels = {
   delete: string;
   deleteHint: string;
   moveTo(teamName: string, teamKey: string): string;
+  moveToTeam: string;
+  copy: string;
   copyLink: string;
   copyId: string;
   copyBranch: string;
@@ -37,7 +51,7 @@ export type IssueActionsMenuProps = {
    * nothing); without them the whole trigger is disabled.
    */
   disabled?: boolean;
-  /** Why it is unavailable: under Archive, and the title of the other unavailable controls. */
+  /** Why Archive and Move to team are unavailable; shown as visible text under them. */
   disabledReason?: string | null;
   /** Adds "Delete issue", last, when given. */
   onDelete?(): void;
@@ -45,6 +59,10 @@ export type IssueActionsMenuProps = {
   deleteDisabled?: boolean;
   /** Takes the place of the helper text under Delete while it is off. */
   deleteDisabledReason?: string | null;
+  /** Status, Priority, Assignee and Labels, when the menu edits a ticket's properties. */
+  properties?: IssueProperties;
+  /** Why the property submenus are unavailable, or `null` when they are on. */
+  propertiesBlock?: string | null;
   labels?: Partial<IssueActionsMenuLabels>;
   selection?: (() => MenuEntry[]) | undefined;
 };
@@ -54,10 +72,16 @@ export function useIssueMenuText(labels?: Partial<IssueActionsMenuLabels>): Issu
   return { ...copy, moveTo: (name, key) => copy.moveTo({ name, key }), ...labels };
 }
 
+export type IssueMenuExtras = {
+  propertyCopy?: IssuePropertyCopy;
+  /** Label ids the issue had when its menu opened; see docs/features/issues.md */
+  labelsBase?: readonly string[];
+};
+
 /**
- * The actions of one issue: copy its link, ID or branch name, move it to another team, archive it
- * or delete it. "Move to team" is absent when there is no other team (a disabled row would only be
- * noise), and each copy row appears only when the screen can do it.
+ * The actions of one issue: its properties when the menu offers them, then Copy, Move to team,
+ * Archive and Delete. Single choice rows are built by `issue-property-menu.tsx`; the peek's own menu
+ * leaves out the properties because the peek already shows them.
  */
 export function issueMenuEntries(
   {
@@ -74,51 +98,99 @@ export function issueMenuEntries(
     onDelete,
     deleteDisabled = false,
     deleteDisabledReason = null,
+    properties,
+    propertiesBlock = null,
   }: IssueActionsMenuProps,
   text: IssueActionsMenuLabels,
+  extras: IssueMenuExtras = {},
 ): MenuEntry[] {
   const entries: MenuEntry[] = [];
+  if (properties !== undefined && Object.keys(properties).length > 0) {
+    const labels =
+      properties.labels === undefined || extras.labelsBase === undefined
+        ? properties.labels
+        : {
+            ...properties.labels,
+            onChange: (next: string[]) => properties.labels!.onChange(next, extras.labelsBase),
+          };
+    const propertyEntries = issuePropertyEntries(
+      { ...properties, ...(labels === undefined ? {} : { labels }) },
+      extras.propertyCopy ?? ISSUE_PROPERTY_COPY,
+      propertiesBlock,
+    );
+    if (propertyEntries.length > 0) {
+      entries.push(...propertyEntries);
+      entries.push({ kind: "separator", id: "after-properties" });
+    }
+  }
+
+  const copyEntries: MenuEntry[] = [];
   if (onCopyLink !== undefined) {
-    entries.push({ kind: "item", id: "copy-link", label: text.copyLink, onSelect: onCopyLink });
+    copyEntries.push({
+      kind: "item",
+      id: "copy-link",
+      label: text.copyLink,
+      icon: icon(Copy),
+      onSelect: onCopyLink,
+    });
   }
   if (onCopyId !== undefined) {
-    entries.push({
+    copyEntries.push({
       kind: "item",
       id: "copy-id",
       label: text.copyId,
+      icon: icon(Copy),
       disabled: copyIdDisabled,
       onSelect: onCopyId,
     });
   }
   if (onCopyBranch !== undefined) {
-    entries.push({
+    copyEntries.push({
       kind: "item",
       id: "copy-branch",
       label: text.copyBranch,
+      icon: icon(Copy),
       disabled: copyBranchDisabled,
       onSelect: onCopyBranch,
     });
   }
-  if (entries.length > 0 && moveTargets.length > 0) {
-    entries.push({ kind: "separator", id: "after-copy" });
-  }
-  for (const team of moveTargets) {
+  if (copyEntries.length > 0) {
     entries.push({
-      kind: "item",
-      id: `move-${team.id}`,
-      label: text.moveTo(team.name, team.key),
-      disabled,
-      title: disabled ? (disabledReason ?? undefined) : undefined,
-      onSelect: () => onMove(team.id),
+      kind: "submenu",
+      id: "copy",
+      label: text.copy,
+      icon: icon(Copy),
+      entries: copyEntries,
     });
   }
+
+  if (moveTargets.length > 0) {
+    entries.push({
+      kind: "submenu",
+      id: "move-to-team",
+      label: text.moveToTeam,
+      icon: icon(ArrowRight),
+      disabled,
+      hint: disabled ? (disabledReason ?? undefined) : undefined,
+      entries: moveTargets.map((team) => ({
+        kind: "item",
+        id: `move-${team.id}`,
+        label: text.moveTo(team.name, team.key),
+        icon: icon(ArrowRight),
+        onSelect: () => onMove(team.id),
+      })),
+    });
+  }
+
   if (entries.length > 0) entries.push({ kind: "separator", id: "before-archive" });
   // Show the reason as text, not as a `title`: docs/features/issues.md (Archive and move).
   entries.push({
     kind: "item",
     id: "archive",
     label: text.archive,
-    hint: (disabled ? disabledReason : null) ?? text.archiveHint,
+    icon: icon(Archive),
+    hint: disabled ? (disabledReason ?? undefined) : undefined,
+    trailing: disabled ? undefined : text.archiveHint,
     disabled,
     onSelect: onArchive,
   });
@@ -128,7 +200,9 @@ export function issueMenuEntries(
       kind: "item",
       id: "delete",
       label: text.delete,
-      hint: (deleteDisabled ? deleteDisabledReason : null) ?? text.deleteHint,
+      icon: icon(Trash2),
+      hint: deleteDisabled ? (deleteDisabledReason ?? undefined) : undefined,
+      trailing: deleteDisabled ? undefined : text.deleteHint,
       disabled: deleteDisabled,
       destructive: true,
       onSelect: onDelete,
@@ -162,12 +236,24 @@ export function IssueContextMenu({
   children: ReactNode;
 }) {
   const text = useIssueMenuText();
+  const propertyCopy = useUiCopy().issues.peek;
+  const labelsBase = useRef<readonly string[] | undefined>(undefined);
   return (
     <RowContextMenu
       label={text.menu}
+      onOpenChange={(open) => {
+        labelsBase.current = open ? actions().properties?.labels?.value : undefined;
+      }}
       entries={() => {
         const props = actions();
-        return props.selection?.() ?? issueMenuEntries(props, { ...text, ...props.labels });
+        return (
+          props.selection?.() ??
+          issueMenuEntries(
+            props,
+            { ...text, ...props.labels },
+            { propertyCopy, labelsBase: labelsBase.current },
+          )
+        );
       }}
     >
       {children}

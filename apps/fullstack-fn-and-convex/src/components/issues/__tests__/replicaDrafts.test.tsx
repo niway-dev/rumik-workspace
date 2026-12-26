@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { getFunctionName } from "convex/server";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -225,6 +225,68 @@ describe("web private drafts through the replica (AC16)", () => {
       args: {
         changesetId: "c1",
         op: { opType: "update", targetId: "i1", baseRev: 1, patch: { title: "After" } },
+      },
+    });
+  });
+
+  it("disables the properties of a draft-created card with the draft reason", async () => {
+    const store = new MemoryLocalStore();
+    await seedWarmTeam(store, [issueRow("i1", 1, { title: "Live issue" })], USER_SCOPE);
+    await store.applyBatch({
+      upserts: [
+        changeset("c1"),
+        op("o1", "c1", 1, {
+          opType: "create",
+          targetId: "d1",
+          targetScopeKey: TEAM_SCOPE,
+          patch: {
+            issueId: "d1",
+            teamId: TEAM_ID,
+            title: "Plan the migration",
+            statusId: "s1",
+          },
+        }),
+      ],
+      deletes: [],
+    });
+    renderInSync(<TeamIssues {...props} peek={undefined} />, store);
+
+    fireEvent.contextMenu(await screen.findByText("Plan the migration"));
+    for (const name of ["Status", "Priority", "Assignee", "Labels"]) {
+      const item = await screen.findByRole("menuitem", { name });
+      expect(item).toHaveAttribute("aria-disabled", "true");
+      expect(item).toHaveAccessibleDescription(
+        "This card is only in your private draft. Publish the draft to edit it.",
+      );
+    }
+  });
+
+  it("sends a row menu property edit in Draft mode as an update op", async () => {
+    const store = new MemoryLocalStore();
+    await seedWarmTeam(store, [issueRow("i1", 1, { title: "Before" })], USER_SCOPE);
+    await store.applyBatch({ upserts: [changeset("c1")], deletes: [] });
+    const { engine } = renderInSync(<TeamIssues {...props} peek={undefined} />, store);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("switch", { name: "My drafts" }));
+    fireEvent.contextMenu(await screen.findByText("Before"));
+    const trigger = await screen.findByRole("menuitem", { name: "Priority" });
+    trigger.focus();
+    await user.keyboard("{ArrowRight}");
+    await user.click(await screen.findByRole("menuitemradio", { name: "High" }));
+
+    await waitFor(() => expect(engine.write).toHaveBeenCalledTimes(1));
+    expect(writes(engine)[0]).toMatchObject({
+      fn: "changesets:appendChangesetOp",
+      scopeKey: USER_SCOPE,
+      args: {
+        changesetId: "c1",
+        op: {
+          opType: "update",
+          targetId: "i1",
+          targetScopeKey: TEAM_SCOPE,
+          baseRev: 1,
+          patch: { priority: 2 },
+        },
       },
     });
   });

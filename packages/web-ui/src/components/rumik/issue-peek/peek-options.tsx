@@ -63,7 +63,7 @@ export type PeekLabelRow = { id: string; name: string; color: string };
 /** A project row; without an icon or a color it is drawn with its default. */
 export type PeekProjectRow = { id: string; name: string; icon?: string; color?: string };
 
-export function peekStatusOptions(statuses: PeekStatusRow[]): ChipOption[] {
+export function peekStatusOptions(statuses: readonly PeekStatusRow[]): ChipOption[] {
   return statuses.map((row) => ({
     value: row.id,
     label: row.name,
@@ -115,7 +115,7 @@ export function peekAssigneeOptions(
   ];
 }
 
-export function peekLabelOptions(labels: PeekLabelRow[]): ChipOption[] {
+export function peekLabelOptions(labels: readonly PeekLabelRow[]): ChipOption[] {
   return labels.map((label) => ({
     value: label.id,
     label: label.name,
@@ -130,7 +130,10 @@ export function peekLabelOptions(labels: PeekLabelRow[]): ChipOption[] {
 }
 
 /** The labels the issue carries that the list still has: a removed label is dropped from the value. */
-export function peekLabelValue(labelIds: string[], labels: PeekLabelRow[]): string[] {
+export function peekLabelValue(
+  labelIds: readonly string[],
+  labels: readonly PeekLabelRow[],
+): string[] {
   return labelIds.filter((id) => labels.some((label) => label.id === id));
 }
 
@@ -140,8 +143,8 @@ export function peekLabelValue(labelIds: string[], labels: PeekLabelRow[]): stri
  * synced) are kept, not dropped.
  */
 export function peekLabelChange(
-  labelIds: string[],
-  labels: PeekLabelRow[],
+  labelIds: readonly string[],
+  labels: readonly PeekLabelRow[],
   next: string[],
 ): string[] {
   const listed = new Set(labels.map((label) => label.id));

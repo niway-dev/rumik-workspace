@@ -189,7 +189,9 @@ export function IssueBoard({
   onScrollLeft,
 }: IssueBoardProps) {
   const manual = ordering === "manual";
-  const copy = useUiCopy().issues.board;
+  const ui = useUiCopy().issues;
+  const copy = ui.board;
+  const propertyCopy = ui.peek;
   const menuText = useIssueMenuText();
   const helpId = useId();
   const boardRef = useRef<HTMLDivElement>(null);
@@ -684,47 +686,49 @@ export function IssueBoard({
     moveCardTo(menu.item, choice);
   };
 
+  // A card's status change goes through `moveCardTo`, so manual order keeps a fresh sort key.
+  const cardLabelBases = useRef(new Map<string, readonly string[]>());
+
   const moveEntries = (item: BoardCardItem): MenuEntry[] => {
-    const to = (id: string, label: string, choice: MenuChoice, disabled = false): MenuEntry => ({
+    if (!manual) return [];
+    const to = (id: string, label: string, choice: MenuChoice): MenuEntry => ({
       kind: "item",
       id,
       label,
-      disabled,
       movesFocus: true,
       onSelect: () => moveCardTo(item, choice),
     });
-    const entries = columns.map(({ status }) =>
-      to(
-        status.id,
-        status.name,
-        { kind: "column", statusId: status.id },
-        status.id === item.statusId,
-      ),
-    );
-    if (!manual) return entries;
     return [
-      ...entries,
       { kind: "separator", id: "slots" },
       to("top", copy.topOfColumn, { kind: "top" }),
       to("bottom", copy.bottomOfColumn, { kind: "bottom" }),
     ];
   };
 
-  const cardEntries = (item: BoardCardItem, actions: IssueActionsMenuProps): MenuEntry[] => {
+  const cardEntries = (
+    item: BoardCardItem,
+    actions: IssueActionsMenuProps,
+    labelsBase?: readonly string[],
+  ): MenuEntry[] => {
     if (actions.selection !== undefined) return actions.selection();
-    const reason = moveBlock?.(item) ?? null;
-    return [
-      {
-        kind: "submenu",
-        id: "move-to-status",
-        label: copy.moveToStatus,
-        disabled: reason !== null,
-        hint: reason ?? undefined,
-        entries: moveEntries(item),
-      },
-      { kind: "separator", id: "after-status" },
-      ...issueMenuEntries(actions, { ...menuText, ...actions.labels }),
-    ];
+    const status = actions.properties?.status;
+    const properties =
+      status === undefined
+        ? actions.properties
+        : {
+            ...actions.properties,
+            status: {
+              ...status,
+              onChange: (statusId: string) => moveCardTo(item, { kind: "column", statusId }),
+              extra: moveEntries(item),
+            },
+          };
+    const props = properties === actions.properties ? actions : { ...actions, properties };
+    return issueMenuEntries(
+      props,
+      { ...menuText, ...actions.labels },
+      { propertyCopy, labelsBase },
+    );
   };
 
   // Keep a waiting press from outliving the menu, or the card drags under it: docs/features/issues.md
@@ -870,9 +874,22 @@ export function IssueBoard({
                         ) : (
                           <RowContextMenu
                             label={menuText.menu}
-                            entries={() => cardEntries(item, cardActions(item))}
+                            entries={() =>
+                              cardEntries(
+                                item,
+                                cardActions(item),
+                                cardLabelBases.current.get(item.id),
+                              )
+                            }
                             onOpenChange={(open) => {
-                              if (open) dropPress();
+                              if (open) {
+                                dropPress();
+                                const base = cardActions(item).properties?.labels?.value;
+                                if (base === undefined) cardLabelBases.current.delete(item.id);
+                                else cardLabelBases.current.set(item.id, base);
+                              } else {
+                                cardLabelBases.current.delete(item.id);
+                              }
                             }}
                           >
                             {card}

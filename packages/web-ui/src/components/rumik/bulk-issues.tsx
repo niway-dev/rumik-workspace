@@ -17,7 +17,26 @@ import {
   AlertDialogTitle,
 } from "../ui/alert-dialog";
 import { Button } from "../ui/button";
-import { type MenuEntry, RowMenuButton } from "./row-menu";
+import {
+  issuePropertyEntries,
+  type IssuePropertyChoice,
+  type IssuePropertyChecks,
+  type IssuePropertyOption,
+} from "./issue-property-menu";
+import {
+  peekAssigneeOptions,
+  peekLabelOptions,
+  peekPriorityOptions,
+  peekStatusOptions,
+  type PeekLabelRow,
+  type PeekStatusRow,
+} from "./issue-peek/peek-options";
+import {
+  RowPropertyMenuButton,
+  type MenuChecksEntry,
+  type MenuChoiceEntry,
+  type MenuEntry,
+} from "./row-menu";
 
 export const BULK_CONFIRM_ABOVE = 10;
 
@@ -57,9 +76,9 @@ export type BulkIssuesOptions = {
   selection: IssueSelection;
   items: readonly BulkItem[];
   writes: BulkWrites | null;
-  statuses: readonly { id: string; name: string }[];
-  members: readonly { id: string; name: string }[];
-  labels: readonly { id: string; name: string }[];
+  statuses: readonly PeekStatusRow[];
+  members: readonly { id: string; name: string; status?: string }[];
+  labels: readonly PeekLabelRow[];
   failureText(failure: BulkFailure): string;
   onRemoved?(issueIds: readonly string[]): void;
   onOpenTrash?: (() => void) | undefined;
@@ -201,44 +220,68 @@ export function useBulkIssues({
   const nameIn = (rows: readonly { id: string; name: string }[], id: string) =>
     rows.find((row) => row.id === id)?.name ?? "";
 
-  const statusEntries = () =>
-    statuses.map((status) =>
-      item(status.id, status.name, () => void patch({ statusId: status.id })),
-    );
-  const priorityEntries = () =>
-    Object.entries(ui.priorities).map(([value, label]) =>
-      item(value, label, () => void patch({ priority: Number(value) })),
-    );
-  const assigneeEntries = () => [
-    item("none", copy.unassigned, () => void patch({ assigneeMemberId: null })),
-    ...members.map((member) =>
-      item(member.id, member.name, () => void patch({ assigneeMemberId: member.id })),
-    ),
-  ];
-  const labelEntries = (): MenuEntry[] => {
-    const toAdd = labels.filter((label) => !selected.every((i) => i.labelIds.includes(label.id)));
-    const toRemove = labels.filter((label) => selected.some((i) => i.labelIds.includes(label.id)));
-    return [
-      {
-        kind: "submenu",
-        id: "add-label",
-        label: copy.addLabel,
-        disabled: toAdd.length === 0,
-        entries: toAdd.map((label) =>
-          item(label.id, label.name, () => void patch({ addLabelIds: [label.id] })),
-        ),
-      },
-      {
-        kind: "submenu",
-        id: "remove-label",
-        label: copy.removeLabel,
-        disabled: toRemove.length === 0,
-        entries: toRemove.map((label) =>
-          item(label.id, label.name, () => void patch({ removeLabelIds: [label.id] })),
-        ),
-      },
-    ];
+  const statusSpec = (): IssuePropertyChoice => {
+    const value = shared(selected.map((issue) => issue.statusId));
+    return {
+      options: peekStatusOptions(statuses),
+      value: value === MIXED ? null : value,
+      onChange: (next) => void patch({ statusId: next }),
+    };
   };
+  const prioritySpec = (): IssuePropertyChoice => {
+    const value = shared(selected.map((issue) => issue.priority));
+    return {
+      options: peekPriorityOptions(ui.priorities),
+      value: value === MIXED ? null : String(value),
+      onChange: (next) => void patch({ priority: Number(next) }),
+    };
+  };
+  const assigneeSpec = (): IssuePropertyChoice => {
+    const value = shared(selected.map((issue) => issue.assigneeMemberId));
+    const current = value === MIXED || value === null ? null : value;
+    return {
+      options: peekAssigneeOptions(
+        members.map((member) => ({
+          memberId: member.id,
+          displayName: member.name,
+          ...(member.status === undefined ? {} : { status: member.status }),
+        })),
+        current,
+        ui.peek,
+      ),
+      value: value === MIXED ? null : (value ?? ""),
+      onChange: (next) => void patch({ assigneeMemberId: next === "" ? null : next }),
+    };
+  };
+  const labelOptions = (): IssuePropertyOption[] =>
+    peekLabelOptions(labels).map((option) => {
+      const count = selected.filter((issue) => issue.labelIds.includes(option.value)).length;
+      return {
+        ...option,
+        state: count === 0 ? "off" : count === selected.length ? "on" : "mixed",
+      };
+    });
+  const labelsSpec = (): IssuePropertyChecks => ({
+    options: labelOptions(),
+    value: labels
+      .filter((label) => selected.every((issue) => issue.labelIds.includes(label.id)))
+      .map((label) => label.id),
+    onChange: () => undefined,
+    onToggle: (value, checked) =>
+      void patch(checked ? { addLabelIds: [value] } : { removeLabelIds: [value] }),
+  });
+  const propertyEntries = (): MenuEntry[] =>
+    issuePropertyEntries(
+      {
+        status: statusSpec(),
+        priority: prioritySpec(),
+        assignee: assigneeSpec(),
+        labels: labelsSpec(),
+      },
+      ui.peek,
+    );
+  const firstChoice = (entries: MenuEntry[]): MenuChoiceEntry => entries[0] as MenuChoiceEntry;
+  const firstChecks = (entries: MenuEntry[]): MenuChecksEntry => entries[0] as MenuChecksEntry;
 
   const valueText = () => {
     const status = shared(selected.map((i) => i.statusId));
@@ -274,18 +317,8 @@ export function useBulkIssues({
   };
 
   const menuEntries = (): MenuEntry[] => {
-    const text = valueText();
-    const submenu = (id: string, label: string, entries: MenuEntry[]): MenuEntry => ({
-      kind: "submenu",
-      id,
-      label,
-      entries,
-    });
     return [
-      submenu("status", text.status, statusEntries()),
-      submenu("priority", text.priority, priorityEntries()),
-      submenu("assignee", text.assignee, assigneeEntries()),
-      submenu("labels", text.labels, labelEntries()),
+      ...propertyEntries(),
       { kind: "separator", id: "before-archive" },
       {
         kind: "item",
@@ -307,10 +340,10 @@ export function useBulkIssues({
     ];
   };
 
-  const picker = (text: string, entries: () => MenuEntry[]) => (
-    <RowMenuButton label={text} size="sm" entries={entries}>
+  const picker = (text: string, entry: () => MenuChoiceEntry | MenuChecksEntry) => (
+    <RowPropertyMenuButton label={text} entry={entry}>
       <span {...stylex.props(styles.value)}>{text}</span>
-    </RowMenuButton>
+    </RowPropertyMenuButton>
   );
 
   const text = count === 0 || writes === null ? null : valueText();
@@ -322,10 +355,18 @@ export function useBulkIssues({
             <span role="status" {...stylex.props(styles.count)}>
               {copy.selected({ count })}
             </span>
-            {picker(text.status, statusEntries)}
-            {picker(text.priority, priorityEntries)}
-            {picker(text.assignee, assigneeEntries)}
-            {picker(text.labels, labelEntries)}
+            {picker(text.status, () =>
+              firstChoice(issuePropertyEntries({ status: statusSpec() }, ui.peek)),
+            )}
+            {picker(text.priority, () =>
+              firstChoice(issuePropertyEntries({ priority: prioritySpec() }, ui.peek)),
+            )}
+            {picker(text.assignee, () =>
+              firstChoice(issuePropertyEntries({ assignee: assigneeSpec() }, ui.peek)),
+            )}
+            {picker(text.labels, () =>
+              firstChecks(issuePropertyEntries({ labels: labelsSpec() }, ui.peek)),
+            )}
             <Button variant="ghost" size="sm" onClick={() => request("archive")}>
               {copy.archive}
             </Button>

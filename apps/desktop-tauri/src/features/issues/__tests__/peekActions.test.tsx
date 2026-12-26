@@ -87,6 +87,15 @@ const openPeek = async (
   return screen.findByRole("complementary", { name: peekName });
 };
 const menuOf = (peek: HTMLElement) => within(peek).getByRole("button", { name: "Issue actions" });
+const moveToTeam = async (
+  user: ReturnType<typeof userEvent.setup>,
+  label = "Move to Operations (OPS)",
+) => {
+  const trigger = await screen.findByRole("menuitem", { name: "Move to team" });
+  trigger.focus();
+  await user.keyboard("{ArrowRight}");
+  await user.click(await screen.findByRole("menuitem", { name: label }));
+};
 
 describe("archive and move from the peek (desktop)", () => {
   it("archives through the outbox with an optimistic archivedAt, and closes the peek", async () => {
@@ -145,7 +154,7 @@ describe("archive and move from the peek (desktop)", () => {
     const peek = await openPeek(user);
 
     await user.click(menuOf(peek));
-    await user.click(await screen.findByRole("menuitem", { name: "Move to Operations (OPS)" }));
+    await moveToTeam(user);
 
     await waitFor(() => expect(mutation).toHaveBeenCalledTimes(1));
     const [ref, args] = mutation.mock.calls[0] as unknown as [never, Record<string, unknown>];
@@ -171,7 +180,7 @@ describe("archive and move from the peek (desktop)", () => {
     const peek = await openPeek(user);
 
     await user.click(menuOf(peek));
-    await user.click(await screen.findByRole("menuitem", { name: "Move to Operations (OPS)" }));
+    await moveToTeam(user);
 
     expect(await within(peek).findByRole("alert")).toHaveTextContent(
       "You don't have permission to do that.",
@@ -189,6 +198,9 @@ describe("archive and move from the peek (desktop)", () => {
     const peek = await openPeek(user);
 
     await user.click(menuOf(peek));
+    const trigger = await screen.findByRole("menuitem", { name: "Move to team" });
+    trigger.focus();
+    await user.keyboard("{ArrowRight}");
 
     expect(await screen.findByRole("menuitem", { name: "Move to Platform (PLT)" })).toBeVisible();
     expect(screen.queryByRole("menuitem", { name: /Operations/ })).not.toBeInTheDocument();
@@ -263,7 +275,10 @@ describe("archive and move from the peek (desktop)", () => {
     await user.click(within(peek).getByRole("button", { name: "Acciones de la incidencia" }));
 
     expect(await screen.findByRole("menuitem", { name: "Archivar incidencia" })).toBeVisible();
-    expect(screen.getByRole("menuitem", { name: "Mover a Operations (OPS)" })).toBeVisible();
+    const move = screen.getByRole("menuitem", { name: "Mover a un equipo" });
+    move.focus();
+    await user.keyboard("{ArrowRight}");
+    expect(await screen.findByRole("menuitem", { name: "Mover a Operations (OPS)" })).toBeVisible();
   });
 });
 

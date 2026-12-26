@@ -79,6 +79,11 @@ import {
   type BoardCardItem,
   type BoardColumnData,
   type IssueActionsMenuProps,
+  peekAssigneeOptions,
+  peekLabelChange,
+  peekLabelOptions,
+  peekPriorityOptions,
+  peekStatusOptions,
   type BoardMove,
   type NewIssueValues,
   type SubIssue,
@@ -473,7 +478,8 @@ export function TeamIssuesScreen({
 
   const t = useTranslations("issuesScreen");
   const tComments = useTranslations("comments");
-  const { card: cardCopy, writes: words, bulk: bulkCopy } = useUiCopy().issues;
+  const uiIssues = useUiCopy().issues;
+  const { card: cardCopy, writes: words, bulk: bulkCopy } = uiIssues;
   const uiLocale = useUiLocale();
   const writeRefusals = {
     "no-workspace": words.noWorkspace,
@@ -506,6 +512,16 @@ export function TeamIssuesScreen({
         .filter((row) => row.scopeKey === scopeKey && isLive(row))
         .map(toStatusView),
     [statusRows, scopeKey],
+  );
+  const orderedStatuses = useMemo(() => orderStatuses(teamStatuses), [teamStatuses]);
+  const teamLabels = useMemo(
+    () =>
+      toLabelRows(
+        (labels ?? []).filter(
+          (row) => isLive(row) && (row.scopeKey === "ws" || row.scopeKey === scopeKey),
+        ),
+      ),
+    [labels, scopeKey],
   );
   const teamRow = (teams ?? []).find((row) => row.id === teamId);
   const teamDefaultStatusId =
@@ -803,6 +819,7 @@ export function TeamIssuesScreen({
   const change = async (
     item: Pick<ItemView, "id" | "unsynced" | "teamId">,
     patch: IssuePatch,
+    failed: (message: string) => void = setWriteError,
   ): Promise<boolean> => {
     setWriteError(null);
     const result = draftMode
@@ -810,11 +827,11 @@ export function TeamIssuesScreen({
       : await writes.update(item, patch);
     if (result.ok) return true;
     if (result.reason === "failed") {
-      setWriteError(
+      failed(
         result.error instanceof DraftActionError ? draftErrorText(result.error) : t("saveFailed"),
       );
     } else if (result.reason === "missing-issue" || result.reason === "unsynced") {
-      setWriteError(writeRefusals[result.reason]);
+      failed(writeRefusals[result.reason]);
     }
     return false;
   };
@@ -1003,13 +1020,13 @@ export function TeamIssuesScreen({
     selection,
     items: bulkItems,
     writes: canSelectHere ? writes : null,
-    statuses: orderStatuses(teamStatuses),
-    members: (members ?? [])
-      .filter((row) => row.data.status === "active")
-      .map((row) => ({ id: row.id, name: String(row.data.displayName ?? row.id) })),
-    labels: (labels ?? [])
-      .filter((row) => isLive(row) && (row.scopeKey === "ws" || row.scopeKey === scopeKey))
-      .map((row) => ({ id: row.id, name: String(row.data.name ?? row.id) })),
+    statuses: orderedStatuses,
+    members: peekMembers.map(({ memberId, displayName, status }) => ({
+      id: memberId,
+      name: displayName,
+      ...(status === undefined ? {} : { status }),
+    })),
+    labels: teamLabels,
     failureText: (failure) =>
       failure.reason === "failed"
         ? errorMessage(failure.error)
@@ -1027,14 +1044,22 @@ export function TeamIssuesScreen({
       row === undefined || !isLive(row)
         ? null
         : withDraftedPatch(toItemView(row, workspace, ctx), mergeOps(updateOps, row.id), ctx);
+    const draftCreate = row === undefined;
     const reasons = issueActionReasons(tPeek, {
       draftMode,
       unsynced: item === null || item.unsynced,
       workspaceId: workspace?.id ?? null,
       online,
+      draftCreate,
     });
     const link = item === null ? null : linkOf(item);
     const issueKey = item?.issueKey ?? null;
+    const card = cards.find((entry) => entry.id === issueId);
+    const view = item ?? card;
+    const baseLabelIds = view?.labelIds ?? [];
+    const save = (patch: IssuePatch) => {
+      if (item !== null) void change(item, patch, toastFailed);
+    };
     return {
       moveTargets: moveTargetsFrom(item?.teamId ?? teamId),
       onArchive: () => void removeIssue(item, "archive", toastFailed),
@@ -1055,6 +1080,30 @@ export function TeamIssuesScreen({
       disabledReason: reasons.actions,
       deleteDisabled: reasons.delete !== null,
       deleteDisabledReason: reasons.delete,
+      properties: {
+        status: {
+          options: peekStatusOptions(orderedStatuses),
+          value: view?.statusId ?? null,
+          onChange: (statusId) => save({ statusId }),
+        },
+        priority: {
+          options: peekPriorityOptions(uiIssues.priorities),
+          value: String(view?.priority ?? 0),
+          onChange: (next) => save({ priority: Number(next) }),
+        },
+        assignee: {
+          options: peekAssigneeOptions(peekMembers, view?.assigneeMemberId ?? null, uiIssues.peek),
+          value: view?.assigneeMemberId ?? "",
+          onChange: (next) => save({ assigneeMemberId: next === "" ? null : next }),
+        },
+        labels: {
+          options: peekLabelOptions(teamLabels),
+          value: baseLabelIds,
+          onChange: (next, labelBaseIds = baseLabelIds) =>
+            save({ labelIds: peekLabelChange(labelBaseIds, teamLabels, next) }),
+        },
+      },
+      propertiesBlock: reasons.properties,
       labels: issueActionLabels(tPeek),
       selection: bulk.menuOf(issueId) ?? undefined,
     };

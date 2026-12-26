@@ -791,39 +791,74 @@ describe("IssueBoard card context menu", () => {
     onArchive: vi.fn(),
     onMove: vi.fn(),
     onDelete: vi.fn(),
+    properties: {
+      status: {
+        options: [
+          { value: "backlog", label: "Backlog" },
+          { value: "todo", label: "Todo" },
+          { value: "done", label: "Done" },
+        ],
+        value: "backlog",
+        onChange: vi.fn(),
+      },
+      priority: { options: [], value: null, onChange: vi.fn() },
+      assignee: { options: [], value: "", onChange: vi.fn() },
+      labels: { options: [], value: [], onChange: vi.fn() },
+    },
   });
   const labels = () =>
     screen
       .getAllByRole("menuitem")
       .map((item) => item.getAttribute("aria-label") ?? item.textContent);
 
-  it("lists Move to status with the issue's own actions, on right-click", async () => {
+  it("lists properties, Copy, Move to team, Archive and Delete, on right-click", async () => {
     setup({ cardActions });
     fireEvent.contextMenu(cardEl("a"));
     await screen.findByRole("menu", { name: "Issue actions" });
     expect(labels()).toEqual([
-      "Move to status",
-      "Copy ID",
-      "Move to Platform (PLT)",
+      "Status",
+      "Priority",
+      "Assignee",
+      "Labels",
+      "Copy",
+      "Move to team",
       "Archive issue",
       "Delete issue",
     ]);
+    expect(screen.queryByRole("menuitem", { name: "Move to status" })).toBeNull();
     expect(screen.queryByRole("menu", { name: "Move to" })).toBeNull();
   });
 
-  it("moves the card from the Move to status submenu", async () => {
+  it("moves the card from the Status submenu through moveCardTo, keeping a rank", async () => {
     const user = userEvent.setup();
     const { onMove } = setup({ cardActions });
     cardEl("a").focus();
     await user.keyboard("{ContextMenu}");
-    const submenu = await screen.findByRole("menuitem", { name: "Move to status" });
+    const submenu = await screen.findByRole("menuitem", { name: "Status" });
     act(() => submenu.focus());
     await user.keyboard("{ArrowRight}");
-    const done = await screen.findByRole("menuitem", { name: "Done" });
+    const done = await screen.findByRole("menuitemradio", { name: "Done" });
     act(() => done.focus());
     await user.keyboard("{Enter}");
     await waitFor(() => expect(onMove).toHaveBeenCalledTimes(1));
     expect(onMove.mock.calls[0]![0]).toMatchObject({ statusId: "done" });
+    expect(typeof onMove.mock.calls[0]![0].sortKey).toBe("string");
+  });
+
+  it("keeps Top and Bottom of the column reachable in the Status submenu", async () => {
+    const user = userEvent.setup();
+    const { onMove } = setup({ cardActions });
+    fireEvent.contextMenu(cardEl("c"));
+    const submenu = await screen.findByRole("menuitem", { name: "Status" });
+    act(() => submenu.focus());
+    await user.keyboard("{ArrowRight}");
+    expect(await screen.findByRole("menuitem", { name: "Top of this column" })).toBeVisible();
+    expect(screen.getByRole("menuitem", { name: "Bottom of this column" })).toBeVisible();
+    const top = screen.getByRole("menuitem", { name: "Top of this column" });
+    act(() => top.focus());
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(onMove).toHaveBeenCalledTimes(1));
+    expect(onMove.mock.calls[0]![0]).toMatchObject({ statusId: "todo" });
   });
 
   it("opens with Shift+F10, and M still opens the quick move menu", async () => {
@@ -839,12 +874,15 @@ describe("IssueBoard card context menu", () => {
     expect(screen.getByRole("menu", { name: "Move to" })).toBeInTheDocument();
   });
 
-  it("keeps Move to status off with the reason while the card cannot move", async () => {
-    setup({ cardActions, moveBlock: () => "This issue is still syncing." });
+  it("keeps the properties off with the reason while the card cannot change", async () => {
+    const actions = () => ({ ...cardActions(), propertiesBlock: "This issue is still syncing." });
+    setup({ cardActions: actions });
     fireEvent.contextMenu(cardEl("a"));
-    const item = await screen.findByRole("menuitem", { name: "Move to status" });
-    expect(item).toHaveAttribute("aria-disabled", "true");
-    expect(item).toHaveAccessibleDescription("This issue is still syncing.");
+    for (const name of ["Status", "Priority", "Assignee", "Labels"]) {
+      const item = await screen.findByRole("menuitem", { name });
+      expect(item).toHaveAttribute("aria-disabled", "true");
+      expect(item).toHaveAccessibleDescription("This issue is still syncing.");
+    }
   });
 
   it("still drags a card to another column", () => {

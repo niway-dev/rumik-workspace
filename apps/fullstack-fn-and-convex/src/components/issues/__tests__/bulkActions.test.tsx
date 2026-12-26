@@ -200,7 +200,7 @@ describe("the bulk bar on the web", () => {
     fireEvent.click(checkbox(2));
 
     await user.click(screen.getByRole("button", { name: "Priority: No priority" }));
-    await user.click(await screen.findByRole("menuitem", { name: "Urgent" }));
+    await user.click(await screen.findByRole("menuitemradio", { name: "Urgent" }));
 
     await waitFor(() => expect(engine.write).toHaveBeenCalledTimes(1));
     expect(writesOf(engine)[0]).toMatchObject({
