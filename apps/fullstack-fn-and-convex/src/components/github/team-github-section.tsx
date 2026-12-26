@@ -1,9 +1,10 @@
 import { convexQuery } from "@convex-dev/react-query";
 import { useQuery } from "@tanstack/react-query";
 import { useMutation } from "convex/react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { toast } from "sonner";
-import { Button, Chip, Field, FieldLabel, Input } from "@rumik/web-ui";
+import * as stylex from "@stylexjs/stylex";
+import { Button, Checkbox, Chip, Field, FieldLabel, Input } from "@rumik/web-ui";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { validateBranchGlob } from "@rumik/domain/git";
 
@@ -16,6 +17,10 @@ type Trigger =
   | "any_in_review"
   | "all_closing_merged"
   | "all_closed_unmerged";
+
+const styles = stylex.create({
+  check: { alignItems: "center", display: "inline-flex", gap: "6px" },
+});
 
 export const TRIGGER_LABEL: Record<Trigger, string> = {
   all_draft: "All pull requests are drafts",
@@ -188,6 +193,7 @@ function RulesSection({
   const [repoLinkId, setRepoLinkId] = useState("");
   const [glob, setGlob] = useState("");
   const [enabled, setEnabled] = useState(true);
+  const enabledId = useId();
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editTrigger, setEditTrigger] = useState<Trigger>("any_open");
@@ -369,17 +375,16 @@ function RulesSection({
                 </Chip>
                 {canManage ? (
                   <Actions>
-                    <label>
-                      <input
-                        type="checkbox"
+                    <label {...stylex.props(styles.check)}>
+                      <Checkbox
                         aria-label={`Enable ${TRIGGER_LABEL[rule.trigger]}`}
                         checked={rule.enabled}
-                        onChange={(event) =>
+                        onCheckedChange={(checked) =>
                           void attempt(() =>
                             update({
                               workspaceId,
                               ruleId: rule.id,
-                              patch: { enabled: event.target.checked },
+                              patch: { enabled: checked },
                             }),
                           )
                         }
@@ -522,12 +527,13 @@ function RulesSection({
                 </NativeSelect>
               </Field>
             ) : null}
-            <label>
-              <input
-                type="checkbox"
+            <label id={enabledId} htmlFor={`${enabledId}-box`} {...stylex.props(styles.check)}>
+              <Checkbox
+                id={`${enabledId}-box`}
+                aria-labelledby={enabledId}
                 checked={enabled}
-                onChange={(event) => setEnabled(event.target.checked)}
-              />{" "}
+                onCheckedChange={setEnabled}
+              />
               Enabled
             </label>
             <Button type="submit" size="sm" disabled={!canAdd}>

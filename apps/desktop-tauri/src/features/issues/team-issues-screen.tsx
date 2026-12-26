@@ -44,6 +44,7 @@ import {
   useIssueCalendar,
 } from "@rumik/sync-react";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import {
   ActiveFilterChips,
   Button,
@@ -222,8 +223,8 @@ const styles = stylex.create({
     minHeight: 0,
     minWidth: 0,
   },
-  moveError: { color: v5.danger, fontSize: "12.5px", margin: "10px 16px 0" },
-  message: { color: v5.ink2, fontSize: "13px", margin: 0, padding: "24px" },
+  moveError: { color: v5.danger, fontSize: typeScale.label, margin: "10px 16px 0" },
+  message: { color: v5.ink2, fontSize: typeScale.ui, margin: 0, padding: "24px" },
   skeletons: { display: "flex", flexDirection: "column", gap: "6px", padding: "12px" },
   peekMotion: { display: "flex", flex: "1 1 0", minWidth: 0 },
   skeleton: { height: "30px", width: "100%" },
@@ -233,7 +234,7 @@ const styles = stylex.create({
     color: v5.ink3,
     flex: "0 0 auto",
     fontFamily: v5.fontMono,
-    fontSize: "10.5px",
+    fontSize: typeScale.caption,
     minWidth: "36px",
     overflow: "hidden",
     paddingInlineStart: "12px",

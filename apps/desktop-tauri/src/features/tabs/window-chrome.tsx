@@ -12,8 +12,9 @@ import {
 import { createPortal } from "react-dom";
 import { isMac, onFullscreenChange } from "./native-window";
 import { useTranslations } from "@rumik/i18n";
-import { RumikMark } from "@rumik/web-ui";
+import { Button, RumikMark } from "@rumik/web-ui";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
 
 /**
  * Room the macOS overlay title bar leaves for the traffic lights (close, minimize, zoom), which
@@ -50,7 +51,7 @@ const styles = stylex.create({
     height: "100%",
     minWidth: 0,
   },
-  brand: { fontSize: "13px", fontWeight: 600, letterSpacing: "-0.01em", margin: 0 },
+  brand: { fontSize: typeScale.ui, fontWeight: 600, letterSpacing: "-0.01em", margin: 0 },
   spacer: { flex: "1 1 auto" },
   mark: { display: "inline-flex", flexShrink: 0, marginInlineStart: "4px" },
   separator: {
@@ -60,24 +61,8 @@ const styles = stylex.create({
     marginInline: "2px",
     width: "1px",
   },
+  settings: { cursor: "default" },
   settingsOn: { borderColor: v5.line2, color: v5.ink },
-  settings: {
-    backgroundColor: { ":hover": v5.hov, default: "transparent" },
-    borderColor: "transparent",
-    borderRadius: "7px",
-    borderStyle: "solid",
-    borderWidth: "1px",
-    color: v5.ink2,
-    cursor: "default",
-    font: "inherit",
-    fontSize: "12.5px",
-    height: "28px",
-    outlineColor: { ":focus-visible": "currentcolor", default: "transparent" },
-    outlineOffset: "1px",
-    outlineStyle: "solid",
-    outlineWidth: "2px",
-    paddingInline: "10px",
-  },
 });
 
 /** The Rumik mark beside the workspace switcher: the app's brand, never part of the button. */
@@ -176,14 +161,16 @@ export function WindowChrome() {
       {tabBarPresent ? null : (
         <>
           <span {...stylex.props(styles.spacer)} />
-          <button
+          <Button
             type="button"
+            variant="ghost"
+            size="sm"
             aria-pressed={settingsOpen}
             onClick={toggleSettings}
-            {...stylex.props(styles.settings, settingsOpen && styles.settingsOn)}
+            style={[styles.settings, settingsOpen && styles.settingsOn]}
           >
             {t("settings.title")}
-          </button>
+          </Button>
         </>
       )}
     </header>

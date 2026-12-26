@@ -2,6 +2,9 @@ import * as stylex from "@stylexjs/stylex";
 import { useTranslations } from "@rumik/i18n";
 import { RecordingDot, RecordingIcon, type RecordingIconName } from "@rumik/web-ui";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { layers } from "@rumik/tokens/layers.stylex";
 import { useActiveRecording } from "./use-active-recording";
 import { useDictationActions } from "./dictation-provider";
 
@@ -20,7 +23,7 @@ const styles = stylex.create({
     height: "39px",
     marginInlineEnd: "-12px",
     position: "relative",
-    zIndex: 30,
+    zIndex: layers.tabBar,
   },
   zone: {
     alignItems: "center",
@@ -36,7 +39,7 @@ const styles = stylex.create({
     cursor: "default",
     display: "flex",
     font: "inherit",
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     gap: "8px",
     justifyContent: "center",
     margin: 0,
@@ -48,7 +51,7 @@ const styles = stylex.create({
     position: "relative",
     width: "40px",
   },
-  zoneFocus: { borderRadius: { default: 0, ":focus-visible": "6px" } },
+  zoneFocus: { borderRadius: { default: 0, ":focus-visible": radii.chip } },
   main: {
     justifyContent: "flex-start",
     paddingInline: "12px",
@@ -78,7 +81,7 @@ const styles = stylex.create({
     color: v5.ink2,
     flex: "none",
     fontFamily: v5.fontMono,
-    fontSize: "11.5px",
+    fontSize: typeScale.mono,
     fontVariantNumeric: "tabular-nums",
   },
   rightWarm: { color: v5.dink },
@@ -87,15 +90,15 @@ const styles = stylex.create({
     alignItems: "center",
     backgroundColor: v5.surf,
     borderColor: v5.line2,
-    borderRadius: "7px",
+    borderRadius: radii.chip,
     borderStyle: "solid",
     borderWidth: "1px",
-    boxShadow: "0 8px 22px rgba(0,0,0,.3)",
+    boxShadow: v5.shadow,
     boxSizing: "border-box",
     color: v5.ink,
     display: "flex",
     fontFamily: v5.fontUi,
-    fontSize: "12px",
+    fontSize: typeScale.small,
     fontWeight: 400,
     height: "28px",
     insetInlineEnd: 0,
@@ -109,7 +112,7 @@ const styles = stylex.create({
     position: "absolute",
     top: "calc(100% + 7px)",
     whiteSpace: "nowrap",
-    zIndex: 40,
+    zIndex: layers.raised,
   },
 });
 

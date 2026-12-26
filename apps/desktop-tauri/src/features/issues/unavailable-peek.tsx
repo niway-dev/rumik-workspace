@@ -2,6 +2,7 @@ import * as stylex from "@stylexjs/stylex";
 import { matchesShortcut } from "@rumik/domain/shortcuts";
 import { useTranslations } from "@rumik/i18n";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { Button } from "@rumik/web-ui";
 
 const styles = stylex.create({
@@ -11,7 +12,7 @@ const styles = stylex.create({
     borderLeftColor: v5.line,
     borderLeftStyle: "solid",
     borderLeftWidth: "1px",
-    boxShadow: "-16px 0 40px rgba(0,0,0,.45)",
+    boxShadow: v5.shadow,
     boxSizing: "border-box",
     color: v5.ink,
     display: "flex",
@@ -34,11 +35,11 @@ const styles = stylex.create({
     paddingInline: "16px",
   },
   body: { display: "flex", flexDirection: "column", gap: "12px", padding: "20px" },
-  banner: { fontSize: "13px", margin: 0 },
-  label: { color: v5.ink3, fontSize: "12.5px", margin: 0 },
+  banner: { fontSize: typeScale.ui, margin: 0 },
+  label: { color: v5.ink3, fontSize: typeScale.label, margin: 0 },
   text: {
     fontFamily: "inherit",
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     margin: 0,
     overflowWrap: "anywhere",
     userSelect: "text",

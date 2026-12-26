@@ -1,11 +1,12 @@
 import * as stylex from "@stylexjs/stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { CommandBox, connectCliCommands, KEY_PLACEHOLDER } from "@rumik/web-ui";
 
 import { Muted } from "@/components/page";
 
 const styles = stylex.create({
-  details: { color: v5.ink, fontSize: "13px", marginTop: "20px" },
+  details: { color: v5.ink, fontSize: typeScale.ui, marginTop: "20px" },
   summary: { cursor: "pointer", fontWeight: 500 },
   body: { display: "flex", flexDirection: "column", gap: "8px", marginTop: "10px" },
 });

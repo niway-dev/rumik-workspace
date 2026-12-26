@@ -6,7 +6,7 @@
   align-items: center;
   justify-content: center;
   padding: 1.5rem;
-  background: color-mix(in oklab, var(--background, #000) 55%, transparent);
+  background: color-mix(in oklab, var(--background) 55%, transparent);
 }
 
 .dialog {
@@ -59,10 +59,10 @@
 .error {
   margin: 0;
   padding: 8px 10px;
-  border: 1px solid color-mix(in oklab, var(--destructive, #b3261e) 35%, transparent);
+  border: 1px solid color-mix(in oklab, var(--destructive) 35%, transparent);
   border-radius: 6px;
-  background: color-mix(in oklab, var(--destructive, #b3261e) 10%, transparent);
-  color: var(--destructive, #b3261e);
+  background: color-mix(in oklab, var(--destructive) 10%, transparent);
+  color: var(--destructive);
   font-size: 12.5px;
 }
 

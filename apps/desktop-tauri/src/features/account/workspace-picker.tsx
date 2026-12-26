@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
+import { Button } from "@rumik/web-ui";
 import { DEFAULT_SERVER_PROFILE_ID } from "@/lib/server-profile";
-import { Button } from "@/ui/button";
-import { Card } from "@/ui/card";
+import { TitledCard } from "@/components/titled-card";
 import { SignedInAs } from "./account-identity";
 import { CopyLink } from "./copy-link";
 import { readLastWorkspace, writeLastWorkspace } from "./account-storage";
@@ -54,28 +54,32 @@ export function WorkspacePicker({
   if (workspaces.length === 0) {
     return (
       <div className={styles.center}>
-        <Card title="No workspace">
+        <TitledCard title="No workspace">
           <p>You are not in a workspace yet. Create your first workspace to get started.</p>
           {onCreate === undefined ? (
             webUrl === "" ? null : (
               <CopyLink url={webUrl} />
             )
           ) : (
-            <Button onClick={onCreate}>Create workspace</Button>
+            <Button type="button" variant="outline" onClick={onCreate}>
+              Create workspace
+            </Button>
           )}
           {onSignOut === undefined ? null : <SignedInAs email={email} onSignOut={onSignOut} />}
-        </Card>
+        </TitledCard>
       </div>
     );
   }
 
   return (
     <div className={styles.center}>
-      <Card title="Choose a workspace">
+      <TitledCard title="Choose a workspace">
         <ul className={styles.workspaceList}>
           {workspaces.map((workspace) => (
             <li key={workspace.workspaceId}>
               <Button
+                type="button"
+                variant="outline"
                 className={styles.workspaceButton}
                 onClick={() => choose(workspace.workspaceId)}
               >
@@ -86,10 +90,12 @@ export function WorkspacePicker({
         </ul>
         {onCreate === undefined ? null : (
           <div className={styles.pickerActions}>
-            <Button onClick={onCreate}>Create workspace</Button>
+            <Button type="button" variant="outline" onClick={onCreate}>
+              Create workspace
+            </Button>
           </div>
         )}
-      </Card>
+      </TitledCard>
     </div>
   );
 }

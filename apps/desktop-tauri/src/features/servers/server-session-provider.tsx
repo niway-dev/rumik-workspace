@@ -22,7 +22,7 @@ import {
   type DeploymentMode,
   type ParsedJoinLink,
 } from "@rumik/application/byoc";
-import type { InviteAccountInput, InvitePreview } from "@rumik/web-ui";
+import { Button, type InviteAccountInput, type InvitePreview } from "@rumik/web-ui";
 import { commands } from "@/bindings";
 import {
   completeAuthCallback,
@@ -44,8 +44,7 @@ import {
 } from "@/lib/server-profile";
 import type { ServerRegistry } from "@/lib/server-registry";
 import type { ServerRuntime, ServerRuntimeManager } from "@/lib/server-runtime";
-import { Button } from "@/ui/button";
-import { Card } from "@/ui/card";
+import { TitledCard } from "@/components/titled-card";
 import styles from "./servers.module.css";
 import { BootSplash } from "@/features/boot/boot-splash";
 import { signOutServerSession } from "@/features/account/account-actions";
@@ -1341,25 +1340,29 @@ export function ServerSessionProvider({
       <PreSessionScreens />
     ) : (
       <div className={styles.entry}>
-        <Card title={`Can't reach ${activeProfile?.label ?? "this workspace"}`}>
+        <TitledCard title={`Can't reach ${activeProfile?.label ?? "this workspace"}`}>
           {failedHostLabel === "" ? null : <p className={styles.hostMono}>{failedHostLabel}</p>}
           <p role="alert">
             {activeProfile === null ? "This workspace" : activeProfile.label} did not open:{" "}
             {openFailure}
           </p>
           <div className={styles.stack}>
-            <Button type="button" onClick={() => setOpenAttempt((attempt) => attempt + 1)}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setOpenAttempt((attempt) => attempt + 1)}
+            >
               Try again
             </Button>
             <Button
               type="button"
-              variant="secondary"
+              variant="outline"
               onClick={() => dispatch({ type: "showChoose" })}
             >
               Switch workspace
             </Button>
           </div>
-        </Card>
+        </TitledCard>
       </div>
     );
   } else if (currentView === null) {

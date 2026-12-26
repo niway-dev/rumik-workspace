@@ -1,6 +1,9 @@
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 import { paperTheme, slatePaper, v5 } from "@rumik/tokens/v5.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { layers } from "@rumik/tokens/layers.stylex";
 
 import { usePublicTheme } from "@/lib/public-theme";
 
@@ -16,7 +19,7 @@ const styles = stylex.create({
     alignItems: "center",
     backgroundColor: v5.col,
     borderColor: v5.line,
-    borderRadius: "8px",
+    borderRadius: radii.control,
     borderStyle: "solid",
     borderWidth: "1px",
     display: "inline-flex",
@@ -24,19 +27,19 @@ const styles = stylex.create({
     position: "absolute",
     right: "20px",
     top: "20px",
-    zIndex: 1,
+    zIndex: layers.raised,
   },
   themeBtn: {
     backgroundColor: "transparent",
     borderStyle: "none",
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     color: {
       ":hover": v5.ink,
       default: v5.ink3,
     },
     cursor: "pointer",
     fontFamily: "inherit",
-    fontSize: "11.5px",
+    fontSize: typeScale.mono,
     fontWeight: 500,
     height: "24px",
     paddingInline: "8px",

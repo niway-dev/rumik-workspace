@@ -1,20 +1,22 @@
 import * as stylex from "@stylexjs/stylex";
 import { useTranslations } from "@rumik/i18n";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { useDictation } from "./dictation-provider";
 
 const styles = stylex.create({
-  line: { color: v5.ink2, fontSize: "13px", margin: "8px 0" },
-  paused: { color: v5.dink, fontSize: "13px", fontWeight: 600, margin: "8px 0" },
-  error: { color: v5.danger, fontSize: "13px", margin: "8px 0" },
+  line: { color: v5.ink2, fontSize: typeScale.ui, margin: "8px 0" },
+  paused: { color: v5.dink, fontSize: typeScale.ui, fontWeight: 600, margin: "8px 0" },
+  error: { color: v5.danger, fontSize: typeScale.ui, margin: "8px 0" },
   warning: {
     backgroundColor: v5.dbadge,
     borderColor: v5.dline,
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "solid",
     borderWidth: "1px",
     color: v5.dink,
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     margin: "8px 0",
     padding: "8px 10px",
   },
@@ -24,7 +26,7 @@ const styles = stylex.create({
     color: v5.ink,
     cursor: "pointer",
     fontFamily: "inherit",
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     padding: 0,
     textDecoration: "underline",
   },

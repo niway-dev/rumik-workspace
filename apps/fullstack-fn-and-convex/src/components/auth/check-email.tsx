@@ -1,4 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { Mail } from "lucide-react";
 import { Button } from "@rumik/web-ui";
 import { controlStyles } from "@/components/auth-shell";
@@ -25,12 +27,12 @@ const styles = stylex.create({
     alignItems: "center",
     backgroundColor: "var(--secondary)",
     borderColor: "var(--border)",
-    borderRadius: "8px",
+    borderRadius: radii.control,
     borderStyle: "solid",
     borderWidth: "1px",
     color: "var(--foreground)",
     display: "inline-flex",
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     fontWeight: 500,
     gap: "8px",
     height: "36px",
@@ -40,7 +42,7 @@ const styles = stylex.create({
   },
   resendHint: {
     color: "var(--muted-foreground)",
-    fontSize: "12px",
+    fontSize: typeScale.small,
     margin: 0,
     textAlign: "center",
   },

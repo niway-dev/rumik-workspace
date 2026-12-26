@@ -12,6 +12,8 @@ import { useTranslations } from "@rumik/i18n";
 import { useReplicaRows } from "@rumik/sync-react";
 import { TeamMark } from "@rumik/web-ui";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { RecordingSegment } from "@/features/notes/dictation/recording-segment";
 import type { DesktopLocation } from "./desktop-location";
 import { useDesktopTabs, useTabsDirty } from "./desktop-tabs-provider";
@@ -41,7 +43,7 @@ const styles = stylex.create({
   control: {
     alignItems: "center",
     backgroundColor: { ":hover": v5.hov, default: "transparent" },
-    borderRadius: "6px",
+    borderRadius: radii.chip,
     borderStyle: "none",
     color: v5.ink2,
     cursor: "default",
@@ -60,7 +62,7 @@ const styles = stylex.create({
   list: { alignItems: "center", display: "flex", gap: "2px", minWidth: 0, overflow: "hidden" },
   item: {
     alignItems: "center",
-    borderRadius: "7px",
+    borderRadius: radii.chip,
     boxSizing: "border-box",
     display: "flex",
     flex: "0 1 212px",
@@ -88,14 +90,14 @@ const styles = stylex.create({
   tab: {
     alignItems: "center",
     backgroundColor: "transparent",
-    borderRadius: "7px",
+    borderRadius: radii.chip,
     borderStyle: "none",
     color: v5.ink2,
     cursor: "default",
     display: "flex",
     flex: "1 1 0",
     font: "inherit",
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     gap: "7px",
     height: "100%",
     minWidth: 0,
@@ -135,7 +137,7 @@ const styles = stylex.create({
   close: {
     alignItems: "center",
     backgroundColor: { ":hover": v5.hov, default: "transparent" },
-    borderRadius: "5px",
+    borderRadius: radii.chip,
     borderStyle: "none",
     color: v5.ink2,
     cursor: "default",

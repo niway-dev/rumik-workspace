@@ -1,5 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import {
   Avatar,
   DropdownMenu,
@@ -14,7 +15,7 @@ const styles = stylex.create({
   trigger: {
     alignItems: "center",
     backgroundColor: { ":hover": v5.hov, default: "transparent" },
-    borderRadius: "8px",
+    borderRadius: radii.control,
     borderStyle: "none",
     cursor: "pointer",
     display: "flex",

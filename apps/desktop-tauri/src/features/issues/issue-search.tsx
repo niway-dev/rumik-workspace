@@ -1,33 +1,15 @@
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
-import { isPlainEscape } from "@rumik/web-ui";
+import { Input, isPlainEscape } from "@rumik/web-ui";
 import type { LocalRow } from "@rumik/domain/repositories";
 import { useReplicaRows, useSyncEngine } from "@rumik/sync-react";
-import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 
 /** How long typing pauses before the replica is searched. */
 export const SEARCH_DEBOUNCE_MS = 150;
 
 const styles = stylex.create({
-  field: {
-    backgroundColor: { ":focus": v5.surf, default: v5.chip },
-    borderColor: { ":focus": v5.line2, default: v5.line },
-    borderRadius: "6px",
-    borderStyle: "solid",
-    borderWidth: "1px",
-    boxSizing: "border-box",
-    color: v5.ink,
-    fontFamily: "inherit",
-    fontSize: "13px",
-    height: "28px",
-    outlineColor: { ":focus-visible": v5Accent.acc, default: "transparent" },
-    outlineOffset: "1px",
-    outlineStyle: { ":focus-visible": "solid", default: "none" },
-    outlineWidth: "2px",
-    paddingInline: "10px",
-    minWidth: 0,
-    width: "100%",
-  },
+  // Shorter than a form field: it sits in the screen header.
+  field: { height: "28px" },
 });
 
 /** Search rows and the text they answer. */
@@ -122,7 +104,7 @@ export function SearchField({
     reported.current?.();
   }, [autoFocus]);
   return (
-    <input
+    <Input
       ref={input}
       type="search"
       aria-label="Search issues"
@@ -135,7 +117,7 @@ export function SearchField({
           onChange("");
         }
       }}
-      {...stylex.props(styles.field)}
+      style={styles.field}
     />
   );
 }

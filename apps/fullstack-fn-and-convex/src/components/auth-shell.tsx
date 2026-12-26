@@ -2,6 +2,8 @@ import type { ReactNode } from "react";
 import * as stylex from "@stylexjs/stylex";
 import { RumikMark } from "@rumik/web-ui";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
 
 const styles = stylex.create({
   page: {
@@ -35,7 +37,7 @@ const styles = stylex.create({
     alignItems: "center",
     backgroundColor: "var(--card)",
     borderColor: "var(--border)",
-    borderRadius: "10px",
+    borderRadius: radii.card,
     borderStyle: "solid",
     borderWidth: "1px",
     boxShadow: v5.sheen,
@@ -47,7 +49,7 @@ const styles = stylex.create({
   },
   title: {
     color: "var(--foreground)",
-    fontSize: "21px",
+    fontSize: typeScale.h2,
     fontWeight: 600,
     letterSpacing: "-0.015em",
     lineHeight: 1.3,
@@ -55,24 +57,24 @@ const styles = stylex.create({
   },
   subtitle: {
     color: "var(--muted-foreground)",
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     lineHeight: 1.4,
     margin: "4px 0 0",
   },
   surface: {
     backgroundColor: "var(--card)",
     borderColor: "var(--border)",
-    borderRadius: "10px",
+    borderRadius: radii.card,
     borderStyle: "solid",
     borderWidth: "1px",
-    boxShadow: `${v5.sheen}, 0 18px 48px rgba(0, 0, 0, 0.45)`,
+    boxShadow: `${v5.sheen}, ${v5.shadow}`,
     boxSizing: "border-box",
     color: "var(--card-foreground)",
     padding: "24px",
   },
   footer: {
     color: "var(--muted-foreground)",
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     margin: 0,
     textAlign: "center",
   },
@@ -130,22 +132,22 @@ export function AuthShell({
 /** Control sizing shared by the entry forms: 36px, 8px radius, hairline `--input` border. */
 export const controlStyles = stylex.create({
   input: {
-    borderRadius: "8px",
-    fontSize: "13px",
+    borderRadius: radii.control,
+    fontSize: typeScale.ui,
     height: "36px",
   },
   mono: {
     fontFamily: v5.fontMono,
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
   },
   monoUpper: {
     fontFamily: v5.fontMono,
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     letterSpacing: "0.04em",
     textTransform: "uppercase",
   },
   submit: {
-    borderRadius: "8px",
+    borderRadius: radii.control,
     fontWeight: 600,
     height: "36px",
     width: "100%",
@@ -157,18 +159,18 @@ export const controlStyles = stylex.create({
   },
   hint: {
     color: "var(--muted-foreground)",
-    fontSize: "12px",
+    fontSize: typeScale.small,
     lineHeight: 1.4,
     margin: 0,
   },
   notice: {
     backgroundColor: "var(--secondary)",
     borderColor: "var(--border)",
-    borderRadius: "8px",
+    borderRadius: radii.control,
     borderStyle: "solid",
     borderWidth: "1px",
     color: "var(--foreground)",
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     lineHeight: 1.5,
     margin: 0,
     padding: "12px 14px",

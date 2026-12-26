@@ -2,6 +2,12 @@ import { useNavigate, useRouter } from "@tanstack/react-router";
 import { FileText } from "lucide-react";
 import { SidebarItem } from "@rumik/web-ui";
 import { useOpenChangeset, useReplicaRows } from "@rumik/sync-react";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import * as stylex from "@stylexjs/stylex";
+
+const styles = stylex.create({
+  groupLabel: { fontSize: typeScale.caption, opacity: 0.7, padding: "4px 8px" },
+});
 
 type LiveTeam = { teamId: string; key: string };
 
@@ -40,7 +46,7 @@ export function PrivateDraftEntry({
   } as const;
   return (
     <section aria-label="Private drafts">
-      <div style={{ fontSize: 11, opacity: 0.7, padding: "4px 8px" }}>Private drafts</div>
+      <div {...stylex.props(styles.groupLabel)}>Private drafts</div>
       <SidebarItem
         label={changeset.name}
         count={changeset.ops.length}

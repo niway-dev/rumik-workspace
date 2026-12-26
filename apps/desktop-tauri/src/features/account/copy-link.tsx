@@ -1,4 +1,4 @@
-import { Button } from "@/ui/button";
+import { Button } from "@rumik/web-ui";
 import styles from "./account.module.css";
 
 /**
@@ -9,7 +9,13 @@ export function CopyLink({ url, label = "Copy" }: { url: string; label?: string 
   return (
     <div className={styles.copyRow}>
       <code className={styles.url}>{url}</code>
-      <Button onClick={() => void navigator.clipboard.writeText(url)}>{label}</Button>
+      <Button
+        type="button"
+        variant="outline"
+        onClick={() => void navigator.clipboard.writeText(url)}
+      >
+        {label}
+      </Button>
     </div>
   );
 }

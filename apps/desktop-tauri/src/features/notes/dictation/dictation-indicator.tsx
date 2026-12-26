@@ -1,7 +1,10 @@
 import * as stylex from "@stylexjs/stylex";
 import { useTranslations } from "@rumik/i18n";
 import { useNotes } from "@rumik/sync-react";
+import { Button } from "@rumik/web-ui";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { formatNoteDate } from "../note-format";
 import { noticeText } from "./dictation-notice-text";
 import { useDictation } from "./dictation-provider";
@@ -18,13 +21,13 @@ const styles = stylex.create({
     display: "flex",
     flex: "0 0 auto",
     flexWrap: "wrap",
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     gap: "10px",
     padding: "6px 12px",
   },
   dot: {
     backgroundColor: v5.danger,
-    borderRadius: "999px",
+    borderRadius: radii.pill,
     flex: "0 0 auto",
     height: "9px",
     width: "9px",
@@ -48,24 +51,12 @@ const styles = stylex.create({
   },
   badge: {
     backgroundColor: v5.chip,
-    borderRadius: "999px",
+    borderRadius: radii.pill,
     color: v5.ink2,
-    fontSize: "11.5px",
+    fontSize: typeScale.mono,
     padding: "1px 8px",
   },
   error: { color: v5.danger },
-  button: {
-    backgroundColor: v5.chip,
-    borderColor: v5.line2,
-    borderRadius: "6px",
-    borderStyle: "solid",
-    borderWidth: "1px",
-    color: v5.ink,
-    cursor: "pointer",
-    fontFamily: "inherit",
-    fontSize: "12px",
-    padding: "2px 10px",
-  },
   notices: {
     display: "flex",
     flexDirection: "column",
@@ -160,28 +151,30 @@ export function DictationIndicator({
             </button>
           )}
           {savingAudio ? <span {...stylex.props(styles.badge)}>{t("savingAudio")}</span> : null}
-          <button
+          <Button
             type="button"
+            size="xs"
+            variant="secondary"
             aria-label={meeting ? t("meetingStopLabel") : t("stopLabel")}
             onClick={() => void dictation.stop()}
-            {...stylex.props(styles.button)}
           >
             {t("stop")}
-          </button>
+          </Button>
         </>
       ) : null}
       {error === null ? null : (
         <span {...stylex.props(styles.notice, styles.error)}>
           <span>{t("failed", { reason: error })}</span>
           {phase === "error" || phase === "idle" ? (
-            <button
+            <Button
               type="button"
+              size="xs"
+              variant="secondary"
               aria-label={t("dismissLabel", { message: error })}
               onClick={dictation.dismissError}
-              {...stylex.props(styles.button)}
             >
               {t("dismiss")}
-            </button>
+            </Button>
           ) : null}
         </span>
       )}
@@ -192,14 +185,15 @@ export function DictationIndicator({
             return (
               <li key={entry.id} {...stylex.props(styles.notice)}>
                 <span>{text}</span>
-                <button
+                <Button
                   type="button"
+                  size="xs"
+                  variant="secondary"
                   aria-label={t("dismissLabel", { message: text })}
                   onClick={() => dictation.dismissNotice(entry.id)}
-                  {...stylex.props(styles.button)}
                 >
                   {t("dismiss")}
-                </button>
+                </Button>
               </li>
             );
           })}

@@ -1,12 +1,40 @@
 import { useMutation, useQueries, useQuery, type RequestForQueries } from "convex/react";
 import { useMemo, useState, type Dispatch, type SetStateAction } from "react";
 import type { FunctionReturnType } from "convex/server";
+import * as stylex from "@stylexjs/stylex";
+import { layers } from "@rumik/tokens/layers.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { v5 } from "@rumik/tokens/v5.stylex";
 import { OnboardingFlowView, type StepId } from "@rumik/web-ui";
 import { buildJoinLink, ByocError } from "@rumik/application/byoc";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { errorData, errorMessage } from "@rumik/convex-api/convex/lib/errors";
 
 import styles from "./account.module.css";
+
+const toast = stylex.create({
+  notice: {
+    alignItems: "center",
+    backgroundColor: v5.surf,
+    borderColor: `color-mix(in oklab, ${v5.danger} 35%, transparent)`,
+    borderRadius: radii.control,
+    borderStyle: "solid",
+    borderWidth: "1px",
+    bottom: "16px",
+    boxShadow: v5.shadow,
+    color: v5.ink,
+    display: "flex",
+    fontSize: typeScale.label,
+    gap: "12px",
+    left: "50%",
+    maxWidth: "min(32rem, calc(100vw - 32px))",
+    padding: "10px 14px",
+    position: "fixed",
+    transform: "translateX(-50%)",
+    zIndex: layers.toast,
+  },
+});
 
 /** The gate keeps the flow's position across a transient auth/offline unmount. */
 export type OnboardingProgress = {
@@ -106,7 +134,7 @@ export function DesktopOnboarding({
   return (
     <>
       {notice === null ? null : (
-        <div role="alert" className={styles.onboardingNotice}>
+        <div role="alert" {...stylex.props(toast.notice)}>
           <span>{notice}</span>
           <button type="button" className={styles.linkButton} onClick={() => setNotice(null)}>
             Dismiss

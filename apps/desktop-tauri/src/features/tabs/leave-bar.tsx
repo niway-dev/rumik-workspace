@@ -1,6 +1,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { Button, useKeyboardLayer, SHORTCUT_BLOCK_ATTRIBUTE } from "@rumik/web-ui";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { useDesktopTabs } from "./desktop-tabs-provider";
 
 const styles = stylex.create({
@@ -12,7 +13,7 @@ const styles = stylex.create({
     borderBottomWidth: "1px",
     color: v5.ink,
     display: "flex",
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     gap: "12px",
     paddingBlock: "8px",
     paddingInline: "16px",

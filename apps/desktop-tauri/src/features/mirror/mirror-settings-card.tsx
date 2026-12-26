@@ -1,9 +1,8 @@
 import { useEffect, useState } from "react";
 import { useTranslations } from "@rumik/i18n";
 import type { MirrorAttention } from "@rumik/application/docs";
-import { Button } from "@/ui/button";
-import { Card } from "@/ui/card";
-import { TextField } from "@/ui/text-field";
+import { Button, Input } from "@rumik/web-ui";
+import { TitledCard } from "@/components/titled-card";
 import styles from "@/features/settings/settings.module.css";
 import { useMirror } from "./mirror-sync-provider";
 
@@ -64,7 +63,7 @@ export function MirrorSettingsCard() {
 
   const report = mirror.report;
   return (
-    <Card title={t("mirror.title")} description={t("mirror.description")}>
+    <TitledCard title={t("mirror.title")} description={t("mirror.description")}>
       <div className={styles.row}>
         <div>
           <label className={styles.label} htmlFor="mirror-folder">
@@ -72,7 +71,7 @@ export function MirrorSettingsCard() {
           </label>
           <p className={styles.hint}>{t("mirror.folderHint")}</p>
         </div>
-        <TextField
+        <Input
           id="mirror-folder"
           value={path}
           placeholder="/home/me/rumik"
@@ -83,20 +82,26 @@ export function MirrorSettingsCard() {
         <span className={styles.hint}>{t(`mirror.status.${mirror.status}`)}</span>
         <div>
           <Button
-            variant="primary"
+            type="button"
             disabled={path.trim() === "" || path.trim() === mirror.root}
             onClick={() => void save(path.trim())}
           >
             {t("mirror.save")}
           </Button>{" "}
           <Button
+            type="button"
             variant="ghost"
             disabled={mirror.status !== "idle"}
             onClick={() => void mirror.syncNow()}
           >
             {t("mirror.syncNow")}
           </Button>{" "}
-          <Button variant="ghost" disabled={mirror.root === null} onClick={() => void save(null)}>
+          <Button
+            type="button"
+            variant="ghost"
+            disabled={mirror.root === null}
+            onClick={() => void save(null)}
+          >
             {t("mirror.turnOff")}
           </Button>
         </div>
@@ -111,7 +116,8 @@ export function MirrorSettingsCard() {
         <code className={styles.noticeCommand}>{CLI_SETUP_COMMAND}</code>
         <p className={styles.hint}>{t("mirror.cli.hint")}</p>
         <Button
-          variant="secondary"
+          type="button"
+          variant="outline"
           onClick={() => {
             void navigator.clipboard?.writeText(CLI_SETUP_COMMAND).then(
               () => setCopied(true),
@@ -145,6 +151,6 @@ export function MirrorSettingsCard() {
           </ul>
         </section>
       )}
-    </Card>
+    </TitledCard>
   );
 }

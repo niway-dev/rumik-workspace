@@ -1,70 +1,48 @@
 import * as stylex from "@stylexjs/stylex";
 import { useState, type FormEvent } from "react";
-import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { v5 } from "@rumik/tokens/v5.stylex";
+import { Button, Input } from "@rumik/web-ui";
 
 const styles = stylex.create({
   stack: { display: "flex", flexDirection: "column", gap: "8px" },
-  hint: { color: v5.ink2, fontSize: "12.5px", lineHeight: 1.5, margin: 0 },
-  fail: { color: v5.danger, fontSize: "12.5px", lineHeight: 1.5, margin: 0 },
-  muted: { color: v5.ink3, fontSize: "12px", lineHeight: 1.5, margin: 0 },
+  hint: { color: v5.ink2, fontSize: typeScale.label, lineHeight: 1.5, margin: 0 },
+  fail: { color: v5.danger, fontSize: typeScale.label, lineHeight: 1.5, margin: 0 },
+  muted: { color: v5.ink3, fontSize: typeScale.small, lineHeight: 1.5, margin: 0 },
   row: { alignItems: "stretch", display: "flex", gap: "8px" },
   code: {
     backgroundColor: v5.bg,
     borderColor: v5.line2,
-    borderRadius: "8px",
+    borderRadius: radii.control,
     borderStyle: "solid",
     borderWidth: "1px",
     color: v5.ink,
     flexGrow: 1,
     fontFamily: v5.fontMono,
-    fontSize: "11px",
+    fontSize: typeScale.mono,
     lineHeight: 1.4,
     minWidth: 0,
     overflowWrap: "anywhere",
     paddingBlock: "8px",
     paddingInline: "10px",
   },
+  // The 38 px height of the pre-session fields and the buttons beside them.
   input: {
-    backgroundColor: v5.bg,
-    borderColor: v5.line2,
-    borderRadius: "8px",
-    borderStyle: "solid",
-    borderWidth: "1px",
-    boxSizing: "border-box",
-    color: v5.ink,
     flexGrow: 1,
     fontFamily: v5.fontMono,
-    fontSize: "12px",
+    fontSize: { "@media (pointer: coarse)": "16px", default: typeScale.small },
     height: "38px",
-    minWidth: 0,
-    outlineColor: v5Accent.acc,
-    outlineOffset: "1px",
-    outlineStyle: { default: "none", ":focus-visible": "solid" },
-    outlineWidth: "2px",
-    paddingInline: "12px",
   },
-  button: {
-    alignItems: "center",
-    backgroundColor: { default: "transparent", ":hover": v5.hov, ":disabled": "transparent" },
-    borderColor: v5.line2,
-    borderRadius: "8px",
-    borderStyle: "solid",
-    borderWidth: "1px",
-    boxSizing: "border-box",
-    color: v5.ink,
-    cursor: { default: "pointer", ":disabled": "not-allowed" },
-    display: "inline-flex",
-    flexShrink: 0,
-    fontFamily: "inherit",
-    fontSize: "12.5px",
-    fontWeight: 500,
-    height: "38px",
-    justifyContent: "center",
-    opacity: { default: 1, ":disabled": 0.55 },
-    paddingInline: "12px",
-  },
+  button: { height: "38px" },
   form: { display: "flex", flexDirection: "column", gap: "8px" },
-  label: { color: v5.ink2, display: "flex", flexDirection: "column", gap: "6px", fontSize: "12px" },
+  label: {
+    color: v5.ink2,
+    display: "flex",
+    flexDirection: "column",
+    gap: "6px",
+    fontSize: typeScale.small,
+  },
 });
 
 /**
@@ -117,14 +95,15 @@ export function GoogleHandoffNotice({
           </p>
           <div {...stylex.props(styles.row)}>
             <code {...stylex.props(styles.code)}>{authUrl}</code>
-            <button
+            <Button
               type="button"
+              variant="outline"
               aria-label="Copy sign-in link"
-              {...stylex.props(styles.button)}
+              style={styles.button}
               onClick={() => void copyLink(authUrl)}
             >
               {copyFailed ? "Copy failed" : "Copy"}
-            </button>
+            </Button>
           </div>
           {copyFailed ? (
             <p role="alert" {...stylex.props(styles.fail)}>
@@ -141,22 +120,23 @@ export function GoogleHandoffNotice({
         <label {...stylex.props(styles.label)}>
           Rumik did not open? Paste the link the browser page shows:
           <div {...stylex.props(styles.row)}>
-            <input
+            <Input
               type="text"
               placeholder="rumik://auth/callback?…"
               autoComplete="off"
               spellCheck={false}
               value={returnLink}
               onChange={(event) => setReturnLink(event.target.value)}
-              {...stylex.props(styles.input)}
+              style={styles.input}
             />
-            <button
+            <Button
               type="submit"
+              variant="outline"
               disabled={busy || returnLink.trim() === ""}
-              {...stylex.props(styles.button)}
+              style={styles.button}
             >
               Finish sign-in
-            </button>
+            </Button>
           </div>
         </label>
       </form>

@@ -2,6 +2,8 @@ import { Link, useRouter, type ErrorComponentProps } from "@tanstack/react-route
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { Button, RumikMark } from "@rumik/web-ui";
 
 import { errorData, errorMessage } from "@/lib/convex-errors";
@@ -25,10 +27,10 @@ const styles = stylex.create({
     alignItems: "center",
     backgroundColor: "var(--card)",
     borderColor: "var(--border)",
-    borderRadius: "12px",
+    borderRadius: radii.card,
     borderStyle: "solid",
     borderWidth: "1px",
-    boxShadow: `${v5.sheen}, 0 18px 48px rgba(0, 0, 0, 0.35)`,
+    boxShadow: `${v5.sheen}, ${v5.shadow}`,
     boxSizing: "border-box",
     display: "flex",
     flexDirection: "column",
@@ -43,7 +45,7 @@ const styles = stylex.create({
     alignItems: "center",
     backgroundColor: "var(--secondary)",
     borderColor: "var(--border)",
-    borderRadius: "10px",
+    borderRadius: radii.card,
     borderStyle: "solid",
     borderWidth: "1px",
     boxShadow: v5.sheen,
@@ -56,14 +58,14 @@ const styles = stylex.create({
   eyebrow: {
     color: "var(--muted-foreground)",
     fontFamily: v5.fontMono,
-    fontSize: "11px",
+    fontSize: typeScale.caption,
     letterSpacing: "0.08em",
     margin: 0,
     textTransform: "uppercase",
   },
   title: {
     color: "var(--foreground)",
-    fontSize: "20px",
+    fontSize: typeScale.h2,
     fontWeight: 600,
     letterSpacing: "-0.02em",
     lineHeight: 1.25,
@@ -71,7 +73,7 @@ const styles = stylex.create({
   },
   description: {
     color: "var(--muted-foreground)",
-    fontSize: "13.5px",
+    fontSize: typeScale.body,
     lineHeight: 1.55,
     margin: 0,
     maxWidth: "340px",

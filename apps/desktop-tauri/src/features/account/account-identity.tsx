@@ -1,4 +1,4 @@
-import { Button } from "@/ui/button";
+import { Button } from "@rumik/web-ui";
 import styles from "./account.module.css";
 
 /** The email of a Better Auth session, or `null` while there is none or it has no email. */
@@ -31,7 +31,7 @@ export function SignedInAs({ email, onSignOut }: { email: string | null; onSignO
           Signed in as <strong>{email}</strong>
         </span>
       )}
-      <Button type="button" variant="secondary" onClick={onSignOut}>
+      <Button type="button" variant="outline" onClick={onSignOut}>
         Sign out
       </Button>
     </div>
