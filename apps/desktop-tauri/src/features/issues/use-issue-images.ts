@@ -12,6 +12,7 @@ import { useConvexClient } from "@/features/sync/desktop-sync-provider";
  */
 export function useImageUpload(workspaceId: string | null, teamId: string) {
   const client = useConvexClient();
+  const words = useUiCopy().editor.file;
   const unavailable = useUiCopy().issues.writes.workspaceUnavailable;
   return useCallback(
     async (file: File, issueId: string, onProgress?: (fraction: number) => void) => {
@@ -30,12 +31,13 @@ export function useImageUpload(workspaceId: string | null, teamId: string) {
               client.action(api.attachments.finalize, { ...target, ...ref } as never),
           },
           onProgress,
+          words,
         );
       } catch (error) {
         throw new Error(uploadErrorMessage(error));
       }
     },
-    [client, workspaceId, teamId, unavailable],
+    [client, workspaceId, teamId, unavailable, words],
   );
 }
 

@@ -375,3 +375,5 @@ export type {
   TimelineEditor,
   UseDocTimelineOptions,
 } from "./doc-timeline";
+export { REVIEW_WORDS, ReviewWordsProvider, useReviewWords } from "./review-words";
+export type { ReviewWords } from "./review-words";

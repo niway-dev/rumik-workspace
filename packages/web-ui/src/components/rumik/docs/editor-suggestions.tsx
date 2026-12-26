@@ -83,6 +83,7 @@ import {
   type PickerStatus,
 } from "./editor-picker";
 import { computePopupPlacement, type PopupPlacement } from "./editor-popup-position";
+import { EDITOR_COPY } from "../../../lib/copy/editor";
 
 const styles = stylex.create({
   popup: {
@@ -407,14 +408,7 @@ export type CommandProviderOptions = {
   label?: string;
 };
 
-const DEFAULT_GROUP_LABELS: Record<EditorCommandGroup, string> = {
-  capture: "Capture",
-  text: "Text",
-  lists: "Lists",
-  blocks: "Blocks",
-  insert: "Insert",
-  link: "Link",
-};
+const DEFAULT_GROUP_LABELS: Record<EditorCommandGroup, string> = EDITOR_COPY.groups;
 
 /** The `/` provider: the catalog filtered by what is valid at the caret and by the query. */
 export function createCommandProvider(options: CommandProviderOptions = {}): SuggestionProvider {
@@ -422,7 +416,7 @@ export function createCommandProvider(options: CommandProviderOptions = {}): Sug
   const order = new Map(COMMAND_GROUP_ORDER.map((group, index) => [group, index]));
   return defineSuggestionProvider<EditorCommandItem>({
     triggers: ["command"],
-    label: options.label ?? "Commands",
+    label: options.label ?? EDITOR_COPY.menu.commands,
     groupLabels,
     getItems: (query, { editor }) => {
       const triggerIds = getSuggestionController(editor)?.getTriggerIds() ?? [];

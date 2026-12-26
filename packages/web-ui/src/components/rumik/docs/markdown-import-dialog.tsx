@@ -20,6 +20,9 @@ import {
   DialogTitle,
 } from "../../ui/dialog";
 import { NativeSelect } from "../native-select";
+import { useUiCopy } from "../../../lib/copy/context";
+import { DOCS_COPY } from "../../../lib/copy/docs";
+import type { Localized } from "../../../lib/copy/messages";
 
 /** The most files the list holds; the rest are named and skipped. */
 const MAX_FILES = 20;
@@ -33,7 +36,7 @@ export type ImportDestination = {
   /** The name in the button and the readers line: `Drafts`, a team name or `Workspace`. */
   label: string;
   folders: { id: string; label: string }[];
-  /** Titles of the documents already there, to offer "Import as new" or "Skip" on a match. */
+  /** Titles of the documents already there, to offer copy.importAsNew or "Skip" on a match. */
   existingTitles: string[];
 };
 
@@ -190,20 +193,17 @@ function readText(file: File): Promise<string> {
 }
 
 const kib = (bytes: number) => (bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KiB`);
-const SOURCE_TEXT = {
-  frontmatter: "Title from the frontmatter",
-  heading: "Title from the first heading",
-  fileName: "Title from the file name",
-} as const;
-
-function readersLine(destination: ImportDestination): string {
+function readersLine(
+  destination: ImportDestination,
+  words: Localized<typeof DOCS_COPY.import>,
+): string {
   if (destination.kind === "drafts") {
-    return "Only you can read imported documents until you publish them.";
+    return words.draftsOnly;
   }
   if (destination.kind === "team") {
-    return `Everyone in ${destination.label} can read and edit the imported documents.`;
+    return words.teamReaders({ team: destination.label });
   }
-  return "Every member of the workspace can read the imported documents.";
+  return words.workspaceReaders;
 }
 
 let counter = 0;
@@ -224,6 +224,7 @@ export function MarkdownImportDialog({
   onImportFile,
   subscribeNativeDrop,
 }: MarkdownImportDialogProps) {
+  const copy = useUiCopy().docs.import;
   const inputId = useId();
   const input = useRef<HTMLInputElement>(null);
   const zone = useRef<HTMLButtonElement>(null);
@@ -236,7 +237,7 @@ export function MarkdownImportDialog({
   const [busy, setBusy] = useState(false);
 
   const destination = destinations.find((item) => item.scopeKey === scopeKey) ?? destinations[0];
-  // A folder of another scope, or one that is gone, is never sent: the select shows "No folder".
+  // A folder of another scope, or one that is gone, is never sent: the select shows copy.noFolder.
   const folder = destination?.folders.some((item) => item.id === folderId) ? folderId : "";
 
   // A closed dialog forgets its files and its choices, so it reopens on private drafts.
@@ -259,7 +260,7 @@ export function MarkdownImportDialog({
     const notes = [...skipped];
     const room = Math.max(0, MAX_FILES - entryCount.current);
     const accepted = picked.slice(0, room);
-    for (const extra of picked.slice(room)) notes.push(`Skipped ${extra.name}: too many files`);
+    for (const extra of picked.slice(room)) notes.push(copy.skippedMany({ name: extra.name }));
     setEntries((current) => [
       ...current,
       ...accepted.map(
@@ -283,7 +284,7 @@ export function MarkdownImportDialog({
       const markdown: File[] = [];
       for (const file of files) {
         if (MARKDOWN_NAME.test(file.name)) markdown.push(file);
-        else skipped.push(`Skipped ${file.name}: only .md files can be imported`);
+        else skipped.push(copy.skippedType({ name: file.name }));
       }
       const picked: PickedFile[] = [];
       for (const file of markdown) {
@@ -312,7 +313,7 @@ export function MarkdownImportDialog({
       }
       const skipped = event.files
         .filter((file) => !MARKDOWN_NAME.test(file.name))
-        .map((file) => `Skipped ${file.name}: only .md files can be imported`);
+        .map((file) => copy.skippedType({ name: file.name }));
       addInspected(
         event.files.filter((file) => MARKDOWN_NAME.test(file.name)),
         skipped,
@@ -334,10 +335,10 @@ export function MarkdownImportDialog({
   const publishing = destination !== undefined && destination.kind !== "drafts";
   const buttonLabel =
     destination === undefined
-      ? "Import"
+      ? copy.importButton
       : publishing
-        ? `Publish ${count} to ${destination.label}`
-        : `Import ${count} to drafts`;
+        ? copy.publishTo({ count, destination: destination.label })
+        : copy.toDrafts({ count });
 
   const run = async () => {
     if (destination === undefined || !online) return;
@@ -366,7 +367,7 @@ export function MarkdownImportDialog({
           ),
         );
       } catch (error) {
-        const message = error instanceof Error ? error.message : "Could not import this file";
+        const message = error instanceof Error ? error.message : copy.failed;
         setEntries((current) =>
           current.map((item) =>
             item.entryId === entry.entryId ? { ...item, state: "failed", error: message } : item,
@@ -388,11 +389,8 @@ export function MarkdownImportDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Import Markdown</DialogTitle>
-          <DialogDescription>
-            Each file becomes a document. A file with Markdown the editor cannot hold is blocked
-            whole and imports nothing.
-          </DialogDescription>
+          <DialogTitle>{copy.title}</DialogTitle>
+          <DialogDescription>{copy.intro}</DialogDescription>
         </DialogHeader>
         <input
           ref={input}
@@ -400,7 +398,7 @@ export function MarkdownImportDialog({
           type="file"
           multiple
           accept=".md,.markdown,.mdown,.mkd,text/markdown"
-          aria-label="Choose Markdown files"
+          aria-label={copy.choose}
           {...stylex.props(styles.hidden)}
           onChange={(event) => {
             const files = Array.from(event.target.files ?? []);
@@ -426,7 +424,7 @@ export function MarkdownImportDialog({
             void addFiles(Array.from(event.dataTransfer?.files ?? []));
           }}
         >
-          <span>Drop .md files here, or choose files</span>
+          <span>{copy.drop}</span>
           <span {...stylex.props(styles.zoneHint)}>
             Up to {MAX_FILES} files, 512 KiB each. Frontmatter is read; only the title applies
             unless you opt in.
@@ -438,7 +436,7 @@ export function MarkdownImportDialog({
           </p>
         ))}
         {entries.length > 0 ? (
-          <ul aria-label="Files" {...stylex.props(styles.list)}>
+          <ul aria-label={copy.files} {...stylex.props(styles.list)}>
             {entries.map((entry) => (
               <li
                 key={entry.entryId}
@@ -461,7 +459,7 @@ export function MarkdownImportDialog({
                 {entry.inspection.status === "ready" ? (
                   <>
                     <span {...stylex.props(styles.source)}>
-                      {SOURCE_TEXT[entry.inspection.titleSource]}
+                      {copy[entry.inspection.titleSource]}
                     </span>
                     <dl {...stylex.props(styles.facts)}>
                       {Object.entries(entry.inspection.frontmatter).map(([key, value]) => (
@@ -476,10 +474,10 @@ export function MarkdownImportDialog({
                     {clashes(entry) && entry.state !== "done" ? (
                       <div
                         role="radiogroup"
-                        aria-label="Same title"
+                        aria-label={copy.sameTitle}
                         {...stylex.props(styles.clash)}
                       >
-                        <span>A document with this title already exists here.</span>
+                        <span>{copy.titleExists}</span>
                         <label>
                           <input
                             type="radio"
@@ -494,7 +492,7 @@ export function MarkdownImportDialog({
                               )
                             }
                           />{" "}
-                          Import as new
+                          {copy.importAsNew}
                         </label>
                         <label>
                           <input
@@ -547,9 +545,7 @@ export function MarkdownImportDialog({
                         ))}
                       </pre>
                     ) : null}
-                    <span {...stylex.props(styles.source)}>
-                      Nothing from this file is imported.
-                    </span>
+                    <span {...stylex.props(styles.source)}>{copy.nothing}</span>
                   </>
                 )}
               </li>
@@ -560,9 +556,9 @@ export function MarkdownImportDialog({
           <>
             <div {...stylex.props(styles.grid)}>
               <label {...stylex.props(styles.field)}>
-                <span {...stylex.props(styles.label)}>Destination</span>
+                <span {...stylex.props(styles.label)}>{copy.destination}</span>
                 <NativeSelect
-                  aria-label="Destination"
+                  aria-label={copy.destination}
                   value={destination.scopeKey}
                   disabled={busy}
                   onChange={(event) => {
@@ -572,21 +568,21 @@ export function MarkdownImportDialog({
                 >
                   {destinations.map((item) => (
                     <option key={item.scopeKey} value={item.scopeKey}>
-                      {item.kind === "drafts" ? "Private drafts" : item.label}
+                      {item.kind === "drafts" ? copy.privateDrafts : item.label}
                     </option>
                   ))}
                 </NativeSelect>
               </label>
               {destination.folders.length > 0 ? (
                 <label {...stylex.props(styles.field)}>
-                  <span {...stylex.props(styles.label)}>Folder</span>
+                  <span {...stylex.props(styles.label)}>{copy.folder}</span>
                   <NativeSelect
-                    aria-label="Folder"
+                    aria-label={copy.folder}
                     value={folder}
                     disabled={busy}
                     onChange={(event) => setFolderId(event.target.value)}
                   >
-                    <option value="">No folder</option>
+                    <option value="">{copy.noFolder}</option>
                     {destination.folders.map((folder) => (
                       <option key={folder.id} value={folder.id}>
                         {folder.label}
@@ -596,7 +592,7 @@ export function MarkdownImportDialog({
                 </label>
               ) : null}
             </div>
-            <p {...stylex.props(styles.note)}>{readersLine(destination)}</p>
+            <p {...stylex.props(styles.note)}>{readersLine(destination, copy)}</p>
           </>
         ) : null}
         {hasMeta ? (
@@ -615,7 +611,7 @@ export function MarkdownImportDialog({
         ) : null}
         {!online ? (
           <p role="status" {...stylex.props(styles.warn)}>
-            Import needs a connection. Documents are created live.
+            {copy.offline}
           </p>
         ) : null}
         <div {...stylex.props(styles.footer)}>
@@ -644,8 +640,9 @@ export function MarkdownImportDialog({
 }
 
 function FrontmatterFact({ name, value }: { name: string; value: unknown }) {
+  const copy = useUiCopy().docs.import;
   const shown = Array.isArray(value) ? value.join(", ") : String(value);
-  const note = name === "id" || name === "key" ? " (never applied)" : "";
+  const note = name === "id" || name === "key" ? ` ${copy.neverApplied}` : "";
   return (
     <>
       <dt {...stylex.props(styles.factKey)}>{name}</dt>

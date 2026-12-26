@@ -39,6 +39,7 @@ import {
 import { rangeText, textAnchor, trackRange } from "./editor-link-anchor";
 import { defineSuggestionProvider, type SuggestionProvider } from "./editor-suggestions";
 import { defaultTriggers, type TriggerDefinition } from "./editor-triggers";
+import { referenceLabelsFrom } from "./editor-copy";
 
 /** What the menus read from the view, on every call, so they never hold a stale port. */
 export type ReferenceHost = {
@@ -72,19 +73,7 @@ export type ReferenceMenuLabels = {
   creationFailed: string;
 };
 
-export const DEFAULT_REFERENCE_LABELS: ReferenceMenuLabels = {
-  documents: "Documents",
-  mentionList: "Mention a document",
-  wikiList: "Link to a document",
-  loading: "Your docs are still loading…",
-  create: (title) => `Create “${title}”`,
-  createHint: "Choose where it lives before anything is created",
-  untitled: "Untitled",
-  cannotLink: "You cannot add links here right now.",
-  unavailable: "That doc is no longer available to you.",
-  textMoved: "The text changed, so the link was not added.",
-  creationFailed: "Could not create the doc. Nothing was linked.",
-};
+export const DEFAULT_REFERENCE_LABELS: ReferenceMenuLabels = referenceLabelsFrom();
 
 export type ReferenceMenuOptions = {
   getHost(): ReferenceHost;

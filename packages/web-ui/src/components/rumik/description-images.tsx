@@ -15,6 +15,9 @@ import {
 } from "react";
 import { FILE_BLOCK_NAME, attachmentIdOf, attachmentSrc } from "@rumik/markdown";
 import { Button } from "../ui/button";
+import { EDITOR_COPY } from "../../lib/copy/editor";
+import type { Localized } from "../../lib/copy/messages";
+import { useUiCopy } from "../../lib/copy/context";
 
 /** The image types the server accepts (it checks the bytes; this only filters what is offered). */
 export const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"] as const;
@@ -81,7 +84,11 @@ export type ImageController = {
   busy(delta: number): void;
   /** True for an attachment id that belongs to this editor's issue or doc (it has, or had, a URL). */
   knows(attachmentId: string): boolean;
+  /** What this editor says about files; English when absent. */
+  words?: FileWords;
 };
+
+type FileWords = Localized<typeof EDITOR_COPY.file>;
 
 /** Where a node view finds the URL and the row facts of an attachment. */
 export type UrlResolver = {
@@ -102,9 +109,6 @@ export const ImageUrlsContext = createContext<UrlResolver>(NO_URLS);
 
 export type ImageType = (typeof IMAGE_TYPES)[number];
 export type AttachmentType = (typeof ATTACHMENT_TYPES)[number];
-
-const TYPE_REFUSAL =
-  "Only PNG, JPEG, GIF and WebP images, MP4, MOV and WebM videos, and PDFs can be added.";
 
 // Legacy names some platforms still report for the same formats.
 const TYPE_ALIASES: Record<string, AttachmentType> = {
@@ -158,12 +162,15 @@ export function imageTypeOf(file: File): ImageType | null {
 }
 
 /** The refusal shown for a file of another type or over the limit of its kind. */
-export function checkAttachmentFile(file: File): string | null {
+export function checkAttachmentFile(
+  file: File,
+  words: FileWords = EDITOR_COPY.file,
+): string | null {
   const type = attachmentTypeOf(file);
-  if (type === null) return TYPE_REFUSAL;
-  if (isImageType(type)) return file.size > MAX_IMAGE_BYTES ? "An image is at most 10 MB." : null;
-  if (type === PDF_TYPE) return file.size > MAX_PDF_BYTES ? "A PDF is at most 20 MB." : null;
-  return file.size > MAX_VIDEO_BYTES ? "A video is at most 100 MB." : null;
+  if (type === null) return words.typeRefused;
+  if (isImageType(type)) return file.size > MAX_IMAGE_BYTES ? words.imageTooBig : null;
+  if (type === PDF_TYPE) return file.size > MAX_PDF_BYTES ? words.pdfTooBig : null;
+  return file.size > MAX_VIDEO_BYTES ? words.videoTooBig : null;
 }
 
 /** What `generateUploadUrl` is told: the file's type, size, SHA-256 (base64) and name. */
@@ -283,10 +290,13 @@ export async function uploadAttachmentFile(
     finalize(ref: UploadRef): Promise<{ attachmentId: string }>;
   },
   onProgress?: (fraction: number) => void,
+  words: FileWords = EDITOR_COPY.file,
 ): Promise<string> {
   const type = attachmentTypeOf(file);
-  const refusal = checkAttachmentFile(file);
-  if (type === null || refusal !== null) throw new ImageUploadError(refusal ?? TYPE_REFUSAL);
+  const refusal = checkAttachmentFile(file, words);
+  if (type === null || refusal !== null) {
+    throw new ImageUploadError(refusal ?? words.typeRefused);
+  }
   const buffer = await file.arrayBuffer();
   const contentType =
     sniffAttachmentType(new Uint8Array(buffer, 0, Math.min(12, buffer.byteLength))) ?? type;
@@ -296,7 +306,7 @@ export async function uploadAttachmentFile(
     sha256: await sha256Base64(buffer),
     ...(file.name === "" ? {} : { fileName: file.name }),
   });
-  const failed = () => new ImageUploadError("The file could not be uploaded. Try again.");
+  const failed = () => new ImageUploadError(words.uploadFailed);
   // A failed send leaves the reserved row and its quota until garbage collection; `finalize` with
   // no file answers `missing` and releases both at once.
   const release = () => io.finalize({ attachmentId: start.attachmentId }).catch(() => undefined);
@@ -369,11 +379,18 @@ export function useDescriptionImages(
     };
   }, []);
 
+  const words = useUiCopy().editor.file;
+  const wordsRef = useRef(words);
+  wordsRef.current = words;
+
   const controller = useMemo<ImageController>(
     () => ({
+      get words() {
+        return wordsRef.current;
+      },
       unavailable: () =>
         imagesRef.current === undefined
-          ? "Files are not available here."
+          ? wordsRef.current.unavailableHere
           : imagesRef.current.unavailable,
       notify: (message) => imagesRef.current?.notify(message),
       inserted: () => hooksRef.current.onInserted?.(),
@@ -386,7 +403,7 @@ export function useDescriptionImages(
       knows: (id) => localsRef.current[id] !== undefined || urlsRef.current?.[id] !== undefined,
       upload: async (file, onProgress) => {
         const current = imagesRef.current;
-        if (current === undefined) throw new Error("Files are not available here.");
+        if (current === undefined) throw new Error(wordsRef.current.unavailableHere);
         const id = await current.upload(file, onProgress);
         // A preview made after the editor left would never be revoked.
         if (mounted.current && typeof URL.createObjectURL === "function") {
@@ -447,6 +464,7 @@ function AttachmentImageView({
   const src = String(node.attrs.src ?? "");
   const alt = String(node.attrs.alt ?? "");
   const { urlFor } = useContext(ImageUrlsContext);
+  const imageName = useUiCopy().editor.file.image;
   const [broken, setBroken] = useState<string | null>(null);
   const id = attachmentIdOf(src);
   const className = (extra: string) =>
@@ -468,7 +486,7 @@ function AttachmentImageView({
             {alt === "" ? src : alt}
           </a>
         ) : (
-          <span contentEditable={false}>{alt === "" ? "Image" : alt}</span>
+          <span contentEditable={false}>{alt === "" ? imageName : alt}</span>
         )}
       </NodeViewWrapper>
     );
@@ -477,8 +495,8 @@ function AttachmentImageView({
   if (url === undefined || url === broken) {
     return (
       <NodeViewWrapper as="span" className={className("rumik-md-image--missing")}>
-        <span contentEditable={false} role="img" aria-label={alt === "" ? "Image" : alt}>
-          {alt === "" ? "Image" : alt}
+        <span contentEditable={false} role="img" aria-label={alt === "" ? imageName : alt}>
+          {alt === "" ? imageName : alt}
         </span>
       </NodeViewWrapper>
     );
@@ -501,31 +519,35 @@ export const docImageView = ReactNodeViewRenderer(
   { as: "span" },
 );
 
-type Placeholder = { id: string; label: string; block: boolean };
+type Placeholder = { id: string; label: string; block: boolean; words: FileWords };
 type UploadMeta = { add?: { pos: number } & Placeholder; remove?: string };
 const uploadKey = new PluginKey<DecorationSet>("rumikImageUpload");
 
 // The placeholder elements by upload id, so the progress of a send can reach its element without a
 // transaction per event.
-const placeholders = new Map<string, HTMLElement>();
+const placeholders = new Map<string, { element: HTMLElement; words: FileWords }>();
 
-function placeholderElement({ id, label, block }: Placeholder): HTMLElement {
+function placeholderElement({ id, label, block, words }: Placeholder): HTMLElement {
   const element = document.createElement(block ? "div" : "span");
   element.className = block ? "rumik-md-upload rumik-md-upload--block" : "rumik-md-upload";
   element.contentEditable = "false";
   element.setAttribute("role", "status");
   element.dataset.uploadLabel = label;
-  element.textContent = `Uploading ${label}…`;
-  placeholders.set(id, element);
+  element.textContent = words.uploading({ label });
+  placeholders.set(id, { element, words });
   return element;
 }
 
 /** Shows how much of an upload has been sent in its placeholder, as a percentage. */
 function showProgress(id: string, fraction: number) {
-  const element = placeholders.get(id);
-  if (element === undefined) return;
+  const placeholder = placeholders.get(id);
+  if (placeholder === undefined) return;
+  const { element, words } = placeholder;
   const percent = Math.min(100, Math.max(0, Math.round(fraction * 100)));
-  element.textContent = `Uploading ${element.dataset.uploadLabel ?? "file"}… ${percent}%`;
+  element.textContent = words.uploadingPercent({
+    label: element.dataset.uploadLabel ?? words.genericFile,
+    percent,
+  });
   element.style.setProperty("--upload-progress", `${percent}%`);
 }
 
@@ -604,7 +626,8 @@ export async function uploadFiles(
       continue;
     }
     const id = `upload-${(nextUpload += 1)}`;
-    const invalid = checkAttachmentFile(file);
+    const words = controller.words ?? EDITOR_COPY.file;
+    const invalid = checkAttachmentFile(file, words);
     const type = attachmentTypeOf(file);
     // The bytes decide what the file is, as at upload: a `.png` that holds a PDF is a block.
     // A file that cannot be read here falls back to its name; the upload then reports it.
@@ -624,7 +647,13 @@ export async function uploadFiles(
         if (block) at = blockBoundary(editor.state.doc, at);
         editor.view.dispatch(
           editor.state.tr.setMeta(uploadKey, {
-            add: { id, label: file.name || (block ? "file" : "image"), pos: at, block },
+            add: {
+              id,
+              label: file.name || (block ? words.genericFile : words.genericImage),
+              pos: at,
+              block,
+              words,
+            },
           } satisfies UploadMeta),
         );
         const attachmentId = await controller.upload(file, (fraction) =>
@@ -633,7 +662,7 @@ export async function uploadFiles(
         const where = findPlaceholder(editor, id);
         if (where !== null && !editor.isDestroyed) {
           const { state } = editor;
-          const name = file.name || (block ? "file" : "image");
+          const name = file.name || (block ? words.genericFile : words.genericImage);
           const node = block
             ? state.schema.nodes[FILE_BLOCK_NAME]?.create({
                 src: attachmentSrc(attachmentId),
@@ -656,9 +685,7 @@ export async function uploadFiles(
         }
       } catch (error) {
         controller.notify(
-          error instanceof Error && error.message !== ""
-            ? error.message
-            : "The file could not be uploaded. Try again.",
+          error instanceof Error && error.message !== "" ? error.message : words.uploadFailed,
         );
       } finally {
         if (!editor.isDestroyed && findPlaceholder(editor, id) !== null) {
@@ -826,12 +853,13 @@ export function createImageUploadExtension(getController: () => ImageController 
               let next = set.map(tr.mapping, tr.doc);
               const meta = tr.getMeta(uploadKey) as UploadMeta | undefined;
               if (meta?.add !== undefined) {
-                const { id, label, pos, block } = meta.add;
+                const { id, label, pos, block, words } = meta.add;
                 next = next.add(tr.doc, [
-                  Decoration.widget(pos, () => placeholderElement({ id, label, block }), {
+                  Decoration.widget(pos, () => placeholderElement({ id, label, block, words }), {
                     id,
                     label,
                     block,
+                    words,
                     side: 1,
                     destroy: () => placeholders.delete(id),
                   } as Placeholder),
@@ -895,6 +923,7 @@ export function AttachFileButton({
   disabled?: boolean;
 }) {
   const input = useRef<HTMLInputElement>(null);
+  const words = useUiCopy().editor.file;
   return (
     <>
       <input
@@ -914,8 +943,8 @@ export function AttachFileButton({
         type="button"
         variant="ghost"
         size="icon-sm"
-        aria-label="Attach files"
-        title="Attach files"
+        aria-label={words.attach}
+        title={words.attach}
         {...(disabled === undefined ? {} : { disabled })}
         onClick={() => (refusal === null ? input.current?.click() : onRefused(refusal))}
       >

@@ -708,13 +708,18 @@ export function usePrivateDraftEditor(input: {
 }
 
 /** Why this member cannot change how the doc's edits are shared, if they cannot. */
+export const EDIT_MODE_REFUSALS = {
+  archived: "This doc is archived.",
+  access: "Only people with full access to this doc can change this.",
+  offline: "Changing this needs a connection.",
+};
+
 export function editModeRefusal(
   doc: { access: string; archivedAt?: number },
   online: boolean,
+  words: typeof EDIT_MODE_REFUSALS = EDIT_MODE_REFUSALS,
 ): { disabledReason?: string } {
-  if (doc.archivedAt !== undefined) return { disabledReason: "This doc is archived." };
-  if (doc.access !== "write") {
-    return { disabledReason: "Only people with full access to this doc can change this." };
-  }
-  return online ? {} : { disabledReason: "Changing this needs a connection." };
+  if (doc.archivedAt !== undefined) return { disabledReason: words.archived };
+  if (doc.access !== "write") return { disabledReason: words.access };
+  return online ? {} : { disabledReason: words.offline };
 }

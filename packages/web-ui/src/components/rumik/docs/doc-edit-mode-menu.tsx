@@ -24,6 +24,7 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "../../ui/dropdown-menu";
+import { useUiCopy } from "../../../lib/copy/context";
 
 const styles = stylex.create({
   menu: { maxWidth: "min(320px, calc(100vw - 24px))" },
@@ -43,37 +44,13 @@ export type DocEditModeControl = {
 };
 
 export type DocSplitControl = {
-  /** Opens "Split into documents". */
+  /** Opens copy.split. */
   onSplit(): void;
   /** Why this person cannot split it now; the action is then disabled. */
   disabledReason?: string;
 };
 
-const MODES: { mode: DocEditMode; name: string; hint: string }[] = [
-  { mode: "live", name: "Live", hint: "Everyone sees changes as you type" },
-  {
-    mode: "publish",
-    name: "Publish when ready",
-    hint: "Your edits stay private until you publish them",
-  },
-];
-
-const CONFIRMATION: Record<DocEditMode, { title: string; description: string; action: string }> = {
-  publish: {
-    title: "Publish when ready?",
-    description:
-      "People editing now stop seeing each other type: their next edits stay private until they publish them.",
-    action: "Turn on",
-  },
-  live: {
-    title: "Switch to Live?",
-    description:
-      "People editing now see each other type again; drafts stay private until their authors publish them.",
-    action: "Switch to Live",
-  },
-};
-
-/** The "Document options" menu: how edits are shared (a shared doc) and splitting the doc. */
+/** The Doc options menu: how edits are shared (a shared doc) and splitting the doc. */
 export function DocEditModeMenu({
   editMode,
   split,
@@ -81,8 +58,18 @@ export function DocEditModeMenu({
   editMode?: DocEditModeControl;
   split?: DocSplitControl;
 }) {
+  const copy = useUiCopy().docs.editMode;
   const [pending, setPending] = useState<DocEditMode | null>(null);
-  const confirmation = pending === null ? null : CONFIRMATION[pending];
+  const modes: { mode: DocEditMode; name: string; hint: string }[] = [
+    { mode: "live", name: copy.live, hint: copy.liveHint },
+    { mode: "publish", name: copy.publishMode, hint: copy.publishHint },
+  ];
+  const confirmations: Record<DocEditMode, { title: string; description: string; action: string }> =
+    {
+      publish: { title: copy.publishTitle, description: copy.publishBody, action: copy.turnOn },
+      live: { title: copy.liveTitle, description: copy.liveBody, action: copy.switchToLive },
+    };
+  const confirmation = pending === null ? null : confirmations[pending];
   // A reason that blocks both the sharing choice and the split is said once, under both.
   const splitReason =
     split?.disabledReason === editMode?.disabledReason ? undefined : split?.disabledReason;
@@ -91,22 +78,22 @@ export function DocEditModeMenu({
       <DropdownMenu>
         <DropdownMenuTrigger
           render={<Button size="icon-sm" variant="ghost" />}
-          aria-label="Document options"
-          title="Document options"
+          aria-label={copy.options}
+          title={copy.options}
         >
           <MoreHorizontal size={14} aria-hidden />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" {...stylex.props(styles.menu)}>
           {editMode === undefined ? null : (
             <DropdownMenuGroup>
-              <DropdownMenuLabel>How edits are shared</DropdownMenuLabel>
+              <DropdownMenuLabel>{copy.howShared}</DropdownMenuLabel>
               <DropdownMenuRadioGroup
                 value={editMode.mode}
                 onValueChange={(next) => {
                   if (next !== editMode.mode) setPending(next as DocEditMode);
                 }}
               >
-                {MODES.map((entry) => (
+                {modes.map((entry) => (
                   <DropdownMenuRadioItem
                     key={entry.mode}
                     value={entry.mode}
@@ -127,10 +114,8 @@ export function DocEditModeMenu({
               onClick={() => split.onSplit()}
             >
               <span {...stylex.props(styles.option)}>
-                <span>Split into documents</span>
-                <span {...stylex.props(styles.hint)}>
-                  {splitReason ?? "One document per main heading"}
-                </span>
+                <span>{copy.split}</span>
+                <span {...stylex.props(styles.hint)}>{splitReason ?? copy.splitHint}</span>
               </span>
             </DropdownMenuItem>
           )}
@@ -149,7 +134,7 @@ export function DocEditModeMenu({
             <AlertDialogDescription>{confirmation?.description ?? ""}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel autoFocus>Cancel</AlertDialogCancel>
+            <AlertDialogCancel autoFocus>{copy.cancel}</AlertDialogCancel>
             <AlertDialogAction
               onClick={() => {
                 const target = pending;

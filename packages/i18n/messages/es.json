@@ -2352,6 +2352,728 @@
         "showMore": "+{count} más",
         "noDueDate": "Sin fecha límite"
       }
+    },
+    "docs": {
+      "status": {
+        "draft": "Borrador",
+        "in_review": "En revisión",
+        "published": "Publicado",
+        "deprecated": "Obsoleto",
+        "aria": "Estado: {label}"
+      },
+      "scope": {
+        "chipAria": "Ámbito: {label}",
+        "cancel": "Cancelar",
+        "move": "Mover",
+        "workspace": "Espacio de trabajo",
+        "publishTitle": "¿Publicar en {destination}?",
+        "publishBody": "Todos en {destination} podrán leer este documento. Su historial privado y sus comentarios se eliminan al publicarlo.",
+        "publish": "Publicar"
+      },
+      "editMode": {
+        "live": "En vivo",
+        "liveHint": "Todos ven los cambios mientras escribes",
+        "publishMode": "Publicar cuando esté listo",
+        "publishHint": "Tus cambios son privados hasta que los publiques",
+        "publishTitle": "¿Publicar cuando esté listo?",
+        "publishBody": "Quienes editan ahora dejan de verse escribir: sus próximos cambios serán privados hasta que los publiquen.",
+        "turnOn": "Activar",
+        "liveTitle": "¿Cambiar a En vivo?",
+        "liveBody": "Quienes editan ahora vuelven a verse escribir; los borradores siguen privados hasta que sus autores los publiquen.",
+        "switchToLive": "Cambiar a En vivo",
+        "options": "Opciones del documento",
+        "howShared": "Cómo se comparten los cambios",
+        "split": "Dividir en documentos",
+        "splitHint": "Un documento por cada encabezado principal",
+        "cancel": "Cancelar"
+      },
+      "properties": {
+        "owner": "Propietario: {name}",
+        "unknown": "desconocido",
+        "openTicket": "Abrir {key}: {title}",
+        "tagBoth": "#{tag} (en propiedades y texto)",
+        "tagText": "#{tag} (del texto)",
+        "group": "Propiedades"
+      },
+      "share": {
+        "revoke": "Revocar {name}",
+        "team": "Equipo",
+        "shareDoc": "Compartir documento",
+        "shareWithTeams": "Compartir con equipos",
+        "close": "Cerrar",
+        "access": "Acceso",
+        "view": "Ver",
+        "edit": "Editar",
+        "whoSees": "Quién puede ver esto"
+      },
+      "header": {
+        "editor": "Editor",
+        "table": "Tabla",
+        "conflict": "Conflicto sin conexión",
+        "privateTitle": "Solo tú ves este documento hasta que lo publiques",
+        "privateDraft": "Borrador privado",
+        "publishWhenReady": "Publicar cuando esté listo",
+        "saving": "Guardando en tu borrador…",
+        "saved": "Guardado en tu borrador",
+        "inspector": "Inspector",
+        "publish": "Publicar",
+        "share": "Compartir",
+        "docsView": "Vista de documentos",
+        "bodyRevision": "Revisión del texto",
+        "sync": "Sincronización",
+        "howShared": "Cómo se comparten los cambios",
+        "edits": "{count, plural, one {{count} cambio} other {{count} cambios}}",
+        "breadcrumb": "Ruta"
+      },
+      "explorerHeader": {
+        "docs": "Documentos",
+        "sortOptions": "Opciones de orden y vista",
+        "sortTitle": "Ordenar por edición o nombre",
+        "sortBy": "Ordenar por",
+        "lastEdited": "Última edición",
+        "name": "Nombre",
+        "joinPaths": "Unir rutas de una sola carpeta",
+        "importMarkdown": "Importar Markdown…"
+      },
+      "explorer": {
+        "docs": "Documentos",
+        "knowledgeBank": "Base de conocimiento",
+        "privateCaption": "Privado · solo tú",
+        "private": "Privado",
+        "onlyYou": "Solo tú",
+        "teamTip": "Visible para el equipo {name}",
+        "workspace": "Espacio de trabajo",
+        "workspaceTip": "Visible para todo el espacio de trabajo",
+        "sharedWithMe": "Compartidos conmigo",
+        "sharedTip": "Compartidos con {names} por otros equipos",
+        "and": "y",
+        "oneEmpty": "está vacío. Aparece cuando tiene algo.",
+        "manyEmpty": "están vacíos. Aparecen cuando tienen algo.",
+        "privateDraft": "borrador privado",
+        "folderCount": "{count} documentos",
+        "newFolderIn": "Nueva carpeta en {name}",
+        "newDocIn": "Nuevo documento en {name}",
+        "privateLabel": "Privado",
+        "untitled": "Sin título",
+        "whatIs": "¿Qué es {name}?",
+        "draftsEmpty": "Aquí quedan tus borradores. Nadie más los ve.",
+        "noDocs": "Aún no hay documentos.",
+        "nothingShared": "Nada compartido.",
+        "explorer": "Explorador de documentos",
+        "workspaceBack": "Espacio de trabajo",
+        "searchDocs": "Buscar documentos",
+        "inboxAria": "Bandeja de entrada, {count} sin leer",
+        "inbox": "Bandeja {count}",
+        "agentsAria": "Agentes, {count} activos",
+        "agents": "Agentes {count}",
+        "show": "Mostrar {name}",
+        "allAsTable": "Todos los documentos en tabla",
+        "resize": "Cambiar el ancho del explorador"
+      },
+      "landing": {
+        "workspace": "Espacio de trabajo",
+        "loading": "Cargando documentos…",
+        "offlineReason": "Estás sin conexión. Crear e importar documentos necesita conexión.",
+        "notOnDevice": "Tus documentos aún no están en este dispositivo. Aparecerán cuando vuelvas a tener conexión.",
+        "startsPrivate": "empieza como privado",
+        "startsIn": "empieza en {place}",
+        "newMenuKeys": "{keys} abre el menú Nuevo",
+        "commandKeys": "{keys} encuentra cualquier documento",
+        "untitled": "Sin título",
+        "by": "de {name}",
+        "newDoc": "Nuevo documento",
+        "importMarkdown": "Importar Markdown",
+        "searchDocs": "Buscar documentos",
+        "pickUp": "Retoma donde lo dejaste",
+        "allDocs": "Todos los documentos",
+        "edited": "Editado {when}",
+        "newFromTeam": "Nuevo de tu equipo",
+        "everyPrivate": "Todo documento empieza como privado, así que no hay un primer borrador equivocado.",
+        "filedIn": "Los documentos nuevos se guardan en {place}.",
+        "blank": "Página en blanco",
+        "blankNote": "Solo un título y un cursor.",
+        "importNote": "Trae tus archivos .md.",
+        "privateUntil": "Privado hasta que publiques",
+        "privateDrafts": "Borradores privados",
+        "draftsNote": "Los borradores son solo tuyos. Publicar es un paso deliberado.",
+        "linked": "Enlazado al trabajo",
+        "linkedNote": "Un documento puede ser la spec de una incidencia, y la incidencia lo enlaza.",
+        "yoursMd": "Tuyo en Markdown",
+        "yoursMdNote": "La app de escritorio puede guardar tus documentos como archivos .md en tu disco.",
+        "docs": "Documentos",
+        "writeFirst": "Escribe el primero.",
+        "intro": "Specs, decisiones, lo que vale la pena guardar.",
+        "startFrom": "Empieza con",
+        "orStartFrom": "O empieza con"
+      },
+      "tour": {
+        "heroTitle": "Empieza con un documento que te guía",
+        "heroNote": "Un documento real que puedes editar. Cuatro cosas para probar, unos dos minutos.",
+        "opening": "Abriendo…",
+        "openIt": "Abrirlo",
+        "doneTitle": "Eso es todo Documentos.",
+        "doneNote": "Escribe en privado, enlaza el trabajo y publica cuando esté listo.",
+        "count": "{tried} de {total}",
+        "tried": "probadas",
+        "skipTour": "Omitir el recorrido",
+        "skip": "Omitir",
+        "keep": "Conservar este documento",
+        "writeOwn": "Escribe el tuyo"
+      },
+      "tags": {
+        "remove": "Quitar la etiqueta {tag}",
+        "newTag": "Nueva etiqueta",
+        "placeholder": "etiqueta, etiqueta",
+        "addTag": "Añadir etiqueta"
+      },
+      "size": {
+        "nearLimit": "Este documento está al {percent}% de su límite de tamaño. Considera dividirlo en documentos más pequeños.",
+        "full": "Este documento está lleno. Borra algo o mueve una parte a otro documento.",
+        "oversized": "Este documento supera su límite de tamaño. Los cambios recientes se ven aquí pero aún no se guardan. Hazlo más pequeño para guardarlos.",
+        "dismiss": "Descartar",
+        "split": "Dividir en documentos"
+      },
+      "orphaned": {
+        "region": "Cambios sin conexión que ya no puedes publicar",
+        "export": "Exportar Markdown",
+        "discard": "Descartar",
+        "intro": "{count, plural, one {Perdiste el acceso a un documento que editaste sin conexión. El texto se queda en este dispositivo hasta que lo exportes o lo descartes.} other {Perdiste el acceso a algunos documentos que editaste sin conexión. El texto se queda en este dispositivo hasta que lo exportes o lo descartes.}}",
+        "docLabel": "Cambios sin conexión del documento {id}"
+      },
+      "draft": {
+        "unpublished": "Cambios sin publicar",
+        "tryAgain": "Reintentar",
+        "heading": "Tienes cambios sin publicar en este documento",
+        "copied": "Copiado",
+        "copyText": "Copiar texto",
+        "seeChanges": "Ver cambios",
+        "noAccessRegion": "Borradores que ya no puedes publicar",
+        "noAccess": "{count, plural, one {Un borrador no se puede publicar porque perdiste el acceso o el documento se archivó. Copia el texto o descártalo.} other {Algunos borradores no se pueden publicar porque perdiste el acceso o los documentos se archivaron. Copia el texto o descártalos.}}",
+        "discardDraft": "Descartar borrador",
+        "cancel": "Cancelar"
+      },
+      "inspector": {
+        "solo": "Solo tú",
+        "inspector": "Inspector",
+        "outline": "Esquema",
+        "noHeadings": "Aún no hay encabezados.",
+        "properties": "Propiedades",
+        "status": "Estado",
+        "owner": "Responsable",
+        "scope": "Alcance",
+        "revision": "Revisión",
+        "sync": "Sincronización",
+        "presence": "Presencia",
+        "linkedIssues": "Incidencias enlazadas",
+        "noIssues": "Ninguna incidencia usa este documento como spec.",
+        "openIssue": "Abrir {key}: {title}",
+        "mirror": "Copia .md",
+        "copied": "Copiado",
+        "copyFailed": "No se pudo copiar",
+        "copyPath": "Copiar ruta"
+      },
+      "folder": {
+        "title": "Nueva carpeta",
+        "name": "Nombre de la carpeta",
+        "cancel": "Cancelar",
+        "create": "Crear"
+      },
+      "specPicker": {
+        "unknown": "Un documento que no puedes leer aquí",
+        "none": "Sin spec",
+        "untitled": "Sin título",
+        "label": "Documento de spec",
+        "search": "Enlazar una spec…"
+      },
+      "bank": {
+        "search": "Buscar en la base de conocimiento",
+        "searchPlaceholder": "Buscar títulos",
+        "filter": "Filtrar por estado",
+        "all": "Todos los estados",
+        "draft": "Borrador",
+        "inReview": "En revisión",
+        "published": "Publicado",
+        "deprecated": "Obsoleto",
+        "key": "Clave",
+        "title": "Título",
+        "status": "Estado",
+        "scope": "Alcance",
+        "owner": "Responsable",
+        "tags": "Etiquetas",
+        "updated": "Actualizado",
+        "untitled": "Sin título",
+        "region": "Base de conocimiento"
+      },
+      "choice": {
+        "pick": "Más de un documento que puedes leer tiene este título. Elige cuál enlazar.",
+        "untitled": "Sin título",
+        "failed": "No se pudo crear el documento.",
+        "createTitle": "Crear un documento nuevo",
+        "createNote": "No se crea nada hasta que confirmes. El enlace se añade cuando el documento exista.",
+        "titleLabel": "Título",
+        "exists": "{count, plural, one {Ya existe un documento con este título} other {Ya existen documentos con este título}}",
+        "linkExisting": "Enlazar existente: {title} ({where})",
+        "whereLives": "Dónde vive",
+        "cancel": "Cancelar",
+        "createLink": "Crear y enlazar",
+        "tryAgain": "Reintentar",
+        "sameTitleList": "Docs con este título"
+      },
+      "split": {
+        "atLeast": "Elige al menos {count} secciones.",
+        "atMost": "Elige como máximo {count} secciones.",
+        "title": "Dividir en documentos",
+        "note": "El original conserva su introducción y enlaza cada documento nuevo.",
+        "comments": "Los comentarios se quedan en el original.",
+        "shared": "Los equipos con los que se comparte este documento no verán los nuevos.",
+        "reading": "Leyendo el documento…",
+        "include": "Incluir la sección {number}: {name}",
+        "newTitle": "Título del documento nuevo {number}",
+        "untitledSection": "Sección sin título {number}",
+        "cancel": "Cancelar",
+        "splitting": "Dividiendo…",
+        "splitInto": "{count, plural, one {Dividir en {count} documento} other {Dividir en {count} documentos}}",
+        "newDocs": "Documentos nuevos"
+      },
+      "import": {
+        "frontmatter": "Título del frontmatter",
+        "heading": "Título del primer encabezado",
+        "fileName": "Título del nombre del archivo",
+        "draftsOnly": "Solo tú puedes leer los documentos importados hasta que los publiques.",
+        "teamReaders": "Todo el mundo en {team} puede leer y editar los documentos importados.",
+        "workspaceReaders": "Todos los miembros del espacio de trabajo pueden leer los documentos importados.",
+        "importButton": "Importar",
+        "publishTo": "Publicar {count} en {destination}",
+        "toDrafts": "Importar {count} a borradores",
+        "title": "Importar Markdown",
+        "intro": "Cada archivo se convierte en un documento. Un archivo con Markdown que el editor no admite se bloquea entero y no importa nada.",
+        "choose": "Elegir archivos Markdown",
+        "drop": "Suelta archivos .md aquí o elige archivos",
+        "sameTitle": "Mismo título",
+        "titleExists": "Aquí ya existe un documento con este título.",
+        "importAsNew": "Importar como nuevo",
+        "nothing": "No se importa nada de este archivo.",
+        "destination": "Destino",
+        "privateDrafts": "Borradores privados",
+        "folder": "Carpeta",
+        "noFolder": "Sin carpeta",
+        "offline": "Importar necesita conexión. Los documentos se crean en línea.",
+        "neverApplied": "(nunca se aplica)",
+        "skippedMany": "Se omitió {name}: demasiados archivos",
+        "skippedType": "Se omitió {name}: solo se pueden importar archivos .md",
+        "failed": "No se pudo importar este archivo",
+        "files": "Archivos"
+      },
+      "links": {
+        "linkFailed": "Se creó {key} “{title}”, pero no se pudo añadir el enlace.",
+        "linkFailedWhy": "Se creó {key} “{title}”, pero no se pudo añadir el enlace: {reason}",
+        "open": "Abrir",
+        "cannotCreateNamed": "No puedes crear “{title}” desde aquí.",
+        "stillLoading": "Tus documentos aún se están cargando. Inténtalo de nuevo en un momento.",
+        "untitled": "Sin título",
+        "cannotCreate": "No puedes crear un documento desde aquí.",
+        "linked": "Se enlazó {key} “{title}”.",
+        "shared": "Compartido",
+        "sharedFrom": "Compartido por {team}",
+        "myDraft": "Mi borrador (privado)",
+        "notAllowed": "Ahora no puedes crear documentos aquí."
+      },
+      "unpublished": {
+        "copied": "Copiado",
+        "copyText": "Copiar texto",
+        "otherOne": "Tienes 1 documento más con cambios sin publicar: {title}",
+        "one": "Tienes cambios sin publicar en {title}",
+        "otherMany": "Tienes {count} documentos más con cambios sin publicar",
+        "many": "Tienes {count} documentos con cambios sin publicar",
+        "region": "Cambios sin publicar",
+        "listRegion": "Documentos con cambios sin publicar",
+        "moreUnpublished": "{count} más sin publicar",
+        "unpublishedCount": "{count} sin publicar",
+        "close": "Cerrar",
+        "review": "Revisar",
+        "hideToday": "Ocultar por hoy"
+      },
+      "reminder": {
+        "syncingRetry": "Aún se está sincronizando. Inténtalo de nuevo en un momento.",
+        "mergingNote": "Combinando tus cambios sin conexión…",
+        "offlineNote": "Estás sin conexión. Publicar necesita conexión.",
+        "cannotPublish": "No se puede publicar",
+        "syncing": "Sincronizando",
+        "merging": "Combinando…",
+        "offlinePublish": "Sin conexión: vuelve a conectarte para publicar"
+      },
+      "audience": {
+        "everyone": "Todos en {workspace}",
+        "onlyYou": "Solo tú",
+        "thisTeam": "este equipo",
+        "members": "Miembros de {team} ({count})",
+        "adminsRead": "los admins pueden leer",
+        "sharedWith": "compartido con {teams}",
+        "grant": "{team} ({role})",
+        "view": "lectura",
+        "edit": "edición"
+      },
+      "merge": {
+        "keptTheirs": "Se conservó la versión publicada",
+        "keptMine": "Se conservó {title}",
+        "keptBoth": "Se conservaron ambas versiones",
+        "keptAi": "Se conservó la sugerencia de IA",
+        "keptCustom": "Se conservó tu texto",
+        "blocks": "{count, plural, one {{count} bloque} other {{count} bloques}}",
+        "keepAria": "Conservar: {title}",
+        "keepVersion": "Conservar esta versión",
+        "reviewChanges": "Revisar cambios",
+        "chooseStays": "Elige qué se queda",
+        "noConflicts": "Sin conflictos: listo para publicar",
+        "decided": "{resolved} de {total} resueltos",
+        "prevAria": "Conflicto anterior",
+        "prev": "Ant.",
+        "nextAria": "Conflicto siguiente",
+        "next": "Sig.",
+        "undoAria": "Deshacer la última elección",
+        "undo": "Deshacer",
+        "close": "Cerrar",
+        "publishing": "Publicando…",
+        "publish": "Publicar",
+        "confirmDiscard": "Confirmar descarte",
+        "cancel": "Cancelar",
+        "writeSection": "Escribe cómo debe quedar esta sección",
+        "useText": "Usar este texto",
+        "conflictOf": "Conflicto {number} de {total}",
+        "deleted": "Eliminado",
+        "change": "Cambiar",
+        "choicesAria": "Opciones del conflicto {number}",
+        "deleteText": "Eliminar este texto",
+        "before": "Antes:",
+        "keepBoth": "Conservar ambas",
+        "writeOwn": "Escribir la mía",
+        "asking": "Pidiendo una sugerencia a tu CLI de IA…",
+        "suggestion": "Sugerencia de tu CLI de IA (sin aplicar)",
+        "useSuggestion": "Usar esta sugerencia"
+      },
+      "blocks": {
+        "formatting": "Formato que no se puede mostrar aquí",
+        "image": "Imagen",
+        "file": "Archivo",
+        "recording": "Grabación",
+        "taskItem": "Tarea",
+        "unknownItem": "Elemento que no se puede mostrar aquí",
+        "unknownBlock": "Bloque que no se puede mostrar aquí"
+      }
+    },
+    "editor": {
+      "commands": {
+        "voice-recording": {
+          "label": "Grabación de voz",
+          "description": "Graba tu voz y transcríbela"
+        },
+        "meeting-recording": {
+          "label": "Grabación de reunión",
+          "description": "Graba tu micrófono y el audio de la llamada"
+        },
+        "text": {
+          "label": "Texto",
+          "description": "Párrafo simple"
+        },
+        "heading-1": {
+          "label": "Encabezado 1",
+          "description": "Título de sección"
+        },
+        "heading-2": {
+          "label": "Encabezado 2",
+          "description": "Título de sección"
+        },
+        "heading-3": {
+          "label": "Encabezado 3",
+          "description": "Título de sección"
+        },
+        "heading-4": {
+          "label": "Encabezado 4",
+          "description": "Título de sección"
+        },
+        "heading-5": {
+          "label": "Encabezado 5",
+          "description": "Título de subsección"
+        },
+        "heading-6": {
+          "label": "Encabezado 6",
+          "description": "Título de subsección"
+        },
+        "bulleted-list": {
+          "label": "Lista con viñetas",
+          "description": "Una lista de puntos"
+        },
+        "numbered-list": {
+          "label": "Lista numerada",
+          "description": "Una lista en orden"
+        },
+        "todo-list": {
+          "label": "Lista de tareas",
+          "description": "Sigue tareas con casillas"
+        },
+        "quote": {
+          "label": "Cita",
+          "description": "Destaca un pasaje"
+        },
+        "divider": {
+          "label": "Separador",
+          "description": "Una línea horizontal"
+        },
+        "code-block": {
+          "label": "Bloque de código",
+          "description": "Código monoespaciado"
+        },
+        "terminal": {
+          "label": "Terminal",
+          "description": "Comandos de shell para copiar y ejecutar"
+        },
+        "table": {
+          "label": "Tabla",
+          "description": "Dos columnas, primero la fila de encabezado"
+        },
+        "callout": {
+          "label": "Destacado",
+          "description": "Resalta una nota"
+        },
+        "link-document": {
+          "label": "Enlazar documento",
+          "description": "Referencia otro documento"
+        },
+        "new-document": {
+          "label": "Nuevo documento",
+          "description": "Crea un documento y enlázalo"
+        },
+        "mention-person": {
+          "label": "Mencionar persona",
+          "description": "Referencia a un miembro"
+        },
+        "tag": {
+          "label": "Etiqueta",
+          "description": "Etiqueta este documento en el texto"
+        },
+        "link": {
+          "label": "Enlace",
+          "description": "Enlaza el texto seleccionado a una URL"
+        },
+        "image-url": {
+          "label": "Imagen desde URL",
+          "description": "Inserta una imagen por su dirección"
+        }
+      },
+      "webLink": {
+        "label": "Enlace web",
+        "description": "Enlaza texto a una dirección web"
+      },
+      "menu": {
+        "commands": "Comandos",
+        "people": "Personas",
+        "pasteLabel": "Pegar como Markdown",
+        "pasteDescription": "Convierte Markdown copiado en bloques",
+        "loading": "Cargando…",
+        "empty": "Sin resultados",
+        "error": "No se pudieron cargar los resultados",
+        "results": "{count, plural, one {1 resultado} other {{count} resultados}}"
+      },
+      "groups": {
+        "capture": "Captura",
+        "text": "Texto",
+        "lists": "Listas",
+        "blocks": "Bloques",
+        "insert": "Insertar",
+        "link": "Enlace"
+      },
+      "paste": {
+        "title": "Pegar como Markdown",
+        "textarea": "Markdown para pegar",
+        "placeholder": "Pulsa {shortcut} aquí",
+        "help": "Copia el Markdown y pulsa {shortcut} aquí. Esc cancela.",
+        "cancel": "Cancelar"
+      },
+      "codeBlock": {
+        "language": "Lenguaje del código",
+        "copy": "Copiar",
+        "copied": "Copiado",
+        "copyFailed": "No se pudo copiar",
+        "copyAria": "Copiar código",
+        "plain": "Texto plano"
+      },
+      "reference": {
+        "documents": "Documentos",
+        "mentionList": "Menciona un documento",
+        "wikiList": "Enlaza un documento",
+        "loading": "Tus documentos aún se están cargando…",
+        "create": "Crear “{title}”",
+        "createHint": "Elige dónde vive antes de crear nada",
+        "untitled": "Sin título",
+        "cannotLink": "Ahora no puedes añadir enlaces aquí.",
+        "unavailable": "Ese documento ya no está disponible para ti.",
+        "textMoved": "El texto cambió, así que no se añadió el enlace.",
+        "creationFailed": "No se pudo crear el documento. No se enlazó nada."
+      },
+      "tagMenu": {
+        "list": "Etiquetas",
+        "existingGroup": "Etiquetas",
+        "newGroup": "Nueva etiqueta",
+        "newTag": "Nueva etiqueta “{tag}”",
+        "usedBy": "{count, plural, one {1 documento} other {{count} documentos}}",
+        "property": "Propiedad",
+        "inText": "En el texto",
+        "both": "Propiedad y texto"
+      },
+      "table": {
+        "addRow": "Haz clic para añadir una fila; arrastra para añadir o quitar filas",
+        "addColumn": "Haz clic para añadir una columna; arrastra para añadir o quitar columnas",
+        "previewRows": "{count, plural, one {{sign}{count} fila} other {{sign}{count} filas}}",
+        "previewColumns": "{count, plural, one {{sign}{count} columna} other {{sign}{count} columnas}}",
+        "addedRows": "{count, plural, one {Se añadió una fila.} other {Se añadieron {count} filas.}}",
+        "addedColumns": "{count, plural, one {Se añadió una columna.} other {Se añadieron {count} columnas.}}",
+        "removedRows": "{count, plural, one {Se quitó una fila.} other {Se quitaron {count} filas.}}",
+        "removedColumns": "{count, plural, one {Se quitó una columna.} other {Se quitaron {count} columnas.}}",
+        "refused": "La tabla no cambió."
+      },
+      "blockControls": {
+        "add": "Añadir un bloque debajo",
+        "handle": "Acciones del bloque. Arrastra para mover o pulsa Intro para ver el menú",
+        "menu": "Acciones del bloque",
+        "moveUp": "Subir",
+        "moveDown": "Bajar",
+        "duplicate": "Duplicar",
+        "delete": "Eliminar",
+        "dropLine": "Suelta aquí",
+        "turnInto": "Convertir en",
+        "back": "Atrás",
+        "insertRow": "Insertar fila debajo",
+        "insertColumn": "Insertar columna a la derecha",
+        "deleteRow": "Eliminar fila",
+        "deleteColumn": "Eliminar columna",
+        "turned": "Se convirtió {block} en {type}.",
+        "cannotConvert": "Este bloque no puede ser de ese tipo.",
+        "rowInserted": "Se añadió una fila.",
+        "columnInserted": "Se añadió una columna.",
+        "rowDeleted": "Se eliminó una fila.",
+        "columnDeleted": "Se eliminó una columna.",
+        "tableUnchanged": "La tabla no cambió.",
+        "headingMovesAlone": "Mueve solo el encabezado; el contenido de abajo se queda.",
+        "moved": "Se movió {block} a la posición {position} de {total}.",
+        "duplicated": "Se duplicó {block}. La copia está en la posición {position} de {total}.",
+        "deleted": "Se eliminó {block}.",
+        "added": "Se añadió un bloque debajo.",
+        "dragStarted": "Arrastrando {block}. Lleva el puntero a un lugar y suelta, o pulsa Escape para cancelar.",
+        "dragOver": "Suelta {block} en la posición {position} de {total}.",
+        "dragCancelled": "Se canceló el movimiento de {block}.",
+        "notMoved": "El bloque no se movió.",
+        "moveUnavailable": "No se puede mover.",
+        "undoRefused": "Otras personas cambiaron el documento después del movimiento, así que deshacer sobrescribiría su texto. Devuelve el bloque con su menú.",
+        "redoRefused": "Otras personas cambiaron el documento después del movimiento, así que rehacer sobrescribiría su texto. Devuelve el bloque con su menú."
+      },
+      "blockNames": {
+        "paragraph": "párrafo",
+        "heading": "encabezado",
+        "bulletList": "lista con viñetas",
+        "orderedList": "lista numerada",
+        "taskList": "lista de tareas",
+        "blockquote": "cita",
+        "codeBlock": "bloque de código",
+        "table": "tabla",
+        "horizontalRule": "separador",
+        "callout": "destacado",
+        "image": "imagen",
+        "fileBlock": "archivo",
+        "recordingBlock": "grabación"
+      },
+      "refusals": {
+        "read-only": "Este documento es de solo lectura.",
+        "offline": "Mover bloques necesita conexión. Vuelve a conectarte para mover este bloque.",
+        "collaboration-unproven": "Mover bloques está desactivado mientras otras personas pueden editar este documento. Aún puedes duplicar y eliminar.",
+        "unproven": "Mover bloques está desactivado porque no se pudo comprobar que sea seguro.",
+        "source-gone": "El bloque se eliminó, así que no se movió.",
+        "destination-gone": "El lugar que elegiste se eliminó, así que el bloque no se movió.",
+        "destination-invalid": "El lugar que elegiste cambió, así que el bloque no se movió.",
+        "stale-intent": "El documento cambió, así que el bloque no se movió.",
+        "same-position": "El bloque ya está ahí.",
+        "out-of-range": "Ahí no hay ningún bloque."
+      },
+      "conversionRefusals": {
+        "code-plain-text": "Un bloque de código solo admite texto plano.",
+        "heading-line-break": "El encabezado 3 no puede conservar un salto de línea.",
+        "callout-content": "Un destacado no puede contener una tabla, un archivo, una grabación ni otro destacado."
+      },
+      "tableRefusals": {
+        "header-row": "La fila de encabezado no se puede eliminar.",
+        "last-row": "Una tabla conserva al menos una fila de contenido.",
+        "last-column": "Una tabla conserva al menos una columna.",
+        "merged-cells": "Una tabla con celdas combinadas no se puede cambiar aquí."
+      },
+      "urlLink": {
+        "title": "Añadir un enlace",
+        "description": "Enlaza texto a una página web o a una dirección de correo.",
+        "urlLabel": "Dirección",
+        "urlPlaceholder": "https://example.com",
+        "textLabel": "Texto",
+        "textHint": "Opcional. Si lo dejas vacío se muestra la dirección.",
+        "cancel": "Cancelar",
+        "submit": "Añadir enlace",
+        "empty": "Escribe una dirección.",
+        "unsupported": "Solo se pueden enlazar direcciones http, https y mailto.",
+        "invalid": "No es una dirección web o de correo válida.",
+        "credentials": "Quita el usuario y la contraseña de la dirección.",
+        "stale": "El texto donde va este enlace cambió. Cancela y ejecuta /link otra vez.",
+        "readOnly": "Este documento es de solo lectura.",
+        "noLinkHere": "No se puede añadir un enlace en esta posición."
+      },
+      "description": {
+        "heading": "Descripción",
+        "unavailableDoc": "Documento no disponible",
+        "frontmatterDoc": "El front matter no se aplicó: nunca cambia el título, las etiquetas ni el acceso del documento.",
+        "frontmatterDescription": "El front matter no se aplicó: nunca cambia el título, las etiquetas ni el acceso de la descripción.",
+        "unsupported": "Este Markdown usa {construct} (línea {line}), que el editor no puede mostrar.",
+        "rejected": "El editor no pudo admitir este Markdown.",
+        "tooLarge": "Es demasiado grande para pegarlo como Markdown (512 KiB como máximo).",
+        "emptyClipboard": "El portapapeles no tiene texto para pegar.",
+        "reloadFailedDoc": "No se pudo recargar el documento. Inténtalo de nuevo.",
+        "reloadFailedDescription": "No se pudo recargar la descripción. Inténtalo de nuevo.",
+        "discarded": "Se descartaron tus cambios.",
+        "hint": "Escribe / para ver los comandos",
+        "hintImage": "Escribe / para ver los comandos o pega una imagen",
+        "nothingPasted": "No se pegó nada.",
+        "pasteAsText": "Pegar como texto",
+        "dismiss": "Descartar",
+        "conflictDoc": "Alguien cambió este documento. Recárgalo para ver su versión.",
+        "conflictDescription": "Alguien cambió esta descripción. Recárgala para ver su versión.",
+        "reload": "Recargar",
+        "saving": "Guardando…",
+        "docFull": "el documento está lleno",
+        "readOnlyNow": "ya no puedes editar este documento",
+        "reloaded": "el documento se recargó",
+        "otherDoc": "hay otro documento abierto",
+        "textChanged": "el texto al que iba dirigido cambió",
+        "linkNotAdded": "No se añadió el enlace a “{title}”: {reason}.",
+        "createFailed": "No se pudo crear el documento para [[{title}]].",
+        "unavailableNotice": "Ese documento no está disponible para ti.",
+        "docBody": "Cuerpo del doc"
+      },
+      "composer": {
+        "label": "Descripción",
+        "placeholder": "Añade una descripción… (admite Markdown)"
+      },
+      "file": {
+        "needsConnection": "Necesita conexión",
+        "loading": "Cargando…",
+        "unavailable": "Este archivo no está disponible",
+        "cannotPlay": "Este video no se puede reproducir aquí",
+        "typeRefused": "Solo se pueden agregar imágenes PNG, JPEG, GIF y WebP, videos MP4, MOV y WebM, y PDF.",
+        "imageTooBig": "Una imagen puede pesar hasta 10 MB.",
+        "pdfTooBig": "Un PDF puede pesar hasta 20 MB.",
+        "videoTooBig": "Un video puede pesar hasta 100 MB.",
+        "uploadFailed": "No se pudo subir el archivo. Inténtalo de nuevo.",
+        "unavailableHere": "Los archivos no están disponibles aquí.",
+        "image": "Imagen",
+        "uploading": "Subiendo {label}…",
+        "uploadingPercent": "Subiendo {label}… {percent}%",
+        "genericFile": "archivo",
+        "genericImage": "imagen",
+        "attach": "Adjuntar archivos"
+      }
     }
   },
   "shellNav": {
@@ -2410,5 +3132,137 @@
     "draftPublished": "Borrador publicado",
     "moveFailed": "No se pudo mover la incidencia. Inténtalo de nuevo.",
     "unknownStatus": "Desconocido"
+  },
+  "docsReview": {
+    "common": {
+      "publishedVersion": "Versión publicada",
+      "fromYou": "Tuyo",
+      "fromTeam": "De tu equipo",
+      "changedBoth": "Cambiado por ambos",
+      "deletedByYou": "Eliminado por ti",
+      "deletedByTeam": "Eliminado por tu equipo",
+      "deletedByBoth": "Eliminado por ambos",
+      "yourDraft": "Tu borrador",
+      "reviewDraft": "Revisar borrador",
+      "discardDraft": "Descartar borrador",
+      "chooseNext": "Elige qué se queda y publica el doc fusionado.",
+      "nothingOverlaps": "Nada se cruza: revisa los cambios y publica."
+    },
+    "offline": {
+      "originLabel": "Editado sin conexión",
+      "tab": "Conflicto sin conexión ({count})",
+      "banner": "Tus cambios sin conexión chocan con cambios de tu equipo.",
+      "action": "Revisar conflictos",
+      "mineTitle": "Tus cambios sin conexión",
+      "discardLabel": "Descartar mi borrador",
+      "discardConfirm": "¿Descartar tus cambios sin conexión? Se quitarán tus cambios sin guardar en este dispositivo.",
+      "intro": "Editaste esto sin conexión mientras otra persona lo guardaba. Elige qué se queda y publica."
+    },
+    "file": {
+      "originLabel": "Editado en un archivo",
+      "tab": "Borrador de archivo ({count})",
+      "tabNone": "Borrador de archivo",
+      "banner": "Editaste este doc en un archivo Markdown.",
+      "discardConfirm": "¿Descartar este borrador? El archivo Markdown en tu computadora conserva tu texto.",
+      "intro": "Editaste este doc en un archivo Markdown. {next}"
+    },
+    "app": {
+      "originLabel": "Editado aquí",
+      "tab": "Borrador del doc ({count})",
+      "tabNone": "Borrador del doc",
+      "banner": "Tienes cambios sin publicar en este doc.",
+      "discardConfirm": "¿Descartar este borrador? Se quitarán tus cambios sin publicar.",
+      "intro": "Dejaste cambios en borrador para este doc. {next}"
+    },
+    "agent": {
+      "originLabel": "Propuesto por un agente",
+      "tab": "Propuesta del agente ({count})",
+      "tabNone": "Propuesta del agente",
+      "banner": "Un agente propuso cambios en este doc.",
+      "bannerNamed": "Un agente propuso cambios en este doc ({name}).",
+      "action": "Revisar propuesta",
+      "fromAgent": "Del agente",
+      "deletedByAgent": "Eliminado por el agente",
+      "discardLabel": "Rechazar propuesta",
+      "discardConfirm": "¿Rechazar esta propuesta? Se descartarán los cambios del agente.",
+      "intro": "Un agente propuso este cambio a partir de una copia anterior del doc. {next}",
+      "also": "También propone cambiar {properties}, y publicar aquí no lo aplica."
+    },
+    "reasons": {
+      "modifyModify": "Ambos editaron esta sección",
+      "deleteModify": "Un lado eliminó lo que el otro editó",
+      "insertInsert": "Ambos agregaron texto distinto aquí",
+      "ambiguous": "No se pudieron emparejar solos los bloques repetidos"
+    },
+    "agentReasons": {
+      "modifyModify": "El agente y tu equipo editaron esta sección",
+      "insertInsert": "El agente y tu equipo agregaron texto distinto aquí"
+    },
+    "properties": {
+      "title": "el título",
+      "tags": "las etiquetas",
+      "icon": "el ícono",
+      "status": "el estado"
+    },
+    "banner": {
+      "newerVersion": "Se publicó una versión más nueva. Tu borrador está a salvo y se fusionará cuando publiques.",
+      "archived": "Este doc está archivado, así que estos cambios no se pueden publicar.",
+      "noAccess": "Ya no puedes editar este doc, así que estos cambios no se pueden publicar.",
+      "syncing": "Tus cambios aún se están sincronizando.",
+      "merging": "Fusionando tus cambios sin conexión…",
+      "offlineKept": "Tus cambios se quedan en este dispositivo y se fusionan al reconectar.",
+      "offlineNeeds": "Estás sin conexión. Publicar o descartar requiere conexión.",
+      "alsoAgent": "Un agente también propuso cambios en este documento.",
+      "reviewAgent": "Revisar propuesta del agente",
+      "keeps": "Este doc conserva sus otros cambios: {changes}."
+    },
+    "failures": {
+      "publishDraft": "No se pudo publicar el borrador.",
+      "openDraft": "No se pudo abrir el borrador.",
+      "discardDraft": "No se pudo descartar el borrador.",
+      "publishOffline": "No se pudieron publicar tus cambios sin conexión.",
+      "discardOffline": "No se pudieron descartar tus cambios sin conexión."
+    },
+    "unavailableTitle": "Documento no disponible",
+    "untitled": "Sin título"
+  },
+  "docsScreen": {
+    "loading": "Cargando…",
+    "notFound": "No se encontró el doc, o no puedes leerlo.",
+    "sharingNeedsConnection": "Compartir requiere conexión.",
+    "sharingListNeedsConnection": "La lista de equipos compartidos requiere conexión.",
+    "docsTagged": "Docs con la etiqueta <strong>{tag}</strong>",
+    "clearFilter": "Quitar filtro",
+    "online": "En línea",
+    "offline": "Sin conexión",
+    "editingCount": "{count} editando",
+    "live": "en vivo",
+    "solo": "Solo tú",
+    "mirrorOff": "Desactivado",
+    "mirrorPaused": "En pausa",
+    "mirrored": "Reflejado",
+    "imagesNeedConnection": "Estás sin conexión. Las imágenes requieren conexión.",
+    "sentAsDraft": "No se pudo enviar tu último texto a la sesión en vivo: quedó guardado como borrador.",
+    "draftConflict": "Tu texto sin guardar choca con la edición de otra persona: revisa el conflicto.",
+    "liveStopped": "Se detuvo la colaboración en vivo: {message}",
+    "someone": "Alguien",
+    "titleLabel": "Título del doc",
+    "saveBeforeMove": "Guarda o recarga tus cambios antes de mover este doc.",
+    "published": "Publicado",
+    "moved": "Movido",
+    "draftNote": "Borrador privado: solo tú puedes ver este doc.",
+    "publishFromScope": "Publícalo desde el menú Ámbito cuando esté listo.",
+    "publishNeedsConnection": "Publicar requiere conexión.",
+    "openOnlineOnce": "Abre este doc una vez con conexión para editarlo sin conexión.",
+    "offlinePrivate": "Estás sin conexión: tus cambios se quedan en este dispositivo hasta que los publiques.",
+    "offlineShared": "Estás sin conexión: tus cambios se quedan en este dispositivo y se fusionan al reconectar.",
+    "editingNow": "Editando ahora: {names}",
+    "readOnlyAccess": "Puedes leer este doc, no editarlo.",
+    "reloadOnline": "Recarga este doc con conexión antes de editarlo sin conexión.",
+    "archived": "Este doc está archivado.",
+    "fullAccessNeeded": "Solo quienes tienen acceso completo a este doc pueden cambiarlo.",
+    "changeNeedsConnection": "Cambiar esto requiere conexión.",
+    "privateDraftsMissing": "Tus borradores privados aún no están en este dispositivo.",
+    "resolveWithClaude": "Resolver con Claude"
   }
 }

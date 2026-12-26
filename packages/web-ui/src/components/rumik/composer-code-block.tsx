@@ -8,6 +8,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { codeBlockStyles } from "./docs/code-block-styles";
 import { CODE_LANGUAGE_CATALOG, HIGHLIGHT_LANGUAGES } from "./docs/editor-code-highlight";
+import { useUiCopy } from "../../lib/copy/context";
 
 const withClass = (name: string, style: stylex.StyleXStyles): string => {
   const className = stylex.props(style).className;
@@ -29,6 +30,7 @@ async function copyText(text: string): Promise<boolean> {
  * with its `language` attribute, so the body converts to Markdown exactly as before.
  */
 function ComposerCodeBlock({ node, updateAttributes, editor }: NodeViewProps) {
+  const copy = useUiCopy().editor.codeBlock;
   const stored = (node.attrs.language as string | null) ?? "";
   const language = stored === "plain" ? "" : stored;
   const [copied, setCopied] = useState(false);
@@ -48,7 +50,7 @@ function ComposerCodeBlock({ node, updateAttributes, editor }: NodeViewProps) {
         contentEditable={false}
       >
         <select
-          aria-label="Code language"
+          aria-label={copy.language}
           className={withClass("rumik-md-code__language", codeBlockStyles.language)}
           value={language}
           disabled={!editor.isEditable}
@@ -56,7 +58,7 @@ function ComposerCodeBlock({ node, updateAttributes, editor }: NodeViewProps) {
             updateAttributes({ language: event.target.value === "" ? null : event.target.value })
           }
         >
-          <option value="">Plain text</option>
+          <option value="">{copy.plain}</option>
           {CODE_LANGUAGE_CATALOG.filter((entry) => entry.id !== "plain").map((entry) => (
             <option key={entry.id} value={entry.id}>
               {entry.label}
@@ -67,7 +69,7 @@ function ComposerCodeBlock({ node, updateAttributes, editor }: NodeViewProps) {
         <button
           type="button"
           className={withClass("rumik-md-code__copy", codeBlockStyles.copy)}
-          aria-label={copied ? "Copied" : "Copy code"}
+          aria-label={copied ? copy.copied : copy.copyAria}
           onClick={() => {
             void copyText(node.textContent).then((ok) => {
               if (!ok) return;
@@ -77,7 +79,7 @@ function ComposerCodeBlock({ node, updateAttributes, editor }: NodeViewProps) {
             });
           }}
         >
-          {copied ? "Copied" : "Copy"}
+          {copied ? copy.copied : copy.copy}
         </button>
       </div>
       <pre>

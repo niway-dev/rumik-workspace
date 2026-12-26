@@ -45,7 +45,7 @@ import {
   type NoteContentSummary,
   type RecordingBlockHost,
 } from "@rumik/web-ui";
-import { createNoteBlockMovePlanner, mergeReviewCopy } from "@rumik/sync-react";
+import { createNoteBlockMovePlanner, mergeReviewCopy, useReviewWords } from "@rumik/sync-react";
 import type { NoteAudioDto } from "@/bindings";
 import { useConvexClient, useReplicaKey } from "@/features/sync/desktop-sync-provider";
 import { useTabDirtyRegistry } from "@/features/tabs/desktop-tabs-provider";
@@ -677,7 +677,8 @@ function NoteView({
       isConflict: (error) => errorData(error)?.code === "CONFLICT",
     },
   });
-  const review = merge.reviewing ? mergeReviewCopy(merge) : null;
+  const reviewWords = useReviewWords();
+  const review = merge.reviewing ? mergeReviewCopy(merge, reviewWords) : null;
 
   const [title, setTitle] = useState(note?.title ?? "");
   const [lastTitle, setLastTitle] = useState(note?.title ?? "");

@@ -10,6 +10,7 @@ import {
   type UnpublishedReminderOrigin,
   type UnpublishedReminderState,
 } from "../unpublished-reminder";
+import { useUiCopy } from "../../../lib/copy/context";
 
 const styles = stylex.create({
   root: {
@@ -149,6 +150,8 @@ export type DocDraftBannerProps =
     };
 
 export function DocDraftBanner(props: DocDraftBannerProps) {
+  const reminderWords = useUiCopy().docs.reminder;
+  const copy = useUiCopy().docs.draft;
   const { copiedId, markCopied } = useCopiedFeedback();
   const discardBtnRef = useRef<HTMLButtonElement>(null);
   const cancelBtnRef = useRef<HTMLButtonElement>(null);
@@ -168,17 +171,14 @@ export function DocDraftBanner(props: DocDraftBannerProps) {
   if (props.errorOnly === true) {
     if (props.error === undefined) return null;
     return (
-      <section
-        aria-label="Unpublished changes"
-        {...stylex.props(styles.root, styles.rootErrorOnly)}
-      >
+      <section aria-label={copy.unpublished} {...stylex.props(styles.root, styles.rootErrorOnly)}>
         <div {...stylex.props(styles.errorRow)}>
           <p role="alert" {...stylex.props(styles.error)}>
             {props.error}
           </p>
           {props.canRetry && props.onRetry !== undefined ? (
             <Button size="sm" variant="outline" onClick={props.onRetry}>
-              Try again
+              {copy.tryAgain}
             </Button>
           ) : null}
         </div>
@@ -208,13 +208,14 @@ export function DocDraftBanner(props: DocDraftBannerProps) {
     secondaryAction,
   } = props;
 
-  const action = unpublishedActionState({ origin, state, archived, online, busy, merging });
-  const heading = confirmingDiscard
-    ? confirmMessage
-    : "You have unpublished changes in this document";
+  const action = unpublishedActionState(
+    { origin, state, archived, online, busy, merging },
+    reminderWords,
+  );
+  const heading = confirmingDiscard ? confirmMessage : copy.heading;
 
   return (
-    <section aria-label="Unpublished changes" {...stylex.props(styles.root)}>
+    <section aria-label={copy.unpublished} {...stylex.props(styles.root)}>
       <div {...stylex.props(styles.row)}>
         <div {...stylex.props(styles.lead)}>
           {action.blocked ? (
@@ -245,7 +246,7 @@ export function DocDraftBanner(props: DocDraftBannerProps) {
                 disabled={busy}
                 onClick={onCancelDiscard}
               >
-                Cancel
+                {copy.cancel}
               </Button>
             </>
           ) : action.blocked ? (
@@ -259,7 +260,7 @@ export function DocDraftBanner(props: DocDraftBannerProps) {
                     markCopied("open");
                   }}
                 >
-                  {copiedId === "open" ? "Copied" : "Copy text"}
+                  {copiedId === "open" ? copy.copied : copy.copyText}
                 </Button>
               )}
               {onDiscard === undefined ? null : (
@@ -294,7 +295,7 @@ export function DocDraftBanner(props: DocDraftBannerProps) {
                   disabled={action.reviewDisabled}
                   onClick={onReview}
                 >
-                  See changes
+                  {copy.seeChanges}
                 </Button>
               )}
               {onPublish === undefined ? null : (
@@ -333,7 +334,7 @@ export function DocDraftBanner(props: DocDraftBannerProps) {
           </p>
           {canRetry && onRetry !== undefined ? (
             <Button size="sm" variant="outline" onClick={onRetry}>
-              Try again
+              {copy.tryAgain}
             </Button>
           ) : null}
         </div>
@@ -370,6 +371,7 @@ export function UnpublishedNoAccessBanner({
   onConfirmDiscard,
   onCancelDiscard,
 }: UnpublishedNoAccessBannerProps) {
+  const copy = useUiCopy().docs.draft;
   const { copiedId, markCopied } = useCopiedFeedback();
   const cancelBtnRef = useRef<HTMLButtonElement>(null);
   const discardBtnsRef = useRef(new Map<string, HTMLButtonElement>());
@@ -387,15 +389,8 @@ export function UnpublishedNoAccessBanner({
 
   if (items.length === 0) return null;
   return (
-    <section
-      aria-label="Drafts you can no longer publish"
-      {...stylex.props(styles.root, styles.bannerRoot)}
-    >
-      <p {...stylex.props(styles.text)}>
-        {items.length === 1
-          ? "A draft can't be published because access was lost or the doc was archived. Copy the text or discard it."
-          : "Some drafts can't be published because access was lost or the docs were archived. Copy the text or discard them."}
-      </p>
+    <section aria-label={copy.noAccessRegion} {...stylex.props(styles.root, styles.bannerRoot)}>
+      <p {...stylex.props(styles.text)}>{copy.noAccess({ count: items.length })}</p>
       {items.map((item) => {
         const confirming = confirmingKey === item.key;
         return (
@@ -410,7 +405,7 @@ export function UnpublishedNoAccessBanner({
                     disabled={busy || !online}
                     onClick={onConfirmDiscard}
                   >
-                    Discard draft
+                    {copy.discardDraft}
                   </Button>
                   <Button
                     ref={cancelBtnRef}
@@ -419,7 +414,7 @@ export function UnpublishedNoAccessBanner({
                     disabled={busy}
                     onClick={onCancelDiscard}
                   >
-                    Cancel
+                    {copy.cancel}
                   </Button>
                 </>
               ) : (
@@ -432,7 +427,7 @@ export function UnpublishedNoAccessBanner({
                       markCopied(item.key);
                     }}
                   >
-                    {copiedId === item.key ? "Copied" : "Copy text"}
+                    {copiedId === item.key ? copy.copied : copy.copyText}
                   </Button>
                   <Button
                     ref={(node) => {

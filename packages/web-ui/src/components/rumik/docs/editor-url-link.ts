@@ -13,6 +13,7 @@
 import { isMentionHref } from "@rumik/markdown/mentions";
 import type { Editor } from "@tiptap/react";
 import type { DocRange } from "./editor-commands";
+import { urlLinkMessagesFrom } from "./editor-copy";
 
 export type UrlLinkIssue = "empty" | "unsupported" | "invalid" | "credentials";
 
@@ -305,23 +306,7 @@ export type UrlLinkMessages = {
   noLinkHere: string;
 };
 
-export const DEFAULT_URL_LINK_MESSAGES: UrlLinkMessages = {
-  title: "Add a link",
-  description: "Link text to a web page or an email address.",
-  urlLabel: "Address",
-  urlPlaceholder: "https://example.com",
-  textLabel: "Text",
-  textHint: "Optional. The address is shown when this is empty.",
-  cancel: "Cancel",
-  submit: "Add link",
-  empty: "Enter an address.",
-  unsupported: "Only http, https and mailto addresses can be linked.",
-  invalid: "This is not a valid web or email address.",
-  credentials: "Remove the user name and password from the address.",
-  stale: "The text where this link goes has changed. Cancel and run /link again.",
-  readOnly: "This document is read-only.",
-  noLinkHere: "A link cannot be added at this position.",
-};
+export const DEFAULT_URL_LINK_MESSAGES: UrlLinkMessages = urlLinkMessagesFrom();
 
 /** The member-facing sentence for a refusal. */
 export function describeUrlLinkFailure(

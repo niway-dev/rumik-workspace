@@ -74,7 +74,7 @@ import {
   DocTitleField,
   DocsScreenLayout,
   docsBreadcrumb,
-  docStatusLabel,
+  useUiCopy,
   buildDocScopeOptions,
   docScopeMove,
   locateDoc,
@@ -120,6 +120,7 @@ import { useLinkedIssues } from "./use-linked-issues";
 import { useAdeResolver } from "./use-ade-resolver";
 import { useDocImageUpload, useDocImageUrls } from "./use-doc-images";
 import { useLiveQuery } from "./use-live-query";
+import { useTranslations } from "@rumik/i18n";
 
 /** Blocks <-> Markdown for the conflict view: the editor's own dialect. */
 const MERGE_CODEC = { toMarkdown: blocksToMarkdown, toBlocks: markdownToBlocks };
@@ -202,6 +203,8 @@ export function DesktopDocsScreen({
   const leases = useReplicaRows("issueLeases");
   // A click on `#tag` in a doc: the Knowledge bank then lists the readable docs that carry it.
   const [tagFilter, setTagFilter] = useState<TagFilter | null>(null);
+  const t = useTranslations("docsScreen");
+  const copy = useUiCopy();
   const [failure, setFailure] = useState<string | null>(null);
   const [inspectorOpen, setInspectorOpen] = useState(() =>
     typeof window === "undefined" ? true : window.innerWidth >= 960,
@@ -214,8 +217,20 @@ export function DesktopDocsScreen({
   );
   const importDestinations = useMemo(
     () =>
-      explorer.state === "ready" ? buildImportDestinations(explorer.sections, explorer.teams) : [],
-    [explorer],
+      explorer.state === "ready"
+        ? buildImportDestinations(explorer.sections, explorer.teams).map((destination) =>
+            destination.kind === "team"
+              ? destination
+              : {
+                  ...destination,
+                  label:
+                    destination.kind === "drafts"
+                      ? copy.docs.explorer.privateLabel
+                      : copy.docs.explorer.workspace,
+                },
+          )
+        : [],
+    [explorer, copy],
   );
 
   // "Search docs" (the explorer's button, the landing view) opens the shell's command menu.
@@ -402,10 +417,11 @@ export function DesktopDocsScreen({
     doc.access === "write";
   const sharing = editorKey !== null && sharingFor === editorKey;
   const crumb = docsBreadcrumb({
-    root: teamKey ?? "Workspace",
+    words: copy.docs.explorer,
+    root: teamKey ?? copy.docs.explorer.workspace,
     tab: location.tab,
     doc: doc && explorer.state === "ready" ? locateDoc(explorer.sections, doc.id) : null,
-    ...(doc ? { openDocLabel: doc.title || "Untitled" } : {}),
+    ...(doc ? { openDocLabel: doc.title || copy.docs.explorer.untitled } : {}),
   });
 
   const explorerList = (
@@ -472,7 +488,11 @@ export function DesktopDocsScreen({
                       mode,
                     });
                   }),
-                ...editModeRefusal(doc, online),
+                ...editModeRefusal(doc, online, {
+                  archived: t("archived"),
+                  access: t("fullAccessNeeded"),
+                  offline: t("changeNeedsConnection"),
+                }),
               },
             }
           : {}),
@@ -482,10 +502,10 @@ export function DesktopDocsScreen({
               sync: {
                 label:
                   live?.active === true
-                    ? `HOT · Convex OT${live.sessions > 1 ? ` · ${live.sessions} editing` : ""}`
+                    ? `HOT · Convex OT${live.sessions > 1 ? ` · ${t("editingCount", { count: live.sessions })}` : ""}`
                     : online
-                      ? "Online"
-                      : "Offline",
+                      ? t("online")
+                      : t("offline"),
                 live: live?.active === true,
               },
             }
@@ -629,11 +649,11 @@ export function DesktopDocsScreen({
         />
       ) : doc === undefined ? (
         <p {...stylex.props(styles.note)} style={{ padding: "20px 32px" }}>
-          Loading…
+          {t("loading")}
         </p>
       ) : doc === null ? (
         <p {...stylex.props(styles.note)} style={{ padding: "20px 32px" }}>
-          Doc not found, or you cannot read it.
+          {t("notFound")}
         </p>
       ) : (
         <DocEditor
@@ -722,7 +742,13 @@ function ShareHost(props: {
     { scopeKey: sourceScopeKey },
     { grants: online && grants !== undefined ? active : undefined },
   );
-  const audienceLine = audienceCopy(audience, { online, describe: describeDocAudience });
+  const t = useTranslations("docsScreen");
+  const copy = useUiCopy();
+  const audienceLine = audienceCopy(audience, {
+    online,
+    describe: (ready) => describeDocAudience(ready, copy.docs.audience),
+    sharingNote: t("sharingListNeedsConnection"),
+  });
   const run = async (action: () => Promise<void>) => {
     setBusy(true);
     setError(null);
@@ -740,12 +766,12 @@ function ShareHost(props: {
       onClose={props.onClose}
       busy={busy}
       error={error}
-      unavailableReason={online ? undefined : "Sharing needs a connection."}
+      unavailableReason={online ? undefined : t("sharingNeedsConnection")}
       audience={audienceLine}
       grants={active.map((grant) => ({
         id: grant.id,
         teamId: grant.granteeTeamId,
-        teamName: props.teamNames[grant.granteeTeamId] ?? "Team",
+        teamName: props.teamNames[grant.granteeTeamId] ?? copy.docs.share.team,
         role: grant.role,
       }))}
       candidates={(teams ?? [])
@@ -780,23 +806,28 @@ function TableHost({
   onClearTagFilter(): void;
   onOpen(docId: string): void;
 }) {
+  const t = useTranslations("docsScreen");
+  const copy = useUiCopy().docs;
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("");
   const { hits } = useDocSearch(query);
   const members = useReplicaRows("members");
   const rows = useMemo(
-    () => buildKnowledgeBankRows({ explorer, members, hits, query, status, tagFilter }),
-    [explorer, hits, members, query, status, tagFilter],
+    () => buildKnowledgeBankRows({ explorer, members, hits, query, status, tagFilter, copy }),
+    [explorer, hits, members, query, status, tagFilter, copy],
   );
   return (
     <div {...stylex.props(styles.main)}>
       {tagFilter === null ? null : (
         <p {...stylex.props(styles.tagFilter)} role="status">
           <span>
-            Docs tagged <strong>{tagFilterLabel(tagFilter)}</strong>
+            {t.rich("docsTagged", {
+              tag: tagFilterLabel(tagFilter),
+              strong: (chunks) => <strong>{chunks}</strong>,
+            })}
           </span>
           <button type="button" onClick={onClearTagFilter} {...stylex.props(styles.tagFilterClear)}>
-            Clear filter
+            {t("clearFilter")}
           </button>
         </p>
       )}
@@ -886,6 +917,8 @@ function DocEditor({
   const teams = useReplicaRows("teams");
   const members = useReplicaRows("members");
   const teamMembers = useReplicaRows("teamMembers");
+  const t = useTranslations("docsScreen");
+  const copy = useUiCopy();
   const [title, setTitle] = useState(doc.title);
   const [lastTitle, setLastTitle] = useState(doc.title);
   if (doc.title !== lastTitle) {
@@ -950,7 +983,7 @@ function DocEditor({
   const resolvedFiles = useDocImageUrls(workspaceId, doc.id, !online);
   const images = useMemo(
     () => ({
-      unavailable: online ? null : "You're offline. Images need a connection.",
+      unavailable: online ? null : t("imagesNeedConnection"),
       upload: (file: File, onProgress?: (fraction: number) => void) =>
         uploadImage(file, doc.id, onProgress),
       urls: resolvedFiles?.urls,
@@ -1027,18 +1060,13 @@ function DocEditor({
           draftContent: edit.content,
         })
         .then(
-          () =>
-            setMessage(
-              edit.reason === "rejected"
-                ? "Your latest text could not be sent to the live session: it is saved as a draft."
-                : "Your unsaved text conflicts with a collaborator's edit: review the conflict.",
-            ),
+          () => setMessage(edit.reason === "rejected" ? t("sentAsDraft") : t("draftConflict")),
           (error: unknown) => setMessage(errorMessage(error)),
         );
     },
     onFailure: (error) => {
       if (isPrivate || errorData(error)?.reason === "PUBLISH_MODE") return;
-      setMessage(`Live collaboration stopped: ${errorMessage(error)}`);
+      setMessage(t("liveStopped", { message: errorMessage(error) }));
     },
   });
 
@@ -1069,7 +1097,7 @@ function DocEditor({
   );
   const isDraft = doc.scopeKey.startsWith("user:");
   const peers = (collab.presence?.members ?? []).map(
-    (id) => (members ?? []).find((row) => row.id === id)?.data.displayName ?? "Someone",
+    (id) => (members ?? []).find((row) => row.id === id)?.data.displayName ?? t("someone"),
   );
   const sessions = collab.presence?.sessions ?? 0;
   const editing = Math.max(peers.length, sessions);
@@ -1082,17 +1110,23 @@ function DocEditor({
       : mirrorPathOf(doc, explorer.folders);
   const mirrorState =
     mirror === null || mirror.root === null
-      ? "Off"
+      ? "off"
       : mirror.status === "offline" || mirror.status === "waiting"
-        ? "Paused"
-        : "Mirrored";
+        ? "paused"
+        : "mirrored";
   const ownerName =
     (members ?? []).find((row) => row.id === doc.ownerMemberId)?.data.displayName ?? "";
-  const scopeLabel = docScopeLabel(doc.scopeKey, explorer);
+  const scopeLabel = docScopeLabel(doc.scopeKey, explorer, copy.docs);
 
   const scopeOptions = useMemo(
-    () => (explorer.state === "ready" ? buildDocScopeOptions({ teams: explorer.memberTeams }) : []),
-    [explorer],
+    () =>
+      explorer.state === "ready"
+        ? buildDocScopeOptions({
+            teams: explorer.memberTeams,
+            workspaceLabel: copy.docs.scope.workspace,
+          })
+        : [],
+    [explorer, copy],
   );
 
   const linked = useMemo(
@@ -1191,8 +1225,8 @@ function DocEditor({
           <DocsTourStrip {...tourProgress} />
           <DocTitleField
             ref={titleRef}
-            aria-label="Doc title"
-            placeholder="Untitled"
+            aria-label={t("titleLabel")}
+            placeholder={copy.docs.explorer.untitled}
             value={title}
             readOnly={!canWrite}
             onChange={setTitle}
@@ -1226,11 +1260,11 @@ function DocEditor({
                 async () => {
                   // A move restarts or re-keys the editor: typed text must be saved first.
                   if ((await handle.current?.flush()) === "blocked") {
-                    throw new Error("Save or reload your edits before moving this doc.");
+                    throw new Error(t("saveBeforeMove"));
                   }
                   await actions.moveDocScope(doc.id, doc.scopeKey, toScopeKey);
                 },
-                docScopeMove(doc.scopeKey, toScopeKey) === "publish" ? "Published" : "Moved",
+                docScopeMove(doc.scopeKey, toScopeKey) === "publish" ? t("published") : t("moved"),
               )
             }
             tags={docTags.tags}
@@ -1244,21 +1278,14 @@ function DocEditor({
           />
           {isDraft ? (
             <p {...stylex.props(styles.note)}>
-              Private draft — only you can see this doc.{" "}
-              {online
-                ? "Publish it from the Scope menu when ready."
-                : "Publishing needs a connection."}
+              {t("draftNote")} {online ? t("publishFromScope") : t("publishNeedsConnection")}
             </p>
           ) : null}
           {online ? null : !offlineEditable ? (
-            <p {...stylex.props(styles.note)}>
-              Open this doc while online once to edit it offline.
-            </p>
+            <p {...stylex.props(styles.note)}>{t("openOnlineOnce")}</p>
           ) : !hasOfflineDraft ? (
             <p {...stylex.props(styles.note)}>
-              {isPrivate
-                ? "You are offline: your edits stay on this device until you publish them."
-                : "You are offline: your edits stay on this device and merge when you reconnect."}
+              {isPrivate ? t("offlinePrivate") : t("offlineShared")}
             </p>
           ) : null}
           {unpublishedBanner}
@@ -1277,12 +1304,12 @@ function DocEditor({
           )}
           {peers.length > 1 || (collab.presence?.sessions ?? 0) > 1 ? (
             <p {...stylex.props(styles.note)} aria-live="polite">
-              Editing now: {peers.join(", ")}
-              {collab.active ? " · live" : ""}
+              {t("editingNow", { names: peers.join(", ") })}
+              {collab.active ? ` · ${t("live")}` : ""}
             </p>
           ) : null}
           {bodyData === undefined ? (
-            <p {...stylex.props(styles.note)}>Loading…</p>
+            <p {...stylex.props(styles.note)}>{t("loading")}</p>
           ) : (
             <DocsPageEditor
               ref={handle}
@@ -1308,9 +1335,7 @@ function DocEditor({
                 canEditBodyOnline && !readOnlyBody ? links.resolveGhostLink : undefined
               }
               {...links.viewProps}
-              readOnlyNotice={
-                doc.access === "view" ? "You can read this doc, not edit it." : undefined
-              }
+              readOnlyNotice={doc.access === "view" ? t("readOnlyAccess") : undefined}
               onNotify={(text) => setMessage(text)}
               onSave={async ({ content, baseRev }) => {
                 if (isPrivate) return keepPrivate(content, baseRev);
@@ -1325,7 +1350,7 @@ function DocEditor({
                         ? draft.baseContent
                         : loadedBodies.contentOf(baseRev);
                     if (baseContent === undefined) {
-                      setMessage("Reload this doc while online before editing it offline.");
+                      setMessage(t("reloadOnline"));
                       return { status: "failed" };
                     }
                     if (discardTokenRef.current !== mountDiscardToken.current) {
@@ -1423,23 +1448,34 @@ function DocEditor({
           }}
           properties={{
             status: {
-              label: docStatusLabel(docStatus.status),
+              label:
+                copy.docs.status[
+                  docStatus.status as "draft" | "in_review" | "published" | "deprecated"
+                ],
               published: docStatus.status === "published",
             },
             owner: String(ownerName),
             scope: scopeLabel,
           }}
           revision={rev ?? 0}
-          syncLabel={online ? "Online" : "Offline"}
+          syncLabel={online ? t("online") : t("offline")}
           presenceLabel={
-            editing > 1 ? `${editing} editing${collab.active ? " · live" : ""}` : "Solo"
+            editing > 1
+              ? `${t("editingCount", { count: editing })}${collab.active ? ` · ${t("live")}` : ""}`
+              : t("solo")
           }
           {...(mirror === null || mirror.root === null
             ? {}
             : {
                 mirror: {
-                  label: mirrorState,
-                  active: mirrorState === "Mirrored",
+                  label: t(
+                    mirrorState === "mirrored"
+                      ? "mirrored"
+                      : mirrorState === "paused"
+                        ? "mirrorPaused"
+                        : "mirrorOff",
+                  ),
+                  active: mirrorState === "mirrored",
                   ...(mirrorPath === null
                     ? {}
                     : { path: mirrorPath, copyText: `${mirror.root}/${mirrorPath}` }),

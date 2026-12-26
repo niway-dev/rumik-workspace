@@ -24,6 +24,9 @@ import {
   type ExplorerGroup,
 } from "./docs-explorer-model";
 import { NewFolderDialog } from "./new-folder-dialog";
+import { useUiCopy } from "../../../lib/copy/context";
+import { DOCS_COPY } from "../../../lib/copy/docs";
+import type { Localized } from "../../../lib/copy/messages";
 
 const styles = stylex.create({
   nav: {
@@ -368,11 +371,15 @@ export function countDocs(nodes: DocTreeNodeView[]): number {
 }
 
 /** Where `New → Doc` files, in words: the scope of the section that lists `scopeKey`. */
-function docHintFor(sections: DocsExplorerSectionView[], scopeKey: string): string {
+function docHintFor(
+  sections: DocsExplorerSectionView[],
+  scopeKey: string,
+  words: Localized<typeof DOCS_COPY.explorer>,
+): string {
   const section = sections.find((entry) => entry.scopeKey === scopeKey && entry.kind !== "shared");
   if (section?.kind === "team") return section.teamName ?? section.title;
-  if (section?.kind === "workspace") return "Workspace";
-  return "private draft";
+  if (section?.kind === "workspace") return words.workspace;
+  return words.privateDraft;
 }
 
 type TreeProps = {
@@ -392,6 +399,7 @@ type TreeProps = {
 };
 
 function Tree(props: TreeProps) {
+  const copy = useUiCopy().docs.explorer;
   const { nodes, scopeKey, level, selectedDocId, collapsed, toggle, onSelectDoc } = props;
   const indent = 8 + level * 18;
   return (
@@ -412,7 +420,7 @@ function Tree(props: TreeProps) {
                   <FolderIcon size={14} aria-hidden {...stylex.props(styles.icon)} />
                   <span {...stylex.props(styles.label)}>{node.label}</span>
                   <span
-                    aria-label={`${countDocs(node.children)} docs`}
+                    aria-label={copy.folderCount({ count: countDocs(node.children) })}
                     {...stylex.props(styles.count)}
                   >
                     {countDocs(node.children)}
@@ -424,8 +432,8 @@ function Tree(props: TreeProps) {
                       size="icon-xs"
                       variant="ghost"
                       style={styles.quietAction}
-                      aria-label={`New folder in ${node.label}`}
-                      title={`New folder in ${node.label}`}
+                      aria-label={copy.newFolderIn({ name: node.label })}
+                      title={copy.newFolderIn({ name: node.label })}
                       onClick={() => props.onNewFolder({ scopeKey, parentFolderId: node.id })}
                     >
                       <FolderPlus size={13} aria-hidden />
@@ -434,8 +442,8 @@ function Tree(props: TreeProps) {
                       size="icon-xs"
                       variant="ghost"
                       style={styles.quietAction}
-                      aria-label={`New doc in ${node.label}`}
-                      title={`New doc in ${node.label}`}
+                      aria-label={copy.newDocIn({ name: node.label })}
+                      title={copy.newDocIn({ name: node.label })}
                       onClick={() => props.onNewDoc({ scopeKey, folderId: node.id })}
                     >
                       <FilePlus size={13} aria-hidden />
@@ -459,8 +467,8 @@ function Tree(props: TreeProps) {
             {props.drafts ? (
               <span
                 role="img"
-                aria-label="Private"
-                title="Private"
+                aria-label={copy.privateLabel}
+                title={copy.privateLabel}
                 {...stylex.props(styles.privateIcon)}
               >
                 <FileText size={14} aria-hidden />
@@ -470,7 +478,7 @@ function Tree(props: TreeProps) {
             )}
             <span {...stylex.props(styles.key)}>{node.key}</span>
             <span {...stylex.props(styles.label, node.label === "" && styles.untitled)}>
-              {node.label === "" ? "Untitled" : node.label}
+              {node.label === "" ? copy.untitled : node.label}
             </span>
             {node.kind === "shared" ? (
               <span {...stylex.props(styles.meta)}>
@@ -495,6 +503,7 @@ type SectionProps = {
 };
 
 function Section({ group, takeFocus, onFocusTaken, onExplainScopes, tree }: SectionProps) {
+  const copy = useUiCopy().docs.explorer;
   const ref = useRef<HTMLElement>(null);
   const writable = group.kind !== "shared";
   const drafts = group.kind === "drafts";
@@ -524,7 +533,7 @@ function Section({ group, takeFocus, onFocusTaken, onExplainScopes, tree }: Sect
               variant="ghost"
               style={styles.quietAction}
               title={group.tip}
-              aria-label={`What is ${group.name}?`}
+              aria-label={copy.whatIs({ name: group.name })}
               onClick={onExplainScopes}
             >
               <CircleHelp size={12} aria-hidden />
@@ -536,8 +545,8 @@ function Section({ group, takeFocus, onFocusTaken, onExplainScopes, tree }: Sect
                 size="icon-xs"
                 variant="ghost"
                 style={styles.quietAction}
-                aria-label={`New folder in ${group.name}`}
-                title={`New folder in ${group.name}`}
+                aria-label={copy.newFolderIn({ name: group.name })}
+                title={copy.newFolderIn({ name: group.name })}
                 onClick={() => tree.onNewFolder({ scopeKey: group.scopeKey })}
               >
                 <FolderPlus size={13} aria-hidden />
@@ -547,8 +556,8 @@ function Section({ group, takeFocus, onFocusTaken, onExplainScopes, tree }: Sect
                 variant="ghost"
                 style={styles.quietAction}
                 data-section-add=""
-                aria-label={`New doc in ${group.name}`}
-                title={`New doc in ${group.name}`}
+                aria-label={copy.newDocIn({ name: group.name })}
+                title={copy.newDocIn({ name: group.name })}
                 onClick={() => tree.onNewDoc({ scopeKey: group.scopeKey })}
               >
                 <FilePlus size={13} aria-hidden />
@@ -559,11 +568,7 @@ function Section({ group, takeFocus, onFocusTaken, onExplainScopes, tree }: Sect
       </div>
       {group.nodes.length === 0 ? (
         <p {...stylex.props(styles.empty)}>
-          {drafts
-            ? "Your drafts land here. Nobody else sees them."
-            : writable
-              ? "No docs yet."
-              : "Nothing shared."}
+          {drafts ? copy.draftsEmpty : writable ? copy.noDocs : copy.nothingShared}
         </p>
       ) : (
         <Tree
@@ -612,6 +617,7 @@ export function DocsExplorerSidebar({
   onExplainScopes,
   children,
 }: DocsExplorerSidebarProps) {
+  const copy = useUiCopy().docs.explorer;
   const ownWidth = useSidebarWidth("docs");
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   // Empty scopes the member asked to see, for this session.
@@ -625,12 +631,15 @@ export function DocsExplorerSidebar({
       else next.add(id);
       return next;
     });
-  const groups = useMemo(() => arrangeExplorerSections(sections), [sections]);
+  const groups = useMemo(() => arrangeExplorerSections(sections, copy), [sections, copy]);
   const shown = groups.filter(
     (group) => group.kind === "drafts" || group.nodes.length > 0 || revealed.has(group.id),
   );
   const hidden = groups.filter((group) => !shown.includes(group));
-  const line = emptyScopesLine(hidden.map((group) => group.name));
+  const line = emptyScopesLine(
+    hidden.map((group) => group.name),
+    copy,
+  );
   // `New → Folder` files in a team (the open team's, on a team's Docs), else in the member's own
   // drafts: only an admin may create in `Workspace`, which has its own button.
   const firstWritable =
@@ -660,7 +669,7 @@ export function DocsExplorerSidebar({
 
   return (
     <nav
-      aria-label="Docs explorer"
+      aria-label={copy.explorer}
       {...stylex.props(styles.nav, inPanel && styles.inPanel)}
       style={inPanel ? undefined : { width: ownWidth }}
     >
@@ -675,7 +684,7 @@ export function DocsExplorerSidebar({
           }}
         >
           <ArrowLeft size={12} aria-hidden {...stylex.props(styles.backIcon)} />
-          Workspace
+          {copy.workspaceBack}
         </a>
       )}
       <DocsExplorerHeader
@@ -685,7 +694,9 @@ export function DocsExplorerSidebar({
         compact={compact}
         canCompact={canCompact}
         onCompactChange={onCompactChange}
-        {...(newDocScopeKey === undefined ? {} : { docHint: docHintFor(sections, newDocScopeKey) })}
+        {...(newDocScopeKey === undefined
+          ? {}
+          : { docHint: docHintFor(sections, newDocScopeKey, copy) })}
         onNewDoc={() => {
           if (newDocScopeKey !== undefined) onNewDoc({ scopeKey: newDocScopeKey });
         }}
@@ -697,12 +708,12 @@ export function DocsExplorerSidebar({
       {onOpenSearch === undefined ? null : (
         <button
           type="button"
-          aria-label="Search docs"
+          aria-label={copy.searchDocs}
           {...stylex.props(styles.search)}
           onClick={onOpenSearch}
         >
           <Search size={13} aria-hidden />
-          <span {...stylex.props(styles.searchLabel)}>Search docs</span>
+          <span {...stylex.props(styles.searchLabel)}>{copy.searchDocs}</span>
           {searchKeys === undefined || searchKeys === null ? null : (
             <kbd {...stylex.props(styles.keys)}>{searchKeys}</kbd>
           )}
@@ -713,21 +724,21 @@ export function DocsExplorerSidebar({
           {inboxCount > 0 ? (
             <button
               type="button"
-              aria-label={`Inbox, ${inboxCount} unread`}
+              aria-label={copy.inboxAria({ count: inboxCount })}
               {...stylex.props(styles.badge)}
               onClick={onOpenInbox}
             >
-              Inbox {inboxCount}
+              {copy.inbox({ count: inboxCount })}
             </button>
           ) : null}
           {agentsCount > 0 ? (
             <button
               type="button"
-              aria-label={`Agents, ${agentsCount} active`}
+              aria-label={copy.agentsAria({ count: agentsCount })}
               {...stylex.props(styles.badge)}
               onClick={onOpenAgents}
             >
-              Agents {agentsCount}
+              {copy.agents({ count: agentsCount })}
             </button>
           ) : null}
         </div>
@@ -758,7 +769,7 @@ export function DocsExplorerSidebar({
                 {line.join[index]}
                 <button
                   type="button"
-                  aria-label={`Show ${group.name}`}
+                  aria-label={copy.show({ name: group.name })}
                   {...stylex.props(styles.quietName)}
                   onClick={() => {
                     setRevealed((current) => new Set(current).add(group.id));
@@ -776,7 +787,7 @@ export function DocsExplorerSidebar({
       {onOpenTable === undefined ? null : (
         <div {...stylex.props(styles.footer)}>
           <Button size="xs" variant="ghost" style={styles.tableLink} onClick={onOpenTable}>
-            All docs as a table
+            {copy.allAsTable}
           </Button>
         </div>
       )}
@@ -789,7 +800,7 @@ export function DocsExplorerSidebar({
           if (folderTarget !== null) onCreateFolder(folderTarget, name);
         }}
       />
-      {inPanel ? null : <SidebarResizeHandle id="docs" label="Resize docs explorer" />}
+      {inPanel ? null : <SidebarResizeHandle id="docs" label={copy.resize} />}
     </nav>
   );
 }

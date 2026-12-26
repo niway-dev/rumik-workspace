@@ -4,6 +4,9 @@
  * `docScopeConfirmation` to decide whether to ask first, so the two can never disagree.
  */
 
+import { DOCS_COPY } from "../../../lib/copy/docs";
+import type { Localized } from "../../../lib/copy/messages";
+
 export type DocScopeKind = "workspace" | "team" | "private";
 
 /** One destination in the Scope chip's menu. */
@@ -47,12 +50,13 @@ export type DocScopeConfirmation = {
 export function docScopeConfirmation(
   move: DocScopeMove,
   destinationLabel: string,
+  copy: Localized<typeof DOCS_COPY.scope> = DOCS_COPY.scope,
 ): DocScopeConfirmation | null {
   if (move === "publish") {
     return {
-      title: `Publish to ${destinationLabel}?`,
-      description: `Everyone in ${destinationLabel} will be able to read this doc. Its private revision history and comments are deleted when it is published.`,
-      action: "Publish",
+      title: copy.publishTitle({ destination: destinationLabel }),
+      description: copy.publishBody({ destination: destinationLabel }),
+      action: copy.publish,
     };
   }
   return null;
@@ -64,9 +68,12 @@ export type DocScopeTeam = { id: string; key: string; name: string };
  * The menu of the Scope chip: the workspace, then every team the member belongs to. Private is
  * never listed: a private doc is published from here, and a published doc is not made private.
  */
-export function buildDocScopeOptions(input: { teams: readonly DocScopeTeam[] }): DocScopeOption[] {
+export function buildDocScopeOptions(input: {
+  teams: readonly DocScopeTeam[];
+  workspaceLabel?: string;
+}): DocScopeOption[] {
   return [
-    { scopeKey: "ws", label: "Workspace", kind: "workspace" },
+    { scopeKey: "ws", label: input.workspaceLabel ?? DOCS_COPY.scope.workspace, kind: "workspace" },
     ...input.teams.map(
       (team): DocScopeOption => ({
         scopeKey: `team:${team.id}`,

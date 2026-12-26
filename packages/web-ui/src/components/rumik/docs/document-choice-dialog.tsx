@@ -17,6 +17,7 @@ import {
   type DocumentCreationPlan,
   type DocumentLinkEntry,
 } from "./editor-document-links";
+import { useUiCopy } from "../../../lib/copy/context";
 
 /** What the writer is asked: which of several docs a pending link means, or to confirm a new one. */
 export type DocumentChoiceRequest =
@@ -86,6 +87,7 @@ export function DocumentChoiceDialog({
   onCreate,
   findExisting,
 }: Props) {
+  const copy = useUiCopy().docs.choice;
   return (
     <Dialog open={request !== null} onOpenChange={(open) => (open ? undefined : onCancel())}>
       <DialogContent>
@@ -93,11 +95,9 @@ export function DocumentChoiceDialog({
           <>
             <DialogHeader>
               <DialogTitle>Which “{request.title}”?</DialogTitle>
-              <DialogDescription>
-                More than one doc you can read has this title. Choose the one to link.
-              </DialogDescription>
+              <DialogDescription>{copy.pick}</DialogDescription>
             </DialogHeader>
-            <ul aria-label="Docs with this title" {...stylex.props(styles.list)}>
+            <ul aria-label={copy.sameTitleList} {...stylex.props(styles.list)}>
               {request.candidates.map((entry) => (
                 <li key={entry.id}>
                   <button
@@ -105,7 +105,7 @@ export function DocumentChoiceDialog({
                     onClick={() => onChoose(entry)}
                     {...stylex.props(styles.option)}
                   >
-                    {entry.title === "" ? "Untitled" : entry.title}{" "}
+                    {entry.title === "" ? copy.untitled : entry.title}{" "}
                     <small {...stylex.props(styles.where)}>{where(entry)}</small>
                   </button>
                 </li>
@@ -140,6 +140,7 @@ function CreateForm({
   onCreate(request: DocumentCreateRequest): Promise<void>;
   findExisting?(title: string): DocumentLinkEntry[];
 }) {
+  const copy = useUiCopy().docs.choice;
   const { plan, intentId } = request;
   const [title, setTitle] = useState(plan.title);
   const [selected, setSelected] = useState(plan.selected);
@@ -169,7 +170,7 @@ function CreateForm({
       () => setBusy(false),
       (failure: unknown) => {
         setBusy(false);
-        setError(failure instanceof Error ? failure.message : "Could not create the doc.");
+        setError(failure instanceof Error ? failure.message : copy.failed);
       },
     );
   };
@@ -182,13 +183,11 @@ function CreateForm({
       }}
     >
       <DialogHeader>
-        <DialogTitle>Create a new doc</DialogTitle>
-        <DialogDescription>
-          Nothing is created until you confirm. The link is added once the doc exists.
-        </DialogDescription>
+        <DialogTitle>{copy.createTitle}</DialogTitle>
+        <DialogDescription>{copy.createNote}</DialogDescription>
       </DialogHeader>
       <label {...stylex.props(styles.label)}>
-        Title
+        {copy.titleLabel}
         <Input
           autoFocus
           value={title}
@@ -199,10 +198,7 @@ function CreateForm({
       {twins.length > 0 ? (
         <div role="status" {...stylex.props(styles.twins)}>
           <p {...stylex.props(styles.twinsNote)}>
-            {twins.length === 1
-              ? "A doc with this title already exists"
-              : "Docs with this title already exist"}
-            : {twins.map(where).join("; ")}.
+            {copy.exists({ count: twins.length })}: {twins.map(where).join("; ")}.
           </p>
           <ul {...stylex.props(styles.list)}>
             {twins.map((entry) => (
@@ -213,7 +209,10 @@ function CreateForm({
                   onClick={() => onChoose(entry)}
                   {...stylex.props(styles.link)}
                 >
-                  Link existing: {entry.title === "" ? "Untitled" : entry.title} ({where(entry)})
+                  {copy.linkExisting({
+                    title: entry.title === "" ? copy.untitled : entry.title,
+                    where: where(entry),
+                  })}
                 </button>
               </li>
             ))}
@@ -221,7 +220,7 @@ function CreateForm({
         </div>
       ) : null}
       <fieldset {...stylex.props(styles.fieldset)}>
-        <legend>Where it lives</legend>
+        <legend>{copy.whereLives}</legend>
         {plan.scopes.map((option, index) => (
           <label key={option.scopeKey} {...stylex.props(styles.scope)}>
             <input
@@ -239,10 +238,10 @@ function CreateForm({
       {error === null ? null : <p role="alert">{error}</p>}
       <div {...stylex.props(styles.actions)}>
         <Button type="button" variant="outline" onClick={onCancel} disabled={busy}>
-          Cancel
+          {copy.cancel}
         </Button>
         <Button type="submit" disabled={busy || wanted === ""}>
-          {error === null ? "Create and link" : "Try again"}
+          {error === null ? copy.createLink : copy.tryAgain}
         </Button>
       </div>
     </form>

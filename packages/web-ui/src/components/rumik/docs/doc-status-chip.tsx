@@ -9,6 +9,7 @@ import {
   DropdownMenuTrigger,
 } from "../../ui/dropdown-menu";
 import { propStyles } from "./doc-prop-styles";
+import { useUiCopy } from "../../../lib/copy/context";
 
 export const DOC_STATUSES = ["draft", "in_review", "published", "deprecated"] as const;
 
@@ -41,12 +42,15 @@ export type DocStatusChipProps = {
 
 /** The doc status as a chip with a coloured dot; it opens a menu of the four statuses. */
 export function DocStatusChip({ status, onChange, disabled = false }: DocStatusChipProps) {
-  const label = docStatusLabel(status);
+  const copy = useUiCopy().docs.status;
+  const names = copy as Partial<Record<string, unknown>>;
+  const named = names[status];
+  const label = typeof named === "string" ? named : docStatusLabel(status);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
         disabled={disabled}
-        aria-label={`Status: ${label}`}
+        aria-label={copy.aria({ label })}
         {...stylex.props(propStyles.chip)}
       >
         <span

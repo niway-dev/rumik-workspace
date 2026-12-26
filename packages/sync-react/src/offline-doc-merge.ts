@@ -32,6 +32,7 @@ import {
 } from "./doc-proposals";
 import { useSyncEngine } from "./hooks";
 import { serializeOfflineDrafts, useOfflineDraft, useOfflineDraftActions } from "./offline-drafts";
+import { REVIEW_WORDS, type ReviewWords } from "./review-words";
 
 export type ConflictHunkView =
   | {
@@ -813,127 +814,86 @@ export type MergeReviewCopy = {
   intro: string;
 };
 
-const MEMBER_REASON_LABELS: Record<ConflictReason, string> = {
-  "modify-modify": "Both of you edited this section",
-  "delete-modify": "One side deleted what the other edited",
-  "insert-insert": "Both of you added different text here",
-  ambiguous: "Repeated blocks could not be matched automatically",
-};
+const reasonLabelsOf = (words: ReviewWords, agent: boolean): Record<ConflictReason, string> => ({
+  "modify-modify": agent ? words.agentReasons.modifyModify : words.reasons.modifyModify,
+  "delete-modify": words.reasons.deleteModify,
+  "insert-insert": agent ? words.agentReasons.insertInsert : words.reasons.insertInsert,
+  ambiguous: words.reasons.ambiguous,
+});
 
-const AGENT_REASON_LABELS: Record<ConflictReason, string> = {
-  "modify-modify": "The agent and your team edited this section",
-  "delete-modify": "One side deleted what the other edited",
-  "insert-insert": "The agent and your team added different text here",
-  ambiguous: "Repeated blocks could not be matched automatically",
-};
-
-const PROPERTY_NAMES: Record<string, string> = {
-  title: "title",
-  tags: "tags",
-  icon: "icon",
-  status: "status",
-};
-
-const nextStep = (conflictCount: number) =>
-  conflictCount > 0
-    ? "Choose what stays, then publish the merged doc."
-    : "Nothing overlaps: check the changes, then publish.";
+const PROPERTY_KEYS = ["title", "tags", "icon", "status"] as const;
 
 export function mergeReviewCopy(
   merge: Pick<OfflineDocMerge, "source" | "conflictCount" | "proposalMetaKeys"> & {
     proposalName?: string;
     proposalSource?: DocProposalSource;
   },
+  words: ReviewWords = REVIEW_WORDS,
 ): MergeReviewCopy {
+  const { common } = words;
+  const shared = {
+    theirsTitle: common.publishedVersion,
+    autoTheirsLabel: common.fromTeam,
+    autoBothLabel: common.changedBoth,
+    deletedTheirsLabel: common.deletedByTeam,
+    deletedBothLabel: common.deletedByBoth,
+  };
+  const yours = { autoMineLabel: common.fromYou, deletedMineLabel: common.deletedByYou };
   if (merge.source !== "proposal") {
+    const offline = words.offline;
     return {
-      originLabel: "Edited offline",
-      tabLabel: `Offline Conflict (${merge.conflictCount})`,
-      banner: "Your offline edits conflict with changes from your team.",
-      action: "Review conflicts",
-      mineTitle: "Your offline edits",
-      theirsTitle: "Published version",
-      autoMineLabel: "From you",
-      autoTheirsLabel: "From your team",
-      autoBothLabel: "Changed by both",
-      deletedMineLabel: "Deleted by you",
-      deletedTheirsLabel: "Deleted by your team",
-      deletedBothLabel: "Deleted by both",
-      reasonLabels: MEMBER_REASON_LABELS,
-      discardLabel: "Discard my draft",
-      discardConfirmMessage:
-        "Discard your offline edits? Your unsaved changes on this device will be removed.",
-      intro:
-        "You edited this offline while someone else saved it. Choose what stays, then publish.",
+      ...shared,
+      ...yours,
+      originLabel: offline.originLabel,
+      tabLabel: offline.tab({ count: merge.conflictCount }),
+      banner: offline.banner,
+      action: offline.action,
+      mineTitle: offline.mineTitle,
+      reasonLabels: reasonLabelsOf(words, false),
+      discardLabel: offline.discardLabel,
+      discardConfirmMessage: offline.discardConfirm,
+      intro: offline.intro,
     };
   }
-  if (merge.proposalSource === "file") {
+  const next = merge.conflictCount > 0 ? common.chooseNext : common.nothingOverlaps;
+  if (merge.proposalSource === "file" || merge.proposalSource === "app") {
+    const draft = merge.proposalSource === "file" ? words.file : words.app;
     return {
-      originLabel: "Edited in a file",
-      tabLabel: merge.conflictCount > 0 ? `File draft (${merge.conflictCount})` : "File draft",
-      banner: "You edited this doc in a Markdown file.",
-      action: "Review draft",
-      mineTitle: "Your draft",
-      theirsTitle: "Published version",
-      autoMineLabel: "From you",
-      autoTheirsLabel: "From your team",
-      autoBothLabel: "Changed by both",
-      deletedMineLabel: "Deleted by you",
-      deletedTheirsLabel: "Deleted by your team",
-      deletedBothLabel: "Deleted by both",
-      reasonLabels: MEMBER_REASON_LABELS,
-      discardLabel: "Discard draft",
-      discardConfirmMessage:
-        "Discard this draft? The Markdown file on your computer keeps your text.",
-      intro: `You edited this doc in a Markdown file. ${nextStep(merge.conflictCount)}`,
+      ...shared,
+      ...yours,
+      originLabel: draft.originLabel,
+      tabLabel: merge.conflictCount > 0 ? draft.tab({ count: merge.conflictCount }) : draft.tabNone,
+      banner: draft.banner,
+      action: common.reviewDraft,
+      mineTitle: common.yourDraft,
+      reasonLabels: reasonLabelsOf(words, false),
+      discardLabel: common.discardDraft,
+      discardConfirmMessage: draft.discardConfirm,
+      intro: draft.intro({ next }),
     };
   }
-  if (merge.proposalSource === "app") {
-    return {
-      originLabel: "Edited here",
-      tabLabel: merge.conflictCount > 0 ? `Doc draft (${merge.conflictCount})` : "Doc draft",
-      banner: "You have unpublished draft edits for this doc.",
-      action: "Review draft",
-      mineTitle: "Your draft",
-      theirsTitle: "Published version",
-      autoMineLabel: "From you",
-      autoTheirsLabel: "From your team",
-      autoBothLabel: "Changed by both",
-      deletedMineLabel: "Deleted by you",
-      deletedTheirsLabel: "Deleted by your team",
-      deletedBothLabel: "Deleted by both",
-      reasonLabels: MEMBER_REASON_LABELS,
-      discardLabel: "Discard draft",
-      discardConfirmMessage: "Discard this draft? Your unpublished edits will be removed.",
-      intro: `You drafted changes to this doc. ${nextStep(merge.conflictCount)}`,
-    };
-  }
-  const properties = merge.proposalMetaKeys.map((key) => PROPERTY_NAMES[key] ?? key);
+  const agent = words.agent;
+  const properties = merge.proposalMetaKeys.map((key) => {
+    const known = PROPERTY_KEYS.find((property) => property === key);
+    return known === undefined ? key : words.properties[known];
+  });
   const also =
-    properties.length === 0
-      ? ""
-      : ` It also proposes a change to the ${properties.join(", ")}, which publishing here does not apply.`;
+    properties.length === 0 ? "" : ` ${agent.also({ properties: properties.join(", ") })}`;
   return {
-    originLabel: "Proposed by an agent",
-    tabLabel:
-      merge.conflictCount > 0 ? `Agent proposal (${merge.conflictCount})` : "Agent proposal",
-    banner: `An agent proposed changes to this doc${
+    ...shared,
+    originLabel: agent.originLabel,
+    tabLabel: merge.conflictCount > 0 ? agent.tab({ count: merge.conflictCount }) : agent.tabNone,
+    banner:
       merge.proposalName === undefined || merge.proposalName === ""
-        ? ""
-        : ` (${merge.proposalName})`
-    }.`,
-    action: "Review proposal",
-    mineTitle: "Agent proposal",
-    theirsTitle: "Published version",
-    autoMineLabel: "From agent",
-    autoTheirsLabel: "From your team",
-    autoBothLabel: "Changed by both",
-    deletedMineLabel: "Deleted by agent",
-    deletedTheirsLabel: "Deleted by your team",
-    deletedBothLabel: "Deleted by both",
-    reasonLabels: AGENT_REASON_LABELS,
-    discardLabel: "Reject proposal",
-    discardConfirmMessage: "Reject this proposal? The agent's changes will be discarded.",
-    intro: `An agent proposed this change from an earlier copy of the doc. ${nextStep(merge.conflictCount)}${also}`,
+        ? agent.banner
+        : agent.bannerNamed({ name: merge.proposalName }),
+    action: agent.action,
+    mineTitle: agent.tabNone,
+    autoMineLabel: agent.fromAgent,
+    deletedMineLabel: agent.deletedByAgent,
+    reasonLabels: reasonLabelsOf(words, true),
+    discardLabel: agent.discardLabel,
+    discardConfirmMessage: agent.discardConfirm,
+    intro: `${agent.intro({ next })}${also}`,
   };
 }

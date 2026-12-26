@@ -1,3 +1,6 @@
+import { DOCS_COPY } from "./copy/docs";
+import type { Localized } from "./copy/messages";
+
 // The one source of copy for the four places a doc can live: the workspace, a team, Private and a
 // grant (a team doc shared with another team). The "Where things live" cards, the docs explorer
 // tooltips and "Who can see this" all read it, so the explanation cannot drift between screens.
@@ -60,17 +63,22 @@ export type DocAudienceFacts = {
  * The "Who can see this" line of a doc, for example `Members of CORE (4) · admins can read ·
  * shared with WEB (view)`. The wording lives here, next to the scope copy, so the two cannot drift.
  */
-export function describeDocAudience(audience: DocAudienceFacts): { line: string; parts: string[] } {
+export function describeDocAudience(
+  audience: DocAudienceFacts,
+  words: Localized<typeof DOCS_COPY.audience> = DOCS_COPY.audience,
+): { line: string; parts: string[] } {
   const parts: string[] = [];
-  if (audience.kind === "workspace") parts.push(`Everyone in ${audience.workspaceName}`);
-  else if (audience.kind === "private") parts.push("Only you");
+  if (audience.kind === "workspace") {
+    parts.push(words.everyone({ workspace: audience.workspaceName }));
+  } else if (audience.kind === "private") parts.push(words.onlyYou);
   else {
-    const team = audience.team ?? { key: "this team", memberCount: 0 };
-    parts.push(`Members of ${team.key} (${team.memberCount})`, "admins can read");
+    const team = audience.team ?? { key: words.thisTeam, memberCount: 0 };
+    parts.push(words.members({ team: team.key, count: team.memberCount }), words.adminsRead);
     if (audience.sharedWith.length > 0) {
-      parts.push(
-        `shared with ${audience.sharedWith.map((grant) => `${grant.teamKey} (${grant.role})`).join(", ")}`,
-      );
+      const teams = audience.sharedWith
+        .map((grant) => words.grant({ team: grant.teamKey, role: words[grant.role] }))
+        .join(", ");
+      parts.push(words.sharedWith({ teams }));
     }
   }
   return { line: parts.join(" · "), parts };

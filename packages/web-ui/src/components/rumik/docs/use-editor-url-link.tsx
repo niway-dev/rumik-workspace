@@ -4,13 +4,14 @@ import type { CommandActionContext } from "./editor-commands";
 import { EditorUrlLinkDialog } from "./editor-url-link-dialog";
 import {
   applyUrlLink,
-  DEFAULT_URL_LINK_MESSAGES,
   describeUrlLinkFailure,
   openUrlLinkSession,
   openUrlLinkSessionForSelection,
   type UrlLinkMessages,
   type UrlLinkSession,
 } from "./editor-url-link";
+import { useUiCopy } from "../../../lib/copy/context";
+import { urlLinkMessagesFrom } from "./editor-copy";
 
 export type UseEditorUrlLinkOptions = {
   /** Localized copy; any key left out keeps its English default. */
@@ -39,7 +40,8 @@ export type EditorUrlLinkHost = {
  * the editor goes read-only, nothing is inserted: the dialog says so and Add stays disabled.
  */
 export function useEditorUrlLink(options: UseEditorUrlLinkOptions = {}): EditorUrlLinkHost {
-  const messages: UrlLinkMessages = { ...DEFAULT_URL_LINK_MESSAGES, ...options.messages };
+  const copy = useUiCopy().editor;
+  const messages: UrlLinkMessages = { ...urlLinkMessagesFrom(copy), ...options.messages };
   const [session, setSession] = useState<UrlLinkSession | null>(null);
   const [blocked, setBlocked] = useState<string | null>(null);
   const sessionRef = useRef<UrlLinkSession | null>(null);

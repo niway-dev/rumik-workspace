@@ -9,6 +9,9 @@ import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import type { AttachmentFileInfo } from "../description-images";
 import { FileBlockPresentation } from "../file-block-view";
+import { useUiCopy } from "../../../lib/copy/context";
+import type { DOCS_COPY } from "../../../lib/copy/docs";
+import type { Localized } from "../../../lib/copy/messages";
 
 const styles = stylex.create({
   callout: {
@@ -268,6 +271,15 @@ function formatDurationMs(ms: number): string {
   return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
 }
 
+/** The render functions below are not components: this reads the words for them. */
+function BlockWords({
+  children,
+}: {
+  children(words: Localized<typeof DOCS_COPY.blocks>): ReactNode;
+}) {
+  return children(useUiCopy().docs.blocks);
+}
+
 function renderMarks(content: ReactNode, marks: readonly PmMark[] | undefined): ReactNode {
   if (marks === undefined || marks.length === 0) return content;
   let result = content;
@@ -305,15 +317,22 @@ function renderMarks(content: ReactNode, marks: readonly PmMark[] | undefined): 
         break;
       }
       default:
-        result = (
-          <span
-            data-unknown-mark={mark.type}
-            title="Formatting that cannot be shown here"
-            {...stylex.props(styles.unknownMark)}
-          >
-            {result}
-          </span>
-        );
+        {
+          const inner = result;
+          result = (
+            <BlockWords>
+              {(words) => (
+                <span
+                  data-unknown-mark={mark.type}
+                  title={words.formatting}
+                  {...stylex.props(styles.unknownMark)}
+                >
+                  {inner}
+                </span>
+              )}
+            </BlockWords>
+          );
+        }
         break;
     }
   }
@@ -337,9 +356,13 @@ function renderImageNode(node: PmNode, attachments: DocBlocksAttachments | undef
     }
     return (
       <span className="rumik-md-image rumik-md-image--missing">
-        <span role="img" aria-label={alt === "" ? "Image" : alt}>
-          {alt === "" ? "Image" : alt}
-        </span>
+        <BlockWords>
+          {(words) => (
+            <span role="img" aria-label={alt === "" ? words.image : alt}>
+              {alt === "" ? words.image : alt}
+            </span>
+          )}
+        </BlockWords>
       </span>
     );
   }
@@ -352,7 +375,7 @@ function renderImageNode(node: PmNode, attachments: DocBlocksAttachments | undef
   }
   return (
     <span className="rumik-md-image rumik-md-image--remote">
-      <span>{alt === "" ? "Image" : alt}</span>
+      <BlockWords>{(words) => <span>{alt === "" ? words.image : alt}</span>}</BlockWords>
     </span>
   );
 }
@@ -363,24 +386,28 @@ function renderFileBlock(node: PmNode, attachments: DocBlocksAttachments | undef
   const url = id === null ? undefined : attachments?.urls?.[id];
   const info = id === null ? undefined : attachments?.files?.[id];
   const rawName = typeof node.attrs?.name === "string" ? node.attrs.name : "";
-  const name = rawName || info?.fileName || "File";
+  const name = rawName || info?.fileName;
 
   return (
-    <FileBlockPresentation
-      name={name}
-      url={url}
-      info={info}
-      offline={attachments?.offline ?? false}
-      loading={attachments?.loading ?? false}
-    >
-      {(kind, body) => <div className={`rumik-md-file rumik-md-file--${kind}`}>{body}</div>}
-    </FileBlockPresentation>
+    <BlockWords>
+      {(words) => (
+        <FileBlockPresentation
+          name={name || words.file}
+          url={url}
+          info={info}
+          offline={attachments?.offline ?? false}
+          loading={attachments?.loading ?? false}
+        >
+          {(kind, body) => <div className={`rumik-md-file rumik-md-file--${kind}`}>{body}</div>}
+        </FileBlockPresentation>
+      )}
+    </BlockWords>
   );
 }
 
 function renderRecordingBlock(node: PmNode): ReactNode {
   const attrs = node.attrs ?? {};
-  const title = typeof attrs.title === "string" && attrs.title !== "" ? attrs.title : "Recording";
+  const title = typeof attrs.title === "string" && attrs.title !== "" ? attrs.title : null;
   const durationMs = typeof attrs.durationMs === "number" ? attrs.durationMs : 0;
   const lines = Array.isArray(attrs.lines)
     ? (attrs.lines as { timeMs?: number; speaker?: string; text?: string }[])
@@ -389,7 +416,7 @@ function renderRecordingBlock(node: PmNode): ReactNode {
     <div {...stylex.props(styles.recording)}>
       <div {...stylex.props(styles.recordingHeader)}>
         <Mic size={14} aria-hidden="true" />
-        <span>{title}</span>
+        <span>{title ?? <BlockWords>{(words) => words.recording}</BlockWords>}</span>
         {durationMs > 0 ? (
           <span {...stylex.props(styles.recordingMeta)}>{formatDurationMs(durationMs)}</span>
         ) : null}
@@ -444,7 +471,7 @@ function renderInline(
             data-unknown-inline={node.type ?? "unknown"}
             {...stylex.props(styles.unknownInline)}
           >
-            Item that cannot be shown here
+            <BlockWords>{(words) => words.unknownItem}</BlockWords>
           </span>
         );
     }
@@ -502,7 +529,17 @@ function renderBlock(
       return (
         <li key={key} data-type="taskItem" data-checked={checked ? "true" : "false"}>
           <label>
-            <input type="checkbox" checked={checked} disabled readOnly aria-label="Task item" />
+            <BlockWords>
+              {(words) => (
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  disabled
+                  readOnly
+                  aria-label={words.taskItem}
+                />
+              )}
+            </BlockWords>
           </label>
           <div>
             {(node.content ?? []).map((child, idx) => renderBlock(child, idx, attachments))}
@@ -598,7 +635,7 @@ function renderBlock(
           data-unknown-block={node.type ?? "unknown"}
           {...stylex.props(styles.unknownBlock)}
         >
-          Block that cannot be shown here
+          <BlockWords>{(words) => words.unknownBlock}</BlockWords>
         </div>
       );
   }

@@ -44,7 +44,6 @@ import { convertBlock, deleteBlock, duplicateBlock, insertBlockBelow } from "./b
 import {
   autoScrollDelta,
   blockIndexAtY,
-  DEFAULT_BLOCK_CONTROLS_LABELS,
   describeBlock,
   dropTargetAt,
   type BlockControlsLabels,
@@ -64,11 +63,13 @@ import {
   isConvertible,
   type BlockTarget,
 } from "./block-convert";
-import { commandLabel } from "./editor-commands";
+import { commandLabel, type EditorCommandId } from "./editor-commands";
 import { computePopupPlacement, type PopupPlacement } from "./editor-popup-position";
 import { COMMAND_ICONS } from "./editor-suggestions";
 import { caretInTable, editTable, tableEditRefusal, type TableEdit } from "./table-edits";
 import { isPlainEscape } from "../../../hooks/use-keyboard-layer";
+import { useUiCopy } from "../../../lib/copy/context";
+import { blockControlsLabelsFrom } from "./editor-copy";
 
 const ROW_HEIGHT = 24;
 const DRAG_THRESHOLD_PX = 4;
@@ -275,14 +276,18 @@ export function BlockControls({
   gutter = 68,
   children,
 }: BlockControlsProps) {
-  const text = useMemo<BlockControlsLabels>(
-    () => ({
-      ...DEFAULT_BLOCK_CONTROLS_LABELS,
+  const copy = useUiCopy().editor;
+  const text = useMemo<BlockControlsLabels>(() => {
+    const defaults = blockControlsLabelsFrom(copy);
+    return {
+      ...defaults,
       ...labels,
-      blockNames: { ...DEFAULT_BLOCK_CONTROLS_LABELS.blockNames, ...labels?.blockNames },
-    }),
-    [labels],
-  );
+      blockNames: { ...defaults.blockNames, ...labels?.blockNames },
+    };
+  }, [copy, labels]);
+  const targetName = (id: EditorCommandId) =>
+    (copy.commands as Partial<Record<EditorCommandId, { label: string }>>)[id]?.label ??
+    commandLabel(id);
   const frameRef = useRef<HTMLDivElement>(null);
   const handleRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -720,7 +725,7 @@ export function BlockControls({
     if (editor === null) return;
     const name = describeAt(index);
     const result = convertBlock(editor, index, target);
-    if (result.ok) finish(text.turned(name, commandLabel(target)));
+    if (result.ok) finish(text.turned(name, targetName(target)));
     else say(text.notConvertible(result.reason));
   };
 
@@ -776,7 +781,7 @@ export function BlockControls({
               : conversionRefusal(editor.state.doc, open.index, target);
           return {
             id: target,
-            label: commandLabel(target),
+            label: targetName(target),
             icon: COMMAND_ICONS[target],
             checked: target === current,
             disabled: refusal !== null,

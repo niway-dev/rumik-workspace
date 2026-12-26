@@ -3,6 +3,7 @@ import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { Input } from "../../ui/input";
 import { NativeSelect } from "../native-select";
+import { useUiCopy } from "../../../lib/copy/context";
 
 const styles = stylex.create({
   wrap: { display: "flex", flexDirection: "column", gap: "10px", padding: "16px" },
@@ -79,27 +80,28 @@ export function KnowledgeBankTable({
   onOpen,
   formatDate = (timestamp) => new Date(timestamp).toISOString().slice(0, 10),
 }: KnowledgeBankTableProps) {
+  const copy = useUiCopy().docs.bank;
   return (
-    <section aria-label="Knowledge bank" {...stylex.props(styles.wrap)}>
+    <section aria-label={copy.region} {...stylex.props(styles.wrap)}>
       <div {...stylex.props(styles.controls)}>
         <Input
           type="search"
-          aria-label="Search the knowledge bank"
-          placeholder="Search titles"
+          aria-label={copy.search}
+          placeholder={copy.searchPlaceholder}
           value={query}
           onChange={(event) => onQueryChange(event.target.value)}
           style={styles.search}
         />
         <NativeSelect
-          aria-label="Filter by status"
+          aria-label={copy.filter}
           value={statusFilter}
           onChange={(event) => onStatusFilterChange(event.target.value)}
         >
-          <option value="">All statuses</option>
-          <option value="draft">Draft</option>
-          <option value="in_review">In review</option>
-          <option value="published">Published</option>
-          <option value="deprecated">Deprecated</option>
+          <option value="">{copy.all}</option>
+          <option value="draft">{copy.draft}</option>
+          <option value="in_review">{copy.inReview}</option>
+          <option value="published">{copy.published}</option>
+          <option value="deprecated">{copy.deprecated}</option>
         </NativeSelect>
       </div>
       {rows.length === 0 ? (
@@ -108,7 +110,15 @@ export function KnowledgeBankTable({
         <table {...stylex.props(styles.table)}>
           <thead>
             <tr>
-              {["Key", "Title", "Status", "Scope", "Owner", "Tags", "Updated"].map((name) => (
+              {[
+                copy.key,
+                copy.title,
+                copy.status,
+                copy.scope,
+                copy.owner,
+                copy.tags,
+                copy.updated,
+              ].map((name) => (
                 <th key={name} scope="col" {...stylex.props(styles.th)}>
                   {name}
                 </th>
@@ -125,7 +135,7 @@ export function KnowledgeBankTable({
                     {...stylex.props(styles.open)}
                     onClick={() => onOpen(row.id)}
                   >
-                    {row.title === "" ? "Untitled" : row.title}
+                    {row.title === "" ? copy.untitled : row.title}
                   </button>
                 </td>
                 <td {...stylex.props(styles.td)}>{row.status.replace("_", " ")}</td>

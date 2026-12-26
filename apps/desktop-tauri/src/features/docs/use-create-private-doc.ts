@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState } from "react";
 import { errorMessage } from "@rumik/convex-api/convex/lib/errors";
+import { useTranslations } from "@rumik/i18n";
 import { useSyncEngine } from "@rumik/sync-react";
 import { useDesktopTabs } from "@/features/tabs/desktop-tabs-provider";
 import { createTabId } from "@/features/tabs/tabs-storage";
@@ -11,6 +12,7 @@ import { useDocsActions } from "./use-docs-actions";
  * toast host, so a failure is kept for the shell to show.
  */
 export function useCreatePrivateDoc(workspaceId: string) {
+  const t = useTranslations("docsScreen");
   const actions = useDocsActions(workspaceId);
   const { store } = useSyncEngine();
   const { dispatch } = useDesktopTabs();
@@ -27,7 +29,7 @@ export function useCreatePrivateDoc(workspaceId: string) {
           const access = await store.getAccessState();
           const scopeKey = access?.scopes.find((scope) => scope.startsWith("user:"));
           if (scopeKey === undefined) {
-            setFailure("Your private drafts are not on this device yet.");
+            setFailure(t("privateDraftsMissing"));
             return;
           }
           const docId = await actions.createDoc({ scopeKey, title });
@@ -43,7 +45,7 @@ export function useCreatePrivateDoc(workspaceId: string) {
         }
       })();
     },
-    [actions, store, dispatch],
+    [actions, store, dispatch, t],
   );
   const dismiss = useCallback(() => setFailure(null), []);
   return { create, failure, dismiss };

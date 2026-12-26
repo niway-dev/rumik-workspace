@@ -15,8 +15,10 @@ import {
   type DescriptionImages,
   type ImageController,
 } from "./description-images";
+import { useUiCopy } from "../../lib/copy/context";
+import { EDITOR_COPY } from "../../lib/copy/editor";
 
-export const COMPOSER_DESCRIPTION_PLACEHOLDER = "Add description… (Markdown supported)";
+export const COMPOSER_DESCRIPTION_PLACEHOLDER = EDITOR_COPY.composer.placeholder;
 
 const EMPTY_DOC = { type: "doc", content: [{ type: "paragraph" }] };
 
@@ -70,10 +72,12 @@ export function ComposerDescriptionEditor({
   onChange,
   images,
   onUploadingChange,
-  ariaLabel = "Description",
+  ariaLabel: hostAriaLabel,
   handleRef,
   initialContent,
 }: ComposerDescriptionEditorProps) {
+  const words = useUiCopy().editor.composer;
+  const ariaLabel = hostAriaLabel ?? words.label;
   const readingAttributes = useReadingAttributes();
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
@@ -87,7 +91,7 @@ export function ComposerDescriptionEditor({
   const extensions = useMemo(
     () =>
       createComposerExtensions({
-        placeholder: COMPOSER_DESCRIPTION_PLACEHOLDER,
+        placeholder: words.placeholder,
         codeBlockView: composerCodeBlockView,
         // Always the node view: a remote image in a pasted description is a link, never fetched.
         imageView: attachmentImageView,

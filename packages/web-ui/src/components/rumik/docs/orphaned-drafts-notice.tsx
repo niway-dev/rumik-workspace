@@ -3,6 +3,7 @@ import { typeScale } from "@rumik/tokens/type.stylex";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { Button } from "../../ui/button";
+import { useUiCopy } from "../../../lib/copy/context";
 
 const styles = stylex.create({
   root: {
@@ -52,25 +53,20 @@ export function OrphanedDraftsNotice({
   onExport(docId: string): void;
   onDiscard(docId: string): void;
 }) {
+  const words = useUiCopy().docs.orphaned;
   if (items.length === 0) return null;
   return (
-    <section
-      aria-label={copy?.region ?? "Offline edits you can no longer publish"}
-      {...stylex.props(styles.root)}
-    >
-      <p {...stylex.props(styles.text)}>
-        {copy?.intro ??
-          `You lost access to ${items.length === 1 ? "a doc" : "some docs"} you edited offline. The text is kept on this device until you export or discard it.`}
-      </p>
+    <section aria-label={copy?.region ?? words.region} {...stylex.props(styles.root)}>
+      <p {...stylex.props(styles.text)}>{copy?.intro ?? words.intro({ count: items.length })}</p>
       {items.map((item) => (
         <div key={item.docId} {...stylex.props(styles.row)}>
           <span {...stylex.props(styles.label)}>{item.label}</span>
           <span {...stylex.props(styles.actions)}>
             <Button size="sm" variant="outline" onClick={() => onExport(item.docId)}>
-              {copy?.export ?? "Export Markdown"}
+              {copy?.export ?? words.export}
             </Button>
             <Button size="sm" variant="ghost" onClick={() => onDiscard(item.docId)}>
-              {copy?.discard ?? "Discard"}
+              {copy?.discard ?? words.discard}
             </Button>
           </span>
         </div>

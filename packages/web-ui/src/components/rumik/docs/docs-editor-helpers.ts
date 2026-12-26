@@ -4,6 +4,8 @@ import type {
   DocumentLinkGrantRow,
   DocumentLinkInput,
 } from "./editor-document-links";
+import { DOCS_COPY } from "../../../lib/copy/docs";
+import type { Localized } from "../../../lib/copy/messages";
 
 export type DocScopeLabelExplorer =
   | { state: "syncing" }
@@ -13,15 +15,19 @@ export type DocScopeLabelExplorer =
       teamNames?: Readonly<Record<string, string>>;
     };
 
-export function docScopeLabel(scopeKey: string, explorer: DocScopeLabelExplorer): string {
-  if (scopeKey === "ws") return "Workspace";
-  if (scopeKey.startsWith("user:")) return "Private";
-  if (explorer.state !== "ready") return "Team";
+export function docScopeLabel(
+  scopeKey: string,
+  explorer: DocScopeLabelExplorer,
+  copy: Localized<typeof DOCS_COPY> = DOCS_COPY,
+): string {
+  if (scopeKey === "ws") return copy.explorer.workspace;
+  if (scopeKey.startsWith("user:")) return copy.explorer.privateLabel;
+  if (explorer.state !== "ready") return copy.share.team;
   const teamId = scopeKey.slice("team:".length);
   return (
     explorer.teams?.find((team) => `team:${team.id}` === scopeKey)?.name ??
     explorer.teamNames?.[teamId] ??
-    "Team"
+    copy.share.team
   );
 }
 

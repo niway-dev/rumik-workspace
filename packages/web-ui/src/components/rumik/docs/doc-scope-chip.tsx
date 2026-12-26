@@ -25,6 +25,7 @@ import {
   isPrivateScope,
   type DocScopeOption,
 } from "./doc-scope";
+import { useUiCopy } from "../../../lib/copy/context";
 
 function ScopeMark({ option }: { option: Pick<DocScopeOption, "kind" | "teamKey"> }) {
   if (option.kind === "private") {
@@ -61,6 +62,7 @@ export function DocScopeChip({
   onChange,
   disabled = false,
 }: DocScopeChipProps) {
+  const copy = useUiCopy().docs.scope;
   const [pending, setPending] = useState<DocScopeOption | null>(null);
   const current =
     options.find((option) => option.scopeKey === scopeKey) ??
@@ -78,7 +80,7 @@ export function DocScopeChip({
   if (onChange === undefined) {
     return (
       <span
-        aria-label={`Scope: ${label}`}
+        aria-label={copy.chipAria({ label })}
         {...stylex.props(propStyles.chip, propStyles.chipStatic)}
       >
         {body}
@@ -96,13 +98,13 @@ export function DocScopeChip({
   const confirmation =
     pending === null
       ? null
-      : docScopeConfirmation(docScopeMove(scopeKey, pending.scopeKey), pending.label);
+      : docScopeConfirmation(docScopeMove(scopeKey, pending.scopeKey), pending.label, copy);
   return (
     <>
       <DropdownMenu>
         <DropdownMenuTrigger
           disabled={disabled}
-          aria-label={`Scope: ${label}`}
+          aria-label={copy.chipAria({ label })}
           {...stylex.props(propStyles.chip)}
         >
           {body}
@@ -113,7 +115,7 @@ export function DocScopeChip({
             {options.map((option) => (
               <DropdownMenuRadioItem key={option.scopeKey} value={option.scopeKey}>
                 <ScopeMark option={option} />
-                {option.label}
+                {option.kind === "workspace" ? copy.workspace : option.label}
               </DropdownMenuRadioItem>
             ))}
           </DropdownMenuRadioGroup>
@@ -129,7 +131,7 @@ export function DocScopeChip({
             <AlertDialogDescription>{confirmation?.description ?? ""}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel autoFocus>Cancel</AlertDialogCancel>
+            <AlertDialogCancel autoFocus>{copy.cancel}</AlertDialogCancel>
             <AlertDialogAction
               onClick={() => {
                 const target = pending;
@@ -137,7 +139,7 @@ export function DocScopeChip({
                 if (target !== null) onChange(target.scopeKey);
               }}
             >
-              {confirmation?.action ?? "Move"}
+              {confirmation?.action ?? copy.move}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

@@ -7,6 +7,7 @@ import { v5 } from "@rumik/tokens/v5.stylex";
 import { Button } from "../../ui/button";
 import { useKeyboardLayer } from "../../../hooks/use-keyboard-layer";
 import { ChoiceMenu } from "../choice-menu";
+import { useUiCopy } from "../../../lib/copy/context";
 
 const styles = stylex.create({
   panel: {
@@ -80,7 +81,7 @@ export type DocSharePopoverProps = {
   /** Why sharing is unavailable (offline, not a team doc); the panel then only explains it. */
   unavailableReason?: string;
   /**
-   * "Who can see this": the audience line of the doc (`describeDocAudience`) and, when the
+   * copy.whoSees: the audience line of the doc (`describeDocAudience`) and, when the
    * sharing list could not be read, a note saying so. Absent, the block is not drawn.
    */
   audience?: { line: string; note?: string } | null;
@@ -99,6 +100,7 @@ export function DocSharePopover({
   unavailableReason,
   audience = null,
 }: DocSharePopoverProps) {
+  const copy = useUiCopy().docs.share;
   const [teamId, setTeamId] = useState("");
   const [role, setRole] = useState<"view" | "edit">("view");
   const layer = useKeyboardLayer<HTMLDivElement>({ open, onEscape: onClose });
@@ -107,17 +109,17 @@ export function DocSharePopover({
     ? teamId
     : (candidates[0]?.id ?? "");
   return (
-    <div role="dialog" aria-label="Share doc" {...layer} {...stylex.props(styles.panel)}>
+    <div role="dialog" aria-label={copy.shareDoc} {...layer} {...stylex.props(styles.panel)}>
       {audience === null ? null : (
-        <section aria-label="Who can see this" {...stylex.props(styles.audience)}>
-          <h3 {...stylex.props(styles.audienceTitle)}>Who can see this</h3>
+        <section aria-label={copy.whoSees} {...stylex.props(styles.audience)}>
+          <h3 {...stylex.props(styles.audienceTitle)}>{copy.whoSees}</h3>
           <p {...stylex.props(styles.audienceLine)}>{audience.line}</p>
           {audience.note === undefined ? null : (
             <p {...stylex.props(styles.note)}>{audience.note}</p>
           )}
         </section>
       )}
-      <h2 {...stylex.props(styles.title)}>Share with teams</h2>
+      <h2 {...stylex.props(styles.title)}>{copy.shareWithTeams}</h2>
       {unavailableReason === undefined ? (
         <>
           {grants.length === 0 ? (
@@ -133,7 +135,7 @@ export function DocSharePopover({
                     size="xs"
                     variant="ghost"
                     disabled={busy}
-                    aria-label={`Revoke ${grant.teamName}`}
+                    aria-label={copy.revoke({ name: grant.teamName })}
                     onClick={() => onRevoke(grant.id)}
                   >
                     Revoke
@@ -145,17 +147,17 @@ export function DocSharePopover({
           {candidates.length === 0 ? null : (
             <div {...stylex.props(styles.add)}>
               <ChoiceMenu
-                label="Team"
+                label={copy.team}
                 value={selected}
                 options={candidates.map((entry) => ({ value: entry.id, label: entry.name }))}
                 onChange={setTeamId}
               />
               <ChoiceMenu
-                label="Access"
+                label={copy.access}
                 value={role}
                 options={[
-                  { value: "view", label: "View" },
-                  { value: "edit", label: "Edit" },
+                  { value: "view", label: copy.view },
+                  { value: "edit", label: copy.edit },
                 ]}
                 onChange={(next) => setRole(next === "edit" ? "edit" : "view")}
               />
@@ -178,7 +180,7 @@ export function DocSharePopover({
         </p>
       )}
       <Button size="sm" variant="ghost" onClick={onClose}>
-        Close
+        {copy.close}
       </Button>
     </div>
   );

@@ -10,6 +10,7 @@ import {
   type DocEditModeControl,
   type DocSplitControl,
 } from "./doc-edit-mode-menu";
+import { useUiCopy } from "../../../lib/copy/context";
 
 const styles = stylex.create({
   bar: {
@@ -166,7 +167,7 @@ export function DocsHeaderBar({
   draftStatus,
   onShare,
   shareDisabled = false,
-  publishLabel = "Publish",
+  publishLabel,
   onPublish,
   publishDisabled = false,
   inspectorOpen,
@@ -174,19 +175,20 @@ export function DocsHeaderBar({
   timeline,
   sharePanel,
 }: DocsHeaderBarProps) {
+  const copy = useUiCopy().docs.header;
   const tabs: { id: DocsTab; label: string; count?: number }[] = [
-    { id: "editor", label: "Editor" },
-    { id: "table", label: "Table" },
+    { id: "editor", label: copy.editor },
+    { id: "table", label: copy.table },
     ...(conflictsLabel !== undefined
       ? [{ id: "conflicts" as const, label: conflictsLabel }]
       : conflictCount > 0
-        ? [{ id: "conflicts" as const, label: "Offline conflict", count: conflictCount }]
+        ? [{ id: "conflicts" as const, label: copy.conflict, count: conflictCount }]
         : []),
   ];
   return (
     <>
       <header {...stylex.props(styles.bar)}>
-        <nav aria-label="Breadcrumb" {...stylex.props(styles.crumbs)}>
+        <nav aria-label={copy.breadcrumb} {...stylex.props(styles.crumbs)}>
           {breadcrumb.map((crumb, index) => {
             const current = index === breadcrumb.length - 1;
             const isKey = current && /^[A-Z]+-\d+$/.test(crumb);
@@ -205,30 +207,27 @@ export function DocsHeaderBar({
         </nav>
         <div {...stylex.props(styles.actions)}>
           {privateDraft ? (
-            <span
-              title="Only you can see this doc until you publish it"
-              {...stylex.props(styles.pill, styles.privatePill)}
-            >
-              Private draft
+            <span title={copy.privateTitle} {...stylex.props(styles.pill, styles.privatePill)}>
+              {copy.privateDraft}
             </span>
           ) : null}
           {editMode?.mode === "publish" ? (
-            <span title="How edits are shared" {...stylex.props(styles.pill)}>
-              Publish when ready
+            <span title={copy.howShared} {...stylex.props(styles.pill)}>
+              {copy.publishWhenReady}
             </span>
           ) : null}
           {draftStatus == null ? null : (
             <span role="status" {...stylex.props(styles.pill)}>
-              {draftStatus === "saving" ? "Saving to your draft…" : "Saved in your draft"}
+              {draftStatus === "saving" ? copy.saving : copy.saved}
             </span>
           )}
           {revision == null ? null : (
-            <span title="Body revision" {...stylex.props(styles.pill)}>
+            <span title={copy.bodyRevision} {...stylex.props(styles.pill)}>
               r{revision}
             </span>
           )}
           {sync === undefined ? null : (
-            <span title="Sync" {...stylex.props(styles.pill)}>
+            <span title={copy.sync} {...stylex.props(styles.pill)}>
               <span
                 aria-hidden
                 {...stylex.props(styles.dot, sync.live === true ? styles.dotLive : styles.dotIdle)}
@@ -239,7 +238,7 @@ export function DocsHeaderBar({
           {onShare === undefined ? null : (
             <Button size="sm" variant="outline" disabled={shareDisabled} onClick={onShare}>
               <Share2 size={13} aria-hidden />
-              Share
+              {copy.share}
             </Button>
           )}
           {sharePanel}
@@ -264,8 +263,8 @@ export function DocsHeaderBar({
           <Button
             size="icon-sm"
             variant="ghost"
-            aria-label="Inspector"
-            title="Inspector"
+            aria-label={copy.inspector}
+            title={copy.inspector}
             aria-pressed={inspectorOpen}
             onClick={onToggleInspector}
           >
@@ -274,7 +273,7 @@ export function DocsHeaderBar({
         </div>
       </header>
       <div {...stylex.props(styles.tabsRow)}>
-        <div role="tablist" aria-label="Docs view" {...stylex.props(styles.tabs)}>
+        <div role="tablist" aria-label={copy.docsView} {...stylex.props(styles.tabs)}>
           {tabs.map((entry) => (
             <button
               key={entry.id}
@@ -295,12 +294,12 @@ export function DocsHeaderBar({
         {editCount > 0 ? (
           <span {...stylex.props(styles.pill)}>
             <Pencil size={10} aria-hidden />
-            {editCount} {editCount === 1 ? "edit" : "edits"}
+            {copy.edits({ count: editCount })}
           </span>
         ) : null}
         {onPublish === undefined ? null : (
           <Button size="sm" disabled={publishDisabled} onClick={onPublish}>
-            {publishLabel}
+            {publishLabel ?? copy.publish}
           </Button>
         )}
       </div>

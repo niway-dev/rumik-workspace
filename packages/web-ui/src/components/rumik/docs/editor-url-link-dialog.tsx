@@ -11,12 +11,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "../../ui/dialog";
-import {
-  DEFAULT_URL_LINK_MESSAGES,
-  parseExternalUrl,
-  type UrlLinkMessages,
-  type UrlLinkValues,
-} from "./editor-url-link";
+import { parseExternalUrl, type UrlLinkMessages, type UrlLinkValues } from "./editor-url-link";
+import { useUiCopy } from "../../../lib/copy/context";
+import { urlLinkMessagesFrom } from "./editor-copy";
 
 type Props = {
   open: boolean;
@@ -63,6 +60,7 @@ export function EditorUrlLinkDialog({
   initialText = "",
   messages,
 }: Props) {
+  const copy = useUiCopy().editor;
   return (
     <Dialog open={open} onOpenChange={(next) => (next ? undefined : onCancel())}>
       <DialogContent>
@@ -73,7 +71,7 @@ export function EditorUrlLinkDialog({
             blockedMessage={blockedMessage}
             initialUrl={initialUrl}
             initialText={initialText}
-            messages={{ ...DEFAULT_URL_LINK_MESSAGES, ...messages }}
+            messages={{ ...urlLinkMessagesFrom(copy), ...messages }}
           />
         ) : null}
       </DialogContent>

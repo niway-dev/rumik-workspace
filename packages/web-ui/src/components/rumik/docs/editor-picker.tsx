@@ -12,6 +12,7 @@ import { useEffect, type ReactNode } from "react";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { pickerMessagesFrom } from "./editor-copy";
 
 const styles = stylex.create({
   list: {
@@ -104,12 +105,7 @@ export type PickerMessages = {
   results: (count: number) => string;
 };
 
-export const DEFAULT_PICKER_MESSAGES: PickerMessages = {
-  loading: "Loading…",
-  empty: "No results",
-  error: "Could not load results",
-  results: (count) => (count === 1 ? "1 result" : `${count} results`),
-};
+export const DEFAULT_PICKER_MESSAGES: PickerMessages = pickerMessagesFrom();
 
 /** The DOM id of an option: stable, so `aria-activedescendant` can point at it. */
 export function optionDomId(listboxId: string, optionId: string): string {

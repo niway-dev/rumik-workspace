@@ -1,7 +1,13 @@
 import type { ReactNode } from "react";
-import { I18nProvider, messages, type Locale } from "@rumik/i18n";
+import { I18nProvider, messages, useDocsReviewWords, type Locale } from "@rumik/i18n";
 import { TranslatedUiCopy } from "@rumik/i18n/ui";
+// The subpath, not the barrel: screen tests replace the barrel with their own hooks.
+import { ReviewWordsProvider } from "@rumik/sync-react/review-words";
 import { useSettings } from "./settings-context";
+
+function TranslatedReviewWords({ children }: { children: ReactNode }) {
+  return <ReviewWordsProvider words={useDocsReviewWords()}>{children}</ReviewWordsProvider>;
+}
 
 /**
  * `I18nProvider` owns no storage by design — it takes `onLocaleChange` to persist
@@ -19,7 +25,9 @@ export function I18nRoot({ children }: { children: ReactNode }) {
       onLocaleChange={(locale: Locale) => void setLocale(locale)}
       subscribeExternal={(apply) => window.api.settings.onChanged((next) => apply(next.locale))}
     >
-      <TranslatedUiCopy>{children}</TranslatedUiCopy>
+      <TranslatedUiCopy>
+        <TranslatedReviewWords>{children}</TranslatedReviewWords>
+      </TranslatedUiCopy>
     </I18nProvider>
   );
 }

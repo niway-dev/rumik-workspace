@@ -2352,6 +2352,728 @@
         "showMore": "+{count} more",
         "noDueDate": "No due date"
       }
+    },
+    "editor": {
+      "commands": {
+        "voice-recording": {
+          "label": "Voice recording",
+          "description": "Record your voice and transcribe it"
+        },
+        "meeting-recording": {
+          "label": "Meeting recording",
+          "description": "Record your mic and the call audio"
+        },
+        "text": {
+          "label": "Text",
+          "description": "Plain paragraph"
+        },
+        "heading-1": {
+          "label": "Heading 1",
+          "description": "Section title"
+        },
+        "heading-2": {
+          "label": "Heading 2",
+          "description": "Section title"
+        },
+        "heading-3": {
+          "label": "Heading 3",
+          "description": "Section title"
+        },
+        "heading-4": {
+          "label": "Heading 4",
+          "description": "Section title"
+        },
+        "heading-5": {
+          "label": "Heading 5",
+          "description": "Minor section title"
+        },
+        "heading-6": {
+          "label": "Heading 6",
+          "description": "Minor section title"
+        },
+        "bulleted-list": {
+          "label": "Bulleted list",
+          "description": "A list of points"
+        },
+        "numbered-list": {
+          "label": "Numbered list",
+          "description": "A list in order"
+        },
+        "todo-list": {
+          "label": "To-do list",
+          "description": "Track tasks with checkboxes"
+        },
+        "quote": {
+          "label": "Quote",
+          "description": "Set a passage apart"
+        },
+        "divider": {
+          "label": "Divider",
+          "description": "A horizontal rule"
+        },
+        "code-block": {
+          "label": "Code block",
+          "description": "Monospaced code"
+        },
+        "terminal": {
+          "label": "Terminal",
+          "description": "Shell commands to copy and run"
+        },
+        "table": {
+          "label": "Table",
+          "description": "Two columns, header row first"
+        },
+        "callout": {
+          "label": "Callout",
+          "description": "Highlight a note"
+        },
+        "link-document": {
+          "label": "Link to document",
+          "description": "Reference another document"
+        },
+        "new-document": {
+          "label": "New document",
+          "description": "Create a document and link it"
+        },
+        "mention-person": {
+          "label": "Mention person",
+          "description": "Reference a member"
+        },
+        "tag": {
+          "label": "Tag",
+          "description": "Label this document in the text"
+        },
+        "link": {
+          "label": "Link",
+          "description": "Link the selected text to a URL"
+        },
+        "image-url": {
+          "label": "Image from URL",
+          "description": "Embed an image by address"
+        }
+      },
+      "webLink": {
+        "label": "Web link",
+        "description": "Link text to a web address"
+      },
+      "menu": {
+        "commands": "Commands",
+        "people": "People",
+        "pasteLabel": "Paste as Markdown",
+        "pasteDescription": "Turn copied Markdown into blocks",
+        "loading": "Loading…",
+        "empty": "No results",
+        "error": "Could not load results",
+        "results": "{count, plural, one {1 result} other {{count} results}}"
+      },
+      "groups": {
+        "capture": "Capture",
+        "text": "Text",
+        "lists": "Lists",
+        "blocks": "Blocks",
+        "insert": "Insert",
+        "link": "Link"
+      },
+      "paste": {
+        "title": "Paste as Markdown",
+        "textarea": "Markdown to paste",
+        "placeholder": "Press {shortcut} here",
+        "help": "Copy the Markdown, then press {shortcut} here. Esc cancels.",
+        "cancel": "Cancel"
+      },
+      "codeBlock": {
+        "language": "Code language",
+        "copy": "Copy",
+        "copied": "Copied",
+        "copyFailed": "Copy failed",
+        "copyAria": "Copy code",
+        "plain": "Plain text"
+      },
+      "reference": {
+        "documents": "Documents",
+        "mentionList": "Mention a document",
+        "wikiList": "Link to a document",
+        "loading": "Your docs are still loading…",
+        "create": "Create “{title}”",
+        "createHint": "Choose where it lives before anything is created",
+        "untitled": "Untitled",
+        "cannotLink": "You cannot add links here right now.",
+        "unavailable": "That doc is no longer available to you.",
+        "textMoved": "The text changed, so the link was not added.",
+        "creationFailed": "Could not create the doc. Nothing was linked."
+      },
+      "tagMenu": {
+        "list": "Tags",
+        "existingGroup": "Tags",
+        "newGroup": "New tag",
+        "newTag": "New tag “{tag}”",
+        "usedBy": "{count, plural, one {1 document} other {{count} documents}}",
+        "property": "Property",
+        "inText": "In text",
+        "both": "Property and text"
+      },
+      "table": {
+        "addRow": "Click to add a row, drag to add or remove rows",
+        "addColumn": "Click to add a column, drag to add or remove columns",
+        "previewRows": "{count, plural, one {{sign}{count} row} other {{sign}{count} rows}}",
+        "previewColumns": "{count, plural, one {{sign}{count} column} other {{sign}{count} columns}}",
+        "addedRows": "{count, plural, one {Added a row.} other {Added {count} rows.}}",
+        "addedColumns": "{count, plural, one {Added a column.} other {Added {count} columns.}}",
+        "removedRows": "{count, plural, one {Removed a row.} other {Removed {count} rows.}}",
+        "removedColumns": "{count, plural, one {Removed a column.} other {Removed {count} columns.}}",
+        "refused": "The table was not changed."
+      },
+      "blockControls": {
+        "add": "Add a block below",
+        "handle": "Block actions. Drag to move, or press Enter for the menu",
+        "menu": "Block actions",
+        "moveUp": "Move up",
+        "moveDown": "Move down",
+        "duplicate": "Duplicate",
+        "delete": "Delete",
+        "dropLine": "Drop here",
+        "turnInto": "Turn into",
+        "back": "Back",
+        "insertRow": "Insert row below",
+        "insertColumn": "Insert column right",
+        "deleteRow": "Delete row",
+        "deleteColumn": "Delete column",
+        "turned": "Turned {block} into {type}.",
+        "cannotConvert": "This block cannot be that type.",
+        "rowInserted": "Added a row.",
+        "columnInserted": "Added a column.",
+        "rowDeleted": "Deleted a row.",
+        "columnDeleted": "Deleted a column.",
+        "tableUnchanged": "The table was not changed.",
+        "headingMovesAlone": "Moves the heading alone; content below stays put.",
+        "moved": "Moved {block} to position {position} of {total}.",
+        "duplicated": "Duplicated {block}. The copy is at position {position} of {total}.",
+        "deleted": "Deleted {block}.",
+        "added": "Added a block below.",
+        "dragStarted": "Dragging {block}. Move the pointer to a place and release, or press Escape to cancel.",
+        "dragOver": "Drop {block} at position {position} of {total}.",
+        "dragCancelled": "Move of {block} cancelled.",
+        "notMoved": "The block was not moved.",
+        "moveUnavailable": "Moving is unavailable.",
+        "undoRefused": "Others changed the document after the move, so undo would overwrite their text. Move the block back with its menu.",
+        "redoRefused": "Others changed the document after the move, so redo would overwrite their text. Move the block back with its menu."
+      },
+      "blockNames": {
+        "paragraph": "paragraph",
+        "heading": "heading",
+        "bulletList": "bulleted list",
+        "orderedList": "numbered list",
+        "taskList": "to-do list",
+        "blockquote": "quote",
+        "codeBlock": "code block",
+        "table": "table",
+        "horizontalRule": "divider",
+        "callout": "callout",
+        "image": "image",
+        "fileBlock": "file",
+        "recordingBlock": "recording"
+      },
+      "refusals": {
+        "read-only": "This document is read-only.",
+        "offline": "Moving blocks needs a connection. Reconnect to move this block.",
+        "collaboration-unproven": "Moving blocks is off while others can edit this document. You can still duplicate and delete.",
+        "unproven": "Moving blocks is off because it could not be checked as safe.",
+        "source-gone": "The block was removed, so it was not moved.",
+        "destination-gone": "The place you chose was removed, so the block was not moved.",
+        "destination-invalid": "The place you chose changed, so the block was not moved.",
+        "stale-intent": "The document changed, so the block was not moved.",
+        "same-position": "The block is already there.",
+        "out-of-range": "There is no block there."
+      },
+      "conversionRefusals": {
+        "code-plain-text": "A code block can only hold plain text.",
+        "heading-line-break": "Heading 3 cannot keep a line break.",
+        "callout-content": "A callout cannot hold a table, a file, a recording or another callout."
+      },
+      "tableRefusals": {
+        "header-row": "The header row cannot be deleted.",
+        "last-row": "A table keeps at least one body row.",
+        "last-column": "A table keeps at least one column.",
+        "merged-cells": "A table with merged cells cannot be changed here."
+      },
+      "urlLink": {
+        "title": "Add a link",
+        "description": "Link text to a web page or an email address.",
+        "urlLabel": "Address",
+        "urlPlaceholder": "https://example.com",
+        "textLabel": "Text",
+        "textHint": "Optional. The address is shown when this is empty.",
+        "cancel": "Cancel",
+        "submit": "Add link",
+        "empty": "Enter an address.",
+        "unsupported": "Only http, https and mailto addresses can be linked.",
+        "invalid": "This is not a valid web or email address.",
+        "credentials": "Remove the user name and password from the address.",
+        "stale": "The text where this link goes has changed. Cancel and run /link again.",
+        "readOnly": "This document is read-only.",
+        "noLinkHere": "A link cannot be added at this position."
+      },
+      "description": {
+        "heading": "Description",
+        "unavailableDoc": "Unavailable doc",
+        "frontmatterDoc": "The front matter was not applied: it never changes the doc's title, tags or access.",
+        "frontmatterDescription": "The front matter was not applied: it never changes the description's title, tags or access.",
+        "unsupported": "This Markdown uses {construct} (line {line}), which the editor cannot show.",
+        "rejected": "The editor could not take this Markdown.",
+        "tooLarge": "That is too large to paste as Markdown (512 KiB at most).",
+        "emptyClipboard": "The clipboard has no text to paste.",
+        "reloadFailedDoc": "Could not reload the doc. Try again.",
+        "reloadFailedDescription": "Could not reload the description. Try again.",
+        "discarded": "Your edits were discarded.",
+        "hint": "Type / for commands",
+        "hintImage": "Type / for commands, or paste an image",
+        "nothingPasted": "Nothing was pasted.",
+        "pasteAsText": "Paste as text",
+        "dismiss": "Dismiss",
+        "conflictDoc": "Someone changed this doc. Reload it to see their version.",
+        "conflictDescription": "Someone changed this description. Reload it to see their version.",
+        "reload": "Reload",
+        "saving": "Saving…",
+        "docFull": "this doc is full",
+        "readOnlyNow": "you can no longer edit this doc",
+        "reloaded": "the doc was reloaded",
+        "otherDoc": "another doc is open",
+        "textChanged": "the text it was meant for changed",
+        "linkNotAdded": "The link to “{title}” was not added: {reason}.",
+        "createFailed": "Could not create the doc for [[{title}]].",
+        "unavailableNotice": "That doc is not available to you.",
+        "docBody": "Doc body"
+      },
+      "composer": {
+        "label": "Description",
+        "placeholder": "Add description… (Markdown supported)"
+      },
+      "file": {
+        "needsConnection": "Needs a connection",
+        "loading": "Loading…",
+        "unavailable": "This file is not available",
+        "cannotPlay": "This video cannot be played here",
+        "typeRefused": "Only PNG, JPEG, GIF and WebP images, MP4, MOV and WebM videos, and PDFs can be added.",
+        "imageTooBig": "An image is at most 10 MB.",
+        "pdfTooBig": "A PDF is at most 20 MB.",
+        "videoTooBig": "A video is at most 100 MB.",
+        "uploadFailed": "The file could not be uploaded. Try again.",
+        "unavailableHere": "Files are not available here.",
+        "image": "Image",
+        "uploading": "Uploading {label}…",
+        "uploadingPercent": "Uploading {label}… {percent}%",
+        "genericFile": "file",
+        "genericImage": "image",
+        "attach": "Attach files"
+      }
+    },
+    "docs": {
+      "status": {
+        "draft": "Draft",
+        "in_review": "In review",
+        "published": "Published",
+        "deprecated": "Deprecated",
+        "aria": "Status: {label}"
+      },
+      "scope": {
+        "chipAria": "Scope: {label}",
+        "cancel": "Cancel",
+        "move": "Move",
+        "workspace": "Workspace",
+        "publishTitle": "Publish to {destination}?",
+        "publishBody": "Everyone in {destination} will be able to read this doc. Its private revision history and comments are deleted when it is published.",
+        "publish": "Publish"
+      },
+      "editMode": {
+        "live": "Live",
+        "liveHint": "Everyone sees changes as you type",
+        "publishMode": "Publish when ready",
+        "publishHint": "Your edits stay private until you publish them",
+        "publishTitle": "Publish when ready?",
+        "publishBody": "People editing now stop seeing each other type: their next edits stay private until they publish them.",
+        "turnOn": "Turn on",
+        "liveTitle": "Switch to Live?",
+        "liveBody": "People editing now see each other type again; drafts stay private until their authors publish them.",
+        "switchToLive": "Switch to Live",
+        "options": "Document options",
+        "howShared": "How edits are shared",
+        "split": "Split into documents",
+        "splitHint": "One document per main heading",
+        "cancel": "Cancel"
+      },
+      "properties": {
+        "owner": "Owner: {name}",
+        "unknown": "unknown",
+        "openTicket": "Open {key}: {title}",
+        "tagBoth": "#{tag} (in properties and text)",
+        "tagText": "#{tag} (from text)",
+        "group": "Properties"
+      },
+      "share": {
+        "revoke": "Revoke {name}",
+        "team": "Team",
+        "shareDoc": "Share doc",
+        "shareWithTeams": "Share with teams",
+        "close": "Close",
+        "access": "Access",
+        "view": "View",
+        "edit": "Edit",
+        "whoSees": "Who can see this"
+      },
+      "header": {
+        "editor": "Editor",
+        "table": "Table",
+        "conflict": "Offline conflict",
+        "privateTitle": "Only you can see this doc until you publish it",
+        "privateDraft": "Private draft",
+        "publishWhenReady": "Publish when ready",
+        "saving": "Saving to your draft…",
+        "saved": "Saved in your draft",
+        "inspector": "Inspector",
+        "publish": "Publish",
+        "share": "Share",
+        "docsView": "Docs view",
+        "bodyRevision": "Body revision",
+        "sync": "Sync",
+        "howShared": "How edits are shared",
+        "edits": "{count, plural, one {{count} edit} other {{count} edits}}",
+        "breadcrumb": "Breadcrumb"
+      },
+      "explorerHeader": {
+        "docs": "Docs",
+        "sortOptions": "Sort and view options",
+        "sortTitle": "Sort by updated or name",
+        "sortBy": "Sort by",
+        "lastEdited": "Last edited",
+        "name": "Name",
+        "joinPaths": "Join single-folder paths",
+        "importMarkdown": "Import Markdown…"
+      },
+      "explorer": {
+        "docs": "Docs",
+        "knowledgeBank": "Knowledge bank",
+        "privateCaption": "Private · only you",
+        "private": "Private",
+        "onlyYou": "Only you",
+        "teamTip": "Visible to team {name}",
+        "workspace": "Workspace",
+        "workspaceTip": "Visible to everyone in the workspace",
+        "sharedWithMe": "Shared with me",
+        "sharedTip": "Shared with {names} by other teams",
+        "and": "and",
+        "oneEmpty": "is empty. It shows up when it has something.",
+        "manyEmpty": "are empty. They show up when they have something.",
+        "privateDraft": "private draft",
+        "folderCount": "{count} docs",
+        "newFolderIn": "New folder in {name}",
+        "newDocIn": "New doc in {name}",
+        "privateLabel": "Private",
+        "untitled": "Untitled",
+        "whatIs": "What is {name}?",
+        "draftsEmpty": "Your drafts land here. Nobody else sees them.",
+        "noDocs": "No docs yet.",
+        "nothingShared": "Nothing shared.",
+        "explorer": "Docs explorer",
+        "workspaceBack": "Workspace",
+        "searchDocs": "Search docs",
+        "inboxAria": "Inbox, {count} unread",
+        "inbox": "Inbox {count}",
+        "agentsAria": "Agents, {count} active",
+        "agents": "Agents {count}",
+        "show": "Show {name}",
+        "allAsTable": "All docs as a table",
+        "resize": "Resize docs explorer"
+      },
+      "landing": {
+        "workspace": "Workspace",
+        "loading": "Loading docs…",
+        "offlineReason": "You are offline. Creating and importing docs needs a connection.",
+        "notOnDevice": "Your docs are not on this device yet. They will appear when you are back online.",
+        "startsPrivate": "starts private",
+        "startsIn": "starts in {place}",
+        "newMenuKeys": "{keys} opens the New menu",
+        "commandKeys": "{keys} finds any doc",
+        "untitled": "Untitled",
+        "by": "by {name}",
+        "newDoc": "New doc",
+        "importMarkdown": "Import Markdown",
+        "searchDocs": "Search docs",
+        "pickUp": "Pick up where you left off",
+        "allDocs": "All docs",
+        "edited": "Edited {when}",
+        "newFromTeam": "New from your team",
+        "everyPrivate": "Every doc starts private, so there is no wrong first draft.",
+        "filedIn": "New docs here are filed in {place}.",
+        "blank": "Blank page",
+        "blankNote": "Just a title and a cursor.",
+        "importNote": "Bring your .md files.",
+        "privateUntil": "Private until you publish",
+        "privateDrafts": "Private drafts",
+        "draftsNote": "Drafts are yours alone. Publishing is one deliberate step.",
+        "linked": "Linked to the work",
+        "linkedNote": "A doc can be the spec of an issue, and the issue links back.",
+        "yoursMd": "Yours as Markdown",
+        "yoursMdNote": "The desktop app can keep your docs as .md files on your disk.",
+        "docs": "Docs",
+        "writeFirst": "Write the first one.",
+        "intro": "Specs, decisions, the things worth keeping.",
+        "startFrom": "Start from",
+        "orStartFrom": "Or start from"
+      },
+      "tour": {
+        "heroTitle": "Start with a doc that shows you around",
+        "heroNote": "A real doc you can edit. Four things to try, about two minutes.",
+        "opening": "Opening…",
+        "openIt": "Open it",
+        "doneTitle": "That is all of Docs.",
+        "doneNote": "Write privately, link the work, publish when it is ready.",
+        "count": "{tried} of {total}",
+        "tried": "tried",
+        "skipTour": "Skip the tour",
+        "skip": "Skip",
+        "keep": "Keep this doc",
+        "writeOwn": "Write your own"
+      },
+      "tags": {
+        "remove": "Remove tag {tag}",
+        "newTag": "New tag",
+        "placeholder": "tag, tag",
+        "addTag": "Add tag"
+      },
+      "size": {
+        "nearLimit": "This document is at {percent}% of its size limit. Consider splitting it into smaller documents.",
+        "full": "This document is full. Delete something or move part of it to another document.",
+        "oversized": "This document is over its size limit. Recent changes are visible here but not saved yet. Make it smaller to save them.",
+        "dismiss": "Dismiss",
+        "split": "Split into documents"
+      },
+      "orphaned": {
+        "region": "Offline edits you can no longer publish",
+        "export": "Export Markdown",
+        "discard": "Discard",
+        "intro": "{count, plural, one {You lost access to a doc you edited offline. The text is kept on this device until you export or discard it.} other {You lost access to some docs you edited offline. The text is kept on this device until you export or discard it.}}",
+        "docLabel": "Offline edits of doc {id}"
+      },
+      "draft": {
+        "unpublished": "Unpublished changes",
+        "tryAgain": "Try again",
+        "heading": "You have unpublished changes in this document",
+        "copied": "Copied",
+        "copyText": "Copy text",
+        "seeChanges": "See changes",
+        "noAccessRegion": "Drafts you can no longer publish",
+        "noAccess": "{count, plural, one {A draft can't be published because access was lost or the doc was archived. Copy the text or discard it.} other {Some drafts can't be published because access was lost or the docs were archived. Copy the text or discard them.}}",
+        "discardDraft": "Discard draft",
+        "cancel": "Cancel"
+      },
+      "inspector": {
+        "solo": "Solo",
+        "inspector": "Inspector",
+        "outline": "Outline",
+        "noHeadings": "No headings yet.",
+        "properties": "Properties",
+        "status": "Status",
+        "owner": "Owner",
+        "scope": "Scope",
+        "revision": "Revision",
+        "sync": "Sync",
+        "presence": "Presence",
+        "linkedIssues": "Linked issues",
+        "noIssues": "No issue uses this doc as its spec.",
+        "openIssue": "Open {key}: {title}",
+        "mirror": ".md mirror",
+        "copied": "Copied",
+        "copyFailed": "Copy failed",
+        "copyPath": "Copy path"
+      },
+      "folder": {
+        "title": "New folder",
+        "name": "Folder name",
+        "cancel": "Cancel",
+        "create": "Create"
+      },
+      "specPicker": {
+        "unknown": "A doc you cannot read here",
+        "none": "No spec",
+        "untitled": "Untitled",
+        "label": "Spec doc",
+        "search": "Link a spec…"
+      },
+      "bank": {
+        "search": "Search the knowledge bank",
+        "searchPlaceholder": "Search titles",
+        "filter": "Filter by status",
+        "all": "All statuses",
+        "draft": "Draft",
+        "inReview": "In review",
+        "published": "Published",
+        "deprecated": "Deprecated",
+        "key": "Key",
+        "title": "Title",
+        "status": "Status",
+        "scope": "Scope",
+        "owner": "Owner",
+        "tags": "Tags",
+        "updated": "Updated",
+        "untitled": "Untitled",
+        "region": "Knowledge bank"
+      },
+      "choice": {
+        "pick": "More than one doc you can read has this title. Choose the one to link.",
+        "untitled": "Untitled",
+        "failed": "Could not create the doc.",
+        "createTitle": "Create a new doc",
+        "createNote": "Nothing is created until you confirm. The link is added once the doc exists.",
+        "titleLabel": "Title",
+        "exists": "{count, plural, one {A doc with this title already exists} other {Docs with this title already exist}}",
+        "linkExisting": "Link existing: {title} ({where})",
+        "whereLives": "Where it lives",
+        "cancel": "Cancel",
+        "createLink": "Create and link",
+        "tryAgain": "Try again",
+        "sameTitleList": "Docs with this title"
+      },
+      "split": {
+        "atLeast": "Choose at least {count} sections.",
+        "atMost": "Choose at most {count} sections.",
+        "title": "Split into documents",
+        "note": "The original keeps its introduction and links to each new document.",
+        "comments": "Comments stay on the original.",
+        "shared": "Teams this doc is shared with will not see the new documents.",
+        "reading": "Reading the doc…",
+        "include": "Include section {number}: {name}",
+        "newTitle": "Title of new document {number}",
+        "untitledSection": "Untitled section {number}",
+        "cancel": "Cancel",
+        "splitting": "Splitting…",
+        "splitInto": "{count, plural, one {Split into {count} document} other {Split into {count} documents}}",
+        "newDocs": "New documents"
+      },
+      "import": {
+        "frontmatter": "Title from the frontmatter",
+        "heading": "Title from the first heading",
+        "fileName": "Title from the file name",
+        "draftsOnly": "Only you can read imported documents until you publish them.",
+        "teamReaders": "Everyone in {team} can read and edit the imported documents.",
+        "workspaceReaders": "Every member of the workspace can read the imported documents.",
+        "importButton": "Import",
+        "publishTo": "Publish {count} to {destination}",
+        "toDrafts": "Import {count} to drafts",
+        "title": "Import Markdown",
+        "intro": "Each file becomes a document. A file with Markdown the editor cannot hold is blocked whole and imports nothing.",
+        "choose": "Choose Markdown files",
+        "drop": "Drop .md files here, or choose files",
+        "sameTitle": "Same title",
+        "titleExists": "A document with this title already exists here.",
+        "importAsNew": "Import as new",
+        "nothing": "Nothing from this file is imported.",
+        "destination": "Destination",
+        "privateDrafts": "Private drafts",
+        "folder": "Folder",
+        "noFolder": "No folder",
+        "offline": "Import needs a connection. Documents are created live.",
+        "neverApplied": "(never applied)",
+        "skippedMany": "Skipped {name}: too many files",
+        "skippedType": "Skipped {name}: only .md files can be imported",
+        "failed": "Could not import this file",
+        "files": "Files"
+      },
+      "links": {
+        "linkFailed": "Created {key} “{title}”, but the link could not be added.",
+        "linkFailedWhy": "Created {key} “{title}”, but the link could not be added: {reason}",
+        "open": "Open",
+        "cannotCreateNamed": "You cannot create “{title}” from here.",
+        "stillLoading": "Your docs are still loading. Try again in a moment.",
+        "untitled": "Untitled",
+        "cannotCreate": "You cannot create a doc from here.",
+        "linked": "Linked {key} “{title}”.",
+        "shared": "Shared",
+        "sharedFrom": "Shared from {team}",
+        "myDraft": "My draft (private)",
+        "notAllowed": "You cannot create docs here right now."
+      },
+      "unpublished": {
+        "copied": "Copied",
+        "copyText": "Copy text",
+        "otherOne": "You have 1 other document with unpublished changes: {title}",
+        "one": "You have unpublished changes in {title}",
+        "otherMany": "You have {count} other documents with unpublished changes",
+        "many": "You have {count} documents with unpublished changes",
+        "region": "Unpublished changes",
+        "listRegion": "Documents with unpublished changes",
+        "moreUnpublished": "{count} more unpublished",
+        "unpublishedCount": "{count} unpublished",
+        "close": "Close",
+        "review": "Review",
+        "hideToday": "Hide for today"
+      },
+      "reminder": {
+        "syncingRetry": "Still syncing. Try again in a moment.",
+        "mergingNote": "Merging your offline edits…",
+        "offlineNote": "You're offline. Publishing needs a connection.",
+        "cannotPublish": "Can't be published",
+        "syncing": "Still syncing",
+        "merging": "Merging…",
+        "offlinePublish": "Offline — reconnect to publish"
+      },
+      "audience": {
+        "everyone": "Everyone in {workspace}",
+        "onlyYou": "Only you",
+        "thisTeam": "this team",
+        "members": "Members of {team} ({count})",
+        "adminsRead": "admins can read",
+        "sharedWith": "shared with {teams}",
+        "grant": "{team} ({role})",
+        "view": "view",
+        "edit": "edit"
+      },
+      "merge": {
+        "keptTheirs": "Kept published version",
+        "keptMine": "Kept {title}",
+        "keptBoth": "Kept both versions",
+        "keptAi": "Kept AI suggestion",
+        "keptCustom": "Kept your custom text",
+        "blocks": "{count, plural, one {{count} block} other {{count} blocks}}",
+        "keepAria": "Keep {title}",
+        "keepVersion": "Keep this version",
+        "reviewChanges": "Review changes",
+        "chooseStays": "Choose what stays",
+        "noConflicts": "No conflicts: ready to publish",
+        "decided": "{resolved} of {total} decided",
+        "prevAria": "Previous conflict",
+        "prev": "Prev",
+        "nextAria": "Next conflict",
+        "next": "Next",
+        "undoAria": "Undo last choice",
+        "undo": "Undo",
+        "close": "Close",
+        "publishing": "Publishing…",
+        "publish": "Publish",
+        "confirmDiscard": "Confirm discard",
+        "cancel": "Cancel",
+        "writeSection": "Write how this section should read",
+        "useText": "Use this text",
+        "conflictOf": "Conflict {number} of {total}",
+        "deleted": "Deleted",
+        "change": "Change",
+        "choicesAria": "Choices for conflict {number}",
+        "deleteText": "Delete this text",
+        "before": "Before:",
+        "keepBoth": "Keep both",
+        "writeOwn": "Write my own",
+        "asking": "Asking your AI CLI for a suggestion…",
+        "suggestion": "Suggestion from your AI CLI (not applied yet)",
+        "useSuggestion": "Use this suggestion"
+      },
+      "blocks": {
+        "formatting": "Formatting that cannot be shown here",
+        "image": "Image",
+        "file": "File",
+        "recording": "Recording",
+        "taskItem": "Task item",
+        "unknownItem": "Item that cannot be shown here",
+        "unknownBlock": "Block that cannot be shown here"
+      }
     }
   },
   "shellNav": {
@@ -2410,5 +3132,137 @@
     "draftPublished": "Draft published",
     "moveFailed": "Could not move the issue. Try again.",
     "unknownStatus": "Unknown"
+  },
+  "docsReview": {
+    "common": {
+      "publishedVersion": "Published version",
+      "fromYou": "From you",
+      "fromTeam": "From your team",
+      "changedBoth": "Changed by both",
+      "deletedByYou": "Deleted by you",
+      "deletedByTeam": "Deleted by your team",
+      "deletedByBoth": "Deleted by both",
+      "yourDraft": "Your draft",
+      "reviewDraft": "Review draft",
+      "discardDraft": "Discard draft",
+      "chooseNext": "Choose what stays, then publish the merged doc.",
+      "nothingOverlaps": "Nothing overlaps: check the changes, then publish."
+    },
+    "offline": {
+      "originLabel": "Edited offline",
+      "tab": "Offline Conflict ({count})",
+      "banner": "Your offline edits conflict with changes from your team.",
+      "action": "Review conflicts",
+      "mineTitle": "Your offline edits",
+      "discardLabel": "Discard my draft",
+      "discardConfirm": "Discard your offline edits? Your unsaved changes on this device will be removed.",
+      "intro": "You edited this offline while someone else saved it. Choose what stays, then publish."
+    },
+    "file": {
+      "originLabel": "Edited in a file",
+      "tab": "File draft ({count})",
+      "tabNone": "File draft",
+      "banner": "You edited this doc in a Markdown file.",
+      "discardConfirm": "Discard this draft? The Markdown file on your computer keeps your text.",
+      "intro": "You edited this doc in a Markdown file. {next}"
+    },
+    "app": {
+      "originLabel": "Edited here",
+      "tab": "Doc draft ({count})",
+      "tabNone": "Doc draft",
+      "banner": "You have unpublished draft edits for this doc.",
+      "discardConfirm": "Discard this draft? Your unpublished edits will be removed.",
+      "intro": "You drafted changes to this doc. {next}"
+    },
+    "agent": {
+      "originLabel": "Proposed by an agent",
+      "tab": "Agent proposal ({count})",
+      "tabNone": "Agent proposal",
+      "banner": "An agent proposed changes to this doc.",
+      "bannerNamed": "An agent proposed changes to this doc ({name}).",
+      "action": "Review proposal",
+      "fromAgent": "From agent",
+      "deletedByAgent": "Deleted by agent",
+      "discardLabel": "Reject proposal",
+      "discardConfirm": "Reject this proposal? The agent's changes will be discarded.",
+      "intro": "An agent proposed this change from an earlier copy of the doc. {next}",
+      "also": "It also proposes a change to the {properties}, which publishing here does not apply."
+    },
+    "reasons": {
+      "modifyModify": "Both of you edited this section",
+      "deleteModify": "One side deleted what the other edited",
+      "insertInsert": "Both of you added different text here",
+      "ambiguous": "Repeated blocks could not be matched automatically"
+    },
+    "agentReasons": {
+      "modifyModify": "The agent and your team edited this section",
+      "insertInsert": "The agent and your team added different text here"
+    },
+    "properties": {
+      "title": "title",
+      "tags": "tags",
+      "icon": "icon",
+      "status": "status"
+    },
+    "banner": {
+      "newerVersion": "A newer version was published. Your draft is safe and will be merged when you publish.",
+      "archived": "This doc is archived, so these changes can't be published.",
+      "noAccess": "You no longer have edit access to this doc, so these changes can't be published.",
+      "syncing": "Your changes are still syncing.",
+      "merging": "Merging your offline edits…",
+      "offlineKept": "Your edits stay on this device and merge when you reconnect.",
+      "offlineNeeds": "You're offline. Publishing or discarding needs a connection.",
+      "alsoAgent": "An agent also proposed changes to this document.",
+      "reviewAgent": "Review agent proposal",
+      "keeps": "This doc keeps its other changes: {changes}."
+    },
+    "failures": {
+      "publishDraft": "Could not publish the draft.",
+      "openDraft": "Could not open the draft.",
+      "discardDraft": "Could not discard the draft.",
+      "publishOffline": "Could not publish your offline edits.",
+      "discardOffline": "Could not discard your offline edits."
+    },
+    "unavailableTitle": "Unavailable document",
+    "untitled": "Untitled"
+  },
+  "docsScreen": {
+    "loading": "Loading…",
+    "notFound": "Doc not found, or you cannot read it.",
+    "sharingNeedsConnection": "Sharing needs a connection.",
+    "sharingListNeedsConnection": "The sharing list needs a connection.",
+    "docsTagged": "Docs tagged <strong>{tag}</strong>",
+    "clearFilter": "Clear filter",
+    "online": "Online",
+    "offline": "Offline",
+    "editingCount": "{count} editing",
+    "live": "live",
+    "solo": "Solo",
+    "mirrorOff": "Off",
+    "mirrorPaused": "Paused",
+    "mirrored": "Mirrored",
+    "imagesNeedConnection": "You're offline. Images need a connection.",
+    "sentAsDraft": "Your latest text could not be sent to the live session: it is saved as a draft.",
+    "draftConflict": "Your unsaved text conflicts with a collaborator's edit: review the conflict.",
+    "liveStopped": "Live collaboration stopped: {message}",
+    "someone": "Someone",
+    "titleLabel": "Doc title",
+    "saveBeforeMove": "Save or reload your edits before moving this doc.",
+    "published": "Published",
+    "moved": "Moved",
+    "draftNote": "Private draft — only you can see this doc.",
+    "publishFromScope": "Publish it from the Scope menu when ready.",
+    "publishNeedsConnection": "Publishing needs a connection.",
+    "openOnlineOnce": "Open this doc while online once to edit it offline.",
+    "offlinePrivate": "You are offline: your edits stay on this device until you publish them.",
+    "offlineShared": "You are offline: your edits stay on this device and merge when you reconnect.",
+    "editingNow": "Editing now: {names}",
+    "readOnlyAccess": "You can read this doc, not edit it.",
+    "reloadOnline": "Reload this doc while online before editing it offline.",
+    "archived": "This doc is archived.",
+    "fullAccessNeeded": "Only people with full access to this doc can change this.",
+    "changeNeedsConnection": "Changing this needs a connection.",
+    "privateDraftsMissing": "Your private drafts are not on this device yet.",
+    "resolveWithClaude": "Resolve with Claude"
   }
 }

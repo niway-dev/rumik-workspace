@@ -94,13 +94,15 @@ export function audienceCopy(
   options: {
     online: boolean;
     describe: (ready: Extract<DocAudience, { state: "ready" }>) => { line: string };
+    /** Said offline, when the list of teams it is shared with cannot be read. */
+    sharingNote?: string;
   },
 ): DocAudienceCopy | null {
   if (audience.state !== "ready") return null;
   return {
     line: options.describe(audience).line,
     ...(!options.online && audience.sharingUnavailable && audience.kind === "team"
-      ? { note: "The sharing list needs a connection." }
+      ? { note: options.sharingNote ?? "The sharing list needs a connection." }
       : {}),
   };
 }

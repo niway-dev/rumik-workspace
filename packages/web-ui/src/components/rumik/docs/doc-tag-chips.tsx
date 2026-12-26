@@ -6,6 +6,7 @@ import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { isPlainEnter, isPlainEscape } from "../../../hooks/use-keyboard-layer";
 import { tagKey } from "./doc-tags";
+import { useUiCopy } from "../../../lib/copy/context";
 
 const styles = stylex.create({
   // The chips and the "+" share one wrapping line group: never a full-width block.
@@ -94,6 +95,7 @@ export type DocTagChipsProps = {
  * input (Enter adds, Esc cancels). Everything flows on one wrapping line group.
  */
 export function DocTagChips({ tags, onTagsChange, readOnly = false }: DocTagChipsProps) {
+  const copy = useUiCopy().docs.tags;
   const [adding, setAdding] = useState(false);
   const [entry, setEntry] = useState("");
   // Set once Enter or Esc has settled the entry, so the blur the input fires when it unmounts
@@ -126,7 +128,7 @@ export function DocTagChips({ tags, onTagsChange, readOnly = false }: DocTagChip
           {readOnly ? null : (
             <button
               type="button"
-              aria-label={`Remove tag ${tag}`}
+              aria-label={copy.remove({ tag })}
               onClick={() => onTagsChange(tags.filter((entryTag) => entryTag !== tag))}
               {...stylex.props(styles.remove)}
             >
@@ -138,8 +140,8 @@ export function DocTagChips({ tags, onTagsChange, readOnly = false }: DocTagChip
       {readOnly ? null : adding ? (
         <input
           autoFocus
-          aria-label="New tag"
-          placeholder="tag, tag"
+          aria-label={copy.newTag}
+          placeholder={copy.placeholder}
           value={entry}
           onChange={(event) => setEntry(event.target.value)}
           onBlur={commit}
@@ -157,7 +159,7 @@ export function DocTagChips({ tags, onTagsChange, readOnly = false }: DocTagChip
       ) : (
         <button
           type="button"
-          aria-label="Add tag"
+          aria-label={copy.addTag}
           onClick={() => {
             settled.current = false;
             setAdding(true);

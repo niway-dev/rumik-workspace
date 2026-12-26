@@ -25,6 +25,7 @@ import {
   useState,
   useSyncExternalStore,
   type MouseEvent as ReactMouseEvent,
+  useMemo,
 } from "react";
 import {
   editTable,
@@ -33,6 +34,8 @@ import {
   removableRows,
   selectionCell,
 } from "./table-edits";
+import { useUiCopy } from "../../../lib/copy/context";
+import { tableControlsLabelsFrom } from "./editor-copy";
 
 type Axis = "row" | "column";
 const BOTH: readonly Axis[] = ["row", "column"];
@@ -62,17 +65,7 @@ export type TableControlsLabels = {
   refused: string;
 };
 
-const many = (axis: Axis, count: number) => (count === 1 ? axis : `${axis}s`);
-
-export const DEFAULT_TABLE_CONTROLS_LABELS: TableControlsLabels = {
-  addRow: "Click to add a row, drag to add or remove rows",
-  addColumn: "Click to add a column, drag to add or remove columns",
-  preview: (axis, delta) =>
-    `${delta > 0 ? "+" : "−"}${Math.abs(delta)} ${many(axis, Math.abs(delta))}`,
-  added: (axis, count) => (count === 1 ? `Added a ${axis}.` : `Added ${count} ${axis}s.`),
-  removed: (axis, count) => (count === 1 ? `Removed a ${axis}.` : `Removed ${count} ${axis}s.`),
-  refused: "The table was not changed.",
-};
+export const DEFAULT_TABLE_CONTROLS_LABELS: TableControlsLabels = tableControlsLabelsFrom();
 
 /** A box in viewport coordinates, or relative to the overlay once measured. */
 type Box = { left: number; top: number; right: number; bottom: number };
@@ -180,10 +173,7 @@ type Drag = {
 
 export type TableControlsProps = { editor: Editor | null; labels?: TableControlsLabels };
 
-export function TableControls({
-  editor,
-  labels = DEFAULT_TABLE_CONTROLS_LABELS,
-}: TableControlsProps) {
+export function TableControls({ editor, labels: hostLabels }: TableControlsProps) {
   // `setEditable` makes no transaction, only `update`. Typing does too, and changes nothing here.
   const subscribe = useCallback(
     (changed: () => void) => {
@@ -195,6 +185,8 @@ export function TableControls({
     [editor],
   );
   const editable = useSyncExternalStore(subscribe, () => editor?.isEditable ?? false);
+  const copy = useUiCopy().editor;
+  const labels = useMemo(() => hostLabels ?? tableControlsLabelsFrom(copy), [hostLabels, copy]);
   if (editor === null || !editable) return null;
   return <EdgeControls editor={editor} labels={labels} />;
 }

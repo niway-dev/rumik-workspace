@@ -1,7 +1,11 @@
 import { defineConfig } from "tsdown";
 
 export default defineConfig({
-  entry: { index: "src/index.ts", "block-move": "src/ot/block-move.ts" },
+  entry: {
+    index: "src/index.ts",
+    "block-move": "src/ot/block-move.ts",
+    "review-words": "src/review-words.ts",
+  },
 
   exports: {
     devExports: true,

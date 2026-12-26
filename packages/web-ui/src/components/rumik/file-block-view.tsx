@@ -8,6 +8,7 @@ import {
   attachmentTypeOfName,
   type AttachmentFileInfo,
 } from "./description-images";
+import { useUiCopy } from "../../lib/copy/context";
 
 /** `1.4 MB`, `820 KB`: the size a file card shows. */
 export function formatFileSize(bytes: number): string {
@@ -38,6 +39,7 @@ export function FileBlockPresentation({
   editable = false,
   children,
 }: FileBlockPresentationProps) {
+  const copy = useUiCopy().editor.file;
   const [unplayable, setUnplayable] = useState<string | null>(null);
   const type = info?.contentType ?? attachmentTypeOfName(name) ?? "";
   const video = type.startsWith("video/");
@@ -68,13 +70,13 @@ export function FileBlockPresentation({
     url !== undefined
       ? null
       : offline
-        ? "Needs a connection"
+        ? copy.needsConnection
         : loading
-          ? "Loading…"
-          : "This file is not available";
+          ? copy.loading
+          : copy.unavailable;
   const details = [
     info === undefined ? null : formatFileSize(info.size),
-    video && url !== undefined ? "This video cannot be played here" : null,
+    video && url !== undefined ? copy.cannotPlay : null,
     status,
   ].filter((part): part is string => part !== null);
 
@@ -121,7 +123,7 @@ export function FileBlockPresentation({
  * A file of a body (`[name](attachment:<id>)` alone in its paragraph). A video that can play shows
  * in a native player; every other file, and a video the browser cannot play, shows as a card with
  * its name, its size, Open and Download. Without a URL the card says why: the device is offline
- * ("Needs a connection"), the links have not arrived, or the file is gone. The size lives in the
+ * (copy.needsConnection), the links have not arrived, or the file is gone. The size lives in the
  * attachment's row, not in the body, so a card without a row shows the name alone.
  */
 function FileBlockView({ node, selected }: NodeViewProps) {

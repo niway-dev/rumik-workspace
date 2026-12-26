@@ -16,3 +16,4 @@ export { SUPPORTED_LOCALES, DEFAULT_LOCALE, TIME_ZONE, isLocale, normalizeLocale
 export type { Locale } from "./config";
 
 export { useDocTimelineCopy } from "./doc-timeline";
+export { useDocsReviewWords } from "./review-words";

@@ -11,6 +11,7 @@ import {
   unpublishedActionState,
   type UnpublishedReminderItem,
 } from "./unpublished-reminder";
+import { useUiCopy } from "../../lib/copy/context";
 
 const NARROW = "@container (max-width: 560px)";
 
@@ -261,6 +262,8 @@ export function UnpublishedDocRows({
   onCancelDiscard,
   onCopyText,
 }: UnpublishedDocRowsProps) {
+  const ui = useUiCopy();
+  const copy = ui.docs.unpublished;
   const { copiedId, markCopied } = useCopiedKey();
   const cancelBtnRef = useRef<HTMLButtonElement>(null);
   const discardBtnsRef = useRef(new Map<string, HTMLButtonElement>());
@@ -309,12 +312,15 @@ export function UnpublishedDocRows({
       {items.map((item, index) => {
         const confirming = confirmingDocId === item.docId;
         const busy = busyDocId === item.docId;
-        const action = unpublishedActionState({
-          origin: item.origin,
-          state: item.state,
-          online,
-          busy,
-        });
+        const action = unpublishedActionState(
+          {
+            origin: item.origin,
+            state: item.state,
+            online,
+            busy,
+          },
+          ui.docs.reminder,
+        );
         const error = errorFor?.(item.docId);
 
         return (
@@ -387,7 +393,7 @@ export function UnpublishedDocRows({
                           markCopied(item.docId);
                         }}
                       >
-                        {copiedId === item.docId ? "Copied" : "Copy text"}
+                        {copiedId === item.docId ? copy.copied : copy.copyText}
                       </Button>
                       <Button
                         ref={(node) => {
@@ -410,7 +416,7 @@ export function UnpublishedDocRows({
                         disabled={action.reviewDisabled}
                         onClick={() => onReview(item.docId)}
                       >
-                        Review
+                        {copy.review}
                       </Button>
                       <span title={action.publishReason}>
                         <Button
@@ -493,6 +499,8 @@ export function UnpublishedStrip({
   onCopyText,
   onHideForToday,
 }: UnpublishedStripProps) {
+  const ui = useUiCopy();
+  const copy = ui.docs.unpublished;
   const [trayOpen, setTrayOpen] = useState(false);
   const { copiedId, markCopied } = useCopiedKey();
   const reviewBtnRef = useRef<HTMLButtonElement>(null);
@@ -506,11 +514,11 @@ export function UnpublishedStrip({
   const summaryText =
     only !== null
       ? excludingOpenDoc
-        ? `You have 1 other document with unpublished changes: ${only.title}`
-        : `You have unpublished changes in ${only.title}`
+        ? copy.otherOne({ title: only.title })
+        : copy.one({ title: only.title })
       : excludingOpenDoc
-        ? `You have ${list.length} other documents with unpublished changes`
-        : `You have ${list.length} documents with unpublished changes`;
+        ? copy.otherMany({ count: list.length })
+        : copy.many({ count: list.length });
 
   // The live region stays mounted while hidden and starts empty so screen readers announce the
   // mutation once per appearance and never re-announce on text or age updates.
@@ -560,12 +568,15 @@ export function UnpublishedStrip({
   const onlyAction =
     only === null
       ? null
-      : unpublishedActionState({
-          origin: only.origin,
-          state: only.state,
-          online,
-          busy: onlyBusy,
-        });
+      : unpublishedActionState(
+          {
+            origin: only.origin,
+            state: only.state,
+            online,
+            busy: onlyBusy,
+          },
+          ui.docs.reminder,
+        );
   const onlyError = only === null ? undefined : errorFor?.(only.docId);
 
   return (
@@ -575,7 +586,7 @@ export function UnpublishedStrip({
       </div>
       {visible && newest !== null ? (
         <aside
-          aria-label="Unpublished changes"
+          aria-label={copy.region}
           onKeyDown={(event) => {
             if (trayOpen && event.key === "Escape") {
               event.preventDefault();
@@ -591,11 +602,7 @@ export function UnpublishedStrip({
           {...stylex.props(styles.footer)}
         >
           {trayOpen ? (
-            <section
-              ref={trayRef}
-              aria-label="Documents with unpublished changes"
-              {...stylex.props(styles.tray)}
-            >
+            <section ref={trayRef} aria-label={copy.listRegion} {...stylex.props(styles.tray)}>
               <header {...stylex.props(styles.trayHead)}>Only you can see these changes</header>
               <UnpublishedDocRows
                 items={list}
@@ -650,7 +657,9 @@ export function UnpublishedStrip({
               <>
                 <span {...stylex.props(styles.pill)}>
                   <FilePenLine size={11} aria-hidden />
-                  {list.length} {excludingOpenDoc ? "more " : ""}unpublished
+                  {excludingOpenDoc
+                    ? copy.moreUnpublished({ count: list.length })
+                    : copy.unpublishedCount({ count: list.length })}
                 </span>
                 <span {...stylex.props(styles.summary)}>
                   {summaryText}
@@ -683,7 +692,7 @@ export function UnpublishedStrip({
                             markCopied(only.docId);
                           }}
                         >
-                          {copiedId === only.docId ? "Copied" : "Copy text"}
+                          {copiedId === only.docId ? copy.copied : copy.copyText}
                         </Button>
                         <Button
                           ref={singleDiscardBtnRef}
@@ -703,7 +712,7 @@ export function UnpublishedStrip({
                           disabled={onlyAction.reviewDisabled}
                           onClick={() => onReview(only.docId)}
                         >
-                          Review
+                          {copy.review}
                         </Button>
                         <span title={onlyAction.publishReason}>
                           <Button
@@ -725,11 +734,11 @@ export function UnpublishedStrip({
                       aria-expanded={trayOpen}
                       onClick={() => setTrayOpen((open) => !open)}
                     >
-                      {trayOpen ? "Close" : "Review"}
+                      {trayOpen ? copy.close : copy.review}
                     </Button>
                   )}
                   <Button size="sm" variant="ghost" onClick={onHideForToday}>
-                    Hide for today
+                    {copy.hideToday}
                   </Button>
                 </div>
               </>
