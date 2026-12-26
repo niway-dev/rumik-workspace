@@ -237,7 +237,7 @@ describe("delete of a doc in Spanish (desktop)", () => {
     return { ...opened, user };
   };
   const spanishOptions = async (user: ReturnType<typeof userEvent.setup>) => {
-    await user.click(await screen.findByRole("button", { name: "Document options" }));
+    await user.click(await screen.findByRole("button", { name: "Opciones del documento" }));
     return screen.findByRole("menuitem", { name: "Eliminar documento" });
   };
 
