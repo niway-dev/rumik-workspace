@@ -239,6 +239,7 @@ function renderScreen() {
     h.navigate = setDocId;
     return (
       <DesktopDocsScreen
+        onOpenTrash={vi.fn()}
         workspaceId="w1"
         teamKey="CORE"
         teamId={TEAM_ID}

@@ -34,6 +34,7 @@ import {
   resolveLiveDoc,
   useDocAudience,
   useDocCollab,
+  useDocDelete,
   useDocPrivateDraft,
   type DocPrivateDraft,
   usePrivateDraftEditor,
@@ -60,6 +61,9 @@ import { typeScale } from "@rumik/tokens/type.stylex";
 import { PanelPortal, type PanelHost } from "@/features/nav/panel-portal";
 import {
   Button,
+  DocDeleteDialog,
+  toastRemoved,
+  toastUndoFailed,
   DocsPageEditor,
   DocDraftBanner,
   type DocSplitControl,
@@ -177,6 +181,8 @@ type Props = {
   onBack(): void;
   /** The `Agents` badge opens the place where the member's agents are managed. */
   onOpenAgents(): void;
+  /** Opens the Trash screen, from a delete toast or a doc that is in it. */
+  onOpenTrash(): void;
   /** The shared panel's slot: the explorer is drawn there, not beside the header. */
   panelHost?: PanelHost;
 };
@@ -196,6 +202,7 @@ export function DesktopDocsScreen({
   onOpenIssue,
   onBack,
   onOpenAgents,
+  onOpenTrash,
   panelHost,
 }: Props) {
   const errorMessage = useErrorMessage();
@@ -411,12 +418,37 @@ export function DesktopDocsScreen({
     doc?.id ?? "",
     !online || doc === undefined || doc === null || !showConflicts,
   );
+  // A doc in the Trash is still answered by the server: the screen says where it went.
+  const trashed = doc?.deletedAt !== undefined;
+  // What the header offers its actions on.
+  const headerDoc = trashed ? undefined : doc;
+  // The doc this screen shows right now: a delete that ends after it moved on navigates nowhere.
+  const shownDocId = useRef<string | null>(null);
+  useEffect(() => {
+    shownDocId.current = docId;
+    return () => {
+      shownDocId.current = null;
+    };
+  }, [docId]);
+  const docDelete = useDocDelete({
+    client,
+    workspaceId,
+    doc: location.tab === "editor" ? (headerDoc ?? null) : null,
+    online,
+    describeError: errorMessage,
+    onDeleted: ({ docId: deleted, title, undo }) => {
+      if (shownDocId.current === deleted) onNavigate({ docId: null, tab: "editor" });
+      toastRemoved({ message: `“${title}” moved to Trash`, onUndo: undo, onOpenTrash });
+    },
+    onFailed: setFailure,
+    onUndoFailed: (message) => toastUndoFailed({ message, onOpenTrash }),
+  });
   const canShare =
     location.tab === "editor" &&
-    doc !== undefined &&
-    doc !== null &&
-    doc.scopeKey.startsWith("team:") &&
-    doc.access === "write";
+    headerDoc !== undefined &&
+    headerDoc !== null &&
+    headerDoc.scopeKey.startsWith("team:") &&
+    headerDoc.access === "write";
   const sharing = editorKey !== null && sharingFor === editorKey;
   const crumb = docsBreadcrumb({
     words: copy.docs.explorer,
@@ -475,22 +507,22 @@ export function DesktopDocsScreen({
           setConflictsOpen(false);
           onNavigate({ docId, tab });
         },
-        ...(doc && doc.scopeKey.startsWith("user:") ? { privateDraft: true } : {}),
-        ...(location.tab === "editor" && doc && !doc.scopeKey.startsWith("user:")
+        ...(headerDoc && headerDoc.scopeKey.startsWith("user:") ? { privateDraft: true } : {}),
+        ...(location.tab === "editor" && headerDoc && !headerDoc.scopeKey.startsWith("user:")
           ? {
               draftStatus: privateDraft.status,
               editMode: {
-                mode: doc.editMode === "publish" ? ("publish" as const) : ("live" as const),
+                mode: headerDoc.editMode === "publish" ? ("publish" as const) : ("live" as const),
                 onChange: (mode: "live" | "publish") =>
                   void run(async () => {
                     await client.mutation(api.docs.setDocEditMode, {
                       workspaceId,
                       operationId: newLogicalId(),
-                      docId: doc.id,
+                      docId: headerDoc.id,
                       mode,
                     });
                   }),
-                ...editModeRefusal(doc, online, {
+                ...editModeRefusal(headerDoc, online, {
                   archived: t("archived"),
                   access: t("fullAccessNeeded"),
                   offline: t("changeNeedsConnection"),
@@ -498,7 +530,7 @@ export function DesktopDocsScreen({
               },
             }
           : {}),
-        ...(location.tab === "editor" && doc
+        ...(location.tab === "editor" && headerDoc
           ? {
               revision: rev ?? 0,
               sync: {
@@ -512,9 +544,10 @@ export function DesktopDocsScreen({
               },
             }
           : {}),
-        ...(location.tab === "editor" && doc ? { split: split.action } : {}),
+        ...(location.tab === "editor" && headerDoc ? { split: split.action } : {}),
+        ...(docDelete.action === undefined ? {} : { remove: docDelete.action }),
         ...(canShare ? { onShare: () => setSharingFor(sharing ? null : editorKey) } : {}),
-        ...(location.tab === "editor" && doc
+        ...(location.tab === "editor" && headerDoc
           ? {
               timeline: {
                 label: timelineTitle,
@@ -557,6 +590,7 @@ export function DesktopDocsScreen({
             <PanelPortal host={panelHost}>{explorerList}</PanelPortal>
           )}
           <DocSplitDialog {...split.dialog} />
+          <DocDeleteDialog {...docDelete.confirm} />
           <MarkdownImportDialog
             open={importing}
             onOpenChange={setImporting}
@@ -657,6 +691,17 @@ export function DesktopDocsScreen({
         <p {...stylex.props(styles.note)} style={{ padding: "20px 32px" }}>
           {t("notFound")}
         </p>
+      ) : trashed ? (
+        <div style={{ padding: "20px 32px" }}>
+          {/* Text typed offline is still on this device: keep the way to it. */}
+          {draftBannerProps === null ? null : <DocDraftBanner {...draftBannerProps} />}
+          <p {...stylex.props(styles.note)}>
+            This doc was moved to Trash. Someone who can edit it can restore it from Trash.
+          </p>
+          <Button variant="outline" size="sm" onClick={onOpenTrash}>
+            Open Trash
+          </Button>
+        </div>
       ) : (
         <DocEditor
           key={`${editorKey}|${mergeEpoch}|${privateDraft.epoch}`}

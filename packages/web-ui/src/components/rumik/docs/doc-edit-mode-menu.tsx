@@ -1,6 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
 import { MoreHorizontal } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import {
@@ -22,6 +22,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "../../ui/dropdown-menu";
 import { useUiCopy } from "../../../lib/copy/context";
@@ -50,15 +51,28 @@ export type DocSplitControl = {
   disabledReason?: string;
 };
 
-/** The "Document options" menu: how edits are shared (a shared doc) and splitting the doc. */
+export type DocDeleteControl = {
+  /** Moves the doc to the Trash (the screen asks first when other teams share it). */
+  onDelete(): void;
+  /** Why it cannot be deleted now; the action is then disabled. */
+  disabledReason?: string;
+};
+
+/**
+ * The "Document options" menu: how edits are shared (a shared doc), splitting the doc and, last,
+ * deleting it.
+ */
 export function DocEditModeMenu({
   editMode,
   split,
+  remove,
 }: {
   editMode?: DocEditModeControl;
   split?: DocSplitControl;
+  remove?: DocDeleteControl;
 }) {
   const copy = useUiCopy().docs.editMode;
+  const hintId = useId();
   const [pending, setPending] = useState<DocEditMode | null>(null);
   const modes: { mode: DocEditMode; name: string; hint: string }[] = [
     { mode: "live", name: copy.live, hint: copy.liveHint },
@@ -121,6 +135,25 @@ export function DocEditModeMenu({
           )}
           {editMode?.disabledReason === undefined ? null : (
             <p {...stylex.props(styles.reason)}>{editMode.disabledReason}</p>
+          )}
+          {remove === undefined ? null : (
+            <>
+              {editMode === undefined && split === undefined ? null : <DropdownMenuSeparator />}
+              <DropdownMenuItem
+                variant="destructive"
+                aria-label="Delete document"
+                aria-describedby={hintId}
+                disabled={remove.disabledReason !== undefined}
+                onClick={() => remove.onDelete()}
+              >
+                <span {...stylex.props(styles.option)}>
+                  <span>Delete</span>
+                  <span id={hintId} {...stylex.props(styles.hint)}>
+                    {remove.disabledReason ?? "Trash for 30 days"}
+                  </span>
+                </span>
+              </DropdownMenuItem>
+            </>
           )}
         </DropdownMenuContent>
       </DropdownMenu>

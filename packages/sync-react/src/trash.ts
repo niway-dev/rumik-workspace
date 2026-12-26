@@ -134,9 +134,12 @@ export type CreateTrashActionsInput = {
   now?: () => number;
 };
 
+/** What a delete or a restore needs of an item; the open doc has this before it is in the Trash. */
+export type TrashTarget = Pick<TrashItem, "kind" | "id" | "key" | "title">;
+
 export type TrashActions = {
-  restore(items: readonly TrashItem[]): Promise<TrashOutcome>;
-  delete(items: readonly TrashItem[]): Promise<TrashOutcome>;
+  restore(items: readonly TrashTarget[]): Promise<TrashOutcome>;
+  delete(items: readonly TrashTarget[]): Promise<TrashOutcome>;
 };
 
 export type TrashMessages = {
@@ -175,10 +178,10 @@ export function createTrashActions(input: CreateTrashActionsInput): TrashActions
 
   async function run(
     action: "delete" | "restore",
-    items: readonly TrashItem[],
+    items: readonly TrashTarget[],
   ): Promise<TrashOutcome> {
     const outcome: TrashOutcome = { done: 0, failures: [] };
-    const fail = (item: TrashItem, reason: string) =>
+    const fail = (item: TrashTarget, reason: string) =>
       outcome.failures.push({
         kind: item.kind,
         id: item.id,

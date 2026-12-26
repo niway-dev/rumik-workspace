@@ -1,4 +1,7 @@
+import * as stylex from "@stylexjs/stylex";
 import { MoreHorizontal } from "lucide-react";
+import { useId } from "react";
+import { v5 } from "@rumik/tokens/v5.stylex";
 import { useUiCopy } from "../../lib/copy/context";
 import { Button } from "../ui/button";
 import {
@@ -9,12 +12,21 @@ import {
   DropdownMenuTrigger,
 } from "../ui/dropdown-menu";
 
+const styles = stylex.create({
+  option: { display: "flex", flexDirection: "column", gap: "2px" },
+  hint: { color: v5.ink3, fontSize: "11.5px" },
+});
+
 /** A team the issue can move to (never its own). */
 export type IssueMoveTarget = { id: string; name: string; key: string };
 
 export type IssueActionsMenuLabels = {
   menu: string;
   archive: string;
+  /** Shown under Archive and Delete, so the two are told apart before choosing. */
+  archiveHint: string;
+  delete: string;
+  deleteHint: string;
   moveTo(teamName: string, teamKey: string): string;
   copyLink: string;
   copyId: string;
@@ -42,12 +54,17 @@ export type IssueActionsMenuProps = {
   disabled?: boolean;
   /** Shown as the title of what is unavailable (why it is). */
   disabledReason?: string | null;
+  /** Adds "Delete issue", last, when given. */
+  onDelete?(): void;
+  /** Delete has its own condition: unlike Archive and Move it is also queued offline. */
+  deleteDisabled?: boolean;
+  deleteDisabledReason?: string | null;
   labels?: Partial<IssueActionsMenuLabels>;
 };
 
 /**
- * The overflow menu of an issue: copy its link, ID or branch name, move it to another team, or
- * archive it. "Move to team" is absent when there is no other team (a disabled row would only be
+ * The overflow menu of an issue: copy its link, ID or branch name, move it to another team,
+ * archive it or delete it. "Move to team" is absent when there is no other team (a disabled row would only be
  * noise), and each copy row appears only when the screen can do it.
  */
 export function IssueActionsMenu({
@@ -61,6 +78,9 @@ export function IssueActionsMenu({
   copyIdDisabled = false,
   disabled = false,
   disabledReason = null,
+  onDelete,
+  deleteDisabled = false,
+  deleteDisabledReason = null,
   labels,
 }: IssueActionsMenuProps) {
   const copy = useUiCopy().issues.actions;
@@ -70,6 +90,9 @@ export function IssueActionsMenu({
     ...labels,
   };
   const hasCopy = onCopyLink !== undefined || onCopyId !== undefined || onCopyBranch !== undefined;
+  const id = useId();
+  const canDelete = onDelete !== undefined && !deleteDisabled;
+  const off = disabled && !hasCopy && !canDelete;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -78,8 +101,8 @@ export function IssueActionsMenu({
             variant="ghost"
             size="icon-sm"
             aria-label={text.menu}
-            title={hasCopy ? undefined : (disabledReason ?? undefined)}
-            disabled={disabled && !hasCopy}
+            title={off ? (disabledReason ?? undefined) : undefined}
+            disabled={off}
           />
         }
       >
@@ -112,12 +135,39 @@ export function IssueActionsMenu({
         ))}
         {hasCopy || moveTargets.length > 0 ? <DropdownMenuSeparator /> : null}
         <DropdownMenuItem
+          aria-label={text.archive}
+          aria-describedby={`${id}-archive`}
           disabled={disabled}
           title={disabled ? (disabledReason ?? undefined) : undefined}
           onClick={onArchive}
         >
-          {text.archive}
+          <span {...stylex.props(styles.option)}>
+            <span>{text.archive}</span>
+            <span id={`${id}-archive`} {...stylex.props(styles.hint)}>
+              {text.archiveHint}
+            </span>
+          </span>
         </DropdownMenuItem>
+        {onDelete === undefined ? null : (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              variant="destructive"
+              aria-label={text.delete}
+              aria-describedby={`${id}-delete`}
+              disabled={deleteDisabled}
+              title={deleteDisabled ? (deleteDisabledReason ?? undefined) : undefined}
+              onClick={onDelete}
+            >
+              <span {...stylex.props(styles.option)}>
+                <span>{text.delete}</span>
+                <span id={`${id}-delete`} {...stylex.props(styles.hint)}>
+                  {text.deleteHint}
+                </span>
+              </span>
+            </DropdownMenuItem>
+          </>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );

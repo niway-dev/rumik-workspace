@@ -27,6 +27,7 @@ import {
   RumikSidebarThemeToggle,
   Skeleton,
   SyncFooter,
+  Toaster,
   buildAreaPanel,
   menuShortcuts,
   PENDING_MS,
@@ -704,6 +705,8 @@ function DesktopShellBody() {
           },
         }}
       >
+        {/* The toasts of delete and archive, with their Undo. */}
+        <Toaster />
         <CommandMenu
           open={menuOpen}
           onOpenChange={setMenuOpen}
@@ -875,6 +878,7 @@ function DesktopShellBody() {
             ) : (
               <DesktopDocsScreen
                 key={active?.tab.id}
+                onOpenTrash={() => openPlace({ kind: "trash" })}
                 workspaceId={workspace.id}
                 {...(location.teamId === undefined ? {} : { teamId: location.teamId })}
                 {...(docsTeamKey === undefined ? {} : { teamKey: docsTeamKey })}
@@ -1025,6 +1029,7 @@ function DesktopShellBody() {
                   id: createTabId(),
                 })
               }
+              onOpenTrash={() => openPlace({ kind: "trash" })}
               scroll={scroll}
               webUrl={webUrl}
               workspace={workspace}

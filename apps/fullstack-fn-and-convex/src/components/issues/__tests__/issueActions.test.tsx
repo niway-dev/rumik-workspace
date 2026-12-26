@@ -128,7 +128,7 @@ describe("archive and move from the peek", () => {
     expect(item.optimistic.id).toBe("i1");
     expect(typeof item.optimistic.data.archivedAt).toBe("number");
     await waitFor(() => expect(onSearchChange).toHaveBeenCalledWith({ peek: undefined }));
-    expect(toastSuccess).toHaveBeenCalledWith("Issue archived");
+    expect(toastSuccess).toHaveBeenCalledWith("“Sign in” archived", expect.anything());
   });
 
   it("keeps the peek open and toasts when the archive cannot be queued", async () => {
@@ -248,6 +248,173 @@ describe("archive and move from the peek", () => {
       userEvent.setup(),
       "You're offline. Archive and move need a connection.",
     );
+  });
+});
+
+/** The engine applies each write to the store, as the real one does: an Undo reads those rows. */
+async function openPeek(options: { onOpenTrash?(): void; peek?: string } = {}) {
+  const store = await warmTeams();
+  const { peek = "NIW-1", ...rest } = options;
+  const { engine, emit } = renderInSync(<TeamIssues {...props()} {...rest} peek={peek} />, store);
+  engine.write.mockImplementation(
+    async (item: { optimistic?: never; optimisticRows?: never[] }) => {
+      const rows = item.optimisticRows ?? (item.optimistic === undefined ? [] : [item.optimistic]);
+      await store.applyBatch({ upserts: rows, deletes: [] });
+      await emit();
+    },
+  );
+  return { engine, store, user: userEvent.setup() };
+}
+
+type Write = { fn: string; args: Record<string, unknown> };
+const writesOf = (engine: { write: { mock: { calls: unknown[][] } } }) =>
+  engine.write.mock.calls.map(([item]) => item as Write);
+
+type ToastOptions = {
+  action: { label: string; onClick(): void };
+  cancel?: { label: string; onClick(): void };
+};
+/** The options of the toast that said `message`. */
+const toastOf = async (message: string) => {
+  await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith(message, expect.anything()));
+  return toastSuccess.mock.calls.find(([said]) => said === message)![1] as ToastOptions;
+};
+
+describe("delete and Undo from the peek", () => {
+  const remove = async (user: ReturnType<typeof userEvent.setup>) => {
+    await openMenu(user);
+    await user.click(await screen.findByRole("menuitem", { name: "Delete issue" }));
+  };
+
+  it("deletes without asking, closes the peek, and Undo brings the issue back", async () => {
+    const { engine, store, user } = await openPeek();
+
+    await remove(user);
+
+    const toast = await toastOf("“Sign in” moved to Trash");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await waitFor(() => expect(onSearchChange).toHaveBeenCalledWith({ peek: undefined }));
+    expect(writesOf(engine).map((item) => item.fn)).toEqual(["issues:deleteIssues"]);
+    expect(writesOf(engine)[0]!.args).toEqual({ workspaceId: "w1", issueIds: ["i1"] });
+
+    toast.action.onClick();
+
+    expect(toast.action.label).toBe("Undo");
+    await waitFor(() =>
+      expect(writesOf(engine).map((item) => item.fn)).toEqual([
+        "issues:deleteIssues",
+        "issues:restoreIssues",
+      ]),
+    );
+    expect((await store.getRow("issues", "i1"))!.data.deletedAt).toBeUndefined();
+    expect(toastError).not.toHaveBeenCalled();
+  });
+
+  it("offers the Trash from the toast", async () => {
+    const onOpenTrash = vi.fn();
+    const { user } = await openPeek({ onOpenTrash });
+
+    await remove(user);
+    const toast = await toastOf("“Sign in” moved to Trash");
+    toast.cancel!.onClick();
+
+    expect(toast.cancel!.label).toBe("Open Trash");
+    expect(onOpenTrash).toHaveBeenCalledTimes(1);
+  });
+
+  it("archives with the same toast, and Undo restores", async () => {
+    const { engine, store, user } = await openPeek();
+
+    await openMenu(user);
+    await user.click(await screen.findByRole("menuitem", { name: "Archive issue" }));
+    (await toastOf("“Sign in” archived")).action.onClick();
+
+    await waitFor(() =>
+      expect(writesOf(engine).map((item) => item.fn)).toEqual([
+        "issues:archiveIssue",
+        "issues:restoreIssues",
+      ]),
+    );
+    expect((await store.getRow("issues", "i1"))!.data.archivedAt).toBeUndefined();
+  });
+
+  it("says that a failed Undo left the issue in Trash", async () => {
+    const { engine, user } = await openPeek();
+
+    await remove(user);
+    const toast = await toastOf("“Sign in” moved to Trash");
+    engine.write.mockRejectedValueOnce(new Error("disk full"));
+    toast.action.onClick();
+
+    await waitFor(() =>
+      expect(toastError).toHaveBeenCalledWith(
+        expect.stringMatching(/^Could not restore “Sign in”:/),
+        expect.anything(),
+      ),
+    );
+  });
+
+  it("queues a delete offline, while Archive stays off", async () => {
+    online.reachable = false;
+    const { engine, user } = await openPeek();
+
+    await openMenu(user);
+    expect(await screen.findByRole("menuitem", { name: "Archive issue" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    await user.click(screen.getByRole("menuitem", { name: "Delete issue" }));
+
+    await toastOf("“Sign in” moved to Trash");
+    expect(writesOf(engine).map((item) => item.fn)).toEqual(["issues:deleteIssues"]);
+  });
+
+  const expectDeleteOff = async (user: ReturnType<typeof userEvent.setup>, reason: string) => {
+    await openMenu(user);
+    const item = await screen.findByRole("menuitem", { name: "Delete issue" });
+    expect(item).toHaveAttribute("aria-disabled", "true");
+    expect(item).toHaveAttribute("title", reason);
+  };
+
+  it("is disabled in Draft mode", async () => {
+    const { user } = await openPeek();
+    await user.click(await screen.findByRole("switch", { name: "My drafts" }));
+
+    await expectDeleteOff(user, "Delete is not part of a draft. Turn off My drafts first.");
+  });
+
+  it("is disabled for an issue the server has not numbered yet", async () => {
+    const store = await warmTeams([issueRow("i9", null, { sortKey: "a0" })]);
+    renderInSync(<TeamIssues {...props()} peek="i9" />, store);
+
+    await expectDeleteOff(userEvent.setup(), "This issue is still syncing.");
+  });
+
+  it("is disabled for an admin outside the team", async () => {
+    live = {
+      ...live,
+      "statuses:listStatuses": [{ id: "s1", name: "Todo", category: "unstarted", position: 0 }],
+      "issues:listTeamIssues": [],
+      "issues:getIssueByKey": {
+        id: "i1",
+        key: "NIW-1",
+        teamId: TEAM_ID,
+        title: "Sign in",
+        statusId: "s1",
+        priority: 0,
+        labelIds: [],
+        rev: 1,
+        sortKey: "a",
+      },
+      "labels:listLabels": [],
+      "members:listMembers": [],
+      "projects:listProjects": [],
+    };
+    const store = new MemoryLocalStore();
+    await store.setAccessState({ accessVersion: 1, scopes: ["ws"] });
+    renderInSync(<TeamIssues {...props()} isAdmin peek="NIW-1" />, store);
+
+    await expectDeleteOff(userEvent.setup(), "You are not in this team.");
   });
 });
 

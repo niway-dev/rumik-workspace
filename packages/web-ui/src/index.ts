@@ -271,6 +271,7 @@ export { UnpublishedStrip } from "./components/rumik/unpublished-strip";
 export { useHiddenUnpublishedReminder } from "./components/rumik/use-hidden-unpublished-reminder";
 export * from "./lib/shortcuts";
 export * from "./lib/navigation";
+export { toastRemoved, toastUndoFailed, UNDO_TOAST_MS } from "./lib/removed-toast";
 export {
   SIDEBAR_LIMITS,
   clampSidebarWidth,
@@ -680,7 +681,8 @@ export { DocsScreenLayout } from "./components/rumik/docs/docs-screen-layout";
 export type { DocsScreenLayoutProps } from "./components/rumik/docs/docs-screen-layout";
 export { docsBreadcrumb, locateDoc } from "./components/rumik/docs/docs-explorer-model";
 export type { LocatedDoc } from "./components/rumik/docs/docs-explorer-model";
-export type { DocSplitControl } from "./components/rumik/docs/doc-edit-mode-menu";
+export { DocDeleteDialog } from "./components/rumik/docs/doc-delete-dialog";
+export type { DocDeleteControl, DocSplitControl } from "./components/rumik/docs/doc-edit-mode-menu";
 export { DocsHeaderBar } from "./components/rumik/docs/docs-header-bar";
 export type { DocsHeaderBarProps, DocsTab } from "./components/rumik/docs/docs-header-bar";
 export {
