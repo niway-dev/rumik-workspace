@@ -622,7 +622,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     label: "Agents",
     hint: "",
     aliases: "api key token bot mcp cli mint agentes",
-    scope: "workspace",
+    scope: "account",
   },
 
   {

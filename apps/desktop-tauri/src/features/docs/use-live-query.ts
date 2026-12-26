@@ -9,15 +9,18 @@ import { useConvexClient } from "@/features/sync/desktop-sync-provider";
 
 const none = () => () => {};
 
+const FAILED = Symbol("failed");
+
 /**
  * A live Convex query over the sync provider's own client (the one the engine syncs through), so a
- * doc screen needs no second provider. `undefined` while loading, with `"skip"`, or when the query
- * failed; a doc that does not exist is `null`, as the server returns it.
+ * doc screen needs no second provider. `value` is `undefined` while loading, with `"skip"`, or when
+ * the query failed (`failed` then tells the two apart); a doc that does not exist is `null`, as the
+ * server returns it.
  */
-export function useLiveQuery<Query extends FunctionReference<"query">>(
+export function useLiveQueryState<Query extends FunctionReference<"query">>(
   ref: Query,
   args: FunctionArgs<Query> | "skip",
-): FunctionReturnType<Query> | undefined {
+): { value: FunctionReturnType<Query> | undefined; failed: boolean } {
   const client = useConvexClient();
   // `api.docs.getDoc` is a new object on every access, and `args` a new object on every render:
   // the function's name and the args' content stand for them, or every render would resubscribe.
@@ -33,13 +36,25 @@ export function useLiveQuery<Query extends FunctionReference<"query">>(
     (notify: () => void) => (watch === null ? none() : watch.onUpdate(notify)),
     [watch],
   );
+  // One subscription carries both answers: a refused read is a snapshot of its own.
   const getSnapshot = useCallback(() => {
     if (watch === null) return undefined;
     try {
       return watch.localQueryResult();
     } catch {
-      return undefined;
+      return FAILED;
     }
   }, [watch]);
-  return useSyncExternalStore(subscribe, getSnapshot);
+  const snapshot = useSyncExternalStore(subscribe, getSnapshot);
+  return snapshot === FAILED
+    ? { value: undefined, failed: true }
+    : { value: snapshot, failed: false };
+}
+
+/** `useLiveQueryState` for a screen that draws a refused read like one still loading. */
+export function useLiveQuery<Query extends FunctionReference<"query">>(
+  ref: Query,
+  args: FunctionArgs<Query> | "skip",
+): FunctionReturnType<Query> | undefined {
+  return useLiveQueryState(ref, args).value;
 }

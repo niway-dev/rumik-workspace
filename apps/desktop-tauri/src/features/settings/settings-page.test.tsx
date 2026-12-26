@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { openExternalUrl } from "@/lib/open-external-url";
 import { installFakeApi } from "@/test/fake-api";
 import { renderWithProviders } from "@/test/render";
-import { agentsUrlOf, accountsUrlOf } from "./agents-url";
+import { accountsUrlOf } from "./agents-url";
 import { SettingsPage, type SettingsHighlight } from "./settings-page";
 import type { SettingsShell } from "./settings-shell";
 
@@ -146,16 +146,6 @@ describe("SettingsPage", () => {
     expect(screen.getByText(/This server has no web app/)).toBeInTheDocument();
   });
 
-  it("copies the link to the web's Agents page", async () => {
-    const user = userEvent.setup();
-    const writeText = vi.fn(async () => {});
-    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
-    renderPage({ page: "agents" });
-
-    await user.click(screen.getAllByRole("button", { name: /^Copy the link to/ })[0]!);
-    expect(writeText).toHaveBeenCalledWith("https://web.example/w/acme/settings/agents");
-  });
-
   it("opens a team's sprints and overview inside the app", async () => {
     const user = userEvent.setup();
     const first = renderPage({ page: "team-sprints", teamId: "t1" });
@@ -176,15 +166,6 @@ describe("SettingsPage", () => {
     const row = document.querySelector<HTMLElement>('[data-setting-id="language"]')!;
     expect(row).toContainElement(document.activeElement as HTMLElement);
     expect(within(row).getByRole("button", { name: /Language/ })).toHaveFocus();
-  });
-});
-
-describe("agentsUrlOf", () => {
-  it("joins the web root and the slug, and falls back to the root without one", () => {
-    expect(agentsUrlOf("https://web.example/", "acme")).toBe(
-      "https://web.example/w/acme/settings/agents",
-    );
-    expect(agentsUrlOf("https://web.example", null)).toBe("https://web.example");
   });
 });
 

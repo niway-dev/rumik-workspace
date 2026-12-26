@@ -8,6 +8,7 @@ import * as stylex from "@stylexjs/stylex";
 import {
   Button,
   Chip,
+  CommandBox,
   Field,
   FieldLabel,
   Input,
@@ -21,7 +22,6 @@ import { radii } from "@rumik/tokens/radii.stylex";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 
-import { CommandBox } from "@/components/agents/connect-cli";
 import { FormRow, Muted } from "@/components/page";
 import { errorMessage } from "@/lib/convex-errors";
 import { settingText } from "@/lib/settings/settings-text";

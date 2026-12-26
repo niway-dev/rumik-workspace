@@ -1,4 +1,3 @@
-import { useState } from "react";
 import {
   Button,
   Empty,
@@ -7,31 +6,18 @@ import {
   EmptyHeader,
   EmptyTitle,
 } from "@rumik/web-ui";
-import { openExternalUrl } from "@/lib/open-external-url";
-import { agentsUrlOf } from "@/features/settings/agents-url";
 
 /**
  * The desktop Issues canvas when the member has no teams: the rail button and `G I` land here
  * instead of doing nothing, and the panel still lists its Agents row beside this next step.
  */
 export function IssuesEmptyState({
-  workspaceSlug,
-  webUrl,
   onOpenWorkspace,
+  onOpenAgents,
 }: {
-  workspaceSlug: string | null;
-  webUrl: string;
   onOpenWorkspace: () => void;
+  onOpenAgents: () => void;
 }) {
-  const agentsUrl = agentsUrlOf(webUrl, workspaceSlug);
-  const [copied, setCopied] = useState(false);
-  const copyAgentsUrl = () => {
-    void navigator.clipboard?.writeText(agentsUrl).then(
-      () => setCopied(true),
-      () => undefined,
-    );
-  };
-
   return (
     <div
       style={{
@@ -50,7 +36,7 @@ export function IssuesEmptyState({
           </EmptyTitle>
           <EmptyDescription>
             You are not in any team yet. Open Workspace &amp; Teams to join or create one, or manage
-            Agents on the web.
+            your Agents.
           </EmptyDescription>
         </EmptyHeader>
         <EmptyContent>
@@ -58,14 +44,10 @@ export function IssuesEmptyState({
             <Button type="button" onClick={onOpenWorkspace}>
               Open Workspace &amp; Teams
             </Button>
-            <Button type="button" variant="outline" onClick={() => openExternalUrl(agentsUrl)}>
+            <Button type="button" variant="outline" onClick={onOpenAgents}>
               Open Agents
             </Button>
-            <Button type="button" variant="outline" onClick={copyAgentsUrl}>
-              {copied ? "Copied" : "Copy Agents link"}
-            </Button>
           </div>
-          <code>{agentsUrl}</code>
         </EmptyContent>
       </Empty>
     </div>

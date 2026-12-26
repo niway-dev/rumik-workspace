@@ -213,8 +213,15 @@ describe("placeOfPanelTarget (a panel row click)", () => {
     expect(placeOfPanelTarget({ kind: "teams" }, context)).toEqual({ kind: "workspace" });
   });
 
+  it("opens the Agents row on its settings page", () => {
+    expect(placeOfPanelTarget({ kind: "agents" }, context)).toEqual({
+      kind: "settings",
+      page: "agents",
+    });
+  });
+
   it("opens no tab for a row that is not a desktop place", () => {
-    for (const kind of ["agents", "general", "members", "integrations", "usage"] as const) {
+    for (const kind of ["general", "members", "integrations", "usage"] as const) {
       expect(placeOfPanelTarget({ kind }, context)).toBeNull();
     }
     // A pin the panel no longer lists leads nowhere.

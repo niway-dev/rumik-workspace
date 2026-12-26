@@ -102,10 +102,12 @@ export function CommandBox({
   text,
   ariaLabel,
   label = "Copy commands",
+  copiedLabel = "Copied",
 }: {
   text: string;
   ariaLabel: string;
   label?: string;
+  copiedLabel?: string;
 }) {
   const [copied, setCopied] = useState(false);
   return (
@@ -125,7 +127,7 @@ export function CommandBox({
             );
           }}
         >
-          {copied ? "Copied" : label}
+          {copied ? copiedLabel : label}
         </Button>
       </div>
     </div>

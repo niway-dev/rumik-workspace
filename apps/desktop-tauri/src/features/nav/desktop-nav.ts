@@ -162,8 +162,8 @@ export function placeOfPin(pin: HomePin, context: AreaContext): DesktopLocation 
 }
 
 /**
- * Where a panel row leads on the desktop, or `null` for a row that is not a place here (Agents is a
- * web screen the shell opens in the browser; the admin pages are web only).
+ * Where a panel row leads on the desktop, or `null` for a row that is not a place here (the admin
+ * pages are web only).
  */
 export function placeOfPanelTarget(
   target: PanelTarget,
@@ -205,6 +205,8 @@ export function placeOfPanelTarget(
       return { kind: "sprints", teamId: target.teamId };
     case "settings":
       return { kind: "settings" };
+    case "agents":
+      return { kind: "settings", page: "agents" };
     // Workspace and Teams are one page on the desktop, as on the web.
     case "workspace":
     case "teams":
@@ -220,7 +222,6 @@ export function placeOfPanelTarget(
     // The Calendar has no location per sprint: the shell selects the sprint after going there.
     case "calendar-sprint":
       return { kind: "calendar" };
-    case "agents":
     case "general":
     case "members":
     case "integrations":
