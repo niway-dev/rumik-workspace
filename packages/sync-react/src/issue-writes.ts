@@ -1,6 +1,6 @@
 import type { SyncEngine } from "@rumik/application/sync";
 import type { ILocalStore, LocalRow } from "@rumik/domain/repositories";
-import { newLogicalId } from "@rumik/domain/scope";
+import { MAX_TRASH_BATCH, newLogicalId } from "@rumik/domain/scope";
 import { STATUS_CATEGORIES, type StatusCategory } from "@rumik/domain/views";
 import {
   buildCreateIssueRow,
@@ -78,7 +78,31 @@ export type IssueWrites = {
   updateDraft(issue: IssueWriteTarget, patch: Record<string, unknown>): Promise<IssueWriteResult>;
   archive(issue: IssueWriteTarget): Promise<IssueWriteResult>;
   move(issue: IssueWriteTarget, toTeamId: string): Promise<IssueWriteResult>;
+} & IssueTrashWrites;
+
+export type IssueTrashFailure = { id: string } & Exclude<IssueWriteResult, { ok: true }>;
+
+/** Where each id of a delete or restore ended up. Nothing is all-or-nothing across outbox items. */
+export type IssueTrashResult = {
+  /** An outbox item holds it. */
+  queued: string[];
+  /** It was already where the call would put it. */
+  skipped: string[];
+  /** No outbox item holds it. */
+  failed: IssueTrashFailure[];
 };
+
+export type IssueTrashWrites = {
+  /** Moves the issues to the Trash. */
+  deleteIssues(issueIds: readonly string[]): Promise<IssueTrashResult>;
+  /** Brings the issues back from the Trash or the archive, parents before their sub-issues. */
+  restoreIssues(issueIds: readonly string[]): Promise<IssueTrashResult>;
+};
+
+export type CreateIssueTrashWritesInput = Pick<
+  CreateIssueWritesInput,
+  "engine" | "workspaceId" | "newId" | "now"
+> & { store: Pick<ILocalStore, "getRow"> };
 
 const isStatusCategory = (value: unknown): value is StatusCategory =>
   (STATUS_CATEGORIES as readonly unknown[]).includes(value);
@@ -111,6 +135,110 @@ function toCreateIssueInput(teamId: string, values: IssueCreateValues): CreateIs
   };
 }
 
+/**
+ * Parents before their sub-issues, then by scope. The server drops the parent link of an issue
+ * restored while its parent is still in the Trash, so a parent must go in the same or an earlier
+ * outbox item.
+ */
+function parentsFirst(rows: readonly LocalRow[]): LocalRow[] {
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  const parentOf = (row: LocalRow) =>
+    typeof row.data.parentIssueId === "string" ? byId.get(row.data.parentIssueId) : undefined;
+  const depthOf = (row: LocalRow) => {
+    const seen = new Set([row.id]);
+    for (let parent = parentOf(row); parent && !seen.has(parent.id); parent = parentOf(parent)) {
+      seen.add(parent.id);
+    }
+    return seen.size;
+  };
+  return [...rows].sort((a, b) => depthOf(a) - depthOf(b) || a.scopeKey.localeCompare(b.scopeKey));
+}
+
+/**
+ * Delete and restore of any number of issues: one outbox item per run of one scope and per
+ * `MAX_TRASH_BATCH` issues, each changing all of its rows at once. They need no team context, so
+ * the Trash uses them directly.
+ */
+export function createIssueTrashWrites(deps: CreateIssueTrashWritesInput): IssueTrashWrites {
+  const { engine, store, workspaceId, newId = newLogicalId, now = Date.now } = deps;
+
+  async function run(
+    fn: "issues:deleteIssues" | "issues:restoreIssues",
+    issueIds: readonly string[],
+  ): Promise<IssueTrashResult> {
+    const ids = [...new Set(issueIds)];
+    const result: IssueTrashResult = { queued: [], skipped: [], failed: [] };
+    if (workspaceId === null) {
+      result.failed = ids.map((id) => ({ id, ok: false, reason: "no-workspace" }));
+      return result;
+    }
+    const deleting = fn === "issues:deleteIssues";
+    const readRows = (wanted: readonly string[]) =>
+      Promise.all(wanted.map((id) => store.getRow("issues", id)));
+    const isDone = (row: LocalRow) =>
+      deleting ? row.data.deletedAt !== undefined : row.data.deletedAt === undefined && isLive(row);
+    try {
+      const found = (await readRows(ids)).filter((row) => row !== null);
+      const ordered = deleting
+        ? [...found].sort((a, b) => a.scopeKey.localeCompare(b.scopeKey))
+        : parentsFirst(found);
+      const known = new Set(found.map((row) => row.id));
+      let rest = [...ids.filter((id) => !known.has(id)), ...ordered.map((row) => row.id)];
+      while (rest.length > 0) {
+        // Read again right before each write: the earlier ones awaited, and rows change.
+        const wanted = rest.slice(0, MAX_TRASH_BATCH);
+        const rows = await readRows(wanted);
+        const chunk: LocalRow[] = [];
+        let used = 0;
+        for (const [index, row] of rows.entries()) {
+          const id = wanted[index]!;
+          if (row === null) result.failed.push({ id, ok: false, reason: "missing-issue" });
+          else if (isDone(row)) result.skipped.push(id);
+          else if (chunk.length > 0 && row.scopeKey !== chunk[0]!.scopeKey) break;
+          else chunk.push(row);
+          used += 1;
+        }
+        rest = rest.slice(used);
+        if (chunk.length === 0) continue;
+        const timestamp = now();
+        const chunkIds = chunk.map((row) => row.id);
+        await engine.write({
+          fn,
+          args: { workspaceId, issueIds: chunkIds },
+          scopeKey: chunk[0]!.scopeKey,
+          operationId: newId(),
+          optimisticRows: chunk.map((row) =>
+            buildUpdateIssueRow(
+              row,
+              deleting
+                ? { archivedAt: row.data.archivedAt ?? timestamp, deletedAt: timestamp }
+                : { archivedAt: null, deletedAt: null },
+              timestamp,
+            ),
+          ),
+        });
+        result.queued.push(...chunkIds);
+      }
+    } catch (error) {
+      // Stop at the first failure, so a sub-issue is never queued without its parent.
+      const decided = new Set([
+        ...result.queued,
+        ...result.skipped,
+        ...result.failed.map((failure) => failure.id),
+      ]);
+      for (const id of ids) {
+        if (!decided.has(id)) result.failed.push({ id, ok: false, reason: "failed", error });
+      }
+    }
+    return result;
+  }
+
+  return {
+    deleteIssues: (issueIds) => run("issues:deleteIssues", issueIds),
+    restoreIssues: (issueIds) => run("issues:restoreIssues", issueIds),
+  };
+}
+
 export function createIssueWrites(deps: CreateIssueWritesInput): IssueWrites {
   const {
     engine,
@@ -129,6 +257,8 @@ export function createIssueWrites(deps: CreateIssueWritesInput): IssueWrites {
   } = deps;
 
   return {
+    ...createIssueTrashWrites({ engine, store, workspaceId, newId, now }),
+
     async create(values) {
       if (workspaceId === null) return { ok: false, reason: "no-workspace" };
       if (requireMemberId && memberId === "") return { ok: false, reason: "no-member" };

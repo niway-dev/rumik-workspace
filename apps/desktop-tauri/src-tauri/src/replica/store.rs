@@ -612,11 +612,12 @@ impl ReplicaStore {
     }
 
     /// The outbox insert and the optimistic row upsert, both or neither.
-    pub fn enqueue(
+    pub fn enqueue<'a>(
         &mut self,
         item: &OutboxItemDto,
-        optimistic: Option<&LocalRowDto>,
+        optimistic: impl IntoIterator<Item = &'a LocalRowDto>,
     ) -> Result<()> {
+        let optimistic: Vec<&LocalRowDto> = optimistic.into_iter().collect();
         let created_at = to_int(item.created_at, "createdAt")?;
         let attempts = to_int(item.attempts, "attempts")?;
         self.with_durable_tx(|tx| {
@@ -632,12 +633,12 @@ impl ReplicaStore {
                 created_at,
                 attempts
             ])?;
-            if let Some(row) = optimistic {
+            for row in &optimistic {
                 upsert_row(tx, row)?;
             }
             Ok(())
         })?;
-        if optimistic.is_some() {
+        if !optimistic.is_empty() {
             self.row_version += 1;
         }
         Ok(())

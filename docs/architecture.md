@@ -97,7 +97,7 @@ Rules that hold on this branch today.
   issue takes no body save, comment, update, move, new child or lease claim or renewal. _Enforced
   by:_ `convex/model/issueTrash.ts`, `deleteDoc`/`restoreDoc` in `convex/model/docs.ts`,
   `requireLiveRoot` (`convex/model/children.ts`) and `tests/trash.test.ts`. _Not built yet:_ the
-  Trash screens and the purge after 30 days. _Rejected:_ a `delete` operation kind (an older client
+  purge after 30 days. _Rejected:_ a `delete` operation kind (an older client
   would not apply it) and filtering on `deletedAt` in every reader (one missed reader shows deleted
   work). _Reopen when:_ a reader must show archived items and cannot tell a trashed one apart.
   Features: [issues](features/issues.md), [docs-bank](features/docs-bank.md),

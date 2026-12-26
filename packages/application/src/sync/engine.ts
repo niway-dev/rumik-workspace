@@ -311,13 +311,28 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
     }
   }
 
-  /** Drafts of scopes the member no longer holds: their text exists nowhere else. */
+  /**
+   * Doc drafts with no doc to open them from: their text exists nowhere else. The member lost the
+   * scope, or the doc itself is gone (purged) or was archived or deleted by someone else.
+   */
   async function listOrphanedDrafts(): Promise<OfflineDocDraft[]> {
     // Before the first sync wrote the access state nothing is known, so nothing is orphaned yet.
     const access = await store.getAccessState();
     if (access === null) return [];
     const held = new Set(access.scopes);
-    return (await store.listOfflineDrafts()).filter((draft) => !held.has(draft.scopeKey));
+    const cursors = await store.getCursors();
+    const orphans: OfflineDocDraft[] = [];
+    for (const draft of await store.listOfflineDrafts()) {
+      if (!held.has(draft.scopeKey)) {
+        orphans.push(draft);
+        continue;
+      }
+      // Until its first snapshot lands, a scope's missing doc proves nothing.
+      if (cursors[draft.scopeKey] === undefined) continue;
+      const doc = await store.getRow("docs", draft.docId);
+      if (doc === null || doc.data.archivedAt !== undefined) orphans.push(draft);
+    }
+    return orphans;
   }
 
   /**
@@ -653,7 +668,16 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
       if (table === undefined) {
         await store.applyBatch({ upserts: [], deletes: [], hydrated });
       } else if (result.kind === "gone") {
-        await store.applyBatch({ upserts: [], deletes: [{ table, id: rootId }], hydrated });
+        const deletes = [{ table, id: rootId }];
+        // A purged issue or doc leaves no body behind on this device either.
+        const hasBody = table === "issues" || table === "docs";
+        if (hasBody) deletes.push({ table: "bodies", id: rootId });
+        await store.applyBatch({
+          upserts: [],
+          deletes,
+          hydrated,
+          ...(hasBody ? { childHeadDeletes: [rootId] } : {}),
+        });
       } else {
         const { row } = result;
         const rev = typeof row.rev === "number" ? row.rev : 0;
@@ -944,7 +968,10 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
     fn: OutboxFn;
     args: Record<string, unknown>;
     scopeKey: string;
+    /** The row the change shows right away. Stored with the item in one transaction. */
     optimistic?: LocalRow;
+    /** The same for an item that changes several rows, used in place of `optimistic`. */
+    optimisticRows?: readonly LocalRow[];
     /** A caller that retries one logical write passes the same id, so the server replays it. */
     operationId?: string;
   }): Promise<void> {
@@ -958,7 +985,7 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
         createdAt: now(),
         attempts: 0,
       },
-      input.optimistic,
+      input.optimisticRows ?? input.optimistic,
     );
     await refreshCounts();
     notify();

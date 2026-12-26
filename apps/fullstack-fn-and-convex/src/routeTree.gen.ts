@@ -26,6 +26,7 @@ import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as AuthenticatedWSlugRouteImport } from './routes/_authenticated/w/$slug'
 import { Route as AuthenticatedWSlugIndexRouteImport } from './routes/_authenticated/w/$slug/index'
 import { Route as AuthenticatedWSlugWorkspaceRouteImport } from './routes/_authenticated/w/$slug/workspace'
+import { Route as AuthenticatedWSlugTrashRouteImport } from './routes/_authenticated/w/$slug/trash'
 import { Route as AuthenticatedWSlugTodayRouteImport } from './routes/_authenticated/w/$slug/today'
 import { Route as AuthenticatedWSlugThisWeekRouteImport } from './routes/_authenticated/w/$slug/this-week'
 import { Route as AuthenticatedWSlugTeamsRouteImport } from './routes/_authenticated/w/$slug/teams'
@@ -130,6 +131,11 @@ const AuthenticatedWSlugWorkspaceRoute =
     path: '/workspace',
     getParentRoute: () => AuthenticatedWSlugRoute,
   } as any)
+const AuthenticatedWSlugTrashRoute = AuthenticatedWSlugTrashRouteImport.update({
+  id: '/trash',
+  path: '/trash',
+  getParentRoute: () => AuthenticatedWSlugRoute,
+} as any)
 const AuthenticatedWSlugTodayRoute = AuthenticatedWSlugTodayRouteImport.update({
   id: '/today',
   path: '/today',
@@ -257,6 +263,7 @@ export interface FileRoutesByFullPath {
   '/w/$slug/teams': typeof AuthenticatedWSlugTeamsRoute
   '/w/$slug/this-week': typeof AuthenticatedWSlugThisWeekRoute
   '/w/$slug/today': typeof AuthenticatedWSlugTodayRoute
+  '/w/$slug/trash': typeof AuthenticatedWSlugTrashRoute
   '/w/$slug/workspace': typeof AuthenticatedWSlugWorkspaceRoute
   '/w/$slug/': typeof AuthenticatedWSlugIndexRoute
   '/w/$slug/settings/agents': typeof AuthenticatedWSlugSettingsAgentsRoute
@@ -292,6 +299,7 @@ export interface FileRoutesByTo {
   '/w/$slug/teams': typeof AuthenticatedWSlugTeamsRoute
   '/w/$slug/this-week': typeof AuthenticatedWSlugThisWeekRoute
   '/w/$slug/today': typeof AuthenticatedWSlugTodayRoute
+  '/w/$slug/trash': typeof AuthenticatedWSlugTrashRoute
   '/w/$slug/workspace': typeof AuthenticatedWSlugWorkspaceRoute
   '/w/$slug': typeof AuthenticatedWSlugIndexRoute
   '/w/$slug/settings/agents': typeof AuthenticatedWSlugSettingsAgentsRoute
@@ -330,6 +338,7 @@ export interface FileRoutesById {
   '/_authenticated/w/$slug/teams': typeof AuthenticatedWSlugTeamsRoute
   '/_authenticated/w/$slug/this-week': typeof AuthenticatedWSlugThisWeekRoute
   '/_authenticated/w/$slug/today': typeof AuthenticatedWSlugTodayRoute
+  '/_authenticated/w/$slug/trash': typeof AuthenticatedWSlugTrashRoute
   '/_authenticated/w/$slug/workspace': typeof AuthenticatedWSlugWorkspaceRoute
   '/_authenticated/w/$slug/': typeof AuthenticatedWSlugIndexRoute
   '/_authenticated/w/$slug/settings/agents': typeof AuthenticatedWSlugSettingsAgentsRoute
@@ -368,6 +377,7 @@ export interface FileRouteTypes {
     | '/w/$slug/teams'
     | '/w/$slug/this-week'
     | '/w/$slug/today'
+    | '/w/$slug/trash'
     | '/w/$slug/workspace'
     | '/w/$slug/'
     | '/w/$slug/settings/agents'
@@ -403,6 +413,7 @@ export interface FileRouteTypes {
     | '/w/$slug/teams'
     | '/w/$slug/this-week'
     | '/w/$slug/today'
+    | '/w/$slug/trash'
     | '/w/$slug/workspace'
     | '/w/$slug'
     | '/w/$slug/settings/agents'
@@ -440,6 +451,7 @@ export interface FileRouteTypes {
     | '/_authenticated/w/$slug/teams'
     | '/_authenticated/w/$slug/this-week'
     | '/_authenticated/w/$slug/today'
+    | '/_authenticated/w/$slug/trash'
     | '/_authenticated/w/$slug/workspace'
     | '/_authenticated/w/$slug/'
     | '/_authenticated/w/$slug/settings/agents'
@@ -591,6 +603,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedWSlugWorkspaceRouteImport
       parentRoute: typeof AuthenticatedWSlugRoute
     }
+    '/_authenticated/w/$slug/trash': {
+      id: '/_authenticated/w/$slug/trash'
+      path: '/trash'
+      fullPath: '/w/$slug/trash'
+      preLoaderRoute: typeof AuthenticatedWSlugTrashRouteImport
+      parentRoute: typeof AuthenticatedWSlugRoute
+    }
     '/_authenticated/w/$slug/today': {
       id: '/_authenticated/w/$slug/today'
       path: '/today'
@@ -729,6 +748,7 @@ interface AuthenticatedWSlugRouteChildren {
   AuthenticatedWSlugTeamsRoute: typeof AuthenticatedWSlugTeamsRoute
   AuthenticatedWSlugThisWeekRoute: typeof AuthenticatedWSlugThisWeekRoute
   AuthenticatedWSlugTodayRoute: typeof AuthenticatedWSlugTodayRoute
+  AuthenticatedWSlugTrashRoute: typeof AuthenticatedWSlugTrashRoute
   AuthenticatedWSlugWorkspaceRoute: typeof AuthenticatedWSlugWorkspaceRoute
   AuthenticatedWSlugIndexRoute: typeof AuthenticatedWSlugIndexRoute
   AuthenticatedWSlugSettingsAgentsRoute: typeof AuthenticatedWSlugSettingsAgentsRoute
@@ -752,6 +772,7 @@ const AuthenticatedWSlugRouteChildren: AuthenticatedWSlugRouteChildren = {
   AuthenticatedWSlugTeamsRoute: AuthenticatedWSlugTeamsRoute,
   AuthenticatedWSlugThisWeekRoute: AuthenticatedWSlugThisWeekRoute,
   AuthenticatedWSlugTodayRoute: AuthenticatedWSlugTodayRoute,
+  AuthenticatedWSlugTrashRoute: AuthenticatedWSlugTrashRoute,
   AuthenticatedWSlugWorkspaceRoute: AuthenticatedWSlugWorkspaceRoute,
   AuthenticatedWSlugIndexRoute: AuthenticatedWSlugIndexRoute,
   AuthenticatedWSlugSettingsAgentsRoute: AuthenticatedWSlugSettingsAgentsRoute,

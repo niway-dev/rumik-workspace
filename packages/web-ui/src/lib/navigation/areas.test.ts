@@ -53,6 +53,7 @@ describe("web route to area matrix", () => {
     ["/w/acme/team/ENG/", "issues"],
     ["/w/acme/team/ENG/issues", "issues"],
     ["/w/acme/team/ENG/sprints", "issues"],
+    ["/w/acme/trash", "issues"],
     ["/w/acme/settings/agents", "issues"],
     ["/w/acme/docs", "docs"],
     ["/w/acme/docs/some-doc", "docs"],
@@ -119,6 +120,7 @@ describe("desktop location kind to area matrix", () => {
     ["calendar", "calendar"],
     ["settings", "settings"],
     ["workspace", "settings"],
+    ["trash", "issues"],
   ];
 
   it.each(cases)("%s is in %s", (kind, area) => {

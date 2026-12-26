@@ -808,6 +808,27 @@ fn enqueue_with_optimistic_row_is_atomic() {
 }
 
 #[test]
+fn enqueue_writes_every_row_of_a_batch_item_or_none() {
+    let mut store = open();
+    let rows = [
+        issue("i1", "team:A", "First", 1.0),
+        issue("i2", "team:A", "Second", 1.0),
+    ];
+    store.enqueue(&item("o1", "team:A", 1.0), &rows).unwrap();
+    assert!(store.get_row("issues", "i1").unwrap().is_some());
+    assert!(store.get_row("issues", "i2").unwrap().is_some());
+
+    let bad = LocalRowDto {
+        data_json: "{".into(),
+        ..issue("i4", "team:A", "Bad", 1.0)
+    };
+    let rows = [issue("i3", "team:A", "Third", 1.0), bad];
+    assert!(store.enqueue(&item("o2", "team:A", 2.0), &rows).is_err());
+    assert!(store.get_row("issues", "i3").unwrap().is_none());
+    assert_eq!(store.list_outbox().unwrap().len(), 1);
+}
+
+#[test]
 fn outbox_lists_in_created_at_order_and_rejects_an_item() {
     let mut store = open();
     store.enqueue(&item("late", "ws", 30.0), None).unwrap();

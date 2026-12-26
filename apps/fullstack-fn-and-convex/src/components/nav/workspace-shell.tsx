@@ -295,6 +295,10 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
         return {
           render: <Link activeOptions={PANEL_ACTIVE} to="/w/$slug/inbox" params={{ slug }} />,
         };
+      case "trash":
+        return {
+          render: <Link activeOptions={PANEL_ACTIVE} to="/w/$slug/trash" params={{ slug }} />,
+        };
       case "workspace-docs":
         return {
           render: (

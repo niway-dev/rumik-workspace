@@ -19,6 +19,7 @@ export type PanelTarget =
   | { kind: "members" }
   | { kind: "teams" }
   | { kind: "inbox" }
+  | { kind: "trash" }
   | { kind: "filter"; filter: HomeFilter }
   | { kind: "pin"; pinId: string }
   /** A sprint of the Calendar: the Calendar opens with its detail showing. */
@@ -28,6 +29,7 @@ export type PanelIcon =
   | "today"
   | "week"
   | "inbox"
+  | "trash"
   | "assigned"
   | "created"
   | "pin"
@@ -78,6 +80,8 @@ export type PanelModel = {
   area: AreaId;
   title: string;
   sections: PanelSection[];
+  /** Rows under the body or the slot, at the panel's foot. */
+  foot: PanelLink[];
   slot: PanelSlot | null;
 };
 
@@ -85,6 +89,7 @@ export type PanelModel = {
 export type PanelCopy = {
   areas: Record<AreaId, string>;
   inbox: string;
+  trash: string;
   myWork: string;
   today: string;
   thisWeek: string;
@@ -109,6 +114,7 @@ export type PanelCopy = {
 export const DEFAULT_PANEL_COPY: PanelCopy = {
   areas: Object.fromEntries(AREAS.map((area) => [area.id, area.label])) as Record<AreaId, string>,
   inbox: "Inbox",
+  trash: "Trash",
   myWork: "My work",
   today: "Today",
   thisWeek: "This week",
@@ -211,6 +217,11 @@ export function buildAreaPanel(input: AreaPanelInput): PanelModel {
   const title = copy.areas[area];
   const sections: PanelSection[] = [];
   let slot: PanelSlot | null = null;
+  // Archived and deleted issues and docs share one screen, reachable from both areas.
+  const foot =
+    area === "issues" || area === "docs"
+      ? [link("trash", copy.trash, "trash", { kind: "trash" }, current)]
+      : [];
 
   switch (area) {
     case "home": {
@@ -410,5 +421,5 @@ export function buildAreaPanel(input: AreaPanelInput): PanelModel {
       break;
     }
   }
-  return { area, title, sections, slot };
+  return { area, title, sections, foot, slot };
 }

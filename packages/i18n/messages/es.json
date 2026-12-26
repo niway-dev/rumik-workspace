@@ -282,7 +282,8 @@
     "createdByMe": "Creadas por mí",
     "pins": "Fijados",
     "unreadCount": "{count} sin leer",
-    "unpublishedDocsCount": "{count, plural, one {# documento con cambios sin publicar} other {# documentos con cambios sin publicar}}"
+    "unpublishedDocsCount": "{count, plural, one {# documento con cambios sin publicar} other {# documentos con cambios sin publicar}}",
+    "trash": "Papelera"
   },
   "home": {
     "welcomeBack": "Te damos la bienvenida",
@@ -1077,5 +1078,45 @@
       "former": "Ex miembro",
       "unnamed": "Miembro sin nombre"
     }
+  },
+  "trash": {
+    "title": "Papelera",
+    "viewLabel": "Mostrar",
+    "trashTab": "Papelera",
+    "archivedTab": "Archivados",
+    "typeFilter": "Filtrar por tipo",
+    "allTypes": "Incidencias y docs",
+    "issues": "Incidencias",
+    "docs": "Docs",
+    "issue": "Incidencia",
+    "doc": "Doc",
+    "selectAll": "Seleccionar todo lo visible",
+    "select": "Seleccionar {label}",
+    "selected": "{count, plural, one {# seleccionado} other {# seleccionados}}",
+    "restore": "Restaurar",
+    "delete": "Eliminar",
+    "restoreToOpen": "Restáuralo para abrirlo",
+    "privateMark": "Privado",
+    "readOnly": "Solo lectura: no eres parte de este equipo.",
+    "draftKey": "BORRADOR",
+    "untitled": "Sin título",
+    "deletedAgo": "{days, plural, =0 {Eliminado hoy} one {Eliminado hace # día} other {Eliminado hace # días}}",
+    "daysLeft": "{days, plural, one {Queda # día} other {Quedan # días}}",
+    "archivedAgo": "{days, plural, =0 {Archivado hoy} one {Archivado hace # día} other {Archivado hace # días}}",
+    "noEditorInTrash": "Un elemento de la Papelera no tiene editor.",
+    "noEditorArchived": "Un elemento archivado no tiene editor.",
+    "emptyTrash": "La Papelera está vacía.",
+    "emptyArchived": "No hay nada archivado.",
+    "emptyFiltered": "No hay nada de este tipo aquí.",
+    "loading": "Cargando…",
+    "stillSyncing": "Aún descargando. La lista puede estar incompleta.",
+    "restoreFailed": "{count, plural, one {No se pudo restaurar # elemento:} other {No se pudieron restaurar # elementos:}}",
+    "deleteFailed": "{count, plural, one {No se pudo eliminar # elemento:} other {No se pudieron eliminar # elementos:}}",
+    "dismiss": "Descartar",
+    "showMore": "Mostrar más",
+    "offline": "Conéctate a internet para restaurar o eliminar docs.",
+    "offlineDraft": "Este dispositivo tiene cambios sin conexión. Publícalos o descártalos primero.",
+    "missingIssue": "Esta incidencia no está en este dispositivo.",
+    "noWorkspace": "Este espacio de trabajo no está en este dispositivo."
   }
 }

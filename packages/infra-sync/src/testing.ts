@@ -159,6 +159,25 @@ export function runLocalStoreContract(make: () => Promise<ILocalStore>): void {
       expect(await store.listOutbox()).toHaveLength(1);
     });
 
+    it("enqueue writes every row of an item that changes several, or none", async () => {
+      const store = await make();
+      await store.enqueue(item("o1", "team:A"), [
+        row("issues", "i1", "team:A", { title: "one" }),
+        row("issues", "i2", "team:A", { title: "two" }),
+      ]);
+      expect((await store.getRow("issues", "i1"))?.data.title).toBe("one");
+      expect((await store.getRow("issues", "i2"))?.data.title).toBe("two");
+
+      await expect(
+        store.enqueue(item("o2", "team:A"), [
+          row("issues", "i3", "team:A"),
+          row("bodies", "b1", "team:A", { rootId: "other" }),
+        ]),
+      ).rejects.toThrow();
+      expect(await store.getRow("issues", "i3")).toBeNull();
+      expect((await store.listOutbox()).map((i) => i.operationId)).toEqual(["o1"]);
+    });
+
     it("lists the outbox in createdAt order", async () => {
       const store = await make();
       await store.enqueue(item("late", "ws", 30));

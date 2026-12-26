@@ -2,7 +2,7 @@
  * Moving issues to the Trash and back (`docs/features/issues.md`). Delete sets `archivedAt` and
  * `deletedAt`, so every `archivedAt` filter already hides the row; restore clears both.
  */
-import type { ScopeKey } from "@rumik/domain/scope";
+import { MAX_TRASH_BATCH, type ScopeKey } from "@rumik/domain/scope";
 import { isOpenSprint } from "@rumik/domain/sprints";
 import type { Doc } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
@@ -12,8 +12,6 @@ import { requireMemberActor } from "./access";
 import { loadIssue, operationMeta, type OperationMeta } from "./issues";
 import { archiveLeaseRow, findLeaseRow } from "./leases";
 import { findReplay, requireLogicalId, type WriteCtx } from "./shared";
-
-export const MAX_TRASH_BATCH = 50;
 
 export type TrashResult = { changed: string[]; skipped: string[] };
 

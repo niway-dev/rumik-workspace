@@ -1,7 +1,7 @@
 import { convexQuery } from "@convex-dev/react-query";
 import { useQuery } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "@tanstack/react-router";
-import { Plus } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   CommandMenu,
@@ -146,6 +146,7 @@ export function WorkspaceCommandMenu({
   }, []);
   const openNewIssue = useOpenNewIssue(slug, workspaceId);
   const createDoc = useCreateDoc(slug);
+  const navigate = useNavigate();
 
   const onCreateIssueRef = useRef(onCreateIssue);
   onCreateIssueRef.current = onCreateIssue;
@@ -199,6 +200,12 @@ export function WorkspaceCommandMenu({
           icon: <Plus size={15} />,
           keys: ["C"],
           run: () => openNewIssue(),
+        },
+        {
+          id: "open-trash",
+          label: "Open Trash",
+          icon: <Trash2 size={15} />,
+          run: () => void navigate({ to: "/w/$slug/trash", params: { slug } }),
         },
       ]}
       shortcuts={WEB_SHORTCUTS}

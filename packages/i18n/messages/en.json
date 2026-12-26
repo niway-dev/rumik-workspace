@@ -282,7 +282,8 @@
     "createdByMe": "Created by me",
     "pins": "Pins",
     "unreadCount": "{count} unread",
-    "unpublishedDocsCount": "{count, plural, one {# document with unpublished changes} other {# documents with unpublished changes}}"
+    "unpublishedDocsCount": "{count, plural, one {# document with unpublished changes} other {# documents with unpublished changes}}",
+    "trash": "Trash"
   },
   "home": {
     "welcomeBack": "Welcome back",
@@ -1077,5 +1078,45 @@
       "former": "Former member",
       "unnamed": "Unnamed member"
     }
+  },
+  "trash": {
+    "title": "Trash",
+    "viewLabel": "Show",
+    "trashTab": "Trash",
+    "archivedTab": "Archived",
+    "typeFilter": "Filter by type",
+    "allTypes": "Issues and docs",
+    "issues": "Issues",
+    "docs": "Docs",
+    "issue": "Issue",
+    "doc": "Doc",
+    "selectAll": "Select all shown",
+    "select": "Select {label}",
+    "selected": "{count} selected",
+    "restore": "Restore",
+    "delete": "Delete",
+    "restoreToOpen": "Restore to open it",
+    "privateMark": "Private",
+    "readOnly": "Read only: you are not in this team.",
+    "draftKey": "DRAFT",
+    "untitled": "Untitled",
+    "deletedAgo": "{days, plural, =0 {Deleted today} one {Deleted # day ago} other {Deleted # days ago}}",
+    "daysLeft": "{days, plural, one {# day left} other {# days left}}",
+    "archivedAgo": "{days, plural, =0 {Archived today} one {Archived # day ago} other {Archived # days ago}}",
+    "noEditorInTrash": "An item in the Trash has no editor.",
+    "noEditorArchived": "An archived item has no editor.",
+    "emptyTrash": "The Trash is empty.",
+    "emptyArchived": "Nothing is archived.",
+    "emptyFiltered": "Nothing of this type here.",
+    "loading": "Loading…",
+    "stillSyncing": "Still downloading. The list may be incomplete.",
+    "restoreFailed": "{count, plural, one {Could not restore # item:} other {Could not restore # items:}}",
+    "deleteFailed": "{count, plural, one {Could not delete # item:} other {Could not delete # items:}}",
+    "dismiss": "Dismiss",
+    "showMore": "Show more",
+    "offline": "Connect to the internet to restore or delete docs.",
+    "offlineDraft": "This device holds offline edits of it. Publish or discard them first.",
+    "missingIssue": "This issue is not on this device.",
+    "noWorkspace": "This workspace is not on this device."
   }
 }

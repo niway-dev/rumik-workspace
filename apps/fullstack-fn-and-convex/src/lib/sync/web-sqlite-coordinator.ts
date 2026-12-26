@@ -1,5 +1,10 @@
 import type { SyncEngine, SyncStatus } from "@rumik/application/sync";
-import type { ILocalStore, LocalRow, OutboxItem, RejectedItem } from "@rumik/domain/repositories";
+import type {
+  ILocalStore,
+  OptimisticRows,
+  OutboxItem,
+  RejectedItem,
+} from "@rumik/domain/repositories";
 import { MemoryLocalStore } from "@rumik/infra-sync";
 import {
   HEARTBEAT_MS,
@@ -114,9 +119,9 @@ class RetiredStore extends RpcLocalStore {
 
 /** The fallback store; it remembers each queued write's optimistic row for a later migration. */
 class FallbackStore extends MemoryLocalStore {
-  readonly optimistic = new Map<string, LocalRow>();
+  readonly optimistic = new Map<string, OptimisticRows>();
 
-  override async enqueue(item: OutboxItem, optimistic?: LocalRow): Promise<void> {
+  override async enqueue(item: OutboxItem, optimistic?: OptimisticRows): Promise<void> {
     await super.enqueue(item, optimistic);
     if (optimistic !== undefined) this.optimistic.set(item.operationId, optimistic);
   }
@@ -219,7 +224,7 @@ class SwitchableStore extends RpcLocalStore {
       }
       try {
         if (replay && method === "enqueue") {
-          await enqueueOnce(backend, args[0] as OutboxItem, args[1] as LocalRow | undefined);
+          await enqueueOnce(backend, args[0] as OutboxItem, args[1] as OptimisticRows | undefined);
           return undefined as T;
         }
         return (await dispatchStoreCall(backend, method, args)) as T;
