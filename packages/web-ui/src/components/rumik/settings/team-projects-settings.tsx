@@ -102,8 +102,7 @@ function ProjectDialog({
   onUpdate: TeamProjectsSettingsProps["onUpdate"];
   onClose(): void;
 }) {
-  // What the project looks like now, chosen or automatic: an untouched field is not sent, so an
-  // automatic color stays automatic through a rename.
+  // Only changed fields are sent; see "A project's icon and color" in docs/features/issues.md.
   const [shown] = useState<ProjectAppearance>(() =>
     project === null
       ? { icon: DEFAULT_PROJECT_ICON, color: nextColor(count) }
