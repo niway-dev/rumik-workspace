@@ -23,7 +23,10 @@ import {
   emptyScopesLine,
   type ExplorerGroup,
 } from "./docs-explorer-model";
+import { docMenuEntries, docPlaceIn, folderMenuEntries, type DocsRowActions } from "./doc-menus";
 import { NewFolderDialog } from "./new-folder-dialog";
+import { RenameField } from "./rename-field";
+import { RowContextMenu, RowMenuButton, type MenuEntry } from "../row-menu";
 import { useUiCopy } from "../../../lib/copy/context";
 import { DOCS_COPY } from "../../../lib/copy/docs";
 import type { Localized } from "../../../lib/copy/messages";
@@ -194,6 +197,13 @@ const styles = stylex.create({
     textAlign: "left",
     width: "100%",
   },
+  docItem: {
+    backgroundColor: "transparent",
+    flex: "1 1 auto",
+    minWidth: 0,
+    paddingRight: "4px",
+  },
+  renaming: { backgroundColor: "transparent", cursor: "default", paddingBlock: "2px" },
   folderItem: {
     backgroundColor: "transparent",
     flex: "1 1 auto",
@@ -201,6 +211,8 @@ const styles = stylex.create({
     paddingRight: "4px",
   },
   itemSelected: { backgroundColor: v5.hov, color: v5.ink, fontWeight: 500 },
+  revealed: { "--reveal": "1" },
+  docSelected: { color: v5.ink, fontWeight: 500 },
   indent: (px: number) => ({ paddingLeft: `${px}px` }),
   icon: { color: v5.ink3, flex: "none" },
   privateIcon: { color: v5.dink, display: "flex", flex: "none" },
@@ -269,7 +281,14 @@ const styles = stylex.create({
 
 /** A doc row of a tree. Structural: the domain's `TreeNode` is assignable to it. */
 export type DocTreeNodeView =
-  | { kind: "folder"; id: string; label: string; children: DocTreeNodeView[] }
+  | {
+      kind: "folder";
+      id: string;
+      label: string;
+      children: DocTreeNodeView[];
+      /** On a row that joins folders as `a/b`: each of them, the outermost first. */
+      chain?: { id: string; name: string }[];
+    }
   | { kind: "doc"; id: string; label: string; key: string; status: string; icon?: string }
   | {
       kind: "shared";
@@ -350,6 +369,11 @@ export type DocsExplorerSidebarProps = {
    * for a folder created inside a folder.
    */
   onCreateFolder(target: { scopeKey: string; parentFolderId?: string }, name: string): void;
+  /**
+   * What the doc and folder rows offer in their "…" and right-click menus (rename, move, delete).
+   * Without it the rows have no menus.
+   */
+  rowActions?: DocsRowActions;
   /** Opens the `.md` import. Optional: without it `New` has no `Import Markdown…`. */
   onImport?(): void;
   /**
@@ -396,22 +420,91 @@ type TreeProps = {
   writable: boolean;
   /** Doc rows of the member's drafts are marked private. */
   drafts: boolean;
+  rowActions: DocsRowActions | undefined;
+  sections: DocsExplorerSectionView[];
+  renaming: string | null;
+  setRenaming(rowKey: string | null): void;
 };
+
+function useRowFocus(renaming: string | null) {
+  const rows = useRef(new Map<string, HTMLElement>());
+  const wanted = useRef<string | null>(null);
+  useEffect(() => {
+    if (wanted.current === null || renaming !== null) return;
+    rows.current.get(wanted.current)?.focus();
+    wanted.current = null;
+  }, [renaming]);
+  return {
+    ref: (rowKey: string) => (element: HTMLElement | null) => {
+      if (element === null) rows.current.delete(rowKey);
+      else rows.current.set(rowKey, element);
+    },
+    refocus(rowKey: string) {
+      wanted.current = rowKey;
+    },
+  };
+}
 
 function Tree(props: TreeProps) {
   const copy = useUiCopy().docs.explorer;
+  const words = useUiCopy().docs.rows;
   const { nodes, scopeKey, level, selectedDocId, collapsed, toggle, onSelectDoc } = props;
+  const { rowActions, renaming, setRenaming } = props;
+  const rowFocus = useRowFocus(renaming);
+  const [menuRow, setMenuRow] = useState<string | null>(null);
+  const menuOpen = (rowKey: string) => (open: boolean) =>
+    setMenuRow((current) => (open ? rowKey : current === rowKey ? null : current));
   const indent = 8 + level * 18;
+  const renameDone = (rowKey: string) => (refocus: boolean) => {
+    if (refocus) rowFocus.refocus(rowKey);
+    setRenaming(null);
+  };
   return (
     <>
       {nodes.map((node) => {
         if (node.kind === "folder") {
+          const rowKey = `folder:${node.id}`;
           const open = !collapsed.has(node.id);
           const FolderIcon = open ? FolderOpen : Folder;
-          return (
-            <div key={`folder:${node.id}`}>
+          // See docs/features/docs-bank.md
+          const name = node.chain?.at(-1)?.name ?? node.label;
+          const entries =
+            rowActions === undefined || !props.writable
+              ? null
+              : () =>
+                  folderMenuEntries({
+                    folder: node,
+                    scopeKey,
+                    actions: rowActions,
+                    words,
+                    onNewDoc: () => props.onNewDoc({ scopeKey, folderId: node.id }),
+                    onNewFolder: () => props.onNewFolder({ scopeKey, parentFolderId: node.id }),
+                    onRename: () => setRenaming(rowKey),
+                  });
+          const row =
+            renaming === rowKey && rowActions !== undefined ? (
               <div {...stylex.props(styles.row)}>
+                <div
+                  {...stylex.props(
+                    styles.item,
+                    styles.folderItem,
+                    styles.renaming,
+                    styles.indent(indent),
+                  )}
+                >
+                  <FolderIcon size={14} aria-hidden {...stylex.props(styles.icon)} />
+                  <RenameField
+                    initial={name}
+                    label={words.renameField({ name })}
+                    onRename={(next) => rowActions.onRenameFolder(node.id, next)}
+                    onDone={renameDone(rowKey)}
+                  />
+                </div>
+              </div>
+            ) : (
+              <div {...stylex.props(styles.row, menuRow === rowKey && styles.revealed)}>
                 <button
+                  ref={rowFocus.ref(rowKey)}
                   type="button"
                   aria-expanded={open}
                   {...stylex.props(styles.item, styles.folderItem, styles.indent(indent))}
@@ -448,37 +541,88 @@ function Tree(props: TreeProps) {
                     >
                       <FilePlus size={13} aria-hidden />
                     </Button>
+                    {entries === null ? null : (
+                      <RowMenuButton
+                        size="icon-xs"
+                        label={words.actionsFor({ name: node.label })}
+                        entries={entries}
+                        onOpenChange={menuOpen(rowKey)}
+                      />
+                    )}
                   </span>
                 ) : null}
               </div>
+            );
+          return (
+            <div key={rowKey}>
+              {entries === null || renaming === rowKey ? (
+                row
+              ) : (
+                <RowContextMenu label={words.actionsFor({ name: node.label })} entries={entries}>
+                  {row}
+                </RowContextMenu>
+              )}
               {open ? <Tree {...props} nodes={node.children} level={level + 1} /> : null}
             </div>
           );
         }
+        const rowKey = `${node.kind}:${node.id}`;
         const selected = node.id === selectedDocId;
-        return (
+        const title = node.label === "" ? copy.untitled : node.label;
+        const icon = props.drafts ? (
+          <span
+            role="img"
+            aria-label={copy.privateLabel}
+            title={copy.privateLabel}
+            {...stylex.props(styles.privateIcon)}
+          >
+            <FileText size={14} aria-hidden />
+          </span>
+        ) : (
+          <FileText size={14} aria-hidden {...stylex.props(styles.icon)} />
+        );
+        if (renaming === rowKey && rowActions !== undefined) {
+          return (
+            <div key={rowKey} {...stylex.props(styles.row)}>
+              <div
+                {...stylex.props(
+                  styles.item,
+                  styles.docItem,
+                  styles.renaming,
+                  styles.indent(indent),
+                )}
+              >
+                {icon}
+                <span {...stylex.props(styles.key)}>{node.key}</span>
+                <RenameField
+                  initial={node.label}
+                  label={words.renameField({ name: title })}
+                  onRename={(next) => rowActions.onRenameDoc(node.id, next)}
+                  onDone={renameDone(rowKey)}
+                />
+              </div>
+            </div>
+          );
+        }
+        const button = (
           <button
-            key={`${node.kind}:${node.id}`}
+            key={rowKey}
+            ref={rowFocus.ref(rowKey)}
             type="button"
             aria-current={selected ? "page" : undefined}
-            {...stylex.props(styles.item, selected && styles.itemSelected, styles.indent(indent))}
+            {...stylex.props(
+              styles.item,
+              rowActions !== undefined && styles.docItem,
+              selected && rowActions === undefined && styles.itemSelected,
+              selected && rowActions !== undefined && styles.docSelected,
+              styles.indent(indent),
+            )}
             onClick={() => onSelectDoc(node.id)}
           >
-            {props.drafts ? (
-              <span
-                role="img"
-                aria-label={copy.privateLabel}
-                title={copy.privateLabel}
-                {...stylex.props(styles.privateIcon)}
-              >
-                <FileText size={14} aria-hidden />
-              </span>
-            ) : (
-              <FileText size={14} aria-hidden {...stylex.props(styles.icon)} />
-            )}
+            {icon}
             <span {...stylex.props(styles.key)}>{node.key}</span>
             <span {...stylex.props(styles.label, node.label === "" && styles.untitled)}>
-              {node.label === "" ? copy.untitled : node.label}
+              {title}
             </span>
             {node.kind === "shared" ? (
               <span {...stylex.props(styles.meta)}>
@@ -486,6 +630,41 @@ function Tree(props: TreeProps) {
               </span>
             ) : null}
           </button>
+        );
+        if (rowActions === undefined) return button;
+        const entries = (): MenuEntry[] => {
+          const place = docPlaceIn(props.sections, node.id);
+          if (place === null) return [];
+          return docMenuEntries({
+            docId: node.id,
+            place,
+            actions: rowActions,
+            words,
+            onOpen: () => onSelectDoc(node.id),
+            onRename: () => setRenaming(rowKey),
+          });
+        };
+        const label = words.actionsFor({ name: title });
+        return (
+          <RowContextMenu key={rowKey} label={label} entries={entries}>
+            <div
+              {...stylex.props(
+                styles.row,
+                selected && styles.itemSelected,
+                menuRow === rowKey && styles.revealed,
+              )}
+            >
+              {button}
+              <span {...stylex.props(styles.actions)}>
+                <RowMenuButton
+                  size="icon-xs"
+                  label={label}
+                  entries={entries}
+                  onOpenChange={menuOpen(rowKey)}
+                />
+              </span>
+            </div>
+          </RowContextMenu>
         );
       })}
     </>
@@ -613,6 +792,7 @@ export function DocsExplorerSidebar({
   newDocScopeKey,
   onNewDoc,
   onCreateFolder,
+  rowActions,
   onImport,
   onExplainScopes,
   children,
@@ -624,6 +804,7 @@ export function DocsExplorerSidebar({
   const [revealed, setRevealed] = useState<ReadonlySet<string>>(new Set());
   const [justRevealed, setJustRevealed] = useState<string | null>(null);
   const [folderTarget, setFolderTarget] = useState<FolderTarget | null>(null);
+  const [renaming, setRenaming] = useState<string | null>(null);
   const toggle = (id: string) =>
     setCollapsed((current) => {
       const next = new Set(current);
@@ -759,6 +940,10 @@ export function DocsExplorerSidebar({
               onSelectDoc,
               onNewDoc,
               onNewFolder: setFolderTarget,
+              rowActions,
+              sections,
+              renaming,
+              setRenaming,
             }}
           />
         ))}

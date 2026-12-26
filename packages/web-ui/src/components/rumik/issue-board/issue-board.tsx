@@ -36,6 +36,13 @@ import {
   type Lift,
 } from "./board-model";
 import { useUiCopy } from "../../../lib/copy/context";
+import { isContextMenuKey } from "../../ui/context-menu";
+import {
+  issueMenuEntries,
+  useIssueMenuText,
+  type IssueActionsMenuProps,
+} from "../issue-actions-menu";
+import { type MenuEntry, RowContextMenu } from "../row-menu";
 import { LeaseConfirm } from "./lease-confirm";
 import { MoveMenu, type MenuChoice } from "./move-menu";
 import { v5 } from "@rumik/tokens/v5.stylex";
@@ -98,6 +105,11 @@ export type IssueBoardProps = {
   /** Whether the member may force-release this card's lease: offers "Release lease and move". */
   canReleaseLease?: (item: BoardCardItem) => boolean;
   onReleaseLease?: (item: BoardCardItem) => void | Promise<unknown>;
+  /**
+   * The issue actions of a card. When given, right click and the Menu key open one menu with "Move
+   * to status" and these actions; M still opens the quick move menu.
+   */
+  cardActions?: (item: BoardCardItem) => IssueActionsMenuProps;
   selectedId?: string | undefined;
   onOpen(item: BoardCardItem, event?: MouseEvent<HTMLElement>): void;
   onAuxClick?: (item: BoardCardItem, event: MouseEvent<HTMLElement>) => void;
@@ -163,6 +175,7 @@ export function IssueBoard({
   onRefuse,
   canReleaseLease,
   onReleaseLease,
+  cardActions,
   selectedId,
   onOpen,
   onAuxClick,
@@ -172,6 +185,7 @@ export function IssueBoard({
 }: IssueBoardProps) {
   const manual = ordering === "manual";
   const copy = useUiCopy().issues.board;
+  const menuText = useIssueMenuText();
   const helpId = useId();
   const boardRef = useRef<HTMLDivElement>(null);
   const columnEls = useRef(new Map<string, HTMLElement>());
@@ -604,6 +618,8 @@ export function IssueBoard({
         event.preventDefault();
         event.stopPropagation();
         finish(item, true);
+      } else if (isContextMenuKey(event)) {
+        event.preventDefault();
       }
       return;
     }
@@ -620,8 +636,7 @@ export function IssueBoard({
     } else if (
       key === "m" ||
       key === "M" ||
-      key === "ContextMenu" ||
-      (key === "F10" && event.shiftKey)
+      (cardActions === undefined && isContextMenuKey(event))
     ) {
       event.preventDefault();
       openMenu(item, event.currentTarget.getBoundingClientRect());
@@ -637,23 +652,76 @@ export function IssueBoard({
     setMenu({ item, x: at.left + 12, y: at.top + 12 });
   };
 
-  const choose = (choice: MenuChoice) => {
-    if (menu === null) return;
-    const { item } = menu;
-    setMenu(null);
-    const base = startLift(columns, item.id);
+  const moveCardTo = (item: BoardCardItem, choice: MenuChoice) => {
+    const { columns: current, manual: isManual } = latest.current;
+    const base = startLift(current, item.id);
     if (base === null) return;
     const size = (statusId: string) =>
-      withoutCard(columns.find((c) => c.status.id === statusId)?.items ?? [], item.id).length;
+      withoutCard(current.find((c) => c.status.id === statusId)?.items ?? [], item.id).length;
     const target: Lift =
       choice.kind === "column"
-        ? { ...base, statusId: choice.statusId, index: manual ? size(choice.statusId) : 0 }
+        ? { ...base, statusId: choice.statusId, index: isManual ? size(choice.statusId) : 0 }
         : { ...base, index: choice.kind === "top" ? 0 : size(base.statusId) };
-    const move = resolveMove(columns, target, manual);
+    const move = resolveMove(current, target, isManual);
     if (move === null) {
       say(copy.stays({ item: labelOf(item) }));
       focusCard(item.id);
     } else request(move);
+  };
+
+  const choose = (choice: MenuChoice) => {
+    if (menu === null) return;
+    setMenu(null);
+    moveCardTo(menu.item, choice);
+  };
+
+  const moveEntries = (item: BoardCardItem): MenuEntry[] => {
+    const to = (id: string, label: string, choice: MenuChoice, disabled = false): MenuEntry => ({
+      kind: "item",
+      id,
+      label,
+      disabled,
+      movesFocus: true,
+      onSelect: () => moveCardTo(item, choice),
+    });
+    const entries = columns.map(({ status }) =>
+      to(
+        status.id,
+        status.name,
+        { kind: "column", statusId: status.id },
+        status.id === item.statusId,
+      ),
+    );
+    if (!manual) return entries;
+    return [
+      ...entries,
+      { kind: "separator", id: "slots" },
+      to("top", copy.topOfColumn, { kind: "top" }),
+      to("bottom", copy.bottomOfColumn, { kind: "bottom" }),
+    ];
+  };
+
+  const cardEntries = (item: BoardCardItem, actions: IssueActionsMenuProps): MenuEntry[] => {
+    const reason = moveBlock?.(item) ?? null;
+    return [
+      {
+        kind: "submenu",
+        id: "move-to-status",
+        label: copy.moveToStatus,
+        disabled: reason !== null,
+        hint: reason ?? undefined,
+        entries: moveEntries(item),
+      },
+      { kind: "separator", id: "after-status" },
+      ...issueMenuEntries(actions, { ...menuText, ...actions.labels }),
+    ];
+  };
+
+  /** A press still waiting to become a drag must not outlive the menu that opened under it. */
+  const dropPress = () => {
+    if (session.current === null || session.current.started) return;
+    session.current = null;
+    setPress(null);
   };
 
   const closeMenu = useCallback(() => {
@@ -714,6 +782,7 @@ export function IssueBoard({
     pointerDown: (item, event) => onPointerDown(item, event),
     keyDown: (item, event) => onKeyDown(item, event),
     contextMenu: (item, event) => {
+      if (cardActions !== undefined) return;
       event.preventDefault();
       openMenu(item, { left: event.clientX - 12, top: event.clientY - 12 });
     },
@@ -769,19 +838,34 @@ export function IssueBoard({
                 : items.map((item) => {
                     const isLifted = lift !== null && item.id === lift.id;
                     const here = isLifted ? -1 : slot++;
+                    const card = (
+                      <BoardCard
+                        item={item}
+                        selected={item.id === selectedId}
+                        roving={item.id === activeId}
+                        lifted={isLifted && !pointerDrag}
+                        flash={item.id === flashId}
+                        placeholderHeight={isLifted && pointerDrag ? (ghost?.height ?? 0) : null}
+                        describedBy={helpId}
+                        handlers={cardHandlers}
+                      />
+                    );
                     return (
                       <Fragment key={item.id}>
                         {showLine && here === lift!.index ? <InsertionLine /> : null}
-                        <BoardCard
-                          item={item}
-                          selected={item.id === selectedId}
-                          roving={item.id === activeId}
-                          lifted={isLifted && !pointerDrag}
-                          flash={item.id === flashId}
-                          placeholderHeight={isLifted && pointerDrag ? (ghost?.height ?? 0) : null}
-                          describedBy={helpId}
-                          handlers={cardHandlers}
-                        />
+                        {cardActions === undefined ? (
+                          card
+                        ) : (
+                          <RowContextMenu
+                            label={menuText.menu}
+                            entries={() => cardEntries(item, cardActions(item))}
+                            onOpenChange={(open) => {
+                              if (open) dropPress();
+                            }}
+                          >
+                            {card}
+                          </RowContextMenu>
+                        )}
                       </Fragment>
                     );
                   })}

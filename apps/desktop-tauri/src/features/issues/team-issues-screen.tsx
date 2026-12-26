@@ -56,6 +56,7 @@ import {
   FilterMenu,
   IssueBoard,
   IssueCalendar,
+  IssueContextMenu,
   IssueList as SharedIssueList,
   IssueRow,
   IssuesScreenLayout,
@@ -71,10 +72,13 @@ import {
   ViewActions,
   ViewTabs,
   patchOf,
+  toastDone,
+  toastFailed,
   toastRemoved,
   toastUndoFailed,
   type BoardCardItem,
   type BoardColumnData,
+  type IssueActionsMenuProps,
   type BoardMove,
   type NewIssueValues,
   type SubIssue,
@@ -86,6 +90,7 @@ import { useConvexClient } from "@/features/sync/desktop-sync-provider";
 import { useImageUpload } from "./use-issue-images";
 import type { TabScroll } from "@/features/tabs/desktop-tabs-provider";
 import { IssuePeek, type IssuePatch } from "./issue-peek";
+import { issueActionLabels, issueActionReasons } from "./issue-action-rules";
 import { issueLinkOf } from "./issue-link";
 import { useDesktopCreatableProjectAndLabel } from "./use-creatable-project-label";
 import { UnavailablePeek } from "./unavailable-peek";
@@ -145,12 +150,14 @@ const IssueRowView = memo(function IssueRowView({
   lease,
   openId,
   openInNewTab,
+  actionsOf,
 }: {
   item: CardItem;
   selected: boolean;
   lease: ReturnType<typeof leaseChipOf>;
   openId(id: string): void;
   openInNewTab(id: string): void;
+  actionsOf?: (id: string) => IssueActionsMenuProps;
 }) {
   const itemRef = useRef(item);
   itemRef.current = item;
@@ -170,7 +177,12 @@ const IssueRowView = memo(function IssueRowView({
     event.preventDefault();
     newTabRef.current(current.id);
   }, []);
-  return (
+  const actions = useCallback(
+    () => actionsOf!(itemRef.current.id),
+    // Keep `actionsOf` stable, or every change re-renders every row: docs/features/issues.md
+    [actionsOf],
+  );
+  const issueRow = (
     <IssueRow
       issueKey={item.issueKey}
       title={item.title}
@@ -193,9 +205,16 @@ const IssueRowView = memo(function IssueRowView({
       onAuxClick={handleAuxClick}
     />
   );
+  return actionsOf === undefined ? (
+    issueRow
+  ) : (
+    <IssueContextMenu actions={actions}>{issueRow}</IssueContextMenu>
+  );
 });
 
 type Layout = "list" | "board" | "calendar";
+
+type Say = { done(message: string): void; failed(message: string): void };
 
 /** Stable empty draft ops: a screen without a draft must not re-run its board memo on every render. */
 const EMPTY_OPS: DraftOp[] = [];
@@ -618,16 +637,16 @@ export function TeamIssuesScreen({
   // It slides in from the right edge when it opens. Closing unmounts it at once: the screen no
   // longer has the issue to keep showing while it would slide out.
   const peekPresence = useSheetPresence(peekShown, "panel-right");
+  const statusesOf = useCallback(
+    (scope: string) =>
+      orderStatuses(
+        (statusRows ?? []).filter((row) => row.scopeKey === scope && isLive(row)).map(toStatusView),
+      ),
+    [statusRows],
+  );
   const peekStatuses = useMemo(
-    () =>
-      peekRow === undefined
-        ? []
-        : orderStatuses(
-            (statusRows ?? [])
-              .filter((row) => row.scopeKey === peekRow.scopeKey && isLive(row))
-              .map(toStatusView),
-          ),
-    [statusRows, peekRow],
+    () => (peekRow === undefined ? [] : statusesOf(peekRow.scopeKey)),
+    [statusesOf, peekRow],
   );
 
   // The peeked issue's own team scope, with the workspace's: the catalogs it can pick from.
@@ -725,23 +744,31 @@ export function TeamIssuesScreen({
             };
           });
 
-  const peekLink =
-    peekItem === null
-      ? null
-      : issueLinkOf({
-          webUrl,
-          slug: workspaceSlug,
-          teamKey: teamKeyOf.get(peekItem.teamId) ?? "",
-          token: openTokenOf(peekItem),
-        });
-  const copyLink = async () => {
-    if (peekLink === null) return;
+  const linkOf = (item: ItemView) =>
+    issueLinkOf({
+      webUrl,
+      slug: workspaceSlug,
+      teamKey: teamKeyOf.get(item.teamId) ?? "",
+      token: openTokenOf(item),
+    });
+  const peekLink = peekItem === null ? null : linkOf(peekItem);
+  const copyText = async (
+    text: string,
+    done: string,
+    failed: string,
+    say: { done(message: string): void; failed(message: string): void },
+  ) => {
     try {
-      await navigator.clipboard.writeText(peekLink);
-      setNotice(t("linkCopied"));
+      await navigator.clipboard.writeText(text);
+      say.done(done);
     } catch {
-      setNotice(t("linkCopyFailed"));
+      say.failed(failed);
     }
+  };
+  const inPeek = { done: setNotice, failed: setNotice };
+  const inToast = { done: toastDone, failed: toastFailed };
+  const copyLink = async (link: string | null, say: Say) => {
+    if (link !== null) await copyText(link, t("linkCopied"), t("linkCopyFailed"), say);
   };
 
   const writes = createIssueWrites({
@@ -781,23 +808,23 @@ export function TeamIssuesScreen({
 
   // The same `formatBranchName` as the web, CLI and MCP. An unsynced issue has no key, so no branch yet.
   // Only a warm team's issue opens in the peek, so the member can always write it.
-  const copyBranch = async () => {
-    if (peekItem === null || peekItem.issueKey === null) return;
+  const copyBranch = async (item: ItemView | null, say: Say) => {
+    if (item === null || item.issueKey === null) return;
     const template = workspace?.data.branchNameTemplate;
     try {
       const result = await copyIssueBranch({
-        key: peekItem.issueKey,
-        title: peekItem.title,
-        labelNames: peekItem.labels.map((label) => label.name),
-        teamKey: teamKeyOf.get(peekItem.teamId) ?? "",
+        key: item.issueKey,
+        title: item.title,
+        labelNames: item.labels.map((label) => label.name),
+        teamKey: teamKeyOf.get(item.teamId) ?? "",
         template: typeof template === "string" ? template : null,
-        statusCategory: peekItem.statusCategory,
-        statuses: peekStatuses,
+        statusCategory: item.statusCategory,
+        statuses: statusesOf(`team:${item.teamId}`),
         autoStart,
         // An edit in draft mode goes to the private draft, not live: starting is not one of them.
         canWrite: workspace !== null && !draftMode,
         start: async (statusId) => {
-          const result = await writes.update(peekItem, { statusId });
+          const result = await writes.update(item, { statusId });
           if (!result.ok) {
             throw result.reason === "failed"
               ? result.error
@@ -805,7 +832,7 @@ export function TeamIssuesScreen({
           }
         },
       });
-      setNotice(
+      say.done(
         result.startError !== undefined
           ? t("copiedStartFailed", { name: result.name })
           : result.started
@@ -813,22 +840,24 @@ export function TeamIssuesScreen({
             : t("copied", { name: result.name }),
       );
     } catch {
-      setNotice(t("branchCopyFailed"));
+      say.failed(t("branchCopyFailed"));
     }
   };
   // `Cmd/Ctrl+Shift+.`; the listener lives for the screen's life and reads the latest closure.
   const copyBranchRef = useRef(copyBranch);
   copyBranchRef.current = copyBranch;
-  const peekKeyRef = useRef<string | null>(null);
-  peekKeyRef.current = peekItem?.issueKey ?? null;
+  const peekItemRef = useRef(peekItem);
+  peekItemRef.current = peekItem;
+  const inPeekRef = useRef(inPeek);
+  inPeekRef.current = inPeek;
   useEffect(() => {
     const onShortcut = (event: KeyboardEvent) => {
       if (event.defaultPrevented || isDialogOpen(document) || !isCopyBranchShortcut(event)) {
         return;
       }
-      if (peekKeyRef.current === null) return;
+      if ((peekItemRef.current?.issueKey ?? null) === null) return;
       event.preventDefault();
-      void copyBranchRef.current();
+      void copyBranchRef.current(peekItemRef.current, inPeekRef.current);
     };
     window.addEventListener("keydown", onShortcut);
     return () => window.removeEventListener("keydown", onShortcut);
@@ -837,16 +866,20 @@ export function TeamIssuesScreen({
   // Archive goes through the outbox like any write; its optimistic `archivedAt` drops the row
   // from the live board. Move is a live mutation (the server re-checks both teams). Either one
   // closes the peek once it succeeds; a failed move leaves it open with the error.
-  const moveTargets = useMemo(
-    () =>
+  const moveTargetsFrom = useCallback(
+    (ownTeamId: string | undefined) =>
       warmTeamsOf(teams, scopes?.warm)
-        .filter((row) => row.id !== peekItem?.teamId)
+        .filter((row) => row.id !== ownTeamId)
         .map((row) => ({
           id: row.id,
           name: String(row.data.name ?? row.id),
           key: String(row.data.key ?? ""),
         })),
-    [teams, scopes, peekItem?.teamId],
+    [teams, scopes],
+  );
+  const moveTargets = useMemo(
+    () => moveTargetsFrom(peekItem?.teamId),
+    [moveTargetsFrom, peekItem?.teamId],
   );
   // Close only the peek the action came from: docs/features/issues.md (Delete and Undo).
   const currentPeekRef = useRef(peekId);
@@ -856,18 +889,22 @@ export function TeamIssuesScreen({
   };
 
   // Archive and Delete are both reversible, so neither asks first: the toast offers Undo.
-  const removePeeked = async (action: "archive" | "delete") => {
-    if (peekItem === null || workspace === null) return;
+  const removeIssue = async (
+    item: ItemView | null,
+    action: "archive" | "delete",
+    failed: (message: string) => void,
+  ) => {
+    if (item === null || workspace === null) return;
     setWriteError(null);
-    const { id } = peekItem;
-    const title = peekItem.title || tPeek("removed.untitled");
+    const { id } = item;
+    const title = item.title || tPeek("removed.untitled");
     const result =
       action === "archive"
-        ? await writes.archive(peekItem)
+        ? await writes.archive(item)
         : firstTrashFailure(await writes.deleteIssues([id]));
     if (!result.ok) {
-      if (result.reason === "failed") setWriteError(errorMessage(result.error));
-      else if (result.reason === "missing-issue") setWriteError(writeRefusals[result.reason]);
+      if (result.reason === "failed") failed(errorMessage(result.error));
+      else if (result.reason === "missing-issue") failed(writeRefusals[result.reason]);
       return;
     }
     closePeekOf(id);
@@ -889,15 +926,58 @@ export function TeamIssuesScreen({
       onUndo: () => void undo(),
     });
   };
-  const movePeeked = async (toTeamId: string) => {
-    if (peekItem === null || workspace === null) return;
+  const moveIssue = async (
+    item: ItemView | null,
+    toTeamId: string,
+    failed: (message: string) => void,
+  ) => {
+    if (item === null || workspace === null) return;
     setWriteError(null);
-    const result = await writes.move(peekItem, toTeamId);
+    const result = await writes.move(item, toTeamId);
     if (!result.ok) {
-      if (result.reason === "failed") setWriteError(errorMessage(result.error));
+      if (result.reason === "failed") failed(errorMessage(result.error));
       return;
     }
-    closePeekOf(peekItem.id);
+    closePeekOf(item.id);
+  };
+
+  const rowActionsOf = (issueId: string): IssueActionsMenuProps => {
+    const row = (allIssues ?? []).find((entry) => entry.id === issueId);
+    // See docs/features/issues.md
+    const item =
+      row === undefined || !isLive(row)
+        ? null
+        : withDraftedPatch(toItemView(row, workspace, ctx), mergeOps(updateOps, row.id), ctx);
+    const reasons = issueActionReasons(tPeek, {
+      draftMode,
+      unsynced: item === null || item.unsynced,
+      workspaceId: workspace?.id ?? null,
+      online,
+    });
+    const link = item === null ? null : linkOf(item);
+    const issueKey = item?.issueKey ?? null;
+    return {
+      moveTargets: moveTargetsFrom(item?.teamId ?? teamId),
+      onArchive: () => void removeIssue(item, "archive", toastFailed),
+      onDelete: () => void removeIssue(item, "delete", toastFailed),
+      onMove: (toTeamId) => void moveIssue(item, toTeamId, toastFailed),
+      ...(link === null || item?.unsynced === true
+        ? {}
+        : { onCopyLink: () => void copyLink(link, inToast) }),
+      onCopyId: () => {
+        if (issueKey !== null) {
+          void copyText(issueKey, t("idCopied", { key: issueKey }), t("idCopyFailed"), inToast);
+        }
+      },
+      onCopyBranch: () => void copyBranch(item, inToast),
+      copyIdDisabled: issueKey === null,
+      copyBranchDisabled: issueKey === null,
+      disabled: reasons.actions !== null,
+      disabledReason: reasons.actions,
+      deleteDisabled: reasons.delete !== null,
+      deleteDisabledReason: reasons.delete,
+      labels: issueActionLabels(tPeek),
+    };
   };
 
   const team = teamRow;
@@ -1128,6 +1208,10 @@ export function TeamIssuesScreen({
     () => listGroupsOf(rows.status === "ready" ? rows.groups : []),
     [rows],
   );
+  const rowActionsRef = useRef(rowActionsOf);
+  rowActionsRef.current = rowActionsOf;
+  const actionsOfRow = useCallback((id: string) => rowActionsRef.current(id), []);
+  const actionsOfCard = useCallback((item: { id: string }) => rowActionsRef.current(item.id), []);
   const renderListRow = useCallback(
     (item: BoardItem) => (
       <IssueRowView
@@ -1136,9 +1220,10 @@ export function TeamIssuesScreen({
         lease={leasesById.get(item.id) ?? null}
         openId={openId}
         openInNewTab={openInNewTabId}
+        actionsOf={actionsOfRow}
       />
     ),
-    [leasesById, peekId, openId, openInNewTabId],
+    [leasesById, peekId, openId, openInNewTabId, actionsOfRow],
   );
 
   let body;
@@ -1222,6 +1307,7 @@ export function TeamIssuesScreen({
           onMove={moveCard}
           onRefuse={setMoveError}
           onAdd={canCreate ? (statusId) => openNewIssue(statusId) : undefined}
+          cardActions={actionsOfCard}
           initialScrollLeft={scroll.get(tabId, teamId).left}
           onScrollLeft={(left) => scroll.set(tabId, teamId, { left })}
           onOpen={(item, event) => {
@@ -1347,11 +1433,11 @@ export function TeamIssuesScreen({
                     projects={peekProjectsShown}
                     sprints={peekSprints}
                     onChange={(patch) => change(peekItem, patch)}
-                    onCopyBranch={() => void copyBranch()}
+                    onCopyBranch={() => void copyBranch(peekItem, inPeek)}
                     moveTargets={moveTargets}
-                    onArchive={() => void removePeeked("archive")}
-                    onDelete={() => void removePeeked("delete")}
-                    onMove={(toTeamId) => void movePeeked(toTeamId)}
+                    onArchive={() => void removeIssue(peekItem, "archive", setWriteError)}
+                    onDelete={() => void removeIssue(peekItem, "delete", setWriteError)}
+                    onMove={(toTeamId) => void moveIssue(peekItem, toTeamId, setWriteError)}
                     autoStart={autoStart}
                     onAutoStartChange={setAutoStart}
                     notice={notice}
@@ -1370,7 +1456,9 @@ export function TeamIssuesScreen({
                       const child = peekChildren.find((entry) => entry.token === token);
                       if (child !== undefined) open(child.id);
                     }}
-                    onCopyLink={peekLink === null ? undefined : () => void copyLink()}
+                    onCopyLink={
+                      peekLink === null ? undefined : () => void copyLink(peekLink, inPeek)
+                    }
                     onCreateProject={workspace === null ? undefined : creatable.onCreateProject}
                     onCreateLabel={workspace === null ? undefined : creatable.onCreateLabel}
                   />

@@ -1,23 +1,6 @@
-import * as stylex from "@stylexjs/stylex";
-import { MoreHorizontal } from "lucide-react";
-import { useId } from "react";
-import { typeScale } from "@rumik/tokens/type.stylex";
-import { v5 } from "@rumik/tokens/v5.stylex";
+import type { ReactNode } from "react";
 import { useUiCopy } from "../../lib/copy/context";
-import { Button } from "../ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "../ui/dropdown-menu";
-
-const styles = stylex.create({
-  menu: { maxWidth: "min(320px, calc(100vw - 24px))" },
-  option: { display: "flex", flexDirection: "column", gap: "2px", whiteSpace: "normal" },
-  hint: { color: v5.ink3, fontSize: typeScale.small },
-});
+import { type MenuEntry, RowContextMenu, RowMenuButton } from "./row-menu";
 
 /** A team the issue can move to (never its own). */
 export type IssueMoveTarget = { id: string; name: string; key: string };
@@ -65,114 +48,131 @@ export type IssueActionsMenuProps = {
   labels?: Partial<IssueActionsMenuLabels>;
 };
 
+export function useIssueMenuText(labels?: Partial<IssueActionsMenuLabels>): IssueActionsMenuLabels {
+  const copy = useUiCopy().issues.actions;
+  return { ...copy, moveTo: (name, key) => copy.moveTo({ name, key }), ...labels };
+}
+
 /**
- * The overflow menu of an issue: copy its link, ID or branch name, move it to another team,
- * archive it or delete it. "Move to team" is absent when there is no other team (a disabled row would only be
+ * The actions of one issue: copy its link, ID or branch name, move it to another team, archive it
+ * or delete it. "Move to team" is absent when there is no other team (a disabled row would only be
  * noise), and each copy row appears only when the screen can do it.
  */
-export function IssueActionsMenu({
-  moveTargets,
-  onArchive,
-  onMove,
-  onCopyLink,
-  onCopyId,
-  onCopyBranch,
-  copyBranchDisabled = false,
-  copyIdDisabled = false,
-  disabled = false,
-  disabledReason = null,
-  onDelete,
-  deleteDisabled = false,
-  deleteDisabledReason = null,
-  labels,
-}: IssueActionsMenuProps) {
-  const copy = useUiCopy().issues.actions;
-  const text: IssueActionsMenuLabels = {
-    ...copy,
-    moveTo: (name, key) => copy.moveTo({ name, key }),
-    ...labels,
-  };
-  const hasCopy = onCopyLink !== undefined || onCopyId !== undefined || onCopyBranch !== undefined;
-  const id = useId();
-  const canDelete = onDelete !== undefined && !deleteDisabled;
-  const off = disabled && !hasCopy && !canDelete;
+export function issueMenuEntries(
+  {
+    moveTargets,
+    onArchive,
+    onMove,
+    onCopyLink,
+    onCopyId,
+    onCopyBranch,
+    copyBranchDisabled = false,
+    copyIdDisabled = false,
+    disabled = false,
+    disabledReason = null,
+    onDelete,
+    deleteDisabled = false,
+    deleteDisabledReason = null,
+  }: IssueActionsMenuProps,
+  text: IssueActionsMenuLabels,
+): MenuEntry[] {
+  const entries: MenuEntry[] = [];
+  if (onCopyLink !== undefined) {
+    entries.push({ kind: "item", id: "copy-link", label: text.copyLink, onSelect: onCopyLink });
+  }
+  if (onCopyId !== undefined) {
+    entries.push({
+      kind: "item",
+      id: "copy-id",
+      label: text.copyId,
+      disabled: copyIdDisabled,
+      onSelect: onCopyId,
+    });
+  }
+  if (onCopyBranch !== undefined) {
+    entries.push({
+      kind: "item",
+      id: "copy-branch",
+      label: text.copyBranch,
+      disabled: copyBranchDisabled,
+      onSelect: onCopyBranch,
+    });
+  }
+  if (entries.length > 0 && moveTargets.length > 0) {
+    entries.push({ kind: "separator", id: "after-copy" });
+  }
+  for (const team of moveTargets) {
+    entries.push({
+      kind: "item",
+      id: `move-${team.id}`,
+      label: text.moveTo(team.name, team.key),
+      disabled,
+      title: disabled ? (disabledReason ?? undefined) : undefined,
+      onSelect: () => onMove(team.id),
+    });
+  }
+  if (entries.length > 0) entries.push({ kind: "separator", id: "before-archive" });
   // Show the reason as text, not as a `title`: docs/features/issues.md (Archive and move).
-  const archiveNote = (disabled ? disabledReason : null) ?? text.archiveHint;
-  const deleteNote = (deleteDisabled ? deleteDisabledReason : null) ?? text.deleteHint;
+  entries.push({
+    kind: "item",
+    id: "archive",
+    label: text.archive,
+    hint: (disabled ? disabledReason : null) ?? text.archiveHint,
+    disabled,
+    onSelect: onArchive,
+  });
+  if (onDelete !== undefined) {
+    entries.push({ kind: "separator", id: "before-delete" });
+    entries.push({
+      kind: "item",
+      id: "delete",
+      label: text.delete,
+      hint: (deleteDisabled ? deleteDisabledReason : null) ?? text.deleteHint,
+      disabled: deleteDisabled,
+      destructive: true,
+      onSelect: onDelete,
+    });
+  }
+  return entries;
+}
+
+export function IssueActionsMenu(props: IssueActionsMenuProps) {
+  const text = useIssueMenuText(props.labels);
+  const { onCopyLink, onCopyId, onCopyBranch, onDelete } = props;
+  const hasCopy = onCopyLink !== undefined || onCopyId !== undefined || onCopyBranch !== undefined;
+  const canDelete = onDelete !== undefined && !(props.deleteDisabled ?? false);
+  const off = (props.disabled ?? false) && !hasCopy && !canDelete;
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        render={
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={text.menu}
-            title={off ? (disabledReason ?? undefined) : undefined}
-            disabled={off}
-          />
-        }
-      >
-        <MoreHorizontal size={14} aria-hidden />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" {...stylex.props(styles.menu)}>
-        {onCopyLink === undefined ? null : (
-          <DropdownMenuItem onClick={onCopyLink}>{text.copyLink}</DropdownMenuItem>
-        )}
-        {onCopyId === undefined ? null : (
-          <DropdownMenuItem disabled={copyIdDisabled} onClick={onCopyId}>
-            {text.copyId}
-          </DropdownMenuItem>
-        )}
-        {onCopyBranch === undefined ? null : (
-          <DropdownMenuItem disabled={copyBranchDisabled} onClick={onCopyBranch}>
-            {text.copyBranch}
-          </DropdownMenuItem>
-        )}
-        {hasCopy && moveTargets.length > 0 ? <DropdownMenuSeparator /> : null}
-        {moveTargets.map((team) => (
-          <DropdownMenuItem
-            key={team.id}
-            disabled={disabled}
-            title={disabled ? (disabledReason ?? undefined) : undefined}
-            onClick={() => onMove(team.id)}
-          >
-            {text.moveTo(team.name, team.key)}
-          </DropdownMenuItem>
-        ))}
-        {hasCopy || moveTargets.length > 0 ? <DropdownMenuSeparator /> : null}
-        <DropdownMenuItem
-          aria-label={text.archive}
-          aria-describedby={`${id}-archive`}
-          disabled={disabled}
-          onClick={onArchive}
-        >
-          <span {...stylex.props(styles.option)}>
-            <span>{text.archive}</span>
-            <span id={`${id}-archive`} {...stylex.props(styles.hint)}>
-              {archiveNote}
-            </span>
-          </span>
-        </DropdownMenuItem>
-        {onDelete === undefined ? null : (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              variant="destructive"
-              aria-label={text.delete}
-              aria-describedby={`${id}-delete`}
-              disabled={deleteDisabled}
-              onClick={onDelete}
-            >
-              <span {...stylex.props(styles.option)}>
-                <span>{text.delete}</span>
-                <span id={`${id}-delete`} {...stylex.props(styles.hint)}>
-                  {deleteNote}
-                </span>
-              </span>
-            </DropdownMenuItem>
-          </>
-        )}
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <RowMenuButton
+      label={text.menu}
+      title={off ? (props.disabledReason ?? undefined) : undefined}
+      disabled={off}
+      entries={() => issueMenuEntries(props, text)}
+    />
+  );
+}
+
+/**
+ * `children` (a list row) with the issue's actions on right click. `actions` is read when the menu
+ * opens, so a row can keep one stable callback and stay memoized.
+ */
+export function IssueContextMenu({
+  actions,
+  children,
+}: {
+  actions: () => IssueActionsMenuProps;
+  children: ReactNode;
+}) {
+  const text = useIssueMenuText();
+  return (
+    <RowContextMenu
+      label={text.menu}
+      entries={() => {
+        const props = actions();
+        return issueMenuEntries(props, { ...text, ...props.labels });
+      }}
+    >
+      {children}
+    </RowContextMenu>
   );
 }

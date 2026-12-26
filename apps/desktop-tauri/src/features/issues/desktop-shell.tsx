@@ -879,6 +879,18 @@ function DesktopShellBody() {
               <DesktopDocsScreen
                 key={active?.tab.id}
                 onOpenTrash={() => openPlace({ kind: "trash" })}
+                onOpenDocInNewTab={(docId) =>
+                  dispatch({
+                    type: "new-tab",
+                    location: {
+                      kind: "docs",
+                      ...(location.teamId === undefined ? {} : { teamId: location.teamId }),
+                      docId,
+                      tab: "editor",
+                    },
+                    id: createTabId(),
+                  })
+                }
                 workspaceId={workspace.id}
                 {...(location.teamId === undefined ? {} : { teamId: location.teamId })}
                 {...(docsTeamKey === undefined ? {} : { teamKey: docsTeamKey })}

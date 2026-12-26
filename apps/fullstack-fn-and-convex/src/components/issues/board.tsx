@@ -5,6 +5,7 @@ import {
   type BoardCardItem,
   type BoardColumnData,
   type BoardMove,
+  type IssueActionsMenuProps,
 } from "@rumik/web-ui";
 
 import { isSelected, openTokenOf, type BoardColumn, type BoardItem } from "@/lib/issue-board";
@@ -18,6 +19,7 @@ type Props = {
   onOpen(key: string): void;
   /** Omitted when the member cannot create issues in this team: the `+` buttons are not shown. */
   onAdd?: (statusId: string) => void;
+  actionsOf: (issueId: string) => IssueActionsMenuProps;
   /** `manual`: the cards' order is their `sortKey`; any other view order only changes the status. */
   ordering?: "manual" | "sorted";
   /** Why a card cannot move right now, or `null`. */
@@ -40,6 +42,7 @@ export function Board({
   selectedKey,
   onOpen,
   onAdd,
+  actionsOf,
   ordering = "manual",
   moveBlock,
   onMove,
@@ -94,6 +97,7 @@ export function Board({
         if (token !== null) onOpen(token);
       }}
       onAdd={onAdd}
+      cardActions={(item) => actionsOf(item.id)}
     />
   );
 }

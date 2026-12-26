@@ -40,6 +40,7 @@ import { TimeZoneField } from "../onboarding/time-zone-field";
 import { TrashView } from "../trash/trash-view";
 import { Rail } from "../rail";
 import { RejectedDrawer } from "../rejected-drawer";
+import { RowContextMenu } from "../row-menu";
 import { RumikSidebarSwitcher } from "../sidebar";
 import { SprintCloseDialog } from "../sprint-close-dialog";
 import { WorkspaceSwitcher } from "../workspace-switcher";
@@ -716,7 +717,22 @@ const rows: Row[] = [
       onMove={noop}
     />,
     { trigger: button("Issue actions"), overlay: menu },
-    "packages/web-ui/src/components/rumik/issue-actions-menu.tsx",
+    "packages/web-ui/src/components/rumik/row-menu.tsx",
+  ],
+  [
+    "row context menu",
+    <RowContextMenu
+      label="Row actions"
+      entries={() => [{ kind: "item", id: "open", label: "Open", onSelect: noop }]}
+    >
+      <button type="button">Row</button>
+    </RowContextMenu>,
+    {
+      trigger: button("Row"),
+      overlay: menu,
+      open: (user) => user.keyboard("{Shift>}{F10}{/Shift}"),
+    },
+    "packages/web-ui/src/components/rumik/row-menu.tsx",
   ],
   [
     "move a card",

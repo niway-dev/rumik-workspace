@@ -263,6 +263,8 @@ export { useDocSplit } from "./doc-split";
 export type { DocSplitDoc } from "./doc-split";
 export { useDocDelete } from "./doc-delete";
 export type { DocDelete, DocDeleteDoc, DocDeleteMessages, UseDocDeleteInput } from "./doc-delete";
+export { useDocRowActions } from "./doc-row-actions";
+export type { DocRowMessages, UseDocRowActionsInput } from "./doc-row-actions";
 export type {
   DocPrivateDraft,
   DocPrivateDraftDoc,

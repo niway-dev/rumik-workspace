@@ -219,3 +219,27 @@ describe("useDocDelete", () => {
     expect(result.current.action).toBeUndefined();
   });
 });
+
+describe("useDocDelete from a list row", () => {
+  it("deletes a doc that is not open, asking first when other teams can read it", async () => {
+    const { result, calls, events } = await setup({ doc: null, grants: [{}] });
+
+    await act(async () => result.current.deleteDoc(DOC));
+    await waitFor(() => expect(result.current.confirm.open).toBe(true));
+    await act(async () => result.current.confirm.onConfirm());
+
+    await waitFor(() => expect(events.onDeleted).toHaveBeenCalledTimes(1));
+    expect(calls.map((call) => call.fn)).toEqual(["docs:deleteDoc"]);
+  });
+
+  it("refuses a doc with offline edits on this device and says why", async () => {
+    const { result, calls, events } = await setup({ doc: null, device: true });
+    await waitFor(() => expect(result.current.draftBlockOf("d1")).not.toBeNull());
+
+    await act(async () => result.current.deleteDoc(DOC));
+
+    expect(events.onFailed).toHaveBeenCalledWith(result.current.draftBlockOf("d1"));
+    expect(calls).toEqual([]);
+    expect(result.current.draftBlockOf("d2")).toBeNull();
+  });
+});

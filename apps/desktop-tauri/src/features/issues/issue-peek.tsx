@@ -1,4 +1,5 @@
 import { useTranslations } from "@rumik/i18n";
+import { issueActionLabels, issueActionReasons } from "./issue-action-rules";
 import { useDocsExplorer, useSyncStatus } from "@rumik/sync-react";
 import { specDocCandidates } from "@rumik/domain/docs";
 import {
@@ -150,23 +151,13 @@ export function IssuePeek({
   const t = useTranslations("issuePeek");
   const online = useSyncStatus().state !== "offline";
   // Archive and move cannot be drafted, and move is never queued: say why the menu is off.
-  const actionsReason = draftMode
-    ? t("actions.draftMode")
-    : item.unsynced
-      ? t("actions.unsynced")
-      : workspaceId === null
-        ? t("actions.noWorkspace")
-        : !online
-          ? t("actions.offline")
-          : null;
   // Delete is queued in the outbox like any issue write, so being offline does not stop it.
-  const deleteReason = draftMode
-    ? t("actions.deleteDraftMode")
-    : item.unsynced
-      ? t("actions.unsynced")
-      : workspaceId === null
-        ? t("actions.noWorkspace")
-        : null;
+  const { actions: actionsReason, delete: deleteReason } = issueActionReasons(t, {
+    draftMode,
+    unsynced: item.unsynced,
+    workspaceId,
+    online,
+  });
   // The docs the issue's whole team can read: the server refuses any other `specDocId`.
   const docs = useDocsExplorer();
   const specCandidates =
@@ -213,14 +204,7 @@ export function IssuePeek({
           deleteDisabled={deleteReason !== null}
           deleteDisabledReason={deleteReason}
           disabledReason={actionsReason}
-          labels={{
-            menu: t("actions.menu"),
-            archive: t("actions.archive"),
-            archiveHint: t("actions.archiveHint"),
-            delete: t("actions.delete"),
-            deleteHint: t("actions.deleteHint"),
-            moveTo: (name, key) => t("actions.moveTo", { name, key }),
-          }}
+          labels={issueActionLabels(t)}
         />
       </IssuePeekHeader>
       <IssuePeekBody>

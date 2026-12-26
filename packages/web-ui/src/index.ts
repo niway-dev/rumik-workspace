@@ -9,6 +9,13 @@ export * from "./components/ui/card";
 export * from "./components/ui/checkbox";
 export * from "./components/ui/combobox";
 export * from "./components/ui/dialog";
+export {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuTrigger,
+  isTextEntry,
+  openContextMenu,
+} from "./components/ui/context-menu";
 export * from "./components/ui/dropdown-menu";
 export * from "./components/ui/empty";
 export * from "./components/ui/field";
@@ -275,7 +282,13 @@ export { UnpublishedStrip } from "./components/rumik/unpublished-strip";
 export { useHiddenUnpublishedReminder } from "./components/rumik/use-hidden-unpublished-reminder";
 export * from "./lib/shortcuts";
 export * from "./lib/navigation";
-export { toastRemoved, toastUndoFailed, UNDO_TOAST_MS } from "./lib/removed-toast";
+export {
+  toastDone,
+  toastFailed,
+  toastRemoved,
+  toastUndoFailed,
+  UNDO_TOAST_MS,
+} from "./lib/removed-toast";
 export {
   SIDEBAR_LIMITS,
   clampSidebarWidth,
@@ -501,7 +514,13 @@ export type {
   CommentsViewProps,
   CommentViewItem,
 } from "./components/rumik/comments-view";
-export { IssueActionsMenu } from "./components/rumik/issue-actions-menu";
+export {
+  IssueActionsMenu,
+  IssueContextMenu,
+  issueMenuEntries,
+} from "./components/rumik/issue-actions-menu";
+export { RowContextMenu, RowMenuButton } from "./components/rumik/row-menu";
+export type { MenuEntry, MenuItemEntry, MenuSubmenuEntry } from "./components/rumik/row-menu";
 export { useSheetPresence } from "./components/ui/sheet-presence";
 export type { SheetPresence } from "./components/ui/sheet-presence";
 export { IssuePeekHeader } from "./components/rumik/issue-peek-header";
@@ -676,6 +695,7 @@ export type {
   DocsExplorerSectionView,
   DocsExplorerSidebarProps,
 } from "./components/rumik/docs/docs-explorer-sidebar";
+export type { DocsRowActions } from "./components/rumik/docs/doc-menus";
 export { DocSplitDialog } from "./components/rumik/docs/doc-split-dialog";
 export { NewFolderDialog } from "./components/rumik/docs/new-folder-dialog";
 export type { NewFolderDialogProps } from "./components/rumik/docs/new-folder-dialog";

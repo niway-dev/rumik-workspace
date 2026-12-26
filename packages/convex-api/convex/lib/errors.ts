@@ -62,6 +62,8 @@ const FIELD_COPY: Partial<Record<ErrorCode, Record<string, string>>> = {
 const REASON_COPY: Partial<Record<ErrorCode, Record<string, string>>> = {
   CONFLICT: {
     demoteFirst: "Change this owner's role first, then remove them.",
+    folderName: "A folder with this name already exists here.",
+    notEmpty: "Folder is not empty",
   },
 };
 
