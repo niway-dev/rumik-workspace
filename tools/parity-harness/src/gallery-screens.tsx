@@ -754,16 +754,6 @@ const FIX_SECTIONS: DocsExplorerSectionView[] = [
   },
 ];
 
-const FIX_ACTIONS: DocsRowActions = {
-  writeBlock: null,
-  onRenameDoc: resolved,
-  onMoveDoc: noop,
-  onDeleteDoc: noop,
-  onRenameFolder: resolved,
-  onMoveFolder: noop,
-  onDeleteFolder: noop,
-};
-
 const DEPTH_CHAIN = Array.from({ length: 8 }, (_, index) => ({
   id: `l${index}`,
   name: `L${index}`,
@@ -792,15 +782,15 @@ function RowMenuFixes() {
   const sections = state === "depth" ? DEPTH_SECTIONS : FIX_SECTIONS;
   const actions: DocsRowActions =
     state === "offline"
-      ? { ...FIX_ACTIONS, writeBlock: "Changing docs needs a connection." }
+      ? { ...ROW_MENU_ACTIONS, writeBlock: "Changing docs needs a connection." }
       : state === "admin" || state === "spanish"
         ? {
-            ...FIX_ACTIONS,
+            ...ROW_MENU_ACTIONS,
             folderBlock: () => "Only an admin can change workspace folders.",
           }
-        : FIX_ACTIONS;
+        : ROW_MENU_ACTIONS;
   const spanishActions: DocsRowActions = {
-    ...FIX_ACTIONS,
+    ...ROW_MENU_ACTIONS,
     folderBlock: () => "Solo un administrador puede cambiar las carpetas del espacio de trabajo.",
   };
   const sidebar = (
