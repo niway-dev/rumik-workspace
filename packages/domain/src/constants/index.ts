@@ -3,3 +3,4 @@
 export * from "../shortcuts";
 
 export * from "./label-colors";
+export * from "./project-appearance";

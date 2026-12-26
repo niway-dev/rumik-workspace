@@ -4,7 +4,13 @@ import { appError } from "../lib/errors";
 import type { Access } from "../lib/guard";
 import { canWriteProject } from "../lib/policy";
 import { loadTeam } from "./teams";
-import { validateDate, validateDateOrder, validateName } from "./validation";
+import {
+  validateColor,
+  validateDate,
+  validateDateOrder,
+  validateName,
+  validateProjectIcon,
+} from "./validation";
 import {
   findReplay,
   parseContentScope,
@@ -60,6 +66,8 @@ export async function createProject(
     scopeKey: string;
     name: string;
     state?: ProjectState;
+    icon?: string;
+    color?: string;
     leadMemberId?: string;
     startDate?: string;
     targetDate?: string;
@@ -83,6 +91,8 @@ export async function createProject(
   if (replay !== null) return { projectId: replay.entityId };
   requireLogicalId(input.operationId, "operationId");
   const name = validateName(input.name, "name");
+  if (input.icon !== undefined) validateProjectIcon(input.icon);
+  if (input.color !== undefined) validateColor(input.color);
   if (input.startDate !== undefined) validateDate(input.startDate, "startDate");
   if (input.targetDate !== undefined) validateDate(input.targetDate, "targetDate");
   validateDateOrder(input.startDate, input.targetDate, "startDate", "targetDate");
@@ -96,6 +106,8 @@ export async function createProject(
   const fields = {
     name,
     state,
+    ...(input.icon === undefined ? {} : { icon: input.icon }),
+    ...(input.color === undefined ? {} : { color: input.color }),
     ...(input.leadMemberId === undefined ? {} : { leadMemberId: input.leadMemberId }),
     ...(input.startDate === undefined ? {} : { startDate: input.startDate }),
     ...(input.targetDate === undefined ? {} : { targetDate: input.targetDate }),
@@ -133,6 +145,8 @@ export async function updateProject(
     projectId: string;
     name?: string;
     state?: ProjectState;
+    icon?: string;
+    color?: string;
     leadMemberId?: string | null;
     startDate?: string | null;
     targetDate?: string | null;
@@ -152,7 +166,9 @@ export async function updateProject(
 
   const set: Partial<Doc<"projects">> = {};
   const patch: Record<string, string | null> = {};
-  const change = <K extends "name" | "state" | "leadMemberId" | "startDate" | "targetDate">(
+  const change = <
+    K extends "name" | "state" | "icon" | "color" | "leadMemberId" | "startDate" | "targetDate",
+  >(
     key: K,
     next: string | null | undefined,
   ) => {
@@ -162,6 +178,8 @@ export async function updateProject(
   };
   if (input.name !== undefined) change("name", validateName(input.name, "name"));
   change("state", input.state);
+  if (input.icon !== undefined) change("icon", validateProjectIcon(input.icon));
+  if (input.color !== undefined) change("color", validateColor(input.color));
   if (input.leadMemberId !== undefined && input.leadMemberId !== null) {
     await requireActiveMember(ctx, access, input.leadMemberId, "leadMemberId");
   }

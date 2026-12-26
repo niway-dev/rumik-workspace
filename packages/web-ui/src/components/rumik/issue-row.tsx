@@ -375,7 +375,7 @@ export const IssueRow = memo(function IssueRow({
               </div>
             </div>
           ) : null}
-          {project ? <ProjectChip name={project.name} color={project.color} truncate /> : null}
+          {project ? <ProjectChip {...project} truncate /> : null}
           {lease == null ? null : <LeaseChip {...lease} />}
         </div>
       ) : null}

@@ -1,5 +1,5 @@
 import type { LocalRow } from "@rumik/domain/repositories";
-import { isLive, issueKeyOf, type IssueLeaseView } from "@rumik/sync-react";
+import { isLive, issueKeyOf, toProjectRow, type IssueLeaseView } from "@rumik/sync-react";
 import type { LeaseChipProps } from "@rumik/web-ui";
 
 import type { IssueLike, LabelRow, MemberRow, StatusRow } from "@/lib/issue-board";
@@ -32,11 +32,7 @@ export function toMemberRow(row: LocalRow): MemberRow {
   return { memberId: row.id, displayName: str(row.data.displayName), status: str(row.data.status) };
 }
 
-export function toProjectRow(row: LocalRow): { id: string; name: string } {
-  return { id: row.id, name: str(row.data.name) };
-}
-
-export { isLive };
+export { isLive, toProjectRow };
 
 /**
  * The slice of an issue row the screens read. `key` is `null` while the workspace row is missing

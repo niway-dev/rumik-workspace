@@ -300,6 +300,8 @@ describe("issues", () => {
         projectId: (project.result as { projectId: string }).projectId,
         state: "started",
         targetDate: "2027-01-31",
+        icon: "rocket",
+        color: "#3b82f6",
       }),
     );
 
@@ -595,6 +597,33 @@ describe("issues", () => {
     ).rejects.toMatchObject(code("NOT_FOUND"));
   });
 
+  it("stores a project's icon and color, on create and on update", async () => {
+    const { s, w, as } = await setup();
+    const alice = as(s.alice);
+    const { projectId } = await alice.mutation(api.projects.createProject, {
+      ...w,
+      operationId: newLogicalId(),
+      scopeKey: `team:${s.teamA}`,
+      name: "Launch",
+      icon: "rocket",
+      color: "#3b82f6",
+    });
+    const read = async () =>
+      (await alice.query(api.projects.listProjects, w)).find((row) => row.id === projectId);
+    expect(await read()).toMatchObject({ icon: "rocket", color: "#3b82f6" });
+    const update = (patch: { icon?: string; color?: string }) =>
+      alice.mutation(api.projects.updateProject, {
+        ...w,
+        operationId: newLogicalId(),
+        projectId,
+        ...patch,
+      });
+    await update({ icon: "book" });
+    expect(await read()).toMatchObject({ icon: "book", color: "#3b82f6", rev: 2 });
+    await expect(update({ icon: "unicorn" })).rejects.toMatchObject(code("VALIDATION"));
+    await expect(update({ color: "blue" })).rejects.toMatchObject(code("VALIDATION"));
+  });
+
   it("labels and projects follow the write rules of their scope", async () => {
     const { s, w, as, olivia } = await setup();
     const alice = as(s.alice);
@@ -644,6 +673,18 @@ describe("issues", () => {
         targetDate: "2027-01-01",
       }),
     ).rejects.toMatchObject(code("VALIDATION"));
+
+    for (const look of [{ icon: "unicorn" }, { color: "blue" }]) {
+      await expect(
+        alice.mutation(api.projects.createProject, {
+          ...w,
+          operationId: newLogicalId(),
+          scopeKey: `team:${s.teamA}`,
+          name: "looks",
+          ...look,
+        }),
+      ).rejects.toMatchObject(code("VALIDATION"));
+    }
 
     // Alice sees ws and team A rows only.
     const visible = (await alice.query(api.projects.listProjects, w)).map((p) => p.name).sort();

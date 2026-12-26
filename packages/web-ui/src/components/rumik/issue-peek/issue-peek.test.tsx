@@ -1,3 +1,4 @@
+import { projectAppearance } from "@rumik/domain/constants";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -290,6 +291,25 @@ describe("peek option builders", () => {
       "m9",
     );
     expect(options.map((option) => option.label)).toEqual(["Unassigned", "Ada", "Former member"]);
+  });
+
+  it("draws a project's icon in its color, and a cube for one with none", () => {
+    const options = peekProjectOptions(
+      [
+        { id: "p1", name: "Core", icon: "rocket", color: "#ef4444" },
+        { id: "p2", name: "Docs" },
+      ],
+      null,
+    );
+    const glyphs = render(<>{options.map((option) => option.icon)}</>).container;
+    expect(glyphs.querySelector('[data-project-icon="rocket"]')).toHaveAttribute(
+      "stroke",
+      "#ef4444",
+    );
+    expect(glyphs.querySelector('[data-project-icon="cube"] path')).toHaveAttribute(
+      "stroke",
+      projectAppearance({ id: "p2" }).color,
+    );
   });
 
   it("names an archived project the issue still points at", () => {

@@ -169,24 +169,29 @@ export function DesktopTeamProjects(props: TeamPageProps) {
         teamName={team.name}
         canRead
         canManage={canManage && isMember}
-        projects={rows?.map((row) => ({ id: text(row.id), name: text(row.name) }))}
-        onCreate={(name) =>
+        projects={rows?.map((row) => ({
+          id: text(row.id),
+          name: text(row.name),
+          ...(typeof row.icon === "string" ? { icon: row.icon } : {}),
+          ...(typeof row.color === "string" ? { color: row.color } : {}),
+        }))}
+        onCreate={(project) =>
           run(() =>
             client.mutation(api.projects.createProject, {
               workspaceId,
               operationId: newLogicalId(),
               scopeKey: `team:${team.id}`,
-              name,
+              ...project,
             }),
           )
         }
-        onRename={(projectId, name) =>
+        onUpdate={(projectId, patch) =>
           run(() =>
             client.mutation(api.projects.updateProject, {
               workspaceId,
               operationId: newLogicalId(),
               projectId,
-              name,
+              ...patch,
             }),
           )
         }

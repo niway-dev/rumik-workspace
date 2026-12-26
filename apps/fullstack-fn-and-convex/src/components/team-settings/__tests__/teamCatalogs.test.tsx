@@ -146,13 +146,15 @@ describe("team projects page", () => {
       workspaceId: "w1",
       scopeKey: TEAM_SCOPE,
       name: "Launch",
+      icon: "cube",
+      color: expect.stringMatching(/^#[0-9a-f]{6}$/),
     });
   });
 
   it("renames a project through updateProject", async () => {
     render(<TeamProjects {...base} />);
     const user = userEvent.setup();
-    await pick(user, "Roadmap", "Rename");
+    await pick(user, "Roadmap", "Edit");
     await rename(user, "Plan");
     await waitFor(() => expect(calls("projects:updateProject")).toHaveLength(1));
     expect(calls("projects:updateProject")[0]![0]).toMatchObject({

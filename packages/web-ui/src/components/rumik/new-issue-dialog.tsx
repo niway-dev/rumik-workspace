@@ -25,6 +25,7 @@ import {
 import { Avatar } from "./avatar";
 import { ChipPicker, type ChipOption } from "./chip-picker";
 import { Keys } from "./command-menu";
+import { projectOption, type PeekProjectRow } from "./issue-peek/peek-options";
 import {
   ComposerDescriptionEditor,
   type ComposerDescriptionHandle,
@@ -155,7 +156,7 @@ const styles = stylex.create({
 export type NewIssueStatus = { id: string; name: string; category?: StatusCategory };
 export type NewIssueLabel = { id: string; name: string; color?: string };
 export type NewIssueMember = { memberId: string; displayName: string; status: string };
-export type NewIssueProject = { id: string; name: string };
+export type NewIssueProject = PeekProjectRow;
 /** The team's current sprint, offered as a chip the issue starts in. */
 export type NewIssueSprint = { id: string; label: string };
 
@@ -510,7 +511,7 @@ function NewIssueContent({
   ];
   const projectOptions: ChipOption[] = [
     { value: "", label: copy.noProject },
-    ...(projects ?? []).map((project) => ({ value: project.id, label: project.name })),
+    ...(projects ?? []).map(projectOption),
   ];
   const sprintOptions: ChipOption[] =
     sprint === undefined
