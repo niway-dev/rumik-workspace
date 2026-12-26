@@ -537,18 +537,7 @@ export {
   IssueContextMenu,
   issueMenuEntries,
 } from "./components/rumik/issue-actions-menu";
-export {
-  ISSUE_DUE_DATE_COPY,
-  ISSUE_PROPERTY_COPY,
-  assigneeEntry,
-  dueDateEntry,
-  issuePropertyEntries,
-  labelsEntry,
-  priorityEntry,
-  projectEntry,
-  sprintEntry,
-  statusEntry,
-} from "./components/rumik/issue-property-menu";
+export { ISSUE_PROPERTY_COPY, issuePropertyEntries } from "./components/rumik/issue-property-menu";
 export type {
   IssueDueDateChoice,
   IssueDueDateCopy,
@@ -559,6 +548,8 @@ export type {
   IssuePropertyCopy,
   IssuePropertyOption,
 } from "./components/rumik/issue-property-menu";
+export { IssueDueDatePicker } from "./components/rumik/issue-due-date-picker";
+export type { IssueDueDatePickerProps } from "./components/rumik/issue-due-date-picker";
 export { RowContextMenu, RowMenuButton, RowPropertyMenuButton } from "./components/rumik/row-menu";
 export type {
   MenuCheckOption,

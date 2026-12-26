@@ -7,7 +7,7 @@ import { api } from "@rumik/convex-api/convex/_generated/api";
 import { errorData } from "@rumik/convex-api/convex/lib/errors";
 import type { LocalRow } from "@rumik/domain/repositories";
 import { newLogicalId } from "@rumik/domain/scope";
-import { calendarDropPatch, isTeamOnlyFilter } from "@rumik/domain/views";
+import { isTeamOnlyFilter } from "@rumik/domain/views";
 import {
   buildBoard,
   copyIssueBranch,
@@ -57,12 +57,12 @@ import {
   IssueBoard,
   IssueCalendar,
   IssueContextMenu,
+  IssueDueDatePicker,
   IssueList as SharedIssueList,
   IssueRow,
   IssuesScreenLayout,
   LayoutToggle,
   NewIssueDialog,
-  DatePicker,
   ScopeChip,
   useCommandHandler,
   isDialogOpen,
@@ -87,11 +87,9 @@ import {
   peekProjectOptions,
   peekSprintOptions,
   peekStatusOptions,
-  parseIsoDay,
   type BoardMove,
   type NewIssueParent,
   type NewIssueValues,
-  type WeekDay,
   type SubIssue,
   useUiCopy,
   useUiLocale,
@@ -239,25 +237,6 @@ const IssueRowView = memo(function IssueRowView({
 type Layout = "list" | "board" | "calendar";
 
 type Say = { done(message: string): void; failed(message: string): void };
-
-function rowElementOf(issueId: string): Element | null {
-  return document.querySelector(`[data-board-card="${issueId}"], [data-issue-row="${issueId}"]`);
-}
-
-function focusRow(issueId: string): void {
-  const row = rowElementOf(issueId);
-  if (row === null) return;
-  if (row.matches("[data-board-card]")) {
-    (row as HTMLElement).focus();
-    return;
-  }
-  const title = row.querySelector<HTMLElement>("[data-issue-title]");
-  (title ?? (row as HTMLElement)).focus();
-}
-
-function weekDayOf(iso: number): WeekDay {
-  return (iso % 7) as WeekDay;
-}
 
 /** Stable empty draft ops: a screen without a draft must not re-run its board memo on every render. */
 const EMPTY_OPS: DraftOp[] = [];
@@ -431,9 +410,7 @@ export function TeamIssuesScreen({
     error: string | null;
     parent: NewIssueParent | null;
   }>({ open: false, error: null, parent: null });
-  const [datePicker, setDatePicker] = useState<{ issueId: string; anchor: Element | null } | null>(
-    null,
-  );
+  const [datePicker, setDatePicker] = useState<{ issueId: string } | null>(null);
   // The status a board column or list section asked for with its `+`; `null` takes the team's default.
   const [newIssueStatusId, setNewIssueStatusId] = useState<string | null>(null);
   // The issue just created: it takes focus once the view shows it.
@@ -1166,7 +1143,7 @@ export function TeamIssuesScreen({
           onChange: (patch) => save(patch),
           onPickDate: () => {
             if (item === null) return;
-            setDatePicker({ issueId: item.id, anchor: rowElementOf(item.id) });
+            setDatePicker({ issueId: item.id });
           },
         },
       },
@@ -1748,37 +1725,23 @@ export function TeamIssuesScreen({
       {(() => {
         if (datePicker === null) return null;
         const row = (allIssues ?? []).find((entry) => entry.id === datePicker.issueId);
-        if (row === undefined || !isLive(row)) return null;
-        const item = withDraftedPatch(
-          toItemView(row, workspace, ctx),
-          mergeOps(updateOps, row.id),
-          ctx,
-        );
-        const todayDate = parseIsoDay(today);
-        if (todayDate === null) return null;
+        const item =
+          row === undefined || !isLive(row)
+            ? null
+            : withDraftedPatch(toItemView(row, workspace, ctx), mergeOps(updateOps, row.id), ctx);
         return (
-          <DatePicker
-            key={datePicker.issueId}
-            open
-            hideTrigger
-            anchor={datePicker.anchor}
-            label={uiIssues.dates.dueDate}
-            value={item.dueDate}
+          <IssueDueDatePicker
+            issueId={datePicker.issueId}
+            dueDate={item?.dueDate ?? null}
+            startDate={item?.startDate ?? null}
+            today={today}
+            weekStartsOn={weekStartsOn}
             locale={uiLocale}
-            weekStartsOn={weekDayOf(weekStartsOn)}
-            today={todayDate}
-            onChange={(next) => {
-              const patch =
-                next === null
-                  ? { dueDate: null }
-                  : calendarDropPatch({ dueDate: item.dueDate, startDate: item.startDate }, next);
+            onChange={(patch) => {
+              if (item === null) return;
               void change(item, patch, toastFailed);
             }}
-            onOpenChange={(open) => {
-              if (open) return;
-              setDatePicker(null);
-              focusRow(datePicker.issueId);
-            }}
+            onClose={() => setDatePicker(null)}
           />
         );
       })()}

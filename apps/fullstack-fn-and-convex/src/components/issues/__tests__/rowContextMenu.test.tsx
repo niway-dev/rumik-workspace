@@ -344,6 +344,51 @@ describe("issue planning menus on the web", () => {
     ).toEqual({ dueDate: "2026-12-22" });
   });
 
+  it("opens the date picker from a board card and saves the picked day", async () => {
+    const user = userEvent.setup();
+    const { engine } = renderInSync(screenOf("board"), await seedPlanning());
+    await openRowMenuFor("i2");
+    await openSubmenu(user, "Due date");
+    await user.click(await screen.findByRole("menuitem", { name: "Pick a date" }));
+
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(await screen.findByRole("grid")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: /December 22nd, 2026/ }));
+    await waitFor(() => expect(engine.write).toHaveBeenCalledTimes(1));
+    expect(
+      (engine.write.mock.calls[0]![0] as { args: { patch: Record<string, unknown> } }).args.patch,
+    ).toEqual({ dueDate: "2026-12-22" });
+  });
+
+  it("starts a sub-issue in the team's default status, not the first column", async () => {
+    const user = userEvent.setup();
+    const { engine } = renderInSync(
+      <TeamIssues
+        workspaceId="w1"
+        team={{ ...team, defaultStatusId: "s2" }}
+        isAdmin={false}
+        layout="list"
+        peek="NIW-1"
+        onSearchChange={onSearchChange}
+        onOpenIssue={() => {}}
+        onLeave={vi.fn()}
+      />,
+      await seedPlanning(),
+    );
+    await openRowMenuFor("i2");
+    await user.click(screen.getByRole("menuitem", { name: "Create sub-issue" }));
+    const dialog = await screen.findByRole("dialog", { name: /New issue/ });
+    expect(within(dialog).getByRole("combobox", { name: /^Status:/ })).toHaveAccessibleName(
+      "Status: Done",
+    );
+    await user.type(within(dialog).getByLabelText("Title"), "Child");
+    await user.click(within(dialog).getByRole("button", { name: "Create issue" }));
+    await waitFor(() => expect(engine.write).toHaveBeenCalledTimes(1));
+    expect((engine.write.mock.calls[0]![0] as { args: { statusId?: string } }).args.statusId).toBe(
+      "s2",
+    );
+  });
+
   it("opens Create sub-issue with the parent and sends parentIssueId, then resets for a normal issue", async () => {
     const user = userEvent.setup();
     const { engine } = renderInSync(screenOf("list"), await seedPlanning());
@@ -353,6 +398,7 @@ describe("issue planning menus on the web", () => {
     const dialog = await screen.findByRole("dialog", { name: /New issue/ });
     expect(within(dialog).getByText("Sub-issue of NIW-2")).toBeVisible();
     expect(within(dialog).getByText("Sign out")).toBeVisible();
+    await waitFor(() => expect(within(dialog).getByLabelText("Title")).toHaveFocus());
     await user.type(within(dialog).getByLabelText("Title"), "Child of sign out");
     await user.click(within(dialog).getByRole("button", { name: "Create issue" }));
 

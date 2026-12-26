@@ -505,6 +505,33 @@ describe("buildBoard relations", () => {
     );
     expect(find(board, "i-2").parentName).toBe("Live issue");
   });
+
+  it("names a draft create's parent from the overlaid parent without counting it as a child", () => {
+    const board = withRelations(
+      [
+        { id: "i-1", title: "Old epic" },
+        { id: "i-2", parentIssueId: "i-1" },
+      ],
+      [
+        op(1, { targetId: "i-1", patch: { title: "New epic" } }),
+        op(2, {
+          opType: "create",
+          targetId: "d-1",
+          baseRev: undefined,
+          patch: {
+            issueId: "d-1",
+            teamId: TEAM,
+            title: "Draft child",
+            statusId: "s-todo",
+            parentIssueId: "i-1",
+          },
+        }),
+      ],
+    );
+    expect(find(board, "d-1").parentName).toBe("New epic");
+    expect(find(board, "d-1").draft).toBe(true);
+    expect(find(board, "i-1").subIssues).toEqual({ done: 0, total: 1 });
+  });
 });
 
 describe("buildBoard large fixture parity", () => {

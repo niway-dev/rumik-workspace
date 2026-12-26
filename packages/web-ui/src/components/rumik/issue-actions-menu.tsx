@@ -136,6 +136,7 @@ export function issueMenuEntries(
       icon: icon(Split),
       hint: createSubIssueDisabled ? (createSubIssueDisabledReason ?? undefined) : undefined,
       disabled: createSubIssueDisabled,
+      movesFocus: true,
       onSelect: onCreateSubIssue,
     });
     entries.push({ kind: "separator", id: "after-sub-issue" });

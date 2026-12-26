@@ -170,8 +170,11 @@ export type DatePickerProps = {
   onOpenChange?(open: boolean): void;
   /** Controlled open state; a caller that mounts the picker open also closes it on false. */
   open?: boolean;
-  /** The element the popup anchors to, for a picker opened from a menu without a trigger. */
-  anchor?: Element | null;
+  /**
+   * The element the popup anchors to, for a picker opened from a menu without a trigger: an
+   * element or a resolver read when the popup positions, so a row that moves stays anchored.
+   */
+  anchor?: Element | null | (() => Element | null);
   /** Draws the popup without a trigger button. */
   hideTrigger?: boolean;
 };

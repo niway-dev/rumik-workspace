@@ -37,7 +37,6 @@ import {
   currentSprint,
 } from "@rumik/sync-react";
 import {
-  calendarDropPatch,
   civilDateInZone,
   isTeamOnlyFilter,
   type CalendarSprint,
@@ -59,13 +58,13 @@ import {
   Input,
   IssueCalendar,
   IssuesScreenLayout,
+  IssueDueDatePicker,
   LayoutToggle,
   NewIssueDialog,
   ScopeChip,
   Skeleton,
   ViewActions,
   ViewTabs,
-  DatePicker,
   currentOs,
   matchesShortcut,
   patchOf,
@@ -76,8 +75,6 @@ import {
   type IssueMoveTarget,
   type NewIssueValues,
   type NewIssueParent,
-  type WeekDay,
-  parseIsoDay,
   useCommandHandler,
   type PeekSprintRow,
   isOverlayOpen,
@@ -257,25 +254,6 @@ export function TeamIssues(props: TeamIssuesProps) {
       </Button>
     </Notice>
   );
-}
-
-function rowElementOf(issueId: string): Element | null {
-  return document.querySelector(`[data-board-card="${issueId}"], [data-issue-row="${issueId}"]`);
-}
-
-function focusRow(issueId: string): void {
-  const row = rowElementOf(issueId);
-  if (row === null) return;
-  if (row.matches("[data-board-card]")) {
-    (row as HTMLElement).focus();
-    return;
-  }
-  const title = row.querySelector<HTMLElement>("[data-issue-title]");
-  (title ?? (row as HTMLElement)).focus();
-}
-
-function weekDayOf(iso: number): WeekDay {
-  return (iso % 7) as WeekDay;
 }
 
 // ---- the replica source ---------------------------------------------------------------------
@@ -543,9 +521,7 @@ function TeamIssuesView({
     statusId: string | null;
     parent: NewIssueParent | null;
   }>({ open: false, statusId: null, parent: null });
-  const [datePicker, setDatePicker] = useState<{ issueId: string; anchor: Element | null } | null>(
-    null,
-  );
+  const [datePicker, setDatePicker] = useState<{ issueId: string } | null>(null);
   const uiLocale = useUiLocale();
   const [busy, setBusy] = useState(false);
   const [query, setQuery] = useState("");
@@ -663,13 +639,15 @@ function TeamIssuesView({
             ? "No issues here yet."
             : "No issues match these filters.";
 
+  const defaultStatusId = team.defaultStatusId ?? columns[0]?.status.id ?? null;
+
   const openNewIssue = (statusId?: string) => {
     // Before the statuses load there is no column to put the issue in: the dialog would start
     // with a blank status that the server rejects.
     if (readOnly || data.loading) return;
     setDialog({
       open: true,
-      statusId: statusId ?? team.defaultStatusId ?? columns[0]?.status.id ?? null,
+      statusId: statusId ?? defaultStatusId,
       parent: null,
     });
   };
@@ -1214,7 +1192,7 @@ function TeamIssuesView({
           onChange: (patch) => save(patch),
           onPickDate: () => {
             if (issue === undefined) return;
-            setDatePicker({ issueId: issue.id, anchor: rowElementOf(issue.id) });
+            setDatePicker({ issueId: issue.id });
           },
         },
       },
@@ -1223,7 +1201,7 @@ function TeamIssuesView({
         if (issue === undefined || issue.key === null || createSubIssueReason !== null) return;
         setDialog({
           open: true,
-          statusId: null,
+          statusId: defaultStatusId,
           parent: { id: issue.id, key: issue.key, title: issue.title },
         });
       },
@@ -1541,7 +1519,7 @@ function TeamIssuesView({
         teamName={team.name}
         teamKey={team.key}
         statuses={data.statuses}
-        initialStatusId={dialog.statusId ?? columns[0]?.status.id ?? ""}
+        initialStatusId={dialog.statusId ?? defaultStatusId ?? ""}
         labels={data.labels}
         members={data.members}
         projects={data.projects}
@@ -1563,36 +1541,21 @@ function TeamIssuesView({
       {(() => {
         if (datePicker === null) return null;
         const base = data.issues.find((row) => row.id === datePicker.issueId);
-        if (base === undefined) return null;
-        const issue = { ...base, ...mergeOps(updateOps, base.id) } as IssueLike;
-        const todayDate = parseIsoDay(today);
-        if (todayDate === null) return null;
+        const issue =
+          base === undefined ? null : ({ ...base, ...mergeOps(updateOps, base.id) } as IssueLike);
         return (
-          <DatePicker
-            key={datePicker.issueId}
-            open
-            hideTrigger
-            anchor={datePicker.anchor}
-            label={uiCopy.issues.dates.dueDate}
-            value={issue.dueDate ?? null}
+          <IssueDueDatePicker
+            issueId={datePicker.issueId}
+            dueDate={issue?.dueDate ?? null}
+            startDate={issue?.startDate ?? null}
+            today={today}
+            weekStartsOn={weekStartsOn}
             locale={uiLocale}
-            weekStartsOn={weekDayOf(weekStartsOn)}
-            today={todayDate}
-            onChange={(next) => {
-              const patch =
-                next === null
-                  ? { dueDate: null }
-                  : calendarDropPatch(
-                      { dueDate: issue.dueDate ?? null, startDate: issue.startDate ?? null },
-                      next,
-                    );
+            onChange={(patch) => {
+              if (issue === null) return;
               void saveEdit(issue, patch).catch(() => {});
             }}
-            onOpenChange={(open) => {
-              if (open) return;
-              setDatePicker(null);
-              focusRow(datePicker.issueId);
-            }}
+            onClose={() => setDatePicker(null)}
           />
         );
       })()}

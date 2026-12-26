@@ -54,6 +54,24 @@ export type IssuePropertyChecks = {
 
 export type IssueDueDatePatch = { dueDate: string | null; startDate?: string };
 
+/**
+ * The patch that moves the due date (and the start date behind it) to a picked day, or `null`
+ * when the issue already has those dates: picking the same day must not write.
+ */
+export function dueDatePatch(
+  dates: { dueDate: string | null; startDate: string | null },
+  day: string,
+): IssueDueDatePatch | null {
+  const patch = calendarDropPatch(dates, day);
+  if (
+    patch.dueDate === dates.dueDate &&
+    (patch.startDate === undefined || patch.startDate === dates.startDate)
+  ) {
+    return null;
+  }
+  return patch;
+}
+
 export type IssueDueDateChoice = {
   dueDate: string | null;
   startDate: string | null;
@@ -78,9 +96,9 @@ export type IssueProperties = {
 
 export type IssuePropertyCopy = Pick<
   IssuePeekCopy,
-  "status" | "priority" | "assignee" | "labels" | "project" | "noProject" | "archivedProject"
+  "status" | "priority" | "assignee" | "labels" | "project"
 > &
-  Required<Pick<IssuePeekCopy, "sprint" | "noSprint" | "archivedSprint">>;
+  Required<Pick<IssuePeekCopy, "sprint">>;
 
 export type IssueDueDateCopy = Pick<
   typeof ISSUES_COPY.dates,
@@ -263,13 +281,8 @@ export function dueDateEntry(
       : format.format(date);
   };
   const applyDay = (day: string) => {
-    const patch = calendarDropPatch({ dueDate: spec.dueDate, startDate: spec.startDate }, day);
-    if (
-      patch.dueDate === spec.dueDate &&
-      (patch.startDate === undefined || patch.startDate === spec.startDate)
-    ) {
-      return;
-    }
+    const patch = dueDatePatch({ dueDate: spec.dueDate, startDate: spec.startDate }, day);
+    if (patch === null) return;
     spec.onChange(patch);
   };
   const entries: MenuEntry[] = DUE_PRESETS.map((preset) => {

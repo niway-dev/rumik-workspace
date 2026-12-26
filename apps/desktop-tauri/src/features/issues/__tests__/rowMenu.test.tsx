@@ -487,6 +487,28 @@ describe("issue planning menus on the desktop", () => {
     });
   });
 
+  it("opens the date picker from a board card and saves the picked day", async () => {
+    const user = userEvent.setup();
+    const { engine } = await renderShell({
+      store: await planningStore(),
+      landing: {
+        location: { kind: "team-issues", teamId: "t1", layout: "board", peekIssueId: null },
+      },
+    });
+    await openRowMenu("Write the docs");
+    await openSubmenu(user, "Due date");
+    await user.click(await screen.findByRole("menuitem", { name: "Pick a date" }));
+
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(await screen.findByRole("grid")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: /December 22nd, 2026/ }));
+    await waitFor(() => expect(writes(engine)).toHaveLength(1));
+    expect(writes(engine)[0]).toMatchObject({
+      fn: "issues:updateIssue",
+      args: { issueId: "i2", patch: { dueDate: "2026-12-22" } },
+    });
+  });
+
   it("opens Create sub-issue with the parent and sends parentIssueId, then resets for a normal issue", async () => {
     const user = userEvent.setup();
     const { engine } = await renderShell({ store: await planningStore() });
@@ -496,6 +518,7 @@ describe("issue planning menus on the desktop", () => {
     const dialog = await screen.findByRole("dialog", { name: /New issue/ });
     expect(within(dialog).getByText("Sub-issue of RUM-8")).toBeVisible();
     expect(within(dialog).getByText("Write the docs")).toBeVisible();
+    await waitFor(() => expect(within(dialog).getByLabelText("Title")).toHaveFocus());
     await user.type(within(dialog).getByLabelText("Title"), "Child of docs");
     await user.click(within(dialog).getByRole("button", { name: "Create issue" }));
     await waitFor(() => expect(writes(engine)).toHaveLength(1));
@@ -517,7 +540,6 @@ describe("issue planning menus on the desktop", () => {
   it("clears the parent when a sub-issue dialog is closed without creating", async () => {
     const user = userEvent.setup();
     await renderShell({ store: await planningStore() });
-    // The user drives the menu and Escape below; the screen keeps the dialog state.
     await openRowMenu("Write the docs");
     await user.click(screen.getByRole("menuitem", { name: "Create sub-issue" }));
     await screen.findByRole("dialog", { name: /New issue/ });
