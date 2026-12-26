@@ -187,6 +187,16 @@ describe("folder row menu", () => {
     }
   });
 
+  it("keeps every write off with the reason when offline, New doc included", async () => {
+    sidebar(rowActions({ writeBlock: "You are offline." }));
+    fireEvent.contextMenu(row(/^Empty/));
+    await screen.findByRole("menu");
+    for (const label of FOLDER_ITEMS) {
+      expect(item(label)).toHaveAttribute("aria-disabled", "true");
+      expect(item(label)).toHaveAccessibleDescription("You are offline.");
+    }
+  });
+
   it("opens with the keyboard", async () => {
     const user = userEvent.setup();
     sidebar();

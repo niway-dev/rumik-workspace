@@ -1211,6 +1211,7 @@ export function TeamIssuesScreen({
   const rowActionsRef = useRef(rowActionsOf);
   rowActionsRef.current = rowActionsOf;
   const actionsOfRow = useCallback((id: string) => rowActionsRef.current(id), []);
+  const actionsOfCard = useCallback((item: { id: string }) => rowActionsRef.current(item.id), []);
   const renderListRow = useCallback(
     (item: BoardItem) => (
       <IssueRowView
@@ -1306,7 +1307,7 @@ export function TeamIssuesScreen({
           onMove={moveCard}
           onRefuse={setMoveError}
           onAdd={canCreate ? (statusId) => openNewIssue(statusId) : undefined}
-          cardActions={(item) => rowActionsOf(item.id)}
+          cardActions={actionsOfCard}
           initialScrollLeft={scroll.get(tabId, teamId).left}
           onScrollLeft={(left) => scroll.set(tabId, teamId, { left })}
           onOpen={(item, event) => {

@@ -452,7 +452,8 @@ function Tree(props: TreeProps) {
   const { rowActions, renaming, setRenaming } = props;
   const rowFocus = useRowFocus(renaming);
   const [menuRow, setMenuRow] = useState<string | null>(null);
-  const menuOpen = (rowKey: string) => (open: boolean) => setMenuRow(open ? rowKey : null);
+  const menuOpen = (rowKey: string) => (open: boolean) =>
+    setMenuRow((current) => (open ? rowKey : current === rowKey ? null : current));
   const indent = 8 + level * 18;
   const renameDone = (rowKey: string) => (refocus: boolean) => {
     if (refocus) rowFocus.refocus(rowKey);

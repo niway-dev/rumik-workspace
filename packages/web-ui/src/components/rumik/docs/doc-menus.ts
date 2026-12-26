@@ -172,7 +172,15 @@ export function folderMenuEntries({
   const block = actions.writeBlock ?? actions.folderBlock?.(scopeKey) ?? null;
   const deleteBlock = block ?? (folder.children.length > 0 ? words.folderNotEmpty : null);
   return [
-    { kind: "item", id: "new-doc", label: words.newDoc, movesFocus: true, onSelect: onNewDoc },
+    {
+      kind: "item",
+      id: "new-doc",
+      label: words.newDoc,
+      disabled: actions.writeBlock !== null,
+      hint: actions.writeBlock ?? undefined,
+      movesFocus: true,
+      onSelect: onNewDoc,
+    },
     {
       kind: "item",
       id: "new-folder",
