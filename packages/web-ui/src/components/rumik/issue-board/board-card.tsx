@@ -32,6 +32,7 @@ const styles = stylex.create({
   clickable: { cursor: "pointer" },
   lifted: { boxShadow: v5.shadow, transform: "scale(1.02)" },
   flash: { boxShadow: `0 0 0 2px ${v5Accent.acc}` },
+  checked: { boxShadow: `0 0 0 2px ${v5Accent.acc}` },
   placeholder: {
     borderColor: v5.line2,
     borderRadius: radii.card,
@@ -71,6 +72,7 @@ type Props = {
   roving: boolean;
   /** Lifted from the keyboard: the card shows the lift but stays where it was. */
   lifted: boolean;
+  checked?: boolean;
   /** The card that was just moved; it flashes once. */
   flash: boolean;
   /** A pointer drag holds this card: its slot shows a dashed placeholder. */
@@ -89,6 +91,7 @@ export const BoardCard = memo(function BoardCard({
   placeholderHeight,
   describedBy,
   handlers,
+  checked = false,
 }: Props) {
   const copy = useUiCopy().issues.board;
   if (placeholderHeight !== null) {
@@ -104,6 +107,8 @@ export const BoardCard = memo(function BoardCard({
   return (
     <div
       data-board-card={item.id}
+      data-board-lifted={lifted ? true : undefined}
+      data-checked={checked ? true : undefined}
       role="group"
       aria-roledescription={copy.cardRole}
       aria-label={`${labelOf(item)}, ${item.title}`}
@@ -137,6 +142,7 @@ export const BoardCard = memo(function BoardCard({
         selected && styles.selected,
         lifted && styles.lifted,
         flash && styles.flash,
+        checked && styles.checked,
       )}
     >
       <CardFace

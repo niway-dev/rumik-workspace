@@ -11,6 +11,14 @@ describe("deriveTargets", () => {
     "issues:createIssue": [{ kind: "root", rootKind: "issue", table: "issues", id: "i1" }],
     "issues:updateIssue": [{ kind: "root", rootKind: "issue", table: "issues", id: "i1" }],
     "issues:archiveIssue": [{ kind: "root", rootKind: "issue", table: "issues", id: "i1" }],
+    "issues:updateIssues": [
+      { kind: "root", rootKind: "issue", table: "issues", id: "i1" },
+      { kind: "root", rootKind: "issue", table: "issues", id: "i2" },
+    ],
+    "issues:archiveIssues": [
+      { kind: "root", rootKind: "issue", table: "issues", id: "i1" },
+      { kind: "root", rootKind: "issue", table: "issues", id: "i2" },
+    ],
     "issues:deleteIssues": [
       { kind: "root", rootKind: "issue", table: "issues", id: "i1" },
       { kind: "root", rootKind: "issue", table: "issues", id: "i2" },
@@ -51,6 +59,8 @@ describe("deriveTargets", () => {
     "issues:createIssue": { issueId: "i1" },
     "issues:updateIssue": { issueId: "i1" },
     "issues:archiveIssue": { issueId: "i1" },
+    "issues:updateIssues": { issueIds: ["i1", "i2"] },
+    "issues:archiveIssues": { issueIds: ["i1", "i2"] },
     "issues:deleteIssues": { issueIds: ["i1", "i2"] },
     "issues:restoreIssues": { issueIds: ["i1", "i2"] },
     "views:createView": { viewId: "v1" },
@@ -69,9 +79,9 @@ describe("deriveTargets", () => {
     "changesets:appendChangesetOp": { changesetId: "c1" },
   };
 
-  it("lists the 19 queued mutations the callers enqueue today", () => {
+  it("lists the 21 queued mutations the callers enqueue today", () => {
     expect([...OUTBOX_FNS].sort()).toEqual(Object.keys(cases).sort());
-    expect(OUTBOX_FNS).toHaveLength(19);
+    expect(OUTBOX_FNS).toHaveLength(21);
   });
 
   it.each(OUTBOX_FNS)("%s names what to repair", (fn) => {

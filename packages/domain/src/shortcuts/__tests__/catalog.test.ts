@@ -16,7 +16,7 @@ const ids = SHORTCUTS.map((definition) => definition.id);
 
 describe("SHORTCUT_CATALOG", () => {
   it("holds every shortcut the apps handle today, in command menu order", () => {
-    expect(SHORTCUT_KEYS).toHaveLength(38);
+    expect(SHORTCUT_KEYS).toHaveLength(40);
     expect(ids).toEqual([
       "command-menu",
       "create-issue",
@@ -45,6 +45,8 @@ describe("SHORTCUT_CATALOG", () => {
       "layout-list",
       "peek-next",
       "peek-previous",
+      "toggle-select",
+      "select-all",
       "submit",
       "copy-branch",
       "docs-sidebar-toggle",
@@ -142,6 +144,8 @@ describe("the command menu's list", () => {
       { label: "Go to Notes", keys: ["G", "N"] },
       { label: "Go to Calendar", keys: ["G", "C"] },
       { label: "Go to Settings", keys: ["G", "S"] },
+      { label: "Select the focused issue (on a team's issues)", keys: ["X"] },
+      { label: "Select all issues (on a team's issues)", keys: ["⌘", "A"] },
       { label: "Submit the new issue", keys: ["⌘", "↵"] },
       { label: "Copy the branch name (in an issue peek)", keys: ["⌘", "⇧", "."] },
       { label: "Hide the docs sidebar (on docs)", keys: ["⌘", "\\"] },
@@ -182,6 +186,8 @@ describe("the command menu's list", () => {
         { label: "Settings", keys: [mod, ","] },
         { label: "Board layout (on a team's issues)", keys: ["B"] },
         { label: "List layout (on a team's issues)", keys: ["L"] },
+        { label: "Select the focused issue (on a team's issues)", keys: ["X"] },
+        { label: "Select all issues (on a team's issues)", keys: [mod, "A"] },
         { label: "Submit the new issue", keys: [mod, "↵"] },
         { label: "Close", keys: ["Esc"] },
       ]);

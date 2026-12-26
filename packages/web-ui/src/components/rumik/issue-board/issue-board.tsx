@@ -43,6 +43,7 @@ import {
   type IssueActionsMenuProps,
 } from "../issue-actions-menu";
 import { type MenuEntry, RowContextMenu } from "../row-menu";
+import { useVisibleIds } from "../../../lib/selection/use-visible-ids";
 import { LeaseConfirm } from "./lease-confirm";
 import { MoveMenu, type MenuChoice } from "./move-menu";
 import { v5 } from "@rumik/tokens/v5.stylex";
@@ -111,6 +112,8 @@ export type IssueBoardProps = {
    */
   cardActions?: (item: BoardCardItem) => IssueActionsMenuProps;
   selectedId?: string | undefined;
+  selection?: { ids: ReadonlySet<string>; toggle(id: string): void } | undefined;
+  onVisibleChange?: ((ids: readonly string[]) => void) | undefined;
   onOpen(item: BoardCardItem, event?: MouseEvent<HTMLElement>): void;
   onAuxClick?: (item: BoardCardItem, event: MouseEvent<HTMLElement>) => void;
   /** Omitted when the member cannot create issues: the `+` buttons are not shown. */
@@ -177,6 +180,8 @@ export function IssueBoard({
   onReleaseLease,
   cardActions,
   selectedId,
+  selection,
+  onVisibleChange,
   onOpen,
   onAuxClick,
   onAdd,
@@ -245,6 +250,10 @@ export function IssueBoard({
   const shownItems = useMemo(
     () => columns.filter((column) => !strips.has(column.status.id)).flatMap((c) => c.items),
     [columns, strips],
+  );
+  useVisibleIds(
+    shownItems.map((item) => item.id),
+    onVisibleChange,
   );
   const activeId =
     rovingId !== null && shownItems.some((item) => item.id === rovingId)
@@ -702,6 +711,7 @@ export function IssueBoard({
   };
 
   const cardEntries = (item: BoardCardItem, actions: IssueActionsMenuProps): MenuEntry[] => {
+    if (actions.selection !== undefined) return actions.selection();
     const reason = moveBlock?.(item) ?? null;
     return [
       {
@@ -717,7 +727,7 @@ export function IssueBoard({
     ];
   };
 
-  /** A press still waiting to become a drag must not outlive the menu that opened under it. */
+  // Keep a waiting press from outliving the menu, or the card drags under it: docs/features/issues.md
   const dropPress = () => {
     if (session.current === null || session.current.started) return;
     session.current = null;
@@ -774,7 +784,8 @@ export function IssueBoard({
   cardHandlersRef.current = {
     open: (item, event) => {
       if (suppressClick.current) return;
-      onOpen(item, event);
+      if (selection !== undefined && (event?.metaKey || event?.ctrlKey)) selection.toggle(item.id);
+      else onOpen(item, event);
     },
     auxClick: (item, event) => {
       onAuxClick?.(item, event);
@@ -842,6 +853,7 @@ export function IssueBoard({
                       <BoardCard
                         item={item}
                         selected={item.id === selectedId}
+                        checked={selection?.ids.has(item.id) ?? false}
                         roving={item.id === activeId}
                         lifted={isLifted && !pointerDrag}
                         flash={item.id === flashId}

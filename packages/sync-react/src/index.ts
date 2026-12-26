@@ -43,6 +43,8 @@ export type {
   IssueTrashWrites,
   IssueWriteTarget,
   IssueWrites,
+  BulkIssuePatch,
+  IssueBulkWrites,
 } from "./issue-writes";
 export {
   DEFAULT_TRASH_MESSAGES,

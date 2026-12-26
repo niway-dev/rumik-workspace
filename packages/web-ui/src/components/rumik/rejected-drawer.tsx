@@ -56,6 +56,7 @@ export type RejectedEntry = {
   args: Record<string, unknown>;
   code: string;
   message: string;
+  issueKeys?: string[];
 };
 
 type Words = Localized<typeof FEEDBACK_COPY.rejected>;
@@ -64,6 +65,8 @@ const NAMES = {
   "issues:updateIssue": "editIssue",
   "issues:createIssue": "createIssue",
   "issues:archiveIssue": "archiveIssue",
+  "issues:updateIssues": "editIssues",
+  "issues:archiveIssues": "archiveIssues",
   "issues:deleteIssues": "deleteIssues",
   "issues:restoreIssues": "restoreIssues",
   "changesets:createChangeset": "startDraft",
@@ -187,6 +190,9 @@ export function RejectedDrawer({
                 <li key={item.operationId} {...stylex.props(styles.item)}>
                   <p {...stylex.props(styles.name)}>{functionName(item.fn, words)}</p>
                   <p {...stylex.props(styles.reason)}>{reasonOf(item)}</p>
+                  {item.issueKeys === undefined || item.issueKeys.length === 0 ? null : (
+                    <p {...stylex.props(styles.reason)}>{item.issueKeys.join(", ")}</p>
+                  )}
                   {typed === "" ? null : <pre {...stylex.props(styles.typed)}>{typed}</pre>}
                   {copyFailed === item.operationId ? (
                     <p role="alert" {...stylex.props(styles.copyError)}>

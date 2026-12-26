@@ -1,7 +1,9 @@
 import * as stylex from "@stylexjs/stylex";
-import { memo, useRef, useState } from "react";
+import { Check } from "lucide-react";
+import { memo, useRef, useState, type MouseEvent } from "react";
 import { layers } from "@rumik/tokens/layers.stylex";
 import { motion } from "@rumik/tokens/motion.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { itemEnterStyle, useEnterOnMount } from "../ui/motion";
@@ -54,6 +56,36 @@ const styles = stylex.create({
     width: "100%",
   },
   selected: { backgroundColor: v5Accent.accSoft },
+  checkable: {
+    "--rumik-check-hover": { ":hover": "1", default: "0" },
+    paddingInlineStart: "30px",
+  },
+  check: {
+    alignItems: "center",
+    backgroundColor: v5.surf,
+    borderColor: v5.line2,
+    borderRadius: radii.chip,
+    borderStyle: "solid",
+    borderWidth: "1px",
+    boxSizing: "border-box",
+    color: v5.bg,
+    cursor: "pointer",
+    display: "inline-flex",
+    height: "14px",
+    insetInlineStart: "9px",
+    justifyContent: "center",
+    marginBlockStart: "-7px",
+    opacity: {
+      ":focus-visible": 1,
+      default: "max(var(--rumik-check-hover, 0), var(--rumik-selecting, 0))",
+    },
+    padding: 0,
+    position: "absolute",
+    top: "50%",
+    width: "14px",
+  },
+  checkOn: { backgroundColor: v5Accent.acc, borderColor: v5Accent.acc },
+  checkOff: { cursor: "not-allowed" },
   key: {
     color: v5.ink3,
     flexShrink: 0,
@@ -204,9 +236,12 @@ export const IssueRow = memo(function IssueRow({
   lease,
   onOpen,
   onAuxClick,
+  checked = false,
+  onCheck,
+  checkDisabledReason,
 }: IssueItemProps) {
   const entering = useEnterOnMount(createdAt);
-  const copy = useUiCopy().issues.card;
+  const { card: copy, bulk } = useUiCopy().issues;
   const titleRef = useRef<HTMLButtonElement>(null);
   const metaSlotRef = useRef<HTMLDivElement>(null);
   const labelsRef = useRef<HTMLDivElement>(null);
@@ -265,15 +300,55 @@ export const IssueRow = memo(function IssueRow({
       ? `+${overflow.length}: ${overflow.map((l) => l.name).join(", ")}`
       : undefined;
 
+  const checkOff = draft
+    ? bulk.draftOnly
+    : unsynced || issueKey === null
+      ? bulk.unsynced
+      : checkDisabledReason;
+
+  const open = (event: MouseEvent<HTMLElement>) => {
+    if (event.shiftKey && onCheck !== undefined) onCheck(true);
+    else onOpen(event);
+  };
+
   return (
     // The title button is the control; a click anywhere else on the row is a larger mouse target.
     // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
     <div
-      onClick={onOpen}
+      onClick={open}
+      onMouseDown={(event) => {
+        if (event.shiftKey && onCheck !== undefined) event.preventDefault();
+      }}
       onAuxClick={onAuxClick}
       onMouseLeave={collapse}
-      {...stylex.props(styles.row, selected && styles.selected, entering && itemEnterStyle)}
+      {...stylex.props(
+        styles.row,
+        onCheck !== undefined && styles.checkable,
+        (selected || checked) && styles.selected,
+        entering && itemEnterStyle,
+      )}
     >
+      {onCheck === undefined ? null : (
+        <button
+          type="button"
+          role="checkbox"
+          aria-checked={checked}
+          aria-label={bulk.select({ name: issueKey ?? title })}
+          aria-disabled={checkOff === undefined ? undefined : true}
+          title={checkOff}
+          onClick={(event) => {
+            event.stopPropagation();
+            onCheck(event.shiftKey);
+          }}
+          {...stylex.props(
+            styles.check,
+            checked && styles.checkOn,
+            checkOff !== undefined && styles.checkOff,
+          )}
+        >
+          {checked ? <Check size={10} strokeWidth={3} aria-hidden /> : null}
+        </button>
+      )}
       <Chip tight>
         <PriorityIcon priority={priority} />
       </Chip>
@@ -292,7 +367,7 @@ export const IssueRow = memo(function IssueRow({
         disabled={issueKey === null && !unsynced}
         onClick={(event) => {
           event.stopPropagation();
-          onOpen(event);
+          open(event);
         }}
         {...stylex.props(styles.title)}
       >

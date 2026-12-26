@@ -341,6 +341,23 @@ export { Chip } from "./components/rumik/chip";
 export { Avatar } from "./components/rumik/avatar";
 export { DraftBadge } from "./components/rumik/draft-badge";
 export { DraftBar } from "./components/rumik/draft-bar";
+export {
+  BULK_CONFIRM_ABOVE,
+  useBulkIssues,
+  type BulkFailure,
+  type BulkIssues,
+  type BulkIssuesOptions,
+  type BulkItem,
+  type BulkPatch,
+  type BulkResult,
+  type BulkWrites,
+} from "./components/rumik/bulk-issues";
+export {
+  useIssueSelection,
+  type IssueSelection,
+  type IssueSelectionOptions,
+} from "./lib/selection/use-issue-selection";
+export { rangeOf, retainVisible } from "./lib/selection/selection";
 export { LeaseChip, formatLeaseTimeLeft, isSafeRunUrl } from "./components/rumik/lease-chip";
 export type { LeaseChipProps } from "./components/rumik/lease-chip";
 export { IssueCard, UNSYNCED_LABEL, UNSYNCED_TITLE } from "./components/rumik/issue-card";

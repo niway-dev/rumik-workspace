@@ -1,4 +1,4 @@
-import { act, screen } from "@testing-library/react";
+import { act, fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { MemoryLocalStore } from "@rumik/infra-sync";
 import { TEAM_SCOPE, issueRow, renderInSync, row, seedWarmTeam, team } from "./replicaFixtures";
@@ -82,5 +82,43 @@ describe.each(["list", "board"] as const)("re-renders on the %s", (layout) => {
     await change(lease("i4", "Antigravity"));
     expect(await screen.findByText("Antigravity")).toBeInTheDocument();
     expect([...renders.keys()]).toEqual([4]);
+  });
+
+  it("renders again only the issue whose selection changed", async () => {
+    const store = new MemoryLocalStore();
+    await seedWarmTeam(store, [issue(1, "First"), issue(2, "Second"), issue(3, "Third")]);
+    renderInSync(
+      <TeamIssues
+        workspaceId="w1"
+        team={team}
+        isAdmin={false}
+        layout={layout}
+        peek={undefined}
+        onSearchChange={() => {}}
+        onLeave={() => {}}
+      />,
+      store,
+    );
+    const second = await screen.findByText("Second");
+    await act(async () => {});
+
+    const toggle = async () => {
+      renders.clear();
+      await act(async () => {
+        if (layout === "list") {
+          fireEvent.click(screen.getByRole("checkbox", { name: "Select NIW-2" }));
+        } else {
+          fireEvent.click(second, { ctrlKey: true });
+        }
+      });
+    };
+
+    await toggle();
+    expect(screen.getByRole("toolbar", { name: "Selected issues" })).toBeInTheDocument();
+    expect([...renders.keys()]).toEqual([2]);
+
+    await toggle();
+    expect(screen.queryByRole("toolbar", { name: "Selected issues" })).not.toBeInTheDocument();
+    expect([...renders.keys()]).toEqual([2]);
   });
 });

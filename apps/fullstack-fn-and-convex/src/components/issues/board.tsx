@@ -6,6 +6,7 @@ import {
   type BoardColumnData,
   type BoardMove,
   type IssueActionsMenuProps,
+  type IssueSelection,
 } from "@rumik/web-ui";
 
 import { isSelected, openTokenOf, type BoardColumn, type BoardItem } from "@/lib/issue-board";
@@ -31,6 +32,7 @@ type Props = {
   onReleaseLease?: (item: BoardItem) => void | Promise<unknown>;
   /** Cards whose move waits in the outbox (offline). */
   queuedIds?: ReadonlySet<string>;
+  selection?: IssueSelection | undefined;
 };
 
 const NO_QUEUE: ReadonlySet<string> = new Set();
@@ -50,6 +52,7 @@ export function Board({
   canReleaseLease,
   onReleaseLease,
   queuedIds = NO_QUEUE,
+  selection,
 }: Props) {
   const byId = useMemo(
     () => new Map(columns.flatMap((column) => column.items).map((item) => [item.id, item])),
@@ -98,6 +101,12 @@ export function Board({
       }}
       onAdd={onAdd}
       cardActions={(item) => actionsOf(item.id)}
+      selection={
+        selection === undefined
+          ? undefined
+          : { ids: selection.ids, toggle: (id) => selection.check(id, false) }
+      }
+      onVisibleChange={selection?.setOrder}
     />
   );
 }

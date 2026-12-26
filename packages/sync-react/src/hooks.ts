@@ -2,6 +2,7 @@ import { useCallback, useContext, useRef, useSyncExternalStore } from "react";
 import type { SyncStatus } from "@rumik/application/sync";
 import type { ILocalStore, LocalRow, RejectedItem } from "@rumik/domain/repositories";
 import { SyncContext, type SyncContextValue } from "./sync-context";
+import { issueKeyOf } from "./issue-key";
 import { readyKey, rejectedKey, rowKey, rowsKey, scopesKey, warmKey } from "./replica-reader";
 
 export function useSyncEngine(): SyncContextValue {
@@ -158,17 +159,35 @@ export function useSyncPendingCount(): number {
   return useSyncStatusSelector(pendingCount);
 }
 
-const NO_ITEMS: RejectedItem[] = [];
+const NO_ITEMS: RejectedWrite[] = [];
 
 /** Tables whose optimistic rows carry the `pendingOperationId` of the write that made them. */
 const OPTIMISTIC_DRAFT_TABLES = ["changesets", "changesetOps"];
 
+export type RejectedWrite = RejectedItem & { issueKeys?: string[] };
+
+async function listRejectedWithKeys(store: ILocalStore): Promise<RejectedWrite[]> {
+  const items = await store.listRejected();
+  if (!items.some((item) => Array.isArray(item.args.issueIds))) return items;
+  const workspaces = await store.listRows("workspaces", { scopeKey: "ws" });
+  return Promise.all(
+    items.map(async (item) => {
+      const ids = item.args.issueIds;
+      if (!Array.isArray(ids)) return item;
+      const workspace = workspaces.find((row) => row.id === item.args.workspaceId);
+      const rows = await Promise.all(ids.map((id) => store.getRow("issues", String(id))));
+      const issueKeys = rows.flatMap((row) => (row && issueKeyOf(row, workspace)) ?? []);
+      return { ...item, issueKeys };
+    }),
+  );
+}
+
 export function useRejected(): {
-  items: RejectedItem[];
+  items: RejectedWrite[];
   dismiss(operationId: string): Promise<void>;
 } {
   const { store, engine } = useSyncEngine();
-  const items = useReaderKey(rejectedKey(), () => store.listRejected());
+  const items = useReaderKey(rejectedKey(), () => listRejectedWithKeys(store));
   return {
     items: items ?? NO_ITEMS,
     dismiss: async (operationId) => {

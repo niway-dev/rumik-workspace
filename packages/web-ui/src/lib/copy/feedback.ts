@@ -6,6 +6,8 @@ export const FEEDBACK_COPY = {
     editIssue: "Edit issue",
     createIssue: "Create issue",
     archiveIssue: "Archive issue",
+    editIssues: "Edit issues",
+    archiveIssues: "Archive issues",
     deleteIssues: "Delete issues",
     restoreIssues: "Restore issues",
     startDraft: "Start private draft",

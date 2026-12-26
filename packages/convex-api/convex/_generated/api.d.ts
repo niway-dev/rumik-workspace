@@ -98,6 +98,8 @@ import type * as model_emailTest from "../model/emailTest.js";
 import type * as model_github from "../model/github.js";
 import type * as model_githubRepos from "../model/githubRepos.js";
 import type * as model_invitations from "../model/invitations.js";
+import type * as model_issueBatch from "../model/issueBatch.js";
+import type * as model_issueBulk from "../model/issueBulk.js";
 import type * as model_issueTrash from "../model/issueTrash.js";
 import type * as model_issues from "../model/issues.js";
 import type * as model_joinRequests from "../model/joinRequests.js";
@@ -230,6 +232,8 @@ declare const fullApi: ApiFromModules<{
   "model/github": typeof model_github;
   "model/githubRepos": typeof model_githubRepos;
   "model/invitations": typeof model_invitations;
+  "model/issueBatch": typeof model_issueBatch;
+  "model/issueBulk": typeof model_issueBulk;
   "model/issueTrash": typeof model_issueTrash;
   "model/issues": typeof model_issues;
   "model/joinRequests": typeof model_joinRequests;
