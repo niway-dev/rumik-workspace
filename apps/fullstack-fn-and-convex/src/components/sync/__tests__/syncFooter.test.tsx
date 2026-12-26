@@ -65,7 +65,9 @@ describe("sync footer states", () => {
   it("shows Signed out as offline when the session ended", () => {
     const { set } = setup();
     set({ state: "error", errorCode: "UNAUTHENTICATED" });
-    expect(screen.getByRole("status")).toHaveTextContent("Signed out");
+    expect(screen.getByRole("status")).toHaveTextContent(/^Signed out$/);
+    set({ state: "error", errorCode: "UNAUTHENTICATED", pending: 3 });
+    expect(screen.getByRole("status")).toHaveTextContent("Signed out — 3 changes waiting");
   });
 
   it("lets rejected items override any state", () => {

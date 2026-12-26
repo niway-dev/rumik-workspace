@@ -23,6 +23,13 @@ export type LeaderEndpointOptions = {
   getStatus?: () => unknown;
   /** A follower asked for a sync round (`nudge-sync`) or wrote through RPC. */
   onFollowerWrite?: () => void;
+  /**
+   * The leader's pulse: every heartbeat, and every message a follower sends. A hidden tab's timers
+   * run as seldom as once a minute, but its messages are not held back.
+   */
+  onPulse?: () => void;
+  /** A follower answered `who-can-sync`: it can reach the server as the member right now. */
+  onCanSync?: (tabId: string) => void;
 };
 
 /** Methods that change the replica: after one of them succeeds the leader runs a sync round. */
@@ -68,6 +75,12 @@ export class LeaderEndpoint {
     this.channel.postMessage(message("sync-status", { leaderId: this.leaderId, status }));
   }
 
+  /** Asks which follower could sync in this tab's place (`onCanSync` gets the answers). */
+  askWhoCanSync(): void {
+    if (this.closed) return;
+    this.channel.postMessage(message("who-can-sync", { leaderId: this.leaderId }));
+  }
+
   /**
    * The replica failed for good (`SQLITE_FULL` after the retry, a corrupt file): tell the
    * followers to degrade to memory too, instead of taking the lock and reopening the same file.
@@ -88,6 +101,7 @@ export class LeaderEndpoint {
   private beat(): void {
     if (this.closed) return;
     this.channel.postMessage(message("heartbeat", { leaderId: this.leaderId, ready: this.ready }));
+    this.options.onPulse?.();
   }
 
   private onMessage(data: unknown): void {
@@ -100,6 +114,11 @@ export class LeaderEndpoint {
       }
       return;
     }
+    if (data.type === "can-sync") {
+      if (data.leaderId === this.leaderId) this.options.onCanSync?.(data.tabId);
+      return;
+    }
+    this.options.onPulse?.();
     switch (data.type) {
       case "hello":
         this.channel.postMessage(

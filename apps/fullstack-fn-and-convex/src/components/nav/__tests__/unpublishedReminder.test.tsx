@@ -70,6 +70,7 @@ const convexClient = vi.hoisted(() => ({
 }));
 vi.mock("convex/react", () => ({
   useConvex: () => convexClient,
+  useConvexAuth: () => ({ isAuthenticated: true, isLoading: false }),
   useMutation: () => vi.fn(async () => ({})),
 }));
 

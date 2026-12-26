@@ -162,7 +162,7 @@ export class ServerTransport implements ISyncTransport {
     };
   };
   fetchRoot = () => Promise.resolve({ kind: "gone" as const });
-  query = () => Promise.reject(new TransportError("OFFLINE", "not served"));
+  query = (): Promise<unknown> => Promise.reject(new TransportError("OFFLINE", "not served"));
   call = async (_fn: string, args: Record<string, unknown>): Promise<unknown> => {
     this.pushed.push(String(args.operationId));
     return null;
@@ -276,7 +276,12 @@ export class World {
     });
     const transport = givenTransport ?? new StubTransport();
     const engine = coordinator.attachEngine(
-      createSyncEngine({ store: coordinator.store, transport, now: Date.now }),
+      createSyncEngine({
+        store: coordinator.store,
+        roundStore: coordinator.roundStore,
+        transport,
+        now: Date.now,
+      }),
     );
     engine.start();
     const tab: Tab = { name, coordinator, engine, transport, page, degraded, workers };

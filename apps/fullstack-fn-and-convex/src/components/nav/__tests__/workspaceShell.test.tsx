@@ -69,6 +69,9 @@ vi.mock("@/components/sync/sync-footer", () => ({
     return <div>Sync footer</div>;
   },
 }));
+vi.mock("@/components/sync/session-ended-notice", () => ({
+  SessionEndedNotice: () => <div>Session notice</div>,
+}));
 vi.mock("@/components/home/getting-started", () => ({
   GettingStartedSidebarChip: () => null,
 }));
@@ -820,6 +823,9 @@ describe("the rail's New, Search and account", () => {
     const overview = within(panel).getByRole("link", { name: "Acme" });
     expect(overview).toHaveAttribute("href", "/w/acme/workspace");
     expect(within(panel).getByText("Sync footer")).toBeInTheDocument();
+    // Outside the panel, so a narrow window that hides it still shows the notice.
+    expect(within(panel).queryByText("Session notice")).not.toBeInTheDocument();
+    expect(screen.getByText("Session notice")).toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "Workspace" })).not.toBeInTheDocument();
   });
 

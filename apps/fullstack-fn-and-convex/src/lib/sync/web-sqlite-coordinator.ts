@@ -65,6 +65,15 @@ export type PageEventsLike = {
   removeEventListener(type: "pagehide" | "pageshow", listener: (event: unknown) => void): void;
 };
 
+/** How long the leader must be unable to sync, without a break, before it hands the lead over. */
+export const HANDOVER_GRACE_MS = 5_000;
+/** At most one `who-can-sync` per this long, however many messages the followers send. */
+const ASK_INTERVAL_MS = 1_000;
+/** How long a tab that can sync shows "syncing" for a leader that cannot, before it says so. */
+const HANDOVER_PATIENCE_MS = 20_000;
+/** How long a leader that lets go waits for its round, which may hang on a dead connection. */
+const ROUND_TIMEOUT_MS = 2_000;
+
 export type WebSqliteCoordinatorOptions = {
   profile: ReplicaProfile;
   /** Spawns a Dedicated Worker running `sqlite.worker.ts`. */
@@ -78,6 +87,12 @@ export type WebSqliteCoordinatorOptions = {
   heartbeatMs?: number;
   /** The caller no longer wants this replica (its mount was replaced): open nothing. */
   isCancelled?: () => boolean;
+  /**
+   * Whether this tab can reach the server as the member right now: it has an identity and an open
+   * connection. Read when it matters, never cached, so it must answer from live state. Without it
+   * the tab neither hands the lead over nor offers to take it.
+   */
+  canSync?: () => boolean;
   /** Called with the reason when this tab falls back to memory. */
   onDegraded?: (reason: DegradeReason, error?: unknown) => void;
   /** How long `close()` waits for the worker to close its database. Default 2 s. */
@@ -164,6 +179,8 @@ class SwitchableStore extends RpcLocalStore {
   private backend: ILocalStore | null = null;
   private waiters: (() => void)[] = [];
   private lost = false;
+  /** Moves when the engine is detached: a round's call from before is never sent again. */
+  private engineTurn = 0;
 
   constructor(private readonly onSwitched: () => void = () => undefined) {
     super();
@@ -195,6 +212,11 @@ class SwitchableStore extends RpcLocalStore {
     for (const wake of waiters) wake();
   }
 
+  /** The engine was detached: its round's calls must not reach the replica of another tab. */
+  endEngineTurn(): void {
+    this.engineTurn += 1;
+  }
+
   private async next(after: ILocalStore | null, method: RpcMethod): Promise<ILocalStore> {
     for (;;) {
       if (this.lost && !USER_MUTATIONS.has(method)) throw new WorkerClosedError();
@@ -203,11 +225,17 @@ class SwitchableStore extends RpcLocalStore {
     }
   }
 
-  protected async call<T>(method: RpcMethod, args: unknown[]): Promise<T> {
+  protected call<T>(method: RpcMethod, args: unknown[]): Promise<T> {
+    return this.send(method, args);
+  }
+
+  async send<T>(method: RpcMethod, args: unknown[], fromRound = false): Promise<T> {
     let replay = false;
     let failed: ILocalStore | null = null;
+    const turn = this.engineTurn;
     for (;;) {
       const backend = await this.next(failed, method);
+      if (fromRound && turn !== this.engineTurn) throw new WorkerClosedError();
       // A different database: what this call was part of (a sync round, a read) is over.
       if (
         failed !== null &&
@@ -238,6 +266,19 @@ class SwitchableStore extends RpcLocalStore {
   }
 }
 
+/** The same store for the engine's rounds, whose calls end with the round (`endEngineTurn`). */
+class RoundStore extends RpcLocalStore {
+  constructor(private readonly switcher: SwitchableStore) {
+    super();
+  }
+  protected call<T>(method: RpcMethod, args: unknown[]): Promise<T> {
+    return this.switcher.send(method, args, true);
+  }
+  clear(): Promise<void> {
+    return this.switcher.clear();
+  }
+}
+
 /**
  * Decides, per tab, who owns the OPFS replica of one member in one workspace (spec section 4).
  *
@@ -249,6 +290,8 @@ class SwitchableStore extends RpcLocalStore {
  */
 export class WebSqliteCoordinator {
   readonly store: ILocalStore;
+  /** For the engine's `roundStore`: a call of an abandoned round never reaches the next replica. */
+  readonly roundStore: ILocalStore;
   // A store in place means every reader must read again, whatever table the old one last named.
   private readonly switcher = new SwitchableStore(() => this.notifyChanged(["*"]));
   private readonly roleListeners = new Set<() => void>();
@@ -278,6 +321,19 @@ export class WebSqliteCoordinator {
   private closing: (() => void) | null = null;
   private closePromise: Promise<void> | null = null;
   private engineBeforeSuspend = false;
+  /**
+   * Since when this tab has been unable to sync; `null` while it can. It starts at the opening, so
+   * a tab whose first token is still on its way gets the whole grace, and it is kept across roles:
+   * a tab that was already unable as a follower hands the lead on at once if the lock reaches it.
+   */
+  private unableSince: number | null = Date.now();
+  private askedAt = Number.NEGATIVE_INFINITY;
+  /** The handover in progress, while this tab still holds the lock. */
+  private handover: Promise<void> | null = null;
+  /** The leader's status as this tab shows it (see `showRemoteStatus`). */
+  private shownStatus: SyncStatus | null = null;
+  private patience: ReturnType<typeof setTimeout> | null = null;
+  private patienceOver = false;
   private readonly onPageHide = () => this.suspend();
   private readonly onPageShow = (event: unknown) => {
     if ((event as { persisted?: boolean }).persisted === true) this.resume();
@@ -288,6 +344,7 @@ export class WebSqliteCoordinator {
     private readonly keys: ProfileKeys,
   ) {
     this.store = this.switcher;
+    this.roundStore = new RoundStore(this.switcher);
     this.tabId = options.tabId ?? crypto.randomUUID();
     this.createChannel =
       options.createChannel ??
@@ -376,7 +433,7 @@ export class WebSqliteCoordinator {
       // The leader starts a sync pass when the follower's `enqueue` reaches it.
       write: (input) => engine.write(input),
       getStatus: () =>
-        this.runsEngine() ? engine.getStatus() : (this.remoteStatus ?? engine.getStatus()),
+        this.runsEngine() ? engine.getStatus() : (this.shownStatus ?? engine.getStatus()),
       subscribe: (listener) => {
         this.engineListeners.add(listener);
         return () => this.engineListeners.delete(listener);
@@ -402,30 +459,22 @@ export class WebSqliteCoordinator {
     if (this.currentRole === "retired") return;
     this.engineWanted = false;
     this.applyEngine();
+    // A handover already closes the replica; it does not rejoin the election once this one waits.
+    await this.handover;
     const worker = this.worker;
     if (this.currentRole === "leader" && worker !== null) {
       // Followers' calls stop being answered, so they wait and replay on the next leader instead
       // of reaching a database that is closing.
       this.endpoint?.close();
       this.endpoint = null;
-      await this.engine?.idle().catch(() => undefined);
+      // A request that hangs on a dead connection must not keep the lock from the other tabs.
+      await within(this.engine?.idle() ?? Promise.resolve(), ROUND_TIMEOUT_MS);
       // The idle wait is long enough for the worker to fail or for the tab to be suspended or
       // retired: a worker that is gone has nothing to close, and posting to it only waits out the
       // timeout.
       if (this.worker === worker && this.currentRole === "leader") {
-        const closed = new Promise<void>((resolve) => {
-          this.closing = resolve;
-        });
-        worker.postMessage({ type: "close" } satisfies WorkerRequest);
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        const timeout = new Promise<void>((resolve) => {
-          timer = setTimeout(resolve, this.options.closeTimeoutMs ?? 2000);
-        });
-        try {
-          await Promise.race([closed, timeout]);
-        } finally {
-          clearTimeout(timer);
-        }
+        this.detachEngine();
+        await this.closeWorker(worker);
       }
     }
     // `retire()` may have finished while this close waited; TypeScript narrowed the role above.
@@ -436,6 +485,15 @@ export class WebSqliteCoordinator {
     this.closeAuthChannels();
     this.switcher.set(new RetiredStore());
     this.setRole("retired");
+  }
+
+  /** Asks the worker to close its database and free the lock, and waits for it, within a limit. */
+  private async closeWorker(worker: WorkerPortLike): Promise<void> {
+    const closed = new Promise<void>((resolve) => {
+      this.closing = resolve;
+    });
+    worker.postMessage({ type: "close" } satisfies WorkerRequest);
+    await within(closed, this.options.closeTimeoutMs ?? 2000);
   }
 
   /** Another tab or this one signed the member out: stop everything and let go of the worker. */
@@ -464,9 +522,13 @@ export class WebSqliteCoordinator {
       heartbeatMs: this.heartbeatMs,
       onStoreChanged: (tables) => this.notifyStoreChanged(tables),
       onRemoteStatus: (status) => {
-        this.remoteStatus = status as SyncStatus;
+        // A leader whose engine is not attached yet has none to report.
+        this.remoteStatus = (status as SyncStatus | undefined) ?? null;
+        this.showRemoteStatus();
         this.notifyEngineListeners();
       },
+      // Only a tab whose worker queues for the lock can be handed the lead.
+      canSync: () => this.currentRole === "follower" && this.worker !== null && this.checkCanSync(),
       onLeaderSeen: (_leaderId, ready) => {
         if (this.currentRole === "candidate" && ready) this.setRole("follower");
       },
@@ -556,6 +618,10 @@ export class WebSqliteCoordinator {
       onFollowerWrite: () => {
         if (this.runsEngine() && !this.engineResetting) void this.engine?.syncOnce();
       },
+      onPulse: () => this.considerHandover(),
+      onCanSync: () => {
+        if (this.handoverDue()) this.handOver();
+      },
     });
     this.setRole("loading");
     // A degraded tab's engine stops here: it must not run on memory while the replica opens.
@@ -591,6 +657,125 @@ export class WebSqliteCoordinator {
     this.setRole("leader");
     this.applyEngine();
     void this.engine?.syncOnce();
+    this.considerHandover();
+  }
+
+  // ---- handover ---------------------------------------------------------------------------------
+
+  /** Asks `canSync` and keeps since when the answer has been no. */
+  private checkCanSync(): boolean {
+    const able = this.options.canSync?.() ?? false;
+    if (able) this.unableSince = null;
+    else this.unableSince ??= Date.now();
+    return able;
+  }
+
+  private handoverDue(): boolean {
+    if (this.options.canSync === undefined || this.currentRole !== "leader") return false;
+    if (this.checkCanSync() || this.unableSince === null) return false;
+    return Date.now() - this.unableSince >= HANDOVER_GRACE_MS;
+  }
+
+  /**
+   * The leader looks at itself on every pulse. While it cannot sync it asks who can, from the first
+   * moment: the answers only count after the grace, but the question makes the followers that
+   * cannot either start their own count.
+   */
+  private considerHandover(): void {
+    if (this.options.canSync === undefined || this.currentRole !== "leader") return;
+    if (this.checkCanSync() || this.handover !== null) return;
+    if (Date.now() - this.askedAt < ASK_INTERVAL_MS) return;
+    this.askedAt = Date.now();
+    this.endpoint?.askWhoCanSync();
+  }
+
+  /**
+   * Another tab can sync and this one cannot: close the replica, free the lock and queue again at
+   * the back. The lock is granted in order, so it may pass through other tabs that cannot sync;
+   * each one hands it on. It only ever happens because a tab that can sync answered, so with none
+   * the leader stays, and two tabs never trade the lead back and forth.
+   */
+  private handOver(): void {
+    if (this.handover !== null || this.closePromise !== null) return;
+    const handover = this.handOverNow().finally(() => {
+      if (this.handover === handover) this.handover = null;
+    });
+    this.handover = handover;
+  }
+
+  private async handOverNow(): Promise<void> {
+    const worker = this.worker;
+    const generation = this.generation;
+    const over = () => generation !== this.generation || this.handover === null;
+    if (worker === null) return;
+    // Followers' calls stop being answered: they wait and are sent again to the next leader.
+    this.endpoint?.close();
+    this.endpoint = null;
+    const engine = this.engine;
+    if (this.engineRunning) {
+      this.engineRunning = false;
+      engine?.stop();
+    }
+    await within(engine?.idle() ?? Promise.resolve(), ROUND_TIMEOUT_MS);
+    // A suspend, a sign-out or a failed replica meanwhile already let go of this worker.
+    if (over()) return;
+    this.detachEngine();
+    await this.closeWorker(worker);
+    if (over()) return;
+    this.releaseElection(new LeaderChangedError());
+    // `close()` waits for this handover and has nothing left to queue for.
+    if (this.closePromise !== null) return;
+    this.remoteStatus = null;
+    this.showRemoteStatus();
+    this.enterElection();
+  }
+
+  /**
+   * The replica failed while it was being handed over: there is nothing left to hand, and this tab
+   * runs its engine on memory. Returns whether a handover was under way.
+   */
+  private abandonHandover(): boolean {
+    if (this.handover === null) return false;
+    this.handover = null;
+    this.detachEngine();
+    this.closing?.();
+    this.closing = null;
+    return true;
+  }
+
+  /**
+   * What a follower shows of the leader's status. A tab that can sync itself does not repeat that
+   * the leader is offline or signed out: the lead is about to move here, so it shows "syncing"
+   * until it does, or until the wait is long enough that the member must know.
+   */
+  private showRemoteStatus(): void {
+    const status = this.remoteStatus;
+    const failing =
+      status !== null && (status.state === "offline" || status.errorCode === "UNAUTHENTICATED");
+    if (!failing || !this.checkCanSync()) {
+      // A leader that starts its next attempt is not one that recovered.
+      if (status === null || status.state === "idle") this.endPatience();
+      this.shownStatus = status;
+      return;
+    }
+    if (this.patienceOver) {
+      this.shownStatus = status;
+      return;
+    }
+    const { errorCode: _hidden, ...rest } = status;
+    this.shownStatus = { ...rest, state: "syncing" };
+    this.patience ??= setTimeout(() => {
+      this.patience = null;
+      this.patienceOver = true;
+      this.showRemoteStatus();
+      this.notifyEngineListeners();
+    }, HANDOVER_PATIENCE_MS);
+  }
+
+  private endPatience(): void {
+    if (this.patience !== null) clearTimeout(this.patience);
+    this.patience = null;
+    this.patienceOver = false;
   }
 
   private onOpenFailed(event: Extract<WorkerEvent, { type: "failed" }>): void {
@@ -601,6 +786,7 @@ export class WebSqliteCoordinator {
         ? "corrupt"
         : "open-failed";
     const { queue } = event;
+    const handingOver = this.abandonHandover();
     // The followers queue for the lock this worker is about to release: tell them the file is
     // unusable before they take it, so no tab reopens it or queues the rescued outbox twice.
     if (reason === "storage-full" || reason === "corrupt") this.endpoint?.broadcastFallback(reason);
@@ -612,7 +798,7 @@ export class WebSqliteCoordinator {
         (queue.noteDrafts?.length ?? 0) === 0);
     if (nothingToRescue) {
       // The worker returned from its lock callback, so the lock is already free for another tab.
-      this.degrade(reason, error);
+      this.degrade(reason, error, false, handingOver);
       return;
     }
     // A replica that failed while open hands over what it still owed the server and its offline
@@ -639,7 +825,7 @@ export class WebSqliteCoordinator {
       })
       .then(() => {
         if (generation !== this.generation) return;
-        this.degrade(reason, error);
+        this.degrade(reason, error, false, handingOver);
       });
   }
 
@@ -653,8 +839,15 @@ export class WebSqliteCoordinator {
    * a worker crash the tab lets go of the lock and does not queue for it again; after a lost
    * leader or a protocol mismatch its lock request stays queued, and a later grant promotes it.
    */
-  private degrade(reason: DegradeReason, error?: unknown, releaseLock = false): void {
+  private degrade(
+    reason: DegradeReason,
+    error?: unknown,
+    releaseLock = false,
+    handingOver = false,
+  ): void {
     if (this.currentRole === "retired" || this.currentRole === "suspended") return;
+    // A handover had stopped the engine: it starts again here, and nothing else would run a round.
+    const restarts = this.abandonHandover() || handingOver;
     // The engine runs on a replica that is going away: its round ends on that replica, and a new
     // one bootstraps the memory store (see `resetEngineOnFallback`).
     const resetEngine =
@@ -683,6 +876,7 @@ export class WebSqliteCoordinator {
     if (resetEngine) this.resetEngineOnFallback(this.fallback);
     else this.switcher.set(this.fallback);
     this.applyEngine();
+    if (restarts && this.engineRunning) void this.engine?.syncOnce();
     this.options.onDegraded?.(reason, error);
   }
 
@@ -717,10 +911,17 @@ export class WebSqliteCoordinator {
     return this.currentRole === "leader" || this.currentRole === "degraded";
   }
 
+  /** Ends the engine's part in this replica: neither its round nor a write under way goes on. */
+  private detachEngine(): void {
+    this.switcher.endEngineTurn();
+    this.engine?.detach();
+  }
+
   private applyEngine(): void {
     const engine = this.engine;
     if (engine === null) return;
-    const shouldRun = this.engineWanted && this.runsEngine() && !this.engineResetting;
+    const shouldRun =
+      this.engineWanted && this.runsEngine() && !this.engineResetting && this.handover === null;
     if (shouldRun && !this.engineRunning) {
       this.engineRunning = true;
       engine.start();
@@ -788,6 +989,8 @@ export class WebSqliteCoordinator {
     this.closing?.();
     this.closing = null;
     this.lastBroadcastStatus = "";
+    this.handover = null;
+    this.endPatience();
   }
 
   /** `pagehide`: the leader terminates its worker synchronously; rollback and replay recover it. */
@@ -811,6 +1014,9 @@ export class WebSqliteCoordinator {
     }
     this.engineWanted = this.engineBeforeSuspend;
     this.enterElection();
+    // The suspend stopped the engine, which paused the open descriptions: a follower's engine never
+    // starts again to resume them.
+    this.detachEngine();
     this.applyEngine();
   }
 
@@ -828,6 +1034,19 @@ export class WebSqliteCoordinator {
   private closeAuthChannels(): void {
     for (const channel of this.authChannels) channel.close();
     this.authChannels.length = 0;
+  }
+}
+
+/** Resolves when `work` settles, whichever way, or after `ms`. */
+async function within(work: Promise<unknown>, ms: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, ms);
+  });
+  try {
+    await Promise.race([work.catch(() => undefined), timeout]);
+  } finally {
+    clearTimeout(timer);
   }
 }
 

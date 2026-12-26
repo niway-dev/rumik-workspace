@@ -44,6 +44,8 @@ export type WebProfile = { deploymentUrl: string; userId: string; workspaceId: s
 export type WebReplica = {
   mode: "opfs" | "memory";
   store: ILocalStore;
+  /** For the engine's `roundStore`; absent when the store never moves to another replica. */
+  roundStore?: ILocalStore;
   /** Wraps the engine for the UI; the identity function in memory mode. */
   attachEngine(engine: SyncEngine): SyncEngine;
   /** Persists the body read times the worker keeps in memory (idle, `pagehide`). */
@@ -64,6 +66,8 @@ export type WebReplicaOptions = {
   onMigrated?: (count: number) => void;
   /** Called when this tab falls back to memory (private mode, quota, corruption, lost leader). */
   onDegraded?: (reason: DegradeReason, error?: unknown) => void;
+  /** Whether this tab can reach the server as the member right now (`WebSqliteCoordinator`). */
+  canSync?: () => boolean;
   deps?: Partial<WebReplicaDeps>;
 };
 
@@ -155,6 +159,7 @@ export async function openWebReplica(
         storage: deps.storage,
         pageEvents: deps.pageEvents,
         isCancelled: options.isCancelled,
+        canSync: options.canSync,
         onDegraded: (reason, error) => {
           console.warn(`The local replica is unavailable (${reason}); working online`, error);
           options.onDegraded?.(reason, error);
@@ -313,6 +318,7 @@ function sqliteReplica(
   return {
     mode: "opfs",
     store: coordinator.store,
+    roundStore: coordinator.roundStore,
     attachEngine: (engine) => coordinator.attachEngine(engine),
     flushBodyAccess: () => coordinator.flushBodyAccess(),
     signOut: async () => {
