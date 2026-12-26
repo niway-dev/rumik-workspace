@@ -3,7 +3,7 @@ import { useConvex } from "convex/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { newLogicalId } from "@rumik/domain/scope";
-import { I18nProvider, messages, useLocale, useTranslations } from "@rumik/i18n";
+import { I18nProvider, messages } from "@rumik/i18n";
 import { detectLocaleWeb, persistLocaleWeb } from "@rumik/i18n/web";
 import { blocksToMarkdown, markdownToBlocks } from "@rumik/markdown";
 import { v5 } from "@rumik/tokens/v5.stylex";
@@ -46,7 +46,7 @@ import {
 import { errorData, errorMessage } from "@/lib/convex-errors";
 import { formatNoteDate } from "./note-format";
 import { NotesPanelPortal, useNotesPanelHost } from "./notes-panel-host";
-import { recordingLabels } from "./recording-labels";
+import { useRecordingLabels } from "@rumik/i18n/ui";
 import { useWebNoteServer } from "./use-web-note-server";
 
 const MERGE_CODEC = { toMarkdown: blocksToMarkdown, toBlocks: markdownToBlocks };
@@ -192,10 +192,8 @@ const styles = stylex.create({
 
 /** Recordings made on the desktop show their text here; playing and recording stay there. */
 function useRecordingHost(): RecordingBlockHost {
-  const t = useTranslations("notes");
-  const recorderT = useTranslations("recorder");
-  const locale = useLocale();
-  return useMemo(() => ({ labels: recordingLabels(t, recorderT, locale) }), [t, recorderT, locale]);
+  const labels = useRecordingLabels();
+  return useMemo(() => ({ labels }), [labels]);
 }
 
 const COPY = {

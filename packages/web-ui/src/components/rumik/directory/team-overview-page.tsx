@@ -6,6 +6,7 @@ import { Button } from "../../ui/button";
 import { Chip } from "../chip";
 import { PageHeader } from "../page-header";
 import { Section } from "./section";
+import { useUiCopy } from "../../../lib/copy/context";
 
 const styles = stylex.create({
   page: { boxSizing: "border-box", maxWidth: "860px", padding: "16px" },
@@ -99,23 +100,24 @@ export type TeamOverviewPageProps = {
 /** A team's page, in the three views the viewer's access allows. */
 export function TeamOverviewPage(props: TeamOverviewPageProps) {
   const { team, view, viewer, work } = props;
+  const { people, team: words } = useUiCopy().directory;
   const isMember = view === "member";
   const canSettings = viewer.isAdmin || (isMember && viewer.isLead);
 
   return (
     <>
       <PageHeader
-        title={`Team · ${team.key}`}
+        title={words.title({ key: team.key })}
         actions={
           <>
             {canSettings && props.onOpenSettings !== undefined ? (
               <Button variant="outline" size="sm" onClick={props.onOpenSettings}>
-                Settings
+                {words.settings}
               </Button>
             ) : null}
             {isMember && props.onLeave !== undefined ? (
               <Button variant="ghost" size="sm" onClick={props.onLeave}>
-                Leave
+                {words.leave}
               </Button>
             ) : null}
           </>
@@ -124,16 +126,16 @@ export function TeamOverviewPage(props: TeamOverviewPageProps) {
       <div {...stylex.props(styles.page)}>
         <Section title={team.name}>
           {team.description === null || team.description.trim() === "" ? (
-            <p {...stylex.props(styles.muted)}>No description yet.</p>
+            <p {...stylex.props(styles.muted)}>{people.noDescription}</p>
           ) : (
             // Plain text: React escapes it, and no Markdown or HTML is interpreted.
             <p {...stylex.props(styles.description)}>{team.description}</p>
           )}
           <p {...stylex.props(styles.muted)}>
             {props.leads.length === 0
-              ? "No lead"
-              : `Lead ${props.leads.map((lead) => lead.displayName).join(", ")}`}
-            {isMember ? " · You are a member" : ""}
+              ? people.noLead
+              : people.lead({ names: props.leads.map((lead) => lead.displayName).join(", ") })}
+            {isMember ? ` · ${words.youAreMember}` : ""}
           </p>
         </Section>
 
@@ -141,74 +143,71 @@ export function TeamOverviewPage(props: TeamOverviewPageProps) {
           <MemberWork work={work} onOpenDoc={props.onOpenDoc} />
         ) : view === "non-member" ? (
           <div {...stylex.props(styles.gate)}>
-            <span {...stylex.props(styles.name)}>Join to see its work</span>
-            <p {...stylex.props(styles.muted)}>
-              Issues and docs belong to the team's members. You see who is in it.
-            </p>
+            <span {...stylex.props(styles.name)}>{words.joinToSee}</span>
+            <p {...stylex.props(styles.muted)}>{words.belongs}</p>
             {props.requested === true ? (
               <div style={{ display: "flex", gap: "8px" }}>
-                <Chip>Requested</Chip>
+                <Chip>{people.requested}</Chip>
                 {props.onCancelRequest === undefined ? null : (
                   <Button size="sm" variant="ghost" onClick={props.onCancelRequest}>
-                    Cancel
+                    {people.cancel}
                   </Button>
                 )}
               </div>
             ) : props.onRequestToJoin === undefined ? null : (
               <Button size="sm" onClick={props.onRequestToJoin}>
-                Request to join
+                {people.requestToJoin}
               </Button>
             )}
           </div>
         ) : (
           <div {...stylex.props(styles.gate)}>
-            <span {...stylex.props(styles.name)}>Join to load its work here</span>
-            <p {...stylex.props(styles.muted)}>
-              Admins read every team, but this device holds the team's work only after you join.
-            </p>
+            <span {...stylex.props(styles.name)}>{words.joinToLoad}</span>
+            <p {...stylex.props(styles.muted)}>{words.adminsRead}</p>
             <div style={{ display: "flex", gap: "8px" }}>
               {props.onJoin === undefined ? null : (
                 <Button size="sm" onClick={props.onJoin}>
-                  Join
+                  {people.join}
                 </Button>
               )}
               {props.onOpenIssues === undefined ? null : (
                 <button type="button" onClick={props.onOpenIssues} {...stylex.props(styles.link)}>
-                  Open its issues
+                  {words.openIssues}
                 </button>
               )}
             </div>
           </div>
         )}
 
-        <Section title="Members" hint={`${props.members.length}`}>
+        <Section title={people.members} hint={`${props.members.length}`}>
           <ul {...stylex.props(styles.list)}>
             {props.members.map((member) => (
               <li key={member.id} {...stylex.props(styles.row)}>
                 <span {...stylex.props(styles.name, styles.grow)}>
-                  {member.displayName}
-                  {member.isYou ? " (you)" : ""}
+                  {member.isYou ? people.you({ name: member.displayName }) : member.displayName}
                 </span>
-                <Chip>{member.role === "lead" ? "Lead" : "Member"}</Chip>
+                <Chip>{member.role === "lead" ? people.leadRole : people.member}</Chip>
               </li>
             ))}
           </ul>
         </Section>
 
         <Section
-          title="Agents working here"
+          title={words.agentsHere}
           hint={props.agentsState === "ready" ? `${props.agents.length}` : undefined}
         >
           {props.agentsState === "unavailable" ? (
-            <p {...stylex.props(styles.muted)}>Agents need a connection to show here.</p>
+            <p {...stylex.props(styles.muted)}>{people.agentsNeedConnection}</p>
           ) : props.agents.length === 0 ? (
-            <p {...stylex.props(styles.muted)}>No agent works here yet.</p>
+            <p {...stylex.props(styles.muted)}>{words.noAgent}</p>
           ) : (
             <ul {...stylex.props(styles.list)}>
               {props.agents.map((agent) => (
                 <li key={agent.id} {...stylex.props(styles.row)}>
                   <Chip tone="agent">{agent.name}</Chip>
-                  <span {...stylex.props(styles.muted)}>for {agent.delegatorName}</span>
+                  <span {...stylex.props(styles.muted)}>
+                    {words.agentFor({ name: agent.delegatorName })}
+                  </span>
                 </li>
               ))}
             </ul>
@@ -226,11 +225,12 @@ function MemberWork({
   work: TeamOverviewWorkView;
   onOpenDoc?: (docId: string) => void;
 }) {
+  const words = useUiCopy().directory.team;
   if (work.state !== "ready") {
     return (
-      <Section title="Work">
+      <Section title={words.work}>
         <p {...stylex.props(styles.muted)}>
-          {work.state === "loading" ? "Loading this team's work…" : "Work is not available."}
+          {work.state === "loading" ? words.loadingWork : words.workUnavailable}
         </p>
       </Section>
     );
@@ -249,45 +249,45 @@ function MemberWork({
     );
   return (
     <>
-      <Section title="Work">
+      <Section title={words.work}>
         <div {...stylex.props(styles.counts)}>
           <div>
             <div {...stylex.props(styles.count)}>{work.openIssues}</div>
-            <div {...stylex.props(styles.countLabel)}>open issues</div>
+            <div {...stylex.props(styles.countLabel)}>{words.openIssuesLabel}</div>
           </div>
           <div>
             <div {...stylex.props(styles.count)}>{work.docs}</div>
-            <div {...stylex.props(styles.countLabel)}>docs</div>
+            <div {...stylex.props(styles.countLabel)}>{words.docsLabel}</div>
           </div>
         </div>
       </Section>
-      <Section title="Shared with this team" hint={`${work.sharedIn.length}`}>
+      <Section title={words.sharedIn} hint={`${work.sharedIn.length}`}>
         {work.sharedIn.length === 0 ? (
-          <p {...stylex.props(styles.muted)}>No other team shares a doc here.</p>
+          <p {...stylex.props(styles.muted)}>{words.noSharedIn}</p>
         ) : (
           <ul {...stylex.props(styles.list)}>
             {work.sharedIn.map((grant) => (
               <li key={grant.grantId} {...stylex.props(styles.row)}>
                 {docLink(grant.docId, grant.title)}
-                <Chip>from {grant.fromTeamKey}</Chip>
-                <Chip>{grant.role === "edit" ? "edit" : "view"}</Chip>
+                <Chip>{words.from({ team: grant.fromTeamKey })}</Chip>
+                <Chip>{grant.role === "edit" ? words.edit : words.view}</Chip>
               </li>
             ))}
           </ul>
         )}
       </Section>
-      <Section title="This team shares">
+      <Section title={words.sharedOut}>
         {work.sharedOut === null ? (
-          <p {...stylex.props(styles.muted)}>What this team shares needs a connection.</p>
+          <p {...stylex.props(styles.muted)}>{words.sharedOutOffline}</p>
         ) : work.sharedOut.length === 0 ? (
-          <p {...stylex.props(styles.muted)}>This team shares no doc.</p>
+          <p {...stylex.props(styles.muted)}>{words.noSharedOut}</p>
         ) : (
           <ul {...stylex.props(styles.list)}>
             {work.sharedOut.map((grant) => (
               <li key={`${grant.docId}:${grant.toTeamKey}`} {...stylex.props(styles.row)}>
                 {docLink(grant.docId, grant.title)}
-                <Chip>to {grant.toTeamKey}</Chip>
-                <Chip>{grant.role === "edit" ? "edit" : "view"}</Chip>
+                <Chip>{words.to({ team: grant.toTeamKey })}</Chip>
+                <Chip>{grant.role === "edit" ? words.edit : words.view}</Chip>
               </li>
             ))}
           </ul>

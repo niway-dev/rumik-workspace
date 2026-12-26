@@ -13,6 +13,7 @@ import {
   ComboboxList,
   ComboboxTrigger,
 } from "../ui/combobox";
+import { useUiCopy } from "../../lib/copy/context";
 
 // Inline, because the vendored popup pins min-width to the anchor through its own class.
 const POPUP_STYLE = { minWidth: "220px" } as const;
@@ -107,7 +108,6 @@ const styles = stylex.create({
 
 /** The row that creates the typed name; it is never a real option value. */
 const CREATE_VALUE = "\u0000create";
-const defaultCreateText = (name: string) => `Create "${name}"`;
 
 /** One choice of a chip picker. `value` is unique within the picker; `""` is the "none" choice. */
 export type ChipOption = { value: string; label: string; icon?: ReactNode };
@@ -165,9 +165,11 @@ export function ChipPicker(props: ChipPickerProps) {
     variant = "chip",
     disabled = false,
     onCreate,
-    createLabel = defaultCreateText,
+    createLabel: givenCreateLabel,
     createDisabledReason,
   } = props;
+  const copy = useUiCopy().issues.picker;
+  const createLabel = givenCreateLabel ?? ((name: string) => copy.create({ name }));
   // The peek's variants share the text rules: a set value's text, an empty one in muted ink.
   const inPeek = variant !== "chip";
   // Options created here stay listed until the caller's `options` carry them too.
@@ -207,7 +209,7 @@ export function ChipPicker(props: ChipPickerProps) {
   if (props.multiple) {
     const picked = props.value.map(labelOf);
     isSet = picked.length > 0;
-    summary = isSet ? picked.join(", ") : "none";
+    summary = isSet ? picked.join(", ") : copy.none;
     const first = props.value.length === 0 ? undefined : byValue.get(props.value[0] as string);
     const iconOf = (node: ReactNode) =>
       node === undefined ? null : (
@@ -237,7 +239,7 @@ export function ChipPicker(props: ChipPickerProps) {
   } else {
     const option = byValue.get(props.value);
     isSet = props.value !== "";
-    summary = option?.label ?? "none";
+    summary = option?.label ?? copy.none;
     shown = (
       <>
         {option?.icon === undefined ? null : (
@@ -276,7 +278,7 @@ export function ChipPicker(props: ChipPickerProps) {
       setCreateError(
         error instanceof Error && error.message !== ""
           ? error.message
-          : `Could not create "${name}". Try again.`,
+          : copy.createFailed({ name }),
       );
     } finally {
       setCreating(false);
@@ -289,10 +291,10 @@ export function ChipPicker(props: ChipPickerProps) {
       <ComboboxInput
         showTrigger={false}
         placeholder={searchPlaceholder ?? `${label}…`}
-        aria-label={`Search ${label.toLowerCase()}`}
+        aria-label={copy.search({ label: label.toLowerCase() })}
         style={styles.search}
       />
-      <ComboboxEmpty>No matches</ComboboxEmpty>
+      <ComboboxEmpty>{copy.noMatches}</ComboboxEmpty>
       <ComboboxList>
         {(value: string) => {
           if (value === CREATE_VALUE) {
@@ -300,7 +302,7 @@ export function ChipPicker(props: ChipPickerProps) {
               <ComboboxItem key={CREATE_VALUE} value={CREATE_VALUE} disabled={!creatable}>
                 <span {...stylex.props(styles.option)}>
                   <span {...stylex.props(styles.text)}>
-                    {creating ? `Creating "${name}"…` : createLabel(name)}
+                    {creating ? copy.creating({ name }) : createLabel(name)}
                   </span>
                   {createDisabledReason === undefined ? null : (
                     <span {...stylex.props(styles.createReason)}>{createDisabledReason}</span>

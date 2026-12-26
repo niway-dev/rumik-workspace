@@ -17,6 +17,7 @@ import type { DocsTourStart } from "../../../lib/docs-tour";
 import { Avatar } from "../avatar";
 import { formatLastSynced } from "../sync-footer";
 import { DocsTourHero } from "./docs-tour";
+import { useUiCopy } from "../../../lib/copy/context";
 
 const rise = stylex.keyframes({
   from: { opacity: 0, transform: "translateY(6px)" },
@@ -291,18 +292,21 @@ export type DocsLandingProps = {
 };
 
 /** `now`, `20m`, `3h`, `4d`: a team row has no room for more. */
-function shortAge(at: number, now: number): string {
+function shortAge(at: number, now: number, justNow: string): string {
   const minutes = Math.max(0, Math.floor((now - at) / 60_000));
-  if (minutes < 1) return "now";
+  if (minutes < 1) return justNow;
   if (minutes < 60) return `${minutes}m`;
   const hours = Math.floor(minutes / 60);
   return hours < 24 ? `${hours}h` : `${Math.floor(hours / 24)}d`;
 }
 
 /** Where a new doc is filed when that is not the member's private drafts. */
-function sharedTarget(target: DocsLandingProps["createTarget"]): string | undefined {
+function sharedTarget(
+  target: DocsLandingProps["createTarget"],
+  workspace: string,
+): string | undefined {
   if (target === undefined || target.kind === "drafts") return undefined;
-  if (target.kind === "workspace") return "Workspace";
+  if (target.kind === "workspace") return workspace;
   return target.teamName ?? target.title;
 }
 
@@ -311,6 +315,7 @@ function sharedTarget(target: DocsLandingProps["createTarget"]): string | undefi
  * doc at all. Every action is the host's own, the one its explorer already runs.
  */
 export function DocsLanding(props: DocsLandingProps) {
+  const copy = useUiCopy().docs.landing;
   const { explorer } = props;
   // A doc shared with a team has no row of its own here: the trees say whether anything exists.
   const empty =
@@ -321,7 +326,7 @@ export function DocsLanding(props: DocsLandingProps) {
     const missing = props.offline && !(explorer.state === "syncing" && explorer.unread);
     return (
       <p role="status" {...stylex.props(styles.loading)}>
-        {missing ? NOT_ON_DEVICE : "Loading docs…"}
+        {missing ? copy.notOnDevice : copy.loading}
       </p>
     );
   }
@@ -333,51 +338,49 @@ export function DocsLanding(props: DocsLandingProps) {
   );
 }
 
-const OFFLINE_REASON = "You are offline. Creating and importing docs needs a connection.";
-const NOT_ON_DEVICE =
-  "Your docs are not on this device yet. They will appear when you are back online.";
-
 function Home(props: DocsLandingProps & { explorer: { state: "ready" } }) {
+  const copy = useUiCopy().docs.landing;
+  const syncCopy = useUiCopy().nav.sync;
   const { explorer, offline, createTarget, newMenuKeys, commandMenuKeys, now = Date.now() } = props;
   const badgeId = useId();
   const reasonId = useId();
   const recentId = useId();
   const teamId = useId();
   const { recent, fromTeam } = docsHome(explorer);
-  const shared = sharedTarget(createTarget);
+  const shared = sharedTarget(createTarget, copy.workspace);
   const badge =
     createTarget === undefined
       ? null
       : shared === undefined
-        ? "starts private"
-        : `starts in ${shared}`;
+        ? copy.startsPrivate
+        : copy.startsIn({ place: shared });
   const describedBy = [badge === null ? null : badgeId, offline ? reasonId : null]
     .filter((id) => id !== null)
     .join(" ");
   const hint = [
-    newMenuKeys ? `${newMenuKeys} opens the New menu` : null,
-    commandMenuKeys ? `${commandMenuKeys} finds any doc` : null,
+    newMenuKeys ? copy.newMenuKeys({ keys: newMenuKeys }) : null,
+    commandMenuKeys ? copy.commandKeys({ keys: commandMenuKeys }) : null,
   ].filter((part) => part !== null);
   const path = (doc: DocRow) => docPathLabel(doc, explorer.teams, explorer.folders);
   const title = (doc: DocRow, style: stylex.StyleXStyles) => (
     <span {...stylex.props(style, styles.cut, doc.title === "" && styles.untitled)}>
-      {doc.title || "Untitled"}
+      {doc.title || copy.untitled}
     </span>
   );
 
   return (
     <div {...stylex.props(styles.page, styles.home)}>
       <div {...stylex.props(styles.create)}>
-        <h1 {...stylex.props(styles.title)}>What are you writing today?</h1>
+        <h1 {...stylex.props(styles.title)}>{copy.prompt}</h1>
         <button
           type="button"
-          aria-label="New doc"
+          aria-label={copy.newDoc}
           aria-describedby={describedBy || undefined}
           disabled={offline}
           onClick={props.onNewDoc}
           {...stylex.props(styles.button, styles.hero)}
         >
-          <span {...stylex.props(styles.heroTitle)}>Untitled</span>
+          <span {...stylex.props(styles.heroTitle)}>{copy.untitled}</span>
           {badge === null ? null : (
             <span
               id={badgeId}
@@ -389,7 +392,7 @@ function Home(props: DocsLandingProps & { explorer: { state: "ready" } }) {
               {badge}
             </span>
           )}
-          <span {...stylex.props(styles.cta)}>New doc</span>
+          <span {...stylex.props(styles.cta)}>{copy.newDoc}</span>
         </button>
         <div {...stylex.props(styles.chips)}>
           <Button
@@ -402,17 +405,17 @@ function Home(props: DocsLandingProps & { explorer: { state: "ready" } }) {
             onClick={props.onImport}
           >
             <Upload size={12} aria-hidden />
-            Import Markdown
+            {copy.importMarkdown}
           </Button>
           <Button type="button" variant="secondary" size="sm" onClick={props.onSearch}>
             <Search size={12} aria-hidden />
-            Search docs
+            {copy.searchDocs}
           </Button>
           {hint.length === 0 ? null : <p {...stylex.props(styles.quiet)}>{hint.join(" · ")}</p>}
         </div>
         {offline ? (
           <p id={reasonId} {...stylex.props(styles.quiet)}>
-            {OFFLINE_REASON}
+            {copy.offlineReason}
           </p>
         ) : null}
       </div>
@@ -420,11 +423,11 @@ function Home(props: DocsLandingProps & { explorer: { state: "ready" } }) {
         <section {...stylex.props(styles.block)}>
           <div {...stylex.props(styles.blockHead)}>
             <h2 id={recentId} {...stylex.props(styles.caption)}>
-              Pick up where you left off
+              {copy.pickUp}
             </h2>
             {props.onOpenTable === undefined ? null : (
               <Button type="button" variant="ghost" size="xs" onClick={props.onOpenTable}>
-                All docs
+                {copy.allDocs}
               </Button>
             )}
           </div>
@@ -449,7 +452,7 @@ function Home(props: DocsLandingProps & { explorer: { state: "ready" } }) {
                   {title(doc, styles.cardTitle)}
                   {doc.updatedAt === undefined ? null : (
                     <span {...stylex.props(styles.time, styles.cardTime)}>
-                      Edited {formatLastSynced(doc.updatedAt, now)}
+                      {copy.edited({ when: formatLastSynced(doc.updatedAt, now, syncCopy) })}
                     </span>
                   )}
                 </button>
@@ -462,19 +465,24 @@ function Home(props: DocsLandingProps & { explorer: { state: "ready" } }) {
         <section {...stylex.props(styles.block)}>
           <div {...stylex.props(styles.blockHead)}>
             <h2 id={teamId} {...stylex.props(styles.caption)}>
-              New from your team
+              {copy.newFromTeam}
             </h2>
           </div>
           <ul aria-labelledby={teamId} {...stylex.props(styles.rows)}>
             {fromTeam.map((doc) => {
               const owner = props.memberNames?.[doc.ownerMemberId]?.trim() ?? "";
               const where = path(doc);
-              const age = shortAge(doc.publishedAt!, now);
+              const age = shortAge(doc.publishedAt!, now, copy.shortNow);
               return (
                 <li key={doc.id}>
                   <button
                     type="button"
-                    aria-label={[doc.title || "Untitled", owner && `by ${owner}`, where, age]
+                    aria-label={[
+                      doc.title || copy.untitled,
+                      owner && copy.by({ name: owner }),
+                      where,
+                      age,
+                    ]
                       .filter(Boolean)
                       .join(", ")}
                     onClick={() => props.onOpen(doc.id)}
@@ -498,39 +506,40 @@ function Home(props: DocsLandingProps & { explorer: { state: "ready" } }) {
 }
 
 function Zero(props: DocsLandingProps) {
+  const copy = useUiCopy().docs.landing;
   const { offline } = props;
   const reasonId = useId();
-  const shared = sharedTarget(props.createTarget);
+  const shared = sharedTarget(props.createTarget, copy.workspace);
   const starts =
     props.createTarget === undefined
       ? ""
       : shared === undefined
-        ? " Every doc starts private, so there is no wrong first draft."
-        : ` New docs here are filed in ${shared}.`;
+        ? ` ${copy.everyPrivate}`
+        : ` ${copy.filedIn({ place: shared })}`;
   const cards = [
     {
-      name: "Blank page",
-      note: "Just a title and a cursor.",
+      name: copy.blank,
+      note: copy.blankNote,
       Icon: FileText,
       run: props.onNewDoc,
     },
-    { name: "Import Markdown", note: "Bring your .md files.", Icon: Upload, run: props.onImport },
+    { name: copy.importMarkdown, note: copy.importNote, Icon: Upload, run: props.onImport },
   ];
   const facts = [
     {
-      name: shared === undefined ? "Private until you publish" : "Private drafts",
-      note: "Drafts are yours alone. Publishing is one deliberate step.",
+      name: shared === undefined ? copy.privateUntil : copy.privateDrafts,
+      note: copy.draftsNote,
       Icon: Lock,
       style: styles.privateFact,
     },
     {
-      name: "Linked to the work",
-      note: "A doc can be the spec of an issue, and the issue links back.",
+      name: copy.linked,
+      note: copy.linkedNote,
       Icon: Link2,
     },
     {
-      name: "Yours as Markdown",
-      note: "The desktop app can keep your docs as .md files on your disk.",
+      name: copy.yoursMd,
+      note: copy.yoursMdNote,
       Icon: FileText,
     },
   ];
@@ -538,16 +547,19 @@ function Zero(props: DocsLandingProps) {
   return (
     <div {...stylex.props(styles.page, styles.zero)}>
       <div {...stylex.props(styles.lead)}>
-        <p {...stylex.props(styles.caption)}>Docs</p>
-        <h1 {...stylex.props(styles.title, styles.zeroTitle)}>Write the first one.</h1>
-        <p {...stylex.props(styles.intro)}>Specs, decisions, the things worth keeping.{starts}</p>
+        <p {...stylex.props(styles.caption)}>{copy.docs}</p>
+        <h1 {...stylex.props(styles.title, styles.zeroTitle)}>{copy.writeFirst}</h1>
+        <p {...stylex.props(styles.intro)}>
+          {copy.intro}
+          {starts}
+        </p>
       </div>
       {props.tour === undefined ? null : (
         <DocsTourHero tour={props.tour} offline={offline} reasonId={reasonId} />
       )}
       <div {...stylex.props(styles.block)}>
         <p {...stylex.props(styles.caption)}>
-          {props.tour === undefined ? "Start from" : "Or start from"}
+          {props.tour === undefined ? copy.startFrom : copy.orStartFrom}
         </p>
         <div {...stylex.props(styles.starts)}>
           {cards.map(({ name, note, Icon, run }) => (
@@ -571,7 +583,7 @@ function Zero(props: DocsLandingProps) {
         </div>
         {offline ? (
           <p id={reasonId} {...stylex.props(styles.quiet)}>
-            {OFFLINE_REASON}
+            {copy.offlineReason}
           </p>
         ) : null}
       </div>

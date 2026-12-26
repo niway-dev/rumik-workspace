@@ -101,7 +101,11 @@ export async function readPinsSnapshot(store: ILocalStore): Promise<PinsSnapshot
 }
 
 /** The pins that can be opened, in the order the member keeps them, with their labels. */
-export function resolvePins(snapshot: PinsSnapshot, isAdminOnWeb: boolean): HomePin[] {
+export function resolvePins(
+  snapshot: PinsSnapshot,
+  isAdminOnWeb: boolean,
+  presetLabels: Readonly<Record<string, string>> = PRESET_PIN_LABELS,
+): HomePin[] {
   const readable = {
     viewIds: new Set(Object.keys(snapshot.viewNames)),
     warmTeamIds: new Set(snapshot.warmTeamIds),
@@ -115,7 +119,7 @@ export function resolvePins(snapshot: PinsSnapshot, isAdminOnWeb: boolean): Home
     if (ref.kind === "view") label = snapshot.viewNames[ref.id] ?? "";
     else if (ref.kind === "team") label = teamName(ref.teamId);
     else {
-      const preset = PRESET_PIN_LABELS[ref.id] ?? ref.id;
+      const preset = presetLabels[ref.id] ?? ref.id;
       label = ref.teamId === undefined ? preset : `${teamName(ref.teamId)} · ${preset}`;
     }
     if (label === "") continue;
@@ -134,13 +138,17 @@ export function resolvePins(snapshot: PinsSnapshot, isAdminOnWeb: boolean): Home
 
 /**
  * The member's pins for Home's panel. Empty until the replica holds the member's scope. Pass
- * `isAdminOnWeb` on the web for an owner or admin, who reads any team without a warm scope.
+ * `isAdminOnWeb` on the web for an owner or admin, who reads any team without a warm scope, and a
+ * stable `presetLabels` to name the built-in presets in another language.
  */
-export function useHomePins(options: { isAdminOnWeb?: boolean } = {}): HomePin[] {
+export function useHomePins(
+  options: { isAdminOnWeb?: boolean; presetLabels?: Readonly<Record<string, string>> } = {},
+): HomePin[] {
   const snapshot = useReplicaSnapshot("home-pins", readPinsSnapshot, PIN_TABLES);
   const isAdminOnWeb = options.isAdminOnWeb === true;
+  const { presetLabels } = options;
   return useMemo(
-    () => (snapshot === undefined ? [] : resolvePins(snapshot, isAdminOnWeb)),
-    [snapshot, isAdminOnWeb],
+    () => (snapshot === undefined ? [] : resolvePins(snapshot, isAdminOnWeb, presetLabels)),
+    [snapshot, isAdminOnWeb, presetLabels],
   );
 }

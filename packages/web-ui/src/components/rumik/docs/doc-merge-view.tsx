@@ -33,6 +33,9 @@ import { Button } from "../../ui/button";
 import { Textarea } from "../../ui/textarea";
 import { readingRootStyle, useReadingAttributes } from "../reading-root";
 import { DocBlocksView, type DocBlocksAttachments } from "./doc-blocks-view";
+import { useUiCopy } from "../../../lib/copy/context";
+import type { DOCS_COPY } from "../../../lib/copy/docs";
+import type { Localized } from "../../../lib/copy/messages";
 
 const NARROW = "@container (max-width: 560px)";
 
@@ -615,12 +618,16 @@ function chosenBlocksOf(
   return safeMarkdownBlocks(resolution.text);
 }
 
-function chosenLabelOf(source: DocMergeResolution["source"], mineTitle: string): string {
-  if (source === "theirs") return "Kept published version";
-  if (source === "mine") return `Kept ${mineTitle.toLowerCase()}`;
-  if (source === "both") return "Kept both versions";
-  if (source === "ade") return "Kept AI suggestion";
-  return "Kept your custom text";
+function chosenLabelOf(
+  source: DocMergeResolution["source"],
+  mineTitle: string,
+  words: Localized<typeof DOCS_COPY.merge>,
+): string {
+  if (source === "theirs") return words.keptTheirs;
+  if (source === "mine") return words.keptMine({ title: mineTitle.toLowerCase() });
+  if (source === "both") return words.keptBoth;
+  if (source === "ade") return words.keptAi;
+  return words.keptCustom;
 }
 
 function DeletedStableHunk({
@@ -634,6 +641,7 @@ function DeletedStableHunk({
   label: string;
   attachments: DocBlocksAttachments | undefined;
 }) {
+  const copy = useUiCopy().docs.merge;
   const [expanded, setExpanded] = useState(false);
   const count = deleted.length;
   return (
@@ -651,7 +659,7 @@ function DeletedStableHunk({
         )}
         <Trash2 size={12} aria-hidden="true" />
         <span>
-          {label} ({count} {count === 1 ? "block" : "blocks"})
+          {label} ({copy.blocks({ count })})
         </span>
       </button>
       {expanded ? (
@@ -676,6 +684,7 @@ function ChoiceCard({
   onSelect: () => void;
   children: ReactNode;
 }) {
+  const copy = useUiCopy().docs.merge;
   const startedInteractiveRef = useRef(false);
 
   const handleMouseDown = (event: ReactMouseEvent<HTMLDivElement>) => {
@@ -706,14 +715,14 @@ function ChoiceCard({
         <button
           type="button"
           disabled={disabled}
-          aria-label={`Keep ${title.toLowerCase()}`}
+          aria-label={copy.keepAria({ title: title.toLowerCase() })}
           onClick={(event) => {
             event.stopPropagation();
             onSelect();
           }}
           {...stylex.props(styles.keepBtn)}
         >
-          Keep this version
+          {copy.keepVersion}
           <kbd aria-hidden="true" {...stylex.props(styles.kbd)}>
             {keyHint}
           </kbd>
@@ -740,6 +749,7 @@ export function DocMergeView({
   onClose,
   labels,
 }: DocMergeViewProps) {
+  const copy = useUiCopy().docs.merge;
   const readingAttributes = useReadingAttributes();
   const baseId = useId();
   const os = currentOs();
@@ -1022,7 +1032,7 @@ export function DocMergeView({
             </>
           ) : null}
           <span id={`${baseId}-title`} {...stylex.props(styles.crumbTitle)}>
-            {conflicts.length === 0 ? "Review changes" : "Choose what stays"}
+            {conflicts.length === 0 ? copy.reviewChanges : copy.chooseStays}
           </span>
         </div>
 
@@ -1033,8 +1043,8 @@ export function DocMergeView({
           {...stylex.props(styles.pill, allDecided && styles.pillDone)}
         >
           {conflicts.length === 0
-            ? "No conflicts: ready to publish"
-            : `${resolvedCount} of ${conflicts.length} decided`}
+            ? copy.noConflicts
+            : copy.decided({ resolved: resolvedCount, total: conflicts.length })}
         </span>
 
         <div {...stylex.props(styles.barActions)}>
@@ -1045,11 +1055,11 @@ export function DocMergeView({
                 size="sm"
                 variant="outline"
                 style={styles.secondaryBtn}
-                aria-label="Previous conflict"
+                aria-label={copy.prevAria}
                 disabled={activeIndex <= 0}
                 onClick={() => stepConflict(-1)}
               >
-                Prev
+                {copy.prev}
                 <kbd aria-hidden="true" {...stylex.props(styles.kbd)}>
                   K
                 </kbd>
@@ -1059,11 +1069,11 @@ export function DocMergeView({
                 size="sm"
                 variant="outline"
                 style={styles.secondaryBtn}
-                aria-label="Next conflict"
+                aria-label={copy.nextAria}
                 disabled={activeIndex >= conflicts.length - 1}
                 onClick={() => stepConflict(1)}
               >
-                Next
+                {copy.next}
                 <kbd aria-hidden="true" {...stylex.props(styles.kbd)}>
                   J
                 </kbd>
@@ -1073,12 +1083,12 @@ export function DocMergeView({
                 size="sm"
                 variant="outline"
                 style={styles.secondaryBtn}
-                aria-label="Undo last choice"
+                aria-label={copy.undoAria}
                 disabled={publishing || undoStack.length === 0}
                 onClick={undoLast}
               >
                 <Undo2 size={13} aria-hidden="true" />
-                Undo
+                {copy.undo}
                 <kbd aria-hidden="true" {...stylex.props(styles.kbd)}>
                   {modSymbol}Z
                 </kbd>
@@ -1100,7 +1110,7 @@ export function DocMergeView({
 
           {onClose === undefined ? null : (
             <Button type="button" size="sm" variant="ghost" disabled={publishing} onClick={onClose}>
-              Close
+              {copy.close}
             </Button>
           )}
 
@@ -1112,14 +1122,14 @@ export function DocMergeView({
             onClick={onPublish}
             style={styles.publishBtn}
           >
-            {publishing ? "Publishing…" : "Publish"}
+            {publishing ? copy.publishing : copy.publish}
           </Button>
         </div>
       </div>
 
       <div {...stylex.props(styles.scroll)}>
         {confirmingDiscard && onDiscardDraft !== undefined ? (
-          <div role="region" aria-label="Confirm discard" {...stylex.props(styles.banner)}>
+          <div role="region" aria-label={copy.confirmDiscard} {...stylex.props(styles.banner)}>
             <p {...stylex.props(styles.bannerText)}>{discardConfirmMessage}</p>
             <div {...stylex.props(styles.barActions)}>
               <Button
@@ -1129,7 +1139,7 @@ export function DocMergeView({
                 disabled={publishing}
                 onClick={() => setConfirmingDiscard(false)}
               >
-                Cancel
+                {copy.cancel}
               </Button>
               <Button
                 type="button"
@@ -1247,10 +1257,11 @@ export function DocMergeView({
                 >
                   <h3 id={headingId} {...stylex.props(styles.cfHeader)}>
                     <AlertTriangle size={14} aria-hidden="true" />
-                    Conflict {conflictIndex + 1} of {conflicts.length} · {reasonLabels[hunk.reason]}
+                    {copy.conflictOf({ number: conflictIndex + 1, total: conflicts.length })} ·{" "}
+                    {reasonLabels[hunk.reason]}
                   </h3>
                   <label htmlFor={taId} {...stylex.props(styles.editLabel)}>
-                    Write how this section should read
+                    {copy.writeSection}
                   </label>
                   <Textarea
                     id={taId}
@@ -1273,7 +1284,7 @@ export function DocMergeView({
                       disabled={publishing}
                       onClick={() => choose(hunk.id, { source: "edited", text: editDraft })}
                     >
-                      Use this text
+                      {copy.useText}
                     </Button>
                     <Button
                       type="button"
@@ -1285,7 +1296,7 @@ export function DocMergeView({
                         setEditingId(null);
                       }}
                     >
-                      Cancel
+                      {copy.cancel}
                     </Button>
                   </div>
                 </section>
@@ -1310,16 +1321,17 @@ export function DocMergeView({
                     <h3 id={headingId} {...stylex.props(styles.cfDoneLabel)}>
                       <Check size={13} aria-hidden="true" />
                       <span {...stylex.props(styles.srOnly)}>
-                        Conflict {conflictIndex + 1} of {conflicts.length}:{" "}
+                        {copy.conflictOf({ number: conflictIndex + 1, total: conflicts.length })}
+                        :{" "}
                       </span>
-                      {chosenLabelOf(resolution.source, mineTitle)}
+                      {chosenLabelOf(resolution.source, mineTitle, copy)}
                     </h3>
                     {chosenBlocks === null ? (
                       <pre {...stylex.props(styles.preFallback)}>{resolution.text}</pre>
                     ) : chosenBlocks.length === 0 ? (
                       <div {...stylex.props(styles.deletedChosen)}>
                         <Trash2 size={13} aria-hidden="true" />
-                        <span>Deleted</span>
+                        <span>{copy.deleted}</span>
                       </div>
                     ) : (
                       <DocBlocksView blocks={chosenBlocks} attachments={attachments} />
@@ -1340,7 +1352,7 @@ export function DocMergeView({
                       reopenConflict(hunk.id);
                     }}
                   >
-                    Change
+                    {copy.change}
                   </Button>
                 </section>
               );
@@ -1362,12 +1374,13 @@ export function DocMergeView({
               >
                 <h3 id={headingId} {...stylex.props(styles.cfHeader)}>
                   <AlertTriangle size={14} aria-hidden="true" />
-                  Conflict {conflictIndex + 1} of {conflicts.length} · {reasonLabels[hunk.reason]}
+                  {copy.conflictOf({ number: conflictIndex + 1, total: conflicts.length })} ·{" "}
+                  {reasonLabels[hunk.reason]}
                 </h3>
 
                 <div
                   role="group"
-                  aria-label={`Choices for conflict ${conflictIndex + 1}`}
+                  aria-label={copy.choicesAria({ number: conflictIndex + 1 })}
                   {...stylex.props(styles.two)}
                 >
                   <ChoiceCard
@@ -1379,7 +1392,7 @@ export function DocMergeView({
                     {hunk.theirsBlocks.length === 0 ? (
                       <span {...stylex.props(styles.deleteCard)}>
                         <Trash2 size={14} aria-hidden="true" />
-                        Delete this text
+                        {copy.deleteText}
                       </span>
                     ) : (
                       <DocBlocksView
@@ -1399,7 +1412,7 @@ export function DocMergeView({
                     {hunk.mineBlocks.length === 0 ? (
                       <span {...stylex.props(styles.deleteCard)}>
                         <Trash2 size={14} aria-hidden="true" />
-                        Delete this text
+                        {copy.deleteText}
                       </span>
                     ) : (
                       <DocBlocksView
@@ -1413,7 +1426,7 @@ export function DocMergeView({
 
                 {basePreview !== "" ? (
                   <div {...stylex.props(styles.before)}>
-                    Before:{" "}
+                    {copy.before}{" "}
                     {basePreview.length > 200 ? `${basePreview.slice(0, 200)}…` : basePreview}
                   </div>
                 ) : null}
@@ -1427,7 +1440,7 @@ export function DocMergeView({
                     disabled={publishing}
                     onClick={() => choose(hunk.id, { source: "both", text: "" })}
                   >
-                    Keep both
+                    {copy.keepBoth}
                     <kbd aria-hidden="true" {...stylex.props(styles.kbd)}>
                       3
                     </kbd>
@@ -1440,7 +1453,7 @@ export function DocMergeView({
                     disabled={publishing}
                     onClick={() => startEditing(hunk)}
                   >
-                    Write my own
+                    {copy.writeOwn}
                     <kbd aria-hidden="true" {...stylex.props(styles.kbd)}>
                       E
                     </kbd>
@@ -1468,18 +1481,14 @@ export function DocMergeView({
                 {proposal === undefined ? null : (
                   <div role="status" {...stylex.props(styles.aiPanel)}>
                     {proposal.status === "running" ? (
-                      <p {...stylex.props(styles.aiSummary)}>
-                        Asking your AI CLI for a suggestion…
-                      </p>
+                      <p {...stylex.props(styles.aiSummary)}>{copy.asking}</p>
                     ) : proposal.status === "error" ? (
                       <p role="alert" {...stylex.props(styles.error)}>
                         {proposal.message}
                       </p>
                     ) : (
                       <>
-                        <p {...stylex.props(styles.aiTitle)}>
-                          Suggestion from your AI CLI (not applied yet)
-                        </p>
+                        <p {...stylex.props(styles.aiTitle)}>{copy.suggestion}</p>
                         {proposal.summary[0] ? (
                           <p {...stylex.props(styles.aiSummary)}>{proposal.summary[0]}</p>
                         ) : null}
@@ -1504,7 +1513,7 @@ export function DocMergeView({
                             disabled={publishing}
                             onClick={() => choose(hunk.id, { source: "ade", text: proposal.text })}
                           >
-                            Use this suggestion
+                            {copy.useSuggestion}
                           </Button>
                         </div>
                       </>

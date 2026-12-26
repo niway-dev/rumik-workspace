@@ -227,7 +227,7 @@ export function createMemberMentionProvider(
   return defineSuggestionProvider<MemberMentionEntry>({
     triggers: options.triggers ?? ["mention"],
     label: options.label ?? "People",
-    groupLabels: { people: "People" },
+    groupLabels: { people: options.label ?? "People" },
     getItems(query, context) {
       const rows = options.getMembers(context);
       return Array.isArray(rows)

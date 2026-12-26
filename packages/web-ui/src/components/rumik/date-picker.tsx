@@ -10,6 +10,7 @@ import { fieldStyles } from "../ui/field-control";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
+import { useUiCopy, useUiLocale } from "../../lib/copy/context";
 import { addDays, parseIsoDay, toIsoDay, weekStartOf, type WeekDay } from "../../lib/date-iso";
 
 const styles = stylex.create({
@@ -170,9 +171,9 @@ export type DatePickerProps = {
 };
 
 const PRESETS = [
-  { key: "today", label: "Today", days: 0 },
-  { key: "tomorrow", label: "Tomorrow", days: 1 },
-  { key: "next-week", label: "Next week", days: 7 },
+  { key: "today", label: "today", days: 0 },
+  { key: "tomorrow", label: "tomorrow", days: 1 },
+  { key: "next-week", label: "nextWeek", days: 7 },
 ] as const;
 
 /**
@@ -187,7 +188,7 @@ export function DatePicker({
   value,
   onChange,
   label,
-  placeholder = "No date",
+  placeholder,
   disabled = false,
   variant = "field",
   min,
@@ -201,7 +202,10 @@ export function DatePicker({
 }: DatePickerProps) {
   const fallbackId = useId();
   const [open, setOpen] = useState(false);
-  const tag = locale ?? (typeof navigator === "undefined" ? undefined : navigator.language);
+  const copy = useUiCopy().issues.dates;
+  const uiLocale = useUiLocale();
+  const tag =
+    locale ?? uiLocale ?? (typeof navigator === "undefined" ? undefined : navigator.language);
   const selected = parseIsoDay(value) ?? undefined;
   // "Today" is a day, not a `Date`: the prop is keyed by its ISO text, so a fresh `new Date()` on
   // every render does not look like a change. Without the prop the clock is read when the popup
@@ -266,7 +270,7 @@ export function DatePicker({
       >
         <CalendarIcon aria-hidden="true" {...stylex.props(styles.icon)} />
         <span {...stylex.props(selected === undefined && styles.empty)}>
-          {selected === undefined ? placeholder : formatTrigger(selected)}
+          {selected === undefined ? (placeholder ?? copy.noDate) : formatTrigger(selected)}
         </span>
       </PopoverTrigger>
       {/* Focus goes to the chosen day (`DayPicker autoFocus`), not Base UI's first tabbable, which
@@ -274,7 +278,7 @@ export function DatePicker({
           the trigger on close. */}
       <PopoverContent align="start" aria-label={label} initialFocus={false}>
         <div {...stylex.props(styles.panel)}>
-          <div role="group" aria-label="Quick picks" {...stylex.props(styles.presets)}>
+          <div role="group" aria-label={copy.quickPicks} {...stylex.props(styles.presets)}>
             {PRESETS.map((preset) => {
               const day = addDays(base, preset.days);
               return (
@@ -285,7 +289,7 @@ export function DatePicker({
                   onClick={() => pickPreset(preset.days)}
                   {...stylex.props(styles.preset)}
                 >
-                  {preset.label}
+                  {copy[preset.label]}
                 </button>
               );
             })}
@@ -295,7 +299,7 @@ export function DatePicker({
               onClick={() => pick(null)}
               {...stylex.props(styles.preset)}
             >
-              Clear
+              {copy.clear}
             </button>
           </div>
           <DayPicker

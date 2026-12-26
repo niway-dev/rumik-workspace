@@ -12,7 +12,15 @@ import { useRejected, useReplicaRows, useReplicaScopes, useSyncEngine } from "./
 import type { SyncContextValue } from "./sync-context";
 
 /** A refusal with its own reason, shown to the member as is (an app's `errorMessage` hides plain errors). */
-export class DraftActionError extends Error {}
+export class DraftActionError extends Error {
+  constructor(
+    message: string,
+    /** What refused it, so an app can show the message in its language. */
+    readonly reason?: "noDraft" | "offline" | "syncing",
+  ) {
+    super(message);
+  }
+}
 
 /**
  * The live half of a private draft: the two mutations that need the server's re-check and the
@@ -224,7 +232,7 @@ export function useReplicaDraft(workspaceId: string | null, server: DraftServer)
     // queued, or the publish would leave it out and send it to a closed changeset.
     serial(async () => {
       if (workspaceId === null || userScope === null) {
-        throw new DraftActionError("There is no open draft.");
+        throw new DraftActionError("There is no open draft.", "noDraft");
       }
       // From the store, like `append`: a draft whose first op is still being queued is not in
       // the last render yet.
@@ -239,16 +247,22 @@ export function useReplicaDraft(workspaceId: string | null, server: DraftServer)
         new Set(rejectedItems.map((item) => item.operationId)),
         "app",
       );
-      if (open === null) throw new DraftActionError("There is no open draft.");
+      if (open === null) throw new DraftActionError("There is no open draft.", "noDraft");
       // A mutation sent while the socket is down is held by the client and fires on reconnect,
       // where it can race with the queued writes.
       if (!serverRef.current.isConnected()) {
-        throw new DraftActionError("You're offline. Publish and Discard need a connection.");
+        throw new DraftActionError(
+          "You're offline. Publish and Discard need a connection.",
+          "offline",
+        );
       }
       // The server knows only what the outbox has pushed: publishing earlier would miss ops, or
       // name a changeset it has not created yet.
       if ((await store.listOutbox()).some((item) => item.scopeKey === userScope)) {
-        throw new DraftActionError("Your draft is still syncing. Try again in a moment.");
+        throw new DraftActionError(
+          "Your draft is still syncing. Try again in a moment.",
+          "syncing",
+        );
       }
       const args = { workspaceId, operationId: newLogicalId(), changesetId: open.changesetId };
       const result = await serverRef.current[name](args);

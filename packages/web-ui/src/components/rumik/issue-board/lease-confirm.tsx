@@ -8,6 +8,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "../../ui/alert-dialog";
+import { useUiCopy } from "../../../lib/copy/context";
 import { labelOf, type BoardMove } from "./board-model";
 
 type Props = {
@@ -30,27 +31,26 @@ export function LeaseConfirm({
   onReleaseAndMove,
   onCancel,
 }: Props) {
-  const agent = move?.item.lease?.agentName ?? "an agent";
+  const copy = useUiCopy().issues.board;
+  const agent = move?.item.lease?.agentName ?? copy.anAgent;
   return (
     <AlertDialog open={move !== null} onOpenChange={(open) => (open ? undefined : onCancel())}>
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>
-            {move === null ? "" : `${labelOf(move.item)} is leased by ${agent}`}
+            {move === null ? "" : copy.leasedBy({ item: labelOf(move.item), agent })}
           </AlertDialogTitle>
-          <AlertDialogDescription>
-            {agent} is working on this issue. Moving it changes its status under the agent.
-          </AlertDialogDescription>
+          <AlertDialogDescription>{copy.leaseWarning({ agent })}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel autoFocus>Cancel</AlertDialogCancel>
+          <AlertDialogCancel autoFocus>{copy.cancel}</AlertDialogCancel>
           {canRelease ? (
             <AlertDialogAction variant="outline" disabled={busy} onClick={onReleaseAndMove}>
-              Release lease and move
+              {copy.releaseAndMove}
             </AlertDialogAction>
           ) : null}
           <AlertDialogAction disabled={busy} onClick={onMoveAnyway}>
-            Move anyway
+            {copy.moveAnyway}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

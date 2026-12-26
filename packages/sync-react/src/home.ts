@@ -405,17 +405,22 @@ const CATEGORY_RANK: Record<StatusCategory, number> = {
 };
 
 /** "now", "6m", "3h", "2d", then "Dec 4": the age of a row, never a full date for fresh rows. */
-export function formatAgo(updatedAt: number, nowMs: number): string {
+export function formatAgo(
+  updatedAt: number,
+  nowMs: number,
+  words: { now: string } = { now: "now" },
+  locale = "en-US",
+): string {
   if (updatedAt <= 0) return "";
   const ms = Math.max(0, nowMs - updatedAt);
   const minutes = Math.floor(ms / 60_000);
-  if (minutes < 1) return "now";
+  if (minutes < 1) return words.now;
   if (minutes < 60) return `${minutes}m`;
   const hours = Math.floor(minutes / 60);
   if (hours < 24) return `${hours}h`;
   const days = Math.floor(hours / 24);
   if (days < 30) return `${days}d`;
-  return new Date(updatedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  return new Date(updatedAt).toLocaleDateString(locale, { month: "short", day: "numeric" });
 }
 
 /**
@@ -442,7 +447,7 @@ export function useMinuteNow({ enabled = true }: { enabled?: boolean } = {}): nu
 }
 
 /** The viewer's Home: open issues by status, latest changes, live leases, latest docs, teams. */
-export function useHome(): Home {
+export function useHome(unknownStatus = "Unknown"): Home {
   const snapshot = useReplicaSnapshot("home", readHomeSnapshot, HOME_TABLES);
   const ready = snapshot?.state === "ready" ? snapshot : null;
   const zone = resolveTimeZone([ready?.prefsTimezone, ready?.workspaceTimezone]);
@@ -477,7 +482,7 @@ export function useHome(): Home {
         title: issue.title,
         priority: issue.priority,
         teamKey: teamById.get(issue.teamId)?.key ?? "",
-        statusName: status?.name ?? "Unknown",
+        statusName: status?.name ?? unknownStatus,
         statusCategory: status?.category ?? "backlog",
         labels: issue.labelIds.flatMap((id) => {
           const label = labelById.get(id);
@@ -504,7 +509,7 @@ export function useHome(): Home {
       const groups = new Map<string, HomeStatusGroup & { position: number }>();
       for (const issue of [...list].sort(byUpdated)) {
         const status = statusById.get(issue.statusId);
-        const name = status?.name ?? "Unknown";
+        const name = status?.name ?? unknownStatus;
         const category = status?.category ?? "backlog";
         const id = `${category}|${name}`;
         const group = groups.get(id) ?? {
@@ -590,5 +595,5 @@ export function useHome(): Home {
       docs,
       teams: ready.teams,
     };
-  }, [ready, clock, zone, minuteNow]);
+  }, [ready, clock, zone, minuteNow, unknownStatus]);
 }

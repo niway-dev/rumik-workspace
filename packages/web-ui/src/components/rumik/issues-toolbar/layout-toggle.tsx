@@ -2,6 +2,7 @@ import * as stylex from "@stylexjs/stylex";
 import { CalendarDays, Kanban, List } from "lucide-react";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { useUiCopy } from "../../../lib/copy/context";
 
 const styles = stylex.create({
   group: {
@@ -35,16 +36,16 @@ export type LayoutToggleProps = {
   onChange(value: "board" | "list" | "calendar"): void;
 };
 
-const LABELS = { board: "Board", list: "List", calendar: "Calendar" } as const;
 const ICONS = { board: Kanban, list: List, calendar: CalendarDays } as const;
 
 /** Board / list / calendar segmented icon toggle. */
 export function LayoutToggle({ value, boardOffered, onChange }: LayoutToggleProps) {
+  const copy = useUiCopy().issues.toolbar;
   const options = boardOffered
     ? (["board", "list", "calendar"] as const)
     : (["list", "calendar"] as const);
   return (
-    <div role="group" aria-label="Layout" {...stylex.props(styles.group)}>
+    <div role="group" aria-label={copy.layout} {...stylex.props(styles.group)}>
       {options.map((option) => {
         const on = value === option;
         const Icon = ICONS[option];
@@ -52,9 +53,9 @@ export function LayoutToggle({ value, boardOffered, onChange }: LayoutToggleProp
           <button
             key={option}
             type="button"
-            aria-label={LABELS[option]}
+            aria-label={copy[option]}
             aria-pressed={on}
-            title={LABELS[option]}
+            title={copy[option]}
             onClick={() => onChange(option)}
             {...stylex.props(styles.button, on && styles.on)}
           >

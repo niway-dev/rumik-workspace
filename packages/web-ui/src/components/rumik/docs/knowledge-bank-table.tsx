@@ -3,6 +3,7 @@ import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { Input } from "../../ui/input";
 import { NativeSelect } from "../native-select";
+import { useUiCopy, type UiCopy } from "../../../lib/copy/context";
 
 const styles = stylex.create({
   wrap: { display: "flex", flexDirection: "column", gap: "10px", padding: "16px" },
@@ -69,6 +70,15 @@ export type KnowledgeBankTableProps = {
   formatDate?(timestamp: number): string;
 };
 
+/** The status column's word for a doc status, in lower case. */
+function statusName(status: string, copy: UiCopy["docs"]["bank"]): string {
+  if (status === "draft") return copy.cellDraft;
+  if (status === "in_review") return copy.cellInReview;
+  if (status === "published") return copy.cellPublished;
+  if (status === "deprecated") return copy.cellDeprecated;
+  return status.replace("_", " ");
+}
+
 /** The Knowledge bank: every doc the viewer can see, filterable by title search and status. */
 export function KnowledgeBankTable({
   rows,
@@ -79,36 +89,45 @@ export function KnowledgeBankTable({
   onOpen,
   formatDate = (timestamp) => new Date(timestamp).toISOString().slice(0, 10),
 }: KnowledgeBankTableProps) {
+  const copy = useUiCopy().docs.bank;
   return (
-    <section aria-label="Knowledge bank" {...stylex.props(styles.wrap)}>
+    <section aria-label={copy.region} {...stylex.props(styles.wrap)}>
       <div {...stylex.props(styles.controls)}>
         <Input
           type="search"
-          aria-label="Search the knowledge bank"
-          placeholder="Search titles"
+          aria-label={copy.search}
+          placeholder={copy.searchPlaceholder}
           value={query}
           onChange={(event) => onQueryChange(event.target.value)}
           style={styles.search}
         />
         <NativeSelect
-          aria-label="Filter by status"
+          aria-label={copy.filter}
           value={statusFilter}
           onChange={(event) => onStatusFilterChange(event.target.value)}
         >
-          <option value="">All statuses</option>
-          <option value="draft">Draft</option>
-          <option value="in_review">In review</option>
-          <option value="published">Published</option>
-          <option value="deprecated">Deprecated</option>
+          <option value="">{copy.all}</option>
+          <option value="draft">{copy.draft}</option>
+          <option value="in_review">{copy.inReview}</option>
+          <option value="published">{copy.published}</option>
+          <option value="deprecated">{copy.deprecated}</option>
         </NativeSelect>
       </div>
       {rows.length === 0 ? (
-        <p {...stylex.props(styles.empty)}>No docs match.</p>
+        <p {...stylex.props(styles.empty)}>{copy.noMatch}</p>
       ) : (
         <table {...stylex.props(styles.table)}>
           <thead>
             <tr>
-              {["Key", "Title", "Status", "Scope", "Owner", "Tags", "Updated"].map((name) => (
+              {[
+                copy.key,
+                copy.title,
+                copy.status,
+                copy.scope,
+                copy.owner,
+                copy.tags,
+                copy.updated,
+              ].map((name) => (
                 <th key={name} scope="col" {...stylex.props(styles.th)}>
                   {name}
                 </th>
@@ -125,12 +144,14 @@ export function KnowledgeBankTable({
                     {...stylex.props(styles.open)}
                     onClick={() => onOpen(row.id)}
                   >
-                    {row.title === "" ? "Untitled" : row.title}
+                    {row.title === "" ? copy.untitled : row.title}
                   </button>
                 </td>
-                <td {...stylex.props(styles.td)}>{row.status.replace("_", " ")}</td>
+                <td {...stylex.props(styles.td)}>{statusName(row.status, copy)}</td>
                 <td {...stylex.props(styles.td)}>
-                  {row.sharedFrom === undefined ? row.scopeLabel : `${row.sharedFrom} (shared)`}
+                  {row.sharedFrom === undefined
+                    ? row.scopeLabel
+                    : copy.sharedFrom({ from: row.sharedFrom })}
                 </td>
                 <td {...stylex.props(styles.td)}>{row.ownerName}</td>
                 <td {...stylex.props(styles.td)}>{row.tags.join(", ")}</td>

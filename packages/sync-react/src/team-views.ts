@@ -125,6 +125,14 @@ export function listGroupsOf<T>(groups: readonly ViewGroup<T>[]) {
 
 export const AGENT_LEASES_EMPTY = "No issue is held by an agent right now.";
 
+/** The name of a view made with `+`, and why a view action was refused. Default English. */
+export const TEAM_VIEW_WORDS = {
+  untitled: "Untitled view",
+  shareForbidden: "You can only share a view with a team you can edit.",
+  cannotSave: "This view cannot be saved.",
+  accountLoading: "Your account is still loading. Try again in a moment.",
+};
+
 export type TeamViewsInput = {
   team: { teamId: string };
   statuses: StatusRow[];
@@ -140,6 +148,8 @@ export type TeamViewsInput = {
   onSelect(view: string, layout?: "calendar"): void;
   /** The layout the screen shows now: a view saved from the calendar is stored as one. */
   layout?: "board" | "list" | "calendar";
+  /** Those words in the screen's language. */
+  words?: typeof TEAM_VIEW_WORDS;
 };
 
 /** What the team screen needs from the views layer: the selection, its filters and the toolbar menus. */
@@ -217,6 +227,7 @@ function selectionContent(
 /** The saved-views layer of a team screen on the replica: switcher, filter menu, display and the selection. */
 export function useTeamViews(input: TeamViewsInput): TeamViewsState {
   const { team, statuses, labels, members, projects, view, onSelect, layout } = input;
+  const words = input.words ?? TEAM_VIEW_WORDS;
   const { views, ready: viewsReady, canWriteTeam, memberId: viewsMemberId } = useViews(team.teamId);
   const actions = useViewActions();
   const evalState = useViewEvalContext(team.teamId, statuses);
@@ -315,7 +326,7 @@ export function useTeamViews(input: TeamViewsInput): TeamViewsState {
 
   const saveNew = async (name: string, visibility: ViewVisibility = "personal") => {
     if (visibility === "team" && !canWriteTeam) {
-      throw new Error("You can only share a view with a team you can edit.");
+      throw new Error(words.shareForbidden);
     }
     const id = await actions.createView({
       name,
@@ -327,7 +338,7 @@ export function useTeamViews(input: TeamViewsInput): TeamViewsState {
   };
   const saveChanges = async () => {
     if (!canSaveChanges || selectedView === undefined) {
-      throw new Error("This view cannot be saved.");
+      throw new Error(words.cannotSave);
     }
     await actions.updateView(selectedView.id, {
       filters,
@@ -357,7 +368,7 @@ export function useTeamViews(input: TeamViewsInput): TeamViewsState {
     onSelect: select,
     onAdd: async () => {
       const id = await actions.createView({
-        name: "Untitled view",
+        name: words.untitled,
         filters,
         display: displayToSave(display, layout),
       });
@@ -374,7 +385,7 @@ export function useTeamViews(input: TeamViewsInput): TeamViewsState {
     onShareWithTeam: (id) => actions.moveView(id, `team:${team.teamId}`),
     onMakePersonal: async (id) => {
       if (memberId === null) {
-        throw new Error("Your account is still loading. Try again in a moment.");
+        throw new Error(words.accountLoading);
       }
       await actions.moveView(id, `user:${memberId}`);
     },

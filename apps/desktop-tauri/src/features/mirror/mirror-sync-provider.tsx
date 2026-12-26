@@ -29,6 +29,7 @@ import {
   mirrorManifestOf,
   mirrorServerOf,
 } from "./mirror-ports";
+import { useUiCopy } from "@rumik/web-ui";
 
 /** How often a pass runs while the app is open; a window focus after 30 s also runs one. */
 export const MIRROR_INTERVAL_MS = 5 * 60 * 1000;
@@ -56,8 +57,8 @@ export function useMirror(): MirrorController {
   return value;
 }
 
-const messageOf = (error: unknown): string =>
-  typeof error === "string" ? error : error instanceof Error ? error.message : "Unknown error";
+const messageOf = (error: unknown, unknown: string): string =>
+  typeof error === "string" ? error : error instanceof Error ? error.message : unknown;
 
 /**
  * Keeps the desktop `.md` mirror in step (Layer 7.6): when the replica has every warm scope, then
@@ -65,6 +66,7 @@ const messageOf = (error: unknown): string =>
  * mirror runs whatever tab is open; the Settings card reads it through `useMirror`.
  */
 export function MirrorSyncProvider({ children }: { children: ReactNode }) {
+  const unknownError = useUiCopy().feedback.app.unknownError;
   const profile = useDesktopProfile();
   const client = useConvexClient();
   const online = useOnline(client);
@@ -185,13 +187,13 @@ export function MirrorSyncProvider({ children }: { children: ReactNode }) {
       setReport(result);
       setError(null);
     } catch (failure) {
-      setError(messageOf(failure));
+      setError(messageOf(failure, unknownError));
     } finally {
       inFlight.current = false;
       lastRun.current = Date.now();
       setRunning(false);
     }
-  }, [profile.workspaceId, profileDto]);
+  }, [profile.workspaceId, profileDto, unknownError]);
 
   const run = useCallback(async () => {
     if (inFlight.current || changingRoot.current) return;

@@ -6,6 +6,7 @@
   "files": [
     "dist",
     "src/styles.css",
+    "src/lib/copy",
     "src/components/ui/LICENSE"
   ],
   "type": "module",
@@ -21,6 +22,7 @@
       "development": "./src/index.ts",
       "import": "./dist/index.es.js"
     },
+    "./copy": "./src/lib/copy/ui-copy.ts",
     "./styles.css": "./src/styles.css",
     "./testing": "./src/testing/index.ts"
   },

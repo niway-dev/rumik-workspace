@@ -14,6 +14,7 @@
     ".": "./src/index.ts",
     "./web": "./src/web.ts",
     "./core": "./src/core.ts",
+    "./ui": "./src/ui/index.ts",
     "./package.json": "./package.json",
     "./messages/en": "./messages/en.json",
     "./messages/es": "./messages/es.json"
@@ -23,6 +24,7 @@
       ".": "./dist/index.mjs",
       "./web": "./dist/web.mjs",
       "./core": "./dist/core.mjs",
+      "./ui": "./dist/ui.mjs",
       "./package.json": "./package.json",
       "./messages/en": "./messages/en.json",
       "./messages/es": "./messages/es.json"
@@ -32,13 +34,16 @@
     "build": "tsdown",
     "check-types": "tsc --noEmit",
     "test": "vitest run",
-    "lint": "oxlint src"
+    "lint": "oxlint src",
+    "ui:generate": "bun scripts/sync-ui-messages.ts"
   },
   "dependencies": {
+    "@rumik/convex-api": "workspace:*",
+    "@rumik/domain": "workspace:*",
+    "@rumik/web-ui": "workspace:*",
     "use-intl": "catalog:"
   },
   "devDependencies": {
-    "@rumik/domain": "workspace:*",
     "@types/node": "^22.14.1",
     "@types/react": "catalog:",
     "tsdown": "catalog:",

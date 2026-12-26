@@ -1,9 +1,9 @@
 import { useCallback } from "react";
 import { api } from "@rumik/convex-api/convex/_generated/api";
-import { uploadErrorMessage } from "@rumik/convex-api/convex/lib/errors";
-import { ImageUploadError, uploadAttachmentFile, useHourWindow } from "@rumik/web-ui";
+import { ImageUploadError, uploadAttachmentFile, useHourWindow, useUiCopy } from "@rumik/web-ui";
 import { useConvexClient } from "@/features/sync/desktop-sync-provider";
 import { useLiveQuery } from "./use-live-query";
+import { useUploadErrorMessage } from "@rumik/i18n/ui";
 
 /**
  * Uploads one file (an image, a video or a PDF) for a doc (`attachments.generateUploadUrl`, the bytes, `attachments.finalize`)
@@ -12,11 +12,14 @@ import { useLiveQuery } from "./use-live-query";
  * Like a body save, it needs the connection: never an outbox item.
  */
 export function useDocImageUpload(workspaceId: string | null) {
+  const uploadError = useUploadErrorMessage();
   const client = useConvexClient();
+  const copy = useUiCopy();
+  const words = copy.editor.file;
+  const unavailable = copy.issues.writes.workspaceUnavailable;
   return useCallback(
     async (file: File, docId: string, onProgress?: (fraction: number) => void) => {
-      if (workspaceId === null)
-        throw new ImageUploadError("The workspace is not available right now.");
+      if (workspaceId === null) throw new ImageUploadError(unavailable);
       const target = { workspaceId, rootKind: "doc" as const, rootId: docId };
       try {
         return await uploadAttachmentFile(
@@ -31,12 +34,13 @@ export function useDocImageUpload(workspaceId: string | null) {
               client.action(api.attachments.finalize, { ...target, ...ref } as never),
           },
           onProgress,
+          words,
         );
       } catch (error) {
-        throw new Error(uploadErrorMessage(error));
+        throw new Error(uploadError(error, file));
       }
     },
-    [client, workspaceId],
+    [client, workspaceId, words, unavailable],
   );
 }
 

@@ -1,11 +1,11 @@
 import { dayGroupHeading, useMyDay, type MyDayView } from "@rumik/sync-react";
-import { DayView, PageHeader, toDayViewGroups } from "@rumik/web-ui";
+import { DayView, PageHeader, toDayViewGroups, useUiCopy, useUiLocale } from "@rumik/web-ui";
 import { useTranslations } from "@rumik/i18n";
 
-const EMPTY: Record<MyDayView, string> = {
-  today: "Nothing is due today or tomorrow.",
-  "this-week": "Nothing is planned for this week.",
-};
+const EMPTY = {
+  today: "myDay.emptyToday",
+  "this-week": "myDay.emptyThisWeek",
+} as const satisfies Record<MyDayView, string>;
 
 /** Today and This week on the desktop: the viewer's own issues by day, opened in a team peek. */
 export function MyDayScreen({
@@ -17,7 +17,9 @@ export function MyDayScreen({
   onOpenIssue(teamId: string, issueId: string): void;
 }) {
   const t = useTranslations();
-  const day = useMyDay(view);
+  const day = useMyDay(view, t("issuesScreen.unknownStatus"));
+  const words = useUiCopy().home.dayGroups;
+  const locale = useUiLocale();
   return (
     <>
       <PageHeader title={view === "today" ? t("myDay.today") : t("myDay.thisWeek")} />
@@ -28,11 +30,11 @@ export function MyDayScreen({
           <DayView
             groups={toDayViewGroups(
               day.groups,
-              dayGroupHeading,
+              (group) => dayGroupHeading(group, words, locale),
               (item) => onOpenIssue(item.teamId, item.id),
               "text",
             )}
-            emptyMessage={EMPTY[view]}
+            emptyMessage={t(EMPTY[view])}
             notice={day.zoneNotice}
           />
         )}

@@ -7,6 +7,7 @@ import { IssueRow } from "./issue-row";
 import type { LeaseChipProps } from "./lease-chip";
 import type { Priority } from "./priority-icon";
 import type { StatusCategory } from "./status-glyph";
+import { useUiCopy } from "../../lib/copy/context";
 
 const styles = stylex.create({
   body: { display: "flex", flexDirection: "column", gap: "16px", padding: "12px 0" },
@@ -39,11 +40,12 @@ export type DayViewProps = {
 
 /** The body of Today and This week: issues under day headings, empty groups left out. */
 export function DayView({ groups, syncing = false, emptyMessage, notice }: DayViewProps) {
+  const words = useUiCopy().home.dayView;
   if (syncing) {
     return (
       <div {...stylex.props(styles.body)}>
         <p role="status" {...stylex.props(styles.message)}>
-          Syncing your workspace
+          {words.syncing}
         </p>
       </div>
     );

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
+import { useUiCopy } from "../../../lib/copy/context";
 
 const styles = stylex.create({
   drawer: {
@@ -207,11 +208,12 @@ export function DocInspectorDrawer({
   properties,
   revision,
   syncLabel,
-  presenceLabel = "Solo",
+  presenceLabel,
   mirror,
   linkedIssues,
   onOpenIssue,
 }: DocInspectorDrawerProps) {
+  const words = useUiCopy().docs.inspector;
   const [copy, setCopy] = useState<"idle" | "copied" | "failed">("idle");
   useEffect(() => {
     if (copy === "idle") return;
@@ -221,11 +223,11 @@ export function DocInspectorDrawer({
   const copyText = mirror?.copyText ?? mirror?.path;
 
   return (
-    <aside aria-label="Inspector" {...stylex.props(styles.drawer)}>
-      <nav aria-label="Outline" {...stylex.props(styles.section)}>
-        <h2 {...stylex.props(styles.heading)}>Outline</h2>
+    <aside aria-label={words.inspector} {...stylex.props(styles.drawer)}>
+      <nav aria-label={words.outline} {...stylex.props(styles.section)}>
+        <h2 {...stylex.props(styles.heading)}>{words.outline}</h2>
         {outline.length === 0 ? (
-          <p {...stylex.props(styles.empty)}>No headings yet.</p>
+          <p {...stylex.props(styles.empty)}>{words.noHeadings}</p>
         ) : (
           <ul {...stylex.props(styles.list)}>
             {outline.map((entry, index) => {
@@ -258,11 +260,11 @@ export function DocInspectorDrawer({
         )}
       </nav>
       <section {...stylex.props(styles.section, styles.sectionRule)}>
-        <h2 {...stylex.props(styles.heading)}>Properties</h2>
+        <h2 {...stylex.props(styles.heading)}>{words.properties}</h2>
         <dl {...stylex.props(styles.meta)}>
           {properties?.status === undefined ? null : (
             <>
-              <dt {...stylex.props(styles.metaName)}>Status</dt>
+              <dt {...stylex.props(styles.metaName)}>{words.status}</dt>
               <dd {...stylex.props(styles.metaValue)}>
                 <span
                   aria-hidden
@@ -277,35 +279,35 @@ export function DocInspectorDrawer({
           )}
           {properties?.owner === undefined || properties.owner === "" ? null : (
             <>
-              <dt {...stylex.props(styles.metaName)}>Owner</dt>
+              <dt {...stylex.props(styles.metaName)}>{words.owner}</dt>
               <dd {...stylex.props(styles.metaValue)}>{properties.owner}</dd>
             </>
           )}
           {properties?.scope === undefined ? null : (
             <>
-              <dt {...stylex.props(styles.metaName)}>Scope</dt>
+              <dt {...stylex.props(styles.metaName)}>{words.scope}</dt>
               <dd {...stylex.props(styles.metaValue)}>{properties.scope}</dd>
             </>
           )}
-          <dt {...stylex.props(styles.metaName)}>Revision</dt>
+          <dt {...stylex.props(styles.metaName)}>{words.revision}</dt>
           <dd {...stylex.props(styles.metaValue, styles.mono)}>{revision}</dd>
-          <dt {...stylex.props(styles.metaName)}>Sync</dt>
+          <dt {...stylex.props(styles.metaName)}>{words.sync}</dt>
           <dd {...stylex.props(styles.metaValue)}>{syncLabel}</dd>
-          <dt {...stylex.props(styles.metaName)}>Presence</dt>
-          <dd {...stylex.props(styles.metaValue)}>{presenceLabel}</dd>
+          <dt {...stylex.props(styles.metaName)}>{words.presence}</dt>
+          <dd {...stylex.props(styles.metaValue)}>{presenceLabel ?? words.solo}</dd>
         </dl>
       </section>
       <section {...stylex.props(styles.section, styles.sectionRule)}>
-        <h2 {...stylex.props(styles.heading)}>Linked issues</h2>
+        <h2 {...stylex.props(styles.heading)}>{words.linkedIssues}</h2>
         {linkedIssues.length === 0 ? (
-          <p {...stylex.props(styles.empty)}>No issue uses this doc as its spec.</p>
+          <p {...stylex.props(styles.empty)}>{words.noIssues}</p>
         ) : (
           <ul {...stylex.props(styles.list)}>
             {linkedIssues.map((issue) => (
               <li key={issue.id}>
                 <button
                   type="button"
-                  aria-label={`Open ${issue.key}: ${issue.title}`}
+                  aria-label={words.openIssue({ key: issue.key, title: issue.title })}
                   {...stylex.props(styles.card)}
                   onClick={() => onOpenIssue?.(issue.id)}
                 >
@@ -324,7 +326,7 @@ export function DocInspectorDrawer({
       </section>
       {mirror === undefined ? null : (
         <section {...stylex.props(styles.section, styles.sectionRule)}>
-          <h2 {...stylex.props(styles.heading)}>.md mirror</h2>
+          <h2 {...stylex.props(styles.heading)}>{words.mirror}</h2>
           {mirror.path === undefined ? null : (
             <span {...stylex.props(styles.mirrorPath)}>{mirror.path}</span>
           )}
@@ -350,7 +352,11 @@ export function DocInspectorDrawer({
               }}
             >
               {copy === "copied" ? <Check size={12} aria-hidden /> : <Copy size={12} aria-hidden />}
-              {copy === "copied" ? "Copied" : copy === "failed" ? "Copy failed" : "Copy path"}
+              {copy === "copied"
+                ? words.copied
+                : copy === "failed"
+                  ? words.copyFailed
+                  : words.copyPath}
             </button>
           )}
         </section>

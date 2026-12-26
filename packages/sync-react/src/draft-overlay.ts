@@ -74,6 +74,8 @@ export type BoardInput = {
   members: MemberRow[];
   projects: ProjectRow[];
   ops: DraftOp[];
+  /** The assignee name of a member who is gone, in the screen's language. Default English. */
+  formerMember?: string;
 };
 
 export type Priority = 0 | 1 | 2 | 3 | 4;
@@ -161,15 +163,16 @@ export function memberName(
 type OverlayLookups = {
   labelsById: ReadonlyMap<string, LabelRow>;
   membersById: ReadonlyMap<string, MemberRow>;
+  formerMember: string;
 };
 
 function memberNameOf(
-  membersById: ReadonlyMap<string, MemberRow>,
+  { membersById, formerMember }: OverlayLookups,
   memberId: string | null | undefined,
 ): string | null {
   if (memberId === undefined || memberId === null) return null;
   const found = membersById.get(memberId);
-  return found === undefined ? "Former member" : found.displayName;
+  return found === undefined ? formerMember : found.displayName;
 }
 
 type Fields = {
@@ -206,7 +209,7 @@ function toItem(
       const label = lookups.labelsById.get(labelId);
       return label === undefined ? [] : [{ name: label.name, color: label.color }];
     }),
-    assigneeName: memberNameOf(lookups.membersById, fields.assigneeMemberId),
+    assigneeName: memberNameOf(lookups, fields.assigneeMemberId),
     labelIds: fields.labelIds,
     assigneeMemberId: fields.assigneeMemberId,
     projectId: fields.projectId ?? null,
@@ -266,7 +269,11 @@ export function buildBoard(input: BoardInput): BoardColumn[] {
   for (const member of input.members) {
     if (!membersById.has(member.memberId)) membersById.set(member.memberId, member);
   }
-  const lookups: OverlayLookups = { labelsById, membersById };
+  const lookups: OverlayLookups = {
+    labelsById,
+    membersById,
+    formerMember: input.formerMember ?? "Former member",
+  };
 
   // Filter once, sort once: creates keep seq order, and each updated issue gets one merged patch.
   const relevant = input.ops.filter(
@@ -423,14 +430,21 @@ export type PublishFailure = { code: string; reason?: string; opSeq?: number } |
  * caller's copy for the error (`errorMessage`), kept out of this package so it does not depend on
  * Convex.
  */
-export function publishFailureCopy(failure: PublishFailure, generic: string): string {
+export function publishFailureCopy(
+  failure: PublishFailure,
+  generic: string,
+  words: { reasons: Record<string, string>; change(seq: number): string } = {
+    reasons: PUBLISH_COPY,
+    change: (seq) => `Change ${seq}`,
+  },
+): string {
   const copy =
     failure?.code === "CONFLICT" &&
     failure.reason !== undefined &&
-    Object.keys(PUBLISH_COPY).includes(failure.reason)
-      ? PUBLISH_COPY[failure.reason]!
+    Object.keys(words.reasons).includes(failure.reason)
+      ? words.reasons[failure.reason]!
       : generic;
-  return failure?.opSeq === undefined ? copy : `${copy} Change ${failure.opSeq}`;
+  return failure?.opSeq === undefined ? copy : `${copy} ${words.change(failure.opSeq)}`;
 }
 
 /** A member's open changeset as the replica holds it. */

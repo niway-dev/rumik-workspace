@@ -7,6 +7,7 @@ import type { LocalRow } from "@rumik/domain/repositories";
 import {
   AGENT_LEASES_EMPTY,
   SyncContextProvider,
+  TEAM_VIEW_WORDS,
   useTeamViews,
   viewRows,
   type BoardItem,
@@ -297,6 +298,22 @@ describe("useTeamViews", () => {
       args: { name: "Urgent", filters: { v: 1, teams: [TEAM], priority: [1] } },
     });
     expect(onSelect).toHaveBeenCalledWith(expect.any(String));
+  });
+
+  it("names a view made with + in the screen's words", async () => {
+    const { seed, wrapper, engine } = harness();
+    await seed();
+    const words = { ...TEAM_VIEW_WORDS, untitled: "Vista sin título" };
+    const { result } = renderHook(() => useTeamViews({ ...input("all-issues"), words }), {
+      wrapper,
+    });
+    await waitFor(() => expect(result.current.switcher.ready).toBe(true));
+
+    await act(async () => result.current.switcher.onAdd());
+
+    expect(vi.mocked(engine.write).mock.calls[0]![0]).toMatchObject({
+      args: { name: "Vista sin título" },
+    });
   });
 
   it("goes back to All issues after archiving the selected view", async () => {

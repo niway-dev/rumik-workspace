@@ -5,6 +5,7 @@ import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { usePeekLayout } from "../../lib/peek-layout-preference";
 import { TeamMark } from "./team-mark";
+import { useUiCopy } from "../../lib/copy/context";
 
 const styles = stylex.create({
   root: {
@@ -145,13 +146,14 @@ export type IssuesScreenHeaderProps = {
 
 /** Row 1: team mark, `Team / Issues`, a divider, the view tabs, and the row's actions. */
 function Header({ teamName, teamKey, tabs, actions }: IssuesScreenHeaderProps) {
+  const copy = useUiCopy().issues;
   return (
     <header {...stylex.props(styles.header)}>
-      <nav aria-label="Breadcrumb" {...stylex.props(styles.crumb)}>
+      <nav aria-label={copy.screen.breadcrumb} {...stylex.props(styles.crumb)}>
         <TeamMark teamKey={teamKey} open />
         <h1 {...stylex.props(styles.crumbTeam)}>{teamName}</h1>
         <span aria-hidden>/</span>
-        <span {...stylex.props(styles.crumbName)}>Issues</span>
+        <span {...stylex.props(styles.crumbName)}>{copy.title}</span>
       </nav>
       {tabs === undefined ? null : (
         <>
@@ -173,8 +175,9 @@ export type IssuesScreenToolbarProps = {
 
 /** Row 2: the toolbar of the current view, full width under row 1. */
 function Toolbar({ start, end }: IssuesScreenToolbarProps) {
+  const copy = useUiCopy().issues;
   return (
-    <div role="toolbar" aria-label="Issue filters" {...stylex.props(styles.toolbar)}>
+    <div role="toolbar" aria-label={copy.screen.filtersToolbar} {...stylex.props(styles.toolbar)}>
       <div {...stylex.props(styles.toolbarStart)}>{start}</div>
       {end === undefined ? null : <div {...stylex.props(styles.toolbarEnd)}>{end}</div>}
     </div>
@@ -235,6 +238,7 @@ function Content({
   focusIssueId = null,
   onIssueFocused,
 }: IssuesScreenContentProps) {
+  const copy = useUiCopy().issues;
   const [layout] = usePeekLayout();
   const open = !(peek === undefined || peek === null || peek === false);
   const content = useRef<HTMLDivElement>(null);
@@ -304,7 +308,7 @@ function Content({
       {open && layout === "modal" ? (
         <button
           type="button"
-          aria-label="Close peek"
+          aria-label={copy.screen.closePeek}
           tabIndex={-1}
           data-peek-backdrop
           onClick={onDismissPeek}

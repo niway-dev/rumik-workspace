@@ -69,6 +69,14 @@ describe("home pins", () => {
       ["preset:needs-attention:T", "Web · Needs attention"],
       ["preset:my-active-work", "My active work"],
     ]);
+    // A host in another language names the presets; views and teams keep their own names.
+    const names = { "needs-attention": "Requieren atención", "my-active-work": "Mi trabajo" };
+    expect(resolvePins(snapshot!, false, names).map((pin) => pin.label)).toEqual([
+      "View v1",
+      "Web",
+      "Web · Requieren atención",
+      "Mi trabajo",
+    ]);
   });
 
   it("hides a pin whose view is gone or whose team scope is not warm, and keeps the others", async () => {

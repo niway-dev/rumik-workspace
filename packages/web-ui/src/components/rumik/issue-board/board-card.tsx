@@ -11,6 +11,7 @@ import {
 } from "react";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { IssueCard } from "../issue-card";
+import { useUiCopy } from "../../../lib/copy/context";
 import { labelOf, type BoardCardItem } from "./board-model";
 
 const styles = stylex.create({
@@ -89,6 +90,7 @@ export const BoardCard = memo(function BoardCard({
   describedBy,
   handlers,
 }: Props) {
+  const copy = useUiCopy().issues.board;
   if (placeholderHeight !== null) {
     return (
       <div
@@ -103,7 +105,7 @@ export const BoardCard = memo(function BoardCard({
     <div
       data-board-card={item.id}
       role="group"
-      aria-roledescription="draggable issue card"
+      aria-roledescription={copy.cardRole}
       aria-label={`${labelOf(item)}, ${item.title}`}
       aria-describedby={describedBy}
       tabIndex={roving ? 0 : -1}

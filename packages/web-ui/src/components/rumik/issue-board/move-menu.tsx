@@ -5,6 +5,7 @@ import { typeScale } from "@rumik/tokens/type.stylex";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { useKeyboardLayer } from "../../../hooks/use-keyboard-layer";
+import { useUiCopy } from "../../../lib/copy/context";
 import type { BoardColumnData } from "./board-model";
 
 const styles = stylex.create({
@@ -69,6 +70,7 @@ type Props = {
  * of its own column in manual order, arrows and Enter walk the rows, Escape closes.
  */
 export function MoveMenu({ columns, currentStatusId, manual, x, y, onChoose, onClose }: Props) {
+  const copy = useUiCopy().issues.board;
   const layer = useKeyboardLayer<HTMLDivElement>({ open: true, onEscape: onClose });
   const root = layer.ref;
 
@@ -115,13 +117,13 @@ export function MoveMenu({ columns, currentStatusId, manual, x, y, onChoose, onC
     <div
       ref={root}
       role="menu"
-      aria-label="Move to"
+      aria-label={copy.moveTo}
       onKeyDown={onKeyDown}
       style={{ left: Math.max(8, x), top: Math.max(8, y) }}
       {...stylex.props(styles.menu)}
     >
       <div aria-hidden {...stylex.props(styles.heading)}>
-        Move to…
+        {copy.moveToEllipsis}
       </div>
       {columns.slice(0, 9).map((column, index) => (
         <button
@@ -150,7 +152,7 @@ export function MoveMenu({ columns, currentStatusId, manual, x, y, onChoose, onC
             <span aria-hidden {...stylex.props(styles.hint)}>
               T
             </span>
-            Top of this column
+            {copy.topOfColumn}
           </button>
           <button
             type="button"
@@ -161,7 +163,7 @@ export function MoveMenu({ columns, currentStatusId, manual, x, y, onChoose, onC
             <span aria-hidden {...stylex.props(styles.hint)}>
               B
             </span>
-            Bottom of this column
+            {copy.bottomOfColumn}
           </button>
         </>
       ) : null}

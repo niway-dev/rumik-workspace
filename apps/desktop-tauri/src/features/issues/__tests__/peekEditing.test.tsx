@@ -34,9 +34,13 @@ const seed = (extra: ReturnType<typeof row>[] = []) =>
     rows: [...ROWS, ...EXTRA, ...extra],
   });
 
-const openPeek = async (user: ReturnType<typeof userEvent.setup>, title: string) => {
+const openPeek = async (
+  user: ReturnType<typeof userEvent.setup>,
+  title: string,
+  peekName = "Issue peek",
+) => {
   await user.click(await screen.findByRole("button", { name: title }));
-  return screen.findByRole("complementary", { name: "Issue peek" });
+  return screen.findByRole("complementary", { name: peekName });
 };
 
 describe("the peek title", () => {
@@ -298,7 +302,7 @@ describe("the peek in Spanish", () => {
   it("shows the new controls translated", async () => {
     const user = userEvent.setup();
     await renderShell({ store: await seed(), locale: "es" });
-    const peek = await openPeek(user, "Write the docs");
+    const peek = await openPeek(user, "Write the docs", "Panel de la incidencia");
 
     expect(within(peek).getByRole("textbox", { name: "Título" })).toHaveValue("Write the docs");
     expect(within(peek).getByText("Responsable")).toBeInTheDocument();

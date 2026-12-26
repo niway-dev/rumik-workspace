@@ -60,7 +60,9 @@ export async function readHomeCountsSnapshot(store: ILocalStore): Promise<Counts
  * Home's panel data: the filter counts and the member's pins. Pass `isAdminOnWeb` on the web for
  * an owner or admin, who reads any team without a warm scope.
  */
-export function useHomePanel(options: { isAdminOnWeb?: boolean } = {}): {
+export function useHomePanel(
+  options: { isAdminOnWeb?: boolean; presetLabels?: Readonly<Record<string, string>> } = {},
+): {
   counts: HomePanelCounts;
   pins: HomePin[];
 } {

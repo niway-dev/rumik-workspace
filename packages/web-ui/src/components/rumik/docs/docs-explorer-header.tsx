@@ -15,6 +15,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "../../ui/dropdown-menu";
+import { useUiCopy } from "../../../lib/copy/context";
 
 const styles = stylex.create({
   header: {
@@ -110,35 +111,36 @@ export function DocsExplorerHeader({
   onNewFolder,
   onImport,
 }: DocsExplorerHeaderProps) {
+  const copy = useUiCopy().docs.explorerHeader;
   return (
     <div {...stylex.props(styles.header)}>
       <h2 {...stylex.props(styles.heading)}>
         {onGoHome === undefined ? (
-          <span {...stylex.props(styles.title)}>Docs</span>
+          <span {...stylex.props(styles.title)}>{copy.docs}</span>
         ) : (
           <button type="button" {...stylex.props(styles.home, styles.title)} onClick={onGoHome}>
-            Docs
+            {copy.docs}
           </button>
         )}
       </h2>
       <span {...stylex.props(styles.spacer)} />
       <DropdownMenu>
         <DropdownMenuTrigger
-          aria-label="Sort and view options"
-          title="Sort by updated or name"
+          aria-label={copy.sortOptions}
+          title={copy.sortTitle}
           {...stylex.props(styles.options)}
         >
           <MoreHorizontal size={14} aria-hidden />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" {...stylex.props(styles.menu)}>
-          <DropdownMenuLabel>Sort by</DropdownMenuLabel>
+          <DropdownMenuLabel>{copy.sortBy}</DropdownMenuLabel>
           <DropdownMenuRadioGroup
-            aria-label="Sort by"
+            aria-label={copy.sortBy}
             value={sort}
             onValueChange={(value) => onSortChange(value as DocsSort)}
           >
-            <DropdownMenuRadioItem value="updated">Last edited</DropdownMenuRadioItem>
-            <DropdownMenuRadioItem value="name">Name</DropdownMenuRadioItem>
+            <DropdownMenuRadioItem value="updated">{copy.lastEdited}</DropdownMenuRadioItem>
+            <DropdownMenuRadioItem value="name">{copy.name}</DropdownMenuRadioItem>
           </DropdownMenuRadioGroup>
           {canCompact ? (
             <>
@@ -147,7 +149,7 @@ export function DocsExplorerHeader({
                 checked={compact}
                 onCheckedChange={(checked) => onCompactChange(checked)}
               >
-                Join single-folder paths
+                {copy.joinPaths}
               </DropdownMenuCheckboxItem>
             </>
           ) : null}
@@ -156,22 +158,22 @@ export function DocsExplorerHeader({
       <DropdownMenu>
         <DropdownMenuTrigger {...stylex.props(styles.new)}>
           <Plus size={13} aria-hidden />
-          New
+          {copy.new}
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" {...stylex.props(styles.menu)}>
           <DropdownMenuItem disabled={docHint === undefined} onClick={onNewDoc}>
             <FilePlus size={14} aria-hidden />
-            Doc{" "}
+            {copy.doc}{" "}
             {docHint === undefined ? null : <span {...stylex.props(styles.hint)}>{docHint}</span>}
           </DropdownMenuItem>
           <DropdownMenuItem disabled={onNewFolder === undefined} onClick={onNewFolder}>
             <FolderPlus size={14} aria-hidden />
-            Folder
+            {copy.folder}
           </DropdownMenuItem>
           {onImport === undefined ? null : (
             <DropdownMenuItem onClick={onImport}>
               <FileUp size={14} aria-hidden />
-              Import Markdown…
+              {copy.importMarkdown}
             </DropdownMenuItem>
           )}
         </DropdownMenuContent>

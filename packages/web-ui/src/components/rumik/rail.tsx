@@ -13,6 +13,7 @@ import {
   Settings,
 } from "lucide-react";
 import type { MouseEvent, ReactNode } from "react";
+import { useUiCopy } from "../../lib/copy/context";
 import { areasForApp, AREAS, type AppId, type AreaId } from "../../lib/navigation/areas";
 import { DropdownMenuTrigger } from "../ui/dropdown-menu";
 import { NewMenu, type NewMenuProps } from "./new-menu";
@@ -165,6 +166,7 @@ function RailItem({
   onAuxClick?: (event: MouseEvent<HTMLElement>) => void;
   testId: string;
 }) {
+  const copy = useUiCopy().nav.rail;
   const showBadge = badgeCount !== undefined && badgeCount > 0;
   const inner = (
     <>
@@ -184,7 +186,9 @@ function RailItem({
       ) : null}
     </>
   );
-  const accessibleLabel = showBadge ? `${label} (${badgeText ?? `${badgeCount} unread`})` : label;
+  const accessibleLabel = showBadge
+    ? `${label} (${badgeText ?? copy.unread({ count: badgeCount })})`
+    : label;
   const common = {
     "aria-label": accessibleLabel,
     "aria-current": selected === true ? ("page" as const) : undefined,
@@ -213,17 +217,21 @@ export function Rail({
   area,
   resolve,
   areas,
-  label = "Areas",
+  label,
   areaLabels,
   badges,
   badgeLabel,
-  newLabel = "New",
-  searchLabel = "Search",
+  newLabel,
+  searchLabel,
   newMenu,
   onSearch,
   account,
   workspaceSwitcher,
 }: RailProps) {
+  const copy = useUiCopy().nav.rail;
+  const railLabel = label ?? copy.areas;
+  const newText = newLabel ?? copy.new;
+  const searchText = searchLabel ?? copy.search;
   const labelOf = (id: AreaId) =>
     areaLabels?.[id] ?? AREAS.find((candidate) => candidate.id === id)?.label ?? id;
   const item = (id: AreaId) => (
@@ -243,7 +251,7 @@ export function Rail({
     />
   );
   return (
-    <nav aria-label={label} {...stylex.props(styles.rail)}>
+    <nav aria-label={railLabel} {...stylex.props(styles.rail)}>
       {workspaceSwitcher === undefined ? null : (
         <>
           {workspaceSwitcher}
@@ -263,9 +271,9 @@ export function Rail({
             {...newMenu}
             trigger={
               <DropdownMenuTrigger
-                aria-label={newLabel}
+                aria-label={newText}
                 data-testid="rail-new"
-                title={newLabel}
+                title={newText}
                 {...stylex.props(styles.item)}
               >
                 <Plus size={18} />
@@ -275,7 +283,7 @@ export function Rail({
         )}
         {onSearch === undefined ? null : (
           <RailItem
-            label={searchLabel}
+            label={searchText}
             icon={<Search size={18} />}
             onClick={onSearch}
             testId="rail-search"

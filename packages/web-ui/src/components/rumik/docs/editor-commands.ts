@@ -8,6 +8,7 @@
  */
 import type { Editor } from "@tiptap/react";
 import { getSuggestionController } from "./editor-interactions";
+import { EDITOR_COPY } from "../../../lib/copy/editor";
 
 export type EditorCommandId =
   | "text"
@@ -69,8 +70,7 @@ export type EditorCommandLabels = Partial<
 const heading = (level: number, aliases: string[] = []): EditorCommandItem => ({
   id: `heading-${level}` as EditorCommandId,
   group: "text",
-  label: `Heading ${level}`,
-  description: level <= 4 ? "Section title" : "Minor section title",
+  ...EDITOR_COPY.commands[`heading-${level}` as keyof typeof EDITOR_COPY.commands],
   aliases: [`h${level}`, "title", "header", ...aliases],
   syntax: `${"#".repeat(level)} `,
   kind: "block",
@@ -80,8 +80,7 @@ const CATALOG: readonly EditorCommandItem[] = [
   {
     id: "voice-recording",
     group: "capture",
-    label: "Voice recording",
-    description: "Record your voice and transcribe it",
+    ...EDITOR_COPY.commands["voice-recording"],
     aliases: ["voice", "record", "dictate", "mic", "audio"],
     syntax: "/voice",
     kind: "action",
@@ -89,8 +88,7 @@ const CATALOG: readonly EditorCommandItem[] = [
   {
     id: "meeting-recording",
     group: "capture",
-    label: "Meeting recording",
-    description: "Record your mic and the call audio",
+    ...EDITOR_COPY.commands["meeting-recording"],
     aliases: ["meeting", "record", "call", "transcribe"],
     syntax: "/meeting",
     kind: "action",
@@ -98,8 +96,7 @@ const CATALOG: readonly EditorCommandItem[] = [
   {
     id: "text",
     group: "text",
-    label: "Text",
-    description: "Plain paragraph",
+    ...EDITOR_COPY.commands.text,
     aliases: ["paragraph", "plain", "p"],
     kind: "block",
   },
@@ -112,8 +109,7 @@ const CATALOG: readonly EditorCommandItem[] = [
   {
     id: "bulleted-list",
     group: "lists",
-    label: "Bulleted list",
-    description: "A list of points",
+    ...EDITOR_COPY.commands["bulleted-list"],
     aliases: ["bullet", "ul", "unordered"],
     syntax: "- ",
     kind: "block",
@@ -121,8 +117,7 @@ const CATALOG: readonly EditorCommandItem[] = [
   {
     id: "numbered-list",
     group: "lists",
-    label: "Numbered list",
-    description: "A list in order",
+    ...EDITOR_COPY.commands["numbered-list"],
     aliases: ["ordered", "ol", "number"],
     syntax: "1. ",
     kind: "block",
@@ -130,8 +125,7 @@ const CATALOG: readonly EditorCommandItem[] = [
   {
     id: "todo-list",
     group: "lists",
-    label: "To-do list",
-    description: "Track tasks with checkboxes",
+    ...EDITOR_COPY.commands["todo-list"],
     aliases: ["task", "checkbox", "checklist", "todo"],
     syntax: "- [ ] ",
     kind: "block",
@@ -139,8 +133,7 @@ const CATALOG: readonly EditorCommandItem[] = [
   {
     id: "quote",
     group: "blocks",
-    label: "Quote",
-    description: "Set a passage apart",
+    ...EDITOR_COPY.commands.quote,
     aliases: ["blockquote", "cite"],
     syntax: "> ",
     kind: "block",
@@ -148,8 +141,7 @@ const CATALOG: readonly EditorCommandItem[] = [
   {
     id: "divider",
     group: "blocks",
-    label: "Divider",
-    description: "A horizontal rule",
+    ...EDITOR_COPY.commands.divider,
     aliases: ["hr", "rule", "separator", "line"],
     syntax: "---",
     kind: "block",
@@ -157,8 +149,7 @@ const CATALOG: readonly EditorCommandItem[] = [
   {
     id: "code-block",
     group: "blocks",
-    label: "Code block",
-    description: "Monospaced code",
+    ...EDITOR_COPY.commands["code-block"],
     aliases: ["code", "snippet", "pre"],
     syntax: "```",
     kind: "block",
@@ -166,8 +157,7 @@ const CATALOG: readonly EditorCommandItem[] = [
   {
     id: "terminal",
     group: "blocks",
-    label: "Terminal",
-    description: "Shell commands to copy and run",
+    ...EDITOR_COPY.commands.terminal,
     aliases: ["bash", "shell", "sh", "cli", "console", "command"],
     syntax: "```bash",
     kind: "block",
@@ -175,16 +165,14 @@ const CATALOG: readonly EditorCommandItem[] = [
   {
     id: "table",
     group: "insert",
-    label: "Table",
-    description: "Two columns, header row first",
+    ...EDITOR_COPY.commands.table,
     aliases: ["grid", "columns"],
     kind: "block",
   },
   {
     id: "callout",
     group: "insert",
-    label: "Callout",
-    description: "Highlight a note",
+    ...EDITOR_COPY.commands.callout,
     aliases: ["note", "info", "alert", "admonition"],
     syntax: "> [!NOTE]",
     kind: "block",
@@ -192,8 +180,7 @@ const CATALOG: readonly EditorCommandItem[] = [
   {
     id: "link-document",
     group: "link",
-    label: "Link to document",
-    description: "Reference another document",
+    ...EDITOR_COPY.commands["link-document"],
     aliases: ["doc", "wiki", "reference", "page"],
     syntax: "@ or [[",
     kind: "action",
@@ -201,8 +188,7 @@ const CATALOG: readonly EditorCommandItem[] = [
   {
     id: "new-document",
     group: "link",
-    label: "New document",
-    description: "Create a document and link it",
+    ...EDITOR_COPY.commands["new-document"],
     aliases: ["new", "create", "page"],
     syntax: "/new",
     kind: "action",
@@ -210,8 +196,7 @@ const CATALOG: readonly EditorCommandItem[] = [
   {
     id: "mention-person",
     group: "link",
-    label: "Mention person",
-    description: "Reference a member",
+    ...EDITOR_COPY.commands["mention-person"],
     aliases: ["people", "member", "user", "at"],
     syntax: "@",
     kind: "action",
@@ -219,8 +204,7 @@ const CATALOG: readonly EditorCommandItem[] = [
   {
     id: "tag",
     group: "link",
-    label: "Tag",
-    description: "Label this document in the text",
+    ...EDITOR_COPY.commands.tag,
     aliases: ["hashtag", "label", "topic"],
     syntax: "#",
     kind: "action",
@@ -228,8 +212,7 @@ const CATALOG: readonly EditorCommandItem[] = [
   {
     id: "link",
     group: "link",
-    label: "Link",
-    description: "Link the selected text to a URL",
+    ...EDITOR_COPY.commands.link,
     aliases: ["url", "href", "hyperlink"],
     syntax: "[text](url)",
     kind: "action",
@@ -237,8 +220,7 @@ const CATALOG: readonly EditorCommandItem[] = [
   {
     id: "image-url",
     group: "insert",
-    label: "Image from URL",
-    description: "Embed an image by address",
+    ...EDITOR_COPY.commands["image-url"],
     aliases: ["picture", "photo", "img"],
     syntax: "![alt](url)",
     kind: "action",

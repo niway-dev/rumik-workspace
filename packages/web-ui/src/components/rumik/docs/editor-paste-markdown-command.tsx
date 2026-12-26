@@ -24,6 +24,8 @@ import { v5 } from "@rumik/tokens/v5.stylex";
 import { useKeyboardLayer } from "../../../hooks/use-keyboard-layer";
 import { Button } from "../../ui/button";
 import type { SuggestionProvider, SuggestionSelection } from "./editor-suggestions";
+import { useUiCopy } from "../../../lib/copy/context";
+import { EDITOR_COPY } from "../../../lib/copy/editor";
 
 /** Id of the command entry. */
 export const PASTE_MARKDOWN_COMMAND_ID = "paste-markdown";
@@ -57,6 +59,7 @@ function matches(query: string): boolean {
 export function withPasteMarkdownCommand(
   base: SuggestionProvider,
   onChoose: (selection: SuggestionSelection) => void,
+  words: { pasteLabel: string; pasteDescription: string } = EDITOR_COPY.menu,
 ): SuggestionProvider {
   const provider: SuggestionProvider<Wrapped> = {
     triggers: base.triggers,
@@ -78,8 +81,8 @@ export function withPasteMarkdownCommand(
       item === PASTE_ITEM
         ? {
             id: PASTE_MARKDOWN_COMMAND_ID,
-            label: "Paste as Markdown",
-            description: "Turn copied Markdown into blocks",
+            label: words.pasteLabel,
+            description: words.pasteDescription,
             group: "insert",
             icon: createElement(ClipboardPaste, { size: 16 }),
           }
@@ -149,16 +152,17 @@ export function MarkdownPasteTarget({
   onCancel,
 }: MarkdownPasteTargetProps) {
   const id = useId();
+  const copy = useUiCopy().editor.paste;
   const layer = useKeyboardLayer<HTMLDivElement>({ open: true, onEscape: onCancel });
   return (
     <div role="group" aria-labelledby={`${id}-title`} {...layer} {...stylex.props(styles.target)}>
       <p id={`${id}-title`} {...stylex.props(styles.title)}>
-        Paste as Markdown
+        {copy.title}
       </p>
       <textarea
-        aria-label="Markdown to paste"
+        aria-label={copy.textarea}
         aria-describedby={`${id}-help`}
-        placeholder={`Press ${shortcut} here`}
+        placeholder={copy.placeholder({ shortcut })}
         rows={2}
         value=""
         onChange={() => {}}
@@ -170,14 +174,14 @@ export function MarkdownPasteTarget({
         {...stylex.props(styles.field)}
       />
       <p id={`${id}-help`} {...stylex.props(styles.help)}>
-        Copy the Markdown, then press {shortcut} here. Esc cancels.
+        {copy.help({ shortcut })}
       </p>
       <p role="status" {...stylex.props(styles.status)}>
         {message}
       </p>
       <div {...stylex.props(styles.actions)}>
         <Button size="sm" variant="ghost" onClick={onCancel}>
-          Cancel
+          {copy.cancel}
         </Button>
       </div>
     </div>

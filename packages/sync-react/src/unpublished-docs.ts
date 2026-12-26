@@ -39,6 +39,7 @@ import type { DocPrivateDraft } from "./private-draft";
 import { forgetPrivateText, hasPrivateText } from "./private-draft-mark";
 import { serializeOnStore } from "./replica-draft";
 import type { SyncContextValue } from "./sync-context";
+import { REVIEW_WORDS, type ReviewWords, useReviewWords } from "./review-words";
 
 export type UnpublishedDocOrigin = "file" | "app" | "agent" | "offline";
 export type UnpublishedDocState = "ready" | "syncing" | "noAccess";
@@ -55,16 +56,22 @@ export type UnpublishedDocEntry = {
 
 export const UNAVAILABLE_DOC_TITLE = "Unavailable document";
 
-export function unpublishedOriginCopy(origin: UnpublishedDocOrigin): MergeReviewCopy {
+export function unpublishedOriginCopy(
+  origin: UnpublishedDocOrigin,
+  words: ReviewWords = REVIEW_WORDS,
+): MergeReviewCopy {
   if (origin === "offline") {
-    return mergeReviewCopy({ source: "draft", conflictCount: 0, proposalMetaKeys: [] });
+    return mergeReviewCopy({ source: "draft", conflictCount: 0, proposalMetaKeys: [] }, words);
   }
-  return mergeReviewCopy({
-    source: "proposal",
-    proposalSource: origin === "agent" ? "cli" : origin,
-    conflictCount: 0,
-    proposalMetaKeys: [],
-  });
+  return mergeReviewCopy(
+    {
+      source: "proposal",
+      proposalSource: origin === "agent" ? "cli" : origin,
+      conflictCount: 0,
+      proposalMetaKeys: [],
+    },
+    words,
+  );
 }
 
 const UNPUBLISHED_TABLES = [
@@ -608,6 +615,7 @@ export async function discardOfflineDraftChecked(input: {
 }
 
 export function useDocDraftActions(options: UseDocDraftActionsOptions): DocDraftActions {
+  const words = useReviewWords();
   const { store, reader, engine } = useSyncEngine();
   const optionsRef = useRef(options);
   optionsRef.current = options;
@@ -716,15 +724,14 @@ export function useDocDraftActions(options: UseDocDraftActionsOptions): DocDraft
           }
           return outcome;
         } catch (failure) {
-          const message =
-            failure instanceof Error ? failure.message : "Could not publish the draft.";
+          const message = failure instanceof Error ? failure.message : words.failures.publishDraft;
           setKeyError(key, message);
           throw failure;
         } finally {
           setBusyKey((current) => (current === key ? null : current));
         }
       }),
-    [store, reader, engine, ensureChangesetSynced, clearError, setKeyError],
+    [store, reader, engine, ensureChangesetSynced, clearError, setKeyError, words],
   );
 
   const review = useCallback(
@@ -747,14 +754,14 @@ export function useDocDraftActions(options: UseDocDraftActionsOptions): DocDraft
           });
           optionsRef.current.onOpenReview(current, conflict);
         } catch (failure) {
-          const message = failure instanceof Error ? failure.message : "Could not open the draft.";
+          const message = failure instanceof Error ? failure.message : words.failures.openDraft;
           setKeyError(key, message);
           throw failure;
         } finally {
           setBusyKey((current) => (current === key ? null : current));
         }
       }),
-    [store, clearError, setKeyError],
+    [store, clearError, setKeyError, words],
   );
 
   const discard = useCallback(
@@ -806,14 +813,23 @@ export function useDocDraftActions(options: UseDocDraftActionsOptions): DocDraft
         }
         setPendingDiscard(null);
       } catch (failure) {
-        const message = failure instanceof Error ? failure.message : "Could not discard the draft.";
+        const message = failure instanceof Error ? failure.message : words.failures.discardDraft;
         setKeyError(key, message);
         throw failure;
       } finally {
         setBusyKey((current) => (current === key ? null : current));
       }
     });
-  }, [pendingDiscard, store, reader, engine, ensureChangesetSynced, clearError, setKeyError]);
+  }, [
+    pendingDiscard,
+    store,
+    reader,
+    engine,
+    ensureChangesetSynced,
+    clearError,
+    setKeyError,
+    words,
+  ]);
 
   const errorFor = useCallback(
     (key: string | null | undefined) =>
@@ -869,6 +885,7 @@ export type UnpublishedDocActions = {
 export function useUnpublishedDocActions(
   options: UseUnpublishedDocActionsOptions,
 ): UnpublishedDocActions {
+  const words = useReviewWords();
   const { store, reader, replicaOwner } = useSyncEngine();
   const offlineActions = useOfflineDraftActions();
   const optionsRef = useRef(options);
@@ -945,8 +962,7 @@ export function useUnpublishedDocActions(
             onPublished: (rev) => optionsRef.current.onPublished?.(item.docId, rev),
           });
         } catch (failure) {
-          const message =
-            failure instanceof Error ? failure.message : "Could not publish the draft.";
+          const message = failure instanceof Error ? failure.message : words.failures.publishDraft;
           setOfflineErrors((current) => ({ ...current, [item.docId]: message }));
         }
         return;
@@ -982,14 +998,14 @@ export function useUnpublishedDocActions(
           }
         } catch (failure) {
           const message =
-            failure instanceof Error ? failure.message : "Could not publish your offline edits.";
+            failure instanceof Error ? failure.message : words.failures.publishOffline;
           setOfflineErrors((current) => ({ ...current, [item.docId]: message }));
         } finally {
           setOfflineBusyDocId((current) => (current === item.docId ? null : current));
         }
       });
     },
-    [store, replicaOwner, draftActions, offlineActions, clearOfflineError, openForReview],
+    [store, replicaOwner, draftActions, offlineActions, clearOfflineError, openForReview, words],
   );
 
   const review = useCallback(
@@ -1048,8 +1064,7 @@ export function useUnpublishedDocActions(
         forgetPrivateText(replicaOwner, optionsRef.current.workspaceId, target.docId);
         setPendingOfflineDiscard(null);
       } catch (failure) {
-        const message =
-          failure instanceof Error ? failure.message : "Could not discard your offline edits.";
+        const message = failure instanceof Error ? failure.message : words.failures.discardOffline;
         setOfflineErrors((current) => ({ ...current, [target.docId]: message }));
       } finally {
         setOfflineBusyDocId((current) => (current === target.docId ? null : current));
@@ -1061,11 +1076,11 @@ export function useUnpublishedDocActions(
       await draftActions.confirmDiscard();
     } catch (failure) {
       if (targetDocId !== null) {
-        const message = failure instanceof Error ? failure.message : "Could not discard the draft.";
+        const message = failure instanceof Error ? failure.message : words.failures.discardDraft;
         setOfflineErrors((current) => ({ ...current, [targetDocId]: message }));
       }
     }
-  }, [pendingOfflineDiscard, store, reader, replicaOwner, draftActions, clearOfflineError]);
+  }, [pendingOfflineDiscard, store, reader, replicaOwner, draftActions, clearOfflineError, words]);
 
   const copyText = useCallback(
     async (item: UnpublishedDocSummary) => {
@@ -1140,19 +1155,27 @@ export type UnpublishedReminderSectionProps = {
 
 export function toUnpublishedReminderItems(
   docs: readonly UnpublishedDocSummary[],
+  words: ReviewWords = REVIEW_WORDS,
 ): UnpublishedReminderSectionItem[] {
   return docs.map((entry) => {
-    const copy = unpublishedOriginCopy(entry.origin);
+    const copy = unpublishedOriginCopy(entry.origin, words);
     const originLabel =
       entry.origins.length <= 1
         ? copy.originLabel
-        : entry.origins.map((origin) => unpublishedOriginCopy(origin).originLabel).join(" · ");
+        : entry.origins
+            .map((origin) => unpublishedOriginCopy(origin, words).originLabel)
+            .join(" · ");
     const kept = entry.origins
       .filter((origin) => origin !== entry.origin)
-      .map((origin) => unpublishedOriginCopy(origin).originLabel);
+      .map((origin) => unpublishedOriginCopy(origin, words).originLabel);
     return {
       docId: entry.docId,
-      title: entry.title,
+      title:
+        entry.title === UNAVAILABLE_DOC_TITLE
+          ? words.unavailableTitle
+          : entry.title === "Untitled"
+            ? words.untitled
+            : entry.title,
       origin: entry.origin,
       origins: entry.origins,
       originLabel,
@@ -1162,7 +1185,7 @@ export function toUnpublishedReminderItems(
       discardConfirmMessage:
         kept.length === 0
           ? copy.discardConfirmMessage
-          : `${copy.discardConfirmMessage} This doc keeps its other changes: ${kept.join(", ")}.`,
+          : `${copy.discardConfirmMessage} ${words.banner.keeps({ changes: kept.join(", ") })}`,
       discardConfirmLabel: copy.discardLabel,
     };
   });
@@ -1178,6 +1201,7 @@ export function useUnpublishedReminderSection(options: {
   summary: UnpublishedDocsSummary;
   sectionProps: UnpublishedReminderSectionProps;
 } {
+  const words = useReviewWords();
   const summary = useUnpublishedDocsSummary();
   const { deps, discardChangeset } = useDocMergeDeps(options.client, options.workspaceId);
   const onOpenRef = useRef(options.onOpenDoc);
@@ -1192,7 +1216,10 @@ export function useUnpublishedReminderSection(options: {
     onCopyContent: copyDocBodyMarkdown,
   });
 
-  const items = useMemo(() => toUnpublishedReminderItems(summary.docs), [summary.docs]);
+  const items = useMemo(
+    () => toUnpublishedReminderItems(summary.docs, words),
+    [summary.docs, words],
+  );
   const byId = useMemo(
     () => new Map(summary.docs.map((entry) => [entry.docId, entry])),
     [summary.docs],
@@ -1266,9 +1293,6 @@ export type DocUnpublishedBannerProps =
       };
     };
 
-const NEWER_VERSION_NOTE =
-  "A newer version was published. Your draft is safe and will be merged when you publish.";
-
 export type DocUnpublishedNoAccessBannerProps = {
   items: { key: string; title: string }[];
   online: boolean;
@@ -1289,21 +1313,19 @@ function bannerDetailOf(input: {
   merging: boolean;
   originLabel: string;
   readyDetail: string;
+  words: ReviewWords;
 }): string {
-  if (input.archived) return "This doc is archived, so these changes can't be published.";
-  if (input.state === "noAccess") {
-    return "You no longer have edit access to this doc, so these changes can't be published.";
-  }
+  const banner = input.words.banner;
+  if (input.archived) return banner.archived;
+  if (input.state === "noAccess") return banner.noAccess;
   if (input.state === "syncing") {
-    return input.origin === "file"
-      ? `${input.originLabel}. Your changes are still syncing.`
-      : "Your changes are still syncing.";
+    return input.origin === "file" ? `${input.originLabel}. ${banner.syncing}` : banner.syncing;
   }
-  if (input.merging) return "Merging your offline edits…";
+  if (input.merging) return banner.merging;
   if (!input.online) {
     return input.origin === "offline"
-      ? `${input.originLabel}. Your edits stay on this device and merge when you reconnect.`
-      : `${input.originLabel}. You're offline. Publishing or discarding needs a connection.`;
+      ? `${input.originLabel}. ${banner.offlineKept}`
+      : `${input.originLabel}. ${banner.offlineNeeds}`;
   }
   return input.readyDetail;
 }
@@ -1340,6 +1362,7 @@ export type DocUnpublishedBannerState = {
 export function useDocUnpublishedBanner(
   options: UseDocUnpublishedBannerOptions,
 ): DocUnpublishedBannerState {
+  const words = useReviewWords();
   const { client, workspaceId, docId, doc, replicaDraft, online, inEditorTab, codec, resolver } =
     options;
   const { privateDraft, publishedRev } = options;
@@ -1503,7 +1526,7 @@ export function useDocUnpublishedBanner(
     setConflictsOpen,
   ]);
 
-  const review = merge.reviewing ? mergeReviewCopy(merge) : null;
+  const review = merge.reviewing ? mergeReviewCopy(merge, words) : null;
   const showConflicts = conflictsOpen && merge.reviewing && inEditorTab;
   useReportMergeScreen(showConflicts && review !== null);
 
@@ -1574,8 +1597,8 @@ export function useDocUnpublishedBanner(
       agentProposal === null
         ? undefined
         : {
-            text: "An agent also proposed changes to this document.",
-            label: "Review agent proposal",
+            text: words.banner.alsoAgent,
+            label: words.banner.reviewAgent,
             disabled:
               !online ||
               draftActions.busy ||
@@ -1596,7 +1619,7 @@ export function useDocUnpublishedBanner(
 
     if (heldDraft !== null) {
       const { device, serverDraft } = heldDraft;
-      const originCopy = unpublishedOriginCopy("app");
+      const originCopy = unpublishedOriginCopy("app", words);
       const state: UnpublishedDocState = doc.access === "view" ? "noAccess" : "ready";
       const key = serverDraft === null ? null : `${serverDraft.changesetId}:${serverDraft.docId}`;
       const reviewing =
@@ -1620,8 +1643,9 @@ export function useDocUnpublishedBanner(
         confirmingDiscard: confirmingPrivate === doc.id,
         detail:
           behind && state === "ready" && !archived
-            ? NEWER_VERSION_NOTE
+            ? words.banner.newerVersion
             : bannerDetailOf({
+                words,
                 origin: "app",
                 state,
                 archived,
@@ -1649,8 +1673,8 @@ export function useDocUnpublishedBanner(
           ? {}
           : {
               secondaryAction: {
-                text: "An agent also proposed changes to this document.",
-                label: "Review agent proposal",
+                text: words.banner.alsoAgent,
+                label: words.banner.reviewAgent,
                 disabled:
                   !online ||
                   draftActions.busy ||
@@ -1665,7 +1689,7 @@ export function useDocUnpublishedBanner(
       };
     } else if (merge.hasDraft && !isPrivate) {
       const offlineCopy =
-        reviewingOffline && review !== null ? review : unpublishedOriginCopy("offline");
+        reviewingOffline && review !== null ? review : unpublishedOriginCopy("offline", words);
       const merging = online && !reviewingOffline && mergeError === undefined;
       const confirmingOffline =
         pendingOfflineDiscard !== null && pendingOfflineDiscard.docId === doc.id;
@@ -1682,6 +1706,7 @@ export function useDocUnpublishedBanner(
         merging,
         confirmingDiscard: confirmingOffline,
         detail: bannerDetailOf({
+          words,
           origin: "offline",
           state,
           archived,
@@ -1730,9 +1755,7 @@ export function useDocUnpublishedBanner(
             })
             .catch((failure: unknown) => {
               setOfflineDiscardError(
-                failure instanceof Error
-                  ? failure.message
-                  : "Could not discard your offline edits.",
+                failure instanceof Error ? failure.message : words.failures.discardOffline,
               );
             })
             .finally(() => setOfflineDiscarding(false));
@@ -1748,7 +1771,7 @@ export function useDocUnpublishedBanner(
       };
     } else if (ownDraft !== null) {
       const origin: UnpublishedDocOrigin = ownDraft.source === "file" ? "file" : "app";
-      const originCopy = unpublishedOriginCopy(origin);
+      const originCopy = unpublishedOriginCopy(origin, words);
       const state: UnpublishedDocState = doc.access === "view" ? "noAccess" : ownDraftState;
       const ownError = draftActions.errorFor(ownDraftKey);
       const displayedError = ownError ?? (reviewingOwnDraft ? mergeError : undefined);
@@ -1762,6 +1785,7 @@ export function useDocUnpublishedBanner(
         busy: draftActions.busyKey === ownDraftKey,
         confirmingDiscard: pendingDiscardKey !== null && pendingDiscardKey === ownDraftKey,
         detail: bannerDetailOf({
+          words,
           origin,
           state,
           archived,
@@ -1790,13 +1814,16 @@ export function useDocUnpublishedBanner(
       const agentCopy =
         reviewingAgentProposal && review !== null
           ? review
-          : mergeReviewCopy({
-              source: "proposal",
-              proposalSource: agentProposal.source,
-              proposalName: agentProposal.name,
-              proposalMetaKeys: agentProposal.metaKeys,
-              conflictCount: reviewingAgentProposal ? merge.conflictCount : 0,
-            });
+          : mergeReviewCopy(
+              {
+                source: "proposal",
+                proposalSource: agentProposal.source,
+                proposalName: agentProposal.name,
+                proposalMetaKeys: agentProposal.metaKeys,
+                conflictCount: reviewingAgentProposal ? merge.conflictCount : 0,
+              },
+              words,
+            );
       const state: UnpublishedDocState = doc.access === "view" ? "noAccess" : agentProposalState;
       const agentError = draftActions.errorFor(agentProposalKey);
       const displayedError = agentError ?? mergeError;
@@ -1809,6 +1836,7 @@ export function useDocUnpublishedBanner(
         busy: draftActions.busyKey === agentProposalKey,
         confirmingDiscard: pendingDiscardKey !== null && pendingDiscardKey === agentProposalKey,
         detail: bannerDetailOf({
+          words,
           origin: "agent",
           state,
           archived,

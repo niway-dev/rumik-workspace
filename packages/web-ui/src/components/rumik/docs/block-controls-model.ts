@@ -3,6 +3,7 @@
  * is announced. No DOM, no editor, so each rule has a plain test.
  */
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
+import { blockControlsLabelsFrom } from "./editor-copy";
 
 /** The vertical extent of one top-level block, in the same coordinate space as the pointer. */
 export type BlockRect = { top: number; bottom: number };
@@ -120,85 +121,7 @@ export type BlockControlsLabels = {
   blockNames: Record<string, string>;
 };
 
-const REFUSALS: Record<string, string> = {
-  "read-only": "This document is read-only.",
-  offline: "Moving blocks needs a connection. Reconnect to move this block.",
-  "collaboration-unproven":
-    "Moving blocks is off while others can edit this document. You can still duplicate and delete.",
-  unproven: "Moving blocks is off because it could not be checked as safe.",
-  "source-gone": "The block was removed, so it was not moved.",
-  "destination-gone": "The place you chose was removed, so the block was not moved.",
-  "destination-invalid": "The place you chose changed, so the block was not moved.",
-  "stale-intent": "The document changed, so the block was not moved.",
-  "same-position": "The block is already there.",
-  "out-of-range": "There is no block there.",
-};
-
-const CONVERSION_REFUSALS: Record<string, string> = {
-  "code-plain-text": "A code block can only hold plain text.",
-  "heading-line-break": "Heading 3 cannot keep a line break.",
-  "callout-content": "A callout cannot hold a table, a file, a recording or another callout.",
-};
-
-const TABLE_REFUSALS: Record<string, string> = {
-  "header-row": "The header row cannot be deleted.",
-  "last-row": "A table keeps at least one body row.",
-  "last-column": "A table keeps at least one column.",
-  "merged-cells": "A table with merged cells cannot be changed here.",
-};
-
-export const DEFAULT_BLOCK_CONTROLS_LABELS: BlockControlsLabels = {
-  add: "Add a block below",
-  handle: "Block actions. Drag to move, or press Enter for the menu",
-  menu: "Block actions",
-  moveUp: "Move up",
-  moveDown: "Move down",
-  duplicate: "Duplicate",
-  delete: "Delete",
-  dropLine: "Drop here",
-  turnInto: "Turn into",
-  back: "Back",
-  insertRow: "Insert row below",
-  insertColumn: "Insert column right",
-  deleteRow: "Delete row",
-  deleteColumn: "Delete column",
-  turned: (block, type) => `Turned ${block} into ${type}.`,
-  notConvertible: (reason) => CONVERSION_REFUSALS[reason] ?? "This block cannot be that type.",
-  rowInserted: "Added a row.",
-  columnInserted: "Added a column.",
-  rowDeleted: "Deleted a row.",
-  columnDeleted: "Deleted a column.",
-  tableRefused: (reason) => TABLE_REFUSALS[reason] ?? "The table was not changed.",
-  headingMovesAlone: "Moves the heading alone; content below stays put.",
-  moved: (block, position, total) => `Moved ${block} to position ${position} of ${total}.`,
-  duplicated: (block, position, total) =>
-    `Duplicated ${block}. The copy is at position ${position} of ${total}.`,
-  deleted: (block) => `Deleted ${block}.`,
-  added: () => "Added a block below.",
-  dragStarted: (block) =>
-    `Dragging ${block}. Move the pointer to a place and release, or press Escape to cancel.`,
-  dragOver: (block, position, total) => `Drop ${block} at position ${position} of ${total}.`,
-  dragCancelled: (block) => `Move of ${block} cancelled.`,
-  refused: (reason) => REFUSALS[reason] ?? "The block was not moved.",
-  unavailable: (reason) => REFUSALS[reason] ?? "Moving is unavailable.",
-  undoRefused: (kind) =>
-    `Others changed the document after the move, so ${kind} would overwrite their text. Move the block back with its menu.`,
-  blockNames: {
-    paragraph: "paragraph",
-    heading: "heading",
-    bulletList: "bulleted list",
-    orderedList: "numbered list",
-    taskList: "to-do list",
-    blockquote: "quote",
-    codeBlock: "code block",
-    table: "table",
-    horizontalRule: "divider",
-    callout: "callout",
-    image: "image",
-    fileBlock: "file",
-    recordingBlock: "recording",
-  },
-};
+export const DEFAULT_BLOCK_CONTROLS_LABELS: BlockControlsLabels = blockControlsLabelsFrom();
 
 /** `heading 2`, `paragraph`, `table`: what a screen reader hears for a block. */
 export function describeBlock(node: ProseMirrorNode, labels: BlockControlsLabels): string {

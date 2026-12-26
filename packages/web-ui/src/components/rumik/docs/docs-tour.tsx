@@ -10,11 +10,10 @@ import { Button } from "../../ui/button";
 import { dismissDocsTour, useDocsTourDocId, type DocsTourStart } from "../../../lib/docs-tour";
 import { useCommandRegistry } from "../command-registry";
 import type { DescriptionEditorPort } from "../description-editor-view";
+import { useUiCopy } from "../../../lib/copy/context";
 
 const BOXES = 4;
 const NO_BOXES = -1;
-const DONE_TITLE = "That is all of Docs.";
-const DONE_NOTE = "Write privately, link the work, publish when it is ready.";
 
 /**
  * Skip and Keep this doc remove themselves. When the focus is on the pressed one, it goes to the
@@ -197,6 +196,7 @@ export function DocsTourHero({
   /** The element that says why nothing can be created offline. */
   reasonId: string;
 }) {
+  const copy = useUiCopy().docs.tour;
   return (
     <div {...stylex.props(styles.heroBlock)}>
       <button
@@ -214,13 +214,11 @@ export function DocsTourHero({
           <span {...stylex.props(styles.bar, styles.barLink)} />
         </span>
         <span {...stylex.props(styles.heroText)}>
-          <span {...stylex.props(styles.heroTitle)}>Start with a doc that shows you around</span>
-          <span {...stylex.props(styles.heroNote)}>
-            A real doc you can edit. Four things to try, about two minutes.
-          </span>
+          <span {...stylex.props(styles.heroTitle)}>{copy.heroTitle}</span>
+          <span {...stylex.props(styles.heroNote)}>{copy.heroNote}</span>
         </span>
         <span {...stylex.props(styles.cta)}>
-          {tour.busy ? "Opening…" : "Open it"}
+          {tour.busy ? copy.opening : copy.openIt}
           <ArrowRight size={13} aria-hidden />
         </span>
       </button>
@@ -279,6 +277,7 @@ export function DocsTourStrip(props: DocsTourProgressProps) {
 }
 
 function Strip({ workspaceId, memberId, port, rev }: DocsTourProgressProps & { memberId: string }) {
+  const copy = useUiCopy().docs.tour;
   const tried = useTried(port, rev);
   useEffect(() => {
     if (tried === NO_BOXES) dismissDocsTour(workspaceId, memberId);
@@ -295,21 +294,23 @@ function Strip({ workspaceId, memberId, port, rev }: DocsTourProgressProps & { m
         ))}
       </span>
       <span role="status" {...stylex.props(styles.count)}>
-        {tried} of {BOXES}
+        {copy.count({ tried, total: BOXES })}
         <span {...stylex.props(styles.srOnly)}>
-          {wasShort && tried === BOXES ? ` tried. ${DONE_TITLE} ${DONE_NOTE}` : " tried"}
+          {wasShort && tried === BOXES
+            ? ` ${copy.tried}. ${copy.doneTitle} ${copy.doneNote}`
+            : ` ${copy.tried}`}
         </span>
       </span>
       <button
         type="button"
-        aria-label="Skip the tour"
+        aria-label={copy.skipTour}
         onClick={(event) => {
           focusDoc(event.currentTarget);
           dismissDocsTour(workspaceId, memberId);
         }}
         {...stylex.props(styles.button, styles.skip)}
       >
-        Skip
+        {copy.skip}
       </button>
     </div>
   );
@@ -323,13 +324,14 @@ export function DocsTourDone(props: DocsTourProgressProps) {
 }
 
 function Done({ workspaceId, memberId, port, rev }: DocsTourProgressProps & { memberId: string }) {
+  const copy = useUiCopy().docs.tour;
   const registry = useCommandRegistry();
   if (useTried(port, rev) !== BOXES) return null;
   return (
     <div {...stylex.props(styles.card)}>
       <span {...stylex.props(styles.cardText)}>
-        <span {...stylex.props(styles.cardTitle)}>{DONE_TITLE}</span>
-        <span {...stylex.props(styles.cardNote)}>{DONE_NOTE}</span>
+        <span {...stylex.props(styles.cardTitle)}>{copy.doneTitle}</span>
+        <span {...stylex.props(styles.cardNote)}>{copy.doneNote}</span>
       </span>
       <span {...stylex.props(styles.actions)}>
         <Button
@@ -341,14 +343,14 @@ function Done({ workspaceId, memberId, port, rev }: DocsTourProgressProps & { me
             dismissDocsTour(workspaceId, memberId);
           }}
         >
-          Keep this doc
+          {copy.keep}
         </Button>
         <Button
           type="button"
           size="lg"
           onClick={() => void registry?.request("new-doc", { wait: false })}
         >
-          Write your own
+          {copy.writeOwn}
         </Button>
       </span>
     </div>

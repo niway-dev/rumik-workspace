@@ -18,12 +18,14 @@
   "exports": {
     ".": "./src/index.ts",
     "./block-move": "./src/ot/block-move.ts",
+    "./review-words": "./src/review-words.ts",
     "./package.json": "./package.json"
   },
   "publishConfig": {
     "exports": {
       ".": "./dist/index.mjs",
       "./block-move": "./dist/block-move.mjs",
+      "./review-words": "./dist/review-words.mjs",
       "./package.json": "./package.json"
     }
   },

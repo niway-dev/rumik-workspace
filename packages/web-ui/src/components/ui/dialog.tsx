@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { useDialogFocus } from "@/components/ui/dialog-focus";
 import { overlayMotion } from "@/components/ui/motion";
 import { DialogLayer, popupStyles } from "@/components/ui/popup";
+import { useUiCopy } from "../../lib/copy/context";
 
 const styles = stylex.create({
   closeButton: {
@@ -152,12 +153,13 @@ const DialogContent = ({
   className,
   children,
   showCloseButton = true,
-  closeLabel = "Close",
+  closeLabel,
   style,
   ref,
   ...props
 }: DialogContentProps) => {
   const { popupProps, probe } = useDialogFocus(ref);
+  const words = useUiCopy().common;
   return (
     <DialogPortal>
       <DialogOverlay />
@@ -186,7 +188,7 @@ const DialogContent = ({
               render={
                 <Button variant="ghost" size="icon-sm" style={styles.closeButton}>
                   <XIcon size={16} />
-                  <span {...stylex.props(styles.srOnly)}>{closeLabel}</span>
+                  <span {...stylex.props(styles.srOnly)}>{closeLabel ?? words.close}</span>
                 </Button>
               }
             />
@@ -222,16 +224,21 @@ const DialogFooter = ({
   children,
   style,
   ...props
-}: DialogFooterProps) => (
-  <div
-    data-slot="dialog-footer"
-    {...stylex.props(styles.footer, customClassName(className), style)}
-    {...props}
-  >
-    {children}
-    {showCloseButton && <DialogPrimitive.Close render={<Button variant="outline">Close</Button>} />}
-  </div>
-);
+}: DialogFooterProps) => {
+  const words = useUiCopy().common;
+  return (
+    <div
+      data-slot="dialog-footer"
+      {...stylex.props(styles.footer, customClassName(className), style)}
+      {...props}
+    >
+      {children}
+      {showCloseButton && (
+        <DialogPrimitive.Close render={<Button variant="outline">{words.close}</Button>} />
+      )}
+    </div>
+  );
+};
 
 export type DialogTitleProps = Omit<DialogPrimitive.Title.Props, "style"> & {
   className?: string;

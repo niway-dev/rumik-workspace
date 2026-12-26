@@ -165,6 +165,8 @@ export type ViewGroup<T> = {
   label: string;
   /** Set for a status group, so the screen can draw the glyph. */
   category?: StatusCategory;
+  /** The row the group names is gone, so `label` is the app's own word for it, not a name. */
+  missing?: true;
   items: T[];
 };
 
@@ -212,7 +214,13 @@ function orderItems<T extends ViewGroupItem>(items: T[], orderBy: ViewDisplay["o
   }
 }
 
-type Bucket = { key: string; label: string; rank: number; category?: StatusCategory };
+type Bucket = {
+  key: string;
+  label: string;
+  rank: number;
+  category?: StatusCategory;
+  missing?: true;
+};
 
 function bucketOf(item: ViewGroupItem, groupBy: ViewDisplay["groupBy"], names: GroupNames): Bucket {
   switch (groupBy) {
@@ -221,7 +229,12 @@ function bucketOf(item: ViewGroupItem, groupBy: ViewDisplay["groupBy"], names: G
     case "status": {
       const status = names.statuses.find((row) => row.id === item.statusId);
       if (status === undefined) {
-        return { key: `status:${item.statusId}`, label: "Unknown", rank: Number.MAX_SAFE_INTEGER };
+        return {
+          key: `status:${item.statusId}`,
+          label: "Unknown",
+          rank: Number.MAX_SAFE_INTEGER,
+          missing: true,
+        };
       }
       return {
         key: `status:${status.id}`,
@@ -244,7 +257,7 @@ function bucketOf(item: ViewGroupItem, groupBy: ViewDisplay["groupBy"], names: G
       if (id === null) return { key: "assignee:none", label: "Unassigned", rank: 2 };
       const name = names.members.get(id);
       return name === undefined
-        ? { key: `assignee:${id}`, label: "Former member", rank: 1 }
+        ? { key: `assignee:${id}`, label: "Former member", rank: 1, missing: true }
         : { key: `assignee:${id}`, label: name, rank: 0 };
     }
     case "project": {
@@ -252,7 +265,7 @@ function bucketOf(item: ViewGroupItem, groupBy: ViewDisplay["groupBy"], names: G
       if (id === null) return { key: "project:none", label: "No project", rank: 2 };
       const name = names.projects.get(id);
       return name === undefined
-        ? { key: `project:${id}`, label: "Unknown project", rank: 1 }
+        ? { key: `project:${id}`, label: "Unknown project", rank: 1, missing: true }
         : { key: `project:${id}`, label: name, rank: 0 };
     }
   }
@@ -287,6 +300,7 @@ export function groupViewItems<T extends ViewGroupItem>(
       key: bucket.key,
       label: bucket.label,
       ...(bucket.category === undefined ? {} : { category: bucket.category }),
+      ...(bucket.missing ? { missing: bucket.missing } : {}),
       items: orderItems(rows, display.orderBy),
     }));
 }

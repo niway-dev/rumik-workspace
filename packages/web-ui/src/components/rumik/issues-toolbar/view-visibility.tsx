@@ -2,6 +2,7 @@ import * as stylex from "@stylexjs/stylex";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
+import { useUiCopy } from "../../../lib/copy/context";
 
 const styles = stylex.create({
   group: {
@@ -40,27 +41,28 @@ export type ViewVisibilityChoiceProps = {
 
 /** Save-as-view visibility: Personal (`user:<me>`) or Shared with team (`team:<teamId>`). */
 export function ViewVisibilityChoice({ value, onChange }: ViewVisibilityChoiceProps) {
+  const copy = useUiCopy().issues.toolbar;
   return (
-    <div role="radiogroup" aria-label="Visibility" {...stylex.props(styles.group)}>
+    <div role="radiogroup" aria-label={copy.visibility} {...stylex.props(styles.group)}>
       <button
         type="button"
         role="radio"
         aria-checked={value === "personal"}
-        title="Only you"
+        title={copy.onlyYou}
         onClick={() => onChange("personal")}
         {...stylex.props(styles.option, value === "personal" && styles.on)}
       >
-        Personal
+        {copy.personal}
       </button>
       <button
         type="button"
         role="radio"
         aria-checked={value === "team"}
-        title="Everyone in this team"
+        title={copy.everyoneInTeam}
         onClick={() => onChange("team")}
         {...stylex.props(styles.option, value === "team" && styles.on)}
       >
-        Shared with team
+        {copy.sharedWithTeam}
       </button>
     </div>
   );

@@ -292,10 +292,10 @@ continuation note and `rumik-audio:` are Layer 4 (above).
   notes apart better, and a length would need a new synced field. Only the note being recorded swaps
   its excerpt for the phase and clock. _Rejected:_ copying the frame (it removes working controls).
   _Reopen when:_ the shell itself is redesigned.
-- **The web keeps its own copy of the recording labels.** An app cannot import from another app, so
-  `recording-labels.ts` exists in both and a test fails when their bodies differ. _Rejected:_ a new
-  shared package for one function. _Reopen when:_ a third app draws the card, or web grows a second
-  translated screen.
+- **Both apps read the recording labels from one hook.** `useRecordingLabels` in `@rumik/i18n/ui`
+  builds them from the message catalog, so the words cannot drift. _Rejected:_ a copy per app kept
+  equal by a test (every wording change had to be made twice). _Reopen when:_ one app's recording
+  card needs different words.
 - **Notes on web use the shared data layer and a thin web screen, not the desktop screen.** The web
   `/w/$slug/notes` route and `WebNotesScreen` wire `useNotes`, `useNoteSearch`, `useNoteBody`,
   `useNoteActions`, `useOfflineNoteDrafts` and the Convex note functions to the shared page editor;

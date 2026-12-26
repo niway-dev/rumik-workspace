@@ -5,6 +5,7 @@ import { Button } from "../../ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../ui/dialog";
 import { Input } from "../../ui/input";
 import { isPlainEnter } from "../../../hooks/use-keyboard-layer";
+import { useUiCopy } from "../../../lib/copy/context";
 
 export type NewFolderDialogProps = {
   open: boolean;
@@ -25,6 +26,7 @@ const styles = stylex.create({
  * `prompt` is not part of the app). Enter confirms, Esc cancels, and an empty name does nothing.
  */
 export function NewFolderDialog({ open, onOpenChange, onCreate }: NewFolderDialogProps) {
+  const copy = useUiCopy().docs.folder;
   const [name, setName] = useState("");
   // Each opening starts empty: a cancelled name never comes back.
   useEffect(() => {
@@ -42,10 +44,10 @@ export function NewFolderDialog({ open, onOpenChange, onCreate }: NewFolderDialo
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>New folder</DialogTitle>
+          <DialogTitle>{copy.title}</DialogTitle>
         </DialogHeader>
         <label {...stylex.props(styles.label)}>
-          Folder name
+          {copy.name}
           <Input
             autoFocus
             value={name}
@@ -62,10 +64,10 @@ export function NewFolderDialog({ open, onOpenChange, onCreate }: NewFolderDialo
         </label>
         <DialogFooter>
           <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>
-            Cancel
+            {copy.cancel}
           </Button>
           <Button size="sm" disabled={name.trim() === ""} onClick={confirm}>
-            Create
+            {copy.create}
           </Button>
         </DialogFooter>
       </DialogContent>

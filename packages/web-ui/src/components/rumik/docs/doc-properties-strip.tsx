@@ -9,6 +9,7 @@ import type { DocScopeOption } from "./doc-scope";
 import { DocStatusChip } from "./doc-status-chip";
 import { DocTagChips } from "./doc-tag-chips";
 import { mergeDocTags } from "./doc-tags";
+import { useUiCopy } from "../../../lib/copy/context";
 
 export { DOC_STATUSES, docStatusLabel } from "./doc-status-chip";
 
@@ -116,27 +117,32 @@ export function DocPropertiesStrip({
   mirrored = null,
   readOnly = false,
 }: DocPropertiesStripProps) {
+  const copy = useUiCopy().docs.properties;
   const derivedTags = mergeDocTags(tags, inlineTags ?? []).filter((entry) => entry.inline);
   return (
-    <div role="group" aria-label="Properties" {...stylex.props(styles.strip)}>
+    <div role="group" aria-label={copy.group} {...stylex.props(styles.strip)}>
       <div {...stylex.props(styles.field)}>
-        <span {...stylex.props(styles.name)}>Status</span>
+        <span {...stylex.props(styles.name)}>{copy.statusName}</span>
         <DocStatusChip status={status} onChange={onStatusChange} disabled={readOnly} />
       </div>
       <div {...stylex.props(styles.field)}>
-        <span {...stylex.props(styles.name)}>Owner</span>
+        <span {...stylex.props(styles.name)}>{copy.ownerName}</span>
         <span
-          aria-label={`Owner: ${ownerName === "" ? "unknown" : ownerName}`}
+          aria-label={copy.owner({ name: ownerName === "" ? copy.unknown : ownerName })}
           {...stylex.props(propStyles.chip, propStyles.chipStatic)}
         >
           <Avatar name={ownerName === "" ? null : ownerName} />
-          {ownerName === "" ? <span {...stylex.props(propStyles.muted)}>Unknown</span> : ownerName}
+          {ownerName === "" ? (
+            <span {...stylex.props(propStyles.muted)}>{copy.unknown}</span>
+          ) : (
+            ownerName
+          )}
         </span>
       </div>
       <div {...stylex.props(styles.field)}>
-        <span {...stylex.props(styles.name)}>Linked ticket</span>
+        <span {...stylex.props(styles.name)}>{copy.linkedTicket}</span>
         {linkedTicket === null ? (
-          <span {...stylex.props(styles.muted)}>None</span>
+          <span {...stylex.props(styles.muted)}>{copy.none}</span>
         ) : onOpenLinkedTicket === undefined ? (
           <span
             title={linkedTicket.title}
@@ -148,7 +154,7 @@ export function DocPropertiesStrip({
           <button
             type="button"
             title={linkedTicket.title}
-            aria-label={`Open ${linkedTicket.key}: ${linkedTicket.title}`}
+            aria-label={copy.openTicket({ key: linkedTicket.key, title: linkedTicket.title })}
             onClick={onOpenLinkedTicket}
             {...stylex.props(propStyles.chip, propStyles.mono)}
           >
@@ -157,7 +163,7 @@ export function DocPropertiesStrip({
         )}
       </div>
       <div {...stylex.props(styles.field)}>
-        <span {...stylex.props(styles.name)}>Scope</span>
+        <span {...stylex.props(styles.name)}>{copy.scopeName}</span>
         <DocScopeChip
           scopeKey={scopeKey ?? ""}
           label={scopeLabel}
@@ -168,12 +174,12 @@ export function DocPropertiesStrip({
         />
       </div>
       <div {...stylex.props(styles.field)}>
-        <span {...stylex.props(styles.name)}>Tags</span>
+        <span {...stylex.props(styles.name)}>{copy.tagsName}</span>
         <DocTagChips tags={tags} onTagsChange={onTagsChange} readOnly={readOnly} />
       </div>
       {derivedTags.length > 0 ? (
         <div {...stylex.props(styles.field)} data-testid="derived-inline-tags">
-          <span {...stylex.props(styles.name)}>In text</span>
+          <span {...stylex.props(styles.name)}>{copy.inText}</span>
           <div {...stylex.props(styles.derivedList)}>
             {derivedTags.map((entry) =>
               onInlineTagClick !== undefined ? (
@@ -182,8 +188,8 @@ export function DocPropertiesStrip({
                   type="button"
                   title={
                     entry.manual && entry.inline
-                      ? `#${entry.tag} (in properties and text)`
-                      : `#${entry.tag} (from text)`
+                      ? copy.tagBoth({ tag: entry.tag })
+                      : copy.tagText({ tag: entry.tag })
                   }
                   onClick={() => onInlineTagClick(entry.tag)}
                   {...stylex.props(styles.derivedTag)}
@@ -195,8 +201,8 @@ export function DocPropertiesStrip({
                   key={entry.key}
                   title={
                     entry.manual && entry.inline
-                      ? `#${entry.tag} (in properties and text)`
-                      : `#${entry.tag} (from text)`
+                      ? copy.tagBoth({ tag: entry.tag })
+                      : copy.tagText({ tag: entry.tag })
                   }
                   {...stylex.props(styles.derivedTagStatic)}
                 >
@@ -209,8 +215,8 @@ export function DocPropertiesStrip({
       ) : null}
       {mirrored === null ? null : (
         <div {...stylex.props(styles.field)}>
-          <span {...stylex.props(styles.name)}>.md mirrored</span>
-          <span {...stylex.props(styles.value)}>{mirrored ? "Yes" : "No"}</span>
+          <span {...stylex.props(styles.name)}>{copy.mirrored}</span>
+          <span {...stylex.props(styles.value)}>{mirrored ? copy.yes : copy.no}</span>
         </div>
       )}
     </div>

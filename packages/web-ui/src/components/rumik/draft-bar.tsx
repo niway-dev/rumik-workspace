@@ -5,6 +5,7 @@ import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 
 import { Button } from "../ui/button";
+import { useUiCopy } from "../../lib/copy/context";
 
 const styles = stylex.create({
   // The dock sits in the content column under the board or list, centered, and takes its own height
@@ -111,6 +112,7 @@ export function DraftBar({
   disabledReason = null,
   message = null,
 }: Props) {
+  const copy = useUiCopy().issues.draftBar;
   if (message === null && summary === null) return null;
   return (
     <div {...stylex.props(styles.dock)}>
@@ -123,10 +125,10 @@ export function DraftBar({
         </p>
       )}
       {summary === null ? null : (
-        <div role="group" aria-label="Private draft" {...stylex.props(styles.card)}>
+        <div role="group" aria-label={copy.region} {...stylex.props(styles.card)}>
           <span {...stylex.props(styles.badge)}>
             <Lock size={10} aria-hidden />
-            Private draft
+            {copy.privateDraft}
           </span>
           {name === null || name === "" ? null : <span {...stylex.props(styles.name)}>{name}</span>}
           <span {...stylex.props(styles.summary)}>{summary.text}</span>
@@ -134,7 +136,7 @@ export function DraftBar({
           <div {...stylex.props(styles.actions)}>
             {onReview === undefined ? null : (
               <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={onReview}>
-                Review diff
+                {copy.reviewDiff}
               </Button>
             )}
             {/* A disabled button takes no pointer events, so the reason rides on a wrapper. */}
@@ -146,7 +148,7 @@ export function DraftBar({
                 disabled={busy || disabledReason !== null}
                 onClick={onDiscard}
               >
-                Discard
+                {copy.discard}
               </Button>
             </span>
             <span title={disabledReason ?? undefined}>
@@ -157,7 +159,7 @@ export function DraftBar({
                 disabled={busy || summary.total === 0 || disabledReason !== null}
                 onClick={onPublish}
               >
-                Publish {summary.total}
+                {copy.publish({ count: summary.total })}
               </Button>
             </span>
           </div>

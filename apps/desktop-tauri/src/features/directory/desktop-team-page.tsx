@@ -1,4 +1,4 @@
-import { TeamOverviewPage } from "@rumik/web-ui";
+import { TeamOverviewPage, useUiCopy } from "@rumik/web-ui";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { useTeamOverview } from "@rumik/sync-react";
 import { useLiveQuery } from "@/features/docs/use-live-query";
@@ -29,6 +29,7 @@ export function DesktopTeamPage({
   onOpenSettings: () => void;
 }) {
   const client = useConvexClient();
+  const words = useUiCopy().directory.team;
   const online = useIsOnline();
   const agents = useWorkspaceAgents(workspaceId);
   // The first read names the team's docs; the second adds the grants of those docs.
@@ -44,7 +45,7 @@ export function DesktopTeamPage({
 
   if (overview.state === "syncing") return null;
   if (overview.state === "missing") {
-    return <p style={{ margin: 0, padding: 24 }}>Team not found</p>;
+    return <p style={{ margin: 0, padding: 24 }}>{words.notFound}</p>;
   }
   const { team, viewer } = overview;
   const requestId = (requests ?? []).find(

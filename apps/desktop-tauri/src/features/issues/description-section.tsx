@@ -1,9 +1,10 @@
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api } from "@rumik/convex-api/convex/_generated/api";
-import { errorData, errorMessage } from "@rumik/convex-api/convex/lib/errors";
+import { errorData } from "@rumik/convex-api/convex/lib/errors";
 import { newLogicalId } from "@rumik/domain/scope";
 import { useSyncEngine, useSyncStatus } from "@rumik/sync-react";
+import { useTranslations } from "@rumik/i18n";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import {
@@ -14,6 +15,7 @@ import {
 import { useConvexClient } from "@/features/sync/desktop-sync-provider";
 import { useTabDirtyRegistry } from "@/features/tabs/desktop-tabs-provider";
 import { useImageUpload, useIssueImageUrls } from "./use-issue-images";
+import { useErrorMessage } from "@rumik/i18n/ui";
 
 const styles = stylex.create({
   muted: { color: v5.ink2, fontSize: typeScale.label, margin: 0 },
@@ -64,11 +66,6 @@ function useIssueBody(issueId: string, online: boolean): { body: Loaded; stale: 
     : { body: undefined, stale: false };
 }
 
-const OFFLINE_NOTICE = "You're offline. The description is read-only until you reconnect.";
-const STALE_NOTICE = "Updating the description. It is read-only until it is current.";
-const NO_WORKSPACE_NOTICE =
-  "The workspace is not available right now. The description is read-only until it is back.";
-
 /**
  * The description of one synced issue in the peek. Online it is editable and saved on blur with
  * `bodies:saveBody` and the revision it loaded, as on the web; offline it is read-only with a
@@ -90,6 +87,8 @@ export function DescriptionSection({
    */
   onLeave?: (text: string | null) => void;
 }) {
+  const errorMessage = useErrorMessage();
+  const t = useTranslations("issuePeek");
   const client = useConvexClient();
   const { engine, store } = useSyncEngine();
   const online = useSyncStatus().state !== "offline";
@@ -101,7 +100,7 @@ export function DescriptionSection({
   // file block its name with "Needs a connection".
   const images = useMemo(
     () => ({
-      unavailable: online ? null : "You're offline. Images need a connection.",
+      unavailable: online ? null : t("imagesOffline"),
       upload: (file: File, onProgress?: (fraction: number) => void) =>
         uploadImage(file, issueId, onProgress),
       urls: resolved?.urls,
@@ -109,7 +108,7 @@ export function DescriptionSection({
       offline: !online,
       notify: (text: string) => setMessage({ text, kind: "error" }),
     }),
-    [online, uploadImage, issueId, resolved],
+    [online, uploadImage, issueId, resolved, t],
   );
   // The tabs ask this editor before they unmount it: a switch, a close or a history step must not
   // drop typed text. It reports clean until the editor itself is mounted (the body is loading).
@@ -136,9 +135,9 @@ export function DescriptionSection({
     [],
   );
 
-  if (body === undefined) return <p {...stylex.props(styles.muted)}>Loading description…</p>;
+  if (body === undefined) return <p {...stylex.props(styles.muted)}>{t("loadingDescription")}</p>;
   if (body === "unavailable")
-    return <p {...stylex.props(styles.muted)}>Description not downloaded yet.</p>;
+    return <p {...stylex.props(styles.muted)}>{t("descriptionNotDownloaded")}</p>;
 
   return (
     <>
@@ -155,9 +154,13 @@ export function DescriptionSection({
         // Without the workspace row there is nothing to save to, and unmounting the editor would
         // drop typed text unasked: it stays, read-only, and reports dirty so a tab change asks.
         readOnly={!online || workspaceId === null || stale}
-        readOnlyNotice={
-          !online ? OFFLINE_NOTICE : workspaceId === null ? NO_WORKSPACE_NOTICE : STALE_NOTICE
-        }
+        readOnlyNotice={t(
+          !online
+            ? "descriptionOffline"
+            : workspaceId === null
+              ? "descriptionNoWorkspace"
+              : "descriptionStale",
+        )}
         onNotify={(text, kind) => setMessage({ text, kind })}
         onSave={async ({ content, baseRev }) => {
           if (workspaceId === null) return { status: "failed" };

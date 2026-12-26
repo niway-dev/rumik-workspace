@@ -8,6 +8,7 @@ import {
   attachmentTypeOfName,
   type AttachmentFileInfo,
 } from "./description-images";
+import { useUiCopy } from "../../lib/copy/context";
 
 /** `1.4 MB`, `820 KB`: the size a file card shows. */
 export function formatFileSize(bytes: number): string {
@@ -38,6 +39,7 @@ export function FileBlockPresentation({
   editable = false,
   children,
 }: FileBlockPresentationProps) {
+  const copy = useUiCopy().editor.file;
   const [unplayable, setUnplayable] = useState<string | null>(null);
   const type = info?.contentType ?? attachmentTypeOfName(name) ?? "";
   const video = type.startsWith("video/");
@@ -68,13 +70,13 @@ export function FileBlockPresentation({
     url !== undefined
       ? null
       : offline
-        ? "Needs a connection"
+        ? copy.needsConnection
         : loading
-          ? "Loading…"
-          : "This file is not available";
+          ? copy.loading
+          : copy.unavailable;
   const details = [
     info === undefined ? null : formatFileSize(info.size),
-    video && url !== undefined ? "This video cannot be played here" : null,
+    video && url !== undefined ? copy.cannotPlay : null,
     status,
   ].filter((part): part is string => part !== null);
 
@@ -102,14 +104,14 @@ export function FileBlockPresentation({
             size="sm"
             render={<a href={url} target="_blank" rel="noreferrer noopener" />}
           >
-            Open
+            {copy.open}
           </Button>
           <Button
             variant="ghost"
             size="sm"
             render={<a href={url} download={name} target="_blank" rel="noreferrer noopener" />}
           >
-            Download
+            {copy.download}
           </Button>
         </span>
       )}
@@ -125,12 +127,13 @@ export function FileBlockPresentation({
  * attachment's row, not in the body, so a card without a row shows the name alone.
  */
 function FileBlockView({ node, selected }: NodeViewProps) {
+  const copy = useUiCopy().editor.file;
   const src = String(node.attrs.src ?? "");
   const id = attachmentIdOf(src);
   const { urlFor, fileFor, offline, loading } = useContext(ImageUrlsContext);
   const url = id === null ? undefined : urlFor(id);
   const info = id === null ? undefined : fileFor(id);
-  const name = String(node.attrs.name ?? "") || info?.fileName || "File";
+  const name = String(node.attrs.name ?? "") || info?.fileName || copy.fileName;
   const wrapper = `rumik-md-file${selected ? " rumik-md-file--selected" : ""}`;
 
   return (

@@ -32,7 +32,6 @@ import { Button } from "../ui/button";
 import { readingRootStyle, useReadingAttributes } from "./reading-root";
 import { BlockControls } from "./docs/block-controls";
 import { TableControls } from "./docs/table-controls";
-import { DEFAULT_BLOCK_CONTROLS_LABELS } from "./docs/block-controls-model";
 import { BlockMoveUndoGuard, type BlockMovePlanner } from "./docs/block-move-port";
 import { CodeBlockSnippet } from "./docs/editor-code-block";
 import { CodeBlockHighlight } from "./docs/editor-code-highlight";
@@ -107,6 +106,14 @@ import {
   type DescriptionImages,
   type ImageController,
 } from "./description-images";
+import {
+  blockControlsLabelsFrom,
+  codeBlockLabelsFrom,
+  commandLabelsFrom,
+  pickerMessagesFrom,
+  referenceLabelsFrom,
+} from "./docs/editor-copy";
+import { useUiCopy } from "../../lib/copy/context";
 
 const styles = stylex.create({
   section: { display: "flex", flexDirection: "column", gap: "8px" },
@@ -411,8 +418,8 @@ export type DescriptionEditorViewProps = {
   heading?: string | null;
   /** The accessible name of the editing field. Default `Description`. */
   ariaLabel?: string;
-  /** What the body is called in the member's messages (`description`, `doc`). Default `description`. */
-  noun?: string;
+  /** What the body is, so the member's messages name it. Default `description`. */
+  noun?: "description" | "doc" | "note";
   /** Optional. Hands the host the editor's port once the body is loaded (`null` on unmount). */
   onCollabPort?: (port: DescriptionEditorPort | null) => void;
   /** Optional. The live collaboration state; see {@link DescriptionCollab}. */
@@ -575,8 +582,8 @@ export function DescriptionEditorView({
   onNotify,
   editorHandleRef,
   onDirtyChange,
-  heading = "Description",
-  ariaLabel = "Description",
+  heading: hostHeading,
+  ariaLabel: hostAriaLabel,
   noun = "description",
   onCollabPort,
   collab,
@@ -599,6 +606,27 @@ export function DescriptionEditorView({
   onRecordingTitleChange,
   sizeLimit,
 }: DescriptionEditorViewProps) {
+  const words = useUiCopy().editor.description;
+  // One whole sentence per noun: a language agrees the words around it.
+  const about = {
+    description: {
+      frontmatter: words.frontmatterDescription,
+      reloadFailed: words.reloadFailedDescription,
+      conflict: words.conflictDescription,
+    },
+    doc: {
+      frontmatter: words.frontmatterDoc,
+      reloadFailed: words.reloadFailedDoc,
+      conflict: words.conflictDoc,
+    },
+    note: {
+      frontmatter: words.frontmatterNote,
+      reloadFailed: words.reloadFailedNote,
+      conflict: words.conflictNote,
+    },
+  }[noun];
+  const heading = hostHeading === undefined ? words.heading : hostHeading;
+  const ariaLabel = hostAriaLabel ?? words.heading;
   const readingAttributes = useReadingAttributes();
   const page = presentation === "page";
   // The recording a session writes into now. `useEditor` keeps the extensions of its first render,
@@ -647,6 +675,11 @@ export function DescriptionEditorView({
   onNotifyRef.current = onNotify;
   const onTagClickRef = useRef(onTagClick);
   onTagClickRef.current = onTagClick;
+  const editorCopy = useUiCopy().editor;
+  const codeBlock = useMemo(
+    () => CodeBlockSnippet.configure({ labels: codeBlockLabelsFrom(editorCopy) }),
+    [editorCopy],
+  );
   // Counts the times the whole document was replaced (load, reload): an anchor older than that
   // points into text that is gone.
   const epoch = useRef(0);
@@ -654,6 +687,7 @@ export function DescriptionEditorView({
     () =>
       page && documentLinks !== undefined
         ? createReferenceMenu({
+            labels: referenceLabelsFrom(editorCopy),
             getHost: () => ({
               port: documentLinksRef.current,
               epoch: epoch.current,
@@ -697,14 +731,14 @@ export function DescriptionEditorView({
   const fieldExtensions = useMemo(
     () =>
       images === undefined
-        ? [...linkImageExtensions, CodeBlockSnippet, CodeBlockHighlight]
+        ? [...linkImageExtensions, codeBlock, CodeBlockHighlight]
         : [
             ...createEditorExtensions({
               imageView: attachmentImageView,
               fileBlockView,
               recordingBlockView,
             }),
-            CodeBlockSnippet,
+            codeBlock,
             CodeBlockHighlight,
             createImageUploadExtension(() => controllerRef.current),
           ],
@@ -735,7 +769,7 @@ export function DescriptionEditorView({
     extensions: page
       ? [
           ...pageExtensions,
-          CodeBlockSnippet,
+          codeBlock,
           CodeBlockHighlight,
           DocsInteractions.configure({ triggers: pageTriggers }),
           // Painted `#tag`s and `@mention`s are decorations: the saved body is untouched.
@@ -755,7 +789,7 @@ export function DescriptionEditorView({
           // History never undoes a block move over text another writer changed since.
           BlockMoveUndoGuard.configure({
             onRefused: (kind) =>
-              onNotifyRef.current(DEFAULT_BLOCK_CONTROLS_LABELS.undoRefused(kind), "info"),
+              onNotifyRef.current(blockControlsLabelsFrom(editorCopy).undoRefused(kind), "info"),
           }),
           ...(sizeLimit === undefined
             ? []
@@ -1234,17 +1268,17 @@ export function DescriptionEditorView({
         const current = documentLinksRef.current;
         const place = (): string | null => {
           if (editor.isDestroyed || readOnlyRef.current || !editor.isEditable) {
-            return "you can no longer edit this doc";
+            return words.readOnlyNow;
           }
-          if (epoch.current !== startedAt) return "the doc was reloaded";
+          if (epoch.current !== startedAt) return words.reloaded;
           if (port !== undefined) {
             if (current === undefined || current.sourceDocId !== sourceDocId) {
-              return "another doc is open";
+              return words.otherDoc;
             }
-            if (!current.canInsert()) return "you can no longer edit this doc";
+            if (!current.canInsert()) return words.readOnlyNow;
           }
           const range = nodeAnchor(editor, anchor, isOriginal);
-          if (range === null) return "the text it was meant for changed";
+          if (range === null) return words.textChanged;
           const before = editor.state.doc;
           const tr = editor.state.tr.setNodeMarkup(range.from, undefined, {
             ...editor.state.doc.nodeAt(range.from)!.attrs,
@@ -1253,7 +1287,7 @@ export function DescriptionEditorView({
           });
           closeHistory(tr);
           editor.view.dispatch(tr);
-          if (editor.state.doc === before) return "this doc is full";
+          if (editor.state.doc === before) return words.docFull;
           return null;
         };
         const reason = place();
@@ -1266,10 +1300,10 @@ export function DescriptionEditorView({
         if (created !== undefined && (current ?? port) !== undefined) {
           (current ?? port)!.recoverCreated(created, reason);
         } else {
-          onNotify(`The link to “${title}” was not added: ${reason}.`, "info");
+          onNotify(words.linkNotAdded({ title, reason }), "info");
         }
       })
-      .catch(() => onNotify(`Could not create the doc for [[${title}]].`, "error"))
+      .catch(() => onNotify(words.createFailed({ title }), "error"))
       .finally(() => {
         anchor.release();
         resolvingGhosts.current.delete(title);
@@ -1311,7 +1345,7 @@ export function DescriptionEditorView({
       selectionTo: to,
       scrollTop: scroller().scrollTop,
     });
-    if (!opened) onNotify("That doc is not available to you.", "info");
+    if (!opened) onNotify(words.unavailableNotice, "info");
     return true;
   };
   const onKeyedLinkClick = (event: MouseEvent<HTMLDivElement>) => {
@@ -1482,8 +1516,14 @@ export function DescriptionEditorView({
   const providers = useMemo(() => {
     const merged: SuggestionProvider[] = [
       withPasteMarkdownCommand(
-        createCommandProvider({ actions: mergedActions, labels: commandLabels }),
+        createCommandProvider({
+          actions: mergedActions,
+          labels: commandLabelsFrom(editorCopy, commandLabels),
+          groupLabels: editorCopy.groups,
+          label: editorCopy.menu.commands,
+        }),
         (selection) => choosePaste.current(selection),
+        editorCopy.menu,
       ),
       ...referenceProviders,
     ];
@@ -1498,8 +1538,11 @@ export function DescriptionEditorView({
       if (!covered) merged.push(provider);
     }
     return merged;
-  }, [mergedActions, commandLabels, referenceProviders, extraProviders]);
-  const menu = useEditorSuggestions(page ? editor : null, providers);
+  }, [editorCopy, mergedActions, commandLabels, referenceProviders, extraProviders]);
+  const pickerMessages = useMemo(() => pickerMessagesFrom(editorCopy), [editorCopy]);
+  const menu = useEditorSuggestions(page ? editor : null, providers, {
+    messages: pickerMessages,
+  });
   // A host that changes which menus exist after the editor was created.
   const triggerKey = pageTriggers.map((trigger) => trigger.id).join("|");
   useEffect(() => {
@@ -1549,7 +1592,7 @@ export function DescriptionEditorView({
   // exists, reads as a neutral "unavailable". While the replica loads, show only the key.
   // The nodes are atoms the editor never reads back, so their text and attributes are set here,
   // after each change of the document, without touching the saved body.
-  const labelUnavailable = "Unavailable doc";
+  const labelUnavailable = words.unavailableDoc;
   const decorateLinks = () => {
     if (!page || editor === null || editor.isDestroyed) return;
     const port = documentLinksRef.current;
@@ -1742,29 +1785,26 @@ export function DescriptionEditorView({
         setPasteIssue(null);
         closePasteTarget(false);
         if (result.ignoredFrontmatter) {
-          onNotify(
-            `The front matter was not applied: it never changes the ${noun}'s title, tags or access.`,
-            "info",
-          );
+          onNotify(about.frontmatter, "info");
         }
         return;
       case "unsupported":
         setPasteIssue({
           text,
-          reason: `This Markdown uses ${result.construct} (line ${result.line}), which the editor cannot show.`,
+          reason: words.unsupported({ construct: result.construct, line: result.line }),
         });
         return closePasteTarget(true);
       case "rejected":
-        setPasteIssue({ text, reason: "The editor could not take this Markdown." });
+        setPasteIssue({ text, reason: words.rejected });
         return closePasteTarget(true);
       case "too-large":
-        onNotify("That is too large to paste as Markdown (512 KiB at most).", "error");
+        onNotify(words.tooLarge, "error");
         return closePasteTarget(true);
       case "read-only":
         return closePasteTarget(false);
       default:
         // Nothing usable on the clipboard: stay, so the writer can copy again.
-        setPasteTarget({ message: "The clipboard has no text to paste." });
+        setPasteTarget({ message: words.emptyClipboard });
     }
   };
   // The target ends with the document it was opened for: an edit, another document, the caret
@@ -1811,13 +1851,13 @@ export function DescriptionEditorView({
     const fresh = await onReload();
     // A failed reload keeps the typed text: discarding it for nothing would lose the member's work.
     if (fresh === undefined) {
-      onNotify(`Could not reload the ${noun}. Try again.`, "error");
+      onNotify(about.reloadFailed, "error");
       return;
     }
     if (fresh === null) setFrom(0, EMPTY_DOC);
     else setFrom(fresh.rev, fresh.content);
     setConflict(false);
-    onNotify("Your edits were discarded.", "info");
+    onNotify(words.discarded, "info");
   };
 
   // The margin the block controls hang in. The text, hint and cue do not move with it: the cue sits
@@ -1907,9 +1947,7 @@ export function DescriptionEditorView({
         {startVisible ? emptyState : null}
         {hintVisible ? (
           <p id={hintId} data-testid="empty-page-hint" {...stylex.props(styles.hint)}>
-            {images === undefined
-              ? "Type / for commands"
-              : "Type / for commands, or paste an image"}
+            {images === undefined ? words.hint : words.hintImage}
           </p>
         ) : null}
         {page && forcedColors && cue !== null ? (
@@ -1937,24 +1975,24 @@ export function DescriptionEditorView({
       ) : null}
       {pasteIssue !== null ? (
         <p role="alert" {...stylex.props(styles.notice)}>
-          {pasteIssue.reason} Nothing was pasted.
+          {pasteIssue.reason} {words.nothingPasted}
           <Button size="sm" variant="outline" onClick={pasteAsText}>
-            Paste as text
+            {words.pasteAsText}
           </Button>
           <Button size="sm" variant="ghost" onClick={() => setPasteIssue(null)}>
-            Dismiss
+            {words.dismiss}
           </Button>
         </p>
       ) : null}
       {conflict ? (
         <p role="alert" {...stylex.props(styles.notice)}>
-          Someone changed this {noun}. Reload it to see their version.
+          {about.conflict}
           <Button size="sm" variant="outline" disabled={saving} onClick={() => void reload()}>
-            Reload
+            {words.reload}
           </Button>
         </p>
       ) : saving ? (
-        <p {...stylex.props(styles.saving)}>Saving…</p>
+        <p {...stylex.props(styles.saving)}>{words.saving}</p>
       ) : readOnly && readOnlyNotice !== undefined ? (
         <p {...stylex.props(styles.saving)}>{readOnlyNotice}</p>
       ) : null}

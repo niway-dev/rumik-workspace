@@ -3,6 +3,7 @@ import { Lock, Users } from "lucide-react";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { useUiCopy } from "../../../lib/copy/context";
 
 const styles = stylex.create({
   chip: {
@@ -31,10 +32,11 @@ export type ScopeChipProps = {
 /** Who the view is for: the team, or only the member. Read-only; it describes the selection. */
 export function ScopeChip({ scope, teamLabel }: ScopeChipProps) {
   const isPrivate = scope === "private";
+  const copy = useUiCopy().issues.toolbar;
   return (
     <span {...stylex.props(styles.chip)}>
       {isPrivate ? <Lock size={11} aria-hidden /> : <Users size={11} aria-hidden />}
-      {isPrivate ? "Private" : teamLabel}
+      {isPrivate ? copy.private : teamLabel}
     </span>
   );
 }

@@ -16,6 +16,7 @@ import {
 } from "../sprint-close-dialog";
 import type { SprintsPanelItem } from "../sprints-panel";
 import { barSpan, calendarWindow, dayOffset, weekTicks } from "./window";
+import { useUiLocale } from "../../../lib/copy/context";
 
 /** Pixels one day takes in a lane, and the width of the team column before the dates. */
 const DAY_PX = 16;
@@ -227,10 +228,11 @@ export const DEFAULT_CALENDAR_COPY: SprintCalendarCopy = {
   closeConfirm: "Close sprint",
 };
 
-const dayFormat = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
-const dayText = (iso: string): string => {
+const DAY_TEXT: Intl.DateTimeFormatOptions = { month: "short", day: "numeric" };
+/** `locale` is the app's language when it is not English; absent keeps the browser's. */
+const dayText = (iso: string, locale: string | undefined): string => {
   const date = parseIsoDay(iso);
-  return date === null ? iso : dayFormat.format(date);
+  return date === null ? iso : new Intl.DateTimeFormat(locale, DAY_TEXT).format(date);
 };
 
 export type SprintCalendarProps = {
@@ -265,6 +267,7 @@ export function SprintCalendar({
   onStart,
   copy = DEFAULT_CALENDAR_COPY,
 }: SprintCalendarProps) {
+  const locale = useUiLocale();
   const [closingId, setClosingId] = useState<string | null>(null);
   const window = calendarWindow(lanes);
   const width = window === null ? 0 : window.days * DAY_PX;
@@ -309,7 +312,7 @@ export function SprintCalendar({
                     {...stylex.props(styles.tick)}
                     style={{ left: tick.offset * DAY_PX }}
                   >
-                    {dayText(tick.day)}
+                    {dayText(tick.day, locale)}
                   </span>
                 ))}
               </div>

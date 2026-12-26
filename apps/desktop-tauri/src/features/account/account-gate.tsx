@@ -14,7 +14,7 @@ import * as stylex from "@stylexjs/stylex";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
-import { Button } from "@rumik/web-ui";
+import { Button, UI_COPY, useUiCopy, type UiCopy } from "@rumik/web-ui";
 import { DesktopSyncProvider, type OpenStore } from "@/features/sync/desktop-sync-provider";
 import {
   formatErrorMessage,
@@ -165,6 +165,7 @@ export function AccountGate({
   onRetry?: () => void;
   children: ReactNode;
 }) {
+  const words = useUiCopy().feedback.account;
   const web = webUrl.replace(/\/+$/, "");
   const servers = useServers();
   const refreshSessionStatusRef = useRef(servers?.refreshSessionStatus);
@@ -452,13 +453,13 @@ export function AccountGate({
   // the old one still "signed in" and query with it. The replica and its outbox stay.
   const onSessionExpired = useCallback(() => void endSession(), [endSession]);
 
-  const keychainStorageNotice =
+  const keychainNotice = (words: UiCopy["feedback"]["account"]) =>
     sessionState.hydrationState === "failed" ? (
       <div role="alert" {...stylex.props(notices.warning)}>
         <span>
-          OS keychain is unavailable or locked
-          {sessionState.hydrationError ? ` (${sessionState.hydrationError})` : ""}. Sessions are
-          kept in memory only and will not persist across restarts until the keychain is available.
+          {words.keychainLocked({
+            detail: sessionState.hydrationError ? ` (${sessionState.hydrationError})` : "",
+          })}
         </span>
         {sessionStore ? (
           <div className={styles.noticeActions}>
@@ -468,19 +469,20 @@ export function AccountGate({
               disabled={retryingKeychain}
               onClick={() => void retryKeychain()}
             >
-              {retryingKeychain ? "Retrying…" : "Retry keychain"}
+              {retryingKeychain ? words.retrying : words.retryKeychain}
             </Button>
           </div>
         ) : null}
       </div>
     ) : sessionState.persistenceError !== null ? (
       <div role="alert" {...stylex.props(notices.warning)}>
-        <span>
-          Could not save your session to the OS keychain ({sessionState.persistenceError}). Your
-          session will stay active in this window but will not survive a restart.
-        </span>
+        <span>{words.keychainSave({ reason: sessionState.persistenceError })}</span>
       </div>
     ) : null;
+
+  // The sign-in screen is pre-session, which stays English; the signed-in app follows the language.
+  const keychainStorageNotice = keychainNotice(UI_COPY.feedback.account);
+  const signedInNotice = keychainNotice(words);
 
   const signInNotices =
     clearSessionError !== null || keychainStorageNotice !== null ? (
@@ -499,7 +501,7 @@ export function AccountGate({
   const withKeychainBanner = (content: ReactNode) => (
     <div className={styles.gateWithBanner}>
       {keychainStorageNotice !== null ? (
-        <div {...stylex.props(notices.banner)}>{keychainStorageNotice}</div>
+        <div {...stylex.props(notices.banner)}>{signedInNotice}</div>
       ) : null}
       <div className={styles.gateBody}>{content}</div>
     </div>

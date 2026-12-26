@@ -1,5 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
 import { ChipPicker, type ChipOption } from "../chip-picker";
+import { useUiCopy } from "../../../lib/copy/context";
 
 const styles = stylex.create({
   field: { alignItems: "center", display: "flex", gap: "8px" },
@@ -27,23 +28,24 @@ export function IssueSpecDocPicker({
   candidates,
   onChange,
   disabled = false,
-  unknownLabel = "A doc you cannot read here",
+  unknownLabel,
 }: IssueSpecDocPickerProps) {
+  const copy = useUiCopy().docs.specPicker;
   const known = value === null || candidates.some((entry) => entry.id === value);
   const options: ChipOption[] = [
-    { value: "", label: "No spec" },
-    ...(known ? [] : [{ value: value ?? "", label: unknownLabel }]),
+    { value: "", label: copy.none },
+    ...(known ? [] : [{ value: value ?? "", label: unknownLabel ?? copy.unknown }]),
     ...candidates.map((entry) => ({
       value: entry.id,
-      label: `${entry.key} · ${entry.title === "" ? "Untitled" : entry.title}`,
+      label: `${entry.key} · ${entry.title === "" ? copy.untitled : entry.title}`,
     })),
   ];
   return (
     <div {...stylex.props(styles.field)}>
       <ChipPicker
         variant="plain"
-        label="Spec doc"
-        searchPlaceholder="Link a spec…"
+        label={copy.label}
+        searchPlaceholder={copy.search}
         options={options}
         value={value ?? ""}
         disabled={disabled}

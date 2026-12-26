@@ -1,14 +1,14 @@
 import { typeScale } from "@rumik/tokens/type.stylex";
 import * as stylex from "@stylexjs/stylex";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { api } from "@rumik/convex-api/convex/_generated/api";
-import { sprintErrorMessage } from "@rumik/convex-api/convex/lib/errors";
 import { newLogicalId } from "@rumik/domain/scope";
 import { useTranslations } from "@rumik/i18n";
 import { useTeamOverview, useTeamSprints } from "@rumik/sync-react";
-import { SprintsPanel, type SprintDraft, type SprintsPanelCopy } from "@rumik/web-ui";
+import { SprintsPanel, type SprintDraft } from "@rumik/web-ui";
 import { useConvexClient } from "@/features/sync/desktop-sync-provider";
 import { useIsOnline } from "@/features/directory/directory-support";
+import { useSprintsPanelCopy, useSprintErrorMessage } from "@rumik/i18n/ui";
 
 const styles = stylex.create({
   title: { fontSize: typeScale.h3, fontWeight: 600, margin: "0 0 12px" },
@@ -23,7 +23,7 @@ export function DesktopSprintsScreen({ workspaceId, teamId }: Props) {
 
   if (overview.state === "syncing") return null;
   if (overview.state === "missing") {
-    return <p style={{ margin: 0, padding: 24 }}>Team not found</p>;
+    return <p style={{ margin: 0, padding: 24 }}>{t("teamNotFound")}</p>;
   }
   const { team, viewer } = overview;
 
@@ -62,44 +62,8 @@ export function DesktopSprintsPanel({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const copy = useMemo<SprintsPanelCopy>(
-    () => ({
-      zone: (name) => t("zone", { zone: name }),
-      newSprint: t("newSprint"),
-      create: t("create"),
-      save: t("save"),
-      cancel: t("cancel"),
-      edit: t("edit"),
-      close: t("close"),
-      archive: t("archive"),
-      archiveBlocked: t("archiveBlocked"),
-      name: t("name"),
-      namePlaceholder: t("namePlaceholder"),
-      startsOn: t("startsOn"),
-      endsOn: t("endsOn"),
-      open: t("open"),
-      closed: t("closed"),
-      empty: t("empty"),
-      readOnly: t("readOnly"),
-      states: {
-        upcoming: t("states.upcoming"),
-        active: t("states.active"),
-        ended: t("states.ended"),
-        closing: t("states.closing"),
-        closed: t("states.closed"),
-      },
-      issues: (count) => t("issues", { count }),
-      closeUpcoming: t("closeUpcoming"),
-      closeTitle: (label) => t("closeTitle", { label }),
-      closeBody: (label, count) => t("closeBody", { label, count }),
-      closeChoice: t("closeChoice"),
-      carryNext: (next) => t("carryNext", { next }),
-      carryNone: t("carryNone"),
-      carryNoNext: t("carryNoNext"),
-      closeConfirm: t("closeConfirm"),
-    }),
-    [t],
-  );
+  const sprintError = useSprintErrorMessage();
+  const copy = useSprintsPanelCopy();
 
   /** Resolves `true` when the write went through; a refusal is shown and resolves `false`. */
   const run = async (action: () => Promise<unknown>): Promise<boolean> => {
@@ -113,7 +77,7 @@ export function DesktopSprintsPanel({
       await action();
       return true;
     } catch (failure) {
-      setError(sprintErrorMessage(failure));
+      setError(sprintError(failure));
       return false;
     } finally {
       setBusy(false);

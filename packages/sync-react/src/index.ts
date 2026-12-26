@@ -141,6 +141,7 @@ export type {
 } from "./views";
 export {
   AGENT_LEASES_EMPTY,
+  TEAM_VIEW_WORDS,
   listGroupsOf,
   selectionDefaultRef,
   selectionPinRef,
@@ -375,3 +376,5 @@ export type {
   TimelineEditor,
   UseDocTimelineOptions,
 } from "./doc-timeline";
+export { REVIEW_WORDS, ReviewWordsProvider, useReviewWords } from "./review-words";
+export type { ReviewWords } from "./review-words";

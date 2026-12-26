@@ -1,6 +1,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
 import { isPlainEscape } from "../../hooks/use-keyboard-layer";
+import { useUiCopy } from "../../lib/copy/context";
 import { Button } from "../ui/button";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { typeScale } from "@rumik/tokens/type.stylex";
@@ -77,23 +78,6 @@ export type CommentsViewLabels = {
   cancel: string;
   delete: string;
   deleteConfirm: string;
-};
-
-const DEFAULT_LABELS: CommentsViewLabels = {
-  title: "Comments",
-  placeholder: "Add a comment",
-  hint: "Ctrl/⌘ + Enter to send",
-  send: "Comment",
-  deleted: "This comment was deleted.",
-  edited: "edited",
-  readOnly: "You can read comments here but not add one.",
-  edit: "Edit",
-  editPlaceholder: "Edit comment",
-  editHint: "Ctrl/⌘ + Enter to save, Esc to cancel",
-  save: "Save",
-  cancel: "Cancel",
-  delete: "Delete",
-  deleteConfirm: "Delete this comment?",
 };
 
 export type CommentsViewProps = {
@@ -388,7 +372,8 @@ export function CommentsView({
   tags,
   labels,
 }: CommentsViewProps) {
-  const text = { ...DEFAULT_LABELS, ...labels };
+  const copy = useUiCopy().issues.comments;
+  const text: CommentsViewLabels = { ...copy, ...labels };
   const disabled = disabledReason !== null && disabledReason !== undefined;
   const suggestions: CommentSuggestions = { person: people, document: documents, tag: tags };
 

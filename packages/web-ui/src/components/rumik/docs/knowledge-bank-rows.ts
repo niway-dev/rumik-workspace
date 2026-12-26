@@ -1,5 +1,7 @@
 import { docKey, type DocGrantRow, type DocRow, type ExplorerSection } from "@rumik/domain/docs";
 import { mergeDocTags } from "./doc-tags";
+import { DOCS_COPY } from "../../../lib/copy/docs";
+import type { Localized } from "../../../lib/copy/messages";
 import { docScopeLabel } from "./docs-editor-helpers";
 import type { KnowledgeBankRow } from "./knowledge-bank-table";
 import {
@@ -28,6 +30,7 @@ export type BuildKnowledgeBankRowsInput = {
   query: string;
   status: string;
   tagFilter: TagFilter | null;
+  copy?: Localized<typeof DOCS_COPY>;
 };
 
 export function buildKnowledgeBankRows({
@@ -37,6 +40,7 @@ export function buildKnowledgeBankRows({
   query,
   status,
   tagFilter,
+  copy = DOCS_COPY,
 }: BuildKnowledgeBankRowsInput): KnowledgeBankRow[] {
   if (explorer.state !== "ready") return [];
   const scopes = new Set(explorer.sections.map((section) => section.scopeKey));
@@ -57,7 +61,7 @@ export function buildKnowledgeBankRows({
         key: docKey(entry.number),
         title: entry.title,
         status: entry.status,
-        scopeLabel: docScopeLabel(entry.scopeKey, explorer),
+        scopeLabel: docScopeLabel(entry.scopeKey, explorer, copy),
         ownerName: names.get(entry.ownerMemberId) ?? "",
         tags: mergeDocTags(entry.tags, entry.inlineTags ?? []).map((item) =>
           !item.manual && item.inline ? `#${item.tag}` : item.tag,
@@ -91,11 +95,11 @@ export function buildKnowledgeBankRows({
         key: docKey(grant.docNumber),
         title: grant.docTitle,
         status: grant.docStatus,
-        scopeLabel: docScopeLabel(`team:${grant.granteeTeamId}`, explorer),
+        scopeLabel: docScopeLabel(`team:${grant.granteeTeamId}`, explorer, copy),
         ownerName: "",
         tags:
           tagFilter !== null && grant.docId === tagFilter.docId ? [tagFilterLabel(tagFilter)] : [],
-        sharedFrom: explorer.teamNames[grant.sourceTeamId] ?? "Team",
+        sharedFrom: explorer.teamNames[grant.sourceTeamId] ?? copy.share.team,
       }),
     );
   return [...own, ...shared]

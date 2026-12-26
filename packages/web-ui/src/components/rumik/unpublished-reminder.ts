@@ -1,3 +1,5 @@
+import { DOCS_COPY } from "../../lib/copy/docs";
+import type { Localized } from "../../lib/copy/messages";
 export type UnpublishedReminderOrigin = "file" | "app" | "offline" | "agent";
 export type UnpublishedReminderState = "ready" | "syncing" | "noAccess";
 
@@ -146,7 +148,10 @@ export type UnpublishedActionState = {
   statusNote: string | null;
 };
 
-export function unpublishedActionState(input: UnpublishedActionStateInput): UnpublishedActionState {
+export function unpublishedActionState(
+  input: UnpublishedActionStateInput,
+  words: Localized<typeof DOCS_COPY.reminder> = DOCS_COPY.reminder,
+): UnpublishedActionState {
   const blocked = input.state === "noAccess" || input.archived === true;
   const syncing = !blocked && input.state === "syncing";
   const busy = input.busy === true;
@@ -163,21 +168,21 @@ export function unpublishedActionState(input: UnpublishedActionStateInput): Unpu
   const publishReason = blocked
     ? undefined
     : syncing
-      ? "Still syncing. Try again in a moment."
+      ? words.syncingRetry
       : merging
-        ? "Merging your offline edits…"
+        ? words.mergingNote
         : offlineBlocked
-          ? "You're offline. Publishing needs a connection."
+          ? words.offlineNote
           : undefined;
 
   const statusNote = blocked
-    ? "Can't be published"
+    ? words.cannotPublish
     : syncing
-      ? "Still syncing"
+      ? words.syncing
       : merging
-        ? "Merging…"
+        ? words.merging
         : offlineBlocked
-          ? "Offline — reconnect to publish"
+          ? words.offlinePublish
           : null;
 
   return {

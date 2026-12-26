@@ -289,6 +289,12 @@ describe("offline", () => {
     expect(await screen.findByText(/connection/i)).toBeInTheDocument();
   });
 
+  it("asks an admin outside the team to join it to see its sprints", async () => {
+    await open(at("team-sprints", "t2"));
+    expect(await screen.findByText("Join Operations to see its sprints.")).toBeInTheDocument();
+    expect(screen.queryByText(/^Loading/)).not.toBeInTheDocument();
+  });
+
   it.each([
     ["team-github", "t1"],
     ["team-statuses", "t2"],

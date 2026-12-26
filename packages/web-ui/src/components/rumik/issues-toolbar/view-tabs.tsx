@@ -4,6 +4,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { useUiCopy, useUiLocale } from "../../../lib/copy/context";
 
 const FADE = "24px";
 // Tab border and side padding plus 1px; see the view-tabs decision in docs/features/web-ui-and-tokens.md.
@@ -116,6 +117,15 @@ export function ViewTabs({
   onAdd,
   addDisabled = false,
 }: ViewTabsProps) {
+  const copy = useUiCopy().issues;
+  const translate = useUiLocale() !== undefined;
+  // The presets are named by the app, so another language reads them by id.
+  const presetLabel = (preset: ViewTabPreset) => {
+    if (!translate) return preset.label;
+    if (preset.id === "agent-leases") return copy.readyForAgents;
+    const names: Record<string, string> = copy.presets;
+    return names[preset.id] ?? preset.label;
+  };
   const trackRef = useRef<HTMLDivElement>(null);
   const [edges, setEdges] = useState({ left: false, right: false });
   const contentKey = JSON.stringify([presets, views, counts]);
@@ -176,7 +186,11 @@ export function ViewTabs({
         data-shared={shared ? "" : undefined}
         data-scope={scope}
         title={
-          isPrivate ? `${label} (private)` : shared ? `${label} (shared with team)` : undefined
+          isPrivate
+            ? copy.toolbar.privateView({ name: label })
+            : shared
+              ? copy.toolbar.sharedView({ name: label })
+              : undefined
         }
         onClick={() => onSelect(id)}
         {...stylex.props(styles.tab, selected && styles.tabOn)}
@@ -193,7 +207,7 @@ export function ViewTabs({
   };
   const mask = edgeMask(edges.left, edges.right);
   return (
-    <div role="group" aria-label="Views" {...stylex.props(styles.row)}>
+    <div role="group" aria-label={copy.toolbar.views} {...stylex.props(styles.row)}>
       <div
         ref={trackRef}
         data-view-tabs-track=""
@@ -203,7 +217,7 @@ export function ViewTabs({
         {presets.map((preset) =>
           tab(
             preset.id,
-            preset.label,
+            presetLabel(preset),
             preset.id === "my-active-work" ? "personal" : "team",
             "preset",
           ),
@@ -220,8 +234,8 @@ export function ViewTabs({
       {onAdd ? (
         <button
           type="button"
-          aria-label="New view from the current filters"
-          title="New view from the current filters"
+          aria-label={copy.toolbar.newFromFilters}
+          title={copy.toolbar.newFromFilters}
           disabled={addDisabled}
           onClick={onAdd}
           {...stylex.props(styles.add)}

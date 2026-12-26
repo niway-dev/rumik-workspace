@@ -15,6 +15,7 @@ import { useDialogFocus } from "@/components/ui/dialog-focus";
 import { overlayMotion } from "@/components/ui/motion";
 import { Button } from "@/components/ui/button";
 import { DialogLayer, popupStyles } from "@/components/ui/popup";
+import { useUiCopy } from "../../lib/copy/context";
 
 const styles = stylex.create({
   closeButton: {
@@ -182,6 +183,8 @@ const SheetOverlay = ({ className, style, ...props }: SheetOverlayProps) => (
 type SheetContentProps = Omit<SheetPrimitive.Popup.Props, "style"> & {
   side?: SheetSide;
   showCloseButton?: boolean;
+  /** The accessible name of the close button, when the default is not enough. */
+  closeLabel?: string;
   className?: string;
   style?: StyleXStyles;
 };
@@ -191,11 +194,13 @@ const SheetContent = ({
   children,
   side = "right",
   showCloseButton = true,
+  closeLabel,
   style,
   ref,
   ...props
 }: SheetContentProps) => {
   const { popupProps, probe } = useDialogFocus(ref);
+  const words = useUiCopy().common;
   return (
     <SheetPortal>
       <SheetOverlay />
@@ -224,7 +229,7 @@ const SheetContent = ({
               render={
                 <Button variant="ghost" size="icon-sm" style={styles.closeButton}>
                   <XIcon />
-                  <span {...stylex.props(styles.srOnly)}>Close</span>
+                  <span {...stylex.props(styles.srOnly)}>{closeLabel ?? words.close}</span>
                 </Button>
               }
             />

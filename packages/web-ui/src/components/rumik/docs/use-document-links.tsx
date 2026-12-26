@@ -10,6 +10,7 @@ import {
   type DocumentLinksPort,
   type DocumentLinksProp,
 } from "./editor-document-links";
+import { useUiCopy } from "../../../lib/copy/context";
 
 /**
  * Where Back finds the caret of a doc the writer left through a link. Module-level on purpose: the
@@ -108,9 +109,11 @@ export function useDocumentLinks(options: UseDocumentLinksOptions): DocumentLink
     [sourceDocId],
   );
 
+  const copy = useUiCopy().docs.links;
   const port = useMemo(
     () =>
       createDocumentLinksPort({
+        words: copy,
         input: options.input,
         ready: options.ready,
         canWrite: options.canWrite,
@@ -123,15 +126,16 @@ export function useDocumentLinks(options: UseDocumentLinksOptions): DocumentLink
         positions: sharedPositions,
         notifyRecovery: (result, reason) =>
           latest.current.notify(
-            `Created ${result.key} “${result.title}”, but the link could not be added${
-              reason === undefined ? "." : `: ${reason}`
-            }`,
-            { label: "Open", run: () => latest.current.openDoc(result.docId) },
+            reason === undefined
+              ? copy.linkFailed({ key: result.key, title: result.title })
+              : copy.linkFailedWhy({ key: result.key, title: result.title, reason }),
+            { label: copy.open, run: () => latest.current.openDoc(result.docId) },
           ),
       }),
     // The callbacks are read through `latest` or are stable by contract of the host.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
     [
+      copy,
       options.input,
       options.ready,
       options.canWrite,
@@ -166,7 +170,7 @@ export function useDocumentLinks(options: UseDocumentLinksOptions): DocumentLink
         case "missing": {
           const plan = portRef.current.planCreation(title);
           if (plan === null) {
-            latest.current.notify(`You cannot create “${title}” from here.`);
+            latest.current.notify(copy.cannotCreateNamed({ title }));
             return null;
           }
           const answer = await ask({
@@ -179,22 +183,22 @@ export function useDocumentLinks(options: UseDocumentLinksOptions): DocumentLink
           return answer?.key ?? null;
         }
         case "unavailable":
-          latest.current.notify("Your docs are still loading. Try again in a moment.");
+          latest.current.notify(copy.stillLoading);
           return null;
         case "invalid":
           return null;
       }
     },
-    [ask],
+    [ask, copy],
   );
 
   const documentCreation = useMemo<DocumentCreationFlow>(
     () => ({
       request: async (title) => {
         const current = portRef.current;
-        const plan = current.planCreation(title.trim() === "" ? "Untitled" : title);
+        const plan = current.planCreation(title.trim() === "" ? copy.untitled : title);
         if (plan === null) {
-          latest.current.notify("You cannot create a doc from here.");
+          latest.current.notify(copy.cannotCreate);
           return null;
         }
         // `/new` starts from an empty title the writer fills in; the preview still shows the place.
@@ -221,12 +225,12 @@ export function useDocumentLinks(options: UseDocumentLinksOptions): DocumentLink
         return created;
       },
       linked: (result) =>
-        latest.current.notify(`Linked ${result.key} “${result.title}”.`, {
-          label: "Open",
+        latest.current.notify(copy.linked({ key: result.key, title: result.title }), {
+          label: copy.open,
           run: () => latest.current.openDoc(result.docId),
         }),
     }),
-    [ask],
+    [ask, copy],
   );
 
   const dialog = (

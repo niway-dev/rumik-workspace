@@ -13,6 +13,7 @@ import type { ReactNode } from "react";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { useUiCopy } from "../../lib/copy/context";
 import { usePeekLayout } from "../../lib/peek-layout-preference";
 import { Button } from "../ui/button";
 
@@ -114,12 +115,13 @@ export function IssuePeekHeader({
   onClose,
   children,
 }: IssuePeekHeaderProps) {
+  const copy = useUiCopy().issues.peekUi;
   return (
     <div {...stylex.props(styles.head)}>
       {hideLayoutControls ? null : <LayoutControls />}
       <span {...stylex.props(styles.grow)} />
       {position === null ? null : (
-        <span aria-label="Position in the list" {...stylex.props(styles.position)}>
+        <span aria-label={copy.position} {...stylex.props(styles.position)}>
           {position.index + 1} / {position.total}
         </span>
       )}
@@ -128,8 +130,8 @@ export function IssuePeekHeader({
           <Button
             variant="ghost"
             size="icon-sm"
-            aria-label="Previous issue"
-            title="Previous issue (K)"
+            aria-label={copy.previous}
+            title={copy.previousKey}
             disabled={onPrevious === undefined}
             onClick={onPrevious}
           >
@@ -138,8 +140,8 @@ export function IssuePeekHeader({
           <Button
             variant="ghost"
             size="icon-sm"
-            aria-label="Next issue"
-            title="Next issue (J)"
+            aria-label={copy.next}
+            title={copy.nextKey}
             disabled={onNext === undefined}
             onClick={onNext}
           >
@@ -151,15 +153,15 @@ export function IssuePeekHeader({
         <Button
           variant="ghost"
           size="icon-sm"
-          aria-label="Copy link"
-          title="Copy link"
+          aria-label={copy.copyLink}
+          title={copy.copyLink}
           onClick={onCopyLink}
         >
           <Link2 size={16} aria-hidden />
         </Button>
       )}
       {children}
-      <Button variant="ghost" size="icon-sm" aria-label="Close peek" onClick={onClose}>
+      <Button variant="ghost" size="icon-sm" aria-label={copy.close} onClick={onClose}>
         <X size={16} aria-hidden />
       </Button>
     </div>
@@ -170,25 +172,26 @@ export function IssuePeekHeader({
 function LayoutControls() {
   const [layout, setLayout] = usePeekLayout();
   const full = layout === "full";
+  const copy = useUiCopy().issues.peekUi;
   return (
     <>
       <button
         type="button"
         // The label carries the state ("Exit full page" while full), so no aria-pressed: a
         // pressed "Exit full page" would read as the opposite state.
-        title={full ? "Exit full page" : "Full page"}
+        title={full ? copy.exitFullPage : copy.fullPage}
         onClick={() => setLayout(full ? "side" : "full")}
         {...stylex.props(styles.fullPage, full && styles.fullPageOn)}
       >
         {full ? <Minimize2 size={13} aria-hidden /> : <Maximize2 size={13} aria-hidden />}
-        {full ? "Exit full page" : "Full page"}
+        {full ? copy.exitFullPage : copy.fullPage}
       </button>
-      <div role="group" aria-label="Open as" {...stylex.props(styles.modes)}>
+      <div role="group" aria-label={copy.openAs} {...stylex.props(styles.modes)}>
         <button
           type="button"
-          aria-label="Side peek"
+          aria-label={copy.sidePeek}
           aria-pressed={layout === "side"}
-          title="Side peek"
+          title={copy.sidePeek}
           onClick={() => setLayout("side")}
           {...stylex.props(styles.mode, layout === "side" && styles.modeOn)}
         >
@@ -196,9 +199,9 @@ function LayoutControls() {
         </button>
         <button
           type="button"
-          aria-label="Center modal"
+          aria-label={copy.centerModal}
           aria-pressed={layout === "modal"}
-          title="Center modal"
+          title={copy.centerModal}
           onClick={() => setLayout("modal")}
           {...stylex.props(styles.mode, layout === "modal" && styles.modeOn)}
         >

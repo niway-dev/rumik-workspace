@@ -5,6 +5,7 @@ import { typeScale } from "@rumik/tokens/type.stylex";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { StatusGlyph } from "../status-glyph";
+import { useUiCopy } from "../../../lib/copy/context";
 import type { BoardStatus } from "./board-model";
 
 const styles = stylex.create({
@@ -173,12 +174,14 @@ export function BoardColumn({
   onAdd,
   children,
 }: Props) {
+  const copy = useUiCopy().issues.board;
+  const list = useUiCopy().issues.list;
   const specReview = status.name === "Spec Review";
   const addButton =
     onAdd === undefined ? null : (
       <button
         type="button"
-        aria-label={`Add issue to ${status.name}`}
+        aria-label={list.addTo({ name: status.name })}
         onClick={onAdd}
         {...stylex.props(styles.add)}
       >
@@ -196,7 +199,7 @@ export function BoardColumn({
         {addButton}
         <button
           type="button"
-          aria-label={`Expand ${status.name}`}
+          aria-label={copy.expandColumn({ name: status.name })}
           aria-expanded={false}
           onClick={onToggle}
           {...stylex.props(styles.railToggle)}
@@ -219,7 +222,7 @@ export function BoardColumn({
         {/* The title is the collapse control: no chevron at rest, and it stays a keyboard button. */}
         <button
           type="button"
-          aria-label={`Collapse ${status.name}`}
+          aria-label={copy.collapseColumn({ name: status.name })}
           aria-expanded
           onClick={onToggle}
           {...stylex.props(styles.title)}

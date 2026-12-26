@@ -3,6 +3,7 @@ import { motion } from "@rumik/tokens/motion.stylex";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import { useUiCopy } from "../../../lib/copy/context";
 
 const styles = stylex.create({
   label: {
@@ -52,20 +53,21 @@ export type DraftsToggleProps = {
 
 /** The amber `My drafts` switch: role switch, drafts are dashed amber like the draft cards. */
 export function DraftsToggle({ checked, onChange, tabIndex }: DraftsToggleProps) {
+  const copy = useUiCopy().issues.toolbar;
   return (
     <label {...stylex.props(styles.label)}>
       <button
         type="button"
         role="switch"
         aria-checked={checked}
-        aria-label="My drafts"
+        aria-label={copy.myDrafts}
         tabIndex={tabIndex}
         onClick={() => onChange(!checked)}
         {...stylex.props(styles.track, checked && styles.trackOn)}
       >
         <span {...stylex.props(styles.knob, checked && styles.knobOn)} />
       </button>
-      My drafts
+      {copy.myDrafts}
     </label>
   );
 }

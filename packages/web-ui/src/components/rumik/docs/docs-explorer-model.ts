@@ -1,4 +1,6 @@
 import type { DocsExplorerSectionView, DocTreeNodeView } from "./docs-explorer-sidebar";
+import { DOCS_COPY } from "../../../lib/copy/docs";
+import type { Localized } from "../../../lib/copy/messages";
 
 export type LocatedDoc = {
   key: string;
@@ -37,9 +39,11 @@ export function docsBreadcrumb(input: {
   tab: "editor" | "table";
   doc: LocatedDoc | null;
   openDocLabel?: string;
+  words?: Localized<typeof DOCS_COPY.explorer>;
 }): string[] {
-  const base = [input.root, "Docs"];
-  if (input.tab === "table") return [...base, "Knowledge bank"];
+  const words = input.words ?? DOCS_COPY.explorer;
+  const base = [input.root, words.docs];
+  if (input.tab === "table") return [...base, words.knowledgeBank];
   if (input.doc === null)
     return input.openDocLabel === undefined ? base : [...base, input.openDocLabel];
   return [...base, ...input.doc.folders, input.doc.key];
@@ -62,9 +66,9 @@ export type ExplorerGroup = {
 };
 
 /** `A`, `A and B`, `A, B and C`. */
-function listNames(names: string[]): string {
+function listNames(names: string[], and: string): string {
   if (names.length <= 1) return names.join("");
-  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  return `${names.slice(0, -1).join(", ")} ${and} ${names[names.length - 1]}`;
 }
 
 /** The docs shared into several teams as one list by title; `edit` wins over `view`. */
@@ -85,7 +89,10 @@ function mergeShared(sections: DocsExplorerSectionView[]): DocTreeNodeView[] {
  * The explorer's blocks in reading order: Private, each team, Workspace, then every doc shared
  * with the member's teams under one `Shared with me`.
  */
-export function arrangeExplorerSections(sections: DocsExplorerSectionView[]): ExplorerGroup[] {
+export function arrangeExplorerSections(
+  sections: DocsExplorerSectionView[],
+  words: Localized<typeof DOCS_COPY.explorer> = DOCS_COPY.explorer,
+): ExplorerGroup[] {
   const of = (kind: DocsExplorerSectionView["kind"]) =>
     sections.filter((section) => section.kind === kind);
   const teamName = (section: DocsExplorerSectionView) => section.teamName ?? section.title;
@@ -96,10 +103,10 @@ export function arrangeExplorerSections(sections: DocsExplorerSectionView[]): Ex
       (section): ExplorerGroup => ({
         id: "private",
         kind: "drafts",
-        caption: "Private · only you",
-        name: "Private",
+        caption: words.privateCaption,
+        name: words.private,
         scopeKey: section.scopeKey,
-        tip: "Only you",
+        tip: words.onlyYou,
         nodes: section.nodes,
       }),
     ),
@@ -110,7 +117,7 @@ export function arrangeExplorerSections(sections: DocsExplorerSectionView[]): Ex
         caption: teamName(section),
         name: teamName(section),
         scopeKey: section.scopeKey,
-        tip: `Visible to team ${teamName(section)}`,
+        tip: words.teamTip({ name: teamName(section) }),
         nodes: section.nodes,
       }),
     ),
@@ -118,10 +125,10 @@ export function arrangeExplorerSections(sections: DocsExplorerSectionView[]): Ex
       (section): ExplorerGroup => ({
         id: "workspace",
         kind: "workspace",
-        caption: "Workspace",
-        name: "Workspace",
+        caption: words.workspace,
+        name: words.workspace,
         scopeKey: section.scopeKey,
-        tip: "Visible to everyone in the workspace",
+        tip: words.workspaceTip,
         nodes: section.nodes,
       }),
     ),
@@ -131,10 +138,10 @@ export function arrangeExplorerSections(sections: DocsExplorerSectionView[]): Ex
           {
             id: "shared",
             kind: "shared" as const,
-            caption: "Shared with me",
-            name: "Shared with me",
+            caption: words.sharedWithMe,
+            name: words.sharedWithMe,
             scopeKey: firstShared.scopeKey,
-            tip: `Shared with ${listNames(shared.map(teamName))} by other teams`,
+            tip: words.sharedTip({ names: listNames(shared.map(teamName), words.and) }),
             nodes: mergeShared(shared),
           },
         ]),
@@ -145,12 +152,14 @@ export function arrangeExplorerSections(sections: DocsExplorerSectionView[]): Ex
  * The quiet line that stands for the empty scopes, split around their names (each name is a
  * button): `join[i]` goes before name `i`, `tail` after the last one.
  */
-export function emptyScopesLine(names: string[]): { join: string[]; tail: string } {
+export function emptyScopesLine(
+  names: string[],
+  words: Localized<typeof DOCS_COPY.explorer> = DOCS_COPY.explorer,
+): { join: string[]; tail: string } {
   return {
-    join: names.map((_, index) => (index === 0 ? "" : index === names.length - 1 ? " and " : ", ")),
-    tail:
-      names.length === 1
-        ? " is empty. It shows up when it has something."
-        : " are empty. They show up when they have something.",
+    join: names.map((_, index) =>
+      index === 0 ? "" : index === names.length - 1 ? ` ${words.and} ` : ", ",
+    ),
+    tail: names.length === 1 ? ` ${words.oneEmpty}` : ` ${words.manyEmpty}`,
   };
 }

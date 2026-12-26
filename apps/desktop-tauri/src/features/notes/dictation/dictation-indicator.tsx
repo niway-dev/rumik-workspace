@@ -1,5 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
-import { useTranslations } from "@rumik/i18n";
+import { useLocale, useTranslations } from "@rumik/i18n";
 import { useNotes } from "@rumik/sync-react";
 import { Button } from "@rumik/web-ui";
 import { v5 } from "@rumik/tokens/v5.stylex";
@@ -88,6 +88,7 @@ export function DictationIndicator({
 }) {
   const t = useTranslations("dictation");
   const tNotes = useTranslations("notes");
+  const locale = useLocale();
   const dictation = useDictation();
   const notes = useNotes();
   const { phase, mode, noteId, targetNoteId, savingAudio, error, notices } = dictation.snapshot;
@@ -99,7 +100,7 @@ export function DictationIndicator({
     note === undefined
       ? t("untitled")
       : note.title.trim() === ""
-        ? tNotes("titlePlaceholder", { date: formatNoteDate(note.createdAt) })
+        ? tNotes("titlePlaceholder", { date: formatNoteDate(note.createdAt, locale) })
         : note.title;
   const running =
     phase === "starting" || phase === "listening" || phase === "paused" || phase === "draining";

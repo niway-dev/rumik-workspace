@@ -39,6 +39,7 @@ import {
   type DocsEditorMenusHost,
   type ReplicaMemberRow,
 } from "./use-docs-editor-menus";
+import { useUiCopy } from "../../../lib/copy/context";
 
 /**
  * What the Docs page passes to `DescriptionEditorView` beyond its page defaults. The names are the
@@ -74,12 +75,14 @@ export const DocsPageEditor = forwardRef<DescriptionEditorHandle, DocsPageEditor
       blockMovePlanner,
       serverOversized = false,
       split,
-      ariaLabel = "Doc body",
+      ariaLabel: ariaLabelProp,
       noun = "doc",
       ...view
     },
     ref,
   ) {
+    const words = useUiCopy().editor.description;
+    const ariaLabel = ariaLabelProp ?? words.docBody;
     const [size, setSize] = useState<BodySize | null>(null);
     const [refused, setRefused] = useState(false);
 

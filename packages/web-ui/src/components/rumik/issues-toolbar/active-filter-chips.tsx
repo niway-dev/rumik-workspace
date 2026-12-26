@@ -5,9 +5,11 @@ import { typeScale } from "@rumik/tokens/type.stylex";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { Popover, PopoverContent, PopoverTrigger } from "../../ui/popover";
+import { useUiCopy } from "../../../lib/copy/context";
 import { filterGroupIcon } from "./field-icons";
 import { FilterOptionGlyph } from "./filter-option-glyph";
 import { FilterOptionItems, moveFocus } from "./filter-option-list";
+import { useLocalizedFilterGroups } from "./localize";
 import type { FilterMenuGroup } from "./types";
 
 const styles = stylex.create({
@@ -112,14 +114,16 @@ export type ActiveFilterChipsProps = {
  * The value segment opens that field's picker, so a value is added or removed without going back
  * to the Filter menu.
  */
-export function ActiveFilterChips({ groups, onChange }: ActiveFilterChipsProps) {
+export function ActiveFilterChips({ groups: given, onChange }: ActiveFilterChipsProps) {
+  const copy = useUiCopy().issues.toolbar;
+  const groups = useLocalizedFilterGroups(given);
   // The chip whose picker is open stays while its last value is unchecked, so the list does not
   // vanish under the pointer; it goes when the picker closes.
   const [openField, setOpenField] = useState<string | null>(null);
   const filtered = groups.filter((group) => group.selected.length > 0 || group.field === openField);
   if (filtered.length === 0) return null;
   return (
-    <div role="list" aria-label="Active filters" {...stylex.props(styles.row)}>
+    <div role="list" aria-label={copy.activeFilters} {...stylex.props(styles.row)}>
       {filtered.map((group) => (
         <FilterChip
           key={group.field}
@@ -144,6 +148,7 @@ function FilterChip({
   onOpenChange(open: boolean): void;
   onChange: ActiveFilterChipsProps["onChange"];
 }) {
+  const copy = useUiCopy().issues.toolbar;
   const [query, setQuery] = useState("");
   // The order the picker opened with: checking a value does not move it under the pointer.
   const [pinned, setPinned] = useState<readonly string[]>(group.selected);
@@ -151,7 +156,7 @@ function FilterChip({
     (value) => group.options.find((option) => option.value === value) ?? { value, label: value },
   );
   const names = selectedOptions.map((option) => option.label);
-  const summary = names.length > 0 ? names.join(", ") : "No values";
+  const summary = names.length > 0 ? names.join(", ") : copy.noValues;
   const Icon = filterGroupIcon(group);
 
   const needle = query.trim().toLowerCase();
@@ -168,7 +173,7 @@ function FilterChip({
         {group.label}
       </span>
       <span {...stylex.props(styles.segment, styles.operator)}>
-        {names.length > 1 ? "is any of" : "is"}
+        {names.length > 1 ? copy.isAnyOf : copy.is}
       </span>
       <Popover
         open={open}
@@ -181,7 +186,7 @@ function FilterChip({
         }}
       >
         <PopoverTrigger
-          aria-label={`${group.label}: ${summary}. Change values`}
+          aria-label={copy.changeValues({ label: group.label, summary })}
           title={summary}
           {...stylex.props(styles.segment, styles.value, open && styles.valueOpen)}
         >
@@ -195,11 +200,11 @@ function FilterChip({
         <PopoverContent
           align="start"
           sideOffset={6}
-          aria-label={`${group.label} values`}
+          aria-label={copy.values({ label: group.label })}
           style={styles.popup}
         >
           <input
-            aria-label={`Filter ${group.label} values`}
+            aria-label={copy.filterValues({ label: group.label })}
             placeholder={`${group.label}…`}
             value={query}
             autoFocus
@@ -215,12 +220,12 @@ function FilterChip({
           />
           <div
             role="group"
-            aria-label={`${group.label} values`}
+            aria-label={copy.values({ label: group.label })}
             onKeyDown={(event) => moveFocus(event, '[role="checkbox"]')}
             {...stylex.props(styles.list)}
           >
             {matches.length === 0 ? (
-              <span {...stylex.props(styles.empty)}>No matching values</span>
+              <span {...stylex.props(styles.empty)}>{copy.noMatchingValues}</span>
             ) : null}
             <FilterOptionItems group={group} options={top} onChange={onChange} />
             {top.length > 0 && rest.length > 0 ? (
@@ -232,7 +237,7 @@ function FilterChip({
       </Popover>
       <button
         type="button"
-        aria-label={`Remove ${group.label} filter`}
+        aria-label={copy.removeFilter({ label: group.label })}
         onClick={() => onChange(group.field, [])}
         {...stylex.props(styles.remove)}
       >

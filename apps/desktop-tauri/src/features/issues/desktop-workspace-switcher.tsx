@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useTranslations } from "@rumik/i18n";
+import { useWorkspaceSwitcherCopy } from "@rumik/i18n/ui";
 import { useReplicaRows, useSyncStatus } from "@rumik/sync-react";
 import {
   AlertDialog,
@@ -11,7 +12,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
   WorkspaceSwitcher,
-  type SwitcherCopy,
   type SwitcherDeploymentGroup,
 } from "@rumik/web-ui";
 import {
@@ -94,19 +94,11 @@ export function DesktopWorkspaceSwitcher({ onSettings }: { onSettings: () => voi
   const { pending } = useSyncStatus();
   const [confirming, setConfirming] = useState(false);
   const t = useTranslations("workspaceSwitcher");
+  const copy = useWorkspaceSwitcherCopy();
+  const tSidebar = useTranslations("sidebar");
   const workspaceName =
     typeof workspaceRows?.[0]?.data.name === "string" ? workspaceRows[0].data.name : null;
   const currentWorkspaceId = desktopProfile.workspaceId;
-
-  const copy: SwitcherCopy = {
-    caption: t("caption"),
-    addWorkspace: t("addWorkspace"),
-    workspaceSettings: t("workspaceSettings"),
-    signIn: t("signIn"),
-    currentWorkspace: t("currentWorkspace"),
-    switchWorkspace: (name) => t("switchWorkspace", { name }),
-    signOut: (name) => t("signOut", { name }),
-  };
 
   const groups: SwitcherDeploymentGroup[] =
     servers === null || servers.profiles.length === 0
@@ -123,7 +115,7 @@ export function DesktopWorkspaceSwitcher({ onSettings }: { onSettings: () => voi
             workspaces: [
               {
                 id: currentWorkspaceId,
-                name: workspaceName ?? "Workspace",
+                name: workspaceName ?? tSidebar("workspace"),
                 current: true,
               },
             ],

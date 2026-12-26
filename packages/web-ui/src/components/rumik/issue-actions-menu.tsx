@@ -1,4 +1,5 @@
 import { MoreHorizontal } from "lucide-react";
+import { useUiCopy } from "../../lib/copy/context";
 import { Button } from "../ui/button";
 import {
   DropdownMenu,
@@ -18,15 +19,6 @@ export type IssueActionsMenuLabels = {
   copyLink: string;
   copyId: string;
   copyBranch: string;
-};
-
-const DEFAULT_LABELS: IssueActionsMenuLabels = {
-  menu: "Issue actions",
-  archive: "Archive issue",
-  moveTo: (name, key) => `Move to ${name} (${key})`,
-  copyLink: "Copy link",
-  copyId: "Copy ID",
-  copyBranch: "Copy branch name",
 };
 
 export type IssueActionsMenuProps = {
@@ -71,7 +63,12 @@ export function IssueActionsMenu({
   disabledReason = null,
   labels,
 }: IssueActionsMenuProps) {
-  const text = { ...DEFAULT_LABELS, ...labels };
+  const copy = useUiCopy().issues.actions;
+  const text: IssueActionsMenuLabels = {
+    ...copy,
+    moveTo: (name, key) => copy.moveTo({ name, key }),
+    ...labels,
+  };
   const hasCopy = onCopyLink !== undefined || onCopyId !== undefined || onCopyBranch !== undefined;
   return (
     <DropdownMenu>

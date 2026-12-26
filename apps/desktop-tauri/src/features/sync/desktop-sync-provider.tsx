@@ -17,7 +17,7 @@ import {
   type ReplicaErrorCode,
   type ReplicaProfile,
 } from "@/infrastructure/tauri-local-store";
-import { Button } from "@rumik/web-ui";
+import { Button, useUiCopy, type UiCopy } from "@rumik/web-ui";
 import { openTabsProfile, type DesktopProfile } from "@/features/tabs/tabs-storage";
 import { inReplicaOrder, replicaOwnerOf } from "@/lib/replica-lifecycle";
 import { useOnline } from "@/lib/use-online";
@@ -54,19 +54,19 @@ export function readerEngineOf(engine: SyncEngine, store: ReplicaStore): SyncEng
 }
 
 /** What the person can do about a replica that would not open, by the code Rust reported. */
-function failureGuidance(failure: Error): string {
+function failureGuidance(failure: Error, words: UiCopy["feedback"]["app"]): string {
   const code: ReplicaErrorCode | null = failure instanceof ReplicaIpcError ? failure.code : null;
   switch (code) {
     case "NEWER_SCHEMA":
-      return "This local data was written by a newer version of Rumik. Update the app to open it.";
+      return words.newerSchema;
     case "BUSY":
-      return "The local data is in use by another process. Close other Rumik windows, then try again.";
+      return words.busy;
     case "FULL":
-      return "The disk is full. Free some space, then try again.";
+      return words.full;
     case "CORRUPT":
-      return "The local data file looks damaged and could not be opened. Changes already synced are safe in the workspace. Try again, or remove the local replica folder from the app data folder.";
+      return words.corrupt;
     default:
-      return "Try again. If it keeps failing, sign out to switch accounts, or remove the local replica folder from the app data folder.";
+      return words.retryOrSwitch;
   }
 }
 
@@ -133,6 +133,7 @@ export function DesktopSyncProvider({
   onSignOut: () => void;
   children: ReactNode;
 }) {
+  const words = useUiCopy().feedback.app;
   const [live, setLive] = useState<Live | null>(null);
   const [failure, setFailure] = useState<Error | null>(null);
   const { deploymentUrl, userId, workspaceId } = profile;
@@ -215,17 +216,17 @@ export function DesktopSyncProvider({
   if (failure !== null) {
     return (
       <div className={styles.center}>
-        <TitledCard title="Could not open your local data">
+        <TitledCard title={words.localData}>
           <p role="alert">{failure.message}</p>
-          <p>{failureGuidance(failure)}</p>
+          <p>{failureGuidance(failure, words)}</p>
           <Button type="button" onClick={onSignOut}>
-            Sign out
+            {words.signOut}
           </Button>
         </TitledCard>
       </div>
     );
   }
-  if (live === null) return <p className={styles.splash}>Opening your workspace…</p>;
+  if (live === null) return <p className={styles.splash}>{words.openingWorkspace}</p>;
 
   return (
     <DesktopProfileContext.Provider value={profileValue}>

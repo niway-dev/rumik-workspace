@@ -1,11 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
-import {
-  countOfflineDrafts,
-  unsyncedLossText,
-  useSyncEngine,
-  useSyncStatus,
-} from "@rumik/sync-react";
+import { countOfflineDrafts, useSyncEngine, useSyncStatus } from "@rumik/sync-react";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { radii } from "@rumik/tokens/radii.stylex";
 import {
@@ -24,6 +19,8 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  useUiCopy,
+  type UiCopy,
 } from "@rumik/web-ui";
 import { useDesktopProfileOrNull } from "@/features/sync/desktop-sync-provider";
 import { clearTabsForProfile } from "@/features/tabs/tabs-storage";
@@ -44,6 +41,16 @@ const styles = stylex.create({
   },
 });
 
+/** What a sign-out that empties the replica deletes for good, as a sentence. */
+function lossText(words: UiCopy["feedback"]["account"], pending: number, drafts: number): string {
+  const changes = words.changes({ count: pending });
+  if (drafts === 0) return words.lossChanges({ changes });
+  const local = words.drafts({ count: drafts });
+  return pending === 0
+    ? words.lossDrafts({ drafts: local })
+    : words.lossBoth({ changes, drafts: local });
+}
+
 /**
  * The account control at the foot of the rail: the avatar opens who is signed in, Preferences in
  * Settings, and the two sign-out actions. Both sign-out actions drop the cached profile so the
@@ -52,6 +59,7 @@ const styles = stylex.create({
  * to close, so it renders nothing.
  */
 export function AccountMenu({ onOpenPreferences }: { onOpenPreferences: () => void }) {
+  const words = useUiCopy().feedback.account;
   const onClosed = useCloseProfile();
   const identity = useAccountIdentity();
   const { store, signOutLocal } = useSyncEngine();
@@ -91,37 +99,41 @@ export function AccountMenu({ onOpenPreferences }: { onOpenPreferences: () => vo
   return (
     <>
       <DropdownMenu>
-        <DropdownMenuTrigger aria-label="Account" title="Account" {...stylex.props(styles.trigger)}>
-          <Avatar name={name === "" ? (email === "" ? "Account" : email) : name} />
+        <DropdownMenuTrigger
+          aria-label={words.account}
+          title={words.account}
+          {...stylex.props(styles.trigger)}
+        >
+          <Avatar name={name === "" ? (email === "" ? words.account : email) : name} />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" side="right">
           {email === "" ? null : <DropdownMenuLabel>{email}</DropdownMenuLabel>}
-          <DropdownMenuItem onClick={onOpenPreferences}>Preferences</DropdownMenuItem>
+          <DropdownMenuItem onClick={onOpenPreferences}>{words.preferences}</DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem disabled={busy} onClick={() => void onClosed()}>
-            Sign out
+            {words.signOut}
           </DropdownMenuItem>
           <DropdownMenuItem disabled={busy} onClick={() => void askToRemoveLocal()}>
-            Sign out and remove local data
+            {words.signOutRemove}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
       <AlertDialog open={confirming} onOpenChange={setConfirming}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Remove local data?</AlertDialogTitle>
+            <AlertDialogTitle>{words.removeTitle}</AlertDialogTitle>
             <AlertDialogDescription role="alert">
-              {unsyncedLossText(pending, drafts)}
+              {lossText(words, pending, drafts)}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
+            <AlertDialogCancel disabled={busy}>{words.cancel}</AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
               disabled={busy}
               onClick={() => void removeLocal()}
             >
-              Remove anyway
+              {words.removeAnyway}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

@@ -5,13 +5,13 @@ import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { Button } from "../../ui/button";
 import type { DocSplitControl } from "./doc-edit-mode-menu";
+import { useUiCopy } from "../../../lib/copy/context";
+import { DOCS_COPY } from "../../../lib/copy/docs";
 
 export const DOC_SIZE_COPY = {
-  nearLimit: (percent: number) =>
-    `This document is at ${percent}% of its size limit. Consider splitting it into smaller documents.`,
-  full: "This document is full. Delete something or move part of it to another document.",
-  oversized:
-    "This document is over its size limit. Recent changes are visible here but not saved yet. Make it smaller to save them.",
+  nearLimit: (percent: number) => DOCS_COPY.size.nearLimit({ percent }),
+  full: DOCS_COPY.size.full,
+  oversized: DOCS_COPY.size.oversized,
 } as const;
 
 const styles = stylex.create({
@@ -73,6 +73,7 @@ export function DocSizeNotice({
   limitBytes = BODY_LIMIT_BYTES,
   split,
 }: DocSizeNoticeProps) {
+  const copy = useUiCopy().docs.size;
   const isOversized = serverOversized || size?.overLimit === true;
   const showWarning = !isOversized && !refused && size?.nearLimit === true;
   if (!isOversized && !refused && !showWarning) return null;
@@ -83,7 +84,7 @@ export function DocSizeNotice({
     <div {...stylex.props(styles.stack)}>
       {isOversized ? (
         <p role="alert" data-testid="doc-size-oversized" {...stylex.props(styles.danger)}>
-          {DOC_SIZE_COPY.oversized}
+          {copy.oversized}
         </p>
       ) : null}
       {refused ? (
@@ -92,17 +93,17 @@ export function DocSizeNotice({
           data-testid="doc-size-refused"
           {...stylex.props(styles.danger, styles.refusal)}
         >
-          <span>{DOC_SIZE_COPY.full}</span>
+          <span>{copy.full}</span>
           {onDismissRefusal === undefined ? null : (
             <Button type="button" size="xs" variant="ghost" onClick={onDismissRefusal}>
-              Dismiss
+              {copy.dismiss}
             </Button>
           )}
         </div>
       ) : null}
       {showWarning ? (
         <p role="status" data-testid="doc-size-warning" {...stylex.props(styles.warning)}>
-          {DOC_SIZE_COPY.nearLimit(percent)}
+          {copy.nearLimit({ percent })}
         </p>
       ) : null}
       {split === undefined ? null : (
@@ -114,7 +115,7 @@ export function DocSizeNotice({
             disabled={split.disabledReason !== undefined}
             onClick={() => split.onSplit()}
           >
-            Split into documents
+            {copy.split}
           </Button>
           {split.disabledReason === undefined ? null : (
             <span {...stylex.props(styles.reason)}>{split.disabledReason}</span>

@@ -14,6 +14,7 @@ import {
   DialogTitle,
 } from "../../ui/dialog";
 import { Input } from "../../ui/input";
+import { useUiCopy } from "../../../lib/copy/context";
 
 export type DocSplitDialogSection = {
   from: number;
@@ -86,6 +87,7 @@ export function DocSplitDialog({
   busy,
   onSplit,
 }: DocSplitDialogProps) {
+  const copy = useUiCopy().docs.split;
   const [choice, setChoice] = useState(() => choiceOf(sections));
   if (choice.of !== sections) setChoice(choiceOf(sections));
 
@@ -103,9 +105,9 @@ export function DocSplitDialog({
   const count = chosen.length;
   const countProblem =
     count < SPLIT_MIN_SECTIONS
-      ? `Choose at least ${SPLIT_MIN_SECTIONS} sections.`
+      ? copy.atLeast({ count: SPLIT_MIN_SECTIONS })
       : count > SPLIT_MAX_SECTIONS
-        ? `Choose at most ${SPLIT_MAX_SECTIONS} sections.`
+        ? copy.atMost({ count: SPLIT_MAX_SECTIONS })
         : null;
   const blocked = countProblem !== null || chosen.some((entry) => entry.section.hasFile);
 
@@ -113,24 +115,18 @@ export function DocSplitDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent style={styles.content}>
         <DialogHeader>
-          <DialogTitle>Split into documents</DialogTitle>
-          <DialogDescription>
-            The original keeps its introduction and links to each new document.
-          </DialogDescription>
+          <DialogTitle>{copy.title}</DialogTitle>
+          <DialogDescription>{copy.note}</DialogDescription>
         </DialogHeader>
-        {hasComments ? <p {...stylex.props(styles.note)}>Comments stay on the original.</p> : null}
-        {shared ? (
-          <p {...stylex.props(styles.note)}>
-            Teams this doc is shared with will not see the new documents.
-          </p>
-        ) : null}
+        {hasComments ? <p {...stylex.props(styles.note)}>{copy.comments}</p> : null}
+        {shared ? <p {...stylex.props(styles.note)}>{copy.shared}</p> : null}
         {sections === undefined && problem === undefined ? (
           <p role="status" {...stylex.props(styles.note)}>
-            Reading the doc…
+            {copy.reading}
           </p>
         ) : null}
         {sections === undefined ? null : (
-          <ul aria-label="New documents" {...stylex.props(styles.list)}>
+          <ul aria-label={copy.newDocs} {...stylex.props(styles.list)}>
             {rows.map((section, index) => {
               const checked = choice.checked[index] === true;
               const refused = checked && section.hasFile;
@@ -142,7 +138,7 @@ export function DocSplitDialog({
                     <Checkbox
                       checked={checked}
                       disabled={busy}
-                      aria-label={`Include section ${index + 1}: ${name}`}
+                      aria-label={copy.include({ number: index + 1, name })}
                       {...(refused ? { "aria-describedby": refusalId } : {})}
                       onCheckedChange={(next) =>
                         setChoice((current) => ({
@@ -155,9 +151,9 @@ export function DocSplitDialog({
                     />
                     <span {...stylex.props(styles.field)}>
                       <Input
-                        aria-label={`Title of new document ${index + 1}`}
+                        aria-label={copy.newTitle({ number: index + 1 })}
                         value={choice.titles[index] ?? ""}
-                        placeholder={`Untitled section ${index + 1}`}
+                        placeholder={copy.untitledSection({ number: index + 1 })}
                         disabled={busy || !checked}
                         onChange={(event) => {
                           const title = event.target.value;
@@ -173,8 +169,7 @@ export function DocSplitDialog({
                   </div>
                   {refused ? (
                     <p id={refusalId} {...stylex.props(styles.refusal)}>
-                      “{name}” has an image or file, which cannot move to another doc yet. Uncheck
-                      it to split the rest.
+                      {copy.refused({ name })}
                     </p>
                   ) : null}
                 </li>
@@ -182,9 +177,7 @@ export function DocSplitDialog({
             })}
           </ul>
         )}
-        {sections === undefined ? null : (
-          <p {...stylex.props(styles.note)}>Unchecked sections stay in the original.</p>
-        )}
+        {sections === undefined ? null : <p {...stylex.props(styles.note)}>{copy.unchecked}</p>}
         {problem === undefined ? null : (
           <p role="alert" {...stylex.props(styles.problem)}>
             {problem}
@@ -197,7 +190,7 @@ export function DocSplitDialog({
         ) : null}
         <DialogFooter>
           <Button variant="outline" size="sm" disabled={busy} onClick={() => onOpenChange(false)}>
-            Cancel
+            {copy.cancel}
           </Button>
           {sections === undefined ? null : (
             <Button
@@ -214,7 +207,7 @@ export function DocSplitDialog({
                 )
               }
             >
-              {busy ? "Splitting…" : `Split into ${count} document${count === 1 ? "" : "s"}`}
+              {busy ? copy.splitting : copy.splitInto({ count })}
             </Button>
           )}
         </DialogFooter>

@@ -124,8 +124,8 @@ export type NoteAiPanelProps = {
 const priorityCode = (value: number | undefined): 0 | 1 | 2 | 3 | 4 =>
   value === 1 || value === 2 || value === 3 || value === 4 ? value : 0;
 
-const reasonOf = (error: unknown): string =>
-  typeof error === "string" ? error : error instanceof Error ? error.message : "Unknown error";
+const reasonOf = (error: unknown, unknown: string): string =>
+  typeof error === "string" ? error : error instanceof Error ? error.message : unknown;
 
 /**
  * The note's AI tools: pick blocks, ask for a summary, a formal doc, a ticket or an answer, read
@@ -287,7 +287,7 @@ export function NoteAiPanel({
       } catch (error) {
         if (generation.current !== mine) return;
         inFlight.current = false;
-        setState({ phase: "error", message: reasonOf(error) });
+        setState({ phase: "error", message: reasonOf(error, t("unknownError")) });
       }
     },
     [question, activeRun, provider, selected],
@@ -667,7 +667,7 @@ function DocResult({
       });
       setCreated(made);
     } catch (error) {
-      setFailure(reasonOf(error));
+      setFailure(reasonOf(error, t("unknownError")));
     } finally {
       setCreating(false);
     }

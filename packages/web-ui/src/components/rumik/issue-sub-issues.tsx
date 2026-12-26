@@ -3,6 +3,7 @@ import { radii } from "@rumik/tokens/radii.stylex";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { StatusGlyph, type StatusCategory } from "./status-glyph";
+import { useUiCopy } from "../../lib/copy/context";
 
 const styles = stylex.create({
   // Divided from the block above, as the design's sections are: a rule and 16px of space.
@@ -75,13 +76,12 @@ export type IssueSubIssuesProps = {
  * nothing when there are none.
  */
 export function IssueSubIssues({ issues, onOpen }: IssueSubIssuesProps) {
+  const copy = useUiCopy().issues.peekUi;
   if (issues.length === 0) return null;
   const done = issues.filter((issue) => issue.statusCategory === "completed").length;
   return (
-    <section aria-label="Sub-issues" {...stylex.props(styles.section)}>
-      <h2 {...stylex.props(styles.title)}>
-        Sub-issues · {done} of {issues.length}
-      </h2>
+    <section aria-label={copy.subIssues} {...stylex.props(styles.section)}>
+      <h2 {...stylex.props(styles.title)}>{copy.subIssuesCount({ done, total: issues.length })}</h2>
       <ul {...stylex.props(styles.list)}>
         {issues.map((issue) => {
           const closed =

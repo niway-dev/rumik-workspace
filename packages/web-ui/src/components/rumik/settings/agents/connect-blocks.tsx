@@ -45,7 +45,11 @@ type BlockProps = { siteUrl: string; apiKey?: string; copy: ConnectCopy };
 export function ConnectCliBlock({ siteUrl, apiKey, copy }: BlockProps) {
   return (
     <CommandBox
-      text={connectCliCommands({ siteUrl, ...(apiKey === undefined ? {} : { apiKey }) })}
+      text={connectCliCommands({
+        siteUrl,
+        comments: copy.cliComments,
+        ...(apiKey === undefined ? {} : { apiKey }),
+      })}
       ariaLabel={copy.cliBlockLabel}
       label={copy.copyCommands}
       copiedLabel={copy.copied}

@@ -9,6 +9,7 @@ import { PageHeader } from "../page-header";
 import { RoleCapabilityTable, type RoleCapabilityTableProps } from "./role-capability-table";
 import { ScopeCards, type ScopeCardCounts } from "./scope-cards";
 import { Section } from "./section";
+import { useUiCopy } from "../../../lib/copy/context";
 
 const styles = stylex.create({
   page: { boxSizing: "border-box", maxWidth: "860px", padding: "16px" },
@@ -81,7 +82,7 @@ export type WorkspacePageProps = {
   /** `unavailable` when offline: the agents are a server query, so the page says it needs a connection. */
   agentsState: "ready" | "unavailable";
   /** The table behind "What each role can do". */
-  capabilities: Pick<RoleCapabilityTableProps, "rows" | "roles">;
+  capabilities: Pick<RoleCapabilityTableProps, "rows" | "roles" | "title" | "note" | "copy">;
   viewerLabel?: string;
   onOpenTeam: (teamKey: string) => void;
   onJoinTeam?: (teamId: string) => void;
@@ -90,11 +91,10 @@ export type WorkspacePageProps = {
   onOpenMembersSettings?: () => void;
 };
 
-const ROLE_LABEL = { owner: "Owner", admin: "Admin", member: "Member" } as const;
-
 /** The Workspace page: description, where things live, people, teams and what each role can do. */
 export function WorkspacePage(props: WorkspacePageProps) {
   const { description, members, teams, agentsState } = props;
+  const { people, workspace: words } = useUiCopy().directory;
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(description ?? "");
   const startEdit = () => {
@@ -109,18 +109,18 @@ export function WorkspacePage(props: WorkspacePageProps) {
         actions={
           props.onOpenMembersSettings === undefined ? undefined : (
             <Button variant="outline" size="sm" onClick={props.onOpenMembersSettings}>
-              Members settings
+              {words.membersSettings}
             </Button>
           )
         }
       />
       <div {...stylex.props(styles.page)}>
         <Section
-          title="About"
+          title={words.about}
           actions={
             props.canEditDescription && !editing ? (
               <Button variant="ghost" size="xs" onClick={startEdit}>
-                Edit
+                {words.edit}
               </Button>
             ) : undefined
           }
@@ -134,48 +134,44 @@ export function WorkspacePage(props: WorkspacePageProps) {
               }}
             >
               <Textarea
-                aria-label="Workspace description"
+                aria-label={words.description}
                 value={draft}
                 onChange={(event) => setDraft(event.target.value)}
                 style={styles.textarea}
               />
               <div {...stylex.props(styles.actions)}>
                 <Button type="submit" size="sm">
-                  Save
+                  {words.save}
                 </Button>
                 <Button type="button" variant="ghost" size="sm" onClick={() => setEditing(false)}>
-                  Cancel
+                  {people.cancel}
                 </Button>
               </div>
             </form>
           ) : description === null || description.trim() === "" ? (
-            <p {...stylex.props(styles.muted)}>No description yet.</p>
+            <p {...stylex.props(styles.muted)}>{people.noDescription}</p>
           ) : (
             // Plain text: React escapes it, and no Markdown or HTML is interpreted.
             <p {...stylex.props(styles.description)}>{description}</p>
           )}
         </Section>
 
-        <Section title="Where things live" id="where-things-live">
+        <Section title={words.whereThingsLive} id="where-things-live">
           <ScopeCards workspaceName={props.workspaceName} counts={props.counts} />
         </Section>
 
-        <Section
-          title="Members"
-          hint={`${members.length} ${members.length === 1 ? "person" : "people"}`}
-        >
+        <Section title={people.members} hint={words.peopleCount({ count: members.length })}>
           {agentsState === "unavailable" ? (
-            <p {...stylex.props(styles.muted)}>Agents need a connection to show here.</p>
+            <p {...stylex.props(styles.muted)}>{people.agentsNeedConnection}</p>
           ) : null}
           <ul {...stylex.props(styles.list)}>
             {members.map((member) => (
               <li key={member.id} {...stylex.props(styles.row)}>
                 <span {...stylex.props(styles.name, styles.grow)}>
-                  {member.displayName}
-                  {member.isYou ? " (you)" : ""}
+                  {member.isYou ? people.you({ name: member.displayName }) : member.displayName}
                 </span>
-                <Chip>{ROLE_LABEL[member.role]}</Chip>
-                {member.status === "suspended" ? <Chip>Suspended</Chip> : null}
+                <Chip>{people[member.role]}</Chip>
+                {member.status === "suspended" ? <Chip>{words.suspended}</Chip> : null}
                 {member.teams.map((team) => (
                   <Chip key={team.id}>{team.key}</Chip>
                 ))}
@@ -185,7 +181,7 @@ export function WorkspacePage(props: WorkspacePageProps) {
                     {...stylex.props(styles.agentLine)}
                     style={{ flexBasis: "100%" }}
                   >
-                    ↳ agent {agent.name} · active
+                    {words.agentLine({ name: agent.name })}
                     {agent.teams.length === 0
                       ? ""
                       : ` · ${agent.teams.map((t) => t.key).join(", ")}`}
@@ -196,7 +192,7 @@ export function WorkspacePage(props: WorkspacePageProps) {
           </ul>
         </Section>
 
-        <Section title="Teams" id="teams" hint={`${teams.length}`}>
+        <Section title={people.teams} id="teams" hint={`${teams.length}`}>
           <ul {...stylex.props(styles.list)}>
             {teams.map((team) => (
               <li key={team.id} {...stylex.props(styles.row)}>
@@ -210,29 +206,29 @@ export function WorkspacePage(props: WorkspacePageProps) {
                 <Chip>{team.key}</Chip>
                 <span {...stylex.props(styles.muted, styles.grow)}>
                   {team.leads.length === 0
-                    ? "No lead"
-                    : `Lead ${team.leads.map((lead) => lead.displayName).join(", ")}`}
+                    ? people.noLead
+                    : people.lead({ names: team.leads.map((lead) => lead.displayName).join(", ") })}
                   {" · "}
-                  {team.memberCount} {team.memberCount === 1 ? "member" : "members"}
+                  {words.memberCount({ count: team.memberCount })}
                 </span>
                 {team.join === "member" ? (
-                  <span {...stylex.props(styles.muted)}>You're a member</span>
+                  <span {...stylex.props(styles.muted)}>{words.youAreMember}</span>
                 ) : team.join === "can-join" ? (
                   props.onJoinTeam === undefined ? null : (
                     <Button size="xs" variant="outline" onClick={() => props.onJoinTeam?.(team.id)}>
-                      Join
+                      {people.join}
                     </Button>
                   )
                 ) : team.requested === true ? (
                   <>
-                    <Chip>Requested</Chip>
+                    <Chip>{people.requested}</Chip>
                     {props.onCancelRequest === undefined ? null : (
                       <Button
                         size="xs"
                         variant="ghost"
                         onClick={() => props.onCancelRequest?.(team.id)}
                       >
-                        Cancel
+                        {people.cancel}
                       </Button>
                     )}
                   </>
@@ -242,7 +238,7 @@ export function WorkspacePage(props: WorkspacePageProps) {
                     variant="outline"
                     onClick={() => props.onRequestToJoin?.(team.id)}
                   >
-                    Request to join
+                    {people.requestToJoin}
                   </Button>
                 )}
               </li>
@@ -250,7 +246,7 @@ export function WorkspacePage(props: WorkspacePageProps) {
           </ul>
         </Section>
 
-        <Section title="What each role can do">
+        <Section title={words.roleCapabilities}>
           <RoleCapabilityTable {...props.capabilities} collapsible defaultOpen={false} />
         </Section>
       </div>

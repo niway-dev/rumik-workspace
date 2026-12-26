@@ -1,5 +1,6 @@
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { I18nProvider, messages, type Locale } from "@rumik/i18n";
+import { TranslatedUiCopy } from "@rumik/i18n/ui";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { ConvexProvider } from "convex/react";
 import { getFunctionName } from "convex/server";
@@ -452,7 +453,7 @@ export async function renderShell(
     ) : (
       <SettingsProvider initialSettings={{ locale: "en", theme: "system" }}>
         <I18nProvider initialLocale={options.locale ?? "en"} messagesByLocale={messages}>
-          {tree}
+          <TranslatedUiCopy>{tree}</TranslatedUiCopy>
         </I18nProvider>
       </SettingsProvider>
     ),

@@ -5,9 +5,10 @@ import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { itemEnterStyle, useEnterOnMount } from "../ui/motion";
 import { Avatar } from "./avatar";
 import { Chip } from "./chip";
+import { useUiCopy } from "../../lib/copy/context";
 import { DraftBadge } from "./draft-badge";
 import { LeaseChip } from "./lease-chip";
-import { UNSYNCED_LABEL, UNSYNCED_TITLE, type IssueItemProps } from "./issue-card";
+import { type IssueItemProps } from "./issue-card";
 import { ProjectChip, SubIssuesChip } from "./issue-meta-chips";
 import { PriorityIcon } from "./priority-icon";
 import { StatusGlyph } from "./status-glyph";
@@ -77,6 +78,7 @@ export const IssueRow = memo(function IssueRow({
   onAuxClick,
 }: IssueItemProps) {
   const entering = useEnterOnMount(createdAt);
+  const copy = useUiCopy().issues.card;
   return (
     // The title button is the control; a click anywhere else on the row is a larger mouse target.
     // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
@@ -89,10 +91,10 @@ export const IssueRow = memo(function IssueRow({
         <PriorityIcon priority={priority} />
       </Chip>
       <span
-        title={unsynced ? UNSYNCED_TITLE : undefined}
+        title={unsynced ? copy.unsyncedTitle : undefined}
         {...stylex.props(styles.key, unsynced && styles.keyUnsynced)}
       >
-        {issueKey ?? (unsynced ? UNSYNCED_LABEL : "DRAFT")}
+        {issueKey ?? (unsynced ? copy.unsynced : "DRAFT")}
       </span>
       <StatusGlyph category={statusCategory} label={statusName} specReview={specReview} />
       <button

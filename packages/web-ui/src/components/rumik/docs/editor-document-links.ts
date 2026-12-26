@@ -11,6 +11,8 @@
  * key, and the title shown for a key is read per reader. Nothing in this file copies a title into
  * the document text.
  */
+import { DOCS_COPY } from "../../../lib/copy/docs";
+import type { Localized } from "../../../lib/copy/messages";
 import { isGhostTitle } from "@rumik/markdown";
 
 // ── What the host feeds in ───────────────────────────────────────────────────────────────────
@@ -115,8 +117,9 @@ function folderPath(
  */
 export function buildDocumentLinkEntries(
   input: DocumentLinkInput,
-  options: { lookup?: boolean } = {},
+  options: { lookup?: boolean; words?: Localized<typeof DOCS_COPY.links> } = {},
 ): DocumentLinkEntry[] {
+  const words = options.words ?? DOCS_COPY.links;
   const folders = new Map(
     input.folders.filter((row) => row.archivedAt === undefined).map((row) => [row.id, row]),
   );
@@ -153,7 +156,7 @@ export function buildDocumentLinkEntries(
       key: docKeyOf(grant.docNumber),
       title: grant.docTitle,
       scopeKey: `team:${grant.sourceTeamId}`,
-      scopeLabel: from === undefined ? "Shared" : `Shared from ${from}`,
+      scopeLabel: from === undefined ? words.shared : words.sharedFrom({ team: from }),
       shared: true,
       duplicateTitle: false,
     });
@@ -298,6 +301,7 @@ export type DocumentCreationContext = {
   /** The source's scope is one the viewer is likely able to write to (the server still checks). */
   sourceScopeWritable: boolean;
   entries: readonly DocumentLinkEntry[];
+  words?: Localized<typeof DOCS_COPY.links>;
 };
 
 export function cleanNewDocTitle(raw: string): string {
@@ -313,6 +317,7 @@ export function planDocumentCreation(
   rawTitle: string,
   context: DocumentCreationContext,
 ): DocumentCreationPlan | null {
+  const words = context.words ?? DOCS_COPY.links;
   const title = cleanNewDocTitle(rawTitle);
   if (!isCreatableTitle(title)) return null;
   const scopes: DocumentCreateScope[] = [];
@@ -330,7 +335,7 @@ export function planDocumentCreation(
     context.draftScopeKey !== undefined &&
     !scopes.some((s) => s.scopeKey === context.draftScopeKey)
   ) {
-    scopes.push({ scopeKey: context.draftScopeKey, label: "My draft (private)" });
+    scopes.push({ scopeKey: context.draftScopeKey, label: words.myDraft });
   }
   if (scopes.length === 0) return null;
   const wanted = normalizeTitle(title);
@@ -538,6 +543,8 @@ export type DocumentLinksPort = {
 };
 
 export type CreateDocumentLinksPortOptions = {
+  /** The words the port writes itself, in the viewer's language. */
+  words?: Localized<typeof DOCS_COPY.links>;
   input: DocumentLinkInput;
   ready: boolean;
   /** Online with writer access and an editable body. */
@@ -563,9 +570,11 @@ export type DocumentLinksProp = { documentLinks: DocumentLinksPort };
 export function createDocumentLinksPort(
   options: CreateDocumentLinksPortOptions,
 ): DocumentLinksPort {
-  const { input } = options;
-  const entries = options.ready ? buildDocumentLinkEntries(input) : [];
-  const lookupEntries = options.ready ? buildDocumentLinkEntries(input, { lookup: true }) : [];
+  const { input, words = DOCS_COPY.links } = options;
+  const entries = options.ready ? buildDocumentLinkEntries(input, { words }) : [];
+  const lookupEntries = options.ready
+    ? buildDocumentLinkEntries(input, { lookup: true, words })
+    : [];
   const folders = new Map(input.folders.map((row) => [row.id, row]));
   const source = input.source;
   // The suggestion list leaves the source out, but a `[[Title]]` typed in a doc of that title must
@@ -580,6 +589,7 @@ export function createDocumentLinksPort(
     ...(options.draftScopeKey === undefined ? {} : { draftScopeKey: options.draftScopeKey }),
     sourceScopeWritable: options.sourceScopeWritable,
     entries: titled,
+    words,
   };
   const canInsert = () => options.ready && options.canWrite;
   return {
@@ -591,7 +601,7 @@ export function createDocumentLinksPort(
     planCreation: (title) => (canInsert() ? planDocumentCreation(title, planContext) : null),
     newIntentId: options.newId,
     create: (request) => {
-      if (!canInsert()) return Promise.reject(new Error("You cannot create docs here right now."));
+      if (!canInsert()) return Promise.reject(new Error(words.notAllowed));
       return options.createLinkedDoc(request);
     },
     created: (intentId) => options.createdForIntent(intentId),

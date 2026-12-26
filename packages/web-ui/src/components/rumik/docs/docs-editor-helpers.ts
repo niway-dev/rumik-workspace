@@ -4,6 +4,8 @@ import type {
   DocumentLinkGrantRow,
   DocumentLinkInput,
 } from "./editor-document-links";
+import { DOCS_COPY } from "../../../lib/copy/docs";
+import type { Localized } from "../../../lib/copy/messages";
 
 export type DocScopeLabelExplorer =
   | { state: "syncing" }
@@ -13,15 +15,19 @@ export type DocScopeLabelExplorer =
       teamNames?: Readonly<Record<string, string>>;
     };
 
-export function docScopeLabel(scopeKey: string, explorer: DocScopeLabelExplorer): string {
-  if (scopeKey === "ws") return "Workspace";
-  if (scopeKey.startsWith("user:")) return "Private";
-  if (explorer.state !== "ready") return "Team";
+export function docScopeLabel(
+  scopeKey: string,
+  explorer: DocScopeLabelExplorer,
+  copy: Localized<typeof DOCS_COPY> = DOCS_COPY,
+): string {
+  if (scopeKey === "ws") return copy.explorer.workspace;
+  if (scopeKey.startsWith("user:")) return copy.explorer.privateLabel;
+  if (explorer.state !== "ready") return copy.share.team;
   const teamId = scopeKey.slice("team:".length);
   return (
     explorer.teams?.find((team) => `team:${team.id}` === scopeKey)?.name ??
     explorer.teamNames?.[teamId] ??
-    "Team"
+    copy.share.team
   );
 }
 
@@ -39,6 +45,7 @@ export type DocLinkExplorerInput =
 export function buildDocumentLinkInput(
   doc: { id: string; scopeKey: string; folderId?: string },
   explorer: DocLinkExplorerInput,
+  copy: Localized<typeof DOCS_COPY> = DOCS_COPY,
 ): DocumentLinkInput {
   return {
     source: {
@@ -52,6 +59,6 @@ export function buildDocumentLinkInput(
     // The replica holds a grant only in the feed of a team the viewer belongs to.
     teamIds: explorer.state === "ready" ? explorer.grants.map((grant) => grant.granteeTeamId) : [],
     teamNames: explorer.state === "ready" ? explorer.teamNames : {},
-    scopeLabel: (scopeKey) => docScopeLabel(scopeKey, explorer),
+    scopeLabel: (scopeKey) => docScopeLabel(scopeKey, explorer, copy),
   };
 }

@@ -33,6 +33,9 @@ import { defaultTriggers } from "./editor-triggers";
 import type { SuggestionProvider } from "./editor-suggestions";
 import type { UrlLinkMessages } from "./editor-url-link";
 import { useEditorUrlLink } from "./use-editor-url-link";
+import { useUiCopy } from "../../../lib/copy/context";
+import { EDITOR_COPY } from "../../../lib/copy/editor";
+import { tagMenuLabelsFrom, type EditorCopy } from "./editor-copy";
 
 /** A row of the replica `members` table (`useReplicaRows("members")`). */
 export type ReplicaMemberRow = { id: string; data: Record<string, unknown> };
@@ -95,13 +98,13 @@ export function tagFilterLabel(filter: TagFilter): string {
 }
 
 /** `/link` is a web address here; `/` Link to document keeps its name. */
-export const WEB_LINK_LABELS: EditorCommandLabels = {
+export const webLinkLabelsFrom = (copy: EditorCopy = EDITOR_COPY): EditorCommandLabels => ({
   link: {
-    label: "Web link",
-    description: "Link text to a web address",
+    ...copy.webLink,
     aliases: ["url", "href", "hyperlink", "http", "https", "website", "external"],
   },
-};
+});
+export const WEB_LINK_LABELS: EditorCommandLabels = webLinkLabelsFrom();
 
 export type UseDocsEditorMenusOptions = {
   /** The doc being edited. */
@@ -142,19 +145,22 @@ export function useDocsEditorMenus(options: UseDocsEditorMenusOptions): DocsEdit
     teams: ReadonlyMap<string, readonly string[]> | undefined;
     rows: MemberDirectoryRow[];
   }>({ source: undefined, teams: undefined, rows: [] });
+  const copy = useUiCopy().editor;
   const tags = useMemo(
     () =>
       createTagMenu({
+        labels: tagMenuLabelsFrom(copy),
         getSources: () => ({
           docs: latest.current.docs ?? [],
           current: { docId: latest.current.docId, inlineTags: [] },
         }),
       }),
-    [],
+    [copy],
   );
   const people = useMemo(
     () =>
       createMemberMentionProvider({
+        label: copy.menu.people,
         getMembers: () => {
           const source = latest.current.members;
           const teams = latest.current.teamsByMember;
@@ -164,7 +170,7 @@ export function useDocsEditorMenus(options: UseDocsEditorMenusOptions): DocsEdit
           return directory.current.rows;
         },
       }),
-    [],
+    [copy],
   );
   const onTagClick = useCallback<TagClickHandler>((tag) => {
     latest.current.onTagFilter({ tag, docId: latest.current.docId });
@@ -174,8 +180,11 @@ export function useDocsEditorMenus(options: UseDocsEditorMenusOptions): DocsEdit
   // first, then People). Without one, `providers` serves People alone.
   const composeMentions = useCallback(
     (documents: SuggestionProvider) =>
-      composeSuggestionProviders([documents, people], { triggers: ["mention"] }),
-    [people],
+      composeSuggestionProviders([documents, people], {
+        triggers: ["mention"],
+        label: copy.menu.mentions,
+      }),
+    [people, copy],
   );
   const urlLinkAction = urlLink.action;
   const openUrlLink = urlLink.openSelection;
@@ -187,11 +196,11 @@ export function useDocsEditorMenus(options: UseDocsEditorMenusOptions): DocsEdit
       ],
       providers: [...tags.providers, people],
       commandActions: { link: urlLinkAction },
-      commandLabels: WEB_LINK_LABELS,
+      commandLabels: webLinkLabelsFrom(copy),
       composeMentions,
       openUrlLink,
     }),
-    [tags, people, urlLinkAction, composeMentions, openUrlLink],
+    [copy, tags, people, urlLinkAction, composeMentions, openUrlLink],
   );
   return { editorMenus, dialog: urlLink.dialog, onTagClick, people };
 }

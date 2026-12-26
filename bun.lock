@@ -236,10 +236,12 @@
       "name": "@rumik/i18n",
       "version": "1.0.0",
       "dependencies": {
+        "@rumik/convex-api": "workspace:*",
+        "@rumik/domain": "workspace:*",
+        "@rumik/web-ui": "workspace:*",
         "use-intl": "catalog:",
       },
       "devDependencies": {
-        "@rumik/domain": "workspace:*",
         "@types/node": "^22.14.1",
         "@types/react": "catalog:",
         "tsdown": "catalog:",

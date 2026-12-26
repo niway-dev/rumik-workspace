@@ -4,6 +4,7 @@ import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { ArrowLeft } from "lucide-react";
 import type { ReactNode } from "react";
+import { useUiCopy } from "../../lib/copy/context";
 import { AppShell } from "./app-shell";
 import { AreaPanel, type AreaPanelProps } from "./area-panel";
 import { Rail, type AreaResolver, type RailProps } from "./rail";
@@ -87,8 +88,9 @@ export function NavShell({
   fill,
   panelHidden = false,
   stackOnPhone = false,
-  exitLabel = "Back to Home",
+  exitLabel,
 }: NavShellProps) {
+  const copy = useUiCopy().nav.rail;
   return (
     <AppShell
       fill={fill}
@@ -109,7 +111,7 @@ export function NavShell({
                     header: (
                       <div {...stylex.props(styles.headerRow)}>
                         <div {...stylex.props(styles.headerMain)}>{panel.header}</div>
-                        <PhoneExit resolve={rail.resolve} label={exitLabel} />
+                        <PhoneExit resolve={rail.resolve} label={exitLabel ?? copy.backToHome} />
                       </div>
                     ),
                   }

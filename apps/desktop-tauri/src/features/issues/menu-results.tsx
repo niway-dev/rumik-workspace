@@ -1,7 +1,8 @@
 import { useMemo } from "react";
+import { useTranslations } from "@rumik/i18n";
 import { useDocSearch, useRecentDocs, useRecentIssues, useReplicaRows } from "@rumik/sync-react";
 import type { LocalRow } from "@rumik/domain/repositories";
-import { StatusGlyph, UNSYNCED_LABEL, type MenuResult, type MenuResultGroup } from "@rumik/web-ui";
+import { StatusGlyph, useUiCopy, type MenuResult, type MenuResultGroup } from "@rumik/web-ui";
 import { areaOfLocation } from "@/features/nav/desktop-nav";
 import { useDesktopTabs } from "@/features/tabs/desktop-tabs-provider";
 import { createTabId } from "@/features/tabs/tabs-storage";
@@ -38,6 +39,11 @@ type DocRow = { id: string; title: string; path: string; code?: string; private:
  * a row goes to it like a sidebar click: it moves the active tab there.
  */
 export function useDesktopMenuResults(query: string): MenuResultGroup[] {
+  const t = useTranslations("shellNav");
+  const tIssues = useTranslations("issuesScreen");
+  const tComments = useTranslations("comments");
+  const tSidebar = useTranslations("sidebar");
+  const { unsynced } = useUiCopy().issues.card;
   const { active, dispatch } = useDesktopTabs();
   const inDocs = areaOfLocation(active?.location ?? null) === "docs";
   const found = useCurrentIssueSearch(query);
@@ -50,11 +56,20 @@ export function useDesktopMenuResults(query: string): MenuResultGroup[] {
   const statuses = useReplicaRows("statuses");
 
   return useMemo<MenuResultGroup[]>(() => {
-    const ctx = lookups({ statuses: statuses ?? [], labels: [], members: [], projects: [] });
+    const ctx = lookups({
+      statuses: statuses ?? [],
+      labels: [],
+      members: [],
+      projects: [],
+      words: {
+        unknownStatus: tIssues("unknownStatus"),
+        formerMember: tComments("formerMember"),
+      },
+    });
     const workspace = workspaces?.[0] ?? null;
     const docRow = (doc: DocRow): MenuResult => ({
       id: doc.id,
-      label: doc.title || "Untitled",
+      label: doc.title || t("untitled"),
       muted: doc.title === "",
       ...(doc.code === undefined ? {} : { code: doc.code }),
       icon: DOC_GLYPH,
@@ -72,7 +87,7 @@ export function useDesktopMenuResults(query: string): MenuResultGroup[] {
       return {
         id: item.id,
         label: item.title,
-        code: item.issueKey ?? UNSYNCED_LABEL,
+        code: item.issueKey ?? unsynced,
         icon: <StatusGlyph category={item.statusCategory} label={item.statusName} />,
         run: () =>
           dispatch({
@@ -93,7 +108,7 @@ export function useDesktopMenuResults(query: string): MenuResultGroup[] {
         ? [
             {
               id: "docs",
-              label: "Recent docs",
+              label: t("recentDocs"),
               pending: recentDocs === undefined,
               rows: (recentDocs ?? []).map(docRow),
             },
@@ -101,7 +116,7 @@ export function useDesktopMenuResults(query: string): MenuResultGroup[] {
         : [
             {
               id: "issues",
-              label: "Recent issues",
+              label: t("recentIssues"),
               pending: recentIssues === undefined,
               rows: (recentIssues ?? []).map(issueRow),
             },
@@ -110,7 +125,7 @@ export function useDesktopMenuResults(query: string): MenuResultGroup[] {
 
     const docGroup: MenuResultGroup = {
       id: "docs",
-      label: "Docs",
+      label: tSidebar("docs"),
       pending: loading,
       rows: (docs ?? []).slice(0, MENU_GROUP_LIMIT).map((hit) =>
         docRow({
@@ -124,7 +139,7 @@ export function useDesktopMenuResults(query: string): MenuResultGroup[] {
     };
     const issueGroup: MenuResultGroup = {
       id: "issues",
-      label: "Issues",
+      label: tSidebar("issues"),
       pending: found === null,
       rows: (found ?? []).filter(isLive).slice(0, MENU_GROUP_LIMIT).map(issueRow),
     };
@@ -140,5 +155,8 @@ export function useDesktopMenuResults(query: string): MenuResultGroup[] {
     workspaces,
     statuses,
     dispatch,
+    t,
+    tSidebar,
+    unsynced,
   ]);
 }

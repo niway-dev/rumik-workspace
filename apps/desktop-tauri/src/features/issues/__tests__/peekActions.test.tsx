@@ -23,9 +23,13 @@ const writes = (engine: unknown): WriteCall[] =>
 
 const MOVE_ISSUE = getFunctionName(api.issues.moveIssue);
 
-const openPeek = async (user: ReturnType<typeof userEvent.setup>, title = "Fix login redirect") => {
+const openPeek = async (
+  user: ReturnType<typeof userEvent.setup>,
+  title = "Fix login redirect",
+  peekName = "Issue peek",
+) => {
   await user.click(await screen.findByRole("button", { name: title }));
-  return screen.findByRole("complementary", { name: "Issue peek" });
+  return screen.findByRole("complementary", { name: peekName });
 };
 const menuOf = (peek: HTMLElement) => within(peek).getByRole("button", { name: "Issue actions" });
 
@@ -175,7 +179,7 @@ describe("archive and move from the peek (desktop)", () => {
   it("renders its labels in Spanish", async () => {
     const user = userEvent.setup();
     await renderShell({ locale: "es" });
-    const peek = await openPeek(user);
+    const peek = await openPeek(user, "Fix login redirect", "Panel de la incidencia");
 
     await user.click(within(peek).getByRole("button", { name: "Acciones de la incidencia" }));
 

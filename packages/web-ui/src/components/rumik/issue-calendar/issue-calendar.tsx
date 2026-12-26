@@ -6,8 +6,8 @@ import { placeSprintBands, type CalendarSprint } from "@rumik/domain/views/calen
 import { radii } from "@rumik/tokens/radii.stylex";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
-import { UNSYNCED_LABEL } from "../issue-card";
 import { StatusGlyph, type StatusCategory } from "../status-glyph";
+import { useUiCopy } from "../../../lib/copy/context";
 
 const styles = stylex.create({
   root: {
@@ -324,8 +324,8 @@ export type CalendarCardItem = {
   queued?: boolean;
 };
 
-const keyTextOf = (item: CalendarCardItem, draft = "DRAFT"): string =>
-  item.issueKey ?? (item.unsynced === true ? UNSYNCED_LABEL : draft);
+const keyTextOf = (item: CalendarCardItem, unsynced: string, draft = "DRAFT"): string =>
+  item.issueKey ?? (item.unsynced === true ? unsynced : draft);
 
 export type CalendarDay = { date: string; inMonth: boolean };
 
@@ -370,14 +370,6 @@ function dayAt(x: number, y: number): string | null {
   return null;
 }
 
-const BAND_STATE_LABELS: Record<CalendarSprint["state"], string> = {
-  upcoming: "Upcoming",
-  active: "Active",
-  ended: "Ended, closing soon",
-  closing: "Closing",
-  closed: "Closed",
-};
-
 const BAND_STATE_STYLES = {
   upcoming: styles.bandUpcoming,
   active: styles.bandActive,
@@ -411,6 +403,10 @@ export function IssueCalendar<T extends CalendarCardItem>({
   onOpen,
   onAuxClick,
 }: IssueCalendarProps<T>) {
+  const {
+    calendar: copy,
+    card: { unsynced },
+  } = useUiCopy().issues;
   const [trayOpen, setTrayOpen] = useState(true);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const [held, setHeld] = useState<Held<T> | null>(null);
@@ -499,8 +495,8 @@ export function IssueCalendar<T extends CalendarCardItem>({
         key={item.id}
         type="button"
         data-calendar-card={item.id}
-        title={block ?? `${keyTextOf(item, "Draft")} ${item.title}`}
-        aria-label={`${keyTextOf(item, "Draft")} ${item.title}`}
+        title={block ?? `${keyTextOf(item, unsynced, copy.draft)} ${item.title}`}
+        aria-label={`${keyTextOf(item, unsynced, copy.draft)} ${item.title}`}
         aria-pressed={selectedId === item.id}
         onPointerDown={onPointerDown}
         onClick={(event) => {
@@ -522,9 +518,11 @@ export function IssueCalendar<T extends CalendarCardItem>({
           label={item.statusName}
           specReview={item.specReview === true}
         />
-        {withKey ? <span {...stylex.props(styles.chipKey)}>{keyTextOf(item)}</span> : null}
+        {withKey ? (
+          <span {...stylex.props(styles.chipKey)}>{keyTextOf(item, unsynced)}</span>
+        ) : null}
         <span {...stylex.props(styles.chipTitle)}>{item.title}</span>
-        {item.queued === true ? <span {...stylex.props(styles.queued)}>queued</span> : null}
+        {item.queued === true ? <span {...stylex.props(styles.queued)}>{copy.queued}</span> : null}
       </button>
     );
   };
@@ -537,7 +535,7 @@ export function IssueCalendar<T extends CalendarCardItem>({
         </h2>
         <button
           type="button"
-          aria-label="Previous month"
+          aria-label={copy.previousMonth}
           onClick={onPreviousMonth}
           {...stylex.props(styles.iconButton)}
         >
@@ -545,14 +543,14 @@ export function IssueCalendar<T extends CalendarCardItem>({
         </button>
         <button
           type="button"
-          aria-label="Next month"
+          aria-label={copy.nextMonth}
           onClick={onNextMonth}
           {...stylex.props(styles.iconButton)}
         >
           <ChevronRight size={15} aria-hidden />
         </button>
         <button type="button" onClick={onToday} {...stylex.props(styles.textButton)}>
-          Today
+          {copy.today}
         </button>
       </div>
       <div {...stylex.props(styles.body)}>
@@ -605,7 +603,12 @@ export function IssueCalendar<T extends CalendarCardItem>({
                     const sprintAccessibleName =
                       sprint === undefined
                         ? ""
-                        : `${sprint.label}, ${sprint.startsOn} to ${sprint.endsOn}, ${BAND_STATE_LABELS[sprint.state]}`;
+                        : copy.bandLabel({
+                            name: sprint.label,
+                            from: sprint.startsOn,
+                            to: sprint.endsOn,
+                            state: copy[sprint.state],
+                          });
                     return (
                       <div
                         key={day.date}
@@ -667,7 +670,9 @@ export function IssueCalendar<T extends CalendarCardItem>({
                             }
                             {...stylex.props(styles.more)}
                           >
-                            {open ? "Show less" : `+${issues.length - CALENDAR_DAY_LIMIT} more`}
+                            {open
+                              ? copy.showLess
+                              : copy.showMore({ count: issues.length - CALENDAR_DAY_LIMIT })}
                           </button>
                         ) : null}
                       </div>
@@ -679,7 +684,7 @@ export function IssueCalendar<T extends CalendarCardItem>({
           </div>
         </div>
         <aside
-          aria-label="No due date"
+          aria-label={copy.noDueDate}
           {...stylex.props(styles.tray, !trayOpen && styles.trayClosed)}
         >
           <button
@@ -689,7 +694,7 @@ export function IssueCalendar<T extends CalendarCardItem>({
             {...stylex.props(styles.trayHead)}
           >
             <span>
-              No due date <span {...stylex.props(styles.trayCount)}>{unscheduled.length}</span>
+              {copy.noDueDate} <span {...stylex.props(styles.trayCount)}>{unscheduled.length}</span>
             </span>
             <ChevronDown
               size={14}
@@ -716,7 +721,7 @@ export function IssueCalendar<T extends CalendarCardItem>({
               label={held.item.statusName}
               specReview={held.item.specReview === true}
             />
-            <span {...stylex.props(styles.chipKey)}>{keyTextOf(held.item)}</span>
+            <span {...stylex.props(styles.chipKey)}>{keyTextOf(held.item, unsynced)}</span>
             <span {...stylex.props(styles.chipTitle)}>{held.item.title}</span>
           </div>
         </div>

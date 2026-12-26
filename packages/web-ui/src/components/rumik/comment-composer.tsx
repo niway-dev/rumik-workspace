@@ -12,6 +12,7 @@ import {
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
+import { useUiCopy } from "../../lib/copy/context";
 import { Button } from "../ui/button";
 import {
   filterSuggestions,
@@ -133,18 +134,6 @@ export type CommentComposerLabels = {
   tags: string;
 };
 
-export const DEFAULT_COMPOSER_LABELS: CommentComposerLabels = {
-  formatting: "Formatting",
-  bold: "Bold",
-  italic: "Italic",
-  code: "Code",
-  list: "List",
-  cancel: "Cancel",
-  people: "People",
-  documents: "Documents",
-  tags: "Tags",
-};
-
 /** What `@`, `[[` and `#` can insert. A missing list turns its trigger off. */
 export type CommentSuggestions = Partial<Record<SuggestKind, readonly CommentSuggestion[]>>;
 
@@ -215,7 +204,8 @@ export function CommentComposer({
   suggestions,
   labels,
 }: CommentComposerProps) {
-  const text = { ...DEFAULT_COMPOSER_LABELS, ...labels };
+  const copy = useUiCopy().issues.composer;
+  const text: CommentComposerLabels = { ...copy, ...labels };
   const reasonId = useId();
   const box = useRef<HTMLTextAreaElement | null>(null);
   const listId = useId();

@@ -17,6 +17,7 @@ import type { Node as ProseNode } from "@tiptap/pm/model";
 import type { EditorView, NodeView } from "@tiptap/pm/view";
 import { codeBlockStyles as styles } from "./code-block-styles";
 import { HIGHLIGHT_LANGUAGES } from "./editor-code-highlight";
+import { codeBlockLabelsFrom } from "./editor-copy";
 
 /** The languages offered, terminal shells first. `plain` is a fence with no language. */
 export const CODE_LANGUAGES = HIGHLIGHT_LANGUAGES;
@@ -26,14 +27,11 @@ export type CodeBlockLabels = {
   copy: string;
   copied: string;
   copyFailed: string;
+  /** The name of the button: "Copy" alone says nothing about what. */
+  copyAria: string;
 };
 
-const DEFAULT_LABELS: CodeBlockLabels = {
-  language: "Code language",
-  copy: "Copy",
-  copied: "Copied",
-  copyFailed: "Copy failed",
-};
+const DEFAULT_LABELS: CodeBlockLabels = codeBlockLabelsFrom();
 
 export type CodeBlockSnippetOptions = { labels?: Partial<CodeBlockLabels> };
 
@@ -88,7 +86,7 @@ export function createCodeBlockView(
   copy.className = stylex.props(styles.copy).className ?? "";
   const showCopy = (label: string) => {
     copy.textContent = label;
-    copy.setAttribute("aria-label", label === labels.copy ? `${labels.copy} code` : label);
+    copy.setAttribute("aria-label", label === labels.copy ? labels.copyAria : label);
   };
   showCopy(labels.copy);
 

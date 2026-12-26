@@ -1,5 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
-import { Button, useKeyboardLayer, SHORTCUT_BLOCK_ATTRIBUTE } from "@rumik/web-ui";
+import { Button, useKeyboardLayer, SHORTCUT_BLOCK_ATTRIBUTE, useUiCopy } from "@rumik/web-ui";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { useDesktopTabs } from "./desktop-tabs-provider";
@@ -27,6 +27,7 @@ const styles = stylex.create({
  */
 export function LeaveBar() {
   const { pendingLeave } = useDesktopTabs();
+  const words = useUiCopy().feedback.app;
   // Focus goes to Stay, so the question is read out and a stray Enter loses nothing; Escape stays.
   const layer = useKeyboardLayer<HTMLDivElement>({
     open: pendingLeave !== null,
@@ -36,7 +37,7 @@ export function LeaveBar() {
   return (
     <div
       role="group"
-      aria-label="Unsaved description changes"
+      aria-label={words.unsavedDescription}
       aria-describedby="leave-bar-message"
       {...layer}
       // Shortcuts stand down while the bar waits for Stay or Discard (the shortcut registry's guard).
@@ -44,7 +45,7 @@ export function LeaveBar() {
       {...stylex.props(styles.bar)}
     >
       <p id="leave-bar-message" {...stylex.props(styles.message)}>
-        Unsaved description changes could not be saved. Leaving now discards them.
+        {words.leaveMessage}
       </p>
       <Button
         type="button"
@@ -53,10 +54,10 @@ export function LeaveBar() {
         data-layer-focus
         onClick={pendingLeave.cancel}
       >
-        Stay
+        {words.stay}
       </Button>
       <Button type="button" variant="destructive" size="sm" onClick={pendingLeave.confirm}>
-        Discard &amp; leave
+        {words.discardLeave}
       </Button>
     </div>
   );

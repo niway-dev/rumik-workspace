@@ -2,6 +2,7 @@ import * as stylex from "@stylexjs/stylex";
 import { layers } from "@rumik/tokens/layers.stylex";
 import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { useEffect, useRef, type KeyboardEvent, type PointerEvent } from "react";
+import { useUiCopy } from "../../lib/copy/context";
 import {
   SIDEBAR_LIMITS,
   resetSidebarWidth,
@@ -35,6 +36,7 @@ const styles = stylex.create({
  * limits) and back to the default on a double click. The parent must be `position: relative`.
  */
 export function SidebarResizeHandle({ id, label }: { id: SidebarId; label: string }) {
+  const copy = useUiCopy().nav.panel;
   const width = useSidebarWidth(id);
   const { min, max } = SIDEBAR_LIMITS[id];
   const drag = useRef<{ startX: number; startWidth: number } | null>(null);
@@ -89,7 +91,7 @@ export function SidebarResizeHandle({ id, label }: { id: SidebarId; label: strin
       aria-valuemin={min}
       aria-valuemax={max}
       tabIndex={0}
-      title="Drag to resize. Double-click to reset."
+      title={copy.resizeHint}
       onPointerDown={onPointerDown}
       onKeyDown={onKeyDown}
       onDoubleClick={() => resetSidebarWidth(id)}

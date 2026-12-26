@@ -26,6 +26,7 @@ import { readInlineTags } from "./editor-tag-decorations";
 import { defaultTriggers, type TriggerDefinition } from "./editor-triggers";
 import { defineSuggestionProvider, type SuggestionProvider } from "./editor-suggestions";
 import type { DocRange } from "./editor-commands";
+import { tagMenuLabelsFrom } from "./editor-copy";
 
 export type TagMenuLabels = {
   /** Accessible name of the list. */
@@ -41,16 +42,7 @@ export type TagMenuLabels = {
   both: string;
 };
 
-export const DEFAULT_TAG_MENU_LABELS: TagMenuLabels = {
-  list: "Tags",
-  existingGroup: "Tags",
-  newGroup: "New tag",
-  newTag: (tag) => `New tag “${tag}”`,
-  usedBy: (count) => (count === 1 ? "1 document" : `${count} documents`),
-  property: "Property",
-  inText: "In text",
-  both: "Property and text",
-};
+export const DEFAULT_TAG_MENU_LABELS: TagMenuLabels = tagMenuLabelsFrom();
 
 export type TagMenuOptions = TagScanOptions & {
   /**

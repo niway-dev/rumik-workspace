@@ -16,7 +16,6 @@ import { BoardGhost, BoardCard, type BoardCardHandlers } from "./board-card";
 import { BoardColumn, InsertionLine } from "./board-column";
 import {
   DRAG_THRESHOLD,
-  HELP_TEXT,
   applyPendingMoves,
   autoScrollDelta,
   columnAt,
@@ -36,6 +35,7 @@ import {
   type BoardMove,
   type Lift,
 } from "./board-model";
+import { useUiCopy } from "../../../lib/copy/context";
 import { LeaseConfirm } from "./lease-confirm";
 import { MoveMenu, type MenuChoice } from "./move-menu";
 import { v5 } from "@rumik/tokens/v5.stylex";
@@ -171,6 +171,7 @@ export function IssueBoard({
   onScrollLeft,
 }: IssueBoardProps) {
   const manual = ordering === "manual";
+  const copy = useUiCopy().issues.board;
   const helpId = useId();
   const boardRef = useRef<HTMLDivElement>(null);
   const columnEls = useRef(new Map<string, HTMLElement>());
@@ -304,7 +305,7 @@ export function IssueBoard({
     focusCard(move.item.id);
     keepFocus.current = { id: move.item.id, until: Date.now() + 3000 };
     setFlashId(move.item.id);
-    if (status !== undefined) say(droppedText(move, status, isManual));
+    if (status !== undefined) say(droppedText(move, status, isManual, copy));
     try {
       await latest.current.onMove(move);
     } catch {
@@ -324,7 +325,7 @@ export function IssueBoard({
     setGhost(null);
     drag.current = null;
     shownTarget.current = null;
-    if (announceCancel) say(`Move cancelled. ${labelOf(item)} stays where it was.`);
+    if (announceCancel) say(copy.moveCancelled({ item: labelOf(item) }));
     focusCard(item.id);
   };
 
@@ -422,7 +423,7 @@ export function IssueBoard({
         }
         s.started = true;
         suppressClick.current = true;
-        say(`Dragging ${labelOf(s.item)}.`);
+        say(copy.dragging({ item: labelOf(s.item) }));
       }
       track(event.clientX, event.clientY, s);
     };
@@ -473,7 +474,7 @@ export function IssueBoard({
       }
       const move = resolveMove(latest.current.columns, held.lift, latest.current.manual);
       finish(s.item, false);
-      if (move === null) say(`${labelOf(s.item)} stays where it was.`);
+      if (move === null) say(copy.stays({ item: labelOf(s.item) }));
       else request(move);
     };
     const onKey = (event: globalThis.KeyboardEvent) => {
@@ -571,14 +572,14 @@ export function IssueBoard({
     const next = startLift(columns, item.id);
     if (next === null) return;
     setLift(next);
-    say(slotText(columns, next, manual, "Picked up"));
+    say(slotText(columns, next, manual, "Picked up", copy));
   };
 
   const drop = (item: BoardCardItem, held: Lift) => {
     const move = resolveMove(columns, held, manual);
     setLift(null);
     if (move === null) {
-      say(`${labelOf(item)} stays where it was.`);
+      say(copy.stays({ item: labelOf(item) }));
       focusCard(item.id);
     } else request(move);
   };
@@ -594,7 +595,7 @@ export function IssueBoard({
         const next = moveLift(columns, lift, key as ArrowKey, manual, strips);
         if (next !== lift) {
           setLift(next);
-          say(slotText(columns, next, manual, "Moved to"));
+          say(slotText(columns, next, manual, "Moved to", copy));
         }
       } else if (key === " " || key === "Enter") {
         event.preventDefault();
@@ -650,7 +651,7 @@ export function IssueBoard({
         : { ...base, index: choice.kind === "top" ? 0 : size(base.statusId) };
     const move = resolveMove(columns, target, manual);
     if (move === null) {
-      say(`${labelOf(item)} stays where it was.`);
+      say(copy.stays({ item: labelOf(item) }));
       focusCard(item.id);
     } else request(move);
   };
@@ -669,7 +670,7 @@ export function IssueBoard({
       await onReleaseLease(confirm.item);
     } catch {
       setConfirming(false);
-      refuse(`Could not release the lease, so ${labelOf(confirm.item)} was not moved.`);
+      refuse(copy.releaseFailed({ item: labelOf(confirm.item) }));
       return;
     }
     const move = confirm;
@@ -720,7 +721,7 @@ export function IssueBoard({
     blur: (item) => {
       if (lifted === item.id && !pointerDrag) {
         setLift(null);
-        say(`Move cancelled. ${labelOf(item)} stays where it was.`);
+        say(copy.moveCancelled({ item: labelOf(item) }));
       }
     },
   };
@@ -730,7 +731,7 @@ export function IssueBoard({
       <div
         ref={boardRef}
         role="region"
-        aria-label="Issue board"
+        aria-label={copy.board}
         onScroll={
           onScrollLeft === undefined
             ? undefined
@@ -819,14 +820,14 @@ export function IssueBoard({
         onReleaseAndMove={() => void releaseAndMove()}
         onCancel={() => {
           if (confirm !== null) {
-            say(`${labelOf(confirm.item)} was not moved.`);
+            say(copy.notMoved({ item: labelOf(confirm.item) }));
             focusCard(confirm.item.id);
           }
           setConfirm(null);
         }}
       />
       <p id={helpId} {...stylex.props(styles.hidden)}>
-        {HELP_TEXT}
+        {copy.help}
       </p>
       <div role="status" aria-live="polite" aria-atomic {...stylex.props(styles.hidden)}>
         {live}
