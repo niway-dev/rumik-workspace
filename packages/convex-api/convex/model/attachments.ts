@@ -77,6 +77,10 @@ export async function requireUploadAccess(
   if (root.kind === "foreign") throw forbidden();
   const scope = root.kind === "own" ? root.scopeKey : scopeKey.team(input.teamId);
   if (!canWrite(access, scope)) throw forbidden();
+  // After the access check, so a caller who cannot write learns nothing about the issue.
+  if (root.kind === "own" && root.deletedAt !== undefined) {
+    throw appError("CONFLICT", "The issue is in the Trash", { reason: "deleted" });
+  }
 }
 
 /** What the client declares before it uploads: the server checks it and, on R2, signs it. */

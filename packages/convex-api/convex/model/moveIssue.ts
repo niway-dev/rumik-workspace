@@ -93,6 +93,9 @@ export async function applyIssueMove(
   if (fromScope === toScope) {
     throw appError("VALIDATION", "The issue is already in this team", { field: "toTeamId" });
   }
+  if (issue.deletedAt !== undefined) {
+    throw appError("CONFLICT", "The issue is in the Trash", { reason: "deleted" });
+  }
   if (issue.archivedAt !== undefined) throw appError("CONFLICT", "The issue is archived");
 
   const now = Date.now();

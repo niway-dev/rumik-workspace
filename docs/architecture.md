@@ -87,6 +87,21 @@ Rules that hold on this branch today.
   [web-ui-and-tokens](features/web-ui-and-tokens.md) and
   [workspace-and-teams](features/workspace-and-teams.md).
 - **Keyboard shortcuts have one pure `as const` source of truth in `@rumik/domain/shortcuts`:** every in-app shortcut's identity, command link, scope, per-app/per-OS bindings, menu surfaces, copy and i18n key lives in `SHORTCUT_CATALOG`, and the OS-global Quick Notes actions live in `GLOBAL_SHORTCUT_CATALOG` mirroring Rust `shortcuts.rs`. Screens and packages read keys, labels and matching through the catalog and must not hardcode shortcut letters, keycaps or shortcut prose. _Enforced by:_ `packages/domain/src/shortcuts/__tests__/`, the web-ui and desktop shortcut registry tests, `packages/i18n/src/__tests__/shortcut-copy.test.ts`, and `apps/desktop-tauri/src/features/settings/__tests__/globalShortcutParity.test.ts`. _Rejected:_ per-app key tables or hardcoded keycaps (changing one key in PR #258 touched 35 files). _Reopen when:_ never for in-app shortcuts; global shortcuts reopen if Rust reads a generated JSON artifact shared at build time.
+- **Deleting is soft, and a deleted row is an archived row too:** an issue or a document in the
+  Trash has `deletedAt` set and `archivedAt` set (an earlier `archivedAt` is kept), so every list,
+  search and mirror that already filters on `archivedAt` hides it without knowing about the Trash.
+  On the feed, a delete is an `archive` operation carrying both fields and a restore is an `update`
+  operation with both `null`: there is no `delete` operation kind, so an older client applies both.
+  A delete and its guards read `deletedAt`, never `archivedAt` (archived work must be deletable).
+  Restoring also brings back an archived-only item and never counts against a trial quota. A trashed
+  issue takes no body save, comment, update, move, new child or lease claim or renewal. _Enforced
+  by:_ `convex/model/issueTrash.ts`, `deleteDoc`/`restoreDoc` in `convex/model/docs.ts`,
+  `requireLiveRoot` (`convex/model/children.ts`) and `tests/trash.test.ts`. _Not built yet:_ the
+  Trash screens and the purge after 30 days. _Rejected:_ a `delete` operation kind (an older client
+  would not apply it) and filtering on `deletedAt` in every reader (one missed reader shows deleted
+  work). _Reopen when:_ a reader must show archived items and cannot tell a trashed one apart.
+  Features: [issues](features/issues.md), [docs-bank](features/docs-bank.md),
+  [scoped-sync](features/scoped-sync.md).
 
 ## Planned invariants
 

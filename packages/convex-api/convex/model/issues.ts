@@ -258,6 +258,9 @@ async function validateParent(ctx: ReadCtx, access: Access, parentId: string, se
   if (parent === null) {
     throw appError("VALIDATION", "The parent issue does not exist", { field: "parentIssueId" });
   }
+  if (parent.deletedAt !== undefined) {
+    throw appError("CONFLICT", "The parent issue is in the Trash", { reason: "deleted" });
+  }
 }
 
 /** The completion timestamps a status category implies, as the patch to apply. */
@@ -601,6 +604,9 @@ export async function applyIssueUpdate(
   if (patch.sortKey !== undefined)
     changed("sortKey", validateSortKey(patch.sortKey), issue.sortKey);
 
+  if (issue.deletedAt !== undefined) {
+    throw appError("CONFLICT", "The issue is in the Trash", { reason: "deleted" });
+  }
   if (issue.archivedAt !== undefined) throw appError("CONFLICT", "The issue is archived");
   if (Object.keys(set).length === 0) return { rev: issue.rev };
 

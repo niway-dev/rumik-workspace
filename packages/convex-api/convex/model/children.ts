@@ -105,10 +105,16 @@ async function requireRootWrite(
   }
 }
 
-/** An archived doc takes no more writes (`updateDoc`, `moveDoc`, the OT session and agents refuse it too). */
+/**
+ * An archived doc takes no more writes (`updateDoc`, `moveDoc`, the OT session and agents refuse it
+ * too). An archived issue still takes bodies and comments; one in the Trash does not.
+ */
 function requireLiveRoot(kind: ChildRootKind, root: Root): void {
   if (kind === "doc" && (root as Doc<"docs">).archivedAt !== undefined) {
     throw appError("CONFLICT", "The document is archived");
+  }
+  if (kind === "issue" && (root as Doc<"issues">).deletedAt !== undefined) {
+    throw appError("CONFLICT", "The issue is in the Trash", { reason: "deleted" });
   }
 }
 
