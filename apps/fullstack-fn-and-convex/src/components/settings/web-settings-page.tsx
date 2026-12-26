@@ -12,12 +12,15 @@ export function WebSettingsPage({
   page,
   description,
   action,
+  team,
   children,
 }: {
   page: SettingsPageId;
   /** Instead of the registry's description. */
   description?: string;
   action?: ReactNode;
+  /** The team a team page belongs to: named above the title and in every group's scope. */
+  team?: string;
   children: ReactNode;
 }) {
   const hash = useLocation({ select: (location) => location.hash });
@@ -28,6 +31,7 @@ export function WebSettingsPage({
       title={text.title}
       description={description ?? text.description}
       action={action}
+      {...(team === undefined ? {} : { crumb: ["Teams", team], teamName: team })}
       target={hash === "" ? null : hash}
       targetKey={key}
     >

@@ -56,6 +56,8 @@ const styles = stylex.create({
   actions: { alignItems: "center", display: "flex", flexWrap: "wrap", gap: "8px" },
   dialog: {
     gridTemplateColumns: "minmax(0, 1fr)",
+    // Header and footer keep their height; the prompt takes what is left and scrolls inside it.
+    gridTemplateRows: "auto minmax(0, 1fr) auto",
     maxHeight: "calc(100dvh - 2rem)",
     maxWidth: {
       "@media (min-width: 768px)": "46rem",

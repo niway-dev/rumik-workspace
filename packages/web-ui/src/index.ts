@@ -80,6 +80,7 @@ export { AreaPanel, type AreaPanelProps, type PanelResolver } from "./components
 // Settings: the registry of pages and settings, its search, the sidebar and the page parts.
 export {
   findSettingsPage,
+  settingDefaults,
   isSettingsPageId,
   isTeamSettingsPageId,
   SETTINGS,
@@ -141,6 +142,35 @@ export type {
   SettingsRowProps,
   SettingsTableProps,
 } from "./components/rumik/settings/settings-page";
+export { TextSetting, useDraft } from "./components/rumik/settings/text-setting";
+export type { TextSettingProps } from "./components/rumik/settings/text-setting";
+export {
+  DEFAULT_TEAM_GENERAL_COPY,
+  TeamGeneralSettings,
+} from "./components/rumik/settings/team-general-settings";
+export type {
+  TeamGeneralSettingsCopy,
+  TeamGeneralSettingsProps,
+} from "./components/rumik/settings/team-general-settings";
+export {
+  DEFAULT_TEAM_MEMBERS_COPY,
+  TeamMembersSettings,
+} from "./components/rumik/settings/team-members-settings";
+export type {
+  TeamJoinRequestRow,
+  TeamMemberRow,
+  TeamMembersSettingsCopy,
+  TeamMembersSettingsProps,
+  TeamRoleValue,
+} from "./components/rumik/settings/team-members-settings";
+export {
+  DEFAULT_TEAM_SPRINTS_COPY,
+  TeamSprintsSettings,
+} from "./components/rumik/settings/team-sprints-settings";
+export type {
+  TeamSprintsSettingsCopy,
+  TeamSprintsSettingsProps,
+} from "./components/rumik/settings/team-sprints-settings";
 export { NavShell, type NavShellProps } from "./components/rumik/nav-shell";
 export {
   hiddenReminderStorageKey,

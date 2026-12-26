@@ -1,7 +1,12 @@
-import { SETTINGS, visibleSettings } from "@rumik/web-ui";
+import { SETTINGS, visibleSettings, type TeamSettingsPageId } from "@rumik/web-ui";
 import { describe, expect, it } from "vitest";
 
-import { currentSettingsOf, settingsDestinationOf, teamSettingsPageOfHash } from "./settings-nav";
+import {
+  currentSettingsOf,
+  settingsDestinationOf,
+  teamSettingsPageOfHash,
+  teamSettingsRedirectOf,
+} from "./settings-nav";
 
 const teams = [{ id: "t1", key: "ENG" }];
 
@@ -47,17 +52,45 @@ describe("settingsDestinationOf", () => {
     ).toEqual({ to: "/w/$slug/preferences", params: { slug: "acme" }, hash: "week-start" });
   });
 
-  it("uses the one team settings route until each team page has its own", () => {
-    const team = (page: "team-general" | "team-statuses" | "team-sprints") =>
+  it("gives each team page its own address, General being the settings one", () => {
+    const team = (page: TeamSettingsPageId) =>
       settingsDestinationOf("acme", { page, teamId: "t1" }, teams);
     const params = { slug: "acme", teamKey: "ENG" };
     expect(team("team-general")).toEqual({ to: "/w/$slug/team/$teamKey/settings", params });
-    expect(team("team-statuses")).toEqual({
-      to: "/w/$slug/team/$teamKey/settings",
+    for (const name of ["members", "statuses", "labels", "projects", "sprints", "github"]) {
+      expect(team(`team-${name}` as TeamSettingsPageId)).toEqual({
+        to: `/w/$slug/team/$teamKey/settings/${name}`,
+        params,
+      });
+    }
+    expect(
+      settingsDestinationOf(
+        "acme",
+        { page: "team-sprints", settingId: "sprint-close", teamId: "t1" },
+        teams,
+      ),
+    ).toEqual({
+      to: "/w/$slug/team/$teamKey/settings/sprints",
       params,
-      hash: "team-statuses",
+      hash: "sprint-close",
     });
-    expect(team("team-sprints")).toEqual({ to: "/w/$slug/team/$teamKey/sprints", params });
+  });
+
+  it("sends an address of the single team settings page to the page that took its section", () => {
+    const moved = (hash: string) => teamSettingsRedirectOf("acme", "ENG", hash);
+    const params = { slug: "acme", teamKey: "ENG" };
+    expect(moved("team-github")).toEqual({
+      to: "/w/$slug/team/$teamKey/settings/github",
+      params,
+    });
+    expect(moved("team-join-requests")).toEqual({
+      to: "/w/$slug/team/$teamKey/settings/members",
+      params,
+      hash: "team-join-requests",
+    });
+    for (const hash of ["", "team-general", "team-name", "constructor"]) {
+      expect(moved(hash)).toBeNull();
+    }
   });
 
   it("goes nowhere for a desktop page or a team that is gone", () => {
@@ -69,14 +102,14 @@ describe("settingsDestinationOf", () => {
 });
 
 describe("currentSettingsOf", () => {
-  const current = (pathname: string, hash = "") =>
-    currentSettingsOf(pathname, "/w/acme", hash, teams);
+  const current = (pathname: string) => currentSettingsOf(pathname, "/w/acme", teams);
 
   it("reads the page from the address", () => {
     expect(current("/w/acme/preferences")).toEqual({ page: "preferences" });
     expect(current("/w/acme/settings/teams/")).toEqual({ page: "teams" });
     expect(current("/w/acme/team/ENG/settings")).toEqual({ page: "team-general", teamId: "t1" });
-    expect(current("/w/acme/team/ENG/settings", "team-labels")).toEqual({
+    expect(current("/w/acme/team/ENG/settings/")).toEqual({ page: "team-general", teamId: "t1" });
+    expect(current("/w/acme/team/ENG/settings/labels")).toEqual({
       page: "team-labels",
       teamId: "t1",
     });
@@ -85,9 +118,13 @@ describe("currentSettingsOf", () => {
   it("is nothing outside Settings", () => {
     expect(current("/w/acme/workspace")).toBeNull();
     expect(current("/w/acme/team/ENG/issues")).toBeNull();
+    expect(current("/w/acme/team/ENG/sprints")).toBeNull();
+    expect(current("/w/acme/team/ENG/settings/nope")).toBeNull();
     expect(current("/w/acme/team/NOPE/settings")).toBeNull();
   });
+});
 
+describe("teamSettingsPageOfHash", () => {
   it("names a team page by one of its settings too", () => {
     const setting = SETTINGS.find((entry) => entry.page === "team-statuses");
     expect(teamSettingsPageOfHash(setting?.id ?? "team-statuses")).toBe("team-statuses");

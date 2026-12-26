@@ -190,6 +190,8 @@ export type SprintsPanelProps = {
   defaultDraft: SprintDraft;
   /** A team lead or an admin of the workspace: may create, edit, close and archive. */
   canManage: boolean;
+  /** Leaves out the line naming the zone, for a screen that says it elsewhere. */
+  hideZone?: boolean;
   /** A write is in flight: the buttons that send it are disabled. */
   busy?: boolean;
   /** The last write's refusal (an overlap, a name that is too long), shown above the list. */
@@ -213,6 +215,7 @@ export function SprintsPanel({
   zone,
   defaultDraft,
   canManage,
+  hideZone = false,
   busy = false,
   error = null,
   onCreate,
@@ -298,7 +301,7 @@ export function SprintsPanel({
   return (
     <div {...stylex.props(styles.root)}>
       <div {...stylex.props(styles.bar)}>
-        <p {...stylex.props(styles.zone)}>{copy.zone(zone)}</p>
+        <p {...stylex.props(styles.zone)}>{hideZone ? null : copy.zone(zone)}</p>
         {canManage && !creating ? (
           <Button type="button" size="sm" onClick={() => setCreating(true)}>
             {copy.newSprint}

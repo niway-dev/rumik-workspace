@@ -1,7 +1,7 @@
 import { convexQuery } from "@convex-dev/react-query";
 import { useQuery } from "@tanstack/react-query";
 import { useRouteContext } from "@tanstack/react-router";
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { useReplicaRows, useReplicaScopes } from "@rumik/sync-react";
 import { env } from "@/env/client";
@@ -90,15 +90,29 @@ export type TeamState =
  * local replica stands in while the live query has no data yet (the issues screen paints from
  * OPFS on reload); `myRole` is then `null`, because the replica does not know the caller's
  * member id and the live answer replaces it within a round trip.
+ *
+ * With `followRename`, the team already found at `key` is still found once its key changes. A page
+ * that renames the key hears of it before its address moves, and would otherwise read as missing.
  */
 export function useTeamByKey(
   workspaceId: string,
   key: string,
-  options?: { fromReplica?: boolean },
+  options?: { fromReplica?: boolean; followRename?: boolean },
 ): TeamState {
   const { data } = useQuery(convexQuery(api.teams.listTeams, { workspaceId }));
   const rows = useReplicaRows("teams");
   const scopes = useReplicaScopes();
+  const [held, setHeld] = useState<{ workspaceId: string; key: string; teamId: string }>();
+  const atKey = data?.find((team) => team.key === key);
+  const isHeld = held?.workspaceId === workspaceId && held.key === key;
+  // Adjusted while rendering, so the render that loses the key already knows the team.
+  if (
+    options?.followRename === true &&
+    atKey !== undefined &&
+    !(isHeld && held.teamId === atKey.teamId)
+  ) {
+    setHeld({ workspaceId, key, teamId: atKey.teamId });
+  }
   if (data === undefined) {
     if (options?.fromReplica !== true || rows === undefined || scopes === undefined) {
       return { status: "loading" };
@@ -119,7 +133,7 @@ export function useTeamByKey(
       myRole: null,
     };
   }
-  const found = data.find((team) => team.key === key);
+  const found = atKey ?? (isHeld ? data.find((team) => team.teamId === held.teamId) : undefined);
   if (found === undefined) return { status: "missing" };
   return { status: "ready", ...found, timezone: found.timezone ?? null };
 }

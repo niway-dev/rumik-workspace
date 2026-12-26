@@ -22,7 +22,6 @@ export function WebSettingsPanel({
   teams: readonly SettingsTeam[];
 }) {
   const pathname = useLocation({ select: (location) => location.pathname });
-  const hash = useLocation({ select: (location) => location.hash });
   const visible = useMemo(
     () =>
       visibleSettings({
@@ -36,7 +35,7 @@ export function WebSettingsPanel({
   return (
     <SettingsPanel
       visible={visible}
-      current={currentSettingsOf(pathname, `/w/${slug}`, hash, teams)}
+      current={currentSettingsOf(pathname, `/w/${slug}`, teams)}
       resolve={(target) => {
         const destination = settingsDestinationOf(slug, target, teams);
         if (destination === null) return {};

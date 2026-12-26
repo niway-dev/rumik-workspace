@@ -2,7 +2,9 @@ import { useState, type FormEvent, type KeyboardEvent, type ReactNode } from "re
 import * as stylex from "@stylexjs/stylex";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
-import { Button, Input } from "@rumik/web-ui";
+import { Button } from "../../ui/button";
+import { Input } from "../../ui/input";
+import { Textarea } from "../../ui/textarea";
 
 const styles = stylex.create({
   form: {
@@ -13,6 +15,7 @@ const styles = stylex.create({
     justifyContent: "flex-end",
   },
   box: (width: string) => ({ maxWidth: "100%", width }),
+  area: { resize: "vertical" },
   mono: { fontFamily: v5.fontMono, fontSize: typeScale.label },
   error: {
     color: v5.danger,
@@ -55,6 +58,11 @@ export type TextSettingProps = {
   mono?: boolean;
   maxLength?: number;
   placeholder?: string;
+  /** Several lines: Enter still saves, Shift+Enter starts a new line. */
+  multiline?: boolean;
+  /** The Save button's words, for a screen in another language. */
+  saveLabel?: string;
+  savingLabel?: string;
   /** Buttons after the field. */
   children?: ReactNode;
 };
@@ -71,41 +79,53 @@ export function TextSetting({
   mono,
   maxLength,
   placeholder,
+  multiline,
+  saveLabel = "Save",
+  savingLabel = "Saving…",
   children,
 }: TextSettingProps) {
-  const submit = (event: FormEvent) => {
+  const submit = (event: FormEvent | KeyboardEvent) => {
     event.preventDefault();
     if (draft.dirty && !saving) onSave();
   };
   const keyDown = (event: KeyboardEvent) => {
+    if (event.nativeEvent.isComposing) return;
+    if (multiline === true && event.key === "Enter" && !event.shiftKey) {
+      submit(event);
+      return;
+    }
     if (event.key !== "Escape" || !draft.dirty) return;
     event.preventDefault();
     draft.restore();
     onEdit?.();
   };
+  const field = {
+    id,
+    value: draft.value,
+    maxLength,
+    placeholder,
+    spellCheck: false,
+    "aria-invalid": error !== null || undefined,
+    "aria-describedby": error === null ? undefined : `${id}-error`,
+    onChange: (event: { target: { value: string } }) => {
+      draft.change(event.target.value);
+      onEdit?.();
+    },
+    onKeyDown: keyDown,
+  };
   return (
     <form noValidate onSubmit={submit} {...stylex.props(styles.form)}>
       {draft.dirty ? (
         <Button type="submit" size="sm" disabled={saving}>
-          {saving ? "Saving…" : "Save"}
+          {saving ? savingLabel : saveLabel}
         </Button>
       ) : null}
       <span {...stylex.props(styles.box(width))}>
-        <Input
-          id={id}
-          value={draft.value}
-          maxLength={maxLength}
-          placeholder={placeholder}
-          spellCheck={false}
-          aria-invalid={error !== null || undefined}
-          aria-describedby={error === null ? undefined : `${id}-error`}
-          style={mono === true ? styles.mono : undefined}
-          onChange={(event) => {
-            draft.change(event.target.value);
-            onEdit?.();
-          }}
-          onKeyDown={keyDown}
-        />
+        {multiline === true ? (
+          <Textarea {...field} rows={3} style={styles.area} />
+        ) : (
+          <Input {...field} style={mono === true ? styles.mono : undefined} />
+        )}
       </span>
       {children}
       {error === null ? null : (

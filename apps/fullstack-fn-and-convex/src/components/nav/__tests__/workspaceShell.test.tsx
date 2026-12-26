@@ -212,6 +212,11 @@ async function mount(
     }),
     createRoute({
       getParentRoute: () => root,
+      path: "/w/$slug/team/$teamKey/settings/statuses",
+      component: page("Team statuses screen"),
+    }),
+    createRoute({
+      getParentRoute: () => root,
       path: "/w/$slug/team/$teamKey",
       component: page("Team overview"),
     }),
@@ -662,8 +667,8 @@ describe("the Settings panel", () => {
     const panel = await settingsPanel();
     await user.click(within(panel).getByRole("button", { name: /Core/ }));
     await user.click(within(panel).getByRole("link", { name: "Statuses" }));
-    await screen.findByText("Team settings screen");
-    expect(router.state.location.hash).toBe("team-statuses");
+    await screen.findByText("Team statuses screen");
+    expect(router.state.location.pathname).toBe("/w/acme/team/CORE/settings/statuses");
     expect(selectedArea()).toEqual(["Settings"]);
     await waitFor(() => expect(currentRows()).toEqual(["Statuses"]));
   });

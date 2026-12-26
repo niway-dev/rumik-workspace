@@ -14,11 +14,10 @@ import {
 import { useAutoStartOnBranchCopy } from "@rumik/sync-react";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
-import { Button, SettingsGroup, SettingsRow, Switch } from "@rumik/web-ui";
+import { Button, SettingsGroup, SettingsRow, Switch, TextSetting, useDraft } from "@rumik/web-ui";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 
 import Loader from "@/components/loader";
-import { TextSetting, useDraft } from "@/components/settings/text-setting";
 import { WebSettingsPage } from "@/components/settings/web-settings-page";
 import { errorData, errorMessage } from "@/lib/convex-errors";
 import { pageText, settingText } from "@/lib/settings/settings-text";
@@ -197,9 +196,8 @@ function TeamWorkflowRow({
           size="sm"
           render={
             <Link
-              to="/w/$slug/team/$teamKey/settings"
+              to="/w/$slug/team/$teamKey/settings/statuses"
               params={{ slug, teamKey: team.key }}
-              hash="team-statuses"
             />
           }
         >

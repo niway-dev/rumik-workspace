@@ -24,7 +24,24 @@ type Props = {
  * shows above the list; closing shows a toast, because the rollover finishes a moment later and
  * the sprint reads `Closing` until then.
  */
-export function SprintsScreen({ workspaceId, teamId, teamName, canManage }: Props) {
+export function SprintsScreen({ teamName, ...props }: Props) {
+  return (
+    <>
+      <PageHeader title={`${teamName} sprints`} />
+      <PageBody>
+        <TeamSprintsPanel {...props} />
+      </PageBody>
+    </>
+  );
+}
+
+/** The team's sprints wired to the server, without a screen around them. */
+export function TeamSprintsPanel({
+  workspaceId,
+  teamId,
+  canManage,
+  hideZone = false,
+}: Omit<Props, "teamName"> & { hideZone?: boolean }) {
   const { ready, zone, sprints, defaultDates } = useTeamSprints(teamId);
   const createSprint = useMutation(api.sprints.createSprint);
   const updateSprint = useMutation(api.sprints.updateSprint);
@@ -55,62 +72,58 @@ export function SprintsScreen({ workspaceId, teamId, teamName, canManage }: Prop
   };
   const labelOf = (id: string) => sprints.find((sprint) => sprint.id === id)?.label ?? "Sprint";
 
+  if (!ready) {
+    return (
+      <p aria-busy role="status">
+        Loading sprints
+      </p>
+    );
+  }
   return (
-    <>
-      <PageHeader title={`${teamName} sprints`} />
-      <PageBody>
-        {ready ? (
-          <SprintsPanel
-            sprints={sprints}
-            zone={zone}
-            defaultDraft={{ name: null, ...defaultDates }}
-            canManage={canManage}
-            busy={busy}
-            error={error}
-            onCreate={(draft: SprintDraft) =>
-              run(() =>
-                createSprint({
-                  workspaceId,
-                  operationId: newLogicalId(),
-                  teamId,
-                  startsOn: draft.startsOn,
-                  endsOn: draft.endsOn,
-                  ...(draft.name === null ? {} : { name: draft.name }),
-                }),
-              )
-            }
-            onUpdate={(id, draft) =>
-              run(() =>
-                updateSprint({
-                  workspaceId,
-                  operationId: newLogicalId(),
-                  sprintId: id,
-                  name: draft.name,
-                  startsOn: draft.startsOn,
-                  endsOn: draft.endsOn,
-                }),
-              )
-            }
-            onArchive={(id) =>
-              void run(
-                () => archiveSprint({ workspaceId, operationId: newLogicalId(), sprintId: id }),
-                `${labelOf(id)} archived`,
-              )
-            }
-            onClose={(id, carryTo) =>
-              void run(
-                () =>
-                  closeSprint({ workspaceId, operationId: newLogicalId(), sprintId: id, carryTo }),
-                `Closing ${labelOf(id)}`,
-              )
-            }
-          />
-        ) : (
-          <p aria-busy role="status">
-            Loading sprints
-          </p>
-        )}
-      </PageBody>
-    </>
+    <SprintsPanel
+      sprints={sprints}
+      zone={zone}
+      defaultDraft={{ name: null, ...defaultDates }}
+      canManage={canManage}
+      hideZone={hideZone}
+      busy={busy}
+      error={error}
+      onCreate={(draft: SprintDraft) =>
+        run(() =>
+          createSprint({
+            workspaceId,
+            operationId: newLogicalId(),
+            teamId,
+            startsOn: draft.startsOn,
+            endsOn: draft.endsOn,
+            ...(draft.name === null ? {} : { name: draft.name }),
+          }),
+        )
+      }
+      onUpdate={(id, draft) =>
+        run(() =>
+          updateSprint({
+            workspaceId,
+            operationId: newLogicalId(),
+            sprintId: id,
+            name: draft.name,
+            startsOn: draft.startsOn,
+            endsOn: draft.endsOn,
+          }),
+        )
+      }
+      onArchive={(id) =>
+        void run(
+          () => archiveSprint({ workspaceId, operationId: newLogicalId(), sprintId: id }),
+          `${labelOf(id)} archived`,
+        )
+      }
+      onClose={(id, carryTo) =>
+        void run(
+          () => closeSprint({ workspaceId, operationId: newLogicalId(), sprintId: id, carryTo }),
+          `Closing ${labelOf(id)}`,
+        )
+      }
+    />
   );
 }

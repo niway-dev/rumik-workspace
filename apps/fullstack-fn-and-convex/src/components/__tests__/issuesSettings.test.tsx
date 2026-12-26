@@ -160,7 +160,7 @@ describe("Settings → Issues", () => {
     expect(screen.getByText("{type}/{key}-{slug}")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Engineering" })).toHaveAttribute(
       "href",
-      "/w/acme/team/ENG/settings#team-statuses",
+      "/w/acme/team/ENG/settings/statuses",
     );
     expect(screen.queryByRole("link", { name: "Operations" })).not.toBeInTheDocument();
   });
