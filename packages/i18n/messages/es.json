@@ -2615,7 +2615,7 @@
         "moveToFolder": "Mover a carpeta",
         "noFolder": "Sin carpeta",
         "noFolders": "Aún no hay carpetas aquí",
-        "hereNow": "Aquí ahora",
+        "hereNow": "Está aquí",
         "depthLimit": "Las carpetas se anidan como máximo {max} niveles",
         "delete": "Eliminar",
         "deleteHint": "En la papelera 30 días",
