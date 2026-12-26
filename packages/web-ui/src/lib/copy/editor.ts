@@ -137,6 +137,7 @@ export const EDITOR_COPY = {
     copyFailed: "Copy failed",
     copyAria: "Copy code",
     plain: "Plain text",
+    search: "Find a language",
   },
   reference: {
     documents: "Documents",

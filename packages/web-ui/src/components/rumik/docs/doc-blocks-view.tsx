@@ -8,6 +8,9 @@ import { typeScale } from "@rumik/tokens/type.stylex";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import type { AttachmentFileInfo } from "../description-images";
+import { CodeBlockHeader } from "./editor-code-block";
+import { codeHighlightRuns } from "./editor-code-highlight";
+import { codeBlockStyles } from "./code-block-styles";
 import { FileBlockPresentation } from "../file-block-view";
 import { useUiCopy } from "../../../lib/copy/context";
 import type { DOCS_COPY } from "../../../lib/copy/docs";
@@ -40,24 +43,6 @@ const styles = stylex.create({
     fontSize: typeScale.caption,
     letterSpacing: "0.04em",
     textTransform: "uppercase",
-  },
-  codeBlock: {
-    backgroundColor: v5.chip,
-    borderColor: v5.line,
-    borderRadius: radii.chip,
-    borderStyle: "solid",
-    borderWidth: "1px",
-    overflow: "hidden",
-  },
-  codeLang: {
-    borderBottomColor: v5.line,
-    borderBottomStyle: "solid",
-    borderBottomWidth: "1px",
-    color: v5.ink3,
-    fontFamily: v5.fontMono,
-    fontSize: typeScale.caption,
-    paddingBlock: "4px",
-    paddingInline: "12px",
   },
   hr: {
     borderBottomWidth: 0,
@@ -578,13 +563,25 @@ function renderBlock(
           : null;
       const text = (node.content ?? []).map((child) => child.text ?? "").join("");
       return (
-        <div key={key} {...stylex.props(styles.codeBlock)}>
-          <div className="rumik-md-code">
-            {language ? <div {...stylex.props(styles.codeLang)}>{language}</div> : null}
-            <pre>
-              <code>{text}</code>
-            </pre>
-          </div>
+        <div
+          key={key}
+          className={`rumik-md-code ${stylex.props(codeBlockStyles.block).className ?? ""}`.trim()}
+          data-code-block=""
+        >
+          <CodeBlockHeader language={language} code={text} />
+          <pre>
+            <code className={language === null ? undefined : `language-${language}`}>
+              {codeHighlightRuns(language, text).map((run, index) =>
+                run.className === "" ? (
+                  <Fragment key={index}>{run.text}</Fragment>
+                ) : (
+                  <span key={index} className={run.className}>
+                    {run.text}
+                  </span>
+                ),
+              )}
+            </code>
+          </pre>
         </div>
       );
     }

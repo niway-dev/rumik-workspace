@@ -86,20 +86,28 @@ describe("ComposerDescriptionEditor code block header", () => {
   it("shows the language picker, changes the language and copies the code", async () => {
     const { user, doc } = await typeInto("```bash echo hi");
     expect(doc!.content[0]).toMatchObject({ type: "codeBlock", attrs: { language: "bash" } });
-    const picker = await screen.findByRole("combobox", { name: "Code language" });
-    expect(picker).toHaveValue("bash");
-    // Terminal languages come first.
-    const options = Array.from(picker.querySelectorAll("option")).map((o) => o.textContent);
-    expect(options.slice(0, 3)).toEqual(["Plain text", "Bash", "Shell"]);
+    const picker = await screen.findByRole("combobox", { name: /^Code language:/ });
+    expect(picker).toHaveTextContent("Bash");
+    await user.click(picker);
+    await waitFor(() =>
+      expect(document.querySelectorAll<HTMLElement>('[role="option"]')).toHaveLength(19),
+    );
+    const options = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).map(
+      (option) => option.textContent,
+    );
+    expect(options.slice(0, 3)).toEqual(["Bash", "CSS", "Diff"]);
+    expect(options.at(-1)).toBe("Plain text");
 
     const writeText = vi.fn(async () => {});
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    await user.keyboard("{Escape}");
     await user.click(screen.getByRole("button", { name: "Copy code" }));
     expect(writeText).toHaveBeenCalledWith("echo hi");
     expect(await screen.findByRole("button", { name: "Copied" })).toBeInTheDocument();
 
-    await user.selectOptions(picker, "sh");
-    await waitFor(() => expect(picker).toHaveValue("sh"));
+    await user.click(picker);
+    await user.click(await screen.findByRole("option", { name: "Shell" }));
+    await waitFor(() => expect(picker).toHaveTextContent("Shell"));
   });
 });
 

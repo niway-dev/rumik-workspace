@@ -138,6 +138,34 @@ function collectDecorations(
   return cursor;
 }
 
+export type CodeHighlightRun = { text: string; className: string };
+
+function collectRuns(node: HastNode, inherited: readonly string[], runs: CodeHighlightRun[]): void {
+  if (node.type === "text") {
+    const text = node.value ?? "";
+    if (text !== "") runs.push({ text, className: inherited.join(" ") });
+    return;
+  }
+  const own = node.type === "element" ? classNamesOf(node.properties?.className) : [];
+  const classes = own.length > 0 ? [...inherited, ...own] : inherited;
+  for (const child of node.children ?? []) collectRuns(child, classes, runs);
+}
+
+/** The lowlight tokens of a read-only code block, with the editor's `hljs-*` classes. */
+export function codeHighlightRuns(
+  language: string | null | undefined,
+  text: string,
+): CodeHighlightRun[] {
+  if (text === "") return [];
+  if (typeof language !== "string" || !HIGHLIGHTED.has(language)) {
+    return [{ text, className: "" }];
+  }
+  const tree = lowlight.highlight(language, text) as unknown as HastNode;
+  const runs: CodeHighlightRun[] = [];
+  collectRuns(tree, [], runs);
+  return runs;
+}
+
 function highlightCodeBlock(node: ProseNode, pos: number, decorations: Decoration[]): void {
   const language = node.attrs.language;
   if (typeof language !== "string" || !HIGHLIGHTED.has(language)) return;

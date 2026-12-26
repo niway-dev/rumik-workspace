@@ -384,14 +384,6 @@
     flex: none;
     gap: 4px;
   }
-  .rumik-md-code__copy {
-    opacity: 0;
-  }
-  .rumik-md-code:hover .rumik-md-code__copy,
-  .rumik-md-code:focus-within .rumik-md-code__copy,
-  .rumik-md-code__copy:focus-visible {
-    opacity: 1;
-  }
   .rumik-md-code pre,
   [data-code-block] pre {
     font-family: var(--reading-code-family);

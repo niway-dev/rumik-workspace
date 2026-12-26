@@ -569,6 +569,28 @@ function runBlockCommand(
 }
 
 /**
+ * True when a blur of the field is really a move into one of its own pickers: focus inside the
+ * wrapper, or inside a portaled combobox popup opened by a trigger within the wrapper (the code
+ * block's language selector). See `docs/features/docs-bank.md` ("A code block's header is editor
+ * chrome, not content").
+ */
+function leavesEditorField(wrapper: HTMLElement, related: EventTarget | null): boolean {
+  if (related instanceof Node && wrapper.contains(related)) return false;
+  if (!(related instanceof Element)) return true;
+  const popup = related.closest('[data-slot="combobox-content"]');
+  if (popup === null) return true;
+  const ids = new Set<string>();
+  if (popup.id !== "") ids.add(popup.id);
+  const list = popup.querySelector('[role="listbox"]');
+  if (list?.id) ids.add(list.id);
+  for (const trigger of wrapper.querySelectorAll<HTMLElement>("[aria-controls]")) {
+    const controls = trigger.getAttribute("aria-controls");
+    if (controls !== null && ids.has(controls)) return false;
+  }
+  return true;
+}
+
+/**
  * The issue description: a Tiptap editor over one body. It saves on blur with the revision it
  * loaded, and on a conflict keeps the typed text until the member chooses to reload. It does no I/O
  * itself: the app supplies the body and the save and reload callbacks.
@@ -1896,7 +1918,10 @@ export function DescriptionEditorView({
         data-presentation={presentation}
         data-selectable=""
         aria-busy={!ready}
-        onBlur={() => void save()}
+        onBlur={(event) => {
+          if (!leavesEditorField(event.currentTarget, event.relatedTarget)) return;
+          void save();
+        }}
         onClick={(event) => {
           onGhostClick(event);
           onKeyedLinkClick(event);

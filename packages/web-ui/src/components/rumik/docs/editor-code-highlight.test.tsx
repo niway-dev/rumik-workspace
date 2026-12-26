@@ -1,5 +1,6 @@
 import { editorExtensions, prosemirrorToMarkdown } from "@rumik/markdown";
-import { fireEvent } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import bash from "highlight.js/lib/languages/bash";
 import css from "highlight.js/lib/languages/css";
 import diff from "highlight.js/lib/languages/diff";
@@ -14,7 +15,7 @@ import sql from "highlight.js/lib/languages/sql";
 import typescript from "highlight.js/lib/languages/typescript";
 import xml from "highlight.js/lib/languages/xml";
 import yaml from "highlight.js/lib/languages/yaml";
-import { Editor } from "@tiptap/react";
+import { EditorContent, useEditor, type Editor } from "@tiptap/react";
 import { TextSelection } from "@tiptap/pm/state";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { CODE_LANGUAGES, CodeBlockSnippet } from "./editor-code-block";
@@ -52,12 +53,12 @@ vi.mock("lowlight", async (importOriginal) => {
 
 beforeAll(mockLayout);
 
-const mounted: Array<{ editor: Editor; element: HTMLElement }> = [];
+const mounted: Editor[] = [];
 afterEach(() => {
-  for (const { editor, element } of mounted.splice(0)) {
+  for (const editor of mounted.splice(0)) {
     if (!editor.isDestroyed) editor.destroy();
-    element.remove();
   }
+  cleanup();
 });
 
 const codeDoc = (language: string | null, code: string) => ({
@@ -65,22 +66,38 @@ const codeDoc = (language: string | null, code: string) => ({
   content: [{ type: "codeBlock", attrs: { language }, content: [{ type: "text", text: code }] }],
 });
 
-function make(content: object, highlight = true) {
-  const element = document.createElement("div");
-  document.body.append(element);
-  const editor = new Editor({
-    element,
+let editorRef: Editor | null = null;
+
+function HighlightHarness({ content, highlight }: { content: object; highlight: boolean }) {
+  const editor = useEditor({
     extensions: highlight
       ? [...editorExtensions, CodeBlockSnippet, CodeBlockHighlight]
       : [...editorExtensions, CodeBlockSnippet],
     content,
+    immediatelyRender: true,
   });
-  mounted.push({ editor, element });
-  return { editor, element };
+  editorRef = editor;
+  return <EditorContent editor={editor} />;
 }
 
-const selectLanguage = (root: ParentNode) =>
-  root.querySelector<HTMLSelectElement>('select[aria-label="Code language"]')!;
+async function make(content: object, highlight = true) {
+  const view = render(<HighlightHarness content={content} highlight={highlight} />);
+  await act(async () => {
+    await Promise.resolve();
+  });
+  const editor = editorRef!;
+  mounted.push(editor);
+  return { editor, element: view.container };
+}
+
+const languageTrigger = (root: ParentNode) =>
+  within(root as HTMLElement).getByRole("combobox", { name: /^Code language:/ });
+
+async function chooseLanguage(root: ParentNode, label: string) {
+  const user = userEvent.setup();
+  await user.click(languageTrigger(root));
+  await user.click(await screen.findByRole("option", { name: label }));
+}
 
 function selectCode(editor: Editor, from: number, to = from): void {
   const { tr } = editor.state;
@@ -110,9 +127,9 @@ const HIGHLIGHT_SAMPLES: Record<string, string> = {
 };
 
 describe("lowlight syntax highlighting", () => {
-  it("paints hljs decorations over the code block text without changing the document", () => {
-    const withHighlight = make(codeDoc("ts", "const value = 42;"));
-    const plain = make(codeDoc("ts", "const value = 42;"), false);
+  it("paints hljs decorations over the code block text without changing the document", async () => {
+    const withHighlight = await make(codeDoc("ts", "const value = 42;"));
+    const plain = await make(codeDoc("ts", "const value = 42;"), false);
 
     expect(withHighlight.element.querySelector(".hljs-keyword")?.textContent).toBe("const");
     expect(withHighlight.element.querySelector(".hljs-number")?.textContent).toBe("42");
@@ -132,36 +149,45 @@ describe("lowlight syntax highlighting", () => {
     );
   });
 
-  it("leaves an unknown or plain language unhighlighted and keeps it selectable and unchanged", () => {
+  it("leaves an unknown or plain language unhighlighted and keeps it selectable and unchanged", async () => {
+    const user = userEvent.setup();
     for (const language of ["zig", "ruby", "plain"]) {
-      const { editor, element } = make(codeDoc(language, "const value = 42;"));
+      const { editor, element } = await make(codeDoc(language, "const value = 42;"));
       expect(element.querySelector('[class*="hljs-"]')).toBeNull();
       expect(element.querySelector("code")?.textContent).toBe("const value = 42;");
-      expect(selectLanguage(element).value).toBe(language);
-      expect([...selectLanguage(element).options].map((option) => option.value)).toContain(
-        language,
+      const trigger = languageTrigger(element);
+      expect(trigger).toHaveTextContent(language === "plain" ? "Plain text" : language);
+      await user.click(trigger);
+      await waitFor(() =>
+        expect(
+          [...document.querySelectorAll<HTMLElement>('[role="option"]')].map(
+            (option) => option.textContent,
+          ),
+        ).toContain(language === "plain" ? "Plain text" : language),
       );
+      await user.keyboard("{Escape}");
       expect(editor.getJSON().content?.[0]?.attrs).toEqual({ language });
     }
 
-    const { editor, element } = make(codeDoc(null, "const value = 42;"));
+    const { editor, element } = await make(codeDoc(null, "const value = 42;"));
     expect(element.querySelector('[class*="hljs-"]')).toBeNull();
+    expect(languageTrigger(element)).toHaveTextContent("Plain text");
     expect(editor.getJSON().content?.[0]?.attrs).toEqual({ language: null });
   });
 
-  it("resolves every non-plain catalog language to a grammar that produces decorations", () => {
+  it("resolves every non-plain catalog language to a grammar that produces decorations", async () => {
     for (const entry of CODE_LANGUAGE_CATALOG) {
       if (entry.id === "plain") continue;
       lowlightCalls.length = 0;
       const sample = HIGHLIGHT_SAMPLES[entry.id];
       expect(sample, `missing sample for ${entry.id}`).toBeDefined();
-      const { element } = make(codeDoc(entry.id, sample!));
+      const { element } = await make(codeDoc(entry.id, sample!));
       expect(lowlightCalls, entry.id).toContain(entry.id);
       expect(element.querySelector('[class*="hljs-"]'), entry.id).not.toBeNull();
     }
   });
 
-  it("registers only the 14 catalog grammars, each alias sharing its language", () => {
+  it("registers only the 14 catalog grammars, each alias sharing its language", async () => {
     const grammars: Record<string, unknown> = {
       bash,
       sh: bash,
@@ -187,15 +213,15 @@ describe("lowlight syntax highlighting", () => {
     expect(new Set(Object.values(registered)).size).toBe(14);
   });
 
-  it("highlights an ordinary sh script without requiring a shell prompt", () => {
-    const { editor, element } = make(codeDoc("sh", 'if [ -f foo ]; then echo "hi"; fi'));
+  it("highlights an ordinary sh script without requiring a shell prompt", async () => {
+    const { editor, element } = await make(codeDoc("sh", 'if [ -f foo ]; then echo "hi"; fi'));
     expect(element.querySelector(".hljs-keyword")?.textContent).toBe("if");
     expect(element.querySelectorAll('[class*="hljs-"]').length).toBeGreaterThan(1);
     expect(editor.getJSON().content?.[0]?.attrs).toEqual({ language: "sh" });
   });
 
-  it("only re-highlights code blocks whose content or language changed", () => {
-    const { editor, element } = make({
+  it("only re-highlights code blocks whose content or language changed", async () => {
+    const { editor, element } = await make({
       type: "doc",
       content: [
         { type: "paragraph", content: [{ type: "text", text: "hello" }] },
@@ -221,14 +247,14 @@ describe("lowlight syntax highlighting", () => {
     expect(element.querySelectorAll(".hljs-keyword")).toHaveLength(1);
 
     lowlightCalls.length = 0;
-    fireEvent.change(selectLanguage(element), { target: { value: "js" } });
+    await chooseLanguage(element, "JavaScript");
     expect(lowlightCalls).toEqual(["js"]);
     expect(element.querySelector(".hljs-keyword")?.textContent).toBe("const");
     expect(element.querySelectorAll(".hljs-keyword")).toHaveLength(1);
   });
 
-  it("re-highlights a block when its text is replaced with identical text", () => {
-    const { editor, element } = make(codeDoc("ts", "const value = 42;"));
+  it("re-highlights a block when its text is replaced with identical text", async () => {
+    const { editor, element } = await make(codeDoc("ts", "const value = 42;"));
     expect(element.querySelector(".hljs-keyword")?.textContent).toBe("const");
 
     lowlightCalls.length = 0;
@@ -244,20 +270,20 @@ describe("lowlight syntax highlighting", () => {
     expect(element.querySelectorAll(".hljs-keyword")).toHaveLength(1);
   });
 
-  it("updates the decorations when the language changes", () => {
-    const { editor, element } = make(codeDoc("bash", "const value = 42;"));
+  it("updates the decorations when the language changes", async () => {
+    const { editor, element } = await make(codeDoc("bash", "const value = 42;"));
     expect(element.querySelector(".hljs-keyword")).toBeNull();
 
-    fireEvent.change(selectLanguage(element), { target: { value: "ts" } });
+    await chooseLanguage(element, "TypeScript");
     expect(element.querySelector(".hljs-keyword")?.textContent).toBe("const");
     expect(element.querySelector(".hljs-number")?.textContent).toBe("42");
 
-    fireEvent.change(selectLanguage(element), { target: { value: "plain" } });
+    await chooseLanguage(element, "Plain text");
     expect(element.querySelector('[class*="hljs-"]')).toBeNull();
     expect(editor.getJSON().content?.[0]?.attrs).toEqual({ language: null });
   });
 
-  it("uses the same single language catalog for highlighting and the selector", () => {
+  it("uses the same single language catalog for highlighting and the selector", async () => {
     expect(CODE_LANGUAGES).toBe(HIGHLIGHT_LANGUAGES);
     expect(HIGHLIGHT_LANGUAGES).toEqual(CODE_LANGUAGE_CATALOG.map((entry) => entry.id));
     expect(HIGHLIGHT_LANGUAGES).toHaveLength(19);
@@ -288,8 +314,8 @@ describe("lowlight syntax highlighting", () => {
 });
 
 describe("Tab and Shift+Tab in a code block", () => {
-  it("indents the current line at the caret and keeps the editor focused", () => {
-    const { editor } = make(codeDoc("ts", "const a = 1;\nlet b = 2;"));
+  it("indents the current line at the caret and keeps the editor focused", async () => {
+    const { editor } = await make(codeDoc("ts", "const a = 1;\nlet b = 2;"));
     editor.view.focus();
     selectCode(editor, 4);
     expect(press(editor, "Tab")).toBe(true);
@@ -299,8 +325,8 @@ describe("Tab and Shift+Tab in a code block", () => {
     expect(document.activeElement).toBe(editor.view.dom);
   });
 
-  it("indents and outdents every touched line of a multi-line selection", () => {
-    const { editor } = make(codeDoc("ts", "a\nb"));
+  it("indents and outdents every touched line of a multi-line selection", async () => {
+    const { editor } = await make(codeDoc("ts", "a\nb"));
     selectCode(editor, 1, 4);
     expect(press(editor, "Tab")).toBe(true);
     expect(editor.state.doc.textContent).toBe("  a\n  b");
@@ -312,8 +338,8 @@ describe("Tab and Shift+Tab in a code block", () => {
     expect(editor.state.doc.textContent).toBe("a\nb");
   });
 
-  it("outdents at most two leading spaces and lets Shift+Tab leave an unindented line", () => {
-    const { editor } = make(codeDoc("ts", "    one\nnoindent"));
+  it("outdents at most two leading spaces and lets Shift+Tab leave an unindented line", async () => {
+    const { editor } = await make(codeDoc("ts", "    one\nnoindent"));
     selectCode(editor, 3);
     expect(press(editor, "Tab", { shift: true })).toBe(true);
     expect(editor.state.doc.textContent).toBe("  one\nnoindent");
@@ -324,8 +350,8 @@ describe("Tab and Shift+Tab in a code block", () => {
     expect(editor.state.doc.textContent).toBe("  one\nnoindent");
   });
 
-  it("lets Tab leave the block from the end of its last line", () => {
-    const { editor } = make(codeDoc("ts", "const a = 1;\nlet b = 2;"));
+  it("lets Tab leave the block from the end of its last line", async () => {
+    const { editor } = await make(codeDoc("ts", "const a = 1;\nlet b = 2;"));
     const codeEnd = 1 + editor.state.doc.firstChild!.content.size;
     selectCode(editor, codeEnd);
     expect(press(editor, "Tab")).toBe(false);
@@ -336,8 +362,8 @@ describe("Tab and Shift+Tab in a code block", () => {
     expect(editor.state.doc.textContent).toBe("const a = 1;\n  let b = 2;");
   });
 
-  it("indents an empty last line and lets Shift+Tab leave when nothing can be outdented", () => {
-    const { editor } = make(codeDoc("ts", "if (x) {\n"));
+  it("indents an empty last line and lets Shift+Tab leave when nothing can be outdented", async () => {
+    const { editor } = await make(codeDoc("ts", "if (x) {\n"));
     const codeEnd = () => 1 + editor.state.doc.firstChild!.content.size;
     selectCode(editor, codeEnd());
     expect(press(editor, "Tab")).toBe(true);
@@ -352,8 +378,8 @@ describe("Tab and Shift+Tab in a code block", () => {
     expect(editor.state.doc.textContent).toBe("if (x) {\n");
   });
 
-  it("keeps a backward selection backward after indent and outdent", () => {
-    const { editor } = make(codeDoc("ts", "a\nb"));
+  it("keeps a backward selection backward after indent and outdent", async () => {
+    const { editor } = await make(codeDoc("ts", "a\nb"));
     const { tr } = editor.state;
     tr.setSelection(TextSelection.create(tr.doc, 4, 1));
     editor.view.dispatch(tr);
@@ -368,8 +394,8 @@ describe("Tab and Shift+Tab in a code block", () => {
     expect(editor.state.selection.anchor).toBeGreaterThan(editor.state.selection.head);
   });
 
-  it("does not take Tab outside a code block", () => {
-    const { editor } = make({
+  it("does not take Tab outside a code block", async () => {
+    const { editor } = await make({
       type: "doc",
       content: [{ type: "paragraph", content: [{ type: "text", text: "hello" }] }],
     });

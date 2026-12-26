@@ -2663,7 +2663,8 @@
         "copied": "Copied",
         "copyFailed": "Copy failed",
         "copyAria": "Copy code",
-        "plain": "Plain text"
+        "plain": "Plain text",
+        "search": "Find a language"
       },
       "reference": {
         "documents": "Documents",

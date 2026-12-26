@@ -1,4 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
+import { ChevronDown } from "lucide-react";
 import { useState, useRef } from "react";
 import type { ReactNode } from "react";
 import { radii } from "@rumik/tokens/radii.stylex";
@@ -69,6 +70,17 @@ const styles = stylex.create({
     maxWidth: "260px",
     paddingInline: "7px",
   },
+  triggerCode: {
+    backgroundColor: { ":focus-visible": v5.hov, ":hover": v5.hov, default: "transparent" },
+    borderColor: "transparent",
+    color: v5.ink2,
+    fontFamily: v5.fontMono,
+    fontSize: typeScale.caption,
+    gap: "4px",
+    height: "24px",
+    paddingInline: "6px",
+  },
+  chevron: { color: v5.ink3, flexShrink: 0 },
   triggerDisabled: { cursor: "default", opacity: 0.6 },
   empty: { color: v5.ink3 },
   text: { overflow: "hidden", textOverflow: "ellipsis" },
@@ -121,9 +133,12 @@ type Common = {
   /**
    * `chip` (default) is the bordered chip of the New issue modal; `property` is the bordered pill
    * of the peek's property column (priority, project, labels); `plain` is the borderless button of
-   * the peek's other values (status, assignee, estimate).
+   * the peek's other values (status, assignee, estimate); `code` is the muted mono label of a code
+   * block header, with a chevron.
    */
-  variant?: "chip" | "property" | "plain";
+  variant?: "chip" | "property" | "plain" | "code";
+  /** Called whenever the popup opens or closes, with Base UI's reason, after state changes. */
+  onOpenChange?: (open: boolean, reason: string) => void;
   disabled?: boolean;
   /**
    * Makes the picker creatable: a last row creates the typed name and selects the id that
@@ -351,11 +366,15 @@ export function ChipPicker(props: ChipPickerProps) {
           isSet && styles.triggerSet,
           variant === "property" && styles.triggerPill,
           variant === "plain" && styles.triggerPlain,
+          variant === "code" && styles.triggerCode,
           disabled && styles.triggerDisabled,
         ] as never
       }
     >
       {shown}
+      {variant === "code" ? (
+        <ChevronDown size={12} aria-hidden {...stylex.props(styles.chevron)} />
+      ) : null}
     </ComboboxTrigger>
   );
 
@@ -367,10 +386,11 @@ export function ChipPicker(props: ChipPickerProps) {
     setQuery(value);
     setCreateError(null);
   };
-  const onOpenChange = (next: boolean) => {
+  const onOpenChange = (next: boolean, details?: { reason?: string }) => {
     // The create pick closes the popup through Base UI; keep it open for the in-flight create.
     if (!next && keepOpen.current) return;
     setOpen(next);
+    props.onOpenChange?.(next, details?.reason ?? "");
   };
   const onCreatePick = () => {
     keepOpen.current = true;

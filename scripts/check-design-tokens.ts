@@ -320,10 +320,6 @@ export const EXCEPTIONS: Exceptions = {
     counts: { field: 1 },
     reason: "The textarea has no field box: the composer frame draws it.",
   },
-  "packages/web-ui/src/components/rumik/composer-code-block.tsx": {
-    counts: { field: 1 },
-    reason: "The language select is a small native select inside the code block.",
-  },
   "packages/web-ui/src/components/rumik/description-editor-view.tsx": {
     counts: { borderRadius: 1 },
     reason: "Tiny geometry: a 1 to 3px corner.",
