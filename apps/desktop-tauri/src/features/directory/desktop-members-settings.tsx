@@ -1,12 +1,14 @@
 import { useState } from "react";
 import { MembersSettings, type InviteInput, type MemberRoleValue } from "@rumik/web-ui";
-import { buildJoinLink, ByocError, validateServerOrigin } from "@rumik/application/byoc";
+import { buildJoinLink, validateServerOrigin } from "@rumik/application/byoc";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import { useWorkspaceDirectory } from "@rumik/sync-react";
-import { errorMessage } from "@rumik/convex-api/convex/lib/errors";
 import { useLiveQuery } from "@/features/docs/use-live-query";
 import { useConvexClient } from "@/features/sync/desktop-sync-provider";
-import { CAPABILITIES, useAction, useIsOnline, useWorkspaceAgents } from "./directory-support";
+import { useAction, useIsOnline, useWorkspaceAgents } from "./directory-support";
+import { useMembersCopy } from "./members-copy";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
  * Members settings of the desktop, the same shared screen as the web with the same server calls:
@@ -18,10 +20,15 @@ import { CAPABILITIES, useAction, useIsOnline, useWorkspaceAgents } from "./dire
 export function DesktopMembersSettings({
   workspaceId,
   siteUrl,
+  target,
+  targetKey,
 }: {
   workspaceId: string;
   /** The active deployment's Convex site origin, the validated target of a v2 invite link. */
   siteUrl: string;
+  /** The setting a search result points at, to light it: `people` or `invitations`. */
+  target?: string | null;
+  targetKey?: unknown;
 }) {
   const client = useConvexClient();
   const online = useIsOnline();
@@ -36,7 +43,8 @@ export function DesktopMembersSettings({
     online && isAdmin ? { workspaceId } : "skip",
   );
   const [createdLink, setCreatedLink] = useState<string | null>(null);
-  const { error, run } = useAction();
+  const { copy, capabilities, errorText, offlineError, expiresIn } = useMembersCopy();
+  const { error, run } = useAction({ offline: offlineError, failure: errorText });
 
   if (directory.state !== "ready") return null;
 
@@ -75,16 +83,23 @@ export function DesktopMembersSettings({
           key: keyOf(team.teamId, team.name),
         })),
         expired: invitation.expired,
+        expiresLabel: expiresIn(
+          Math.max(1, Math.ceil((invitation.expiresAt - Date.now()) / DAY_MS)),
+        ),
         invitedBy: invitation.invitedBy,
       }))}
       teamOptions={teamOptions}
       createdLink={createdLink}
       error={error}
-      capabilities={CAPABILITIES}
+      capabilities={capabilities}
+      copy={copy}
+      roleMenu
+      target={target}
+      targetKey={targetKey}
       // A refusal is thrown, not kept in `error`: the dialog is modal, so it shows the message
       // itself and keeps what was typed.
       onInvite={async (input: InviteInput) => {
-        if (!online) throw new Error("This needs a connection.");
+        if (!online) throw new Error(offlineError);
         try {
           // Validate the deployment origin before creating anything, so an invalid link target
           // cannot leave an invitation committed with no copyable link.
@@ -95,7 +110,7 @@ export function DesktopMembersSettings({
           });
           setCreatedLink(buildJoinLink({ serverOrigin, token }));
         } catch (failure) {
-          throw new Error(failure instanceof ByocError ? failure.message : errorMessage(failure));
+          throw new Error(errorText(failure));
         }
       }}
       onChangeRole={(memberId, role) =>

@@ -51,8 +51,8 @@ export type WebAreaRoute = { pattern: string; area: AreaId };
 
 /**
  * Every web route under `/w/$slug`, in answer order: the first row that matches wins. A narrow row
- * goes before the wider one that would also match it (`/settings/agents` is Issues, the rest of
- * `/settings` is Settings). The web app tests this list against its generated route tree, so a
+ * goes before the wider one that would also match it (`/team/$teamKey/settings` is Settings, the
+ * rest of a team is Issues). The web app tests this list against its generated route tree, so a
  * route added without a row fails there.
  */
 export const WEB_AREA_ROUTES: readonly WebAreaRoute[] = [
@@ -74,8 +74,6 @@ export const WEB_AREA_ROUTES: readonly WebAreaRoute[] = [
   { pattern: "/notes", area: "notes" },
   { pattern: "/notes/*", area: "notes" },
   { pattern: "/calendar", area: "calendar" },
-  { pattern: "/settings/agents", area: "issues" },
-  { pattern: "/settings/agents/*", area: "issues" },
   { pattern: "/settings", area: "settings" },
   { pattern: "/settings/*", area: "settings" },
   { pattern: "/preferences", area: "settings" },

@@ -1,10 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { PageHeader } from "@rumik/web-ui";
-
 import { IntegrationsSettings } from "@/components/github/integrations-settings";
 import { validateGitHubSearch } from "@/components/github/github-search";
 import { useGitHubConfirmation } from "@/components/github/use-github-confirmation";
-import { PageBody } from "@/components/page";
+import { WebSettingsPage } from "@/components/settings/web-settings-page";
 import { useWorkspaceBySlug } from "@/hooks/use-workspace";
 
 export const Route = createFileRoute("/_authenticated/w/$slug/settings/integrations")({
@@ -33,15 +31,13 @@ function ConfirmingIntegrations(props: {
 }) {
   useGitHubConfirmation(props.workspaceId, Route.useSearch());
   return (
-    <>
-      <PageHeader title="Integrations" />
-      <PageBody>
-        <IntegrationsSettings
-          workspaceId={props.workspaceId}
-          slug={props.slug}
-          isOwner={props.role === "owner"}
-        />
-      </PageBody>
-    </>
+    <WebSettingsPage page="integrations">
+      <IntegrationsSettings
+        workspaceId={props.workspaceId}
+        slug={props.slug}
+        isOwner={props.role === "owner"}
+        isAdmin={props.role !== "member"}
+      />
+    </WebSettingsPage>
   );
 }

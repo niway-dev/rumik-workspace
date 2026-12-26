@@ -34,6 +34,9 @@ export function githubErrorMessage(code: string): string {
 }
 
 /** A `/w/...` path on this app, the only kind the server accepts as `returnPath`. */
-export function returnPathOf(slug: string, page: "settings/integrations" | "preferences"): string {
+export function returnPathOf(
+  slug: string,
+  page: "settings/integrations" | "settings/accounts" | "preferences",
+): string {
   return `/w/${slug}/${page}`;
 }

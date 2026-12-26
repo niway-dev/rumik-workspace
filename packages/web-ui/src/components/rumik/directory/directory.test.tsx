@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -75,6 +75,20 @@ const workspaceProps = (extra: Partial<WorkspacePageProps> = {}): WorkspacePageP
   onSaveDescription: vi.fn(),
   ...extra,
 });
+
+/** Keeps closing popups on screen, as an exit transition does in a browser. Returns the undo. */
+function holdExitTransition(): () => void {
+  const running = { finished: new Promise(() => {}) } as unknown as Animation;
+  const original = Object.getOwnPropertyDescriptor(Element.prototype, "getAnimations");
+  Object.defineProperty(Element.prototype, "getAnimations", {
+    configurable: true,
+    value: () => [running],
+  });
+  return () => {
+    if (original) Object.defineProperty(Element.prototype, "getAnimations", original);
+    else Reflect.deleteProperty(Element.prototype, "getAnimations");
+  };
+}
 
 describe("RoleCapabilityTable", () => {
   it("draws one row per action and one column per role, with the condition under a yes", () => {
@@ -485,14 +499,7 @@ describe("MembersSettings", () => {
   });
 
   it("keeps the confirmation's text and acts once while the dialog animates out", async () => {
-    // jsdom has no animations, so the dialog would unmount at once. One that never finishes keeps
-    // it on screen, as the exit transition does in a browser.
-    const running = { finished: new Promise(() => {}) } as unknown as Animation;
-    const original = Object.getOwnPropertyDescriptor(Element.prototype, "getAnimations");
-    Object.defineProperty(Element.prototype, "getAnimations", {
-      configurable: true,
-      value: () => [running],
-    });
+    const endExitTransition = holdExitTransition();
     try {
       const props = membersProps();
       render(<MembersSettings {...props} />);
@@ -507,8 +514,7 @@ describe("MembersSettings", () => {
       fireEvent.click(confirm);
       expect(props.onRemove).toHaveBeenCalledTimes(1);
     } finally {
-      if (original) Object.defineProperty(Element.prototype, "getAnimations", original);
-      else Reflect.deleteProperty(Element.prototype, "getAnimations");
+      endExitTransition();
     }
   });
 
@@ -546,6 +552,91 @@ describe("MembersSettings", () => {
     expect(screen.queryByLabelText(/^Role of/)).toBeNull();
     expect(screen.queryByText("Pending invitations", { exact: false })).toBeNull();
     expect(screen.getByText("Ana Ruiz")).toBeTruthy();
+  });
+
+  it("says who is in no team and lights the setting a search points at", () => {
+    const { rerender } = render(<MembersSettings {...membersProps({ target: "people" })} />);
+    expect(screen.getAllByText("None")).toHaveLength(2);
+    expect(document.querySelector('[data-setting-id="people"]')).toHaveAttribute(
+      "data-highlighted",
+      "true",
+    );
+    rerender(<MembersSettings {...membersProps({ target: "invitations", targetKey: 2 })} />);
+    expect(document.querySelector('[data-setting-id="invitations"]')).toHaveFocus();
+  });
+
+  it("takes the app's words", () => {
+    render(<MembersSettings {...membersProps({ copy: { invite: "Invite people" } })} />);
+    expect(screen.getByRole("button", { name: "Invite people" })).toBeTruthy();
+    expect(screen.getByText("3 people. Agents have their own page.")).toBeTruthy();
+  });
+
+  it("picks roles from the product's menu, confirming a demotion once the menu is gone", async () => {
+    const props = membersProps({ roleMenu: true });
+    render(<MembersSettings {...props} />);
+    const pick = async (name: RegExp, option: string) => {
+      await userEvent.click(screen.getByRole("button", { name }));
+      await userEvent.click(await screen.findByRole("menuitemradio", { name: option }));
+    };
+
+    await pick(/^Role of Lu Mo:/, "Admin");
+    expect(props.onChangeRole).toHaveBeenCalledWith("m3", "admin");
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+
+    await pick(/^Role of Ana Ruiz:/, "Member");
+    const dialog = await screen.findByRole("alertdialog");
+    expect(screen.queryByRole("menu")).toBeNull();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Change role" }));
+    expect(props.onChangeRole).toHaveBeenLastCalledWith("m2", "member");
+  });
+
+  it("drops a demotion whose row left before its menu closed", async () => {
+    const props = membersProps({ roleMenu: true });
+    const without = props.members.filter((member) => member.id !== "m2");
+    const { rerender } = render(<MembersSettings {...props} />);
+    await userEvent.click(screen.getByRole("button", { name: /^Role of Ana Ruiz:/ }));
+    const option = await screen.findByRole("menuitemradio", { name: "Member" });
+
+    const endExitTransition = holdExitTransition();
+    try {
+      fireEvent.click(option);
+      rerender(<MembersSettings {...props} members={without} />);
+    } finally {
+      endExitTransition();
+    }
+    rerender(<MembersSettings {...props} />);
+
+    await userEvent.click(screen.getByRole("button", { name: /^Role of Lu Mo:/ }));
+    await userEvent.click(await screen.findByRole("menuitemradio", { name: "Member" }));
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("closes a confirmation whose member has left the list", async () => {
+    const props = membersProps();
+    const { rerender } = render(<MembersSettings {...props} />);
+    fireEvent.change(screen.getByRole("combobox", { name: "Role of Ana Ruiz" }), {
+      target: { value: "member" },
+    });
+    expect(await screen.findByRole("alertdialog")).toBeTruthy();
+
+    const members = props.members.filter((member) => member.id !== "m2");
+    rerender(<MembersSettings {...props} members={members} />);
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(props.onChangeRole).not.toHaveBeenCalled();
+  });
+
+  it("offers the invite role from the same menu, Admin only to an owner", async () => {
+    render(
+      <MembersSettings
+        {...membersProps({ viewerRole: "admin", viewerId: "m2", roleMenu: true })}
+      />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Invite" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Role: Member" }));
+    expect(await screen.findByRole("menuitemradio", { name: "Member" })).toBeTruthy();
+    expect(screen.queryByRole("menuitemradio", { name: "Admin" })).toBeNull();
   });
 
   it("shows Copy link only for an invitation that has a link, and revokes", async () => {

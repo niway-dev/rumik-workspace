@@ -16,7 +16,7 @@ import {
 } from "@rumik/web-ui";
 import { DesktopMembersSettings } from "@/features/directory/desktop-members-settings";
 import { MirrorSettingsCard } from "@/features/mirror/mirror-settings-card";
-import { agentsUrlOf, preferencesUrlOf, teamSettingsUrlOf } from "./agents-url";
+import { agentsUrlOf, accountsUrlOf, teamSettingsUrlOf } from "./agents-url";
 import { AdeSettingsCard } from "./ade-settings-card";
 import { AiProvidersCard } from "./ai-providers-card";
 import { DictationSettingsCard } from "./dictation-settings-card";
@@ -93,6 +93,17 @@ export function SettingsPage({
   const team = found?.team ?? null;
   const lit =
     highlight !== null && highlight.page === page.id && highlight.teamId === location.teamId;
+  // The shared Members screen is a whole settings page, with its title and Invite: a second layout
+  // around it would say the title twice.
+  if (page.id === "members" && shell !== undefined && shell.workspaceId !== null) {
+    return (
+      <DesktopMembersSettings
+        workspaceId={shell.workspaceId}
+        siteUrl={shell.siteUrl}
+        {...(lit ? { target: highlight.settingId, targetKey: highlight.seq } : {})}
+      />
+    );
+  }
   return (
     <SettingsLayout
       key={`${page.id}:${team?.id ?? ""}`}
@@ -162,10 +173,7 @@ function PageBody({
   switch (page.id) {
     case "accounts":
       return (
-        <AccountsSettings
-          page={page}
-          url={base === "" ? undefined : preferencesUrlOf(webUrl, slug)}
-        />
+        <AccountsSettings page={page} url={base === "" ? undefined : accountsUrlOf(webUrl, slug)} />
       );
     case "issues":
       return (
@@ -177,12 +185,6 @@ function PageBody({
           syncing={shell.syncing}
           open={shell.open}
         />
-      );
-    case "members":
-      // The shared screen brings its own "Members" bar with Invite, and its own "People" section.
-      // A group heading around it would only repeat them.
-      return shell.workspaceId === null ? null : (
-        <DesktopMembersSettings workspaceId={shell.workspaceId} siteUrl={shell.siteUrl} />
       );
     case "general":
       return (

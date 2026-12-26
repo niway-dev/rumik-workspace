@@ -8,7 +8,7 @@ import { env } from "@/env/client";
 import { wipeRevokedWorkspace } from "@/lib/sync/open-web-replica";
 import { forgetWorkspace, readWorkspaceHint, rememberWorkspaces } from "@/lib/sync/workspace-hint";
 
-type WorkspaceRole = "owner" | "admin" | "member";
+export type WorkspaceRole = "owner" | "admin" | "member";
 
 export type WorkspaceState =
   | { status: "loading" }

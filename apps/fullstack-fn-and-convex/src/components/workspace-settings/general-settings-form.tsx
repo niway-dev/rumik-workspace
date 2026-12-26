@@ -1,77 +1,28 @@
 import { useMutation } from "convex/react";
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 import * as stylex from "@stylexjs/stylex";
-import {
-  DEFAULT_BRANCH_TEMPLATE,
-  MAX_TEMPLATE_LENGTH,
-  formatBranchName,
-  validateBranchTemplate,
-} from "@rumik/domain/git";
-import { v5 } from "@rumik/tokens/v5.stylex";
-import { radii } from "@rumik/tokens/radii.stylex";
 import { typeScale } from "@rumik/tokens/type.stylex";
-import { Button, Field, FieldError, FieldLabel, Input, TimeZoneField } from "@rumik/web-ui";
+import { v5 } from "@rumik/tokens/v5.stylex";
+import { SettingsGroup, SettingsRow, TimeZoneField } from "@rumik/web-ui";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 
-import { controlStyles } from "@/components/auth-shell";
-import { Actions, List, Mono, Muted, Row, Section } from "@/components/page";
+import { TextSetting, useDraft } from "@/components/settings/text-setting";
 import { errorData, errorMessage } from "@/lib/convex-errors";
+import { settingText } from "@/lib/settings/settings-text";
 
 const MAX_NAME_LENGTH = 80;
 
 const styles = stylex.create({
-  form: {
-    display: "flex",
-    flexDirection: "column",
-    gap: "20px",
-    maxWidth: "520px",
-  },
-  fieldStack: {
-    display: "flex",
-    flexDirection: "column",
-    gap: "6px",
-  },
-  templateRow: {
-    alignItems: "center",
-    display: "flex",
-    gap: "8px",
-  },
-  templateInput: {
-    flex: "1 1 auto",
-    minWidth: 0,
-  },
-  previewBox: {
-    alignItems: "center",
-    backgroundColor: v5.col,
-    borderColor: v5.line,
-    borderRadius: radii.control,
-    borderStyle: "solid",
-    borderWidth: "1px",
-    display: "flex",
-    flexWrap: "wrap",
-    gap: "6px 10px",
-    justifyContent: "space-between",
-    paddingBlock: "8px",
-    paddingInline: "12px",
-  },
-  previewLabel: {
-    color: v5.ink3,
-    fontFamily: v5.fontMono,
-    fontSize: typeScale.caption,
-    letterSpacing: "0.04em",
-    textTransform: "uppercase",
-  },
-  previewValue: {
-    color: v5.ink,
-    fontFamily: v5.fontMono,
-    fontSize: typeScale.small,
-    wordBreak: "break-all",
-  },
-  rowLabel: {
-    color: v5.ink2,
-    flexShrink: 0,
-    width: "160px",
+  value: { color: v5.ink2 },
+  mono: { color: v5.ink2, fontFamily: v5.fontMono, fontSize: typeScale.label },
+  zone: { maxWidth: "100%", width: "260px" },
+  error: {
+    color: v5.danger,
+    flexBasis: "100%",
+    fontSize: typeScale.label,
+    margin: 0,
+    textAlign: "end",
   },
 });
 
@@ -81,16 +32,13 @@ export type GeneralSettingsFormProps = {
   workspace: {
     name: string;
     slug: string;
-    issuePrefix: string;
     timezone: string;
-    branchNameTemplate: string | null;
   };
 };
 
-type EditableField = "name" | "timezone" | "branchNameTemplate";
-type FieldIssue = { field: EditableField; message: string };
+type EditableField = "name" | "timezone";
 
-function validateNameLocal(value: string): string | null {
+function validateName(value: string): string | null {
   const trimmed = value.trim();
   if (trimmed.length === 0) return "Workspace name is required.";
   if (trimmed.length > MAX_NAME_LENGTH) {
@@ -99,233 +47,115 @@ function validateNameLocal(value: string): string | null {
   return null;
 }
 
+/**
+ * The workspace's name, address and time zone. Each value saves apart, so saving one never writes
+ * another back. See docs/features/workspace-and-teams.md (Decisions: general settings).
+ */
 export function GeneralSettingsForm({ workspaceId, canEdit, workspace }: GeneralSettingsFormProps) {
   const updateWorkspace = useMutation(api.workspaces.updateWorkspace);
   const [deviceZone] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+  const name = useDraft(workspace.name);
+  const [sentZone, setSentZone] = useState<string | null>(null);
+  const [saving, setSaving] = useState<EditableField | null>(null);
+  const [serverIssue, setServerIssue] = useState<{ field: EditableField; message: string } | null>(
+    null,
+  );
 
-  const [baseline, setBaseline] = useState(() => ({
-    name: workspace.name,
-    timezone: workspace.timezone,
-    branchNameTemplate: workspace.branchNameTemplate,
-  }));
-  const [name, setName] = useState(workspace.name);
-  const [timezone, setTimezone] = useState(workspace.timezone);
-  const [templateInput, setTemplateInput] = useState(workspace.branchNameTemplate ?? "");
-  const [saving, setSaving] = useState(false);
-  const [serverIssue, setServerIssue] = useState<FieldIssue | null>(null);
+  const nameText = settingText("workspace-name");
+  const urlText = settingText("workspace-url");
+  const zoneText = settingText("workspace-time-zone");
 
-  if (!canEdit) {
-    return (
-      <>
-        <Section title="Workspace">
-          <Muted>Only workspace owners and admins can edit workspace settings.</Muted>
-          <List>
-            <Row>
-              <span {...stylex.props(styles.rowLabel)}>Name</span>
-              <span>{workspace.name}</span>
-            </Row>
-            <Row>
-              <span {...stylex.props(styles.rowLabel)}>URL slug</span>
-              <Mono>/{workspace.slug}</Mono>
-            </Row>
-            <Row>
-              <span {...stylex.props(styles.rowLabel)}>Issue prefix</span>
-              <Mono>{workspace.issuePrefix}</Mono>
-            </Row>
-            <Row>
-              <span {...stylex.props(styles.rowLabel)}>Time zone</span>
-              <Mono>{workspace.timezone}</Mono>
-            </Row>
-            <Row>
-              <span {...stylex.props(styles.rowLabel)}>Branch template</span>
-              <Mono>{workspace.branchNameTemplate ?? DEFAULT_BRANCH_TEMPLATE}</Mono>
-            </Row>
-          </List>
-        </Section>
-      </>
-    );
-  }
+  const nameError =
+    (name.dirty ? validateName(name.value) : null) ??
+    (serverIssue?.field === "name" ? serverIssue.message : null);
+  const zoneError = serverIssue?.field === "timezone" ? serverIssue.message : null;
 
-  const trimmedName = name.trim();
-  const trimmedTemplate = templateInput.trim();
-  const normalizedTemplate = trimmedTemplate === "" ? null : trimmedTemplate;
-
-  const localNameError = validateNameLocal(name);
-  const templateCheck =
-    normalizedTemplate === null
-      ? { ok: true as const }
-      : validateBranchTemplate(normalizedTemplate);
-  const localTemplateError = templateCheck.ok ? null : templateCheck.reason;
-
-  const nameError = localNameError ?? (serverIssue?.field === "name" ? serverIssue.message : null);
-  const timezoneError = serverIssue?.field === "timezone" ? serverIssue.message : null;
-  const templateError =
-    localTemplateError ??
-    (serverIssue?.field === "branchNameTemplate" ? serverIssue.message : null);
-
-  // See docs/features/workspace-and-teams.md (Decisions: general settings dirty baseline).
-  const nameChanged = trimmedName !== baseline.name;
-  const timezoneChanged = timezone !== baseline.timezone;
-  const templateChanged = normalizedTemplate !== (baseline.branchNameTemplate ?? null);
-  const dirty = nameChanged || timezoneChanged || templateChanged;
-  const valid = localNameError === null && localTemplateError === null && timezone.trim() !== "";
-
-  const previewBranch = formatBranchName({
-    key: `${workspace.issuePrefix}-42`,
-    title: "Add workspace settings",
-    teamKey: "CORE",
-    template: templateCheck.ok && normalizedTemplate !== null ? normalizedTemplate : undefined,
-  });
-
-  const clearServerIssue = (field: EditableField) =>
-    setServerIssue((current) => (current?.field === field ? null : current));
-
-  const onSubmit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (!dirty || !valid || saving) return;
-
-    setSaving(true);
+  const save = async (field: EditableField, value: string) => {
+    setSaving(field);
     setServerIssue(null);
     try {
-      await updateWorkspace({
-        workspaceId,
-        ...(nameChanged ? { name: trimmedName } : {}),
-        ...(timezoneChanged ? { timezone } : {}),
-        ...(templateChanged ? { branchNameTemplate: normalizedTemplate } : {}),
-      });
-      setBaseline((current) => ({
-        name: nameChanged ? trimmedName : current.name,
-        timezone: timezoneChanged ? timezone : current.timezone,
-        branchNameTemplate: templateChanged ? normalizedTemplate : current.branchNameTemplate,
-      }));
-      if (nameChanged) setName(trimmedName);
-      if (templateChanged) setTemplateInput(normalizedTemplate ?? "");
+      await updateWorkspace({ workspaceId, [field]: value });
       toast.success("Workspace settings saved");
+      return true;
     } catch (error) {
       const data = errorData(error);
-      const field = data?.field;
-      if (field === "name" || field === "timezone" || field === "branchNameTemplate") {
+      if (data?.field === field) {
         setServerIssue({
           field,
-          message: data?.code === "VALIDATION" ? data.message : errorMessage(error),
+          message: data.code === "VALIDATION" ? data.message : errorMessage(error),
         });
       } else {
         toast.error(errorMessage(error));
       }
+      return false;
     } finally {
-      setSaving(false);
+      setSaving(null);
     }
   };
 
-  return (
-    <>
-      <Section title="Workspace">
-        <form onSubmit={(event) => void onSubmit(event)} {...stylex.props(styles.form)}>
-          <div {...stylex.props(styles.fieldStack)}>
-            <Field>
-              <FieldLabel htmlFor="general-workspace-name">Workspace name</FieldLabel>
-              <Input
-                id="general-workspace-name"
-                required
-                aria-invalid={nameError !== null || undefined}
-                style={controlStyles.input}
-                value={name}
-                onChange={(event) => {
-                  setName(event.target.value);
-                  clearServerIssue("name");
-                }}
-              />
-              {nameError !== null ? <FieldError>{nameError}</FieldError> : null}
-            </Field>
-          </div>
+  const saveName = async () => {
+    const sent = name.value;
+    if (validateName(sent) !== null) return;
+    if (sent.trim() === workspace.name) return name.restore();
+    if (await save("name", sent.trim())) name.saved(sent);
+  };
 
-          <div {...stylex.props(styles.fieldStack)}>
-            <Field>
-              <FieldLabel htmlFor="general-workspace-timezone">Time zone</FieldLabel>
+  const saveZone = async (zone: string) => {
+    if (zone.trim() === "" || zone === workspace.timezone) return;
+    setSentZone(zone);
+    await save("timezone", zone);
+    setSentZone(null);
+  };
+
+  return (
+    <SettingsGroup title="Workspace" scope="workspace">
+      <SettingsRow
+        settingId="workspace-name"
+        label={nameText.label}
+        {...(canEdit ? { htmlFor: "general-workspace-name" } : {})}
+      >
+        {canEdit ? (
+          <TextSetting
+            id="general-workspace-name"
+            draft={name}
+            error={nameError}
+            saving={saving === "name"}
+            onSave={() => void saveName()}
+            onEdit={() => setServerIssue(null)}
+          />
+        ) : (
+          <span {...stylex.props(styles.value)}>{workspace.name}</span>
+        )}
+      </SettingsRow>
+      <SettingsRow settingId="workspace-url" label={urlText.label} hint={urlText.hint}>
+        <span {...stylex.props(styles.mono)}>/w/{workspace.slug}</span>
+      </SettingsRow>
+      <SettingsRow
+        settingId="workspace-time-zone"
+        label={zoneText.label}
+        hint={zoneText.hint}
+        {...(canEdit ? { htmlFor: "general-workspace-timezone" } : {})}
+      >
+        {canEdit ? (
+          <>
+            <span {...stylex.props(styles.zone)}>
               <TimeZoneField
                 id="general-workspace-timezone"
-                value={timezone}
+                value={sentZone ?? workspace.timezone}
                 deviceZone={deviceZone}
-                onValueChange={(zone) => {
-                  setTimezone(zone);
-                  clearServerIssue("timezone");
-                }}
+                onValueChange={(zone) => void saveZone(zone)}
               />
-              {timezoneError !== null ? <FieldError>{timezoneError}</FieldError> : null}
-            </Field>
-            <p {...stylex.props(controlStyles.hint)}>
-              Default time zone for workspace schedules and members who haven&apos;t set a personal
-              time zone.
-            </p>
-          </div>
-
-          <div {...stylex.props(styles.fieldStack)}>
-            <Field>
-              <FieldLabel htmlFor="general-branch-template">Branch name template</FieldLabel>
-              <div {...stylex.props(styles.templateRow)}>
-                <Input
-                  id="general-branch-template"
-                  maxLength={MAX_TEMPLATE_LENGTH}
-                  placeholder={DEFAULT_BRANCH_TEMPLATE}
-                  spellCheck={false}
-                  aria-invalid={templateError !== null || undefined}
-                  style={[controlStyles.input, controlStyles.mono, styles.templateInput]}
-                  value={templateInput}
-                  onChange={(event) => {
-                    setTemplateInput(event.target.value);
-                    clearServerIssue("branchNameTemplate");
-                  }}
-                />
-                {templateInput !== "" ? (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={saving}
-                    onClick={() => {
-                      setTemplateInput("");
-                      clearServerIssue("branchNameTemplate");
-                    }}
-                  >
-                    Reset to default
-                  </Button>
-                ) : null}
-              </div>
-              {templateError !== null ? <FieldError>{templateError}</FieldError> : null}
-            </Field>
-            <p {...stylex.props(controlStyles.hint)}>
-              Leave blank for the default <Mono>{DEFAULT_BRANCH_TEMPLATE}</Mono>. Must include{" "}
-              <Mono>{"{key}"}</Mono> or <Mono>{"{KEY}"}</Mono>. Supported placeholders:{" "}
-              <Mono>{"{type}"}</Mono>, <Mono>{"{key}"}</Mono>, <Mono>{"{KEY}"}</Mono>,{" "}
-              <Mono>{"{slug}"}</Mono>, <Mono>{"{team}"}</Mono>.
-            </p>
-            <div {...stylex.props(styles.previewBox)}>
-              <span {...stylex.props(styles.previewLabel)}>Preview</span>
-              <code {...stylex.props(styles.previewValue)}>{previewBranch}</code>
-            </div>
-          </div>
-
-          <Actions>
-            <Button type="submit" size="sm" disabled={!dirty || !valid || saving}>
-              {saving ? "Saving..." : "Save changes"}
-            </Button>
-          </Actions>
-        </form>
-      </Section>
-
-      <Section title="Identity">
-        <Muted>URL slug and issue prefix are fixed when a workspace is created.</Muted>
-        <List>
-          <Row>
-            <span {...stylex.props(styles.rowLabel)}>URL slug</span>
-            <Mono>/{workspace.slug}</Mono>
-          </Row>
-          <Row>
-            <span {...stylex.props(styles.rowLabel)}>Issue prefix</span>
-            <Mono>{workspace.issuePrefix}</Mono>
-          </Row>
-        </List>
-      </Section>
-    </>
+            </span>
+            {zoneError === null ? null : (
+              <p role="alert" {...stylex.props(styles.error)}>
+                {zoneError}
+              </p>
+            )}
+          </>
+        ) : (
+          <span {...stylex.props(styles.mono)}>{workspace.timezone}</span>
+        )}
+      </SettingsRow>
+    </SettingsGroup>
   );
 }

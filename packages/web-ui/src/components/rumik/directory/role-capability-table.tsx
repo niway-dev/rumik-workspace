@@ -58,6 +58,17 @@ export type RoleCapabilityTableProps = {
   title?: string;
   /** The note under the table. */
   note?: string;
+  /** The table's own words; a missing one stays English. */
+  copy?: Partial<RoleCapabilityTableCopy>;
+};
+
+export type RoleCapabilityTableCopy = {
+  action: string;
+  yes: string;
+  no: string;
+  /** The toggle of a collapsible table. */
+  show: string;
+  hide: string;
 };
 
 /** "What each role can do": a table of actions by role, driven by the domain's capability table. */
@@ -68,7 +79,16 @@ export function RoleCapabilityTable({
   defaultOpen = true,
   title = "What each role can do",
   note = "An agent column covers content only, never governance.",
+  copy,
 }: RoleCapabilityTableProps) {
+  const words: RoleCapabilityTableCopy = {
+    action: "Action",
+    yes: "Yes",
+    no: "No",
+    show: `Show ${title.toLowerCase()}`,
+    hide: `Hide ${title.toLowerCase()}`,
+    ...copy,
+  };
   const [open, setOpen] = useState(defaultOpen);
   const shown = !collapsible || open;
   return (
@@ -80,7 +100,7 @@ export function RoleCapabilityTable({
           onClick={() => setOpen((value) => !value)}
           {...stylex.props(styles.toggle)}
         >
-          {open ? "Hide" : "Show"} {title.toLowerCase()}
+          {open ? words.hide : words.show}
         </button>
       ) : null}
       {shown ? (
@@ -90,7 +110,7 @@ export function RoleCapabilityTable({
               <thead>
                 <tr>
                   <th scope="col" {...stylex.props(styles.th)}>
-                    Action
+                    {words.action}
                   </th>
                   {roles.map((role) => (
                     <th key={role.id} scope="col" {...stylex.props(styles.th)}>
@@ -110,13 +130,13 @@ export function RoleCapabilityTable({
                       if (cell === undefined || !cell.can) {
                         return (
                           <td key={role.id} {...stylex.props(styles.td, styles.no)}>
-                            No
+                            {words.no}
                           </td>
                         );
                       }
                       return (
                         <td key={role.id} {...stylex.props(styles.td)}>
-                          Yes
+                          {words.yes}
                           {cell.condition === undefined ? null : (
                             <span {...stylex.props(styles.condition)}>{cell.condition}</span>
                           )}

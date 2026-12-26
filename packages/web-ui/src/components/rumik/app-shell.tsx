@@ -16,6 +16,7 @@ const styles = stylex.create({
     width: "100%",
   },
   fill: { height: "100%", minHeight: 0 },
+  stacked: { flexDirection: { default: null, "@media (max-width: 820px)": "column" } },
   canvas: {
     display: "flex",
     flex: "1 1 0",
@@ -44,12 +45,20 @@ export type AppShellProps = {
   footer?: ReactNode;
   /** Fill the parent's height instead of the viewport's: for an app that has chrome above the shell. */
   fill?: boolean;
+  /** On a phone (820px and below) the sidebar slot goes over the canvas instead of beside it. */
+  stackOnPhone?: boolean;
 };
 
 /** Two columns: the sidebar slot (a sidebar, or the rail and panel of `NavShell`) and the main canvas. */
-export function AppShell({ sidebar, children, footer, fill = false }: AppShellProps) {
+export function AppShell({
+  sidebar,
+  children,
+  footer,
+  fill = false,
+  stackOnPhone = false,
+}: AppShellProps) {
   return (
-    <div {...stylex.props(styles.shell, fill && styles.fill)}>
+    <div {...stylex.props(styles.shell, fill && styles.fill, stackOnPhone && styles.stacked)}>
       {sidebar}
       <div {...stylex.props(styles.canvas)}>
         <main {...stylex.props(styles.main)}>{children}</main>

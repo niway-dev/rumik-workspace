@@ -23,7 +23,8 @@ import {
 } from "../../issues/__tests__/replicaFixtures";
 
 /** The member's teams `listTeams` answers; a test with several sets more. */
-let liveTeams: { teamId: string; key: string; name: string; isMember: boolean }[] = [];
+let liveTeams: { teamId: string; key: string; name: string; isMember: boolean; myRole?: string }[] =
+  [];
 let liveWorkspaces = [{ workspaceId: "w1", slug: "acme", name: "Acme" }];
 let subscribedQueries: string[] = [];
 vi.mock("@tanstack/react-query", () => ({
@@ -351,7 +352,7 @@ describe("the web rail shell (AC2)", () => {
     await visit("/w/acme/inbox", "Inbox", "Inbox screen");
     await visit("/w/acme/team/CORE/issues", "Issues", "Issues screen");
     await visit("/w/acme/team/CORE/sprints", "Issues", "Sprints screen");
-    await visit("/w/acme/settings/agents", "Issues", "Agents screen");
+    await visit("/w/acme/settings/agents", "Settings", "Agents screen");
     await visit("/w/acme/docs", "Docs", "Docs screen");
     await visit("/w/acme/notes", "Notes", "Notes screen");
     await visit("/w/acme/team/CORE/docs", "Docs", "Team docs screen");
@@ -460,11 +461,12 @@ describe("the Home panel (AC14)", () => {
 });
 
 describe("the Issues panel (AC3)", () => {
-  it("lists Agents and the member's teams, each opening to Issues, Sprints and Views", async () => {
+  it("lists the member's teams, each opening to Issues, Sprints and Views", async () => {
     const user = userEvent.setup();
     await mount("/w/acme/team/CORE/issues");
     const panel = await screen.findByRole("complementary", { name: "Issues" });
-    expect(within(panel).getByRole("link", { name: "Agents" })).toBeInTheDocument();
+    // Agents is a Settings page on the web.
+    expect(within(panel).queryByRole("link", { name: "Agents" })).not.toBeInTheDocument();
     // The team the member is in is already open.
     expect(within(panel).getByRole("link", { name: /Issues/ })).toBeInTheDocument();
     expect(within(panel).getByRole("link", { name: "Sprints" })).toBeInTheDocument();
@@ -578,56 +580,102 @@ describe("the Docs panel (AC4)", () => {
 });
 
 describe("the Settings panel", () => {
-  it("shows the admin pages including Usage & Quotas to an owner or admin without metering", async () => {
-    await mount("/w/acme/workspace", { isAdmin: true });
-    const panel = await screen.findByRole("complementary", { name: "Settings" });
-    for (const name of [
-      "Preferences",
-      "Workspace",
-      "General",
-      "Members",
-      "Integrations",
-      "Usage & Quotas",
-    ]) {
+  const settingsPanel = () => screen.findByRole("complementary", { name: "Settings" });
+  const currentRows = () =>
+    within(screen.getByRole("complementary", { name: "Settings" }))
+      .getAllByRole("link")
+      .filter((link) => link.getAttribute("aria-current") === "page")
+      .map((link) => link.textContent);
+  const SHARED_PAGES = [
+    "Preferences",
+    "Keyboard shortcuts",
+    "Connected accounts",
+    "Issues",
+    "Docs",
+    "General",
+    "Members",
+    "Teams",
+    "Agents and keys",
+  ];
+  const ADMIN_PAGES = ["Integrations", "Usage"];
+
+  it("lists every web page to an owner or admin, without asking about metering", async () => {
+    await mount("/w/acme/preferences", { isAdmin: true });
+    const panel = await settingsPanel();
+    for (const name of [...SHARED_PAGES, ...ADMIN_PAGES]) {
       expect(within(panel).getByRole("link", { name })).toBeInTheDocument();
     }
+    // The desktop's own pages are left out, not shown as placeholders.
+    for (const name of ["Notes", "AI"]) {
+      expect(within(panel).queryByRole("link", { name })).not.toBeInTheDocument();
+    }
+    expect(within(panel).getByRole("link", { name: "Connected accounts" })).toHaveAttribute(
+      "href",
+      "/w/acme/settings/accounts",
+    );
     expect(subscribedQueries).not.toContain("usage-availability");
     expect(subscribedQueries).not.toContain("workspaces:getTrialQuotaUsage");
   });
 
-  it("opens a team's settings from its row, staying in Settings, and marks Teams apart from Workspace", async () => {
-    const user = userEvent.setup();
-    const { router } = await mount("/w/acme/workspace", { isAdmin: true });
-    const panel = await screen.findByRole("complementary", { name: "Settings" });
-    await user.click(within(panel).getByRole("link", { name: "Core" }));
-    await screen.findByText("Team settings screen");
-    expect(selectedArea()).toEqual(["Settings"]);
-    expect(
-      within(await screen.findByRole("complementary", { name: "Settings" }))
-        .getAllByRole("link")
-        .filter((link) => link.getAttribute("aria-current") === "page")
-        .map((link) => link.textContent),
-    ).toEqual(["Core"]);
-
-    await act(() => router.navigate({ to: "/w/acme/workspace" as never, hash: "teams" }));
-    await waitFor(() =>
-      expect(
-        within(screen.getByRole("complementary", { name: "Settings" }))
-          .getAllByRole("link")
-          .filter((link) => link.getAttribute("aria-current") === "page")
-          // The workspace name above the rows also points at this page.
-          .map((link) => link.textContent)
-          .filter((label) => label !== "Acme"),
-      ).toEqual(["Teams"]),
-    );
+  it("leaves Integrations and Usage out for a member", async () => {
+    await mount("/w/acme/preferences");
+    const panel = await settingsPanel();
+    for (const name of SHARED_PAGES) {
+      expect(within(panel).getByRole("link", { name })).toBeInTheDocument();
+    }
+    for (const name of ADMIN_PAGES) {
+      expect(within(panel).queryByRole("link", { name })).not.toBeInTheDocument();
+    }
   });
 
-  it("shows a member no admin page or Usage & Quotas", async () => {
-    await mount("/w/acme/workspace");
-    const panel = await screen.findByRole("complementary", { name: "Settings" });
-    expect(within(panel).queryByRole("link", { name: "Members" })).not.toBeInTheDocument();
-    expect(within(panel).queryByRole("link", { name: "General" })).not.toBeInTheDocument();
-    expect(within(panel).queryByRole("link", { name: "Usage & Quotas" })).not.toBeInTheDocument();
+  it("marks the page on screen", async () => {
+    const { router } = await mount("/w/acme/settings/agents", { isAdmin: true });
+    await settingsPanel();
+    expect(currentRows()).toEqual(["Agents and keys"]);
+    await act(() => router.navigate({ to: "/w/acme/settings/general" as never }));
+    await waitFor(() => expect(currentRows()).toEqual(["General"]));
+  });
+
+  it("lists an owner or admin every team, and a member only theirs", async () => {
+    const other = { teamId: "t9", key: "OPS", name: "Operations", isMember: false };
+    liveTeams = [...liveTeams, other];
+    await mount("/w/acme/preferences", { isAdmin: true });
+    const panel = await settingsPanel();
+    expect(within(panel).getByRole("button", { name: /Operations/ })).toBeInTheDocument();
+    // The other areas keep the member's own teams.
+    await userEvent.click(within(rail()).getByRole("link", { name: "Issues" }));
+    const issues = await screen.findByRole("complementary", { name: "Issues" });
+    expect(within(issues).queryByText("Operations")).not.toBeInTheDocument();
+  });
+
+  it("does not list a member a team they are not in", async () => {
+    liveTeams = [...liveTeams, { teamId: "t9", key: "OPS", name: "Operations", isMember: false }];
+    await mount("/w/acme/preferences");
+    const panel = await settingsPanel();
+    expect(within(panel).getByRole("button", { name: /Core/ })).toBeInTheDocument();
+    expect(within(panel).queryByRole("button", { name: /Operations/ })).not.toBeInTheDocument();
+  });
+
+  it("opens a team's page from its row, staying in Settings", async () => {
+    const user = userEvent.setup();
+    const { router } = await mount("/w/acme/preferences", { isAdmin: true });
+    const panel = await settingsPanel();
+    await user.click(within(panel).getByRole("button", { name: /Core/ }));
+    await user.click(within(panel).getByRole("link", { name: "Statuses" }));
+    await screen.findByText("Team settings screen");
+    expect(router.state.location.hash).toBe("team-statuses");
+    expect(selectedArea()).toEqual(["Settings"]);
+    await waitFor(() => expect(currentRows()).toEqual(["Statuses"]));
+  });
+
+  it("opens a search result on its page, pointing at the setting", async () => {
+    const user = userEvent.setup();
+    const { router } = await mount("/w/acme/settings/agents");
+    const panel = await settingsPanel();
+    await user.type(within(panel).getByRole("combobox", { name: "Search settings" }), "week");
+    await user.click(within(panel).getByRole("option", { name: /Week starts on/ }));
+    await screen.findByText("Preferences screen");
+    expect(router.state.location.hash).toBe("week-start");
   });
 });
 

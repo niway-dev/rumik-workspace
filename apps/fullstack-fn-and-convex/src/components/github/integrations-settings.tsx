@@ -1,16 +1,19 @@
 import { convexQuery } from "@convex-dev/react-query";
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { useMutation } from "convex/react";
-import { useId, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 import * as stylex from "@stylexjs/stylex";
 import {
   Button,
-  Checkbox,
   Chip,
   Field,
   FieldLabel,
   Input,
+  SettingsGroup,
+  SettingsRow,
+  Switch,
   isSafePullRequestUrl,
 } from "@rumik/web-ui";
 import { v5 } from "@rumik/tokens/v5.stylex";
@@ -19,8 +22,9 @@ import { typeScale } from "@rumik/tokens/type.stylex";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 
 import { CommandBox } from "@/components/agents/connect-cli";
-import { Actions, FormRow, Grow, List, Muted, Row, Section } from "@/components/page";
+import { FormRow, Muted } from "@/components/page";
 import { errorMessage } from "@/lib/convex-errors";
+import { settingText } from "@/lib/settings/settings-text";
 import { goToGitHub, postManifestToGitHub } from "./navigation";
 import { returnPathOf } from "./github-search";
 
@@ -29,25 +33,28 @@ type Props = {
   slug: string;
   /** Only the owner can create the App, install it or disconnect it; an admin reads the state. */
   isOwner: boolean;
+  /** An owner or admin, who opens any team's settings; others open their own teams'. */
+  isAdmin: boolean;
 };
 
 const styles = stylex.create({
-  card: {
-    backgroundColor: v5.surf,
-    borderColor: v5.line,
-    borderRadius: radii.card,
-    borderStyle: "solid",
-    borderWidth: "1px",
-    boxShadow: v5.sheen,
+  block: {
+    borderBlockStartColor: v5.line,
+    borderBlockStartStyle: "solid",
+    borderBlockStartWidth: "1px",
     display: "flex",
     flexDirection: "column",
     gap: "10px",
     paddingBlock: "14px",
     paddingInline: "16px",
   },
-  statusRow: { alignItems: "center", display: "flex", flexWrap: "wrap", gap: "8px" },
   body: { color: v5.ink2, fontSize: typeScale.label, lineHeight: 1.55, margin: 0 },
-  check: { alignItems: "center", display: "inline-flex", gap: "6px" },
+  check: {
+    alignItems: "center",
+    display: "inline-flex",
+    fontSize: typeScale.label,
+    gap: "8px",
+  },
   works: { color: v5.ink, fontSize: typeScale.label, lineHeight: 1.55, margin: 0 },
   code: {
     backgroundColor: v5.chip,
@@ -60,12 +67,8 @@ const styles = stylex.create({
     paddingBlock: "1px",
     paddingInline: "5px",
   },
-  operator: {
-    borderTopColor: v5.line,
-    borderTopStyle: "solid",
-    borderTopWidth: "1px",
-    paddingTop: "10px",
-  },
+  statusMessage: { display: "block" },
+  link: { color: v5.ink, textDecorationLine: "underline" },
   summary: { color: v5.ink2, cursor: "pointer", fontSize: typeScale.label, fontWeight: 500 },
   operatorBody: { display: "flex", flexDirection: "column", gap: "8px", marginTop: "10px" },
 });
@@ -131,10 +134,7 @@ function CredentialCommands() {
 
 function UnconfiguredApp() {
   return (
-    <div {...stylex.props(styles.card)}>
-      <div {...stylex.props(styles.statusRow)}>
-        <Chip>Not set up on this instance</Chip>
-      </div>
+    <div {...stylex.props(styles.block)}>
       <p {...stylex.props(styles.body)}>
         Connect a read-only GitHub App so pull requests that name an issue key link automatically
         and move the issue by your status rules — like Linear&apos;s GitHub integration. Rumik never
@@ -146,7 +146,7 @@ function UnconfiguredApp() {
         <strong>Copy branch name</strong> or the{" "}
         <code {...stylex.props(styles.code)}>Cmd/Ctrl+Shift+.</code> shortcut.
       </p>
-      <details {...stylex.props(styles.operator)}>
+      <details>
         <summary {...stylex.props(styles.summary)}>For instance operators / self-hosting</summary>
         <div {...stylex.props(styles.operatorBody)}>
           <p {...stylex.props(styles.body)}>
@@ -172,23 +172,54 @@ function UnconfiguredApp() {
   );
 }
 
+/** One button per team the viewer can open, each to that team's repositories and rules. */
+function TeamGitHubLinks({ workspaceId, slug, isAdmin }: Omit<Props, "isOwner">) {
+  const teams = useQuery(convexQuery(api.teams.listTeams, { workspaceId }));
+  const shown = teams.data?.filter((team) => isAdmin || team.isMember);
+  return (
+    <>
+      {shown?.map((team) => (
+        <Button
+          key={team.teamId}
+          variant="outline"
+          size="sm"
+          render={
+            <Link
+              to="/w/$slug/team/$teamKey/settings"
+              params={{ slug, teamKey: team.key }}
+              hash="team-github"
+            />
+          }
+        >
+          {team.name}
+        </Button>
+      ))}
+    </>
+  );
+}
+
 /** Settings → Integrations: the GitHub App's state, the Manifest Flow, and this workspace's installation. */
-export function IntegrationsSettings({ workspaceId, slug, isOwner }: Props) {
+export function IntegrationsSettings({ workspaceId, slug, isOwner, isAdmin }: Props) {
   const status = useQuery(convexQuery(api.github.getSetupStatus, { workspaceId }));
   const startManifest = useMutation(api.github.startManifestSetup);
   const startInstall = useMutation(api.github.startInstallation);
   const disconnect = useMutation(api.github.disconnectInstallation);
   const [orgLogin, setOrgLogin] = useState("");
   const [isPublic, setIsPublic] = useState(false);
-  const publicId = useId();
   const returnPath = returnPathOf(slug, "settings/integrations");
+  const appText = settingText("github-app");
+  const repositoriesText = settingText("github-repositories");
 
   const data = status.data;
   if (status.isError) {
     return (
-      <Section title="GitHub App">
-        <Muted>Could not load GitHub integration status. Reload to try again.</Muted>
-      </Section>
+      <SettingsGroup title="GitHub" scope="workspace">
+        <SettingsRow
+          settingId="github-app"
+          label={appText.label}
+          hint="Could not load GitHub integration status. Reload to try again."
+        />
+      </SettingsGroup>
     );
   }
   if (data === undefined) return null;
@@ -196,151 +227,163 @@ export function IntegrationsSettings({ workspaceId, slug, isOwner }: Props) {
   const appLink = isSafePullRequestUrl(data.appHtmlUrl ?? undefined) ? data.appHtmlUrl : null;
 
   return (
-    <>
-      <Section title="GitHub App">
+    <SettingsGroup title="GitHub" scope="workspace">
+      <SettingsRow settingId="github-app" label={appText.label} hint={appText.hint}>
         {data.problem === "PARTIAL_ENV_CONFIG" ? (
-          <>
-            <Muted>
-              The deployment sets only some of the GitHub App variables, so the integration is off.
-              An operator must set all six <code>GITHUB_APP_*</code> credentials or none.
-            </Muted>
-            <details>
-              <summary {...stylex.props(styles.summary)}>
-                For instance operators / self-hosting
-              </summary>
-              <div {...stylex.props(styles.operatorBody)}>
-                <CredentialCommands />
-              </div>
-            </details>
-          </>
+          <Chip>Half set up</Chip>
         ) : data.configured ? (
-          <Row>
-            <Grow>
-              {appLink === null ? (
-                (data.appSlug ?? "GitHub App")
-              ) : (
-                <a href={appLink}>{data.appSlug}</a>
-              )}
-            </Grow>
-            <Chip>{data.source === "env" ? "Environment" : "Manifest"}</Chip>
-          </Row>
-        ) : data.manifestSetupAllowed ? (
           <>
-            <Muted>
-              Not configured. Create the App on GitHub with the manifest below: it asks for
-              read-only access to pull requests, metadata and organization members, and Rumik never
-              writes to GitHub.
-            </Muted>
-            <FormRow
-              onSubmit={() =>
-                void attempt(async () => {
-                  const login = orgLogin.trim();
-                  const { formActionUrl, manifestJson } = await startManifest({
-                    workspaceId,
-                    returnPath,
-                    ...(login === "" ? {} : { orgLogin: login, isPublic }),
-                  });
-                  postManifestToGitHub(formActionUrl, manifestJson);
-                })
-              }
-            >
-              <Field>
-                <FieldLabel htmlFor="github-org">GitHub organization (optional)</FieldLabel>
-                <Input
-                  id="github-org"
-                  value={orgLogin}
-                  placeholder="acme (blank: your personal account)"
-                  onChange={(event) => setOrgLogin(event.target.value)}
-                />
-              </Field>
-              {orgLogin.trim() === "" ? null : (
-                <div {...stylex.props(styles.check)}>
-                  <Checkbox
-                    nativeButton
-                    render={<button type="button" />}
-                    id={publicId}
-                    checked={isPublic}
-                    onCheckedChange={setIsPublic}
-                  />
-                  <label htmlFor={publicId}>Public App (installable by other organizations)</label>
-                </div>
-              )}
-              <Button type="submit" size="sm">
-                Create GitHub App
-              </Button>
-            </FormRow>
-            <Muted>
-              Under your personal account the App is public so it can be installed on an
-              organization. Registered directly under an organization it stays private unless you
-              tick the box.
-            </Muted>
+            {appLink === null ? (
+              <span>{data.appSlug ?? "GitHub App"}</span>
+            ) : (
+              <a href={appLink} {...stylex.props(styles.link)}>
+                {data.appSlug}
+              </a>
+            )}
+            <Chip>{data.source === "env" ? "Environment" : "Manifest"}</Chip>
           </>
         ) : (
-          <UnconfiguredApp />
+          <Chip>Not set up on this instance</Chip>
         )}
-      </Section>
+      </SettingsRow>
 
-      {data.configured ? (
-        <Section title="Organization">
+      {data.problem === "PARTIAL_ENV_CONFIG" ? (
+        <div {...stylex.props(styles.block)}>
+          <p {...stylex.props(styles.body)}>
+            The deployment sets only some of the GitHub App variables, so the integration is off. An
+            operator must set all six <code>GITHUB_APP_*</code> credentials or none.
+          </p>
+          <details>
+            <summary {...stylex.props(styles.summary)}>
+              For instance operators / self-hosting
+            </summary>
+            <div {...stylex.props(styles.operatorBody)}>
+              <CredentialCommands />
+            </div>
+          </details>
+        </div>
+      ) : data.configured ? (
+        <SettingsRow
+          label="Installation"
+          hint={
+            installation === null ? (
+              <>
+                The App is not installed for this workspace yet.
+                {isOwner ? null : (
+                  <span {...stylex.props(styles.statusMessage)}>
+                    Only the workspace owner can install it.
+                  </span>
+                )}
+              </>
+            ) : (
+              <>
+                {installation.accountLogin} ·{" "}
+                {installation.accountType === "Organization" ? "Organization" : "Personal account"}
+                {installation.statusMessage === null ? null : (
+                  <span {...stylex.props(styles.statusMessage)}>{installation.statusMessage}</span>
+                )}
+              </>
+            )
+          }
+        >
           {installation === null ? (
-            <>
-              <Muted>The App is not installed for this workspace yet.</Muted>
-              {isOwner ? (
-                <div>
-                  <Button
-                    size="sm"
-                    onClick={() =>
-                      void attempt(async () => {
-                        const { installUrl } = await startInstall({ workspaceId, returnPath });
-                        goToGitHub(installUrl);
-                      })
-                    }
-                  >
-                    Install on GitHub
-                  </Button>
-                </div>
-              ) : (
-                <Muted>Only the workspace owner can install it.</Muted>
-              )}
-            </>
+            isOwner ? (
+              <Button
+                size="sm"
+                onClick={() =>
+                  void attempt(async () => {
+                    const { installUrl } = await startInstall({ workspaceId, returnPath });
+                    goToGitHub(installUrl);
+                  })
+                }
+              >
+                Install on GitHub
+              </Button>
+            ) : null
           ) : (
-            <List>
-              <Row>
-                <Grow>
-                  {installation.accountLogin}{" "}
-                  <Muted>
-                    {installation.accountType === "Organization"
-                      ? "Organization"
-                      : "Personal account"}
-                  </Muted>
-                  {installation.statusMessage === null ? null : (
-                    <Muted>{installation.statusMessage}</Muted>
-                  )}
-                </Grow>
-                <Chip dotColor={STATUS_DOT[installation.status]}>
-                  {STATUS_LABEL[installation.status]}
-                </Chip>
-                {isOwner ? (
-                  <Actions>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() =>
-                        void attempt(async () => {
-                          await disconnect({ workspaceId });
-                          toast.success("GitHub disconnected");
-                        })
-                      }
-                    >
-                      Disconnect
-                    </Button>
-                  </Actions>
-                ) : null}
-              </Row>
-            </List>
+            <>
+              <Chip dotColor={STATUS_DOT[installation.status]}>
+                {STATUS_LABEL[installation.status]}
+              </Chip>
+              {isOwner ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() =>
+                    void attempt(async () => {
+                      await disconnect({ workspaceId });
+                      toast.success("GitHub disconnected");
+                    })
+                  }
+                >
+                  Disconnect
+                </Button>
+              ) : null}
+            </>
           )}
-        </Section>
-      ) : null}
-    </>
+        </SettingsRow>
+      ) : data.manifestSetupAllowed ? (
+        <div {...stylex.props(styles.block)}>
+          <Muted>
+            Not configured. Create the App on GitHub with the manifest below: it asks for read-only
+            access to pull requests, metadata and organization members, and Rumik never writes to
+            GitHub.
+          </Muted>
+          <FormRow
+            onSubmit={() =>
+              void attempt(async () => {
+                const login = orgLogin.trim();
+                const { formActionUrl, manifestJson } = await startManifest({
+                  workspaceId,
+                  returnPath,
+                  ...(login === "" ? {} : { orgLogin: login, isPublic }),
+                });
+                postManifestToGitHub(formActionUrl, manifestJson);
+              })
+            }
+          >
+            <Field>
+              <FieldLabel htmlFor="github-org">GitHub organization (optional)</FieldLabel>
+              <Input
+                id="github-org"
+                value={orgLogin}
+                placeholder="acme (blank: your personal account)"
+                onChange={(event) => setOrgLogin(event.target.value)}
+              />
+            </Field>
+            {orgLogin.trim() === "" ? null : (
+              <label htmlFor="github-public" {...stylex.props(styles.check)}>
+                <Switch
+                  id="github-public"
+                  aria-label="Public App (installable by other organizations)"
+                  nativeButton
+                  render={<button type="button" />}
+                  checked={isPublic}
+                  onCheckedChange={(checked) => setIsPublic(checked)}
+                />
+                Public App (installable by other organizations)
+              </label>
+            )}
+            <Button type="submit" size="sm">
+              Create GitHub App
+            </Button>
+          </FormRow>
+          <Muted>
+            Under your personal account the App is public so it can be installed on an organization.
+            Registered directly under an organization it stays private unless you turn that on.
+          </Muted>
+        </div>
+      ) : (
+        <UnconfiguredApp />
+      )}
+
+      <SettingsRow
+        settingId="github-repositories"
+        label={repositoriesText.label}
+        hint={repositoriesText.hint}
+      >
+        <TeamGitHubLinks workspaceId={workspaceId} slug={slug} isAdmin={isAdmin} />
+      </SettingsRow>
+    </SettingsGroup>
   );
 }

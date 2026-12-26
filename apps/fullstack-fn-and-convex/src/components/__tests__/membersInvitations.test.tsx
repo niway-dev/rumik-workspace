@@ -69,7 +69,7 @@ describe("Members Invitations section", () => {
 
     render(<MembersSettingsPage workspaceId="w1" role="owner" />);
 
-    await user.click(screen.getByRole("button", { name: "Invite" }));
+    await user.click(screen.getByRole("button", { name: "Invite people" }));
     await user.type(await screen.findByLabelText("Email"), "teammate@acme.dev");
     await user.click(screen.getByRole("button", { name: "Send invite" }));
 
@@ -97,7 +97,7 @@ describe("Members Invitations section", () => {
     const user = userEvent.setup();
     render(<MembersSettingsPage workspaceId="w1" role="owner" />);
 
-    await user.click(screen.getByRole("button", { name: "Invite" }));
+    await user.click(screen.getByRole("button", { name: "Invite people" }));
     await user.type(await screen.findByLabelText("Email"), "teammate@acme.dev");
     await user.click(screen.getByRole("button", { name: "Send invite" }));
 
@@ -110,7 +110,7 @@ describe("Members Invitations section", () => {
     createInvitation.mockResolvedValue({ invitationId: "inv1", token: TOKEN });
     const view = render(<MembersSettingsPage workspaceId="w1" role="owner" />);
 
-    await user.click(screen.getByRole("button", { name: "Invite" }));
+    await user.click(screen.getByRole("button", { name: "Invite people" }));
     await user.type(await screen.findByLabelText("Email"), "teammate@acme.dev");
     await user.click(screen.getByRole("button", { name: "Send invite" }));
     const link = `https://rumik.dev/join#rumik-cloud/${TOKEN}`;
@@ -128,7 +128,7 @@ describe("Members Invitations section", () => {
     expect(toastError).not.toHaveBeenCalled();
 
     // A server write in the same offline state is still refused.
-    await user.click(screen.getByRole("button", { name: "Invite" }));
+    await user.click(screen.getByRole("button", { name: "Invite people" }));
     await user.type(await screen.findByLabelText("Email"), "other@acme.dev");
     await user.click(screen.getByRole("button", { name: "Send invite" }));
     await waitFor(() => expect(toastError).toHaveBeenCalledWith("This needs a connection."));

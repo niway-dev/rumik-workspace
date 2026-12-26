@@ -138,12 +138,15 @@ export type DialogContentProps = Omit<DialogPrimitive.Popup.Props, "style"> & {
   className?: string;
   style?: StyleXStyles;
   showCloseButton?: boolean;
+  /** The accessible name of the close button, for a screen in another language. */
+  closeLabel?: string;
 };
 
 const DialogContent = ({
   className,
   children,
   showCloseButton = true,
+  closeLabel = "Close",
   style,
   ref,
   ...props
@@ -177,7 +180,7 @@ const DialogContent = ({
               render={
                 <Button variant="ghost" size="icon-sm" style={styles.closeButton}>
                   <XIcon size={16} />
-                  <span {...stylex.props(styles.srOnly)}>Close</span>
+                  <span {...stylex.props(styles.srOnly)}>{closeLabel}</span>
                 </Button>
               }
             />

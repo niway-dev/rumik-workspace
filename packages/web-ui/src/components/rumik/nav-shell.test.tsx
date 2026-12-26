@@ -370,4 +370,30 @@ describe("NavShell", () => {
       .map((b) => b.getAttribute("aria-label"));
     expect(names).toEqual(["Home", "Issues", "Docs", "Settings"]);
   });
+
+  it("gives a stacked area a way back to Home, and only a stacked one", () => {
+    const home = vi.fn();
+    const view = (stackOnPhone: boolean) => (
+      <NavShell
+        stackOnPhone={stackOnPhone}
+        rail={{ app: "web", area: "settings", resolve: (id) => ({ onClick: () => home(id) }) }}
+        panel={{
+          model: buildAreaPanel({ area: "settings", app: "web", teams, current: null }),
+          resolve: () => ({}),
+          slots: { settings: <div>Menu</div> },
+          footer: <div>Synced</div>,
+        }}
+      >
+        <p>Content</p>
+      </NavShell>
+    );
+    const { rerender } = render(view(false));
+    expect(screen.queryByRole("button", { name: "Back to Home" })).not.toBeInTheDocument();
+
+    rerender(view(true));
+    fireEvent.click(screen.getByRole("button", { name: "Back to Home" }));
+    expect(home).toHaveBeenCalledWith("home");
+    // The footer is still there: only the phone hides it.
+    expect(within(screen.getByRole("complementary")).getByText("Synced")).toBeInTheDocument();
+  });
 });

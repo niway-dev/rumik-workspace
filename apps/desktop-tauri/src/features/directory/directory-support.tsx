@@ -37,27 +37,28 @@ export function useWorkspaceAgents(workspaceId: string): AgentsSource {
 /**
  * Runs one live write and keeps its refusal for the page to show, as the screens do on the web
  * (which toasts it). Offline there is no write: Convex would hold the mutation until it
- * reconnects, which a member who clicked "Join" would not expect.
+ * reconnects, which a member who clicked "Join" would not expect. A translated page passes its own
+ * words for the two refusals; the default is the English copy.
  */
-export function useAction() {
+export function useAction(words?: { offline: string; failure(error: unknown): string }) {
   const online = useIsOnline();
   const [error, setError] = useState<string | null>(null);
   const run = useCallback(
     async (action: () => Promise<unknown>): Promise<boolean> => {
       setError(null);
       if (!online) {
-        setError("This needs a connection.");
+        setError(words?.offline ?? "This needs a connection.");
         return false;
       }
       try {
         await action();
         return true;
       } catch (failure) {
-        setError(errorMessage(failure));
+        setError((words?.failure ?? errorMessage)(failure));
         return false;
       }
     },
-    [online],
+    [online, words],
   );
   return { error, run, clear: () => setError(null) };
 }

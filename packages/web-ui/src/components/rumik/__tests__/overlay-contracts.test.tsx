@@ -1,5 +1,5 @@
 import { render, screen } from "@testing-library/react";
-import { useState, type ReactNode } from "react";
+import { cloneElement, useState, type ReactNode } from "react";
 import { beforeAll, describe, it } from "vitest";
 import { expectOverlayContract, type OverlayContract } from "../../../testing";
 import { DropdownMenuItem } from "../../ui/dropdown-menu";
@@ -114,6 +114,9 @@ const members = (
     onCopyLink={noop}
   />
 );
+
+/** As the web app draws it: roles from the product's menu. */
+const membersWithRoleMenu = cloneElement(members, { roleMenu: true });
 
 const scopeChip = (
   <DocScopeChip
@@ -263,6 +266,20 @@ const rows: Row[] = [
       overlay: alertDialog,
       modal: true,
       open: async (user) => user.selectOptions(screen.getByLabelText("Role of Ana Ruiz"), "member"),
+    },
+    "packages/web-ui/src/components/rumik/directory/members-settings.tsx",
+  ],
+  [
+    "change a member's role from the menu",
+    membersWithRoleMenu,
+    {
+      trigger: () => screen.getByLabelText(/^Role of Ana Ruiz/),
+      overlay: alertDialog,
+      modal: true,
+      open: async (user) => {
+        await user.click(screen.getByLabelText(/^Role of Ana Ruiz/));
+        await user.click(await screen.findByRole("menuitemradio", { name: "Member" }));
+      },
     },
     "packages/web-ui/src/components/rumik/directory/members-settings.tsx",
   ],

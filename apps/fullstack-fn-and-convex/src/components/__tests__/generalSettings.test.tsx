@@ -20,10 +20,11 @@ import { GeneralSettingsForm } from "../workspace-settings/general-settings-form
 const baseWorkspace = {
   name: "Acme Core",
   slug: "acme-core",
-  issuePrefix: "ACM",
   timezone: "UTC",
-  branchNameTemplate: null as string | null,
 };
+
+const nameField = () => screen.getByRole("textbox", { name: "Name" });
+const save = () => screen.queryByRole("button", { name: "Save" });
 
 beforeEach(() => {
   updateWorkspace.mockReset();
@@ -38,122 +39,108 @@ describe("GeneralSettingsForm", () => {
     await expectNoAxeViolations(document.body);
   });
 
-  it("submits changed name, timezone, and branchNameTemplate via updateWorkspace", async () => {
+  it("offers Save only while the name differs, and sends the trimmed name", async () => {
+    const user = userEvent.setup();
+    render(<GeneralSettingsForm workspaceId="w1" canEdit workspace={baseWorkspace} />);
+    expect(save()).not.toBeInTheDocument();
+
+    await user.clear(nameField());
+    await user.type(nameField(), "Acme Engineering  ");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() =>
+      expect(updateWorkspace).toHaveBeenCalledWith({
+        workspaceId: "w1",
+        name: "Acme Engineering",
+      }),
+    );
+    expect(toastSuccess).toHaveBeenCalledWith("Workspace settings saved");
+    await waitFor(() => expect(save()).not.toBeInTheDocument());
+  });
+
+  it("saves with Enter and restores the stored name with Escape", async () => {
     const user = userEvent.setup();
     render(<GeneralSettingsForm workspaceId="w1" canEdit workspace={baseWorkspace} />);
 
-    const saveBtn = screen.getByRole("button", { name: "Save changes" });
-    expect(saveBtn).toBeDisabled();
+    await user.type(nameField(), " Two");
+    await user.keyboard("{Escape}");
+    expect(nameField()).toHaveValue("Acme Core");
+    expect(updateWorkspace).not.toHaveBeenCalled();
 
-    const nameInput = screen.getByLabelText("Workspace name");
-    await user.clear(nameInput);
-    await user.type(nameInput, "Acme Engineering");
+    await user.type(nameField(), " Three{Enter}");
+    await waitFor(() =>
+      expect(updateWorkspace).toHaveBeenCalledWith({
+        workspaceId: "w1",
+        name: "Acme Core Three",
+      }),
+    );
+  });
+
+  it("refuses an empty name", async () => {
+    const user = userEvent.setup();
+    render(<GeneralSettingsForm workspaceId="w1" canEdit workspace={baseWorkspace} />);
+
+    await user.clear(nameField());
+    expect(screen.getByRole("alert")).toHaveTextContent("Workspace name is required.");
+    await user.keyboard("{Enter}");
+    expect(updateWorkspace).not.toHaveBeenCalled();
+  });
+
+  it("saves a picked time zone at once, and nothing else", async () => {
+    const user = userEvent.setup();
+    render(<GeneralSettingsForm workspaceId="w1" canEdit workspace={baseWorkspace} />);
+    await user.type(nameField(), " unsaved");
 
     const timezone = screen.getByRole("combobox", { name: "Time zone" });
     await user.clear(timezone);
     await user.type(timezone, "lima");
     await user.click(await screen.findByRole("option", { name: /Peru Standard Time/ }));
 
-    const templateInput = screen.getByLabelText("Branch name template");
-    await user.type(templateInput, "{{team}/{{KEY}-{{slug}");
-
-    expect(screen.getByText("core/ACM-42-add-workspace-settings")).toBeInTheDocument();
-    expect(saveBtn).toBeEnabled();
-
-    await user.click(saveBtn);
-
     await waitFor(() =>
       expect(updateWorkspace).toHaveBeenCalledWith({
         workspaceId: "w1",
-        name: "Acme Engineering",
         timezone: "America/Lima",
-        branchNameTemplate: "{team}/{KEY}-{slug}",
       }),
     );
-    expect(toastSuccess).toHaveBeenCalledWith("Workspace settings saved");
-  });
-
-  it("validates branchNameTemplate client-side matching backend rules and blocks invalid save", async () => {
-    const user = userEvent.setup();
-    render(<GeneralSettingsForm workspaceId="w1" canEdit workspace={baseWorkspace} />);
-
-    const templateInput = screen.getByLabelText("Branch name template");
-    await user.type(templateInput, "feat/{{slug}");
-
-    expect(screen.getByRole("alert")).toHaveTextContent(/must include \{key\} or \{KEY\}/i);
-    expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
-    expect(updateWorkspace).not.toHaveBeenCalled();
-  });
-
-  it("resets custom branchNameTemplate back to default (null)", async () => {
-    const user = userEvent.setup();
-    render(
-      <GeneralSettingsForm
-        workspaceId="w1"
-        canEdit
-        workspace={{ ...baseWorkspace, branchNameTemplate: "{team}/{key}-{slug}" }}
-      />,
-    );
-
-    await user.click(screen.getByRole("button", { name: "Reset to default" }));
-    await user.click(screen.getByRole("button", { name: "Save changes" }));
-
-    await waitFor(() =>
-      expect(updateWorkspace).toHaveBeenCalledWith({
-        workspaceId: "w1",
-        branchNameTemplate: null,
-      }),
-    );
+    expect(updateWorkspace).toHaveBeenCalledTimes(1);
+    expect(nameField()).toHaveValue("Acme Core unsaved");
   });
 
   it("surfaces backend validation errors inline on the failing field", async () => {
     const user = userEvent.setup();
     updateWorkspace.mockRejectedValue(
-      appError("VALIDATION", "timezone is not a known time zone", { field: "timezone" }),
+      appError("VALIDATION", "name must be 1 to 80 characters", { field: "name" }),
     );
     render(<GeneralSettingsForm workspaceId="w1" canEdit workspace={baseWorkspace} />);
 
-    const nameInput = screen.getByLabelText("Workspace name");
-    await user.clear(nameInput);
-    await user.type(nameInput, "Acme Renamed");
-    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await user.type(nameField(), " Renamed{Enter}");
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("timezone is not a known time zone");
+    expect(await screen.findByRole("alert")).toHaveTextContent("name must be 1 to 80 characters");
+    expect(nameField()).toHaveValue("Acme Core Renamed");
   });
 
-  it("shows a read-only summary for non-admin members", () => {
+  it("shows members the values and no fields", () => {
     render(<GeneralSettingsForm workspaceId="w1" canEdit={false} workspace={baseWorkspace} />);
 
-    expect(
-      screen.getByText(/Only workspace owners and admins can edit workspace settings/i),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Save changes" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
     expect(screen.getByText("Acme Core")).toBeInTheDocument();
+    expect(screen.getByText("/w/acme-core")).toBeInTheDocument();
+    expect(screen.getByText("UTC")).toBeInTheDocument();
   });
 
-  it("does not overwrite a concurrent rename from another admin when saving only branchNameTemplate", async () => {
-    const user = userEvent.setup();
+  it("follows another admin's rename in a field you have not touched", () => {
     const { rerender } = render(
       <GeneralSettingsForm workspaceId="w1" canEdit workspace={baseWorkspace} />,
     );
-
     rerender(
       <GeneralSettingsForm
         workspaceId="w1"
         canEdit
-        workspace={{ ...baseWorkspace, name: "Acme Renamed By Other Admin" }}
+        workspace={{ ...baseWorkspace, name: "Renamed By Other Admin" }}
       />,
     );
-
-    const templateInput = screen.getByLabelText("Branch name template");
-    await user.type(templateInput, "{{team}/{{key}-{{slug}");
-    await user.click(screen.getByRole("button", { name: "Save changes" }));
-
-    await waitFor(() =>
-      expect(updateWorkspace).toHaveBeenCalledWith({
-        workspaceId: "w1",
-        branchNameTemplate: "{team}/{key}-{slug}",
-      }),
-    );
+    expect(nameField()).toHaveValue("Renamed By Other Admin");
+    expect(save()).not.toBeInTheDocument();
   });
 });

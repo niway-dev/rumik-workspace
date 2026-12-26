@@ -88,5 +88,6 @@ describe("github search helpers", () => {
   });
   it("builds a /w/ return path", () => {
     expect(returnPathOf("acme", "preferences")).toBe("/w/acme/preferences");
+    expect(returnPathOf("acme", "settings/accounts")).toBe("/w/acme/settings/accounts");
   });
 });

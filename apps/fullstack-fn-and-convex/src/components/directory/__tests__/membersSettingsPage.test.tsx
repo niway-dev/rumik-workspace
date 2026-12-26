@@ -108,7 +108,7 @@ describe("MembersSettingsPage keeps today's role gates (AC15)", () => {
 
     expect(screen.getByText("Bo Member")).toBeInTheDocument();
     expect(screen.getByText("new@acme.test")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Invite" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Invite people" })).toBeInTheDocument();
     // An admin cannot act on the owner or on themselves; they can on an ordinary member. Only an
     // owner changes roles, so an admin sees no role select.
     expect(
@@ -122,9 +122,9 @@ describe("MembersSettingsPage keeps today's role gates (AC15)", () => {
 
   it("lets the owner change a role (not their own), and never their own", () => {
     render(<MembersSettingsPage workspaceId="w1" role="owner" />);
-    expect(screen.getByLabelText("Role of Bo Member")).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Role of Bo Member/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Actions for Bo Member" })).toBeInTheDocument();
-    expect(screen.queryByLabelText("Role of Ada Admin")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/^Role of Ada Admin/)).not.toBeInTheDocument();
   });
 
   it("gives an ordinary member the read-only list: no invite, no actions, no invitation query", () => {
@@ -132,7 +132,7 @@ describe("MembersSettingsPage keeps today's role gates (AC15)", () => {
     render(<MembersSettingsPage workspaceId="w1" role="member" />);
 
     expect(screen.getByText("Bo Member")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Invite" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Invite people" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Actions for/ })).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/^Role of/)).not.toBeInTheDocument();
     expect(screen.queryByText("new@acme.test")).not.toBeInTheDocument();
@@ -143,7 +143,8 @@ describe("MembersSettingsPage keeps today's role gates (AC15)", () => {
     const user = userEvent.setup();
     render(<MembersSettingsPage workspaceId="w1" role="owner" />);
 
-    await user.selectOptions(screen.getByLabelText("Role of Bo Member"), "admin");
+    await user.click(screen.getByLabelText(/^Role of Bo Member/));
+    await user.click(await screen.findByRole("menuitemradio", { name: "Admin" }));
     expect(toastError).toHaveBeenCalledWith("This needs a connection.");
     expect(updateMemberRole).not.toHaveBeenCalled();
   });

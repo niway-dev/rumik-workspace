@@ -132,7 +132,7 @@ describe("areaDestination", () => {
     });
   });
 
-  it("sends Issues to the team on screen, else the first team, else Agents", () => {
+  it("sends Issues to the team on screen, else the first team, else Teams", () => {
     expect(areaDestination("issues", { slug, teamKey: "DES", firstTeamKey: "ENG" })).toMatchObject({
       to: "/w/$slug/team/$teamKey/issues",
       params: { slug, teamKey: "DES" },
@@ -143,8 +143,9 @@ describe("areaDestination", () => {
       params: { slug, teamKey: "ENG" },
     });
     expect(areaDestination("issues", { slug, teamKey: undefined })).toEqual({
-      to: "/w/$slug/settings/agents",
+      to: "/w/$slug/workspace",
       params: { slug },
+      hash: "teams",
     });
   });
 

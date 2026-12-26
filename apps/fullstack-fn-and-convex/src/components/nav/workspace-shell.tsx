@@ -44,6 +44,8 @@ import { AccountMenu } from "@/components/nav/account-menu";
 import { NotesPanelHostContext } from "@/components/notes/notes-panel-host";
 import { useWebNoteServer } from "@/components/notes/use-web-note-server";
 import { PrivateDraftEntry } from "@/components/nav/private-draft-entry";
+import { useSectionAnchor } from "@/components/settings/use-section-anchor";
+import { WebSettingsPanel } from "@/components/settings/web-settings-panel";
 import { useAreaChords } from "@/components/nav/use-area-chords";
 import { SIGN_OUT_FAILED, unsyncedWarning } from "@/components/sync/account-footer";
 import { HomePanelSource, NO_HOME_PANEL } from "@/components/nav/home-panel-source";
@@ -151,6 +153,23 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
     [teams, replicaTeams],
   );
   const openIssues = useOpenIssueCounts();
+  // The Settings sidebar lists, for an owner or admin, every team and not only the ones they are in.
+  const settingsTeams = useMemo(
+    () =>
+      teams !== undefined
+        ? teams
+            .filter((team) => isAdmin || team.isMember)
+            .map((team) => ({
+              id: team.teamId,
+              key: team.key,
+              name: team.name,
+              isMember: team.isMember,
+              canManage: isAdmin || team.myRole === "lead",
+            }))
+        : memberTeams.map((team) => ({ ...team, isMember: true, canManage: isAdmin })),
+    [teams, memberTeams, isAdmin],
+  );
+  useSectionAnchor();
 
   const area: AreaId = areaOfWebPath(pathname) ?? "home";
   const current = panelTargetOfPath(pathname, base, memberTeams, { ...search, hash });
@@ -234,9 +253,11 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
   const inbox = useInbox();
   const prefs = useMemberPrefs();
   const calendar = useCalendar({ enabled: area === "calendar" });
-  const model = buildAreaPanel({
+  const built = buildAreaPanel({
     area,
     app: "web",
+    // The Settings area draws the settings sidebar instead of rows.
+    settingsSlot: true,
     teams: memberTeams,
     current,
     openIssues,
@@ -254,6 +275,12 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
         }
       : {}),
   });
+
+  // On the web Agents is a settings page, so the Issues panel lists teams alone.
+  const model =
+    built.area === "issues"
+      ? { ...built, sections: built.sections.filter((section) => section.id !== "workspace") }
+      : built;
 
   const teamKeyOf = (teamId: string) => memberTeams.find((team) => team.id === teamId)?.key ?? "";
   // `C` creates an issue in the team on screen or the member's only team; with several teams and
@@ -535,6 +562,7 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
       <UnpublishedDocsCountSource onChange={setUnpublishedDocCount} />
       <NavShell
         panelHidden={area === "docs" && docsPanelHidden}
+        stackOnPhone={area === "settings"}
         footer={
           <>
             <SessionEndedNotice />
@@ -589,6 +617,7 @@ function ShellBody({ slug, workspaceId, workspaceName, isAdmin, children }: Prop
             </div>
           ),
           slots: {
+            settings: <WebSettingsPanel slug={slug} isAdmin={isAdmin} teams={settingsTeams} />,
             "docs-explorer": (
               <DocsPanel
                 slug={slug}
