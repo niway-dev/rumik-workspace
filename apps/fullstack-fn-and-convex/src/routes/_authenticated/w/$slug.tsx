@@ -4,7 +4,7 @@ import { Link, Outlet, createFileRoute, useNavigate } from "@tanstack/react-rout
 import { useCallback, useEffect, useRef } from "react";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 
-import Loader from "@/components/loader";
+import { BootSplash } from "@/components/boot-splash";
 import { Notice } from "@/components/page";
 import { WorkspaceShell } from "@/components/nav/workspace-shell";
 import { env } from "@/env/client";
@@ -16,6 +16,7 @@ import { errorData } from "@/lib/convex-errors";
 
 export const Route = createFileRoute("/_authenticated/w/$slug")({
   component: WorkspaceLayout,
+  pendingComponent: BootSplash,
 });
 
 function WorkspaceLayout() {
@@ -54,7 +55,7 @@ function WorkspaceLayout() {
     void navigate({ to: "/" });
   }, [missing, slug, userId, navigate]);
 
-  if (workspace.status === "loading") return <Loader />;
+  if (workspace.status === "loading") return <BootSplash />;
   if (workspace.status === "missing") {
     if (wasReady) return null;
     return (

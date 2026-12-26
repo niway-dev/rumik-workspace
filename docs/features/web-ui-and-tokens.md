@@ -99,6 +99,8 @@ It is run by hand because CI has no Chromium.
   Rejected: Base UI's default, where Enter toggles. Reopen when a design asks Enter to toggle.
 - **The web's theme choice (System, Light or Dark) lives in the first-party `rumik-theme` cookie:** the server reads it and renders the right theme, and a script that runs before the first paint resolves System, so a page does not flash the other theme. No stored choice means Dark, because the web was only ever dark. The public pages' old `localStorage` choice is imported once, then removed (`apps/fullstack-fn-and-convex/src/lib/theme/`). _Rejected:_ `localStorage` alone, which the server cannot read. _Reopen when:_ the choice has to follow a person across devices.
 
+- **The web app opens on `BootSplash`, one splash for every wait before the workspace:** the animated Rumik mark and name, centered in the window (`apps/fullstack-fn-and-convex/src/components/boot-splash.tsx`). The consecutive waits (workspace list, workspace, local replica) share one animation start time, so the motion does not restart between them. The small `Loader` spinner stays for waits inside a loaded screen. _Rejected:_ `Rumik-Cusco-Animado.svg`, which plays a 6.6 s intro once and is cut off by a normal load. _Reopen when:_ the web app gets an app-shell skeleton like the desktop one.
+
 ## Gotchas
 
 - **`native-select.tsx` is not retired yet:** the product-screen rule is no native form control, but the preferences form (`preferences-form.tsx`), the docs bank table, the Markdown import dialog and the desktop note AI panel still use `NativeSelect`. Move them to `DropdownMenu` or `Combobox` as each screen is touched.

@@ -5,11 +5,12 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 
-import Loader from "@/components/loader";
+import { BootSplash } from "@/components/boot-splash";
 import { WorkspaceRedirectError } from "@/components/route-fallbacks";
 import { useSignOut } from "@/hooks/use-session";
 
 export const Route = createFileRoute("/")({
+  pendingComponent: BootSplash,
   head: () => ({
     meta: [
       {
@@ -57,7 +58,7 @@ export function WorkspaceRedirect() {
       />
     );
   }
-  if (workspaces === undefined) return <Loader />;
+  if (workspaces === undefined) return <BootSplash />;
   const first = workspaces[0];
   if (first === undefined) return <Navigate to="/onboarding" replace />;
   return <Navigate to="/w/$slug" params={{ slug: first.slug }} replace />;

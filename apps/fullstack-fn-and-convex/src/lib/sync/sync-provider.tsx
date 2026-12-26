@@ -11,7 +11,7 @@ import { toast } from "sonner";
 import { createSyncEngine, type SyncEngine } from "@rumik/application/sync";
 import { createConvexSyncTransport } from "@rumik/infra-sync";
 import { SyncContextProvider } from "@rumik/sync-react";
-import Loader from "@/components/loader";
+import { BootSplash } from "@/components/boot-splash";
 import { env } from "@/env/client";
 import { useSession } from "@/hooks/use-session";
 import { restoreIdentity } from "@/lib/auth/auth-client";
@@ -139,7 +139,7 @@ export function SyncProvider({
     };
   }, [userId, workspaceId]);
 
-  if (opened === null) return <Loader />;
+  if (opened === null) return <BootSplash />;
   return (
     <ReplicaSyncProvider
       key={opened.id}
