@@ -56,6 +56,21 @@ export type DocDeleteControl = {
   onDelete(): void;
   /** Why it cannot be deleted now; the action is then disabled. */
   disabledReason?: string;
+  /** In the member's language; English without them. */
+  labels?: DocDeleteLabels;
+};
+
+export type DocDeleteLabels = {
+  /** The accessible name of the action. */
+  name: string;
+  action: string;
+  hint: string;
+};
+
+const DELETE_LABELS: DocDeleteLabels = {
+  name: "Delete document",
+  action: "Delete",
+  hint: "Trash for 30 days",
 };
 
 /**
@@ -73,6 +88,7 @@ export function DocEditModeMenu({
 }) {
   const copy = useUiCopy().docs.editMode;
   const hintId = useId();
+  const deleteLabels = remove?.labels ?? DELETE_LABELS;
   const [pending, setPending] = useState<DocEditMode | null>(null);
   const modes: { mode: DocEditMode; name: string; hint: string }[] = [
     { mode: "live", name: copy.live, hint: copy.liveHint },
@@ -141,15 +157,15 @@ export function DocEditModeMenu({
               {editMode === undefined && split === undefined ? null : <DropdownMenuSeparator />}
               <DropdownMenuItem
                 variant="destructive"
-                aria-label="Delete document"
+                aria-label={deleteLabels.name}
                 aria-describedby={hintId}
                 disabled={remove.disabledReason !== undefined}
                 onClick={() => remove.onDelete()}
               >
                 <span {...stylex.props(styles.option)}>
-                  <span>Delete</span>
+                  <span>{deleteLabels.action}</span>
                   <span id={hintId} {...stylex.props(styles.hint)}>
-                    {remove.disabledReason ?? "Trash for 30 days"}
+                    {remove.disabledReason ?? deleteLabels.hint}
                   </span>
                 </span>
               </DropdownMenuItem>
