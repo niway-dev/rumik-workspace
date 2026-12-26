@@ -44,6 +44,8 @@ export type WebProfile = { deploymentUrl: string; userId: string; workspaceId: s
 export type WebReplica = {
   mode: "opfs" | "memory";
   store: ILocalStore;
+  /** For the engine's `roundStore`; absent when the store never moves to another replica. */
+  roundStore?: ILocalStore;
   /** Wraps the engine for the UI; the identity function in memory mode. */
   attachEngine(engine: SyncEngine): SyncEngine;
   /** Persists the body read times the worker keeps in memory (idle, `pagehide`). */
@@ -316,6 +318,7 @@ function sqliteReplica(
   return {
     mode: "opfs",
     store: coordinator.store,
+    roundStore: coordinator.roundStore,
     attachEngine: (engine) => coordinator.attachEngine(engine),
     flushBodyAccess: () => coordinator.flushBodyAccess(),
     signOut: async () => {

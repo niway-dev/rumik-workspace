@@ -121,6 +121,7 @@ export function SyncProvider({
       engine = next.attachEngine(
         createSyncEngine({
           store: next.store,
+          roundStore: next.roundStore,
           transport: createConvexSyncTransport(clientRef.current, workspaceId),
           now: Date.now,
         }),
@@ -181,17 +182,21 @@ function ReplicaSyncProvider({
   }, [engine, isAuthenticated, isLoading]);
 
   // A reconnect with nothing new on the server does not change the feed heads, so nothing else
-  // would flush the changes queued while offline. The offline event lets the footer say so too.
+  // would flush the changes queued while offline.
   useEffect(() => {
     if (!isAuthenticated) return;
     const sync = () => void engine.syncOnce();
     window.addEventListener("online", sync);
-    window.addEventListener("offline", sync);
-    return () => {
-      window.removeEventListener("online", sync);
-      window.removeEventListener("offline", sync);
-    };
+    return () => window.removeEventListener("online", sync);
   }, [engine, isAuthenticated]);
+
+  // Without a network a token never arrives, so this one does not wait for an identity: the round
+  // ends at once and the footer says "Offline".
+  useEffect(() => {
+    const sync = () => void engine.syncOnce();
+    window.addEventListener("offline", sync);
+    return () => window.removeEventListener("offline", sync);
+  }, [engine]);
 
   // The worker keeps body read times in memory; persist them best-effort when the tab goes out of
   // sight (`visibilitychange`). There is no `pagehide` flush: the coordinator's own `pagehide`

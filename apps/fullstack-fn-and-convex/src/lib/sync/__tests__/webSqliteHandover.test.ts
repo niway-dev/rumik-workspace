@@ -272,6 +272,38 @@ describe("handing the lead to a tab that can sync", () => {
     });
   });
 
+  it("never sends a write of the abandoned round to the next leader's replica", async () => {
+    const a = await openTab("A");
+    const b = await openTab("B");
+    const stale = { ...issueRow("1"), data: { ...issueRow("1").data, title: "stale" } };
+    const optimistic = { ...issueRow("2"), data: { ...issueRow("2").data, title: "read" } };
+    // Both reach the worker of A and are still there when the page freezes.
+    let held = 0;
+    world.hook("A", {
+      before: (method) => {
+        if (method !== "applyBatch") return Promise.resolve();
+        held += 1;
+        return new Promise(() => {});
+      },
+    });
+    const round = a.coordinator.roundStore.applyBatch({ upserts: [stale], deletes: [] });
+    const refused = expect(round).rejects.toThrow();
+    const screen = a.coordinator.store.applyBatch({ upserts: [optimistic], deletes: [] });
+    await settle();
+    expect(held).toBeGreaterThan(0);
+    a.page.fire("pagehide");
+    await pass(1_000);
+    expect(leaders(b)).toEqual(["B"]);
+    a.page.fire("pageshow", { persisted: true });
+    await pass(1_000);
+
+    await refused;
+    await screen;
+    expect(await world.disk().getRow("issues", "1")).toBeNull();
+    // What a screen wrote is still sent again.
+    expect((await world.disk().getRow("issues", "2"))?.data.title).toBe("read");
+  });
+
   describe("a tab that goes away in the middle of it", () => {
     /** Reaches the moment the old leader waits for its hung round, before its worker closes. */
     async function midway() {
@@ -307,6 +339,20 @@ describe("handing the lead to a tab that can sync", () => {
       await pass(6_000);
       expect(a.coordinator.role).toBe("retired");
       expect(world.locks.queuedOwners(lock)).toEqual([]);
+      expect(leaders(b)).toEqual(["B"]);
+    });
+
+    // The queue is on the file too, so the write may reach the server from both: it keeps its
+    // `operationId`, and the server answers the second one from the first.
+    it("loses its worker, and goes on syncing on memory", async () => {
+      const { a, b } = await midway();
+      a.transport.able = true;
+      const pulls = vi.spyOn(a.transport, "pull");
+      world.failWorker("A");
+      await pass(6_000);
+      expect(a.coordinator.role).toBe("degraded");
+      expect(pulls).toHaveBeenCalled();
+      expect(a.engine.getStatus()).toMatchObject({ state: "idle" });
       expect(leaders(b)).toEqual(["B"]);
     });
 

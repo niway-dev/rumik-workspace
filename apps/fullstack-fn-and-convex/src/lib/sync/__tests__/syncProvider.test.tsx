@@ -11,6 +11,7 @@ let holdPull: Promise<void> | null = null;
 let pullError: TransportError | null = null;
 let authenticated = true;
 let authLoading = false;
+let online = true;
 /** One tab's Convex client: a test that needs two tabs with different identities passes one each. */
 type FakeClient = {
   tab: string;
@@ -40,7 +41,7 @@ vi.mock("@rumik/infra-sync", async (importOriginal) => ({
       calls.push({ tab: client.tab, fn, args });
       return null;
     },
-    isOnline: () => true,
+    isOnline: () => online,
     // Answers on subscribe, as Convex does (docs/features/scoped-sync.md, The client engine).
     watchHeads: (onChange) => {
       const answer = setTimeout(onChange, 0);
@@ -115,6 +116,7 @@ beforeEach(async () => {
   pullError = null;
   authenticated = true;
   authLoading = false;
+  online = true;
   currentSession = { user: { id: "user-1" } };
   world = new World();
   vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -338,6 +340,8 @@ describe("SyncProvider over the SQLite replica", () => {
       </SyncProvider>,
     );
     await screen.findByTestId("pending");
+    // The text can be there before React ran the effect that listens.
+    await act(async () => {});
     flush.mockClear();
 
     window.dispatchEvent(new Event("pagehide"));
@@ -414,6 +418,18 @@ describe("SyncProvider over the SQLite replica", () => {
       view.rerender(tabs("A", "B"));
       await waitFor(() => expect(statusOf("B")).toBe("idle - 0"));
       expect(calls.map((call) => call.args.operationId)).toEqual(["op-i1"]);
+    });
+
+    it("says it went offline while a token is still on its way", async () => {
+      authenticated = false;
+      authLoading = true;
+      pullError = new TransportError("UNAUTHENTICATED", "no token yet");
+      render(tabs("A"));
+      await waitFor(() => expect(statusOf("A")).toBe("error UNAUTHENTICATED 0"));
+      await act(() => settle());
+      online = false;
+      window.dispatchEvent(new Event("offline"));
+      await waitFor(() => expect(statusOf("A")).toBe("offline - 0"));
     });
 
     it("recovers from a round that ran before the first token", async () => {

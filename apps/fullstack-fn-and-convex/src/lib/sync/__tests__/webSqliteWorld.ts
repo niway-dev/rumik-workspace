@@ -276,7 +276,12 @@ export class World {
     });
     const transport = givenTransport ?? new StubTransport();
     const engine = coordinator.attachEngine(
-      createSyncEngine({ store: coordinator.store, transport, now: Date.now }),
+      createSyncEngine({
+        store: coordinator.store,
+        roundStore: coordinator.roundStore,
+        transport,
+        now: Date.now,
+      }),
     );
     engine.start();
     const tab: Tab = { name, coordinator, engine, transport, page, degraded, workers };

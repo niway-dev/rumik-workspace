@@ -141,6 +141,11 @@ function endFor(error: unknown, during: "read" | "push"): RoundEnd {
 
 export type SyncEngineDeps = {
   store: ILocalStore;
+  /**
+   * The same replica, for what a sync round reads and writes; `store` when absent. A host whose
+   * `store` sends calls again to another replica gives one that stops at `detach()`.
+   */
+  roundStore?: ILocalStore;
   transport: ISyncTransport;
   now: () => number;
   /** Desktop only: after each pull, fetch the bodies of issues that have one and are not stored. */
@@ -200,7 +205,7 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
   // A sync round uses `store` and `transport`, so `detach()` ends it wherever it waits. What a
   // screen asks for (a write, a body, the drafts) uses `replica` and `server` and is not cut off.
   const { store: replica, transport: server } = deps;
-  const store = bound(replica);
+  const store = bound(deps.roundStore ?? replica);
   const transport = bound(server);
 
   let status: SyncStatus = {
