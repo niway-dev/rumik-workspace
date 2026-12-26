@@ -168,7 +168,10 @@ export async function createDocFolder(
   const taken = () => siblingNamed(ctx, access, scope, input.parentFolderId, folderNameLower(name));
   for (let attempt = 2; (await taken()) !== null; attempt += 1) {
     if (options.otherName === undefined) {
-      throw appError("CONFLICT", "A folder with this name already exists here", { field: "name" });
+      throw appError("CONFLICT", "A folder with this name already exists here", {
+        field: "name",
+        reason: "folderName",
+      });
     }
     name = validateFolderName(options.otherName(attempt));
   }
@@ -260,6 +263,7 @@ export async function updateDocFolder(
     if (clash !== null && clash.id !== folder.id) {
       throw appError("CONFLICT", "A folder with this name already exists here", {
         field: "name",
+        reason: "folderName",
       });
     }
   }

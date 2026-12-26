@@ -79,6 +79,7 @@ import {
   UNSYNCED_LABEL,
   toastRemoved,
   toastUndoFailed,
+  type IssueActionsMenuProps,
 } from "@rumik/web-ui";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 
@@ -718,9 +719,8 @@ function TeamIssuesView({
   };
 
   // The same `formatBranchName` as desktop, CLI and MCP. A draft issue has no key, so no branch yet.
-  const copyBranch = async () => {
-    if (peekIssue == null || peekIssue.key === null) return;
-    const issue = peekIssue;
+  const copyBranch = async (issue: IssueLike | null | undefined) => {
+    if (issue == null || issue.key === null) return;
     const status = data.statuses.find((row) => row.id === issue.statusId);
     try {
       const result = await copyIssueBranch({
@@ -769,8 +769,13 @@ function TeamIssuesView({
     }
   };
   const copyLink = () => void copyText(window.location.href, "Link copied");
-  const copyId = () => {
-    if (peekIssue?.key != null) void copyText(peekIssue.key, `Copied ${peekIssue.key}`);
+  const copyId = (issue: IssueLike | null | undefined) => {
+    if (issue?.key != null) void copyText(issue.key, `Copied ${issue.key}`);
+  };
+  const copyIssueLink = (token: string) => {
+    const url = new URL(window.location.href);
+    url.searchParams.set("peek", token);
+    void copyText(url.toString(), "Link copied");
   };
 
   const openResult = (result: SearchResult) => {
@@ -787,7 +792,7 @@ function TeamIssuesView({
     if (isCopyBranchShortcut(event)) {
       if (peekIssue?.key != null) {
         event.preventDefault();
-        void copyBranch();
+        void copyBranch(peekIssue);
       }
       return;
     }
@@ -922,18 +927,21 @@ function TeamIssuesView({
     },
   });
 
-  const actionsDisabledReason = issueActionsDisabledReason({
-    readOnly: readOnly || writes === null,
-    draftMode,
-    unsynced: peekIssue?.unsynced === true,
-    online,
-  });
-
-  const deleteDisabledReason = issueDeleteDisabledReason({
-    readOnly: readOnly || writes === null,
-    draftMode,
-    unsynced: peekIssue?.unsynced === true,
-  });
+  const actionsReasonOf = (unsynced: boolean) =>
+    issueActionsDisabledReason({
+      readOnly: readOnly || writes === null,
+      draftMode,
+      unsynced,
+      online,
+    });
+  const deleteReasonOf = (unsynced: boolean) =>
+    issueDeleteDisabledReason({
+      readOnly: readOnly || writes === null,
+      draftMode,
+      unsynced,
+    });
+  const actionsDisabledReason = actionsReasonOf(peekIssue?.unsynced === true);
+  const deleteDisabledReason = deleteReasonOf(peekIssue?.unsynced === true);
 
   const writeFailureCopy = (result: Exclude<IssueWriteResult, { ok: true }>) =>
     result.reason === "failed"
@@ -946,11 +954,19 @@ function TeamIssuesView({
   const closePeekFrom = (startedOn: string | undefined) => {
     if (currentPeekRef.current === startedOn) setSearch({ peek: undefined });
   };
+  const closePeekOfIssue = (issueId: string) => {
+    const startedOn = peekIssue?.id === issueId ? peek : undefined;
+    return () => {
+      if (startedOn !== undefined) closePeekFrom(startedOn);
+    };
+  };
 
   // Archive and Delete are both reversible, so neither asks first: the toast offers Undo.
   const removeIssue = async (issue: IssueLike, action: "archive" | "delete") => {
-    const reason = action === "archive" ? actionsDisabledReason : deleteDisabledReason;
+    const unsynced = issue.unsynced === true;
+    const reason = action === "archive" ? actionsReasonOf(unsynced) : deleteReasonOf(unsynced);
     if (writes === null || reason !== null) return;
+    const closePeek = closePeekOfIssue(issue.id);
     const { id } = issue;
     const title = issue.title || "Untitled";
     const result =
@@ -961,7 +977,7 @@ function TeamIssuesView({
       toast.error(writeFailureCopy(result));
       return;
     }
-    closePeekFrom(peek);
+    closePeek();
     const undo = async () => {
       const restored = firstTrashFailure(await writes.restoreIssues([id]));
       if (restored.ok) return;
@@ -978,18 +994,47 @@ function TeamIssuesView({
   };
 
   // Move is a live change: the toast says what happened and the peek closes with it.
-  const runIssueAction = async (
-    action: (live: IssueWrites) => Promise<IssueWriteResult>,
-    success: string,
-  ) => {
-    if (writes === null || actionsDisabledReason !== null) return;
-    const result = await action(writes);
+  const moveIssueToTeam = async (issue: IssueLike, toTeamId: string) => {
+    if (writes === null || actionsReasonOf(issue.unsynced === true) !== null) return;
+    const closePeek = closePeekOfIssue(issue.id);
+    const target = data.moveTargets.find((row) => row.id === toTeamId);
+    const result = await writes.move(issue, toTeamId);
     if (!result.ok) {
       toast.error(writeFailureCopy(result));
       return;
     }
-    toast.success(success);
-    closePeekFrom(peek);
+    toast.success(`Moved to ${target?.name ?? "another team"}`);
+    closePeek();
+  };
+
+  const rowActionsOf = (issueId: string): IssueActionsMenuProps => {
+    const issue = data.issues.find((row) => row.id === issueId);
+    // See docs/features/issues.md
+    const unsynced = issue === undefined || issue.unsynced === true;
+    const actionsReason = actionsReasonOf(unsynced);
+    const deleteReason = deleteReasonOf(unsynced);
+    const key = issue?.key ?? null;
+    return {
+      moveTargets: data.moveTargets,
+      onArchive: () => {
+        if (issue !== undefined) void removeIssue(issue, "archive");
+      },
+      onDelete: () => {
+        if (issue !== undefined) void removeIssue(issue, "delete");
+      },
+      onMove: (toTeamId) => {
+        if (issue !== undefined) void moveIssueToTeam(issue, toTeamId);
+      },
+      ...(key === null ? {} : { onCopyLink: () => copyIssueLink(key) }),
+      onCopyId: () => copyId(issue),
+      onCopyBranch: () => void copyBranch(issue),
+      copyIdDisabled: key === null,
+      copyBranchDisabled: key === null,
+      disabled: actionsReason !== null,
+      disabledReason: actionsReason,
+      deleteDisabled: deleteReason !== null,
+      deleteDisabledReason: deleteReason,
+    };
   };
 
   const run = async (
@@ -1048,8 +1093,8 @@ function TeamIssuesView({
           subIssues,
           onOpenIssue: (token) => setSearch({ peek: token }),
           onCopyLink: copyLink,
-          onCopyId: copyId,
-          onCopyBranch: () => void copyBranch(),
+          onCopyId: () => copyId(peekIssue),
+          onCopyBranch: () => void copyBranch(peekIssue),
           moveTargets: data.moveTargets,
           actionsDisabledReason,
           deleteDisabledReason,
@@ -1060,12 +1105,7 @@ function TeamIssuesView({
             if (peekIssue != null) void removeIssue(peekIssue, "delete");
           },
           onMove: (toTeamId) => {
-            if (peekIssue == null) return;
-            const target = data.moveTargets.find((row) => row.id === toTeamId);
-            void runIssueAction(
-              (live) => live.move(peekIssue, toTeamId),
-              `Moved to ${target?.name ?? "another team"}`,
-            );
+            if (peekIssue != null) void moveIssueToTeam(peekIssue, toTeamId);
           },
           autoStart,
           onAutoStartChange: setAutoStart,
@@ -1260,6 +1300,7 @@ function TeamIssuesView({
                 selectedKey={peek}
                 onOpen={(key) => setSearch({ peek: key })}
                 onAdd={readOnly ? undefined : (statusId) => openNewIssue(statusId)}
+                actionsOf={rowActionsOf}
               />
             ) : (
               <Board
@@ -1275,6 +1316,7 @@ function TeamIssuesView({
                 canReleaseLease={boardCanRelease}
                 onReleaseLease={(item) => releaseIssueLease(item.id)}
                 queuedIds={queuedIds}
+                actionsOf={rowActionsOf}
               />
             )}
           </div>

@@ -35,6 +35,7 @@ import {
   useDocAudience,
   useDocCollab,
   useDocDelete,
+  useDocRowActions,
   useDocPrivateDraft,
   type DocPrivateDraft,
   usePrivateDraftEditor,
@@ -104,6 +105,7 @@ import {
   type DescriptionEditorPort,
   type DocOutlineEntry,
   type TagFilter,
+  type DocsRowActions,
   docsInScopes,
   tagFilterLabel,
   useDocsEditorMenus,
@@ -184,6 +186,7 @@ type Props = {
   onOpenAgents(): void;
   /** Opens the Trash screen, from a delete toast or a doc that is in it. */
   onOpenTrash(): void;
+  onOpenDocInNewTab?: (docId: string) => void;
   /** The shared panel's slot: the explorer is drawn there, not beside the header. */
   panelHost?: PanelHost;
 };
@@ -204,6 +207,7 @@ export function DesktopDocsScreen({
   onBack,
   onOpenAgents,
   onOpenTrash,
+  onOpenDocInNewTab,
   panelHost,
 }: Props) {
   const errorMessage = useErrorMessage();
@@ -468,6 +472,18 @@ export function DesktopDocsScreen({
     ...(doc ? { openDocLabel: doc.title || copy.docs.explorer.untitled } : {}),
   });
 
+  const rowActions = useDocRowActions({
+    client,
+    workspaceId,
+    explorer,
+    online,
+    deletes: docDelete,
+    messages: { offline: t("rowsOffline"), adminOnly: t("foldersAdminOnly") },
+    describeError: errorMessage,
+    onFailed: setFailure,
+    ...(onOpenDocInNewTab === undefined ? {} : { onOpenDocInNewTab }),
+  });
+
   const explorerList = (
     <DocsExplorerSidebar
       sections={sections}
@@ -494,6 +510,7 @@ export function DesktopDocsScreen({
       onNewDoc={newDoc.createAt}
       onCreateFolder={(target, name) => void run(() => actions.createFolder({ ...target, name }))}
       onImport={() => setImporting(true)}
+      rowActions={rowActions}
     />
   );
 
@@ -679,6 +696,7 @@ export function DesktopDocsScreen({
       ) : location.tab === "table" ? (
         <TableHost
           explorer={explorer}
+          rowActions={rowActions}
           tagFilter={tagFilter}
           onClearTagFilter={() => setTagFilter(null)}
           onOpen={(id) => onNavigate({ docId: id, tab: "editor" })}
@@ -855,11 +873,13 @@ function ShareHost(props: {
 
 function TableHost({
   explorer,
+  rowActions,
   tagFilter,
   onClearTagFilter,
   onOpen,
 }: {
   explorer: ReturnType<typeof useDocsExplorer>;
+  rowActions: DocsRowActions;
   /** Show only the readable docs that carry this tag (manual, or typed in the clicked doc). */
   tagFilter: TagFilter | null;
   onClearTagFilter(): void;
@@ -897,6 +917,8 @@ function TableHost({
         statusFilter={status}
         onStatusFilterChange={setStatus}
         onOpen={onOpen}
+        rowActions={rowActions}
+        sections={explorer.state === "ready" ? explorer.sections : []}
       />
     </div>
   );

@@ -104,6 +104,7 @@ import {
   useSyncEngine,
 } from "@rumik/sync-react";
 
+import { useDocRowMenus } from "@/components/docs/use-doc-row-menus";
 import { useDocsActions } from "@/components/docs/use-docs-actions";
 import { useDocImageUpload, useDocImageUrls } from "@/hooks/use-doc-images";
 import { errorData, errorMessage } from "@/lib/convex-errors";
@@ -479,6 +480,9 @@ function DocsScreenBody({ slug, workspaceId, teamKey, teamId, search }: Props) {
         />
       ) : search.tab === "table" ? (
         <TableHost
+          slug={slug}
+          workspaceId={workspaceId}
+          {...(teamKey === undefined ? {} : { teamKey })}
           explorer={explorer}
           tagFilter={tagFilter}
           onClearTagFilter={() => setTagFilter(null)}
@@ -674,11 +678,17 @@ function ShareHost(props: {
 }
 
 function TableHost({
+  slug,
+  workspaceId,
+  teamKey,
   explorer,
   tagFilter,
   onClearTagFilter,
   onOpen,
 }: {
+  slug: string;
+  workspaceId: string;
+  teamKey?: string;
   explorer: ReturnType<typeof useDocsExplorer>;
   /** Show only the readable docs that carry this tag (manual, or typed in the clicked doc). */
   tagFilter: TagFilter | null;
@@ -689,6 +699,7 @@ function TableHost({
   const [status, setStatus] = useState("");
   const { hits } = useDocSearch(query);
   const members = useReplicaRows("members");
+  const rowMenus = useDocRowMenus({ slug, workspaceId, teamKey, explorer });
   const rows = useMemo(
     () => buildKnowledgeBankRows({ explorer, members, hits, query, status, tagFilter }),
     [explorer, hits, members, query, status, tagFilter],
@@ -712,7 +723,10 @@ function TableHost({
         statusFilter={status}
         onStatusFilterChange={setStatus}
         onOpen={onOpen}
+        rowActions={rowMenus.rowActions}
+        sections={explorer.state === "ready" ? explorer.sections : []}
       />
+      {rowMenus.dialog}
     </div>
   );
 }

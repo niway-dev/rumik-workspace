@@ -25,6 +25,14 @@ export function toastRemoved({
   });
 }
 
+export function toastDone(message: string): void {
+  toast.success(message);
+}
+
+export function toastFailed(message: string): void {
+  toast.error(message);
+}
+
 /** An Undo that did not happen: it stays until it is read, and points to the Trash. */
 export function toastUndoFailed({
   message,

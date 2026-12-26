@@ -57,7 +57,14 @@ export type DocGrantRow = {
 };
 
 export type TreeNode =
-  | { kind: "folder"; id: string; label: string; children: TreeNode[] }
+  | {
+      kind: "folder";
+      id: string;
+      label: string;
+      children: TreeNode[];
+      /** On a joined `a/b` row, its folders outermost first; the last is the row itself. */
+      chain?: { id: string; name: string }[];
+    }
   | { kind: "doc"; id: string; label: string; key: string; status: string; icon?: string }
   | {
       kind: "shared";
@@ -227,14 +234,16 @@ export function compactTree(nodes: TreeNode[]): TreeNode[] {
   return nodes.map((node) => {
     if (node.kind !== "folder") return node;
     let current = node;
-    let label = node.label;
-    while (current.children.length === 1 && current.children[0]?.kind === "folder") {
-      const only: TreeNode = current.children[0];
-      if (only.kind !== "folder") break;
-      label = `${label}/${only.label}`;
+    const chain = [{ id: node.id, name: node.label }];
+    while (current.children.length === 1) {
+      const only = current.children[0];
+      if (only?.kind !== "folder") break;
+      chain.push({ id: only.id, name: only.label });
       current = only;
     }
-    return { ...current, label, children: compactTree(current.children) };
+    const children = compactTree(current.children);
+    if (chain.length === 1) return { ...current, children };
+    return { ...current, label: chain.map((link) => link.name).join("/"), chain, children };
   });
 }
 

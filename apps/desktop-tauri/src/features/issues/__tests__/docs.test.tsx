@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expectNoAxeViolations } from "@rumik/web-ui/testing";
 import type { Editor } from "@tiptap/react";
@@ -252,10 +252,44 @@ describe("Docs on the desktop (AC9, AC10)", () => {
     await renderShell({ store: await seedDocs(), live });
     await user.click(await railButton("docs"));
 
-    await user.click(await (await explorer()).findByRole("button", { name: /Onboarding/ }));
+    await user.click(
+      await (await explorer()).findByRole("button", { name: /^(?!Actions for ).*Onboarding/ }),
+    );
 
     expect(await screen.findByRole("textbox", { name: "Doc title" })).toHaveValue("Onboarding");
     expect(await screen.findByRole("textbox", { name: "Doc body" })).toHaveTextContent("Welcome");
+  });
+
+  it("opens a doc from its row menu in a new tab", async () => {
+    const user = userEvent.setup();
+    const shell = await renderShell({ store: await seedDocs(), live });
+    await user.click(await railButton("docs"));
+
+    fireEvent.contextMenu(await (await explorer()).findByRole("button", { name: /^DOC-2/ }));
+    await user.click(await screen.findByRole("menuitem", { name: "Open in new tab" }));
+
+    await waitFor(() => expect(shell.tabs().state!.tabs).toHaveLength(2));
+    expect(shell.tabs().active?.location).toEqual({ kind: "docs", docId: "d2", tab: "editor" });
+  });
+
+  it("renames a doc in place from its row menu with a live write", async () => {
+    const user = userEvent.setup();
+    const mutation = vi.fn<(...args: unknown[]) => Promise<unknown>>(async () => ({}));
+    await renderShell({ store: await seedDocs(), live, mutation });
+    await user.click(await railButton("docs"));
+
+    await user.click(
+      await (await explorer()).findByRole("button", { name: "Actions for Engineering runbook" }),
+    );
+    await user.click(await screen.findByRole("menuitem", { name: "Rename" }));
+    const field = await screen.findByRole("textbox", { name: "New name for Engineering runbook" });
+    await user.clear(field);
+    await user.type(field, "Runbook{Enter}");
+
+    const renames = () =>
+      mutation.mock.calls.filter(([ref]) => getFunctionName(ref as never) === "docs:updateDoc");
+    await waitFor(() => expect(renames()).toHaveLength(1));
+    expect(renames()[0]![1]).toMatchObject({ docId: "d2", patch: { title: "Runbook" } });
   });
 
   it("shows the oversized alert when the server reports otSession.oversized", async () => {
@@ -294,7 +328,9 @@ describe("Docs on the desktop (AC9, AC10)", () => {
     const user = userEvent.setup();
     await renderShell({ store: await seedDocs(), live });
     await user.click(await railButton("docs"));
-    await user.click(await (await explorer()).findByRole("button", { name: /Onboarding/ }));
+    await user.click(
+      await (await explorer()).findByRole("button", { name: /^(?!Actions for ).*Onboarding/ }),
+    );
     const body = await screen.findByRole("textbox", { name: "Doc body" });
     await waitFor(() => expect(body).toHaveTextContent("Welcome"));
 
@@ -316,7 +352,9 @@ describe("Docs on the desktop (AC9, AC10)", () => {
     const user = userEvent.setup();
     await renderShell({ store: await seedDocs(), live });
     await user.click(await railButton("docs"));
-    await user.click(await (await explorer()).findByRole("button", { name: /Onboarding/ }));
+    await user.click(
+      await (await explorer()).findByRole("button", { name: /^(?!Actions for ).*Onboarding/ }),
+    );
     const body = await screen.findByRole("textbox", { name: "Doc body" });
     await waitFor(() => expect(body).toHaveTextContent("Welcome"));
 
@@ -332,11 +370,15 @@ describe("Docs on the desktop (AC9, AC10)", () => {
     await renderShell({ store: await seedDocs(), live });
     await user.click(await railButton("docs"));
 
-    await user.click(await (await explorer()).findByRole("button", { name: /Onboarding/ }));
+    await user.click(
+      await (await explorer()).findByRole("button", { name: /^(?!Actions for ).*Onboarding/ }),
+    );
     expect(await screen.findByTitle("Body revision")).toHaveTextContent("r3");
 
     await user.click(
-      await (await explorer()).findByRole("button", { name: /Engineering runbook/ }),
+      await (await explorer()).findByRole("button", {
+        name: /^(?!Actions for ).*Engineering runbook/,
+      }),
     );
     await waitFor(() => expect(screen.getByTitle("Body revision")).toHaveTextContent("r1"));
   });
@@ -491,7 +533,9 @@ describe("Docs on the desktop (AC9, AC10)", () => {
     await user.click(await railButton("docs"));
 
     const theirs = await screen.findByRole("list", { name: "New from your team" });
-    expect(within(theirs).getByRole("button", { name: /Launch checklist/ })).toBeInTheDocument();
+    expect(
+      within(theirs).getByRole("button", { name: /^(?!Actions for ).*Launch checklist/ }),
+    ).toBeInTheDocument();
     expect(await within(theirs).findByTitle("Grace Hopper")).toHaveTextContent("GH");
 
     await user.click(screen.getByRole("button", { name: "All docs" }));
@@ -585,7 +629,9 @@ describe("Docs on the desktop (AC9, AC10)", () => {
     const user = userEvent.setup();
     await renderShell({ store: await seedDocs(), live });
     await user.click(await railButton("docs"));
-    await user.click(await (await explorer()).findByRole("button", { name: /Onboarding/ }));
+    await user.click(
+      await (await explorer()).findByRole("button", { name: /^(?!Actions for ).*Onboarding/ }),
+    );
     expect(await screen.findByRole("textbox", { name: "Doc title" })).toHaveValue("Onboarding");
 
     await user.click((await explorer()).getByRole("button", { name: "Docs" }));
@@ -610,10 +656,10 @@ describe("Docs on the desktop (AC9, AC10)", () => {
     await renderShell({ store, live });
     await user.click(await railButton("docs"));
     const workspace = await (await explorer()).findByRole("region", { name: "Workspace" });
-    await within(workspace).findByRole("button", { name: /Zulu/ });
+    await within(workspace).findByRole("button", { name: /^(?!Actions for ).*Zulu/ });
     const titles = () =>
       within(workspace)
-        .getAllByRole("button", { name: /Alpha|Zulu/ })
+        .getAllByRole("button", { name: /^(?!Actions for ).*(?:Alpha|Zulu)/ })
         .map((button) => (button.textContent?.includes("Alpha") ? "Alpha" : "Zulu"));
     expect(titles()).toEqual(["Alpha", "Zulu"]);
 
@@ -721,7 +767,9 @@ const statusWith = (text: string) =>
 
 const openOnboarding = async (user: ReturnType<typeof userEvent.setup>) => {
   await user.click(await railButton("docs"));
-  await user.click(await (await explorer()).findByRole("button", { name: /Onboarding/ }));
+  await user.click(
+    await (await explorer()).findByRole("button", { name: /^(?!Actions for ).*Onboarding/ }),
+  );
   const editor = await screen.findByRole("textbox", { name: "Doc body" });
   await waitFor(() => expect(editor).toHaveAttribute("contenteditable", "true"));
   return editor;
@@ -778,7 +826,9 @@ describe("offline docs on the desktop (AC11, AC12)", () => {
     await renderShell({ store, live, status: { state: "offline" } });
 
     await user.click(await railButton("docs"));
-    await user.click(await (await explorer()).findByRole("button", { name: /Onboarding/ }));
+    await user.click(
+      await (await explorer()).findByRole("button", { name: /^(?!Actions for ).*Onboarding/ }),
+    );
 
     // The server body is cached from the start; the draft arrives a tick later (an async read).
     const editor = await screen.findByRole("textbox", { name: "Doc body" });
@@ -851,7 +901,9 @@ describe("ghost links on the desktop (AC13)", () => {
     });
     await renderShell({ store: await seedDocs(), live, mutation });
     await user.click(await railButton("docs"));
-    await user.click(await (await explorer()).findByRole("button", { name: /Onboarding/ }));
+    await user.click(
+      await (await explorer()).findByRole("button", { name: /^(?!Actions for ).*Onboarding/ }),
+    );
     await screen.findByRole("textbox", { name: "Doc body" });
     await waitFor(() => expect(ghost()).not.toBeNull());
 
@@ -1029,7 +1081,9 @@ describe("solo block moves and editor wiring on the desktop", () => {
     });
     await renderShell({ store: await seedDocs(), live });
     await user.click(await railButton("docs"));
-    await user.click(await (await explorer()).findByRole("button", { name: /Onboarding/ }));
+    await user.click(
+      await (await explorer()).findByRole("button", { name: /^(?!Actions for ).*Onboarding/ }),
+    );
     await screen.findByRole("textbox", { name: "Doc body" });
 
     await waitFor(() => expect(editor.props?.blockMovePlanner).toBeDefined());
@@ -1178,7 +1232,9 @@ describe("tag writes and the Knowledge bank search on the desktop", () => {
       getFunctionName(ref as never) === getFunctionName(api.docs.updateDoc) ? updateDoc(args) : {};
     await renderShell({ store: await seedDocs(), live, mutation: mutation as never });
     await user.click(await railButton("docs"));
-    await user.click(await (await explorer()).findByRole("button", { name: /Onboarding/ }));
+    await user.click(
+      await (await explorer()).findByRole("button", { name: /^(?!Actions for ).*Onboarding/ }),
+    );
     await screen.findByRole("textbox", { name: "Doc title" });
     const addTag = async (tag: string) => {
       await user.click(screen.getByRole("button", { name: "Add tag" }));
@@ -1328,7 +1384,9 @@ describe("desktop share popover audience", () => {
     await renderShell({ store, live: liveWithGrants });
     await user.click(await railButton("docs"));
     await user.click(
-      await (await explorer()).findByRole("button", { name: /Engineering runbook/ }),
+      await (await explorer()).findByRole("button", {
+        name: /^(?!Actions for ).*Engineering runbook/,
+      }),
     );
     await user.click(await screen.findByRole("button", { name: "Share" }));
 
@@ -1345,7 +1403,9 @@ describe("desktop share popover audience", () => {
     await renderShell({ store, live, status: { state: "offline" } });
     await user.click(await railButton("docs"));
     await user.click(
-      await (await explorer()).findByRole("button", { name: /Engineering runbook/ }),
+      await (await explorer()).findByRole("button", {
+        name: /^(?!Actions for ).*Engineering runbook/,
+      }),
     );
     await user.click(await screen.findByRole("button", { name: "Share" }));
 

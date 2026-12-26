@@ -20,7 +20,7 @@ export const ROOTS = [
 const PRIMITIVES = "packages/web-ui/src/components/ui/";
 
 const SITES = [
-  /<(?:Dialog|AlertDialog|Sheet|Popover|DropdownMenu|Combobox|Select)Content\b/g,
+  /<(?:Dialog|AlertDialog|Sheet|Popover|DropdownMenu|ContextMenu|Combobox|Select)Content\b/g,
   /(?<!\[)\brole=(?:\{\s*)?["'](?:dialog|alertdialog|menu|listbox)["']/g,
   /\buseKeyboardLayer(?:<[^>]*>)?\(/g,
 ];

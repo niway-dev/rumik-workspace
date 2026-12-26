@@ -1,7 +1,11 @@
-import { render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { IssueActionsMenu, type IssueActionsMenuProps } from "./issue-actions-menu";
+import {
+  IssueActionsMenu,
+  IssueContextMenu,
+  type IssueActionsMenuProps,
+} from "./issue-actions-menu";
 
 function setup(props: Partial<IssueActionsMenuProps> = {}) {
   const onArchive = vi.fn();
@@ -206,4 +210,56 @@ describe("IssueActionsMenu", () => {
     expect(trigger).toBeDisabled();
     expect(trigger).toHaveAttribute("title", "Draft mode");
   });
+});
+
+describe("IssueContextMenu", () => {
+  const readOnly = "You can only view this team.";
+  const actions = vi.fn<() => IssueActionsMenuProps>(() => ({
+    moveTargets: [{ id: "t2", name: "Platform", key: "PLT" }],
+    onCopyId: vi.fn(),
+    onArchive: vi.fn(),
+    onMove: vi.fn(),
+    onDelete: vi.fn(),
+    disabled: true,
+    disabledReason: readOnly,
+    deleteDisabled: true,
+    deleteDisabledReason: readOnly,
+  }));
+  const row = () =>
+    render(
+      <IssueContextMenu actions={actions}>
+        <button type="button">RUM-1</button>
+      </IssueContextMenu>,
+    );
+
+  it("asks for the actions only when it opens, and keeps a viewer's writes off with the reason", async () => {
+    actions.mockClear();
+    row();
+    expect(actions).not.toHaveBeenCalled();
+    fireEvent.contextMenu(screen.getByRole("button", { name: "RUM-1" }));
+    await screen.findByRole("menu", { name: "Issue actions" });
+    expect(screen.getByRole("menuitem", { name: "Copy ID" })).not.toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    for (const name of ["Archive issue", "Delete issue"]) {
+      expect(screen.getByRole("menuitem", { name })).toHaveAttribute("aria-disabled", "true");
+      expect(screen.getByRole("menuitem", { name })).toHaveAccessibleDescription(readOnly);
+    }
+    expect(screen.getByRole("menuitem", { name: "Move to Platform (PLT)" })).toHaveAttribute(
+      "title",
+      readOnly,
+    );
+  });
+
+  it.each(["{Shift>}{F10}{/Shift}", "{ContextMenu}"])(
+    "opens on the focused row with %s",
+    async (keys) => {
+      const user = userEvent.setup();
+      row();
+      act(() => screen.getByRole("button", { name: "RUM-1" }).focus());
+      await user.keyboard(keys);
+      expect(await screen.findByRole("menu", { name: "Issue actions" })).toBeInTheDocument();
+    },
+  );
 });

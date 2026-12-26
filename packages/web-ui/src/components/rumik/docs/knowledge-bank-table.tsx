@@ -1,8 +1,13 @@
 import * as stylex from "@stylexjs/stylex";
+import { useEffect, useRef, useState } from "react";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { Input } from "../../ui/input";
 import { NativeSelect } from "../native-select";
+import { RowContextMenu, RowMenuButton } from "../row-menu";
+import { docMenuEntries, docPlaceIn, type DocsRowActions } from "./doc-menus";
+import type { DocsExplorerSectionView } from "./docs-explorer-sidebar";
+import { RenameField } from "./rename-field";
 import { useUiCopy, type UiCopy } from "../../../lib/copy/context";
 
 const styles = stylex.create({
@@ -42,6 +47,7 @@ const styles = stylex.create({
     padding: 0,
     textAlign: "left",
   },
+  titleCell: { alignItems: "center", display: "flex", gap: "8px", justifyContent: "space-between" },
   mono: { fontFamily: v5.fontMono, fontSize: typeScale.mono },
   empty: { color: v5.ink3, fontSize: typeScale.ui, margin: 0 },
 });
@@ -68,6 +74,10 @@ export type KnowledgeBankTableProps = {
   onOpen(docId: string): void;
   /** Formats `updatedAt`; the host owns the locale and zone. */
   formatDate?(timestamp: number): string;
+  /** The row menus of the explorer, on the same docs. Both or neither. */
+  rowActions?: DocsRowActions;
+  /** The explorer's trees: they say which folder a doc is in and which folders it can move to. */
+  sections?: DocsExplorerSectionView[];
 };
 
 /** The status column's word for a doc status, in lower case. */
@@ -88,8 +98,34 @@ export function KnowledgeBankTable({
   onStatusFilterChange,
   onOpen,
   formatDate = (timestamp) => new Date(timestamp).toISOString().slice(0, 10),
+  rowActions,
+  sections = [],
 }: KnowledgeBankTableProps) {
   const copy = useUiCopy().docs.bank;
+  const words = useUiCopy().docs.rows;
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const titles = useRef(new Map<string, HTMLButtonElement>());
+  const refocus = useRef<string | null>(null);
+  useEffect(() => {
+    if (refocus.current === null || renaming !== null) return;
+    titles.current.get(refocus.current)?.focus();
+    refocus.current = null;
+  }, [renaming]);
+  const menuOf = (row: KnowledgeBankRow, actions: DocsRowActions) => () => {
+    const place = docPlaceIn(sections, row.id) ?? {
+      shared: row.sharedFrom !== undefined,
+      folderId: null,
+      folders: [],
+    };
+    return docMenuEntries({
+      docId: row.id,
+      place,
+      actions,
+      words,
+      onOpen: () => onOpen(row.id),
+      onRename: () => setRenaming(row.id),
+    });
+  };
   return (
     <section aria-label={copy.region} {...stylex.props(styles.wrap)}>
       <div {...stylex.props(styles.controls)}>
@@ -135,31 +171,72 @@ export function KnowledgeBankTable({
             </tr>
           </thead>
           <tbody>
-            {rows.map((row) => (
-              <tr key={row.id}>
-                <td {...stylex.props(styles.td, styles.mono)}>{row.key}</td>
-                <td {...stylex.props(styles.td)}>
-                  <button
-                    type="button"
-                    {...stylex.props(styles.open)}
-                    onClick={() => onOpen(row.id)}
-                  >
-                    {row.title === "" ? copy.untitled : row.title}
-                  </button>
-                </td>
-                <td {...stylex.props(styles.td)}>{statusName(row.status, copy)}</td>
-                <td {...stylex.props(styles.td)}>
-                  {row.sharedFrom === undefined
-                    ? row.scopeLabel
-                    : copy.sharedFrom({ from: row.sharedFrom })}
-                </td>
-                <td {...stylex.props(styles.td)}>{row.ownerName}</td>
-                <td {...stylex.props(styles.td)}>{row.tags.join(", ")}</td>
-                <td {...stylex.props(styles.td, styles.mono)}>
-                  {row.updatedAt === undefined ? "" : formatDate(row.updatedAt)}
-                </td>
-              </tr>
-            ))}
+            {rows.map((row) => {
+              const title = row.title === "" ? copy.untitled : row.title;
+              const label = words.actionsFor({ name: title });
+              const renamed = rowActions !== undefined && renaming === row.id;
+              const cells = (
+                <>
+                  <td {...stylex.props(styles.td, styles.mono)}>{row.key}</td>
+                  <td {...stylex.props(styles.td)}>
+                    {renamed ? (
+                      <RenameField
+                        initial={row.title}
+                        label={words.renameField({ name: title })}
+                        onRename={(next) => rowActions.onRenameDoc(row.id, next)}
+                        onDone={(byKey) => {
+                          if (byKey) refocus.current = row.id;
+                          setRenaming(null);
+                        }}
+                      />
+                    ) : (
+                      <div {...stylex.props(styles.titleCell)}>
+                        <button
+                          ref={(element) => {
+                            if (element === null) titles.current.delete(row.id);
+                            else titles.current.set(row.id, element);
+                          }}
+                          type="button"
+                          {...stylex.props(styles.open)}
+                          onClick={() => onOpen(row.id)}
+                        >
+                          {title}
+                        </button>
+                        {rowActions === undefined ? null : (
+                          <RowMenuButton
+                            size="icon-xs"
+                            label={label}
+                            entries={menuOf(row, rowActions)}
+                          />
+                        )}
+                      </div>
+                    )}
+                  </td>
+                  <td {...stylex.props(styles.td)}>{statusName(row.status, copy)}</td>
+                  <td {...stylex.props(styles.td)}>
+                    {row.sharedFrom === undefined
+                      ? row.scopeLabel
+                      : copy.sharedFrom({ from: row.sharedFrom })}
+                  </td>
+                  <td {...stylex.props(styles.td)}>{row.ownerName}</td>
+                  <td {...stylex.props(styles.td)}>{row.tags.join(", ")}</td>
+                  <td {...stylex.props(styles.td, styles.mono)}>
+                    {row.updatedAt === undefined ? "" : formatDate(row.updatedAt)}
+                  </td>
+                </>
+              );
+              if (rowActions === undefined || renamed) return <tr key={row.id}>{cells}</tr>;
+              return (
+                <RowContextMenu
+                  key={row.id}
+                  label={label}
+                  entries={menuOf(row, rowActions)}
+                  render={<tr />}
+                >
+                  {cells}
+                </RowContextMenu>
+              );
+            })}
           </tbody>
         </table>
       )}

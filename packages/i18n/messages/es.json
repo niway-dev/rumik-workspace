@@ -2260,6 +2260,7 @@
         "dropped": "{item} se movió a {status}.",
         "moveTo": "Mover a",
         "moveToEllipsis": "Mover a…",
+        "moveToStatus": "Mover a estado",
         "topOfColumn": "Principio de esta columna",
         "bottomOfColumn": "Final de esta columna",
         "leasedBy": "{item} está arrendada a {agent}",
@@ -2560,6 +2561,25 @@
         "show": "Mostrar {name}",
         "allAsTable": "Todos los documentos en tabla",
         "resize": "Cambiar el ancho del explorador"
+      },
+      "rows": {
+        "actionsFor": "Acciones de {name}",
+        "open": "Abrir",
+        "openInNewTab": "Abrir en una pestaña nueva",
+        "rename": "Renombrar",
+        "renameField": "Nuevo nombre para {name}",
+        "nameRequired": "El nombre es obligatorio.",
+        "renameFailed": "No se pudo renombrar. Inténtalo de nuevo.",
+        "moveToFolder": "Mover a carpeta",
+        "noFolder": "Sin carpeta",
+        "noFolders": "Aún no hay carpetas aquí",
+        "delete": "Eliminar",
+        "deleteHint": "En la papelera 30 días",
+        "newDoc": "Nuevo documento",
+        "newFolder": "Nueva carpeta",
+        "deleteEmptyFolder": "Eliminar carpeta vacía",
+        "folderNotEmpty": "La carpeta no está vacía",
+        "sharedBlock": "Compartido contigo. Solo el equipo propietario puede cambiarlo."
       },
       "landing": {
         "workspace": "Espacio de trabajo",
@@ -3435,7 +3455,9 @@
     "draftDiscarded": "Borrador descartado",
     "draftPublished": "Borrador publicado",
     "moveFailed": "No se pudo mover la incidencia. Inténtalo de nuevo.",
-    "unknownStatus": "Desconocido"
+    "unknownStatus": "Desconocido",
+    "idCopied": "Se copió {key}",
+    "idCopyFailed": "No se pudo copiar el ID"
   },
   "docsReview": {
     "common": {
@@ -3568,7 +3590,9 @@
     "fullAccessNeeded": "Solo quienes tienen acceso completo a este doc pueden cambiarlo.",
     "changeNeedsConnection": "Cambiar esto requiere conexión.",
     "privateDraftsMissing": "Tus borradores privados aún no están en este dispositivo.",
-    "resolveWithClaude": "Resolver con Claude"
+    "resolveWithClaude": "Resolver con Claude",
+    "rowsOffline": "Se necesita conexión para cambiar documentos.",
+    "foldersAdminOnly": "Solo un administrador puede cambiar las carpetas del espacio de trabajo."
   },
   "errors": {
     "fallback": "Algo salió mal. Inténtalo de nuevo.",
@@ -3600,7 +3624,9 @@
     },
     "reasons": {
       "CONFLICT": {
-        "demoteFirst": "Primero cambia el rol de este propietario y luego quítalo."
+        "demoteFirst": "Primero cambia el rol de este propietario y luego quítalo.",
+        "folderName": "Ya existe una carpeta con este nombre aquí.",
+        "notEmpty": "La carpeta no está vacía"
       }
     },
     "trialAgents": "Las claves de agentes no están habilitadas en este espacio de trabajo en Rumik Cloud Early Access. Contáctanos para pedir acceso anticipado.",

@@ -1,9 +1,9 @@
-// Delete of the open document, and its Undo. Both are live mutations (never outbox items), so
+// Delete of a document (the open one or one picked in a list), and its Undo. Both are live mutations (never outbox items), so
 // neither is offered offline, and a doc with offline edits on this device cannot be deleted.
 import { makeFunctionReference } from "convex/server";
 import { useCallback, useMemo, useRef, useState } from "react";
 import type { DocMergeClient } from "./doc-merge-deps";
-import { useOfflineDraft } from "./offline-drafts";
+import { useOfflineDrafts } from "./offline-drafts";
 import {
   DEFAULT_TRASH_MESSAGES,
   useTrashActions,
@@ -54,6 +54,10 @@ export type DocDelete = {
   action: { onDelete(): void; disabledReason?: string } | undefined;
   /** The question asked before deleting a doc that other teams can read. */
   confirm: { open: boolean; title: string; onConfirm(): void; onClose(): void };
+  /** The same Delete for a doc picked in a list; a refusal reaches `onFailed`. */
+  deleteDoc(target: DocDeleteDoc): void;
+  /** Why this device cannot delete a doc (it has offline edits), or null. */
+  draftBlockOf(docId: string): string | null;
 };
 
 type DocArgs = { workspaceId: string; operationId: string; docId: string };
@@ -78,7 +82,8 @@ const itemOf = (doc: DocDeleteDoc) => ({
 export function useDocDelete(input: UseDocDeleteInput): DocDelete {
   const { client, workspaceId, doc, online, messages = DEFAULT_MESSAGES } = input;
   const titleOf = (target: DocDeleteDoc) => target.title || messages.untitled;
-  const draft = useOfflineDraft(doc?.id ?? "");
+  const drafts = useOfflineDrafts();
+  const hasDraft = (docId: string) => drafts?.some((draft) => draft.docId === docId) ?? false;
   // Read at call time: an Undo outlives the render that offered it.
   const latest = useRef(input);
   latest.current = input;
@@ -100,7 +105,7 @@ export function useDocDelete(input: UseDocDeleteInput): DocDelete {
     messages,
   });
 
-  const [asking, setAsking] = useState<DocDeleteDoc | null>(null);
+  const [asking, setAsking] = useState<{ doc: DocDeleteDoc; openId: string | null } | null>(null);
   const busy = useRef(false);
 
   const restore = async (target: DocDeleteDoc) => {
@@ -138,11 +143,12 @@ export function useDocDelete(input: UseDocDeleteInput): DocDelete {
 
   const onDelete = (target: DocDeleteDoc) =>
     once(async () => {
+      const openId = latest.current.doc?.id ?? null;
       // Only a team doc can be shared, and restoring does not bring the sharing back.
       if (target.scopeKey.startsWith("team:")) {
         const grants = await client.query(ref.listDocGrants, { workspaceId, docId: target.id });
         if (grants.some((grant) => grant.archivedAt === undefined)) {
-          setAsking(target);
+          setAsking({ doc: target, openId });
           return;
         }
       }
@@ -152,11 +158,11 @@ export function useDocDelete(input: UseDocDeleteInput): DocDelete {
   const refusal = (target: DocDeleteDoc) => {
     if (target.access !== "write") return messages.noAccess;
     if (!online) return messages.deleteOffline;
-    return draft == null ? undefined : messages.offlineDraft;
+    return hasDraft(target.id) ? messages.offlineDraft : undefined;
   };
   const disabledReason = doc === null ? undefined : refusal(doc);
-  // The question belongs to the doc it was asked about: another doc on screen closes it.
-  const asked = asking !== null && asking.id === doc?.id ? asking : null;
+  // The question belongs to the screen it was asked on: another doc on screen closes it.
+  const asked = asking !== null && asking.openId === (doc?.id ?? null) ? asking.doc : null;
 
   return {
     action:
@@ -175,5 +181,11 @@ export function useDocDelete(input: UseDocDeleteInput): DocDelete {
       },
       onClose: () => setAsking(null),
     },
+    deleteDoc: (target) => {
+      const refused = refusal(target);
+      if (refused === undefined) void onDelete(target);
+      else latest.current.onFailed(refused);
+    },
+    draftBlockOf: (docId) => (hasDraft(docId) ? messages.offlineDraft : null),
   };
 }

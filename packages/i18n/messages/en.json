@@ -2260,6 +2260,7 @@
         "dropped": "{item} moved to {status}.",
         "moveTo": "Move to",
         "moveToEllipsis": "Move to…",
+        "moveToStatus": "Move to status",
         "topOfColumn": "Top of this column",
         "bottomOfColumn": "Bottom of this column",
         "leasedBy": "{item} is leased by {agent}",
@@ -2942,6 +2943,25 @@
         "allAsTable": "All docs as a table",
         "resize": "Resize docs explorer"
       },
+      "rows": {
+        "actionsFor": "Actions for {name}",
+        "open": "Open",
+        "openInNewTab": "Open in new tab",
+        "rename": "Rename",
+        "renameField": "New name for {name}",
+        "nameRequired": "A name is required.",
+        "renameFailed": "Could not rename it. Try again.",
+        "moveToFolder": "Move to folder",
+        "noFolder": "No folder",
+        "noFolders": "There are no folders here yet",
+        "delete": "Delete",
+        "deleteHint": "Trash for 30 days",
+        "newDoc": "New doc",
+        "newFolder": "New folder",
+        "deleteEmptyFolder": "Delete empty folder",
+        "folderNotEmpty": "Folder is not empty",
+        "sharedBlock": "Shared with you. Only the owning team can change it."
+      },
       "landing": {
         "workspace": "Workspace",
         "loading": "Loading docs…",
@@ -3435,7 +3455,9 @@
     "draftDiscarded": "Draft discarded",
     "draftPublished": "Draft published",
     "moveFailed": "Could not move the issue. Try again.",
-    "unknownStatus": "Unknown"
+    "unknownStatus": "Unknown",
+    "idCopied": "Copied {key}",
+    "idCopyFailed": "Could not copy the ID"
   },
   "docsReview": {
     "common": {
@@ -3568,7 +3590,9 @@
     "fullAccessNeeded": "Only people with full access to this doc can change this.",
     "changeNeedsConnection": "Changing this needs a connection.",
     "privateDraftsMissing": "Your private drafts are not on this device yet.",
-    "resolveWithClaude": "Resolve with Claude"
+    "resolveWithClaude": "Resolve with Claude",
+    "rowsOffline": "Changing docs needs a connection.",
+    "foldersAdminOnly": "Only an admin can change workspace folders."
   },
   "errors": {
     "fallback": "Something went wrong. Try again.",
@@ -3600,7 +3624,9 @@
     },
     "reasons": {
       "CONFLICT": {
-        "demoteFirst": "Change this owner's role first, then remove them."
+        "demoteFirst": "Change this owner's role first, then remove them.",
+        "folderName": "A folder with this name already exists here.",
+        "notEmpty": "Folder is not empty"
       }
     },
     "trialAgents": "Agent keys are not enabled on this workspace in Rumik Cloud Early Access. Contact us to request early team access.",

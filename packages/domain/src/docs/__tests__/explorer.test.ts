@@ -173,6 +173,12 @@ describe("compactTree (a/b)", () => {
   it("merges a folder whose only child is a folder into `a/b`", () => {
     const compact = compactTree(nodes());
     expect(compact[0]).toMatchObject({ kind: "folder", id: "b", label: "a/b" });
+    expect(compact[0]).toMatchObject({
+      chain: [
+        { id: "a", name: "a" },
+        { id: "b", name: "b" },
+      ],
+    });
   });
 
   it("keeps a folder that holds a doc or several children as it is", () => {

@@ -7,6 +7,7 @@ import { createServerRegistry } from "../lib/server-registry";
 import { createServerRuntimeManager } from "../lib/server-runtime";
 import { App } from "./app";
 import { I18nRoot } from "./i18n-root";
+import { guardNativeContextMenu } from "./native-context-menu";
 import { SettingsProvider } from "./settings-context";
 import { ThemeEffect } from "./theme";
 
@@ -16,6 +17,7 @@ import { ThemeEffect } from "./theme";
  * `crossDomainClient` reads its cookie synchronously as soon as `ConvexBetterAuthProvider` mounts.
  */
 export async function bootstrap(): Promise<void> {
+  guardNativeContextMenu({ dev: import.meta.env.DEV, root: document });
   window.api = createTauriDesktopApi();
   const settings = await window.api.settings.get();
   const registry = createServerRegistry();

@@ -27,7 +27,11 @@ vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => navigate,
   useSearch: () => search,
 }));
-vi.mock("convex/react", () => ({ useMutation: () => createDoc }));
+const mutation = vi.fn(async (_ref: unknown, _args: unknown) => ({}));
+vi.mock("convex/react", () => ({
+  useMutation: () => createDoc,
+  useConvex: () => ({ mutation, query: async () => [] }),
+}));
 vi.mock("@tanstack/react-query", () => ({
   useQuery: () => ({ data: undefined, error: null }),
 }));
@@ -132,9 +136,9 @@ describe("Docs Explorer panel (AC9, AC4)", () => {
     renderInSync(<DocsPanel {...props} teamKey="CORE" />, store);
     const titles = () =>
       within(screen.getByRole("region", { name: "Workspace" }))
-        .getAllByRole("button", { name: /Alpha|Zulu/ })
+        .getAllByRole("button", { name: /^DOC-\d+ ?(Alpha|Zulu)/ })
         .map((button) => (button.textContent?.includes("Alpha") ? "Alpha" : "Zulu"));
-    await screen.findByRole("button", { name: /Zulu/ });
+    await screen.findByRole("button", { name: /^DOC-5/ });
     expect(titles()).toEqual(["Alpha", "Zulu"]);
 
     const user = userEvent.setup();
@@ -163,7 +167,7 @@ describe("Docs Explorer panel (AC9, AC4)", () => {
     navigate.mockClear();
     const { engine } = renderInSync(<DocsPanel {...props} teamKey="CORE" />, await seeded());
 
-    fireEvent.click(await screen.findByRole("button", { name: /Team runbook/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^DOC-2/ }));
     expect(navigate).toHaveBeenCalledWith(
       expect.objectContaining({
         to: "/w/$slug/team/$teamKey/docs",
@@ -340,5 +344,41 @@ describe("Docs Explorer panel: the landing view's commands", () => {
     await screen.findByRole("region", { name: team.name });
     act(() => void seen.registry?.request("import-doc", { wait: false }));
     expect(await screen.findByLabelText("Choose Markdown files")).toBeInTheDocument();
+  });
+});
+
+describe("Docs Explorer panel row menus", () => {
+  it("renames a doc in place with a live write", async () => {
+    const user = userEvent.setup();
+    mutation.mockClear();
+    renderInSync(<DocsPanel {...props} teamKey="CORE" />, await seeded());
+
+    fireEvent.contextMenu(await screen.findByRole("button", { name: /^DOC-2/ }));
+    await user.click(await screen.findByRole("menuitem", { name: "Rename" }));
+    const field = await screen.findByRole("textbox", { name: "New name for Team runbook" });
+    await waitFor(() => expect(field).toHaveFocus());
+    await user.keyboard("Runbook{Enter}");
+
+    await waitFor(() => expect(mutation).toHaveBeenCalledTimes(1));
+    expect(mutation.mock.calls[0]![1]).toMatchObject({
+      docId: "d2",
+      patch: { title: "Runbook" },
+    });
+  });
+
+  it("deletes a doc from its row and leaves the open doc on screen", async () => {
+    const user = userEvent.setup();
+    mutation.mockClear();
+    navigate.mockClear();
+    search = { doc: "d2" };
+    renderInSync(<DocsPanel {...props} teamKey="CORE" />, await seeded());
+
+    fireEvent.contextMenu(await screen.findByRole("button", { name: /^DOC-1/ }));
+    await user.click(await screen.findByRole("menuitem", { name: "Delete" }));
+
+    await waitFor(() => expect(mutation).toHaveBeenCalledTimes(1));
+    expect(mutation.mock.calls[0]![1]).toMatchObject({ docId: "d1" });
+    expect(navigate).not.toHaveBeenCalled();
+    search = {};
   });
 });

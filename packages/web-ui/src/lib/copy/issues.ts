@@ -238,6 +238,7 @@ export const ISSUES_COPY = {
     dropped: msg("{item} moved to {status}."),
     moveTo: "Move to",
     moveToEllipsis: "Move to…",
+    moveToStatus: "Move to status",
     topOfColumn: "Top of this column",
     bottomOfColumn: "Bottom of this column",
     leasedBy: msg("{item} is leased by {agent}"),

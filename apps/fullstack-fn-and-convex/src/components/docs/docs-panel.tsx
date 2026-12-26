@@ -16,6 +16,7 @@ import {
 } from "@rumik/web-ui";
 import { useDocsExplorer, useNewDocFlow, useReplicaRows } from "@rumik/sync-react";
 
+import { useDocRowMenus } from "@/components/docs/use-doc-row-menus";
 import { useDocsActions } from "@/components/docs/use-docs-actions";
 import { errorMessage } from "@/lib/convex-errors";
 import { parseDocsSearch } from "@/lib/docs/docs-nav";
@@ -42,6 +43,7 @@ export function DocsPanel({ slug, workspaceId, teamKey }: Props) {
   const { compact, setCompact, sort, setSort } = useDocsTreePreferences();
   const explorer = useDocsExplorer(teamId === undefined ? { sort } : { teamId, sort });
   const leases = useReplicaRows("issueLeases");
+  const rowMenus = useDocRowMenus({ slug, workspaceId, teamKey, explorer });
 
   const [importing, setImporting] = useState(false);
   const online = useOnline();
@@ -128,7 +130,9 @@ export function DocsPanel({ slug, workspaceId, teamKey }: Props) {
         onNewDoc={newDoc.createAt}
         onCreateFolder={(target, name) => void run(() => actions.createFolder({ ...target, name }))}
         onImport={() => setImporting(true)}
+        rowActions={rowMenus.rowActions}
       />
+      {rowMenus.dialog}
       <MarkdownImportDialog
         open={importing}
         onOpenChange={setImporting}
