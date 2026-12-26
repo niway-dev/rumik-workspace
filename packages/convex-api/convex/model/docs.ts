@@ -806,7 +806,8 @@ export async function restoreDoc(
     requireSameTrashCall((replay.patch as { deletedAt?: unknown }).deletedAt === null, input);
     return null;
   }
-  // A purge that started cannot be undone: its rows are partly gone.
+  // Keep this check: a purge that started has deleted rows, so a restore would revive a partial
+  // doc. See docs/features/issues.md
   if (doc.purgingAt !== undefined) {
     throw appError("CONFLICT", "The document is being deleted permanently", { reason: "purging" });
   }
@@ -867,7 +868,6 @@ export async function purgeDoc(
       rootKind: "doc",
       rootId: input.docId,
     })) !== null;
-  // A retried call may find the doc already purged.
   const row = await ctx.db
     .query("docs")
     .withIndex("by_logical_id", (q) => q.eq("id", input.docId))

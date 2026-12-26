@@ -21,9 +21,6 @@ import { runAsAgent, seedAgent } from "./agentHelpers";
 import { modules, newTest, seedWorkspace } from "./helpers";
 import { reserve } from "./reservations";
 
-// The purge: what has been in the Trash for 30 days, and "Delete now", are deleted for good
-// (`convex/trashRetention.ts`). Everything here runs against convex-test only.
-
 const DAY = 24 * 60 * 60 * 1000;
 const HOUR = 60 * 60 * 1000;
 const presence = new Presence(components.presence);
@@ -76,7 +73,7 @@ function fakeR2() {
  * no team: she reads team rows and cannot write them).
  */
 async function setup() {
-  // Convex's per-transaction limits apply, so a batch that reads or writes too much fails here.
+  // Keep `transactionLimits`: without it an over-sized batch passes. See docs/features/issues.md
   const t = convexTest({ schema, modules, transactionLimits: true }) as unknown as ReturnType<
     typeof newTest
   >;
@@ -547,7 +544,6 @@ describe("what a purge leaves behind", () => {
     );
     expect(new Set(bySystem.map((row) => row.source))).toEqual(new Set(["system"]));
 
-    // Kept: the import map, operations with their text emptied, and the open draft's op.
     const left = await x.referencing(issue.id);
     expect(await x.tablesOf(issue.id)).toEqual(["changesetOps", "linearImportMap", "operations"]);
     expect(
@@ -561,7 +557,6 @@ describe("what a purge leaves behind", () => {
     for (const table of ["bodies", "comments", "attachments"] as const) {
       expect((await x.all(table)).filter((row) => row.rootId === issue.id)).toEqual([]);
     }
-    // The link of the other doc stays, with its text, pointing nowhere.
     const link = (await x.all("docLinks")).find((row) => row.rootId === issue.linkingDoc)!;
     expect(link).toMatchObject({ targetKey: "RMK-1", label: "see it" });
     expect(link).not.toHaveProperty("targetId");
@@ -678,7 +673,6 @@ describe("what a purge leaves behind", () => {
     await x.trashDoc(docId);
     await x.deleteNow([issueId]);
     await x.deleteDocNow(docId);
-    // The rows are still there: only `purgingAt` says they are gone.
     expect(await x.rowOf("issues", issueId)).toBeDefined();
 
     for (const changesetId of [ofIssue, ofDoc]) {
@@ -813,7 +807,6 @@ describe("what a purge leaves behind", () => {
       docId,
       toScopeKey: "ws",
     });
-    // Whatever a move records about the item, at any depth, is emptied.
     await x.t.run(async (ctx) => {
       const enter = (await ctx.db.query("operations").collect()).find(
         (row) => row.rootId === docId && row.kind === "enter" && row.entityKind === "doc",
@@ -871,7 +864,6 @@ describe("who is old enough", () => {
     expect(await x.rowOf("issues", archived)).not.toHaveProperty("deletedAt");
 
     vi.setSystemTime(Date.now() + 400 * DAY);
-    // A row without `deletedAt` sorts first in `by_deleted`: the lower bound keeps it out.
     const matched = await x.t.run((ctx) =>
       ctx.db
         .query("issues")
@@ -925,7 +917,6 @@ describe("restore against a purge", () => {
     expect(await x.rowOf("docs", docId)).not.toHaveProperty("purgingAt");
     expect((await x.all("bodies")).map((row) => row.rootId)).toContain(docId);
 
-    // Deleted again, it waits 30 days again: an old job does nothing.
     await x.trash([id]);
     expect(await x.batch("issues", id)).toBe("skipped");
   });
@@ -1006,7 +997,6 @@ describe("budget and resume", () => {
     // The root is deleted last.
     expect(await x.rowOf("issues", id)).toBeDefined();
 
-    // The chain dies; the next daily sweep finds the unfinished purge and finishes it.
     await x.crash();
     await x.drain();
     expect(await left()).toBe(afterOne);
@@ -1110,7 +1100,6 @@ describe("Delete now", () => {
     await x.trash([id]);
     await x.deleteNow([id]);
     await x.crash();
-    // A purge that just started may still be running: the sweep does not start a second chain.
     await x.sweep();
     expect(await x.rowOf("issues", id)).toBeDefined();
     expect(await x.dryRun()).toMatchObject({ unfinished: 1 });

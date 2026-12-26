@@ -89,7 +89,6 @@ export async function readTrash(store: ILocalStore): Promise<TrashSnapshot> {
       private: scopeKey.startsWith("user:"),
       writable: writableScopes.has(scopeKey),
     };
-    // Who may "Delete now": the owner of a private doc, or an admin who can write the scope.
     const mayPurge = scopeKey === userScope || (admin && shared.writable);
     for (const row of issueRows) {
       const times = removedAt(row);
@@ -313,7 +312,6 @@ export function createTrashPurge(input: CreateTrashPurgeInput) {
         await server.purgeIssues({ workspaceId, operationId: newId(), issueIds });
         outcome.done += batch.length;
       } catch (error) {
-        // The server takes or refuses a call whole.
         for (const item of batch) fail(item, describeError(error));
       }
     }
@@ -321,7 +319,8 @@ export function createTrashPurge(input: CreateTrashPurgeInput) {
     for (const item of items) {
       if (item.kind !== "doc") continue;
       try {
-        // Unpublished text on this device would be left with nothing to publish to.
+        // Keep this check: a purge would leave this device's unpublished text with nothing to publish
+        // to. See docs/features/issues.md
         if ((await store.getOfflineDraft(item.id)) !== null) {
           fail(item, messages.offlineDraft);
           continue;
@@ -336,7 +335,6 @@ export function createTrashPurge(input: CreateTrashPurgeInput) {
         fail(item, describeError(error));
       }
     }
-    // The feed carries the removal back.
     if (outcome.done > 0) await engine.syncOnce().catch(() => undefined);
     return outcome;
   };

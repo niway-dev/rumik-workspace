@@ -843,7 +843,8 @@ export async function discardChangeset(
     only?.opType === "update" &&
     only.targetKind === "doc"
   ) {
-    // A purged doc leaves no copy behind. Raw: a doc the caller lost access to is not a purged one.
+    // Keep this raw lookup: a doc the caller lost access to is not purged, so its discarded draft
+    // must still be recorded. See docs/features/issues.md
     const doc = await ctx.sys.docRoot(only.targetId);
     if (doc.kind === "own" && doc.purging !== true) {
       await recordDiscardedDraft(ctx, changeset, only);

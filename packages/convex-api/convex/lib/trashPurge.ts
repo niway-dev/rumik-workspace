@@ -1,6 +1,3 @@
-// The two writes of a purge that more than one caller needs (`trashRetention.ts` and "Delete now"):
-// hiding the root for good, and emptying the text an operation that stays still holds.
-
 import type { Actor, OperationSource, ScopeKey } from "@rumik/domain/scope";
 import type { GenericDatabaseWriter } from "convex/server";
 import type { DataModel, Doc } from "../_generated/dataModel";

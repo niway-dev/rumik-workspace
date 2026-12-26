@@ -107,6 +107,13 @@ An issue or a document that has been in the Trash for 30 days is deleted for goo
 
 A draft closed more than 7 days ago no longer holds its changes (see [closed draft cleanup](docs-bank.md#closed-draft-cleanup)), so the purge cannot tell that it targeted the document and it keeps its name, in its author's private scope.
 
+### What the code relies on
+
+- **A started purge only goes forward.** Some rows are already gone, so a restore of an item with `purgingAt` is refused, and unlinking an issue that is being purged too writes no operation after its `exit`. A job left by an earlier delete skips an item that was restored and deleted again until its new 30 days pass.
+- **Permissions and safety copies.** For an issue, **Delete now** asks for an admin on top of the write access the batch check gives. A document with an offline draft is refused because that text would have nothing to publish to. The raw lookups (`ctx.sys`) tell a purged item from one the caller lost access to: discarding an open draft records its safety copy unless the document is purged.
+- **Batches and sweeps.** The indexes by root id carry no workspace and ids are minted by clients, so every child read also filters on the workspace. The bound for unfinished purges is derived from `cutoff`, because a clock read on each page would change the query and break its pagination cursor. The tests run with Convex's per-transaction limits, so an over-sized batch fails there.
+- **The confirmation.** It keeps naming what it asked about while it closes, and reads the items again, so one restored meanwhile drops out. The bulk button shows only when every selected item may be deleted, so it never skips some silently.
+
 ### Counting what it would delete
 
 `bunx convex run --prod trashRetention:countExpiredTrash`, from `packages/convex-api` (without `--prod` it reads your dev deployment). It writes nothing and answers the expired `issues` and `docs`, the `unfinished` purges, their files (`rows`, `bytes`) and the `cutoff`. The cron is live as soon as it is deployed: to stop it, remove its entry from `convex/crons.ts` and release. Running `purgeExpiredTrash` or `purgeRoot` by hand deletes.

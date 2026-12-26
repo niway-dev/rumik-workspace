@@ -235,9 +235,9 @@ export function TrashView({
   const [refused, setRefused] = useState<{ action: TrashAction; outcome: TrashOutcome } | null>(
     null,
   );
-  /** The keys "Delete now" is asking about. */
   const [confirming, setConfirming] = useState<readonly string[]>([]);
-  /** The dialog is still on screen while it animates out, so it keeps naming what it asked about. */
+  // Keep this copy: the dialog is still on screen while it closes and would otherwise name nothing.
+  // See docs/features/issues.md
   const [asked, setAsked] = useState<readonly TrashItem[]>([]);
 
   if (items === undefined) {
@@ -259,7 +259,8 @@ export function TrashView({
   const selectable = shown.filter((item) => item.writable);
   const allSelected =
     selectable.length > 0 && selectable.every((item) => selection.has(keyOf(item)));
-  // Read again from `items`: what was restored or lost while the dialog was open drops out.
+  // Keep reading from `items`: an item restored while the dialog is open must drop out of the
+  // purge. See docs/features/issues.md
   const toPurge = inTab.trash.filter((item) => item.purgeable && confirming.includes(keyOf(item)));
   if (
     toPurge.length > 0 &&
@@ -321,7 +322,7 @@ export function TrashView({
           {copy.delete}
         </Button>
       ) : null}
-      {/* Only when every target may go: a button that silently skips some would mislead. */}
+      {/* See docs/features/issues.md */}
       {tab === "trash" && targets.every((item) => item.purgeable) ? (
         <Button
           size="sm"

@@ -18,12 +18,7 @@ import { holdsDraftText, withoutDraftText } from "./lib/draftText";
 import { appendOperationWith } from "./lib/guard";
 import { markPurging, scrubbedPatch, type PurgeableRow } from "./lib/trashPurge";
 
-// Deletes for good what has been in the Trash for 30 days, and finishes what "Delete now" started
-// (`docs/features/issues.md`, "Purge"). Only a row with `deletedAt` is ever a candidate: an item
-// that is only archived has none and stays.
-//
-// `crons.ts` runs `purgeExpiredTrash` daily, which schedules one `purgeRoot` per item. Deletion
-// cannot be undone. `countExpiredTrash` is the dry run.
+// See docs/features/issues.md, "Purge".
 
 const RETENTION_MS = TRASH_RETENTION_DAYS * 24 * 60 * 60 * 1000;
 const SYSTEM = { kind: "system", id: "system" } as const;
@@ -76,7 +71,8 @@ export const purgeRoot = internalMutation({
     if (row === null || row.deletedAt === undefined) return "skipped";
     const root: Root = { row, kind: target.table === "issues" ? "issue" : "doc" };
     if (row.purgingAt === undefined) {
-      // A restore followed by a new delete leaves an older job behind: it must wait 30 days again.
+      // Keep this check: a job left by an earlier delete would purge a re-deleted item before its new
+      // 30 days. See docs/features/issues.md
       if (row.deletedAt >= Date.now() - RETENTION_MS) return "skipped";
       await markPurging(ctx.db, ctx.db, row, root.kind, {
         actor: SYSTEM,
@@ -198,7 +194,7 @@ async function scrubClosedDraft(
   from: number,
   budget: Budget,
 ): Promise<number | null> {
-  // The draft the editor opens by itself (`saveDocDraft`) is named after the doc's title.
+  // See docs/features/issues.md
   const namedAfterDoc =
     changeset.source === "app" &&
     changeset.createdBy.kind === "member" &&
@@ -321,7 +317,8 @@ async function unlinkIssues(ctx: MutationCtx, { row, kind }: Root, budget: Budge
             )
             .first(),
     async (issue) => {
-      // A linked issue that is being purged itself already left every replica.
+      // Keep this branch: an issue being purged has sent its `exit`, so unlinking it must write no
+      // operation. See docs/features/issues.md
       if (issue.purgingAt !== undefined) {
         await ctx.db.patch(issue._id, { [field]: undefined });
         return;
@@ -452,8 +449,8 @@ async function removeLinks(ctx: MutationCtx, { row, kind }: Root, budget: Budget
 }
 
 /**
- * The child rows. The indexes by root id carry no workspace, and ids are minted by clients, so
- * every one of these reads also filters on the workspace.
+ * Keep the workspace filter on every read: ids are client-minted and these indexes carry no
+ * workspace, so another workspace's rows would be deleted. See docs/features/issues.md
  */
 async function removeChildren(ctx: MutationCtx, { row, kind }: Root, budget: Budget) {
   const { workspaceId, id } = row;
@@ -512,7 +509,6 @@ async function removeChildren(ctx: MutationCtx, { row, kind }: Root, budget: Bud
   }
   if (kind !== "doc") return true;
 
-  // A safety copy and its text go together.
   return drain(
     budget,
     () =>
@@ -613,7 +609,8 @@ export const purgeExpiredTrash = internalMutation({
   handler: async (ctx, { resume }): Promise<{ scheduled: number; more: boolean }> => {
     const at = resume ?? { cutoff: Date.now() - RETENTION_MS, pass: 0, cursor: null };
     const pass = PASSES[at.pass]!;
-    // Taken from `cutoff`, so every page of one sweep asks the same query.
+    // Keep this derived from `cutoff`: a bound read from the clock on each page changes the query,
+    // which breaks its pagination cursor. See docs/features/issues.md
     const staleBefore = at.cutoff + RETENTION_MS - STALE_PURGE_MS;
     const page = await candidates(ctx.db, pass, at.cutoff, staleBefore).paginate({
       numItems: CANDIDATES_PER_PAGE,
@@ -621,7 +618,6 @@ export const purgeExpiredTrash = internalMutation({
     });
     let scheduled = 0;
     for (const row of page.page) {
-      // An expired item already purging is picked up by the `purging` pass.
       if (pass.set === "expired" && row.purgingAt !== undefined) continue;
       await ctx.scheduler.runAfter(0, internal.trashRetention.purgeRoot, {
         target: { table: pass.table, id: row._id } as Target,
@@ -667,7 +663,6 @@ export const countExpiredTrashPage = internalQuery({
     const tally = newTally();
     for (const row of page.page) {
       if (pass.set === "purging") {
-        // Counted by the `expired` pass.
         if (row.deletedAt !== undefined && row.deletedAt < at.cutoff) continue;
         tally.unfinished += 1;
       } else {

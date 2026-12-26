@@ -173,7 +173,8 @@ export async function restoreIssues(
   const { issues, replayed } = await loadBatch(ctx, access, input, "update");
   if (replayed.size > 0) return toResult(input.issueIds, replayed);
 
-  // A purge that started cannot be undone: its rows are partly gone.
+  // Keep this check: a purge that started has deleted rows, so a restore would revive a partial
+  // issue. See docs/features/issues.md
   if ([...issues.values()].some((issue) => issue.purgingAt !== undefined)) {
     throw appError("CONFLICT", "The issue is being deleted permanently", { reason: "purging" });
   }
@@ -218,7 +219,8 @@ export async function purgeIssues(
 ): Promise<TrashResult> {
   requireMemberActor(access);
   const { issues, replayed } = await loadBatch(ctx, access, input, "exit");
-  // `loadBatch` checked write access; an issue always lives in a team, so it takes an admin too.
+  // Keep this check: `loadBatch` checks only write access, so any team writer could delete for good.
+  // See docs/features/issues.md
   if (!access.isAdmin) {
     throw appError("FORBIDDEN", "Only a workspace admin can delete this permanently");
   }
