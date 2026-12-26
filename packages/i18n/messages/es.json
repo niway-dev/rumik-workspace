@@ -1145,6 +1145,14 @@
     "offline": "Conéctate a internet para restaurar o eliminar docs.",
     "offlineDraft": "Este dispositivo tiene cambios sin conexión. Publícalos o descártalos primero.",
     "missingIssue": "Esta incidencia no está en este dispositivo.",
-    "noWorkspace": "Este espacio de trabajo no está en este dispositivo."
+    "noWorkspace": "Este espacio de trabajo no está en este dispositivo.",
+    "deleteNow": "Eliminar ahora",
+    "purgeTitle": "¿Eliminar “{label}” definitivamente?",
+    "purgeManyTitle": "{count, plural, one {¿Eliminar # elemento definitivamente?} other {¿Eliminar # elementos definitivamente?}}",
+    "purgeDescription": "No se puede deshacer. El texto, los comentarios, los archivos y el historial se eliminan para todos.",
+    "purgeConfirm": "Eliminar definitivamente",
+    "cancel": "Cancelar",
+    "purgeFailed": "{count, plural, one {No se pudo eliminar # elemento definitivamente:} other {No se pudieron eliminar # elementos definitivamente:}}",
+    "purgeOffline": "Conéctate a internet para eliminar definitivamente."
   }
 }

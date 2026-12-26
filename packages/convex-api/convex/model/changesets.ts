@@ -1331,6 +1331,41 @@ async function applyChangesetOp(
   }
 }
 
+/**
+ * Whether the item a draft op targets was purged from the Trash, or is being purged. Without this
+ * check the publish would fail as if the caller had lost access. A purged row leaves its operations
+ * behind, which is how it differs from an item the draft is about to create.
+ */
+async function isPurged(
+  ctx: WriteCtx,
+  access: Access,
+  op: Pick<ChangesetOp, "targetKind" | "targetId">,
+): Promise<boolean> {
+  const { targetKind, targetId } = op;
+  if (targetKind !== "issue" && targetKind !== "doc") return false;
+  // The raw lookup: a row the caller cannot read is not a purged one.
+  const found =
+    targetKind === "issue"
+      ? await ctx.sys.issueScope(targetId, access.workspaceId)
+      : await ctx.sys.docRoot(targetId);
+  if (found.kind === "foreign") return false;
+  if (found.kind === "absent") {
+    const history = await ctx.sys.db
+      .query("operations")
+      .withIndex("by_ws_root", (q) =>
+        q.eq("workspaceId", access.workspaceId).eq("rootId", targetId),
+      )
+      .filter((q) => q.eq(q.field("rootKind"), targetKind))
+      .first();
+    return history !== null;
+  }
+  const row = await ctx.db
+    .query(targetKind === "issue" ? "issues" : "docs")
+    .withIndex("by_logical_id", (q) => q.eq("id", targetId))
+    .first();
+  return row !== null && row.purgingAt !== undefined;
+}
+
 /** `{ seq, targetId, key }` per op; `key` is the target issue's current key, `null` when unreadable. */
 async function publishedResult(
   ctx: ReadCtx,
@@ -1393,6 +1428,19 @@ export async function publishChangeset(
   if (ops.some((op) => opSize(op) > MAX_CHANGESET_OP_BYTES)) throw tooLargeToRead();
   if (ops.length === 0)
     throw appError("CONFLICT", "The changeset has no operations", { reason: "empty" });
+  for (const op of ops) {
+    if (await isPurged(ctx, access, op)) {
+      const item = op.targetKind === "doc" ? "document" : "issue";
+      throw withOpSeq(
+        appError(
+          "CONFLICT",
+          `This ${item} was deleted permanently, so the draft cannot be published. Discard the draft.`,
+          { reason: "purged" },
+        ),
+        op.seq,
+      );
+    }
+  }
   // Measured again: a document may have grown since its op was appended.
   const rewrites = await planRewrites(ctx, access, ops);
   if (rewrites === null) throw tooLargeToRead();

@@ -1145,6 +1145,14 @@
     "offline": "Connect to the internet to restore or delete docs.",
     "offlineDraft": "This device holds offline edits of it. Publish or discard them first.",
     "missingIssue": "This issue is not on this device.",
-    "noWorkspace": "This workspace is not on this device."
+    "noWorkspace": "This workspace is not on this device.",
+    "deleteNow": "Delete now",
+    "purgeTitle": "Delete “{label}” permanently?",
+    "purgeManyTitle": "{count, plural, one {Delete # item permanently?} other {Delete # items permanently?}}",
+    "purgeDescription": "This cannot be undone. The text, comments, files and history are removed for everyone.",
+    "purgeConfirm": "Delete permanently",
+    "cancel": "Cancel",
+    "purgeFailed": "{count, plural, one {Could not delete # item permanently:} other {Could not delete # items permanently:}}",
+    "purgeOffline": "Connect to the internet to delete permanently."
   }
 }

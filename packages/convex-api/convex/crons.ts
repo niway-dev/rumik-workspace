@@ -43,6 +43,14 @@ crons.daily(
   {},
 );
 
+// Items 30 days in the Trash are deleted for good (`trashRetention.ts`).
+crons.daily(
+  "trash: purge what was deleted 30 days ago",
+  { hourUTC: 4, minuteUTC: 45 },
+  internal.trashRetention.purgeExpiredTrash,
+  {},
+);
+
 // Attachment garbage: pending uploads over 24 hours, orphaned images over 30 days and unreferenced
 // files over 24 hours (`lib/attachmentGc.ts`).
 crons.daily(

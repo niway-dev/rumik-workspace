@@ -5,7 +5,12 @@ import { useMemo } from "react";
 import type { SyncEngine } from "@rumik/application/sync";
 import { docKey, docPathLabel } from "@rumik/domain/docs";
 import type { ILocalStore, LocalRow } from "@rumik/domain/repositories";
-import { newLogicalId, type TrashItem, type TrashOutcome } from "@rumik/domain/scope";
+import {
+  MAX_TRASH_BATCH,
+  newLogicalId,
+  type TrashItem,
+  type TrashOutcome,
+} from "@rumik/domain/scope";
 import { docRowOf, folderRowOf } from "./docs";
 import { useReplicaSnapshot, useSyncEngine } from "./hooks";
 import { issueKeyOf } from "./issue-key";
@@ -25,6 +30,7 @@ const TRASH_TABLES = [
   "$access",
   "$cursors",
   "workspaces",
+  "members",
   "teams",
   "teamMembers",
   "issues",
@@ -53,13 +59,16 @@ export async function readTrash(store: ILocalStore): Promise<TrashSnapshot> {
   const memberId = userScope.slice("user:".length);
   const scopes = ["ws", userScope, ...access.scopes.filter((scope) => scope.startsWith("team:"))];
 
-  const [workspaceRows, teamRows, membershipRows] = await Promise.all([
+  const [workspaceRows, memberRows, teamRows, membershipRows] = await Promise.all([
     store.listRows("workspaces", { scopeKey: "ws" }),
+    store.listRows("members", { scopeKey: "ws" }),
     store.listRows("teams", { scopeKey: "ws" }),
     store.listRows("teamMembers", { scopeKey: "ws" }),
   ]);
   const workspace = workspaceRows[0] ?? null;
   const teams = teamRows.map((row) => ({ id: row.id, name: str(row.data.name) }));
+  const role = memberRows.find((row) => row.id === memberId)?.data.role;
+  const admin = role === "owner" || role === "admin";
   // An admin reads every team but writes only their own.
   const writableScopes = new Set<string>(["ws", userScope]);
   for (const row of membershipRows) {
@@ -80,12 +89,15 @@ export async function readTrash(store: ILocalStore): Promise<TrashSnapshot> {
       private: scopeKey.startsWith("user:"),
       writable: writableScopes.has(scopeKey),
     };
+    // Who may "Delete now": the owner of a private doc, or an admin who can write the scope.
+    const mayPurge = scopeKey === userScope || (admin && shared.writable);
     for (const row of issueRows) {
       const times = removedAt(row);
       if (times === null) continue;
       items.push({
         ...shared,
         ...times,
+        purgeable: mayPurge && times.deletedAt !== undefined,
         kind: "issue",
         id: row.id,
         key: issueKeyOf(row, workspace),
@@ -101,6 +113,7 @@ export async function readTrash(store: ILocalStore): Promise<TrashSnapshot> {
       items.push({
         ...shared,
         ...times,
+        purgeable: mayPurge && times.deletedAt !== undefined,
         kind: "doc",
         id: row.id,
         key: doc.number > 0 ? docKey(doc.number) : null,
@@ -231,6 +244,112 @@ export function createTrashActions(input: CreateTrashActionsInput): TrashActions
     restore: (items) => run("restore", items),
     delete: (items) => run("delete", items),
   };
+}
+
+/**
+ * "Delete now": live mutations only, never outbox items. It cannot be undone, so it must not run
+ * later, on a device that has since seen the item restored.
+ */
+export type TrashPurgeServer = {
+  purgeIssues(args: {
+    workspaceId: string;
+    operationId: string;
+    issueIds: string[];
+  }): Promise<unknown>;
+  purgeDoc(args: { workspaceId: string; operationId: string; docId: string }): Promise<unknown>;
+};
+
+export type TrashPurgeMessages = {
+  offline: string;
+  offlineDraft: string;
+  untitled: string;
+};
+
+export const DEFAULT_TRASH_PURGE_MESSAGES: TrashPurgeMessages = {
+  offline: "Connect to the internet to delete permanently.",
+  offlineDraft: DEFAULT_TRASH_MESSAGES.offlineDraft,
+  untitled: DEFAULT_TRASH_MESSAGES.untitled,
+};
+
+export type CreateTrashPurgeInput = {
+  engine: Pick<SyncEngine, "syncOnce">;
+  store: Pick<ILocalStore, "getOfflineDraft">;
+  server: TrashPurgeServer;
+  workspaceId: string;
+  isOnline(): boolean;
+  describeError(error: unknown): string;
+  messages: TrashPurgeMessages;
+  newId?: () => string;
+};
+
+/** Deletes items in the Trash for good: issues in calls of up to 50, docs one by one. */
+export function createTrashPurge(input: CreateTrashPurgeInput) {
+  const { engine, store, server, workspaceId, isOnline, describeError, messages } = input;
+  const newId = input.newId ?? newLogicalId;
+
+  return async function purge(items: readonly TrashTarget[]): Promise<TrashOutcome> {
+    const outcome: TrashOutcome = { done: 0, failures: [] };
+    const fail = (item: TrashTarget, reason: string) =>
+      outcome.failures.push({
+        kind: item.kind,
+        id: item.id,
+        label: [item.key, item.title || messages.untitled].filter(Boolean).join(" "),
+        reason,
+      });
+
+    const issues = [
+      ...new Map(
+        items.filter((item) => item.kind === "issue").map((item) => [item.id, item]),
+      ).values(),
+    ];
+    for (let start = 0; start < issues.length; start += MAX_TRASH_BATCH) {
+      const batch = issues.slice(start, start + MAX_TRASH_BATCH);
+      if (!isOnline()) {
+        for (const item of batch) fail(item, messages.offline);
+        continue;
+      }
+      try {
+        const issueIds = batch.map((item) => item.id);
+        await server.purgeIssues({ workspaceId, operationId: newId(), issueIds });
+        outcome.done += batch.length;
+      } catch (error) {
+        // The server takes or refuses a call whole.
+        for (const item of batch) fail(item, describeError(error));
+      }
+    }
+
+    for (const item of items) {
+      if (item.kind !== "doc") continue;
+      try {
+        // Unpublished text on this device would be left with nothing to publish to.
+        if ((await store.getOfflineDraft(item.id)) !== null) {
+          fail(item, messages.offlineDraft);
+          continue;
+        }
+        if (!isOnline()) {
+          fail(item, messages.offline);
+          continue;
+        }
+        await server.purgeDoc({ workspaceId, operationId: newId(), docId: item.id });
+        outcome.done += 1;
+      } catch (error) {
+        fail(item, describeError(error));
+      }
+    }
+    // The feed carries the removal back.
+    if (outcome.done > 0) await engine.syncOnce().catch(() => undefined);
+    return outcome;
+  };
+}
+
+export function useTrashPurge(input: Omit<CreateTrashPurgeInput, "engine" | "store">) {
+  const { engine, store } = useSyncEngine();
+  const { server, workspaceId, isOnline, describeError, messages } = input;
+  return useMemo(
+    () =>
+      createTrashPurge({ engine, store, server, workspaceId, isOnline, describeError, messages }),
+    [engine, store, server, workspaceId, isOnline, describeError, messages],
+  );
 }
 
 /** `undefined` until the first read. */

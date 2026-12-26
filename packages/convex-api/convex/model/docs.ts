@@ -10,6 +10,7 @@ import {
 } from "@rumik/domain/docs";
 import { newLogicalId, scopeKey, type ScopeKey } from "@rumik/domain/scope";
 import { containsAttachment } from "@rumik/markdown/attachments";
+import { internal } from "../_generated/api";
 import type { Doc } from "../_generated/dataModel";
 import {
   folderNameFromTitle,
@@ -22,6 +23,7 @@ import { appError } from "../lib/errors";
 import { appendOperationWith, type Access } from "../lib/guard";
 import { canRead, docScopeWritable } from "../lib/policy";
 import { toLogicalRow } from "../lib/rootKinds";
+import { markPurging } from "../lib/trashPurge";
 import { requireMemberActor } from "./access";
 import { saveBody } from "./children";
 import { createDocFolder, loadFolder, requireDocScope } from "./docFolders";
@@ -804,6 +806,10 @@ export async function restoreDoc(
     requireSameTrashCall((replay.patch as { deletedAt?: unknown }).deletedAt === null, input);
     return null;
   }
+  // A purge that started cannot be undone: its rows are partly gone.
+  if (doc.purgingAt !== undefined) {
+    throw appError("CONFLICT", "The document is being deleted permanently", { reason: "purging" });
+  }
   requireLogicalId(input.operationId, "operationId");
   if (doc.archivedAt === undefined && doc.deletedAt === undefined) return null;
 
@@ -840,6 +846,51 @@ export async function restoreDoc(
     entityKind: "doc",
     entityId: doc.id,
     patch,
+  });
+  return null;
+}
+
+/**
+ * "Delete now": purges a doc from the Trash without waiting for the 30 days. The owner of a private
+ * doc, or a workspace admin with write access to its scope. The `exit` is written here, so the doc
+ * leaves every screen at once; `trashRetention.purgeRoot` deletes the rest. There is no undo.
+ */
+export async function purgeDoc(
+  ctx: WriteCtx,
+  access: Access,
+  input: { operationId: string; docId: string },
+): Promise<null> {
+  requireMemberActor(access);
+  const replayed = async () =>
+    (await findReplay(ctx, access, input.operationId, {
+      kind: "exit",
+      rootKind: "doc",
+      rootId: input.docId,
+    })) !== null;
+  // A retried call may find the doc already purged.
+  const row = await ctx.db
+    .query("docs")
+    .withIndex("by_logical_id", (q) => q.eq("id", input.docId))
+    .first();
+  if (row === null && (await replayed())) return null;
+
+  const doc = await loadDoc(ctx, access, input.docId);
+  requireDocWrite(access, doc);
+  if (doc.scopeKey !== scopeKey.user(access.member.id) && !access.isAdmin) {
+    throw appError("FORBIDDEN", "Only a workspace admin can delete this permanently");
+  }
+  if (await replayed()) return null;
+  requireLogicalId(input.operationId, "operationId");
+  if (doc.deletedAt === undefined) {
+    throw appError("CONFLICT", "Only a document in the Trash can be deleted permanently", {
+      reason: "not_deleted",
+    });
+  }
+  if (doc.purgingAt !== undefined) return null;
+
+  await markPurging(ctx.db, ctx.sys.db, doc, "doc", operationMeta(access, input.operationId));
+  await ctx.scheduler.runAfter(0, internal.trashRetention.purgeRoot, {
+    target: { table: "docs", id: doc._id },
   });
   return null;
 }

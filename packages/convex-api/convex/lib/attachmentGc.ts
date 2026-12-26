@@ -24,6 +24,34 @@ export type GcResult = {
   pendingAfter: number;
 };
 
+const holdsFile = async (ctx: MutationCtx, storageId: Id<"_storage">) =>
+  (await ctx.db
+    .query("attachments")
+    .withIndex("by_storage_id", (q) => q.eq("storageId", storageId))
+    .first()) !== null;
+
+/**
+ * Deletes one attachment row and releases its bytes from the workspace's counter. A Convex row's
+ * file is deleted with it unless another row holds it. An R2 row's object cannot be deleted from a
+ * mutation: its key is returned for `attachments.deleteR2Objects`, else `null`.
+ */
+export async function deleteAttachmentRow(
+  ctx: MutationCtx,
+  row: Doc<"attachments">,
+): Promise<string | null> {
+  await ctx.db.delete(row._id);
+  // The row is gone, so its bytes leave the workspace's counter (decision 9).
+  await releaseStorage(ctx.db, row.workspaceId, row.size);
+  if (row.key !== undefined && storeOf(row) === "r2") return row.key;
+  const storageId: Id<"_storage"> | undefined = row.storageId;
+  if (storageId === undefined) return null;
+  // The row is gone, so any row left for this file is another holder: keep the bytes then.
+  if (!(await holdsFile(ctx, storageId)) && (await ctx.db.system.get(storageId)) !== null) {
+    await ctx.storage.delete(storageId);
+  }
+  return null;
+}
+
 /**
  * The daily collection of attachment garbage, and nothing else:
  * - `pending` rows created more than 24 hours ago (an abandoned modal, a draft that never synced),
@@ -45,27 +73,10 @@ export async function collectAttachmentGarbage(
   after: number,
   pendingAfter: number,
 ): Promise<GcResult> {
-  const holds = async (storageId: Id<"_storage">) =>
-    (await ctx.db
-      .query("attachments")
-      .withIndex("by_storage_id", (q) => q.eq("storageId", storageId))
-      .first()) !== null;
-
   const r2Keys: string[] = [];
   const deleteRow = async (row: Doc<"attachments">) => {
-    await ctx.db.delete(row._id);
-    // The row is gone, so its bytes leave the workspace's counter (decision 9).
-    await releaseStorage(ctx.db, row.workspaceId, row.size);
-    if (row.key !== undefined && storeOf(row) === "r2") {
-      r2Keys.push(row.key);
-      return;
-    }
-    const storageId = row.storageId;
-    if (storageId === undefined) return;
-    // The row is gone, so any row left for this file is another holder: keep the bytes then.
-    if (!(await holds(storageId)) && (await ctx.db.system.get(storageId)) !== null) {
-      await ctx.storage.delete(storageId);
-    }
+    const key = await deleteAttachmentRow(ctx, row);
+    if (key !== null) r2Keys.push(key);
   };
 
   let draftBytes = 0;
@@ -190,7 +201,7 @@ export async function collectAttachmentGarbage(
     .take(GC_BATCH);
   let deletedFiles = 0;
   for (const file of files) {
-    if (await holds(file._id)) continue;
+    if (await holdsFile(ctx, file._id)) continue;
     await ctx.storage.delete(file._id);
     deletedFiles += 1;
   }

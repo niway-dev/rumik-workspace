@@ -37,6 +37,7 @@ import { DEFAULT_RECORDING_LABELS } from "../notes/recording-block-context";
 import { MoreMenu } from "../notes/recording-more-menu";
 import { PromptViewer } from "../onboarding/prompt-viewer";
 import { TimeZoneField } from "../onboarding/time-zone-field";
+import { TrashView } from "../trash/trash-view";
 import { Rail } from "../rail";
 import { RejectedDrawer } from "../rejected-drawer";
 import { RumikSidebarSwitcher } from "../sidebar";
@@ -356,6 +357,33 @@ const rows: Row[] = [
     </Opener>,
     { trigger: opener, overlay: alertDialog, modal: true },
     "packages/web-ui/src/components/rumik/docs/doc-delete-dialog.tsx",
+  ],
+  [
+    "delete now in the Trash",
+    <TrashView
+      items={[
+        {
+          kind: "issue",
+          id: "1",
+          key: "RUM-1",
+          title: "Old task",
+          where: "Core",
+          scopeKey: "ws",
+          private: false,
+          archivedAt: 1,
+          deletedAt: 1,
+          writable: true,
+          purgeable: true,
+        },
+      ]}
+      complete
+      now={1}
+      onRestore={async () => ({ done: 0, failures: [] })}
+      onDelete={async () => ({ done: 0, failures: [] })}
+      onPurge={async () => ({ done: 0, failures: [] })}
+    />,
+    { trigger: button("Delete now"), overlay: alertDialog, modal: true },
+    "packages/web-ui/src/components/rumik/trash/trash-view.tsx",
   ],
   [
     "doc status",

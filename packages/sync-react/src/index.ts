@@ -47,11 +47,21 @@ export type {
 export {
   DEFAULT_TRASH_MESSAGES,
   createTrashActions,
+  createTrashPurge,
+  DEFAULT_TRASH_PURGE_MESSAGES,
   readTrash,
   useTrash,
   useTrashActions,
+  useTrashPurge,
 } from "./trash";
-export type { TrashActions, TrashDocServer, TrashMessages, TrashSnapshot } from "./trash";
+export type {
+  TrashActions,
+  TrashDocServer,
+  TrashMessages,
+  TrashPurgeMessages,
+  TrashPurgeServer,
+  TrashSnapshot,
+} from "./trash";
 export { MOVE_REFUSALS, boardMoveBlock, useQueuedMoves } from "./board-moves";
 export type { MoveGuardItem } from "./board-moves";
 export {

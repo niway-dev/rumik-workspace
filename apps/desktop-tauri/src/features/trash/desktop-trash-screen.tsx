@@ -5,8 +5,11 @@ import { useTranslations } from "@rumik/i18n";
 import {
   useTrash,
   useTrashActions,
+  useTrashPurge,
   type TrashDocServer,
   type TrashMessages,
+  type TrashPurgeMessages,
+  type TrashPurgeServer,
 } from "@rumik/sync-react";
 import { TrashView, type TrashViewCopy } from "@rumik/web-ui";
 import { useConvexClient } from "@/features/sync/desktop-sync-provider";
@@ -28,7 +31,22 @@ export function DesktopTrashScreen({ workspaceId }: { workspaceId: string }) {
     }),
     [client],
   );
+  const purgeServer = useMemo<TrashPurgeServer>(
+    () => ({
+      purgeIssues: (args) => client.mutation(api.issues.purgeIssues, args),
+      purgeDoc: (args) => client.mutation(api.docs.purgeDoc, args),
+    }),
+    [client],
+  );
   const isOnline = useCallback(() => online, [online]);
+  const purgeMessages = useMemo<TrashPurgeMessages>(
+    () => ({
+      offline: t("purgeOffline"),
+      offlineDraft: t("offlineDraft"),
+      untitled: t("untitled"),
+    }),
+    [t],
+  );
   const messages = useMemo<TrashMessages>(
     () => ({
       offline: t("offline"),
@@ -45,6 +63,13 @@ export function DesktopTrashScreen({ workspaceId }: { workspaceId: string }) {
     isOnline,
     describeError: errorMessage,
     messages,
+  });
+  const purge = useTrashPurge({
+    workspaceId,
+    server: purgeServer,
+    isOnline,
+    describeError: errorMessage,
+    messages: purgeMessages,
   });
   const ready = trash?.state === "ready" ? trash : undefined;
 
@@ -64,6 +89,13 @@ export function DesktopTrashScreen({ workspaceId }: { workspaceId: string }) {
       selected: (count) => t("selected", { count }),
       restore: t("restore"),
       delete: t("delete"),
+      deleteNow: t("deleteNow"),
+      purgeTitle: (label) => t("purgeTitle", { label }),
+      purgeManyTitle: (count) => t("purgeManyTitle", { count }),
+      purgeDescription: t("purgeDescription"),
+      purgeConfirm: t("purgeConfirm"),
+      cancel: t("cancel"),
+      purgeFailed: (count) => t("purgeFailed", { count }),
       restoreToOpen: t("restoreToOpen"),
       privateMark: t("privateMark"),
       readOnly: t("readOnly"),
@@ -97,6 +129,7 @@ export function DesktopTrashScreen({ workspaceId }: { workspaceId: string }) {
         complete={ready?.complete ?? false}
         onRestore={actions.restore}
         onDelete={actions.delete}
+        onPurge={purge}
         copy={copy}
       />
     </div>

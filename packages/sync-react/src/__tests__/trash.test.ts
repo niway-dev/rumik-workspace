@@ -5,9 +5,12 @@ import { MemoryLocalStore } from "@rumik/infra-sync";
 import { createIssueTrashWrites, type CreateIssueTrashWritesInput } from "../issue-writes";
 import {
   DEFAULT_TRASH_MESSAGES,
+  DEFAULT_TRASH_PURGE_MESSAGES,
   createTrashActions,
+  createTrashPurge,
   readTrash,
   type CreateTrashActionsInput,
+  type CreateTrashPurgeInput,
 } from "../trash";
 
 const row = (
@@ -79,6 +82,140 @@ describe("readTrash", () => {
 
     await store.applyBatch({ upserts: [], deletes: [], cursor: { scopeKey: "user:me", seq: 1 } });
     expect(await readTrash(store)).toMatchObject({ state: "ready", complete: false });
+  });
+});
+
+describe("readTrash purgeable", () => {
+  const trashed = [
+    row("issues", "ws-del", "ws", { number: 1, archivedAt: 1, deletedAt: 1 }),
+    row("issues", "mine-team", "team:a", { number: 2, archivedAt: 1, deletedAt: 1 }),
+    row("issues", "other-team", "team:b", { number: 3, archivedAt: 1, deletedAt: 1 }),
+    row("issues", "arch", "ws", { number: 4, archivedAt: 1 }),
+    row("docs", "private", "user:me", { number: 5, archivedAt: 1, deletedAt: 1 }),
+    row("docs", "private-arch", "user:me", { number: 6, archivedAt: 1 }),
+  ];
+  const purgeable = async (role: string | undefined) => {
+    const store = await replica([
+      ...workspaceRows,
+      ...(role ? [row("members", "me", "ws", { role })] : []),
+      // Another member's admin role must not count for the viewer.
+      row("members", "other", "ws", { role: "owner" }),
+      ...trashed,
+    ]);
+    const snapshot = await readTrash(store);
+    if (snapshot.state !== "ready") throw new Error("not ready");
+    return snapshot.items
+      .filter((item) => item.purgeable)
+      .map((item) => item.id)
+      .sort();
+  };
+
+  it.each(["owner", "admin"])("lets an %s delete what they can write", async (role) => {
+    expect(await purgeable(role)).toEqual(["mine-team", "private", "ws-del"]);
+  });
+
+  it.each(["member", undefined])("limits a %s to their own private docs", async (role) => {
+    expect(await purgeable(role)).toEqual(["private"]);
+  });
+});
+
+describe("createTrashPurge", () => {
+  const item = (kind: TrashItem["kind"], id: string): TrashItem => ({
+    kind,
+    id,
+    title: id,
+    key: `K-${id}`,
+    where: "Workspace",
+    scopeKey: "ws",
+    private: false,
+    archivedAt: 1,
+    deletedAt: 1,
+    writable: true,
+    purgeable: true,
+  });
+
+  async function harness(overrides: Partial<CreateTrashPurgeInput> = {}) {
+    const store = await replica([]);
+    const engine = { syncOnce: vi.fn<CreateTrashPurgeInput["engine"]["syncOnce"]>(async () => {}) };
+    const server = {
+      purgeIssues: vi.fn<CreateTrashPurgeInput["server"]["purgeIssues"]>(async () => null),
+      purgeDoc: vi.fn<CreateTrashPurgeInput["server"]["purgeDoc"]>(async () => null),
+    };
+    let id = 0;
+    const purge = createTrashPurge({
+      engine,
+      store,
+      server,
+      workspaceId: "w1",
+      isOnline: () => true,
+      describeError: (error) => (error as Error).message,
+      messages: DEFAULT_TRASH_PURGE_MESSAGES,
+      newId: () => `op${++id}`,
+      ...overrides,
+    });
+    return { store, engine, server, purge };
+  }
+
+  it("sends issues in calls of 50 and docs one by one, live", async () => {
+    const h = await harness();
+    const issues = Array.from({ length: 51 }, (_, index) => item("issue", `i${index}`));
+
+    const outcome = await h.purge([...issues, item("doc", "d1")]);
+
+    expect(outcome).toEqual({ done: 52, failures: [] });
+    expect(h.server.purgeIssues.mock.calls.map(([args]) => args.issueIds.length)).toEqual([50, 1]);
+    expect(h.server.purgeDoc).toHaveBeenCalledWith({
+      workspaceId: "w1",
+      operationId: "op3",
+      docId: "d1",
+    });
+    expect(h.engine.syncOnce).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports a refused call for each of its items and carries on", async () => {
+    const h = await harness();
+    h.server.purgeIssues.mockRejectedValueOnce(new Error("You cannot do this"));
+
+    const outcome = await h.purge([item("issue", "i1"), item("issue", "i2"), item("doc", "d1")]);
+
+    expect(outcome.done).toBe(1);
+    expect(outcome.failures).toEqual([
+      { kind: "issue", id: "i1", label: "K-i1 i1", reason: "You cannot do this" },
+      { kind: "issue", id: "i2", label: "K-i2 i2", reason: "You cannot do this" },
+    ]);
+  });
+
+  it("sends and queues nothing offline", async () => {
+    const h = await harness({ isOnline: () => false });
+
+    const outcome = await h.purge([item("issue", "i1"), item("doc", "d1")]);
+
+    expect(outcome.done).toBe(0);
+    expect(outcome.failures.map((failure) => failure.reason)).toEqual([
+      DEFAULT_TRASH_PURGE_MESSAGES.offline,
+      DEFAULT_TRASH_PURGE_MESSAGES.offline,
+    ]);
+    expect(h.server.purgeIssues).not.toHaveBeenCalled();
+    expect(h.server.purgeDoc).not.toHaveBeenCalled();
+    expect(h.engine.syncOnce).not.toHaveBeenCalled();
+    expect(await h.store.listOutbox()).toEqual([]);
+  });
+
+  it("keeps a doc with an offline draft on this device", async () => {
+    const h = await harness();
+    await h.store.putOfflineDraft({
+      docId: "d1",
+      scopeKey: "ws",
+      baseBodyRev: 1,
+      baseContent: {},
+      draftContent: {},
+      updatedAt: 1,
+    });
+
+    const outcome = await h.purge([item("doc", "d1")]);
+
+    expect(outcome.failures).toMatchObject([{ reason: DEFAULT_TRASH_PURGE_MESSAGES.offlineDraft }]);
+    expect(h.server.purgeDoc).not.toHaveBeenCalled();
   });
 });
 
@@ -226,6 +363,7 @@ describe("createTrashActions", () => {
     private: false,
     archivedAt: 1,
     writable: true,
+    purgeable: false,
   });
 
   async function harness(overrides: Partial<CreateTrashActionsInput> = {}) {
