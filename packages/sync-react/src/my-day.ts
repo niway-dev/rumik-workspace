@@ -244,29 +244,40 @@ export function useMyDay(view: MyDayView): MyDay {
   }, [ready, clock, zone, view]);
 }
 
-const dayFormat = new Intl.DateTimeFormat("en-US", {
+const DAY_FORMAT: Intl.DateTimeFormatOptions = {
   weekday: "short",
   month: "short",
   day: "numeric",
   timeZone: "UTC",
-});
+};
 
-/** The English heading of a day group: "Overdue", "Today", "Tomorrow", "Thu, Dec 17", "In progress". */
-export function dayGroupHeading(group: {
-  kind: DayGroup<MyDayItem>["kind"];
-  date?: string;
-}): string {
+/** The words of the day headings; the default is English, an app passes its language's. */
+export const DAY_GROUP_WORDS = {
+  overdue: "Overdue",
+  today: "Today",
+  tomorrow: "Tomorrow",
+  inProgress: "In progress",
+};
+
+/** The heading of a day group: "Overdue", "Today", "Tomorrow", "Thu, Dec 17", "In progress". */
+export function dayGroupHeading(
+  group: { kind: DayGroup<MyDayItem>["kind"]; date?: string },
+  words: typeof DAY_GROUP_WORDS = DAY_GROUP_WORDS,
+  locale = "en-US",
+): string {
   switch (group.kind) {
     case "overdue":
-      return "Overdue";
+      return words.overdue;
     case "today":
-      return "Today";
+      return words.today;
     case "tomorrow":
-      return "Tomorrow";
+      return words.tomorrow;
     case "in-progress":
-      return "In progress";
+      return words.inProgress;
     case "day":
       // The civil date is formatted as UTC midnight so the member's zone cannot move it.
-      return group.date === undefined ? "" : dayFormat.format(new Date(`${group.date}T00:00:00Z`));
+      return group.date === undefined
+        ? ""
+        : new Intl.DateTimeFormat(locale, DAY_FORMAT).format(new Date(`${group.date}T00:00:00Z`));
   }
 }

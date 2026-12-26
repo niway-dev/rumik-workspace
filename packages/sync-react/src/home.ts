@@ -405,17 +405,22 @@ const CATEGORY_RANK: Record<StatusCategory, number> = {
 };
 
 /** "now", "6m", "3h", "2d", then "Dec 4": the age of a row, never a full date for fresh rows. */
-export function formatAgo(updatedAt: number, nowMs: number): string {
+export function formatAgo(
+  updatedAt: number,
+  nowMs: number,
+  words: { now: string } = { now: "now" },
+  locale = "en-US",
+): string {
   if (updatedAt <= 0) return "";
   const ms = Math.max(0, nowMs - updatedAt);
   const minutes = Math.floor(ms / 60_000);
-  if (minutes < 1) return "now";
+  if (minutes < 1) return words.now;
   if (minutes < 60) return `${minutes}m`;
   const hours = Math.floor(minutes / 60);
   if (hours < 24) return `${hours}h`;
   const days = Math.floor(hours / 24);
   if (days < 30) return `${days}d`;
-  return new Date(updatedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  return new Date(updatedAt).toLocaleDateString(locale, { month: "short", day: "numeric" });
 }
 
 /**

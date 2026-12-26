@@ -406,7 +406,8 @@
     "carryNone": "No sprint",
     "carryNoNext": "No later sprint exists, so they will have no sprint.",
     "closeConfirm": "Close sprint",
-    "offline": "Sprints are written online. Reconnect to change them."
+    "offline": "Sprints are written online. Reconnect to change them.",
+    "teamNotFound": "Team not found"
   },
   "calendar": {
     "title": "Calendar",
@@ -3074,6 +3075,20 @@
         "unknownItem": "Item that cannot be shown here",
         "unknownBlock": "Block that cannot be shown here"
       }
+    },
+    "home": {
+      "ago": {
+        "now": "now"
+      },
+      "dayGroups": {
+        "overdue": "Overdue",
+        "today": "Today",
+        "tomorrow": "Tomorrow",
+        "inProgress": "In progress"
+      },
+      "dayView": {
+        "syncing": "Syncing your workspace"
+      }
     }
   },
   "shellNav": {
@@ -3264,5 +3279,64 @@
     "changeNeedsConnection": "Changing this needs a connection.",
     "privateDraftsMissing": "Your private drafts are not on this device yet.",
     "resolveWithClaude": "Resolve with Claude"
+  },
+  "errors": {
+    "fallback": "Something went wrong. Try again.",
+    "codes": {
+      "INTERNAL": "Something went wrong. Try again.",
+      "UNAUTHENTICATED": "Sign in with a verified email to continue.",
+      "MEMBER_REVOKED": "Your access to this workspace was removed.",
+      "FORBIDDEN": "You don't have permission to do that.",
+      "NOT_FOUND": "This item no longer exists.",
+      "CONFLICT": "That name or key is already taken.",
+      "ACCESS_LOST": "You lost access to this team.",
+      "VALIDATION": "Check the form and try again.",
+      "LAST_OWNER": "A workspace needs at least one active owner.",
+      "ALREADY_MEMBER": "Already a member.",
+      "TRIAL_LIMIT_REACHED": "This workspace reached a Rumik Cloud Early Access limit. Contact us for higher limits.",
+      "RATE_LIMITED": "Too many requests. Wait a moment and try again.",
+      "QUOTA_EXCEEDED": "This workspace reached its usage budget, so agent writes are paused. Reading, exporting and managing agent keys still work. See Settings → Usage & Quotas, then ask the deployment operator to raise the budget or move to your own deployment to resume."
+    },
+    "fields": {
+      "CONFLICT": {
+        "slug": "This URL is already in use.",
+        "key": "That team key is already in use.",
+        "githubApp": "A GitHub App is already set up on this deployment.",
+        "githubInstallation": "This GitHub installation is already connected to another workspace.",
+        "githubWorkspaceInstallation": "This workspace already has a GitHub installation. Disconnect it first.",
+        "githubAccount": "This GitHub account is already linked to another member.",
+        "githubRepo": "This repository is already linked to the team."
+      }
+    },
+    "reasons": {
+      "CONFLICT": {
+        "demoteFirst": "Change this owner's role first, then remove them."
+      }
+    },
+    "trialAgents": "Agent keys are not enabled on this workspace in Rumik Cloud Early Access. Contact us to request early team access.",
+    "trialLimit": {
+      "workspaces": "Rumik Cloud Early Access allows at most {limit, plural, one {# workspace} other {# workspaces}} per account. Contact us for higher limits.",
+      "members": "Rumik Cloud Early Access allows at most {limit, plural, one {# member} other {# members}} (including pending invitations) per workspace. Contact us for higher limits.",
+      "issues": "Rumik Cloud Early Access allows at most {limit, plural, one {# issue} other {# issues}} per workspace. Contact us for higher limits.",
+      "docs": "Rumik Cloud Early Access allows at most {limit, plural, one {# doc} other {# docs}} per workspace. Contact us for higher limits."
+    },
+    "trialReached": {
+      "workspaces": "You reached the Rumik Cloud Early Access workspace limit. Contact us for higher limits.",
+      "members": "This workspace reached the Rumik Cloud Early Access member (including pending invitations) limit. Contact us for higher limits.",
+      "issues": "This workspace reached the Rumik Cloud Early Access issue limit. Contact us for higher limits.",
+      "docs": "This workspace reached the Rumik Cloud Early Access doc limit. Contact us for higher limits."
+    },
+    "sprint": {
+      "nameTooLong": "name must be at most {max} characters",
+      "overlap": "These dates overlap another sprint of the team",
+      "invalidDate": "Dates must be real calendar dates (YYYY-MM-DD)",
+      "endBeforeStart": "A sprint cannot end before it starts",
+      "tooLong": "A sprint lasts at most 366 days",
+      "closed": "The sprint is closed",
+      "notEmpty": "Move the sprint's issues out before archiving it",
+      "upcoming": "A sprint that has not started cannot be closed",
+      "closingNone": "The sprint is already closing, and its unfinished issues go to no sprint",
+      "closingNext": "The sprint is already closing, and its unfinished issues go to the next sprint"
+    }
   }
 }

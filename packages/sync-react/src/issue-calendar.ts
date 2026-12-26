@@ -52,6 +52,8 @@ export type IssueCalendarInput<T extends CalendarSource> = {
   /** Today's civil date in the viewer's zone. */
   today: string;
   weekStartsOn: IsoWeekday;
+  /** For the month and weekday names; English when absent. */
+  locale?: string | undefined;
   /** One `updateIssue` patch; rejects when nothing was written. */
   write(item: T, patch: CalendarDatePatch): Promise<unknown>;
 };
@@ -59,12 +61,6 @@ export type IssueCalendarInput<T extends CalendarSource> = {
 /** How long a dropped card stays on its new day while the rows catch up, at most. */
 const HOLD_MS = 2000;
 
-const monthFormat = new Intl.DateTimeFormat("en-US", {
-  month: "long",
-  year: "numeric",
-  timeZone: "UTC",
-});
-const weekdayFormat = new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "UTC" });
 const utcNoon = (civil: string) => new Date(`${civil}T12:00:00Z`);
 
 /**
@@ -73,7 +69,15 @@ const utcNoon = (civil: string) => new Date(`${civil}T12:00:00Z`);
  * until the rows show the new date (or the write fails), so it never jumps back and forth.
  */
 export function useIssueCalendar<T extends CalendarSource>(input: IssueCalendarInput<T>) {
-  const { items, today, weekStartsOn, write } = input;
+  const { items, today, weekStartsOn, write, locale = "en-US" } = input;
+  const monthFormat = useMemo(
+    () => new Intl.DateTimeFormat(locale, { month: "long", year: "numeric", timeZone: "UTC" }),
+    [locale],
+  );
+  const weekdayFormat = useMemo(
+    () => new Intl.DateTimeFormat(locale, { weekday: "short", timeZone: "UTC" }),
+    [locale],
+  );
   const [monthStart, setMonthStart] = useState(() => monthStartOf(today));
   const [held, setHeld] = useState<ReadonlyMap<string, CalendarDatePatch>>(new Map());
   // One release timer per held card, so a new hold never inherits the previous one's timer.
@@ -139,7 +143,7 @@ export function useIssueCalendar<T extends CalendarSource>(input: IssueCalendarI
   const monthLabel = monthFormat.format(utcNoon(monthStart));
   const weekdayLabels = useMemo(
     () => weeks[0]!.map((day) => weekdayFormat.format(utcNoon(day.date))),
-    [weeks],
+    [weeks, weekdayFormat],
   );
 
   const release = useCallback((id: string) => {

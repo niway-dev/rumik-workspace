@@ -1,14 +1,14 @@
 import { typeScale } from "@rumik/tokens/type.stylex";
 import * as stylex from "@stylexjs/stylex";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { api } from "@rumik/convex-api/convex/_generated/api";
-import { sprintErrorMessage } from "@rumik/convex-api/convex/lib/errors";
 import { newLogicalId } from "@rumik/domain/scope";
 import { useTranslations } from "@rumik/i18n";
 import { useCalendar } from "@rumik/sync-react";
-import { SprintCalendar, type SprintCalendarCopy } from "@rumik/web-ui";
+import { SprintCalendar } from "@rumik/web-ui";
 import { useConvexClient } from "@/features/sync/desktop-sync-provider";
 import { useIsOnline } from "@/features/directory/directory-support";
+import { useSprintCalendarCopy, useSprintErrorMessage } from "@rumik/i18n/ui";
 
 const styles = stylex.create({
   title: { fontSize: typeScale.h3, fontWeight: 600, margin: "0 0 12px" },
@@ -34,40 +34,8 @@ export function DesktopCalendarScreen({ workspaceId, selectedSprintId, onSelect 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const copy = useMemo<SprintCalendarCopy>(
-    () => ({
-      label: t("label"),
-      zone: (zone) => t("zone", { zone }),
-      loadingLane: (team) => t("loadingLane", { team }),
-      noSprints: t("noSprints"),
-      today: (day) => t("today", { day }),
-      detail: t("detail"),
-      pickSprint: t("pickSprint"),
-      states: {
-        upcoming: t("states.upcoming"),
-        active: t("states.active"),
-        ended: t("states.ended"),
-        closing: t("states.closing"),
-        closed: t("states.closed"),
-      },
-      issues: (count) => t("issues", { count }),
-      unfinished: (count) => t("unfinished", { count }),
-      close: t("close"),
-      closeUpcoming: t("closeUpcoming"),
-      startNow: (next) => t("startNow", { next }),
-      readOnly: t("readOnly"),
-      bar: (label, startsOn, endsOn, state) => t("bar", { label, startsOn, endsOn, state }),
-      cancel: t("cancel"),
-      closeTitle: (label) => t("closeTitle", { label }),
-      closeBody: (label, count) => t("closeBody", { label, count }),
-      closeChoice: t("closeChoice"),
-      carryNext: (next) => t("carryNext", { next }),
-      carryNone: t("carryNone"),
-      carryNoNext: t("carryNoNext"),
-      closeConfirm: t("closeConfirm"),
-    }),
-    [t],
-  );
+  const sprintError = useSprintErrorMessage();
+  const copy = useSprintCalendarCopy();
 
   const run = async (action: () => Promise<unknown>) => {
     setError(null);
@@ -79,7 +47,7 @@ export function DesktopCalendarScreen({ workspaceId, selectedSprintId, onSelect 
     try {
       await action();
     } catch (failure) {
-      setError(sprintErrorMessage(failure));
+      setError(sprintError(failure));
     } finally {
       setBusy(false);
     }

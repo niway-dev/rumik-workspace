@@ -1,5 +1,5 @@
 import { dayGroupHeading, useMyDay, type MyDayView } from "@rumik/sync-react";
-import { DayView, PageHeader, toDayViewGroups } from "@rumik/web-ui";
+import { DayView, PageHeader, toDayViewGroups, useUiCopy, useUiLocale } from "@rumik/web-ui";
 import { useTranslations } from "@rumik/i18n";
 
 const EMPTY = {
@@ -18,6 +18,8 @@ export function MyDayScreen({
 }) {
   const t = useTranslations();
   const day = useMyDay(view);
+  const words = useUiCopy().home.dayGroups;
+  const locale = useUiLocale();
   return (
     <>
       <PageHeader title={view === "today" ? t("myDay.today") : t("myDay.thisWeek")} />
@@ -28,7 +30,7 @@ export function MyDayScreen({
           <DayView
             groups={toDayViewGroups(
               day.groups,
-              dayGroupHeading,
+              (group) => dayGroupHeading(group, words, locale),
               (item) => onOpenIssue(item.teamId, item.id),
               "text",
             )}

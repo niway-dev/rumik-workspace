@@ -12,6 +12,7 @@ import {
   UnpublishedStrip,
   shouldShowUnpublishedStrip,
   useHiddenUnpublishedReminder,
+  useLocalizedAgo,
 } from "@rumik/web-ui";
 import { useConvexClient } from "@/features/sync/desktop-sync-provider";
 
@@ -43,6 +44,7 @@ export function DesktopUnpublishedStrip({
   const inMergeScreen = useIsMergeScreenOpen();
   const online = !useIsSyncOffline();
   const nowMs = useMinuteNow();
+  const ago = useLocalizedAgo(formatAgo);
 
   useUnpublishedReviewGuard({ workspaceId, locationKey, activeDocId });
 
@@ -74,7 +76,7 @@ export function DesktopUnpublishedStrip({
       activeDocId={activeDocId}
       hidden={!show}
       nowMs={nowMs}
-      formatAgo={formatAgo}
+      formatAgo={ago}
       onHideForToday={hideForToday}
     />
   );

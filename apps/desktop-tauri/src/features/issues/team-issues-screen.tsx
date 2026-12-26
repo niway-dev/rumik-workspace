@@ -73,6 +73,7 @@ import {
   type NewIssueValues,
   type SubIssue,
   useUiCopy,
+  useUiLocale,
 } from "@rumik/web-ui";
 import { useTranslations } from "@rumik/i18n";
 import { isMac } from "@/features/tabs/native-window";
@@ -430,6 +431,7 @@ export function TeamIssuesScreen({
   const t = useTranslations("issuesScreen");
   const tComments = useTranslations("comments");
   const { card: cardCopy, writes: words } = useUiCopy().issues;
+  const uiLocale = useUiLocale();
   const writeRefusals = {
     "no-workspace": words.noWorkspace,
     "no-member": words.noMember,
@@ -1039,6 +1041,7 @@ export function TeamIssuesScreen({
     items: calendarItems,
     today: views.evalState.ctx.today,
     weekStartsOn: views.evalState.ctx.weekStartsOn,
+    locale: uiLocale,
     write: async (item, patch) => {
       await writeMove({ id: item.id, unsynced: item.unsynced === true, teamId }, patch);
       markQueued(item.id);

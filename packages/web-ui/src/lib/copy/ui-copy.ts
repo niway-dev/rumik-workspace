@@ -5,6 +5,7 @@
 import { COMMON_COPY } from "./common";
 import { DOCS_COPY } from "./docs";
 import { EDITOR_COPY } from "./editor";
+import { HOME_COPY } from "./home";
 import { ISSUES_COPY } from "./issues";
 import { NAV_COPY_BY_AREA } from "./nav";
 
@@ -16,4 +17,5 @@ export const UI_COPY = {
   issues: ISSUES_COPY,
   editor: EDITOR_COPY,
   docs: DOCS_COPY,
+  home: HOME_COPY,
 };

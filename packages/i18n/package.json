@@ -38,11 +38,12 @@
     "ui:generate": "bun scripts/sync-ui-messages.ts"
   },
   "dependencies": {
+    "@rumik/convex-api": "workspace:*",
+    "@rumik/domain": "workspace:*",
     "@rumik/web-ui": "workspace:*",
     "use-intl": "catalog:"
   },
   "devDependencies": {
-    "@rumik/domain": "workspace:*",
     "@types/node": "^22.14.1",
     "@types/react": "catalog:",
     "tsdown": "catalog:",

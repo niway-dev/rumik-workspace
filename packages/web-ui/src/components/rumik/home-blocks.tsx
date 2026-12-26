@@ -11,6 +11,7 @@ import { IssueRow } from "./issue-row";
 import type { InboxKind, InboxViewItem } from "./inbox-view";
 import type { Priority } from "./priority-icon";
 import { StatusGlyph, type StatusCategory } from "./status-glyph";
+import { useUiLocale } from "../../lib/copy/context";
 
 /**
  * What Home draws, as plain data. The shapes match `HomeIssue`, `HomeDoc` and the other types the
@@ -443,17 +444,8 @@ export function NoteRow({
 }
 
 const ISO_CIVIL_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
-const SPRINT_MONTH_DAY = new Intl.DateTimeFormat("en-US", {
-  month: "short",
-  day: "numeric",
-  timeZone: "UTC",
-});
-const SPRINT_MONTH_DAY_YEAR = new Intl.DateTimeFormat("en-US", {
-  month: "short",
-  day: "numeric",
-  year: "numeric",
-  timeZone: "UTC",
-});
+const MONTH_DAY: Intl.DateTimeFormatOptions = { month: "short", day: "numeric", timeZone: "UTC" };
+const MONTH_DAY_YEAR: Intl.DateTimeFormatOptions = { ...MONTH_DAY, year: "numeric" };
 
 function utcCivilDate(value: string): { date: Date; year: number } | null {
   const match = ISO_CIVIL_DATE.exec(value);
@@ -477,14 +469,15 @@ function utcCivilDate(value: string): { date: Date; year: number } | null {
  * `Dec 28, 2026 – Jan 10, 2027` across years. Both dates are parsed as UTC civil dates so the
  * local time zone can never shift the day; malformed input falls back to the stored strings.
  */
-export function formatSprintDates(startsOn: string, endsOn: string): string {
+export function formatSprintDates(startsOn: string, endsOn: string, locale = "en-US"): string {
   const start = utcCivilDate(startsOn);
   const end = utcCivilDate(endsOn);
   if (start === null || end === null) return `${startsOn} – ${endsOn}`;
-  if (start.year === end.year) {
-    return `${SPRINT_MONTH_DAY.format(start.date)} – ${SPRINT_MONTH_DAY.format(end.date)}`;
-  }
-  return `${SPRINT_MONTH_DAY_YEAR.format(start.date)} – ${SPRINT_MONTH_DAY_YEAR.format(end.date)}`;
+  const format = new Intl.DateTimeFormat(
+    locale,
+    start.year === end.year ? MONTH_DAY : MONTH_DAY_YEAR,
+  );
+  return `${format.format(start.date)} – ${format.format(end.date)}`;
 }
 
 /** One Inbox notification on Home: unread mark, actor, kind, issue key, title, preview and time. */
@@ -536,6 +529,7 @@ export function SprintCard({
   copy: Pick<HomeBlockCopy, "sprintProgress" | "sprintDaysLeft">;
   onOpen: () => void;
 }) {
+  const locale = useUiLocale();
   const ratio = sprint.total === 0 ? 0 : Math.min(1, sprint.done / sprint.total);
   return (
     <div {...stylex.props(styles.sprintCard)}>
@@ -545,7 +539,7 @@ export function SprintCard({
         </button>
         <span {...stylex.props(styles.sprintTeam)}>{sprint.teamKey}</span>
         <span {...stylex.props(styles.sprintMeta)}>
-          {formatSprintDates(sprint.startsOn, sprint.endsOn)}
+          {formatSprintDates(sprint.startsOn, sprint.endsOn, locale)}
         </span>
       </div>
       <div
