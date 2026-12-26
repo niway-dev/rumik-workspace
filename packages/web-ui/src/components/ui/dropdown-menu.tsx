@@ -5,9 +5,12 @@ import * as stylex from "@stylexjs/stylex";
 import type { StyleXStyles } from "@stylexjs/stylex";
 import { CheckIcon, ChevronRightIcon, CircleIcon } from "lucide-react";
 
-import { colors, radius } from "@/lib/tokens.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { v5 } from "@rumik/tokens/v5.stylex";
+
 import { customClassName } from "@/lib/utils.stylex";
 import { overlayMotion } from "@/components/ui/motion";
+import { popupStyles, usePopupLayer } from "@/components/ui/popup";
 
 const styles = stylex.create({
   icon: {
@@ -25,34 +28,13 @@ const styles = stylex.create({
     width: "0.875rem",
   },
   item: {
-    alignItems: "center",
-    borderRadius: "0.125rem",
-    cursor: "default",
-    display: "flex",
-    fontSize: "0.875rem",
-    gap: "0.5rem",
-    outline: "none",
-    paddingBottom: "0.375rem",
-    paddingInline: "0.5rem",
-    paddingTop: "0.375rem",
-    position: "relative",
     transition: "background-color 0.1s ease, color 0.1s ease",
-    userSelect: "none",
   },
   itemDestructive: {
-    color: colors.destructive,
+    color: v5.danger,
   },
   itemDestructiveHighlighted: {
-    backgroundColor: `color-mix(in oklab, ${colors.destructive} 10%, transparent)`,
-    color: colors.destructive,
-  },
-  itemDisabled: {
-    opacity: 0.5,
-    pointerEvents: "none",
-  },
-  itemHighlighted: {
-    backgroundColor: colors.accent,
-    color: colors.accentForeground,
+    backgroundColor: `color-mix(in oklab, ${v5.danger} 12%, transparent)`,
   },
   itemIndented: {
     paddingInlineStart: "2rem",
@@ -60,53 +42,24 @@ const styles = stylex.create({
   itemInset: {
     paddingInlineStart: "2rem",
   },
-  label: {
-    color: colors.foreground,
-    fontSize: "0.875rem",
-    fontWeight: 600,
-    paddingBottom: "0.375rem",
-    paddingInline: "0.5rem",
-    paddingTop: "0.375rem",
-  },
   labelInset: {
     paddingInlineStart: "2rem",
   },
-  // The positioner, not the popup, is the stacking box: without a z-index here a panel that
-  // stacks above the page (the issue peek) covers the open menu.
-  positioner: { zIndex: 50 },
   popup: {
-    backgroundColor: colors.popover,
-    borderColor: colors.border,
-    borderRadius: radius.xl,
-    borderStyle: "solid",
-    borderWidth: "1px",
-    boxShadow: "0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1)",
-    color: colors.popoverForeground,
     minWidth: "8rem",
-    outline: "none",
     overflowX: "hidden",
     overflowY: "auto",
-    padding: "0.25rem",
-    zIndex: 50,
+    padding: "5px",
   },
   radioDot: {
     fill: "currentColor",
     height: "0.5rem",
     width: "0.5rem",
   },
-  separator: {
-    backgroundColor: colors.border,
-    height: "1px",
-    marginBottom: "0.25rem",
-    marginInline: "-0.25rem",
-    marginTop: "0.25rem",
-  },
   shortcut: {
-    color: colors.mutedForeground,
-    fontSize: "0.75rem",
-    letterSpacing: "0.05em",
+    color: v5.ink3,
+    fontSize: typeScale.small,
     marginInlineStart: "auto",
-    opacity: 0.6,
   },
 });
 
@@ -151,33 +104,40 @@ const DropdownMenuContent = ({
   alignOffset?: number;
   sideOffset?: number;
   collisionPadding?: number;
-}) => (
-  <MenuPrimitive.Portal>
-    <MenuPrimitive.Positioner
-      align={align}
-      alignOffset={alignOffset}
-      collisionPadding={collisionPadding}
-      side={side}
-      sideOffset={sideOffset}
-      {...stylex.props(styles.positioner)}
-    >
-      <MenuPrimitive.Popup
-        data-slot="dropdown-menu-content"
-        className={(state) =>
-          stylex.props(
-            styles.popup,
-            ...overlayMotion("menu", state.transitionStatus),
-            customClassName(className),
-          ).className
-        }
-        style={style}
-        {...props}
+}) => {
+  const layer = usePopupLayer();
+  return (
+    <MenuPrimitive.Portal>
+      {/* The positioner, not the popup, is the stacking box: without a z-index here a panel that
+          stacks above the page (the issue peek) covers the open menu. */}
+      <MenuPrimitive.Positioner
+        align={align}
+        alignOffset={alignOffset}
+        collisionPadding={collisionPadding}
+        side={side}
+        sideOffset={sideOffset}
+        {...stylex.props(layer)}
       >
-        {children}
-      </MenuPrimitive.Popup>
-    </MenuPrimitive.Positioner>
-  </MenuPrimitive.Portal>
-);
+        <MenuPrimitive.Popup
+          data-slot="dropdown-menu-content"
+          className={(state) =>
+            stylex.props(
+              popupStyles.surface,
+              popupStyles.menuShape,
+              styles.popup,
+              ...overlayMotion("menu", state.transitionStatus),
+              customClassName(className),
+            ).className
+          }
+          style={style}
+          {...props}
+        >
+          {children}
+        </MenuPrimitive.Popup>
+      </MenuPrimitive.Positioner>
+    </MenuPrimitive.Portal>
+  );
+};
 
 const DropdownMenuItem = ({
   className,
@@ -196,12 +156,15 @@ const DropdownMenuItem = ({
     data-variant={variant}
     className={(state) =>
       stylex.props(
+        popupStyles.option,
         styles.item,
         inset && styles.itemInset,
         variant === "destructive" && styles.itemDestructive,
         state.highlighted &&
-          (variant === "destructive" ? styles.itemDestructiveHighlighted : styles.itemHighlighted),
-        state.disabled && styles.itemDisabled,
+          (variant === "destructive"
+            ? styles.itemDestructiveHighlighted
+            : popupStyles.optionHighlighted),
+        state.disabled && popupStyles.optionDisabled,
         customClassName(className),
       ).className
     }
@@ -225,10 +188,11 @@ const DropdownMenuCheckboxItem = ({
       data-slot="dropdown-menu-checkbox-item"
       className={(state) =>
         stylex.props(
+          popupStyles.option,
           styles.item,
           styles.itemIndented,
-          state.highlighted && styles.itemHighlighted,
-          state.disabled && styles.itemDisabled,
+          state.highlighted && popupStyles.optionHighlighted,
+          state.disabled && popupStyles.optionDisabled,
           customClassName(className),
         ).className
       }
@@ -259,10 +223,11 @@ const DropdownMenuRadioItem = ({
       data-slot="dropdown-menu-radio-item"
       className={(state) =>
         stylex.props(
+          popupStyles.option,
           styles.item,
           styles.itemIndented,
-          state.highlighted && styles.itemHighlighted,
-          state.disabled && styles.itemDisabled,
+          state.highlighted && popupStyles.optionHighlighted,
+          state.disabled && popupStyles.optionDisabled,
           customClassName(className),
         ).className
       }
@@ -288,7 +253,12 @@ const DropdownMenuLabel = ({
   <div
     data-slot="dropdown-menu-label"
     data-inset={inset ? "" : undefined}
-    {...stylex.props(styles.label, inset && styles.labelInset, customClassName(className), style)}
+    {...stylex.props(
+      popupStyles.optionLabel,
+      inset && styles.labelInset,
+      customClassName(className),
+      style,
+    )}
     {...props}
   />
 );
@@ -303,7 +273,7 @@ const DropdownMenuSeparator = ({
 }) => (
   <MenuPrimitive.Separator
     data-slot="dropdown-menu-separator"
-    {...stylex.props(styles.separator, customClassName(className), style)}
+    {...stylex.props(popupStyles.separator, customClassName(className), style)}
     {...props}
   />
 );
@@ -337,9 +307,10 @@ const DropdownMenuSubTrigger = ({
       data-inset={inset ? "" : undefined}
       className={(state) =>
         stylex.props(
+          popupStyles.option,
           styles.item,
           inset && styles.itemInset,
-          state.highlighted && styles.itemHighlighted,
+          state.highlighted && popupStyles.optionHighlighted,
           customClassName(className),
         ).className
       }
@@ -361,24 +332,29 @@ const DropdownMenuSubContent = ({
   ...props
 }: Omit<React.ComponentProps<typeof MenuPrimitive.Popup>, "className"> & {
   className?: string;
-}) => (
-  <MenuPrimitive.Portal>
-    <MenuPrimitive.Positioner {...stylex.props(styles.positioner)}>
-      <MenuPrimitive.Popup
-        data-slot="dropdown-menu-sub-content"
-        className={(state) =>
-          stylex.props(
-            styles.popup,
-            ...overlayMotion("menu", state.transitionStatus),
-            customClassName(className),
-          ).className
-        }
-        style={style}
-        {...props}
-      />
-    </MenuPrimitive.Positioner>
-  </MenuPrimitive.Portal>
-);
+}) => {
+  const layer = usePopupLayer();
+  return (
+    <MenuPrimitive.Portal>
+      <MenuPrimitive.Positioner {...stylex.props(layer)}>
+        <MenuPrimitive.Popup
+          data-slot="dropdown-menu-sub-content"
+          className={(state) =>
+            stylex.props(
+              popupStyles.surface,
+              popupStyles.menuShape,
+              styles.popup,
+              ...overlayMotion("menu", state.transitionStatus),
+              customClassName(className),
+            ).className
+          }
+          style={style}
+          {...props}
+        />
+      </MenuPrimitive.Positioner>
+    </MenuPrimitive.Portal>
+  );
+};
 
 export {
   DropdownMenu,

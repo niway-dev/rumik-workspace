@@ -3,7 +3,9 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { transformSync } from "@babel/core";
 import { render } from "@testing-library/react";
+import { layers } from "@rumik/tokens/layers.stylex";
 import { motion } from "@rumik/tokens/motion.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
 import { describe, expect, it } from "vitest";
 import { overlayMotion } from "../ui/motion";
 import { Sheet, SheetContent, SheetTitle } from "../ui/sheet";
@@ -145,5 +147,10 @@ describe("toaster motion", () => {
   it("repeats the token curve and the reduced-motion cap in styles.css", () => {
     expect(css).toContain(motion.easeEnter);
     expect(css).toContain(`transition: opacity ${motion.reducedEnter} linear !important`);
+  });
+
+  it("repeats the toast layer and the menu radius in styles.css", () => {
+    expect(css).toContain(`z-index: ${layers.toast} !important`);
+    expect(css).toContain(`border-radius: ${radii.menu} !important`);
   });
 });

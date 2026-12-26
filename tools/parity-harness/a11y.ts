@@ -13,7 +13,16 @@ import { createServer } from "vite";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const axePath = createRequire(import.meta.url).resolve("axe-core/axe.min.js");
-const ROUTES = ["board", "list", "calendar", "filters", "reading-peek", "reading-doc", "docs"];
+const ROUTES = [
+  "board",
+  "list",
+  "calendar",
+  "filters",
+  "reading-peek",
+  "reading-doc",
+  "docs",
+  "controls",
+];
 const THEMES = ["dark", "paper"];
 const MAX_TABS = 60;
 

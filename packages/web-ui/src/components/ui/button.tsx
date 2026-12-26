@@ -7,7 +7,10 @@ import { create, props as stylexProps } from "@stylexjs/stylex";
 import type { StyleXStyles } from "@stylexjs/stylex";
 import type * as React from "react";
 
-import { colors, radius } from "@/lib/tokens.stylex";
+import { motion } from "@rumik/tokens/motion.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import { customClassName } from "@/lib/utils.stylex";
 
 // Icon sizing is not set here: StyleX has no descendant selectors, so size the icon at
@@ -15,161 +18,215 @@ import { customClassName } from "@/lib/utils.stylex";
 const styles = create({
   base: {
     alignItems: "center",
-    backgroundClip: "padding-box",
-    borderRadius: radius.lg,
-    borderStyle: "none",
-    borderWidth: 0,
-    boxShadow: {
-      ":focus-visible": `0 0 0 3px color-mix(in oklab, ${colors.ring} 50%, transparent)`,
-      default: null,
-    },
+    borderColor: "transparent",
+    borderRadius: radii.control,
+    borderStyle: "solid",
+    borderWidth: "1px",
+    boxSizing: "border-box",
     cursor: {
       ":disabled": "not-allowed",
       default: "pointer",
     },
     display: "inline-flex",
     flexShrink: 0,
-    fontSize: "0.875rem",
+    fontFamily: "inherit",
     fontWeight: 500,
     justifyContent: "center",
+    lineHeight: "1.25rem",
     opacity: {
-      ":disabled": 0.5,
+      ":disabled": 0.42,
       default: 1,
     },
-    outline: "none",
+    outlineColor: v5Accent.acc,
+    outlineOffset: "1px",
+    outlineStyle: {
+      ":focus-visible": "solid",
+      default: "none",
+    },
+    outlineWidth: "2px",
     pointerEvents: {
       ":disabled": "none",
       default: null,
     },
-    transform: {
-      ":active": "translateY(1px)",
-      default: null,
+    transitionDuration: {
+      default: "120ms",
+      [motion.reducedMotion]: "0s",
     },
-    transitionDuration: "150ms",
-    transitionProperty: "all",
-    transitionTimingFunction: "cubic-bezier(0.4, 0, 0.2, 1)",
+    transitionProperty: "background-color, border-color, color, opacity",
     userSelect: "none",
     whiteSpace: "nowrap",
   },
+  // Primary is the neutral call to action, never the accent.
   default: {
-    backgroundColor: {
-      ":hover": `color-mix(in oklab, ${colors.primary} 80%, transparent)`,
-      default: colors.primary,
+    backgroundColor: v5.cta,
+    borderColor: v5.cta,
+    color: v5.ctaInk,
+    opacity: {
+      ":active": 0.78,
+      ":disabled": 0.42,
+      ":hover": 0.9,
+      default: 1,
     },
-    color: colors.primaryForeground,
   },
+  // Contrast reasons for these mixes: docs/features/web-ui-and-tokens.md.
   destructive: {
     backgroundColor: {
-      ":hover": `color-mix(in oklab, ${colors.destructive} 20%, transparent)`,
-      ":is(.dark, .dark *)": `color-mix(in oklab, ${colors.destructive} 20%, transparent)`,
-      ":is(.dark, .dark *):hover": `color-mix(in oklab, ${colors.destructive} 30%, transparent)`,
-      default: `color-mix(in oklab, ${colors.destructive} 10%, transparent)`,
+      ":active": `color-mix(in srgb, ${v5.danger} 18%, ${v5.surf})`,
+      ":hover": `color-mix(in srgb, ${v5.danger} 15%, ${v5.surf})`,
+      default: `color-mix(in srgb, ${v5.danger} 12%, ${v5.surf})`,
     },
-    boxShadow: {
-      ":focus-visible": `0 0 0 3px color-mix(in oklab, ${colors.destructive} 20%, transparent)`,
-      ":is(.dark, .dark *):focus-visible": `0 0 0 3px color-mix(in oklab, ${colors.destructive} 40%, transparent)`,
-      default: null,
+    color: {
+      ":active": `color-mix(in srgb, ${v5.danger} 85%, ${v5.ink})`,
+      ":hover": `color-mix(in srgb, ${v5.danger} 85%, ${v5.ink})`,
+      default: v5.danger,
     },
-    color: colors.destructive,
+    outlineColor: v5.danger,
   },
   ghost: {
     backgroundColor: {
-      ":hover": colors.muted,
-      ":is(.dark, .dark *):hover": `color-mix(in oklab, ${colors.muted} 50%, transparent)`,
+      ":active": v5.line2,
+      ":hover": v5.hov,
       default: "transparent",
     },
     color: {
-      ":hover": colors.foreground,
-      default: "inherit",
+      ":active": v5.ink,
+      ":hover": v5.ink,
+      default: v5.ink2,
     },
   },
   link: {
     backgroundColor: "transparent",
-    color: colors.primary,
+    color: v5Accent.acc,
+    opacity: {
+      ":active": 0.7,
+      ":disabled": 0.42,
+      default: 1,
+    },
     textDecorationLine: {
       ":hover": "underline",
       default: "none",
     },
-    textUnderlineOffset: "4px",
+    textUnderlineOffset: "3px",
+  },
+  // A link has no box, so this comes after the size.
+  linkBox: {
+    borderRadius: "3px",
+    borderWidth: 0,
+    height: "auto",
+    paddingBlock: "2px",
+    paddingInline: 0,
   },
   outline: {
     backgroundColor: {
-      ":hover": colors.muted,
-      ":is(.dark, .dark *)": `color-mix(in oklab, ${colors.input} 30%, transparent)`,
-      ":is(.dark, .dark *):hover": `color-mix(in oklab, ${colors.input} 50%, transparent)`,
-      default: colors.background,
+      ":active": v5.line2,
+      ":hover": v5.hov,
+      default: "transparent",
+    },
+    borderColor: v5.line2,
+    color: v5.ink,
+  },
+  // Publishing a private draft, the only green button.
+  publish: {
+    // Pressed changes the fill, not the opacity, so the label keeps 4.5:1.
+    backgroundColor: {
+      ":active": `color-mix(in srgb, ${v5.pub} 85%, ${v5.ink})`,
+      default: v5.pub,
     },
     borderColor: {
-      ":is(.dark, .dark *)": colors.input,
-      default: colors.border,
+      ":active": `color-mix(in srgb, ${v5.pub} 85%, ${v5.ink})`,
+      default: v5.pub,
     },
-    borderStyle: "solid",
-    borderWidth: "1px",
-    color: {
-      ":hover": colors.foreground,
-      default: "inherit",
+    color: v5.pubInk,
+    fontWeight: 600,
+    opacity: {
+      ":disabled": 0.42,
+      ":hover": 0.9,
+      default: 1,
     },
   },
   secondary: {
     backgroundColor: {
-      ":hover": `color-mix(in oklch, ${colors.secondary}, ${colors.foreground} 5%)`,
-      default: colors.secondary,
+      ":active": v5.line2,
+      ":hover": v5.hov,
+      default: v5.chip,
     },
-    color: colors.secondaryForeground,
+    borderColor: {
+      ":active": v5.line2,
+      ":hover": v5.line2,
+      default: v5.line,
+    },
+    color: v5.ink,
   },
   sizeDefault: {
-    gap: "0.375rem",
-    height: "2rem",
-    paddingInline: "0.625rem",
+    fontSize: typeScale.ui,
+    gap: "6px",
+    height: "32px",
+    paddingBlock: 0,
+    paddingInline: "12px",
   },
   sizeIcon: {
-    height: "2rem",
+    fontSize: typeScale.ui,
+    height: "32px",
     paddingBlock: 0,
     paddingInline: 0,
-    width: "2rem",
+    width: "32px",
   },
   sizeIconLg: {
-    height: "2.25rem",
+    fontSize: "13.5px",
+    height: "36px",
     paddingBlock: 0,
     paddingInline: 0,
-    width: "2.25rem",
+    width: "36px",
   },
   sizeIconSm: {
-    borderRadius: `min(${radius.md}, 12px)`,
-    height: "1.75rem",
+    borderRadius: radii.chip,
+    fontSize: typeScale.label,
+    height: "28px",
     paddingBlock: 0,
     paddingInline: 0,
-    width: "1.75rem",
+    width: "28px",
   },
   sizeIconXs: {
-    borderRadius: `min(${radius.md}, 10px)`,
-    height: "1.5rem",
+    borderRadius: radii.chip,
+    fontSize: typeScale.small,
+    height: "24px",
     paddingBlock: 0,
     paddingInline: 0,
-    width: "1.5rem",
+    width: "24px",
   },
   sizeLg: {
-    gap: "0.375rem",
-    height: "2.25rem",
-    paddingInline: "0.625rem",
+    fontSize: "13.5px",
+    gap: "6px",
+    height: "36px",
+    paddingBlock: 0,
+    paddingInline: "14px",
   },
   sizeSm: {
-    borderRadius: `min(${radius.md}, 12px)`,
-    fontSize: "0.8rem",
-    gap: "0.25rem",
-    height: "1.75rem",
-    paddingInline: "0.625rem",
+    borderRadius: radii.chip,
+    fontSize: typeScale.label,
+    gap: "6px",
+    height: "28px",
+    paddingBlock: 0,
+    paddingInline: "10px",
   },
   sizeXs: {
-    borderRadius: `min(${radius.md}, 10px)`,
-    fontSize: "0.75rem",
-    gap: "0.25rem",
-    height: "1.5rem",
-    paddingInline: "0.5rem",
+    borderRadius: radii.chip,
+    fontSize: typeScale.small,
+    gap: "4px",
+    height: "24px",
+    paddingBlock: 0,
+    paddingInline: "8px",
   },
 });
 
-export type ButtonVariant = "default" | "destructive" | "outline" | "secondary" | "ghost" | "link";
+export type ButtonVariant =
+  | "default"
+  | "destructive"
+  | "outline"
+  | "secondary"
+  | "ghost"
+  | "link"
+  | "publish";
 
 export type ButtonSize =
   | "default"
@@ -187,6 +244,7 @@ const variantStyles: Record<ButtonVariant, StyleXStyles> = {
   ghost: styles.ghost,
   link: styles.link,
   outline: styles.outline,
+  publish: styles.publish,
   secondary: styles.secondary,
 };
 
@@ -221,6 +279,7 @@ const Button = ({
     styles.base,
     variantStyles[variant],
     sizeStyles[size],
+    variant === "link" && styles.linkBox,
     customClassName(className),
     style,
   );

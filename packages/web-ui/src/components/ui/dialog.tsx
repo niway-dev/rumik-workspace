@@ -6,11 +6,15 @@ import type { StyleXStyles } from "@stylexjs/stylex";
 import { XIcon } from "lucide-react";
 import * as React from "react";
 
-import { colors, radius } from "@/lib/tokens.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
+import { v5 } from "@rumik/tokens/v5.stylex";
+
+import { colors } from "@/lib/tokens.stylex";
 import { customClassName } from "@/lib/utils.stylex";
 import { Button } from "@/components/ui/button";
 import { useDialogFocus } from "@/components/ui/dialog-focus";
 import { overlayMotion } from "@/components/ui/motion";
+import { DialogLayer, popupStyles } from "@/components/ui/popup";
 
 const styles = stylex.create({
   closeButton: {
@@ -19,10 +23,6 @@ const styles = stylex.create({
     top: "0.5rem",
   },
   content: {
-    backgroundColor: colors.popover,
-    borderRadius: radius["2xl"],
-    boxShadow: `0 0 0 1px color-mix(in oklab, ${colors.foreground} 10%, transparent)`,
-    color: colors.popoverForeground,
     display: "grid",
     fontSize: "0.875rem",
     gap: "1rem",
@@ -32,12 +32,10 @@ const styles = stylex.create({
       "@media (min-width: 640px)": "24rem",
       default: "calc(100% - 2rem)",
     },
-    outline: "none",
     padding: "1rem",
     position: "fixed",
     top: "50%",
     width: "100%",
-    zIndex: 50,
   },
   description: {
     color: colors.mutedForeground,
@@ -48,9 +46,9 @@ const styles = stylex.create({
   },
   footer: {
     backgroundColor: `color-mix(in oklab, ${colors.muted} 50%, transparent)`,
-    borderBottomLeftRadius: radius["2xl"],
-    borderBottomRightRadius: radius["2xl"],
-    borderTopColor: colors.border,
+    borderBottomLeftRadius: `calc(${radii.dialog} - 1px)`,
+    borderBottomRightRadius: `calc(${radii.dialog} - 1px)`,
+    borderTopColor: v5.line,
     borderTopStyle: "solid",
     borderTopWidth: "1px",
     display: "flex",
@@ -71,15 +69,6 @@ const styles = stylex.create({
     display: "flex",
     flexDirection: "column",
     gap: "0.5rem",
-  },
-  overlay: {
-    WebkitBackdropFilter: "blur(4px)",
-    backdropFilter: "blur(4px)",
-    backgroundColor: "color-mix(in oklab, black 10%, transparent)",
-    inset: 0,
-    isolation: "isolate",
-    position: "fixed",
-    zIndex: 50,
   },
   srOnly: {
     borderWidth: 0,
@@ -135,7 +124,7 @@ const DialogOverlay = ({ className, style, ...props }: DialogOverlayProps) => (
     data-slot="dialog-overlay"
     className={(state) =>
       stylex.props(
-        styles.overlay,
+        popupStyles.overlay,
         ...overlayMotion("backdrop", state.transitionStatus),
         customClassName(className),
         style,
@@ -168,6 +157,9 @@ const DialogContent = ({
         data-slot="dialog-content"
         className={(state) =>
           stylex.props(
+            popupStyles.surface,
+            popupStyles.dialogShape,
+            popupStyles.layerDialog,
             styles.content,
             ...overlayMotion("dialog", state.transitionStatus),
             customClassName(className),
@@ -176,19 +168,21 @@ const DialogContent = ({
         }
         {...props}
       >
-        {probe}
-        {children}
-        {showCloseButton && (
-          <DialogPrimitive.Close
-            data-slot="dialog-close"
-            render={
-              <Button variant="ghost" size="icon-sm" style={styles.closeButton}>
-                <XIcon size={16} />
-                <span {...stylex.props(styles.srOnly)}>Close</span>
-              </Button>
-            }
-          />
-        )}
+        <DialogLayer>
+          {probe}
+          {children}
+          {showCloseButton && (
+            <DialogPrimitive.Close
+              data-slot="dialog-close"
+              render={
+                <Button variant="ghost" size="icon-sm" style={styles.closeButton}>
+                  <XIcon size={16} />
+                  <span {...stylex.props(styles.srOnly)}>Close</span>
+                </Button>
+              }
+            />
+          )}
+        </DialogLayer>
       </DialogPrimitive.Popup>
     </DialogPortal>
   );

@@ -33,6 +33,7 @@ import {
   IssuesScreenLayout,
   LayoutToggle,
   LeaseChip,
+  NewIssueDialog,
   PriorityIcon,
   RumikSidebar,
   RumikSidebarBody,
@@ -394,6 +395,30 @@ export function BoardScreen() {
       </IssuesScreenLayout>
       <DraftBarSample />
     </Shell>
+  );
+}
+
+export function NewIssueScreen() {
+  const [open, setOpen] = useState(true);
+  return (
+    <>
+      <BoardScreen />
+      <NewIssueDialog
+        open={open}
+        onOpenChange={setOpen}
+        teamName={TEAM.name}
+        teamKey={TEAM.key}
+        statuses={STATUSES}
+        initialStatusId={statusOf("Todo").id}
+        labels={Object.keys(HUES).map((name) => ({ id: name, name }))}
+        members={[{ memberId: "me", displayName: "Cris S.", status: "active" }]}
+        projects={Object.keys(PROJECTS).map((name) => ({ id: name, name }))}
+        draftMode={false}
+        newId={() => "harness"}
+        initialValues={{ title: "Rotate device keys on rejoin" }}
+        onSubmit={() => Promise.resolve()}
+      />
+    </>
   );
 }
 

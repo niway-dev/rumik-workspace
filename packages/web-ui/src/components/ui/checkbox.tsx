@@ -3,25 +3,27 @@
 import { Checkbox as CheckboxPrimitive } from "@base-ui/react/checkbox";
 import * as stylex from "@stylexjs/stylex";
 import type { StyleXStyles } from "@stylexjs/stylex";
-import { CheckIcon } from "lucide-react";
+import { motion } from "@rumik/tokens/motion.stylex";
+import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
+import { CheckIcon, MinusIcon } from "lucide-react";
 
-import { colors } from "@/lib/tokens.stylex";
+import { submitOnEnter } from "@/lib/native-enter";
 import { customClassName } from "@/lib/utils.stylex";
 
 const styles = stylex.create({
   checked: {
-    backgroundColor: colors.primary,
-    borderColor: colors.primary,
-    color: colors.primaryForeground,
+    backgroundColor: v5Accent.acc,
+    borderColor: v5Accent.acc,
+    color: v5.bg,
   },
   disabled: {
     cursor: "not-allowed",
-    opacity: 0.5,
+    opacity: 0.42,
   },
   icon: {
-    height: "0.875rem",
+    height: "0.75rem",
     pointerEvents: "none",
-    width: "0.875rem",
+    width: "0.75rem",
   },
   indicator: {
     color: "currentColor",
@@ -30,20 +32,11 @@ const styles = stylex.create({
     transitionProperty: "none",
   },
   invalid: {
-    borderColor: {
-      ":is(.dark, .dark *)": `color-mix(in oklab, ${colors.destructive} 50%, transparent)`,
-      default: colors.destructive,
-    },
-    boxShadow: {
-      ":focus-visible": `0 0 0 3px color-mix(in oklab, ${colors.destructive} 20%, transparent)`,
-      ":is(.dark, .dark *):focus-visible": `0 0 0 3px color-mix(in oklab, ${colors.destructive} 40%, transparent)`,
-      default: `0 0 0 3px color-mix(in oklab, ${colors.destructive} 20%, transparent)`,
-    },
+    borderColor: v5.danger,
   },
   invalidChecked: {
-    backgroundColor: colors.destructive,
-    borderColor: colors.destructive,
-    color: colors.primaryForeground,
+    backgroundColor: v5.danger,
+    borderColor: v5.danger,
   },
   root: {
     "::after": {
@@ -55,40 +48,35 @@ const styles = stylex.create({
       top: "-0.5rem",
     },
     alignItems: "center",
-    backgroundColor: {
-      ":is(.dark, .dark *)": `color-mix(in oklab, ${colors.input} 30%, transparent)`,
-      default: colors.background,
-    },
+    backgroundColor: v5.surf,
     borderColor: {
-      ":focus-visible": colors.ring,
-      default: colors.input,
+      ":hover:not([data-disabled])": v5.ink3,
+      default: v5.line2,
     },
     borderRadius: "4px",
     borderStyle: "solid",
     borderWidth: "1px",
-    boxShadow: {
-      ":focus-visible": `0 0 0 3px color-mix(in oklab, ${colors.ring} 50%, transparent)`,
-      default: null,
-    },
-    cursor: {
-      ":disabled": "not-allowed",
-      ":is([data-disabled])": "not-allowed",
-      default: "pointer",
-    },
+    boxSizing: "border-box",
+    cursor: "pointer",
     display: "flex",
     flexShrink: 0,
-    height: "1rem",
+    height: "16px",
     justifyContent: "center",
-    opacity: {
-      ":disabled": 0.5,
-      ":is([data-disabled])": 0.5,
-      default: 1,
+    outlineColor: v5Accent.acc,
+    outlineOffset: "2px",
+    outlineStyle: {
+      ":focus-visible": "solid",
+      default: "none",
     },
-    outline: "none",
+    outlineWidth: "2px",
+    padding: 0,
     position: "relative",
-    transitionDuration: "150ms",
-    transitionProperty: "color, background-color, border-color, box-shadow",
-    width: "1rem",
+    transitionDuration: {
+      default: "120ms",
+      [motion.reducedMotion]: "0s",
+    },
+    transitionProperty: "background-color, border-color",
+    width: "16px",
   },
 });
 
@@ -132,13 +120,24 @@ const Checkbox = ({ className, style, ...props }: CheckboxProps) => {
         ).className
       }
       {...props}
+      onKeyDown={(event) => {
+        props.onKeyDown?.(event);
+        submitOnEnter(event);
+      }}
     >
       <CheckboxPrimitive.Indicator
         data-slot="checkbox-indicator"
         {...stylex.props(styles.indicator)}
-      >
-        <CheckIcon {...stylex.props(styles.icon)} />
-      </CheckboxPrimitive.Indicator>
+        render={(indicatorProps, state) => (
+          <span {...indicatorProps}>
+            {state.indeterminate ? (
+              <MinusIcon {...stylex.props(styles.icon)} />
+            ) : (
+              <CheckIcon {...stylex.props(styles.icon)} />
+            )}
+          </span>
+        )}
+      />
     </CheckboxPrimitive.Root>
   );
 };

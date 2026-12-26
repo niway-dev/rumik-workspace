@@ -4,6 +4,8 @@ import * as stylex from "@stylexjs/stylex";
 import type { StyleXStyles } from "@stylexjs/stylex";
 import * as React from "react";
 
+import { typeScale } from "@rumik/tokens/type.stylex";
+
 import { customClassName } from "@/lib/utils.stylex";
 
 const styles = stylex.create({
@@ -15,7 +17,7 @@ const styles = stylex.create({
     alignItems: "center",
     color: "inherit",
     display: "flex",
-    fontSize: "0.875rem",
+    fontSize: typeScale.label,
     fontWeight: 500,
     gap: "0.5rem",
     lineHeight: 1,

@@ -1,10 +1,12 @@
 "use client";
 
 import * as stylex from "@stylexjs/stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
 import type { StyleXStyles } from "@stylexjs/stylex";
 import * as React from "react";
 
-import { colors } from "@/lib/tokens.stylex";
 import { customClassName } from "@/lib/utils.stylex";
 
 const styles = stylex.create({
@@ -15,13 +17,14 @@ const styles = stylex.create({
     },
   },
   caption: {
-    color: colors.mutedForeground,
-    fontSize: "0.875rem",
-    lineHeight: "1.25rem",
+    color: v5.ink3,
+    fontSize: typeScale.small,
+    lineHeight: typeScale.smallLine,
     marginTop: "1rem",
   },
   cell: {
-    padding: "0.5rem",
+    paddingBlock: "9px",
+    paddingInline: "14px",
     paddingRight: {
       ":has([role=checkbox])": 0,
       default: null,
@@ -30,37 +33,49 @@ const styles = stylex.create({
     whiteSpace: "nowrap",
   },
   container: {
+    backgroundColor: v5.surf,
+    borderColor: v5.line,
+    borderRadius: radii.card,
+    borderStyle: "solid",
+    borderWidth: "1px",
+    boxShadow: v5.sheen,
+    boxSizing: "border-box",
     overflowX: "auto",
     position: "relative",
     width: "100%",
   },
   footer: {
-    backgroundColor: `color-mix(in oklab, ${colors.muted} 50%, transparent)`,
+    backgroundColor: v5.col,
     borderBottomWidth: {
       ":nth-child(n) > tr:last-child": 0,
       default: null,
     },
-    borderTopColor: colors.border,
+    borderTopColor: v5.line,
     borderTopStyle: "solid",
     borderTopWidth: "1px",
     fontWeight: 500,
   },
   head: {
-    color: colors.foreground,
-    fontWeight: 500,
-    height: "2.5rem",
-    paddingInline: "0.5rem",
+    color: v5.ink3,
+    fontFamily: v5.fontMono,
+    fontSize: typeScale.caption,
+    fontWeight: 400,
+    letterSpacing: ".08em",
+    lineHeight: typeScale.captionLine,
+    paddingBlock: "9px",
+    paddingInline: "14px",
     paddingRight: {
       ":has([role=checkbox])": 0,
       default: null,
     },
     textAlign: "left",
+    textTransform: "uppercase",
     verticalAlign: "middle",
     whiteSpace: "nowrap",
   },
   header: {
     borderBottomColor: {
-      ":nth-child(n) > tr": colors.border,
+      ":nth-child(n) > tr": v5.line,
       default: null,
     },
     borderBottomStyle: {
@@ -74,21 +89,22 @@ const styles = stylex.create({
   },
   row: {
     backgroundColor: {
-      ":has([aria-expanded=true])": `color-mix(in oklab, ${colors.muted} 50%, transparent)`,
-      ":hover": `color-mix(in oklab, ${colors.muted} 50%, transparent)`,
-      ":nth-child(n)[data-state=selected]": colors.muted,
+      ":has([aria-expanded=true])": v5.hov,
+      ":hover": v5.hov,
+      ":nth-child(n)[data-state=selected]": v5Accent.accSoft,
       default: "transparent",
     },
-    borderBottomColor: colors.border,
+    borderBottomColor: v5.line,
     borderBottomStyle: "solid",
     borderBottomWidth: "1px",
     transitionDuration: "150ms",
     transitionProperty: "color, background-color, border-color",
   },
   table: {
+    borderCollapse: "collapse",
     captionSide: "bottom",
-    fontSize: "0.875rem",
-    lineHeight: "1.25rem",
+    fontSize: typeScale.ui,
+    lineHeight: typeScale.uiLine,
     width: "100%",
   },
 });

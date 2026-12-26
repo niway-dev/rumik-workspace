@@ -3,6 +3,8 @@
 import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
 import * as stylex from "@stylexjs/stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
+import { v5 } from "@rumik/tokens/v5.stylex";
 import type { StyleXStyles } from "@stylexjs/stylex";
 
 import { colors, radius } from "@/lib/tokens.stylex";
@@ -81,10 +83,15 @@ const styles = stylex.create({
     textUnderlineOffset: "4px",
   },
   variantOutline: {
-    borderColor: colors.border,
+    backgroundColor: v5.chip,
+    borderColor: v5.line,
+    borderRadius: radii.chip,
     borderStyle: "solid",
     borderWidth: "1px",
-    color: colors.foreground,
+    color: v5.ink2,
+    fontWeight: 400,
+    height: "22px",
+    paddingInline: "7px",
   },
   variantSecondary: {
     backgroundColor: colors.secondary,

@@ -4,6 +4,9 @@ import type { StyleXStyles } from "@stylexjs/stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useMemo } from "react";
 
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { v5 } from "@rumik/tokens/v5.stylex";
+
 import { colors } from "@/lib/tokens.stylex";
 import { customClassName } from "@/lib/utils.stylex";
 import { Label } from "@/components/ui/label";
@@ -18,15 +21,18 @@ const styles = stylex.create({
     lineHeight: 1.375,
   },
   description: {
-    color: colors.mutedForeground,
-    fontSize: "0.875rem",
+    color: v5.ink3,
+    fontSize: typeScale.small,
     fontWeight: 400,
     lineHeight: 1.5,
+    margin: 0,
   },
   error: {
-    color: colors.destructive,
-    fontSize: "0.875rem",
+    color: v5.danger,
+    fontSize: typeScale.small,
     fontWeight: 400,
+    lineHeight: 1.5,
+    margin: 0,
   },
   errorList: {
     display: "flex",
@@ -35,7 +41,6 @@ const styles = stylex.create({
   },
   fieldBase: {
     display: "flex",
-    gap: "0.75rem",
     width: "100%",
   },
   group: {
@@ -47,6 +52,7 @@ const styles = stylex.create({
   horizontal: {
     alignItems: "center",
     flexDirection: "row",
+    gap: "9px",
   },
   label: {
     alignItems: "center",
@@ -60,7 +66,7 @@ const styles = stylex.create({
     marginBottom: "0.75rem",
   },
   legendLabel: {
-    fontSize: "0.875rem",
+    fontSize: typeScale.label,
   },
   legendLegend: {
     fontSize: "1rem",
@@ -68,6 +74,7 @@ const styles = stylex.create({
   responsive: {
     alignItems: { "@media (min-width: 768px)": "center", default: null },
     flexDirection: { "@media (min-width: 768px)": "row", default: "column" },
+    gap: { "@media (min-width: 768px)": "9px", default: "6px" },
   },
   separator: {
     alignItems: "center",
@@ -100,7 +107,7 @@ const styles = stylex.create({
   title: {
     alignItems: "center",
     display: "flex",
-    fontSize: "0.875rem",
+    fontSize: typeScale.label,
     fontWeight: 500,
     gap: "0.5rem",
     lineHeight: 1.375,
@@ -108,6 +115,7 @@ const styles = stylex.create({
   },
   vertical: {
     flexDirection: "column",
+    gap: "6px",
   },
 });
 

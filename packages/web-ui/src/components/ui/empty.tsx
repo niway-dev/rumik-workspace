@@ -1,10 +1,12 @@
 "use client";
 
 import * as stylex from "@stylexjs/stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { v5 } from "@rumik/tokens/v5.stylex";
 import type { StyleXStyles } from "@stylexjs/stylex";
 import * as React from "react";
 
-import { colors, radius } from "@/lib/tokens.stylex";
 import { customClassName } from "@/lib/utils.stylex";
 
 const styles = stylex.create({
@@ -12,31 +14,36 @@ const styles = stylex.create({
     alignItems: "center",
     display: "flex",
     flexDirection: "column",
-    fontSize: "0.875rem",
-    gap: "0.625rem",
+    fontSize: typeScale.label,
+    gap: "10px",
     maxWidth: "24rem",
     minWidth: 0,
     textWrap: "balance",
     width: "100%",
   },
   description: {
-    color: colors.mutedForeground,
+    color: v5.ink2,
     fontFamily: "inherit",
-    fontSize: "0.875rem",
-    lineHeight: 1.625,
+    fontSize: typeScale.label,
+    lineHeight: 1.5,
     margin: 0,
+    maxWidth: "280px",
   },
   empty: {
     alignItems: "center",
-    borderColor: colors.border,
-    borderRadius: radius.md,
-    borderStyle: "dashed",
+    backgroundColor: v5.bg,
+    borderColor: v5.line,
+    borderRadius: radii.card,
+    borderStyle: "solid",
     borderWidth: "1px",
+    boxSizing: "border-box",
+    color: v5.ink,
     display: "flex",
     flex: 1,
     flexDirection: "column",
-    gap: "1rem",
+    gap: "10px",
     justifyContent: "center",
+    minHeight: "220px",
     minWidth: 0,
     padding: "1.5rem",
     textAlign: "center",
@@ -64,20 +71,23 @@ const styles = stylex.create({
   },
   mediaIcon: {
     alignItems: "center",
-    backgroundColor: colors.muted,
-    borderRadius: radius.md,
-    color: colors.foreground,
+    backgroundColor: v5.surf,
+    borderColor: v5.line2,
+    borderRadius: radii.card,
+    borderStyle: "solid",
+    borderWidth: "1px",
+    boxSizing: "border-box",
+    color: v5.ink2,
     display: "flex",
     flexShrink: 0,
-    height: "2rem",
+    height: "36px",
     justifyContent: "center",
-    width: "2rem",
+    width: "36px",
   },
   title: {
     fontFamily: "inherit",
-    fontSize: "0.875rem",
-    fontWeight: 500,
-    letterSpacing: "-0.025em",
+    fontSize: typeScale.body,
+    fontWeight: 600,
     margin: 0,
   },
 });

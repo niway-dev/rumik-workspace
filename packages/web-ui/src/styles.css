@@ -518,3 +518,30 @@
     }
   }
 }
+
+/* The toast surface (design system, `DS-Components`). The variables come from `ui/sonner.tsx`.
+   The radius repeats `radii.menu` and the layer repeats `layers.toast` (Sonner's own layer is
+   999999999, above tooltips); `src/components/__tests__/motion.test.tsx` fails when they drift. */
+@layer reset {
+  [data-sonner-toaster] {
+    font-family: "Inter Variable", sans-serif !important;
+    z-index: 70 !important;
+  }
+  [data-sonner-toast][data-styled="true"] {
+    border-radius: 10px !important;
+    box-shadow: var(--toast-shadow) !important;
+  }
+  [data-sonner-toast][data-styled="true"]:focus-visible {
+    outline: 2px solid var(--toast-accent) !important;
+    outline-offset: 1px;
+  }
+  [data-sonner-toast] [data-icon] {
+    color: var(--toast-muted);
+  }
+  [data-sonner-toast][data-type="success"] [data-icon] {
+    color: var(--toast-success);
+  }
+  [data-sonner-toast][data-type="error"] [data-icon] {
+    color: var(--toast-error);
+  }
+}

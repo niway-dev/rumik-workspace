@@ -6,29 +6,39 @@ import type { StyleXStyles } from "@stylexjs/stylex";
 import { CheckIcon, ChevronsUpDownIcon, XIcon } from "lucide-react";
 import { useRef } from "react";
 
-import { colors, radius } from "@/lib/tokens.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { v5, v5Accent } from "@rumik/tokens/v5.stylex";
+
 import { customClassName } from "@/lib/utils.stylex";
+import { fieldStyles, isAriaInvalid } from "@/components/ui/field-control";
 import { overlayMotion } from "@/components/ui/motion";
+import { popupStyles, usePopupLayer } from "@/components/ui/popup";
 
 const styles = stylex.create({
   chip: {
     alignItems: "center",
-    backgroundColor: colors.secondary,
-    borderRadius: radius.sm,
-    color: colors.secondaryForeground,
+    backgroundColor: v5.chip,
+    borderColor: v5.line,
+    borderRadius: radii.chip,
+    borderStyle: "solid",
+    borderWidth: "1px",
+    boxSizing: "border-box",
+    color: v5.ink,
     display: "inline-flex",
-    fontSize: "0.75rem",
+    fontSize: typeScale.small,
     gap: "0.25rem",
-    height: "1.375rem",
+    height: "22px",
     paddingInlineEnd: "0.25rem",
     paddingInlineStart: "0.5rem",
   },
   chipRemove: {
     alignItems: "center",
-    backgroundColor: { ":hover": colors.accent, default: "transparent" },
-    border: 0,
-    borderRadius: radius.sm,
-    color: colors.mutedForeground,
+    backgroundColor: { ":hover": v5.hov, default: "transparent" },
+    borderStyle: "none",
+    borderWidth: 0,
+    borderRadius: radii.chip,
+    color: v5.ink3,
     cursor: "pointer",
     display: "inline-flex",
     height: "1rem",
@@ -36,38 +46,53 @@ const styles = stylex.create({
     padding: 0,
     width: "1rem",
   },
+  // The box around the chips and the input takes the field's look; the input inside has none.
   chips: {
     alignItems: "center",
-    backgroundColor: "transparent",
+    backgroundColor: v5.surf,
     borderColor: {
-      ":focus-within": colors.ring,
-      default: colors.input,
+      ":focus-within": v5Accent.acc,
+      ":hover:not(:focus-within)": v5.ink3,
+      default: v5.line2,
     },
-    borderRadius: radius.lg,
+    borderRadius: radii.control,
     borderStyle: "solid",
     borderWidth: "1px",
+    boxShadow: {
+      ":focus-within": `0 0 0 3px ${v5Accent.accSoft}`,
+      default: "none",
+    },
+    boxSizing: "border-box",
     display: "flex",
     flexWrap: "wrap",
     gap: "0.25rem",
-    minHeight: "2.25rem",
-    paddingBlock: "0.25rem",
-    paddingInline: "0.5rem",
+    minHeight: "32px",
+    paddingBlock: "3px",
+    paddingInline: "8px",
     width: "100%",
   },
   chipsInput: {
+    "::placeholder": { color: v5.ink3 },
     backgroundColor: "transparent",
-    border: 0,
-    color: colors.foreground,
+    borderStyle: "none",
+    borderWidth: 0,
+    color: v5.ink,
     flex: 1,
-    fontSize: "0.875rem",
+    fontFamily: "inherit",
+    fontSize: {
+      "@media (pointer: coarse)": "16px",
+      default: typeScale.ui,
+    },
     minWidth: "4rem",
     outline: "none",
+    padding: 0,
   },
   clear: {
     alignItems: "center",
     backgroundColor: "transparent",
-    border: 0,
-    color: colors.mutedForeground,
+    borderStyle: "none",
+    borderWidth: 0,
+    color: v5.ink3,
     cursor: "pointer",
     display: "inline-flex",
     insetInlineEnd: "0.5rem",
@@ -78,55 +103,23 @@ const styles = stylex.create({
     transform: "translateY(-50%)",
   },
   content: {
-    backgroundColor: colors.popover,
-    borderColor: colors.border,
-    borderRadius: radius.xl,
-    borderStyle: "solid",
-    borderWidth: "1px",
-    boxShadow: "0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1)",
-    color: colors.popoverForeground,
     maxHeight: "min(var(--available-height), 20rem)",
     minWidth: "var(--anchor-width)",
-    outline: "none",
     overflowY: "auto",
-    padding: "0.25rem",
+    padding: "5px",
     width: "var(--anchor-width)",
-    zIndex: 50,
   },
   empty: {
-    color: colors.mutedForeground,
-    fontSize: "0.875rem",
+    color: v5.ink3,
+    fontSize: typeScale.ui,
     // Base UI always renders Empty and fills it only when nothing matches: no gap otherwise.
     paddingBlock: { default: "1.5rem", ":empty": 0 },
     textAlign: "center",
   },
-  groupLabel: {
-    color: colors.mutedForeground,
-    fontSize: "0.75rem",
-    fontWeight: 500,
-    paddingBlock: "0.375rem",
-    paddingInline: "0.5rem",
-  },
   input: {
-    "::placeholder": { color: colors.mutedForeground },
-    backgroundColor: "transparent",
-    borderColor: {
-      ":focus-visible": colors.ring,
-      default: colors.input,
-    },
-    borderRadius: radius.lg,
-    borderStyle: "solid",
-    borderWidth: "1px",
-    boxShadow: {
-      ":focus-visible": `0 0 0 3px color-mix(in oklab, ${colors.ring} 50%, transparent)`,
-      default: "0 1px 2px 0 rgb(0 0 0 / 0.05)",
-    },
-    color: colors.foreground,
-    fontSize: "0.875rem",
-    height: "2.25rem",
-    outline: "none",
+    height: "32px",
     paddingInlineEnd: "2rem",
-    paddingInlineStart: "0.75rem",
+    paddingInlineStart: "10px",
     width: "100%",
   },
   inputWrap: {
@@ -134,24 +127,7 @@ const styles = stylex.create({
     width: "100%",
   },
   item: {
-    alignItems: "center",
-    backgroundColor: "transparent",
-    borderRadius: radius.sm,
-    color: colors.popoverForeground,
-    cursor: "default",
-    display: "flex",
-    fontSize: "0.875rem",
-    gap: "0.5rem",
-    outline: "none",
-    paddingBlock: "0.375rem",
     paddingInlineEnd: "2rem",
-    paddingInlineStart: "0.5rem",
-    position: "relative",
-    userSelect: "none",
-  },
-  itemHighlighted: {
-    backgroundColor: colors.accent,
-    color: colors.accentForeground,
   },
   itemIndicator: {
     alignItems: "center",
@@ -165,17 +141,12 @@ const styles = stylex.create({
   list: {
     overflowY: "auto",
   },
-  separator: {
-    backgroundColor: colors.border,
-    height: "1px",
-    marginBlock: "0.25rem",
-    marginInline: "-0.25rem",
-  },
   trigger: {
     alignItems: "center",
     backgroundColor: "transparent",
-    border: 0,
-    color: colors.mutedForeground,
+    borderStyle: "none",
+    borderWidth: 0,
+    color: v5.ink3,
     cursor: "pointer",
     display: "inline-flex",
     insetInlineEnd: "0.5rem",
@@ -244,7 +215,14 @@ const ComboboxInput = ({
   return (
     <div className={wrap.className} style={wrap.style}>
       <ComboboxPrimitive.Input
-        {...stylex.props(styles.input, customClassName(className), style)}
+        {...stylex.props(
+          fieldStyles.control,
+          styles.input,
+          props.readOnly && fieldStyles.readOnly,
+          isAriaInvalid(props["aria-invalid"]) && fieldStyles.invalid,
+          customClassName(className),
+          style,
+        )}
         data-slot="combobox-input"
         {...props}
       />
@@ -328,30 +306,35 @@ const ComboboxContent = ({
   align?: "start" | "center" | "end";
   sideOffset?: number;
   anchor?: React.ComponentProps<typeof ComboboxPrimitive.Positioner>["anchor"];
-}) => (
-  <ComboboxPrimitive.Portal>
-    <ComboboxPrimitive.Positioner
-      align={align}
-      anchor={anchor}
-      side={side}
-      sideOffset={sideOffset}
-      style={{ zIndex: 50 }}
-    >
-      <ComboboxPrimitive.Popup
-        className={(state) =>
-          stylex.props(
-            styles.content,
-            ...overlayMotion("menu", state.transitionStatus),
-            customClassName(className),
-          ).className
-        }
-        data-slot="combobox-content"
-        style={style}
-        {...props}
-      />
-    </ComboboxPrimitive.Positioner>
-  </ComboboxPrimitive.Portal>
-);
+}) => {
+  const layer = usePopupLayer();
+  return (
+    <ComboboxPrimitive.Portal>
+      <ComboboxPrimitive.Positioner
+        align={align}
+        anchor={anchor}
+        side={side}
+        sideOffset={sideOffset}
+        {...stylex.props(layer)}
+      >
+        <ComboboxPrimitive.Popup
+          className={(state) =>
+            stylex.props(
+              popupStyles.surface,
+              popupStyles.menuShape,
+              styles.content,
+              ...overlayMotion("menu", state.transitionStatus),
+              customClassName(className),
+            ).className
+          }
+          data-slot="combobox-content"
+          style={style}
+          {...props}
+        />
+      </ComboboxPrimitive.Positioner>
+    </ComboboxPrimitive.Portal>
+  );
+};
 
 const ComboboxList = ({
   className,
@@ -383,8 +366,10 @@ const ComboboxItem = ({
     <ComboboxPrimitive.Item
       className={(state) =>
         stylex.props(
+          popupStyles.option,
           styles.item,
-          state.highlighted && styles.itemHighlighted,
+          state.highlighted && popupStyles.optionHighlighted,
+          state.disabled && popupStyles.optionDisabled,
           customClassName(className),
         ).className
       }
@@ -420,7 +405,7 @@ const ComboboxSeparator = ({
 }) => (
   <div
     data-slot="combobox-separator"
-    {...stylex.props(styles.separator, customClassName(className), style)}
+    {...stylex.props(popupStyles.separator, customClassName(className), style)}
     {...props}
   />
 );
@@ -433,7 +418,7 @@ const ComboboxGroupLabel = ({
   className?: string;
 }) => (
   <ComboboxPrimitive.GroupLabel
-    {...stylex.props(styles.groupLabel, customClassName(className), style as StyleXStyles)}
+    {...stylex.props(popupStyles.optionLabel, customClassName(className), style as StyleXStyles)}
     data-slot="combobox-group-label"
     {...props}
   />

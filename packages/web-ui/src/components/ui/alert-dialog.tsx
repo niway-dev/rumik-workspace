@@ -5,27 +5,25 @@ import * as stylex from "@stylexjs/stylex";
 import type { StyleXStyles } from "@stylexjs/stylex";
 import * as React from "react";
 
+import { radii } from "@rumik/tokens/radii.stylex";
+import { v5 } from "@rumik/tokens/v5.stylex";
+
 import { colors, radius } from "@/lib/tokens.stylex";
 import { customClassName } from "@/lib/utils.stylex";
 import { Button } from "@/components/ui/button";
 import { useDialogFocus } from "@/components/ui/dialog-focus";
 import { overlayMotion } from "@/components/ui/motion";
+import { DialogLayer, popupStyles } from "@/components/ui/popup";
 
 const styles = stylex.create({
   content: {
-    backgroundColor: colors.popover,
-    borderRadius: radius["2xl"],
-    boxShadow: `0 0 0 1px color-mix(in oklab, ${colors.foreground} 10%, transparent)`,
-    color: colors.popoverForeground,
     display: "grid",
     gap: "1rem",
     left: "50%",
-    outline: "none",
     padding: "1rem",
     position: "fixed",
     top: "50%",
     width: "100%",
-    zIndex: 50,
   },
   contentSizeDefault: {
     maxWidth: {
@@ -61,9 +59,9 @@ const styles = stylex.create({
   },
   footer: {
     backgroundColor: `color-mix(in oklab, ${colors.muted} 50%, transparent)`,
-    borderBottomLeftRadius: radius["2xl"],
-    borderBottomRightRadius: radius["2xl"],
-    borderTopColor: colors.border,
+    borderBottomLeftRadius: `calc(${radii.dialog} - 1px)`,
+    borderBottomRightRadius: `calc(${radii.dialog} - 1px)`,
+    borderTopColor: v5.line,
     borderTopStyle: "solid",
     borderTopWidth: "1px",
     display: "flex",
@@ -151,15 +149,6 @@ const styles = stylex.create({
       default: "0.5rem",
     },
   },
-  overlay: {
-    WebkitBackdropFilter: "blur(4px)",
-    backdropFilter: "blur(4px)",
-    backgroundColor: "color-mix(in oklab, black 10%, transparent)",
-    inset: 0,
-    isolation: "isolate",
-    position: "fixed",
-    zIndex: 50,
-  },
   title: {
     fontFamily: "inherit",
     fontSize: "1rem",
@@ -207,7 +196,7 @@ const AlertDialogOverlay = ({ className, style, ...props }: AlertDialogOverlayPr
     data-slot="alert-dialog-overlay"
     className={(state) =>
       stylex.props(
-        styles.overlay,
+        popupStyles.overlay,
         ...overlayMotion("backdrop", state.transitionStatus),
         customClassName(className),
         style,
@@ -249,6 +238,9 @@ const AlertDialogContent = ({
         data-size={size}
         className={(state) =>
           stylex.props(
+            popupStyles.surface,
+            popupStyles.dialogShape,
+            popupStyles.layerDialog,
             styles.content,
             size === "sm" ? styles.contentSizeSm : styles.contentSizeDefault,
             ...overlayMotion("dialog", state.transitionStatus),
@@ -259,9 +251,11 @@ const AlertDialogContent = ({
         {...props}
       >
         {probe}
-        <AlertDialogContentContext.Provider value={{ size }}>
-          {children}
-        </AlertDialogContentContext.Provider>
+        <DialogLayer>
+          <AlertDialogContentContext.Provider value={{ size }}>
+            {children}
+          </AlertDialogContentContext.Provider>
+        </DialogLayer>
       </AlertDialogPrimitive.Popup>
     </AlertDialogPortal>
   );

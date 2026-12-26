@@ -4,19 +4,24 @@ import { Tooltip as TooltipPrimitive } from "@base-ui/react/tooltip";
 import * as stylex from "@stylexjs/stylex";
 import type { StyleXStyles } from "@stylexjs/stylex";
 
-import { colors, radius } from "@/lib/tokens.stylex";
+import { layers } from "@rumik/tokens/layers.stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
+import { v5 } from "@rumik/tokens/v5.stylex";
+
 import { customClassName } from "@/lib/utils.stylex";
 import { overlayMotion } from "@/components/ui/motion";
+import { popupStyles } from "@/components/ui/popup";
 
 const styles = stylex.create({
   arrow: {
-    backgroundColor: colors.primary,
+    backgroundColor: v5.surf,
     borderRadius: "2px",
     bottom: {
       ":is([data-side=top])": "-0.625rem",
       default: null,
     },
-    fill: colors.primary,
+    fill: v5.surf,
     height: "0.625rem",
     left: {
       ":is([data-side=right], [data-side=inline-end])": "-0.25rem",
@@ -36,33 +41,28 @@ const styles = stylex.create({
       default: "translateY(calc(-50% - 2px)) rotate(45deg)",
     },
     width: "0.625rem",
-    zIndex: 50,
   },
   popup: {
     ":is(*)": {
       margin: 0,
     },
     alignItems: "center",
-    backgroundColor: colors.primary,
-    borderRadius: radius.md,
-    boxShadow: "0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -2px rgba(0, 0, 0, 0.1)",
-    color: colors.primaryForeground,
+    borderRadius: radii.chip,
     display: "inline-flex",
-    fontSize: "0.75rem",
-    gap: "0.375rem",
+    fontSize: typeScale.small,
+    gap: "8px",
     lineHeight: "1rem",
     maxWidth: "20rem",
-    outline: "none",
-    paddingBlock: "0.375rem",
-    paddingInline: "0.75rem",
+    minHeight: "26px",
+    paddingBlock: "4px",
+    paddingInline: "8px",
     textAlign: "center",
     textWrap: "balance",
     width: "fit-content",
-    zIndex: 50,
   },
   positioner: {
     isolation: "isolate",
-    zIndex: 50,
+    zIndex: layers.tooltip,
   },
 });
 
@@ -133,6 +133,7 @@ const TooltipContent = ({
         data-slot="tooltip-content"
         className={(state) =>
           stylex.props(
+            popupStyles.surface,
             styles.popup,
             ...overlayMotion("menu", state.transitionStatus),
             customClassName(className),

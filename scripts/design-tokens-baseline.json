@@ -426,8 +426,8 @@
     "borderRadius": 1
   },
   "packages/web-ui/src/components/rumik/draft-bar.tsx": {
-    "fontSize": 6,
-    "borderRadius": 5
+    "fontSize": 5,
+    "borderRadius": 4
   },
   "packages/web-ui/src/components/rumik/getting-started.tsx": {
     "fontSize": 16,
@@ -540,7 +540,6 @@
     "fontSize": 3
   },
   "packages/web-ui/src/components/rumik/native-select.tsx": {
-    "fontSize": 1,
     "field": 1
   },
   "packages/web-ui/src/components/rumik/new-issue-dialog.tsx": {
