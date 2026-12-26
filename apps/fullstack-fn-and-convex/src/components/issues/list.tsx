@@ -5,6 +5,7 @@ import {
   IssueList as SharedIssueList,
   IssueRow,
   type IssueActionsMenuProps,
+  type IssueSelection,
 } from "@rumik/web-ui";
 
 import type { ViewGroup } from "@rumik/domain/views";
@@ -23,6 +24,7 @@ type Props = {
   actionsOf: (issueId: string) => IssueActionsMenuProps;
   /** Shown instead of the groups when no group has a row. */
   emptyText?: string | undefined;
+  selection?: IssueSelection | undefined;
 };
 
 const ListRow = memo(function ListRow({
@@ -31,21 +33,36 @@ const ListRow = memo(function ListRow({
   lease,
   onOpen,
   actionsOf,
+  checked,
+  onCheck,
+  blockedReason,
 }: {
   item: BoardItem;
   selected: boolean;
   lease: ReturnType<typeof leaseChipOf>;
   onOpen(key: string): void;
   actionsOf(issueId: string): IssueActionsMenuProps;
+  checked: boolean;
+  onCheck: IssueSelection["check"] | undefined;
+  blockedReason: string | undefined;
 }) {
   const token = openTokenOf(item);
   const open = useCallback(() => {
     if (token !== null) onOpen(token);
   }, [token, onOpen]);
   const actions = useCallback(() => actionsOf(item.id), [item.id, actionsOf]);
+  const check = useCallback((range: boolean) => onCheck?.(item.id, range), [item.id, onCheck]);
   return (
     <IssueContextMenu actions={actions}>
-      <IssueRow {...item} selected={selected} lease={lease} onOpen={open} />
+      <IssueRow
+        {...item}
+        selected={selected}
+        lease={lease}
+        onOpen={open}
+        checked={checked}
+        onCheck={onCheck === undefined ? undefined : check}
+        checkDisabledReason={blockedReason}
+      />
     </IssueContextMenu>
   );
 });
@@ -59,6 +76,7 @@ export function IssueList({
   onAdd,
   actionsOf,
   emptyText,
+  selection,
 }: Props) {
   const onOpenRef = useRef(onOpen);
   onOpenRef.current = onOpen;
@@ -74,6 +92,9 @@ export function IssueList({
     [leases],
   );
   const leasesById = useStableMap(chips);
+  const checkedIds = selection?.ids;
+  const check = selection?.check;
+  const blockedReason = selection?.blockedReason ?? undefined;
   const renderRow = useCallback(
     (item: BoardItem) => (
       <ListRow
@@ -82,9 +103,12 @@ export function IssueList({
         lease={leasesById.get(item.id) ?? null}
         onOpen={open}
         actionsOf={actions}
+        checked={checkedIds?.has(item.id) ?? false}
+        onCheck={check}
+        blockedReason={blockedReason}
       />
     ),
-    [leasesById, selectedKey, open, actions],
+    [leasesById, selectedKey, open, actions, checkedIds, check, blockedReason],
   );
   return (
     <SharedIssueList
@@ -92,6 +116,8 @@ export function IssueList({
       onAdd={onAdd}
       emptyText={emptyText}
       renderRow={renderRow}
+      selecting={(checkedIds?.size ?? 0) > 0}
+      onVisibleChange={selection?.setOrder}
     />
   );
 }

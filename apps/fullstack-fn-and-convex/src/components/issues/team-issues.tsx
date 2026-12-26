@@ -28,6 +28,7 @@ import {
   boardMoveBlock,
   calendarMoveBlock,
   useIssueCalendar,
+  type IssueWriteNotQueuedReason,
   type IssueWriteResult,
   type IssueWrites,
   type TeamViewsState,
@@ -80,6 +81,9 @@ import {
   toastRemoved,
   toastUndoFailed,
   type IssueActionsMenuProps,
+  useBulkIssues,
+  useIssueSelection,
+  useUiCopy,
 } from "@rumik/web-ui";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 
@@ -1007,6 +1011,61 @@ function TeamIssuesView({
     closePeek();
   };
 
+  const uiCopy = useUiCopy();
+  const selectableIds = useMemo(
+    () =>
+      new Set(
+        cardItems
+          .filter((item) => !item.draft && !item.unsynced && item.issueKey !== null)
+          .map((item) => item.id),
+      ),
+    [cardItems],
+  );
+  const selection = useIssueSelection({
+    app: "web",
+    os: currentOs(),
+    resetKey: teamId,
+    enabled:
+      canWrite &&
+      !searching &&
+      !data.loading &&
+      rows.status !== "syncing" &&
+      (effectiveLayout === "list" || effectiveLayout === "board"),
+    blockedReason: draftMode ? uiCopy.issues.bulk.draftMode : null,
+    canSelect: (id) => selectableIds.has(id),
+    onRefuse: (reason) => toast.error(reason),
+  });
+  const bulkItems = useMemo(
+    () =>
+      data.issues.map((issue) => ({
+        id: issue.id,
+        issueKey: issue.key,
+        statusId: issue.statusId,
+        priority: issue.priority,
+        assigneeMemberId: issue.assigneeMemberId ?? null,
+        labelIds: issue.labelIds,
+      })),
+    [data.issues],
+  );
+  const bulk = useBulkIssues({
+    selection,
+    items: bulkItems,
+    writes: canWrite ? writes : null,
+    statuses: columns.map((column) => column.status),
+    members: data.members
+      .filter((member) => member.status === "active")
+      .map((member) => ({ id: member.memberId, name: member.displayName })),
+    labels: data.labels,
+    failureText: (failure) =>
+      failure.reason === "failed"
+        ? errorMessage(failure.error)
+        : ISSUE_WRITE_REASON_COPY[failure.reason as IssueWriteNotQueuedReason],
+    onRemoved: (issueIds) => {
+      if (peekIssue != null && issueIds.includes(peekIssue.id)) closePeekFrom(peek);
+    },
+    onOpenTrash,
+  });
+
   const rowActionsOf = (issueId: string): IssueActionsMenuProps => {
     const issue = data.issues.find((row) => row.id === issueId);
     // See docs/features/issues.md
@@ -1034,6 +1093,7 @@ function TeamIssuesView({
       disabledReason: actionsReason,
       deleteDisabled: deleteReason !== null,
       deleteDisabledReason: deleteReason,
+      selection: bulk.menuOf(issueId) ?? undefined,
     };
   };
 
@@ -1301,6 +1361,7 @@ function TeamIssuesView({
                 onOpen={(key) => setSearch({ peek: key })}
                 onAdd={readOnly ? undefined : (statusId) => openNewIssue(statusId)}
                 actionsOf={rowActionsOf}
+                selection={canWrite ? selection : undefined}
               />
             ) : (
               <Board
@@ -1317,9 +1378,11 @@ function TeamIssuesView({
                 onReleaseLease={(item) => releaseIssueLease(item.id)}
                 queuedIds={queuedIds}
                 actionsOf={rowActionsOf}
+                selection={canWrite ? selection : undefined}
               />
             )}
           </div>
+          {bulk.bar}
           {readOnly || draft === null ? null : (
             <DraftBar
               name={draft.changeset?.name ?? null}

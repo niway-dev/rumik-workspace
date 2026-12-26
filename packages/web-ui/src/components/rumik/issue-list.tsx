@@ -6,6 +6,7 @@ import { typeScale } from "@rumik/tokens/type.stylex";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { StatusGlyph, type StatusCategory } from "./status-glyph";
+import { useVisibleIds } from "../../lib/selection/use-visible-ids";
 
 const styles = stylex.create({
   list: {
@@ -76,6 +77,8 @@ const styles = stylex.create({
     minWidth: 0,
   },
   empty: { color: v5.ink2, fontSize: typeScale.ui, margin: 0, padding: "24px 4px" },
+  // See docs/features/issues.md
+  selecting: { "--rumik-selecting": "1" },
 });
 
 /** What a list row needs from its item: an id, and whether it is a private draft (counted in the header). */
@@ -187,6 +190,8 @@ type Props<T extends IssueListItem> = {
   onAdd?(statusId: string): void;
   /** Shown instead of the sections when no group has an item. */
   emptyText?: string | undefined;
+  selecting?: boolean;
+  onVisibleChange?: ((ids: readonly string[]) => void) | undefined;
 };
 
 /** A completed or canceled status starts collapsed, like the board's Done strip. */
@@ -200,7 +205,14 @@ function startsCollapsed<T extends IssueListItem>(group: IssueListGroup<T>): boo
  * that default and is remembered for as long as the list is mounted. The toggles are keyed by group, so
  * a group that loads later still gets its default.
  */
-function IssueListRoot<T extends IssueListItem>({ groups, renderRow, onAdd, emptyText }: Props<T>) {
+function IssueListRoot<T extends IssueListItem>({
+  groups,
+  renderRow,
+  onAdd,
+  emptyText,
+  selecting = false,
+  onVisibleChange,
+}: Props<T>) {
   const copy = useUiCopy().issues;
   const shown = groups.filter((group) => group.items.length > 0);
   // Groups whose state the member flipped from their default.
@@ -214,8 +226,12 @@ function IssueListRoot<T extends IssueListItem>({ groups, renderRow, onAdd, empt
       else next.add(key);
       return next;
     });
+  useVisibleIds(
+    shown.flatMap((group) => (isCollapsed(group) ? [] : group.items.map((item) => item.id))),
+    onVisibleChange,
+  );
   return (
-    <div {...stylex.props(styles.list)}>
+    <div {...stylex.props(styles.list, selecting && styles.selecting)}>
       {shown.length === 0 && emptyText !== undefined ? (
         <p role="status" {...stylex.props(styles.empty)}>
           {emptyText}

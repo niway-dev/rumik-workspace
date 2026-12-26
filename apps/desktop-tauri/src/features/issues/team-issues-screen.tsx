@@ -84,6 +84,9 @@ import {
   type SubIssue,
   useUiCopy,
   useUiLocale,
+  useBulkIssues,
+  useIssueSelection,
+  type IssueSelection,
 } from "@rumik/web-ui";
 import { isMac } from "@/features/tabs/native-window";
 import { useConvexClient } from "@/features/sync/desktop-sync-provider";
@@ -151,6 +154,9 @@ const IssueRowView = memo(function IssueRowView({
   openId,
   openInNewTab,
   actionsOf,
+  checked,
+  onCheck,
+  blockedReason,
 }: {
   item: CardItem;
   selected: boolean;
@@ -158,7 +164,11 @@ const IssueRowView = memo(function IssueRowView({
   openId(id: string): void;
   openInNewTab(id: string): void;
   actionsOf?: (id: string) => IssueActionsMenuProps;
+  checked?: boolean;
+  onCheck?: IssueSelection["check"] | undefined;
+  blockedReason?: string | undefined;
 }) {
+  const check = useCallback((range: boolean) => onCheck?.(itemRef.current.id, range), [onCheck]);
   const itemRef = useRef(item);
   itemRef.current = item;
   const openRef = useRef(openId);
@@ -203,6 +213,9 @@ const IssueRowView = memo(function IssueRowView({
       lease={lease}
       onOpen={handleOpen}
       onAuxClick={handleAuxClick}
+      checked={checked ?? false}
+      onCheck={onCheck === undefined ? undefined : check}
+      checkDisabledReason={blockedReason}
     />
   );
   return actionsOf === undefined ? (
@@ -460,7 +473,7 @@ export function TeamIssuesScreen({
 
   const t = useTranslations("issuesScreen");
   const tComments = useTranslations("comments");
-  const { card: cardCopy, writes: words } = useUiCopy().issues;
+  const { card: cardCopy, writes: words, bulk: bulkCopy } = useUiCopy().issues;
   const uiLocale = useUiLocale();
   const writeRefusals = {
     "no-workspace": words.noWorkspace,
@@ -941,6 +954,67 @@ export function TeamIssuesScreen({
     closePeekOf(item.id);
   };
 
+  const searching = found !== null || text.trim() !== "";
+  const canSelectHere = workspace !== null && warm !== false;
+  const selectableIds = useMemo(
+    () =>
+      new Set(
+        cards
+          .filter((item) => !item.draft && !item.unsynced && item.issueKey !== null)
+          .map((item) => item.id),
+      ),
+    [cards],
+  );
+  const selection = useIssueSelection({
+    app: "desktop",
+    os: isMac() ? "mac" : "other",
+    resetKey: teamId,
+    enabled:
+      canSelectHere &&
+      !searching &&
+      ready === true &&
+      rows.status !== "syncing" &&
+      (effectiveLayout === "list" || effectiveLayout === "board"),
+    blockedReason: draftMode ? bulkCopy.draftMode : null,
+    canSelect: (id) => selectableIds.has(id),
+    onRefuse: toastFailed,
+  });
+  const bulkItems = useMemo(
+    () =>
+      (teamIssues ?? []).filter(isLive).map((row) => {
+        const item = toItemView(row, workspace, ctx);
+        return {
+          id: item.id,
+          issueKey: item.issueKey,
+          statusId: item.statusId,
+          priority: item.priority,
+          assigneeMemberId: item.assigneeMemberId,
+          labelIds: item.labelIds,
+        };
+      }),
+    [teamIssues, workspace, ctx],
+  );
+  const bulk = useBulkIssues({
+    selection,
+    items: bulkItems,
+    writes: canSelectHere ? writes : null,
+    statuses: orderStatuses(teamStatuses),
+    members: (members ?? [])
+      .filter((row) => row.data.status === "active")
+      .map((row) => ({ id: row.id, name: String(row.data.displayName ?? row.id) })),
+    labels: (labels ?? [])
+      .filter((row) => isLive(row) && (row.scopeKey === "ws" || row.scopeKey === scopeKey))
+      .map((row) => ({ id: row.id, name: String(row.data.name ?? row.id) })),
+    failureText: (failure) =>
+      failure.reason === "failed"
+        ? errorMessage(failure.error)
+        : writeRefusals[failure.reason as keyof typeof writeRefusals],
+    onRemoved: (issueIds) => {
+      for (const id of issueIds) closePeekOf(id);
+    },
+    onOpenTrash,
+  });
+
   const rowActionsOf = (issueId: string): IssueActionsMenuProps => {
     const row = (allIssues ?? []).find((entry) => entry.id === issueId);
     // See docs/features/issues.md
@@ -977,6 +1051,7 @@ export function TeamIssuesScreen({
       deleteDisabled: reasons.delete !== null,
       deleteDisabledReason: reasons.delete,
       labels: issueActionLabels(tPeek),
+      selection: bulk.menuOf(issueId) ?? undefined,
     };
   };
 
@@ -1168,7 +1243,6 @@ export function TeamIssuesScreen({
   });
   // The issues the screen lists, in the order it shows them: what `J` and `K` step through.
   // While a search is shown, the body is its results, not this list: J and K have nothing to step.
-  const searching = found !== null || text.trim() !== "";
   const visibleTokens = useMemo(() => {
     const listed = searching
       ? []
@@ -1212,6 +1286,9 @@ export function TeamIssuesScreen({
   rowActionsRef.current = rowActionsOf;
   const actionsOfRow = useCallback((id: string) => rowActionsRef.current(id), []);
   const actionsOfCard = useCallback((item: { id: string }) => rowActionsRef.current(item.id), []);
+  const checkedIds = selection.ids;
+  const checkRow = canSelectHere ? selection.check : undefined;
+  const checkBlocked = selection.blockedReason ?? undefined;
   const renderListRow = useCallback(
     (item: BoardItem) => (
       <IssueRowView
@@ -1221,9 +1298,12 @@ export function TeamIssuesScreen({
         openId={openId}
         openInNewTab={openInNewTabId}
         actionsOf={actionsOfRow}
+        checked={checkedIds.has(item.id)}
+        onCheck={checkRow}
+        blockedReason={checkBlocked}
       />
     ),
-    [leasesById, peekId, openId, openInNewTabId, actionsOfRow],
+    [leasesById, peekId, openId, openInNewTabId, actionsOfRow, checkedIds, checkRow, checkBlocked],
   );
 
   let body;
@@ -1308,6 +1388,12 @@ export function TeamIssuesScreen({
           onRefuse={setMoveError}
           onAdd={canCreate ? (statusId) => openNewIssue(statusId) : undefined}
           cardActions={actionsOfCard}
+          selection={
+            canSelectHere
+              ? { ids: selection.ids, toggle: (id) => selection.check(id, false) }
+              : undefined
+          }
+          onVisibleChange={selection.setOrder}
           initialScrollLeft={scroll.get(tabId, teamId).left}
           onScrollLeft={(left) => scroll.set(tabId, teamId, { left })}
           onOpen={(item, event) => {
@@ -1339,6 +1425,8 @@ export function TeamIssuesScreen({
           groups={listGroups}
           onAdd={canCreate ? (statusId) => openNewIssue(statusId) : undefined}
           renderRow={renderListRow}
+          selecting={selection.ids.size > 0}
+          onVisibleChange={selection.setOrder}
         />
       </div>
     );
@@ -1468,6 +1556,7 @@ export function TeamIssuesScreen({
           }
         >
           {body}
+          {bulk.bar}
           {draftAvailable ? (
             <DraftBar
               name={draft.changeset?.name ?? null}

@@ -162,13 +162,15 @@ export function RowMenuButton({
   tabIndex,
   size = "icon-sm",
   onOpenChange,
+  children,
 }: {
   label: string;
   entries: () => MenuEntry[];
   disabled?: boolean;
   title?: string | undefined;
   tabIndex?: number | undefined;
-  size?: "icon-xs" | "icon-sm";
+  size?: "icon-xs" | "icon-sm" | "sm";
+  children?: ReactNode;
   onOpenChange?: (open: boolean) => void;
 }) {
   const handoff = useMenuHandoff();
@@ -192,7 +194,7 @@ export function RowMenuButton({
           />
         }
       >
-        <MoreHorizontal size={14} aria-hidden />
+        {children ?? <MoreHorizontal size={14} aria-hidden />}
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="end"

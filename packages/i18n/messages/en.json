@@ -693,6 +693,14 @@
         "label": "Previous issue in the peek",
         "description": "Open the previous issue in the peek"
       },
+      "toggleSelect": {
+        "label": "Select the focused issue (on a team's issues)",
+        "description": "Add or remove the focused issue from the selection"
+      },
+      "selectAll": {
+        "label": "Select all issues (on a team's issues)",
+        "description": "Select every issue the view and filters show"
+      },
       "submit": {
         "label": "Submit the new issue",
         "description": "Submit the New issue composer"
@@ -2061,6 +2069,40 @@
         "draftSyncing": "Your draft is still syncing. Try again in a moment."
       },
       "priorityAria": "Priority: {name}",
+      "bulk": {
+        "bar": "Selected issues",
+        "selected": "{count} selected",
+        "select": "Select {name}",
+        "mixed": "Mixed",
+        "status": "Status: {value}",
+        "priority": "Priority: {value}",
+        "assignee": "Assignee: {value}",
+        "labels": "Labels: {value}",
+        "unassigned": "Unassigned",
+        "noLabels": "None",
+        "addLabel": "Add label",
+        "removeLabel": "Remove label",
+        "archive": "Archive",
+        "delete": "Delete",
+        "clear": "Clear selection",
+        "archiveMany": "{count, plural, one {Archive {count} issue} other {Archive {count} issues}}",
+        "deleteMany": "{count, plural, one {Delete {count} issue} other {Delete {count} issues}}",
+        "confirmArchive": "{count, plural, one {Archive {count} issue?} other {Archive {count} issues?}}",
+        "confirmArchiveBody": "They are kept, hidden from lists.",
+        "confirmDelete": "{count, plural, one {Delete {count} issue?} other {Delete {count} issues?}}",
+        "confirmDeleteBody": "They move to the Trash and stay there for 30 days.",
+        "cancel": "Cancel",
+        "archived": "{count, plural, one {{count} issue archived} other {{count} issues archived}}",
+        "trashed": "{count, plural, one {{count} issue moved to Trash} other {{count} issues moved to Trash}}",
+        "undo": "Undo",
+        "openTrash": "Open Trash",
+        "undoFailed": "Could not restore {keys}. Restore from Trash.",
+        "skipped": "Skipped, already archived, deleted or gone: {keys}",
+        "failed": "Not changed: {keys}. {reason}",
+        "draftMode": "Bulk edits are live. Turn off Draft mode to select issues.",
+        "unsynced": "This issue is still syncing.",
+        "draftOnly": "This issue exists only in your draft."
+      },
       "priorities": {
         "0": "No priority",
         "1": "Urgent",
@@ -2434,6 +2476,8 @@
         "editIssue": "Edit issue",
         "createIssue": "Create issue",
         "archiveIssue": "Archive issue",
+        "editIssues": "Edit issues",
+        "archiveIssues": "Archive issues",
         "deleteIssues": "Delete issues",
         "restoreIssues": "Restore issues",
         "startDraft": "Start private draft",

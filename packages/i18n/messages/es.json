@@ -693,6 +693,14 @@
         "label": "Incidencia anterior en la vista rápida",
         "description": "Abre la incidencia anterior en la vista rápida"
       },
+      "toggleSelect": {
+        "label": "Seleccionar la incidencia enfocada (en las incidencias de un equipo)",
+        "description": "Añadir o quitar la incidencia enfocada de la selección"
+      },
+      "selectAll": {
+        "label": "Seleccionar todas las incidencias (en las incidencias de un equipo)",
+        "description": "Seleccionar todas las incidencias que muestran la vista y los filtros"
+      },
       "submit": {
         "label": "Enviar la nueva incidencia",
         "description": "Envía el diálogo de nueva incidencia"
@@ -2061,6 +2069,40 @@
         "draftSyncing": "Tu borrador aún se está sincronizando. Inténtalo en un momento."
       },
       "priorityAria": "Prioridad: {name}",
+      "bulk": {
+        "bar": "Incidencias seleccionadas",
+        "selected": "{count} seleccionadas",
+        "select": "Seleccionar {name}",
+        "mixed": "Varios",
+        "status": "Estado: {value}",
+        "priority": "Prioridad: {value}",
+        "assignee": "Responsable: {value}",
+        "labels": "Etiquetas: {value}",
+        "unassigned": "Sin responsable",
+        "noLabels": "Ninguna",
+        "addLabel": "Añadir etiqueta",
+        "removeLabel": "Quitar etiqueta",
+        "archive": "Archivar",
+        "delete": "Eliminar",
+        "clear": "Quitar selección",
+        "archiveMany": "{count, plural, one {Archivar {count} incidencia} other {Archivar {count} incidencias}}",
+        "deleteMany": "{count, plural, one {Eliminar {count} incidencia} other {Eliminar {count} incidencias}}",
+        "confirmArchive": "{count, plural, one {¿Archivar {count} incidencia?} other {¿Archivar {count} incidencias?}}",
+        "confirmArchiveBody": "Se conservan, ocultas de las listas.",
+        "confirmDelete": "{count, plural, one {¿Eliminar {count} incidencia?} other {¿Eliminar {count} incidencias?}}",
+        "confirmDeleteBody": "Pasan a la Papelera y permanecen allí 30 días.",
+        "cancel": "Cancelar",
+        "archived": "{count, plural, one {{count} incidencia archivada} other {{count} incidencias archivadas}}",
+        "trashed": "{count, plural, one {{count} incidencia movida a la Papelera} other {{count} incidencias movidas a la Papelera}}",
+        "undo": "Deshacer",
+        "openTrash": "Abrir Papelera",
+        "undoFailed": "No se pudieron restaurar {keys}. Restáuralas desde la Papelera.",
+        "skipped": "Omitidas, ya archivadas, eliminadas o inexistentes: {keys}",
+        "failed": "Sin cambios: {keys}. {reason}",
+        "draftMode": "Las ediciones en bloque son en vivo. Desactiva el modo Borrador para seleccionar.",
+        "unsynced": "Esta incidencia todavía se está sincronizando.",
+        "draftOnly": "Esta incidencia solo existe en tu borrador."
+      },
       "priorities": {
         "0": "Sin prioridad",
         "1": "Urgente",
@@ -3340,6 +3382,8 @@
         "editIssue": "Editar incidencia",
         "createIssue": "Crear incidencia",
         "archiveIssue": "Archivar incidencia",
+        "editIssues": "Editar incidencias",
+        "archiveIssues": "Archivar incidencias",
         "deleteIssues": "Eliminar incidencias",
         "restoreIssues": "Restaurar incidencias",
         "startDraft": "Empezar borrador privado",

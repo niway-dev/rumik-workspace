@@ -78,7 +78,8 @@ export type IssueWrites = {
   updateDraft(issue: IssueWriteTarget, patch: Record<string, unknown>): Promise<IssueWriteResult>;
   archive(issue: IssueWriteTarget): Promise<IssueWriteResult>;
   move(issue: IssueWriteTarget, toTeamId: string): Promise<IssueWriteResult>;
-} & IssueTrashWrites;
+} & IssueTrashWrites &
+  IssueBulkWrites;
 
 export type IssueTrashFailure = { id: string } & Exclude<IssueWriteResult, { ok: true }>;
 
@@ -102,6 +103,19 @@ export type IssueTrashWrites = {
   deleteIssues(issueIds: readonly string[]): Promise<IssueTrashResult>;
   /** Brings the issues back from the Trash or the archive, parents before their sub-issues. */
   restoreIssues(issueIds: readonly string[]): Promise<IssueTrashResult>;
+};
+
+export type BulkIssuePatch = {
+  statusId?: string;
+  priority?: number;
+  assigneeMemberId?: string | null;
+  addLabelIds?: string[];
+  removeLabelIds?: string[];
+};
+
+export type IssueBulkWrites = {
+  updateIssues(issueIds: readonly string[], patch: BulkIssuePatch): Promise<IssueTrashResult>;
+  archiveIssues(issueIds: readonly string[]): Promise<IssueTrashResult>;
 };
 
 export type CreateIssueTrashWritesInput = Pick<
@@ -159,6 +173,88 @@ function parentsFirst(rows: readonly LocalRow[]): LocalRow[] {
   return [...rows].sort((a, b) => depthOf(a) - depthOf(b) || a.scopeKey.localeCompare(b.scopeKey));
 }
 
+type BatchDeps = {
+  engine: Pick<SyncEngine, "write">;
+  store: Pick<ILocalStore, "getRow">;
+  workspaceId: string | null;
+  newId: () => string;
+  now: () => number;
+};
+
+type BatchPlan = {
+  fn:
+    | "issues:updateIssues"
+    | "issues:archiveIssues"
+    | "issues:deleteIssues"
+    | "issues:restoreIssues";
+  args?: Record<string, unknown>;
+  order(rows: LocalRow[]): LocalRow[];
+  isDone(row: LocalRow): boolean;
+  optimistic(row: LocalRow, timestamp: number): LocalRow | null;
+};
+
+const byScope = (rows: LocalRow[]) =>
+  [...rows].sort((a, b) => a.scopeKey.localeCompare(b.scopeKey));
+
+async function runBatch(
+  deps: BatchDeps,
+  plan: BatchPlan,
+  issueIds: readonly string[],
+): Promise<IssueTrashResult> {
+  const { engine, store, workspaceId, newId, now } = deps;
+  const ids = [...new Set(issueIds)];
+  const result: IssueTrashResult = { queued: [], skipped: [], failed: [] };
+  if (workspaceId === null) {
+    result.failed = ids.map((id) => ({ id, ok: false, reason: "no-workspace" }));
+    return result;
+  }
+  const readRows = (wanted: readonly string[]) =>
+    Promise.all(wanted.map((id) => store.getRow("issues", id)));
+  try {
+    const found = (await readRows(ids)).filter((row) => row !== null);
+    const known = new Set(found.map((row) => row.id));
+    let rest = [...ids.filter((id) => !known.has(id)), ...plan.order(found).map((row) => row.id)];
+    while (rest.length > 0) {
+      // Read again right before each write: the earlier ones awaited, and rows change.
+      const wanted = rest.slice(0, MAX_TRASH_BATCH);
+      const rows = await readRows(wanted);
+      const chunk: LocalRow[] = [];
+      let used = 0;
+      for (const [index, row] of rows.entries()) {
+        const id = wanted[index]!;
+        if (row === null) result.failed.push({ id, ok: false, reason: "missing-issue" });
+        else if (plan.isDone(row)) result.skipped.push(id);
+        else if (chunk.length > 0 && row.scopeKey !== chunk[0]!.scopeKey) break;
+        else chunk.push(row);
+        used += 1;
+      }
+      rest = rest.slice(used);
+      if (chunk.length === 0) continue;
+      const timestamp = now();
+      const chunkIds = chunk.map((row) => row.id);
+      await engine.write({
+        fn: plan.fn,
+        args: { workspaceId, issueIds: chunkIds, ...plan.args },
+        scopeKey: chunk[0]!.scopeKey,
+        operationId: newId(),
+        optimisticRows: chunk.flatMap((row) => plan.optimistic(row, timestamp) ?? []),
+      });
+      result.queued.push(...chunkIds);
+    }
+  } catch (error) {
+    // Stop at the first failure, so a sub-issue is never queued without its parent.
+    const decided = new Set([
+      ...result.queued,
+      ...result.skipped,
+      ...result.failed.map((failure) => failure.id),
+    ]);
+    for (const id of ids) {
+      if (!decided.has(id)) result.failed.push({ id, ok: false, reason: "failed", error });
+    }
+  }
+  return result;
+}
+
 /**
  * Delete and restore of any number of issues: one outbox item per run of one scope and per
  * `MAX_TRASH_BATCH` issues, each changing all of its rows at once. They need no team context, so
@@ -166,81 +262,89 @@ function parentsFirst(rows: readonly LocalRow[]): LocalRow[] {
  */
 export function createIssueTrashWrites(deps: CreateIssueTrashWritesInput): IssueTrashWrites {
   const { engine, store, workspaceId, newId = newLogicalId, now = Date.now } = deps;
-
-  async function run(
-    fn: "issues:deleteIssues" | "issues:restoreIssues",
-    issueIds: readonly string[],
-  ): Promise<IssueTrashResult> {
-    const ids = [...new Set(issueIds)];
-    const result: IssueTrashResult = { queued: [], skipped: [], failed: [] };
-    if (workspaceId === null) {
-      result.failed = ids.map((id) => ({ id, ok: false, reason: "no-workspace" }));
-      return result;
-    }
-    const deleting = fn === "issues:deleteIssues";
-    const readRows = (wanted: readonly string[]) =>
-      Promise.all(wanted.map((id) => store.getRow("issues", id)));
-    const isDone = (row: LocalRow) =>
-      deleting ? row.data.deletedAt !== undefined : row.data.deletedAt === undefined && isLive(row);
-    try {
-      const found = (await readRows(ids)).filter((row) => row !== null);
-      const ordered = deleting
-        ? [...found].sort((a, b) => a.scopeKey.localeCompare(b.scopeKey))
-        : parentsFirst(found);
-      const known = new Set(found.map((row) => row.id));
-      let rest = [...ids.filter((id) => !known.has(id)), ...ordered.map((row) => row.id)];
-      while (rest.length > 0) {
-        // Read again right before each write: the earlier ones awaited, and rows change.
-        const wanted = rest.slice(0, MAX_TRASH_BATCH);
-        const rows = await readRows(wanted);
-        const chunk: LocalRow[] = [];
-        let used = 0;
-        for (const [index, row] of rows.entries()) {
-          const id = wanted[index]!;
-          if (row === null) result.failed.push({ id, ok: false, reason: "missing-issue" });
-          else if (isDone(row)) result.skipped.push(id);
-          else if (chunk.length > 0 && row.scopeKey !== chunk[0]!.scopeKey) break;
-          else chunk.push(row);
-          used += 1;
-        }
-        rest = rest.slice(used);
-        if (chunk.length === 0) continue;
-        const timestamp = now();
-        const chunkIds = chunk.map((row) => row.id);
-        await engine.write({
-          fn,
-          args: { workspaceId, issueIds: chunkIds },
-          scopeKey: chunk[0]!.scopeKey,
-          operationId: newId(),
-          optimisticRows: chunk.map((row) =>
-            buildUpdateIssueRow(
-              row,
-              deleting
-                ? { archivedAt: row.data.archivedAt ?? timestamp, deletedAt: timestamp }
-                : { archivedAt: null, deletedAt: null },
-              timestamp,
-            ),
-          ),
-        });
-        result.queued.push(...chunkIds);
-      }
-    } catch (error) {
-      // Stop at the first failure, so a sub-issue is never queued without its parent.
-      const decided = new Set([
-        ...result.queued,
-        ...result.skipped,
-        ...result.failed.map((failure) => failure.id),
-      ]);
-      for (const id of ids) {
-        if (!decided.has(id)) result.failed.push({ id, ok: false, reason: "failed", error });
-      }
-    }
-    return result;
-  }
+  const batch: BatchDeps = { engine, store, workspaceId, newId, now };
 
   return {
-    deleteIssues: (issueIds) => run("issues:deleteIssues", issueIds),
-    restoreIssues: (issueIds) => run("issues:restoreIssues", issueIds),
+    deleteIssues: (issueIds) =>
+      runBatch(
+        batch,
+        {
+          fn: "issues:deleteIssues",
+          order: byScope,
+          isDone: (row) => row.data.deletedAt !== undefined,
+          optimistic: (row, timestamp) =>
+            buildUpdateIssueRow(
+              row,
+              { archivedAt: row.data.archivedAt ?? timestamp, deletedAt: timestamp },
+              timestamp,
+            ),
+        },
+        issueIds,
+      ),
+    restoreIssues: (issueIds) =>
+      runBatch(
+        batch,
+        {
+          fn: "issues:restoreIssues",
+          order: parentsFirst,
+          isDone: (row) => row.data.deletedAt === undefined && isLive(row),
+          optimistic: (row, timestamp) =>
+            buildUpdateIssueRow(row, { archivedAt: null, deletedAt: null }, timestamp),
+        },
+        issueIds,
+      ),
+  };
+}
+
+const labelIdsOf = (row: LocalRow): string[] =>
+  Array.isArray(row.data.labelIds) ? (row.data.labelIds as string[]) : [];
+
+function bulkRowPatch(row: LocalRow, patch: BulkIssuePatch): Record<string, unknown> {
+  const { addLabelIds = [], removeLabelIds = [], ...fields } = patch;
+  const next: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(fields)) {
+    if (value !== undefined && value !== (row.data[key] ?? null)) next[key] = value;
+  }
+  const current = labelIdsOf(row);
+  const labels = new Set([...current, ...addLabelIds]);
+  for (const id of removeLabelIds) labels.delete(id);
+  if (labels.size !== current.length || current.some((id) => !labels.has(id))) {
+    next.labelIds = [...labels];
+  }
+  return next;
+}
+
+function createIssueBulkWrites(deps: BatchDeps, statusRows: readonly LocalRow[]): IssueBulkWrites {
+  return {
+    updateIssues: (issueIds, patch) =>
+      runBatch(
+        deps,
+        {
+          fn: "issues:updateIssues",
+          args: { patch },
+          order: byScope,
+          isDone: (row) => !isLive(row),
+          optimistic: (row, timestamp) => {
+            const changes = bulkRowPatch(row, patch);
+            if (Object.keys(changes).length === 0) return null;
+            const categoryOf = categoryOfScope(statusRows, row.scopeKey);
+            return buildUpdateIssueRow(row, changes, timestamp, categoryOf);
+          },
+        },
+        issueIds,
+      ),
+    archiveIssues: (issueIds) =>
+      runBatch(
+        deps,
+        {
+          fn: "issues:archiveIssues",
+          order: byScope,
+          isDone: (row) => !isLive(row),
+          optimistic: (row, timestamp) =>
+            buildUpdateIssueRow(row, { archivedAt: timestamp }, timestamp),
+        },
+        issueIds,
+      ),
   };
 }
 
@@ -263,6 +367,7 @@ export function createIssueWrites(deps: CreateIssueWritesInput): IssueWrites {
 
   return {
     ...createIssueTrashWrites({ engine, store, workspaceId, newId, now }),
+    ...createIssueBulkWrites({ engine, store, workspaceId, newId, now }, statusRows),
 
     async create(values) {
       if (workspaceId === null) return { ok: false, reason: "no-workspace" };

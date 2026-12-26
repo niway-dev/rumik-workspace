@@ -39,6 +39,9 @@ export type IssueItemProps = {
    */
   unsynced?: boolean;
   selected?: boolean;
+  checked?: boolean;
+  onCheck?(range: boolean): void;
+  checkDisabledReason?: string | undefined;
   /** A change to this issue waits in the outbox (offline): the card says so until it is sent. */
   queued?: boolean;
   /**

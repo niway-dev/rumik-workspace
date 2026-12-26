@@ -3,73 +3,26 @@
  * sets `archivedAt` and `deletedAt`, so every `archivedAt` filter already hides the row; restore
  * clears both; "Delete now" sets `purgingAt`, which nothing clears.
  */
-import { MAX_TRASH_BATCH, type ScopeKey } from "@rumik/domain/scope";
+import type { ScopeKey } from "@rumik/domain/scope";
 import { isOpenSprint } from "@rumik/domain/sprints";
 import { internal } from "../_generated/api";
 import type { Doc } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
 import { appendOperationWith, type Access } from "../lib/guard";
-import { canWrite } from "../lib/policy";
 import { markPurging } from "../lib/trashPurge";
 import { requireMemberActor } from "./access";
-import { loadIssue, operationMeta, type OperationMeta } from "./issues";
+import {
+  issueOperationId,
+  loadBatch,
+  toResult,
+  type BatchInput,
+  type BatchResult,
+} from "./issueBatch";
+import { operationMeta, type OperationMeta } from "./issues";
 import { archiveLeaseRow, findLeaseRow } from "./leases";
-import { findReplay, requireLogicalId, type WriteCtx } from "./shared";
+import type { WriteCtx } from "./shared";
 
-export type TrashResult = { changed: string[]; skipped: string[] };
-
-type BatchInput = { operationId: string; issueIds: string[] };
-
-/** The operation id of one issue of a batch call. */
-const issueOperationId = (operationId: string, issueId: string) => `${operationId}:${issueId}`;
-
-const toResult = (issueIds: string[], changed: ReadonlySet<string>): TrashResult => ({
-  changed: issueIds.filter((id) => changed.has(id)),
-  skipped: issueIds.filter((id) => !changed.has(id)),
-});
-
-/**
- * Reads the whole batch before anything is written. An id of no issue of this workspace is left out;
- * an issue the caller cannot write refuses the call, one they cannot read included (hence the raw
- * scope lookup). `replayed` holds the ids an earlier run of this `operationId` changed: the batch is
- * one mutation, so one of them means the call already ran.
- */
-async function loadBatch(
-  ctx: WriteCtx,
-  access: Access,
-  input: BatchInput,
-  kind: "archive" | "update" | "exit",
-): Promise<{ issues: Map<string, Doc<"issues">>; replayed: Set<string> }> {
-  const { operationId, issueIds } = input;
-  if (issueIds.length < 1 || issueIds.length > MAX_TRASH_BATCH) {
-    throw appError("VALIDATION", `issueIds must hold 1 to ${MAX_TRASH_BATCH} ids`, {
-      field: "issueIds",
-    });
-  }
-  if (new Set(issueIds).size !== issueIds.length) {
-    throw appError("VALIDATION", "issueIds must not repeat an id", { field: "issueIds" });
-  }
-  const issues = new Map<string, Doc<"issues">>();
-  for (const issueId of issueIds) {
-    const found = await ctx.sys.issueScope(issueId, access.workspaceId);
-    if (found.kind !== "own") continue;
-    if (!canWrite(access, found.scopeKey)) {
-      throw appError("FORBIDDEN", "No write access to this team");
-    }
-    issues.set(issueId, await loadIssue(ctx, access, issueId));
-  }
-  const replayed = new Set<string>();
-  for (const issueId of issueIds) {
-    const op = await findReplay(ctx, access, issueOperationId(operationId, issueId), {
-      kind,
-      rootKind: "issue",
-      rootId: issueId,
-    });
-    if (op !== null) replayed.add(issueId);
-  }
-  requireLogicalId(operationId, "operationId");
-  return { issues, replayed };
-}
+export type TrashResult = BatchResult;
 
 /** Writes the row and its one operation: `set` is what the row gets, `patch` what the feed records. */
 async function writeIssue(

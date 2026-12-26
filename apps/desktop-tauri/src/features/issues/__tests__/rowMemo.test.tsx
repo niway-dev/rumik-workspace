@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { act, fireEvent, screen } from "@testing-library/react";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ROWS, renderShell, row, seedStore } from "./harness";
 
@@ -62,5 +62,36 @@ describe.each(["list", "board"] as const)("re-renders on the desktop %s", (layou
     await change(lease("i4", "Antigravity"));
     expect(await screen.findByText("Antigravity")).toBeInTheDocument();
     expect([...renders.keys()]).toEqual([4]);
+  });
+
+  it("renders again only the issue whose selection changed", async () => {
+    const store = await seedStore({ rows: numbered });
+    const { refresh } = await renderShell({
+      store,
+      landing: {
+        location: { kind: "team-issues", teamId: "t1", layout, peekIssueId: null },
+      },
+    });
+    const docs = await screen.findByText("Write the docs");
+    await refresh();
+
+    const toggle = async () => {
+      renders.clear();
+      await act(async () => {
+        if (layout === "list") {
+          fireEvent.click(screen.getByRole("checkbox", { name: "Select RUM-8" }));
+        } else {
+          fireEvent.click(docs, { ctrlKey: true });
+        }
+      });
+    };
+
+    await toggle();
+    expect(screen.getByRole("toolbar", { name: "Selected issues" })).toBeInTheDocument();
+    expect([...renders.keys()]).toEqual([2]);
+
+    await toggle();
+    expect(screen.queryByRole("toolbar", { name: "Selected issues" })).not.toBeInTheDocument();
+    expect([...renders.keys()]).toEqual([2]);
   });
 });

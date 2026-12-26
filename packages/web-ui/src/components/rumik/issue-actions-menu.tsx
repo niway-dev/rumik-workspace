@@ -46,6 +46,7 @@ export type IssueActionsMenuProps = {
   /** Takes the place of the helper text under Delete while it is off. */
   deleteDisabledReason?: string | null;
   labels?: Partial<IssueActionsMenuLabels>;
+  selection?: (() => MenuEntry[]) | undefined;
 };
 
 export function useIssueMenuText(labels?: Partial<IssueActionsMenuLabels>): IssueActionsMenuLabels {
@@ -169,7 +170,7 @@ export function IssueContextMenu({
       label={text.menu}
       entries={() => {
         const props = actions();
-        return issueMenuEntries(props, { ...text, ...props.labels });
+        return props.selection?.() ?? issueMenuEntries(props, { ...text, ...props.labels });
       }}
     >
       {children}
