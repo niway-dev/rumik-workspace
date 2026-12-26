@@ -1,6 +1,8 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import { UiCopyProvider } from "../../lib/copy/context";
+import { UI_COPY } from "../../lib/copy/ui-copy";
 import {
   IssueActionsMenu,
   IssueContextMenu,
@@ -39,6 +41,32 @@ describe("IssueActionsMenu", () => {
     await user.click(screen.getByRole("button", { name: "Issue actions" }));
     await user.click(await screen.findByRole("menuitem", { name: "Archive issue" }));
     expect(onArchive).toHaveBeenCalledTimes(1);
+  });
+
+  it("names the property submenus in the app's language and saves labels from the opening set", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const spanish = {
+      ...UI_COPY,
+      issues: { ...UI_COPY.issues, peek: { ...UI_COPY.issues.peek, labels: "Etiquetas" } },
+    };
+    render(
+      <UiCopyProvider copy={spanish} locale="es">
+        <IssueActionsMenu
+          moveTargets={[]}
+          onArchive={vi.fn()}
+          onMove={vi.fn()}
+          properties={{
+            labels: { options: [{ value: "l1", label: "Bug" }], value: ["gone"], onChange },
+          }}
+        />
+      </UiCopyProvider>,
+    );
+    await user.click(screen.getByRole("button", { name: "Issue actions" }));
+    (await screen.findByRole("menuitem", { name: "Etiquetas" })).focus();
+    await user.keyboard("{ArrowRight}");
+    await user.click(await screen.findByRole("menuitemcheckbox", { name: "Bug" }));
+    expect(onChange).toHaveBeenCalledWith("l1", true, expect.any(Array), ["gone"]);
   });
 
   it("moves to the chosen team through Move to team", async () => {

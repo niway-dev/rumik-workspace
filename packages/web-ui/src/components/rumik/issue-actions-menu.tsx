@@ -203,8 +203,20 @@ export function issueMenuEntries(
   return entries;
 }
 
+function useIssueMenuExtras(actions: () => IssueActionsMenuProps) {
+  const propertyCopy = useUiCopy().issues.peek;
+  const labelsBase = useRef<readonly string[] | undefined>(undefined);
+  return {
+    extras: (): IssueMenuExtras => ({ propertyCopy, labelsBase: labelsBase.current }),
+    onOpenChange: (open: boolean) => {
+      labelsBase.current = open ? actions().properties?.labels?.value : undefined;
+    },
+  };
+}
+
 export function IssueActionsMenu(props: IssueActionsMenuProps) {
   const text = useIssueMenuText(props.labels);
+  const { extras, onOpenChange } = useIssueMenuExtras(() => props);
   const { onCopyLink, onCopyId, onCopyBranch, onDelete } = props;
   const hasCopy = onCopyLink !== undefined || onCopyId !== undefined || onCopyBranch !== undefined;
   const canDelete = onDelete !== undefined && !(props.deleteDisabled ?? false);
@@ -214,7 +226,8 @@ export function IssueActionsMenu(props: IssueActionsMenuProps) {
       label={text.menu}
       title={off ? (props.disabledReason ?? undefined) : undefined}
       disabled={off}
-      entries={() => issueMenuEntries(props, text)}
+      onOpenChange={onOpenChange}
+      entries={() => issueMenuEntries(props, text, extras())}
     />
   );
 }
@@ -228,23 +241,15 @@ export function IssueContextMenu({
   children: ReactNode;
 }) {
   const text = useIssueMenuText();
-  const propertyCopy = useUiCopy().issues.peek;
-  const labelsBase = useRef<readonly string[] | undefined>(undefined);
+  const { extras, onOpenChange } = useIssueMenuExtras(actions);
   return (
     <RowContextMenu
       label={text.menu}
-      onOpenChange={(open) => {
-        labelsBase.current = open ? actions().properties?.labels?.value : undefined;
-      }}
+      onOpenChange={onOpenChange}
       entries={() => {
         const props = actions();
         return (
-          props.selection?.() ??
-          issueMenuEntries(
-            props,
-            { ...text, ...props.labels },
-            { propertyCopy, labelsBase: labelsBase.current },
-          )
+          props.selection?.() ?? issueMenuEntries(props, { ...text, ...props.labels }, extras())
         );
       }}
     >
