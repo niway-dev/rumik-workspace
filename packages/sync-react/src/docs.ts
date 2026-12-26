@@ -53,6 +53,7 @@ export function docRowOf(row: LocalRow): DocRow {
   const updatedAt = optNum(data.updatedAt);
   const publishedAt = optNum(data.publishedAt);
   const archivedAt = optNum(data.archivedAt);
+  const deletedAt = optNum(data.deletedAt);
   return {
     id: row.id,
     number: typeof data.number === "number" ? data.number : 0,
@@ -68,6 +69,7 @@ export function docRowOf(row: LocalRow): DocRow {
     ...(updatedAt === undefined ? {} : { updatedAt }),
     ...(publishedAt === undefined ? {} : { publishedAt }),
     ...(archivedAt === undefined ? {} : { archivedAt }),
+    ...(deletedAt === undefined ? {} : { deletedAt }),
     rev: row.rev,
     ...(data.editMode === "publish" ? { editMode: "publish" as const } : {}),
   };

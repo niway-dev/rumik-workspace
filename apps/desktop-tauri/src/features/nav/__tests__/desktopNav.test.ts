@@ -33,6 +33,7 @@ const EVERY_KIND: Record<DesktopLocation["kind"], DesktopLocation> = {
   settings: { kind: "settings" },
   workspace: { kind: "workspace" },
   calendar: { kind: "calendar" },
+  trash: { kind: "trash" },
 };
 
 describe("areaOfLocation", () => {
@@ -49,6 +50,7 @@ describe("areaOfLocation", () => {
     ["settings", "settings"],
     ["workspace", "settings"],
     ["calendar", "calendar"],
+    ["trash", "issues"],
   ] as const)("puts a %s tab in the %s area", (kind, area) => {
     expect(areaOfLocation(EVERY_KIND[kind])).toBe(area);
   });
@@ -168,6 +170,13 @@ describe("panelTargetOfLocation (the row a tab lights up)", () => {
     });
     // A selection left over from the Calendar lights no row on another screen.
     expect(panelTargetOfLocation({ kind: "home" }, "s1")).toEqual({ kind: "home" });
+  });
+
+  it("lights the Trash row on the Trash, and that row leads there", () => {
+    expect(panelTargetOfLocation({ kind: "trash" })).toEqual({ kind: "trash" });
+    expect(placeOfPanelTarget({ kind: "trash" }, { location: null, teamIds: [] })).toEqual({
+      kind: "trash",
+    });
   });
 
   it("lights no row for the no-team Issues place", () => {

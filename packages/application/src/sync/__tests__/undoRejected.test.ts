@@ -83,6 +83,71 @@ describe.each(stores)("undo rejected writes (%s)", (_name, open) => {
     expect((await store.listRejected()).map((item) => item.operationId)).toEqual(["o1"]);
   });
 
+  it("a refused delete of several issues shows every row at once, then restores them all", async () => {
+    const { store, transport, engine } = await ready();
+    const issues = ["i1", "i2", "i3"].map((id) =>
+      localRow("issues", id, "team:A", 3, { title: id }),
+    );
+    await store.applyBatch({ upserts: issues, deletes: [] });
+    refuse(transport);
+    transport.online = false;
+    await engine.write({
+      fn: "issues:deleteIssues",
+      args: { workspaceId: "w1", issueIds: ["i1", "i2", "i3"] },
+      scopeKey: "team:A",
+      operationId: "o1",
+      optimisticRows: issues.map((row) => ({
+        ...row,
+        data: { ...row.data, archivedAt: 50, deletedAt: 50 },
+      })),
+    });
+    for (const id of ["i1", "i2", "i3"]) {
+      expect((await store.getRow("issues", id))?.data.deletedAt).toBe(50);
+    }
+
+    transport.online = true;
+    transport.onFetchRoot = ({ rootId }) => serveRow(rootId, "team:A", 3, { title: rootId });
+    await engine.syncOnce();
+
+    for (const id of ["i1", "i2", "i3"]) {
+      const row = await store.getRow("issues", id);
+      expect(row?.data.deletedAt).toBeUndefined();
+      expect(row?.data.archivedAt).toBeUndefined();
+    }
+    expect((await store.listRejected()).map((item) => item.operationId)).toEqual(["o1"]);
+    expect(await store.listOutbox()).toEqual([]);
+  });
+
+  it("never shows refused rows again when a round drains the item as soon as it is queued", async () => {
+    const { store, transport, engine } = await ready();
+    const issues = ["i1", "i2"].map((id) => localRow("issues", id, "team:A", 3, { title: id }));
+    await store.applyBatch({ upserts: issues, deletes: [] });
+    refuse(transport);
+    transport.onFetchRoot = ({ rootId }) => serveRow(rootId, "team:A", 3, { title: rootId });
+    // A round that was already running pushes and undoes the item before `write` resumes.
+    const enqueue = store.enqueue.bind(store);
+    store.enqueue = async (item, optimistic) => {
+      await enqueue(item, optimistic);
+      await engine.syncOnce();
+    };
+
+    await engine.write({
+      fn: "issues:deleteIssues",
+      args: { workspaceId: "w1", issueIds: ["i1", "i2"] },
+      scopeKey: "team:A",
+      operationId: "o1",
+      optimisticRows: issues.map((row) => ({
+        ...row,
+        data: { ...row.data, archivedAt: 50, deletedAt: 50 },
+      })),
+    });
+
+    expect((await store.listRejected()).map((item) => item.operationId)).toEqual(["o1"]);
+    for (const id of ["i1", "i2"]) {
+      expect((await store.getRow("issues", id))?.data.deletedAt).toBeUndefined();
+    }
+  });
+
   describe("what is read back and what is kept", () => {
     it("never rolls back a row that is already newer than the server's answer", async () => {
       const { store, transport, engine } = await ready();

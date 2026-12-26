@@ -38,9 +38,30 @@ async function seeded(rows: LocalRow[]): Promise<MemoryLocalStore> {
   return store;
 }
 
+/**
+ * What `applyPage` adds to the per-operation rules: a root that leaves the scope that queued its
+ * hydration is no longer fetched. `queuedBy` remembers that scope, which a store does not report.
+ */
+async function dropMootHydration(
+  store: ILocalStore,
+  feedOp: FeedOp,
+  queuedBy: Map<string, string>,
+) {
+  const isRoot = feedOp.entityKind === feedOp.rootKind && feedOp.entityId === feedOp.rootId;
+  if (feedOp.kind !== "exit" || !isRoot) return;
+  if (queuedBy.get(feedOp.rootId) !== (feedOp.fromScopeKey ?? feedOp.scopeKey)) return;
+  queuedBy.delete(feedOp.rootId);
+  await store.applyBatch({
+    upserts: [],
+    deletes: [],
+    hydrated: [{ rootKind: feedOp.rootKind, rootId: feedOp.rootId }],
+  });
+}
+
 /** The rules as `applyPulled` applied them before: one read and one batch per operation. */
 async function sequential(store: ILocalStore, scopes: Scope[], skip = new Set<string>()) {
   let unknown = 0;
+  const queuedBy = new Map<string, string>();
   for (const scope of scopes) {
     if (skip.has(scope.scopeKey)) continue;
     for (const feedOp of [...scope.ops].sort((a, b) => a.seq - b.seq)) {
@@ -49,6 +70,8 @@ async function sequential(store: ILocalStore, scopes: Scope[], skip = new Set<st
       const result = applyOp(feedOp, existing);
       await store.applyBatch(result.batch);
       if (result.unknown) unknown += 1;
+      for (const entry of result.batch.hydrate ?? []) queuedBy.set(entry.rootId, entry.scopeKey);
+      await dropMootHydration(store, feedOp, queuedBy);
     }
   }
   return unknown;
@@ -116,6 +139,27 @@ describe("applyPage matches applyOp one by one", () => {
         },
       ],
     );
+  });
+
+  it("drops a queued hydrate when the root then leaves the scope that queued it", () => {
+    const scopes: Scope[] = [
+      {
+        scopeKey: "team:A",
+        ops: [
+          // No local row: this asks for a fetch.
+          issueOp({ seq: 1, patch: { title: "Renamed" }, rootRev: 2 }),
+          issueOp({ seq: 2, kind: "exit", fromScopeKey: "team:A", rootRev: 3 }),
+          issueOp({ seq: 3, rootId: "i2", entityId: "i2", patch: { title: "x" }, rootRev: 2 }),
+        ],
+      },
+    ];
+    const rows = new Map(
+      pageRowKeys(scopes, new Set()).map((k) => [rowMapKey(k.table, k.id), null]),
+    );
+
+    const { batch } = applyPage(scopes, new Set(), rows);
+
+    expect(batch.hydrate?.map((entry) => entry.rootId)).toEqual(["i2"]);
   });
 
   it("deletes and upserts of one row cancel in operation order", async () => {

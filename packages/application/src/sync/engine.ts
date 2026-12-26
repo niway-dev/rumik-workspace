@@ -24,6 +24,7 @@ import {
 } from "./cold-body-runtime";
 import {
   CHILD_TABLES,
+  DOC_MOVE_PENDING_ID,
   ENTITY_TABLES,
   LAST_SYNCED_ID,
   LEGACY_SYNCED_TABLES,
@@ -359,13 +360,31 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
     }
   }
 
-  /** Drafts of scopes the member no longer holds: their text exists nowhere else. */
+  /**
+   * Doc drafts with no doc to open them from: their text exists nowhere else. The member lost the
+   * scope, or the doc itself is gone (purged) or was archived or deleted by someone else.
+   */
   async function listOrphanedDrafts(): Promise<OfflineDocDraft[]> {
     // Before the first sync wrote the access state nothing is known, so nothing is orphaned yet.
     const access = await replica.getAccessState();
     if (access === null) return [];
     const held = new Set(access.scopes);
-    return (await replica.listOfflineDrafts()).filter((draft) => !held.has(draft.scopeKey));
+    const cursors = await replica.getCursors();
+    // Read before the rows: a doc that is absent now may arrive in its new scope with the next page.
+    const movePending = (await replica.getRow(SYNC_META_TABLE, DOC_MOVE_PENDING_ID)) !== null;
+    const orphans: OfflineDocDraft[] = [];
+    for (const draft of await replica.listOfflineDrafts()) {
+      if (!held.has(draft.scopeKey)) {
+        orphans.push(draft);
+        continue;
+      }
+      // Until its first snapshot lands, a scope's missing doc proves nothing.
+      if (cursors[draft.scopeKey] === undefined) continue;
+      const doc = await replica.getRow("docs", draft.docId);
+      const orphaned = doc === null ? !movePending : doc.data.archivedAt !== undefined;
+      if (orphaned) orphans.push(draft);
+    }
+    return orphans;
   }
 
   /**
@@ -654,10 +673,37 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
     return new RoundEnd({ kind: "error", code: "INTERNAL", retry: { retryAfterMs: undefined } });
   }
 
+  /**
+   * A moved doc leaves one scope and enters another, and the two operations can arrive in different
+   * pages. The mark is stored, so a reload or another tab between them knows it too, and stays until
+   * a pass ends with nothing left to pull.
+   */
+  async function markDocMovePending(result: Extract<SyncPullResult, { kind: "ok" }>) {
+    const docLeaves = result.scopes.some((scope) =>
+      scope.ops.some((op) => op.kind === "exit" && op.rootKind === "doc"),
+    );
+    if (!docLeaves) return;
+    await store.applyBatch({
+      upserts: [
+        { table: SYNC_META_TABLE, id: DOC_MOVE_PENDING_ID, scopeKey: "ws", rev: 0, data: {} },
+      ],
+      deletes: [],
+    });
+  }
+
+  async function clearDocMovePending(): Promise<void> {
+    if ((await store.getRow(SYNC_META_TABLE, DOC_MOVE_PENDING_ID)) === null) return;
+    await store.applyBatch({
+      upserts: [],
+      deletes: [{ table: SYNC_META_TABLE, id: DOC_MOVE_PENDING_ID }],
+    });
+  }
+
   async function applyPulled(
     result: Extract<SyncPullResult, { kind: "ok" }>,
     skipScopes: Set<string>,
   ): Promise<void> {
+    await markDocMovePending(result);
     if (!result.scopes.some((scope) => !skipScopes.has(scope.scopeKey) && scope.ops.length > 0)) {
       return;
     }
@@ -701,7 +747,16 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
       if (table === undefined) {
         await store.applyBatch({ upserts: [], deletes: [], hydrated });
       } else if (result.kind === "gone") {
-        await store.applyBatch({ upserts: [], deletes: [{ table, id: rootId }], hydrated });
+        const deletes = [{ table, id: rootId }];
+        // A purged issue or doc leaves no body behind on this device either.
+        const hasBody = table === "issues" || table === "docs";
+        if (hasBody) deletes.push({ table: "bodies", id: rootId });
+        await store.applyBatch({
+          upserts: [],
+          deletes,
+          hydrated,
+          ...(hasBody ? { childHeadDeletes: [rootId] } : {}),
+        });
       } else {
         const { row } = result;
         const rev = typeof row.rev === "number" ? row.rev : 0;
@@ -825,6 +880,7 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
 
     const outboxAtEnd = (await store.countQueues()).outbox;
     const hasMore = result.scopes.some((scope) => scope.hasMore);
+    if (!hasMore) await clearDocMovePending();
     return {
       hasMore,
       // A fresh bootstrap leaves ops between `startSeq` and now to a second pull.
@@ -1015,7 +1071,10 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
     fn: OutboxFn;
     args: Record<string, unknown>;
     scopeKey: string;
+    /** The row the change shows right away. Stored with the item in one transaction. */
     optimistic?: LocalRow;
+    /** The same for an item that changes several rows, used in place of `optimistic`. */
+    optimisticRows?: readonly LocalRow[];
     /** A caller that retries one logical write passes the same id, so the server replays it. */
     operationId?: string;
   }): Promise<void> {
@@ -1029,7 +1088,7 @@ export function buildSyncEngine(deps: SyncEngineDeps, cold: ColdRuntime) {
         createdAt: now(),
         attempts: 0,
       },
-      input.optimistic,
+      input.optimisticRows ?? input.optimistic,
     );
     await refreshCounts(replica);
     notify();

@@ -292,7 +292,8 @@
     "createdByMe": "Creadas por mí",
     "pins": "Fijados",
     "unreadCount": "{count} sin leer",
-    "unpublishedDocsCount": "{count, plural, one {# documento con cambios sin publicar} other {# documentos con cambios sin publicar}}"
+    "unpublishedDocsCount": "{count, plural, one {# documento con cambios sin publicar} other {# documentos con cambios sin publicar}}",
+    "trash": "Papelera"
   },
   "home": {
     "welcomeBack": "Te damos la bienvenida",
@@ -2573,7 +2574,7 @@
         "region": "Cambios sin conexión que ya no puedes publicar",
         "export": "Exportar Markdown",
         "discard": "Descartar",
-        "intro": "{count, plural, one {Perdiste el acceso a un documento que editaste sin conexión. El texto se queda en este dispositivo hasta que lo exportes o lo descartes.} other {Perdiste el acceso a algunos documentos que editaste sin conexión. El texto se queda en este dispositivo hasta que lo exportes o lo descartes.}}",
+        "intro": "{count, plural, one {Un documento que editaste sin conexión ya no está disponible para ti (archivado, eliminado o fuera de tu alcance). El texto se queda en este dispositivo hasta que lo exportes o lo descartes.} other {Algunos documentos que editaste sin conexión ya no están disponibles para ti (archivados, eliminados o fuera de tu alcance). El texto se queda en este dispositivo hasta que lo exportes o lo descartes.}}",
         "docLabel": "Cambios sin conexión del documento {id}"
       },
       "draft": {
@@ -3261,6 +3262,8 @@
         "editIssue": "Editar incidencia",
         "createIssue": "Crear incidencia",
         "archiveIssue": "Archivar incidencia",
+        "deleteIssues": "Eliminar incidencias",
+        "restoreIssues": "Restaurar incidencias",
         "startDraft": "Empezar borrador privado",
         "addToDraft": "Añadir al borrador privado",
         "title": "Cambios que necesitan atención",
@@ -3314,7 +3317,8 @@
     "commands": {
       "newDoc": "Crear un doc",
       "newIssue": "Crear una incidencia",
-      "newNote": "Crear una nota"
+      "newNote": "Crear una nota",
+      "openTrash": "Abrir la papelera"
     },
     "docNotCreated": "No se creó el doc",
     "loadingWorkspace": "Cargando el espacio de trabajo",
@@ -3579,5 +3583,45 @@
       "tooLargeFile": "Un archivo pesa como máximo {max} MB",
       "storage": "El plan de este espacio de trabajo admite {limit} de archivos y quedan {left}"
     }
+  },
+  "trash": {
+    "title": "Papelera",
+    "viewLabel": "Mostrar",
+    "trashTab": "Papelera",
+    "archivedTab": "Archivados",
+    "typeFilter": "Filtrar por tipo",
+    "allTypes": "Incidencias y docs",
+    "issues": "Incidencias",
+    "docs": "Docs",
+    "issue": "Incidencia",
+    "doc": "Doc",
+    "selectAll": "Seleccionar todo lo visible",
+    "select": "Seleccionar {label}",
+    "selected": "{count, plural, one {# seleccionado} other {# seleccionados}}",
+    "restore": "Restaurar",
+    "delete": "Eliminar",
+    "restoreToOpen": "Restáuralo para abrirlo",
+    "privateMark": "Privado",
+    "readOnly": "Solo lectura: no eres parte de este equipo.",
+    "draftKey": "BORRADOR",
+    "untitled": "Sin título",
+    "deletedAgo": "{days, plural, =0 {Eliminado hoy} one {Eliminado hace # día} other {Eliminado hace # días}}",
+    "daysLeft": "{days, plural, one {Queda # día} other {Quedan # días}}",
+    "archivedAgo": "{days, plural, =0 {Archivado hoy} one {Archivado hace # día} other {Archivado hace # días}}",
+    "noEditorInTrash": "Un elemento de la Papelera no tiene editor.",
+    "noEditorArchived": "Un elemento archivado no tiene editor.",
+    "emptyTrash": "La Papelera está vacía.",
+    "emptyArchived": "No hay nada archivado.",
+    "emptyFiltered": "No hay nada de este tipo aquí.",
+    "loading": "Cargando…",
+    "stillSyncing": "Aún descargando. La lista puede estar incompleta.",
+    "restoreFailed": "{count, plural, one {No se pudo restaurar # elemento:} other {No se pudieron restaurar # elementos:}}",
+    "deleteFailed": "{count, plural, one {No se pudo eliminar # elemento:} other {No se pudieron eliminar # elementos:}}",
+    "dismiss": "Descartar",
+    "showMore": "Mostrar más",
+    "offline": "Conéctate a internet para restaurar o eliminar docs.",
+    "offlineDraft": "Este dispositivo tiene cambios sin conexión. Publícalos o descártalos primero.",
+    "missingIssue": "Esta incidencia no está en este dispositivo.",
+    "noWorkspace": "Este espacio de trabajo no está en este dispositivo."
   }
 }

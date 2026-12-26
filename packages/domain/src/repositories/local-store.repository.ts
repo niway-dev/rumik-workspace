@@ -7,6 +7,14 @@ export type LocalRow = {
   data: Record<string, unknown>;
 };
 
+/** What `enqueue` shows with the item: one row, or every row of an item that changes several. */
+export type OptimisticRows = LocalRow | readonly LocalRow[];
+
+export function optimisticRowList(optimistic: OptimisticRows | undefined): readonly LocalRow[] {
+  if (optimistic === undefined) return [];
+  return Array.isArray(optimistic) ? optimistic : [optimistic as LocalRow];
+}
+
 /** One queued mutation. `write` builds it with `attempts: 0`; the store saves it as given. */
 export type OutboxItem = {
   operationId: string;
@@ -139,8 +147,11 @@ export interface ILocalStore {
    * a prefix of a word of the note's `excerpt` (and of a cached body, once one is indexed).
    */
   searchNotes(text: string): Promise<LocalRow[]>;
-  /** Atomic: the outbox insert and the optimistic row upsert, both or neither. */
-  enqueue(item: OutboxItem, optimistic?: LocalRow): Promise<void>;
+  /**
+   * Atomic: the outbox insert and every optimistic row upsert, all or none. A sync round that sees
+   * the item therefore sees its rows, so undoing a refused item is never followed by a late write.
+   */
+  enqueue(item: OutboxItem, optimistic?: OptimisticRows): Promise<void>;
   /** `createdAt` order. */
   listOutbox(): Promise<OutboxItem[]>;
   removeOutbox(operationId: string): Promise<void>;

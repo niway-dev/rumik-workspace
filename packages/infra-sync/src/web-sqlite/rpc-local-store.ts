@@ -5,6 +5,7 @@ import type {
   LocalRow,
   OfflineDocDraft,
   OfflineNoteDraft,
+  OptimisticRows,
   OutboxItem,
   RejectedItem,
   RowKey,
@@ -62,7 +63,7 @@ export abstract class RpcLocalStore implements ILocalStore {
   searchNotes(text: string): Promise<LocalRow[]> {
     return this.call("searchNotes", [text]);
   }
-  enqueue(item: OutboxItem, optimistic?: LocalRow): Promise<void> {
+  enqueue(item: OutboxItem, optimistic?: OptimisticRows): Promise<void> {
     return this.call("enqueue", optimistic === undefined ? [item] : [item, optimistic]);
   }
   listOutbox(): Promise<OutboxItem[]> {

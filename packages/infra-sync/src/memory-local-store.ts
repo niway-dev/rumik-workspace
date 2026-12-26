@@ -1,5 +1,7 @@
 import {
   ACCESS_LOST_MESSAGE,
+  optimisticRowList,
+  type OptimisticRows,
   type AccessState,
   type ILocalStore,
   type LocalBatch,
@@ -233,16 +235,15 @@ export class MemoryLocalStore implements ILocalStore {
     return matches.slice(0, SEARCH_LIMIT).map(copy);
   }
 
-  async enqueue(item: OutboxItem, optimistic?: LocalRow): Promise<void> {
+  async enqueue(item: OutboxItem, optimistic?: OptimisticRows): Promise<void> {
     if (this.outbox.some((queued) => queued.operationId === item.operationId)) {
       throw new Error(`Outbox already holds operation ${item.operationId}`);
     }
-    if (optimistic !== undefined) assertRow(optimistic);
+    const rows = optimisticRowList(optimistic);
+    for (const row of rows) assertRow(row);
     this.outbox.push(copy(item));
-    if (optimistic !== undefined) {
-      this.putRow(copy(optimistic));
-      this.rowVersion += 1;
-    }
+    for (const row of rows) this.putRow(copy(row));
+    if (rows.length > 0) this.rowVersion += 1;
   }
 
   async listOutbox(): Promise<OutboxItem[]> {

@@ -233,10 +233,9 @@ function installFakeReplica(): { calls: Call[]; open: Map<string, MemoryLocalSto
       case "replica_search_docs":
         return (await store.searchDocs(args.text as string)).map(rowToDto);
       case "replica_enqueue": {
-        const optimistic = args.optimistic as LocalRowDto | null;
         await store.enqueue(
           itemFromDto(args.item as OutboxItemDto),
-          optimistic === null ? undefined : rowFromDto(optimistic),
+          (args.optimistic as LocalRowDto[]).map(rowFromDto),
         );
         return null;
       }
@@ -354,7 +353,7 @@ describe("TauriLocalStore", () => {
       attempts: 0,
     });
     const enqueue = core.calls.at(-1)?.args;
-    expect(enqueue?.optimistic).toBeNull();
+    expect(enqueue?.optimistic).toEqual([]);
     expect(enqueue?.item).toMatchObject({ fn: "issues:update", argsJson: '{"a":1}' });
   });
 

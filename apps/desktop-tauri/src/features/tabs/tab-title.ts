@@ -32,6 +32,7 @@ export type TabWords = {
   inbox: string;
   home: string;
   calendar: string;
+  trash: string;
   workspace: string;
   overview: string;
   today: string;
@@ -53,6 +54,7 @@ export const ENGLISH_TAB_WORDS: TabWords = {
   inbox: "Inbox",
   home: "Home",
   calendar: "Calendar",
+  trash: "Trash",
   workspace: "Workspace",
   overview: "Overview",
   today: "Today",
@@ -101,6 +103,7 @@ export function tabTitleState(
   if (location.kind === "inbox") return shown(words.inbox);
   if (location.kind === "home") return shown(words.home);
   if (location.kind === "calendar") return shown(words.calendar);
+  if (location.kind === "trash") return shown(words.trash);
   if (location.kind === "workspace") return shown(words.workspace);
   if (location.kind === "team") {
     // The roster and the team rows are in `ws`, so an overview needs no warm team scope: only a
