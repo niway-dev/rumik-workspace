@@ -1,4 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
+import { radii } from "@rumik/tokens/radii.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { Button } from "../ui/button";
 
@@ -19,7 +21,7 @@ const styles = stylex.create({
     alignItems: "center",
     backgroundColor: v5.dbadge,
     borderColor: v5.dline,
-    borderRadius: "10px",
+    borderRadius: radii.card,
     borderStyle: "solid",
     borderWidth: "1px",
     display: "flex",
@@ -28,7 +30,7 @@ const styles = stylex.create({
     paddingBlock: "7px",
     paddingInline: "12px 8px",
   },
-  text: { color: v5.ink, flex: "1 1 180px", fontSize: "12.5px", margin: 0, minWidth: 0 },
+  text: { color: v5.ink, flex: "1 1 180px", fontSize: typeScale.label, margin: 0, minWidth: 0 },
 });
 
 export type SessionEndedBarProps = {
