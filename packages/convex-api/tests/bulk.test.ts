@@ -47,6 +47,8 @@ async function setup() {
     who.mutation(api.issues.archiveIssues, { ...w, operationId, issueIds });
   const trash = (issueIds: string[]) =>
     olivia.mutation(api.issues.deleteIssues, { ...w, operationId: newLogicalId(), issueIds });
+  const restore = (issueIds: string[]) =>
+    olivia.mutation(api.issues.restoreIssues, { ...w, operationId: newLogicalId(), issueIds });
   const row = (id: string) =>
     t.run(
       async (ctx) =>
@@ -80,6 +82,7 @@ async function setup() {
     update,
     archive,
     trash,
+    restore,
     row,
     opsOf,
     notificationsOf,
@@ -165,6 +168,21 @@ describe("issues:updateIssues", () => {
     expect((await x.row(archived)).priority).toBe(0);
   });
 
+  it("answers a replay with what the first call changed, not with what is open now", async () => {
+    const x = await setup();
+    const live = await x.createIssue();
+    const archived = await x.createIssue();
+    await x.archive(x.alice, [archived]);
+    const operationId = newLogicalId();
+    const first = await x.update(x.alice, [live, archived], { priority: 1 }, operationId);
+    expect(first).toEqual({ changed: [live], skipped: [archived] });
+
+    await x.restore([archived]);
+
+    expect(await x.update(x.alice, [live, archived], { priority: 1 }, operationId)).toEqual(first);
+    expect((await x.row(archived)).priority).toBe(0);
+  });
+
   it("takes 1 to 50 distinct ids and a patch that changes something", async () => {
     const x = await setup();
     const id = await x.createIssue();
@@ -198,5 +216,20 @@ describe("issues:archiveIssues", () => {
     expect(await x.archive(x.alice, [...ids, trashed], operationId)).toEqual(first);
     expect(await x.row(ids[0]!)).toMatchObject({ archivedAt, rev: 2 });
     expect((await x.opsOf(ids[0]!)).filter((op) => op.kind === "archive")).toHaveLength(1);
+  });
+
+  it("skips an archived issue, and a replay does not count it after a restore", async () => {
+    const x = await setup();
+    const live = await x.createIssue();
+    const archived = await x.createIssue();
+    await x.archive(x.alice, [archived]);
+    const operationId = newLogicalId();
+    const first = await x.archive(x.alice, [live, archived], operationId);
+    expect(first).toEqual({ changed: [live], skipped: [archived] });
+
+    await x.restore([archived]);
+
+    expect(await x.archive(x.alice, [live, archived], operationId)).toEqual(first);
+    expect((await x.row(archived)).archivedAt).toBeUndefined();
   });
 });

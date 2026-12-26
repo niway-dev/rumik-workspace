@@ -2,7 +2,7 @@ import * as stylex from "@stylexjs/stylex";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { useUiCopy } from "../../lib/copy/context";
 import type { IssueSelection } from "../../lib/selection/use-issue-selection";
 import { toastFailed, toastRemoved, toastUndoFailed } from "../../lib/removed-toast";
@@ -126,6 +126,7 @@ export function useBulkIssues({
   const ui = useUiCopy().issues;
   const copy = ui.bulk;
   const [confirm, setConfirm] = useState<Action | null>(null);
+  const removing = useRef(false);
   const selected =
     selection.ids.size === 0 ? [] : items.filter((item) => selection.ids.has(item.id));
   const count = selected.length;
@@ -149,8 +150,7 @@ export function useBulkIssues({
     report(await writes.updateIssues(ids(), change), keysOf);
   };
 
-  const remove = async (action: Action) => {
-    if (writes === null) return;
+  const removeSelected = async (writes: BulkWrites, action: Action) => {
     const keys = new Map(selected.map((item) => [item.id, item.issueKey]));
     const keyList = (issueIds: readonly string[]) =>
       issueIds.map((id) => keys.get(id) ?? id).join(", ");
@@ -175,6 +175,16 @@ export function useBulkIssues({
       undoLabel: copy.undo,
       onUndo: () => void undo(),
     });
+  };
+
+  const remove = async (action: Action) => {
+    if (writes === null || removing.current) return;
+    removing.current = true;
+    try {
+      await removeSelected(writes, action);
+    } finally {
+      removing.current = false;
+    }
   };
 
   const request = (action: Action) => {

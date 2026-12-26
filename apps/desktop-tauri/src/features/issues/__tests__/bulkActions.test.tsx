@@ -43,6 +43,21 @@ describe("bulk actions on the desktop", () => {
     );
   });
 
+  it("drops the selection when a filter leaves the list with no issues", async () => {
+    const user = userEvent.setup();
+    await open("list");
+    await checkbox("RUM-8");
+    await user.keyboard("{Control>}a{/Control}");
+    expect(count()).toBe("2 selected");
+
+    await user.click(screen.getByRole("button", { name: "Filter" }));
+    await user.click(await screen.findByRole("tab", { name: /^Priority/ }));
+    await user.click(await screen.findByRole("checkbox", { name: /^Urgent/ }));
+
+    await waitFor(() => expect(screen.queryByText("Write the docs")).not.toBeInTheDocument());
+    expect(bar()).not.toBeInTheDocument();
+  });
+
   it("deletes a Shift+click range from the right-click menu and restores it with one Undo", async () => {
     const user = userEvent.setup();
     const { engine } = await open("list");

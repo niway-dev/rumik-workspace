@@ -727,7 +727,7 @@ export function IssueBoard({
     ];
   };
 
-  /** A press still waiting to become a drag must not outlive the menu that opened under it. */
+  // Keep a waiting press from outliving the menu, or the card drags under it: docs/features/issues.md
   const dropPress = () => {
     if (session.current === null || session.current.started) return;
     session.current = null;

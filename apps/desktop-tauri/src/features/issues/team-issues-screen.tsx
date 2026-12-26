@@ -979,6 +979,11 @@ export function TeamIssuesScreen({
     canSelect: (id) => selectableIds.has(id),
     onRefuse: toastFailed,
   });
+  const listIsEmpty = effectiveLayout === "list" && shownGroups.length === 0;
+  const { setOrder } = selection;
+  useEffect(() => {
+    if (listIsEmpty) setOrder([]);
+  }, [listIsEmpty, setOrder]);
   const bulkItems = useMemo(
     () =>
       (teamIssues ?? []).filter(isLive).map((row) => {

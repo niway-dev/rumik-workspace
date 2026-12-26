@@ -114,6 +114,30 @@ describe("useBulkIssues", () => {
     await waitFor(() => expect(writes.restoreIssues).toHaveBeenCalledWith(["i1"]));
   });
 
+  it("ignores a second Delete or Archive while the first is still being queued", async () => {
+    const writes = fakeWrites();
+    let finish = () => {};
+    writes.deleteIssues.mockImplementationOnce(
+      (ids) =>
+        new Promise((resolve) => {
+          finish = () => resolve(done(ids));
+        }),
+    );
+    render(<Harness items={[item(1), item(2)]} writes={writes} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    fireEvent.click(screen.getByRole("button", { name: "Archive" }));
+    finish();
+
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledTimes(1));
+    expect(writes.deleteIssues).toHaveBeenCalledTimes(1);
+    expect(writes.archiveIssues).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(writes.deleteIssues).toHaveBeenCalledTimes(2));
+  });
+
   it("asks before it archives more than 10 issues", async () => {
     const writes = fakeWrites();
     render(<Harness items={Array.from({ length: 11 }, (_, i) => item(i + 1))} writes={writes} />);

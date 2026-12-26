@@ -77,7 +77,7 @@ const styles = stylex.create({
     minWidth: 0,
   },
   empty: { color: v5.ink2, fontSize: typeScale.ui, margin: 0, padding: "24px 4px" },
-  // See docs/features/issues.md
+  // Keep as CSS var to avoid breaking IssueRow memoization: docs/features/issues.md
   selecting: { "--rumik-selecting": "1" },
 });
 

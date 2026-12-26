@@ -194,9 +194,10 @@ describe("bulk issue writes through the engine", () => {
     expect((await h.store.listRejected()).map((item) => item.args.issueIds)).toEqual([["i50"]]);
   });
 
-  it("deletes 50 issues and undoes it within a second", async () => {
+  it("deletes 50 issues and undoes it with one write each", async () => {
     const h = await live(many(50));
     const ids = many(50).map((row) => row.id);
+    const write = vi.spyOn(h.engine, "write");
 
     const start = performance.now();
     await h.writes.deleteIssues(ids);
@@ -208,7 +209,10 @@ describe("bulk issue writes through the engine", () => {
     console.info(
       `delete 50: ${(deleted - start).toFixed(1)} ms, undo: ${(restored - deleted).toFixed(1)} ms`,
     );
-    expect(restored - start).toBeLessThan(1000);
-    expect((await h.store.getRow("issues", "i0"))?.data.deletedAt).toBeUndefined();
+    expect(write).toHaveBeenCalledTimes(2);
+    const rows = await h.store.listRows("issues");
+    expect(rows).toHaveLength(50);
+    expect(rows.filter((row) => row.data.deletedAt !== undefined)).toEqual([]);
+    expect(await h.store.listRejected()).toEqual([]);
   });
 });

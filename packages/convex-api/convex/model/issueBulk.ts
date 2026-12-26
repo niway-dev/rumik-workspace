@@ -39,6 +39,13 @@ function patchFor(issue: Doc<"issues">, patch: BulkIssuePatch): IssuePatch {
   return { ...fields, labelIds: [...labelIds] };
 }
 
+function openIds(issueIds: string[], issues: ReadonlyMap<string, Doc<"issues">>) {
+  return issueIds.filter((id) => {
+    const issue = issues.get(id);
+    return issue !== undefined && issue.deletedAt === undefined && issue.archivedAt === undefined;
+  });
+}
+
 export async function updateIssues(
   ctx: WriteCtx,
   access: Access,
@@ -46,11 +53,8 @@ export async function updateIssues(
 ): Promise<BatchResult> {
   requireBulkPatch(input.patch);
   const { issues, replayed } = await loadBatch(ctx, access, input, "update");
-  const open = input.issueIds.filter((id) => {
-    const issue = issues.get(id);
-    return issue !== undefined && issue.deletedAt === undefined && issue.archivedAt === undefined;
-  });
-  if (replayed.size > 0) return toResult(input.issueIds, new Set([...replayed, ...open]));
+  if (replayed.size > 0) return toResult(input.issueIds, replayed);
+  const open = openIds(input.issueIds, issues);
 
   for (const issueId of open) {
     const issue = issues.get(issueId) as Doc<"issues">;
@@ -70,13 +74,10 @@ export async function archiveIssues(
   input: BatchInput,
 ): Promise<BatchResult> {
   const { issues, replayed } = await loadBatch(ctx, access, input, "archive");
-  const present = input.issueIds.filter((id) => {
-    const issue = issues.get(id);
-    return issue !== undefined && issue.deletedAt === undefined;
-  });
-  if (replayed.size > 0) return toResult(input.issueIds, new Set([...replayed, ...present]));
+  if (replayed.size > 0) return toResult(input.issueIds, replayed);
+  const open = openIds(input.issueIds, issues);
 
-  for (const issueId of present) {
+  for (const issueId of open) {
     await applyIssueArchive(
       ctx,
       access,
@@ -84,5 +85,5 @@ export async function archiveIssues(
       operationMeta(access, issueOperationId(input.operationId, issueId)),
     );
   }
-  return toResult(input.issueIds, new Set(present));
+  return toResult(input.issueIds, new Set(open));
 }

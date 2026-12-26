@@ -153,10 +153,7 @@ export function IssueActionsMenu(props: IssueActionsMenuProps) {
   );
 }
 
-/**
- * `children` (a list row) with the issue's actions on right click. `actions` is read when the menu
- * opens, so a row can keep one stable callback and stay memoized.
- */
+// See docs/features/issues.md
 export function IssueContextMenu({
   actions,
   children,
