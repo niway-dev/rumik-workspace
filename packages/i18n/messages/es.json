@@ -1971,7 +1971,7 @@
     },
     "issues": {
       "presets": {
-        "all-issues": "Todas las incidencias",
+        "all-issues": "Todas",
         "active": "Activas",
         "needs-attention": "Requieren atención",
         "agent-leases": "Arrendamientos de agentes",
@@ -2537,7 +2537,8 @@
         "intro": "Specs, decisiones, lo que vale la pena guardar.",
         "startFrom": "Empieza con",
         "orStartFrom": "O empieza con",
-        "prompt": "¿Qué vas a escribir hoy?"
+        "prompt": "¿Qué vas a escribir hoy?",
+        "shortNow": "ahora"
       },
       "tour": {
         "heroTitle": "Empieza con un documento que te guía",

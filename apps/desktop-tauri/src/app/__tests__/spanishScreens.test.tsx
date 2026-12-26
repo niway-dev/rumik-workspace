@@ -103,6 +103,9 @@ const rows = [
   row("members", "m1", "ws", { displayName: "Ada Lovelace", status: "active", role: "owner" }),
   row("teamMembers", "tm1", "ws", { teamId: "t1", memberId: "m1", role: "lead" }),
   row("teamMembers", "tm2", "ws", { teamId: "t1", memberId: "m2", role: "member" }),
+  row("memberPrefs", "m1", "user:m1", {
+    pins: [{ kind: "preset", id: "needs-attention", teamId: "t1" }],
+  }),
   row("docs", "d1", "team:t1", {
     title: "Release checklist for this week",
     number: 1,
@@ -197,6 +200,10 @@ describe("the desktop screens in Spanish", () => {
       live: (ref) => ANSWERS[getFunctionName(ref as never)],
     });
     await screen.findByTestId("rail-home");
+    // A pinned preset carries the preset's translated name.
+    expect(
+      await screen.findByText(new RegExp(`· ${es.ui.issues.presets["needs-attention"]}$`)),
+    ).toBeInTheDocument();
 
     const left: Record<string, string[]> = {};
     for (const [name, location] of SCREENS) {

@@ -174,6 +174,7 @@ export const DOCS_COPY = {
     startFrom: "Start from",
     orStartFrom: "Or start from",
     prompt: "What are you writing today?",
+    shortNow: "now",
   },
   tour: {
     heroTitle: "Start with a doc that shows you around",

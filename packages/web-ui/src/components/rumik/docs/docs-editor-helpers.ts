@@ -45,6 +45,7 @@ export type DocLinkExplorerInput =
 export function buildDocumentLinkInput(
   doc: { id: string; scopeKey: string; folderId?: string },
   explorer: DocLinkExplorerInput,
+  copy: Localized<typeof DOCS_COPY> = DOCS_COPY,
 ): DocumentLinkInput {
   return {
     source: {
@@ -58,6 +59,6 @@ export function buildDocumentLinkInput(
     // The replica holds a grant only in the feed of a team the viewer belongs to.
     teamIds: explorer.state === "ready" ? explorer.grants.map((grant) => grant.granteeTeamId) : [],
     teamNames: explorer.state === "ready" ? explorer.teamNames : {},
-    scopeLabel: (scopeKey) => docScopeLabel(scopeKey, explorer),
+    scopeLabel: (scopeKey) => docScopeLabel(scopeKey, explorer, copy),
   };
 }

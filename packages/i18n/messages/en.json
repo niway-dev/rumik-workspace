@@ -2913,7 +2913,8 @@
         "intro": "Specs, decisions, the things worth keeping.",
         "startFrom": "Start from",
         "orStartFrom": "Or start from",
-        "prompt": "What are you writing today?"
+        "prompt": "What are you writing today?",
+        "shortNow": "now"
       },
       "tour": {
         "heroTitle": "Start with a doc that shows you around",

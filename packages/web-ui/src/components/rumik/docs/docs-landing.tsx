@@ -292,9 +292,9 @@ export type DocsLandingProps = {
 };
 
 /** `now`, `20m`, `3h`, `4d`: a team row has no room for more. */
-function shortAge(at: number, now: number): string {
+function shortAge(at: number, now: number, justNow: string): string {
   const minutes = Math.max(0, Math.floor((now - at) / 60_000));
-  if (minutes < 1) return "now";
+  if (minutes < 1) return justNow;
   if (minutes < 60) return `${minutes}m`;
   const hours = Math.floor(minutes / 60);
   return hours < 24 ? `${hours}h` : `${Math.floor(hours / 24)}d`;
@@ -340,6 +340,7 @@ export function DocsLanding(props: DocsLandingProps) {
 
 function Home(props: DocsLandingProps & { explorer: { state: "ready" } }) {
   const copy = useUiCopy().docs.landing;
+  const syncCopy = useUiCopy().nav.sync;
   const { explorer, offline, createTarget, newMenuKeys, commandMenuKeys, now = Date.now() } = props;
   const badgeId = useId();
   const reasonId = useId();
@@ -451,7 +452,7 @@ function Home(props: DocsLandingProps & { explorer: { state: "ready" } }) {
                   {title(doc, styles.cardTitle)}
                   {doc.updatedAt === undefined ? null : (
                     <span {...stylex.props(styles.time, styles.cardTime)}>
-                      {copy.edited({ when: formatLastSynced(doc.updatedAt, now) })}
+                      {copy.edited({ when: formatLastSynced(doc.updatedAt, now, syncCopy) })}
                     </span>
                   )}
                 </button>
@@ -471,7 +472,7 @@ function Home(props: DocsLandingProps & { explorer: { state: "ready" } }) {
             {fromTeam.map((doc) => {
               const owner = props.memberNames?.[doc.ownerMemberId]?.trim() ?? "";
               const where = path(doc);
-              const age = shortAge(doc.publishedAt!, now);
+              const age = shortAge(doc.publishedAt!, now, copy.shortNow);
               return (
                 <li key={doc.id}>
                   <button

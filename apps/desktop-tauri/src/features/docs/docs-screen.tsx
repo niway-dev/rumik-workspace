@@ -1183,8 +1183,9 @@ function DocEditor({
           ...(doc.folderId === undefined ? {} : { folderId: doc.folderId }),
         },
         explorer,
+        copy.docs,
       ),
-    [doc.id, doc.scopeKey, doc.folderId, explorer],
+    [doc.id, doc.scopeKey, doc.folderId, explorer, copy],
   );
   // `#` tags, `@` people and the `/` Web link, from what the replica already holds.
   const tagDocs = useMemo(
