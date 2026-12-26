@@ -96,11 +96,26 @@ Rules that hold on this branch today.
   Restoring also brings back an archived-only item and never counts against a trial quota. A trashed
   issue takes no body save, comment, update, move, new child or lease claim or renewal. _Enforced
   by:_ `convex/model/issueTrash.ts`, `deleteDoc`/`restoreDoc` in `convex/model/docs.ts`,
-  `requireLiveRoot` (`convex/model/children.ts`) and `tests/trash.test.ts`. _Not built yet:_ the
-  purge after 30 days. _Rejected:_ a `delete` operation kind (an older client
+  `requireLiveRoot` (`convex/model/children.ts`) and `tests/trash.test.ts`.
+  _Rejected:_ a `delete` operation kind (an older client
   would not apply it) and filtering on `deletedAt` in every reader (one missed reader shows deleted
   work). _Reopen when:_ a reader must show archived items and cannot tell a trashed one apart.
   Features: [issues](features/issues.md), [docs-bank](features/docs-bank.md),
+  [scoped-sync](features/scoped-sync.md).
+- **A purge is final, and replicas learn of it as an `exit`:** an item 30 days in the Trash, or one
+  an owner or admin chose **Delete now** for, is deleted for good. Only a row with `deletedAt` is a
+  candidate, so archived work is never purged. `purgingAt` is set in the same transaction that writes
+  the root's one `exit` operation (from its scope to the same scope): from then on no restore, bootstrap
+  or `fetchRoot` answers with it, and a batched job removes its rows, the root last. The root's
+  `operations` stay, with `patch.number` and without their text, because replay and id-reuse checks
+  read them, and so does `linearImportMap`, so an import does not bring the item back. A new table
+  that holds an issue or document id must be handled in `convex/trashRetention.ts`. _Enforced by:_
+  `convex/trashRetention.ts`, `convex/lib/trashPurge.ts` and `tests/trashPurge.test.ts`, which scans
+  every table of the schema for the purged id. _Rejected:_ a `delete` operation kind (an older replica
+  would keep the row), deleting the feed rows (a lagging cursor and a replayed create both read them)
+  and an "Empty trash" action (one click for an unbounded loss). _Reopen when:_ a purge must be
+  reversible, or a legal request needs the kept rows gone too. Features:
+  [issues](features/issues.md#purge), [docs-bank](features/docs-bank.md),
   [scoped-sync](features/scoped-sync.md).
 
 ## Planned invariants

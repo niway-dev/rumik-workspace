@@ -70,6 +70,12 @@ async function currentSeq(
   return (row as Doc<"scopeSequences"> | null)?.lastSeq ?? 0;
 }
 
+/**
+ * A row being purged has already left every replica with its `exit` (`trashRetention.ts`), so
+ * neither a bootstrap nor a hydration may bring it back while its parts are deleted.
+ */
+const isPurging = (row: object): boolean => (row as { purgingAt?: number }).purgingAt !== undefined;
+
 export const syncHeads = guardedQuery({
   args: {},
   handler: async (ctx) => {
@@ -213,10 +219,12 @@ export const bootstrapScope = guardedQuery({
       }
       throw error;
     }
-    const rows = result.page.map((row) => ({
-      table: table as string,
-      row: toLogicalRow(table, row as Record<string, unknown>) as Record<string, Value>,
-    }));
+    const rows = result.page
+      .filter((row) => !isPurging(row))
+      .map((row) => ({
+        table: table as string,
+        row: toLogicalRow(table, row as Record<string, unknown>) as Record<string, Value>,
+      }));
     return { startSeq, rows, next: nextBootstrapPage(result, page, tables.length) };
   },
 });
@@ -233,7 +241,7 @@ export const fetchRoot = guardedQuery({
       .query(table)
       .withIndex("by_logical_id", (q: any) => q.eq("id", args.rootId))
       .first();
-    if (row === null) return { kind: "gone" as const };
+    if (row === null || isPurging(row)) return { kind: "gone" as const };
     const asOfSeq = await currentSeq(ctx.sys.db, ctx.access.workspaceId, row.scopeKey);
     return {
       kind: "ok" as const,

@@ -118,6 +118,12 @@ export const restoreDoc = guardedMutation({
   handler: (ctx, args) => model.restoreDoc(ctx, ctx.access, args),
 });
 
+/** "Delete now": deletes a doc in the Trash for good. */
+export const purgeDoc = guardedMutation({
+  args: { operationId: v.string(), docId: v.string() },
+  handler: (ctx, args) => model.purgeDoc(ctx, ctx.access, args),
+});
+
 export const archiveDoc = guardedMutation({
   args: { operationId: v.string(), docId: v.string() },
   handler: (ctx, args) =>

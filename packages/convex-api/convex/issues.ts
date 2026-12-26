@@ -73,6 +73,12 @@ export const restoreIssues = guardedMutation({
   handler: (ctx, args) => trashModel.restoreIssues(ctx, ctx.access, args),
 });
 
+/** "Delete now": deletes 1 to 50 issues in the Trash for good. */
+export const purgeIssues = guardedMutation({
+  args: { operationId: v.string(), issueIds: v.array(v.string()) },
+  handler: (ctx, args) => trashModel.purgeIssues(ctx, ctx.access, args),
+});
+
 export const moveIssue = guardedMutation({
   args: { operationId: v.string(), issueId: v.string(), toTeamId: v.string() },
   handler: (ctx, args) => moveModel.moveIssue(ctx, ctx.access, args),

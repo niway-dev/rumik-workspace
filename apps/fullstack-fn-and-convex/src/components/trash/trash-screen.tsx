@@ -3,9 +3,12 @@ import { useCallback, useMemo } from "react";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 import {
   DEFAULT_TRASH_MESSAGES,
+  DEFAULT_TRASH_PURGE_MESSAGES,
   useTrash,
   useTrashActions,
+  useTrashPurge,
   type TrashDocServer,
+  type TrashPurgeServer,
 } from "@rumik/sync-react";
 import { PageHeader, TrashView } from "@rumik/web-ui";
 
@@ -28,6 +31,13 @@ export function TrashScreen({ workspaceId }: { workspaceId: string }) {
     }),
     [convex],
   );
+  const purgeServer = useMemo<TrashPurgeServer>(
+    () => ({
+      purgeIssues: (args) => convex.mutation(api.issues.purgeIssues, args),
+      purgeDoc: (args) => convex.mutation(api.docs.purgeDoc, args),
+    }),
+    [convex],
+  );
   const isOnline = useCallback(() => online, [online]);
   const actions = useTrashActions({
     workspaceId,
@@ -35,6 +45,13 @@ export function TrashScreen({ workspaceId }: { workspaceId: string }) {
     isOnline,
     describeError: errorMessage,
     messages: DEFAULT_TRASH_MESSAGES,
+  });
+  const purge = useTrashPurge({
+    workspaceId,
+    server: purgeServer,
+    isOnline,
+    describeError: errorMessage,
+    messages: DEFAULT_TRASH_PURGE_MESSAGES,
   });
   const ready = trash?.state === "ready" ? trash : undefined;
 
@@ -47,6 +64,7 @@ export function TrashScreen({ workspaceId }: { workspaceId: string }) {
           complete={ready?.complete ?? false}
           onRestore={actions.restore}
           onDelete={actions.delete}
+          onPurge={purge}
         />
       </PageBody>
     </>

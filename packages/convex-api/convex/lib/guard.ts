@@ -261,23 +261,28 @@ export type RawLookups = {
   /**
    * Where the issue with this logical id lives, as seen from `workspaceId`: `absent` when no issue
    * has the id, `foreign` when it belongs to another workspace (nothing else about it leaves here),
-   * else its scope, with `deletedAt` when it is in the Trash.
+   * else its scope, with `deletedAt` when it is in the Trash and `purging` once a purge started.
    */
   issueScope(
     rootId: string,
     workspaceId: string,
   ): Promise<
-    { kind: "absent" } | { kind: "foreign" } | { kind: "own"; scopeKey: string; deletedAt?: number }
+    | { kind: "absent" }
+    | { kind: "foreign" }
+    | { kind: "own"; scopeKey: string; deletedAt?: number; purging?: true }
   >;
   /**
    * The doc with this logical id, as seen from the caller's workspace: `absent` when none has the
    * id, `foreign` when it belongs to another workspace (nothing else about it leaves here), else
-   * whether the caller may change its body (scope rule or an `edit` grant) and whether it is archived.
+   * whether the caller may change its body (scope rule or an `edit` grant), whether it is archived,
+   * and `purging` once a purge started.
    */
   docRoot(
     rootId: string,
   ): Promise<
-    { kind: "absent" } | { kind: "foreign" } | { kind: "own"; writable: boolean; archived: boolean }
+    | { kind: "absent" }
+    | { kind: "foreign" }
+    | { kind: "own"; writable: boolean; archived: boolean; purging?: true }
   >;
   /**
    * Is the logical id already taken by a note, whoever owns it (any workspace: `by_logical_id` is
@@ -469,6 +474,7 @@ function rawLookups(db: DatabaseReader, access: Access): RawLookups {
         kind: "own",
         scopeKey: row.scopeKey,
         ...(row.deletedAt === undefined ? {} : { deletedAt: row.deletedAt }),
+        ...(row.purgingAt === undefined ? {} : { purging: true as const }),
       };
     },
     docRoot: async (rootId) => {
@@ -482,6 +488,7 @@ function rawLookups(db: DatabaseReader, access: Access): RawLookups {
         kind: "own",
         writable: await canWriteDoc(db, access, row),
         archived: row.archivedAt !== undefined,
+        ...(row.purgingAt === undefined ? {} : { purging: true as const }),
       };
     },
     noteIdUsed: async (noteId) =>

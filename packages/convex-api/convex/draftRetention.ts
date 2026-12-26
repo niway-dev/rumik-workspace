@@ -1,9 +1,10 @@
 import { CLOSED_DRAFT_RETENTION_MS } from "@rumik/domain/docs";
 import type { GenericDatabaseReader } from "convex/server";
-import { getDocumentSize, v, type Infer, type Value } from "convex/values";
+import { v, type Infer } from "convex/values";
 import { internal } from "./_generated/api";
 import type { DataModel, Doc } from "./_generated/dataModel";
 import { internalAction, internalMutation, internalQuery } from "./_generated/server";
+import { newBudget, sizeOf, type Budget } from "./lib/batchBudget";
 import { holdsDraftText, withoutDraftText } from "./lib/draftText";
 
 // Deletes what a draft closed 7 days ago still holds
@@ -12,10 +13,6 @@ import { holdsDraftText, withoutDraftText } from "./lib/draftText";
 //
 // `crons.ts` runs `pruneClosedDrafts` daily. Deletion cannot be undone; see
 // docs/features/docs-bank.md, "Closed draft cleanup".
-
-/** One pass stops at whichever it reaches first. A write reads its row again, which also counts. */
-const BATCH_BYTES = 4 * 1024 * 1024;
-const BATCH_ROWS = 200;
 
 const CLOSED_STATUSES = ["published", "discarded"] as const;
 type ClosedStatus = (typeof CLOSED_STATUSES)[number];
@@ -52,24 +49,6 @@ function addTally(total: RetentionTally, page: RetentionTally): void {
     total[key].bytes += page[key].bytes;
   }
 }
-
-const sizeOf = (row: object): number => getDocumentSize(row as Record<string, Value>);
-
-function newBudget() {
-  let bytes = 0;
-  let rows = 0;
-  return {
-    read(row: object) {
-      rows += 1;
-      bytes += sizeOf(row);
-    },
-    reread(row: object) {
-      bytes += sizeOf(row);
-    },
-    spent: () => bytes >= BATCH_BYTES || rows >= BATCH_ROWS,
-  };
-}
-type Budget = ReturnType<typeof newBudget>;
 
 type Removal =
   | { table: "changesetOps"; row: Doc<"changesetOps"> }

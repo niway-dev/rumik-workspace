@@ -10,6 +10,16 @@ import {
 import { radii } from "@rumik/tokens/radii.stylex";
 import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "../../ui/alert-dialog";
 import { Button } from "../../ui/button";
 import { Checkbox } from "../../ui/checkbox";
 import { NativeSelect } from "../native-select";
@@ -19,7 +29,7 @@ export const TRASH_PAGE_SIZE = 100;
 
 export type TrashTab = "trash" | "archived";
 type TypeFilter = "all" | TrashItem["kind"];
-type TrashAction = "restore" | "delete";
+type TrashAction = "restore" | "delete" | "purge";
 
 export type TrashViewCopy = {
   viewLabel: string;
@@ -36,6 +46,14 @@ export type TrashViewCopy = {
   selected(count: number): string;
   restore: string;
   delete: string;
+  deleteNow: string;
+  /** The confirmation of "Delete now" for one item, which it names. */
+  purgeTitle(label: string): string;
+  purgeManyTitle(count: number): string;
+  purgeDescription: string;
+  purgeConfirm: string;
+  cancel: string;
+  purgeFailed(count: number): string;
   restoreToOpen: string;
   privateMark: string;
   readOnly: string;
@@ -76,6 +94,14 @@ export const DEFAULT_TRASH_COPY: TrashViewCopy = {
   selected: (count) => `${count} selected`,
   restore: "Restore",
   delete: "Delete",
+  deleteNow: "Delete now",
+  purgeTitle: (label) => `Delete “${label}” permanently?`,
+  purgeManyTitle: (count) => `Delete ${plural(count, "item")} permanently?`,
+  purgeDescription:
+    "This cannot be undone. The text, comments, files and history are removed for everyone.",
+  purgeConfirm: "Delete permanently",
+  cancel: "Cancel",
+  purgeFailed: (count) => `Could not delete ${plural(count, "item")} permanently:`,
   restoreToOpen: "Restore to open it",
   privateMark: "Private",
   readOnly: "Read only: you are not in this team.",
@@ -163,6 +189,8 @@ const styles = stylex.create({
 });
 
 const keyOf = (item: TrashItem) => `${item.kind}:${item.id}`;
+const labelOf = (item: TrashItem, copy: TrashViewCopy) =>
+  [item.key ?? copy.draftKey, item.title || copy.untitled].join(" ");
 const timeOf = (item: TrashItem) => item.deletedAt ?? item.archivedAt;
 
 /** The rows of one tab, newest first. A deleted item is in the Trash only, not in Archived too. */
@@ -179,19 +207,22 @@ export type TrashViewProps = {
   complete: boolean;
   onRestore(items: TrashItem[]): Promise<TrashOutcome>;
   onDelete(items: TrashItem[]): Promise<TrashOutcome>;
+  /** "Delete now": asked for in a dialog first, and offered only for `purgeable` items. */
+  onPurge(items: TrashItem[]): Promise<TrashOutcome>;
   copy?: TrashViewCopy;
   now?: number;
 };
 
 /**
- * The Trash screen: what was deleted or archived, with restore, and delete for archived items.
- * Nothing here opens an editor.
+ * The Trash screen: what was deleted or archived, with restore, delete for archived items, and
+ * "Delete now" for deleted ones. Nothing here opens an editor.
  */
 export function TrashView({
   items,
   complete,
   onRestore,
   onDelete,
+  onPurge,
   copy = DEFAULT_TRASH_COPY,
   now = Date.now(),
 }: TrashViewProps) {
@@ -204,6 +235,10 @@ export function TrashView({
   const [refused, setRefused] = useState<{ action: TrashAction; outcome: TrashOutcome } | null>(
     null,
   );
+  const [confirming, setConfirming] = useState<readonly string[]>([]);
+  // Keep this copy: the dialog is still on screen while it closes and would otherwise name nothing.
+  // See docs/features/issues.md
+  const [asked, setAsked] = useState<readonly TrashItem[]>([]);
 
   if (items === undefined) {
     return (
@@ -224,11 +259,22 @@ export function TrashView({
   const selectable = shown.filter((item) => item.writable);
   const allSelected =
     selectable.length > 0 && selectable.every((item) => selection.has(keyOf(item)));
+  // Keep reading from `items`: an item restored while the dialog is open must drop out of the
+  // purge. See docs/features/issues.md
+  const toPurge = inTab.trash.filter((item) => item.purgeable && confirming.includes(keyOf(item)));
+  if (
+    toPurge.length > 0 &&
+    (toPurge.length !== asked.length || toPurge.some((item, index) => item !== asked[index]))
+  ) {
+    setAsked(toPurge);
+  }
+  const named = toPurge.length > 0 ? toPurge : asked;
 
   const reset = () => {
     setSelection(new Set());
     setOpened(null);
     setLimit(TRASH_PAGE_SIZE);
+    setConfirming([]);
   };
 
   const toggle = (key: string, on: boolean) => {
@@ -243,7 +289,8 @@ export function TrashView({
     setBusy(true);
     setRefused(null);
     try {
-      const outcome = await (action === "restore" ? onRestore : onDelete)(targets);
+      const send = { restore: onRestore, delete: onDelete, purge: onPurge }[action];
+      const outcome = await send(targets);
       if (outcome.failures.length > 0) setRefused({ action, outcome });
       // Only what succeeded leaves the selection: a refused row stays so it can be retried, and
       // acting on one row keeps the others.
@@ -273,6 +320,17 @@ export function TrashView({
           onClick={() => void run("delete", targets)}
         >
           {copy.delete}
+        </Button>
+      ) : null}
+      {/* See docs/features/issues.md */}
+      {tab === "trash" && targets.every((item) => item.purgeable) ? (
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={disabled}
+          onClick={() => setConfirming(targets.map(keyOf))}
+        >
+          {copy.deleteNow}
         </Button>
       ) : null}
     </span>
@@ -316,9 +374,11 @@ export function TrashView({
       {refused === null ? null : (
         <div role="alert" {...stylex.props(styles.alert)}>
           <span>
-            {refused.action === "restore"
-              ? copy.restoreFailed(refused.outcome.failures.length)
-              : copy.deleteFailed(refused.outcome.failures.length)}
+            {{
+              restore: copy.restoreFailed,
+              delete: copy.deleteFailed,
+              purge: copy.purgeFailed,
+            }[refused.action](refused.outcome.failures.length)}
           </span>
           {refused.outcome.failures.map((failure) => (
             <span key={`${failure.kind}:${failure.id}`}>
@@ -357,7 +417,7 @@ export function TrashView({
           <ul {...stylex.props(styles.list)}>
             {shown.map((item) => {
               const key = keyOf(item);
-              const label = [item.key ?? copy.draftKey, item.title || copy.untitled].join(" ");
+              const label = labelOf(item, copy);
               const Icon = item.kind === "issue" ? CircleDot : FileText;
               return (
                 <li key={key} aria-label={label} {...stylex.props(styles.item)}>
@@ -433,6 +493,34 @@ export function TrashView({
           ) : null}
         </>
       )}
+      <AlertDialog
+        open={toPurge.length > 0}
+        onOpenChange={(open) => (open ? undefined : setConfirming([]))}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {named.length === 1
+                ? copy.purgeTitle(labelOf(named[0]!, copy))
+                : named.length > 1
+                  ? copy.purgeManyTitle(named.length)
+                  : null}
+            </AlertDialogTitle>
+            <AlertDialogDescription>{copy.purgeDescription}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel autoFocus>{copy.cancel}</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                setConfirming([]);
+                void run("purge", toPurge);
+              }}
+            >
+              {copy.purgeConfirm}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

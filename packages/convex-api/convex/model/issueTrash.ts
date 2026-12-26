@@ -1,13 +1,16 @@
 /**
- * Moving issues to the Trash and back (`docs/features/issues.md`). Delete sets `archivedAt` and
- * `deletedAt`, so every `archivedAt` filter already hides the row; restore clears both.
+ * Moving issues to the Trash and back, and purging them from it (`docs/features/issues.md`). Delete
+ * sets `archivedAt` and `deletedAt`, so every `archivedAt` filter already hides the row; restore
+ * clears both; "Delete now" sets `purgingAt`, which nothing clears.
  */
 import { MAX_TRASH_BATCH, type ScopeKey } from "@rumik/domain/scope";
 import { isOpenSprint } from "@rumik/domain/sprints";
+import { internal } from "../_generated/api";
 import type { Doc } from "../_generated/dataModel";
 import { appError } from "../lib/errors";
 import { appendOperationWith, type Access } from "../lib/guard";
 import { canWrite } from "../lib/policy";
+import { markPurging } from "../lib/trashPurge";
 import { requireMemberActor } from "./access";
 import { loadIssue, operationMeta, type OperationMeta } from "./issues";
 import { archiveLeaseRow, findLeaseRow } from "./leases";
@@ -35,7 +38,7 @@ async function loadBatch(
   ctx: WriteCtx,
   access: Access,
   input: BatchInput,
-  kind: "archive" | "update",
+  kind: "archive" | "update" | "exit",
 ): Promise<{ issues: Map<string, Doc<"issues">>; replayed: Set<string> }> {
   const { operationId, issueIds } = input;
   if (issueIds.length < 1 || issueIds.length > MAX_TRASH_BATCH) {
@@ -170,6 +173,11 @@ export async function restoreIssues(
   const { issues, replayed } = await loadBatch(ctx, access, input, "update");
   if (replayed.size > 0) return toResult(input.issueIds, replayed);
 
+  // Keep this check: a purge that started has deleted rows, so a restore would revive a partial
+  // issue. See docs/features/issues.md
+  if ([...issues.values()].some((issue) => issue.purgingAt !== undefined)) {
+    throw appError("CONFLICT", "The issue is being deleted permanently", { reason: "purging" });
+  }
   const returning = new Set(issues.keys());
   const changed = new Set<string>();
   const now = Date.now();
@@ -194,6 +202,44 @@ export async function restoreIssues(
       )
       .collect();
     for (const state of states) await ctx.sys.db.delete(state._id);
+    changed.add(issueId);
+  }
+  return toResult(input.issueIds, changed);
+}
+
+/**
+ * "Delete now": purges issues from the Trash without waiting for the 30 days. A workspace admin with
+ * write access to the team only. The `exit` is written here, so the issues leave every screen at
+ * once; `trashRetention.purgeRoot` deletes the rest. There is no undo.
+ */
+export async function purgeIssues(
+  ctx: WriteCtx,
+  access: Access,
+  input: BatchInput,
+): Promise<TrashResult> {
+  requireMemberActor(access);
+  const { issues, replayed } = await loadBatch(ctx, access, input, "exit");
+  // Keep this check: `loadBatch` checks only write access, so any team writer could delete for good.
+  // See docs/features/issues.md
+  if (!access.isAdmin) {
+    throw appError("FORBIDDEN", "Only a workspace admin can delete this permanently");
+  }
+  if (replayed.size > 0) return toResult(input.issueIds, replayed);
+  if ([...issues.values()].some((issue) => issue.deletedAt === undefined)) {
+    throw appError("CONFLICT", "Only an issue in the Trash can be deleted permanently", {
+      reason: "not_deleted",
+    });
+  }
+
+  const changed = new Set<string>();
+  for (const issueId of input.issueIds) {
+    const issue = issues.get(issueId);
+    if (issue === undefined || issue.purgingAt !== undefined) continue;
+    const meta = operationMeta(access, issueOperationId(input.operationId, issueId));
+    await markPurging(ctx.db, ctx.sys.db, issue, "issue", meta);
+    await ctx.scheduler.runAfter(0, internal.trashRetention.purgeRoot, {
+      target: { table: "issues", id: issue._id },
+    });
     changed.add(issueId);
   }
   return toResult(input.issueIds, changed);

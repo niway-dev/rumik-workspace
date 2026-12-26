@@ -41,6 +41,7 @@ export type WriteCtx = {
     revokeInvitationsOfMember: (memberId: string, options?: { role?: "admin" }) => Promise<number>;
     sprintHasIssues: (sprintId: string) => Promise<boolean>;
     issueScope: RawLookups["issueScope"];
+    docRoot: RawLookups["docRoot"];
     insertNotification: (row: Omit<Doc<"notifications">, "_id" | "_creationTime">) => Promise<void>;
   };
 };
