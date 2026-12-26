@@ -57,6 +57,8 @@ const NAMES: Record<string, string> = {
   "issues:updateIssue": "Edit issue",
   "issues:createIssue": "Create issue",
   "issues:archiveIssue": "Archive issue",
+  "issues:deleteIssues": "Delete issues",
+  "issues:restoreIssues": "Restore issues",
   "changesets:createChangeset": "Start private draft",
   "changesets:appendChangesetOp": "Add to private draft",
 };

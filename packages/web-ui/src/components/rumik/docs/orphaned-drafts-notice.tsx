@@ -36,8 +36,9 @@ export type OrphanedDraftsCopy = {
 };
 
 /**
- * Offline edits whose doc the member can no longer reach (they left the scope). The text exists
- * only on this device, so it is kept until the member exports or discards it.
+ * Offline edits the member can no longer publish: they left the scope, or the doc or note was
+ * archived, deleted or never accepted. The text exists only on this device, so it is kept until
+ * the member exports or discards it.
  */
 export function OrphanedDraftsNotice({
   items,
@@ -58,7 +59,7 @@ export function OrphanedDraftsNotice({
     >
       <p {...stylex.props(styles.text)}>
         {copy?.intro ??
-          `You lost access to ${items.length === 1 ? "a doc" : "some docs"} you edited offline. The text is kept on this device until you export or discard it.`}
+          `${items.length === 1 ? "A doc" : "Some docs"} you edited offline ${items.length === 1 ? "is" : "are"} no longer available to you (archived, deleted or out of reach). The text is kept on this device until you export or discard it.`}
       </p>
       {items.map((item) => (
         <div key={item.docId} {...stylex.props(styles.row)}>

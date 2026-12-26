@@ -4,3 +4,4 @@ export * from "./ids";
 export * from "./scope-key";
 export * from "./actor";
 export * from "./operation";
+export * from "./trash";

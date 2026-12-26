@@ -11,6 +11,14 @@ describe("deriveTargets", () => {
     "issues:createIssue": [{ kind: "root", rootKind: "issue", table: "issues", id: "i1" }],
     "issues:updateIssue": [{ kind: "root", rootKind: "issue", table: "issues", id: "i1" }],
     "issues:archiveIssue": [{ kind: "root", rootKind: "issue", table: "issues", id: "i1" }],
+    "issues:deleteIssues": [
+      { kind: "root", rootKind: "issue", table: "issues", id: "i1" },
+      { kind: "root", rootKind: "issue", table: "issues", id: "i2" },
+    ],
+    "issues:restoreIssues": [
+      { kind: "root", rootKind: "issue", table: "issues", id: "i1" },
+      { kind: "root", rootKind: "issue", table: "issues", id: "i2" },
+    ],
     "views:createView": [{ kind: "root", rootKind: "view", table: "views", id: "v1" }],
     "views:updateView": [{ kind: "root", rootKind: "view", table: "views", id: "v1" }],
     "views:moveView": [{ kind: "root", rootKind: "view", table: "views", id: "v1" }],
@@ -43,6 +51,8 @@ describe("deriveTargets", () => {
     "issues:createIssue": { issueId: "i1" },
     "issues:updateIssue": { issueId: "i1" },
     "issues:archiveIssue": { issueId: "i1" },
+    "issues:deleteIssues": { issueIds: ["i1", "i2"] },
+    "issues:restoreIssues": { issueIds: ["i1", "i2"] },
     "views:createView": { viewId: "v1" },
     "views:updateView": { viewId: "v1" },
     "views:moveView": { viewId: "v1" },
@@ -59,9 +69,9 @@ describe("deriveTargets", () => {
     "changesets:appendChangesetOp": { changesetId: "c1" },
   };
 
-  it("lists the 17 queued mutations the callers enqueue today", () => {
+  it("lists the 19 queued mutations the callers enqueue today", () => {
     expect([...OUTBOX_FNS].sort()).toEqual(Object.keys(cases).sort());
-    expect(OUTBOX_FNS).toHaveLength(17);
+    expect(OUTBOX_FNS).toHaveLength(19);
   });
 
   it.each(OUTBOX_FNS)("%s names what to repair", (fn) => {
@@ -80,6 +90,10 @@ describe("deriveTargets", () => {
 
   it("an id that is missing or not a string yields no target, so the item is still rejected", () => {
     expect(target("issues:updateIssue", {})).toEqual([]);
+    expect(target("issues:deleteIssues", { issueIds: "i1" })).toEqual([]);
+    expect(target("issues:restoreIssues", { issueIds: ["i1", 4, ""] })).toEqual([
+      { kind: "root", rootKind: "issue", table: "issues", id: "i1" },
+    ]);
     expect(target("views:moveView", { viewId: 7 })).toEqual([]);
     expect(target("notes:updateNote", { noteId: "" })).toEqual([]);
     expect(target("notifications:markAllRead", { notificationIds: "x1" })).toEqual([]);

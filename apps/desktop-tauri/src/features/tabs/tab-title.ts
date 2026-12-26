@@ -51,6 +51,7 @@ export function tabTitleState(location: DesktopLocation, rows: TitleRows): TabTi
   if (location.kind === "inbox") return shown("Inbox");
   if (location.kind === "home") return shown("Home");
   if (location.kind === "calendar") return shown("Calendar");
+  if (location.kind === "trash") return shown("Trash");
   if (location.kind === "workspace") return shown("Workspace");
   if (location.kind === "team") {
     // The roster and the team rows are in `ws`, so an overview needs no warm team scope: only a

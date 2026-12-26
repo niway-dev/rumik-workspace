@@ -74,6 +74,8 @@ export const WEB_AREA_ROUTES: readonly WebAreaRoute[] = [
   { pattern: "/notes", area: "notes" },
   { pattern: "/notes/*", area: "notes" },
   { pattern: "/calendar", area: "calendar" },
+  // Issues and docs share the Trash; the rail shows it under Issues.
+  { pattern: "/trash", area: "issues" },
   { pattern: "/settings/agents", area: "issues" },
   { pattern: "/settings/agents/*", area: "issues" },
   { pattern: "/settings", area: "settings" },
@@ -120,6 +122,7 @@ export const DESKTOP_AREA_BY_KIND: Readonly<Record<string, AreaId>> = {
   "issues-empty": "issues",
   team: "issues",
   sprints: "issues",
+  trash: "issues",
   docs: "docs",
   notes: "notes",
   calendar: "calendar",

@@ -520,6 +520,13 @@ export type {
   OrphanedDraftsCopy,
 } from "./components/rumik/docs/orphaned-drafts-notice";
 export { OrphanedDocDrafts } from "./components/rumik/docs/orphaned-doc-drafts";
+export {
+  DEFAULT_TRASH_COPY,
+  TRASH_PAGE_SIZE,
+  TrashView,
+  trashTabItems,
+} from "./components/rumik/trash/trash-view";
+export type { TrashTab, TrashViewCopy, TrashViewProps } from "./components/rumik/trash/trash-view";
 export type {
   OrphanedDocDraftRow,
   OrphanedDocDraftsProps,

@@ -235,6 +235,12 @@ const CalendarGlyph = () => (
   </Icon>
 );
 
+const TrashGlyph = () => (
+  <Icon>
+    <path d="M2.5 4h9M5.5 4V2.5h3V4M3.5 4l.5 8a1 1 0 0 0 1 1h4a1 1 0 0 0 1-1l.5-8" />
+  </Icon>
+);
+
 const Building = () => (
   <Icon>
     <path d="M3.5 13.5v-10a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v10" />
@@ -242,7 +248,7 @@ const Building = () => (
   </Icon>
 );
 
-/** The mark of a tab: the team's mark, a gear for Settings, a house for Home, an inbox for Inbox, a sun for Today and This week, or a book for Docs. */
+/** The mark of a tab: the team's mark, a gear for Settings, a house for Home, an inbox for Inbox, a sun for Today and This week, a book for Docs, or a bin for Trash. */
 function TabMark({
   location,
   teamKeys,
@@ -259,6 +265,7 @@ function TabMark({
   if (location.kind === "workspace") return <Building />;
   if (location.kind === "sprints") return <Timer />;
   if (location.kind === "calendar") return <CalendarGlyph />;
+  if (location.kind === "trash") return <TrashGlyph />;
   if (location.kind === "issues-empty") return <TeamMark teamKey="" open={false} />;
   return <TeamMark teamKey={teamKeys.get(location.teamId) ?? ""} open={false} />;
 }

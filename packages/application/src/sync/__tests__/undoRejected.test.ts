@@ -83,6 +83,61 @@ describe.each(stores)("undo rejected writes (%s)", (_name, open) => {
     expect((await store.listRejected()).map((item) => item.operationId)).toEqual(["o1"]);
   });
 
+  it("a refused delete of several issues shows every row at once, then restores them all", async () => {
+    const { store, transport, engine } = await ready();
+    const issues = ["i1", "i2", "i3"].map((id) =>
+      localRow("issues", id, "team:A", 3, { title: id }),
+    );
+    await store.applyBatch({ upserts: issues, deletes: [] });
+    refuse(transport);
+    transport.online = false;
+    await engine.write({
+      fn: "issues:deleteIssues",
+      args: { workspaceId: "w1", issueIds: ["i1", "i2", "i3"] },
+      scopeKey: "team:A",
+      operationId: "o1",
+      optimisticRows: issues.map((row) => ({
+        ...row,
+        data: { ...row.data, archivedAt: 50, deletedAt: 50 },
+      })),
+    });
+    for (const id of ["i1", "i2", "i3"]) {
+      expect((await store.getRow("issues", id))?.data.deletedAt).toBe(50);
+    }
+
+    transport.online = true;
+    transport.onFetchRoot = ({ rootId }) => serveRow(rootId, "team:A", 3, { title: rootId });
+    await engine.syncOnce();
+
+    for (const id of ["i1", "i2", "i3"]) {
+      const row = await store.getRow("issues", id);
+      expect(row?.data.deletedAt).toBeUndefined();
+      expect(row?.data.archivedAt).toBeUndefined();
+    }
+    expect((await store.listRejected()).map((item) => item.operationId)).toEqual(["o1"]);
+    expect(await store.listOutbox()).toEqual([]);
+  });
+
+  it("an optimistic batch never rolls back a newer row or recreates a purged one", async () => {
+    const { store, transport, engine } = await ready();
+    const newer = localRow("issues", "i1", "team:A", 5, { title: "Newer" });
+    await store.applyBatch({ upserts: [newer], deletes: [] });
+    transport.online = false;
+    await engine.write({
+      fn: "issues:restoreIssues",
+      args: { workspaceId: "w1", issueIds: ["i1", "i2"] },
+      scopeKey: "team:A",
+      operationId: "o1",
+      optimisticRows: [
+        localRow("issues", "i1", "team:A", 4, { title: "Older" }),
+        localRow("issues", "i2", "team:A", 4, { title: "Purged" }),
+      ],
+    });
+
+    expect((await store.getRow("issues", "i1"))?.data.title).toBe("Newer");
+    expect(await store.getRow("issues", "i2")).toBeNull();
+  });
+
   describe("what is read back and what is kept", () => {
     it("never rolls back a row that is already newer than the server's answer", async () => {
       const { store, transport, engine } = await ready();

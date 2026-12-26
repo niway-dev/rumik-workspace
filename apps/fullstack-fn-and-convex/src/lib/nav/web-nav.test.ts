@@ -46,6 +46,7 @@ describe("panelTargetOfPath", () => {
       sprintId: "s1",
     });
     expect(target("/w/acme/calendar")).toBeNull();
+    expect(target("/w/acme/trash")).toEqual({ kind: "trash" });
     expect(panelTargetOfPath("/w/acme/calendar", "/w/acme", teams, { sprint: "" })).toBeNull();
   });
 
