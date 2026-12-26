@@ -184,6 +184,10 @@ export type { SettingsDialogCopy } from "./components/rumik/settings/settings-di
 export { DEFAULT_LABEL_COLOR_COPY } from "./components/rumik/settings/label-color-field";
 export type { LabelColorCopy } from "./components/rumik/settings/label-color-field";
 export {
+  DEFAULT_PROJECT_ICON_COPY,
+  type ProjectIconCopy,
+} from "./components/rumik/settings/project-icon-field";
+export {
   DEFAULT_TEAM_STATUSES_COPY,
   TeamStatusesSettings,
 } from "./components/rumik/settings/team-statuses-settings";

@@ -1,3 +1,4 @@
+import type { ProjectAppearance } from "@rumik/domain/constants";
 import * as stylex from "@stylexjs/stylex";
 import { radii } from "@rumik/tokens/radii.stylex";
 import { typeScale } from "@rumik/tokens/type.stylex";
@@ -25,8 +26,8 @@ export type IssueItemProps = {
   assigneeName: string | null;
   /** The parent issue's title, shown after the key as `› Parent`; absent when there is none. */
   parentName?: string | null;
-  /** The project chip: its name and the colour of its glyph. Absent when the issue has no project. */
-  project?: { name: string; color: string } | null;
+  /** The project chip: its name, icon and color. Absent when the issue has no project. */
+  project?: ({ name: string } & ProjectAppearance) | null;
   /** The sub-issue progress chip (`◔ done/total`); absent when the issue has no sub-issues. */
   subIssues?: { done: number; total: number } | null;
   specReview?: boolean;
@@ -229,7 +230,7 @@ export function IssueCard({
         <Chip tight>
           <PriorityIcon priority={priority} />
         </Chip>
-        {project ? <ProjectChip name={project.name} color={project.color} /> : null}
+        {project ? <ProjectChip {...project} /> : null}
         {labels.map((label, index) => (
           <Chip key={`${label.name}-${index}`} dotColor={label.color}>
             {label.name}

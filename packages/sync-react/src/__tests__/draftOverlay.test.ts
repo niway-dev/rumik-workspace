@@ -1,3 +1,4 @@
+import { projectAppearance } from "@rumik/domain/constants";
 import { describe, expect, it } from "vitest";
 import type { LocalRow } from "@rumik/domain/repositories";
 import { digest, makeFixture } from "../../scripts/bench-board-overlay";
@@ -8,7 +9,7 @@ import {
   mergeOps,
   openChangesetOf,
   openTokenOf,
-  projectColourOf,
+  toProjectRow,
   publishFailureCopy,
   type BoardColumn,
   type BoardInput,
@@ -432,7 +433,33 @@ describe("buildBoard relations", () => {
   const find = (board: BoardColumn[], id: string) =>
     board.flatMap((column) => column.items).find((item) => item.id === id)!;
 
-  it("gives a card its project's name and a colour that is the same on every call", () => {
+  it("reads the icon and color of a replica row, and leaves out the ones it does not have", () => {
+    const row = (data: Record<string, unknown>) =>
+      toProjectRow({ id: "p-1", data } as Parameters<typeof toProjectRow>[0]);
+    expect(row({ name: "Core", icon: "rocket", color: "#ef4444" })).toEqual({
+      id: "p-1",
+      name: "Core",
+      icon: "rocket",
+      color: "#ef4444",
+    });
+    expect(row({ name: "Core" })).toEqual({ id: "p-1", name: "Core" });
+  });
+
+  it("gives a card its project's chosen icon and color", () => {
+    const board = buildBoard(
+      base({
+        projects: [{ id: "p-core", name: "Core Sync", icon: "rocket", color: "#ef4444" }],
+        issues: [view({ id: "i-1", key: "RMK-1", projectId: "p-core" })] as never,
+      }),
+    );
+    expect(find(board, "i-1").project).toEqual({
+      name: "Core Sync",
+      icon: "rocket",
+      color: "#ef4444",
+    });
+  });
+
+  it("gives a card of a project with no icon or color the default ones", () => {
     const board = withRelations([
       { id: "i-1", projectId: "p-core" },
       { id: "i-2", projectId: "p-archived" },
@@ -440,11 +467,10 @@ describe("buildBoard relations", () => {
     ]);
     expect(find(board, "i-1").project).toEqual({
       name: "Core Sync",
-      color: projectColourOf("p-core"),
+      ...projectAppearance({ id: "p-core" }),
     });
     expect(find(board, "i-2").project).toBeNull();
     expect(find(board, "i-3").project).toBeNull();
-    expect(projectColourOf("p-core")).toBe(projectColourOf("p-core"));
   });
 
   it("names the parent when it is on the board, and omits the name when it is not readable", () => {
@@ -484,8 +510,8 @@ describe("buildBoard relations", () => {
 describe("buildBoard large fixture parity", () => {
   it("keeps the exact board output for 1,000 and 5,000 issues with 500 draft ops", () => {
     for (const [issueCount, expected] of [
-      [1_000, "6eac70eb"],
-      [5_000, "93f7673a"],
+      [1_000, "3e1470d7"],
+      [5_000, "9dbf9dca"],
     ] as const) {
       const board = buildBoard(makeFixture(issueCount));
       expect(board.flatMap((column) => column.items)).toHaveLength(issueCount + 100);
