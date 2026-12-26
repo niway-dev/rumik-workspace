@@ -7,6 +7,8 @@ import {
   type TrashItem,
   type TrashOutcome,
 } from "@rumik/domain/scope";
+import { radii } from "@rumik/tokens/radii.stylex";
+import { typeScale } from "@rumik/tokens/type.stylex";
 import { v5 } from "@rumik/tokens/v5.stylex";
 import { Button } from "../../ui/button";
 import { Checkbox } from "../../ui/checkbox";
@@ -99,18 +101,24 @@ const styles = stylex.create({
   root: { display: "flex", flexDirection: "column", gap: "10px", padding: "16px 24px" },
   bar: { alignItems: "center", display: "flex", flexWrap: "wrap", gap: "8px" },
   spacer: { flexGrow: 1 },
-  note: { color: v5.ink3, fontSize: "12.5px", margin: 0 },
-  empty: { color: v5.ink3, fontSize: "13px", margin: 0, paddingBlock: "24px", textAlign: "center" },
+  note: { color: v5.ink3, fontSize: typeScale.label, margin: 0 },
+  empty: {
+    color: v5.ink3,
+    fontSize: typeScale.ui,
+    margin: 0,
+    paddingBlock: "24px",
+    textAlign: "center",
+  },
   alert: {
     backgroundColor: v5.surf,
     borderColor: v5.danger,
-    borderRadius: "8px",
+    borderRadius: radii.control,
     borderStyle: "solid",
     borderWidth: "1px",
     color: v5.ink,
     display: "flex",
     flexDirection: "column",
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     gap: "4px",
     padding: "10px 12px",
   },
@@ -122,7 +130,7 @@ const styles = stylex.create({
     color: v5.ink3,
     flexShrink: 0,
     fontFamily: v5.fontMono,
-    fontSize: "11.5px",
+    fontSize: typeScale.mono,
     minWidth: "64px",
   },
   title: {
@@ -132,7 +140,7 @@ const styles = stylex.create({
     cursor: "pointer",
     flexGrow: 1,
     fontFamily: "inherit",
-    fontSize: "13px",
+    fontSize: typeScale.ui,
     minWidth: 0,
     overflow: "hidden",
     padding: 0,
@@ -140,14 +148,14 @@ const styles = stylex.create({
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
   },
-  meta: { color: v5.ink3, flexShrink: 0, fontSize: "12px" },
+  meta: { color: v5.ink3, flexShrink: 0, fontSize: typeScale.small },
   private: { alignItems: "center", display: "inline-flex", gap: "3px" },
   actions: { display: "flex", flexShrink: 0, gap: "6px" },
   detail: {
     alignItems: "center",
     color: v5.ink2,
     display: "flex",
-    fontSize: "12.5px",
+    fontSize: typeScale.label,
     gap: "10px",
     paddingBlockEnd: "8px",
     paddingInlineStart: "26px",
