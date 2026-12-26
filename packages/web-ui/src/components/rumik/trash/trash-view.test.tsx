@@ -17,6 +17,7 @@ const item = (id: string, overrides: Partial<TrashItem> = {}): TrashItem => ({
   archivedAt: NOW - 3 * DAY,
   deletedAt: NOW - 3 * DAY,
   writable: true,
+  purgeable: false,
   ...overrides,
 });
 
@@ -33,6 +34,7 @@ const ok = async (items: TrashItem[]): Promise<TrashOutcome> => ({
 function setup(items: TrashItem[] | undefined, props: Partial<TrashViewProps> = {}) {
   const onRestore = vi.fn(props.onRestore ?? ok);
   const onDelete = vi.fn(props.onDelete ?? ok);
+  const onPurge = vi.fn(props.onPurge ?? ok);
   render(
     <TrashView
       items={items}
@@ -41,9 +43,10 @@ function setup(items: TrashItem[] | undefined, props: Partial<TrashViewProps> = 
       {...props}
       onRestore={onRestore}
       onDelete={onDelete}
+      onPurge={onPurge}
     />,
   );
-  return { onRestore, onDelete };
+  return { onRestore, onDelete, onPurge };
 }
 
 const rows = () => screen.queryAllByRole("listitem").map((row) => row.getAttribute("aria-label"));
@@ -165,5 +168,95 @@ describe("TrashView", () => {
     expect(rows()).toHaveLength(TRASH_PAGE_SIZE);
     fireEvent.click(screen.getByRole("button", { name: "Show more" }));
     expect(rows()).toHaveLength(TRASH_PAGE_SIZE + 3);
+  });
+});
+
+describe("TrashView Delete now", () => {
+  const deletable = (id: string, overrides: Partial<TrashItem> = {}) =>
+    item(id, { purgeable: true, ...overrides });
+  const button = (label: string) => row(label).queryByRole("button", { name: "Delete now" });
+  const dialog = () => screen.queryByRole("alertdialog");
+  const confirm = () => screen.getByRole("button", { name: "Delete permanently" });
+
+  it("is offered only for what the member may delete, and only in Trash", () => {
+    setup([
+      deletable("1", { title: "Mine" }),
+      item("2", { title: "Not mine" }),
+      { ...archived("3", { title: "Old" }), purgeable: false },
+    ]);
+
+    expect(button("RUM-1 Mine")).not.toBeNull();
+    expect(button("RUM-2 Not mine")).toBeNull();
+    openTab(/Archived/);
+    expect(button("RUM-3 Old")).toBeNull();
+  });
+
+  it("names the item, says it cannot be undone, and deletes nothing until confirmed", async () => {
+    const { onPurge } = setup([deletable("1", { title: "Mine" })]);
+    await click(button("RUM-1 Mine")!);
+
+    const alert = screen.getByRole("alertdialog", { name: "Delete “RUM-1 Mine” permanently?" });
+    expect(alert.textContent).toContain("This cannot be undone.");
+    expect(onPurge).not.toHaveBeenCalled();
+    await click(screen.getByRole("button", { name: "Cancel" }));
+    expect(dialog()).toBeNull();
+    expect(onPurge).not.toHaveBeenCalled();
+
+    await click(button("RUM-1 Mine")!);
+    await click(confirm());
+    expect(onPurge).toHaveBeenCalledTimes(1);
+    expect(onPurge.mock.calls[0]![0].map((target) => target.id)).toEqual(["1"]);
+    expect(dialog()).toBeNull();
+  });
+
+  it("counts a selection, and hides the button when one of it may not be deleted", async () => {
+    const { onPurge } = setup([deletable("1"), deletable("2"), item("3")]);
+    const bulk = () =>
+      within(screen.getByRole("checkbox", { name: "Select all shown" }).parentElement!).queryByRole(
+        "button",
+        { name: "Delete now" },
+      );
+    const select = (id: string) =>
+      fireEvent.click(screen.getByRole("checkbox", { name: `Select RUM-${id} Title ${id}` }));
+
+    select("1");
+    select("2");
+    await click(bulk()!);
+    screen.getByRole("alertdialog", { name: "Delete 2 items permanently?" });
+    await click(confirm());
+    expect(onPurge.mock.calls[0]![0].map((target) => target.id).sort()).toEqual(["1", "2"]);
+
+    select("1");
+    select("3");
+    expect(bulk()).toBeNull();
+  });
+
+  it("reports what could not be deleted", async () => {
+    setup([deletable("1", { title: "Mine" })], {
+      onPurge: async () => ({
+        done: 0,
+        failures: [{ kind: "issue", id: "1", label: "RUM-1 Mine", reason: "You cannot do this" }],
+      }),
+    });
+    await click(button("RUM-1 Mine")!);
+    await click(confirm());
+
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toContain("Could not delete 1 item permanently:");
+    expect(alert.textContent).toContain("RUM-1 Mine: You cannot do this");
+  });
+
+  it("closes the question when the item leaves the Trash meanwhile", async () => {
+    const onPurge = vi.fn(ok);
+    const view = (items: TrashItem[]) => (
+      <TrashView items={items} complete now={NOW} onRestore={ok} onDelete={ok} onPurge={onPurge} />
+    );
+    const { rerender } = render(view([deletable("1", { title: "Mine" })]));
+    await click(button("RUM-1 Mine")!);
+    expect(dialog()).not.toBeNull();
+
+    rerender(view([]));
+    expect(dialog()).toBeNull();
+    expect(onPurge).not.toHaveBeenCalled();
   });
 });

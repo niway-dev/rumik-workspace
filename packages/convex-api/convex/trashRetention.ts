@@ -1,0 +1,692 @@
+import { Presence } from "@convex-dev/presence";
+import { TRASH_RETENTION_DAYS } from "@rumik/domain/scope";
+import type { ScopeKey } from "@rumik/domain/scope";
+import type { GenericDatabaseReader } from "convex/server";
+import { v, type Infer } from "convex/values";
+import { components, internal } from "./_generated/api";
+import type { DataModel, Doc } from "./_generated/dataModel";
+import {
+  internalAction,
+  internalMutation,
+  internalQuery,
+  type MutationCtx,
+} from "./_generated/server";
+import { deleteAttachmentRow } from "./lib/attachmentGc";
+import { newBudget, type Budget } from "./lib/batchBudget";
+import { presenceRoomId } from "./lib/docOt";
+import { holdsDraftText, withoutDraftText } from "./lib/draftText";
+import { appendOperationWith } from "./lib/guard";
+import { markPurging, scrubbedPatch, type PurgeableRow } from "./lib/trashPurge";
+
+// Deletes for good what has been in the Trash for 30 days, and finishes what "Delete now" started
+// (`docs/features/issues.md`, "Purge"). Only a row with `deletedAt` is ever a candidate: an item
+// that is only archived has none and stays.
+//
+// `crons.ts` runs `purgeExpiredTrash` daily, which schedules one `purgeRoot` per item. Deletion
+// cannot be undone. `countExpiredTrash` is the dry run.
+
+const RETENTION_MS = TRASH_RETENTION_DAYS * 24 * 60 * 60 * 1000;
+const SYSTEM = { kind: "system", id: "system" } as const;
+/** Items one page of the daily sweep, or of the dry run, looks at. */
+const CANDIDATES_PER_PAGE = 20;
+/** Live-editing documents one batch schedules for deletion. */
+const EPOCHS_PER_BATCH = 50;
+/** The name a closed editor draft keeps once the doc it was named after is purged. */
+const UNNAMED_DRAFT = "Draft";
+
+const presence = new Presence(components.presence);
+
+const targetValidator = v.union(
+  v.object({ table: v.literal("issues"), id: v.id("issues") }),
+  v.object({ table: v.literal("docs"), id: v.id("docs") }),
+);
+type Target = Infer<typeof targetValidator>;
+
+/**
+ * Where a purge goes on. `drafts` and `ops` walk rows that stay, from a `_creationTime`; `ot` walks
+ * epochs; `delete` needs no cursor, because what it has done is no longer there.
+ */
+const positionValidator = v.object({
+  phase: v.union(v.literal("drafts"), v.literal("ops"), v.literal("ot"), v.literal("delete")),
+  after: v.number(),
+  /** `drafts`: the draft op at `after` is finished, so it is skipped. */
+  done: v.optional(v.id("changesetOps")),
+  /** `drafts`: where the walk of the current draft's feed entries goes on. */
+  feed: v.optional(v.number()),
+  /** `delete`: the grant, lease or notification whose operations are partly emptied. */
+  sibling: v.optional(v.object({ id: v.string(), after: v.number() })),
+});
+type Position = Infer<typeof positionValidator>;
+const START: Position = { phase: "drafts", after: 0 };
+
+type RootKind = "issue" | "doc";
+type Root = { row: PurgeableRow; kind: RootKind };
+
+/**
+ * One batch of one item's purge, scheduling the next while there is more. The row is read again each
+ * time: a restored or already deleted item stops the chain. The first batch sets `purgingAt`, which
+ * `restore*` refuses, so nothing can revive a half-purged item. The row is deleted last.
+ */
+export const purgeRoot = internalMutation({
+  args: { target: targetValidator, position: v.optional(positionValidator) },
+  handler: async (ctx, { target, position }): Promise<"done" | "more" | "skipped"> => {
+    const row: PurgeableRow | null = await ctx.db.get(target.id);
+    if (row === null || row.deletedAt === undefined) return "skipped";
+    const root: Root = { row, kind: target.table === "issues" ? "issue" : "doc" };
+    if (row.purgingAt === undefined) {
+      // A restore followed by a new delete leaves an older job behind: it must wait 30 days again.
+      if (row.deletedAt >= Date.now() - RETENTION_MS) return "skipped";
+      await markPurging(ctx.db, ctx.db, row, root.kind, {
+        actor: SYSTEM,
+        operationId: `purge:${row._id}`,
+      });
+    }
+    const next = await purgeBatch(ctx, root, position ?? START, newBudget());
+    if (next === null) return "done";
+    await ctx.scheduler.runAfter(0, internal.trashRetention.purgeRoot, { target, position: next });
+    return "more";
+  },
+});
+
+/** Runs the phases from `position` on; returns where to go on, or `null` once the root is gone. */
+async function purgeBatch(
+  ctx: MutationCtx,
+  root: Root,
+  position: Position,
+  budget: Budget,
+): Promise<Position | null> {
+  const { row } = root;
+  let at = position;
+  if (at.phase === "drafts") {
+    const left = await scrubDrafts(ctx, root, at, budget);
+    if (left !== null) return left;
+    at = { phase: "ops", after: 0 };
+  }
+  if (at.phase === "ops") {
+    const left = await scrubOperations(ctx, row.workspaceId, row.id, root.kind, at.after, budget);
+    if (left !== null) return { phase: "ops", after: left };
+    at = { phase: "ot", after: 0 };
+  }
+  if (at.phase === "ot") {
+    if (root.kind === "doc") {
+      const { otEpoch } = row as Doc<"docs">;
+      for (let epoch = at.after; epoch <= otEpoch; epoch += 1) {
+        if (epoch - at.after >= EPOCHS_PER_BATCH) return { phase: "ot", after: epoch };
+        await ctx.scheduler.runAfter(0, internal.docsCollab.pruneOtEpoch, {
+          docId: row.id,
+          otEpoch: epoch,
+        });
+      }
+    }
+    at = { phase: "delete", after: 0 };
+  }
+  return deleteRows(ctx, root, at, budget);
+}
+
+/**
+ * Empties the text in the operations of one root from `after` on; the rows stay, because replay and
+ * id-reuse checks read them. Returns where to go on, or `null` when nothing is left.
+ */
+async function scrubOperations(
+  ctx: MutationCtx,
+  workspaceId: string,
+  rootId: string,
+  rootKind: string,
+  after: number,
+  budget: Budget,
+): Promise<number | null> {
+  for await (const op of ctx.db
+    .query("operations")
+    .withIndex("by_ws_root", (q) =>
+      q.eq("workspaceId", workspaceId).eq("rootId", rootId).gte("_creationTime", after),
+    )) {
+    budget.read(op);
+    if (op.rootKind === rootKind) {
+      const patch = scrubbedPatch(op.patch);
+      if (patch !== null) await ctx.db.patch(op._id, { patch });
+    }
+    if (budget.spent()) return op._creationTime;
+  }
+  return null;
+}
+
+/**
+ * The draft ops that target the item. An open draft keeps its op (publishing it is refused); a
+ * closed one loses the op's text, in the row and in the feed.
+ */
+async function scrubDrafts(
+  ctx: MutationCtx,
+  { row, kind }: Root,
+  position: Position,
+  budget: Budget,
+): Promise<Position | null> {
+  let feed = position.feed;
+  for await (const draftOp of ctx.db
+    .query("changesetOps")
+    .withIndex("by_ws_target", (q) =>
+      q
+        .eq("workspaceId", row.workspaceId)
+        .eq("targetId", row.id)
+        .gte("_creationTime", position.after),
+    )) {
+    if (draftOp._id === position.done) continue;
+    budget.read(draftOp);
+    const changeset = await ctx.db
+      .query("changesets")
+      .withIndex("by_logical_id", (q) => q.eq("id", draftOp.changesetId))
+      .first();
+    if (draftOp.targetKind === kind && changeset !== null && changeset.status !== "open") {
+      const left = await scrubClosedDraft(ctx, changeset, draftOp, feed ?? 0, budget);
+      if (left !== null) return { phase: "drafts", after: draftOp._creationTime, feed: left };
+    }
+    feed = undefined;
+    if (budget.spent()) {
+      return { phase: "drafts", after: draftOp._creationTime, done: draftOp._id };
+    }
+  }
+  return null;
+}
+
+async function scrubClosedDraft(
+  ctx: MutationCtx,
+  changeset: Doc<"changesets">,
+  draftOp: Doc<"changesetOps">,
+  from: number,
+  budget: Budget,
+): Promise<number | null> {
+  // The draft the editor opens by itself (`saveDocDraft`) is named after the doc's title.
+  const namedAfterDoc =
+    changeset.source === "app" &&
+    changeset.createdBy.kind === "member" &&
+    changeset.opCount === 1 &&
+    draftOp.opType === "update" &&
+    draftOp.targetKind === "doc";
+
+  for await (const entry of ctx.db
+    .query("operations")
+    .withIndex("by_ws_root", (q) =>
+      q
+        .eq("workspaceId", changeset.workspaceId)
+        .eq("rootId", changeset.id)
+        .gte("_creationTime", from),
+    )) {
+    budget.read(entry);
+    if (entry.rootKind === "changeset") {
+      if (entry.entityId === draftOp.id && holdsDraftText(entry.patch)) {
+        await ctx.db.patch(entry._id, { patch: withoutDraftText(entry.patch) });
+      } else if (namedAfterDoc && entry.entityKind === "changeset") {
+        const { name } = entry.patch as { name?: unknown };
+        if (typeof name === "string" && name !== UNNAMED_DRAFT) {
+          await ctx.db.patch(entry._id, { patch: { ...entry.patch, name: UNNAMED_DRAFT } });
+        }
+      }
+    }
+    if (budget.spent()) return entry._creationTime;
+  }
+
+  const change = {
+    kind: "update",
+    scopeKey: changeset.scopeKey as ScopeKey,
+    rootKind: "changeset",
+    rootId: changeset.id,
+  } as const;
+  if (Object.keys((draftOp.patch ?? {}) as object).length > 0) {
+    await ctx.db.patch(draftOp._id, { patch: {} });
+    await appendOperationWith(ctx.db, changeset.workspaceId, SYSTEM, {
+      ...change,
+      rootRev: changeset.rev,
+      entityKind: "changesetOp",
+      entityId: draftOp.id,
+      patch: { patch: {} },
+    });
+  }
+  if (namedAfterDoc && changeset.name !== UNNAMED_DRAFT) {
+    const rev = changeset.rev + 1;
+    await ctx.db.patch(changeset._id, { name: UNNAMED_DRAFT, rev, updatedAt: Date.now() });
+    await appendOperationWith(ctx.db, changeset.workspaceId, SYSTEM, {
+      ...change,
+      rootRev: rev,
+      entityKind: "changeset",
+      entityId: changeset.id,
+      patch: { name: UNNAMED_DRAFT },
+    });
+  }
+  return null;
+}
+
+/**
+ * Handles every row `next` still returns, one at a time, while the budget lasts; `remove` must take
+ * the row out of what `next` reads. `true` once there is none left.
+ */
+async function drain<Row extends object>(
+  budget: Budget,
+  next: () => Promise<Row | null>,
+  remove: (row: Row) => Promise<unknown>,
+): Promise<boolean> {
+  for (;;) {
+    const row = await next();
+    if (row === null) return true;
+    if (budget.spent()) return false;
+    budget.read(row);
+    await remove(row);
+  }
+}
+
+/**
+ * Everything that is deleted or unlinked, then the root. Each batch looks at every table again, so
+ * the root goes only in a transaction that found them all empty.
+ */
+async function deleteRows(
+  ctx: MutationCtx,
+  root: Root,
+  position: Position,
+  budget: Budget,
+): Promise<Position | null> {
+  const more: Position = { ...position, phase: "delete" };
+  if (!(await unlinkIssues(ctx, root, budget))) return more;
+  const siblings = await removeSiblings(ctx, root, position.sibling, budget);
+  if (siblings !== true) return { phase: "delete", after: 0, ...siblings };
+  if (!(await removeLinks(ctx, root, budget))) return more;
+  if (!(await removeChildren(ctx, root, budget))) return more;
+  if (!(await removeAttachments(ctx, root, budget))) return more;
+  if (root.kind === "doc") {
+    await presence.removeRoom(ctx, presenceRoomId(root.row.workspaceId, root.row.id));
+  }
+  await ctx.db.delete(root.row._id);
+  return null;
+}
+
+/** Sub-issues lose their `parentIssueId`, and issues lose the `specDocId` of a purged doc. */
+async function unlinkIssues(ctx: MutationCtx, { row, kind }: Root, budget: Budget) {
+  const field = kind === "issue" ? "parentIssueId" : "specDocId";
+  return drain(
+    budget,
+    () =>
+      kind === "issue"
+        ? ctx.db
+            .query("issues")
+            .withIndex("by_ws_parent", (q) =>
+              q.eq("workspaceId", row.workspaceId).eq("parentIssueId", row.id),
+            )
+            .first()
+        : ctx.db
+            .query("issues")
+            .withIndex("by_ws_spec_doc", (q) =>
+              q.eq("workspaceId", row.workspaceId).eq("specDocId", row.id),
+            )
+            .first(),
+    async (issue) => {
+      // A linked issue that is being purged itself already left every replica.
+      if (issue.purgingAt !== undefined) {
+        await ctx.db.patch(issue._id, { [field]: undefined });
+        return;
+      }
+      const rev = issue.rev + 1;
+      await ctx.db.patch(issue._id, { [field]: undefined, rev, updatedAt: Date.now() });
+      await appendOperationWith(ctx.db, issue.workspaceId, SYSTEM, {
+        kind: "update",
+        scopeKey: issue.scopeKey as ScopeKey,
+        rootKind: "issue",
+        rootId: issue.id,
+        rootRev: rev,
+        entityKind: "issue",
+        entityId: issue.id,
+        patch: { [field]: null },
+      });
+    },
+  );
+}
+
+type Sibling = Doc<"issueLeases"> | Doc<"notifications"> | Doc<"docGrants">;
+
+/**
+ * Grants, leases and notifications are synced roots of their own: each leaves its replicas with its
+ * own `exit`, after its operations are emptied.
+ */
+async function removeSiblings(
+  ctx: MutationCtx,
+  { row: root, kind }: Root,
+  resume: Position["sibling"],
+  budget: Budget,
+): Promise<true | { sibling?: Position["sibling"] }> {
+  const { workspaceId, id } = root;
+  const sources: {
+    rootKind: "issueLease" | "notification" | "docGrant";
+    next: () => Promise<Sibling | null>;
+  }[] =
+    kind === "issue"
+      ? [
+          {
+            rootKind: "issueLease",
+            next: () =>
+              ctx.db
+                .query("issueLeases")
+                .withIndex("by_issue", (q) => q.eq("workspaceId", workspaceId).eq("issueId", id))
+                .first(),
+          },
+          {
+            rootKind: "notification",
+            next: () =>
+              ctx.db
+                .query("notifications")
+                .withIndex("by_ws_issue", (q) => q.eq("workspaceId", workspaceId).eq("issueId", id))
+                .first(),
+          },
+        ]
+      : [
+          {
+            rootKind: "docGrant",
+            next: () =>
+              ctx.db
+                .query("docGrants")
+                .withIndex("by_ws_doc", (q) => q.eq("workspaceId", workspaceId).eq("docId", id))
+                .first(),
+          },
+        ];
+
+  for (const { rootKind, next } of sources) {
+    for (;;) {
+      const row = await next();
+      if (row === null) break;
+      if (budget.spent()) return { sibling: resume };
+      budget.read(row);
+      const from = resume?.id === row.id ? resume.after : 0;
+      const left = await scrubOperations(ctx, workspaceId, row.id, rootKind, from, budget);
+      if (left !== null) return { sibling: { id: row.id, after: left } };
+      if ("expireJobId" in row && row.expireJobId !== undefined) {
+        const job = await ctx.db.system.get(row.expireJobId);
+        if (job?.state.kind === "pending") await ctx.scheduler.cancel(row.expireJobId);
+      }
+      await appendOperationWith(ctx.db, workspaceId, SYSTEM, {
+        operationId: `purge:${row._id}`,
+        kind: "exit",
+        scopeKey: row.scopeKey as ScopeKey,
+        fromScopeKey: row.scopeKey as ScopeKey,
+        rootKind,
+        rootId: row.id,
+        rootRev: row.rev + 1,
+        entityKind: rootKind,
+        entityId: row.id,
+        patch: {},
+      });
+      await ctx.db.delete(row._id);
+    }
+  }
+  return true;
+}
+
+/** The doc's own links go; a link to the item keeps its text and no longer points anywhere. */
+async function removeLinks(ctx: MutationCtx, { row, kind }: Root, budget: Budget) {
+  if (kind === "doc") {
+    const outgoing = await drain(
+      budget,
+      () =>
+        ctx.db
+          .query("docLinks")
+          .withIndex("by_root", (q) => q.eq("rootId", row.id))
+          .filter((q) => q.eq(q.field("workspaceId"), row.workspaceId))
+          .first(),
+      (link) => ctx.db.delete(link._id),
+    );
+    if (!outgoing) return false;
+  }
+  return drain(
+    budget,
+    () =>
+      ctx.db
+        .query("docLinks")
+        .withIndex("by_ws_target", (q) =>
+          q.eq("workspaceId", row.workspaceId).eq("targetId", row.id),
+        )
+        .first(),
+    (link) => ctx.db.patch(link._id, { targetId: undefined }),
+  );
+}
+
+/**
+ * The child rows. The indexes by root id carry no workspace, and ids are minted by clients, so
+ * every one of these reads also filters on the workspace.
+ */
+async function removeChildren(ctx: MutationCtx, { row, kind }: Root, budget: Budget) {
+  const { workspaceId, id } = row;
+  const remove = (child: { _id: Parameters<MutationCtx["db"]["delete"]>[0] }) =>
+    ctx.db.delete(child._id);
+
+  const shared = [
+    () =>
+      ctx.db
+        .query("bodies")
+        .withIndex("by_root", (q) => q.eq("rootId", id))
+        .filter((q) =>
+          q.and(q.eq(q.field("workspaceId"), workspaceId), q.eq(q.field("rootKind"), kind)),
+        )
+        .first(),
+    () =>
+      ctx.db
+        .query("comments")
+        .withIndex("by_root_created", (q) => q.eq("rootId", id))
+        .filter((q) =>
+          q.and(q.eq(q.field("workspaceId"), workspaceId), q.eq(q.field("rootKind"), kind)),
+        )
+        .first(),
+  ];
+  const own =
+    kind === "doc"
+      ? [
+          () =>
+            ctx.db
+              .query("docRevisions")
+              .withIndex("by_root_epoch_rev", (q) => q.eq("rootId", id))
+              .filter((q) => q.eq(q.field("workspaceId"), workspaceId))
+              .first(),
+          () =>
+            ctx.db
+              .query("docRevisionBodies")
+              .withIndex("by_root", (q) => q.eq("rootId", id))
+              .filter((q) => q.eq(q.field("workspaceId"), workspaceId))
+              .first(),
+        ]
+      : [
+          () =>
+            ctx.db
+              .query("pullRequestLinks")
+              .withIndex("by_root", (q) => q.eq("rootId", id))
+              .filter((q) => q.eq(q.field("workspaceId"), workspaceId))
+              .first(),
+          () =>
+            ctx.db
+              .query("ruleEvaluationState")
+              .withIndex("by_ws_issue", (q) => q.eq("workspaceId", workspaceId).eq("issueId", id))
+              .first(),
+        ];
+  for (const next of [...shared, ...own]) {
+    if (!(await drain(budget, next, remove))) return false;
+  }
+  if (kind !== "doc") return true;
+
+  // A safety copy and its text go together.
+  return drain(
+    budget,
+    () =>
+      ctx.db
+        .query("docDraftVersions")
+        .withIndex("by_doc_scope", (q) => q.eq("docId", id))
+        .filter((q) => q.eq(q.field("workspaceId"), workspaceId))
+        .first(),
+    async (version) => {
+      const bodies = await ctx.db
+        .query("docDraftVersionBodies")
+        .withIndex("by_version", (q) => q.eq("versionId", version.id))
+        .collect();
+      for (const body of bodies) {
+        budget.read(body);
+        await ctx.db.delete(body._id);
+      }
+      await ctx.db.delete(version._id);
+    },
+  );
+}
+
+/** Deletes the files' rows, releasing bytes and quota, and hands the R2 keys to the action. */
+async function removeAttachments(ctx: MutationCtx, { row, kind }: Root, budget: Budget) {
+  const keys: string[] = [];
+  const drained = await drain(
+    budget,
+    () =>
+      ctx.db
+        .query("attachments")
+        .withIndex("by_root", (q) => q.eq("rootId", row.id))
+        .filter((q) =>
+          q.and(q.eq(q.field("workspaceId"), row.workspaceId), q.eq(q.field("rootKind"), kind)),
+        )
+        .first(),
+    async (attachment) => {
+      const key = await deleteAttachmentRow(ctx, attachment);
+      if (key !== null) keys.push(key);
+    },
+  );
+  if (keys.length > 0) {
+    await ctx.scheduler.runAfter(0, internal.attachments.deleteR2Objects, { keys });
+  }
+  return drained;
+}
+
+// ---- The daily sweep and its dry run.
+
+/** `expired`: 30 days in the Trash. `purging`: a purge that started and has not finished. */
+const PASSES = [
+  { table: "issues", set: "expired" },
+  { table: "docs", set: "expired" },
+  { table: "issues", set: "purging" },
+  { table: "docs", set: "purging" },
+] as const;
+
+/**
+ * Rows with no `deletedAt` or no `purgingAt` sort first in their index, so both ranges start above
+ * a number: an item that is live or only archived can never match.
+ */
+function candidates(
+  db: GenericDatabaseReader<DataModel>,
+  { table, set }: (typeof PASSES)[number],
+  cutoff: number,
+) {
+  const query = db.query(table);
+  return set === "expired"
+    ? query.withIndex("by_deleted", (q) => q.gt("deletedAt", 0).lt("deletedAt", cutoff))
+    : query.withIndex("by_purging", (q) => q.gt("purgingAt", 0));
+}
+
+const resumeValidator = v.object({
+  cutoff: v.number(),
+  pass: v.number(),
+  cursor: v.union(v.string(), v.null()),
+});
+type Resume = Infer<typeof resumeValidator>;
+
+const nextPage = (at: Resume, page: { isDone: boolean; continueCursor: string }): Resume | null => {
+  if (!page.isDone) return { ...at, cursor: page.continueCursor };
+  return at.pass + 1 < PASSES.length ? { ...at, pass: at.pass + 1, cursor: null } : null;
+};
+
+/**
+ * Starts a `purgeRoot` for each item past 30 days in the Trash, and again for any purge that
+ * stopped half way. One page per call; it schedules the next.
+ */
+export const purgeExpiredTrash = internalMutation({
+  args: { resume: v.optional(resumeValidator) },
+  handler: async (ctx, { resume }): Promise<{ scheduled: number; more: boolean }> => {
+    const at = resume ?? { cutoff: Date.now() - RETENTION_MS, pass: 0, cursor: null };
+    const pass = PASSES[at.pass]!;
+    const page = await candidates(ctx.db, pass, at.cutoff).paginate({
+      numItems: CANDIDATES_PER_PAGE,
+      cursor: at.cursor,
+    });
+    let scheduled = 0;
+    for (const row of page.page) {
+      // An expired item already purging is picked up by the `purging` pass.
+      if (pass.set === "expired" && row.purgingAt !== undefined) continue;
+      await ctx.scheduler.runAfter(0, internal.trashRetention.purgeRoot, {
+        target: { table: pass.table, id: row._id } as Target,
+      });
+      scheduled += 1;
+    }
+    const next = nextPage(at, page);
+    if (next !== null) {
+      await ctx.scheduler.runAfter(0, internal.trashRetention.purgeExpiredTrash, { resume: next });
+    }
+    return { scheduled, more: next !== null };
+  },
+});
+
+export type TrashTally = {
+  /** Items past 30 days in the Trash. */
+  issues: number;
+  docs: number;
+  /** "Delete now" purges not finished yet, younger than 30 days. */
+  unfinished: number;
+  /** The files of all of the above. */
+  attachments: { rows: number; bytes: number };
+};
+
+const newTally = (): TrashTally => ({
+  issues: 0,
+  docs: 0,
+  unfinished: 0,
+  attachments: { rows: 0, bytes: 0 },
+});
+
+type CountPage = { tally: TrashTally; next: Resume | null };
+
+/** One page of what `purgeExpiredTrash` would purge for items deleted before `cutoff`. */
+export const countExpiredTrashPage = internalQuery({
+  args: { at: resumeValidator },
+  handler: async (ctx, { at }): Promise<CountPage> => {
+    const pass = PASSES[at.pass]!;
+    const page = await candidates(ctx.db, pass, at.cutoff).paginate({
+      numItems: CANDIDATES_PER_PAGE,
+      cursor: at.cursor,
+    });
+    const tally = newTally();
+    for (const row of page.page) {
+      if (pass.set === "purging") {
+        // Counted by the `expired` pass.
+        if (row.deletedAt !== undefined && row.deletedAt < at.cutoff) continue;
+        tally.unfinished += 1;
+      } else {
+        tally[pass.table] += 1;
+      }
+      const files = await ctx.db
+        .query("attachments")
+        .withIndex("by_root", (q) => q.eq("rootId", row.id))
+        .filter((q) => q.eq(q.field("workspaceId"), row.workspaceId))
+        .collect();
+      for (const file of files) {
+        tally.attachments.rows += 1;
+        tally.attachments.bytes += file.size;
+      }
+    }
+    return { tally, next: nextPage(at, page) };
+  },
+});
+
+/** The dry run: what the next sweep would purge. It writes nothing. */
+export const countExpiredTrash = internalAction({
+  args: {},
+  handler: async (ctx): Promise<TrashTally & { cutoff: number }> => {
+    const cutoff = Date.now() - RETENTION_MS;
+    const total = newTally();
+    let at: Resume | null = { cutoff, pass: 0, cursor: null };
+    while (at !== null) {
+      const page: CountPage = await ctx.runQuery(internal.trashRetention.countExpiredTrashPage, {
+        at,
+      });
+      total.issues += page.tally.issues;
+      total.docs += page.tally.docs;
+      total.unfinished += page.tally.unfinished;
+      total.attachments.rows += page.tally.attachments.rows;
+      total.attachments.bytes += page.tally.attachments.bytes;
+      at = page.next;
+    }
+    return { ...total, cutoff };
+  },
+});

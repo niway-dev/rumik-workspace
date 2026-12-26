@@ -227,10 +227,16 @@ export default defineSchema({
     specDocId: v.optional(v.string()),
     /** Set while the issue is in the Trash; `archivedAt` is then set too. */
     deletedAt: v.optional(v.number()),
+    /**
+     * Set once a purge started: the row has left every replica and can no longer be restored
+     * (`trashRetention.ts`).
+     */
+    purgingAt: v.optional(v.number()),
   })
     .index("by_logical_id", ["id"])
     .index("by_ws_number", ["workspaceId", "number"])
     .index("by_deleted", ["deletedAt"])
+    .index("by_purging", ["purgingAt"])
     .index("by_ws_parent", ["workspaceId", "parentIssueId"])
     .index("by_ws_team_sort", ["workspaceId", "teamId", "sortKey"])
     // Live rows in `(sortKey, id)` order: `archivedAt` absent is an index value of its own.
@@ -276,6 +282,8 @@ export default defineSchema({
     publishedAt: v.optional(v.number()),
     /** Set while the doc is in the Trash; `archivedAt` is then set too. */
     deletedAt: v.optional(v.number()),
+    /** Set once a purge started: no longer synced or restorable (`trashRetention.ts`). */
+    purgingAt: v.optional(v.number()),
     /**
      * `publish`: each member's edits wait in their own draft until they publish. Absent is live
      * editing. Unrelated to `status: "published"` and to `publishDoc`.
@@ -302,6 +310,7 @@ export default defineSchema({
     .index("by_logical_id", ["id"])
     .index("by_ws_number", ["workspaceId", "number"])
     .index("by_deleted", ["deletedAt"])
+    .index("by_purging", ["purgingAt"])
     .index("by_ws_scope", ["workspaceId", "scopeKey"])
     .index("by_ws_scope_folder", ["workspaceId", "scopeKey", "folderId"])
     .index("by_ws_scope_archived_number", ["workspaceId", "scopeKey", "archivedAt", "number"])

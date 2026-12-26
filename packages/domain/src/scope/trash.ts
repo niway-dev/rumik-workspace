@@ -22,6 +22,11 @@ export type TrashItem = {
   deletedAt?: number;
   /** The viewer can read it; `false` means they cannot restore or delete it. */
   writable: boolean;
+  /**
+   * The viewer may "Delete now": it is in the Trash, and either it is their own private doc or
+   * they are a workspace admin who can write it. The server decides again.
+   */
+  purgeable: boolean;
 };
 
 /** What a delete or restore of several items did. A queued issue write counts as done. */
