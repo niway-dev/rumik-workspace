@@ -92,7 +92,7 @@ The route `/w/$slug/team/$teamKey/issues` (search `layout=board|list`, `peek=<KE
 
 An issue or a document that has been in the Trash for 30 days is deleted for good, with everything that hangs from it. It cannot be undone. An item that is only archived has no `deletedAt` and is never purged.
 
-- **The daily job.** A cron at 04:45 UTC runs `trashRetention:purgeExpiredTrash`, which starts one `purgeRoot` per expired item and again for any purge that stopped half way.
+- **The daily job.** A cron at 04:45 UTC runs `trashRetention:purgeExpiredTrash`, which starts one `purgeRoot` per expired item and again for any unfinished purge that started more than 10 minutes earlier, so it does not race one that is still running.
 - **Delete now.** `issues:purgeIssues` (1 to 50 distinct ids) and `docs:purgeDoc`, member-only (`governance`), for items already in the Trash. The owner of a private document may, and a workspace admin who can write the item's team or the workspace. Agents and everyone else are refused. It is a live call, never queued offline, and a document is refused while the device holds an offline draft of it. The item leaves every screen at once; the rows go in the background.
 - **In batches.** The first step sets `purgingAt` and writes the item's one `exit` operation; restore is refused from then on. Each batch stops at 4 MiB read or 200 rows and schedules the next, and the item's row is deleted last, so a failed batch is picked up again.
 

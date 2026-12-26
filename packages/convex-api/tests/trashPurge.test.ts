@@ -542,6 +542,11 @@ describe("what a purge leaves behind", () => {
     x.expire();
     await x.sweep();
 
+    const bySystem = (await x.all("operations")).filter(
+      (row) => (row.actor as { kind: string }).kind === "system",
+    );
+    expect(new Set(bySystem.map((row) => row.source))).toEqual(new Set(["system"]));
+
     // Kept: the import map, operations with their text emptied, and the open draft's op.
     const left = await x.referencing(issue.id);
     expect(await x.tablesOf(issue.id)).toEqual(["changesetOps", "linearImportMap", "operations"]);
@@ -661,6 +666,91 @@ describe("what a purge leaves behind", () => {
       expect(error!.message).toContain(`This ${noun} was deleted permanently`);
       await x.alice.mutation(api.changesets.discardChangeset, { ...x.op(), changesetId });
     }
+  });
+
+  it("says the item was deleted while its purge is still running", async () => {
+    const x = await setup();
+    const issueId = await x.createIssue();
+    const docId = await x.createDoc();
+    const ofIssue = await draftOf(x, "issue", issueId, { title: "Later" });
+    const ofDoc = await draftOf(x, "doc", docId, { title: "Later" });
+    await x.trash([issueId]);
+    await x.trashDoc(docId);
+    await x.deleteNow([issueId]);
+    await x.deleteDocNow(docId);
+    // The rows are still there: only `purgingAt` says they are gone.
+    expect(await x.rowOf("issues", issueId)).toBeDefined();
+
+    for (const changesetId of [ofIssue, ofDoc]) {
+      expect(
+        await errorOf(() =>
+          x.alice.mutation(api.changesets.publishChangeset, { ...x.op(), changesetId }),
+        ),
+      ).toMatchObject({ code: "CONFLICT", reason: "purged" });
+    }
+  });
+
+  it("keeps no copy of an open editor draft discarded after its doc was purged", async () => {
+    const x = await setup();
+    const save = async (docId: string) => {
+      await x.alice.mutation(api.docs.setDocEditMode, { ...x.op(), docId, mode: "publish" });
+      const changesetId = newLogicalId();
+      await x.alice.mutation(api.changesets.saveDocDraft, {
+        ...x.op(),
+        changesetId,
+        docId,
+        baseRev: 1,
+        contentJson: JSON.stringify(content("unpublished")),
+        baseContentJson: JSON.stringify(content("hello")),
+      });
+      return changesetId;
+    };
+    const purging = await x.createDoc();
+    const purged = await x.createDoc();
+    const kept = await x.createDoc();
+    const ofPurging = await save(purging);
+    const ofPurged = await save(purged);
+    const ofKept = await save(kept);
+    await x.trashDoc(purged);
+    await x.deleteDocNow(purged);
+    await x.drain();
+    await x.trashDoc(purging);
+    await x.deleteDocNow(purging);
+
+    for (const changesetId of [ofPurging, ofPurged, ofKept]) {
+      await x.alice.mutation(api.changesets.discardChangeset, { ...x.op(), changesetId });
+    }
+
+    const discarded = (await x.all("docDraftVersions")).filter((row) => row.kind === "discarded");
+    expect(discarded.map((row) => row.docId)).toEqual([kept]);
+  });
+
+  it("leaves a link that names the same id as another kind", async () => {
+    const x = await setup();
+    const docId = await x.createDoc();
+    const linking = await x.createDoc();
+    await x.t.run(async (ctx) => {
+      for (const targetKind of ["doc", "issue"] as const) {
+        await ctx.db.insert("docLinks", {
+          id: newLogicalId(),
+          workspaceId: x.s.workspaceId,
+          rootKind: "doc",
+          rootId: linking,
+          targetKind,
+          targetId: docId,
+          targetKey: targetKind,
+        });
+      }
+    });
+    await x.trashDoc(docId);
+    x.expire();
+    await x.sweep();
+
+    const targets = (await x.all("docLinks")).map((link) => [link.targetKey, link.targetId]);
+    expect(targets.sort()).toEqual([
+      ["doc", undefined],
+      ["issue", docId],
+    ]);
   });
 
   it("renames the closed editor draft that carried the doc's title", async () => {
@@ -867,6 +957,9 @@ describe("restore against a purge", () => {
   });
 });
 
+/** Long enough that the sweep takes an unfinished purge for abandoned. */
+const pastStale = () => vi.setSystemTime(Date.now() + 10 * 60_000 + 1_000);
+
 /** `count` comments of `size` characters on one root, straight into the table. */
 async function manyComments(
   x: X,
@@ -917,6 +1010,7 @@ describe("budget and resume", () => {
     await x.crash();
     await x.drain();
     expect(await left()).toBe(afterOne);
+    pastStale();
     expect(await x.sweep()).toMatchObject({ more: true });
     expect(await left()).toBe(0);
     expect(await x.rowOf("issues", id)).toBeUndefined();
@@ -1016,6 +1110,11 @@ describe("Delete now", () => {
     await x.trash([id]);
     await x.deleteNow([id]);
     await x.crash();
+    // A purge that just started may still be running: the sweep does not start a second chain.
+    await x.sweep();
+    expect(await x.rowOf("issues", id)).toBeDefined();
+    expect(await x.dryRun()).toMatchObject({ unfinished: 1 });
+    pastStale();
     await x.sweep();
     expect(await x.rowOf("issues", id)).toBeUndefined();
     expect(await x.exitsOf(id)).toHaveLength(1);
@@ -1029,7 +1128,7 @@ describe("Delete now", () => {
     await x.trashDoc(docId);
     const agent = await seedAgent(x.t, {
       workspaceId: x.s.workspaceId,
-      memberId: x.s.olivia.memberId ?? x.s.oliviaMemberId,
+      memberId: x.s.olivia.memberId,
     });
     for (const call of [
       () =>

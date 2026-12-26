@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { TrashItem, TrashOutcome } from "@rumik/domain/scope";
-import { TRASH_PAGE_SIZE, TrashView, type TrashViewProps } from "./trash-view";
+import { DEFAULT_TRASH_COPY, TRASH_PAGE_SIZE, TrashView, type TrashViewProps } from "./trash-view";
 
 const DAY = 24 * 60 * 60 * 1000;
 const NOW = 100 * DAY;
@@ -229,6 +229,34 @@ describe("TrashView Delete now", () => {
     select("1");
     select("3");
     expect(bulk()).toBeNull();
+  });
+
+  it("renders the items that arrive after the loading state", () => {
+    const view = (items: TrashItem[] | undefined) => (
+      <TrashView items={items} complete now={NOW} onRestore={ok} onDelete={ok} onPurge={ok} />
+    );
+    const { rerender } = render(view(undefined));
+    rerender(view([deletable("1", { title: "Mine" })]));
+
+    expect(button("RUM-1 Mine")).not.toBeNull();
+  });
+
+  it("never names an empty list while the dialog closes", async () => {
+    const purgeManyTitle = vi.fn(DEFAULT_TRASH_COPY.purgeManyTitle);
+    setup([deletable("1"), deletable("2")], {
+      copy: { ...DEFAULT_TRASH_COPY, purgeManyTitle },
+    });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select all shown" }));
+    await click(
+      within(screen.getByRole("checkbox", { name: "Select all shown" }).parentElement!).getByRole(
+        "button",
+        { name: "Delete now" },
+      ),
+    );
+    await click(screen.getByRole("button", { name: "Cancel" }));
+
+    expect(purgeManyTitle.mock.calls.length).toBeGreaterThan(0);
+    expect(new Set(purgeManyTitle.mock.calls.map(([count]) => count))).toEqual(new Set([2]));
   });
 
   it("reports what could not be deleted", async () => {

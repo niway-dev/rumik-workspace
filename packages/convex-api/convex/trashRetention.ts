@@ -29,6 +29,8 @@ const RETENTION_MS = TRASH_RETENTION_DAYS * 24 * 60 * 60 * 1000;
 const SYSTEM = { kind: "system", id: "system" } as const;
 /** Items one page of the daily sweep, or of the dry run, looks at. */
 const CANDIDATES_PER_PAGE = 20;
+/** A purge started longer ago than this and not finished has lost its job, so the sweep restarts it. */
+const STALE_PURGE_MS = 10 * 60 * 1000;
 /** Live-editing documents one batch schedules for deletion. */
 const EPOCHS_PER_BATCH = 50;
 /** The name a closed editor draft keeps once the doc it was named after is purged. */
@@ -78,6 +80,7 @@ export const purgeRoot = internalMutation({
       if (row.deletedAt >= Date.now() - RETENTION_MS) return "skipped";
       await markPurging(ctx.db, ctx.db, row, root.kind, {
         actor: SYSTEM,
+        source: "system",
         operationId: `purge:${row._id}`,
       });
     }
@@ -175,6 +178,7 @@ async function scrubDrafts(
       .query("changesets")
       .withIndex("by_logical_id", (q) => q.eq("id", draftOp.changesetId))
       .first();
+    if (changeset !== null) budget.read(changeset);
     if (draftOp.targetKind === kind && changeset !== null && changeset.status !== "open") {
       const left = await scrubClosedDraft(ctx, changeset, draftOp, feed ?? 0, budget);
       if (left !== null) return { phase: "drafts", after: draftOp._creationTime, feed: left };
@@ -225,6 +229,7 @@ async function scrubClosedDraft(
   }
 
   const change = {
+    source: "system",
     kind: "update",
     scopeKey: changeset.scopeKey as ScopeKey,
     rootKind: "changeset",
@@ -324,6 +329,7 @@ async function unlinkIssues(ctx: MutationCtx, { row, kind }: Root, budget: Budge
       const rev = issue.rev + 1;
       await ctx.db.patch(issue._id, { [field]: undefined, rev, updatedAt: Date.now() });
       await appendOperationWith(ctx.db, issue.workspaceId, SYSTEM, {
+        source: "system",
         kind: "update",
         scopeKey: issue.scopeKey as ScopeKey,
         rootKind: "issue",
@@ -399,6 +405,7 @@ async function removeSiblings(
       }
       await appendOperationWith(ctx.db, workspaceId, SYSTEM, {
         operationId: `purge:${row._id}`,
+        source: "system",
         kind: "exit",
         scopeKey: row.scopeKey as ScopeKey,
         fromScopeKey: row.scopeKey as ScopeKey,
@@ -438,6 +445,7 @@ async function removeLinks(ctx: MutationCtx, { row, kind }: Root, budget: Budget
         .withIndex("by_ws_target", (q) =>
           q.eq("workspaceId", row.workspaceId).eq("targetId", row.id),
         )
+        .filter((q) => q.eq(q.field("targetKind"), kind))
         .first(),
     (link) => ctx.db.patch(link._id, { targetId: undefined }),
   );
@@ -563,17 +571,24 @@ const PASSES = [
 
 /**
  * Rows with no `deletedAt` or no `purgingAt` sort first in their index, so both ranges start above
- * a number: an item that is live or only archived can never match.
+ * a number: an item that is live or only archived can never match. `purgingBefore` leaves out the
+ * purges that started after it.
  */
 function candidates(
   db: GenericDatabaseReader<DataModel>,
   { table, set }: (typeof PASSES)[number],
   cutoff: number,
+  purgingBefore?: number,
 ) {
   const query = db.query(table);
-  return set === "expired"
-    ? query.withIndex("by_deleted", (q) => q.gt("deletedAt", 0).lt("deletedAt", cutoff))
-    : query.withIndex("by_purging", (q) => q.gt("purgingAt", 0));
+  if (set === "expired") {
+    return query.withIndex("by_deleted", (q) => q.gt("deletedAt", 0).lt("deletedAt", cutoff));
+  }
+  return query.withIndex("by_purging", (q) =>
+    purgingBefore === undefined
+      ? q.gt("purgingAt", 0)
+      : q.gt("purgingAt", 0).lt("purgingAt", purgingBefore),
+  );
 }
 
 const resumeValidator = v.object({
@@ -590,14 +605,17 @@ const nextPage = (at: Resume, page: { isDone: boolean; continueCursor: string })
 
 /**
  * Starts a `purgeRoot` for each item past 30 days in the Trash, and again for any purge that
- * stopped half way. One page per call; it schedules the next.
+ * stopped half way. A purge that started in the last `STALE_PURGE_MS` is left to its own chain.
+ * One page per call; it schedules the next.
  */
 export const purgeExpiredTrash = internalMutation({
   args: { resume: v.optional(resumeValidator) },
   handler: async (ctx, { resume }): Promise<{ scheduled: number; more: boolean }> => {
     const at = resume ?? { cutoff: Date.now() - RETENTION_MS, pass: 0, cursor: null };
     const pass = PASSES[at.pass]!;
-    const page = await candidates(ctx.db, pass, at.cutoff).paginate({
+    // Taken from `cutoff`, so every page of one sweep asks the same query.
+    const staleBefore = at.cutoff + RETENTION_MS - STALE_PURGE_MS;
+    const page = await candidates(ctx.db, pass, at.cutoff, staleBefore).paginate({
       numItems: CANDIDATES_PER_PAGE,
       cursor: at.cursor,
     });

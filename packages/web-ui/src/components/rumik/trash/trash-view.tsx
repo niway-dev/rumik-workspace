@@ -237,6 +237,8 @@ export function TrashView({
   );
   /** The keys "Delete now" is asking about. */
   const [confirming, setConfirming] = useState<readonly string[]>([]);
+  /** The dialog is still on screen while it animates out, so it keeps naming what it asked about. */
+  const [asked, setAsked] = useState<readonly TrashItem[]>([]);
 
   if (items === undefined) {
     return (
@@ -259,6 +261,13 @@ export function TrashView({
     selectable.length > 0 && selectable.every((item) => selection.has(keyOf(item)));
   // Read again from `items`: what was restored or lost while the dialog was open drops out.
   const toPurge = inTab.trash.filter((item) => item.purgeable && confirming.includes(keyOf(item)));
+  if (
+    toPurge.length > 0 &&
+    (toPurge.length !== asked.length || toPurge.some((item, index) => item !== asked[index]))
+  ) {
+    setAsked(toPurge);
+  }
+  const named = toPurge.length > 0 ? toPurge : asked;
 
   const reset = () => {
     setSelection(new Set());
@@ -490,9 +499,11 @@ export function TrashView({
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              {toPurge.length === 1
-                ? copy.purgeTitle(labelOf(toPurge[0]!, copy))
-                : copy.purgeManyTitle(toPurge.length)}
+              {named.length === 1
+                ? copy.purgeTitle(labelOf(named[0]!, copy))
+                : named.length > 1
+                  ? copy.purgeManyTitle(named.length)
+                  : null}
             </AlertDialogTitle>
             <AlertDialogDescription>{copy.purgeDescription}</AlertDialogDescription>
           </AlertDialogHeader>

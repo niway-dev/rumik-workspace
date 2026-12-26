@@ -843,7 +843,11 @@ export async function discardChangeset(
     only?.opType === "update" &&
     only.targetKind === "doc"
   ) {
-    await recordDiscardedDraft(ctx, changeset, only);
+    // A purged doc leaves no copy behind. Raw: a doc the caller lost access to is not a purged one.
+    const doc = await ctx.sys.docRoot(only.targetId);
+    if (doc.kind === "own" && doc.purging !== true) {
+      await recordDiscardedDraft(ctx, changeset, only);
+    }
   }
   return null;
 }
@@ -1359,11 +1363,7 @@ async function isPurged(
       .first();
     return history !== null;
   }
-  const row = await ctx.db
-    .query(targetKind === "issue" ? "issues" : "docs")
-    .withIndex("by_logical_id", (q) => q.eq("id", targetId))
-    .first();
-  return row !== null && row.purgingAt !== undefined;
+  return found.purging === true;
 }
 
 /** `{ seq, targetId, key }` per op; `key` is the target issue's current key, `null` when unreadable. */
