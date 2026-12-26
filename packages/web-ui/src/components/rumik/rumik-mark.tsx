@@ -87,6 +87,8 @@ export type RumikMarkProps = Omit<SVGProps<SVGSVGElement>, "width" | "height"> &
   variant?: "auto" | "micro" | "full";
   /** Accessible name alias for `aria-label`. Decorative when omitted. */
   label?: string;
+  /** Extra props for each stone, by its place in the mark's order; used to animate them. */
+  stoneProps?: (index: number) => SVGProps<SVGPathElement>;
 };
 
 /**
@@ -99,6 +101,7 @@ export function RumikMark({
   variant = "auto",
   label,
   "aria-label": ariaLabel,
+  stoneProps,
   style,
   ...props
 }: RumikMarkProps) {
@@ -120,8 +123,8 @@ export function RumikMark({
     >
       <rect x="-4" y="-4" width="264" height="264" rx="22" fill="#E6E6E3" />
       <g fill="#141413">
-        {paths.map((piece) => (
-          <path key={piece.id} d={piece.d} />
+        {paths.map((piece, index) => (
+          <path key={piece.id} d={piece.d} {...stoneProps?.(index)} />
         ))}
       </g>
     </svg>

@@ -11,7 +11,7 @@ import { v5 } from "@rumik/tokens/v5.stylex";
 import { AuthScreenFrame, WorkspaceInviteCard, type InvitePreview } from "@rumik/web-ui";
 import { api } from "@rumik/convex-api/convex/_generated/api";
 
-import Loader from "@/components/loader";
+import { BootSplash } from "@/components/boot-splash";
 import { env } from "@/env/client";
 import { useSession, sessionKeys, useSignOut } from "@/hooks/use-session";
 import { errorData, errorMessage } from "@/lib/convex-errors";
@@ -128,7 +128,7 @@ export function InvitePage() {
   if (isPending || preview === undefined) {
     return (
       <PublicThemeFrame>
-        <Loader />
+        <BootSplash />
       </PublicThemeFrame>
     );
   }
